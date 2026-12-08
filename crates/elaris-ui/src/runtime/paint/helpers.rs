@@ -515,7 +515,7 @@ pub(in crate::runtime) fn inside_rounded(rect: [f32; 4], mask: [f32; 4], radii: 
     })
 }
 
-/// `rect` (edges) grown by `by` on every side, as far as `within`.
+/// `rect` (edges) grown by `by` on every side, as far as `within`. A negative `by` shrinks it.
 pub(in crate::runtime) fn widened(rect: [f32; 4], by: f32, within: [f32; 4]) -> [f32; 4] {
     intersect([rect[0] - by, rect[1] - by, rect[2] + by, rect[3] + by], within)
 }

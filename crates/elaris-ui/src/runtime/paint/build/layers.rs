@@ -465,7 +465,9 @@ impl RuntimeCore {
                 tc == *clip || {
                     let ink = self.text_ink_bounds(i, (r, r_exact), sc, tc);
                     let clear = inside_rounded(ink, mask, radii);
-                    text_near_corner = clear && !inside_rounded(widened(ink, 1.0, mask), mask, radii);
+                    // Moved by less than a pixel, it could be the other way round.
+                    let almost = widened(ink, if clear { 1.0 } else { -1.0 }, mask);
+                    text_near_corner = clear != inside_rounded(almost, mask, radii);
                     clear
                 }
             } else {

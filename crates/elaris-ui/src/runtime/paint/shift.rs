@@ -3,7 +3,7 @@
 //! rects, inherited scratch and sticky frames) instead of walking and painting its descendants.
 //! An inherited clip or rounded mask may have moved too, if each edge moved with the subtree or
 //! stayed clear of it (see `still_edges`); out of sight, a subtree with clips of its own must be
-//! clear of the whole clip above.
+//! clear of the whole clip above. Layers the subtree opens move along (see `shift_layer_ok`).
 
 use std::hash::Hasher;
 
@@ -69,7 +69,8 @@ pub(in crate::runtime) struct ShiftNode {
     pub(in crate::runtime) unmasked: bool,
     pub(in crate::runtime) hover_owner: bool,
     pub(in crate::runtime) group_hidden: bool,
-    /// Cut text a pixel or less from needing a layer of its own under a rounded clip.
+    /// Cut text a pixel or less from needing a layer of its own under a rounded clip, or from no
+    /// longer needing it.
     pub(in crate::runtime) text_near_corner: bool,
 }
 
@@ -142,8 +143,7 @@ pub(super) fn note_painted(rt: &mut RuntimeCore, i: usize, info: ShiftNode) {
     // A hidden hover owner, a button its row's group shows on hover, may still be copied: only
     // `group_hidden` clips a group or hit rect to the one around it (`build/finish.rs`), and
     // `plan` turns those down unless that rect moves along.
-    let common_ok = !info.isolate
-        && n.vis.cutouts.is_empty()
+    let common_ok = n.vis.cutouts.is_empty()
         && info.unmasked
         && !n.collapsing
         && n.vis.clip.is_none_or(|f| f == [0.0; 4])
@@ -152,11 +152,12 @@ pub(super) fn note_painted(rt: &mut RuntimeCore, i: usize, info: ShiftNode) {
     let mut shift_vis = common_ok
         && info.can_snap
         && !info.gliding
+        && (!info.isolate || info.visible)
         && n.vis.grid.is_none()
         && !n.cold.get().is_some_and(|c| c.help_open)
         && !matches!(n.text_layout.as_ref(), Some(TextLayout::Paragraphs(p)) if p.waiting())
         && !n.vis_flags.hit();
-    let shift_off = common_ok;
+    let shift_off = common_ok && !info.isolate;
 
     if info.visible
         && let (Some(spec), Some(laid)) = (&n.text, &n.text_layout)
@@ -177,8 +178,7 @@ pub(super) fn note_painted(rt: &mut RuntimeCore, i: usize, info: ShiftNode) {
 
     let start = rt.paint.keep.recs[i].inst[0] as usize;
     for q in &rt.instances[start..] {
-        let kind = q.params[1];
-        if kind == KIND_LAYER || kind == KIND_LAYER_END {
+        if q.params[1] == KIND_LAYER && !shift_layer_ok(q) {
             shift_vis = false;
         }
         bounds = union_bounds(bounds, reach(q));
@@ -210,6 +210,12 @@ pub(super) fn note_painted(rt: &mut RuntimeCore, i: usize, info: ShiftNode) {
     sr.bounds = bounds;
     sr.cull = cull;
     sr.flags = flags;
+}
+
+/// Whether the layer that marker `q` opens looks the same wherever it moves: upright, with no hole
+/// and no blur, which would spread what it holds, and neither cached nor shaded.
+fn shift_layer_ok(q: &Instance) -> bool {
+    q.params[2] == 0.0 && q.params[3] == 0.0 && q.border[1] == 0.0 && q.radii == [0.0; 4]
 }
 
 /// Where instance `q` can draw: its rect padded 2 px (a shadow by its blur), and whatever its
@@ -411,6 +417,12 @@ pub(super) fn plan(
         if (sr.flags & SHIFT_VIS) == 0 {
             return None;
         }
+        // Under a rounded clip that a straight one cuts, each element that draws opens a layer the
+        // straight one clips. The rounded one clips what that layer holds, and doesn't move along.
+        let cut = |clip: [f32; 4], round: RoundClip| round.is_some_and(|(mask, _)| intersect(clip, mask) != mask);
+        if cut(was_paint_clip, was_rounded) || cut(vis_clip, rounded) {
+            return None;
+        }
         if (sr.flags & CLIP_NEAR) != 0 && (shift_x != ddx_px || shift_y != ddy_px) {
             return None;
         }
@@ -500,6 +512,10 @@ pub(super) fn plan(
 
 #[inline(always)]
 fn shift_instance(q: &mut Instance, plan: &ShiftPlan) {
+    // The end of a layer is all zeros, wherever the layer is.
+    if q.params[1] == KIND_LAYER_END {
+        return;
+    }
     // Every point it places (segment ends, a wrapped image's placement, an outline glyph's
     // pen); an inner clip moves below, the outer one stays.
     q.translate_geometry(plan.shift_x, plan.shift_y);
@@ -509,11 +525,15 @@ fn shift_instance(q: &mut Instance, plan: &ShiftPlan) {
 }
 
 /// Moves the edges of a clip that come from inside the subtree, and puts those that come from
-/// outside where they are now.
+/// outside where they are now. What a layer holds may have open edges, which stay.
 #[inline(always)]
 fn shift_clip(clip: &mut [f32; 4], was: [f32; 4], now: [f32; 4], plan: &ShiftPlan) {
     for (edge, by) in [plan.shift_x, plan.shift_y, plan.shift_x, plan.shift_y].into_iter().enumerate() {
-        clip[edge] = if clip[edge] == was[edge] { now[edge] } else { clip[edge] + by };
+        if clip[edge] == was[edge] {
+            clip[edge] = now[edge];
+        } else if clip[edge] != NO_CLIP[edge] {
+            clip[edge] += by;
+        }
     }
 }
 
@@ -994,3 +1014,6 @@ mod unsnapped_tests;
 #[cfg(test)]
 #[path = "shift_hidden_hover_tests.rs"]
 mod hidden_hover_tests;
+#[cfg(test)]
+#[path = "shift_layer_tests.rs"]
+mod layer_tests;
