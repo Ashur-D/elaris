@@ -75,21 +75,7 @@ pub(super) struct NodeLayers<'a> {
     pub(super) active_cache: &'a mut Option<ActiveCache>,
 }
 
-#[inline(always)]
-fn strip_round_mask(clip: &mut [f32; 4], round: &mut Option<([f32; 4], [f32; 4])>) {
-    if let Some((mask, radii)) = *round {
-        let e = radii.map(crate::render::corner_extent);
-        let (left, right, top, bottom) = (e[0].max(e[3]), e[1].max(e[2]), e[0].max(e[1]), e[2].max(e[3]));
-        let cut = intersect(*clip, mask);
-        if cut[2] <= cut[0] || cut[3] <= cut[1]
-            || (cut[0] >= mask[0] + left && cut[2] <= mask[2] - right)
-            || (cut[1] >= mask[1] + top && cut[3] <= mask[3] - bottom)
-        {
-            *clip = cut;
-            *round = None;
-        }
-    }
-}
+use crate::runtime::paint::content::clip::{rounded_contains, trim_round_mask};
 
 impl paint_state::PaintState {
     // Phases of `build`'s single paint loop; keep them inlined into it.
@@ -370,11 +356,11 @@ impl RuntimeCore {
         if let Some((rect, _)) = own_round { hit_clip = intersect(hit_clip, rect); }
         let (mut hit_fade, mut hit_origin) = (pcold.fade, pcold.fade_origin);
         inherit_fade(&mut hit_fade, &mut hit_origin, *fade_origin, *fade);
-        // A rectangle wholly in either central strip misses all four corner squares.
-        // Its hard edges already exclude everything the rounded mask would remove.
-        strip_round_mask(clip, rounded);
-        if !open_cache {
-            strip_round_mask(clip, &mut own_round);
+        // Strip or trim rounded masks whose corners are cleared by the rectangular clip.
+        trim_round_mask(clip, rounded, true);
+        if !open_cache && trim_round_mask(clip, &mut own_round, false) {
+            // `own_round` simplified to a plain rectangle; re-check the ancestor mask against it.
+            trim_round_mask(clip, rounded, true);
         }
         // A backdrop blur samples what is drawn before it, so it goes ahead of any layer this
         // element opens (a fade still blurs the window) and of its shadows, which skip it.
@@ -394,6 +380,19 @@ impl RuntimeCore {
             .then(|| paint_slots::push_backdrop_blur(&mut self.instances, n.vis.backdrop_blur, ([r[0], r[1], w, h], radii, n.vis_flags.continuous_corners()),
                 (*clip, *fade, *fade_origin), *rounded, sc * s, (paint_own * pinh.paint_opacity * n.vis.paint_alpha).clamp(0.0, 1.0)));
         let paint_visible_alpha = (paint_own * pinh.paint_opacity) > 0.001;
+        // Drop a redundant ancestor rounded mask when a nested rounded clip is geometrically
+        // contained inside it (or disjoint from it) before checking rectangular cuts or opening
+        // an isolating layer.
+        if !open_cache && let (Some(outer), Some(inner)) = (*rounded, own_round) {
+            let cut = intersect(outer.0, inner.0);
+            if cut[2] <= cut[0] || cut[3] <= cut[1] {
+                *clip = intersect(*clip, cut);
+                *rounded = None;
+                own_round = None;
+            } else if rounded_contains(outer, inner) {
+                *rounded = None;
+            }
+        }
         // The packed ABI carries one clip rectangle. Preserve a rectangular cut through
         // a rounded corner on a separate outer scope, never recenter the rounded mask.
         if !skip_paint && paint_visible_alpha && let Some((mask, _)) = rounded.or(own_round)
@@ -434,17 +433,24 @@ impl RuntimeCore {
                 *clip = NO_CLIP; *fade = [0.0; 4]; *fade_origin = NO_CLIP; *rounded = None;
             }
         }
-        // Live/truncated text adds a glyph-only rectangle below when it overflows. Consume the
-        // inherited rounded mask first so the text clip cannot move its corner centres, unless
-        // its conservative ink bounds sit clear of the corners and the glyphs can skip the mask.
+        // Live, truncated, or single-line text adds a glyph-only rectangle below when it overflows.
+        // Consume the inherited rounded mask first so the text clip cannot move its corner centres,
+        // unless the clip matches the mask or conservative ink bounds sit clear of every corner.
         let (glyphs_clear, rounded_isolate) = if let Some((mask, radii)) = *rounded {
-            let text_clip = self.text_clip(i, (r, r_exact), sc, *clip);
-            let trunc_clip = text_clip.is_none().then(|| self.truncate_clip(i, (r, r_exact), sc, *clip)).flatten();
-            let clear = text_clip.is_some_and(|(tc, ..)| inside_rounded(self.text_ink_bounds(i, (r, r_exact), sc, tc), mask, radii));
-            let isolate = (text_clip.is_some() && !clear)
-                || n.input.as_ref().is_some_and(|i| i.single_line)
-                || trunc_clip.is_some()
-                || (n.collapsing && n.vis.clip.is_none() && n.scroll.is_none());
+            let single_line = n.input.as_ref().is_some_and(|inp| inp.single_line);
+            let text_clip = (!single_line).then(|| self.text_clip(i, (r, r_exact), sc, *clip)).flatten();
+            let trunc_clip = (!single_line && text_clip.is_none())
+                .then(|| self.truncate_clip(i, (r, r_exact), sc, *clip))
+                .flatten();
+            let clear = if single_line {
+                !is_flight && self.single_line_clear_of_rounded(i, (r, r_exact), sc, *clip, (mask, radii))
+            } else if let Some(tc) = text_clip.map(|(tc, ..)| tc).or(trunc_clip) {
+                tc == *clip || inside_rounded(self.text_ink_bounds(i, (r, r_exact), sc, tc), mask, radii)
+            } else {
+                false
+            };
+            let needs_text_clip = single_line || text_clip.is_some() || trunc_clip.is_some();
+            let isolate = (needs_text_clip && !clear) || (n.collapsing && n.vis.clip.is_none() && n.scroll.is_none());
             (clear, isolate)
         } else {
             (false, false)
@@ -596,3 +602,7 @@ impl RuntimeCore {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "layers_tests.rs"]
+mod tests;

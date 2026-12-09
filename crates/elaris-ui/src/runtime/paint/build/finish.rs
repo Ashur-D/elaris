@@ -270,7 +270,7 @@ impl RuntimeCore {
             let n = &self.tree.nodes[i];
             if let Some((_, radii)) = rounded {
                 for (idx, instance) in self.instances[primitive_start..].iter_mut().enumerate() {
-                    if glyphs_clear && text_start.is_some_and(|ts| primitive_start + idx >= ts) { continue; }
+                    if glyphs_clear && text_start.is_some_and(|ts| primitive_start + idx >= ts) && instance.clip != clip { continue; }
                     instance.round_clip_corners(radii);
                 }
                 let packed = crate::render::pack_clip_radii(clip, radii);
