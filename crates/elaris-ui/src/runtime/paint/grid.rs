@@ -70,7 +70,7 @@ impl state::PaintState {
                 *glyph_count += d.glyphs;
                 continue;
             }
-            let (start, glyphs) = (instances.len(), *glyph_count);
+            let (start, glyphs, missed_before) = (instances.len(), *glyph_count, text.atlas.missed());
             let mut pages = Some(Vec::new());
             let laid = Self::laid_row(text, s, row, cols * cw, flow);
             if !laid.cached {
@@ -132,6 +132,9 @@ impl state::PaintState {
                 let at = [round(x0) + shift[0], round(y0) + shift[1]];
                 let rect_snap = paint::shape::RectSnap::Window { origin_pt: None, s, rigid: [0.0; 2] };
                 push_shape(instances, shape, at, [s, s], s, rect_snap, None, o, srgb, clip, fade);
+            }
+            if text.atlas.missed() != missed_before {
+                pages = None;
             }
             *row.drawn.borrow_mut() = pages.map(|pages| DrawnRow {
                 key: key(text.emit_key()),

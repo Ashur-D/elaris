@@ -109,6 +109,8 @@ pub(in crate::runtime) struct ActiveCache {
     /// hover group and the window-wide state in `build`'s paint hash.
     pub(in crate::runtime) paint_hash: u64,
     pub(in crate::runtime) pass: RasterPass,
+    /// `Atlas::missed` as the layer opened: a glyph missing from it isn't kept.
+    pub(in crate::runtime) atlas_missed: u64,
 }
 
 impl NodeCache {
@@ -454,7 +456,7 @@ impl state::PaintState {
         let b3 = (bounds[3] + layer_grow).ceil();
         let bw = (b2 - b0).max(0.0);
         let bh = (b3 - b1).max(0.0);
-        if bw > crate::render::MAX_CACHE_DIM as f32 || bh > crate::render::MAX_CACHE_DIM as f32 {
+        if bw > crate::render::MAX_CACHE_DIM as f32 || bh > crate::render::MAX_CACHE_DIM as f32 || text.atlas.missed() != ac.atlas_missed {
             self.evict_cache(text, ac.node_id);
             let before = instances.len();
             let opacity = instances[start].fill[3];

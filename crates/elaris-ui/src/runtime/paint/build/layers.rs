@@ -560,6 +560,7 @@ impl RuntimeCore {
                     fallback_start: self.paint.material_fallbacks.len(),
                     paint_hash,
                     pass,
+                    atlas_missed: self.text.atlas.missed(),
                 });
             }
         }

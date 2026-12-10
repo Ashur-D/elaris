@@ -96,6 +96,11 @@ pub(in crate::runtime) struct PaintKeep {
     /// Frames stepped, and the one the last paint ran in: a second paint in a frame paints all.
     pub(in crate::runtime) frame: u64,
     painted: u64,
+    /// The glyph atlas and fonts as `keep_begin` found them: a page recycled since then holds
+    /// other glyphs than the last paint's quads name.
+    atlas_stamp: (u64, u64, u64),
+    /// `Atlas::missed` as the open node's record began: one with a glyph missing isn't kept.
+    node_missed: u64,
     /// This paint's nodes: last paint's index of each, one past each subtree, whether each
     /// subtree is as it was.
     old: Vec<u32>,
@@ -315,8 +320,10 @@ impl RuntimeCore {
         if logging() && !shareable {
             eprintln!("rune: paint keep off: raise {}, text flights {}, flying {}, rank {}", self.tree.has_raise, self.motion.flights().len(), self.motion.flying.len(), self.paint.paint_rank.is_some());
         }
+        let atlas_stamp = self.keep_atlas_stamp();
         let k = &mut self.paint.keep;
         k.recording = !lifted;
+        k.atlas_stamp = atlas_stamp;
         k.on = key.is_some() && key == k.key && !second && !std::mem::take(&mut k.off_once) && !k.prev.is_empty();
         k.key = key;
         k.vp = vp;
@@ -413,10 +420,16 @@ impl RuntimeCore {
         }
     }
 
+    #[inline]
+    fn keep_atlas_stamp(&self) -> (u64, u64, u64) {
+        (self.text.atlas.clock(), self.text.atlas.resets(), self.text.text_epoch())
+    }
+
     /// Opens node `i`'s record, before it paints anything.
     pub(in crate::runtime) fn keep_open(&mut self, i: usize, glyphs: usize) {
         self.paint.slide_node_opens(i, self.instances.len(), self.env.scale);
         if !self.paint.keep.recording { return; }
+        self.paint.keep.node_missed = self.text.atlas.missed();
         let (own, keep) = scan::own_and_keep(self, i);
         let rec = PaintRec {
             id: self.tree.nodes[i].id,
@@ -452,6 +465,8 @@ impl RuntimeCore {
         let sr = &mut self.paint.keep.shift[i];
         sr.inh_base = inh_base;
         sr.origin = [pinh.dx, pinh.dy, pinh.rigid[0], pinh.rigid[1]];
+        // What painted earlier in this frame recycled a page: the rest paints afresh.
+        if self.paint.keep.on && self.paint.keep.atlas_stamp != self.keep_atlas_stamp() { self.paint.keep.on = false; }
         let k = &self.paint.keep;
         if !k.on || !k.clean[i] { return None; }
         let o = k.old[i] as usize;
@@ -596,9 +611,10 @@ impl RuntimeCore {
         if let Some(info) = shift_node {
             shift::note_painted(self, i, info);
         }
+        let missed = self.text.atlas.missed();
         let k = &mut self.paint.keep;
         let start = k.recs[i].inst[0] as usize;
-        let mut ok = painted_ok;
+        let mut ok = painted_ok && missed == k.node_missed;
         for q in &self.instances[start..] {
             let kind = q.params[1];
             if kind == KIND_IMAGE || kind == KIND_EFFECT || kind == crate::render::KIND_BACKDROP_BLUR || (kind == KIND_GLYPH && q.radii[3] > 0.0) {
@@ -708,6 +724,8 @@ impl RuntimeCore {
 
     /// Debug builds: subtree `r` painted what its copy from the last paint would have.
     fn keep_check(&mut self, r: usize) {
+        // A page recycled inside `r`: a copy would have stopped there.
+        if self.keep_atlas_stamp() != self.paint.keep.atlas_stamp { return; }
         let o = self.paint.keep.verify[r] as usize;
         if let Some(plan) = self.paint.keep.verify_shift[r] {
             shift::check_shifted(self, r, o, plan);
@@ -812,3 +830,6 @@ mod tests;
 #[cfg(test)]
 #[path = "keep_modal_tests.rs"]
 mod modal_tests;
+#[cfg(test)]
+#[path = "keep_atlas_tests.rs"]
+mod atlas_tests;

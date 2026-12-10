@@ -54,6 +54,8 @@ pub(crate) struct PaintState {
     pub(in crate::runtime) caret_blink_captured: bool,
     /// Last `step_motion` wrote a changed rect to a bound `El::drawn_rect_into` live value.
     pub(in crate::runtime) drawn_rect_wrote: bool,
+    /// The last frame dropped a glyph no atlas page had room for (`draw_missed_glyphs_soon`).
+    pub(in crate::runtime) missed_glyphs: bool,
     /// Earliest runtime timestamp when a flat-hold animated icon resumes moving (`wake_for_motion`).
     pub(super) icon_anim_wake: Option<f64>,
     /// Per-instance playback clock keyed by `(NodeId, scope_id, icon_ptr)` for finite and
@@ -196,6 +198,7 @@ impl PaintState {
             caret_blink_seen: false,
             caret_blink_captured: false,
             drawn_rect_wrote: false,
+            missed_glyphs: false,
             icon_anim_wake: None,
             icon_anim_clocks: HashMap::default(),
             scale_frame: None,

@@ -288,6 +288,7 @@ impl RuntimeCore {
                     && !has_grad
                     && !lands;
                 let emit_key = self.text.emit_key();
+                let missed_before = self.text.atlas.missed();
                 if let Some(l) = shared.filter(|_| still && !direct && !secret)
                     && let Some(layout_id) = self.text.layout_id(l)
                 {
@@ -321,7 +322,7 @@ impl RuntimeCore {
                                 && !layout.is_rtl()
                                 && crate::runtime::commit::text_layout::line_alignment(spec) == parley::Alignment::Start;
                             let lead = band_pen_lead(layout, band_key);
-                            quads = Some(((n.id, piece.index), layout_id, (key, margin, lead, ltr_unindented, em, emit_key), instances.len()));
+                            quads = Some(((n.id, piece.index), layout_id, (key, margin, lead, ltr_unindented, em, emit_key, missed_before), instances.len()));
                             pages_scratch.clear();
                         }
                     }
@@ -457,10 +458,11 @@ impl RuntimeCore {
                     .map(|g| zoom_glyph(g, origin, r_origin, zoom)));
                 *glyph_count += 1;
             }
-            if let Some(((node, piece_index), layout_id, (key, margin, lead, ltr_unindented, em, emit_key), start)) = quads {
+            if let Some(((node, piece_index), layout_id, (key, margin, lead, ltr_unindented, em, emit_key, missed_before), start)) = quads {
                 if cacheable {
                     let max_em_px = if self.text.atlas.lcd { 128.0 } else { 384.0 };
                     let complete = self.text.atlas.page_count() < 8
+                        && self.text.atlas.missed() == missed_before
                         && em * s * raster <= max_em_px
                         && self.text.emit_key() == emit_key;
                     let meta = quads::QuadMeta { key, origin, cull, bounds, margin, lead, ltr_unindented };
