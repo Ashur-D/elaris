@@ -122,9 +122,8 @@ pub(crate) fn view(state: &AppState, cx: &mut Cx<AppState>) -> El {
     #[cfg(elaris_ui = "linux")]
     let titlebar_inset = 0.0;
     let mut window = window_surface(state, &theme, horizontal, cx.env().scale);
-    #[cfg(elaris_ui = "linux")]
-    if !horizontal && state.titlebar.reveals_on_hover() {
-        window = sidebar::header::observe_top_edge(window);
+    if !horizontal {
+        window = sidebar::observe_edges(window, state, window_size);
     }
     if fullscreen {
         window = window.child(viewport::view(state, &theme, &mut overlays, reduced_motion));

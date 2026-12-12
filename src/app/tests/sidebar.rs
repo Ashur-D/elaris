@@ -731,6 +731,7 @@ fn settle_peek(runtime: &mut elaris_ui::Runtime<AppState>, seconds: f64) {
 }
 
 fn peeking_runtime(state: AppState) -> elaris_ui::Runtime<AppState> {
+    let edge = if state.sidebar_on_right() { 958.0 } else { 2.0 };
     let mut runtime = elaris_ui::Runtime::new(
         state,
         crate::ui::view,
@@ -738,10 +739,95 @@ fn peeking_runtime(state: AppState) -> elaris_ui::Runtime<AppState> {
         elaris_ui::Env::new(false, 1.0),
     );
     runtime.frame(0.0);
-    runtime.pointer_move(2.0, 320.0);
+    runtime.pointer_move(edge, 320.0);
     runtime.frame(1.0);
     runtime.frame(1.0);
     runtime
+}
+
+#[test]
+fn floating_sidebar_stays_open_only_across_its_window_edge() {
+    for side in [SidebarSide::Left, SidebarSide::Right] {
+        let mut state = AppState::new(Some("one.example"));
+        state.settings.sidebar_side = side;
+        state.sidebar.collapsed = true;
+        let mut runtime = peeking_runtime(state);
+
+        let edge = if side == SidebarSide::Right {
+            959.0
+        } else {
+            1.0
+        };
+        runtime.pointer_move(edge, 320.0);
+        runtime.frame(0.0);
+        runtime.pointer_leave();
+        settle_peek(&mut runtime, 0.0);
+        settle_peek(&mut runtime, 0.2);
+        assert!(element_rect(&runtime, "sidebar-peek").is_some());
+
+        runtime.pointer_move(480.0, 320.0);
+        settle_peek(&mut runtime, 0.0);
+        settle_peek(&mut runtime, 0.2);
+        assert!(element_rect(&runtime, "sidebar-peek").is_none());
+    }
+}
+
+#[test]
+fn where_the_pointer_opens_the_floating_sidebar_decides_whether_leaving_keeps_it() {
+    for (point, stays) in [([2.0, 320.0], true), ([4.0, 639.0], false)] {
+        let mut state = AppState::new(Some("one.example"));
+        state.sidebar.collapsed = true;
+        let mut runtime = elaris_ui::Runtime::new(
+            state,
+            crate::ui::view,
+            (960.0, 640.0),
+            elaris_ui::Env::new(false, 1.0),
+        );
+        runtime.frame(0.0);
+        runtime.pointer_move(point[0], point[1]);
+        runtime.frame(1.0);
+        runtime.frame(1.0);
+        runtime.pointer_leave();
+        settle_peek(&mut runtime, 0.0);
+        settle_peek(&mut runtime, 0.2);
+        assert_eq!(element_rect(&runtime, "sidebar-peek").is_some(), stays);
+    }
+}
+
+#[test]
+fn floating_sidebar_closes_when_the_pointer_crosses_the_page_and_leaves_before_a_frame() {
+    let mut state = AppState::new(Some("one.example"));
+    state.sidebar.collapsed = true;
+    let mut runtime = peeking_runtime(state);
+    runtime.pointer_move(1.0, 320.0);
+    runtime.frame(0.0);
+
+    runtime.pointer_move(480.0, 320.0);
+    runtime.pointer_leave();
+    settle_peek(&mut runtime, 0.0);
+    settle_peek(&mut runtime, 0.2);
+    assert!(element_rect(&runtime, "sidebar-peek").is_none());
+}
+
+#[test]
+fn floating_sidebar_closes_on_focus_loss_or_leaving_away_from_its_edge() {
+    for lose_focus in [false, true] {
+        let mut state = AppState::new(Some("one.example"));
+        state.sidebar.collapsed = true;
+        let mut runtime = peeking_runtime(state);
+        if !lose_focus {
+            runtime.pointer_move(4.0, 639.0);
+            runtime.frame(0.0);
+        }
+        runtime.pointer_leave();
+        settle_peek(&mut runtime, 0.0);
+        if lose_focus {
+            runtime.update(|state, _| state.browser.set_window_focus(false));
+            settle_peek(&mut runtime, 0.0);
+        }
+        settle_peek(&mut runtime, 0.2);
+        assert!(element_rect(&runtime, "sidebar-peek").is_none());
+    }
 }
 
 #[test]

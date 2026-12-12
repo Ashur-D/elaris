@@ -45,6 +45,8 @@ pub(crate) struct SidebarState {
     pub(in crate::ui) promoting_peek: bool,
     /// The pointer is on the floating sidebar.
     pub(in crate::ui) peek_inside: bool,
+    /// The last pointer position was in the strip that opens the sidebar.
+    peek_at_edge: bool,
     /// When the floating sidebar leaves, on the window clock, once the pointer has left it.
     pub(in crate::ui) peek_hide_at: Option<f64>,
     /// Where the floating sidebar sits in the window.
@@ -76,6 +78,7 @@ impl Default for SidebarState {
             peek_close_revision: 0,
             promoting_peek: false,
             peek_inside: false,
+            peek_at_edge: false,
             peek_hide_at: None,
             peek_rect: [0.0; 4],
             horizontal_strip_width: None,
@@ -352,7 +355,9 @@ pub(crate) fn peek(
                     tx.animated();
                 }
                 state.sidebar.peek_hide_at = None;
-            } else if state.sidebar.peeking {
+            } else if state.sidebar.peeking
+                && !(state.sidebar.peek_at_edge && tx.hovered().is_none())
+            {
                 state.sidebar.peek_hide_at = Some(tx.clock() + theme::SIDEBAR_PEEK_KEEP);
                 tx.wake_after(std::time::Duration::from_secs_f64(theme::SIDEBAR_PEEK_KEEP));
             }
@@ -374,6 +379,44 @@ pub(crate) fn peek(
         false,
         Some(cx),
     )))
+}
+
+/// Watches pointer moves across the whole window, without putting a hit target above page
+/// controls, for the strip that opens the collapsed sidebar and, on Linux, the one that reveals
+/// the header. Moves over the page count too, so a quick exit away from the sidebar's edge never
+/// holds it open.
+pub(crate) fn observe_edges(window: El, state: &AppState, window_size: [f32; 2]) -> El {
+    let side = state.sidebar.collapsed.then(|| state.sidebar_on_right());
+    #[cfg(elaris_ui = "linux")]
+    let top = state.titlebar.reveals_on_hover();
+    #[cfg(not(elaris_ui = "linux"))]
+    let top = false;
+    if side.is_none() && !top {
+        return window;
+    }
+    let window = window.on_pointer_move_local(move |state: &mut AppState, point, tx| {
+        if let Some(right) = side {
+            state.sidebar.peek_at_edge =
+                at_side_edge([point.window_x, point.window_y], right, window_size);
+        }
+        #[cfg(elaris_ui = "linux")]
+        if top {
+            return header::note_top_edge(state, point.y, tx);
+        }
+        tx.live_only();
+    });
+    #[cfg(elaris_ui = "linux")]
+    if top {
+        return header::observe_top_leave(window);
+    }
+    window
+}
+
+/// Whether `point` is in the strip along the sidebar's side of the window, nearer that side than
+/// the top or bottom, so leaving the window from there crosses the sidebar's own edge.
+fn at_side_edge([x, y]: [f32; 2], right: bool, [width, height]: [f32; 2]) -> bool {
+    let distance = if right { width - x } else { x };
+    distance <= theme::SIDEBAR_HOT_ZONE && distance < y.min(height - y)
 }
 
 /// How far the native window controls move in to sit on the floating sidebar's header, which
@@ -420,7 +463,18 @@ fn peek_held(state: &AppState) -> bool {
 
 /// Hides the floating sidebar a moment after the pointer leaves it, once nothing holds it open.
 pub(crate) fn settle_peek(state: &mut AppState, clock: f64, tx: &mut Tx) -> bool {
-    if !state.sidebar.peeking || state.sidebar.peek_inside || peek_held(state) {
+    // A compositor border can take the pointer outside the window at the sidebar edge.
+    if state.sidebar.peek_at_edge
+        && !state.sidebar.peek_inside
+        && (tx.hovered().is_some() || !state.browser.window_focused())
+    {
+        state.sidebar.peek_at_edge = false;
+    }
+    if !state.sidebar.peeking
+        || state.sidebar.peek_inside
+        || state.sidebar.peek_at_edge
+        || peek_held(state)
+    {
         state.sidebar.peek_hide_at = None;
         return false;
     }

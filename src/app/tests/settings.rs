@@ -548,30 +548,34 @@ fn a_settings_preview_folds_shut_and_open_under_its_heading() {
 #[cfg(elaris_ui = "linux")]
 #[test]
 fn linux_toolbar_keeps_the_full_top_edge_hover_range() {
-    let mut state = AppState::new(Some("elaris://settings"));
-    state.titlebar = crate::app::LinuxTitlebar::hover_for_tests();
-    let mut runtime = elaris_ui::Runtime::new(
-        state,
-        crate::ui::view,
-        (1280.0, 800.0),
-        elaris_ui::Env::new(false, 1.0),
-    );
-    runtime.frame(0.0);
-    assert!(!runtime.state.titlebar.is_visible());
+    // A collapsed sidebar watches its own edge from the same window-wide pointer handler.
+    for collapsed in [false, true] {
+        let mut state = AppState::new(Some("elaris://settings"));
+        state.titlebar = crate::app::LinuxTitlebar::hover_for_tests();
+        state.sidebar.collapsed = collapsed;
+        let mut runtime = elaris_ui::Runtime::new(
+            state,
+            crate::ui::view,
+            (1280.0, 800.0),
+            elaris_ui::Env::new(false, 1.0),
+        );
+        runtime.frame(0.0);
+        assert!(!runtime.state.titlebar.is_visible());
 
-    // This was outside the older six-point reveal strip.
-    runtime.pointer_move(800.0, 8.0);
-    runtime.frame(0.0);
-    assert!(runtime.state.titlebar.is_visible());
+        // This was outside the older six-point reveal strip.
+        runtime.pointer_move(800.0, 8.0);
+        runtime.frame(0.0);
+        assert!(runtime.state.titlebar.is_visible());
 
-    runtime.pointer_move(800.0, 300.0);
-    runtime.frame(0.0);
-    assert!(!runtime.state.titlebar.is_visible());
+        runtime.pointer_move(800.0, 300.0);
+        runtime.frame(0.0);
+        assert!(!runtime.state.titlebar.is_visible());
 
-    runtime.pointer_move(800.0, 8.0);
-    runtime.frame(0.0);
-    assert!(runtime.state.titlebar.is_visible());
-    runtime.pointer_leave();
-    runtime.frame(0.0);
-    assert!(!runtime.state.titlebar.is_visible());
+        runtime.pointer_move(800.0, 8.0);
+        runtime.frame(0.0);
+        assert!(runtime.state.titlebar.is_visible());
+        runtime.pointer_leave();
+        runtime.frame(0.0);
+        assert!(!runtime.state.titlebar.is_visible());
+    }
 }

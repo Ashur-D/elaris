@@ -178,21 +178,24 @@ mod tests {
     }
 }
 
-/// Observe the window's top edge without putting a hit target above page controls.
+/// Notes a window pointer move at height `y` for the strip along the top edge that reveals the
+/// header.
 #[cfg(elaris_ui = "linux")]
-pub(crate) fn observe_top_edge(window: El) -> El {
-    window
-        .on_pointer_move_local(|state: &mut AppState, point, tx| {
-            let in_reveal_strip = (0.0..theme::TITLEBAR_HOT_ZONE).contains(&point.y);
-            update_top_hover(state, in_reveal_strip, tx);
-        })
-        .on_hover_change(|state: &mut AppState, inside, tx| {
-            if inside {
-                tx.live_only();
-            } else {
-                update_top_hover(state, false, tx);
-            }
-        })
+pub(super) fn note_top_edge(state: &mut AppState, y: f32, tx: &mut elaris_ui::Tx) {
+    let in_reveal_strip = (0.0..theme::TITLEBAR_HOT_ZONE).contains(&y);
+    update_top_hover(state, in_reveal_strip, tx);
+}
+
+/// Hides the header revealed from the top edge once the pointer leaves the window.
+#[cfg(elaris_ui = "linux")]
+pub(super) fn observe_top_leave(window: El) -> El {
+    window.on_hover_change(|state: &mut AppState, inside, tx| {
+        if inside {
+            tx.live_only();
+        } else {
+            update_top_hover(state, false, tx);
+        }
+    })
 }
 
 #[cfg(elaris_ui = "linux")]
