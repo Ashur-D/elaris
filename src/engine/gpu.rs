@@ -66,9 +66,8 @@ pub(super) fn enabled() -> bool {
     }
 }
 
-/// Set once frames that should have gone through the GPU are painted on the CPU instead: Vulkan
-/// did not start, the Compositor could not share a dmabuf, or Rune could not import one. It stays
-/// set, so the interface can tell the user once and let them close the notice.
+/// Set only when Vulkan fails to start. Ladybird can still paint on the GPU and read pixels
+/// back for a view that needs bitmap frames.
 #[cfg(target_os = "linux")]
 static CPU_FALLBACK: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
@@ -434,13 +433,12 @@ impl GpuSurface {
         false
     }
 
-    #[cfg(all(target_os = "linux", feature = "ladybird-bridge"))]
+    #[cfg(all(target_os = "linux", any(test, feature = "ladybird-bridge")))]
     pub(super) fn set_bitmap(&self, bitmap: bool) {
         if self.linux().bitmap.swap(bitmap, Ordering::AcqRel) == bitmap {
             return;
         }
         if bitmap {
-            CPU_FALLBACK.store(true, Ordering::Release);
             self.set_hosted(false);
         }
         super::wake_all_windows();
@@ -722,6 +720,7 @@ impl GpuSurface {
             dmabuf.modifier,
             dmabuf.format,
         );
+        let mut refused = false;
         if linux.hosted.load(Ordering::Acquire)
             && let Some(page) = Self::page(&linux)
         {
@@ -761,12 +760,22 @@ impl GpuSurface {
                 super::wayland::Presented::Pending => waiting = true,
                 // Rune shows this frame and those after it.
                 super::wayland::Presented::Failed => {
+                    refused = true;
                     linux.refused.store(true, Ordering::Release);
                     self.set_hosted(false);
                 }
             }
         }
         if dmabuf.modifier != 0 {
+            let reason = if refused {
+                "Wayland refused"
+            } else {
+                "the page is not hosted on Wayland for"
+            };
+            eprintln!(
+                "Elaris: switching to bitmap frames because {reason} a dmabuf with modifier {:#x}",
+                dmabuf.modifier
+            );
             return Ok(Shown::NeedsBitmap);
         }
         // Rune imports the frame's rectangle; Wayland imports the allocation and crops it.
@@ -788,7 +797,7 @@ impl GpuSurface {
                         stride: dmabuf.stride,
                         modifier: dmabuf.modifier,
                     };
-                    // A driver that cannot import the buffer leaves the CPU to show the page.
+                    // If Rune cannot import the buffer, request bitmap frames.
                     let Ok(buffer) = DmabufBuffer::new(plane, [width, height], dmabuf.format)
                         .inspect_err(|error| {
                             eprintln!("Elaris: Rune cannot import a GPU frame: {error}")
@@ -870,6 +879,15 @@ mod view_frames_tests {
 #[cfg(all(test, target_os = "linux"))]
 mod completion_tests {
     use super::Completion;
+
+    #[cfg(not(feature = "ladybird-bridge"))]
+    #[test]
+    fn bitmap_frames_do_not_trigger_the_cpu_notice() {
+        let gpu = super::GpuSurface::new();
+        gpu.set_bitmap(true);
+        assert!(gpu.shows_bitmap());
+        assert!(!super::cpu_fallback());
+    }
 
     #[test]
     fn replacing_or_clearing_a_released_display_wakes_the_engine() {
@@ -1101,7 +1119,7 @@ pub(super) enum Shown {
     /// the previous frame.
     #[cfg(target_os = "linux")]
     Waiting,
-    /// Rune cannot import the tiled buffer and the native layer cannot show it.
+    /// Neither Rune nor the native layer can show this buffer.
     #[cfg(target_os = "linux")]
     NeedsBitmap,
 }

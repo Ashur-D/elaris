@@ -161,8 +161,8 @@ fn show_bitmap(
 }
 
 /// Shows the view's newest frame from GPU memory: a copy Rune draws on macOS, and on Linux the
-/// dmabuf itself, in the tab's own Wayland subsurface or drawn by Rune. No pixel reaches the CPU
-/// except for thumbnails after page changes, occasional visible refreshes, and on hide.
+/// dmabuf itself, in the tab's own Wayland subsurface or drawn by Rune. On Linux, Ladybird can
+/// also return a bitmap when it cannot share a dmabuf.
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 fn show_gpu_frame(
     view: &mut View,
@@ -199,6 +199,11 @@ fn show_gpu_frame(
         GpuPoll::Bitmap => {
             let sample = show_bitmap(view, timing, sample, &cpu, skipped)?;
             if let Some(gpu) = &view.surface.gpu {
+                if !view.bitmap_requested && !gpu.shows_bitmap() {
+                    eprintln!(
+                        "Elaris: Ladybird returned a bitmap-only frame, switching to bitmaps"
+                    );
+                }
                 gpu.set_bitmap(true);
                 gpu.complete_bitmap(cpu.serial);
             }
