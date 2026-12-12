@@ -276,6 +276,8 @@ impl Browser {
                         self.send(tab, ViewCommand::LoadPrepared { source, request });
                         if activate {
                             self.activate_tab(tab);
+                        } else if self.active != Some(tab) {
+                            polled.background_tabs.push(tab);
                         }
                         polled.changed = true;
                     } else {

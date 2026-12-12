@@ -14,6 +14,7 @@ use std::time::Duration;
 
 use elaris_ui::{Icon, Tx};
 
+use crate::tab::TabId;
 use crate::ui::icons;
 
 /// How long a toast stays up, in seconds on the window clock.
@@ -26,6 +27,7 @@ pub(crate) struct Toast {
     pub(crate) message: String,
     pub(crate) icon: Option<&'static Icon>,
     pub(crate) detail: Option<String>,
+    pub(crate) switch_to: Option<TabId>,
 }
 
 impl Toast {
@@ -34,6 +36,14 @@ impl Toast {
             message: message.into(),
             icon: None,
             detail: None,
+            switch_to: None,
+        }
+    }
+
+    pub(crate) fn background_tab(tab: TabId) -> Self {
+        Self {
+            switch_to: Some(tab),
+            ..Self::new("New background tab opened!")
         }
     }
 
@@ -76,6 +86,8 @@ pub(crate) struct Toasts {
     pub(crate) shown: Vec<Shown>,
     /// The pointer is over the stack, which keeps its toasts up until it leaves.
     pub(crate) hovered: bool,
+    /// Keyboard focus is on a toast, which spreads the stack and keeps it up, as hovering does.
+    pub(crate) focused: bool,
 }
 
 impl Toasts {
@@ -117,12 +129,25 @@ impl Toasts {
         }
     }
 
-    /// Drops the toasts whose time is up at `clock`, unless the pointer holds the stack. Returns
+    /// Notes whether keyboard focus is on a toast. Leaving lets the toasts whose time is up go.
+    pub(crate) fn focus(&mut self, focused: bool, clock: f64) {
+        self.focused = focused;
+        if !focused {
+            self.settle(clock);
+        }
+    }
+
+    /// The pointer or keyboard focus is on the stack: it spreads out and its toasts stay up.
+    pub(crate) fn held(&self) -> bool {
+        self.hovered || self.focused
+    }
+
+    /// Drops the toasts whose time is up at `clock`, unless the stack is held. Returns
     /// whether any left.
     pub(crate) fn settle(&mut self, clock: f64) -> bool {
         let before = self.shown.len();
-        let hovered = self.hovered;
-        self.shown.retain(|shown| hovered || clock < shown.expires);
+        let held = self.held();
+        self.shown.retain(|shown| held || clock < shown.expires);
         self.shown.len() != before
     }
 }

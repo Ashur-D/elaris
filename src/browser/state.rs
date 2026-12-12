@@ -48,6 +48,8 @@ pub(crate) struct Polled {
     pub(crate) content_blocker_lists: Vec<crate::engine::CustomContentBlockerListsUpdate>,
     /// User rules rejected by Ladybird's parser.
     pub(crate) content_blocker_rules_errors: Vec<String>,
+    /// Links opened in new tabs without switching to them.
+    pub(crate) background_tabs: Vec<TabId>,
     /// Popups pages opened, as (opener, request, activate), for the app to give a window.
     pub(crate) popups: Vec<(TabId, u64, bool)>,
     /// What pages loaded in hidden views reported.

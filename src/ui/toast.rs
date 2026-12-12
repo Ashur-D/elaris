@@ -8,7 +8,8 @@ use elaris_ui::tok::type_;
 use elaris_ui::{El, Spring, Transition, el, icon, row, text};
 
 use crate::app::AppState;
-use crate::toast::{Shown, Toasts};
+use crate::tab::TabId;
+use crate::toast::Shown;
 use crate::ui::theme::{self, Theme};
 
 /// How many toasts the collapsed stack shows; older ones sit hidden behind the deepest of these.
@@ -16,11 +17,12 @@ const COLLAPSED_SHOWN: usize = 3;
 
 /// The stack for the toasts on screen, or `None` when there are none.
 pub(crate) fn view(
-    toasts: &Toasts,
+    state: &AppState,
     theme: &Theme,
     window_width: f32,
     reduced_motion: bool,
 ) -> Option<El> {
+    let toasts = &state.toasts;
     let count = toasts.shown.len();
     if count == 0 {
         return None;
@@ -39,7 +41,7 @@ pub(crate) fn view(
     let mut stack = el()
         .key("toasts")
         .w(width)
-        .h(stack_height(count, toasts.hovered))
+        .h(stack_height(count, toasts.held()))
         .pin(
             Some((window_width - width) / 2.0),
             None,
@@ -50,11 +52,21 @@ pub(crate) fn view(
         .on_hover_change(|state: &mut AppState, hovered, tx| {
             state.toasts.hover(hovered, tx.clock());
             tx.animated();
+        })
+        .on_focus_within_change(|state: &mut AppState, focused, tx| {
+            state.toasts.focus(focused, tx.clock());
+            tx.animated();
         });
     // Oldest first, so the newest draws on top.
     for (index, shown) in toasts.shown.iter().enumerate() {
         let depth = count - 1 - index;
-        stack = stack.child(card(shown, depth, toasts.hovered, theme, reduced_motion));
+        // A toast whose tab has closed since turns into a plain notice.
+        let target = shown
+            .toast
+            .switch_to
+            .filter(|tab| state.browser.tab(*tab).is_some());
+        let held = toasts.held();
+        stack = stack.child(card(shown, target, depth, held, theme, reduced_motion));
     }
     Some(stack)
 }
@@ -110,10 +122,19 @@ fn placement(depth: usize, hovered: bool) -> (f32, f32, f32) {
     )
 }
 
-fn card(shown: &Shown, depth: usize, hovered: bool, theme: &Theme, reduced_motion: bool) -> El {
+fn card(
+    shown: &Shown,
+    target: Option<TabId>,
+    depth: usize,
+    held: bool,
+    theme: &Theme,
+    reduced_motion: bool,
+) -> El {
     let id = shown.id;
     let toast = &shown.toast;
-    let (lift, scale, opacity) = placement(depth, hovered);
+    let (lift, scale, opacity) = placement(depth, held);
+    // Tab skips the toasts a collapsed stack hides; focusing one spreads the stack to show it.
+    let reachable = held || depth < COLLAPSED_SHOWN;
 
     let mut body = row()
         .w_full()
@@ -159,12 +180,26 @@ fn card(shown: &Shown, depth: usize, hovered: bool, theme: &Theme, reduced_motio
             theme::TOAST_SHADOW_BLUR,
             theme.overlay_shadow,
         )
-        .role("status")
+        .role(if target.is_some() { "button" } else { "status" })
         .label(toast.message.clone())
-        .help("Dismiss")
+        .help(if target.is_some() {
+            "Switch to tab"
+        } else {
+            "Dismiss"
+        })
         .press(theme.press)
+        .focusable(target.is_some() && reachable)
+        .keyboard_focus_only()
+        .press_on_return()
+        .focus_ring(theme::FOCUS_WIDTH, 1.0, theme.focus)
         .on_press_tx(move |state: &mut AppState, tx| {
-            state.toasts.dismiss(id);
+            if state.toasts.dismiss(id)
+                && let Some(tab) = target
+                && state.browser.tab(tab).is_some()
+            {
+                state.activate(tab);
+                tx.focus(crate::ui::viewport::page_focus_key(&state.browser), false);
+            }
             tx.animated();
         })
         .transition(presence(reduced_motion))
@@ -197,14 +232,14 @@ mod tests {
     #[test]
     fn shows_a_stack_only_while_toasts_are_up() {
         let theme = theme::palette(false, false, 100, AccentColor::default());
-        let mut toasts = Toasts::default();
-        assert!(view(&toasts, &theme, 800.0, false).is_none());
+        let mut state = AppState::new(None);
+        assert!(view(&state, &theme, 800.0, false).is_none());
 
         let toast = crate::toast::Toast::new("Copied address").detail("https://example.com");
-        toasts.show(&mut Tx::default(), toast);
-        toasts.show(&mut Tx::default(), "No address to copy");
-        assert!(view(&toasts, &theme, 800.0, false).is_some());
-        assert!(view(&toasts, &theme, 800.0, true).is_some());
+        state.toasts.show(&mut Tx::default(), toast);
+        state.toasts.show(&mut Tx::default(), "No address to copy");
+        assert!(view(&state, &theme, 800.0, false).is_some());
+        assert!(view(&state, &theme, 800.0, true).is_some());
     }
 
     #[test]

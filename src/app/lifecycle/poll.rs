@@ -121,6 +121,11 @@ pub(crate) fn poll(state: &mut AppState, clock: f64, tx: &mut Tx) -> bool {
     }
     let mini_changed = super::super::mini::poll(state, tx);
     open_popups(state, &mut polled);
+    for &tab in &polled.background_tabs {
+        state
+            .toasts
+            .show(tx, crate::toast::Toast::background_tab(tab));
+    }
     for (tab, path) in std::mem::take(&mut polled.screenshots) {
         state.browser.add_saved_file(tab, path);
         state.downloads_open = true;
