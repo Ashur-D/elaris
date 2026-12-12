@@ -397,3 +397,30 @@ fn website_navigation_cannot_open_privileged_internal_pages() {
     assert_eq!(browser.tab(website).unwrap().url, "https://example.com");
     assert!(!browser.tab(website).unwrap().is_internal());
 }
+
+#[test]
+fn a_reload_restarts_the_loading_bar() {
+    let (mut browser, fake) = ready();
+    let id = browser.open_tab("example.com").unwrap();
+    for loading in [true, false] {
+        fake.updates
+            .send(Update::Tab(id, TabUpdate::Loading(loading)))
+            .unwrap();
+    }
+    browser.poll();
+    assert!(browser.tab(id).unwrap().load_progress.done());
+
+    for reload in [Browser::reload, Browser::reload_bypassing_cache] {
+        reload(&mut browser, id);
+        fake.updates
+            .send(Update::Tab(id, TabUpdate::Loading(true)))
+            .unwrap();
+        browser.poll();
+        let progress = browser.tab(id).unwrap().load_progress;
+        assert!(progress.value > 0.0 && !progress.done(), "{progress:?}");
+        fake.updates
+            .send(Update::Tab(id, TabUpdate::Loading(false)))
+            .unwrap();
+        browser.poll();
+    }
+}

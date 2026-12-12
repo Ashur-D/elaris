@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use super::Browser;
 use super::Error;
-use crate::engine::{Command, Surface, ViewCommand};
+use crate::engine::{Command, Surface, TabUpdate, ViewCommand};
 use crate::tab::{Tab, TabId};
 use elaris_core::address::url_for_address;
 use elaris_core::internal::InternalRoute;
@@ -306,11 +306,12 @@ impl Browser {
         if self.tab(id).is_some_and(|tab| !tab.is_internal()) {
             self.invalidate_find(id);
             self.send(id, command);
-            // Show the stop mark at once rather than waiting for the engine to report the load.
+            // Show the stop mark and loading bar at once rather than waiting for the engine to
+            // report the load.
             if self.engine.is_some()
                 && let Some(tab) = self.tab_mut(id)
             {
-                tab.loading = true;
+                tab.update(TabUpdate::Loading(true));
             }
         }
     }
