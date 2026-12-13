@@ -3,7 +3,6 @@
 //! Files dragged in from another app over a web page.
 
 use super::page_undo::window;
-use super::*;
 use crate::engine::{Command, FakeEngine, ViewCommand};
 use elaris::ladybird::FileDragStage;
 use std::path::PathBuf;
