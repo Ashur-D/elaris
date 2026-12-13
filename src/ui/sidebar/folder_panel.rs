@@ -77,8 +77,10 @@ pub(crate) fn shown(state: &AppState) -> Option<FolderId> {
     state.sidebar.folder_panel.shown
 }
 
-fn allowed(state: &AppState) -> bool {
-    hover::allowed(state)
+/// The pointer opens a panel only beside the docked sidebar. Search Folder also opens one beside
+/// the floating sidebar, which stays out while it shows.
+fn allowed(state: &AppState, engaged: bool) -> bool {
+    (hover::allowed(state) || engaged && super::floating(state) && hover::unobstructed(state))
         && !state.horizontal_tabs()
         && state.renaming_folder.is_none()
         && state.browser.peek.is_none()
@@ -128,7 +130,7 @@ pub(in crate::ui) fn attach(header: El, folder: FolderId) -> El {
             .browser
             .folder(folder)
             .is_some_and(|found| found.collapsed);
-        let open = allowed(state) && collapsed && valid(state, folder, false);
+        let open = allowed(state, false) && collapsed && valid(state, folder, false);
         let panel = &mut state.sidebar.folder_panel;
         if inside {
             if panel.shown == Some(folder) {
@@ -172,7 +174,7 @@ fn wake(state: &AppState, tx: &mut Tx) {
 pub(crate) fn search_folder(state: &mut AppState, folder: FolderId, tx: &mut Tx) {
     // Asking for it by name wins over an open Find bar.
     state.dismiss_find();
-    if !allowed(state) || !valid(state, folder, true) {
+    if !allowed(state, true) || !valid(state, folder, true) {
         return;
     }
     state.sidebar.folder_panel.open(folder, true, None);
@@ -220,7 +222,7 @@ fn pick(state: &mut AppState, tab: TabId, tx: &mut Tx) {
 pub(crate) fn poll(state: &mut AppState, now: f64, tx: &mut Tx) -> bool {
     let panel = &state.sidebar.folder_panel;
     if let Some(folder) = panel.shown
-        && (!allowed(state) || !valid(state, folder, panel.engaged))
+        && (!allowed(state, panel.engaged) || !valid(state, folder, panel.engaged))
     {
         // Find and the tab switcher focus their own surface as they open; giving focus back
         // would take it away.
@@ -228,7 +230,7 @@ pub(crate) fn poll(state: &mut AppState, now: f64, tx: &mut Tx) -> bool {
         return close(state, tx, restore);
     }
     if let Some(folder) = panel.candidate
-        && (!allowed(state) || !valid(state, folder, false))
+        && (!allowed(state, false) || !valid(state, folder, false))
     {
         let panel = &mut state.sidebar.folder_panel;
         panel.candidate = None;
@@ -334,11 +336,15 @@ pub(in crate::ui) fn view(
 ) -> Option<El> {
     let panel = &state.sidebar.folder_panel;
     let folder = state.browser.folder(panel.shown?)?;
-    if !allowed(state) || !valid(state, folder.id, panel.engaged) {
+    if !allowed(state, panel.engaged) || !valid(state, folder.id, panel.engaged) {
         return None;
     }
     let anchor = cx.window_layout(&folder_key(folder.id))?;
-    let sidebar = cx.window_layout("sidebar")?;
+    let sidebar = cx.window_layout(if super::floating(state) {
+        "sidebar-peek"
+    } else {
+        "sidebar"
+    })?;
     let window = cx.layout_size("window")?;
     // A header scrolled out of the tab list has nothing to point at.
     let middle = anchor[1] + anchor[3] / 2.0;
@@ -857,6 +863,37 @@ mod tests {
         window.runtime.frame(0.016);
         assert!(!open(&window.runtime));
         assert_eq!(shown(&window.runtime.state), None);
+    }
+
+    #[test]
+    fn search_folder_opens_beside_the_floating_sidebar_and_keeps_it_out() {
+        let mut window = window((1000.0, 640.0));
+        window.runtime.update(|state, _| {
+            state.sidebar.collapsed = true;
+            state.sidebar.peeking = true;
+            state.sidebar.peek_inside = true;
+        });
+        window.runtime.frame(0.016);
+        window.runtime.frame(0.5);
+        search(&mut window);
+        assert!(open(&window.runtime));
+        let ([sidebar_x, _, sidebar_w, _], _) = window.runtime.presented("sidebar-peek").unwrap();
+        let ([x, ..], _) = window.runtime.presented(PANEL).unwrap();
+        assert!(
+            x >= sidebar_x + sidebar_w,
+            "{x} beside {sidebar_x} + {sidebar_w}"
+        );
+        // The pointer leaves the sidebar, which would otherwise slide out by now.
+        window
+            .runtime
+            .update(|state, _| state.sidebar.peek_inside = false);
+        for _ in 0..120 {
+            window.runtime.frame(0.016);
+        }
+        assert!(window.runtime.state.sidebar.peeking);
+        assert!(open(&window.runtime));
+        press(&mut window.runtime, Key::Escape);
+        assert!(!open(&window.runtime));
     }
 
     #[test]

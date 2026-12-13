@@ -453,6 +453,7 @@ pub(in crate::ui) fn covers(state: &AppState, point: [f32; 2]) -> bool {
 /// Something the floating sidebar opened, or a tab dragged from it, keeps it over the page.
 fn peek_held(state: &AppState) -> bool {
     state.tab_drag.is_dragging()
+        || folder_panel::shown(state).is_some()
         || state.context_menu().is_some()
         || state.sidebar.overflow_menu_open
         || state.downloads_open
