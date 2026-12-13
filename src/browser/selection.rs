@@ -59,6 +59,7 @@ impl Browser {
         if self.selection.select(id) {
             self.mark_session_changed();
         }
+        self.peek_out(id);
     }
 
     pub(crate) fn recent_tabs(&self) -> Vec<TabId> {
@@ -97,6 +98,7 @@ impl Browser {
             self.reset_input();
             self.set_active(id);
         }
+        self.peek_out(id);
         if let Some(tab) = self.tab_mut(id) {
             tab.engine.deferred_load = false;
         }

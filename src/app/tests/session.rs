@@ -1751,6 +1751,23 @@ fn folder_state() -> (AppState, Vec<crate::tab::TabId>) {
     (state, tabs)
 }
 
+#[test]
+fn a_restored_tab_on_screen_peeks_out_of_its_closed_folder() {
+    let (mut state, tabs) = folder_state();
+    state.browser.activate_tab(tabs[0]);
+    let mut restored = AppState::new(None);
+    restored.restore_session(&state.session_snapshot());
+    let active = restored.browser.active_tab().unwrap().id();
+    let hidden: Vec<bool> = restored
+        .folder_outline(TabSection::Pinned)
+        .into_iter()
+        .filter(|line| matches!(line.kind, crate::browser::folders::LineKind::Tab(_)))
+        .map(|line| line.hidden)
+        .collect();
+    assert_eq!(restored.browser.tabs()[0].id(), active);
+    assert_eq!(hidden, [false, true]);
+}
+
 fn folder_names(state: &AppState) -> Vec<(String, bool, Vec<usize>)> {
     state
         .browser

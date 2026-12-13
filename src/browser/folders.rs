@@ -35,8 +35,11 @@ pub(crate) enum Node {
 pub(crate) struct Folder {
     pub(crate) id: FolderId,
     pub(crate) name: String,
-    /// Collapsed folders show only their header, and the tab or split on screen.
+    /// Collapsed folders show only their header and their peeking tabs.
     pub(crate) collapsed: bool,
+    /// The tabs inside that stay in view while the folder is collapsed: those that came on
+    /// screen after it closed. Closing or opening the folder clears it.
+    pub(crate) peeking: Vec<TabId>,
     /// Pinned or regular; a folder never changes section.
     pub(crate) section: TabSection,
     pub(crate) children: Vec<Node>,
@@ -52,7 +55,7 @@ pub(crate) struct Line {
     /// The folder holding the row, or `None` at the root.
     pub(crate) parent: Option<FolderId>,
     pub(crate) depth: usize,
-    /// Inside a collapsed folder, and neither a shown tab nor a header on the way to one.
+    /// Inside a collapsed folder, and neither a peeking tab nor a header on the way to one.
     pub(crate) hidden: bool,
 }
 
@@ -217,25 +220,27 @@ impl Browser {
         folders
     }
 
-    /// `section`'s tree as sidebar rows, in flat tab order. Collapsed folders hide what they hold,
-    /// except the `shown` tabs and the headers above them, so the tab on screen stays reachable.
-    pub(crate) fn outline(&self, section: TabSection, shown: &[TabId]) -> Vec<Line> {
+    /// `section`'s tree as sidebar rows, in flat tab order. A collapsed folder hides what it
+    /// holds except its peeking tabs, with the headers on the way to them. A tab inside nested
+    /// collapsed folders shows only when each of them lets it peek.
+    pub(crate) fn outline(&self, section: TabSection) -> Vec<Line> {
         fn walk(
             browser: &Browser,
             nodes: &[Node],
             parent: Option<FolderId>,
             depth: usize,
-            tucked: bool,
-            shown: &[TabId],
+            peeking: Option<&[TabId]>,
             lines: &mut Vec<Line>,
         ) {
             for node in nodes {
+                let hidden = peeking
+                    .is_some_and(|tabs| !tabs.iter().any(|tab| browser.node_holds(*node, *tab)));
                 match *node {
                     Node::Tab(id) => lines.push(Line {
                         kind: LineKind::Tab(id),
                         parent,
                         depth,
-                        hidden: tucked && !shown.contains(&id),
+                        hidden,
                     }),
                     Node::Folder(id) => {
                         let Some(folder) = browser.folder(id) else {
@@ -245,27 +250,45 @@ impl Browser {
                             kind: LineKind::Header(id),
                             parent,
                             depth,
-                            hidden: tucked
-                                && !shown.iter().any(|tab| browser.node_holds(*node, *tab)),
+                            hidden,
                         });
-                        let children = &folder.children;
-                        let tucked = tucked || folder.collapsed;
-                        walk(browser, children, Some(id), depth + 1, tucked, shown, lines);
+                        let narrowed: Vec<TabId>;
+                        let inner = if folder.collapsed {
+                            narrowed = folder
+                                .peeking
+                                .iter()
+                                .copied()
+                                .filter(|tab| peeking.is_none_or(|tabs| tabs.contains(tab)))
+                                .collect();
+                            Some(narrowed.as_slice())
+                        } else {
+                            peeking
+                        };
+                        walk(browser, &folder.children, Some(id), depth + 1, inner, lines);
                     }
                 }
             }
         }
         let mut lines = Vec::new();
-        walk(
-            self,
-            self.section_root(section),
-            None,
-            0,
-            false,
-            shown,
-            &mut lines,
-        );
+        walk(self, self.section_root(section), None, 0, None, &mut lines);
         lines
+    }
+
+    /// Lets `tab`, and the tabs split with it, peek out of every collapsed folder around them,
+    /// as a tab that comes on screen inside a closed folder does.
+    pub(crate) fn peek_out(&mut self, tab: TabId) {
+        for tab in self.split_members(tab) {
+            let mut at = self.tab(tab).and_then(Tab::folder);
+            while let Some(id) = at {
+                at = self.parent_of(Node::Folder(id));
+                if let Some(folder) = self.folder_mut(id)
+                    && folder.collapsed
+                    && !folder.peeking.contains(&tab)
+                {
+                    folder.peeking.push(tab);
+                }
+            }
+        }
     }
 
     /// Whether `folder` may move into `parent` (the root when `None`): never into itself or a
@@ -364,8 +387,21 @@ impl Browser {
         }
     }
 
+    /// Rebuilds the tree after a move. A tab on screen that moved into a collapsed folder peeks
+    /// out of it, so the move never hides the page in view.
     fn folders_changed(&mut self) {
+        let on_screen: Vec<(TabId, Option<FolderId>)> = self
+            .visible_tabs()
+            .into_iter()
+            .flatten()
+            .map(|tab| (tab, self.tab(tab).and_then(Tab::folder)))
+            .collect();
         self.relayout();
+        for (tab, was) in on_screen {
+            if self.tab(tab).and_then(Tab::folder) != was {
+                self.peek_out(tab);
+            }
+        }
         self.bump_tabs_revision();
         self.mark_session_changed();
     }
@@ -526,6 +562,7 @@ impl Browser {
             id,
             name: folder_name(name),
             collapsed: false,
+            peeking: Vec::new(),
             section,
             children: tabs.iter().map(|tab| Node::Tab(*tab)).collect(),
         });
@@ -557,6 +594,7 @@ impl Browser {
             id,
             name: folder_name(name),
             collapsed: false,
+            peeking: Vec::new(),
             section,
             children: Vec::new(),
         });
@@ -583,11 +621,29 @@ impl Browser {
         }
     }
 
+    /// Opens or closes `id`. A change, or closing a folder already closed, stops every tab
+    /// inside it from peeking, so closing a folder hides even the tab on screen.
     pub(crate) fn set_folder_collapsed(&mut self, id: FolderId, collapsed: bool) {
-        if let Some(folder) = self.folder_mut(id)
-            && folder.collapsed != collapsed
-        {
-            folder.collapsed = collapsed;
+        let Some(folder) = self.folder_mut(id) else {
+            return;
+        };
+        let changed = folder.collapsed != collapsed;
+        if !changed && !collapsed {
+            return;
+        }
+        folder.collapsed = collapsed;
+        let within: Vec<FolderId> = self
+            .folders
+            .iter()
+            .map(|folder| folder.id)
+            .filter(|folder| self.folder_within(*folder, id))
+            .collect();
+        for folder in &mut self.folders {
+            if within.contains(&folder.id) {
+                folder.peeking.clear();
+            }
+        }
+        if changed {
             self.bump_tabs_revision();
             self.mark_session_changed();
         }
@@ -961,6 +1017,7 @@ impl Browser {
                         id,
                         name: folder_name(&saved[*index].name),
                         collapsed: saved[*index].collapsed,
+                        peeking: Vec::new(),
                         section,
                         children: Vec::new(),
                     });
@@ -994,6 +1051,7 @@ impl Browser {
                 id,
                 name: folder_name(&saved[index].name),
                 collapsed: saved[index].collapsed,
+                peeking: Vec::new(),
                 section,
                 children: Vec::new(),
             });

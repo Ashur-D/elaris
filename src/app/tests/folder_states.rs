@@ -1,0 +1,281 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! What a folder shows in each state, through the rendered sidebar: pinned or regular, top
+//! level or nested, with the tab on screen outside it, directly in it or in its subfolder,
+//! opened and closed by pointer and by keyboard.
+
+use super::*;
+use crate::tab::{FolderId, TabSection};
+use elaris_ui::{Env, Key, KeyEvent, Mods, Runtime};
+
+#[derive(Clone, Copy, Debug)]
+enum Active {
+    Outside,
+    Inside,
+    InSubfolder,
+}
+
+#[derive(Clone, Copy, Debug)]
+enum Input {
+    Pointer,
+    Keyboard,
+}
+
+/// The folder under test, holding `direct`, `other` and a subfolder `sub` holding `deep`, with
+/// `outside` at the section's root.
+struct Scene {
+    folder: FolderId,
+    sub: FolderId,
+    direct: TabId,
+    other: TabId,
+    deep: TabId,
+    outside: TabId,
+}
+
+fn scene(section: TabSection, nested: bool, active: Active) -> (AppState, Scene) {
+    let mut state = AppState::new(Some("root.example"));
+    let first = state.browser.active_tab().unwrap().id();
+    let [outside, direct, other, deep] = ["out.example", "a.example", "b.example", "c.example"]
+        .map(|url| state.browser.open_tab(url).unwrap());
+    if section == TabSection::Pinned {
+        for (index, tab) in [outside, direct, other, deep].into_iter().enumerate() {
+            state.browser.move_tab_to(tab, section, index).unwrap();
+        }
+    }
+    let folder = state
+        .browser
+        .create_folder(&[direct, other], "Work")
+        .unwrap();
+    let sub = state
+        .browser
+        .create_empty_folder(section, Some(folder), "Sub")
+        .unwrap();
+    state.browser.move_into_folder(&[deep], sub);
+    if nested {
+        let outer = state
+            .browser
+            .create_empty_folder(section, None, "Outer")
+            .unwrap();
+        assert!(state.browser.move_folder(folder, Some(outer), 0));
+    }
+    state.browser.activate_tab(match active {
+        Active::Outside => outside,
+        Active::Inside => direct,
+        Active::InSubfolder => deep,
+    });
+    assert_ne!(state.browser.active_tab().unwrap().id(), first);
+    let scene = Scene {
+        folder,
+        sub,
+        direct,
+        other,
+        deep,
+        outside,
+    };
+    (state, scene)
+}
+
+fn runtime(state: AppState) -> Runtime<AppState> {
+    let mut runtime = Runtime::new(
+        state,
+        crate::ui::view,
+        (1280.0, 800.0),
+        Env::new(false, 1.0),
+    );
+    runtime.frame(0.0);
+    settle(&mut runtime);
+    runtime
+}
+
+fn settle(runtime: &mut Runtime<AppState>) {
+    for _ in 0..60 {
+        runtime.frame(1.0 / 60.0);
+    }
+}
+
+fn shows(runtime: &Runtime<AppState>, key: &str) -> bool {
+    runtime
+        .elements()
+        .iter()
+        .any(|element| element.key.as_deref() == Some(key) && !element.exiting)
+}
+
+fn focused(runtime: &Runtime<AppState>, key: &str) -> bool {
+    runtime
+        .elements()
+        .iter()
+        .any(|element| element.focused && element.key.as_deref() == Some(key))
+}
+
+fn tab_key(tab: TabId) -> String {
+    format!("tab-{}", tab.raw())
+}
+
+fn header_key(folder: FolderId) -> String {
+    format!("folder-{}", folder.raw())
+}
+
+fn icon_open(runtime: &Runtime<AppState>, folder: FolderId) -> bool {
+    let header = header_key(folder);
+    let open = shows(runtime, &format!("{header}-icon-open"));
+    assert_ne!(open, shows(runtime, &format!("{header}-icon-shut")));
+    open
+}
+
+fn toggle(runtime: &mut Runtime<AppState>, folder: FolderId, input: Input) {
+    let header = header_key(folder);
+    match input {
+        Input::Pointer => {
+            let (x, y) = runtime.find(&header).unwrap();
+            runtime.pointer_down(x, y);
+            runtime.pointer_up(x, y);
+        }
+        Input::Keyboard => {
+            runtime.update(|_, tx| tx.focus(header_key(folder), true));
+            runtime.key(KeyEvent {
+                key: Key::Enter,
+                mods: Mods::default(),
+            });
+        }
+    }
+    settle(runtime);
+}
+
+fn active(runtime: &Runtime<AppState>) -> TabId {
+    runtime.state.browser.active_tab().unwrap().id()
+}
+
+#[test]
+fn every_folder_state_shows_what_it_should_through_open_close_and_peek() {
+    for section in [TabSection::Pinned, TabSection::Regular] {
+        for nested in [false, true] {
+            for placement in [Active::Outside, Active::Inside, Active::InSubfolder] {
+                for input in [Input::Pointer, Input::Keyboard] {
+                    let case = format!("{section:?} nested={nested} {placement:?} {input:?}");
+                    let (state, scene) = scene(section, nested, placement);
+                    let on_screen = state.browser.active_tab().unwrap().id();
+                    let mut runtime = runtime(state);
+                    let rows = [scene.direct, scene.other, scene.deep].map(tab_key);
+                    let header = header_key(scene.folder);
+
+                    assert!(icon_open(&runtime, scene.folder), "{case}: starts open");
+                    for row in &rows {
+                        assert!(shows(&runtime, row), "{case}: {row} shows while open");
+                    }
+
+                    toggle(&mut runtime, scene.folder, input);
+                    assert!(!icon_open(&runtime, scene.folder), "{case}: the icon shuts");
+                    for row in &rows {
+                        assert!(!shows(&runtime, row), "{case}: closing hides {row}");
+                    }
+                    assert!(
+                        !shows(&runtime, &header_key(scene.sub)),
+                        "{case}: sub hides"
+                    );
+                    assert!(shows(&runtime, &header), "{case}: the header stays");
+                    assert!(
+                        shows(&runtime, &tab_key(scene.outside)),
+                        "{case}: outside stays"
+                    );
+                    assert_eq!(active(&runtime), on_screen, "{case}: the page stays");
+                    if matches!(input, Input::Keyboard) {
+                        assert!(
+                            focused(&runtime, &header),
+                            "{case}: focus stays on the header"
+                        );
+                    }
+
+                    // A tab coming on screen inside the closed folder peeks out of it.
+                    runtime.update(move |state, _| state.activate(scene.other));
+                    settle(&mut runtime);
+                    assert!(shows(&runtime, &rows[1]), "{case}: the shown tab peeks");
+                    assert!(!shows(&runtime, &rows[0]), "{case}: the rest stay hidden");
+                    assert!(!icon_open(&runtime, scene.folder), "{case}: still shut");
+                    runtime.update(move |state, _| state.activate(scene.deep));
+                    settle(&mut runtime);
+                    assert!(shows(&runtime, &rows[2]), "{case}: a tab deeper in peeks");
+                    assert!(
+                        shows(&runtime, &header_key(scene.sub)),
+                        "{case}: with its subfolder's header"
+                    );
+                    assert!(shows(&runtime, &rows[1]), "{case}: the first peek stays");
+                    assert!(
+                        runtime
+                            .state
+                            .browser
+                            .folder(scene.folder)
+                            .unwrap()
+                            .collapsed
+                    );
+
+                    toggle(&mut runtime, scene.folder, input);
+                    assert!(icon_open(&runtime, scene.folder), "{case}: the icon opens");
+                    for row in &rows {
+                        assert!(shows(&runtime, row), "{case}: opening shows {row}");
+                    }
+
+                    toggle(&mut runtime, scene.folder, input);
+                    for row in &rows {
+                        assert!(!shows(&runtime, row), "{case}: closing again hides {row}");
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn an_empty_folder_stays_shut_by_pointer_and_keyboard() {
+    for input in [Input::Pointer, Input::Keyboard] {
+        let (mut state, _) = scene(TabSection::Regular, false, Active::Outside);
+        let empty = state
+            .browser
+            .create_empty_folder(TabSection::Regular, None, "Empty")
+            .unwrap();
+        let mut runtime = runtime(state);
+        toggle(&mut runtime, empty, input);
+        assert!(!runtime.state.browser.folder(empty).unwrap().collapsed);
+        assert!(!icon_open(&runtime, empty), "{input:?}");
+    }
+}
+
+#[test]
+fn the_tab_on_screen_stays_in_view_as_it_leaves_or_closes_in_a_closed_folder() {
+    for section in [TabSection::Pinned, TabSection::Regular] {
+        let (state, scene) = scene(section, false, Active::Outside);
+        let mut runtime = runtime(state);
+        toggle(&mut runtime, scene.folder, Input::Pointer);
+        runtime.update(move |state, _| state.activate(scene.other));
+        settle(&mut runtime);
+
+        runtime.update(move |state, _| state.move_tab_out_of_folder(scene.other));
+        settle(&mut runtime);
+        assert!(
+            shows(&runtime, &tab_key(scene.other)),
+            "{section:?}: moved out"
+        );
+        for tab in [scene.direct, scene.deep] {
+            assert!(
+                !shows(&runtime, &tab_key(tab)),
+                "{section:?}: the folder stays shut"
+            );
+        }
+
+        runtime.update(move |state, _| state.move_tab_into_folder(scene.other, scene.folder));
+        settle(&mut runtime);
+        assert!(
+            shows(&runtime, &tab_key(scene.other)),
+            "{section:?}: moved back in"
+        );
+
+        runtime.update(move |state, _| {
+            state.browser.close_tab(scene.other);
+        });
+        settle(&mut runtime);
+        let next = active(&runtime);
+        assert!(
+            shows(&runtime, &tab_key(next)),
+            "{section:?}: the next tab shows"
+        );
+    }
+}
