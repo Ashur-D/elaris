@@ -236,12 +236,7 @@ pub(crate) fn view(
                 .child(items),
         );
 
-    #[cfg(target_os = "macos")]
-    let panel = if native_glass {
-        cx.native_glass(PANEL, radius::LG.round() as u32, panel)
-    } else {
-        panel
-    };
+    let panel = theme::native_glass_panel(cx, native_glass, PANEL, radius::LG, panel);
 
     Some(
         col()

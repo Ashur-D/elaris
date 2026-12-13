@@ -186,6 +186,24 @@ pub(crate) fn glass(settings: &Settings) -> bool {
     cfg!(elaris_ui = "macos") && settings.glass_enabled
 }
 
+/// Hosts `content` in a native glass surface when `enabled`. Only macOS has one; elsewhere the
+/// authored fill and blur stay, so callers need no platform check.
+pub(crate) fn native_glass_panel(
+    cx: &mut elaris_ui::Cx<crate::app::AppState>,
+    enabled: bool,
+    key: &'static str,
+    radius: f32,
+    content: elaris_ui::El,
+) -> elaris_ui::El {
+    #[cfg(target_os = "macos")]
+    if enabled {
+        return cx.native_glass(key, radius.round() as u32, content);
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = (cx, enabled, key, radius);
+    content
+}
+
 /// How much of the window's tint covers the glass behind it.
 pub(crate) fn window_alpha(settings: &Settings) -> f32 {
     if !glass(settings) {

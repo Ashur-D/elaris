@@ -74,16 +74,13 @@ pub(crate) fn view(
         .child(results)
         .children(status);
 
-    #[cfg(target_os = "macos")]
-    let panel = if native_glass {
-        cx.native_glass(
-            "omnibox-panel",
-            (state.chrome_radius() + theme::OMNIBOX_PADDING).round() as u32,
-            panel,
-        )
-    } else {
-        panel
-    };
+    let panel = theme::native_glass_panel(
+        cx,
+        native_glass,
+        "omnibox-panel",
+        state.chrome_radius() + theme::OMNIBOX_PADDING,
+        panel,
+    );
     Some(if native_glass {
         anchored_native_glass_scrim("omnibox-scrim", theme, panel)
     } else {
