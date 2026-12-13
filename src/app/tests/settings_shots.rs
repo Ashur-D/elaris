@@ -60,6 +60,7 @@ fn settings_screenshots() {
                 "gallery",
                 "gallery-hover",
                 "gallery-focus",
+                "gallery-pages",
                 "cheatsheet",
                 "tabs",
                 "confirm",
@@ -111,6 +112,7 @@ fn settings_screenshots() {
                     runtime.frame(0.0);
                     runtime.update(|_, tx| match key {
                         "gallery-focus" => tx.focus(crate::ui::gallery::SECONDARY_BUTTON, true),
+                        "gallery-pages" => tx.scroll_into_view("gallery-internal-pages"),
                         _ => tx.focus(crate::ui::gallery::SEARCH, true),
                     });
                 }
