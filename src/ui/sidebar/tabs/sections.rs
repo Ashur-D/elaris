@@ -198,8 +198,15 @@ fn folder_indent_step(deepest: usize, width: f32) -> f32 {
 /// The key of the growth row that holds one line of a pinned or regular list. A tab or folder
 /// keeps its line while it turns into its drag slot, so the held press keeps its place in the
 /// tree. A slot for something from the other section is the section's own, as its source keeps
-/// the held line.
-fn line_key(section: TabSection, kind: RowKind, dragged_folder: Option<FolderId>) -> String {
+/// the held line. A split shown whole keys its line by its first pane, whichever pane is pressed.
+fn line_key(
+    state: &AppState,
+    section: TabSection,
+    kind: RowKind,
+    dragged_folder: Option<FolderId>,
+) -> String {
+    let line_tab =
+        |id: TabId| crate::ui::split_tabs::members(state, section, id).map_or(id, |panes| panes[0]);
     match (kind, dragged_folder) {
         (RowKind::Item(PreviewItem::DropSlot(_, false)), _) => format!("{section:?}-drop-line"),
         (RowKind::Header(folder), _)
@@ -213,7 +220,7 @@ fn line_key(section: TabSection, kind: RowKind, dragged_folder: Option<FolderId>
                 | PreviewItem::DropSlot(id, true),
             ),
             _,
-        ) => format!("tab-line-{}", id.raw()),
+        ) => format!("tab-line-{}", line_tab(id).raw()),
     }
 }
 
@@ -370,7 +377,7 @@ pub(super) fn section_rows(
         // Each row carries the gap above it, so a row folding shut takes its gap along and the
         // rows below never jump by it. A folder's rows fold as one block, fading as they go.
         let holder = col()
-            .key(line_key(section, line.kind, dragged_folder))
+            .key(line_key(state, section, line.kind, dragged_folder))
             .w_full()
             .pt(if index == 0 { 0.0 } else { theme::TAB_GAP })
             .child(element)
