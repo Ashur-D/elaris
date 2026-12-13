@@ -493,58 +493,6 @@ fn the_font_picker_can_browse_past_eighty_families() {
     assert_eq!(choices.last().map(String::as_str), Some("Family 099"));
 }
 
-#[test]
-fn a_settings_preview_folds_shut_and_open_under_its_heading() {
-    let mut state = AppState::new(Some("elaris://settings"));
-    state.page_category = Some("settings-layout");
-    let mut runtime = elaris_ui::Runtime::new(
-        state,
-        crate::ui::view,
-        (1280.0, 2400.0),
-        elaris_ui::Env::new(false, 1.0),
-    );
-    runtime.frame(0.0);
-    runtime.frame(1.0);
-    let drawn = |runtime: &elaris_ui::Runtime<AppState>, key: &str| {
-        runtime.presented(key).map(|(rect, _)| rect)
-    };
-    let toggle = |runtime: &mut elaris_ui::Runtime<AppState>| {
-        let [x, y, w, h] = drawn(runtime, "settings-preview-toggle-Sidebar").expect("toggle");
-        runtime.pointer_down(x + w / 2.0, y + h / 2.0);
-        runtime.pointer_up(x + w / 2.0, y + h / 2.0);
-    };
-    let [_, top, _, open_height] =
-        drawn(&runtime, "settings-preview-Sidebar").expect("preview starts open");
-
-    toggle(&mut runtime);
-    runtime.frame(1.0);
-    runtime.frame(1.0);
-    assert!(runtime.state.sidebar_preview_shut);
-    assert!(drawn(&runtime, "settings-preview-Sidebar").is_none());
-    assert_eq!(
-        drawn(&runtime, "settings-rows-Sidebar").expect("rows")[1],
-        top
-    );
-
-    // Opening, the preview grows from under the heading and the rows ride its bottom edge.
-    toggle(&mut runtime);
-    let mut grew = false;
-    for _ in 0..20 {
-        runtime.frame(1.0 / 60.0);
-        let preview = drawn(&runtime, "settings-preview-Sidebar").expect("preview");
-        let rows = drawn(&runtime, "settings-rows-Sidebar").expect("rows");
-        assert_eq!(preview[1], top);
-        assert!((rows[1] - (preview[1] + preview[3])).abs() < 0.01);
-        grew |= preview[3] > 0.5 && preview[3] < open_height - 0.5;
-    }
-    assert!(grew, "the preview snapped open instead of growing");
-    assert!(!runtime.state.sidebar_preview_shut);
-    runtime.frame(1.0);
-    runtime.frame(1.0);
-    let preview = drawn(&runtime, "settings-preview-Sidebar").expect("preview");
-    assert!((preview[3] - open_height).abs() < 0.01);
-}
-
 #[cfg(elaris_ui = "linux")]
 #[test]
 fn linux_toolbar_keeps_the_full_top_edge_hover_range() {

@@ -223,8 +223,6 @@ impl AppState {
             settings_reset_confirm: false,
             settings_highlight: None,
             open_dropdown: None,
-            sidebar_preview_shut: false,
-            split_preview_shut: false,
             #[cfg(elaris_ui = "linux")]
             restart_notice: false,
             quit_confirmation: false,
