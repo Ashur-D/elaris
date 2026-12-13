@@ -520,3 +520,22 @@ fn web_content_cannot_reach_internal_pages_through_sections_titles_or_new_tabs()
     assert_eq!(tab.url, "https://example.com");
     assert_eq!(browser.tabs().len(), tabs_before, "no internal tab opened");
 }
+
+#[test]
+fn moving_between_internal_pages_keeps_the_tabs_own_state() {
+    let (mut browser, _) = ready();
+    let tab = browser.open_tab("elaris://settings").unwrap();
+    {
+        let tab = browser.tab_mut(tab).unwrap();
+        tab.muted = true;
+        tab.zoom_override = Some(150);
+    }
+    browser
+        .navigate_internal(
+            tab,
+            InternalRoute::parse("elaris://settings/privacy").unwrap(),
+        )
+        .unwrap();
+    let tab = browser.tab(tab).unwrap();
+    assert!(tab.muted && tab.zoom_override == Some(150));
+}

@@ -140,6 +140,15 @@ impl Tab {
         tab
     }
 
+    /// Shows `route` on a tab that is already showing an internal page, so Back returns to the
+    /// page it replaces. The tab keeps its other state: mute, zoom, section and the like.
+    pub(crate) fn push_route(&mut self, route: InternalRoute) {
+        self.omnibox_open = route.is_new_tab();
+        self.internal_trail.push(route.clone());
+        self.show_route(route);
+        self.sync_trail();
+    }
+
     /// Shows `route` in place of the current page, so Back skips the page it replaced. For
     /// changes within a page, such as typing in its filter.
     pub(crate) fn replace_route(&mut self, route: InternalRoute) {
@@ -165,20 +174,6 @@ impl Tab {
 
     fn sync_trail(&mut self) {
         (self.can_go_back, self.can_go_forward) = self.internal_trail.can_step();
-    }
-
-    /// Carries `earlier`'s trail over to this freshly built internal tab, which it extends.
-    pub(crate) fn continue_trail(&mut self, mut earlier: Trail) {
-        if let Some(route) = self.internal.clone() {
-            earlier.push(route);
-        }
-        self.internal_trail = earlier;
-        self.sync_trail();
-    }
-
-    /// Takes the trail, leaving a web page's history to the engine.
-    pub(crate) fn take_trail(&mut self) -> Trail {
-        std::mem::take(&mut self.internal_trail)
     }
 
     fn base(id: TabId, url: String) -> Self {

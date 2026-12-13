@@ -137,6 +137,7 @@ impl InternalRoute {
 
     /// `page` filtered by `query`; just the page when the query is blank or the page takes none.
     pub fn filtered(page: InternalPage, query: &str) -> Self {
+        let query: String = query.chars().filter(|c| !is_unsafe_char(*c)).collect();
         let query = query.trim();
         if query.is_empty() || !page.searchable() {
             return Self::Page(page);
@@ -229,7 +230,16 @@ fn percent_decode(value: &str) -> Option<String> {
             byte => byte,
         });
     }
-    String::from_utf8(bytes).ok()
+    // A filter reaches the address bar and a text field, so it may not hide or reorder text.
+    String::from_utf8(bytes)
+        .ok()
+        .filter(|text| !text.chars().any(is_unsafe_char))
+}
+
+/// Control characters and the bidirectional overrides, embeddings and isolates.
+fn is_unsafe_char(c: char) -> bool {
+    c.is_control()
+        || matches!(c, '\u{061C}' | '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}')
 }
 
 fn percent_encode(value: &str, out: &mut String) {
@@ -283,6 +293,11 @@ mod tests {
             "elaris://settings?q=privacy",
             "elaris://history/today",
             "elaris://downloads?q=%zz",
+            "elaris://downloads?q=%0A",
+            "elaris://downloads?q=a%00b",
+            "elaris://downloads?q=%C2%85",
+            "elaris://downloads?q=%E2%80%AEevil",
+            "elaris://downloads?q=%E2%81%A6x",
             "elaris://downloads?debug=true",
             "elaris://history?q=anything",
             "elaris://",
@@ -309,6 +324,10 @@ mod tests {
         assert_eq!(
             InternalRoute::parse("elaris://downloads?q=").unwrap(),
             InternalRoute::Page(InternalPage::Downloads)
+        );
+        assert_eq!(
+            InternalRoute::filtered(InternalPage::Downloads, "a\u{202E}b\n"),
+            InternalRoute::filtered(InternalPage::Downloads, "ab")
         );
         let filtered = InternalRoute::filtered(InternalPage::Downloads, "  naïve file ");
         assert_eq!(filtered.query(), Some("naïve file"));

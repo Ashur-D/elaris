@@ -64,17 +64,18 @@ impl Browser {
         route: InternalRoute,
     ) -> Result<(), Error> {
         let tab = self.tab_mut(id).ok_or(Error::NoSuchTab(id))?;
-        let (is_internal, asleep, sleep_requested) =
-            (tab.is_internal(), tab.asleep, tab.engine.sleep_requested);
-        let mut internal = Tab::new_internal(id, route);
-        if is_internal {
-            internal.continue_trail(tab.take_trail());
+        if tab.is_internal() {
+            tab.push_route(route);
+            self.bump_tabs_revision();
+            return Ok(());
         }
+        let (asleep, sleep_requested) = (tab.asleep, tab.engine.sleep_requested);
+        let mut internal = Tab::new_internal(id, route);
         internal.set_section(tab.section());
         internal.set_folder(tab.folder());
         internal.set_pinned_page(tab.pinned_page().cloned());
         *tab = internal;
-        if !is_internal && let Some(engine) = &self.engine {
+        if let Some(engine) = &self.engine {
             if !asleep {
                 engine.send(Command::Close(id));
             }
