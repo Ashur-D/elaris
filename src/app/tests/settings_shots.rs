@@ -84,6 +84,8 @@ fn settings_screenshots() {
                 "folders-split",
                 "page-downloads-empty",
                 "page-downloads",
+                "library-empty",
+                "visits-empty",
                 "page-downloads-filtered",
                 "page-about",
                 "page-processes",
@@ -170,8 +172,8 @@ fn settings_screenshots() {
 
 fn fixture(key: &'static str) -> AppState {
     let route = match key {
-        "library" => "elaris://bookmarks",
-        "visits" | "confirm" => "elaris://history",
+        "library" | "library-empty" => "elaris://bookmarks",
+        "visits" | "visits-empty" | "confirm" => "elaris://history",
         "page-downloads-empty" | "page-downloads" => "elaris://downloads",
         "page-downloads-filtered" => "elaris://downloads?q=report",
         "page-about" => "elaris://about",
@@ -217,26 +219,17 @@ fn fixture(key: &'static str) -> AppState {
             state.browser.activate_tab(settings);
         }
         "page-downloads" | "page-downloads-filtered" => {
-            let tab = state.browser.active_tab().unwrap().id();
-            for name in [
-                "Quarterly report.pdf",
-                "holiday-photo.png",
-                "report-draft.docx",
-                "elaris-installer.dmg",
-                "notes.txt",
-            ] {
-                state
-                    .browser
-                    .add_saved_file(tab, Ok(format!("/Users/me/Downloads/{name}").into()));
-            }
+            seed_downloads(&state);
         }
-        "library"
+        "library-empty"
         | "page-downloads-empty"
         | "page-about"
         | "page-processes"
         | "page-privacy"
         | "page-unknown" => (),
-        "visits" => {
+        "library" => seed_bookmarks(&mut state),
+        "visits" => seed_history(&mut state),
+        "visits-empty" => {
             state.history_page.page = Some(elaris_core::history::Page {
                 entries: vec![],
                 next: None,
@@ -423,6 +416,170 @@ fn fixture(key: &'static str) -> AppState {
         _ => state.show_settings_category(key),
     }
     state
+}
+
+/// Transfers in every state, with long names and a failure, as the Downloads page meets them.
+fn seed_downloads(state: &AppState) {
+    use elaris_core::downloads::{Download, DownloadId, Request, Status};
+    const MB: u64 = 1 << 20;
+    for (name, status, done, total, error) in [
+        (
+            "Quarterly report 2026 — final draft for the board meeting (v3).pdf",
+            Status::Completed,
+            4 * MB,
+            Some(4 * MB),
+            None,
+        ),
+        (
+            "elaris-0.1.0-alpha.7-macos-arm64.dmg",
+            Status::Downloading,
+            61 * MB,
+            Some(148 * MB),
+            None,
+        ),
+        (
+            "dataset-export.csv",
+            Status::Downloading,
+            12 * MB,
+            None,
+            None,
+        ),
+        (
+            "holiday-photos.zip",
+            Status::Paused,
+            310 * MB,
+            Some(900 * MB),
+            None,
+        ),
+        (
+            "invoice-2026-11.pdf",
+            Status::Failed,
+            0,
+            Some(MB / 2),
+            Some("The server closed the connection."),
+        ),
+        (
+            "notes.txt",
+            Status::Completed,
+            3 * 1024,
+            Some(3 * 1024),
+            None,
+        ),
+        (
+            "screenshot-2026-12-13.png",
+            Status::Completed,
+            2 * MB,
+            Some(2 * MB),
+            None,
+        ),
+    ] {
+        let url = format!("https://files.example.com/{name}");
+        let mut download = Download::pending(
+            DownloadId::next().unwrap(),
+            &Request::new(&url),
+            url.clone(),
+        );
+        download.filename = name.into();
+        download.status = status;
+        download.bytes_downloaded = done;
+        download.total_bytes = total;
+        download.error = error.map(str::to_owned);
+        download.destination = Some(format!("/Users/me/Downloads/{name}").into());
+        state.browser.seed_download(download);
+    }
+}
+
+fn seed_bookmarks(state: &mut AppState) {
+    use elaris_core::bookmarks::BookmarkId;
+    state
+        .change_bookmarks(|bookmarks| {
+            let work = bookmarks.add_folder(BookmarkId::BAR, "Work", 0)?;
+            for (index, (title, url)) in [
+                ("Linear — Elaris", "https://linear.app/elaris"),
+                ("GitHub — elarisbrowser/elaris", "https://github.com/elarisbrowser/elaris"),
+                ("Design review notes", "https://docs.example.com/design-review"),
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                bookmarks.add_link(work, title, url, index as u64)?;
+            }
+            for (index, (title, url)) in [
+                ("The Rust Programming Language", "https://doc.rust-lang.org/book/"),
+                ("Ladybird Browser", "https://ladybird.org"),
+                ("A very long bookmark title that keeps going to check that truncation behaves in a narrow window", "https://example.com/a/very/long/path/that/also/keeps/going"),
+                ("MDN Web Docs", "https://developer.mozilla.org"),
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                bookmarks.add_link(BookmarkId::BAR, title, url, index as u64)?;
+            }
+            Ok(())
+        })
+        .unwrap();
+}
+
+fn seed_history(state: &mut AppState) {
+    use elaris_core::history::{Entry, Page, PageEntry};
+    let entries = [
+        (
+            "2026-12-13",
+            "14:32",
+            "Elaris — a fast, private browser",
+            "https://elaris.example/",
+        ),
+        (
+            "2026-12-13",
+            "13:05",
+            "The Rust Programming Language",
+            "https://doc.rust-lang.org/book/",
+        ),
+        (
+            "2026-12-13",
+            "09:12",
+            "Inbox (3) — Mail",
+            "https://mail.example.com/u/0/#inbox",
+        ),
+        (
+            "2026-12-12",
+            "21:48",
+            "Weather in Edinburgh this week",
+            "https://weather.example.com/edinburgh",
+        ),
+        (
+            "2026-12-12",
+            "17:20",
+            "How to pack a suitcase — a very long article title that should truncate cleanly",
+            "https://blog.example.org/packing",
+        ),
+        (
+            "2026-12-07",
+            "11:02",
+            "Ladybird Browser",
+            "https://ladybird.org",
+        ),
+    ];
+    state.history_page.page = Some(Page {
+        entries: entries
+            .into_iter()
+            .enumerate()
+            .map(|(index, (date, time, title, url))| PageEntry {
+                entry: Entry {
+                    url: url.into(),
+                    title: title.into(),
+                    last_visited: 1_800_000_000_000_000 - index as i64 * 3_600_000_000,
+                    visit_count: 1 + index as u64,
+                },
+                date: date.into(),
+                time: time.into(),
+            })
+            .collect(),
+        next: None,
+        today: "2026-12-13".into(),
+        yesterday: "2026-12-12".into(),
+        next_midnight: u64::MAX,
+    });
 }
 
 /// Opens the "Research" folder's panel: by resting the pointer on it, or from its menu with a

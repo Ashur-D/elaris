@@ -54,31 +54,6 @@ impl PageLayout {
             Some(nav) if side_nav => (Some(nav), None),
             nav => (None, nav),
         };
-        let width = if side.is_some() {
-            theme::PAGE_CONTENT_WIDTH + theme::PAGE_NAV_WIDTH + theme::PAGE_SECTION_GAP
-        } else {
-            theme::PAGE_CONTENT_WIDTH
-        };
-        let body = row()
-            .w_full()
-            .gap(theme::PAGE_SECTION_GAP)
-            .pt(theme::PAGE_SECTION_GAP)
-            .pb(theme::PAGE_CATEGORY_GAP)
-            .children(side.map(|nav| {
-                col()
-                    .w(theme::PAGE_NAV_WIDTH)
-                    .self_start()
-                    .sticky_top(theme::PAGE_SECTION_GAP)
-                    .child(nav)
-            }))
-            .child(
-                // Swapping categories replaces the content outright rather than overlapping it.
-                col()
-                    .grow(1.0)
-                    .min_w(0.0)
-                    .child_exit(Transition::none())
-                    .child(self.content),
-            );
         let header = col()
             .key("internal-page-header")
             .w_full()
@@ -94,22 +69,70 @@ impl PageLayout {
             }))
             .children(top)
             .children(self.toolbar);
+        let body = col()
+            .w_full()
+            .pt(theme::PAGE_SECTION_GAP)
+            .pb(theme::PAGE_CATEGORY_GAP)
+            // Swapping categories replaces the content outright rather than overlapping it.
+            .child_exit(Transition::none())
+            .child(self.content);
+        let scroll = |body: El| {
+            col()
+                .key(self.scroll_key)
+                .w_full()
+                .grow(1.0)
+                .min_h(0.0)
+                .scroll(ScrollSpec {
+                    stick_bottom: false,
+                })
+                .child(body)
+        };
+        let Some(nav) = side else {
+            return col()
+                .key("internal-page")
+                .w_full()
+                .h_full()
+                .min_h(0.0)
+                .child(centered(header, theme::PAGE_CONTENT_WIDTH))
+                .child(scroll(centered(body, theme::PAGE_CONTENT_WIDTH)));
+        };
+        // Master-detail: the navigation stays put at the left from the top of the page, and the
+        // title, filter and list share one column beside it.
+        let width = theme::PAGE_CONTENT_WIDTH + theme::PAGE_NAV_WIDTH + theme::PAGE_SECTION_GAP;
+        let detail = col()
+            .grow(1.0)
+            .min_w(0.0)
+            .h_full()
+            .min_h(0.0)
+            .child(header)
+            .child(scroll(body));
+        let nav = col()
+            .key("internal-page-nav")
+            .w(theme::PAGE_NAV_WIDTH)
+            .h_full()
+            .min_h(0.0)
+            .pt(theme::PAGE_TOP_PADDING)
+            .scroll(ScrollSpec {
+                stick_bottom: false,
+            })
+            .child(nav);
         col()
             .key("internal-page")
             .w_full()
             .h_full()
             .min_h(0.0)
-            .child(centered(header, width))
             .child(
-                col()
-                    .key(self.scroll_key)
-                    .w_full()
-                    .grow(1.0)
-                    .min_h(0.0)
-                    .scroll(ScrollSpec {
-                        stick_bottom: false,
-                    })
-                    .child(centered(body, width)),
+                row().w_full().h_full().min_h(0.0).justify_center().child(
+                    row()
+                        .w_full()
+                        .max_w(width)
+                        .h_full()
+                        .min_h(0.0)
+                        .px(theme::PAGE_SECTION_GAP)
+                        .gap(theme::PAGE_SECTION_GAP)
+                        .child(nav)
+                        .child(detail),
+                ),
             )
     }
 }

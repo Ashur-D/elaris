@@ -82,6 +82,7 @@ pub(super) fn view(cx: &mut PageContext) -> PageLayout {
             &icons::ACTIVITY,
             content.child(message),
         )
+        .description("What each page and browser process is using.")
         .toolbar(toolbar);
     };
     content = content.child(summary(overview, theme));
@@ -154,7 +155,9 @@ pub(super) fn view(cx: &mut PageContext) -> PageLayout {
             .map(|process| process_row(state, process, true, 0.0, columns, theme));
         content = content.child(section("task-manager-spare", "Spare", columns, theme, rows));
     }
-    PageLayout::new(TASK_MANAGER_SCROLL, &icons::ACTIVITY, content).toolbar(toolbar)
+    PageLayout::new(TASK_MANAGER_SCROLL, &icons::ACTIVITY, content)
+        .description("What each page and browser process is using.")
+        .toolbar(toolbar)
 }
 
 /// This window's web pages, with what each uses and whether Memory Saver lets it sleep.

@@ -170,6 +170,7 @@ pub(super) fn view(cx: &mut PageContext) -> PageLayout {
         ));
     }
     PageLayout::new(BOOKMARKS_SCROLL, &icons::STAR, content)
+        .description("Your saved pages, in folders.")
         .toolbar(toolbar)
         .nav(folder_tree(&bookmarks, folder.id, theme))
 }

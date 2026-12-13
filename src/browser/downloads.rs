@@ -25,6 +25,12 @@ impl Browser {
         self.download_list().rows(self.private, limit)
     }
 
+    /// Lists `download` as is, for fixtures that need transfers in a given state.
+    #[cfg(test)]
+    pub(crate) fn seed_download(&self, download: Download) {
+        self.download_list().push(download);
+    }
+
     /// Changes whenever a download in this window's mode is added, changed or removed.
     pub(crate) fn download_revision(&self) -> u64 {
         self.download_list().revision(self.private)

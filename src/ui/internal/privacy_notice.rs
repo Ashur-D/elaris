@@ -72,4 +72,5 @@ pub(super) fn view(cx: &mut PageContext) -> PageLayout {
             .gap(theme::PAGE_SECTION_GAP)
             .children(sections),
     )
+    .description("What Elaris keeps on this device, and what it sends.")
 }
