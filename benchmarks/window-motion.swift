@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // swiftc -parse-as-library -O benchmarks/window-motion.swift -o /tmp/window-motion
-// /tmp/window-motion PID seconds [wheel|burst|paced] > motion.csv
+// /tmp/window-motion PID seconds [wheel|burst|paced|paced-warm] > motion.csv
 import AppKit
 import ScreenCaptureKit
 
@@ -59,7 +59,8 @@ struct Capture {
     try await stream.startCapture()
     if args.count == 4 {
       let burst = args[3] == "burst"
-      let paced = args[3] == "paced"
+      let warm = args[3] == "paced-warm"
+      let paced = warm || args[3] == "paced"
       guard paced || burst || args[3] == "wheel" else { fatalError("Unknown input mode") }
       let interval = Duration.milliseconds(burst ? 15 : 190)
       let rate: UInt64 = paced ? 120 : burst ? 60 : 5
@@ -68,8 +69,8 @@ struct Capture {
 
       // Keep two samples per 60 Hz refresh without accumulating guard and scheduling costs.
       let clock = ContinuousClock()
-      let start = clock.now
-      for index in 1...seconds * rate {
+      var start = clock.now
+      for index in (warm ? 0 : 1)...seconds * rate {
         if paced {
           let offset = Duration.seconds(Double(index) / Double(rate))
           try await clock.sleep(until: start + offset, tolerance: .zero)
@@ -91,6 +92,13 @@ struct Capture {
             at: NSPoint(x: point.x, y: CGFloat(CGDisplayPixelsHigh(CGMainDisplayID())) - point.y),
             belowWindowWithWindowNumber: 0) == Int(window.windowID)
         else { throw CaptureError.lostTarget }
+        if index == 0 {
+          // Pay first-post setup before starting the measured deadlines.
+          event.post(tap: .cgSessionEventTap)
+          try await Task.sleep(for: .milliseconds(350))
+          start = clock.now
+          continue
+        }
         print("wheel", CMClockGetTime(CMClockGetHostTimeClock()).seconds)
         event.post(tap: .cgSessionEventTap)
       }

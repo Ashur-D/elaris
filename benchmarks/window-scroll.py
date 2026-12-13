@@ -21,14 +21,15 @@ def main():
     parser.add_argument("--split", action="store_true")
     source = parser.add_mutually_exclusive_group()
     source.add_argument("--url")
-    source.add_argument("--input", choices=["wheel", "burst", "paced"])
+    source.add_argument("--input", choices=["wheel", "burst", "paced", "paced-warm"],
+                        help="paced-warm sends one extra wheel event 350 ms before timing")
     parser.add_argument("--check-pacing", action="store_true",
                         help="Check a 60 Hz paced trial against tail budgets")
     parser.add_argument("--max-long-percent", type=float, default=2.0)
     parser.add_argument("--max-gap-ms", type=float, default=50.0)
     args = parser.parse_args()
-    if args.check_pacing and args.input != "paced":
-        parser.error("--check-pacing requires --input paced")
+    if args.check_pacing and args.input not in ("paced", "paced-warm"):
+        parser.error("--check-pacing requires --input paced or paced-warm")
     if args.input and args.split:
         parser.error("Input measurements require a single pane")
     root = args.output.resolve()
