@@ -94,22 +94,22 @@ pub(crate) fn view(state: &AppState, cx: &mut Cx<AppState>) -> El {
     if state.is_mini() {
         return mini::view(state, cx);
     }
+    theme::follow_system_contrast(cx.system_increased_contrast());
     let theme = theme::for_settings(&state.settings, cx.system_dark());
     let dark = theme.dark;
     if state.settings.reduce_motion {
         cx.reduced_motion(true);
     }
+    // Return activates a focused button, as it does in every other browser's chrome.
+    cx.press_on_return();
     let reduced_motion = cx.is_reduced_motion();
     state.browser.note_scale(cx.env().scale);
-    theme::follow_system_contrast(cx.system_increased_contrast());
     state.browser.note_dark(dark);
     let (light_selection, dark_selection) =
         theme::page_selection_colors(state.settings.accent_color);
     state
         .browser
         .note_selection_colors(light_selection, dark_selection);
-    // Return activates a focused button, as it does in every other browser's chrome.
-    cx.press_on_return();
     crate::platform::note_page_backdrop(
         state
             .browser
