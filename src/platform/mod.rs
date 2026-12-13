@@ -11,3 +11,12 @@ pub(crate) mod macos;
 pub(crate) mod default_browser;
 pub(crate) mod haptics;
 pub(crate) mod trackpad;
+
+/// Tells the compositor-facing layer which colour the page shows, so frames that arrive before a page
+/// draws match it. Only Wayland needs this; elsewhere it does nothing.
+pub(crate) fn note_page_backdrop(page: elaris_ui::Color) {
+    #[cfg(target_os = "linux")]
+    crate::engine::wayland::note_page(page);
+    #[cfg(not(target_os = "linux"))]
+    let _ = page;
+}
