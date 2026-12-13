@@ -323,10 +323,7 @@ pub(crate) fn peek(
                 .a11y_hidden(),
         );
         panel = panel.backdrop_blur(theme::SIDEBAR_PEEK_BLUR);
-        #[cfg(target_os = "macos")]
-        {
-            panel = cx.native_glass("sidebar-peek", radius.round() as u32, panel);
-        }
+        panel = theme::native_glass_panel(cx, true, "sidebar-peek", radius, panel);
     }
     // The padded area around the panel, from the window's edge, holds it while the pointer is on
     // any of it, so the gap that brought it in doesn't count as leaving.
@@ -733,15 +730,16 @@ fn search_field(
             .continuous_corners()
             .fill(theme.address_field)
             .child(launcher);
-        #[cfg(target_os = "macos")]
-        if let Some(cx) = native_glass_cx {
-            return cx.native_glass(
+        match native_glass_cx {
+            Some(cx) => theme::native_glass_panel(
+                cx,
+                true,
                 "sidebar-address-glass",
-                theme::FIELD_RADIUS.round() as u32,
+                theme::FIELD_RADIUS,
                 glass,
-            );
+            ),
+            None => glass,
         }
-        glass
     } else {
         launcher
     }
