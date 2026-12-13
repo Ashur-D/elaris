@@ -75,8 +75,9 @@ impl TabDragState {
         }));
     }
 
-    /// Presses `folder`'s header: a drag moves the folder whole, with `members` as its tabs,
-    /// within `section`. An empty folder drags under a fresh id that no tab holds.
+    /// Presses `folder`'s header, which sits in `section`: a drag moves the folder whole, with
+    /// `members` as its tabs, to pinned or regular tabs. An empty folder drags under a fresh id
+    /// that no tab holds.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn press_folder(
         &mut self,
@@ -303,11 +304,10 @@ impl TabDragState {
         let previous = (dragging.target, dragging.valid);
         let pointer = dragging.pressed.pointer;
         let source = dragging.pressed.source;
-        // A folder moves only among its own section's tabs.
-        let Some(section) = self
-            .section_at(pointer)
-            .filter(|section| dragging.pressed.folder.is_none() || *section == source.section)
-        else {
+        // A folder moves between pinned and regular tabs, never into favourites.
+        let Some(section) = self.section_at(pointer).filter(|section| {
+            dragging.pressed.folder.is_none() || *section != TabSection::Favourite
+        }) else {
             dragging.target = None;
             dragging.valid = false;
             return previous != (dragging.target, dragging.valid);

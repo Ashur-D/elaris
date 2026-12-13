@@ -21,7 +21,7 @@ use super::types::TabDropTarget;
 pub(super) struct Placement {
     /// Only places at the root, as for a tab from another window.
     pub(super) top_level: bool,
-    /// The folder dragged whole, which stays in its section and within the depth limit.
+    /// The folder dragged whole, which stays within the depth limit.
     pub(super) folder: Option<FolderId>,
     /// The folder the tabs stay in on the strip, which shows no folders.
     pub(super) keep: Option<FolderId>,
@@ -262,9 +262,14 @@ impl TabDragState {
     ) -> Landing {
         let full = self.outline(section, tabs);
         let lines = outline::prune(&full, dragged, placement.folder);
-        let height = placement
-            .folder
-            .map_or(0, |folder| outline::height(&full, folder));
+        // A folder from the other section counts the levels it spans there.
+        let height = placement.folder.map_or(0, |folder| {
+            [TabSection::Pinned, TabSection::Regular]
+                .into_iter()
+                .map(|from| self.outline(from, tabs))
+                .find(|lines| outline::header(lines, folder).is_some())
+                .map_or(1, |lines| outline::height(&lines, folder))
+        });
         let fits = |container: Option<FolderId>| {
             outline::inner_depth(&lines, container) + height <= MAX_FOLDER_DEPTH
         };

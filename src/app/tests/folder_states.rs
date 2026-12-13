@@ -279,3 +279,100 @@ fn the_tab_on_screen_stays_in_view_as_it_leaves_or_closes_in_a_closed_folder() {
         );
     }
 }
+
+/// Drags `folder`'s header by pointer onto the row keyed `onto`, frame by frame, and drops it
+/// there. The folder shrinks to one slot as the drag starts, so `onto` is found after that.
+/// Asserts no tab, folder or drop slot key shows twice on any frame.
+fn drag_header_onto(runtime: &mut Runtime<AppState>, folder: FolderId, onto: &str) {
+    let (x, y) = runtime.find(&header_key(folder)).unwrap();
+    runtime.pointer_move(x, y);
+    runtime.pointer_down(x, y);
+    runtime.frame(1.0 / 60.0);
+    runtime.pointer_move(x, y + 8.0);
+    settle(runtime);
+    let (_, to) = runtime.find(onto).unwrap();
+    for step in 1..=20 {
+        runtime.pointer_move(x, y + 8.0 + (to - y - 8.0) * step as f32 / 20.0);
+        runtime.frame(1.0 / 60.0);
+        let mut keys: Vec<_> = runtime
+            .elements()
+            .into_iter()
+            .filter(|element| !element.exiting)
+            .filter_map(|element| element.key)
+            .filter(|key| {
+                [
+                    "folder-", "tab-", "Pinned-", "Regular-", "pinned-", "regular-",
+                ]
+                .iter()
+                .any(|prefix| key.starts_with(prefix))
+            })
+            .collect();
+        keys.sort();
+        let repeats: Vec<_> = keys.windows(2).filter(|w| w[0] == w[1]).collect();
+        assert!(repeats.is_empty(), "step {step} repeats {repeats:?}");
+    }
+    runtime.pointer_up(x, to);
+    settle(runtime);
+}
+
+#[test]
+fn a_folder_drags_whole_between_pinned_and_regular_tabs() {
+    for (from, to) in [
+        (TabSection::Regular, TabSection::Pinned),
+        (TabSection::Pinned, TabSection::Regular),
+    ] {
+        let (mut state, scene) = scene(from, false, Active::Outside);
+        let target = state.browser.open_tab("target.example").unwrap();
+        if to == TabSection::Pinned {
+            let count = state.browser.section_tabs(to).count();
+            state.browser.move_tab_to(target, to, count).unwrap();
+        }
+        state.browser.activate_tab(scene.outside);
+        let mut runtime = runtime(state);
+
+        drag_header_onto(&mut runtime, scene.folder, &tab_key(target));
+
+        let browser = &runtime.state.browser;
+        for folder in [scene.folder, scene.sub] {
+            assert_eq!(browser.folder(folder).unwrap().section, to, "{from:?}");
+        }
+        for tab in [scene.direct, scene.other, scene.deep] {
+            let tab = browser.tab(tab).unwrap();
+            assert_eq!(tab.section(), to, "{from:?}: the tabs go along");
+            assert_eq!(
+                tab.pinned_page().is_some(),
+                to == TabSection::Pinned,
+                "{from:?}: pinning keeps each tab's page, unpinning forgets it"
+            );
+        }
+        assert_eq!(browser.tab(scene.outside).unwrap().section(), from);
+        assert!(shows(&runtime, &header_key(scene.folder)), "{from:?}");
+    }
+}
+
+#[test]
+fn a_folder_drops_into_the_pin_spot_of_a_window_with_no_pinned_tabs() {
+    let (state, scene) = scene(TabSection::Regular, false, Active::Outside);
+    let mut runtime = runtime(state);
+    // The spot shows only while dragging, so aim at the top of the regular list above it.
+    let (x, y) = runtime.find(&header_key(scene.folder)).unwrap();
+    runtime.pointer_move(x, y);
+    runtime.pointer_down(x, y);
+    runtime.frame(1.0 / 60.0);
+    runtime.pointer_move(x, y - 30.0);
+    runtime.frame(1.0 / 60.0);
+    settle(&mut runtime);
+    let (_, spot) = runtime.find("pinned-drop-placeholder").unwrap();
+    for step in 1..=10 {
+        runtime.pointer_move(x, y - 30.0 + (spot - y + 30.0) * step as f32 / 10.0);
+        runtime.frame(1.0 / 60.0);
+    }
+    runtime.pointer_up(x, spot);
+    settle(&mut runtime);
+    let browser = &runtime.state.browser;
+    assert_eq!(
+        browser.folder(scene.folder).unwrap().section,
+        TabSection::Pinned
+    );
+    assert!(browser.tab(scene.deep).unwrap().pinned_page().is_some());
+}

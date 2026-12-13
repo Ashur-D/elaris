@@ -741,3 +741,36 @@ fn duplicating_a_folder_keeps_the_active_tab_and_leaves_copies_unloaded() {
             .all(|tab| tab.engine.deferred_load && !tab.engine.opened)
     );
 }
+
+#[test]
+fn a_folder_moves_to_the_other_section_in_tab_order_but_never_pins_in_a_private_window() {
+    let (mut state, tabs) = four_tabs();
+    let folder = state.browser.create_folder(&tabs[1..3], "Work").unwrap();
+    assert!(
+        state
+            .browser
+            .move_folder_to(folder, TabSection::Pinned, None, 0)
+    );
+    let order: Vec<_> = state.browser.tabs().iter().map(Tab::id).collect();
+    assert_eq!(order, [tabs[1], tabs[2], tabs[0], tabs[3]]);
+    assert_eq!(
+        state.browser.section_tabs(TabSection::Pinned).count(),
+        2,
+        "the pinned tabs stay together at the front"
+    );
+
+    state.browser.private = true;
+    let regular = state
+        .browser
+        .create_empty_folder(TabSection::Regular, None, "Private")
+        .unwrap();
+    assert!(
+        !state
+            .browser
+            .move_folder_to(regular, TabSection::Pinned, None, 0)
+    );
+    assert_eq!(
+        state.browser.folder(regular).unwrap().section,
+        TabSection::Regular
+    );
+}

@@ -197,9 +197,11 @@ fn folder_indent_step(deepest: usize, width: f32) -> f32 {
 
 /// The key of the growth row that holds one line of a pinned or regular list. A tab or folder
 /// keeps its line while it turns into its drag slot, so the held press keeps its place in the
-/// tree.
+/// tree. A slot for something from the other section is the section's own, as its source keeps
+/// the held line.
 fn line_key(section: TabSection, kind: RowKind, dragged_folder: Option<FolderId>) -> String {
     match (kind, dragged_folder) {
+        (RowKind::Item(PreviewItem::DropSlot(_, false)), _) => format!("{section:?}-drop-line"),
         (RowKind::Header(folder), _)
         | (RowKind::Item(PreviewItem::SourceSlot(_) | PreviewItem::DropSlot(..)), Some(folder)) => {
             format!("folder-line-{}", folder.raw())
@@ -212,7 +214,6 @@ fn line_key(section: TabSection, kind: RowKind, dragged_folder: Option<FolderId>
             ),
             _,
         ) => format!("tab-line-{}", id.raw()),
-        (RowKind::Item(PreviewItem::DropSlot(_, false)), None) => format!("{section:?}-drop-line"),
     }
 }
 
@@ -335,7 +336,7 @@ pub(super) fn section_rows(
                         (PreviewItem::SourceSlot(_), Some(dragged)) => {
                             folder_slot(dragged, false, index, count, motion, theme)
                         }
-                        (PreviewItem::DropSlot(..), Some(dragged)) => {
+                        (PreviewItem::DropSlot(_, true), Some(dragged)) => {
                             folder_slot(dragged, true, index, count, motion, theme)
                         }
                         (PreviewItem::SourceSlot(id), None) => source_placeholder(
@@ -346,7 +347,7 @@ pub(super) fn section_rows(
                             count,
                             0.0,
                         ),
-                        (PreviewItem::DropSlot(id, same_section), None) => drop_placeholder(
+                        (PreviewItem::DropSlot(id, same_section), _) => drop_placeholder(
                             id,
                             state.tab_drag.members(id),
                             same_section,
