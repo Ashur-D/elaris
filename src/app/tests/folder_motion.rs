@@ -175,3 +175,52 @@ fn under_reduced_motion_a_folder_closes_and_opens_at_once() {
     let opening = sample(&mut runtime, &below, 1);
     assert_eq!(opening[0][0], open);
 }
+
+#[test]
+fn folder_rows_slide_as_one_under_the_header() {
+    let (state, folder, below) = window(TabSection::Regular, false);
+    let header = format!("folder-{}", folder.raw());
+    let keys: Vec<_> = state
+        .browser
+        .folder_tabs(folder)
+        .map(|tab| format!("tab-{}", tab.id().raw()))
+        .collect();
+    let mut runtime = Runtime::new(
+        state,
+        crate::ui::view,
+        (1280.0, 800.0),
+        Env::new(false, 1.0),
+    );
+    runtime.frame(0.0);
+    runtime.frame(1.0);
+    let edge = top(&runtime, &header) + crate::ui::theme::ROW_HEIGHT;
+    let spacing = top(&runtime, &below[0]) - top(&runtime, &keys[2]);
+    for closing in [true, false] {
+        press(&mut runtime, &header);
+        let mut clipped = false;
+        for frame in 0..30 {
+            runtime.frame(1.0 / 60.0);
+            let next = top(&runtime, &below[0]);
+            let elements = runtime.elements();
+            for (i, key) in keys.iter().enumerate() {
+                let expected = next - (keys.len() - i) as f32 * spacing;
+                let row = elements.iter().find(|e| e.key.as_ref() == Some(key));
+                let visible = row.filter(|e| e.visible[3] > 0.5 && e.opacity > 0.01);
+                let case = format!(
+                    "closing={closing} frame={frame} {key} edge={edge} next={next} expected={expected} actual={:?}",
+                    row.map(|e| (e.rect, e.visible, e.opacity))
+                );
+                if expected + crate::ui::theme::ROW_HEIGHT > edge + 1.0 {
+                    assert!(visible.is_some(), "{case}");
+                }
+                if let Some(row) = visible {
+                    assert!((row.rect[1] - expected).abs() < 1.0, "{case}");
+                    assert!(row.visible[1] >= edge - 0.5, "{case}");
+                    assert!(row.opacity >= 0.99, "{case}");
+                    clipped |= row.rect[1] < edge - 1.0;
+                }
+            }
+        }
+        assert!(clipped);
+    }
+}

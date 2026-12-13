@@ -241,6 +241,7 @@ pub(super) fn section_rows(
     let fold = theme::spatial_motion(reduced_motion, theme::TAB_FOLD_MOTION);
     let mut rows = col()
         .key(rows_key)
+        .folds_from_bottom()
         .role("tablist")
         .label(list_label)
         .focus_group()
@@ -377,15 +378,23 @@ pub(super) fn section_rows(
             element
         };
         // Each row carries the gap above it, so a row folding shut takes its gap along and the
-        // rows below never jump by it. A folder's rows fold as one block, fading as they go.
+        // rows below never jump by it. The partial row slides behind the top of its holder.
+        let element = if line.depth > 0 {
+            element.ride_bottom(f32::NEG_INFINITY)
+        } else {
+            element
+        };
         let holder = col()
             .key(line_key(state, section, line.kind, dragged_folder))
             .w_full()
             .pt(if index == 0 { 0.0 } else { theme::TAB_GAP })
             .child(element)
             .fold_glide(fold);
-        let holder = if line.depth > 0 {
-            holder.transition(Transition::opacity())
+        let holder = if line.depth > 0 && !reduced_motion {
+            holder
+                .fold_feather(0.0)
+                .clip_soft(0.0)
+                .transition(Transition::identity().fade_last(0.01))
         } else {
             holder
         };
