@@ -44,7 +44,7 @@ The crate lists and the platform scopes are tables at the top of the script, so 
 
 ### Diagnostics
 
-Failures are logged through `elaris_core::log` (`warn!`, `error!`, `info!`, `debug!`, `trace!`), each naming a subsystem such as `"storage"` or `"engine"`. `ELARIS_LOG` filters by level and subsystem; see [Logging](../SETUP.md#logging). A message says what failed and gives identifiers or counts. It never includes an address, title, search text, form data or a profile file name, because logs get pasted into bug reports and private windows must stay private. Log arguments are evaluated only when the message prints, so keep calls with side effects out of them. There is no telemetry and no crash reporting.
+Failures are logged through `elaris_core::log` (`warn!`, `error!`, `info!`, `debug!`, `trace!`), each naming a subsystem such as `"storage"` or `"engine"`. `ELARIS_LOG` filters by level and subsystem; see [Logging](../SETUP.md#logging). A message says what failed and gives identifiers or counts. It never includes an address, title, search text, form data or the name of a file someone saved, because logs get pasted into bug reports and private windows must stay private. Log arguments are evaluated only when the message prints, so keep calls with side effects out of them. There is no telemetry and no crash reporting.
 
 For the engine, `engine` logs the web engine's start, each restart and a page process that crashes or is ended for memory. `ELARIS_PERF` and `ELARIS_STARTUP_PERF` remain the separate timing reports.
 

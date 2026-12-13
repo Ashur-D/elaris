@@ -16,7 +16,7 @@ Most interface work needs no engine. `./elaris run --ui` launches the browser wi
 | One step | `./elaris check --only clippy` (`--list` shows the names) |
 | Visible UI change | `./elaris shots --baseline <earlier captures>`; see [Screenshots and comparisons](docs/ui-design.md#screenshots-and-comparisons) |
 
-These run on the Rust version `rust-toolchain.toml` pins, the one CI installs, so a local pass means a CI pass. For C++ bridge changes, run `./elaris cpp-format` and `./elaris cpp-tidy` after configuring the bridge, then follow the [bridge test guide](bridge/README.md).
+These run on the Rust version `rust-toolchain.toml` pins, the one CI installs, so a local pass on a host matches CI on that host. Linux-only code is only compiled on Linux. For C++ bridge changes, run `./elaris cpp-format` and `./elaris cpp-tidy` after configuring the bridge, then follow the [bridge test guide](bridge/README.md).
 
 Routine CI links and runs the browser test binary. To check the separate UI-only application build, run `./elaris setup --ui --build` locally or manually run the **CI** workflow in GitHub Actions.
 
@@ -51,7 +51,7 @@ Each lists the places a change touches, found by following an existing example.
 
 **A surface or page.** Add its state to `AppState` and its view under `src/ui/`; keep the view a function of state. Add a fixture and key to `src/app/tests/settings_shots.rs` so `./elaris shots` captures it in both appearances and at the minimum window size.
 
-**A log message.** Use `elaris_core::log::{warn, error, info, debug}` with a subsystem from `elaris_core::log::targets`. Say what failed and give identifiers or counts, never an address, title, search text or profile path. See [Diagnostics](docs/architecture.md#diagnostics).
+**A log message.** Use `elaris_core::log::{warn, error, info, debug}` with a subsystem from `elaris_core::log::targets`. Say what failed and give identifiers or counts, never an address, title, search text or the name of a saved file. See [Diagnostics](docs/architecture.md#diagnostics).
 
 ## Update the pinned Ladybird
 

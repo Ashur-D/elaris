@@ -10,8 +10,9 @@
 //!
 //! Without `ELARIS_LOG` only warnings and errors print, as the browser's plain `eprintln!`s did. Output stays on
 //! this machine and is never sent anywhere. Because a log may be pasted into a bug report, a message must not
-//! carry anything a person browsed: no URLs, titles, search or address text, form data, or file names from
-//! the profile. Say what failed and give identifiers instead (a tab id, a count, an error kind).
+//! carry anything a person browsed: no URLs, titles, search or address text, form data, or the names of files a person saved or
+//! downloaded. Say what failed and give identifiers instead (a tab id, a count, an error kind). The fixed
+//! locations of Elaris's own profile files are fine.
 //!
 //! ```ignore
 //! elaris_core::log::warn!("storage", "cannot record a visit: {error}");
