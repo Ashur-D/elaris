@@ -20,7 +20,7 @@ env:
   # `elaris-ui` stays out because rustfmt cannot resolve its Windows-only `#[path]` test includes (see
   # "Quality policy" in docs/ElarisUI.md).
   FMT_PACKAGES: >-
-    -p elaris -p elaris-updater -p elaris-core -p elaris-memory-saver -p elaris-migrator -p procwatch -p elaris-ui-core -p elaris-ui-edit
+    -p elaris -p elaris-updater -p elaris-core -p elaris-session -p elaris-memory-saver -p elaris-migrator -p procwatch -p elaris-ui-core -p elaris-ui-edit
     -p elaris-ui-gpu -p elaris-ui-highlights -p elaris-ui-image -p elaris-ui-kit -p elaris-ui-media
     -p elaris-ui-mermaid -p elaris-ui-motion -p elaris-ui-spell -p elaris-ui-staging -p elaris-ui-taffy
     -p elaris-ui-text

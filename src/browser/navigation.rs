@@ -10,8 +10,8 @@ use super::Error;
 use crate::engine::{Command, Surface, TabUpdate, ViewCommand};
 use crate::tab::{Tab, TabId};
 use elaris_core::address::url_for_address;
-use elaris_core::internal::InternalRoute;
 use elaris_core::permissions::PermissionStore;
+use elaris_session::internal::InternalRoute;
 
 /// How long after a page's crash reloaded it that a second crash is left on its crash page.
 const CRASH_RELOAD_COOLDOWN: std::time::Duration = std::time::Duration::from_secs(30);

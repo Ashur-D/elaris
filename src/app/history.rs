@@ -10,7 +10,7 @@ use elaris_ui::{TextEdit, Tx};
 use super::AppState;
 use crate::storage::{HistoryEvent, HistoryMutation};
 use crate::tab::TabId;
-use elaris_core::internal::{InternalPage, InternalRoute};
+use elaris_session::internal::{InternalPage, InternalRoute};
 
 /// The destructive action awaiting confirmation in a modal.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

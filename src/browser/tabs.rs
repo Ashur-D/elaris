@@ -5,7 +5,7 @@
 use super::Browser;
 use super::Error;
 use crate::tab::{Tab, TabId, TabSection};
-use elaris_core::internal::{InternalPage, InternalRoute};
+use elaris_session::internal::{InternalPage, InternalRoute};
 
 impl Browser {
     /// Lets every load bar that was just drawn empty grow toward its progress.

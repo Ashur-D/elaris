@@ -6,8 +6,8 @@ use super::{Browser, Polled, peek};
 use crate::engine::{Command, Engine, Update, ViewCommand};
 use crate::input;
 use crate::tab::{Tab, TabId};
-use elaris_core::internal::InternalRoute;
 use elaris_core::perf::{self, Stage};
+use elaris_session::internal::InternalRoute;
 
 impl Browser {
     /// Forwards what changed to the engine and takes in what it reported. Rune calls it at the

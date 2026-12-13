@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use elaris_core::session;
-pub(super) use elaris_core::session::Session;
+pub(super) use elaris_session::Session;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Write};
 use std::path::Path;
@@ -14,7 +13,7 @@ pub(super) fn load_sessions(path: &Path) -> io::Result<Option<Vec<Session>>> {
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
         Err(error) => return Err(error),
     };
-    session::decode(&bytes)
+    elaris_session::decode(&bytes)
 }
 
 pub(super) fn write_sessions_atomic(
@@ -24,7 +23,7 @@ pub(super) fn write_sessions_atomic(
 ) -> io::Result<()> {
     write_private_atomic(
         path,
-        &session::encode(sessions, restore_on_launch)?,
+        &elaris_session::encode(sessions, restore_on_launch)?,
         "session",
     )
 }

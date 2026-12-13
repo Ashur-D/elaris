@@ -1,6 +1,7 @@
 [workspace]
 members = [
     "crates/elaris-core",
+    "crates/elaris-session",
     "crates/elaris-commands",
     "crates/elaris-bookmark-import",
     "crates/elaris-updater",
@@ -25,7 +26,7 @@ members = [
 ]
 # Patched third-party crates are path patches, not workspace members. Ladybird is a workspace of its own, built by CMake.
 exclude = ["vendor/ladybird", "vendor/accesskit_atspi_common", "vendor/accesskit_macos", "vendor/accesskit_unix", "vendor/accesskit_windows", "vendor/naga", "vendor/parley_engine", "vendor/sctk-adwaita", "vendor/tiny-skia-path", "vendor/wgpu-hal", "vendor/winit"]
-default-members = [".", "crates/elaris-core", "crates/elaris-commands", "crates/elaris-bookmark-import", "crates/elaris-memory-saver", "crates/elaris-migrator"]
+default-members = [".", "crates/elaris-session", "crates/elaris-core", "crates/elaris-commands", "crates/elaris-bookmark-import", "crates/elaris-memory-saver", "crates/elaris-migrator"]
 resolver = "3"
 
 # Shared by the imported Rune crates (see third_party/rune/PROVENANCE.md); versions are those of the pinned fork.
@@ -122,6 +123,9 @@ path = "crates/elaris-ui-kit"
 [dependencies.elaris-updater]
 path = "crates/elaris-updater"
 
+
+[dependencies.elaris-session]
+path = "crates/elaris-session"
 
 [dependencies.elaris-commands]
 path = "crates/elaris-commands"

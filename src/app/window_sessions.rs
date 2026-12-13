@@ -3,7 +3,7 @@
 //! Serialize session mutations with enqueueing, so a delayed writer cannot publish stale state.
 
 use crate::storage::{Session, Storage};
-use elaris_core::windows::WindowSessions;
+use elaris_session::WindowSessions;
 use std::sync::{LazyLock, Mutex, MutexGuard};
 
 pub(super) fn sessions() -> MutexGuard<'static, WindowSessions> {

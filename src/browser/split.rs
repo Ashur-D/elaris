@@ -2,7 +2,7 @@
 
 use super::{Browser, TabId};
 
-pub(crate) use elaris_core::split::{
+pub(crate) use elaris_session::split::{
     DIVIDER, MAX_PANES, PaneDrop, Split, grid_first_share, widths,
 };
 /// A split as it was before Remove Pane or Exit Split View, for Undo. See
@@ -281,7 +281,7 @@ impl Browser {
         request: u64,
     ) -> Option<TabId> {
         if !self.tab(source).is_some_and(|tab| !tab.is_internal())
-            || elaris_core::internal::InternalRoute::is_internal_address(&url)
+            || elaris_session::internal::InternalRoute::is_internal_address(&url)
         {
             return None;
         }

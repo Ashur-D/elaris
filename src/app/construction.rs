@@ -20,9 +20,9 @@ use crate::storage::Storage;
 use crate::ui::SidebarState;
 #[cfg(test)]
 use elaris_core::config::ConfigLoad;
-use elaris_core::internal::InternalPage;
 use elaris_core::permissions::PermissionStore;
 use elaris_core::settings::{Settings, StartupMode};
+use elaris_session::internal::InternalPage;
 use elaris_ui::TextEdit;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};

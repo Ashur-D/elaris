@@ -10,7 +10,7 @@ use crate::app::{self, AppState};
 use crate::tab::TabId;
 use crate::ui::icons;
 use crate::ui::theme::Theme;
-use elaris_core::internal::{InternalPage, InternalRoute};
+use elaris_session::internal::{InternalPage, InternalRoute};
 
 use crate::ui::viewport::menu::{KEY, with_header};
 

@@ -614,7 +614,7 @@ pub(crate) enum TabUpdate {
     Error(String),
 }
 
-pub(crate) use elaris_core::find::FindResult;
+pub(crate) use elaris_session::find::FindResult;
 
 /// The browser's handle on the engine thread. Nothing it does blocks.
 // A build without the bridge never starts an engine.

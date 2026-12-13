@@ -5,7 +5,7 @@ use crate::omnibox;
 use crate::omnibox::Action;
 use crate::omnibox::Suggestion;
 use elaris_core::bookmarks::BookmarkId;
-use elaris_core::internal::InternalPage;
+use elaris_session::internal::InternalPage;
 use elaris_ui::Mods;
 
 #[test]
@@ -267,7 +267,7 @@ fn new_tab_opens_one_placeholder_and_uses_it_for_navigation() {
     assert_eq!(state.browser.active_tab().unwrap().id(), placeholder);
     assert_eq!(
         active_url(&state),
-        elaris_core::internal::InternalPage::NewTab.address()
+        elaris_session::internal::InternalPage::NewTab.address()
     );
 
     for (query, expected, count) in [

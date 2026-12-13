@@ -168,7 +168,7 @@ mod tests {
     fn bar_edit_opens_the_selected_bookmark_without_opening_its_page() {
         const URL: &str = "https://bookmark.example/";
         for active_url in [
-            elaris_core::internal::InternalPage::NewTab.address(),
+            elaris_session::internal::InternalPage::NewTab.address(),
             "https://elsewhere.example/",
         ] {
             let mut state = AppState::new(Some(active_url));

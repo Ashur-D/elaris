@@ -290,7 +290,7 @@ impl AppState {
 
     /// Whether the Passport is on screen: the About settings or its expanded view.
     fn passport_on_show(&self) -> bool {
-        use elaris_core::internal::{InternalPage, InternalRoute};
+        use elaris_session::internal::{InternalPage, InternalRoute};
         self.passport.sharing
             || self.passport.editor.is_some()
             || self.browser.active_tab().is_some_and(|tab| {

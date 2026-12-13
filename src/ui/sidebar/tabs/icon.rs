@@ -10,7 +10,7 @@ use crate::tab::Tab;
 use crate::ui::components::controls::icon_button_frame;
 use crate::ui::icons;
 use crate::ui::theme::{self, Theme};
-use elaris_core::internal::{InternalPage, InternalRoute};
+use elaris_session::internal::{InternalPage, InternalRoute};
 
 pub(in crate::ui) fn tab_icon(
     state: &AppState,

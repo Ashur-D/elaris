@@ -1118,6 +1118,7 @@ dependencies = [
  "elaris-commands",
  "elaris-core",
  "elaris-memory-saver",
+ "elaris-session",
  "elaris-ui",
  "elaris-ui-kit",
  "elaris-updater",
@@ -1184,6 +1185,14 @@ version = "0.1.0-alpha.7"
 dependencies = [
  "rusqlite",
  "toml_edit",
+]
+
+[[package]]
+name = "elaris-session"
+version = "0.1.0-alpha.7"
+dependencies = [
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

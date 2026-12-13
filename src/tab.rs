@@ -4,11 +4,11 @@
 //! last told about it. The browser owns every tab and is the only one to change them.
 
 use crate::engine::{Surface, TabUpdate, Thumbnail};
-pub(crate) use elaris_core::find::FindState;
-use elaris_core::internal::InternalRoute;
 use elaris_core::permissions::{PermissionKind, PermissionState, PermissionStore};
 use elaris_core::settings::SiteForceDark;
-pub(crate) use elaris_core::tabs::{FolderId, TabId, TabSection};
+pub(crate) use elaris_session::find::FindState;
+use elaris_session::internal::InternalRoute;
+pub(crate) use elaris_session::tabs::{FolderId, TabId, TabSection};
 use elaris_ui::Pixels;
 use std::sync::OnceLock;
 

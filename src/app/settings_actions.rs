@@ -11,7 +11,6 @@ use elaris_core::appearance::AccentColor;
 #[cfg(not(elaris_ui = "linux"))]
 use elaris_core::appearance::GlassStyle;
 use elaris_core::config::ConfigLoad;
-use elaris_core::internal::InternalPage;
 use elaris_core::permissions::{
     AutoplayPolicy, PermissionDecision, PermissionKind, PermissionState, PermissionStore,
 };
@@ -22,6 +21,7 @@ use elaris_core::settings::{
     NewTabPosition, PageStyle, PinnedClose, Settings, SettingsChange, SidebarSide, SiteForceDark,
     StartupMode, TabLayout,
 };
+use elaris_session::internal::InternalPage;
 
 impl super::AppState {
     pub(crate) fn set_confirm_quit(&mut self, enabled: bool) {

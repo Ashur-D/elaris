@@ -9,7 +9,7 @@ use crate::app::AppState;
 use crate::engine::THUMBNAIL_ASPECT;
 use crate::tab::{Tab, TabSection};
 use elaris_core::address::host_for_address;
-use elaris_core::internal::{InternalPage, InternalRoute};
+use elaris_session::internal::{InternalPage, InternalRoute};
 
 const WIDTH: f32 = 266.0;
 const MIN_WIDTH: f32 = 250.0;

@@ -107,7 +107,7 @@ mod tests {
         windows.store(1, page.clone());
         windows.close_final(1);
         windows.store(2, blank.clone());
-        assert_eq!(windows.snapshot(), [page.clone()]);
+        assert_eq!(windows.snapshot(), std::slice::from_ref(&page));
         let staged = windows.transferred(2, &blank, 3, &page);
         assert_eq!(windows.get(1), Some(&page));
         assert_eq!(staged.get(1), None);

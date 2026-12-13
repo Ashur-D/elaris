@@ -79,7 +79,7 @@ pub(crate) struct Browser {
     pub(super) tabs_revision: u64,
     pub(super) tab_membership_revision: u64,
     /// The active tab in this window.
-    pub(crate) selection: elaris_core::tabs::Selection,
+    pub(crate) selection: elaris_session::tabs::Selection,
     /// Opens every page in the shared private session.
     pub(crate) private: bool,
     /// An assistive client reads this window, so pages report their accessibility trees.

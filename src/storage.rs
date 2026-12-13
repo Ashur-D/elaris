@@ -22,7 +22,7 @@ mod worker;
 #[cfg(feature = "ladybird-bridge")]
 pub(crate) use elaris_core::paths::display_path;
 pub(crate) use elaris_core::paths::{Paths, default_download_directory};
-pub(crate) use elaris_core::session::{
+pub(crate) use elaris_session::{
     PinnedPage, Session, SessionFavicon, SessionFolder, SessionSplit, SessionTab,
 };
 pub(crate) use history::{HistoryEvent, HistoryMutation};

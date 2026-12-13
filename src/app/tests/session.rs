@@ -516,7 +516,7 @@ fn an_automatic_blank_tab_does_not_evict_the_last_closed_window() {
     let blank = b.session_snapshot();
     assert_eq!(
         blank.tabs[0].url,
-        elaris_core::internal::InternalPage::NewTab.address()
+        elaris_session::internal::InternalPage::NewTab.address()
     );
     assert!(!blank.has_restorable_tabs());
     let mut pinned_blank = blank.clone();

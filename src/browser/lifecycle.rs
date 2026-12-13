@@ -8,7 +8,7 @@ use super::Error;
 use crate::engine::{Command, ViewCommand};
 use crate::tab::{Tab, TabId, TabSection};
 use elaris_core::address::url_for_address;
-use elaris_core::internal::InternalRoute;
+use elaris_session::internal::InternalRoute;
 
 impl Browser {
     /// Opens a tab at the end of the list loading `address`, and makes it active if no tab is.

@@ -550,7 +550,7 @@ fn another_site_typed_into_a_pinned_tab_opens_beside_it() {
         .browser
         .navigate_internal(
             pinned,
-            elaris_core::internal::InternalRoute::parse("elaris://settings").unwrap(),
+            elaris_session::internal::InternalRoute::parse("elaris://settings").unwrap(),
         )
         .unwrap();
     let tabs = state.browser.tabs().len();

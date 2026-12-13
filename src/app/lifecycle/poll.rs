@@ -5,7 +5,7 @@ use elaris_ui::Tx;
 use super::super::{APP_NAME, AppState};
 use crate::storage;
 use crate::tab::{Tab, TabId, TabSection};
-use elaris_core::internal::{InternalPage, InternalRoute};
+use elaris_session::internal::{InternalPage, InternalRoute};
 
 /// Rune's per-frame hook: forwards UI changes to the browser and shows what it reported.
 pub(crate) fn poll(state: &mut AppState, clock: f64, tx: &mut Tx) -> bool {

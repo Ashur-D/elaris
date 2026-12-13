@@ -5,7 +5,7 @@ use crate::browser::folders::{Node, SavedFolder};
 use crate::browser::split::Split;
 use crate::storage::{self, PinnedPage, Session, SessionTab};
 use crate::tab::{TabId, TabSection};
-use elaris_core::session::Restore;
+use elaris_session::Restore;
 use std::sync::Arc;
 
 impl super::AppState {

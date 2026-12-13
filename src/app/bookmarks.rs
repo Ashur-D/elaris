@@ -13,7 +13,7 @@ use super::AppState;
 use crate::browser::Polled;
 use crate::tab::{TabId, TabSection};
 use elaris_core::bookmarks::{Bookmark, BookmarkId, Bookmarks, Error, Favicon};
-use elaris_core::internal::InternalPage;
+use elaris_session::internal::InternalPage;
 
 pub(crate) type SharedBookmarks = Arc<BookmarkList>;
 
@@ -453,7 +453,7 @@ impl AppState {
         }
         let on_page = self.browser.active_tab().is_some_and(|tab| {
             tab.internal
-                == Some(elaris_core::internal::InternalRoute::Page(
+                == Some(elaris_session::internal::InternalRoute::Page(
                     InternalPage::Bookmarks,
                 ))
         });
@@ -724,7 +724,7 @@ impl AppState {
     }
 
     fn navigate_to(&mut self, tab: TabId, url: &str) -> Result<(), crate::browser::Error> {
-        if let Some(route) = elaris_core::internal::InternalRoute::parse(url) {
+        if let Some(route) = elaris_session::internal::InternalRoute::parse(url) {
             return self.browser.navigate_internal(tab, route);
         }
         self.browser.navigate(tab, url)

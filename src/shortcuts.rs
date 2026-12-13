@@ -315,7 +315,7 @@ mod tests {
         assert_eq!(state.browser.tabs().len(), 2);
         assert_eq!(
             state.browser.active_tab().unwrap().url,
-            elaris_core::internal::InternalPage::NewTab.address()
+            elaris_session::internal::InternalPage::NewTab.address()
         );
         assert!(state.omnibox.open);
 

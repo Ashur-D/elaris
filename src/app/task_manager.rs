@@ -6,8 +6,8 @@
 use std::collections::BTreeSet;
 use std::time::{Duration, Instant};
 
-use elaris_core::internal::{InternalPage, InternalRoute};
 use elaris_core::processes::Overview;
+use elaris_session::internal::{InternalPage, InternalRoute};
 use elaris_ui::{TextEdit, Tx};
 
 use super::AppState;

@@ -27,7 +27,7 @@ use crate::ui::{
     icons,
     theme::{self, Theme},
 };
-use elaris_core::internal::{InternalPage, InternalRoute};
+use elaris_session::internal::{InternalPage, InternalRoute};
 
 use self::layout::PageLayout;
 

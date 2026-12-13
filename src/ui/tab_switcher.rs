@@ -13,7 +13,7 @@ use crate::ui::{
     VIEWPORT, icons,
     theme::{self, Theme},
 };
-use elaris_core::internal::{InternalPage, InternalRoute};
+use elaris_session::internal::{InternalPage, InternalRoute};
 
 const PANEL: &str = "quick-tab-switcher";
 const LIST: &str = "quick-tab-list";

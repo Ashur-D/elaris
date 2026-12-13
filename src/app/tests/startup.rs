@@ -22,7 +22,7 @@ fn a_new_browser_window_starts_on_the_native_new_tab_page() {
     assert!(first.browser.active_tab().is_some());
     assert_eq!(
         second.browser.active_tab().unwrap().url,
-        elaris_core::internal::InternalPage::NewTab.address()
+        elaris_session::internal::InternalPage::NewTab.address()
     );
     assert_eq!(second.browser.tabs().len(), 1);
     assert!(second.omnibox.open);
@@ -71,7 +71,7 @@ fn horizontal_session_startup_opens_a_new_tab_without_discarding_restored_tabs()
     assert_eq!(state.browser.tabs()[0].url, "https://restored.example/");
     assert_eq!(
         state.browser.active_tab().unwrap().url,
-        elaris_core::internal::InternalPage::NewTab.address()
+        elaris_session::internal::InternalPage::NewTab.address()
     );
     assert!(state.omnibox.open);
     assert_eq!(state.omnibox.mode, omnibox::Mode::New);

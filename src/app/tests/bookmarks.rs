@@ -3,7 +3,7 @@
 use super::*;
 use crate::tab::TabSection;
 use elaris_core::bookmarks::BookmarkId;
-use elaris_core::internal::{InternalPage, InternalRoute};
+use elaris_session::internal::{InternalPage, InternalRoute};
 use elaris_ui::Tx;
 use std::sync::Arc;
 
