@@ -539,3 +539,95 @@ fn moving_between_internal_pages_keeps_the_tabs_own_state() {
     let tab = browser.tab(tab).unwrap();
     assert!(tab.muted && tab.zoom_override == Some(150));
 }
+
+fn web_history(browser: &mut Browser, fake: &FakeEngine, id: TabId, back: bool, forward: bool) {
+    fake.updates
+        .send(Update::Tab(id, TabUpdate::History { back, forward }))
+        .unwrap();
+    browser.poll();
+}
+
+#[test]
+fn back_from_the_first_website_returns_to_the_internal_page_and_forward_loads_it_again() {
+    let (mut browser, fake) = connected();
+    let tab = browser.open_tab("elaris://history").unwrap();
+    browser.navigate(tab, "example.com").unwrap();
+    browser.poll();
+    sent(&fake);
+    web_history(&mut browser, &fake, tab, false, false);
+    assert!(!browser.tab(tab).unwrap().is_internal());
+    assert!(
+        browser.tab(tab).unwrap().can_go_back,
+        "the page it came from"
+    );
+    assert!(!browser.tab(tab).unwrap().can_go_forward);
+
+    // With an earlier website entry, Back is Ladybird's.
+    web_history(&mut browser, &fake, tab, true, false);
+    browser.go_back(tab);
+    assert!(matches!(
+        sent(&fake).as_slice(),
+        [Command::View(_, ViewCommand::Traverse(-1))]
+    ));
+    assert!(!browser.tab(tab).unwrap().is_internal());
+
+    // At the first entry, Back is the internal page and the view closes.
+    web_history(&mut browser, &fake, tab, false, true);
+    browser.go_back(tab);
+    let commands = sent(&fake);
+    assert!(
+        commands
+            .iter()
+            .any(|c| matches!(c, Command::Close(id) if *id == tab))
+    );
+    let shown = browser.tab(tab).unwrap();
+    assert_eq!(shown.url, "elaris://history");
+    assert!(shown.is_internal() && !shown.can_go_back && shown.can_go_forward);
+
+    browser.go_forward(tab);
+    let shown = browser.tab(tab).unwrap();
+    assert!(!shown.is_internal());
+    assert_eq!(shown.url, "https://example.com");
+    assert!(shown.can_go_back);
+}
+
+#[test]
+fn a_new_internal_page_ends_the_website_forward_would_have_returned_to() {
+    let (mut browser, fake) = connected();
+    let tab = browser.open_tab("elaris://history").unwrap();
+    browser.navigate(tab, "example.com").unwrap();
+    browser.poll();
+    web_history(&mut browser, &fake, tab, false, false);
+    browser.go_back(tab);
+    assert!(browser.tab(tab).unwrap().can_go_forward);
+    browser
+        .navigate_internal(tab, InternalRoute::Page(InternalPage::Bookmarks))
+        .unwrap();
+    assert!(!browser.tab(tab).unwrap().can_go_forward);
+    browser.go_back(tab);
+    assert_eq!(browser.tab(tab).unwrap().url, "elaris://history");
+}
+
+#[test]
+fn a_website_opened_from_a_trusted_internal_page_in_a_new_tab_has_nothing_to_go_back_to() {
+    let (mut browser, fake) = connected();
+    let tab = browser.open_tab("example.com").unwrap();
+    browser.poll();
+    web_history(&mut browser, &fake, tab, false, false);
+    assert!(!browser.tab(tab).unwrap().can_go_back);
+}
+
+#[test]
+fn leaving_a_website_for_an_internal_page_keeps_earlier_internal_entries() {
+    let (mut browser, fake) = connected();
+    let tab = browser.open_tab("elaris://history").unwrap();
+    browser.navigate(tab, "example.com").unwrap();
+    browser.poll();
+    web_history(&mut browser, &fake, tab, true, false);
+    browser
+        .navigate_internal(tab, InternalRoute::Page(InternalPage::Downloads))
+        .unwrap();
+    assert!(browser.tab(tab).unwrap().can_go_back);
+    browser.go_back(tab);
+    assert_eq!(browser.tab(tab).unwrap().url, "elaris://history");
+}

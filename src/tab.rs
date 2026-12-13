@@ -73,6 +73,10 @@ pub(crate) struct Tab {
     /// The internal pages this tab has shown, so Back and Forward work between them. Web pages
     /// keep their history in the engine instead.
     internal_trail: Trail,
+    /// What the engine last said Back and Forward can do. Kept apart from `can_go_back` and
+    /// `can_go_forward`, which also count the internal pages around the website; see
+    /// [`Tab::sync_history`].
+    web_history: (bool, bool),
     /// Whether the omnibox is showing on this tab, so it is there again when the tab is. Only a
     /// tab with no address to edit keeps it; a New Tab starts with it showing.
     pub(crate) omnibox_open: bool,
@@ -137,6 +141,7 @@ impl Tab {
         tab.show_route(route.clone());
         tab.omnibox_open = route.is_new_tab();
         tab.internal_trail = Trail::new(route);
+        tab.sync_history();
         tab
     }
 
@@ -146,7 +151,7 @@ impl Tab {
         self.omnibox_open = route.is_new_tab();
         self.internal_trail.push(route.clone());
         self.show_route(route);
-        self.sync_trail();
+        self.sync_history();
     }
 
     /// Shows `route` in place of the current page, so Back skips the page it replaced. For
@@ -162,7 +167,7 @@ impl Tab {
             return false;
         };
         self.show_route(route);
-        self.sync_trail();
+        self.sync_history();
         true
     }
 
@@ -172,8 +177,74 @@ impl Tab {
         self.internal = Some(route);
     }
 
-    fn sync_trail(&mut self) {
-        (self.can_go_back, self.can_go_forward) = self.internal_trail.can_step();
+    /// Works out what Back and Forward can do. On an internal page that is the trail; on a website
+    /// it is the engine's answer, plus Back to the internal page the tab came from once the
+    /// engine has no earlier entry. Ladybird's entries are never copied, only these boundaries.
+    fn sync_history(&mut self) {
+        let (web_back, web_forward) = self.web_history;
+        let (trail_back, trail_forward) = self.internal_trail.can_step();
+        (self.can_go_back, self.can_go_forward) = if self.internal.is_some() {
+            (
+                trail_back,
+                trail_forward || self.internal_trail.web_forward.is_some(),
+            )
+        } else {
+            (web_back || !self.internal_trail.is_empty(), web_forward)
+        };
+    }
+
+    /// The tab is on a website whose earliest entry follows an internal page, so Back returns to
+    /// that page rather than asking the engine.
+    pub(crate) fn backs_into_internal(&self) -> bool {
+        self.internal.is_none() && !self.web_history.0 && !self.internal_trail.is_empty()
+    }
+
+    /// Notes that the tab shows a website (set `internal` to none first), which follows the internal pages shown so far and
+    /// replaces any website Forward would have returned to.
+    pub(crate) fn leave_for_web(&mut self) {
+        self.internal_trail.web_forward = None;
+        self.web_history = (false, false);
+        self.internal_trail.truncate_forward();
+        self.sync_history();
+    }
+
+    /// The website to load when Forward leaves the last internal page, if the tab came from one.
+    pub(crate) fn take_web_forward(&mut self) -> Option<String> {
+        let at_end = !self.internal_trail.can_step().1;
+        at_end
+            .then(|| self.internal_trail.web_forward.take())
+            .flatten()
+    }
+
+    /// The internal page a website's first entry follows, and the website to return to with
+    /// Forward.
+    pub(crate) fn return_to_internal(&mut self) -> Option<(InternalRoute, Trail)> {
+        let route = self.internal_trail.current()?.clone();
+        let mut trail = std::mem::take(&mut self.internal_trail);
+        trail.web_forward = Some(self.url.clone());
+        Some((route, trail))
+    }
+
+    /// Takes the trail from a tab about to be rebuilt.
+    pub(crate) fn take_trail(&mut self) -> Trail {
+        std::mem::take(&mut self.internal_trail)
+    }
+
+    /// Continues `earlier`'s trail on this freshly built internal tab, with its page as the next
+    /// entry.
+    pub(crate) fn continue_trail(&mut self, mut earlier: Trail) {
+        earlier.web_forward = None;
+        if let Some(route) = self.internal.clone() {
+            earlier.push(route);
+        }
+        self.internal_trail = earlier;
+        self.sync_history();
+    }
+
+    /// Resumes `trail` unchanged on this freshly built internal tab, which shows its current page.
+    pub(crate) fn resume_trail(&mut self, trail: Trail) {
+        self.internal_trail = trail;
+        self.sync_history();
     }
 
     fn base(id: TabId, url: String) -> Self {
@@ -218,6 +289,7 @@ impl Tab {
             omnibox_open: false,
             internal: None,
             internal_trail: Trail::default(),
+            web_history: (false, false),
             zoom_override: None,
             navigation_items: Vec::new(),
             navigation_request: 0,
@@ -517,8 +589,8 @@ impl Tab {
                 self.navigation_items = items;
             }
             TabUpdate::History { back, forward } => {
-                self.can_go_back = back;
-                self.can_go_forward = forward;
+                self.web_history = (back, forward);
+                self.sync_history();
             }
             TabUpdate::LoadError(_) => {}
             TabUpdate::Error(error) => self.error = Some(error),
@@ -601,6 +673,8 @@ impl LoadProgress {
 pub(crate) struct Trail {
     routes: Vec<InternalRoute>,
     index: usize,
+    /// The website this trail's last page was left for with Back, which Forward loads again.
+    web_forward: Option<String>,
 }
 
 impl Trail {
@@ -608,11 +682,13 @@ impl Trail {
         Self {
             routes: vec![route],
             index: 0,
+            web_forward: None,
         }
     }
 
     /// Drops the pages Forward would have returned to, then adds `route`.
     fn push(&mut self, route: InternalRoute) {
+        self.web_forward = None;
         if self.routes.get(self.index) == Some(&route) {
             return;
         }
@@ -620,6 +696,19 @@ impl Trail {
             .truncate(self.index + usize::from(!self.routes.is_empty()));
         self.routes.push(route);
         self.index = self.routes.len() - 1;
+    }
+
+    fn is_empty(&self) -> bool {
+        self.routes.is_empty()
+    }
+
+    fn current(&self) -> Option<&InternalRoute> {
+        self.routes.get(self.index)
+    }
+
+    /// Drops the entries after the current one.
+    fn truncate_forward(&mut self) {
+        self.routes.truncate(self.index + 1);
     }
 
     fn replace(&mut self, route: InternalRoute) {

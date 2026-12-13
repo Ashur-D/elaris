@@ -33,9 +33,23 @@ the only pure part, already lives in `elaris-session`, where session restore can
 * Typing in a page's filter *replaces* the current route entry (`Browser::replace_internal`) so Back
   does not step through keystrokes.
 
-Back and Forward between internal pages are handled in `Browser::go_back`/`go_forward` without the
-engine. Leaving an internal page for a website drops the trail, because a website's history belongs
-to Ladybird.
+### Back and Forward across internal pages and websites
+
+A tab remembers the internal pages it has shown (its *trail*) even after it loads a website, and
+never copies Ladybird's entries. Back and Forward are composed from two sources (`Tab::sync_history`):
+
+* On an internal page: the trail, plus Forward to the website Back left.
+* On a website: Ladybird's own answer, plus Back to the internal page the tab came from once Ladybird
+  has no earlier entry. Same-document navigations and redirects stay entirely Ladybird's.
+
+`Browser::go_back` sends `Traverse(-1)` while Ladybird can go back, and returns to the internal page
+only at the website's first entry. That closes the view, so Forward loads the page again from its
+address rather than restoring Ladybird's session history for that site. A new internal page, or a new
+website, replaces what Forward would have returned to.
+
+What is not covered: the back/forward list menu shows website entries only; a restored session keeps
+the page a tab was on but not its trail; and tabs opened from a link (popups, Open in New Tab) have no
+trail. Only trusted browser calls (`navigate_internal`) ever create internal entries.
 
 ## Security and privacy
 
