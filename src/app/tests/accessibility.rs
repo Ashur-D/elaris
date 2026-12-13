@@ -338,3 +338,44 @@ fn tab_reaches_the_whole_chrome_with_one_stop_for_the_tab_list() {
         "close buttons are not stops: {visited:?}"
     );
 }
+
+#[test]
+fn the_window_follows_the_systems_increased_contrast() {
+    let settings = elaris_core::settings::Settings::default();
+    let mut runtime = scene(AppState::new(Some("example.com")), (1280.0, 800.0));
+    let muted_matches_text = || {
+        let theme = crate::ui::theme::for_settings(&settings, false);
+        theme.text_muted == theme.text
+    };
+    assert!(!muted_matches_text());
+    runtime.set_system_increased_contrast(true);
+    runtime.frame(1.0 / 60.0);
+    assert!(
+        muted_matches_text(),
+        "the view records the preference for the themes it builds"
+    );
+    runtime.set_system_increased_contrast(false);
+    runtime.frame(1.0 / 60.0);
+    assert!(!muted_matches_text());
+}
+
+// The counter is drawn only where the engine can search, so this runs with `ladybird-bridge`.
+#[cfg(feature = "ladybird-bridge")]
+#[test]
+fn the_find_count_is_a_polite_live_region_with_a_spoken_name() {
+    let mut runtime = window("example.com", (1280.0, 800.0));
+    runtime.update(|state, tx| state.open_find(tx));
+    let id = runtime.state.browser.active_tab().unwrap().id();
+    let find = &mut runtime.state.browser.tab_mut(id).unwrap().find;
+    find.query = "match".into();
+    find.result = Some(crate::engine::FindResult {
+        current_match_index: 2,
+        total_match_count: Some(12),
+    });
+    runtime.update(|_, tx| tx.animated());
+    runtime.frame(1.0);
+    let tree = runtime.accessibility_json();
+    let count = key_of(&tree, "find-result-count");
+    assert!(has_state(count, "live-polite"), "{count}");
+    assert!(is_named(count), "{count}");
+}

@@ -313,9 +313,13 @@ fn recover_from_crashes(state: &mut AppState, polled: &mut crate::browser::Polle
     }
 }
 
-/// Confirms a started download with a toast when the downloads button is out of sight.
+/// Confirms started downloads to a screen reader always, and with a toast when the downloads
+/// button is out of sight.
 fn announce_downloads(state: &mut AppState, polled: &mut crate::browser::Polled, tx: &mut Tx) {
     let started = std::mem::take(&mut polled.started_downloads);
+    if let Some(message) = started_message(&started) {
+        tx.announce(message, elaris_ui::LiveRegion::Polite);
+    }
     if state.horizontal_tabs() || !state.sidebar.collapsed {
         return;
     }
@@ -326,6 +330,15 @@ fn announce_downloads(state: &mut AppState, polled: &mut crate::browser::Polled,
                 .icon(&crate::ui::icons::DOWNLOAD)
                 .detail(filename),
         );
+    }
+}
+
+/// What a screen reader says for downloads that just began: the file's name, or how many.
+fn started_message(started: &[String]) -> Option<String> {
+    match started {
+        [] => None,
+        [filename] => Some(format!("Downloading {filename}")),
+        several => Some(format!("Downloading {} files", several.len())),
     }
 }
 
@@ -553,4 +566,62 @@ fn new_window_title(state: &mut AppState) -> Option<String> {
         state.window_title = Some(title.to_owned());
         title.to_owned()
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use elaris_ui::{Env, Runtime};
+
+    #[test]
+    fn a_started_download_is_named_or_counted() {
+        assert_eq!(started_message(&[]), None);
+        assert_eq!(
+            started_message(&["report.pdf".to_owned()]).as_deref(),
+            Some("Downloading report.pdf")
+        );
+        assert_eq!(
+            started_message(&["a.zip".to_owned(), "b.zip".to_owned()]).as_deref(),
+            Some("Downloading 2 files")
+        );
+    }
+
+    #[test]
+    fn a_download_is_announced_even_with_the_sidebar_in_view() {
+        let mut runtime = Runtime::new(
+            AppState::new(Some("example.com")),
+            crate::ui::view,
+            (1280.0, 800.0),
+            Env::new(false, 1.0),
+        );
+        runtime.frame(0.0);
+        assert!(
+            !runtime.state.sidebar.collapsed,
+            "the downloads button is in view"
+        );
+        runtime.update(|state, tx| {
+            let mut polled = crate::browser::Polled::default();
+            polled.started_downloads.push("report.pdf".to_owned());
+            announce_downloads(state, &mut polled, tx);
+        });
+        runtime.frame(1.0 / 60.0);
+        let tree = runtime.accessibility_json();
+        let mut spoken = Vec::new();
+        collect(&tree, &mut spoken);
+        assert!(
+            spoken.iter().any(|name| name == "Downloading report.pdf"),
+            "{spoken:?}"
+        );
+    }
+
+    fn collect(node: &serde_json::Value, out: &mut Vec<String>) {
+        if node["role"] == "status"
+            && let Some(name) = node["name"].as_str()
+        {
+            out.push(name.to_owned());
+        }
+        for child in node["children"].as_array().into_iter().flatten() {
+            collect(child, out);
+        }
+    }
 }

@@ -90,6 +90,7 @@ pub(crate) fn view(state: &AppState, cx: &mut Cx<AppState>) -> El {
     }
     let reduced_motion = cx.is_reduced_motion();
     state.browser.note_scale(cx.env().scale);
+    theme::follow_system_contrast(cx.system_increased_contrast());
     state.browser.note_dark(dark);
     let (light_selection, dark_selection) =
         theme::page_selection_colors(state.settings.accent_color);

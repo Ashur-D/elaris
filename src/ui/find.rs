@@ -109,7 +109,9 @@ pub(crate) fn view(
                     .color(theme.text_muted)
                     .single_line()
                     .truncate()
-                    .label(counter_label(tab.map(|tab| &tab.find))),
+                    .label(counter_label(tab.map(|tab| &tab.find)))
+                    // The count changes as the query does; a reader says it without moving focus.
+                    .live_region(elaris_ui::LiveRegion::Polite),
             )
             .child(button(
                 "find-previous-button",

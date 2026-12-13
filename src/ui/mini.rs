@@ -14,6 +14,7 @@ use crate::app::{AppState, open_in_browser};
 use elaris_core::address::compact_address;
 
 pub(super) fn view(state: &AppState, cx: &mut Cx<AppState>) -> El {
+    theme::follow_system_contrast(cx.system_increased_contrast());
     let theme = theme::for_settings(&state.settings, cx.system_dark());
     let dark = theme.dark;
     if state.settings.reduce_motion {

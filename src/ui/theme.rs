@@ -29,6 +29,22 @@ const COLOR_NEUTRAL_CHROMA: f32 = 0.3;
 const COLOR_NEUTRAL_CHROMA_MAX: f32 = 0.04;
 /// How much of that copy and icons take on.
 const INK_TINT: f32 = 0.35;
+/// With the system's Increase Contrast on, borders and hairlines are drawn in the text colour at
+/// these strengths, enough to meet 4.5:1 and 3:1 against every surface.
+const INCREASED_CONTRAST_BORDER: f32 = 0.85;
+const INCREASED_CONTRAST_SEPARATOR: f32 = 0.75;
+
+thread_local! {
+    /// Whether the system asks for more contrast. The preference is the user's, not a window's,
+    /// so the view records it once per build and every theme derived after reads it.
+    static INCREASED_CONTRAST: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Records the system's Increase Contrast (macOS), high contrast (Windows, GNOME) preference for
+/// the themes built from now on. Call it at the top of each window's view.
+pub(crate) fn follow_system_contrast(increased: bool) {
+    INCREASED_CONTRAST.set(increased);
+}
 
 pub(crate) struct Theme {
     /// Whether the interface draws dark: the appearance setting, or the window colour's call.
@@ -95,6 +111,21 @@ pub(crate) struct Theme {
 }
 
 impl Theme {
+    /// This theme for someone who asked the system for more contrast: copy that matters less reads
+    /// as strongly as body copy, icons and the focus ring take the text colour, and borders and
+    /// hairlines are drawn in it rather than a faint tint. Every colour stays a token, so the
+    /// identity (surfaces, accent fills, glass) is untouched.
+    fn with_increased_contrast(mut self) -> Theme {
+        let ink = self.text.alpha(1.0);
+        self.text_muted = ink;
+        self.icon = ink;
+        self.focus = ink;
+        self.control_border = ink.alpha(INCREASED_CONTRAST_BORDER);
+        self.overlay_border = ink.alpha(INCREASED_CONTRAST_BORDER);
+        self.separator = ink.alpha(INCREASED_CONTRAST_SEPARATOR);
+        self
+    }
+
     pub(crate) fn kit(&self, surface: Color) -> Kit {
         let mut kit = Kit::from_palette_focus(
             PaletteSeed {
@@ -144,6 +175,15 @@ pub(crate) fn palette(
 /// neutrals lean toward the colour's hue. Either way the glass shows through as `tint_opacity`
 /// lets it.
 pub(crate) fn for_settings(settings: &Settings, system_dark: bool) -> Theme {
+    let theme = resolved(settings, system_dark);
+    if INCREASED_CONTRAST.get() {
+        theme.with_increased_contrast()
+    } else {
+        theme
+    }
+}
+
+fn resolved(settings: &Settings, system_dark: bool) -> Theme {
     let appearance_dark = system_dark;
     let alpha = window_alpha(settings);
     let Some(picked) = settings.background_color else {
@@ -1182,6 +1222,57 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn increased_contrast_meets_enhanced_ratios_on_every_surface() {
+        for dark in [false, true] {
+            for accent in AccentColor::ALL {
+                let normal = palette(dark, true, 100, accent);
+                let t = palette(dark, true, 100, accent).with_increased_contrast();
+                for background in [
+                    t.window,
+                    t.tab_active,
+                    t.address_field,
+                    t.page,
+                    t.settings_surface,
+                    t.overlay_panel,
+                ] {
+                    let base = paint(background, t.window);
+                    for foreground in [t.text, t.text_muted, t.icon] {
+                        let ratio = contrast(foreground, base);
+                        assert!(ratio >= 7.0, "copy (dark={dark}): {ratio:.2} < 7");
+                    }
+                    for (name, foreground) in [
+                        ("focus ring", t.focus),
+                        ("control border", t.control_border),
+                        ("overlay border", t.overlay_border),
+                    ] {
+                        let ratio = contrast(foreground, base);
+                        assert!(ratio >= 4.5, "{name} (dark={dark}): {ratio:.2} < 4.5");
+                    }
+                    let ratio = contrast(t.separator, base);
+                    assert!(ratio >= 3.0, "separator (dark={dark}): {ratio:.2} < 3");
+                }
+                // Only strokes and copy change; the surfaces keep the identity.
+                assert_eq!(t.window, normal.window);
+                assert_eq!(t.accent, normal.accent);
+                assert_eq!(t.tab_active, normal.tab_active);
+            }
+        }
+    }
+
+    #[test]
+    fn themes_follow_the_systems_contrast_preference() {
+        let settings = Settings::default();
+        follow_system_contrast(false);
+        let normal = for_settings(&settings, false);
+        follow_system_contrast(true);
+        let increased = for_settings(&settings, false);
+        follow_system_contrast(false);
+        assert_ne!(normal.text_muted, normal.text);
+        assert_eq!(increased.text_muted, increased.text);
+        assert_ne!(normal.control_border, increased.control_border);
     }
 
     #[test]
