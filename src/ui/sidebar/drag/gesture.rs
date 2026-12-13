@@ -226,7 +226,14 @@ impl TabDragState {
                 || self.target_rect(tabs, &dragging.pressed.members, target),
                 |(_, rect)| rect,
             );
-            let to = [rect[0], rect[1]];
+            // A drop into a folder that shows nothing inside has no slot on screen, so the card
+            // rests where it was dropped, unless the tab peeks out and its row takes it.
+            let hidden = dragging.shown != Some(target);
+            let (to, to_size) = if hidden {
+                (current, dragging.pressed.size)
+            } else {
+                ([rect[0], rect[1]], [rect[2], rect[3]])
+            };
             self.settling = Some(Settling {
                 tab: dragging.pressed.tab,
                 members: dragging.pressed.members.clone(),
@@ -235,7 +242,7 @@ impl TabDragState {
                 from: current,
                 to,
                 from_size: dragging.pressed.size,
-                to_size: [rect[2], rect[3]],
+                to_size,
                 start_pending: cross_section,
                 incoming: false,
             });

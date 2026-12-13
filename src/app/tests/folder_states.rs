@@ -517,3 +517,56 @@ fn tabs_and_folders_drag_between_nested_folders() {
         );
     }
 }
+
+#[test]
+fn a_tab_dropped_into_a_closed_folder_settles_where_it_shows() {
+    for peeks in [false, true] {
+        let (mut state, scene) = scene(TabSection::Regular, false, Active::Inside);
+        let below = state.browser.open_tab("below.example").unwrap();
+        if peeks {
+            state.browser.activate_tab(below);
+        }
+        state.browser.set_folder_collapsed(scene.folder, true);
+        let mut runtime = runtime(state);
+
+        let (x, y) = runtime.find(&tab_key(below)).unwrap();
+        let (_, header) = runtime.find(&header_key(scene.folder)).unwrap();
+        runtime.pointer_move(x, y);
+        runtime.pointer_down(x, y);
+        runtime.frame(1.0 / 60.0);
+        runtime.pointer_move(x, y - 8.0);
+        settle(&mut runtime);
+        for step in 1..=20 {
+            runtime.pointer_move(x, y - 8.0 + (header - y + 8.0) * step as f32 / 20.0);
+            runtime.frame(1.0 / 60.0);
+        }
+        // The slot opened above the header pushes it down, so follow it.
+        let (_, header) = runtime.find(&header_key(scene.folder)).unwrap();
+        runtime.pointer_move(x, header);
+        settle(&mut runtime);
+        let (_, header) = runtime.find(&header_key(scene.folder)).unwrap();
+        runtime.pointer_up(x, header);
+        runtime.frame(1.0 / 60.0);
+        runtime.frame(1.0 / 60.0);
+
+        assert_eq!(
+            runtime.state.browser.tab(below).unwrap().folder(),
+            Some(scene.folder)
+        );
+        // A hidden tab's card rests where it was dropped instead of travelling back to the slot
+        // shown before the pointer reached the header; a tab that peeks out lands on its row.
+        let visual = runtime.state.tab_drag.visual().expect("the card settles");
+        settle(&mut runtime);
+        assert!(runtime.state.tab_drag.visual().is_none(), "peeks {peeks}");
+        let lands = if peeks {
+            runtime.find(&tab_key(below)).unwrap().1
+        } else {
+            header
+        };
+        let centre = visual.to[1] + visual.to_size[1] / 2.0;
+        assert!(
+            (centre - lands).abs() < 1.0,
+            "peeks {peeks}: the card settles at {centre}, not {lands}"
+        );
+    }
+}
