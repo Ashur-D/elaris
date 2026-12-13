@@ -484,3 +484,39 @@ fn a_deep_link_opens_its_section_and_a_bad_one_is_not_found() {
         Some(InternalRoute::NotFound(_))
     ));
 }
+
+#[test]
+fn web_content_cannot_reach_internal_pages_through_sections_titles_or_new_tabs() {
+    let (mut browser, fake) = ready();
+    let website = browser.open_tab("example.com").unwrap();
+    browser.poll();
+    sent(&fake);
+    let tabs_before = browser.tabs().len();
+
+    for update in [
+        TabUpdate::Navigation("elaris://settings/privacy".into()),
+        TabUpdate::NavigationCommitted("elaris://downloads?q=secret".into()),
+        TabUpdate::Title("Settings".into()),
+    ] {
+        fake.updates.send(Update::Tab(website, update)).unwrap();
+    }
+    // A page may ask for a new tab at any internal address, deep links included.
+    fake.updates
+        .send(Update::NewTab(
+            website,
+            "elaris://settings/about".into(),
+            1,
+            true,
+        ))
+        .unwrap();
+    browser.poll();
+
+    let tab = browser.tab(website).unwrap();
+    assert!(
+        !tab.is_internal(),
+        "a page titled Settings is still a website"
+    );
+    assert_eq!(tab.title, "Settings");
+    assert_eq!(tab.url, "https://example.com");
+    assert_eq!(browser.tabs().len(), tabs_before, "no internal tab opened");
+}
