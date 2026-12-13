@@ -430,6 +430,17 @@ impl Browser {
         self.mark_session_changed();
     }
 
+    /// `folder` and the folders around it, nearest first.
+    fn chain(&self, folder: Option<FolderId>) -> Vec<FolderId> {
+        let mut folders = Vec::new();
+        let mut at = folder;
+        while let Some(id) = at {
+            folders.push(id);
+            at = self.parent_of(Node::Folder(id));
+        }
+        folders
+    }
+
     /// Moves a tab to `index` among `section`'s other tabs, in `folder`, without touching its
     /// page or active state. The position moves to the nearest one inside `folder`, or the
     /// nearest outside every subfolder. A folder in another section, or any folder among
@@ -553,11 +564,35 @@ impl Browser {
                 }
             }
         }
+        let was = self.chain(self.parent_of(Node::Folder(folder)));
         self.detach(Node::Folder(folder));
         let container = self.container_mut(section, parent);
         let slot = slot.min(container.len());
         container.insert(slot, Node::Folder(folder));
         self.folders_changed();
+        // A tab on screen inside peeks out of each collapsed folder the move put around it.
+        let gained: Vec<FolderId> = self
+            .chain(parent)
+            .into_iter()
+            .filter(|id| !was.contains(id))
+            .collect();
+        let on_screen: Vec<TabId> = self
+            .visible_tabs()
+            .into_iter()
+            .flatten()
+            .filter(|tab| self.node_holds(Node::Folder(folder), *tab))
+            .collect();
+        for id in gained {
+            if let Some(outer) = self.folder_mut(id)
+                && outer.collapsed
+            {
+                for tab in &on_screen {
+                    if !outer.peeking.contains(tab) {
+                        outer.peeking.push(*tab);
+                    }
+                }
+            }
+        }
         true
     }
 
