@@ -2145,7 +2145,8 @@ fn a_split_in_a_folder_folds_by_the_room_its_indented_row_has() {
 }
 
 #[test]
-fn a_pinned_row_unloads_on_its_page_and_goes_back_or_closes_away_from_it() {
+fn a_pinned_row_unloads_on_its_page_and_goes_back_or_closes_away_from_it_but_favourites_stay_plain()
+{
     let mut state = AppState::new(Some("https://home.example/"));
     let pinned = state.browser.active_tab().unwrap().id();
     let favourite = state.browser.open_tab("https://mail.example/").unwrap();
@@ -2187,8 +2188,8 @@ fn a_pinned_row_unloads_on_its_page_and_goes_back_or_closes_away_from_it() {
     assert_eq!(label(&runtime, &close).as_deref(), Some("Close tab"));
     assert!(element_rect(&runtime, &back).is_some());
     assert!(
-        element_rect(&runtime, &format!("pinned-back-{}", favourite.raw())).is_some(),
-        "an away favourite shows the back badge"
+        element_rect(&runtime, &format!("pinned-back-{}", favourite.raw())).is_none(),
+        "favourites never show a back arrow"
     );
     click(&mut runtime, &close);
     assert!(

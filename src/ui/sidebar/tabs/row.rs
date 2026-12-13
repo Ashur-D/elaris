@@ -155,7 +155,7 @@ pub(super) fn favourite_tile(
         .checked(active)
         .focus_selected(active)
         .child(
-            split_tabs::badged_icon(state, tab, active, theme::FAVOURITE_ICON, theme)
+            tab_icon(state, tab, active, theme::FAVOURITE_ICON, theme)
                 .key(format!("favourite-icon-{}", id.raw())),
         )
         .position_in_set(index + 1, count)

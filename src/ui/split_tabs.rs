@@ -312,7 +312,7 @@ pub(crate) fn badged_icon(
     theme: &Theme,
 ) -> El {
     let icon = tab_icon(state, tab, active, size, theme);
-    if tab.section() != TabSection::Regular && tab.left_pinned_page() {
+    if tab.section() == TabSection::Pinned && tab.left_pinned_page() {
         el().size(size, size).child(icon).child(back_badge(
             state,
             tab.id(),
