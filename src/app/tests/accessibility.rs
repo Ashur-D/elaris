@@ -331,6 +331,17 @@ fn tab_reaches_the_whole_chrome_with_one_stop_for_the_tab_list() {
             "{control} in {visited:?}"
         );
     }
+    // Tab follows the screen: the browser controls, then the tabs, then the page.
+    let at = |key: &str| visited.iter().position(|k| k == key);
+    let first_tab = visited.iter().position(|key| key.starts_with("tab-"));
+    assert!(
+        at("toggle-sidebar") < at("reload") && at("reload") < first_tab,
+        "browser controls come before the tabs: {visited:?}"
+    );
+    assert!(
+        first_tab < at(crate::ui::VIEWPORT),
+        "the tabs come before the page: {visited:?}"
+    );
     let tabs = visited.iter().filter(|key| key.starts_with("tab-")).count();
     assert_eq!(tabs, 1, "the tab list is one stop: {visited:?}");
     assert!(

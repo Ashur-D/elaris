@@ -66,6 +66,9 @@ use elaris_ui::{Cx, El, MotionSource, col, row};
 use crate::app::AppState;
 use elaris_core::appearance::GlassStyle;
 
+/// Paints the header over the sidebar and the page it comes before in the tree.
+const HEADER_PAINT_ORDER: i16 = 1;
+
 /// The focus key of the page viewport.
 pub(crate) const VIEWPORT: &str = "viewport";
 pub(crate) const HISTORY_SEARCH: &str = "history-search";
@@ -154,15 +157,16 @@ pub(crate) fn view(state: &AppState, cx: &mut Cx<AppState>) -> El {
     } else {
         let sidebar = sidebar::view(state, cx, &theme, &mut overlays, reduced_motion);
         let page = viewport::view(state, &theme, &mut overlays, reduced_motion);
+        let header = sidebar::header::shown(state)
+            .then(|| sidebar::header::view(state, &theme, cx, &mut overlays, reduced_motion));
+        // First in the tree, so Tab and screen readers meet the browser controls before the tabs
+        // and the page; `paint_order` keeps them drawn over both.
+        window = window.children(header.map(|header| header.paint_order(HEADER_PAINT_ORDER)));
         window = if state.sidebar_on_right() {
             window.child(page).child(sidebar)
         } else {
             window.child(sidebar).child(page)
-        }
-        .children(
-            sidebar::header::shown(state)
-                .then(|| sidebar::header::view(state, &theme, cx, &mut overlays, reduced_motion)),
-        );
+        };
         if state.sidebar.collapsed {
             window = window.child(sidebar::peek(
                 state,
