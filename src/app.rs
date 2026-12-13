@@ -91,7 +91,7 @@ mod transfer;
 #[cfg(test)]
 mod tests;
 
-pub(crate) use bookmarks::{BookmarkEditorOrigin, PAGE_SIZE as BOOKMARK_PAGE_SIZE, open_bookmarks};
+pub(crate) use bookmarks::{BookmarkEditorOrigin, open_bookmarks};
 pub(crate) use lifecycle::{
     new_tab, omnibox_input_change, omnibox_input_key, on_reopen, on_window_focus,
     open_from_launcher, open_history, open_privacy_notice, open_settings, poll, search_bookmarks,
