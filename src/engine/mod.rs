@@ -614,14 +614,7 @@ pub(crate) enum TabUpdate {
     Error(String),
 }
 
-/// Ladybird's current match and optional total, reported asynchronously.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct FindResult {
-    /// Zero-based position of the current match.
-    pub(crate) current_match_index: u64,
-    /// Number of matches, when Ladybird reports it.
-    pub(crate) total_match_count: Option<u64>,
-}
+pub(crate) use elaris_core::find::FindResult;
 
 /// The browser's handle on the engine thread. Nothing it does blocks.
 // A build without the bridge never starts an engine.

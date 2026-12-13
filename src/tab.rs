@@ -3,13 +3,14 @@
 //! A tab: its stable identity, what the interface shows about its page, and what the engine was
 //! last told about it. The browser owns every tab and is the only one to change them.
 
-use std::sync::OnceLock;
-use crate::engine::{FindResult, Surface, TabUpdate, Thumbnail};
+use crate::engine::{Surface, TabUpdate, Thumbnail};
+pub(crate) use elaris_core::find::FindState;
 use elaris_core::internal::InternalRoute;
 use elaris_core::permissions::{PermissionKind, PermissionState, PermissionStore};
 use elaris_core::settings::SiteForceDark;
 pub(crate) use elaris_core::tabs::{FolderId, TabId, TabSection};
 use elaris_ui::Pixels;
+use std::sync::OnceLock;
 
 pub(crate) struct Tab {
     id: TabId,
@@ -122,13 +123,33 @@ pub(crate) struct PageDialog {
 
 impl Tab {
     pub(crate) fn new(id: TabId, url: String) -> Self {
+        let mut tab = Self::base(id, url);
+        tab.committed_url = "about:blank".into();
+        tab.engine.pending_load = Some(tab.url.clone());
+        tab
+    }
+
+    pub(crate) fn new_internal(id: TabId, route: InternalRoute) -> Self {
+        let address = match &route {
+            InternalRoute::Page(page) => page.address().to_owned(),
+            InternalRoute::NotFound(address) => address.clone(),
+        };
+        Self {
+            title: route.title().to_owned(),
+            omnibox_open: route.is_new_tab(),
+            internal: Some(route),
+            ..Self::base(id, address)
+        }
+    }
+
+    fn base(id: TabId, url: String) -> Self {
         Self {
             id,
             section: TabSection::Regular,
             folder: None,
             pinned_page: None,
-            url: url.clone(),
-            committed_url: "about:blank".to_owned(),
+            url,
+            committed_url: String::new(),
             title: String::new(),
             loading: false,
             load_progress: LoadProgress::default(),
@@ -160,69 +181,8 @@ impl Tab {
             greyscale_favicon: OnceLock::new(),
             favicon_data: None,
             error: None,
-            internal: None,
             omnibox_open: false,
-            zoom_override: None,
-            navigation_items: Vec::new(),
-            navigation_request: 0,
-            can_go_back: false,
-            can_go_forward: false,
-            find: FindState::default(),
-            surface: Surface::default(),
-            thumbnail: None,
-            pending_view_reset: None,
-            engine: Applied {
-                pending_load: Some(url),
-                ..Applied::default()
-            },
-        }
-    }
-
-    pub(crate) fn new_internal(id: TabId, route: InternalRoute) -> Self {
-        let address = match &route {
-            InternalRoute::Page(page) => page.address().to_owned(),
-            InternalRoute::NotFound(address) => address.clone(),
-        };
-        Self {
-            id,
-            section: TabSection::Regular,
-            folder: None,
-            pinned_page: None,
-            url: address,
-            committed_url: String::new(),
-            title: route.title().to_owned(),
-            loading: false,
-            load_progress: LoadProgress::default(),
-            ime_caret: None,
-            hovered_link: String::new(),
-            hovered_link_right: false,
-            tooltip: String::new(),
-            page_cursor: elaris_ui::Cursor::Default,
-            page_dialog: None,
-            permission_prompt: None,
-            private_site_permissions: None,
-            private_site_force_dark: SiteForceDark::FollowGlobal,
-            external_url: None,
-            passkey: None,
-            accessibility_events: Vec::new(),
-            accessibility: Default::default(),
-            web_fullscreen: false,
-            playing_audio: false,
-            muted: false,
-            crash: None,
-            crash_reloaded: None,
-            translation: Default::default(),
-            asleep: false,
-            kept_awake: Vec::new(),
-            last_seen: std::time::Instant::now(),
-            permissions_in_use: [false; PermissionKind::ALL.len()],
-            awaiting_close: false,
-            favicon: None,
-            greyscale_favicon: OnceLock::new(),
-            favicon_data: None,
-            error: None,
-            omnibox_open: route.is_new_tab(),
-            internal: Some(route),
+            internal: None,
             zoom_override: None,
             navigation_items: Vec::new(),
             navigation_request: 0,
@@ -378,7 +338,7 @@ impl Tab {
     pub(crate) fn update(&mut self, update: TabUpdate) -> bool {
         match update {
             TabUpdate::FindResult { request_id, result } => {
-                self.find.apply_result(request_id, result);
+                return self.find.apply_result(request_id, result);
             }
             TabUpdate::ImeCaret(rect) => {
                 return std::mem::replace(&mut self.ime_caret, rect) != rect;
@@ -536,73 +496,6 @@ fn favicon_pixels(favicon: &crate::storage::SessionFavicon) -> Pixels {
     Pixels::from_shared(favicon.width, favicon.height, favicon.shared_rgba())
 }
 
-/// Per-tab find state. Request IDs make late engine results harmless after edits or navigation.
-#[derive(Debug, Default)]
-pub(crate) struct FindState {
-    pub(crate) query: String,
-    pub(crate) result: Option<FindResult>,
-    request_id: u64,
-    pending: bool,
-}
-
-impl FindState {
-    /// Starts a query only when it differs from the current or in-flight query.
-    pub(crate) fn begin_query(&mut self, query: &str) -> Option<u64> {
-        if self.query == query && (self.pending || self.result.is_some()) {
-            return None;
-        }
-        self.query.clear();
-        self.query.push_str(query);
-        self.begin_request()
-    }
-
-    /// Starts a navigation request for the current non-empty query.
-    pub(crate) fn begin_navigation(&mut self) -> Option<u64> {
-        if self.query.is_empty() {
-            None
-        } else {
-            self.begin_request()
-        }
-    }
-
-    /// Invalidates counts and any outstanding result without forgetting the query.
-    pub(crate) fn invalidate(&mut self) {
-        self.request_id = self.request_id.wrapping_add(1);
-        self.pending = false;
-        self.result = None;
-    }
-
-    /// Clears query and result state while leaving request IDs monotonic.
-    pub(crate) fn clear_query(&mut self) {
-        self.invalidate();
-        self.query.clear();
-    }
-
-    pub(crate) fn apply_result(&mut self, request_id: u64, result: FindResult) -> bool {
-        if request_id != self.request_id {
-            return false;
-        }
-        self.result = Some(result);
-        self.pending = false;
-        true
-    }
-
-    fn begin_request(&mut self) -> Option<u64> {
-        self.request_id = self.request_id.wrapping_add(1);
-        self.pending = true;
-        self.result = None;
-        Some(self.request_id)
-    }
-
-    pub(crate) fn pending(&self) -> bool {
-        self.pending
-    }
-
-    pub(crate) fn request_id(&self) -> u64 {
-        self.request_id
-    }
-}
-
 /// How far the current page load has got. Ladybird reports no byte counts, so each milestone it
 /// does report moves the estimate forward.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -671,7 +564,6 @@ impl LoadProgress {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::engine::FindResult;
 
     fn tab(url: &str) -> Tab {
         Tab::new(TabId::from_raw(1), url.to_owned())
@@ -858,56 +750,5 @@ mod tests {
         assert!(tab.update(TabUpdate::Cursor("IBeam".into())));
         assert!(tab.update(TabUpdate::HoveredLink(String::new())));
         assert!(tab.update(TabUpdate::ImeCaret(None)));
-    }
-
-    #[test]
-    fn find_state_skips_identical_queries_and_ignores_old_results() {
-        let mut find = FindState::default();
-        let first = find.begin_query("match").expect("first query starts");
-        assert!(find.pending());
-        assert_eq!(find.begin_query("match"), None);
-
-        let second = find.begin_query("changed").expect("changed query starts");
-        assert!(second > first);
-        assert!(!find.apply_result(
-            first,
-            FindResult {
-                current_match_index: 0,
-                total_match_count: Some(4),
-            }
-        ));
-        assert!(find.pending());
-        assert!(find.apply_result(
-            second,
-            FindResult {
-                current_match_index: 0,
-                total_match_count: Some(1),
-            }
-        ));
-        assert_eq!(find.result.unwrap().total_match_count, Some(1));
-    }
-
-    #[test]
-    fn empty_query_and_navigation_invalidate_count_state_without_losing_tab_identity() {
-        let mut find = FindState::default();
-        assert_eq!(find.begin_navigation(), None);
-        let request = find.begin_query("same").expect("query starts");
-        find.apply_result(
-            request,
-            FindResult {
-                current_match_index: 1,
-                total_match_count: Some(2),
-            },
-        );
-        assert_eq!(find.query, "same");
-        assert!(find.begin_navigation().is_some());
-        find.invalidate();
-        assert_eq!(find.query, "same");
-        assert_eq!(find.result, None);
-        assert!(!find.pending());
-
-        find.clear_query();
-        assert!(find.query.is_empty());
-        assert_eq!(find.begin_navigation(), None);
     }
 }

@@ -72,11 +72,10 @@ impl Browser {
             }
         }
         for tab in &mut self.tabs {
-            if tab.is_internal() || !tab.engine.opened || tab.find.query.is_empty() {
+            if tab.is_internal() || !tab.engine.opened {
                 continue;
             }
-            tab.find.invalidate();
-            let Some(request_id) = tab.find.begin_query(&tab.find.query.clone()) else {
+            let Some(request_id) = tab.find.begin_navigation() else {
                 continue;
             };
             engine.send(Command::View(

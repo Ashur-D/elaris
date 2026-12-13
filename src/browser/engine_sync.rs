@@ -108,30 +108,19 @@ impl Browser {
                     if self.tabs[index].is_internal() {
                         continue;
                     }
-                    let internal_navigation = match &update {
-                        crate::engine::TabUpdate::Navigation(url)
-                        | crate::engine::TabUpdate::NavigationCommitted(url) => {
-                            InternalRoute::is_internal_address(url)
-                        }
-                        _ => false,
-                    };
-                    if internal_navigation {
-                        self.tabs[index].error =
-                            Some("Internal pages can only be opened from Elaris navigation".into());
-                        polled.changed = true;
-                        continue;
-                    }
-                    if matches!(
-                        &update,
-                        crate::engine::TabUpdate::Navigation(_)
-                            | crate::engine::TabUpdate::NavigationCommitted(_)
-                    ) {
-                        self.invalidate_find(id);
-                    }
-                    if let crate::engine::TabUpdate::FindResult { request_id, .. } = &update
-                        && self.tabs[index].find.request_id() != *request_id
+                    let committed =
+                        matches!(update, crate::engine::TabUpdate::NavigationCommitted(_));
+                    if let crate::engine::TabUpdate::Navigation(url)
+                    | crate::engine::TabUpdate::NavigationCommitted(url) = &update
                     {
-                        continue;
+                        if InternalRoute::is_internal_address(url) {
+                            self.tabs[index].error = Some(
+                                "Internal pages can only be opened from Elaris navigation".into(),
+                            );
+                            polled.changed = true;
+                            continue;
+                        }
+                        self.invalidate_find(id);
                     }
                     let tab = if matches!(&update, crate::engine::TabUpdate::PageDialog(Some(dialog))
                         if dialog.kind == elaris::ladybird::PageDialogKind::BeforeUnload)
@@ -149,30 +138,14 @@ impl Browser {
                     };
                     // The suggestions read each tab's address and title, so the cache
                     // must not reuse its result across these updates.
-                    let details_changed = match &update {
+                    let suggestions_changed = match &update {
                         crate::engine::TabUpdate::Title(title) => tab.title != *title,
-                        crate::engine::TabUpdate::Favicon(favicon) => {
-                            !tab.favicon_matches(favicon.as_ref())
-                        }
-                        _ => true,
+                        crate::engine::TabUpdate::Navigation(_)
+                        | crate::engine::TabUpdate::NavigationCommitted(_) => true,
+                        _ => false,
                     };
-                    let suggestions_changed = details_changed
-                        && matches!(
-                            &update,
-                            crate::engine::TabUpdate::Title(_)
-                                | crate::engine::TabUpdate::Navigation(_)
-                                | crate::engine::TabUpdate::NavigationCommitted(_)
-                        );
-                    let session_changed = details_changed
-                        && matches!(
-                            &update,
-                            crate::engine::TabUpdate::Title(_)
-                                | crate::engine::TabUpdate::Navigation(_)
-                                | crate::engine::TabUpdate::NavigationCommitted(_)
-                                | crate::engine::TabUpdate::Favicon(_)
-                        );
-                    let navigation_committed =
-                        matches!(&update, crate::engine::TabUpdate::NavigationCommitted(_));
+                    let session_changed = suggestions_changed
+                        || matches!(&update, crate::engine::TabUpdate::Favicon(icon) if !tab.favicon_matches(icon.as_ref()));
                     if matches!(
                         update,
                         crate::engine::TabUpdate::LoadError(_)
@@ -180,17 +153,15 @@ impl Browser {
                     ) {
                         tab.awaiting_close = false;
                     }
-                    let committed = match &update {
-                        crate::engine::TabUpdate::NavigationCommitted(url) => Some(url.clone()),
-                        _ => None,
-                    };
                     let title_reported = matches!(&update, crate::engine::TabUpdate::Title(_));
                     if let crate::engine::TabUpdate::Crashed(Some(crash)) = &update {
                         polled.crashed.push((id, crash.clone()));
                     }
                     polled.changed |= tab.update(update);
-                    if let Some(url) = committed {
-                        polled.committed.push((id, url, tab.title.clone()));
+                    if committed {
+                        polled
+                            .committed
+                            .push((id, tab.committed_url.clone(), tab.title.clone()));
                     }
                     if title_reported
                         && !tab.committed_url.is_empty()
@@ -203,7 +174,7 @@ impl Browser {
                     if session_changed {
                         self.mark_session_changed();
                     }
-                    if navigation_committed {
+                    if committed {
                         self.apply_committed_zoom(id);
                     }
                     if suggestions_changed {

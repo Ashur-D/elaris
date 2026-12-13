@@ -11,6 +11,7 @@ pub mod config;
 pub mod dev;
 pub mod download_history;
 pub mod downloads;
+pub mod find;
 pub mod history;
 pub mod internal;
 pub mod keybindings;
