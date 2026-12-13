@@ -224,9 +224,9 @@ pub(crate) fn poll(state: &mut AppState, now: f64, tx: &mut Tx) -> bool {
     if let Some(folder) = panel.shown
         && (!allowed(state, panel.engaged) || !valid(state, folder, panel.engaged))
     {
-        // Find and the tab switcher focus their own surface as they open; giving focus back
-        // would take it away.
-        let restore = !state.find_open && state.tab_switcher.is_none();
+        // Find, the tab switcher and the omnibox focus their own surface as they open; giving
+        // focus back would take it away.
+        let restore = !state.find_open && state.tab_switcher.is_none() && !state.omnibox.open;
         return close(state, tx, restore);
     }
     if let Some(folder) = panel.candidate
