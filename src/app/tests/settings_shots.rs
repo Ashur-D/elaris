@@ -11,8 +11,25 @@
 use super::*;
 use elaris_ui::render::{Gpu, Offscreen, Renderer, write_png};
 
-const SCALE: f32 = 2.0;
-const SIZES: [(&str, (f32, f32)); 2] = [("wide", (1280.0, 860.0)), ("narrow", (640.0, 860.0))];
+/// Device scale of the captures when `ELARIS_SETTINGS_SCALE` is unset.
+const DEFAULT_SCALE: f32 = 2.0;
+const SIZES: [(&str, (f32, f32)); 3] = [
+    ("wide", (1280.0, 860.0)),
+    ("narrow", (640.0, 860.0)),
+    (
+        "min",
+        (crate::ui::WINDOW_MIN_SIZE.0, crate::ui::WINDOW_MIN_SIZE.1),
+    ),
+];
+
+/// Fractional values such as 1.25 or 1.5 exercise text measurement and pixel snapping.
+fn capture_scale() -> f32 {
+    std::env::var("ELARIS_SETTINGS_SCALE")
+        .ok()
+        .and_then(|value| value.parse().ok())
+        .filter(|scale: &f32| *scale >= 1.0)
+        .unwrap_or(DEFAULT_SCALE)
+}
 #[test]
 #[ignore = "writes screenshots to $ELARIS_SETTINGS_SHOTS"]
 fn settings_screenshots() {
@@ -31,6 +48,7 @@ fn settings_screenshots() {
     }
     let mut changes = Vec::new();
     let mut captured = 0;
+    let scale = capture_scale();
     let gpu = Gpu::headless();
     for dark in [false, true] {
         for (size_name, size) in SIZES {
@@ -72,7 +90,7 @@ fn settings_screenshots() {
                         crate::ui::view
                     },
                     size,
-                    elaris_ui::Env::new(dark, SCALE),
+                    elaris_ui::Env::new(dark, scale),
                 );
                 if key == "gallery" {
                     runtime.set_system_reduced_motion(true);
@@ -86,7 +104,10 @@ fn settings_screenshots() {
                 if key.starts_with("folders-") {
                     open_folder_panel(&mut runtime, key);
                 }
-                let (width, height) = ((size.0 * SCALE) as u32, (size.1 * SCALE) as u32);
+                let (width, height) = (
+                    (size.0 * scale).ceil() as u32,
+                    (size.1 * scale).ceil() as u32,
+                );
                 let mut renderer = Renderer::new(&gpu.device, elaris_ui::render::OFFSCREEN_FORMAT);
                 let target = Offscreen::new(&gpu.device, width, height);
                 renderer.render_runtime_to_offscreen(
