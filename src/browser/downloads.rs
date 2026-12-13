@@ -230,7 +230,7 @@ impl Browser {
     pub(crate) fn clear_browsing_data(
         &self,
         since: Option<std::time::SystemTime>,
-        data: elaris::ladybird::BrowsingData,
+        data: elaris::engine_api::BrowsingData,
     ) {
         if data.download_history {
             self.remove_finished_downloads(since);

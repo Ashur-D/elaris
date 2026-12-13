@@ -35,28 +35,28 @@ pub(crate) struct Tab {
     pub(crate) tooltip: String,
     pub(crate) page_cursor: elaris_ui::Cursor,
     pub(crate) page_dialog: Option<PageDialog>,
-    pub(crate) permission_prompt: Option<elaris::ladybird::PermissionPrompt>,
+    pub(crate) permission_prompt: Option<elaris::engine_api::PermissionPrompt>,
     /// Read-back for the open private Site Control Centre, never written to storage.
     pub(crate) private_site_permissions: Option<[PermissionState; PermissionKind::ALL.len()]>,
     /// Read-back for the private site's temporary force-dark choice.
     pub(crate) private_site_force_dark: SiteForceDark,
-    pub(crate) external_url: Option<elaris::ladybird::ExternalUrl>,
+    pub(crate) external_url: Option<elaris::engine_api::ExternalUrl>,
     /// The step of a site's passkey ceremony that waits for the user.
     pub(crate) passkey: Option<crate::passkey::PasskeyState>,
     /// Accessibility reports not yet applied; the browser applies them with the page zoom.
-    pub(crate) accessibility_events: Vec<elaris::ladybird::AccessibilityEvent>,
+    pub(crate) accessibility_events: Vec<elaris::engine_api::AccessibilityEvent>,
     pub(crate) accessibility: crate::page_accessibility::PageAccessibility,
     pub(crate) web_fullscreen: bool,
     pub(crate) playing_audio: bool,
     /// The user muted the tab. The engine forgets it with the view, so each new view gets it again.
     pub(crate) muted: bool,
     /// The page's process crashed or ran out of memory; a reload recovers it.
-    pub(crate) crash: Option<elaris::ladybird::Crash>,
+    pub(crate) crash: Option<elaris::engine_api::Crash>,
     /// When a crash last reloaded this page by itself, so a page that keeps crashing isn't
     /// reloaded in a loop.
     pub(crate) crash_reloaded: Option<std::time::Instant>,
     /// What the page can be translated into.
-    pub(crate) translation: elaris::ladybird::Translation,
+    pub(crate) translation: elaris::engine_api::Translation,
     /// Memory Saver closed the page's view; it loads again when next shown.
     pub(crate) asleep: bool,
     /// Why Ladybird last kept the tab loaded when asked to put it to sleep, until it is next shown.
@@ -81,7 +81,7 @@ pub(crate) struct Tab {
     /// tab with no address to edit keeps it; a New Tab starts with it showing.
     pub(crate) omnibox_open: bool,
     pub(crate) zoom_override: Option<u16>,
-    pub(crate) navigation_items: Vec<elaris::ladybird::NavigationItem>,
+    pub(crate) navigation_items: Vec<elaris::engine_api::NavigationItem>,
     pub(crate) navigation_request: u64,
     pub(crate) can_go_back: bool,
     pub(crate) can_go_forward: bool,
@@ -124,7 +124,7 @@ pub(crate) struct Applied {
 }
 
 pub(crate) struct PageDialog {
-    pub(crate) request: elaris::ladybird::PageDialog,
+    pub(crate) request: elaris::engine_api::PageDialog,
     pub(crate) response: elaris_ui::TextEdit,
 }
 
@@ -429,7 +429,7 @@ impl Tab {
         self.page_cursor = elaris_ui::Cursor::Default;
     }
 
-    pub(crate) fn favicon_matches(&self, favicon: Option<&elaris::ladybird::Favicon>) -> bool {
+    pub(crate) fn favicon_matches(&self, favicon: Option<&elaris::engine_api::Favicon>) -> bool {
         match (self.favicon_data.as_deref(), favicon) {
             (None, None) => true,
             (Some(current), Some(next)) => {
@@ -773,7 +773,7 @@ mod tests {
         assert!(tab.sleeping_favicon().is_none());
 
         let favicon = |rgba| {
-            TabUpdate::Favicon(Some(elaris::ladybird::Favicon {
+            TabUpdate::Favicon(Some(elaris::engine_api::Favicon {
                 width: 1,
                 height: 1,
                 rgba,
@@ -818,7 +818,7 @@ mod tests {
     fn repeated_page_details_keep_pixels_but_still_advance_load_progress() {
         let mut tab = tab("https://example.com/");
         let icon = || {
-            TabUpdate::Favicon(Some(elaris::ladybird::Favicon {
+            TabUpdate::Favicon(Some(elaris::engine_api::Favicon {
                 width: 1,
                 height: 1,
                 rgba: vec![9; 4],
@@ -868,7 +868,7 @@ mod tests {
     fn a_crash_is_kept_until_a_reload_recovers_the_tab() {
         let mut tab = tab("https://example.com/");
         tab.loading = true;
-        let crash = elaris::ladybird::Crash {
+        let crash = elaris::engine_api::Crash {
             url: "https://example.com/".into(),
             out_of_memory: true,
         };
@@ -896,7 +896,7 @@ mod tests {
         let json = r#"{"offered":true,"translated":false,"items":[
             {"language":"en","label":"Translate to English","checked":false,"download":false,"enabled":true},
             {"language":"de","label":"Download German to Translate…","checked":false,"download":true,"enabled":true}]}"#;
-        let translation: elaris::ladybird::Translation = serde_json::from_str(json).unwrap();
+        let translation: elaris::engine_api::Translation = serde_json::from_str(json).unwrap();
         let mut tab = tab("https://example.fr/");
         tab.update(TabUpdate::Translation(translation));
         assert!(tab.translation.offered && !tab.translation.translated);

@@ -958,9 +958,9 @@ fn show_leave_prompt(state: &mut AppState, fake: &FakeEngine, tab: TabId) {
     fake.updates
         .send(Update::Tab(
             tab,
-            TabUpdate::PageDialog(Some(elaris::ladybird::PageDialog {
+            TabUpdate::PageDialog(Some(elaris::engine_api::PageDialog {
                 request_id: 1,
-                kind: elaris::ladybird::PageDialogKind::BeforeUnload,
+                kind: elaris::engine_api::PageDialogKind::BeforeUnload,
                 message: String::new(),
                 default_text: String::new(),
             })),
@@ -1050,9 +1050,9 @@ fn a_long_page_message_keeps_its_buttons_inside_a_short_page() {
     fake.updates
         .send(Update::Tab(
             tab,
-            TabUpdate::PageDialog(Some(elaris::ladybird::PageDialog {
+            TabUpdate::PageDialog(Some(elaris::engine_api::PageDialog {
                 request_id: 1,
-                kind: elaris::ladybird::PageDialogKind::Alert,
+                kind: elaris::engine_api::PageDialogKind::Alert,
                 message: "A long message from the page. ".repeat(60),
                 default_text: String::new(),
             })),

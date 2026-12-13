@@ -139,7 +139,7 @@ pub(crate) fn install(window: &RuneWindowHandle) {
 /// Reads the hardware display and refresh rate for Rune's native window.
 pub(crate) fn display_metadata(
     window: &RuneWindowHandle,
-) -> Option<elaris::ladybird::DisplayMetadata> {
+) -> Option<elaris::engine_api::DisplayMetadata> {
     window
         .with_raw_handle(|handle| {
             let RawWindowHandle::AppKit(handle) = handle.as_raw() else {
@@ -166,8 +166,8 @@ pub(crate) fn display_metadata(
         .flatten()
 }
 
-fn metadata_for_refresh_hz(id: u32, hz: isize) -> Option<elaris::ladybird::DisplayMetadata> {
-    (hz > 0).then_some(elaris::ladybird::DisplayMetadata {
+fn metadata_for_refresh_hz(id: u32, hz: isize) -> Option<elaris::engine_api::DisplayMetadata> {
+    (hz > 0).then_some(elaris::engine_api::DisplayMetadata {
         id: (id != 0).then_some(id),
         refresh_rate: hz as f64,
     })

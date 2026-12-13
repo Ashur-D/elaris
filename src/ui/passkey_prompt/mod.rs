@@ -7,7 +7,7 @@
 mod copy;
 mod qr;
 
-use elaris::ladybird::{PasskeyAnswer, PasskeyPrompt, PasskeyStep, PhoneState, PinReason};
+use elaris::engine_api::{PasskeyAnswer, PasskeyPrompt, PasskeyStep, PhoneState, PinReason};
 use elaris_ui::tok::space;
 use elaris_ui::{El, Key, Tx, col, row, text};
 use elaris_ui_kit::{Button, ButtonVariant, TextInput};
@@ -87,7 +87,7 @@ impl Step<'_> {
         &self,
         card: PromptCard<'a>,
         site: &str,
-        kind: elaris::ladybird::ChoiceKind,
+        kind: elaris::engine_api::ChoiceKind,
         options: &[String],
     ) -> PromptCard<'a> {
         if options.is_empty() {
@@ -154,7 +154,7 @@ impl Step<'_> {
         &self,
         card: PromptCard<'a>,
         site: &str,
-        qr_code: Option<&elaris::ladybird::QrCode>,
+        qr_code: Option<&elaris::engine_api::QrCode>,
         phone: Option<PhoneState>,
     ) -> PromptCard<'a> {
         let PasskeyStep::SecurityKey { action, .. } = self.prompt.step else {
@@ -174,7 +174,7 @@ impl Step<'_> {
             }
         };
         card.title(copy::action_title(
-            action == elaris::ladybird::SecurityKeyAction::CreatePasskey,
+            action == elaris::engine_api::SecurityKeyAction::CreatePasskey,
             site,
         ))
         .detail(copy::security_key_detail(qr_code.is_some()))
@@ -257,7 +257,7 @@ impl Step<'_> {
         &self,
         card: PromptCard<'a>,
         site: &str,
-        message: elaris::ladybird::PasskeyMessage,
+        message: elaris::engine_api::PasskeyMessage,
     ) -> PromptCard<'a> {
         let (title, detail) = copy::message(message, site);
         let card = card.title(title);

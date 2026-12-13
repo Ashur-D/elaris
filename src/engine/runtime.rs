@@ -620,7 +620,7 @@ impl Runtime {
         tab: TabId,
         surface: Surface,
         private: bool,
-        display: elaris::ladybird::DisplayMetadata,
+        display: elaris::engine_api::DisplayMetadata,
         preview_revision: u64,
     ) -> Result<(), String> {
         // A command sent before the browser noticed a restart can name a view this engine already opened.
@@ -1062,7 +1062,7 @@ impl Runtime {
     }
 
     /// Stop page activity before erasing persistent data. Only the engine thread pumps Ladybird.
-    fn clear_on_quit(&mut self, data: elaris::ladybird::BrowsingData) -> Result<(), String> {
+    fn clear_on_quit(&mut self, data: elaris::engine_api::BrowsingData) -> Result<(), String> {
         const REQUEST: u64 = 1; // Manual clears use request zero.
         self.views.clear();
         self.ladybird.suspend_downloads()?;
@@ -1105,7 +1105,7 @@ impl Runtime {
         self.cache_reloads.insert(request, tab);
         if let Err(error) = self.ladybird.clear_browsing_data(
             None,
-            elaris::ladybird::BrowsingData {
+            elaris::engine_api::BrowsingData {
                 cache: true,
                 ..Default::default()
             },

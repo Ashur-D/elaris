@@ -9,7 +9,7 @@ use crate::app::AppState;
 use crate::browser::swipe::{Direction, SwipeView};
 use crate::ui::icons;
 use crate::ui::theme::{self, Theme};
-use elaris::ladybird::{FileDragStage, MouseKind};
+use elaris::engine_api::{FileDragStage, MouseKind};
 use elaris_ui::{El, Phase, PointerButton, el, icon};
 
 /// The round arrow that slides in from the edge a history swipe pulls from, filling with the

@@ -61,7 +61,7 @@ impl Browser {
     pub(crate) fn restore_favicon(&mut self, id: TabId, width: u32, height: u32, rgba: Vec<u8>) {
         let Some(tab) = self.tab_mut(id) else { return };
         tab.update(crate::engine::TabUpdate::Favicon(Some(
-            elaris::ladybird::Favicon {
+            elaris::engine_api::Favicon {
                 width,
                 height,
                 rgba,

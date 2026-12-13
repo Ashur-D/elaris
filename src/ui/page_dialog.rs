@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use elaris::ladybird::PageDialogKind;
+use elaris::engine_api::PageDialogKind;
 use elaris_ui::tok::{space, type_};
 use elaris_ui::{El, ScrollSpec, col, row, text, text_input};
 use elaris_ui_kit::{Button, ButtonVariant, Dialog};

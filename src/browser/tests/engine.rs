@@ -783,7 +783,7 @@ fn repeated_page_details_do_not_invalidate_session_or_suggestions() {
         fake.updates
             .send(Update::Tab(
                 id,
-                TabUpdate::Favicon(Some(elaris::ladybird::Favicon {
+                TabUpdate::Favicon(Some(elaris::engine_api::Favicon {
                     width: 1,
                     height: 1,
                     rgba: vec![9; 4],

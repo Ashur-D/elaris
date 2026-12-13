@@ -130,7 +130,7 @@ impl Browser {
                         self.invalidate_find(id);
                     }
                     let tab = if matches!(&update, crate::engine::TabUpdate::PageDialog(Some(dialog))
-                        if dialog.kind == elaris::ladybird::PageDialogKind::BeforeUnload)
+                        if dialog.kind == elaris::engine_api::PageDialogKind::BeforeUnload)
                         && self.tabs[index].awaiting_close
                     {
                         self.dismiss_peek();
