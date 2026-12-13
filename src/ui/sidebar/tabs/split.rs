@@ -24,12 +24,14 @@ pub(super) enum TabRowStyle {
     },
 }
 
+/// The row of a split `width` wide, which is less inside a folder's indent.
 pub(super) fn view(
     state: &AppState,
     section: TabSection,
     item: &SplitItem,
     index: usize,
     count: usize,
+    width: f32,
     theme: &Theme,
 ) -> El {
     let panes = item.panes.clone();
@@ -43,11 +45,7 @@ pub(super) fn view(
         }
     };
     let n = item.panes.len();
-    let width = state.sidebar.width
-        - crate::ui::sidebar::leading_padding(state)
-        - crate::ui::sidebar::trailing_padding(state)
-        - 2.0 * theme::SPLIT_INSET
-        - (n - 1) as f32 * theme::SPLIT_PANE_GAP;
+    let width = width - 2.0 * theme::SPLIT_INSET - (n - 1) as f32 * theme::SPLIT_PANE_GAP;
     // The sidebar has room for titles, so a split off screen never rests to bare icons.
     let fold = split_tabs::fold(state.settings.split_all_titles, item.shown, true, width, n);
     let reorder = theme::spatial_motion(state.reduced_motion(), theme::TAB_REORDER_MOTION);

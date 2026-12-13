@@ -34,6 +34,41 @@ pub(crate) struct Session {
     /// No tab is active: the window shows its blank page with every tab kept asleep or unseen.
     #[serde(default, skip_serializing_if = "is_showing_a_tab")]
     pub(crate) blank: bool,
+    /// Tab folders in sidebar order. Metadata that does not parse is dropped, keeping the tabs.
+    #[serde(
+        default,
+        deserialize_with = "lenient_folders",
+        skip_serializing_if = "Vec::is_empty"
+    )]
+    pub(crate) folders: Vec<SessionFolder>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct SessionFolder {
+    pub(crate) name: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) collapsed: bool,
+    /// Positions in the session's tabs of the tabs directly inside. Restoring skips ones it
+    /// cannot use.
+    pub(crate) tabs: Vec<usize>,
+    /// The enclosing folder's position in the session's folders, which comes earlier.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) parent: Option<usize>,
+    /// The section; sessions from before nested folders leave it out and take it from the tabs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) pinned: Option<bool>,
+    /// Where the folder sits among its parent's entries. Restore uses it when none of the
+    /// folder's tabs came back to place it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) slot: Option<usize>,
+}
+
+fn lenient_folders<'de, D>(deserializer: D) -> Result<Vec<SessionFolder>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let value = serde_json::Value::deserialize(deserializer)?;
+    Ok(serde_json::from_value(value).unwrap_or_default())
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -140,15 +175,21 @@ mod rgba_hex {
 
 impl Session {
     /// An automatic blank tab alone should not replace the last closed window. Keep persistent
-    /// tabs even when their current page is blank.
+    /// tabs even when their current page is blank, and folders, even empty ones.
     pub(crate) fn has_restorable_tabs(&self) -> bool {
         !self.favourites.is_empty()
             || !self.pinned.is_empty()
+            || !self.folders.is_empty()
             || self.tabs.iter().any(|tab| {
                 !tab.url.is_empty()
                     && tab.url != "about:blank"
                     && tab.url != InternalPage::NewTab.address()
             })
+    }
+
+    /// Holds no tab and no folder, as a window whose last tab moved away.
+    pub(crate) fn is_empty(&self) -> bool {
+        self.tabs.is_empty() && self.folders.is_empty()
     }
 
     #[cfg(test)]
@@ -180,6 +221,7 @@ impl Session {
             split: None,
             parked_splits: Vec::new(),
             blank: false,
+            folders: Vec::new(),
         }
     }
 

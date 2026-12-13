@@ -2,10 +2,38 @@
 
 //! Per-frame view helpers: the displayed order of each section and the floating drag visual.
 
+use crate::browser::folders::{Line, LineKind};
 use crate::tab::{Tab, TabSection};
 
+use super::outline;
 use super::state::{Gesture, TabDragState};
-use super::types::{DragVisual, PreviewItem};
+use super::types::{DragVisual, PreviewItem, PreviewRow, RowKind, TabDropTarget};
+
+/// The slot row for `item` where `target` lands in `lines`, and the position it goes in: at its
+/// exact slot, or before the tab its index names.
+fn slot_row(lines: &[Line], target: TabDropTarget, item: PreviewItem) -> (usize, PreviewRow) {
+    let (at, depth) = match target.slot {
+        Some(slot) => (
+            outline::position(lines, target.folder, slot),
+            outline::inner_depth(lines, target.folder),
+        ),
+        None => {
+            let at = lines
+                .iter()
+                .enumerate()
+                .filter(|(_, line)| matches!(line.kind, LineKind::Tab(_)))
+                .nth(target.index)
+                .map_or(lines.len(), |(at, _)| at);
+            (at, lines.get(at).map_or(0, |line| line.depth))
+        }
+    };
+    let row = PreviewRow {
+        kind: RowKind::Item(item),
+        depth,
+        hidden: false,
+    };
+    (at, row)
+}
 
 impl TabDragState {
     /// The displayed order for a sidebar section, with distinct source and destination slots.
@@ -63,11 +91,66 @@ impl TabDragState {
         items
     }
 
+    /// The displayed rows of a pinned or regular list: `lines`, its folder outline, without what
+    /// is dragged, plus distinct source and destination slots.
+    pub(crate) fn preview_rows(&self, section: TabSection, lines: &[Line]) -> Vec<PreviewRow> {
+        let mut lines = lines.to_vec();
+        let slot = match &self.gesture {
+            Some(Gesture::Dragging(dragging)) => {
+                let pressed = &dragging.pressed;
+                let same = pressed.source.section == section;
+                if same {
+                    lines = outline::prune(&lines, &pressed.members, pressed.folder);
+                }
+                let target = dragging
+                    .target
+                    .filter(|target| dragging.valid && target.section == section);
+                match target {
+                    _ if self.outside => None,
+                    Some(target) => Some((target, PreviewItem::DropSlot(pressed.tab, same))),
+                    None if same => Some((pressed.source, PreviewItem::SourceSlot(pressed.tab))),
+                    None => None,
+                }
+            }
+            None | Some(Gesture::Pressed(_)) => {
+                if self.outside
+                    && let Some(settling) = &self.settling
+                {
+                    lines.retain(|line| line.kind != LineKind::Tab(settling.tab));
+                }
+                self.incoming
+                    .filter(|(_, target)| target.section == section)
+                    .map(|(id, target)| (target, PreviewItem::DropSlot(id, false)))
+            }
+        };
+        let mut rows: Vec<PreviewRow> = lines
+            .iter()
+            .map(|line| PreviewRow {
+                kind: match line.kind {
+                    LineKind::Header(folder) => RowKind::Header(folder),
+                    LineKind::Tab(tab) => RowKind::Item(PreviewItem::Tab(tab)),
+                },
+                depth: line.depth,
+                hidden: line.hidden,
+            })
+            .collect();
+        if let Some((target, item)) = slot {
+            let (at, row) = slot_row(&lines, target, item);
+            rows.insert(at, row);
+        }
+        rows
+    }
+
+    /// The tab card the native overlay draws past the window edge. A folder drag has none: its
+    /// inline preview stays, since a folder can't move to another window.
     #[cfg(target_os = "macos")]
     pub(crate) fn dragged_card(&self) -> Option<(DragVisual, [f32; 2])> {
         let Some(Gesture::Dragging(drag)) = &self.gesture else {
             return None;
         };
+        if drag.pressed.folder.is_some() {
+            return None;
+        }
         Some((self.visual()?, drag.pressed.grab))
     }
 

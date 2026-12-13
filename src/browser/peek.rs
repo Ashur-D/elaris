@@ -171,6 +171,7 @@ impl Browser {
             self.promoted_visit = Some((id, page.committed_url.clone(), page.title.clone()));
         }
         self.tabs.push(page);
+        self.join_source_folder(id, source);
         self.apply_committed_zoom(id);
         self.bump_tab_membership_revision();
         self.mark_session_changed();

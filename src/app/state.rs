@@ -13,7 +13,7 @@ use super::task_manager::TaskManagerPage;
 use crate::browser::Browser;
 use crate::omnibox;
 use crate::storage::{Session, Storage};
-use crate::tab::{Tab, TabId, TabSection};
+use crate::tab::{FolderId, Tab, TabId, TabSection};
 use crate::ui::SidebarState;
 use elaris_core::internal::InternalPage;
 use elaris_core::permissions::PermissionStore;
@@ -34,7 +34,19 @@ pub(crate) struct RecentlyClosedTab {
     pub(super) title: String,
     pub(super) section: TabSection,
     pub(super) pinned_page: Option<crate::storage::PinnedPage>,
+    /// Reopening puts the tab back in this folder when it is still open in the same section.
+    pub(super) folder: Option<FolderId>,
+    /// Set once this entry is reopened. Clones share it, so a folder's Undo can tell which of
+    /// its tabs came back already and which entry in the list is its own.
+    pub(super) reopened: Rc<Cell<bool>>,
+    /// When it joined the list; newer entries count higher. A folder's Undo merges entries
+    /// back by it.
+    pub(super) order: u64,
 }
+
+/// Entries folder closes pushed out of the list, shared by the Undo toasts that may give them
+/// back, so it goes once they do.
+pub(super) type ClosedOverflow = Rc<RefCell<Vec<RecentlyClosedTab>>>;
 
 impl RecentlyClosedTab {
     pub(super) fn from_tab(tab: &Tab) -> Self {
@@ -43,7 +55,15 @@ impl RecentlyClosedTab {
             title: tab.title.clone(),
             section: tab.section(),
             pinned_page: tab.pinned_page().cloned(),
+            folder: tab.folder(),
+            reopened: Rc::default(),
+            order: 0,
         }
+    }
+
+    /// Whether `other` is a clone of this very entry, not just one that looks the same.
+    pub(super) fn is(&self, other: &Self) -> bool {
+        Rc::ptr_eq(&self.reopened, &other.reopened)
     }
 }
 
@@ -263,7 +283,19 @@ pub(crate) struct AppState {
     pub(crate) navigation_menu: Option<(TabId, PointerPress)>,
     pub(crate) reload_menu: Option<(TabId, PointerPress)>,
     pub(super) context_menu: Option<(Option<TabId>, PointerPress)>,
+    /// The folder the open sidebar menu is for.
+    pub(super) context_folder: Option<FolderId>,
+    /// The folder Close Folder and Tabs is asking about.
+    pub(crate) folder_close_prompt: Option<FolderId>,
+    /// The Undo toasts for folders that just closed, shown once a `Tx` is at hand.
+    pub(crate) folder_closed_toasts: Vec<crate::toast::Toast>,
+    /// The folder whose name field is open in the sidebar, editing `folder_name_input`.
+    pub(crate) renaming_folder: Option<FolderId>,
+    pub(crate) folder_name_input: TextEdit,
     pub(super) recently_closed: Vec<RecentlyClosedTab>,
+    pub(super) closed_overflow: std::rc::Weak<RefCell<Vec<RecentlyClosedTab>>>,
+    /// The order the next entry in `recently_closed` gets.
+    pub(super) next_closed_order: u64,
     /// Pending unload checks. Each holds its own tabs, so a page asking on one tab never blocks
     /// an action on another.
     pub(super) closing_tabs: Vec<tabs::ClosingTabs>,

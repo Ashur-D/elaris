@@ -67,6 +67,8 @@ mod bookmarks;
 pub(crate) mod cross_window_drag;
 pub(crate) mod detach;
 mod find;
+mod folder_close;
+pub(crate) mod folders;
 mod keyboard;
 mod lifecycle;
 mod memory_saver;

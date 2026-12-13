@@ -8,9 +8,9 @@ use std::cell::RefCell;
 use elaris_ui::Tx;
 
 use super::{AppState, SESSION_REGISTRY, WINDOW_REGISTRY};
-use crate::browser::{Browser, split::Split};
+use crate::browser::{Browser, folders::Node, split::Split};
 use crate::storage::{PinnedPage, Session};
-use crate::tab::{TabId, TabSection};
+use crate::tab::{FolderId, TabId, TabSection};
 
 thread_local! {
     static TRANSFER: RefCell<Option<Transfer>> = const { RefCell::new(None) };
@@ -23,6 +23,9 @@ struct Transfer {
     tabs: Vec<TabId>,
     section: TabSection,
     index: usize,
+    /// The exact root entry slot the drop named, which an index cannot tell apart beside an
+    /// empty folder. None places by `index` alone.
+    slot: Option<usize>,
     phase: Phase,
 }
 
@@ -60,6 +63,9 @@ struct Origin {
     recent: Option<usize>,
     deferred_load: bool,
     pinned_page: Option<PinnedPage>,
+    /// The folder it left (none at the root) and its entry slot there, so a failed transfer
+    /// puts it back exactly, even beside an empty folder. None for favourites.
+    place: Option<(Option<FolderId>, usize)>,
 }
 
 impl Transfer {
@@ -111,6 +117,28 @@ pub(super) fn released_tabs(
     (unchanged && browser.carries(tab, &card)).then(|| moving_tabs(browser, tab, card.len() > 1))
 }
 
+/// Gathers `tabs` right after the first of them. Each landed by index alone, which beside a
+/// folder can put a later tab before an earlier one.
+fn keep_together(
+    browser: &mut Browser,
+    tabs: &[TabId],
+    section: TabSection,
+) -> Result<(), crate::browser::Error> {
+    let parent = browser.parent_of(Node::Tab(tabs[0]));
+    let entries = match parent {
+        Some(folder) => browser
+            .folder(folder)
+            .map_or(&[][..], |found| &found.children[..]),
+        None => browser.section_root(section),
+    };
+    let slot = entries
+        .iter()
+        .take_while(|node| **node != Node::Tab(tabs[0]))
+        .filter(|node| !matches!(node, Node::Tab(tab) if tabs.contains(tab)))
+        .count();
+    browser.place_tabs_at(tabs, section, parent, slot)
+}
+
 /// Whether every one of `tabs` is an internal page, or `None` when one of them is missing.
 fn all_internal(browser: &Browser, tabs: &[TabId]) -> Option<bool> {
     tabs.iter()
@@ -120,12 +148,14 @@ fn all_internal(browser: &Browser, tabs: &[TabId]) -> Option<bool> {
 
 impl AppState {
     /// Requests a transfer while the source still owns the tabs. Only one handoff is in flight.
+    /// The tabs land at `index` in `section`, or at root entry `slot` when it is known.
     pub(crate) fn request_tab_transfer(
         &self,
         tabs: Vec<TabId>,
         destination: u64,
         section: TabSection,
         index: usize,
+        slot: Option<usize>,
     ) -> bool {
         let Some(internal) = all_internal(&self.browser, &tabs) else {
             return false;
@@ -156,6 +186,7 @@ impl AppState {
                 tabs,
                 section,
                 index,
+                slot,
                 phase: Phase::Requested {
                     runtime: Box::new(self.browser.transfer_buffer()),
                     internal,
@@ -215,7 +246,8 @@ impl AppState {
                 transfer.source == self.window_id && matches!(transfer.phase, Phase::Committed(_))
             }) {
                 pending.take();
-                self.merged_away = self.browser.tabs().is_empty();
+                self.merged_away =
+                    self.browser.tabs().is_empty() && self.browser.folders().is_empty();
             }
         });
     }
@@ -268,6 +300,7 @@ impl AppState {
                         &transfer.tabs,
                         transfer.section,
                         transfer.index,
+                        transfer.slot,
                     ) {
                         Ok(()) => {
                             super::detach::committed(self, &transfer.tabs);
@@ -299,6 +332,7 @@ impl AppState {
                     self.saved_session_revision = self.browser.session_revision();
                     self.tab_drag.cancel();
                     if self.browser.tabs().is_empty()
+                        && self.browser.folders().is_empty()
                         && WINDOW_REGISTRY.get().is_some_and(|registry| {
                             registry
                                 .lock()
@@ -366,7 +400,7 @@ impl AppState {
         if let Some(closed) = evicted {
             updated.remove(&closed);
         }
-        if source_session.tabs.is_empty() || keeping_last_closed {
+        if source_session.is_empty() || keeping_last_closed {
             updated.remove(&source);
         } else {
             updated.insert(source, source_session.clone());
@@ -377,7 +411,7 @@ impl AppState {
             updated.insert(self.window_id, destination_session.clone());
         }
         let snapshot = updated.values().cloned().collect();
-        if source_session.tabs.is_empty() {
+        if source_session.is_empty() {
             storage.commit_merged_session(snapshot)?;
         } else {
             storage.save_sessions_for_launch(snapshot, true)?;
@@ -404,6 +438,19 @@ impl InTransit {
                     .browser
                     .section_tabs(section)
                     .position(|tab| tab.id() == id)?;
+                let parent = tab.folder();
+                let place = (section != TabSection::Favourite)
+                    .then(|| {
+                        let entries = match parent {
+                            Some(folder) => &source.browser.folder(folder)?.children[..],
+                            None => source.browser.section_root(section),
+                        };
+                        entries
+                            .iter()
+                            .position(|node| *node == Node::Tab(id))
+                            .map(|slot| (parent, slot))
+                    })
+                    .flatten();
                 Some(Origin {
                     tab: id,
                     section,
@@ -411,6 +458,7 @@ impl InTransit {
                     recent: source.browser.recent_index(id),
                     deferred_load: tab.engine.deferred_load,
                     pinned_page: tab.pinned_page().cloned(),
+                    place,
                 })
             })
             .collect::<Option<Vec<_>>>()?;
@@ -484,6 +532,7 @@ impl InTransit {
         tabs: &[TabId],
         section: TabSection,
         index: usize,
+        slot: Option<usize>,
     ) -> Result<(), String> {
         let active = destination.browser.active_tab().map(crate::tab::Tab::id);
         let split = destination.browser.split;
@@ -504,6 +553,13 @@ impl InTransit {
                     index + offset,
                     self.group.is_none(),
                 )
+            })
+            .and_then(|()| match slot {
+                Some(slot) => destination.browser.place_tabs_at(tabs, section, None, slot),
+                None if tabs.len() > 1 && section != TabSection::Favourite => {
+                    keep_together(&mut destination.browser, tabs, section)
+                }
+                None => Ok(()),
             })
             .map_err(|error| error.to_string())
             .and_then(|()| {
@@ -572,6 +628,15 @@ impl InTransit {
                 self.group.is_none(),
             ) {
                 eprintln!("Elaris: could not restore a tab after a failed transfer: {error:?}");
+                continue;
+            }
+            // Arriving tabs land by index at the root, so each goes back to the exact entry it
+            // left: inside its folder, or beside an empty one. A folder gone meanwhile keeps the
+            // index placement.
+            if let Some((parent, slot)) = origin.place {
+                let _ = source
+                    .browser
+                    .place_tabs_at(&[origin.tab], origin.section, parent, slot);
             }
         }
         let tabs: Vec<TabId> = self.origins.iter().map(|origin| origin.tab).collect();
@@ -678,6 +743,7 @@ mod tests {
                 tabs: tabs.to_vec(),
                 section: TabSection::Regular,
                 index,
+                slot: None,
                 phase: Phase::Requested {
                     runtime: Box::new(source.browser.transfer_buffer()),
                     internal: false,
@@ -1521,5 +1587,250 @@ mod tests {
         assert_eq!(splits_holding(&source, tabs[0]), 1);
         assert_eq!(source.browser.split_members(tabs[0]), [tabs[0], tabs[2]]);
         assert_eq!(source.browser.split_members(tabs[1]), [tabs[1], tabs[3]]);
+    }
+
+    fn regular_order(state: &AppState) -> Vec<(TabId, bool)> {
+        state
+            .browser
+            .section_tabs(TabSection::Regular)
+            .map(|tab| (tab.id(), tab.folder().is_some()))
+            .collect()
+    }
+
+    #[test]
+    fn rollback_puts_a_tab_back_in_the_middle_of_its_folder() {
+        let (mut source, tabs) = window(4);
+        source.browser.create_folder(&tabs[..3], "F").unwrap();
+        let before = regular_order(&source);
+        let mut moved = InTransit::extract(&mut source, &[tabs[1]]).unwrap();
+        moved.restore(&mut source);
+        assert_eq!(regular_order(&source), before);
+    }
+
+    #[test]
+    fn rollback_puts_a_split_back_in_the_middle_of_its_folder() {
+        let (mut source, tabs) = window(5);
+        source.browser.create_folder(&tabs[..4], "F").unwrap();
+        source.browser.begin_split(tabs[1], 0);
+        source.browser.place_split(tabs[2], 1);
+        let before = regular_order(&source);
+        let mut moved = InTransit::extract(&mut source, &[tabs[1], tabs[2]]).unwrap();
+        moved.restore(&mut source);
+        assert_eq!(regular_order(&source), before);
+        assert_eq!(source.browser.split_members(tabs[1]), [tabs[1], tabs[2]]);
+    }
+
+    fn regular_root(state: &AppState) -> Vec<Node> {
+        state.browser.section_root(TabSection::Regular).to_vec()
+    }
+
+    #[test]
+    fn a_drop_past_an_empty_top_level_folder_lands_past_it() {
+        for members in [1, 2] {
+            let (mut source, tabs) = window(3);
+            if members == 2 {
+                source.browser.begin_split(tabs[1], 0);
+                source.browser.place_split(tabs[2], 1);
+            }
+            let moving = moving_tabs(&source.browser, tabs[1], members == 2);
+            let mut destination = AppState::new(Some("x.example"));
+            let x = destination.browser.active_tab().unwrap().id();
+            let empty = destination
+                .browser
+                .create_empty_folder(TabSection::Regular, None, "E")
+                .unwrap();
+            let mut moved = InTransit::extract(&mut source, &moving).unwrap();
+            moved
+                .commit(
+                    &mut destination,
+                    source.window_id,
+                    &moving,
+                    TabSection::Regular,
+                    1,
+                    Some(2),
+                )
+                .unwrap();
+            let mut expected = vec![Node::Tab(x), Node::Folder(empty)];
+            expected.extend(moving.iter().map(|tab| Node::Tab(*tab)));
+            assert_eq!(regular_root(&destination), expected, "{members}");
+        }
+    }
+
+    #[test]
+    fn a_split_dropped_by_index_beside_a_folder_keeps_its_order() {
+        let (mut source, tabs) = window(3);
+        source.browser.begin_split(tabs[1], 0);
+        source.browser.place_split(tabs[2], 1);
+        let moving = moving_tabs(&source.browser, tabs[1], true);
+        let mut destination = AppState::new(Some("a.example"));
+        let a = destination.browser.active_tab().unwrap().id();
+        let b = destination.browser.open_tab("https://b.example").unwrap();
+        let folder = destination.browser.create_folder(&[a, b], "F").unwrap();
+        let mut moved = InTransit::extract(&mut source, &moving).unwrap();
+        moved
+            .commit(
+                &mut destination,
+                source.window_id,
+                &moving,
+                TabSection::Regular,
+                1,
+                None,
+            )
+            .unwrap();
+        let mut expected = vec![Node::Folder(folder)];
+        expected.extend(moving.iter().map(|tab| Node::Tab(*tab)));
+        assert_eq!(regular_root(&destination), expected);
+    }
+
+    #[test]
+    fn a_drop_between_empty_top_level_folders_keeps_its_slot() {
+        let (mut source, tabs) = window(2);
+        let mut destination = AppState::new(Some("x.example"));
+        let x = destination.browser.active_tab().unwrap().id();
+        let [first, second] = ["A", "B"].map(|name| {
+            destination
+                .browser
+                .create_empty_folder(TabSection::Regular, None, name)
+                .unwrap()
+        });
+        let mut moved = InTransit::extract(&mut source, &[tabs[1]]).unwrap();
+        moved
+            .commit(
+                &mut destination,
+                source.window_id,
+                &[tabs[1]],
+                TabSection::Regular,
+                1,
+                Some(2),
+            )
+            .unwrap();
+        assert_eq!(
+            regular_root(&destination),
+            [
+                Node::Tab(x),
+                Node::Folder(first),
+                Node::Tab(tabs[1]),
+                Node::Folder(second)
+            ]
+        );
+    }
+
+    #[test]
+    fn rollback_puts_tabs_back_past_an_empty_top_level_folder() {
+        for members in [1, 2] {
+            let (mut source, tabs) = window(4);
+            let empty = source
+                .browser
+                .create_empty_folder(TabSection::Regular, None, "E")
+                .unwrap();
+            if members == 2 {
+                source.browser.begin_split(tabs[1], 0);
+                source.browser.place_split(tabs[2], 1);
+            }
+            // Root: t0, E, t1, t2, t3. The moved tabs sit just past the empty folder.
+            source.browser.move_folder(empty, None, 1);
+            let before = regular_root(&source);
+            let moving = moving_tabs(&source.browser, tabs[1], members == 2);
+            let mut moved = InTransit::extract(&mut source, &moving).unwrap();
+            moved.restore(&mut source);
+            assert_eq!(regular_root(&source), before, "{members}");
+        }
+    }
+
+    #[test]
+    fn a_failed_commit_beside_an_empty_folder_leaves_both_trees_as_they_were() {
+        let (mut source, tabs) = window(3);
+        let empty = source
+            .browser
+            .create_empty_folder(TabSection::Regular, None, "E")
+            .unwrap();
+        source.browser.move_folder(empty, None, 1);
+        let source_before = regular_root(&source);
+        let mut destination = AppState::new(Some("x.example"));
+        destination
+            .browser
+            .create_empty_folder(TabSection::Regular, None, "D")
+            .unwrap();
+        let destination_before = regular_root(&destination);
+        let mut moved = InTransit::extract(&mut source, &[tabs[1]]).unwrap();
+        // An index past the destination's tabs fails the commit.
+        assert!(
+            moved
+                .commit(
+                    &mut destination,
+                    source.window_id,
+                    &[tabs[1]],
+                    TabSection::Regular,
+                    9,
+                    Some(1),
+                )
+                .is_err()
+        );
+        assert_eq!(regular_root(&destination), destination_before);
+        moved.restore(&mut source);
+        assert_eq!(regular_root(&source), source_before);
+    }
+
+    #[test]
+    fn moving_the_last_tab_keeps_a_window_that_still_holds_folders() {
+        let _registry = crate::app::tests::session_registry_guard();
+        let mut source = AppState::new(Some("one.example"));
+        let mut destination = AppState::new(Some("two.example"));
+        destination.workers_started = true;
+        source
+            .browser
+            .create_empty_folder(TabSection::Regular, None, "Later")
+            .unwrap();
+        let data =
+            std::env::temp_dir().join(format!("elaris-transfer-folders-{}", std::process::id()));
+        let paths = crate::storage::Paths {
+            application_dir: data.clone(),
+            profile_dir: data.join("profile"),
+            history_file: data.join("history.sqlite"),
+            session_file: data.join("session.json"),
+            download_history_file: data.join("downloads.json"),
+            bookmarks_file: data.join("bookmarks.toml"),
+            passport_file: data.join("passport.json"),
+            config_file: data.join("config.toml"),
+        };
+        let storage = std::sync::Arc::new(crate::storage::Storage::open(paths.clone()).unwrap());
+        source.storage = Some(storage.clone());
+        destination.storage = Some(storage.clone());
+        source.persist_session();
+        destination.persist_session();
+        let tab = source.browser.active_tab().unwrap().id();
+        request(&source, &destination, &[tab], 1);
+
+        let tx = &mut Tx::default();
+        assert!(destination.advance_tab_transfer(tx));
+        assert!(source.advance_tab_transfer(tx));
+        assert!(destination.advance_tab_transfer(tx));
+        source.closing_tab_transfer();
+        assert!(!source.merged_away, "its folder keeps the window");
+        assert!(source.browser.tabs().is_empty());
+        storage.flush_on_close().unwrap();
+        drop(storage);
+        source.storage = None;
+        destination.storage = None;
+
+        let reopened = crate::storage::Storage::open(paths).unwrap();
+        let sessions = reopened.take_sessions().unwrap();
+        assert_eq!(sessions.len(), 2);
+        assert!(
+            sessions
+                .iter()
+                .any(|session| session.tabs.is_empty() && session.folders.len() == 1),
+            "the folder-only window is saved"
+        );
+        for id in [source.window_id, destination.window_id] {
+            SESSION_REGISTRY
+                .get()
+                .unwrap()
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .remove(&id);
+        }
+        drop(reopened);
+        std::fs::remove_dir_all(data).unwrap();
     }
 }

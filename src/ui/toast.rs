@@ -78,12 +78,15 @@ fn toast_width(shown: &Shown, max_width: f32) -> f32 {
     let detail_width = toast.detail.as_ref().map_or(0.0, |detail| {
         detail.chars().count() as f32 * type_::LABEL.size * 0.55 + theme::TOAST_GAP
     });
+    let action_width = toast.action.as_ref().map_or(0.0, |action| {
+        action.label.chars().count() as f32 * type_::LABEL.size * 0.6 + 24.0 + theme::TOAST_GAP
+    });
     let icon_width = if toast.icon.is_some() {
         theme::TOAST_ICON + theme::TOAST_GAP
     } else {
         0.0
     };
-    (message_width + detail_width + icon_width + theme::TOAST_PAD_X * 2.0)
+    (message_width + detail_width + action_width + icon_width + theme::TOAST_PAD_X * 2.0)
         .max(theme::TOAST_WIDTH)
         .min(max_width)
 }
@@ -132,9 +135,16 @@ fn card(
 ) -> El {
     let id = shown.id;
     let toast = &shown.toast;
-    let (lift, scale, opacity) = placement(depth, held);
-    // Tab skips the toasts a collapsed stack hides; focusing one spreads the stack to show it.
-    let reachable = held || depth < COLLAPSED_SHOWN;
+    // An action such as Undo never fades out behind newer notices: it waits under the deepest
+    // toast shown, where Tab still reaches it.
+    let resting = if toast.action.is_some() && !held {
+        depth.min(COLLAPSED_SHOWN - 1)
+    } else {
+        depth
+    };
+    let (lift, scale, opacity) = placement(resting, held);
+    // Tab skips the other toasts a collapsed stack hides; focusing one spreads the stack.
+    let reachable = held || resting < COLLAPSED_SHOWN;
 
     let mut body = row()
         .w_full()
@@ -161,6 +171,27 @@ fn card(
                 .truncate()
                 .grow(1.0)
                 .min_w(0.0),
+        );
+    }
+    if let Some(action) = &toast.action {
+        body = body.child(el().grow(1.0)).child(
+            text(action.label)
+                .font(type_::LABEL)
+                .color(theme.accent)
+                .px(10.0)
+                .py(4.0)
+                .radius(theme::TOAST_RADIUS)
+                .hover(theme.hover)
+                .press(theme.press)
+                .role("button")
+                .label(action.label)
+                .focusable(reachable)
+                .keyboard_focus_only()
+                .press_on_return()
+                .focus_ring(theme::FOCUS_WIDTH, 1.0, theme.focus)
+                .on_press_tx(move |state: &mut AppState, tx| {
+                    crate::toast::Toasts::run_action(state, id, tx);
+                }),
         );
     }
 

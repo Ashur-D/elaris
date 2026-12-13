@@ -102,7 +102,7 @@ pub(super) fn poll(state: &mut AppState, tx: &mut Tx) {
         };
         if detach.window.is_ready() {
             let section = tab.section();
-            if state.request_tab_transfer(tabs, detach.destination, section, 0) {
+            if state.request_tab_transfer(tabs, detach.destination, section, 0, None) {
                 detach.submitted = true;
                 return;
             }

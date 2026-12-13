@@ -4,7 +4,7 @@ use elaris_ui::Tx;
 
 use super::super::{APP_NAME, AppState};
 use crate::storage;
-use crate::tab::{Tab, TabId};
+use crate::tab::{Tab, TabId, TabSection};
 use elaris_core::internal::{InternalPage, InternalRoute};
 
 /// Rune's per-frame hook: forwards UI changes to the browser and shows what it reported.
@@ -54,8 +54,12 @@ pub(crate) fn poll(state: &mut AppState, clock: f64, tx: &mut Tx) -> bool {
     #[cfg(not(target_os = "macos"))]
     let deactivated_drag = false;
     // Before a released drag from another window picks its target.
-    state.tab_drag.forget_empty_pinned(state.browser.tabs());
-    state.tab_drag.forget_closed(state.browser.tabs());
+    if state.browser.section_root(TabSection::Pinned).is_empty() {
+        state.tab_drag.forget_empty_pinned(state.browser.tabs());
+    }
+    state
+        .tab_drag
+        .forget_closed(state.browser.tabs(), state.browser.folders());
     let incoming_drag = super::super::cross_window_drag::poll(state, tx);
     let transferred = state.advance_tab_transfer(tx);
     #[cfg(target_os = "macos")]
@@ -196,7 +200,8 @@ pub(crate) fn poll(state: &mut AppState, clock: f64, tx: &mut Tx) -> bool {
     {
         tx.animated();
     }
-    let preview_changed = crate::ui::poll_tab_preview(state, clock, tx)
+    let folder_panel_changed = crate::ui::poll_folder_panel(state, clock, tx);
+    let preview_changed = folder_panel_changed | crate::ui::poll_tab_preview(state, clock, tx)
         || crate::ui::displayed_tab_preview(state)
             .is_some_and(|id| polled.thumbnails_ready.contains(&id));
     let changed = deactivated_drag

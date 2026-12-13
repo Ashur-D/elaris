@@ -353,11 +353,34 @@ impl Browser {
         self.trim_splits();
     }
 
-    /// Moves `id` right after `after` when both sit in the same section. True when it moved.
+    /// Moves `id` right after `after` when both sit in the same section, into `after`'s folder
+    /// when it has one. True when it moved.
     fn place_after(&mut self, id: TabId, after: TabId) -> bool {
+        use super::folders::Node;
+
         let Some(section) = self.tab(id).map(|tab| tab.section()) else {
             return false;
         };
+        if section != crate::tab::TabSection::Favourite {
+            if self.tab(after).map(|tab| tab.section()) != Some(section) {
+                return false;
+            }
+            let parent = self.parent_of(Node::Tab(after));
+            let entries = match parent {
+                Some(folder) => self
+                    .folder(folder)
+                    .map_or(&[][..], |found| &found.children[..]),
+                None => self.section_root(section),
+            };
+            let Some(slot) = entries
+                .iter()
+                .filter(|node| **node != Node::Tab(id))
+                .position(|node| *node == Node::Tab(after))
+            else {
+                return false;
+            };
+            return self.place_tabs_at(&[id], section, parent, slot + 1).is_ok();
+        }
         let Some(index) = self
             .section_tabs(section)
             .filter(|tab| tab.id() != id)
@@ -1042,6 +1065,34 @@ mod tests {
                 .map(|tab| tab.id())
                 .collect::<Vec<_>>(),
             [p, q]
+        );
+    }
+
+    #[test]
+    fn a_pane_past_the_limit_leaves_its_folder_to_follow_the_kept_panes() {
+        use crate::browser::folders::Node;
+        use crate::tab::TabSection;
+
+        let mut browser = Browser {
+            split_view_limit: 3,
+            ..Browser::default()
+        };
+        let [a, b, c] =
+            ["a.example", "b.example", "c.example"].map(|url| browser.open_tab(url).unwrap());
+        let folder = browser.create_folder(&[c], "F").unwrap();
+        assert!(browser.move_folder(folder, None, 0));
+        browser.split = Split::of(&[a, b, c], 0.5);
+        browser.activate_tab(a);
+
+        browser.set_split_view_limit(2);
+        assert_eq!(
+            browser.section_root(TabSection::Regular),
+            [
+                Node::Folder(folder),
+                Node::Tab(a),
+                Node::Tab(b),
+                Node::Tab(c)
+            ]
         );
     }
 

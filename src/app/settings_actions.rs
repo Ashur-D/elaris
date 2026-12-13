@@ -389,6 +389,7 @@ impl super::AppState {
         self.dismiss_context_menu();
         self.dismiss_page_menu();
         crate::ui::dismiss_tab_preview(self);
+        self.sidebar.folder_panel.reset();
         self.site_controls_anchor = None;
         self.site_permissions_open = false;
     }

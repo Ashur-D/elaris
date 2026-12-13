@@ -5,6 +5,7 @@
 use elaris_ui::tok::type_;
 use elaris_ui::{El, GrowthSpec, MotionSource, col, el, icon, row, text};
 
+use super::folder::{folder_header, folder_slot};
 use super::placeholder::{drop_placeholder, pin_spot, source_placeholder};
 use super::row::{favourite_split_tile, favourite_tile, tab_row};
 use super::split::{TabRowStyle, view as split_tab_group};
@@ -15,7 +16,7 @@ use crate::ui::components::controls::row_button;
 use crate::ui::components::rule::hairline;
 use crate::ui::icons;
 use crate::ui::sidebar::drag::{
-    PreviewItem, favourite_columns, favourite_row_ranges, favourite_tile_width,
+    PreviewItem, RowKind, favourite_columns, favourite_row_ranges, favourite_tile_width,
 };
 use crate::ui::split_tabs::{Unit, units};
 use crate::ui::theme::{self, Theme};
@@ -184,11 +185,14 @@ pub(super) fn new_tab_button(theme: &Theme) -> El {
 pub(super) fn shows_pin_spot(state: &AppState) -> bool {
     !state.browser.private
         && state.tab_drag.drag_over()
-        && state
-            .browser
-            .section_tabs(TabSection::Pinned)
-            .next()
-            .is_none()
+        && state.browser.section_root(TabSection::Pinned).is_empty()
+}
+
+/// How far each folder level steps rows in when the list goes `deepest` levels down. All the
+/// levels together take at most a share of the width, so deep rows on a narrow sidebar keep room
+/// for their titles.
+fn folder_indent_step(deepest: usize, width: f32) -> f32 {
+    theme::FOLDER_INDENT.min(width * theme::FOLDER_INDENT_SHARE / deepest.max(1) as f32)
 }
 
 /// The rows of the pinned or regular tab list.
@@ -231,50 +235,113 @@ pub(super) fn section_rows(
         .iter()
         .map(|tab| (tab.id(), tab))
         .collect();
+    let lines = state
+        .tab_drag
+        .preview_rows(section, &state.folder_outline(section));
+    let items: Vec<PreviewItem> = lines
+        .iter()
+        .filter_map(|line| match line.kind {
+            RowKind::Item(item) => Some(item),
+            RowKind::Header(_) => None,
+        })
+        .collect();
     let units = units(state, section, &items);
+    // Each unit shows at the row of its first item; a split's other panes add no row. A split's
+    // panes need not sit next to each other, so each unit finds its own row.
+    let mut unit_at: std::collections::HashMap<PreviewItem, usize> = Default::default();
     for (index, unit) in units.iter().enumerate() {
-        let item = match unit {
-            Unit::Split(split) => {
-                rows = rows.child(
-                    split_tab_group(state, section, split, index, units.len(), theme)
-                        .arrives_whole(),
-                );
-                continue;
-            }
-            Unit::Item(item) => *item,
+        let first = match unit {
+            Unit::Item(item) => Some(*item),
+            Unit::Split(split) => items
+                .iter()
+                .copied()
+                .find(|item| matches!(item, PreviewItem::Tab(id) if split.panes.contains(id))),
         };
-        let element = match item {
-            PreviewItem::Tab(id) => tabs.get(&id).map_or_else(el, |tab| {
-                tab_row(
-                    state,
-                    tab,
-                    section,
-                    Some(id) == active,
-                    index,
-                    units.len(),
-                    theme,
-                    TabRowStyle::Standalone,
-                )
-            }),
-            PreviewItem::SourceSlot(id) => source_placeholder(
-                id,
-                state.tab_drag.members(id),
-                section,
-                index,
-                units.len(),
-                0.0,
-            ),
-            PreviewItem::DropSlot(id, same_section) => drop_placeholder(
-                id,
-                state.tab_drag.members(id),
-                same_section,
-                section,
-                index,
-                units.len(),
-                0.0,
-                motion,
-                theme,
-            ),
+        if let Some(first) = first {
+            unit_at.insert(first, index);
+        }
+    }
+    let dragged_folder = state.tab_drag.dragged_folder();
+    let content_width = (state.sidebar.width
+        - crate::ui::sidebar::leading_padding(state)
+        - crate::ui::sidebar::trailing_padding(state))
+    .max(0.0);
+    let visible: Vec<_> = lines.iter().filter(|line| !line.hidden).collect();
+    let count = visible
+        .iter()
+        .filter(|line| match line.kind {
+            RowKind::Header(_) => true,
+            RowKind::Item(item) => unit_at.contains_key(&item),
+        })
+        .count();
+    let deepest = visible.iter().map(|line| line.depth).max().unwrap_or(0);
+    let step = folder_indent_step(deepest, content_width);
+    let mut index = 0;
+    for line in visible {
+        let indent = line.depth as f32 * step;
+        let row_width = (content_width - indent).max(0.0);
+        let element = match line.kind {
+            RowKind::Header(folder) => {
+                let Some(folder) = state.browser.folder(folder) else {
+                    continue;
+                };
+                folder_header(state, folder, index, count, theme)
+            }
+            RowKind::Item(item) => {
+                let Some(unit) = unit_at.get(&item).map(|at| &units[*at]) else {
+                    continue;
+                };
+                match unit {
+                    Unit::Split(split) => {
+                        split_tab_group(state, section, split, index, count, row_width, theme)
+                    }
+                    Unit::Item(item) => match (*item, dragged_folder) {
+                        (PreviewItem::Tab(id), _) => tabs.get(&id).map_or_else(el, |tab| {
+                            tab_row(
+                                state,
+                                tab,
+                                section,
+                                Some(id) == active,
+                                index,
+                                count,
+                                theme,
+                                TabRowStyle::Standalone,
+                            )
+                        }),
+                        (PreviewItem::SourceSlot(_), Some(dragged)) => {
+                            folder_slot(dragged, false, index, count, motion, theme)
+                        }
+                        (PreviewItem::DropSlot(..), Some(dragged)) => {
+                            folder_slot(dragged, true, index, count, motion, theme)
+                        }
+                        (PreviewItem::SourceSlot(id), None) => source_placeholder(
+                            id,
+                            state.tab_drag.members(id),
+                            section,
+                            index,
+                            count,
+                            0.0,
+                        ),
+                        (PreviewItem::DropSlot(id, same_section), None) => drop_placeholder(
+                            id,
+                            state.tab_drag.members(id),
+                            same_section,
+                            section,
+                            index,
+                            count,
+                            0.0,
+                            motion,
+                            theme,
+                        ),
+                    },
+                }
+            }
+        };
+        index += 1;
+        let element = if indent > 0.0 {
+            element.w(row_width).ml(indent)
+        } else {
+            element
         };
         rows = rows.child(element.arrives_whole());
     }

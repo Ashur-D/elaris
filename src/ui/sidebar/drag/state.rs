@@ -8,7 +8,10 @@ use elaris_ui::Live;
 
 use super::geometry::{section_index, valid_rect};
 use super::types::{DragVisual, TabDropTarget};
-use crate::tab::{Tab, TabId, TabSection};
+use std::borrow::Cow;
+
+use crate::browser::folders::{Folder, Line, LineKind};
+use crate::tab::{FolderId, Tab, TabId, TabSection};
 use crate::ui::theme;
 
 pub(crate) struct TabDragState {
@@ -20,6 +23,9 @@ pub(crate) struct TabDragState {
     pub(super) settling: Option<Settling>,
     pub(super) tab_rects: HashMap<TabId, [f32; 4]>,
     group_rects: HashMap<TabId, [f32; 4]>,
+    pub(super) folder_rects: HashMap<FolderId, [f32; 4]>,
+    /// Each section's folder outline, synced when a drag starts or enters the window.
+    pub(super) outlines: [Vec<Line>; TabSection::ORDER.len()],
     /// Splits the favourites grid shows as one tile each.
     pub(super) favourite_splits: Vec<Vec<TabId>>,
     pub(super) section_rects: [Option<[f32; 4]>; TabSection::ORDER.len()],
@@ -43,6 +49,8 @@ impl Default for TabDragState {
             settling: None,
             tab_rects: HashMap::new(),
             group_rects: HashMap::new(),
+            folder_rects: HashMap::new(),
+            outlines: Default::default(),
             favourite_splits: Vec::new(),
             section_rects: [None; TabSection::ORDER.len()],
             favourite_grid: None,
@@ -63,8 +71,10 @@ pub(super) enum Gesture {
 pub(super) struct Pressed {
     pub(super) tab: TabId,
     pub(super) members: Vec<TabId>,
+    /// The folder pressed by its header, which drags whole with `members` as its tabs.
+    pub(super) folder: Option<FolderId>,
     pub(super) source: TabDropTarget,
-    pub(super) order: Vec<(TabId, TabSection)>,
+    pub(super) order: Vec<(TabId, TabSection, Option<FolderId>)>,
     pub(super) start: [f32; 2],
     pub(super) pointer: [f32; 2],
     pub(super) grab: [f32; 2],
@@ -133,15 +143,70 @@ impl TabDragState {
         }
     }
 
-    /// Drops the places of tabs that left the window. Tab ids are never reused, so without this
-    /// both maps grow with every tab the window ever held.
-    pub(crate) fn forget_closed(&mut self, tabs: &[Tab]) {
-        if self.tab_rects.len() <= tabs.len() && self.group_rects.len() <= tabs.len() {
+    /// Drops the places of tabs and folders that left the window. Ids are never reused, so
+    /// without this the maps grow with every tab and folder the window ever held.
+    pub(crate) fn forget_closed(&mut self, tabs: &[Tab], folders: &[Folder]) {
+        if self.tab_rects.len() <= tabs.len()
+            && self.group_rects.len() <= tabs.len()
+            && self.folder_rects.len() <= folders.len()
+        {
             return;
         }
         let open = |id: &TabId| tabs.iter().any(|tab| tab.id() == *id);
         self.tab_rects.retain(|id, _| open(id));
         self.group_rects.retain(|id, _| open(id));
+        self.folder_rects
+            .retain(|id, _| folders.iter().any(|folder| folder.id == *id));
+    }
+
+    /// Where `folder`'s header row last laid out.
+    /// Whether it moved or resized since the last layout.
+    pub(crate) fn record_folder_rect(&mut self, folder: FolderId, rect: [f32; 4]) -> bool {
+        valid_rect(rect)
+            && self
+                .folder_rects
+                .insert(folder, rect)
+                .is_some_and(|old| old != rect)
+    }
+
+    /// `section`'s folder outline, which drops land in and count hidden tabs from.
+    pub(crate) fn set_outline(&mut self, section: TabSection, lines: Vec<Line>) {
+        self.outlines[section_index(section)] = lines;
+    }
+
+    /// `section`'s outline for `tabs`. One that no longer lists exactly the section's tabs, in
+    /// order, gives way to a flat list of them, so a stale outline never misplaces a drop.
+    pub(super) fn outline(&self, section: TabSection, tabs: &[Tab]) -> Cow<'_, [Line]> {
+        let stored = &self.outlines[section_index(section)];
+        let listed = stored.iter().filter_map(|line| match line.kind {
+            LineKind::Tab(tab) => Some(tab),
+            LineKind::Header(_) => None,
+        });
+        let current = tabs
+            .iter()
+            .filter(|tab| tab.section() == section)
+            .map(Tab::id);
+        if listed.eq(current.clone()) {
+            return Cow::Borrowed(stored);
+        }
+        Cow::Owned(
+            current
+                .map(|tab| Line {
+                    kind: LineKind::Tab(tab),
+                    parent: None,
+                    depth: 0,
+                    hidden: false,
+                })
+                .collect(),
+        )
+    }
+
+    /// The folder dragged whole by its header.
+    pub(crate) fn dragged_folder(&self) -> Option<FolderId> {
+        match &self.gesture {
+            Some(Gesture::Dragging(dragging)) => dragging.pressed.folder,
+            _ => None,
+        }
     }
 
     pub(crate) fn set_favourite_grid(&mut self, rect: [f32; 4]) {

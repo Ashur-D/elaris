@@ -17,7 +17,7 @@ use elaris_core::internal::{InternalPage, InternalRoute};
 
 const PANEL: &str = "quick-tab-switcher";
 const LIST: &str = "quick-tab-list";
-pub(super) const ROW: f32 = 46.0;
+pub(in crate::ui) const ROW: f32 = 46.0;
 const WIDTH: f32 = 384.0;
 const VISIBLE_ROWS: usize = 6;
 
@@ -265,7 +265,7 @@ pub(crate) fn view(
     )
 }
 
-pub(super) fn tab_panel(key: &str, theme: &Theme) -> El {
+pub(in crate::ui) fn tab_panel(key: &str, theme: &Theme) -> El {
     col()
         .key(key)
         .w_full()
@@ -330,7 +330,7 @@ pub(in crate::ui) fn tab_symbol(tab: &Tab, size: f32, theme: &Theme) -> El {
     )
 }
 
-pub(super) fn tab_entry(key: String, tab: &Tab, selected: bool, theme: &Theme) -> El {
+pub(in crate::ui) fn tab_entry(key: String, tab: &Tab, selected: bool, theme: &Theme) -> El {
     let (title, address) = tab_labels(tab);
     let symbol = tab_symbol(tab, 18.0, theme);
     let mut labels = col().min_w(0.0).grow(1.0).child(

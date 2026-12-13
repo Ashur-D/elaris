@@ -33,6 +33,49 @@ Dragging the sidebar's edge and hiding or showing the sidebar are saved as
 `[appearance].sidebar_width` and `[appearance].sidebar_collapsed` in `config.toml`. New windows and
 the next launch open the sidebar that way; windows already open keep their own.
 
+## Tab folders
+
+A folder row in the pinned or regular tabs shows the folder icon, the name and a trailing chevron,
+with no tab count. An empty folder, with no tab or subfolder, shows no chevron and clicking it does
+nothing; its menu and dropping onto it still work. Each level indents its rows by `FOLDER_INDENT` (24 pt), narrowed so the deepest
+visible level takes at most `FOLDER_INDENT_SHARE` (30%) of the sidebar's width. Clicking the row
+only opens or closes it. A closed folder, or one inside a closed folder, still shows the active
+tab, or its whole split, with the folder rows above it, until another tab is selected. Keyboard tab
+switching still reaches every tab.
+
+The tab menu offers New Folder with Tab, which opens an inline name field, Move to Folder, listing
+every folder of the section by its path, and Remove from Folder, which moves up one level. The
+sidebar's empty space offers New Folder and, outside private windows, New Pinned Folder. The folder
+row's menu offers New Tab in Folder (regular folders), New Subfolder (off at the fifth level),
+Rename, Duplicate Folder, Collapse or Expand, Search Folder (folders with tabs), Sort Tabs by Site or
+Title, Move Folder to (Top Level or another folder), Copy All Links and Copy All Links as Markdown
+(folders with an address), Unload All Tabs, Ungroup, which keeps every tab and subfolder in place
+one level up, Close Folder and Tabs (folders with tabs), and Delete Folder, offered only while no
+tab is inside. Close Folder and Tabs first asks in a dialog naming the folder and its tab count,
+then closes the folder, its subfolders and its tabs, and shows a toast whose Undo brings the whole
+folder back in its place, minus any tab already brought back with Reopen Closed Tab. Sorting orders the folder's
+own tabs; a split moves as one, and subfolders keep their slots. Duplicate Folder adds a copy
+just below with the same name, subfolders and tabs; the copied tabs load only once shown. Copying
+links puts every address in the folder and its subfolders on the clipboard in sidebar order, one
+per line or as a Markdown list named by tab titles, and shows a toast. Enter saves a
+name, Escape cancels, and leaving the field saves.
+
+Resting the pointer on a closed folder with tabs, for the tab preview's hover delay, opens a
+floating panel beside it without taking focus. It holds a "Search <folder>" field and every tab in
+the folder and its subfolders, most recent first, with sleeping tabs dimmed. Typing filters by
+title or URL. The pointer can cross from the row into the panel; leaving both closes it. Search
+Folder opens the same panel with the field focused. Up and Down move the selection, Enter or a
+click shows the tab and leaves the folder closed, and Escape closes the panel and returns focus.
+The panel fits inside the window and scrolls past seven rows. It closes when a drag, menu or other
+overlay starts, when the folder row moves, opens, empties or goes away, and it never wakes a tab.
+
+Dragging a tab or a folder row onto the middle of a folder row adds it to that folder's end, empty
+or not. A gap lands in the deepest folder holding the rows on both sides, where an open folder row
+counts as inside its folder: the gap under an open folder row leads in, the gap under a folder's
+last row leads out. A dragged folder that would pass the fifth level goes up until it fits. Tabs
+hidden in a closed folder still count toward the drop index. The horizontal strip shows no folders:
+a tab dragged there keeps its folder and stays inside the folder's run.
+
 ## Alignment lines
 
 Gridline review, 21 November 2026:

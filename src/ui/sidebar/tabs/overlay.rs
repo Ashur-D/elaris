@@ -38,6 +38,23 @@ pub(in crate::ui) fn drag_overlay(
     } else if show_inline
         && !crate::app::cross_window_drag::shows_elsewhere(state.window_id)
         && let Some(visual) = state.tab_drag.visual()
+        && let Some(folder) = state
+            .tab_drag
+            .dragged_folder()
+            .and_then(|folder| state.browser.folder(folder))
+    {
+        overlays.push(single_drag_visual(
+            &folder.name,
+            icon(&icons::FOLDER, theme::ICON).color(theme.text_muted),
+            false,
+            visual,
+            theme,
+            reduced_motion,
+            DragPresentation::Local { settling: false },
+        ));
+    } else if show_inline
+        && !crate::app::cross_window_drag::shows_elsewhere(state.window_id)
+        && let Some(visual) = state.tab_drag.visual()
         && let Some(tab) = state.browser.tab(visual.tab)
     {
         // The drag lists a split's panes in pane order, whichever of them was pressed.

@@ -4,8 +4,8 @@ use elaris_ui::{El, Tx};
 
 use crate::{app::AppState, tab::TabId};
 
-const OPEN_DELAY: f64 = 0.4;
-const SWITCH_DELAY: f64 = 0.06;
+pub(in crate::ui) const OPEN_DELAY: f64 = 0.4;
+pub(in crate::ui) const SWITCH_DELAY: f64 = 0.06;
 const LEAVE_DELAY: f64 = 0.10;
 pub(in crate::ui) const FADE_DURATION: f32 = 0.12;
 

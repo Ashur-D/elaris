@@ -6,7 +6,7 @@ use elaris_ui::El;
 
 use crate::app::AppState;
 use crate::platform::haptics::{self, Haptic};
-use crate::tab::TabId;
+use crate::tab::{FolderId, Tab, TabId};
 use crate::ui::TabDragMoveResult;
 use crate::ui::sidebar::hover;
 use crate::ui::theme;
@@ -20,6 +20,7 @@ pub(in crate::ui) fn tab_drag_handler(
         elaris_ui::Phase::Down => {
             let members = members(state);
             hover::dismiss(state);
+            state.sync_folder_outline();
             let favourite_splits = crate::ui::split_tabs::favourite_splits(state);
             state.tab_drag.set_favourite_splits(favourite_splits);
             // A split drags as one card the size of its item, held where the pointer pressed it.
@@ -149,6 +150,8 @@ pub(in crate::ui) fn tab_drag_handler(
                     &drop.tabs,
                     drop.target.section,
                     drop.target.index,
+                    drop.target.folder,
+                    drop.target.slot,
                 ) {
                     Ok(()) => haptics::play(Haptic::Tap),
                     Err(error) => {
@@ -164,6 +167,67 @@ pub(in crate::ui) fn tab_drag_handler(
                     tx.animated();
                     tx.motion(theme::TAB_REORDER_MOTION);
                 }
+                tx.wake_after(std::time::Duration::ZERO);
+            }
+        }
+    })
+}
+
+/// Drags a folder whole by its header. It stays in its section and never enters another
+/// folder, and it does not leave the window.
+pub(super) fn folder_drag_handler(row: El, folder: FolderId) -> El {
+    row.on_drag(move |state: &mut AppState, drag, tx| match drag.phase {
+        elaris_ui::Phase::Down => {
+            hover::dismiss(state);
+            state.sync_folder_outline();
+            let Some(section) = state.browser.folder_section(folder) else {
+                return;
+            };
+            let members = state.browser.folder_tabs(folder).map(Tab::id).collect();
+            state.tab_drag.press_folder(
+                folder,
+                section,
+                members,
+                state.browser.tabs(),
+                drag.window_point(),
+                [drag.start_x, drag.start_y],
+                [drag.w, drag.h],
+            );
+        }
+        elaris_ui::Phase::Move => {
+            let result = state
+                .tab_drag
+                .move_to(state.browser.tabs(), drag.window_point());
+            if state.tab_drag.is_dragging() || result == TabDragMoveResult::Cancelled {
+                tx.animated();
+            }
+            if matches!(
+                result,
+                TabDragMoveResult::PreviewChanged | TabDragMoveResult::Cancelled
+            ) {
+                tx.motion(theme::TAB_REORDER_MOTION);
+            }
+        }
+        elaris_ui::Phase::Up => {
+            let cancelled = drag.cancelled();
+            if !cancelled && state.tab_drag.is_dragging() {
+                state
+                    .tab_drag
+                    .move_to(state.browser.tabs(), drag.window_point());
+            }
+            let (was_dragging, drop) = state.tab_drag.end(state.browser.tabs(), cancelled);
+            if let Some(drop) = drop
+                && let Some(folder) = drop.folder
+            {
+                let slot = drop.target.slot.unwrap_or(usize::MAX);
+                if state.browser.move_folder(folder, drop.target.folder, slot) {
+                    haptics::play(Haptic::Tap);
+                    state.persist_session_if_changed();
+                }
+            }
+            if was_dragging {
+                tx.animated();
+                tx.motion(theme::TAB_REORDER_MOTION);
                 tx.wake_after(std::time::Duration::ZERO);
             }
         }

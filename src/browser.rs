@@ -25,6 +25,7 @@ mod engine_sync;
 mod error;
 mod fetch;
 mod find;
+pub(crate) mod folders;
 mod input_routing;
 mod lifecycle;
 mod navigation;

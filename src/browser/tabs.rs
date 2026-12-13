@@ -44,7 +44,14 @@ impl Browser {
         self.tab_membership_revision
     }
 
+    /// Notes that tabs joined or left the flat list, which is then the newer truth; the tree
+    /// catches up.
     pub(super) fn bump_tab_membership_revision(&mut self) {
+        if self.folders.is_empty() {
+            self.sync_roots_without_folders();
+        } else {
+            self.relayout();
+        }
         self.tab_membership_revision = self.tab_membership_revision.wrapping_add(1);
         self.bump_tabs_revision();
     }
@@ -106,48 +113,22 @@ impl Browser {
 
     /// Moves a live tab into `section` at its zero-based position without changing its page or
     /// active state. The single tab vector stays grouped in keyboard order: favourites, pinned,
-    /// then regular tabs.
+    /// then regular tabs. A tab keeps its folder within its section, at the nearest position
+    /// inside it, and leaves it for another section.
     pub(crate) fn move_tab_to(
         &mut self,
         id: TabId,
         section: TabSection,
         target_index: usize,
     ) -> Result<(), Error> {
-        let Some(source_index) = self.tabs.iter().position(|tab| tab.id() == id) else {
+        let Some(tab) = self.tab(id) else {
             return Err(Error::NoSuchTab(id));
         };
-        if self.private && section != TabSection::Regular {
-            return Err(Error::PrivateSection);
-        }
-        let source_section = self.tabs[source_index].section();
-        let source_section_index = self.tabs[..source_index]
-            .iter()
-            .filter(|tab| tab.section() == source_section)
-            .count();
-        let target_len = self
-            .tabs
-            .iter()
-            .filter(|tab| tab.section() == section)
-            .count()
-            - usize::from(source_section == section);
-        if target_index > target_len {
-            return Err(Error::InvalidSectionIndex(target_index));
-        }
-        if source_section == section && source_section_index == target_index {
+        let folder = tab.folder().filter(|_| tab.section() == section);
+        if tab.section() == section && self.index_in_section(id) == Some(target_index) {
             return Ok(());
         }
-
-        let mut tab = self.tabs.remove(source_index);
-        tab.set_section(section);
-        let section_start = self
-            .tabs
-            .iter()
-            .position(|candidate| section_rank(candidate.section()) >= section_rank(section))
-            .unwrap_or(self.tabs.len());
-        self.tabs.insert(section_start + target_index, tab);
-        self.bump_tabs_revision();
-        self.mark_session_changed();
-        Ok(())
+        self.place_tab(id, section, target_index, folder)
     }
 
     pub(crate) fn section_tabs(&self, section: TabSection) -> impl Iterator<Item = &Tab> {

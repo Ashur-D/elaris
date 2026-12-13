@@ -11,6 +11,7 @@ use elaris_core::settings::NewTabPosition;
 
 mod context_menu;
 mod drag_handler;
+mod folder;
 mod icon;
 mod overlay;
 mod placeholder;
@@ -20,6 +21,7 @@ mod split;
 
 pub(crate) use context_menu::context_menu;
 pub(in crate::ui) use drag_handler::tab_drag_handler;
+pub(in crate::ui) use folder::folder_key;
 pub(in crate::ui) use icon::{dim_if_asleep, tab_icon, with_audio};
 pub(in crate::ui) use overlay::drag_overlay;
 #[cfg(target_os = "macos")]
@@ -36,7 +38,8 @@ pub(super) fn view(state: &AppState, theme: &Theme, reduced_motion: bool) -> El 
     let has_pinned = !state
         .tab_drag
         .preview_items(state.browser.tabs(), TabSection::Pinned)
-        .is_empty();
+        .is_empty()
+        || !state.browser.section_root(TabSection::Pinned).is_empty();
     let private = state.browser.private;
     let pin_spot = shows_pin_spot(state);
     // The spot stands in for the section without its divider, so the list does not shift again

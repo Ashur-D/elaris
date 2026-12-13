@@ -87,6 +87,7 @@ impl Browser {
             TabSection::Regular,
             Some((source, request)),
         );
+        self.join_source_folder(tab, source);
         if activate {
             self.activate_tab(tab);
         }
@@ -152,7 +153,9 @@ impl Browser {
     /// Opens another tab at the same address as `id`.
     pub(crate) fn duplicate_tab(&mut self, id: TabId) -> Option<TabId> {
         let url = self.tab(id)?.url.clone();
-        self.open_tab(&url).ok()
+        let tab = self.open_tab(&url).ok()?;
+        self.join_source_folder(tab, id);
+        Some(tab)
     }
 
     /// Closes the tab and activates its neighbor if it was active.
@@ -210,6 +213,8 @@ impl Browser {
             self,
             self.tabs[source_index].is_internal(),
         )?;
+        // A tab arriving from another window joins no folder: the tree puts it at the root,
+        // past the folder holding the tab before it.
         let insertion = destination
             .tabs
             .partition_point(|tab| section_rank(tab.section()) < section_rank(section))
@@ -230,6 +235,7 @@ impl Browser {
             engine.send(Command::SetDisplay(vec![id], destination.display));
         }
         tab.set_section(section);
+        tab.set_folder(None);
         destination.tabs.insert(insertion, tab);
         destination.mark_session_changed();
         destination.apply_transferred_zoom(id, previous_zoom);

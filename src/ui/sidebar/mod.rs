@@ -9,6 +9,7 @@
 //! - `resize`: dragging the sidebar's edge.
 
 pub(crate) mod drag;
+pub(crate) mod folder_panel;
 pub(crate) mod header;
 pub(crate) mod hover;
 pub(crate) mod resize;
@@ -56,6 +57,7 @@ pub(crate) struct SidebarState {
     pub(in crate::ui) preferred_tab_widths:
         std::cell::RefCell<std::collections::HashMap<crate::tab::TabId, f32>>,
     pub(in crate::ui) hover: hover::Hover,
+    pub(crate) folder_panel: folder_panel::FolderPanel,
     /// The part of a split item under the pointer, by key: a badge grows.
     pub(in crate::ui) split_hover_part: Option<String>,
     /// The pointer is over the sidebar, which reveals the omnibox's buttons.
@@ -85,6 +87,7 @@ impl Default for SidebarState {
             overflow_menu_open: false,
             preferred_tab_widths: Default::default(),
             hover: hover::Hover::default(),
+            folder_panel: folder_panel::FolderPanel::default(),
             split_hover_part: None,
             pointer_inside: false,
             link_copied_until: None,

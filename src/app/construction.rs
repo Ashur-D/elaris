@@ -282,7 +282,14 @@ impl AppState {
             navigation_menu: None,
             reload_menu: None,
             context_menu: None,
+            context_folder: None,
+            folder_close_prompt: None,
+            folder_closed_toasts: Vec::new(),
+            renaming_folder: None,
+            folder_name_input: TextEdit::default(),
             recently_closed: Vec::new(),
+            closed_overflow: std::rc::Weak::new(),
+            next_closed_order: 0,
             closing_tabs: Vec::new(),
         };
         state.browser.split_view_limit = state.settings.split_view_limit;

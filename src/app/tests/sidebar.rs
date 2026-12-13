@@ -2122,3 +2122,24 @@ fn dragging_a_split_carries_a_card_with_every_pane() {
     runtime.pointer_up(x, y + 3.0 * crate::ui::theme::ROW_HEIGHT);
     settle(&mut runtime);
 }
+
+#[test]
+fn a_split_in_a_folder_folds_by_the_room_its_indented_row_has() {
+    use crate::ui::theme;
+    let (mut runtime, tabs, _) = split_runtime(2, true);
+    runtime.update(|state, _| {
+        state.browser.create_folder(&tabs, "Work").unwrap();
+    });
+    let group = crate::ui::split_tabs::group_key(tabs[0]);
+    let mut folded_widths = 0;
+    for width in (200..=280).step_by(4) {
+        runtime.update(|state, _| state.sidebar.width = width as f32);
+        settle(&mut runtime);
+        let row = element_rect(&runtime, &group).unwrap();
+        let room = (row[2] - 2.0 * theme::SPLIT_INSET - theme::SPLIT_PANE_GAP) / 2.0;
+        let folded = !titled(&runtime, tabs[1]);
+        assert_eq!(folded, room < theme::SPLIT_FOLD_WIDTH, "sidebar {width}");
+        folded_widths += usize::from(folded);
+    }
+    assert!(folded_widths > 0);
+}

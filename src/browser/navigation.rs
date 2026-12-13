@@ -83,6 +83,7 @@ impl Browser {
             (tab.is_internal(), tab.asleep, tab.engine.sleep_requested);
         let mut internal = Tab::new_internal(id, route);
         internal.set_section(tab.section());
+        internal.set_folder(tab.folder());
         internal.set_pinned_page(tab.pinned_page().cloned());
         *tab = internal;
         if !is_internal && let Some(engine) = &self.engine {
@@ -130,6 +131,7 @@ impl Browser {
         let mut fresh = Tab::new(id, page.url.clone());
         fresh.set_pinned_page(tab.pinned_page().cloned());
         fresh.set_section(tab.section());
+        fresh.set_folder(tab.folder());
         fresh.title = page.title;
         fresh.set_favicon(page.favicon);
         fresh.muted = tab.muted;

@@ -428,11 +428,11 @@ fn a_dragged_group_lands_in_order_where_it_was_dropped() {
     };
     // The index counts the tabs that stay: after E, then between C and D.
     state
-        .commit_tab_move_group(&[a, b], TabSection::Regular, 3)
+        .commit_tab_move_group(&[a, b], TabSection::Regular, 3, None, None)
         .unwrap();
     assert_eq!(order(&state), [c, d, e, a, b]);
     state
-        .commit_tab_move_group(&[a, b], TabSection::Regular, 1)
+        .commit_tab_move_group(&[a, b], TabSection::Regular, 1, None, None)
         .unwrap();
     assert_eq!(order(&state), [c, a, b, d, e]);
 }

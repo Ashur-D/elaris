@@ -3,10 +3,13 @@
 //! Pointer gestures: pressing a tab, crossing the drag threshold, and settling on release or cancel.
 use crate::platform::haptics::{self, Haptic};
 
-use crate::tab::{Tab, TabId, TabSection};
+use crate::browser::folders::{Line, LineKind};
+use crate::tab::{FolderId, Tab, TabId, TabSection};
 
 use super::geometry::past_drag_threshold;
+use super::outline;
 use super::state::{Dragging, Gesture, Pressed, Settling, TabDragState};
+use super::target::Placement;
 use super::types::{Drop, MoveResult, TabDropTarget};
 
 impl TabDragState {
@@ -39,6 +42,7 @@ impl TabDragState {
             return;
         };
         let section = tabs[tab_index].section();
+        let folder = tabs[tab_index].folder();
         let first_member_index = tabs
             .iter()
             .position(|candidate| members.contains(&candidate.id()))
@@ -48,18 +52,71 @@ impl TabDragState {
             .filter(|candidate| candidate.section() == section)
             .count();
         let origin = [pointer[0] - grab[0], pointer[1] - grab[1]];
+        let slot = source_slot(&self.outline(section, tabs), &members, None, folder);
         self.gesture = Some(Gesture::Pressed(Pressed {
             tab,
             members,
-            source: TabDropTarget { section, index },
+            folder: None,
+            source: TabDropTarget {
+                section,
+                index,
+                folder,
+                slot,
+            },
             order: tabs
                 .iter()
-                .map(|candidate| (candidate.id(), candidate.section()))
+                .map(|candidate| (candidate.id(), candidate.section(), candidate.folder()))
                 .collect(),
             start: pointer,
             pointer,
             grab,
             origin,
+            size,
+        }));
+    }
+
+    /// Presses `folder`'s header: a drag moves the folder whole, with `members` as its tabs,
+    /// within `section`. An empty folder drags under a fresh id that no tab holds.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn press_folder(
+        &mut self,
+        folder: FolderId,
+        section: TabSection,
+        members: Vec<TabId>,
+        tabs: &[Tab],
+        pointer: [f32; 2],
+        grab: [f32; 2],
+        size: [f32; 2],
+    ) {
+        self.gesture = None;
+        self.settling = None;
+        self.outside = false;
+        self.last_scroll_tick = None;
+        let lines = self.outline(section, tabs);
+        let Some(at) = outline::header(&lines, folder) else {
+            return;
+        };
+        let parent = lines[at].parent;
+        let index = outline::tabs_before(&lines, at);
+        let slot = source_slot(&lines, &[], Some(folder), parent);
+        self.gesture = Some(Gesture::Pressed(Pressed {
+            tab: members.first().copied().unwrap_or(TabId::NONE),
+            members,
+            folder: Some(folder),
+            source: TabDropTarget {
+                section,
+                index,
+                folder: parent,
+                slot,
+            },
+            order: tabs
+                .iter()
+                .map(|candidate| (candidate.id(), candidate.section(), candidate.folder()))
+                .collect(),
+            start: pointer,
+            pointer,
+            grab,
+            origin: [pointer[0] - grab[0], pointer[1] - grab[1]],
             size,
         }));
     }
@@ -137,7 +194,8 @@ impl TabDragState {
             dragging.pressed.pointer[1] - dragging.pressed.grab[1],
         ];
         let is_current = self.matches_order(&dragging.pressed.order, tabs)
-            && tabs.iter().any(|tab| tab.id() == dragging.pressed.tab);
+            && (dragging.pressed.folder.is_some()
+                || tabs.iter().any(|tab| tab.id() == dragging.pressed.tab));
         let target = dragging.target.filter(|target| {
             target.index
                 <= tabs
@@ -179,13 +237,20 @@ impl TabDragState {
                 start_pending: cross_section,
                 incoming: false,
             });
+            if dragging.pressed.folder.is_some() {
+                self.settling = None;
+            }
             return (
                 true,
                 Some(Drop {
                     tabs: dragging.pressed.members.clone(),
                     target,
+                    folder: dragging.pressed.folder,
                 }),
             );
+        }
+        if dragging.pressed.folder.is_some() {
+            return (true, None);
         }
 
         self.settling = Some(Settling {
@@ -212,6 +277,7 @@ impl TabDragState {
         };
         match gesture {
             Gesture::Pressed(_) => false,
+            Gesture::Dragging(dragging) if dragging.pressed.folder.is_some() => true,
             Gesture::Dragging(dragging) => {
                 self.settling = Some(Settling {
                     tab: dragging.pressed.tab,
@@ -236,37 +302,70 @@ impl TabDragState {
     fn update_target(&self, dragging: &mut Dragging, tabs: &[Tab]) -> bool {
         let previous = (dragging.target, dragging.valid);
         let pointer = dragging.pressed.pointer;
-        let Some(section) = self.section_at(pointer) else {
+        let source = dragging.pressed.source;
+        // A folder moves only among its own section's tabs.
+        let Some(section) = self
+            .section_at(pointer)
+            .filter(|section| dragging.pressed.folder.is_none() || *section == source.section)
+        else {
             dragging.target = None;
             dragging.valid = false;
             return previous != (dragging.target, dragging.valid);
         };
-        let index = self.insertion_index(
+        let (index, folder, slot) = self.insertion_target(
             tabs,
             &dragging.pressed.members,
             section,
             pointer,
             dragging.target,
+            Placement {
+                top_level: false,
+                folder: dragging.pressed.folder,
+                keep: source.folder.filter(|_| section == source.section),
+            },
         );
-        dragging.target = Some(TabDropTarget { section, index });
+        let target = TabDropTarget {
+            section,
+            index,
+            folder,
+            slot,
+        };
+        dragging.target = Some(target);
         dragging.valid = true;
         // Tap firmly on entering another section, such as favourites, and tick as the slot
         // moves within one; not when the drag first picks a target.
         if let Some(before) = previous.0 {
             if before.section != section {
                 haptics::play(Haptic::Snap);
-            } else if before.index != index {
+            } else if before != target {
                 haptics::play(Haptic::Tick);
             }
         }
         previous != (dragging.target, dragging.valid)
     }
 
-    fn matches_order(&self, expected: &[(TabId, TabSection)], tabs: &[Tab]) -> bool {
+    fn matches_order(
+        &self,
+        expected: &[(TabId, TabSection, Option<FolderId>)],
+        tabs: &[Tab],
+    ) -> bool {
         expected.len() == tabs.len()
-            && expected
+            && expected.iter().copied().eq(tabs
                 .iter()
-                .copied()
-                .eq(tabs.iter().map(|tab| (tab.id(), tab.section())))
+                .map(|tab| (tab.id(), tab.section(), tab.folder())))
     }
+}
+
+/// The entry slot in `container` that the dragged tabs or folder leave, counted without them.
+fn source_slot(
+    lines: &[Line],
+    tabs: &[TabId],
+    folder: Option<FolderId>,
+    container: Option<FolderId>,
+) -> Option<usize> {
+    let first = lines.iter().position(|line| match line.kind {
+        LineKind::Tab(tab) => tabs.contains(&tab),
+        LineKind::Header(header) => Some(header) == folder,
+    })?;
+    Some(outline::entries(&lines[..first], container).len())
 }

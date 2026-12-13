@@ -54,7 +54,8 @@ pub(crate) enum Unit {
     Split(SplitItem),
 }
 
-/// Joins each split whose tabs all show in `section` into one unit, where its first tab is.
+/// Joins each split whose tabs all show in `section`, in one folder or none, into one unit, where
+/// its first tab is.
 pub(crate) fn units(state: &AppState, section: TabSection, items: &[PreviewItem]) -> Vec<Unit> {
     use std::collections::{HashMap, HashSet};
     if state.browser.splits().next().is_none() {
@@ -77,9 +78,13 @@ pub(crate) fn units(state: &AppState, section: TabSection, items: &[PreviewItem]
     let mut group_of = HashMap::new();
     for split in state.browser.splits() {
         let panes: Vec<_> = split.tabs().collect();
+        let folder = tabs.get(&panes[0]).and_then(|tab| tab.folder());
         if panes.len() < 2
             || !panes.iter().all(|id| {
-                present.contains(id) && tabs.get(id).is_some_and(|tab| tab.section() == section)
+                present.contains(id)
+                    && tabs
+                        .get(id)
+                        .is_some_and(|tab| tab.section() == section && tab.folder() == folder)
             })
         {
             continue;
@@ -112,15 +117,17 @@ pub(crate) fn units(state: &AppState, section: TabSection, items: &[PreviewItem]
     units
 }
 
-/// The tabs of the split holding `id`, in pane order, when every one of them sits in `section`.
+/// The tabs of the split holding `id`, in pane order, when every one of them sits in `section`
+/// and in `id`'s folder or none.
 pub(crate) fn members(state: &AppState, section: TabSection, id: TabId) -> Option<Vec<TabId>> {
     let split = state.browser.splits().find(|split| split.contains(id))?;
     let panes: Vec<_> = split.tabs().collect();
+    let folder = state.browser.tab(id).and_then(Tab::folder);
     let in_section = panes.iter().all(|pane| {
         state
             .browser
             .tab(*pane)
-            .is_some_and(|tab| tab.section() == section)
+            .is_some_and(|tab| tab.section() == section && tab.folder() == folder)
     });
     (panes.len() >= 2 && in_section).then_some(panes)
 }
@@ -135,7 +142,7 @@ pub(crate) fn favourite_splits(state: &AppState) -> Vec<Vec<TabId>> {
 }
 
 /// Whether `id` is a tab of the split on screen that no joined item shows, because its panes sit
-/// in different sections.
+/// in different sections or folders.
 pub(crate) fn scattered(state: &AppState, id: TabId) -> bool {
     state
         .browser

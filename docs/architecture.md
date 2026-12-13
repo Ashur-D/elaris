@@ -98,8 +98,16 @@ Elaris stores:
   indices classified as Favourite or Pinned. Favourites and pinned tabs also save the page they
   were pinned on; older sessions pin them where they were. Every completed split saves its pane
   indices and divider ratio: the current one in `split`, the others in `parked_splits`. The
-  active tab index also identifies the focused pane. Older sessions restore without a split. The file is written to a temporary file and
-  atomically renamed into place.
+  active tab index also identifies the focused pane. Older sessions restore without a split. Tab
+  folders save as `folders`, parents before their subfolders: each folder's name, whether it is
+  collapsed, the indices of the tabs directly inside, its parent's position in the list, its
+  section, and its slot among its parent's entries, which places a folder none of whose tabs came
+  back. The key is left out when a window has no folders. Older sessions restore without folders,
+  and sessions from before nested folders restore as top-level folders. Unreadable folder data is dropped while the
+  tabs still restore; a parent that is missing, later in the list, too deep or in another section
+  puts the folder at the top level, so cyclic data never loses a tab. Elaris versions without folders
+  reject a session that has them. The file is written to a temporary file and atomically renamed
+  into place.
 - `bookmarks.toml` ([editing guide](configuration.md#editing-bookmarks)): saved links and folders
   beside `config.toml`. Existing `bookmarks.json` is kept as a migration backup.
 - `profile/`: Ladybird's engine-owned profile data, separate from Elaris history and session
@@ -229,6 +237,41 @@ pinned tabs get only when the setting really closes them. The horizontal strip s
 icons, or as full tabs with `[appearance].horizontal_full_pinned_tabs`; an icon tab away from its
 pinned page widens to hold the back arrow. Favourites stay icons. A hairline divides the strip's
 sections. Elaris UI's sidebar owns the transient drag preview and shared row-to-tile transition, while the browser commits a move only on release or a context-menu action.
+Tab folders group pinned or regular tabs, never favourites, and nest up to five levels, as in Zen.
+Each of the two sections owns a tree of tabs and folders; the flat tab list, which keyboard
+switching and every shortcut use, is the tree read top to bottom and is rebuilt from it after each
+change, with each tab holding its innermost folder id. Folders can be empty and keep their place
+when their last tab closes or leaves; only Delete Folder removes them. Moves refuse cycles, a sixth
+level and the other section. A drop names its exact slot in a folder, so it can land beside an
+empty folder; moves by index (Peek, tab moves between windows and their rollback) go through one
+placement rule that snaps to the nearest slot. Reopening a closed tab returns it to its folder if the
+folder survives. Links and duplicates opened from a regular folder tab stay in the folder; new tabs
+and links from pinned tabs land outside. Resetting or hibernating a pinned tab keeps its folder. A
+split joins into one row only when its tabs share a section and folder, and splitting never moves
+tabs. Private windows keep folders like any window and never save them. Unload All Tabs asks every
+awake page inside a folder and its subfolders through the usual unload check, and cancels if a page
+stays or the folder's awake tabs change meanwhile. Once all agree it moves off them once, onto an
+awake tab whose split holds none of them or else the blank page, sleeps them and closes the folder.
+Duplicate Folder copies the subtree as new tab ids at the originals' addresses, titles, icons and
+pinned pages, deferred like restored session tabs, so no page opens and the active tab stays. A
+split whose panes are all inside the folder is copied as a parked split with the same layout. If
+any tab fails to copy, the copies made so far close and nothing changes. Close Folder and Tabs
+(`src/app/folder_close.rs`) asks every page inside through the same unload check as closing tabs,
+and closes nothing if a page stays or the folder's tabs change meanwhile. Once all agree it takes a
+snapshot as Duplicate Folder does, moves off the closing tabs (keeping an outside pane of a mixed
+split on screen), closes them into Reopen Closed Tab and removes the folder. Undo builds the
+snapshot again with new deferred tabs in the folder's old slot, or at the section's end when its
+parent is gone or too deep, forgets those reopen entries and gives back the ones they pushed out.
+A tab Reopen Closed Tab already brought back is left where it is and not built again; reopen
+entries share a flag that marks this, and Undo matches its own entries by that flag, not by value.
+Two folder closes approved in one poll each get their own toast. It shows the copy of the active tab only while the screen still shows what the close left. Copy
+All Links skips tabs
+with no shown address (New Tab, blank) and leaves the clipboard alone when none is left.
+The folder search panel (`src/ui/sidebar/folder_panel.rs`) is UI state only. It reads the window's
+recent-tab order filtered to the folder's tabs, and its poll, run beside the tab preview's, opens it
+after the hover delay and closes it once the target is no longer valid (folder gone, opened or
+empty), a blocking surface appears, or the folder row's rect moves. Picking a tab goes through the
+usual activate path; showing the panel never touches the engine.
 Split View keeps pane membership separate from tab ownership. A window remembers every split, as
 Zen and Arc do: the current one, and parked ones put away when a new split starts or a split tab
 moves off screen. Showing any tab of a parked split brings the whole split back, parking the one it
