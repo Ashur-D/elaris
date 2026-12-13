@@ -280,15 +280,23 @@ pub(super) fn section_rows(
         .collect();
     let units = units(state, section, &items);
     // Each unit shows at the row of its first item; a split's other panes add no row. A split's
-    // panes need not sit next to each other, so each unit finds its own row.
+    // panes need not sit next to each other, so each unit finds its own row. A split shows at
+    // its first visible pane, since a closed folder can hide one pane and peek the other.
     let mut unit_at: std::collections::HashMap<PreviewItem, usize> = Default::default();
     for (index, unit) in units.iter().enumerate() {
         let first = match unit {
             Unit::Item(item) => Some(*item),
-            Unit::Split(split) => items
-                .iter()
-                .copied()
-                .find(|item| matches!(item, PreviewItem::Tab(id) if split.panes.contains(id))),
+            Unit::Split(split) => {
+                lines
+                    .iter()
+                    .filter(|line| !line.hidden)
+                    .find_map(|line| match line.kind {
+                        RowKind::Item(item @ PreviewItem::Tab(id)) if split.panes.contains(&id) => {
+                            Some(item)
+                        }
+                        _ => None,
+                    })
+            }
         };
         if let Some(first) = first {
             unit_at.insert(first, index);

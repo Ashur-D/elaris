@@ -128,6 +128,31 @@ fn moving_one_pane_of_a_split_leaves_its_partner_hidden_in_a_closed_folder() {
 }
 
 #[test]
+fn a_split_shows_its_row_when_only_its_second_pane_peeks_from_a_closed_folder() {
+    let (mut state, tabs) = four_tabs();
+    let folder = state.browser.create_folder(&tabs[0..1], "Closed").unwrap();
+    state.browser.activate_tab(tabs[0]);
+    state.browser.place_split(tabs[0], 0);
+    state.browser.place_split(tabs[1], 1);
+    state.toggle_folder(folder);
+    assert_eq!(hidden_tabs(&state), [tabs[0]]);
+    state.move_tab_into_folder(tabs[1], folder);
+    assert_eq!(hidden_tabs(&state), [tabs[0]]);
+    let mut runtime = elaris_ui::Runtime::new(
+        state,
+        crate::ui::view,
+        (1040.0, 640.0),
+        elaris_ui::Env::new(false, 1.0),
+    );
+    runtime.frame(0.0);
+    assert!(
+        runtime
+            .find(&crate::ui::split_tabs::group_key(tabs[0]))
+            .is_some()
+    );
+}
+
+#[test]
 fn a_tab_that_leaves_a_closed_folder_stops_peeking_from_it() {
     let (mut state, tabs) = four_tabs();
     let folder = state.browser.create_folder(&tabs[1..3], "Work").unwrap();
