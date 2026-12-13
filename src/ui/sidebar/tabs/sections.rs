@@ -309,7 +309,8 @@ pub(super) fn section_rows(
     let deepest = visible.iter().map(|line| line.depth).max().unwrap_or(0);
     let step = folder_indent_step(deepest, content_width);
     let mut index = 0;
-    for line in visible {
+    let mut visible = visible.into_iter().peekable();
+    while let Some(line) = visible.next() {
         let indent = line.depth as f32 * step;
         let row_width = (content_width - indent).max(0.0);
         let element = match line.kind {
@@ -317,7 +318,8 @@ pub(super) fn section_rows(
                 let Some(folder) = state.browser.folder(folder) else {
                     continue;
                 };
-                folder_header(state, folder, index, count, theme)
+                let showing_children = visible.peek().is_some_and(|next| next.depth > line.depth);
+                folder_header(state, folder, showing_children, index, count, theme)
             }
             RowKind::Item(item) => {
                 let Some(unit) = unit_at.get(&item).map(|at| &units[*at]) else {

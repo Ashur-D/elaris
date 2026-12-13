@@ -20,13 +20,14 @@ pub(in crate::ui) fn folder_key(folder: FolderId) -> String {
     format!("folder-{}", folder.raw())
 }
 
-/// A folder's header: its icon, open or shut as the folder is, and its name or name field.
+/// A folder's header: its icon, open when any child shows, and its name or name field.
 /// Pressing it or Enter opens or closes the folder; dragging it moves the whole folder. An empty
 /// folder has nothing to open, so pressing it does nothing. A drag about to drop into the
 /// folder opens its icon.
 pub(super) fn folder_header(
     state: &AppState,
     folder: &Folder,
+    showing_children: bool,
     index: usize,
     count: usize,
     theme: &Theme,
@@ -34,7 +35,7 @@ pub(super) fn folder_header(
     let id = folder.id;
     let renaming = state.renaming_folder == Some(id);
     let leaf = folder.children.is_empty();
-    let open = (!leaf && !folder.collapsed) || state.tab_drag.drop_folder() == Some(id);
+    let open = showing_children || state.tab_drag.drop_folder() == Some(id);
     let (glyph, look) = if open {
         (&icons::FOLDER_OPEN, "open")
     } else {

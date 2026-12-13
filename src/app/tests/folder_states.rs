@@ -190,10 +190,14 @@ fn every_folder_state_shows_what_it_should_through_open_close_and_peek() {
                     settle(&mut runtime);
                     assert!(shows(&runtime, &rows[1]), "{case}: the shown tab peeks");
                     assert!(!shows(&runtime, &rows[0]), "{case}: the rest stay hidden");
-                    assert!(!icon_open(&runtime, scene.folder), "{case}: still shut");
+                    assert!(
+                        icon_open(&runtime, scene.folder),
+                        "{case}: peek opens the icon"
+                    );
                     runtime.update(move |state, _| state.activate(scene.deep));
                     settle(&mut runtime);
                     assert!(shows(&runtime, &rows[2]), "{case}: a tab deeper in peeks");
+                    assert!(icon_open(&runtime, scene.sub));
                     assert!(
                         shows(&runtime, &header_key(scene.sub)),
                         "{case}: with its subfolder's header"
@@ -250,6 +254,7 @@ fn the_tab_on_screen_stays_in_view_as_it_leaves_or_closes_in_a_closed_folder() {
 
         runtime.update(move |state, _| state.move_tab_out_of_folder(scene.other));
         settle(&mut runtime);
+        assert!(!icon_open(&runtime, scene.folder));
         assert!(
             shows(&runtime, &tab_key(scene.other)),
             "{section:?}: moved out"
@@ -263,6 +268,7 @@ fn the_tab_on_screen_stays_in_view_as_it_leaves_or_closes_in_a_closed_folder() {
 
         runtime.update(move |state, _| state.move_tab_into_folder(scene.other, scene.folder));
         settle(&mut runtime);
+        assert!(icon_open(&runtime, scene.folder));
         assert!(
             shows(&runtime, &tab_key(scene.other)),
             "{section:?}: moved back in"
@@ -601,6 +607,7 @@ fn holding_a_drag_on_a_closed_header_opens_it_only_after_an_uninterrupted_delay(
     assert!(closed(&runtime.state));
     runtime.frame(0.02);
     assert!(!closed(&runtime.state));
+    assert!(icon_open(&runtime, scene.folder));
     settle(&mut runtime);
     assert!(shows(&runtime, &tab_key(scene.direct)));
     runtime.pointer_up(x, header);
@@ -610,4 +617,83 @@ fn holding_a_drag_on_a_closed_header_opens_it_only_after_an_uninterrupted_delay(
         runtime.state.browser.folder(scene.folder).unwrap().children[0],
         crate::browser::folders::Node::Tab(below)
     );
+}
+
+#[test]
+fn restoring_a_split_reveals_both_closed_branches() {
+    let (mut state, scene) = scene(TabSection::Pinned, false, Active::Inside);
+    state.browser.place_split(scene.direct, 0);
+    state.browser.place_split(scene.deep, 1);
+    state.toggle_folder(scene.sub);
+    state.toggle_folder(scene.folder);
+    let mut restored = AppState::new(None);
+    restored.restore_session(&state.session_snapshot());
+    let runtime = runtime(restored);
+    let folders = runtime.state.browser.folders();
+    assert_eq!(folders.len(), 2);
+    for folder in folders {
+        assert!(folder.collapsed);
+        assert!(icon_open(&runtime, folder.id));
+    }
+}
+
+#[test]
+fn a_background_link_stays_hidden_while_keyboard_navigation_and_undo_reveal_tabs() {
+    let (mut state, scene) = scene(TabSection::Regular, false, Active::Inside);
+    state.toggle_folder(scene.folder);
+    state.browser.insert_popup(scene.direct, 1, false);
+    let mut runtime = runtime(state);
+    assert!(!icon_open(&runtime, scene.folder));
+    runtime.update(|state, tx| {
+        crate::shortcuts::dispatch(state, crate::shortcuts::Shortcut::NextTab, tx);
+    });
+    settle(&mut runtime);
+    assert!(icon_open(&runtime, scene.folder));
+    runtime.update(move |state, _| {
+        state.activate(scene.outside);
+        state.close_now(scene.other);
+    });
+    settle(&mut runtime);
+    assert!(!icon_open(&runtime, scene.folder));
+    runtime.update(|state, _| {
+        state.reopen_recently_closed(0).unwrap();
+    });
+    settle(&mut runtime);
+    assert!(icon_open(&runtime, scene.folder));
+}
+
+#[test]
+fn the_switcher_and_command_palette_reveal_tabs_without_expanding_the_folder() {
+    let (mut state, scene) = scene(TabSection::Regular, false, Active::Inside);
+    state.activate(scene.outside);
+    state.toggle_folder(scene.folder);
+    let mut runtime = runtime(state);
+    runtime.update(|_, tx| tx.focus(crate::ui::VIEWPORT, false));
+    runtime.frame(0.0);
+    runtime.key(KeyEvent {
+        key: Key::Tab,
+        mods: Mods {
+            ctrl: true,
+            ..Mods::default()
+        },
+    });
+    runtime.frame(0.0);
+    runtime.physical_input(elaris_ui::PhysicalInput::Modifiers(Mods::default()));
+    settle(&mut runtime);
+    assert_eq!(active(&runtime), scene.direct);
+    assert!(icon_open(&runtime, scene.folder));
+    runtime.update(move |state, tx| {
+        state.browser.set_folder_collapsed(scene.folder, true);
+        let next = crate::omnibox::command_suggestions("next tab")
+            .into_iter()
+            .find(|s| {
+                s.action == crate::omnibox::Action::RunCommand(crate::shortcuts::Shortcut::NextTab)
+            })
+            .unwrap();
+        state.choose_suggestion(next, tx);
+    });
+    settle(&mut runtime);
+    assert_eq!(active(&runtime), scene.other);
+    assert!(icon_open(&runtime, scene.folder));
+    assert!(!shows(&runtime, &tab_key(scene.direct)));
 }

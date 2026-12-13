@@ -712,6 +712,12 @@ mod tests {
         let state = &window.runtime.state;
         assert_eq!(state.browser.active_tab().unwrap().id(), alpha);
         assert!(state.browser.folder(window.folder).unwrap().collapsed);
+        assert!(
+            window
+                .runtime
+                .find(&format!("{}-icon-open", folder_key(window.folder)))
+                .is_some()
+        );
         assert_eq!(shown(state), None);
         assert!(asleep(&window.runtime, gamma));
     }
@@ -775,6 +781,12 @@ mod tests {
         assert_eq!(state.browser.active_tab().unwrap().id(), alpha);
         assert_ne!(state.browser.active_tab().unwrap().id(), outside);
         assert!(state.browser.folder(folder).unwrap().collapsed);
+        assert!(
+            window
+                .runtime
+                .find(&format!("{}-icon-open", folder_key(window.folder)))
+                .is_some()
+        );
         assert!(!open(&window.runtime));
         assert_eq!(
             focused(&window.runtime),
