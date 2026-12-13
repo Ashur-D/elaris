@@ -209,6 +209,16 @@ impl TabDragState {
         }
     }
 
+    /// The folder a drag over this window would drop into, from this window or another.
+    pub(crate) fn drop_folder(&self) -> Option<FolderId> {
+        match &self.gesture {
+            Some(Gesture::Dragging(dragging)) if dragging.valid && !self.outside => {
+                dragging.target.and_then(|target| target.folder)
+            }
+            _ => self.incoming.and_then(|(_, target)| target.folder),
+        }
+    }
+
     pub(crate) fn set_favourite_grid(&mut self, rect: [f32; 4]) {
         if rect.into_iter().all(f32::is_finite) && rect[2] > 0.0 && rect[3] >= 0.0 {
             self.favourite_grid = Some(rect);

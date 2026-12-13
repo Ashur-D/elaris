@@ -1021,7 +1021,6 @@ pub(crate) const TAB_GAP: f32 = space::S1;
 pub(crate) const FOLDER_INDENT: f32 = 24.0;
 /// The most of a list's width that folder indents take together.
 pub(crate) const FOLDER_INDENT_SHARE: f32 = 0.3;
-pub(crate) const FOLDER_CHEVRON: f32 = 12.0;
 /// The raised look of the active tab.
 pub(crate) const ACTIVE_SHADOW_Y: f32 = 0.5;
 pub(crate) const ACTIVE_SHADOW_BLUR: f32 = 1.5;

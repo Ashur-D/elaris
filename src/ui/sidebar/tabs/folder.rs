@@ -20,9 +20,10 @@ pub(in crate::ui) fn folder_key(folder: FolderId) -> String {
     format!("folder-{}", folder.raw())
 }
 
-/// A folder's header: its icon, its name or name field, and a chevron saying whether it is
-/// open. Pressing it or Enter opens or closes the folder; dragging it moves the whole folder.
-/// An empty folder has nothing to open, so it shows no chevron and pressing it does nothing.
+/// A folder's header: its icon, open or shut as the folder is, and its name or name field.
+/// Pressing it or Enter opens or closes the folder; dragging it moves the whole folder. An empty
+/// folder has nothing to open, so pressing it does nothing. A drag about to drop into the
+/// folder opens its icon.
 pub(super) fn folder_header(
     state: &AppState,
     folder: &Folder,
@@ -32,35 +33,28 @@ pub(super) fn folder_header(
 ) -> El {
     let id = folder.id;
     let renaming = state.renaming_folder == Some(id);
-    let leading = icon(&icons::FOLDER, theme::ICON)
+    let leaf = folder.children.is_empty();
+    let open = (!leaf && !folder.collapsed) || state.tab_drag.drop_folder() == Some(id);
+    let (glyph, look) = if open {
+        (&icons::FOLDER_OPEN, "open")
+    } else {
+        (&icons::FOLDER, "shut")
+    };
+    let leading = icon(glyph, theme::ICON)
+        .key(format!("{}-icon-{look}", folder_key(id)))
         .color(theme.text_muted)
+        .transition(theme::glyph_morph(state.reduced_motion()))
         .a11y_hidden();
     let title = if renaming {
         name_field(state, id, theme)
     } else {
         row_title(&folder.name, theme.text_muted)
     };
-    let leaf = folder.children.is_empty();
-    let chevron = if folder.collapsed {
-        &icons::CHEVRON_RIGHT
-    } else {
-        &icons::CHEVRON_DOWN
-    };
     let mut header = row_button_titled(&folder_key(id), leading, &folder.name, title, theme)
         .description_static("Folder")
         .position_in_set(index + 1, count);
     if !leaf {
-        header = header
-            .child(
-                el().size(theme::CLOSE_BUTTON, theme::CLOSE_BUTTON)
-                    .center()
-                    .child(
-                        icon(chevron, theme::FOLDER_CHEVRON)
-                            .color(theme.text_muted)
-                            .a11y_hidden(),
-                    ),
-            )
-            .expanded(!folder.collapsed);
+        header = header.expanded(!folder.collapsed);
     }
     let header = header
         .on_secondary_press(move |state: &mut AppState, press, _| {
@@ -154,7 +148,7 @@ mod tests {
     use crate::tab::TabSection;
 
     #[test]
-    fn an_empty_folder_has_no_chevron_and_pressing_it_does_not_open_it() {
+    fn the_folder_icon_shows_open_or_shut_and_an_empty_folder_stays_shut() {
         let mut state = AppState::new(Some("one.example"));
         let tab = state.browser.active_tab().unwrap().id();
         let full = state.browser.create_folder(&[tab], "Work").unwrap();
@@ -169,35 +163,31 @@ mod tests {
             Env::new(false, 1.0),
         );
         runtime.frame(0.0);
-        let icons_in = |runtime: &Runtime<AppState>, folder| {
-            let elements = runtime.elements();
-            let header = elements
-                .iter()
-                .position(|element| element.key.as_deref() == Some(folder_key(folder).as_str()))
-                .expect("the folder header shows");
-            let mut count = 0;
-            for element in &elements {
-                let mut parent = element.parent;
-                while let Some(index) = parent {
-                    if index == header {
-                        count += usize::from(element.role == "icon");
-                        break;
-                    }
-                    parent = elements[index].parent;
-                }
+        let open = |runtime: &Runtime<AppState>, folder| {
+            let key = |look| format!("{}-icon-{look}", folder_key(folder));
+            match (runtime.find(&key("open")), runtime.find(&key("shut"))) {
+                (Some(_), None) => true,
+                (None, Some(_)) => false,
+                found => panic!("one icon shows: {found:?}"),
             }
-            count
         };
-        assert_eq!(icons_in(&runtime, full), icons_in(&runtime, empty) + 1);
+        assert!(open(&runtime, full));
+        assert!(!open(&runtime, empty));
+        let (x, y) = runtime.find(&folder_key(full)).unwrap();
+        runtime.pointer_down(x, y);
+        runtime.pointer_up(x, y);
+        runtime.frame(1.0);
+        assert!(!open(&runtime, full));
 
         let collapsed = runtime.state.browser.folder(empty).unwrap().collapsed;
         let (x, y) = runtime.find(&folder_key(empty)).unwrap();
         runtime.pointer_down(x, y);
         runtime.pointer_up(x, y);
-        runtime.frame(0.016);
+        runtime.frame(1.0);
         assert_eq!(
             runtime.state.browser.folder(empty).unwrap().collapsed,
             collapsed
         );
+        assert!(!open(&runtime, empty));
     }
 }

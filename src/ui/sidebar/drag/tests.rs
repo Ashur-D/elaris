@@ -1014,3 +1014,21 @@ fn a_root_strip_drag_inside_a_folder_shows_the_edge_it_lands_at() {
     let target = strip_drop(&tabs, &mut state, 3, 200.0);
     assert_eq!((target.index, target.folder), (1, None));
 }
+
+#[test]
+fn the_folder_a_drag_would_drop_into_is_known_until_it_drops() {
+    let (tabs, folder, mut state) = folder_list(true);
+    state.press(
+        tabs[4].id(),
+        &tabs,
+        [20.0, 231.0],
+        [10.0, 17.0],
+        [200.0, 34.0],
+    );
+    state.move_to(&tabs, [20.0, 180.0]);
+    assert_eq!(state.drop_folder(), None);
+    state.move_to(&tabs, [20.0, 155.0]);
+    assert_eq!(state.drop_folder(), Some(folder));
+    state.end(&tabs, false);
+    assert_eq!(state.drop_folder(), None);
+}
