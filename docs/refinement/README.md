@@ -55,3 +55,24 @@ Exact PNG matching is appropriate for repeated captures on the same GPU, fonts, 
 macOS arm64 passed locked metadata, formatting, check, Clippy with warnings denied and the default test suite. The browser binary suite passed 803 tests with five ignored. The gallery focus test exercises both appearances with reduced motion. The palette test reads the AccessKit tree to check the command name, group and shortcut. Two full runs produced 100 matching PNGs. Linux arm64 passed `cargo check --locked --tests` in the repository's Docker image.
 
 No live Ladybird page, Linux GUI, screen reader or GPU presentation trace was tested. The gallery is a test view with fixtures, not a standalone interactive application. Full onboarding, platform-native menus, populated site permission flows and engine-backed Peek content still need visual coverage. The stock blank page remains empty in ordinary windows.
+
+## Native performance comparison
+
+These are macOS arm64 debug builds with the web engine disabled. Each launch opened Settings in a fresh profile. The order alternated between builds. The table uses four complete pairs after discarding a warm-up pair. The temporary log was unavailable when the review resumed, so the final unpaired sample was excluded.
+
+| Median measurement | Before | After | Change |
+| --- | ---: | ---: | ---: |
+| Startup trace to first UI frame | 128.69 ms | 130.02 ms | +1.03% |
+| Resident memory three seconds after launch | 148.77 MiB | 149.08 MiB | +0.20% |
+| Four General settings captures | 1.009 s | 1.012 s | +0.35% |
+
+The differences are smaller than run-to-run variation. This sample cannot establish a speed improvement or rule out a small regression. The capture measurement includes process startup, layout, offscreen GPU rendering, readback and PNG encoding. It does not establish interactive frame pacing. Concurrent changes to swipe routing were present in the later build.
+
+| Pair | First frame in ms, before / after | RSS in MiB, before / after | Capture seconds, before / after |
+| --- | --- | --- | --- |
+| 1 | 138.515 / 159.201 | 148.516 / 149.531 | 1.00637 / 1.01426 |
+| 2 | 132.688 / 127.836 | 148.438 / 148.609 | 1.01111 / 1.01032 |
+| 3 | 123.564 / 132.204 | 149.031 / 148.625 | 1.01336 / 1.00898 |
+| 4 | 124.699 / 126.995 | 155.234 / 157.922 | 1.00268 / 1.04839 |
+
+To repeat, build each revision with `cargo build --locked`, use a fresh `ELARIS_DATA_DIR` per launch and enable `ELARIS_STARTUP_PERF=1` with an explicit `ELARIS_STARTUP_PERF_FILE`. Record `first_ui_frame_drawn` and sample the process with `ps -o rss= -p PID`. Time the already compiled browser test binary with `settings_screenshots --ignored`, `ELARIS_SETTINGS_ONLY=general` and a fresh output directory.
