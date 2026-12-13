@@ -287,15 +287,20 @@ impl Browser {
     /// as a tab that comes on screen inside a closed folder does.
     pub(crate) fn peek_out(&mut self, tab: TabId) {
         for tab in self.split_members(tab) {
-            let mut at = self.tab(tab).and_then(Tab::folder);
-            while let Some(id) = at {
-                at = self.parent_of(Node::Folder(id));
-                if let Some(folder) = self.folder_mut(id)
-                    && folder.collapsed
-                    && !folder.peeking.contains(&tab)
-                {
-                    folder.peeking.push(tab);
-                }
+            self.peek_tab_out(tab);
+        }
+    }
+
+    /// Lets only `tab` peek out of every collapsed folder around it, leaving its split alone.
+    fn peek_tab_out(&mut self, tab: TabId) {
+        let mut at = self.tab(tab).and_then(Tab::folder);
+        while let Some(id) = at {
+            at = self.parent_of(Node::Folder(id));
+            if let Some(folder) = self.folder_mut(id)
+                && folder.collapsed
+                && !folder.peeking.contains(&tab)
+            {
+                folder.peeking.push(tab);
             }
         }
     }
@@ -423,7 +428,7 @@ impl Browser {
         self.relayout();
         for (tab, was) in on_screen {
             if self.tab(tab).and_then(Tab::folder) != was {
-                self.peek_out(tab);
+                self.peek_tab_out(tab);
             }
         }
         self.bump_tabs_revision();

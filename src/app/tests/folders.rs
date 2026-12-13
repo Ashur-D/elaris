@@ -114,6 +114,20 @@ fn the_tab_on_screen_peeks_when_its_folder_moves_into_a_closed_one() {
 }
 
 #[test]
+fn moving_one_pane_of_a_split_leaves_its_partner_hidden_in_a_closed_folder() {
+    let (mut state, tabs) = four_tabs();
+    let closed = state.browser.create_folder(&tabs[1..2], "Closed").unwrap();
+    let other = state.browser.create_folder(&tabs[3..4], "Other").unwrap();
+    state.browser.activate_tab(tabs[0]);
+    state.browser.place_split(tabs[0], 0);
+    state.browser.place_split(tabs[1], 1);
+    state.toggle_folder(closed);
+    assert_eq!(hidden_tabs(&state), [tabs[1]]);
+    state.browser.move_into_folder(&tabs[0..1], other);
+    assert_eq!(hidden_tabs(&state), [tabs[1]]);
+}
+
+#[test]
 fn a_tab_that_leaves_a_closed_folder_stops_peeking_from_it() {
     let (mut state, tabs) = four_tabs();
     let folder = state.browser.create_folder(&tabs[1..3], "Work").unwrap();
