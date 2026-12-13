@@ -7,13 +7,13 @@ pub(super) fn active_url(state: &AppState) -> &str {
 }
 
 /// Serializes tests that read or write the process-wide session registry. Hold the guard for the
-/// whole test: it clears the last-closed marker on entry and again on drop, even after a panic.
+/// whole test: it resets the registry on entry and again on drop, even after a panic.
 pub(crate) fn session_registry_guard() -> SessionRegistryGuard {
     static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
     let lock = LOCK
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    super::window_sessions::reset_last_closed();
+    *super::window_sessions::sessions() = Default::default();
     SessionRegistryGuard { _lock: lock }
 }
 
@@ -23,7 +23,7 @@ pub(crate) struct SessionRegistryGuard {
 
 impl Drop for SessionRegistryGuard {
     fn drop(&mut self) {
-        super::window_sessions::reset_last_closed();
+        *super::window_sessions::sessions() = Default::default();
     }
 }
 

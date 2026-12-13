@@ -52,11 +52,7 @@ pub(crate) use state::{APP_NAME, AppState};
 use state::{RECENTLY_CLOSED_LIMIT, RecentlyClosedTab};
 #[cfg(test)]
 use std::path::PathBuf;
-#[cfg(test)]
-use window_sessions::send_session_registry_snapshot;
-use window_sessions::{
-    SESSION_REGISTRY, remove_window_session, save_closed_final_session, store_window_session,
-};
+use window_sessions::{remove_window_session, save_closed_final_session, store_window_session};
 
 mod clear_data;
 pub(crate) use clear_data::{ClearDataDialog, ClearRange};

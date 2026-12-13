@@ -24,3 +24,4 @@ pub mod session;
 pub mod settings;
 pub mod split;
 pub mod tabs;
+pub mod windows;

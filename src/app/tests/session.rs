@@ -123,7 +123,9 @@ fn concurrent_window_churn_keeps_the_final_session_snapshot_complete() {
                     } else {
                         sessions.insert(window_id, source);
                     }
-                    super::super::send_session_registry_snapshot(&sessions, &storage);
+                    storage
+                        .save_sessions_for_launch(sessions.values().cloned().collect(), true)
+                        .unwrap();
                 }
             })
         })
@@ -134,7 +136,9 @@ fn concurrent_window_churn_keeps_the_final_session_snapshot_complete() {
 
     let expected: Vec<_> = {
         let current = registry.lock().expect("session registry poisoned");
-        super::super::send_session_registry_snapshot(&current, &storage);
+        storage
+            .save_sessions_for_launch(current.values().cloned().collect(), true)
+            .unwrap();
         current.values().cloned().collect()
     };
     storage
@@ -262,12 +266,7 @@ fn window_with_tabs(storage: &Arc<Storage>, prefix: &str) -> AppState {
 
 /// Drops a window's registry entry without writing, so one test's windows never reach the next.
 fn forget_registered(id: u64) {
-    if let Some(registry) = SESSION_REGISTRY.get() {
-        registry
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .remove(&id);
-    }
+    window_sessions::sessions().remove(id);
 }
 
 fn restored_urls(paths: &Paths) -> (bool, Vec<String>) {
@@ -288,8 +287,9 @@ fn registry_has(id: u64) -> bool {
 }
 
 fn registered_session_is_empty(id: u64) -> Option<bool> {
-    let registry = SESSION_REGISTRY.get()?.lock().ok()?;
-    registry.get(&id).map(|session| session.tabs.is_empty())
+    window_sessions::sessions()
+        .get(id)
+        .map(|session| session.tabs.is_empty())
 }
 
 fn assert_no_zero_tab_window(file: &serde_json::Value, raw: &str) {

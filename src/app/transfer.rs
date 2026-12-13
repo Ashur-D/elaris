@@ -7,7 +7,7 @@ use std::cell::RefCell;
 
 use elaris_ui::Tx;
 
-use super::{AppState, SESSION_REGISTRY, WINDOW_REGISTRY};
+use super::{AppState, WINDOW_REGISTRY, window_sessions};
 use crate::browser::{Browser, folders::Node, split::Split};
 use crate::storage::{PinnedPage, Session};
 use crate::tab::{FolderId, TabId, TabSection};
@@ -385,41 +385,16 @@ impl AppState {
             return Ok(());
         };
         let destination_session = self.session_snapshot();
-        let mut registry = SESSION_REGISTRY
-            .get_or_init(Default::default)
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let mut updated = registry.clone();
-        // Tabs saved through a transfer replace the last closed window like any other save.
-        let last_closed = super::window_sessions::last_closed_other_than(source)
-            .filter(|closed| *closed != self.window_id);
-        let evicted = last_closed.filter(|_| {
-            source_session.has_restorable_tabs() || destination_session.has_restorable_tabs()
-        });
-        let keeping_last_closed = last_closed.is_some() && evicted.is_none();
-        if let Some(closed) = evicted {
-            updated.remove(&closed);
-        }
-        if source_session.is_empty() || keeping_last_closed {
-            updated.remove(&source);
-        } else {
-            updated.insert(source, source_session.clone());
-        }
-        if keeping_last_closed {
-            updated.remove(&self.window_id);
-        } else {
-            updated.insert(self.window_id, destination_session.clone());
-        }
-        let snapshot = updated.values().cloned().collect();
+        let mut registry = window_sessions::sessions();
+        let updated =
+            registry.transferred(source, source_session, self.window_id, &destination_session);
+        let snapshot = updated.snapshot();
         if source_session.is_empty() {
             storage.commit_merged_session(snapshot)?;
         } else {
             storage.save_sessions_for_launch(snapshot, true)?;
         }
         *registry = updated;
-        if let Some(closed) = evicted {
-            super::window_sessions::clear_last_closed(closed);
-        }
         self.last_saved_session = Some(destination_session);
         self.saved_session_revision = self.browser.session_revision();
         Ok(())
@@ -1267,10 +1242,10 @@ mod tests {
         storage.flush_on_close().unwrap();
         let json = std::fs::read_to_string(data.join("session.json")).unwrap();
         assert_eq!(json.matches("one.example").count(), 1);
-        let sessions = SESSION_REGISTRY.get().unwrap().lock().unwrap();
-        assert!(!sessions.contains_key(&source.window_id));
+        let sessions = window_sessions::sessions();
+        assert!(sessions.get(source.window_id).is_none());
         assert_eq!(
-            sessions.get(&destination.window_id),
+            sessions.get(destination.window_id),
             Some(&destination.session_snapshot())
         );
         drop(sessions);
@@ -1324,10 +1299,10 @@ mod tests {
             .flush_on_close()
             .unwrap();
         assert!(!data.join("session.json").exists());
-        if let Some(registry) = SESSION_REGISTRY.get() {
-            let registry = registry.lock().unwrap();
-            assert!(!registry.contains_key(&source.window_id));
-            assert!(!registry.contains_key(&destination.window_id));
+        {
+            let registry = window_sessions::sessions();
+            assert!(registry.get(source.window_id).is_none());
+            assert!(registry.get(destination.window_id).is_none());
         }
         drop(destination);
         std::fs::remove_dir_all(data).unwrap();
@@ -1823,12 +1798,7 @@ mod tests {
             "the folder-only window is saved"
         );
         for id in [source.window_id, destination.window_id] {
-            SESSION_REGISTRY
-                .get()
-                .unwrap()
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .remove(&id);
+            window_sessions::sessions().remove(id);
         }
         drop(reopened);
         std::fs::remove_dir_all(data).unwrap();
