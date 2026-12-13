@@ -10,6 +10,23 @@ def distribution(values):
     return [round(ordered[math.ceil(len(values) * p) - 1], 3) for p in (.5, .95, .99, 1)]
 
 
+def stage_timing(frames, stage):
+    """Wall and estimated off-CPU milliseconds for one logged main-thread stage."""
+    elapsed = []
+    off_cpu = []
+    for frame in frames:
+        wall = frame.get(stage)
+        if wall is None:
+            continue
+        elapsed.append(wall / 1e6)
+        cpu = frame.get(stage + "_cpu")
+        if cpu is not None:
+            # Clocks are sampled separately. Descheduling also counts as off-CPU.
+            off_cpu.append(max(0, wall - cpu) / 1e6)
+    return {name: distribution(values) for name, values in
+            (("wall", elapsed), ("off_cpu", off_cpu)) if values}
+
+
 def analyze(times, events, frames, hz=60):
     """Correlate motion gaps with input and host work without assuming one frame per event."""
     period = 1 / hz

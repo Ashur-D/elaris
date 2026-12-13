@@ -2,7 +2,7 @@
 
 import unittest
 
-from pacing import analyze, check_paced
+from pacing import analyze, check_paced, stage_timing
 
 
 class PacingTests(unittest.TestCase):
@@ -16,6 +16,18 @@ class PacingTests(unittest.TestCase):
 
     def test_regular_motion(self):
         self.assertIsNone(self.check())
+
+    def test_stage_tail_uses_paired_cpu_samples(self):
+        frames = [
+            {"acquire": 24_890_000, "acquire_cpu": 320_000},
+            {"acquire": 10_000, "acquire_cpu": 11_000},
+            {"acquire": 30_000_000, "acquire_cpu": None},
+            {"acquire": None},
+        ]
+        timing = stage_timing(frames, "acquire")
+        self.assertEqual(timing["wall"], [24.89, 30, 30, 30])
+        self.assertEqual(timing["off_cpu"], [0, 24.57, 24.57, 24.57])
+        self.assertEqual(stage_timing(frames, "present"), {})
 
     def test_missing_input_invalidates_trial(self):
         del self.inputs[15:20]

@@ -10,7 +10,7 @@ import statistics
 import subprocess
 import time
 
-from pacing import analyze, check_paced, distribution
+from pacing import analyze, check_paced, distribution, stage_timing
 
 
 def main():
@@ -93,6 +93,9 @@ def main():
             values = [frame[field] / 1e6 for frame in active if frame.get(field) is not None]
             if values:
                 print(field, "p50/p95/p99/max ms", distribution(values))
+        for stage in ("acquire", "submit", "present"):
+            for metric, values in stage_timing(active, stage).items():
+                print(stage, metric, "p50/p95/p99/max ms", values)
     if args.input == "wheel":
         responses = [[t for t in times if start < t < end]
                      for start, end in zip(events, events[1:] + [events[-1] + .19])]
