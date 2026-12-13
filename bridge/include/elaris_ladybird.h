@@ -440,6 +440,19 @@ int32_t elaris_ladybird_gpu_frame(ElarisLadybirdView* view, ElarisLadybirdGpuFra
 int32_t elaris_ladybird_release_frames(ElarisLadybirdView* view, uint64_t completed_serial);
 int32_t elaris_ladybird_mouse_event(ElarisLadybirdView* view, const ElarisLadybirdMouseEvent* event);
 int32_t elaris_ladybird_pinch_event(ElarisLadybirdView* view, const ElarisLadybirdPinchEvent* event);
+
+typedef enum {
+    ELARIS_LADYBIRD_FILE_DRAG_START = 1, /* Files from another app entered the view. */
+    ELARIS_LADYBIRD_FILE_DRAG_MOVE = 2,  /* The drag moved over the view. */
+    ELARIS_LADYBIRD_FILE_DRAG_END = 3,   /* The drag left the view without a drop. */
+    ELARIS_LADYBIRD_FILE_DRAG_DROP = 4,  /* The files were dropped at the point. */
+} ElarisLadybirdFileDragType;
+
+/* A file drag from another app, at device pixels from the view's top-left. paths holds the dragged local paths, each
+ * ended by a NUL byte, as the file picker's reply does. Ladybird's drag protocol needs the files on START, so a DROP
+ * or a MOVE that arrives without one starts the drag first. */
+int32_t elaris_ladybird_file_drag_event(ElarisLadybirdView* view, ElarisLadybirdFileDragType type, int32_t x, int32_t y,
+                                        int32_t modifiers, const uint8_t* paths, size_t length);
 typedef enum {
     ELARIS_EDIT_COPY,
     ELARIS_EDIT_CUT,

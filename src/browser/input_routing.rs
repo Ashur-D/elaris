@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use elaris::ladybird::{Key, MouseKind};
+use std::path::PathBuf;
+
+use elaris::ladybird::{FileDragStage, Key, MouseKind};
 use elaris_ui::{GesturePhase, KeyEvent, MagnifyEvent, Mods, PointerButton, WheelEvent};
 
 use super::swipe::{Direction, Step, SwipeView, Swipes};
@@ -136,6 +138,30 @@ impl Browser {
 
     /// Sends the scroll to the page unless it is a history swipe. Returns whether the swipe just
     /// armed, for the view's haptic.
+    /// Sends one stage of a file drag from another app to the page. `point` is in points.
+    pub(crate) fn file_drag_page(
+        &mut self,
+        id: TabId,
+        stage: FileDragStage,
+        point: [f32; 2],
+        mods: Mods,
+        paths: Vec<PathBuf>,
+    ) {
+        if !self.accepts_pointer(id) {
+            return;
+        }
+        let scale = self.window.scale.get();
+        self.send(
+            id,
+            ViewCommand::FileDrag {
+                stage,
+                point: point.map(|v| input::device(v, scale)),
+                modifiers: input::modifiers(mods),
+                paths,
+            },
+        );
+    }
+
     pub(crate) fn wheel_page(&mut self, id: TabId, wheel: WheelEvent) -> bool {
         if !self.accepts_pointer(id) {
             return false;

@@ -9,7 +9,7 @@ use crate::app::AppState;
 use crate::browser::swipe::{Direction, SwipeView};
 use crate::ui::icons;
 use crate::ui::theme::{self, Theme};
-use elaris::ladybird::MouseKind;
+use elaris::ladybird::{FileDragStage, MouseKind};
 use elaris_ui::{El, Phase, PointerButton, el, icon};
 
 /// The round arrow that slides in from the edge a history swipe pulls from, filling with the
@@ -247,6 +247,47 @@ pub(super) fn page(
                 true
             } else {
                 false
+            }
+        })
+        // Files dragged in from another app reach the page as Ladybird's drag events.
+        .on_drop_hover(move |state: &mut AppState, over, tx| {
+            let Some(id) = id.filter(|_| !internal) else {
+                return;
+            };
+            if over {
+                let point = tx.drop_point().map_or([0.0; 2], |p| [p.x, p.y]);
+                let paths = tx.drag_paths().unwrap_or_default().to_vec();
+                state
+                    .browser
+                    .file_drag_page(id, FileDragStage::Start, point, tx.mods(), paths);
+            } else {
+                state.browser.file_drag_page(
+                    id,
+                    FileDragStage::End,
+                    [0.0; 2],
+                    tx.mods(),
+                    Vec::new(),
+                );
+            }
+        })
+        .on_drop_move(move |state: &mut AppState, pointer, tx| {
+            if let Some(id) = id.filter(|_| !internal) {
+                let point = [pointer.x, pointer.y];
+                state
+                    .browser
+                    .file_drag_page(id, FileDragStage::Move, point, tx.mods(), Vec::new());
+            }
+        })
+        .on_drop_files(move |state: &mut AppState, files, tx| {
+            if let Some(id) = id.filter(|_| !internal) {
+                let point = tx.drop_point().map_or([0.0; 2], |p| [p.x, p.y]);
+                state.browser.file_drag_page(
+                    id,
+                    FileDragStage::Drop,
+                    point,
+                    tx.mods(),
+                    files.to_vec(),
+                );
             }
         })
         .on_key(move |state: &mut AppState, key, tx| {

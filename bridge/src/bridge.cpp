@@ -624,6 +624,8 @@ struct ElarisLadybirdView {
     bool menu_image_copyable{};
     double page_zoom{1.0};
     bool web_fullscreen{};
+    // A file drag from another app has started in this view and has not yet dropped or left.
+    bool file_drag_started{};
     std::deque<PendingPermission> permissions{};
     ElarisLadybirdView* popup_source{};
     uint64_t popup_request{};
@@ -3688,6 +3690,65 @@ extern "C" int32_t elaris_ladybird_pinch_event(ElarisLadybirdView* handle, Elari
     pinch.scale_delta = event->scale_delta;
     pinch.continues_gesture = event->continues_gesture != 0;
     handle->view->enqueue_input_event(AK::move(pinch));
+    return succeed();
+}
+
+extern "C" int32_t elaris_ladybird_file_drag_event(ElarisLadybirdView* handle, ElarisLadybirdFileDragType type, int32_t x,
+                                                   int32_t y, int32_t modifiers, uint8_t const* paths, size_t length) {
+    if (!handle || (!paths && length))
+        return fail("view and file drag paths are required");
+    if (!on_owner_thread(handle->bridge))
+        return fail("input must be sent on the initialization thread");
+    if (type < ELARIS_LADYBIRD_FILE_DRAG_START || type > ELARIS_LADYBIRD_FILE_DRAG_DROP)
+        return fail("unknown file drag type");
+
+    auto position = Web::DevicePixelPoint{x, y};
+    auto keys = to_modifiers(modifiers);
+    auto send = [&](Web::DragEvent::Type kind, Vector<Web::HTML::SelectedFile> files = {}) {
+        // As Ladybird's Qt view sends a drag from outside the app: the files travel with the start alone.
+        handle->view->enqueue_input_event(Web::DragEvent{kind, position, position, Web::UIEvents::MouseButton::None,
+                                                         Web::UIEvents::MouseButton::None, keys, AK::move(files),
+                                                         nullptr});
+    };
+    auto start = [&] {
+        Vector<Web::HTML::SelectedFile> files;
+        auto list = AK::StringView{reinterpret_cast<char const*>(paths), length};
+        for (auto path : list.split_view('\0')) {
+            auto filename = AK::LexicalPath::basename(path);
+            if (path.is_empty() || !Utf8View(filename).validate())
+                continue;
+            auto file = WebView::create_selected_file(AK::ByteString{path});
+            if (!file.is_error())
+                files.append(file.release_value());
+        }
+        if (handle->file_drag_started)
+            send(Web::DragEvent::Type::DragEnd);
+        handle->file_drag_started = true;
+        send(Web::DragEvent::Type::DragStart, AK::move(files));
+    };
+
+    switch (type) {
+    case ELARIS_LADYBIRD_FILE_DRAG_START:
+        start();
+        break;
+    case ELARIS_LADYBIRD_FILE_DRAG_MOVE:
+        if (!handle->file_drag_started)
+            start();
+        send(Web::DragEvent::Type::DragMove);
+        break;
+    case ELARIS_LADYBIRD_FILE_DRAG_END:
+        if (handle->file_drag_started) {
+            handle->file_drag_started = false;
+            send(Web::DragEvent::Type::DragEnd);
+        }
+        break;
+    case ELARIS_LADYBIRD_FILE_DRAG_DROP:
+        if (!handle->file_drag_started)
+            start();
+        handle->file_drag_started = false;
+        send(Web::DragEvent::Type::Drop);
+        break;
+    }
     return succeed();
 }
 

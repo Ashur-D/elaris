@@ -352,6 +352,13 @@ pub(crate) enum ViewCommand {
     Pinch(elaris::ladybird::PinchEvent),
     Key(KeyEvent),
     Edit(elaris::ladybird::Edit),
+    /// One stage of a file drag from another app over the page, at a point in device pixels.
+    FileDrag {
+        stage: elaris::ladybird::FileDragStage,
+        point: [i32; 2],
+        modifiers: i32,
+        paths: Vec<std::path::PathBuf>,
+    },
     LoadPrepared {
         source: TabId,
         request: u64,

@@ -14,7 +14,7 @@ const PRIMARY: i32 = if cfg!(target_os = "macos") {
 };
 
 /// A window whose page has the keyboard.
-fn window() -> (Runtime<AppState>, FakeEngine) {
+pub(super) fn window() -> (Runtime<AppState>, FakeEngine) {
     let mut state = AppState::new(Some("example.com"));
     let (engine, fake) = Engine::fake();
     state.browser.connect(engine);

@@ -30,6 +30,7 @@ impl Drop for SessionRegistryGuard {
 mod accessibility;
 mod bookmarks;
 mod customize;
+mod file_drop;
 mod find;
 mod folder_close;
 mod folders;

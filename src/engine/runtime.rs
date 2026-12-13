@@ -1216,6 +1216,15 @@ fn apply_to_view(view: &mut View, command: ViewCommand, timing: &mut Timing) -> 
             timing.input();
             web.pinch_event(event)
         }
+        ViewCommand::FileDrag {
+            stage,
+            point,
+            modifiers,
+            paths,
+        } => {
+            timing.input();
+            web.file_drag_event(stage, point, modifiers, &paths)
+        }
         ViewCommand::Key(event) => {
             timing.input();
             web.key_event(event)

@@ -433,6 +433,20 @@ pub struct PinchEvent {
     pub continues: bool,
 }
 
+/// One stage of a file drag from another app over a page, as the C ABI numbers it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(i32)]
+pub enum FileDragStage {
+    /// The files entered the page.
+    Start = 1,
+    /// The drag moved over the page.
+    Move = 2,
+    /// The drag left the page without a drop.
+    End = 3,
+    /// The files were dropped on the page.
+    Drop = 4,
+}
+
 /// Where a touchpad scroll is in its gesture, as the C ABI numbers it. Wheel notches have none.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 #[repr(i32)]

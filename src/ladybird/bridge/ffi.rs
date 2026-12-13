@@ -196,6 +196,15 @@ unsafe extern "C" {
         view: *mut RawView,
         event: *const RawPinchEvent,
     ) -> i32;
+    pub(super) fn elaris_ladybird_file_drag_event(
+        view: *mut RawView,
+        stage: i32,
+        x: i32,
+        y: i32,
+        modifiers: i32,
+        paths: *const u8,
+        length: usize,
+    ) -> i32;
     pub(super) fn elaris_ladybird_discard_prepared(view: *mut RawView, request: u64) -> i32;
     pub(super) fn elaris_ladybird_load_prepared(
         view: *mut RawView,

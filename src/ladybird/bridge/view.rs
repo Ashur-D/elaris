@@ -5,6 +5,7 @@
 use std::ffi::CString;
 #[cfg(target_os = "linux")]
 use std::os::fd::FromRawFd;
+use std::path::PathBuf;
 use std::ptr::NonNull;
 use std::rc::Rc;
 
@@ -13,7 +14,8 @@ use elaris_core::permissions::{PermissionKind, PermissionState};
 use super::app::Owner;
 use super::ffi::*;
 use crate::ladybird::{
-    DisplayMetadata, Frame, GpuFrame, GpuPoll, Key, KeyEvent, MouseEvent, PasskeyAnswer, PinchEvent,
+    DisplayMetadata, FileDragStage, Frame, GpuFrame, GpuPoll, Key, KeyEvent, MouseEvent,
+    PasskeyAnswer, PinchEvent,
 };
 
 const NO_FRAME: i32 = 1;
@@ -547,6 +549,35 @@ impl WebView {
         };
         // SAFETY: The view is live on its owner's thread and `raw` outlives the call.
         status_result(unsafe { elaris_ladybird_pinch_event(self.raw.as_ptr(), &raw) })
+    }
+
+    /// Sends one stage of a file drag from another app at a device-pixel point. `paths` are the
+    /// dragged files; the bridge needs them on the drag's start.
+    pub fn file_drag_event(
+        &mut self,
+        stage: FileDragStage,
+        point: [i32; 2],
+        modifiers: i32,
+        paths: &[PathBuf],
+    ) -> Result<(), String> {
+        // Each path ends in a NUL byte, as the file picker's reply does.
+        let mut bytes = Vec::new();
+        for path in paths {
+            bytes.extend_from_slice(path.as_os_str().as_encoded_bytes());
+            bytes.push(0);
+        }
+        // SAFETY: The view is live on its owner's thread and `bytes` outlives the call.
+        status_result(unsafe {
+            elaris_ladybird_file_drag_event(
+                self.raw.as_ptr(),
+                stage as i32,
+                point[0],
+                point[1],
+                modifiers,
+                bytes.as_ptr(),
+                bytes.len(),
+            )
+        })
     }
 
     pub fn key_event(&mut self, event: KeyEvent) -> Result<(), String> {

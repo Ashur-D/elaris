@@ -3,7 +3,7 @@
 use super::*;
 use crate::engine::{TabUpdate, Update};
 use crate::tab::TabSection;
-use elaris::ladybird::{MouseEvent, MouseKind, PinchEvent};
+use elaris::ladybird::{FileDragStage, MouseEvent, MouseKind, PinchEvent};
 use elaris_ui::{GesturePhase, Key as RuneKey, KeyEvent, MagnifyEvent, Mods, PointerButton};
 
 #[test]
@@ -36,6 +36,39 @@ fn finds_the_tab_beside_another_wrapping_around() {
     assert_eq!(browser.tab_beside(a, -1), Some(c));
     browser.close_tab(b);
     assert_eq!(browser.tab_beside(b, 1), None);
+}
+
+#[test]
+fn file_drags_reach_only_the_visible_page_in_device_pixels() {
+    let (mut browser, fake) = ready();
+    let first = browser.open_tab("example.com").unwrap();
+    let hidden = browser.open_tab("example.org").unwrap();
+    browser.poll();
+    sent(&fake);
+
+    browser.note_scale(2.0);
+    let paths = vec![std::path::PathBuf::from("/tmp/a.png")];
+    browser.file_drag_page(
+        hidden,
+        FileDragStage::Start,
+        [1.0, 2.0],
+        Mods::default(),
+        paths.clone(),
+    );
+    browser.file_drag_page(
+        first,
+        FileDragStage::Start,
+        [1.0, 2.0],
+        Mods::default(),
+        paths.clone(),
+    );
+    let sent = sent(&fake);
+    assert_eq!(sent.len(), 1, "{sent:?}");
+    assert!(matches!(
+        &sent[0],
+        Command::View(id, ViewCommand::FileDrag { stage: FileDragStage::Start, point: [2, 4], paths: sent_paths, .. })
+            if *id == first && *sent_paths == paths
+    ));
 }
 
 #[test]
