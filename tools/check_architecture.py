@@ -2,12 +2,15 @@
 
 """Check the workspace's architectural boundaries (see "Boundaries" in docs/architecture.md).
 
-Three rules, all driven by the tables below so a new crate only needs one line:
+Three rules, driven by the tables below so a new crate or exception is one line:
 
 1. Domain crates (settings, session, commands, ...) never depend on Elaris UI or on a windowing or graphics crate.
 2. Elaris UI crates never depend on a browser crate. The framework knows nothing about tabs or history.
-3. Platform conditionals (`cfg(target_os)`) in shared code only shrink. `tools/architecture_baseline.json` holds the
-   count per scope; move code under `src/platform/` rather than raising it. Lower it with `--update`.
+3. Operating-system framework crates (objc2, wayland, x11rb, ...) are used only in `src/platform/` and the engine's
+   graphics code. Shared browser logic reaches the OS through a facade in `src/platform/`. Existing exceptions are
+   listed with a reason in `KNOWN_EXCEPTIONS`; a new one fails the check, and an entry whose file no longer needs it
+   fails too, so the list only shrinks. Where a file uses `cfg(target_os)` is deliberately not checked: a conditional
+   that selects a facade or a field is fine, and counting them rewards hiding them.
 
 Dependencies come from `cargo metadata --no-deps`, so this needs no network and runs in a second.
 """
@@ -20,7 +23,6 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-BASELINE = Path(__file__).resolve().parent / "architecture_baseline.json"
 
 # Crates that hold browser behaviour without a UI. They build and test on any host.
 DOMAIN_CRATES = (
@@ -37,12 +39,19 @@ FRAMEWORK_PREFIX = "elaris-ui"
 BROWSER_CRATES = (*DOMAIN_CRATES, "elaris")
 # Third-party crates that mean "this crate draws or talks to a window".
 PRESENTATION_EXTERNALS = re.compile(r"^(winit|wgpu(-.*)?|naga|accesskit(_.*)?|objc2(-.*)?|windows(-.*)?|raw-window-.*)$")
-# Where platform conditionals are counted. `src/platform/` is where they belong, so it is not counted.
-PLATFORM_CFG = re.compile(r"cfg!?\(.*target_os")
-PLATFORM_SCOPES = {
-    "src": ("src", ("src/platform",)),
-    **{name: (f"crates/{name}/src", ()) for name in DOMAIN_CRATES},
+# Crates that bind an operating system's windowing, graphics or UI framework directly.
+OS_CRATE_USE = re.compile(
+    r"\b(objc2[a-z_0-9]*|block2|x11rb|wayland_[a-z]+|windows_sys|windows_core|core_foundation|dispatch2?)::"
+)
+# Where those crates belong: the platform layer, and the engine's graphics presentation (Metal, dmabuf, Wayland).
+OS_CODE_HOMES = ("src/platform/", "src/engine/gpu.rs", "src/engine/wayland.rs", "src/engine/wayland/")
+# Files outside those homes that still call the OS directly, and what would move them. Remove an entry when its file
+# is clean; do not add one to get a change through.
+KNOWN_EXCEPTIONS = {
+    "src/app/detach.rs": "positions a detached window from NSEvent and NSScreen; belongs behind src/platform/macos",
+    "src/app/cross_window_drag.rs": "reads the pointer and window under it through AppKit; belongs behind src/platform/macos",
 }
+SCANNED_ROOTS = ("src", *(f"crates/{name}/src" for name in DOMAIN_CRATES))
 
 
 def workspace_packages() -> dict:
@@ -83,41 +92,36 @@ def dependency_violations(packages: dict) -> list:
     return problems
 
 
-def platform_counts(root: Path = ROOT) -> dict:
-    """Platform conditionals per scope, ignoring the directories a scope exempts."""
-    counts = {}
-    for scope, (directory, exempt) in PLATFORM_SCOPES.items():
-        total = 0
+def os_framework_users(root: Path = ROOT) -> list:
+    """Source files, relative to `root`, that use an operating-system framework crate."""
+    users = []
+    for directory in SCANNED_ROOTS:
         for path in sorted((root / directory).rglob("*.rs")):
-            relative = path.relative_to(root).as_posix()
-            if any(relative.startswith(prefix + "/") for prefix in exempt):
-                continue
-            total += sum(1 for line in path.read_text(encoding="utf-8", errors="replace").splitlines() if PLATFORM_CFG.search(line))
-        counts[scope] = total
-    return counts
+            text = path.read_text(encoding="utf-8", errors="replace")
+            if OS_CRATE_USE.search(text):
+                users.append(path.relative_to(root).as_posix())
+    return users
 
 
-def ratchet_violations(counts: dict, baseline: dict) -> list:
-    return [
-        f"{scope} has {count} platform conditionals, up from {baseline.get(scope, 0)}; "
-        "put platform code under src/platform/ or raise the baseline on purpose with --update"
-        for scope, count in counts.items()
-        if count > baseline.get(scope, 0)
+def os_framework_violations(users: list) -> list:
+    outside = [user for user in users if not user.startswith(OS_CODE_HOMES)]
+    problems = [
+        f"{user} uses an operating-system framework crate; put that code behind a facade in src/platform/"
+        for user in outside
+        if user not in KNOWN_EXCEPTIONS
     ]
+    problems += [
+        f"{entry} no longer uses one; remove it from KNOWN_EXCEPTIONS in tools/check_architecture.py"
+        for entry in KNOWN_EXCEPTIONS
+        if entry not in outside
+    ]
+    return problems
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    parser.add_argument("--update", action="store_true", help="write the current platform counts as the new baseline")
-    args = parser.parse_args()
-    counts = platform_counts()
-    if args.update:
-        BASELINE.write_text(json.dumps(counts, indent=2) + "\n")
-        print(f"Wrote {BASELINE.name}")
-        return 0
+    argparse.ArgumentParser(description=__doc__.split("\n\n")[0]).parse_args()
     try:
-        baseline = json.loads(BASELINE.read_text())
-        problems = dependency_violations(workspace_packages()) + ratchet_violations(counts, baseline)
+        problems = dependency_violations(workspace_packages()) + os_framework_violations(os_framework_users())
     except (OSError, ValueError, subprocess.CalledProcessError) as error:
         print(f"architecture check could not run: {error}", file=sys.stderr)
         return 1
@@ -125,9 +129,6 @@ def main() -> int:
         print("Architecture boundaries broken:", file=sys.stderr)
         print("\n".join(f"  {problem}" for problem in problems), file=sys.stderr)
         return 1
-    lowered = [scope for scope, count in counts.items() if count < baseline.get(scope, 0)]
-    if lowered:
-        print(f"Platform conditionals dropped in {', '.join(lowered)}; run with --update to lock that in.")
     print("Architecture boundaries hold.")
     return 0
 

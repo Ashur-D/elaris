@@ -4,7 +4,14 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from check_architecture import PLATFORM_SCOPES, dependency_violations, platform_counts, ratchet_violations, workspace_closure
+from check_architecture import (
+    KNOWN_EXCEPTIONS,
+    SCANNED_ROOTS,
+    dependency_violations,
+    os_framework_users,
+    os_framework_violations,
+    workspace_closure,
+)
 
 
 def package(*dependencies):
@@ -40,21 +47,30 @@ class DependencyTests(unittest.TestCase):
         self.assertTrue(any("elaris-ui-kit is framework code" in p for p in dependency_violations(packages)))
 
 
-class RatchetTests(unittest.TestCase):
-    def test_counts_skip_the_platform_directory(self):
+class OsFrameworkTests(unittest.TestCase):
+    def test_users_are_found_by_use_of_the_crates(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            (root / "src" / "platform").mkdir(parents=True)
-            (root / "src" / "platform" / "mac.rs").write_text('#[cfg(target_os = "macos")]\n')
-            (root / "src" / "tab.rs").write_text('#[cfg(target_os = "linux")]\nfn a() { if cfg!(target_os = "macos") {} }\n')
-            for directory, _ in PLATFORM_SCOPES.values():
+            for directory in SCANNED_ROOTS:
                 (root / directory).mkdir(parents=True, exist_ok=True)
-            self.assertEqual(platform_counts(root)["src"], 2)
+            (root / "src" / "a.rs").write_text("fn f() { objc2_foundation_02::NSPoint::ZERO; }")
+            (root / "src" / "b.rs").write_text("// objc2 is mentioned only in prose\nfn g() {}")
+            (root / "src" / "c.rs").write_text("use wayland_client::Connection;")
+            self.assertEqual(os_framework_users(root), ["src/a.rs", "src/c.rs"])
 
-    def test_growth_is_reported_and_shrinking_is_not(self):
-        self.assertEqual(ratchet_violations({"src": 3}, {"src": 3}), [])
-        self.assertEqual(ratchet_violations({"src": 2}, {"src": 3}), [])
-        self.assertEqual(len(ratchet_violations({"src": 4}, {"src": 3})), 1)
+    def test_platform_layer_and_engine_graphics_may_use_them(self):
+        users = ["src/platform/macos/menu.rs", "src/engine/gpu.rs", "src/engine/wayland/device.rs"]
+        self.assertEqual(os_framework_violations(users + list(KNOWN_EXCEPTIONS)), [])
+
+    def test_a_new_user_elsewhere_fails_and_names_the_fix(self):
+        problems = os_framework_violations(["src/app/tabs.rs", *KNOWN_EXCEPTIONS])
+        self.assertEqual(len(problems), 1)
+        self.assertIn("src/platform/", problems[0])
+
+    def test_a_stale_exception_fails_so_the_list_only_shrinks(self):
+        problems = os_framework_violations([])
+        self.assertEqual(len(problems), len(KNOWN_EXCEPTIONS))
+        self.assertTrue(all("KNOWN_EXCEPTIONS" in problem for problem in problems))
 
 
 if __name__ == "__main__":

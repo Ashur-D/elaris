@@ -38,7 +38,7 @@ flowchart LR
 |---|---|
 | Domain crates (`elaris-core`, `-session`, `-commands`, `-bookmark-import`, `-memory-saver`, `-migrator`, `-updater`) do not depend on Elaris UI or on windowing and graphics crates. | Browser behaviour builds and tests on any host without a window. |
 | Elaris UI crates (`elaris-ui*`) do not depend on a browser crate. | The framework knows nothing about tabs, history or permissions. |
-| `cfg(target_os)` in `src/` outside `src/platform/`, and in the domain crates, never grows past `tools/architecture_baseline.json`. | Shared browser logic stays platform-free. Move new platform code under `src/platform/`. Lower the baseline with `python3 tools/check_architecture.py --update` after removing conditionals. |
+| Operating-system framework crates (`objc2*`, `wayland_*`, `x11rb`, ...) are used only under `src/platform/` and the engine's graphics code (`src/engine/gpu.rs`, `src/engine/wayland*`). | Shared browser logic reaches the OS through a facade in `src/platform/`. `cfg(target_os)` itself is not counted: a conditional that picks a facade is fine. Known exceptions are listed with a reason in `KNOWN_EXCEPTIONS` in `tools/check_architecture.py`; the check fails on a new one and on a stale one, so the list only shrinks. |
 
 The crate lists and the platform scopes are tables at the top of the script, so a new crate needs one line.
 
