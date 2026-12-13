@@ -17,13 +17,14 @@ mod window_sessions;
 
 // The test modules glob-import this module, so these names stay in scope for them.
 #[cfg(test)]
-use crate::storage::{self, Session, Storage};
+use crate::storage::{self, Storage};
 #[cfg(test)]
 use crate::tab::{Tab, TabId, TabSection};
 #[cfg(test)]
 use crate::ui::VIEWPORT;
 #[cfg(test)]
 use elaris_core::settings::StartupMode;
+use elaris_session::Session;
 #[cfg(test)]
 use elaris_ui::{Key, KeyEvent, Tx};
 pub(crate) use history::HistoryConfirm;

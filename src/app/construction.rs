@@ -14,7 +14,6 @@ use super::window_sessions::seed_window_session;
 use crate::browser::Browser;
 use crate::omnibox;
 use crate::storage;
-use crate::storage::Session;
 #[cfg(not(test))]
 use crate::storage::Storage;
 use crate::ui::SidebarState;
@@ -22,6 +21,7 @@ use crate::ui::SidebarState;
 use elaris_core::config::ConfigLoad;
 use elaris_core::permissions::PermissionStore;
 use elaris_core::settings::{Settings, StartupMode};
+use elaris_session::Session;
 use elaris_session::internal::InternalPage;
 use elaris_ui::TextEdit;
 use std::path::PathBuf;

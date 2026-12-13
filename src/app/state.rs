@@ -12,11 +12,12 @@ use super::tabs;
 use super::task_manager::TaskManagerPage;
 use crate::browser::Browser;
 use crate::omnibox;
-use crate::storage::{Session, Storage};
+use crate::storage::Storage;
 use crate::tab::{FolderId, Tab, TabId, TabSection};
 use crate::ui::SidebarState;
 use elaris_core::permissions::PermissionStore;
 use elaris_core::settings::Settings;
+use elaris_session::Session;
 use elaris_session::internal::InternalPage;
 use elaris_ui::{PointerPress, TextEdit};
 use std::cell::{Cell, RefCell};
@@ -33,7 +34,7 @@ pub(crate) struct RecentlyClosedTab {
     pub(super) url: String,
     pub(super) title: String,
     pub(super) section: TabSection,
-    pub(super) pinned_page: Option<crate::storage::PinnedPage>,
+    pub(super) pinned_page: Option<elaris_session::PinnedPage>,
     /// Reopening puts the tab back in this folder when it is still open in the same section.
     pub(super) folder: Option<FolderId>,
     /// Set once this entry is reopened. Clones share it, so a folder's Undo can tell which of

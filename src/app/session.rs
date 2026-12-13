@@ -1,28 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use crate::browser::Browser;
 use crate::browser::folders::{Node, SavedFolder};
 use crate::browser::split::Split;
-use crate::storage::{self, PinnedPage, Session, SessionTab};
 use crate::tab::{TabId, TabSection};
-use elaris_session::Restore;
+use elaris_session::{PinnedPage, Restore, Session, SessionFolder, SessionSplit, SessionTab};
+
 use std::sync::Arc;
 
 impl super::AppState {
-    /// Runs `operation` on the active tab, if there is one.
-    pub(crate) fn with_active_tab(&mut self, operation: impl FnOnce(&mut Browser, TabId)) {
-        if let Some(tab) = self.browser.active_tab().map(|tab| tab.id()) {
-            operation(&mut self.browser, tab);
-        }
-    }
-
-    /// Why the address or active page failed.
-    pub(crate) fn status(&self) -> Option<&str> {
-        self.address_error
-            .as_deref()
-            .or_else(|| self.browser.active_tab()?.error.as_deref())
-    }
-
     pub(super) fn restore_session(&mut self, session: &Session) {
         crate::startup_perf::measure_once("session_restoration", || {
             self.restore_session_inner(session)
@@ -79,7 +64,7 @@ impl super::AppState {
     /// Puts the `restored` tabs, by session index, back in their saved folders.
     fn restore_folders(
         &mut self,
-        saved: &[storage::SessionFolder],
+        saved: &[SessionFolder],
         restored: &[Option<TabId>],
         keep_regular: bool,
     ) {
@@ -104,7 +89,7 @@ impl super::AppState {
     /// Parks each saved split among its `restored` tabs, by session index.
     fn restore_parked_splits<'a>(
         &mut self,
-        saved: impl Iterator<Item = &'a storage::SessionSplit>,
+        saved: impl Iterator<Item = &'a SessionSplit>,
         restored: &[Option<TabId>],
     ) {
         for split in saved.filter_map(|saved| saved.restore(restored)) {
@@ -245,7 +230,7 @@ impl super::AppState {
                 .collect::<std::collections::HashMap<_, _>>()
         });
         let tab_index = |id| indices.get(&id).copied();
-        let save_split = |split: &Split| storage::SessionSplit::capture(split, tab_index);
+        let save_split = |split: &Split| SessionSplit::capture(split, tab_index);
         session.split = self.browser.split.as_ref().and_then(save_split);
         session.parked_splits = self
             .browser
@@ -258,10 +243,7 @@ impl super::AppState {
     }
 
     /// The window's folders in sidebar order, so each parent comes before its folders.
-    fn saved_folders(
-        &self,
-        tab_index: impl Fn(TabId) -> Option<usize>,
-    ) -> Vec<storage::SessionFolder> {
+    fn saved_folders(&self, tab_index: impl Fn(TabId) -> Option<usize>) -> Vec<SessionFolder> {
         let folders = self.browser.folders();
 
         folders
@@ -272,7 +254,7 @@ impl super::AppState {
                     Some(parent) => parent.children.as_slice(),
                     None => self.browser.section_root(folder.section),
                 };
-                storage::SessionFolder {
+                SessionFolder {
                     name: folder.name.clone(),
                     collapsed: folder.collapsed,
                     tabs: folder
@@ -300,17 +282,5 @@ impl super::AppState {
             self.last_saved_session = Some(session);
         }
         self.saved_session_revision = self.browser.session_revision();
-    }
-
-    /// The active tab's title, when it differs from what the window shows.
-    pub(super) fn new_window_title(&mut self) -> Option<String> {
-        let title = self
-            .browser
-            .active_tab()
-            .map_or("", |tab| tab.title.as_str());
-        (self.window_title.as_deref() != Some(title)).then(|| {
-            self.window_title = Some(title.to_owned());
-            title.to_owned()
-        })
     }
 }

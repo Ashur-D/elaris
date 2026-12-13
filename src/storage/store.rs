@@ -20,10 +20,11 @@ use super::history_cache::{Notify, SharedHistory};
 use super::queue::QueueMetrics;
 #[cfg(test)]
 use super::queue::QueueMetricsSnapshot;
-use super::session::{self, Session};
+use super::session;
 #[cfg(test)]
 use super::worker::WORKERS;
 use super::worker::{Command, ProfileFiles, register_worker, run_worker};
+use elaris_session::Session;
 
 const STORAGE_FLUSH_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
 static PROCESS_STORAGE: OnceLock<Result<Arc<Storage>, String>> = OnceLock::new();

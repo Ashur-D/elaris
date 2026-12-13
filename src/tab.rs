@@ -20,7 +20,7 @@ pub(crate) struct Tab {
     folder: Option<FolderId>,
     /// Where a favourite or pinned tab was pinned, which resetting it goes back to. Only
     /// favourites and pinned tabs have one.
-    pinned_page: Option<crate::storage::PinnedPage>,
+    pinned_page: Option<elaris_session::PinnedPage>,
     /// The page's address, once Ladybird has committed it; the address asked for until then.
     pub(crate) url: String,
     /// Last top-level URL Ladybird confirmed as committed.
@@ -67,7 +67,7 @@ pub(crate) struct Tab {
     pub(crate) awaiting_close: bool,
     pub(crate) favicon: Option<Pixels>,
     greyscale_favicon: OnceLock<Pixels>,
-    pub(crate) favicon_data: Option<std::sync::Arc<crate::storage::SessionFavicon>>,
+    pub(crate) favicon_data: Option<std::sync::Arc<elaris_session::SessionFavicon>>,
     pub(crate) error: Option<String>,
     pub(crate) internal: Option<InternalRoute>,
     /// Whether the omnibox is showing on this tab, so it is there again when the tab is. Only a
@@ -248,18 +248,18 @@ impl Tab {
 
     /// Makes the page the tab shows now the one it goes back to.
     pub(crate) fn pin_current_page(&mut self) {
-        self.set_pinned_page(Some(crate::storage::PinnedPage {
+        self.set_pinned_page(Some(elaris_session::PinnedPage {
             url: self.url.clone(),
             title: self.title.clone(),
             favicon: self.favicon_data.clone(),
         }));
     }
 
-    pub(crate) fn pinned_page(&self) -> Option<&crate::storage::PinnedPage> {
+    pub(crate) fn pinned_page(&self) -> Option<&elaris_session::PinnedPage> {
         self.pinned_page.as_ref()
     }
 
-    pub(crate) fn set_pinned_page(&mut self, page: Option<crate::storage::PinnedPage>) {
+    pub(crate) fn set_pinned_page(&mut self, page: Option<elaris_session::PinnedPage>) {
         self.pinned_page = page;
     }
 
@@ -282,7 +282,7 @@ impl Tab {
     /// Shows `favicon`, which the session keeps with the tab.
     pub(crate) fn set_favicon(
         &mut self,
-        favicon: Option<std::sync::Arc<crate::storage::SessionFavicon>>,
+        favicon: Option<std::sync::Arc<elaris_session::SessionFavicon>>,
     ) {
         self.greyscale_favicon.take();
         self.favicon = favicon.as_deref().map(favicon_pixels);
@@ -468,7 +468,7 @@ impl Tab {
                     return self.load_progress != progress;
                 }
                 self.set_favicon(favicon.map(|favicon| {
-                    std::sync::Arc::new(crate::storage::SessionFavicon::new(
+                    std::sync::Arc::new(elaris_session::SessionFavicon::new(
                         favicon.width,
                         favicon.height,
                         favicon.rgba,
@@ -492,7 +492,7 @@ impl Tab {
     }
 }
 
-fn favicon_pixels(favicon: &crate::storage::SessionFavicon) -> Pixels {
+fn favicon_pixels(favicon: &elaris_session::SessionFavicon) -> Pixels {
     Pixels::from_shared(favicon.width, favicon.height, favicon.shared_rgba())
 }
 
@@ -582,7 +582,7 @@ mod tests {
     #[test]
     fn displayed_favicon_shares_the_session_pixels() {
         let mut tab = tab("https://example.com/");
-        let favicon = std::sync::Arc::new(crate::storage::SessionFavicon::new(
+        let favicon = std::sync::Arc::new(elaris_session::SessionFavicon::new(
             1,
             1,
             vec![255, 0, 0, 255],

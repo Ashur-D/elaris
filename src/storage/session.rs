@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-pub(super) use elaris_session::Session;
+use elaris_session::Session;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Write};
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
+
 static NEXT_TEMP_FILE: AtomicU64 = AtomicU64::new(1);
 
 pub(super) fn load_sessions(path: &Path) -> io::Result<Option<Vec<Session>>> {

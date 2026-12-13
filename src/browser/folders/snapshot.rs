@@ -10,8 +10,8 @@ use std::sync::Arc;
 use super::{Folder, MAX_FOLDER_DEPTH, Node};
 use crate::browser::Browser;
 use crate::browser::split::{MAX_PANES, Split};
-use crate::storage::{PinnedPage, SessionFavicon};
 use crate::tab::{FolderId, TabId, TabSection};
+use elaris_session::{PinnedPage, SessionFavicon};
 
 /// What a folder's tab shows: enough for a new tab to load the same page once shown.
 #[derive(Clone)]

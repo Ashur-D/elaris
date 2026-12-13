@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 use elaris_ui::{PointerPress, Tx};
 
 use super::{RECENTLY_CLOSED_LIMIT, RecentlyClosedTab};
-use crate::browser::split::Split;
+use crate::browser::{Browser, split::Split};
 use crate::omnibox;
 use crate::shortcuts::Shortcut;
 use crate::tab::{FolderId, Tab, TabId, TabSection};
@@ -74,6 +74,20 @@ impl ClosingTabs {
 }
 
 impl super::AppState {
+    /// Runs `operation` on the active tab, if there is one.
+    pub(crate) fn with_active_tab(&mut self, operation: impl FnOnce(&mut Browser, TabId)) {
+        if let Some(tab) = self.browser.active_tab().map(|tab| tab.id()) {
+            operation(&mut self.browser, tab);
+        }
+    }
+
+    /// Why the address or active page failed.
+    pub(crate) fn status(&self) -> Option<&str> {
+        self.address_error
+            .as_deref()
+            .or_else(|| self.browser.active_tab()?.error.as_deref())
+    }
+
     #[cfg(target_os = "macos")]
     #[cfg_attr(elaris_ui = "linux", allow(dead_code))]
     pub(crate) fn can_reopen_closed_tab(&self) -> bool {

@@ -532,11 +532,23 @@ fn apply_page_updates(state: &mut AppState, polled: &mut crate::browser::Polled,
     if polled.animating {
         tx.wake_after(std::time::Duration::ZERO);
     }
-    if let Some(title) = state.new_window_title() {
+    if let Some(title) = new_window_title(state) {
         tx.set_title(if title.is_empty() {
             APP_NAME.to_owned()
         } else {
             title
         });
     }
+}
+
+/// The active tab's title, when it differs from what the window shows.
+fn new_window_title(state: &mut AppState) -> Option<String> {
+    let title = state
+        .browser
+        .active_tab()
+        .map_or("", |tab| tab.title.as_str());
+    (state.window_title.as_deref() != Some(title)).then(|| {
+        state.window_title = Some(title.to_owned());
+        title.to_owned()
+    })
 }

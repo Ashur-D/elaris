@@ -21,8 +21,9 @@ use super::history_cache::{
     SharedHistory, notify, publish_history, refresh_history, update_search_cache,
 };
 use super::queue::QueueMetrics;
-use super::session::{self, Session, write_sessions_atomic};
+use super::session::{self, write_sessions_atomic};
 use super::store::{ConfigEvent, StartupData, load_passport};
+use elaris_session::Session;
 
 pub(super) static WORKERS: Mutex<Vec<Worker>> = Mutex::new(Vec::new());
 static REGISTER_EXIT: Once = Once::new();

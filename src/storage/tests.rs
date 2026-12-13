@@ -5,6 +5,7 @@ use super::session::{load_session, load_sessions, write_session_atomic, write_se
 use super::*;
 use elaris_core::history::History;
 use elaris_core::paths::Platform;
+use elaris_session::{PinnedPage, Session, SessionFavicon, SessionTab};
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};

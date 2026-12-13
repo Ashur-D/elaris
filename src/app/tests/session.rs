@@ -3,7 +3,8 @@
 use super::*;
 use crate::browser::folders::Node;
 use crate::omnibox;
-use crate::storage::{Paths, SessionTab, Storage};
+use crate::storage::{Paths, Storage};
+use elaris_session::SessionTab;
 use elaris_ui::Mods;
 use std::collections::{BTreeMap, HashSet};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -1825,7 +1826,7 @@ fn restoring_folders_skips_positions_it_cannot_use() {
     let (state, _) = folder_state();
     let mut session = state.session_snapshot();
     session.folders = vec![
-        storage::SessionFolder {
+        elaris_session::SessionFolder {
             name: "Mixed".into(),
             collapsed: false,
             // A pin, an index past the end, and a regular tab.
@@ -1834,7 +1835,7 @@ fn restoring_folders_skips_positions_it_cannot_use() {
             pinned: None,
             slot: None,
         },
-        storage::SessionFolder {
+        elaris_session::SessionFolder {
             name: "Late".into(),
             collapsed: false,
             tabs: vec![2, 3],
@@ -1842,7 +1843,7 @@ fn restoring_folders_skips_positions_it_cannot_use() {
             pinned: None,
             slot: None,
         },
-        storage::SessionFolder {
+        elaris_session::SessionFolder {
             name: "  ".into(),
             collapsed: false,
             tabs: vec![99],

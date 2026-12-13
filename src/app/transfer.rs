@@ -9,8 +9,8 @@ use elaris_ui::Tx;
 
 use super::{AppState, WINDOW_REGISTRY, window_sessions};
 use crate::browser::{Browser, folders::Node, split::Split};
-use crate::storage::{PinnedPage, Session};
 use crate::tab::{FolderId, TabId, TabSection};
+use elaris_session::{PinnedPage, Session};
 
 thread_local! {
     static TRANSFER: RefCell<Option<Transfer>> = const { RefCell::new(None) };

@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::omnibox;
-use crate::storage::SessionTab;
+use elaris_session::SessionTab;
 use elaris_ui::Mods;
 
 #[test]

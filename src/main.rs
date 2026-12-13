@@ -243,7 +243,7 @@ pub(crate) fn open_mini_window(start: app::MiniStart) {
     queue_browser_window(app::AppState::new_mini_window(start), None);
 }
 
-fn open_browser_window_with_session(session: storage::Session) {
+fn open_browser_window_with_session(session: elaris_session::Session) {
     queue_browser_window(app::AppState::new_window_from_session(session), None);
 }
 

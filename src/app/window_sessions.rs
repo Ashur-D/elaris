@@ -2,7 +2,8 @@
 
 //! Serialize session mutations with enqueueing, so a delayed writer cannot publish stale state.
 
-use crate::storage::{Session, Storage};
+use crate::storage::Storage;
+use elaris_session::Session;
 use elaris_session::WindowSessions;
 use std::sync::{LazyLock, Mutex, MutexGuard};
 

@@ -501,7 +501,7 @@ fn nested_and_empty_folders_in_both_sections_survive_a_session_round_trip() {
 fn cyclic_or_dangling_folder_parents_restore_at_the_root_without_losing_tabs() {
     let (state, tabs) = four_tabs();
     let mut session = state.session_snapshot();
-    let folder = |parent, tabs: Vec<usize>| crate::storage::SessionFolder {
+    let folder = |parent, tabs: Vec<usize>| elaris_session::SessionFolder {
         name: "F".into(),
         collapsed: false,
         tabs,
