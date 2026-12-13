@@ -140,7 +140,13 @@ mod mac {
                 let tree = read(false);
                 assert_eq!(find(&tree, "count").map(|c| c.value.as_str()), Some("Pressed 1 times"));
             });
-            *out.lock().unwrap() = Some(run.is_ok());
+            // `app.run()` ends the process on quit, before the assertion after it can run, so a
+            // failure has to set the exit status here.
+            if run.is_err() {
+                eprintln!("accessibility_macos: failed");
+                std::process::exit(1);
+            }
+            *out.lock().unwrap() = Some(true);
             handle.quit();
         });
         app.run();
