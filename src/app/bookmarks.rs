@@ -97,6 +97,38 @@ pub(crate) struct Editor {
 pub(crate) struct Page {
     pub(crate) folder: BookmarkId,
     pub(crate) search: TextEdit,
+    /// How many rows the folder or search last expanded with "Show more" lists, so changing
+    /// either starts again from one page.
+    pub(crate) expanded: Option<Expanded>,
+}
+
+/// Rows the bookmarks page lists before "Show more", so a large collection stays cheap to build.
+pub(crate) const PAGE_SIZE: usize = 200;
+
+#[derive(Clone, PartialEq, Eq)]
+pub(crate) struct Expanded {
+    pub(crate) folder: BookmarkId,
+    pub(crate) query: String,
+    pub(crate) shown: usize,
+}
+
+impl Page {
+    /// How many rows to list for `folder` and `query`.
+    pub(crate) fn limit(&self, folder: BookmarkId, query: &str) -> usize {
+        self.expanded
+            .as_ref()
+            .filter(|open| open.folder == folder && open.query == query)
+            .map_or(PAGE_SIZE, |open| open.shown.max(PAGE_SIZE))
+    }
+
+    pub(crate) fn show_more(&mut self, folder: BookmarkId, query: &str) {
+        let shown = self.limit(folder, query) + PAGE_SIZE;
+        self.expanded = Some(Expanded {
+            folder,
+            query: query.to_owned(),
+            shown,
+        });
+    }
 }
 
 impl Default for Page {
@@ -104,6 +136,7 @@ impl Default for Page {
         Self {
             folder: BookmarkId::BAR,
             search: TextEdit::default(),
+            expanded: None,
         }
     }
 }

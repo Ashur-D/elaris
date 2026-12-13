@@ -127,8 +127,11 @@ pub(super) fn view(cx: &mut PageContext) -> PageLayout {
             )
         });
     } else {
+        let limit = page.limit(folder.id, query);
+        let hidden = items.len().saturating_sub(limit);
         let rows: Vec<El> = items
             .iter()
+            .take(limit)
             .map(|item| {
                 bookmark_row(
                     state,
@@ -146,6 +149,22 @@ pub(super) fn view(cx: &mut PageContext) -> PageLayout {
             theme,
             widgets::rows(theme, rows),
         ));
+        if hidden > 0 {
+            let (open, search) = (folder.id, query.to_owned());
+            content = content.child(
+                row().w_full().justify_center().child(
+                    Button::new(format!(
+                        "Show {} more",
+                        hidden.min(crate::app::BOOKMARK_PAGE_SIZE)
+                    ))
+                    .variant(ButtonVariant::Ghost)
+                    .on_press(move |state: &mut AppState| {
+                        state.bookmarks.page.show_more(open, &search)
+                    })
+                    .build(kit),
+                ),
+            );
+        }
     }
     PageLayout::new(BOOKMARKS_SCROLL, &icons::STAR, content)
         .toolbar(toolbar)
