@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use elaris_core::permissions::{PermissionKind, PermissionState};
-use elaris_core::settings::{LayoutPresetId, TabLayout};
+use elaris_core::settings::{LayoutPresetId, NewTabPosition, SidebarSide, TabLayout};
 use elaris_ui::{Env, Runtime};
 
 use super::search::search;
@@ -9,12 +9,11 @@ use super::{CATEGORIES, KEYBOARD_CATEGORY};
 use crate::app::AppState;
 
 fn runtime(state: AppState) -> Runtime<AppState> {
-    let mut runtime = Runtime::new(
-        state,
-        crate::ui::view,
-        (1280.0, 860.0),
-        Env::new(false, 1.0),
-    );
+    runtime_sized(state, (1280.0, 860.0))
+}
+
+fn runtime_sized(state: AppState, size: (f32, f32)) -> Runtime<AppState> {
+    let mut runtime = Runtime::new(state, crate::ui::view, size, Env::new(false, 1.0));
     for _ in 0..30 {
         runtime.frame(0.016);
     }
@@ -184,28 +183,74 @@ fn an_unmatched_query_says_so_and_escape_clears_the_search() {
 
 #[test]
 fn the_layout_selector_applies_a_preset_and_marks_a_custom_arrangement() {
-    let mut runtime = runtime(settings_state("settings-appearance"));
+    let mut runtime = runtime(settings_state("settings-layout"));
     assert_eq!(
         runtime.state.layout_preset(),
         Some(LayoutPresetId::Vertical)
     );
-    click(&mut runtime, "layout-compact");
+    click(&mut runtime, "browser-layout-compact");
     assert_eq!(runtime.state.layout_preset(), Some(LayoutPresetId::Compact));
     assert!(runtime.state.settings.compact_tabs);
 
     // A hand-made combination matches no preset, so none is marked.
-    runtime.update(|state: &mut AppState, _| state.settings.compact_tabs = false);
-    runtime
-        .update(|state: &mut AppState, _| state.settings.horizontal_address_bar_full_width = false);
-    for _ in 0..5 {
+    click(&mut runtime, "empty-window-address-bar-full-width");
+    assert_eq!(runtime.state.layout_preset(), None);
+    assert!(rect(&runtime, "setting-browser-layout").is_some());
+}
+
+#[test]
+fn appearance_keeps_the_page_style_and_leaves_the_layout_to_tabs_and_sidebar() {
+    let runtime = runtime(settings_state("settings-appearance"));
+    let shown = keys(&runtime);
+    assert!(shown.contains(&"setting-page-style".to_owned()));
+    assert!(!shown.contains(&"setting-browser-layout".to_owned()));
+    let hit = search("compact", &runtime.state, CATEGORIES)
+        .into_iter()
+        .next()
+        .expect("the layout presets");
+    assert_eq!(
+        (hit.category, hit.target.as_str()),
+        ("settings-layout", "setting-browser-layout")
+    );
+}
+
+/// Presses a picture's drawing rather than its label: the whole picture picks the option.
+fn press_sketch(runtime: &mut Runtime<AppState>, option: &str) {
+    let [ox, oy, ow, oh] = rect(runtime, option).unwrap_or_else(|| panic!("no {option}"));
+    let [x, y, width, height] = runtime
+        .elements()
+        .into_iter()
+        .filter(|element| element.key.as_deref() == Some("sketch") && !element.exiting)
+        .map(|element| element.rect)
+        .find(|[x, y, _, _]| *x >= ox && *x < ox + ow && *y >= oy && *y < oy + oh)
+        .unwrap_or_else(|| panic!("no drawing in {option}"));
+    let (x, y) = (x + width / 2.0, y + height / 2.0);
+    runtime.pointer_move(x, y);
+    runtime.pointer_down(x, y);
+    runtime.pointer_up(x, y);
+    for _ in 0..10 {
         runtime.frame(0.016);
     }
-    assert_eq!(runtime.state.layout_preset(), None);
-    assert!(
-        keys(&runtime)
-            .iter()
-            .any(|key| key == "setting-browser-layout")
+}
+
+#[test]
+fn pressing_a_tabs_and_sidebar_drawing_picks_its_option() {
+    let mut state = settings_state("settings-layout");
+    state.settings.split_all_titles = true;
+    // Tall enough that every row is on screen.
+    let mut runtime = runtime_sized(state, (1280.0, 2400.0));
+
+    press_sketch(&mut runtime, "new-tab-button-bottom");
+    assert_eq!(
+        runtime.state.settings.new_tab_position,
+        NewTabPosition::Bottom
     );
+    press_sketch(&mut runtime, "sidebar-position-right");
+    assert_eq!(runtime.state.settings.sidebar_side, SidebarSide::Right);
+    press_sketch(&mut runtime, "split-all-titles-focused-title-only");
+    assert!(!runtime.state.settings.split_all_titles);
+    press_sketch(&mut runtime, "split-view-limit-4-panes");
+    assert_eq!(runtime.state.settings.split_view_limit, 4);
 }
 
 #[test]
@@ -277,7 +322,7 @@ fn category_navigation_leaves_search_and_preserves_filters() {
     click(&mut runtime, "settings-appearance-nav");
     assert!(runtime.state.settings_search.text.is_empty());
     assert_eq!(runtime.state.shortcut_filter.text, "tab");
-    assert!(rect(&runtime, "setting-browser-layout").is_some());
+    assert!(rect(&runtime, "setting-page-style").is_some());
 }
 
 #[test]
