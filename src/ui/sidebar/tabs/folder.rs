@@ -21,9 +21,8 @@ pub(in crate::ui) fn folder_key(folder: FolderId) -> String {
 }
 
 /// A folder's header: its icon, open when any child shows, and its name or name field.
-/// Pressing it or Enter opens or closes the folder; dragging it moves the whole folder. An empty
-/// folder has nothing to open, so pressing it does nothing. A drag about to drop into the
-/// folder opens its icon.
+/// Pressing it or Enter opens or closes the folder, empty or not; dragging it moves the whole
+/// folder. A drag about to drop into the folder opens its icon.
 pub(super) fn folder_header(
     state: &AppState,
     folder: &Folder,
@@ -34,8 +33,9 @@ pub(super) fn folder_header(
 ) -> El {
     let id = folder.id;
     let renaming = state.renaming_folder == Some(id);
-    let leaf = folder.children.is_empty();
-    let open = showing_children || state.tab_drag.drop_folder() == Some(id);
+    let open = showing_children
+        || (folder.children.is_empty() && !folder.collapsed)
+        || state.tab_drag.drop_folder() == Some(id);
     let playback = AnimPlayback::play()
         .once()
         .reversed(!open)
@@ -64,10 +64,8 @@ pub(super) fn folder_header(
             .fill(theme.tab_drop_indicator.alpha(0.28))
             .border(1.0, theme.tab_drop_indicator.alpha(0.6));
     }
-    if !leaf {
-        header = header.expanded(!folder.collapsed);
-    }
     let header = header
+        .expanded(!folder.collapsed)
         .on_secondary_press(move |state: &mut AppState, press, _| {
             state.open_folder_menu(id, press);
         })
@@ -81,9 +79,6 @@ pub(super) fn folder_header(
     if !renaming {
         header = folder_drag_handler(
             header.on_press_tx(move |state: &mut AppState, tx| {
-                if leaf {
-                    return;
-                }
                 state.toggle_folder(id);
                 tx.animated();
                 tx.keep_on_screen(folder_key(id));
@@ -160,7 +155,7 @@ mod tests {
     use crate::ui::folder_icon_open as open;
 
     #[test]
-    fn the_folder_icon_shows_open_or_shut_and_an_empty_folder_stays_shut() {
+    fn the_folder_icon_shows_open_or_shut_for_full_and_empty_folders() {
         let mut state = AppState::new(Some("one.example"));
         let tab = state.browser.active_tab().unwrap().id();
         let full = state.browser.create_folder(&[tab], "Work").unwrap();
@@ -182,7 +177,7 @@ mod tests {
         assert!(!repeats);
         assert!((duration - 0.2).abs() < 0.001);
         assert!(open(&runtime, full));
-        assert!(!open(&runtime, empty));
+        assert!(open(&runtime, empty));
         let (x, y) = runtime.find(&folder_key(full)).unwrap();
         runtime.pointer_down(x, y);
         runtime.frame(0.08);
@@ -196,15 +191,11 @@ mod tests {
         runtime.frame(1.0);
         assert!(!open(&runtime, full));
 
-        let collapsed = runtime.state.browser.folder(empty).unwrap().collapsed;
         let (x, y) = runtime.find(&folder_key(empty)).unwrap();
         runtime.pointer_down(x, y);
         runtime.pointer_up(x, y);
         runtime.frame(1.0);
-        assert_eq!(
-            runtime.state.browser.folder(empty).unwrap().collapsed,
-            collapsed
-        );
+        assert!(runtime.state.browser.folder(empty).unwrap().collapsed);
         assert!(!open(&runtime, empty));
     }
 }

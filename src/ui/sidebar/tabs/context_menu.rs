@@ -423,7 +423,6 @@ fn folder_menu(state: &AppState, menu: Menu, folder: FolderId) -> Menu {
         return menu;
     };
     let collapsed = found.collapsed;
-    let leaf = found.children.is_empty();
     let section = found.section;
     let parent = state.browser.parent_of(Node::Folder(folder));
     let empty = state.browser.folder_tabs(folder).next().is_none();
@@ -464,27 +463,24 @@ fn folder_menu(state: &AppState, menu: Menu, folder: FolderId) -> Menu {
                     tx.motion(theme::TAB_REORDER_MOTION);
                 }),
         );
-    // An empty folder has nothing to open or close, as pressing its header does nothing.
-    if !leaf {
-        menu = menu.item(
-            MenuItem::new(if collapsed {
-                "Expand Folder"
-            } else {
-                "Collapse Folder"
-            })
-            .icon(if collapsed {
-                &icons::CHEVRON_DOWN
-            } else {
-                &icons::CHEVRON_RIGHT
-            })
-            .on_select_tx(move |state: &mut AppState, tx: &mut Tx| {
-                state.dismiss_context_menu();
-                state.toggle_folder(folder);
-                tx.animated();
-                tx.motion(theme::TAB_REORDER_MOTION);
-            }),
-        );
-    }
+    menu = menu.item(
+        MenuItem::new(if collapsed {
+            "Expand Folder"
+        } else {
+            "Collapse Folder"
+        })
+        .icon(if collapsed {
+            &icons::CHEVRON_DOWN
+        } else {
+            &icons::CHEVRON_RIGHT
+        })
+        .on_select_tx(move |state: &mut AppState, tx: &mut Tx| {
+            state.dismiss_context_menu();
+            state.toggle_folder(folder);
+            tx.animated();
+            tx.motion(theme::TAB_REORDER_MOTION);
+        }),
+    );
     if !empty {
         menu = menu
             .item(
@@ -640,7 +636,7 @@ mod tests {
     }
 
     #[test]
-    fn a_folder_offers_closing_duplicate_and_copying_links_only_when_it_has_some() {
+    fn a_folder_offers_collapsing_and_duplicating_always_and_copying_links_only_with_tabs() {
         let folder_labels = |empty: bool| {
             let mut state = AppState::new(Some("one.example"));
             let tab = state.browser.active_tab().unwrap().id();
@@ -665,7 +661,7 @@ mod tests {
         }
         let empty = folder_labels(true);
         assert!(empty.iter().any(|item| item == "Duplicate Folder"));
-        assert!(!empty.iter().any(|item| item == "Collapse Folder"));
+        assert!(empty.iter().any(|item| item == "Collapse Folder"));
         assert!(!empty.iter().any(|item| item.starts_with("Copy All Links")));
     }
 }

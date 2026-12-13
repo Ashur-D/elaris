@@ -223,7 +223,7 @@ fn every_folder_state_shows_what_it_should_through_open_close_and_peek() {
 }
 
 #[test]
-fn an_empty_folder_stays_shut_by_pointer_and_keyboard() {
+fn an_empty_folder_opens_and_shuts_by_pointer_and_keyboard() {
     for input in [Input::Pointer, Input::Keyboard] {
         let (mut state, _) = scene(TabSection::Regular, false, Active::Outside);
         let empty = state
@@ -231,9 +231,13 @@ fn an_empty_folder_stays_shut_by_pointer_and_keyboard() {
             .create_empty_folder(TabSection::Regular, None, "Empty")
             .unwrap();
         let mut runtime = runtime(state);
+        assert!(icon_open(&runtime, empty), "{input:?}");
+        toggle(&mut runtime, empty, input);
+        assert!(runtime.state.browser.folder(empty).unwrap().collapsed);
+        assert!(!icon_open(&runtime, empty), "{input:?}");
         toggle(&mut runtime, empty, input);
         assert!(!runtime.state.browser.folder(empty).unwrap().collapsed);
-        assert!(!icon_open(&runtime, empty), "{input:?}");
+        assert!(icon_open(&runtime, empty), "{input:?}");
     }
 }
 
