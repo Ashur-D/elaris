@@ -82,6 +82,11 @@ fn settings_screenshots() {
                 "split-picker",
                 "split-undo",
                 "folders-split",
+                "page-downloads",
+                "page-about",
+                "page-processes",
+                "page-privacy",
+                "page-unknown",
             ]) {
                 if only.as_deref().is_some_and(|only| !key.contains(only)) {
                     continue;
@@ -165,6 +170,11 @@ fn fixture(key: &'static str) -> AppState {
     let route = match key {
         "library" => "elaris://bookmarks",
         "visits" | "confirm" => "elaris://history",
+        "page-downloads" => "elaris://downloads",
+        "page-about" => "elaris://about",
+        "page-processes" => "elaris://processes",
+        "page-privacy" => "elaris://privacy",
+        "page-unknown" => "elaris://nothing-here",
         "peek" => "example.com",
         "private" | "transfers" | "horizontal" | "commands" | "folders" | "folders-nested"
         | "folders-unloaded" | "folders-panel" | "folders-search" | "folders-split" => {
@@ -203,7 +213,8 @@ fn fixture(key: &'static str) -> AppState {
             }
             state.browser.activate_tab(settings);
         }
-        "library" => (),
+        "library" | "page-downloads" | "page-about" | "page-processes" | "page-privacy"
+        | "page-unknown" => (),
         "visits" => {
             state.history_page.page = Some(elaris_core::history::Page {
                 entries: vec![],
