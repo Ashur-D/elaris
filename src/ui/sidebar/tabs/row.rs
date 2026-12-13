@@ -36,9 +36,11 @@ pub(in crate::ui) fn close_pressed(state: &mut AppState, id: TabId, tx: &mut ela
     state.close(id);
 }
 
-/// The button at the end of a tab in `section`. A pinned tab away from its pinned page shows a
-/// back arrow, active or not, so the list tells which pinned tabs have wandered off. Otherwise
-/// it is a close button, which a pinned tab shows only when closing it really closes it.
+/// The buttons at the end of a tab in `section`, shown on hover or when the tab is active.
+/// A regular tab gets a close button. A pinned tab on its pinned page gets a "-" that does what
+/// the pinned close setting says, or a close button when that setting closes it. A pinned tab
+/// away from its pinned page always shows a back arrow, so the list tells which ones have
+/// wandered off, plus a close button that closes it for good.
 pub(in crate::ui) fn end_button(
     state: &AppState,
     tab: &Tab,
@@ -47,44 +49,63 @@ pub(in crate::ui) fn end_button(
     compact_close: bool,
     theme: &Theme,
 ) -> Option<El> {
-    if section == TabSection::Pinned && tab.left_pinned_page() {
-        return Some(pinned_back(tab, theme));
-    }
-    if section != TabSection::Regular && state.settings.pinned_close != PinnedClose::Close {
-        return None;
-    }
     let id = tab.id();
-    let close = if compact_close {
+    let away = section == TabSection::Pinned && tab.left_pinned_page();
+    let behaviour = state.settings.pinned_close;
+    let (label, glyph) =
+        if section == TabSection::Regular || away || behaviour == PinnedClose::Close {
+            ("Close tab", &icons::CLOSE)
+        } else {
+            (unload_label(behaviour), &icons::MINIMIZE)
+        };
+    let key = format!("close-{}", id.raw());
+    let button = if compact_close {
         compact_icon_button_style(
-            &format!("close-{}", id.raw()),
-            "Close tab",
-            &icons::CLOSE,
+            &key,
+            label,
+            glyph,
             theme::HORIZONTAL_CLOSE_BUTTON,
             theme::HORIZONTAL_CLOSE_ICON,
             theme,
         )
     } else {
-        icon_button_style(
-            &format!("close-{}", id.raw()),
-            "Close tab",
-            &icons::CLOSE,
-            theme::CLOSE_BUTTON,
-            theme,
-        )
-        .hover(theme.hover)
+        icon_button_style(&key, label, glyph, theme::CLOSE_BUTTON, theme).hover(theme.hover)
     }
     // Closing is Cmd+W or the tab's menu; a stop on every row would bury the tab list.
     .focusable(false)
-    .on_press_tx(move |state: &mut AppState, tx| close_pressed(state, id, tx));
-    Some(if active {
-        close
+    .on_press_tx(move |state: &mut AppState, tx| {
+        if away {
+            tx.instant();
+            state.close_now(id);
+        } else {
+            close_pressed(state, id, tx);
+        }
+    });
+    let button = if active {
+        button
     } else {
-        close.group_opacity(0.0, 1.0)
+        button.group_opacity(0.0, 1.0)
+    };
+    Some(if away {
+        row().center_y().children([button, pinned_back(tab, theme)])
+    } else {
+        button
     })
 }
 
+/// What the "-" on a pinned tab does, by the pinned close setting.
+fn unload_label(behaviour: PinnedClose) -> &'static str {
+    if behaviour.sleeps() {
+        "Hibernate tab"
+    } else if behaviour.resets() {
+        "Reset tab"
+    } else {
+        "Switch away"
+    }
+}
+
 /// Takes a pinned tab back to its pinned page, named in the button's tooltip.
-fn pinned_back(tab: &Tab, theme: &Theme) -> El {
+pub(in crate::ui) fn pinned_back(tab: &Tab, theme: &Theme) -> El {
     let id = tab.id();
     let label = match tab.pinned_page() {
         Some(page) if !page.title.is_empty() => format!("Back to {}", page.title),
@@ -134,7 +155,7 @@ pub(super) fn favourite_tile(
         .checked(active)
         .focus_selected(active)
         .child(
-            tab_icon(state, tab, active, theme::FAVOURITE_ICON, theme)
+            split_tabs::badged_icon(state, tab, active, theme::FAVOURITE_ICON, theme)
                 .key(format!("favourite-icon-{}", id.raw())),
         )
         .position_in_set(index + 1, count)

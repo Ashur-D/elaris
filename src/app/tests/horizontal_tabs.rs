@@ -620,8 +620,8 @@ fn pinned_tabs_can_show_as_full_tabs_while_favourites_stay_icons() {
     assert!(pinned_x < rect(&window, &horizontal_tabs::key(regular))[0]);
     assert!(has(&window, format!("pinned-back-{}", pinned.raw())));
     assert!(
-        !has(&window, format!("close-{}", pinned.raw())),
-        "closing a pinned tab resets it, so it has no close button"
+        has(&window, format!("close-{}", pinned.raw())),
+        "a pinned tab away from its page can be closed for good"
     );
 }
 

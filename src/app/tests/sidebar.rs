@@ -2143,3 +2143,56 @@ fn a_split_in_a_folder_folds_by_the_room_its_indented_row_has() {
     }
     assert!(folded_widths > 0);
 }
+
+#[test]
+fn a_pinned_row_unloads_on_its_page_and_goes_back_or_closes_away_from_it() {
+    let mut state = AppState::new(Some("https://home.example/"));
+    let pinned = state.browser.active_tab().unwrap().id();
+    let favourite = state.browser.open_tab("https://mail.example/").unwrap();
+    state.browser.open_tab("https://regular.example/").unwrap();
+    state
+        .browser
+        .move_tab_to(pinned, TabSection::Pinned, 0)
+        .unwrap();
+    state
+        .browser
+        .move_tab_to(favourite, TabSection::Favourite, 0)
+        .unwrap();
+    state.activate(pinned);
+    let mut runtime = elaris_ui::Runtime::new(
+        state,
+        crate::ui::view,
+        (960.0, 640.0),
+        elaris_ui::Env::new(false, 1.0),
+    );
+    settle(&mut runtime);
+    let close = format!("close-{}", pinned.raw());
+    let back = format!("pinned-back-{}", pinned.raw());
+    let label = |runtime: &elaris_ui::Runtime<AppState>, key: &str| {
+        runtime
+            .elements()
+            .into_iter()
+            .find(|element| element.key.as_deref() == Some(key))
+            .and_then(|element| element.label)
+    };
+    assert_eq!(label(&runtime, &close).as_deref(), Some("Hibernate tab"));
+    assert!(element_rect(&runtime, &back).is_none());
+    assert!(element_rect(&runtime, &format!("pinned-back-{}", favourite.raw())).is_none());
+
+    runtime.update(move |state, _| {
+        state.browser.tab_mut(pinned).unwrap().url = "https://home.example/deep".into();
+        state.browser.tab_mut(favourite).unwrap().url = "https://login.example/".into();
+    });
+    settle(&mut runtime);
+    assert_eq!(label(&runtime, &close).as_deref(), Some("Close tab"));
+    assert!(element_rect(&runtime, &back).is_some());
+    assert!(
+        element_rect(&runtime, &format!("pinned-back-{}", favourite.raw())).is_some(),
+        "an away favourite shows the back badge"
+    );
+    click(&mut runtime, &close);
+    assert!(
+        runtime.state.browser.tab(pinned).is_none(),
+        "closed for good"
+    );
+}
