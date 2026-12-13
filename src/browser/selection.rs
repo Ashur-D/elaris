@@ -97,8 +97,9 @@ impl Browser {
         if self.selection.active() != Some(id) {
             self.reset_input();
             self.set_active(id);
+        } else {
+            self.peek_out(id);
         }
-        self.peek_out(id);
         if let Some(tab) = self.tab_mut(id) {
             tab.engine.deferred_load = false;
         }
