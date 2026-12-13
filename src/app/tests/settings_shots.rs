@@ -82,7 +82,9 @@ fn settings_screenshots() {
                 "split-picker",
                 "split-undo",
                 "folders-split",
+                "page-downloads-empty",
                 "page-downloads",
+                "page-downloads-filtered",
                 "page-about",
                 "page-processes",
                 "page-privacy",
@@ -170,7 +172,8 @@ fn fixture(key: &'static str) -> AppState {
     let route = match key {
         "library" => "elaris://bookmarks",
         "visits" | "confirm" => "elaris://history",
-        "page-downloads" => "elaris://downloads",
+        "page-downloads-empty" | "page-downloads" => "elaris://downloads",
+        "page-downloads-filtered" => "elaris://downloads?q=report",
         "page-about" => "elaris://about",
         "page-processes" => "elaris://processes",
         "page-privacy" => "elaris://privacy",
@@ -213,7 +216,25 @@ fn fixture(key: &'static str) -> AppState {
             }
             state.browser.activate_tab(settings);
         }
-        "library" | "page-downloads" | "page-about" | "page-processes" | "page-privacy"
+        "page-downloads" | "page-downloads-filtered" => {
+            let tab = state.browser.active_tab().unwrap().id();
+            for name in [
+                "Quarterly report.pdf",
+                "holiday-photo.png",
+                "report-draft.docx",
+                "elaris-installer.dmg",
+                "notes.txt",
+            ] {
+                state
+                    .browser
+                    .add_saved_file(tab, Ok(format!("/Users/me/Downloads/{name}").into()));
+            }
+        }
+        "library"
+        | "page-downloads-empty"
+        | "page-about"
+        | "page-processes"
+        | "page-privacy"
         | "page-unknown" => (),
         "visits" => {
             state.history_page.page = Some(elaris_core::history::Page {

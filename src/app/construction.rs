@@ -259,6 +259,7 @@ impl AppState {
             restored_windows,
             history_revision: 0,
             history_page: HistoryPage::default(),
+            downloads_page: Default::default(),
             task_manager: Default::default(),
             memory_saver: Default::default(),
             window_active: None,

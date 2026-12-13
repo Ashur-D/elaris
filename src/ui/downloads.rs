@@ -630,7 +630,7 @@ fn file_tile(download: &Download, size: f32, theme: &Theme) -> El {
         .child(text(extension).font(type_::LABEL).color(theme.text_muted))
 }
 
-fn download_row(
+pub(crate) fn download_row(
     state: &AppState,
     download: &Download,
     theme: &Theme,

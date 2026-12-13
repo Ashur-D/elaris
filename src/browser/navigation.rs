@@ -87,6 +87,16 @@ impl Browser {
         Ok(())
     }
 
+    /// Changes the internal page a tab shows without a new Back entry, for state within a page
+    /// such as a filter. Does nothing for a tab that isn't showing an internal page.
+    pub(crate) fn replace_internal(&mut self, id: TabId, route: InternalRoute) {
+        if let Some(tab) = self.tab_mut(id).filter(|tab| tab.is_internal()) {
+            tab.replace_route(route);
+            self.bump_tabs_revision();
+            self.mark_session_changed();
+        }
+    }
+
     /// Puts a favourite or pinned tab back on its pinned page as a fresh page, without the history
     /// or sessionStorage it built up since, as Zen does. With `sleep` the page loads only when the
     /// tab is shown; otherwise it loads now, even in the background.

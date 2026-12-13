@@ -204,6 +204,11 @@ pub(crate) fn route_for(category: &str) -> InternalRoute {
     .unwrap_or(InternalRoute::Page(InternalPage::Settings))
 }
 
+/// What the About category lists, for the standalone About page.
+pub(super) fn about_sections(cx: &mut PageContext) -> Vec<El> {
+    about::sections(cx)
+}
+
 pub(super) fn view(cx: &mut PageContext) -> El {
     let current = CATEGORIES
         .iter()

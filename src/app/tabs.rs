@@ -101,6 +101,7 @@ impl super::AppState {
         self.tab_selection.clear();
         self.browser.activate_tab(tab);
         self.sync_omnibox_tab();
+        self.sync_downloads_filter();
         self.refresh_active_page();
     }
 

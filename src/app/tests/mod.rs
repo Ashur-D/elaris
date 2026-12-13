@@ -44,6 +44,7 @@ mod omnibox_keywords;
 mod page_menu;
 mod page_paste;
 mod page_undo;
+mod pages;
 mod passport;
 mod pinned_tabs;
 mod pointer_lock;

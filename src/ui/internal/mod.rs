@@ -2,18 +2,21 @@
 
 //! Native Rune pages for routes owned by Elaris.
 //!
-//! To add a page: declare its route in `crates/elaris-core/src/internal.rs`, with whether the
-//! address bar shows its address, add its renderer here, and register it in [`page`]. Framed pages return a [`PageLayout`]; the New Tab page renders its
-//! pane directly. A page can also list [`PageAction`]s, which its context menu offers.
+//! To add a page: declare its route in `crates/elaris-session/src/internal.rs` (slug, title,
+//! whether the address bar shows it, its sections and whether it takes a `?q=` filter), add its
+//! renderer here, give it an icon in [`page_icon`] and register it in [`page`]. Framed pages return
+//! a [`PageLayout`]; the New Tab page renders its pane directly. A page can also list
+//! [`PageAction`]s, which its context menu offers.
 
 mod menu;
 
+mod about;
 mod bookmarks;
 mod clear_data;
+mod downloads;
 mod history;
 mod layout;
 mod new_tab;
-mod placeholders;
 mod privacy_notice;
 mod settings;
 mod task_manager;
@@ -84,7 +87,7 @@ fn page(page: InternalPage) -> Page {
             actions: bookmarks::ACTIONS,
         },
         InternalPage::Downloads => Page {
-            view: Frame::Standard(placeholders::downloads),
+            view: Frame::Standard(downloads::view),
             actions: &[],
         },
         InternalPage::TaskManager => Page {
@@ -92,7 +95,7 @@ fn page(page: InternalPage) -> Page {
             actions: task_manager::ACTIONS,
         },
         InternalPage::About => Page {
-            view: Frame::Standard(placeholders::about),
+            view: Frame::Standard(about::view),
             actions: &[],
         },
         InternalPage::Privacy => Page {

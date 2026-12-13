@@ -2,7 +2,7 @@
 
 //! The shared frame around every native page: header, optional toolbar and scrolling content.
 
-use elaris_ui::tok::space;
+use elaris_ui::tok::{space, type_};
 use elaris_ui::{El, Icon, ScrollSpec, Transition, col, icon, row, text};
 
 use crate::ui::theme::{self, Theme};
@@ -14,6 +14,8 @@ pub(super) struct PageLayout {
     icon: &'static Icon,
     /// Controls that stay pinned under the title while the content scrolls.
     toolbar: Option<El>,
+    /// One line under the title saying what the page is for.
+    description: Option<String>,
     /// Category navigation: a sticky column beside the content, or a row in the toolbar when
     /// the pane is too narrow for both.
     nav: Option<El>,
@@ -26,6 +28,7 @@ impl PageLayout {
             scroll_key,
             icon,
             toolbar: None,
+            description: None,
             nav: None,
             content,
         }
@@ -33,6 +36,11 @@ impl PageLayout {
 
     pub(super) fn toolbar(mut self, toolbar: El) -> Self {
         self.toolbar = Some(toolbar);
+        self
+    }
+
+    pub(super) fn description(mut self, description: impl Into<String>) -> Self {
+        self.description = Some(description.into());
         self
     }
 
@@ -77,6 +85,13 @@ impl PageLayout {
             .gap(theme::PAGE_GROUP_PADDING)
             .pt(theme::PAGE_TOP_PADDING)
             .child(title_row(self.icon, title, theme))
+            .children(self.description.map(|description| {
+                text(description)
+                    .key("internal-page-description")
+                    .font(type_::BODY)
+                    .color(theme.text_muted)
+                    .wrap()
+            }))
             .children(top)
             .children(self.toolbar);
         col()

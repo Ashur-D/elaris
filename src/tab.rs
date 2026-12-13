@@ -140,6 +140,13 @@ impl Tab {
         tab
     }
 
+    /// Shows `route` in place of the current page, so Back skips the page it replaced. For
+    /// changes within a page, such as typing in its filter.
+    pub(crate) fn replace_route(&mut self, route: InternalRoute) {
+        self.internal_trail.replace(route.clone());
+        self.show_route(route);
+    }
+
     /// Moves `steps` through the internal pages shown here; false when there is nowhere to go.
     pub(crate) fn step_route(&mut self, steps: isize) -> bool {
         let Some(route) = self.internal_trail.step(steps) else {
@@ -618,6 +625,13 @@ impl Trail {
             .truncate(self.index + usize::from(!self.routes.is_empty()));
         self.routes.push(route);
         self.index = self.routes.len() - 1;
+    }
+
+    fn replace(&mut self, route: InternalRoute) {
+        match self.routes.get_mut(self.index) {
+            Some(current) => *current = route,
+            None => self.push(route),
+        }
     }
 
     fn step(&mut self, steps: isize) -> Option<InternalRoute> {
