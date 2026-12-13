@@ -67,6 +67,9 @@ impl Browser {
         let (is_internal, asleep, sleep_requested) =
             (tab.is_internal(), tab.asleep, tab.engine.sleep_requested);
         let mut internal = Tab::new_internal(id, route);
+        if is_internal {
+            internal.continue_trail(tab.take_trail());
+        }
         internal.set_section(tab.section());
         internal.set_folder(tab.folder());
         internal.set_pinned_page(tab.pinned_page().cloned());
@@ -323,12 +326,31 @@ impl Browser {
     }
 
     pub(crate) fn go_back(&mut self, id: TabId) {
+        if self.step_internal(id, -1) {
+            return;
+        }
         self.invalidate_find(id);
         self.send(id, ViewCommand::Traverse(-1));
     }
 
     pub(crate) fn go_forward(&mut self, id: TabId) {
+        if self.step_internal(id, 1) {
+            return;
+        }
         self.invalidate_find(id);
         self.send(id, ViewCommand::Traverse(1));
+    }
+
+    /// Back or Forward on an internal page, which the engine knows nothing of. True if the tab
+    /// is one, whether or not there was a page to move to.
+    fn step_internal(&mut self, id: TabId, steps: isize) -> bool {
+        let Some(tab) = self.tab_mut(id).filter(|tab| tab.is_internal()) else {
+            return false;
+        };
+        if tab.step_route(steps) {
+            self.bump_tabs_revision();
+            self.mark_session_changed();
+        }
+        true
     }
 }

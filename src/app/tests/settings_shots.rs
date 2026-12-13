@@ -399,7 +399,7 @@ fn fixture(key: &'static str) -> AppState {
         }
         "search-results" => state.settings_search.text = "tab".into(),
         "empty-results" => state.settings_search.text = "zzzz".into(),
-        _ => state.page_category = Some(key),
+        _ => state.show_settings_category(key),
     }
     state
 }

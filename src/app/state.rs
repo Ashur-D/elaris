@@ -193,7 +193,6 @@ pub(crate) struct AppState {
     pub(crate) tab_selection: Vec<TabId>,
     pub(crate) tab_drag: crate::ui::TabDragState,
     /// The category a native page with side navigation shows; its first when unset.
-    pub(crate) page_category: Option<&'static str>,
     /// The query typed into Settings' search field.
     pub(crate) settings_search: TextEdit,
     /// The host filter above Settings' list of saved site settings.

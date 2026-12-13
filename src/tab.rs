@@ -70,6 +70,9 @@ pub(crate) struct Tab {
     pub(crate) favicon_data: Option<std::sync::Arc<elaris_session::SessionFavicon>>,
     pub(crate) error: Option<String>,
     pub(crate) internal: Option<InternalRoute>,
+    /// The internal pages this tab has shown, so Back and Forward work between them. Web pages
+    /// keep their history in the engine instead.
+    internal_trail: Trail,
     /// Whether the omnibox is showing on this tab, so it is there again when the tab is. Only a
     /// tab with no address to edit keeps it; a New Tab starts with it showing.
     pub(crate) omnibox_open: bool,
@@ -130,16 +133,45 @@ impl Tab {
     }
 
     pub(crate) fn new_internal(id: TabId, route: InternalRoute) -> Self {
-        let address = match &route {
-            InternalRoute::Page(page) => page.address().to_owned(),
-            InternalRoute::NotFound(address) => address.clone(),
+        let mut tab = Self::base(id, route.address());
+        tab.show_route(route.clone());
+        tab.omnibox_open = route.is_new_tab();
+        tab.internal_trail = Trail::new(route);
+        tab
+    }
+
+    /// Moves `steps` through the internal pages shown here; false when there is nowhere to go.
+    pub(crate) fn step_route(&mut self, steps: isize) -> bool {
+        let Some(route) = self.internal_trail.step(steps) else {
+            return false;
         };
-        Self {
-            title: route.title().to_owned(),
-            omnibox_open: route.is_new_tab(),
-            internal: Some(route),
-            ..Self::base(id, address)
+        self.show_route(route);
+        self.sync_trail();
+        true
+    }
+
+    fn show_route(&mut self, route: InternalRoute) {
+        self.url = route.address();
+        self.title = route.title().to_owned();
+        self.internal = Some(route);
+    }
+
+    fn sync_trail(&mut self) {
+        (self.can_go_back, self.can_go_forward) = self.internal_trail.can_step();
+    }
+
+    /// Carries `earlier`'s trail over to this freshly built internal tab, which it extends.
+    pub(crate) fn continue_trail(&mut self, mut earlier: Trail) {
+        if let Some(route) = self.internal.clone() {
+            earlier.push(route);
         }
+        self.internal_trail = earlier;
+        self.sync_trail();
+    }
+
+    /// Takes the trail, leaving a web page's history to the engine.
+    pub(crate) fn take_trail(&mut self) -> Trail {
+        std::mem::take(&mut self.internal_trail)
     }
 
     fn base(id: TabId, url: String) -> Self {
@@ -183,6 +215,7 @@ impl Tab {
             error: None,
             omnibox_open: false,
             internal: None,
+            internal_trail: Trail::default(),
             zoom_override: None,
             navigation_items: Vec::new(),
             navigation_request: 0,
@@ -558,6 +591,44 @@ impl LoadProgress {
 
     pub(crate) fn done(self) -> bool {
         self.value >= 1.0
+    }
+}
+
+/// The internal routes a tab has shown, and where it is among them.
+#[derive(Default)]
+pub(crate) struct Trail {
+    routes: Vec<InternalRoute>,
+    index: usize,
+}
+
+impl Trail {
+    fn new(route: InternalRoute) -> Self {
+        Self {
+            routes: vec![route],
+            index: 0,
+        }
+    }
+
+    /// Drops the pages Forward would have returned to, then adds `route`.
+    fn push(&mut self, route: InternalRoute) {
+        if self.routes.get(self.index) == Some(&route) {
+            return;
+        }
+        self.routes
+            .truncate(self.index + usize::from(!self.routes.is_empty()));
+        self.routes.push(route);
+        self.index = self.routes.len() - 1;
+    }
+
+    fn step(&mut self, steps: isize) -> Option<InternalRoute> {
+        let index = self.index.checked_add_signed(steps)?;
+        let route = self.routes.get(index)?.clone();
+        self.index = index;
+        Some(route)
+    }
+
+    fn can_step(&self) -> (bool, bool) {
+        (self.index > 0, self.index + 1 < self.routes.len())
     }
 }
 

@@ -424,3 +424,63 @@ fn a_reload_restarts_the_loading_bar() {
         browser.poll();
     }
 }
+
+#[test]
+fn internal_pages_have_their_own_back_and_forward_without_the_engine() {
+    let (mut browser, fake) = connected();
+    let tab = browser.open_tab("elaris://history").unwrap();
+    for address in ["elaris://settings/privacy", "elaris://settings/about"] {
+        let route = InternalRoute::parse(address).unwrap();
+        browser.navigate_internal(tab, route).unwrap();
+    }
+    let shown = |browser: &Browser| browser.tab(tab).unwrap().url.clone();
+    assert_eq!(shown(&browser), "elaris://settings/about");
+    assert!(browser.tab(tab).unwrap().can_go_back);
+    assert!(!browser.tab(tab).unwrap().can_go_forward);
+
+    browser.go_back(tab);
+    browser.go_back(tab);
+    assert_eq!(shown(&browser), "elaris://history");
+    assert!(!browser.tab(tab).unwrap().can_go_back);
+    browser.go_back(tab);
+    assert_eq!(
+        shown(&browser),
+        "elaris://history",
+        "nothing before the first page"
+    );
+
+    browser.go_forward(tab);
+    assert_eq!(shown(&browser), "elaris://settings/privacy");
+    // Going somewhere new drops the pages Forward would have returned to.
+    browser
+        .navigate_internal(tab, InternalRoute::Page(InternalPage::Bookmarks))
+        .unwrap();
+    assert!(!browser.tab(tab).unwrap().can_go_forward);
+    // Showing the page already shown adds nothing to go back through.
+    browser
+        .navigate_internal(tab, InternalRoute::Page(InternalPage::Bookmarks))
+        .unwrap();
+    browser.go_back(tab);
+    assert_eq!(shown(&browser), "elaris://settings/privacy");
+    assert!(
+        sent(&fake)
+            .iter()
+            .all(|command| !matches!(command, Command::View(..))),
+        "stepping through native pages sends the engine nothing"
+    );
+}
+
+#[test]
+fn a_deep_link_opens_its_section_and_a_bad_one_is_not_found() {
+    let (mut browser, _) = ready();
+    let privacy = browser.open_tab("elaris://settings/privacy").unwrap();
+    let route = browser.tab(privacy).unwrap().internal.clone().unwrap();
+    assert_eq!(route.section(), Some("privacy"));
+    assert_eq!(browser.tab(privacy).unwrap().title, "Settings");
+
+    let bad = browser.open_tab("elaris://settings/nope").unwrap();
+    assert!(matches!(
+        browser.tab(bad).unwrap().internal,
+        Some(InternalRoute::NotFound(_))
+    ));
+}

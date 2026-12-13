@@ -217,7 +217,6 @@ impl AppState {
             split_selection: 0,
             tab_selection: Vec::new(),
             tab_drag: crate::ui::TabDragState::default(),
-            page_category: None,
             settings_search: TextEdit::default(),
             site_filter: TextEdit::default(),
             shortcut_filter: TextEdit::default(),

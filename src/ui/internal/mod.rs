@@ -102,10 +102,26 @@ fn page(page: InternalPage) -> Page {
     }
 }
 
+/// The glyph for a tab showing `route`; any other tab gets the generic page glyph. The one table
+/// the sidebar, tab switcher and previews all read.
+pub(crate) fn page_icon(route: Option<&InternalRoute>) -> &'static elaris_ui::Icon {
+    match route.and_then(InternalRoute::page) {
+        Some(InternalPage::Settings) => &icons::SYSTEM,
+        Some(InternalPage::History) => &icons::HISTORY,
+        Some(InternalPage::Bookmarks) => &icons::STAR,
+        Some(InternalPage::Downloads) => &icons::DOWNLOAD,
+        Some(InternalPage::TaskManager) => &icons::ACTIVITY,
+        Some(InternalPage::About) => &icons::INFO,
+        Some(InternalPage::Privacy) => &icons::LOCK,
+        Some(InternalPage::NewTab) | None => &icons::PAGE,
+    }
+}
+
 pub(crate) use self::menu::context_menu;
 pub(crate) use self::settings::ABOUT_CATEGORY as SETTINGS_ABOUT;
 #[cfg(test)]
 pub(crate) use self::settings::settings_categories;
+pub(crate) use self::settings::{category_for as settings_category, route_for as settings_route};
 
 pub(crate) fn view(
     state: &AppState,
@@ -124,14 +140,12 @@ pub(crate) fn view(
         compact: pane_width > 0.0 && pane_width < theme::PAGE_COMPACT_BREAKPOINT,
         side_nav: pane_width <= 0.0 || pane_width >= theme::PAGE_NAV_BREAKPOINT,
     };
-    let content = match route {
-        InternalRoute::Page(page_id) => match page(*page_id).view {
+    let content = match route.page() {
+        Some(page_id) => match page(page_id).view {
             Frame::Custom(render) => render(&mut cx),
             Frame::Standard(render) => render(&mut cx).view(route.title(), theme, cx.side_nav),
         },
-        InternalRoute::NotFound(address) => {
-            not_found(address, theme).view(route.title(), theme, cx.side_nav)
-        }
+        None => not_found(&route.address(), theme).view(route.title(), theme, cx.side_nav),
     };
     // In very narrow split panes, keep controls reachable without collapsing
     // their labels or allowing adjacent targets to overlap.

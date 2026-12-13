@@ -58,7 +58,7 @@ fn settings_navigation_shows_one_category_in_narrow_and_wide_windows() {
         runtime.pointer_up(x + width / 2.0, y + height / 2.0);
         runtime.frame(0.0);
 
-        assert_eq!(runtime.state.page_category, Some("settings-privacy"));
+        assert_eq!(runtime.state.settings_category(), "settings-privacy");
         assert!(find(&runtime, "settings-general").is_none(), "{size:?}");
         let heading = find(&runtime, "settings-privacy").expect("privacy category");
         let scroll = find(&runtime, "settings-scroll").expect("scroll region");
@@ -496,7 +496,7 @@ fn the_font_picker_can_browse_past_eighty_families() {
 #[test]
 fn a_settings_preview_folds_shut_and_open_under_its_heading() {
     let mut state = AppState::new(Some("elaris://settings"));
-    state.page_category = Some("settings-layout");
+    state.show_settings_category("settings-layout");
     let mut runtime = elaris_ui::Runtime::new(
         state,
         crate::ui::view,

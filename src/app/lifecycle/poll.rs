@@ -249,10 +249,9 @@ pub(crate) fn poll(state: &mut AppState, clock: f64, tx: &mut Tx) -> bool {
 }
 
 fn update_browsing_data_size(state: &mut AppState, clock: f64, tx: &mut Tx) -> bool {
-    let showing_privacy_settings = state.page_category == Some("settings-privacy")
-        && state.browser.active_tab().is_some_and(|tab| {
-            tab.internal.as_ref() == Some(&InternalRoute::Page(InternalPage::Settings))
-        });
+    let showing_privacy_settings = state.browser.active_tab().is_some_and(|tab| {
+        tab.internal.as_ref().and_then(InternalRoute::page) == Some(InternalPage::Settings)
+    }) && state.settings_category() == "settings-privacy";
     if !tx.window_visible() {
         state.browsing_data_refresh_at = 0.0;
     } else if showing_privacy_settings && clock >= state.browsing_data_refresh_at {
