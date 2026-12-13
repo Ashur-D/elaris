@@ -93,7 +93,7 @@ fn pinned_back(tab: &Tab, theme: &Theme) -> El {
     icon_button_style(
         &format!("pinned-back-{}", id.raw()),
         &label,
-        &icons::BACK,
+        &icons::RETURN,
         theme::CLOSE_BUTTON,
         theme,
     )

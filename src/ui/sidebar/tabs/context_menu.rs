@@ -143,7 +143,7 @@ pub(crate) fn context_menu(
             menu = menu
                 .item(
                     MenuItem::new("Reset Pinned Tab")
-                        .icon(&icons::BACK)
+                        .icon(&icons::RETURN)
                         .on_select(move |state: &mut AppState| {
                             state.dismiss_context_menu();
                             state.reset_pinned(tab);

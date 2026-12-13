@@ -62,6 +62,7 @@ icon_module!(person, PERSON);
 icon_module!(plus, PLUS);
 icon_module!(reload, RELOAD);
 icon_module!(resume, RESUME);
+icon_module!(return_back, RETURN);
 icon_module!(search, SEARCH);
 icon_module!(security_key, SECURITY_KEY);
 icon_module!(sidebar, SIDEBAR);
