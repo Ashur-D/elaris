@@ -1,5 +1,7 @@
 # Benchmarks
 
+For input dispatch, Metal drawable waits and the optional warmed pacing check, see the [phase three report](../docs/performance/phase-three.md).
+
 For the automated 60 Hz pacing check and individual stall traces, see the [phase two report](../docs/performance/pacing.md).
 
 For release wheel latency, native window captures and the compositor comparison, see the [windowed scrolling report](../docs/performance/windowed-scroll.md).
