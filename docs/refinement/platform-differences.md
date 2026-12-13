@@ -8,6 +8,7 @@ What differs between the macOS and Linux interfaces today, and what has and has 
 | --- | --- |
 | Design tokens and components | One theme (`src/ui/theme.rs`) and the Elaris UI kit draw every surface on both platforms. |
 | Contrast and focus | `chrome_contrast_in_both_appearances` and the kit palette tests assert contrast ratios for text, icons, borders and the focus ring in light and dark. |
+| Linux quit confirmation | Its view lives in `ui/quit_dialog.rs` and compiles everywhere, so macOS type-checks and can capture it (`quit` fixture). Only Linux sets the flag. |
 | Wayland page backdrop | `platform::note_page_backdrop` hides the Linux-only call from the views. |
 | Native glass hosting | `theme::native_glass_panel` is the only place that decides whether a panel is hosted in a system material. Callers pass the same arguments on every platform. |
 
@@ -25,7 +26,6 @@ What differs between the macOS and Linux interfaces today, and what has and has 
 
 | Where | What | Blocker |
 | --- | --- | --- |
-| `src/ui/mod.rs` | Linux-only quit-confirmation dialog | The file had uncommitted concurrent edits when this was written |
 | `src/ui/viewport`, `src/shortcuts.rs` | macOS-only page edit and redo routing | Already narrow; left as is |
 | `src/engine/gpu.rs`, `runtime.rs` | Heavy `cfg(target_os)` use | Rendering internals, out of scope |
 

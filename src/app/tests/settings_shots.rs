@@ -63,6 +63,7 @@ fn settings_screenshots() {
                 "cheatsheet",
                 "tabs",
                 "confirm",
+                "quit",
                 "peek",
                 "library",
                 "visits",
@@ -177,6 +178,7 @@ fn fixture(key: &'static str) -> AppState {
     match key {
         "gallery" => state.settings_search.insert("tabs"),
         "cheatsheet" => state.shortcut_cheatsheet_open = true,
+        "quit" => state.quit_confirmation = true,
         "confirm" => state.history_page.confirming = Some(crate::app::HistoryConfirm::Clear),
         "peek" => {
             state.browser.peek = Some(crate::browser::peek::PeekState {

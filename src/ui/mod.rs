@@ -27,6 +27,7 @@ pub(crate) mod peek;
 pub(crate) mod performance_inspector;
 pub(crate) mod permission_prompt;
 mod prompt_card;
+mod quit_dialog;
 mod shortcuts_panel;
 mod sidebar;
 mod tab_preview;
@@ -258,58 +259,7 @@ pub(crate) fn view(state: &AppState, cx: &mut Cx<AppState>) -> El {
     form_picker::view(state, &theme, &mut overlays, reduced_motion, window_size[1]);
     page_dialog::view(state, &theme, &mut overlays);
     folder_close::view(state, &theme, &mut overlays);
-    #[cfg(target_os = "linux")]
-    if state.quit_confirmation {
-        let count = state.browser.tabs().len();
-        let label = if count == 1 {
-            "1 tab".to_owned()
-        } else {
-            format!("{count} tabs")
-        };
-        let kit = theme.kit(theme.overlay_panel);
-        elaris_ui_kit::Dialog::new("quit-confirmation", "Quit Elaris?")
-            .open(true)
-            .fit()
-            .width(theme::PAGE_DIALOG_WIDTH)
-            .click_outside(false)
-            .on_close(|state: &mut AppState| state.quit_confirmation = false)
-            .child(
-                col()
-                    .w_full()
-                    .gap(elaris_ui::tok::space::S3)
-                    .px(elaris_ui::tok::space::S3)
-                    .pb(elaris_ui::tok::space::S3)
-                    .child(
-                        elaris_ui::text(format!("You have {label} open."))
-                            .font(elaris_ui::tok::type_::BODY)
-                            .color(theme.text_muted)
-                            .wrap(),
-                    )
-                    .child(
-                        row()
-                            .gap(elaris_ui::tok::space::S2)
-                            .justify_end()
-                            .child(
-                                elaris_ui_kit::Button::new("Cancel")
-                                    .variant(elaris_ui_kit::ButtonVariant::Neutral)
-                                    .on_press(|state: &mut AppState| {
-                                        state.quit_confirmation = false
-                                    })
-                                    .build(&kit)
-                                    .press_on_return(),
-                            )
-                            .child(
-                                elaris_ui_kit::Button::new("Quit Elaris")
-                                    .variant(elaris_ui_kit::ButtonVariant::Danger)
-                                    .on_press_tx(AppState::confirm_window_close)
-                                    .build(&kit)
-                                    .autofocus()
-                                    .default_button(),
-                            ),
-                    ),
-            )
-            .build(&kit, &mut overlays);
-    }
+    quit_dialog::view(state, &theme, &mut overlays);
     let (hover_enter, hover_exit) = if reduced_motion {
         (elaris_ui::Anim::INSTANT, elaris_ui::Anim::INSTANT)
     } else {

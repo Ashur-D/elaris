@@ -227,7 +227,6 @@ impl AppState {
             split_preview_shut: false,
             #[cfg(elaris_ui = "linux")]
             restart_notice: false,
-            #[cfg(target_os = "linux")]
             quit_confirmation: false,
             #[cfg(elaris_ui = "linux")]
             titlebar: LinuxTitlebar::default(),

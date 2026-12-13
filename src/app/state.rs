@@ -217,7 +217,7 @@ pub(crate) struct AppState {
     /// The window frame setting changed and applies the next time Elaris opens.
     #[cfg(elaris_ui = "linux")]
     pub(crate) restart_notice: bool,
-    #[cfg(target_os = "linux")]
+    /// Linux asks before the last window closes with tabs open; macOS uses its native quit alert.
     pub(crate) quit_confirmation: bool,
     #[cfg(elaris_ui = "linux")]
     pub(crate) titlebar: LinuxTitlebar,

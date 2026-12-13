@@ -479,7 +479,6 @@ impl super::AppState {
         true
     }
 
-    #[cfg(target_os = "linux")]
     pub(crate) fn confirm_window_close(&mut self, tx: &mut Tx) {
         self.quit_confirmation = false;
         self.request_window_unload(false, tx);
