@@ -106,8 +106,7 @@ pub(crate) fn view(state: &AppState, cx: &mut Cx<AppState>) -> El {
     // Return activates a focused button, as it does in every other browser's chrome.
     cx.press_on_return();
         .note_selection_colors(light_selection, dark_selection);
-    #[cfg(target_os = "linux")]
-    crate::engine::wayland::note_page(
+    crate::platform::note_page_backdrop(
         state
             .browser
             .active_tab()
