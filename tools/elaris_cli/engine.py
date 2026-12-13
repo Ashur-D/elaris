@@ -3,6 +3,7 @@
 import argparse
 import hashlib
 import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -37,6 +38,29 @@ if sys.platform == "darwin":
     RUNTIME_TARGETS += ("ladybird", "ProcessReaper", "elaris_ladybird_picture_in_picture")
 
 
+# Environment that steers CMake and vcpkg toward different compilers, Qt or build trees.
+BUILD_ENVIRONMENT = ("CC", "CXX", "CMAKE_PREFIX_PATH", "CMAKE_TOOLCHAIN_FILE", "VCPKG_ROOT", "LADYBIRD_BUILD_DIR")
+
+
+def toolchain_identity() -> str:
+    """The compilers and build tools Ladybird's dependencies are built with, so upgrading one rebuilds them.
+
+    A tool that is missing contributes nothing; setup verifies the required ones separately.
+    """
+    parts = []
+    for command in (("cc", "--version"), ("c++", "--version"), ("cmake", "--version"), ("ninja", "--version")):
+        executable = shutil.which(command[0])
+        if executable:
+            result = subprocess.run((executable, *command[1:]), capture_output=True, text=True, check=False)
+            parts.append(f"{command[0]}: {' '.join(result.stdout.split()[:12])}")
+    parts += [f"{name}={os.environ[name]}" for name in BUILD_ENVIRONMENT if name in os.environ]
+    return "\n".join(parts)
+
+
+def toolchain_fingerprint() -> str:
+    return hashlib.sha256(toolchain_identity().encode()).hexdigest()
+
+
 def dependencies_fingerprint() -> str:
     """Identifies what Ladybird's dependencies are built from: the pinned revision, Elaris's patches and the vcpkg manifests."""
     pinned = subprocess.run(
@@ -52,15 +76,27 @@ def dependencies_fingerprint() -> str:
     return digest.hexdigest()
 
 
+def write_dependencies_stamp() -> None:
+    DEPENDENCIES_STAMP.parent.mkdir(parents=True, exist_ok=True)
+    DEPENDENCIES_STAMP.write_text(f"{dependencies_fingerprint()}\n{toolchain_fingerprint()}\n")
+
+
 def dependencies_are_current() -> bool:
-    """True when the dependencies were built from the current fingerprint and their vcpkg packages are installed."""
+    """True when the dependencies were built from the current sources and toolchain and their vcpkg packages are installed.
+
+    The first stamp line covers the sources; the second the C++ toolchain. A stamp from before the toolchain was
+    recorded keeps its dependencies (rebuilding them takes a long time) and is upgraded in place.
+    """
     triplet = vcpkg_triplet()
-    return (
-        triplet is not None
-        and (VCPKG_INSTALLED / triplet).is_dir()
-        and DEPENDENCIES_STAMP.is_file()
-        and DEPENDENCIES_STAMP.read_text() == dependencies_fingerprint()
-    )
+    if not (triplet and (VCPKG_INSTALLED / triplet).is_dir() and DEPENDENCIES_STAMP.is_file()):
+        return False
+    recorded = DEPENDENCIES_STAMP.read_text().split()
+    if not recorded or recorded[0] != dependencies_fingerprint():
+        return False
+    if len(recorded) == 1:
+        write_dependencies_stamp()
+        return True
+    return recorded[1] == toolchain_fingerprint()
 
 
 def build_for_elaris(jobs: Optional[str] = None, *, include_tests: bool = False) -> None:
@@ -107,8 +143,7 @@ def build_dependencies(jobs: str) -> None:
         "Ladybird dependencies", sys.executable, ladybird_script, "deps", "--preset", "Release", "--jobs", jobs,
         cwd=ENGINE,
     )
-    DEPENDENCIES_STAMP.parent.mkdir(parents=True, exist_ok=True)
-    DEPENDENCIES_STAMP.write_text(dependencies_fingerprint())
+    write_dependencies_stamp()
 
 
 def _jobs(requested: Optional[str]) -> str:
