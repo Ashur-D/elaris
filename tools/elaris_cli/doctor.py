@@ -45,6 +45,8 @@ def _present(command: str, *, why: str = "") -> Callable[[], Optional[str]]:
 
 def _pinned_toolchain() -> Optional[str]:
     channel = dependencies.pinned_rust_channel()
+    if not command_path("rustup"):
+        raise SystemExit("rustup is not installed")
     listed = subprocess.run(["rustup", "toolchain", "list"], capture_output=True, text=True, check=False).stdout
     if channel and not any(line.startswith(channel) for line in listed.splitlines()):
         raise SystemExit(f"Rust {channel} (rust-toolchain.toml) is not installed")

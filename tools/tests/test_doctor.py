@@ -23,7 +23,8 @@ class DoctorTests(unittest.TestCase):
         self.assertEqual(doctor.attempt("cmake", missing, "install cmake", required=False).status, "warn")
 
     def test_ui_only_skips_the_engine_checks(self):
-        names = {finding.name for finding in doctor.findings(ui_only=True)}
+        with patch.object(doctor, "attempt", side_effect=lambda name, *_, **__: doctor.Finding(name, "ok")):
+            names = {finding.name for finding in doctor.findings(ui_only=True)}
         self.assertNotIn("Ladybird checkout", names)
 
     def test_missing_required_tool_fails_the_command(self):

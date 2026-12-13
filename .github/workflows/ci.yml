@@ -16,14 +16,6 @@ permissions:
 
 env:
   CARGO_INCREMENTAL: "0"
-  # Packages rustfmt checks. `cargo fmt --all` would also reformat the patched upstream forks in `vendor/`, and
-  # `elaris-ui` stays out because rustfmt cannot resolve its Windows-only `#[path]` test includes (see
-  # "Quality policy" in docs/ElarisUI.md).
-  FMT_PACKAGES: >-
-    -p elaris -p elaris-updater -p elaris-core -p elaris-session -p elaris-memory-saver -p elaris-migrator -p procwatch -p elaris-ui-core -p elaris-ui-edit
-    -p elaris-ui-gpu -p elaris-ui-highlights -p elaris-ui-image -p elaris-ui-kit -p elaris-ui-media
-    -p elaris-ui-mermaid -p elaris-ui-motion -p elaris-ui-spell -p elaris-ui-staging -p elaris-ui-taffy
-    -p elaris-ui-text
 
 jobs:
   ui-source:
@@ -40,10 +32,7 @@ jobs:
         run: python3 -m unittest discover -s tools/tests -t tools
 
   check:
-    env:
-      RUSTC_WRAPPER: sccache
     name: Check (${{ matrix.os }})
-    needs: ui-source
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -65,21 +54,29 @@ jobs:
         with:
           toolchain: 1.98.0
           components: rustfmt, clippy
+      # Pull requests restore main's cache but do not save their own: it saved a gigabyte per job per push.
       - uses: Swatinem/rust-cache@v2
-      - uses: mozilla-actions/sccache-action@v0.0.9
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Refresh workspace lockfile version
         run: cargo update --workspace
       # These source checks do not depend on the target OS.
+      # The package list lives in the CLI (`./elaris check --list`), so CI and local runs cannot drift.
       - name: Check formatting (browser and framework)
         if: matrix.os == 'ubuntu-26.04'
-        run: cargo fmt $FMT_PACKAGES -- --check
+        run: ./elaris check --only fmt
+      - name: Check architecture boundaries
+        if: matrix.os == 'ubuntu-26.04'
+        run: ./elaris check --only architecture
       - name: Check C++ formatting
         if: matrix.os == 'ubuntu-26.04'
         run: ./elaris cpp-format
       - name: Check Ladybird patches apply
         if: matrix.os == 'ubuntu-26.04'
         run: ./elaris patches check
+      # Clippy below compiles everything `cargo check` would, so the x86-64 Linux job skips it.
       - name: Check package
+        if: ${{ !(runner.os == 'Linux' && runner.arch == 'X64') }}
         run: cargo check --locked
       - name: Verify contributor UI setup
         if: github.event_name != 'workflow_dispatch' && matrix.os == 'ubuntu-26.04'
@@ -118,6 +115,8 @@ jobs:
           toolchain: 1.98.0
           components: clippy
       - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Test authenticated AppImage acquisition
         run: |
           python3 -m venv "$RUNNER_TEMP/elaris-tuf"
