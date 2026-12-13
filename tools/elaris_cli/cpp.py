@@ -1,6 +1,7 @@
 """C++ bridge formatting, configuration, and analysis commands."""
 
 import argparse
+import hashlib
 import json
 import os
 import platform
@@ -9,6 +10,7 @@ import subprocess
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+from . import ui
 from .common import (
     CPP_BUILD_DIR,
     ENGINE,
@@ -32,7 +34,38 @@ def cpp_format(_args: argparse.Namespace) -> None:
         run("clang-format", "--dry-run", "--Werror", *(str(path) for path in files))
 
 
-def cpp_configure(_args: argparse.Namespace) -> None:
+# Written after a successful configure. While it matches, CMake is not run again: a repeat configure takes seconds
+# and makes Ninja regenerate its generated headers, so a build with nothing to do took about 25 seconds instead of one.
+CONFIGURE_STAMP = CPP_BUILD_DIR / "elaris-configure.stamp"
+
+
+def configure_fingerprint(command: list) -> str:
+    """The CMake command line, the bridge's file list, the Ladybird pin and Elaris's patches to it.
+
+    Ninja re-runs CMake itself when a CMakeLists file changes, but not for these.
+    """
+    digest = hashlib.sha256("\0".join(command).encode())
+    for path in sorted(bridge_files()):
+        digest.update(path.relative_to(ROOT).as_posix().encode())
+    pin = subprocess.run(
+        ["git", "ls-tree", "HEAD", "vendor/ladybird"], cwd=ROOT, capture_output=True, text=True, check=False
+    )
+    digest.update(pin.stdout.encode())
+    for patch in sorted((ROOT / "bridge" / "patches").glob("*.patch")):
+        digest.update(patch.read_bytes())
+    return digest.hexdigest()
+
+
+def configure_is_current(command: list) -> bool:
+    return (
+        (CPP_BUILD_DIR / "build.ninja").is_file()
+        and CONFIGURE_STAMP.is_file()
+        and CONFIGURE_STAMP.read_text() == configure_fingerprint(command)
+    )
+
+
+def cpp_configure(args: argparse.Namespace) -> None:
+    """Configure the bridge. A caller that passes `force=False` skips this while nothing it depends on changed."""
     if not ENGINE.is_dir():
         raise SystemExit("elaris: Ladybird submodule is missing; run ./elaris setup")
     prepare_ladybird_paths()
@@ -72,8 +105,8 @@ def cpp_configure(_args: argparse.Namespace) -> None:
     # A release cache keys the exact mutable Chromium preload data it prepared ahead of time.
     hsts = os.environ.get("ELARIS_RELEASE_HSTS_DIR")
     hsts_input = [f"-DHSTS_PRELOAD_PATH={hsts}"] if hsts else []
-    run_step(
-        "Bridge configuration", "cmake", "-S", str(ENGINE), "-B", str(CPP_BUILD_DIR), "-G", "Ninja",
+    command = [
+        "cmake", "-S", str(ENGINE), "-B", str(CPP_BUILD_DIR), "-G", "Ninja",
         # Ladybird's own Release preset; without a build type everything compiles unoptimised.
         "-DCMAKE_BUILD_TYPE=RelWithDebInfo",
         "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON", "-DENABLE_GUI_TARGETS=ON",
@@ -88,7 +121,13 @@ def cpp_configure(_args: argparse.Namespace) -> None:
         f"-DHARFBUZZ_INCLUDE_DIR={prefix / 'include' / 'harfbuzz'}",
         f"-DHARFBUZZ_LIBRARY_RELEASE={harfbuzz}",
         f"-DHARFBUZZ_SUBSET_LIBRARY_RELEASE={harfbuzz_subset}",
-    )
+    ]
+    if not getattr(args, "force", True) and configure_is_current(command):
+        ui.muted("Bridge configuration is unchanged; skipping CMake.")
+        return
+    CONFIGURE_STAMP.unlink(missing_ok=True)
+    run_step("Bridge configuration", *command)
+    CONFIGURE_STAMP.write_text(configure_fingerprint(command))
 
 
 def cpp_tidy(_args: argparse.Namespace) -> None:

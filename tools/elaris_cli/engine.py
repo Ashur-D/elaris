@@ -112,7 +112,7 @@ def build_for_elaris(jobs: Optional[str] = None, *, include_tests: bool = False)
         ui.muted("Ladybird dependencies match the pinned revision; skipping them.")
     else:
         build_dependencies(jobs)
-    cpp.cpp_configure(argparse.Namespace())
+    cpp.cpp_configure(argparse.Namespace(force=False))
     # A build stopped mid-write leaves a torn deps log. Ninja then drops every record after the tear on each
     # load, marks those objects stale, and rebuilds most of LibWeb on every run. Recompacting rewrites it cleanly.
     subprocess.run(["ninja", "-C", str(CPP_BUILD_DIR), "-t", "recompact"], check=False, capture_output=True)
