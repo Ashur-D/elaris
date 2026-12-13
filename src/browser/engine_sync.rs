@@ -44,6 +44,9 @@ impl Browser {
                 self.private,
             )
         });
+        // Page events often arrive in bursts. A preceding event may have closed or
+        // reordered tabs, so only reuse the position while the identity still matches.
+        let mut last_index = 0;
         for update in updates {
             if let Update::ViewReset(id, epoch) = &update {
                 if let Some(tab) = self.tab_mut(*id)
@@ -54,8 +57,12 @@ impl Browser {
                 }
                 continue;
             }
-            let tab_index = crate::engine::update_tab(&update)
-                .and_then(|id| self.tabs.iter().position(|tab| tab.id() == id));
+            let tab_index = crate::engine::update_tab(&update).and_then(|id| {
+                if self.tabs.get(last_index).is_none_or(|tab| tab.id() != id) {
+                    last_index = self.tabs.iter().position(|tab| tab.id() == id)?;
+                }
+                Some(last_index)
+            });
             if tab_index.is_some_and(|index| self.tabs[index].pending_view_reset.is_some()) {
                 continue;
             }
