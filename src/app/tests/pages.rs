@@ -194,30 +194,6 @@ fn internal_page_timing() {
     }
 }
 
-#[test]
-fn a_large_bookmark_folder_lists_one_page_until_asked_for_more() {
-    let mut state = AppState::new(Some("elaris://bookmarks"));
-    state
-        .change_bookmarks(|bookmarks| {
-            for index in 0..450u64 {
-                bookmarks.add_link(
-                    elaris_core::bookmarks::BookmarkId::BAR,
-                    &format!("Link {index}"),
-                    &format!("https://example.com/{index}"),
-                    index,
-                )?;
-            }
-            Ok(())
-        })
-        .unwrap();
-    let bar = elaris_core::bookmarks::BookmarkId::BAR;
-    let page = &mut state.bookmarks.page;
-    assert_eq!(page.limit(bar, ""), crate::app::BOOKMARK_PAGE_SIZE);
-    page.show_more(bar, "");
-    assert_eq!(page.limit(bar, ""), 2 * crate::app::BOOKMARK_PAGE_SIZE);
-    assert_eq!(page.limit(bar, "link"), crate::app::BOOKMARK_PAGE_SIZE);
-}
-
 fn mounted_download_rows(runtime: &elaris_ui::Runtime<AppState>) -> Vec<String> {
     runtime
         .elements()
@@ -264,4 +240,55 @@ fn thousands_of_downloads_mount_only_a_window_of_rows_and_scroll_to_the_rest() {
     let last = mounted_download_rows(&runtime);
     assert!(last.len() < 100);
     assert_ne!(first, last, "scrolling mounts different rows");
+}
+
+#[test]
+fn thousands_of_bookmarks_mount_a_window_of_rows_and_the_open_menu_stays_anchored() {
+    let mut state = AppState::new(Some("elaris://bookmarks"));
+    state
+        .change_bookmarks(|bookmarks| {
+            for index in 0..3_000u64 {
+                bookmarks.add_link(
+                    elaris_core::bookmarks::BookmarkId::BAR,
+                    &format!("Link {index}"),
+                    &format!("https://example.com/{index}"),
+                    index,
+                )?;
+            }
+            Ok(())
+        })
+        .unwrap();
+    let first = state.bookmarks().roots()[0].children()[0].id;
+    state.bookmarks.row_menu = Some(first);
+    let mut runtime = elaris_ui::Runtime::new(
+        state,
+        crate::ui::view,
+        (900.0, 600.0),
+        elaris_ui::Env::default(),
+    );
+    for frame in 0..40 {
+        runtime.frame(f64::from(frame) * 0.016);
+    }
+    let rows = |runtime: &elaris_ui::Runtime<AppState>| {
+        runtime
+            .elements()
+            .into_iter()
+            .filter_map(|element| element.key)
+            .filter(|key| key.starts_with("bookmarks-row-"))
+            .count()
+    };
+    assert!(
+        rows(&runtime) > 0 && rows(&runtime) < 100,
+        "{}",
+        rows(&runtime)
+    );
+    assert!(
+        runtime
+            .presented(&format!("bookmarks-menu-{}", first.get()))
+            .is_some()
+            || runtime
+                .presented(&format!("bookmarks-more-{}", first.get()))
+                .is_some(),
+        "the open row's menu or its button is on screen"
+    );
 }

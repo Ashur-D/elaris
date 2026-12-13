@@ -97,37 +97,36 @@ pub(crate) struct Editor {
 pub(crate) struct Page {
     pub(crate) folder: BookmarkId,
     pub(crate) search: TextEdit,
-    /// How many rows the folder or search last expanded with "Show more" lists, so changing
-    /// either starts again from one page.
-    pub(crate) expanded: Option<Expanded>,
+    list: std::cell::RefCell<RowList>,
 }
 
-/// Rows the bookmarks page lists before "Show more", so a large collection stays cheap to build.
-pub(crate) const PAGE_SIZE: usize = 200;
-
-#[derive(Clone, PartialEq, Eq)]
-pub(crate) struct Expanded {
-    pub(crate) folder: BookmarkId,
-    pub(crate) query: String,
-    pub(crate) shown: usize,
+/// The bookmarks the page lists, in order, so a row can be built from its index alone. Rebuilt
+/// from the view whenever the folder, search or bookmarks change.
+#[derive(Default)]
+struct RowList {
+    key: Option<(BookmarkId, String, u64)>,
+    ids: Vec<BookmarkId>,
 }
 
 impl Page {
-    /// How many rows to list for `folder` and `query`.
-    pub(crate) fn limit(&self, folder: BookmarkId, query: &str) -> usize {
-        self.expanded
-            .as_ref()
-            .filter(|open| open.folder == folder && open.query == query)
-            .map_or(PAGE_SIZE, |open| open.shown.max(PAGE_SIZE))
+    /// Brings the list up to date with `folder` and `query` (a search when not blank) over
+    /// `bookmarks`, and returns how many rows it has.
+    pub(crate) fn refresh(&self, bookmarks: &Bookmarks, folder: &Bookmark, query: &str) -> usize {
+        let key = (folder.id, query.to_owned(), revision());
+        let mut list = self.list.borrow_mut();
+        if list.key.as_ref() != Some(&key) {
+            list.ids = if query.is_empty() {
+                folder.children().iter().map(|child| child.id).collect()
+            } else {
+                bookmarks.search(query).iter().map(|link| link.id).collect()
+            };
+            list.key = Some(key);
+        }
+        list.ids.len()
     }
 
-    pub(crate) fn show_more(&mut self, folder: BookmarkId, query: &str) {
-        let shown = self.limit(folder, query) + PAGE_SIZE;
-        self.expanded = Some(Expanded {
-            folder,
-            query: query.to_owned(),
-            shown,
-        });
+    pub(crate) fn id(&self, index: usize) -> Option<BookmarkId> {
+        self.list.borrow().ids.get(index).copied()
     }
 }
 
@@ -136,7 +135,7 @@ impl Default for Page {
         Self {
             folder: BookmarkId::BAR,
             search: TextEdit::default(),
-            expanded: None,
+            list: Default::default(),
         }
     }
 }
