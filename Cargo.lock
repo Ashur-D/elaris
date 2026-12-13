@@ -1159,7 +1159,6 @@ name = "elaris-commands"
 version = "0.1.0-alpha.7"
 dependencies = [
  "elaris-core",
- "elaris-ui-edit",
 ]
 
 [[package]]

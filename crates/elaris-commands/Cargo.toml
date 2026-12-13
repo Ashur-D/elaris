@@ -8,4 +8,3 @@ publish = false
 
 [dependencies]
 elaris-core = { path = "../elaris-core" }
-elaris-ui-edit.workspace = true

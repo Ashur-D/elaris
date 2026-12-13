@@ -1,14 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! The browser's keyboard shortcuts: which key does what, and doing it. Rune reports the
-//! platform's shortcut modifier as `cmd`, Command on macOS and Control elsewhere, so the same
-//! table serves both. The page never sees these: the only Command or Control chords it takes are
-//! for editing text, so the rest reach the window.
+//! Browser command identities, shortcut resolution and keybinding overrides.
+//! The application translates native input into chords and dispatches resolved actions.
 
 use std::sync::{LazyLock, RwLock};
 
 use elaris_core::keybindings::{Chord, KeyBindings};
-use elaris_ui_edit::{Key, KeyEvent};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Shortcut {
@@ -474,28 +471,14 @@ pub fn reserved_by(chord: Chord) -> Option<&'static str> {
 
 /// The action `chord` runs now, if any.
 pub fn owner(chord: Chord) -> Option<Shortcut> {
-    with_keymap(|keymap| {
-        keymap
-            .iter()
-            .find(|binding| binding.chord == chord)
-            .map(|binding| binding.shortcut)
-    })
+    with_keymap(|keymap| binding_owner(keymap, chord))
 }
 
-/// The chord a key press is, if it uses the shortcut modifier and no Control on macOS, which
-/// chords cannot express.
-pub fn chord_of(event: &KeyEvent) -> Option<Chord> {
-    let Key::Command(typed) = event.key else {
-        return None;
-    };
-    if cfg!(target_os = "macos") && event.mods.ctrl {
-        return None;
-    }
-    Some(Chord::new(
-        base_key(typed),
-        event.mods.shift,
-        event.mods.alt,
-    ))
+fn binding_owner(keymap: &[Binding], chord: Chord) -> Option<Shortcut> {
+    keymap
+        .iter()
+        .find(|binding| binding.chord == chord)
+        .map(|binding| binding.shortcut)
 }
 
 /// The action's title in Settings.
@@ -530,18 +513,14 @@ pub fn settings_list() -> &'static [(&'static str, Shortcut, String)] {
     &LIST
 }
 
-/// The shortcut `event` is, if any.
-pub fn shortcut(event: &KeyEvent) -> Option<Shortcut> {
-    with_keymap(|keymap| shortcut_in(keymap, event))
+/// Resolve a chord, including the positional tab shortcuts outside the editable list.
+pub fn shortcut(pressed: Chord) -> Option<Shortcut> {
+    with_keymap(|keymap| shortcut_in(keymap, pressed))
 }
 
-fn shortcut_in(keymap: &[Binding], event: &KeyEvent) -> Option<Shortcut> {
-    let Key::Command(typed) = event.key else {
-        return None;
-    };
-    let pressed = Chord::new(base_key(typed), event.mods.shift, event.mods.alt);
-    if let Some(binding) = keymap.iter().find(|binding| binding.chord == pressed) {
-        return Some(binding.shortcut);
+fn shortcut_in(keymap: &[Binding], pressed: Chord) -> Option<Shortcut> {
+    if let Some(action) = binding_owner(keymap, pressed) {
+        return Some(action);
     }
     // Command-1 to Command-8 pick a tab by its position, so they are not listed one by one.
     match pressed.key {
@@ -555,8 +534,8 @@ fn shortcut_in(keymap: &[Binding], event: &KeyEvent) -> Option<Shortcut> {
 /// The unshifted key a typed character came from, so `{` and `+` match `[` and `=`, and Option-B
 /// (typed as `∫` on a US Mac layout) matches `b`, as Option-[ and Option-] (`“` and `‘`, with
 /// Shift `”` and `’`) match `[` and `]`.
-fn base_key(typed: char) -> char {
-    match typed.to_ascii_lowercase() {
+pub fn typed_chord(typed: char, shift: bool, option: bool) -> Chord {
+    let key = match typed.to_ascii_lowercase() {
         '{' => '[',
         '}' => ']',
         '+' => '=',
@@ -566,12 +545,12 @@ fn base_key(typed: char) -> char {
         '“' | '”' => '[',
         '‘' | '’' => ']',
         key => key,
-    }
+    };
+    Chord::new(key, shift, option)
 }
 
 #[cfg(test)]
 mod tests {
-    use elaris_ui_edit::Mods;
 
     use super::*;
 
@@ -597,26 +576,11 @@ mod tests {
     }
 
     fn press(key: char, shift: bool) -> Option<Shortcut> {
-        shortcut(&KeyEvent {
-            key: Key::Command(key),
-            mods: Mods {
-                cmd: true,
-                shift,
-                ..Mods::default()
-            },
-        })
+        shortcut(typed_chord(key, shift, false))
     }
 
     fn press_alt(key: char, shift: bool) -> Option<Shortcut> {
-        shortcut(&KeyEvent {
-            key: Key::Command(key),
-            mods: Mods {
-                cmd: true,
-                shift,
-                alt: true,
-                ..Mods::default()
-            },
-        })
+        shortcut(typed_chord(key, shift, true))
     }
 
     #[test]
@@ -654,15 +618,7 @@ mod tests {
         assert_eq!(press('B', true), Some(Shortcut::ToggleBookmarksBar));
         assert_eq!(press('O', true), Some(Shortcut::SearchBookmarks));
         assert_eq!(press('?', true), Some(Shortcut::OpenShortcutCheatsheet));
-        let manage = KeyEvent {
-            key: Key::Command('b'),
-            mods: Mods {
-                cmd: true,
-                alt: true,
-                ..Mods::default()
-            },
-        };
-        assert_eq!(shortcut(&manage), Some(Shortcut::OpenBookmarks));
+        assert_eq!(press_alt('b', false), Some(Shortcut::OpenBookmarks));
     }
 
     #[test]
@@ -670,7 +626,7 @@ mod tests {
         // A chord shadowed by an earlier entry, or listed twice, fails here.
         for binding in DEFAULTS {
             assert_eq!(
-                shortcut(&chord_event(binding.chord)),
+                shortcut(binding.chord),
                 Some(binding.shortcut),
                 "{binding:?}"
             );
@@ -678,18 +634,6 @@ mod tests {
                 binding.shortcut.name().is_some(),
                 "{binding:?} has no [keybindings] name"
             );
-        }
-    }
-
-    fn chord_event(chord: Chord) -> KeyEvent {
-        KeyEvent {
-            key: Key::Command(chord.key),
-            mods: Mods {
-                cmd: true,
-                shift: chord.shift,
-                alt: chord.option,
-                ..Mods::default()
-            },
         }
     }
 
@@ -714,7 +658,7 @@ mod tests {
             ("copy_address", &[]),
         ]));
         assert!(issues.is_empty(), "{issues:?}");
-        let run = |text| shortcut_in(&keymap, &chord_event(Chord::parse(text).unwrap()));
+        let run = |text| shortcut_in(&keymap, Chord::parse(text).unwrap());
         assert_eq!(run("mod+y"), Some(Shortcut::NewTab));
         assert_eq!(run("mod+t"), None);
         assert_eq!(run("mod+shift+t"), Some(Shortcut::ToggleSidebar));
@@ -748,7 +692,7 @@ mod tests {
         // `find` sorts before `open_task_manager` and `reload`, and `open_task_manager` claims
         // mod+k before `reload` does.
         assert!(has("also set for task manager", Some(Shortcut::Reload)));
-        let run = |text| shortcut_in(&keymap, &chord_event(Chord::parse(text).unwrap()));
+        let run = |text| shortcut_in(&keymap, Chord::parse(text).unwrap());
         assert_eq!(run("mod+k"), Some(Shortcut::OpenTaskManager));
         assert_eq!(run("mod+r"), None);
         assert_eq!(run("mod+f"), None);
@@ -783,10 +727,5 @@ mod tests {
         assert_eq!(press('q', false), None);
         assert_eq!(press('c', false), None);
         assert_eq!(press('x', true), None);
-        let typed = KeyEvent {
-            key: Key::Text("t".into()),
-            mods: Mods::default(),
-        };
-        assert_eq!(shortcut(&typed), None);
     }
 }

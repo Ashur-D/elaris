@@ -2,7 +2,7 @@
 
 //! Window-level key routing, menu refresh and browser command execution.
 
-use elaris_core::keybindings::KeyBindings;
+use elaris_core::keybindings::{Chord, KeyBindings};
 use elaris_ui::{FileDialogOptions, Key, KeyEvent, Tx};
 
 use crate::app::{self, AppState};
@@ -10,9 +10,33 @@ use crate::browser::Browser;
 use crate::tab::{Tab, TabId, TabSection};
 use crate::ui;
 pub(crate) use elaris_commands::{
-    Conflict, Shortcut, chord_keycaps, chord_label, chord_of, conflicts, owner, reserved_by,
-    settings_list, shortcut, title,
+    Conflict, Shortcut, chord_keycaps, chord_label, conflicts, owner, reserved_by, settings_list,
+    title,
 };
+
+fn command_chord(event: &KeyEvent) -> Option<Chord> {
+    let Key::Command(typed) = event.key else {
+        return None;
+    };
+    Some(elaris_commands::typed_chord(
+        typed,
+        event.mods.shift,
+        event.mods.alt,
+    ))
+}
+
+/// Recording cannot express a separate Control modifier on macOS.
+pub(crate) fn chord_of(event: &KeyEvent) -> Option<Chord> {
+    if cfg!(target_os = "macos") && event.mods.ctrl {
+        return None;
+    }
+    command_chord(event)
+}
+
+pub(crate) fn shortcut(event: &KeyEvent) -> Option<Shortcut> {
+    elaris_commands::shortcut(command_chord(event)?)
+}
+
 /// Makes `overrides` the process's keymap and updates the menu bar's key equivalents. Returns
 /// a message for each override that could not be used.
 pub(crate) fn apply_keybindings(overrides: &KeyBindings) -> Vec<String> {
@@ -307,6 +331,16 @@ mod tests {
     use elaris_ui::Mods;
 
     use super::*;
+    #[test]
+    fn text_input_is_never_a_command() {
+        let typed = KeyEvent {
+            key: Key::Text("t".into()),
+            mods: Mods::default(),
+        };
+        assert_eq!(shortcut(&typed), None);
+        assert_eq!(chord_of(&typed), None);
+    }
+
     #[test]
     fn dispatched_menu_shortcuts_reuse_browser_actions() {
         let mut state = AppState::new(Some("example.com"));
