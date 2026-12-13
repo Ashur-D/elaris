@@ -144,3 +144,27 @@ fn a_dropped_group_opacity_leaves_nothing_once_it_lands() {
     rt.frame(1.0 / 120.0);
     assert_eq!(left(&rt), (None, false, false), "an instant motion drops it at once");
 }
+
+/// An instant change lands what it changes: an opacity and a dropped group opacity that are
+/// already on their way keep their curves through one.
+#[test]
+fn quiet_refresh_keeps_the_opacity_and_dropped_group_rest_curves() {
+    fn view(open: &bool, _: &mut Cx<bool>) -> El {
+        let action = el().key("action").size(48.0, 20.0).fill(Color::WHITE)
+            .opacity_motion(Spring::new(0.32, 0.0));
+        col().child(if *open { action } else { action.opacity(0.4).group_opacity(0.2, 1.0) })
+    }
+    let run = |refresh| {
+        let mut rt = Runtime::new(false, view, (200.0, 100.0), Env::new(true, 1.0));
+        rt.frame(0.0);
+        rt.update(|s, _| *s = true);
+        (0..80).map(|i| {
+            if refresh && i == 8 { rt.update(|_, tx| tx.instant()); }
+            rt.frame(1.0 / 120.0);
+            rt.elements().into_iter().find(|e| e.key.as_deref() == Some("action")).unwrap().opacity
+        }).collect::<Vec<_>>()
+    };
+    let reference = run(false);
+    assert!(reference[8] > 0.1 && reference[8] < 0.95);
+    assert_eq!(run(true), reference);
+}
