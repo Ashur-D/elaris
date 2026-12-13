@@ -546,12 +546,7 @@ fn shelf_item(state: &AppState, download: &Download, theme: &Theme, reduced: boo
             "Show downloads"
         })
         .on_press_tx(move |state: &mut AppState, tx| {
-            let completed = state
-                .browser
-                .downloads()
-                .iter()
-                .any(|item| item.id == id && item.status == Status::Completed);
-            if !(completed && state.browser.open_download(id).is_ok()) {
+            if state.browser.open_download(id).is_err() {
                 toggle(state, tx);
             }
         })

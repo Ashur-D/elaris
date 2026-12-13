@@ -20,7 +20,7 @@ static SAVED_DOWNLOAD_HISTORY: Mutex<Option<String>> = Mutex::new(None);
 static DOWNLOAD_HISTORY_WRITE_PENDING: std::sync::atomic::AtomicBool =
     std::sync::atomic::AtomicBool::new(false);
 #[cfg(not(test))]
-static SHARED_DOWNLOADS: OnceLock<Arc<Mutex<Vec<elaris_core::downloads::Download>>>> =
+static SHARED_DOWNLOADS: OnceLock<Arc<Mutex<elaris_core::downloads::DownloadList>>> =
     OnceLock::new();
 
 #[cfg(not(test))]
@@ -69,37 +69,31 @@ pub(crate) fn publish_settings(settings: &Settings) {
 
 /// The process's download list, seeded once with the history kept from earlier runs.
 #[cfg(not(test))]
-pub(super) fn shared_downloads(
-    _storage: Option<&Storage>,
-) -> Arc<Mutex<Vec<elaris_core::downloads::Download>>> {
-    Arc::clone(SHARED_DOWNLOADS.get_or_init(|| Arc::new(Mutex::new(Vec::new()))))
+pub(super) fn shared_downloads() -> Arc<Mutex<elaris_core::downloads::DownloadList>> {
+    Arc::clone(SHARED_DOWNLOADS.get_or_init(Default::default))
 }
 
 /// Adds persisted entries without replacing downloads started while the storage worker was
 /// loading the history. Returns whether a pre-load change needs to be persisted now.
 #[cfg(not(test))]
 pub(super) fn apply_startup_download_history(
-    mut history: Vec<elaris_core::downloads::Download>,
+    history: Vec<elaris_core::downloads::Download>,
 ) -> bool {
-    let shared = SHARED_DOWNLOADS.get_or_init(|| Arc::new(Mutex::new(Vec::new())));
+    let shared = SHARED_DOWNLOADS.get_or_init(Default::default);
     let mut downloads = shared
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    history.append(&mut downloads);
-    *downloads = history;
+    downloads.prepend_history(history);
     DOWNLOAD_HISTORY_WRITE_PENDING.swap(false, Ordering::AcqRel)
 }
 
 /// Saves the download history when the finished, non-private downloads changed.
-pub(crate) fn persist_download_history(
-    storage: &Storage,
-    downloads: &[elaris_core::downloads::Download],
-) {
-    let encoded = elaris_core::download_history::encode(downloads);
+pub(crate) fn persist_download_history(storage: &Storage, browser: &crate::browser::Browser) {
     if !storage.startup_data_applied() {
         DOWNLOAD_HISTORY_WRITE_PENDING.store(true, Ordering::Release);
         return;
     }
+    let encoded = browser.encoded_download_history();
     let mut saved = SAVED_DOWNLOAD_HISTORY
         .lock()
         .expect("download history guard poisoned");

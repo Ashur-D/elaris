@@ -280,17 +280,19 @@ impl Browser {
                 Update::ContextImage(..) | Update::ContextMenu(..) | Update::Clipboard(..) => {}
                 Update::Failed(_) => unreachable!("terminal failures are shared by the engine"),
                 Update::Download(id, update) => {
-                    polled
-                        .started_downloads
-                        .extend(self.apply_download_update(id, update));
+                    polled.started_downloads.extend(self.download_list().apply(
+                        id,
+                        update,
+                        self.private,
+                    ));
                     polled.changed = true;
                 }
                 Update::DownloadStartFailed(id, error) => {
-                    self.fail_download_start(id, error);
+                    self.download_list().record_error(id, error, true);
                     polled.changed = true;
                 }
                 Update::DownloadActionFailed(id, error) => {
-                    self.set_download_error(id, error);
+                    self.download_list().record_error(id, error, false);
                     polled.changed = true;
                 }
                 Update::DownloadDirectoryFailed(error) => {
@@ -339,7 +341,7 @@ impl Browser {
             let frames = peek.page.surface.frames();
             polled.animating |= std::mem::replace(&mut peek.page.engine.frames, frames) != frames;
         }
-        if self.sync_download_snapshot() {
+        if self.take_download_change() {
             polled.changed = true;
             polled.downloads_changed = true;
         }

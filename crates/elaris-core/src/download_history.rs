@@ -36,13 +36,15 @@ enum RecordStatus {
 
 /// The records to keep from `downloads`, newest last, as the JSON the storage worker writes.
 pub fn encode(downloads: &[Download]) -> String {
-    let records: Vec<Record> = downloads
+    let mut records: Vec<Record> = downloads
         .iter()
+        .rev()
         .filter(|download| !download.private)
         .filter_map(record)
+        .take(LIMIT)
         .collect();
-    let start = records.len().saturating_sub(LIMIT);
-    serde_json::to_string(&records[start..]).unwrap_or_else(|_| "[]".to_owned())
+    records.reverse();
+    serde_json::to_string(&records).unwrap_or_else(|_| "[]".to_owned())
 }
 
 /// Reads the kept records as finished downloads with fresh ids. A missing file is no history.

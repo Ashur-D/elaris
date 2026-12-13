@@ -21,7 +21,7 @@ impl AppState {
             super::passport::apply_startup(data.passport);
             storage.mark_startup_data_applied();
             if persist_downloads {
-                super::shared::persist_download_history(&storage, &self.browser.all_downloads());
+                super::shared::persist_download_history(&storage, &self.browser);
             }
             true
         }

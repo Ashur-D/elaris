@@ -51,6 +51,25 @@ pub struct Request {
 }
 
 impl Request {
+    /// Direct downloads require an explicit web scheme, including after normalization.
+    pub fn normalize(&mut self) -> Result<(), Error> {
+        fn web(url: &str) -> bool {
+            ["http://", "https://"].iter().any(|scheme| {
+                url.get(..scheme.len())
+                    .is_some_and(|prefix| prefix.eq_ignore_ascii_case(scheme))
+            })
+        }
+        if !web(&self.url) {
+            return Err(Error::InvalidAddress);
+        }
+        let url = crate::address::url_for_address(&self.url).map_err(|_| Error::InvalidAddress)?;
+        if !web(&url) {
+            return Err(Error::InvalidAddress);
+        }
+        self.url = url;
+        Ok(())
+    }
+
     /// Creates a request with no caller supplied filename.
     pub fn new(url: impl Into<String>) -> Self {
         Self {
@@ -123,9 +142,13 @@ pub struct Download {
 }
 
 impl Status {
+    pub fn is_running(self) -> bool {
+        matches!(self, Self::Pending | Self::Downloading)
+    }
+
     /// Still transferring or able to continue: not yet part of the download history.
     pub fn is_active(self) -> bool {
-        matches!(self, Self::Pending | Self::Downloading | Self::Paused)
+        self.is_running() || self == Self::Paused
     }
 }
 
@@ -295,6 +318,127 @@ impl Update {
     }
 }
 
+/// One process-wide list. Windows retain only the last revision they observed.
+#[derive(Default)]
+pub struct DownloadList {
+    items: Vec<Download>,
+    revisions: [u64; 2],
+}
+
+impl DownloadList {
+    pub fn revision(&self, private: bool) -> u64 {
+        self.revisions[usize::from(private)]
+    }
+
+    fn changed(&mut self, private: bool) {
+        let revision = &mut self.revisions[usize::from(private)];
+        *revision = revision.wrapping_add(1);
+    }
+
+    pub fn all(&self) -> &[Download] {
+        &self.items
+    }
+
+    pub fn visible(&self, private: bool) -> impl DoubleEndedIterator<Item = &Download> + Clone {
+        self.items
+            .iter()
+            .filter(move |item| item.private == private)
+    }
+
+    pub fn push(&mut self, item: Download) {
+        self.changed(item.private);
+        self.items.push(item);
+    }
+
+    pub fn prepend_history(&mut self, mut history: Vec<Download>) {
+        history.retain(|item| !item.private);
+        if history.is_empty() {
+            return;
+        }
+        history.append(&mut self.items);
+        self.items = history;
+        self.changed(false);
+    }
+
+    pub fn retain(&mut self, keep: impl Fn(&Download) -> bool) {
+        let mut removed = [false; 2];
+        self.items.retain(|item| {
+            let kept = keep(item);
+            if !kept {
+                removed[usize::from(item.private)] = true;
+            }
+            kept
+        });
+        for private in [false, true] {
+            if removed[usize::from(private)] {
+                self.changed(private);
+            }
+        }
+    }
+
+    pub fn record_error(&mut self, id: DownloadId, error: String, start_failed: bool) {
+        let Some(item) = self.items.iter_mut().find(|item| item.id == id) else {
+            return;
+        };
+        if start_failed {
+            item.status = Status::Failed;
+        }
+        item.error = Some(error);
+        let private = item.private;
+        self.changed(private);
+    }
+
+    /// Return the name only when a newly started transfer belongs to the observing window.
+    pub fn apply(&mut self, id: DownloadId, update: Update, private: bool) -> Option<String> {
+        if let Some(item) = self.items.iter_mut().find(|item| item.id == id) {
+            let mut next = update.into_download(id);
+            next.started_at = item.started_at;
+            next.from_previous_session = item.from_previous_session && !next.status.is_running();
+            if *item != next {
+                let old_mode = item.private;
+                let new_mode = next.private;
+                *item = next;
+                self.changed(old_mode);
+                if old_mode != new_mode {
+                    self.changed(new_mode);
+                }
+            }
+            return None;
+        }
+        // Late callbacks must not resurrect a closed private session.
+        if update.private && !update.announced {
+            return None;
+        }
+        let mut item = update.into_download(id);
+        item.from_previous_session = item.status == Status::Paused;
+        let started =
+            (item.private == private && item.status.is_running()).then(|| item.filename.clone());
+        self.push(item);
+        started
+    }
+
+    /// Panel, shelf and keyboard navigation use the same active-first, newest-first order.
+    pub fn rows(&self, private: bool, limit: usize) -> (Vec<Download>, usize) {
+        let visible = self.visible(private).rev();
+        let mut rows = Vec::with_capacity(limit.min(self.items.len()));
+        let mut active = 0;
+        for item in visible.clone().filter(|item| item.status.is_active()) {
+            active += 1;
+            if rows.len() < limit {
+                rows.push(item.clone());
+            }
+        }
+        let remaining = limit - rows.len();
+        rows.extend(
+            visible
+                .filter(|item| !item.status.is_active())
+                .take(remaining)
+                .cloned(),
+        );
+        (rows, active)
+    }
+}
+
 /// An invalid request or an operation that cannot be applied to the current download state.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
@@ -328,6 +472,23 @@ impl std::error::Error for Error {}
 #[cfg(test)]
 mod progress_tests {
     use super::*;
+
+    #[test]
+    fn private_changes_do_not_invalidate_public_rows() {
+        let mut list = DownloadList::default();
+        list.push(download(None, 0));
+        let public = list.revision(false);
+        let mut private = download(None, 1);
+        private.private = true;
+        list.push(private);
+        assert_eq!(list.revision(false), public);
+        assert_eq!(list.rows(true, 0), (vec![], 1));
+        let revision = list.revision(true);
+        list.retain(|item| !item.private);
+        assert_ne!(list.revision(true), revision);
+        assert_eq!(list.revision(false), public);
+        assert_eq!(list.rows(false, 1).0.len(), 1);
+    }
 
     fn download(length: Option<u64>, bytes: u64) -> Download {
         let request = Request::new("https://example.com/file");

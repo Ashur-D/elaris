@@ -457,12 +457,7 @@ impl super::AppState {
 
     #[cfg(all(target_os = "linux", feature = "linux-updates"))]
     pub(crate) fn update_can_restart(&mut self, tx: &mut Tx) -> bool {
-        if self
-            .browser
-            .all_downloads()
-            .iter()
-            .any(|download| download.status.is_active())
-        {
+        if self.browser.any_unfinished_downloads() {
             self.toasts
                 .show(tx, "Finish active downloads before restarting to update");
             return false;

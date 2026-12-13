@@ -10,7 +10,7 @@ use std::time::Instant;
 use super::{folders, input_routing, peek, split};
 use crate::engine::Engine;
 use crate::tab::{Tab, TabId};
-use elaris_core::downloads::Download;
+use elaris_core::downloads::DownloadList;
 
 /// What one poll found.
 #[derive(Default)]
@@ -119,8 +119,8 @@ pub(crate) struct Browser {
     pub(super) engine_restarts: u64,
     pub(super) engine_failure_revision: u64,
     /// Downloads belong to the browser process, not to the tab that requested them.
-    pub(super) downloads: Arc<Mutex<Vec<Download>>>,
-    pub(super) last_download_snapshot: Vec<Download>,
+    pub(super) downloads: Arc<Mutex<DownloadList>>,
+    pub(super) download_revision: (bool, u64),
     pub(super) window: Window,
     /// Development timing: the last poll.
     pub(super) last_poll: Option<Instant>,
@@ -178,8 +178,8 @@ impl Default for Browser {
             engine_error: None,
             engine_restarts: 0,
             engine_failure_revision: 0,
-            downloads: Arc::new(Mutex::new(Vec::new())),
-            last_download_snapshot: Vec::new(),
+            downloads: Default::default(),
+            download_revision: (false, 0),
             window: Window {
                 scale: Cell::new(1.0),
                 dark: Cell::new(None),

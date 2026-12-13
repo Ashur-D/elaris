@@ -113,20 +113,17 @@ fn private_and_ordinary_windows_each_list_only_their_own_downloads() {
             "https://example.com/file.zip".into(),
         )
     };
-    browser
-        .downloads
-        .lock()
-        .unwrap()
-        .extend([download(false), download(true)]);
+    browser.download_list().push(download(false));
+    browser.download_list().push(download(true));
     assert!(browser.downloads().iter().all(|d| !d.private) && browser.downloads().len() == 1);
     assert_eq!(browser.active_download_count(), 1);
-    assert!(browser.sync_download_snapshot());
-    assert!(!browser.sync_download_snapshot());
+    assert!(browser.take_download_change());
+    assert!(!browser.take_download_change());
     browser.private = true;
     assert!(browser.downloads().iter().all(|d| d.private) && browser.downloads().len() == 1);
     assert_eq!(browser.active_download_count(), 1);
-    assert!(browser.sync_download_snapshot());
-    assert!(!browser.sync_download_snapshot());
+    assert!(browser.take_download_change());
+    assert!(!browser.take_download_change());
     browser.forget_private_downloads();
     assert!(browser.downloads().is_empty());
     browser.private = false;
@@ -146,8 +143,10 @@ fn only_current_downloads_in_the_same_mode_reveal_the_button() {
         elaris_core::download_history::encode(&browser.downloads()),
     )
     .unwrap();
-    *browser.downloads.lock().unwrap() =
-        elaris_core::download_history::load(history.path()).unwrap();
+    browser.downloads = Default::default();
+    browser
+        .download_list()
+        .prepend_history(elaris_core::download_history::load(history.path()).unwrap());
     assert_eq!(browser.downloads().len(), 1);
     assert!(!browser.has_session_downloads());
 
@@ -167,7 +166,9 @@ fn only_current_downloads_in_the_same_mode_reveal_the_button() {
         .start_download(DownloadRequest::new("https://example.com/current.zip"))
         .unwrap();
     assert!(browser.has_session_downloads());
-    browser.fail_download_start(current, "offline".into());
+    browser
+        .download_list()
+        .record_error(current, "offline".into(), true);
     assert!(browser.has_session_downloads());
     browser.remove_download(current).unwrap();
     assert_eq!(
@@ -185,6 +186,7 @@ fn record(browser: &Browser, status: DownloadStatus, can_resume: bool) -> downlo
         &request,
         request.url.clone(),
     );
+    download.private = browser.private;
     download.status = status;
     download.can_resume = can_resume;
     download.destination = Some(std::path::PathBuf::from("/tmp/big.iso"));
@@ -266,7 +268,6 @@ fn private_windows_do_not_issue_ordinary_download_requests() {
     let (mut browser, fake) = connected();
     browser.private = true;
     let id = record(&browser, DownloadStatus::Failed, false);
-    browser.downloads.lock().unwrap()[0].private = true;
 
     assert_eq!(
         browser.start_download(DownloadRequest::new("https://example.com/file.zip")),
@@ -309,7 +310,7 @@ fn screenshots_are_listed_among_the_downloads() {
 
 #[test]
 fn only_a_newly_started_download_is_announced() {
-    let mut browser = Browser::default();
+    let browser = Browser::default();
     let id = downloads::DownloadId::next().unwrap();
     let update = |status| downloads::Update {
         filename: "file.zip".into(),
@@ -326,11 +327,15 @@ fn only_a_newly_started_download_is_announced() {
         native_id: 1,
     };
     assert_eq!(
-        browser.apply_download_update(id, update(DownloadStatus::Downloading)),
+        browser
+            .download_list()
+            .apply(id, update(DownloadStatus::Downloading), browser.private),
         Some("file.zip".into())
     );
     assert_eq!(
-        browser.apply_download_update(id, update(DownloadStatus::Completed)),
+        browser
+            .download_list()
+            .apply(id, update(DownloadStatus::Completed), browser.private),
         None
     );
     browser.remove_download(id).unwrap();
@@ -339,11 +344,17 @@ fn only_a_newly_started_download_is_announced() {
     // A paused download a previous run restored only reveals the button after resuming.
     let restored = downloads::DownloadId::next().unwrap();
     assert_eq!(
-        browser.apply_download_update(restored, update(DownloadStatus::Paused)),
+        browser
+            .download_list()
+            .apply(restored, update(DownloadStatus::Paused), browser.private),
         None
     );
     assert!(!browser.has_session_downloads());
-    browser.apply_download_update(restored, update(DownloadStatus::Downloading));
+    browser.download_list().apply(
+        restored,
+        update(DownloadStatus::Downloading),
+        browser.private,
+    );
     assert!(browser.has_session_downloads());
 }
 

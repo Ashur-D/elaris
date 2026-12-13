@@ -299,9 +299,7 @@ impl AppState {
             .browser
             .set_zoom_preferences(state.settings.page_zoom, &state.settings.site_zoom);
         #[cfg(not(test))]
-        state
-            .browser
-            .share_downloads(shared_downloads(state.storage.as_deref()));
+        state.browser.share_downloads(shared_downloads());
         #[cfg(not(test))]
         {
             state.bookmarks = super::bookmarks::BookmarksState::with_list(
