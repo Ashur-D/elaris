@@ -46,6 +46,7 @@ mod page_paste;
 mod page_undo;
 mod passport;
 mod pinned_tabs;
+mod pointer_lock;
 mod session;
 mod settings;
 mod settings_shots;

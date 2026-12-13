@@ -105,6 +105,7 @@ pub(super) unsafe extern "C" fn dispatch(context: *mut c_void, raw: *const RawEv
             }),
             9 => Event::Clipboard(text),
             10 => Event::ImeCaret((raw.value != 0).then_some(raw.caret)),
+            44 => Event::PointerLock(raw.value != 0),
             11 => Event::NavigationCommitted(text),
             15 => Event::Peek {
                 url: text,

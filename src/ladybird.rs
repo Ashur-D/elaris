@@ -280,6 +280,8 @@ pub enum Event {
     ContextMenu(PageMenu),
     Clipboard(String),
     ImeCaret(Option<[i32; 4]>),
+    /// The page asked for the pointer, or its lock ended.
+    PointerLock(bool),
     Title(String),
     Loading(bool),
     ReadyToPaint,
@@ -430,6 +432,8 @@ pub struct MouseEvent {
     /// `Wheel` only: where a touchpad scroll is in its gesture.
     pub phase: WheelPhase,
     pub clicks: i32,
+    /// Set while the pointer is locked: how far it moved since the last event, in device pixels.
+    pub locked_movement: Option<(f64, f64)>,
 }
 
 /// A trackpad pinch at a device-pixel position in the view, zooming its visual viewport.

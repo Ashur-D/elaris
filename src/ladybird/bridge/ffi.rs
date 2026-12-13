@@ -86,6 +86,9 @@ pub(super) struct RawMouseEvent {
     pub(super) wheel_precise: i32,
     pub(super) wheel_phase: i32,
     pub(super) click_count: i32,
+    pub(super) locked: i32,
+    pub(super) locked_movement_x: f64,
+    pub(super) locked_movement_y: f64,
 }
 
 #[repr(C)]
@@ -211,6 +214,8 @@ unsafe extern "C" {
         view: *mut RawView,
         event: *const RawPinchEvent,
     ) -> i32;
+    pub(super) fn elaris_ladybird_answer_pointer_lock(view: *mut RawView, granted: i32) -> i32;
+    pub(super) fn elaris_ladybird_release_pointer_lock(view: *mut RawView) -> i32;
     pub(super) fn elaris_ladybird_file_drag_event(
         view: *mut RawView,
         stage: i32,

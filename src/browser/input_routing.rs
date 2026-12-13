@@ -3,7 +3,9 @@
 use std::path::PathBuf;
 
 use elaris::ladybird::{FileDragStage, Key, MouseKind};
-use elaris_ui::{GesturePhase, KeyEvent, MagnifyEvent, Mods, PointerButton, WheelEvent};
+use elaris_ui::{
+    GesturePhase, KeyEvent, MagnifyEvent, Mods, PointerButton, PointerMode, Tx, WheelEvent,
+};
 
 use super::swipe::{Direction, Step, SwipeView, Swipes};
 use super::{Browser, TabId, ViewCommand};
@@ -11,6 +13,19 @@ use crate::input;
 
 /// Wheel points per unit of Rune's Ctrl + wheel magnification (`MagnifyEvent::wheel`).
 const PINCH_WHEEL: f32 = 200.0;
+
+/// How long a page's pointer lock request waits for the host to hold the pointer before it is refused.
+const POINTER_LOCK_WAIT: f64 = 2.0;
+
+/// A page's pointer lock, from its request until the lock ends.
+#[derive(Clone, Copy)]
+pub(super) struct PageLock {
+    tab: TabId,
+    /// Whether the host holds the pointer and the page has been granted the lock.
+    granted: bool,
+    /// The clock time the request was first seen, for refusing one the host never applies.
+    requested: Option<f64>,
+}
 
 #[derive(Default)]
 pub(super) struct Held {
@@ -21,6 +36,10 @@ pub(super) struct Held {
     pinch: Option<TabId>,
     /// Whether Cmd was held when the last press began, which sends a popup to a mini window.
     pub(super) cmd_press: bool,
+    /// The page's pointer lock, if it has asked for one.
+    pub(super) pointer_lock: Option<PageLock>,
+    /// The last point the pointer was over a page, where a locked pointer's clicks land.
+    pub(super) pointer_point: [f32; 2],
 }
 
 impl Browser {
@@ -47,6 +66,7 @@ impl Browser {
         mods: Mods,
         clicks: u32,
     ) -> bool {
+        self.input.pointer_point = point;
         let bit = input::button_bit(button);
         if bit == 0 {
             return false;
@@ -113,6 +133,7 @@ impl Browser {
     }
 
     pub(crate) fn hover_page(&mut self, id: TabId, kind: MouseKind, point: [f32; 2], mods: Mods) {
+        self.input.pointer_point = point;
         if kind == MouseKind::Leave {
             if let Some(peek) = self.peek.as_mut().filter(|peek| peek.page.id() == id) {
                 peek.page.clear_page_hover();
@@ -139,6 +160,96 @@ impl Browser {
     /// Sends the scroll to the page unless it is a history swipe. Returns whether the swipe just
     /// armed, for the view's haptic.
     /// Sends one stage of a file drag from another app to the page. `point` is in points.
+    /// The page asked for the pointer (`locked`), or its lock ended. The host holds the pointer in
+    /// `sync_pointer_lock`, which grants the lock once it does.
+    pub(crate) fn page_pointer_lock(&mut self, id: TabId, locked: bool) {
+        if !locked {
+            if self.input.pointer_lock.is_some_and(|lock| lock.tab == id) {
+                self.input.pointer_lock = None;
+            }
+            return;
+        }
+        if self.input_page() != Some(id) {
+            // Only the page on screen can hold the pointer.
+            self.send(id, ViewCommand::AnswerPointerLock(false));
+            return;
+        }
+        if let Some(old) = self.input.pointer_lock.replace(PageLock {
+            tab: id,
+            granted: false,
+            requested: None,
+        }) && old.tab != id
+        {
+            self.send(old.tab, ViewCommand::ReleasePointerLock);
+        }
+    }
+
+    /// Ends the page's pointer lock, as Escape does. Returns whether there was one.
+    pub(crate) fn release_pointer_lock(&mut self) -> bool {
+        let Some(lock) = self.input.pointer_lock.take() else {
+            return false;
+        };
+        self.send(lock.tab, ViewCommand::ReleasePointerLock);
+        true
+    }
+
+    /// Holds the pointer for a page's lock each frame: asks Rune for the pointer, grants the lock once Rune
+    /// holds it, forwards the locked pointer's movement and clicks, and ends the lock when the page leaves,
+    /// the window loses the pointer, Rune gives the pointer back, or the host never applies it.
+    pub(crate) fn sync_pointer_lock(&mut self, clock: f64, tx: &mut Tx) {
+        let [dx, dy] = tx.take_raw_pointer_motion();
+        let clicks = tx.take_raw_pointer_buttons();
+        if let Some(lock) = self.input.pointer_lock.as_mut() {
+            lock.requested.get_or_insert(clock);
+        }
+        if let Some(lock) = self.input.pointer_lock {
+            let refused =
+                !lock.granted && clock - lock.requested.unwrap_or(clock) > POINTER_LOCK_WAIT;
+            let given_back = lock.granted && !tx.pointer_mode().is_taken();
+            if self.input_page() != Some(lock.tab) || !tx.window_visible() || refused || given_back
+            {
+                self.release_pointer_lock();
+            } else {
+                tx.set_pointer_mode(PointerMode::locked());
+                if !lock.granted && tx.pointer_mode().is_taken() {
+                    self.input.pointer_lock = Some(PageLock {
+                        granted: true,
+                        ..lock
+                    });
+                    self.send(lock.tab, ViewCommand::AnswerPointerLock(true));
+                }
+            }
+        }
+        let Some(lock) = self.input.pointer_lock else {
+            // Nothing wants the pointer, so Rune lets go of it.
+            tx.set_pointer_mode(PointerMode::FREE);
+            return;
+        };
+        if !lock.granted {
+            return;
+        }
+        let buttons = self.input.drag.map_or(0, |(_, held)| held);
+        if dx != 0.0 || dy != 0.0 {
+            let event = input::locked_motion(
+                self.input.pointer_point,
+                [dx, dy],
+                self.window.scale.get(),
+                buttons,
+            );
+            self.send(lock.tab, ViewCommand::Mouse(event));
+        }
+        let mods = tx.mods();
+        for click in clicks {
+            let kind = if click.pressed {
+                MouseKind::Down
+            } else {
+                MouseKind::Up
+            };
+            let point = self.input.pointer_point;
+            self.drag_page(lock.tab, kind, point, click.button, mods, 1);
+        }
+    }
+
     pub(crate) fn file_drag_page(
         &mut self,
         id: TabId,

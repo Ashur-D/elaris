@@ -62,6 +62,28 @@ pub(crate) fn pointer(
         precise: false,
         phase: WheelPhase::None,
         clicks: clicks.try_into().unwrap_or(i32::MAX),
+        locked_movement: None,
+    }
+}
+
+/// A move of a locked pointer by `delta` points, which the page reads as its movement.
+pub(crate) fn locked_motion(
+    point: [f32; 2],
+    delta: [f32; 2],
+    scale: f32,
+    buttons: i32,
+) -> MouseEvent {
+    MouseEvent {
+        locked_movement: Some((f64::from(delta[0] * scale), f64::from(delta[1] * scale))),
+        ..pointer(
+            MouseKind::Move,
+            point,
+            scale,
+            0,
+            buttons,
+            Mods::default(),
+            0,
+        )
     }
 }
 

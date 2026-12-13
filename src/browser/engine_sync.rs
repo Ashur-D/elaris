@@ -280,6 +280,7 @@ impl Browser {
                     polled.changed = true;
                 }
                 Update::FindSelection(..) => {}
+                Update::PointerLock(id, locked) => self.page_pointer_lock(id, locked),
                 Update::ContextMenu(id, menu) if self.selection.active() == Some(id) => {
                     polled.menu = Some((id, menu));
                     polled.changed = true;

@@ -2263,6 +2263,15 @@ static int32_t create_view(ElarisLadybird* bridge, uint64_t view_id, WebView::Is
         }
         handle->bridge->callback(handle->bridge->context, &event);
     };
+    handle->view->on_pointer_lock_change = [handle](bool locked, String const&) {
+        if (!handle->bridge->callback)
+            return;
+        ElarisLadybirdEvent event{};
+        event.kind = ELARIS_LADYBIRD_POINTER_LOCK;
+        event.view_id = handle->id;
+        event.value = locked;
+        handle->bridge->callback(handle->bridge->context, &event);
+    };
     handle->view->on_input_method_state_change = [handle] {
         if (!handle->bridge->callback)
             return;
@@ -3191,6 +3200,27 @@ extern "C" int32_t elaris_ladybird_paste(ElarisLadybirdView* handle, ElarisLadyb
     return succeed();
 }
 
+extern "C" int32_t elaris_ladybird_answer_pointer_lock(ElarisLadybirdView* handle, int32_t granted) {
+    if (!handle)
+        return fail("view is required");
+    if (!on_owner_thread(handle->bridge))
+        return fail("pointer lock must be answered on the initialization thread");
+    if (granted)
+        handle->view->did_capture_pointer();
+    else
+        handle->view->exit_pointer_lock();
+    return succeed();
+}
+
+extern "C" int32_t elaris_ladybird_release_pointer_lock(ElarisLadybirdView* handle) {
+    if (!handle)
+        return fail("view is required");
+    if (!on_owner_thread(handle->bridge))
+        return fail("pointer lock must be released on the initialization thread");
+    handle->view->exit_pointer_lock();
+    return succeed();
+}
+
 extern "C" int32_t elaris_ladybird_edit(ElarisLadybirdView* handle, ElarisEdit command, uint8_t const* bytes,
                                         size_t length) {
     if (!handle || !on_owner_thread(handle->bridge) || (!bytes && length))
@@ -3673,7 +3703,7 @@ extern "C" int32_t elaris_ladybird_mouse_event(ElarisLadybirdView* handle, Elari
 
     auto precision = event->wheel_precise ? Web::WheelDeltaPrecision::Precise : Web::WheelDeltaPrecision::Discrete;
     Web::DevicePixelPoint position{event->x, event->y};
-    handle->view->enqueue_input_event(Web::MouseEvent{
+    auto mouse = Web::MouseEvent{
         type,
         position,
         position,
@@ -3688,7 +3718,11 @@ extern "C" int32_t elaris_ladybird_mouse_event(ElarisLadybirdView* handle, Elari
         phase,
         event->click_count,
         nullptr,
-    });
+    };
+    if (event->locked)
+        mouse.locked_pointer_movement = Gfx::FloatPoint{ static_cast<float>(event->locked_movement_x),
+                                                         static_cast<float>(event->locked_movement_y) };
+    handle->view->enqueue_input_event(AK::move(mouse));
     return succeed();
 }
 

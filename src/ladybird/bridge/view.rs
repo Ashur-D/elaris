@@ -556,6 +556,9 @@ impl WebView {
             wheel_precise: event.precise.into(),
             wheel_phase: event.phase as i32,
             click_count: event.clicks,
+            locked: event.locked_movement.is_some().into(),
+            locked_movement_x: event.locked_movement.map_or(0.0, |movement| movement.0),
+            locked_movement_y: event.locked_movement.map_or(0.0, |movement| movement.1),
         };
         // SAFETY: The view is live on its owner's thread and `raw` outlives the call.
         status_result(unsafe { elaris_ladybird_mouse_event(self.raw.as_ptr(), &raw) })
@@ -571,6 +574,20 @@ impl WebView {
         };
         // SAFETY: The view is live on its owner's thread and `raw` outlives the call.
         status_result(unsafe { elaris_ladybird_pinch_event(self.raw.as_ptr(), &raw) })
+    }
+
+    /// Answers the page's pointer lock request: granted once the host holds the pointer, or refused.
+    pub fn answer_pointer_lock(&mut self, granted: bool) -> Result<(), String> {
+        // SAFETY: The view is live on its owner thread.
+        status_result(unsafe {
+            elaris_ladybird_answer_pointer_lock(self.raw.as_ptr(), i32::from(granted))
+        })
+    }
+
+    /// Releases the pointer lock the page holds.
+    pub fn release_pointer_lock(&mut self) -> Result<(), String> {
+        // SAFETY: The view is live on its owner thread.
+        status_result(unsafe { elaris_ladybird_release_pointer_lock(self.raw.as_ptr()) })
     }
 
     /// Sends one stage of a file drag from another app at a device-pixel point. `paths` are the

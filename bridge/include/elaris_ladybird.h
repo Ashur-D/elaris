@@ -83,6 +83,9 @@ typedef enum {
      * request_id. A step with the same id is an update, and value 0 takes the step away. The JSON is described in
      * src/passkey/passkey_prompter.h. */
     ELARIS_LADYBIRD_PASSKEY = 43,
+    /* The page asked to lock the pointer (value 1), or its lock ended (value 0). Answer a request with
+     * elaris_ladybird_answer_pointer_lock. */
+    ELARIS_LADYBIRD_POINTER_LOCK = 44,
 } ElarisLadybirdEventKind;
 
 /* Permission event text is the origin and selection is the permission key.
@@ -264,6 +267,10 @@ typedef struct {
     int32_t wheel_precise; /* Nonzero for touchpad-like pixel deltas rather than wheel notches. */
     ElarisLadybirdWheelPhase wheel_phase;
     int32_t click_count;
+    /* Nonzero while the pointer is locked: how far it moved, in device pixels. Events of a locked pointer carry it. */
+    int32_t locked;
+    double locked_movement_x;
+    double locked_movement_y;
 } ElarisLadybirdMouseEvent;
 
 /* A trackpad pinch, which zooms the page's visual viewport about the pointer as Ladybird's own UI does. */
@@ -453,6 +460,11 @@ typedef enum {
  * or a MOVE that arrives without one starts the drag first. */
 int32_t elaris_ladybird_file_drag_event(ElarisLadybirdView* view, ElarisLadybirdFileDragType type, int32_t x, int32_t y,
                                         int32_t modifiers, const uint8_t* paths, size_t length);
+
+/* Answers the page's pointer lock request: granted once the host holds the pointer, or refused. */
+int32_t elaris_ladybird_answer_pointer_lock(ElarisLadybirdView* view, int32_t granted);
+/* Releases the pointer lock the page holds, as Escape does. The page hears of it as POINTER_LOCK with value 0. */
+int32_t elaris_ladybird_release_pointer_lock(ElarisLadybirdView* view);
 typedef enum {
     ELARIS_EDIT_COPY,
     ELARIS_EDIT_CUT,

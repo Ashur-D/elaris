@@ -278,6 +278,7 @@ fn click(view: &mut WebView) -> TestResult<()> {
             precise: false,
             phase: WheelPhase::None,
             clicks: 1,
+            locked_movement: None,
         })?;
     }
     Ok(())

@@ -945,6 +945,10 @@ impl Runtime {
                     updates.push(Update::Clipboard(tab, text));
                     continue;
                 }
+                Event::PointerLock(locked) => {
+                    updates.push(Update::PointerLock(tab, locked));
+                    continue;
+                }
                 Event::ImeCaret(rect) => TabUpdate::ImeCaret(rect),
                 Event::Navigation(_) | Event::NavigationCommitted(_) => {
                     self.thumbnails.remove(tab);
@@ -1216,6 +1220,8 @@ fn apply_to_view(view: &mut View, command: ViewCommand, timing: &mut Timing) -> 
             timing.input();
             web.pinch_event(event)
         }
+        ViewCommand::AnswerPointerLock(granted) => web.answer_pointer_lock(granted),
+        ViewCommand::ReleasePointerLock => web.release_pointer_lock(),
         ViewCommand::FileDrag {
             stage,
             point,

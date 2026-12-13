@@ -79,6 +79,9 @@ pub(in crate::ui) fn page_key(state: &mut AppState, key: &KeyEvent, tx: &mut Tx)
     if key.key == Key::Escape && state.browser.exit_web_fullscreen() {
         return true;
     }
+    if key.key == Key::Escape && state.browser.release_pointer_lock() {
+        return true;
+    }
     if key.key == Key::Escape && crate::ui::peek::dismiss(state, tx) {
         return true;
     }

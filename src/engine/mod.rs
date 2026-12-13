@@ -359,6 +359,10 @@ pub(crate) enum ViewCommand {
         modifiers: i32,
         paths: Vec<std::path::PathBuf>,
     },
+    /// Grants the page's pointer lock once the host holds the pointer, or refuses it.
+    AnswerPointerLock(bool),
+    /// Releases the pointer lock the page holds.
+    ReleasePointerLock,
     LoadPrepared {
         source: TabId,
         request: u64,
@@ -496,6 +500,8 @@ pub(crate) enum Update {
     Peek(TabId, String, u64),
     ContextMenu(TabId, elaris::ladybird::PageMenu),
     Clipboard(TabId, String),
+    /// The page asked for the pointer (`true`), or its lock ended (`false`).
+    PointerLock(TabId, bool),
     CloseDecision(TabId, bool),
     FormPicker(TabId, Option<(u64, elaris::ladybird::FormPicker)>),
     Download(DownloadId, DownloadUpdate),
@@ -894,6 +900,7 @@ pub(crate) fn update_tab(update: &Update) -> Option<TabId> {
         | Update::Peek(id, _, _)
         | Update::ContextMenu(id, _)
         | Update::Clipboard(id, _)
+        | Update::PointerLock(id, _)
         | Update::CloseDecision(id, _)
         | Update::FormPicker(id, _)
         | Update::Processes(id, _)
