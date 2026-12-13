@@ -273,6 +273,7 @@ impl AppState {
 
     /// Gives the tab drag the current folder outlines, which drops land in.
     pub(crate) fn sync_folder_outline(&mut self) {
+        self.tab_drag.set_collapsed_folders(self.browser.folders());
         for section in [TabSection::Pinned, TabSection::Regular] {
             let lines = self.folder_outline(section);
             self.tab_drag.set_outline(section, lines);

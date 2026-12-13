@@ -1035,3 +1035,25 @@ fn the_folder_a_drag_would_drop_into_is_known_until_it_drops() {
     state.end(&tabs, false);
     assert_eq!(state.drop_folder(), None);
 }
+
+#[test]
+fn only_the_inside_zone_highlights_the_header() {
+    let (tabs, folder, mut state) = folder_list(false);
+    state.press(
+        tabs[4].id(),
+        &tabs,
+        [20.0, 307.0],
+        [10.0, 17.0],
+        [200.0, 34.0],
+    );
+    for (y, expected) in [
+        (144.0, None),
+        (145.0, Some(folder)),
+        (170.0, Some(folder)),
+        (212.0, None),
+    ] {
+        state.move_to(&tabs, [20.0, y]);
+        assert_eq!(state.drop_header(), expected, "at {y}");
+    }
+    assert_eq!(state.drop_folder(), Some(folder));
+}

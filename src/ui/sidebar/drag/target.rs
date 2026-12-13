@@ -298,9 +298,17 @@ impl TabDragState {
             if let LineKind::Header(folder) = lines[*at].kind
                 && !placement.top_level
                 && fits(Some(folder))
-                && pointer[1] >= rect[1] + rect[3] / 4.0
-                && pointer[1] <= rect[1] + rect[3] * 3.0 / 4.0
+                && contains(*rect, pointer)
+                && pointer[1] >= rect[1] + rect[3] * 0.2
             {
+                // The lower edge of a closed or empty folder drops past its entire subtree,
+                // even if a tab is peeking out.
+                if pointer[1] > rect[1] + rect[3] * 0.8
+                    && (self.collapsed.contains(&folder) || !outline::shows_inside(&lines, folder))
+                {
+                    let parent = lines[*at].parent;
+                    return landing(parent, outline::slot_after(&lines, parent, *at));
+                }
                 // An open folder takes it at the top, where the slot shows right under the
                 // header; one that shows nothing inside takes it at the end.
                 let slot = if outline::shows_inside(&lines, folder) {

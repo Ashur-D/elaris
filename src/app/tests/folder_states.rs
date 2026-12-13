@@ -570,3 +570,44 @@ fn a_tab_dropped_into_a_closed_folder_settles_where_it_shows() {
         );
     }
 }
+
+#[test]
+fn holding_a_drag_on_a_closed_header_opens_it_only_after_an_uninterrupted_delay() {
+    let (mut state, scene) = scene(TabSection::Regular, false, Active::Inside);
+    let below = state.browser.open_tab("below.example").unwrap();
+    state.browser.set_folder_collapsed(scene.folder, true);
+    let mut runtime = runtime(state);
+    runtime.poll = Some(crate::app::poll);
+    let closed = |state: &AppState| state.browser.folder(scene.folder).unwrap().collapsed;
+    let (x, y) = runtime.find(&tab_key(below)).unwrap();
+    let (_, header) = runtime.find(&header_key(scene.folder)).unwrap();
+    runtime.pointer_move(x, y);
+    runtime.pointer_down(x, y);
+    runtime.frame(0.016);
+    runtime.pointer_move(x, header);
+    runtime.frame(0.016);
+    assert_eq!(runtime.state.tab_drag.drop_header(), Some(scene.folder));
+    runtime.frame(0.30);
+    runtime.pointer_move(x + 400.0, header);
+    runtime.frame(0.016);
+    assert_eq!(runtime.state.tab_drag.drop_header(), None);
+    runtime.frame(0.20);
+    assert!(closed(&runtime.state));
+
+    let (_, header) = runtime.find(&header_key(scene.folder)).unwrap();
+    runtime.pointer_move(x, header);
+    runtime.frame(0.016);
+    runtime.frame(0.39);
+    assert!(closed(&runtime.state));
+    runtime.frame(0.02);
+    assert!(!closed(&runtime.state));
+    settle(&mut runtime);
+    assert!(shows(&runtime, &tab_key(scene.direct)));
+    runtime.pointer_up(x, header);
+    runtime.frame(0.016);
+    assert_eq!(runtime.state.tab_drag.drop_header(), None);
+    assert_eq!(
+        runtime.state.browser.folder(scene.folder).unwrap().children[0],
+        crate::browser::folders::Node::Tab(below)
+    );
+}

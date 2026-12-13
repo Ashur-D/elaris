@@ -6,7 +6,7 @@ use crate::platform::haptics::{self, Haptic};
 use crate::browser::folders::{Line, LineKind};
 use crate::tab::{FolderId, Tab, TabId, TabSection};
 
-use super::geometry::past_drag_threshold;
+use super::geometry::{contains, past_drag_threshold};
 use super::outline;
 use super::state::{Dragging, Gesture, Pressed, Settling, TabDragState};
 use super::target::Placement;
@@ -141,6 +141,8 @@ impl TabDragState {
                     pressed,
                     target: None,
                     valid: false,
+                    header: None,
+                    open_at: None,
                     shown: None,
                 };
                 let changed = self.update_target(&mut dragging, tabs);
@@ -316,6 +318,8 @@ impl TabDragState {
         let Some(section) = self.section_at(pointer).filter(|section| {
             dragging.pressed.folder.is_none() || *section != TabSection::Favourite
         }) else {
+            dragging.header = None;
+            dragging.open_at = None;
             dragging.target = None;
             dragging.valid = false;
             dragging.shown = None;
@@ -339,6 +343,18 @@ impl TabDragState {
             folder,
             slot,
         };
+        let header = folder.filter(|id| {
+            !self.horizontal
+                && self
+                    .folder_rects
+                    .get(id)
+                    .is_some_and(|rect| contains(*rect, pointer))
+        });
+        let header_changed = dragging.header != header;
+        if header_changed {
+            dragging.header = header;
+            dragging.open_at = None;
+        }
         dragging.target = Some(target);
         dragging.valid = true;
         let pressed = &dragging.pressed;
@@ -361,7 +377,7 @@ impl TabDragState {
                 haptics::play(Haptic::Tick);
             }
         }
-        previous != (dragging.target, dragging.valid)
+        header_changed || previous != (dragging.target, dragging.valid)
     }
 
     fn matches_order(

@@ -53,6 +53,11 @@ pub(super) fn folder_header(
     let mut header = row_button_titled(&folder_key(id), leading, &folder.name, title, theme)
         .description_static("Folder")
         .position_in_set(index + 1, count);
+    if state.tab_drag.drop_header() == Some(id) {
+        header = header
+            .fill(theme.tab_drop_indicator.alpha(0.28))
+            .border(1.0, theme.tab_drop_indicator.alpha(0.6));
+    }
     if !leaf {
         header = header.expanded(!folder.collapsed);
     }
