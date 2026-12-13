@@ -91,3 +91,129 @@ fn the_downloads_filter_follows_the_route_both_ways() {
     runtime.state.sync_downloads_filter();
     assert_eq!(runtime.state.downloads_page.input.text, "annual report");
 }
+
+/// Opens each internal page and times its first frame, a steady frame and a scrolling-free
+/// re-render, with large downloads and bookmarks collections. Run with:
+///
+/// ```sh
+/// cargo test --locked --release internal_page_timing -- --ignored --nocapture
+/// ```
+#[test]
+#[ignore = "manual internal page timing; see docs/benchmarks/internal-pages.md"]
+fn internal_page_timing() {
+    use std::time::Instant;
+    const LARGE: usize = 5_000;
+    let median = |mut samples: Vec<std::time::Duration>| {
+        samples.sort();
+        samples[samples.len() / 2]
+    };
+    eprintln!(
+        "{:<22}{:>12}{:>12}{:>12}",
+        "page", "first", "steady", "after +1"
+    );
+    for (page, large) in [
+        ("elaris://newtab", false),
+        ("elaris://settings", false),
+        ("elaris://history", false),
+        ("elaris://about", false),
+        ("elaris://processes", false),
+        ("elaris://downloads", false),
+        ("elaris://downloads", true),
+        ("elaris://bookmarks", false),
+        ("elaris://bookmarks", true),
+    ] {
+        let mut state = AppState::new(Some(page));
+        if large {
+            let tab = state.browser.active_tab().unwrap().id();
+            if page.ends_with("downloads") {
+                for index in 0..LARGE {
+                    state
+                        .browser
+                        .add_saved_file(tab, Ok(format!("/tmp/file-{index}.bin").into()));
+                }
+            } else {
+                state
+                    .change_bookmarks(|bookmarks| {
+                        for index in 0..LARGE {
+                            bookmarks.add_link(
+                                elaris_core::bookmarks::BookmarkId::BAR,
+                                &format!("Link {index}"),
+                                &format!("https://example.com/{index}"),
+                                index as u64,
+                            )?;
+                        }
+                        Ok(())
+                    })
+                    .unwrap();
+            }
+        }
+        let mut runtime = elaris_ui::Runtime::new(
+            state,
+            crate::ui::view,
+            (1280.0, 860.0),
+            elaris_ui::Env::default(),
+        );
+        let start = Instant::now();
+        runtime.frame(0.0);
+        let first = start.elapsed();
+        let mut clock = 0.0;
+        for _ in 0..30 {
+            clock += 0.016;
+            runtime.frame(clock);
+        }
+        let steady = median(
+            (0..40)
+                .map(|_| {
+                    clock += 0.016;
+                    let start = Instant::now();
+                    runtime.frame(clock);
+                    start.elapsed()
+                })
+                .collect(),
+        );
+        // A change that rebuilds the view: a new background tab.
+        let changed = median(
+            (0..10)
+                .map(|_| {
+                    runtime.update(|state, _| {
+                        state.browser.open_tab("elaris://about").unwrap();
+                    });
+                    clock += 0.016;
+                    let start = Instant::now();
+                    runtime.frame(clock);
+                    start.elapsed()
+                })
+                .collect(),
+        );
+        let name = format!(
+            "{}{}",
+            page.trim_start_matches("elaris://"),
+            if large { " (5k)" } else { "" }
+        );
+        eprintln!("{name:<22}{first:>12.2?}{steady:>12.2?}{changed:>12.2?}");
+    }
+}
+
+#[test]
+fn a_large_bookmark_folder_lists_one_page_until_asked_for_more() {
+    let mut state = AppState::new(Some("elaris://bookmarks"));
+    state
+        .change_bookmarks(|bookmarks| {
+            for index in 0..450u64 {
+                bookmarks.add_link(
+                    elaris_core::bookmarks::BookmarkId::BAR,
+                    &format!("Link {index}"),
+                    &format!("https://example.com/{index}"),
+                    index,
+                )?;
+            }
+            Ok(())
+        })
+        .unwrap();
+    let bar = elaris_core::bookmarks::BookmarkId::BAR;
+    let page = &mut state.bookmarks.page;
+    assert_eq!(page.limit(bar, ""), crate::app::BOOKMARK_PAGE_SIZE);
+    page.show_more(bar, "");
+    assert_eq!(page.limit(bar, ""), 2 * crate::app::BOOKMARK_PAGE_SIZE);
+    assert_eq!(page.limit(bar, "link"), crate::app::BOOKMARK_PAGE_SIZE);
+}
