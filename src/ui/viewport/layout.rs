@@ -3,7 +3,7 @@
 //! Lays out the viewport's panes: one page, two side by side, or a grid, with the add-pane button.
 
 use super::arrange;
-use super::divider::{divider, grid_divider, live_divider};
+use super::divider::{live_divider, preview_divider};
 use super::overlay::{header_above_page, indicator, labeled_indicator};
 use super::page::{page, page_surface};
 use super::panes::DropPreview;
@@ -167,11 +167,11 @@ pub(crate) fn view(
         let layout = match preview_side {
             Some(0) => layout
                 .child(preview_pane())
-                .child(divider(state, false, theme))
+                .child(preview_divider(state, theme))
                 .child(page),
             Some(1) => layout
                 .child(page)
-                .child(divider(state, false, theme))
+                .child(preview_divider(state, theme))
                 .child(preview_pane()),
             _ => layout.child(page),
         };
@@ -229,7 +229,7 @@ pub(crate) fn view(
             let child = pane_child(state, overlays, side);
             let weight = share(&mut rects.iter().map(|rect| rect[2]), rects[side][2], 2);
             if side == 1 {
-                layout = layout.child(live_divider(state, theme));
+                layout = layout.child(live_divider(state, "split-divider".to_owned(), 0, theme));
             }
             layout = layout.child(wrap(id, side, weight, child));
         }
@@ -274,10 +274,9 @@ pub(crate) fn view(
                 row_rects[column][2],
                 count,
             );
-            if column == 1 {
-                grid_row = grid_row.child(grid_divider(state, row_index, count, theme));
-            } else if column > 1 {
-                grid_row = grid_row.child(el().w(split::DIVIDER).inert());
+            if column > 0 {
+                let key = format!("split-grid-divider-{}", side - 1);
+                grid_row = grid_row.child(live_divider(state, key, side - 1, theme));
             }
             grid_row = grid_row.child(wrap(id, side, weight, child));
         }

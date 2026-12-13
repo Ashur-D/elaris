@@ -37,7 +37,7 @@ enum Phase {
     Prepared,
     InTransit(Box<InTransit>),
     Cancelled(Box<InTransit>),
-    Committed(Session),
+    Committed(Box<Session>),
 }
 
 struct InTransit {
@@ -318,7 +318,7 @@ impl AppState {
                                 crate::ui::viewport::focus_key(&self.browser),
                                 false,
                             );
-                            Phase::Committed(moved.source_session)
+                            Phase::Committed(Box::new(moved.source_session))
                         }
                         Err(error) => {
                             super::cross_window_drag::finish(self, &transfer.tabs, false, tx);
@@ -328,7 +328,7 @@ impl AppState {
                     }
                 }
                 Phase::Committed(session) if id == transfer.source => {
-                    self.last_saved_session = Some(session);
+                    self.last_saved_session = Some(*session);
                     self.saved_session_revision = self.browser.session_revision();
                     self.tab_drag.cancel();
                     if self.browser.tabs().is_empty()
@@ -744,7 +744,7 @@ mod tests {
         browser.place_split(b, 1);
         assert!(browser.add_split_pane(false));
         browser.place_split(c, 2);
-        browser.split.as_mut().unwrap().ratio = 0.3;
+        browser.split.as_mut().unwrap().dividers[0] = 0.3;
         browser.activate_tab(b);
         [a, b, c]
     }
@@ -782,7 +782,7 @@ mod tests {
         assert!(source.advance_tab_transfer(tx));
         let shown = destination.browser.displayed_split().unwrap();
         assert_eq!(shown.tabs().collect::<Vec<_>>(), [a, b, c]);
-        assert_eq!(shown.ratio, 0.3);
+        assert_eq!(shown.dividers[0], 0.3);
         assert_eq!(destination.browser.active_tab().unwrap().id(), b);
         assert!(source.browser.split.is_none());
         assert!(source.browser.parked_splits.is_empty());
@@ -923,7 +923,7 @@ mod tests {
         assert!(destination.advance_tab_transfer(tx));
         let shown = destination.browser.displayed_split().unwrap();
         assert_eq!(shown.tabs().collect::<Vec<_>>(), [a, b, c]);
-        assert_eq!(shown.ratio, 0.3);
+        assert_eq!(shown.dividers[0], 0.3);
         assert_eq!(destination.browser.tabs().len(), 3);
         assert_eq!(destination.browser.active_tab().unwrap().id(), b);
     }
@@ -966,7 +966,7 @@ mod tests {
         assert!(source.advance_tab_transfer(tx));
         let shown = source.browser.displayed_split().unwrap();
         assert_eq!(shown.tabs().collect::<Vec<_>>(), [a, b, c]);
-        assert_eq!(shown.ratio, 0.3);
+        assert_eq!(shown.dividers[0], 0.3);
         assert_eq!(source.browser.active_tab().unwrap().id(), b);
         assert_eq!(
             destination
@@ -1050,7 +1050,7 @@ mod tests {
         assert!(source.cancel_tab_transfer());
         assert!(source.browser.split.is_none());
         assert_eq!(split_tabs(&source.browser.parked_splits), [vec![a, b, c]]);
-        assert_eq!(source.browser.parked_splits[0].ratio, 0.3);
+        assert_eq!(source.browser.parked_splits[0].dividers[0], 0.3);
         assert_eq!(source.browser.active_tab().unwrap().id(), other);
         // b stays the split's last-used pane, so it still leads the row.
         assert_eq!(source.browser.recent_tabs(), recent);

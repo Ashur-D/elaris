@@ -127,7 +127,7 @@ fn split_views_keep_their_own_sizes_input_and_frames() {
     sent(&fake);
 
     browser.place_split(right, 1);
-    browser.resize_split(400.0);
+    browser.resize_split(0, 400.0);
     browser.poll();
     let commands = sent(&fake);
     assert!(commands.contains(&view(left, resize(400, 500, 1.0))));
