@@ -44,8 +44,8 @@ def key(engine_key: str, channel: str) -> str:
         "commit": commit,
         "channel": channel,
         "engine": engine_key,
-        "cargo": release_engine._output("cargo", "+stable", "-V"),
-        "rustc": release_engine._output("rustc", "+stable", "-vV"),
+        "cargo": release_engine._output("cargo", "-V"),
+        "rustc": release_engine._output("rustc", "-vV"),
         "cargo_home_config": {
             name: release_engine._hash(cargo_home / name)
             for name in ("config", "config.toml") if (cargo_home / name).is_file()

@@ -314,7 +314,7 @@ def _release_executable(
 
     _configure_bridge_environment(bridge_lib_dir())
     features = _bundle_features(sparkle)
-    run_step("Elaris browser", "cargo", "+stable", "build", "--locked", "--release", "--features", features)
+    run_step("Elaris browser", "cargo", "build", "--locked", "--release", "--features", features)
     executable = _executable("release")
     if app_key:
         try:

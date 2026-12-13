@@ -32,4 +32,4 @@ def sync_workspace_lockfile() -> None:
     if package is None:
         raise RuntimeError("Cargo.lock is missing the elaris package")
     if package.group(1) != application_version():
-        subprocess.run(["cargo", "+stable", "update", "--workspace"], cwd=ROOT, check=True)
+        subprocess.run(["cargo", "update", "--workspace"], cwd=ROOT, check=True)
