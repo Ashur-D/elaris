@@ -114,6 +114,20 @@ fn the_tab_on_screen_peeks_when_its_folder_moves_into_a_closed_one() {
 }
 
 #[test]
+fn a_tab_that_leaves_a_closed_folder_stops_peeking_from_it() {
+    let (mut state, tabs) = four_tabs();
+    let folder = state.browser.create_folder(&tabs[1..3], "Work").unwrap();
+    state.browser.activate_tab(tabs[0]);
+    state.toggle_folder(folder);
+    state.browser.activate_tab(tabs[1]);
+    state.move_tab_out_of_folder(tabs[1]);
+    state.browser.activate_tab(tabs[0]);
+    state.move_tab_into_folder(tabs[1], folder);
+    assert_eq!(hidden_tabs(&state), [tabs[2], tabs[1]]);
+    assert!(state.browser.folder(folder).unwrap().peeking.is_empty());
+}
+
+#[test]
 fn the_folder_menu_belongs_to_its_folder_until_another_menu_opens() {
     let (mut state, tabs) = four_tabs();
     let folder = state.browser.create_folder(&tabs[1..3], "Work").unwrap();

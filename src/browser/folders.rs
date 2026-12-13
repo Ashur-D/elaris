@@ -905,6 +905,16 @@ impl Browser {
             );
         }
         self.folders = kept_folders;
+        // A tab peeks only from the folders around it, so one that left or closed stops.
+        for at in 0..self.folders.len() {
+            let id = self.folders[at].id;
+            let peeking = std::mem::take(&mut self.folders[at].peeking);
+            let kept = peeking
+                .into_iter()
+                .filter(|tab| self.node_holds(Node::Folder(id), *tab))
+                .collect();
+            self.folders[at].peeking = kept;
+        }
 
         let order: Vec<(TabId, TabSection)> = self
             .tabs
