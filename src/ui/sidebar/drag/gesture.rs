@@ -141,6 +141,7 @@ impl TabDragState {
                     pressed,
                     target: None,
                     valid: false,
+                    shown: None,
                 };
                 let changed = self.update_target(&mut dragging, tabs);
                 self.gesture = Some(Gesture::Dragging(dragging));
@@ -310,6 +311,7 @@ impl TabDragState {
         }) else {
             dragging.target = None;
             dragging.valid = false;
+            dragging.shown = None;
             return previous != (dragging.target, dragging.valid);
         };
         let (index, folder, slot) = self.insertion_target(
@@ -332,6 +334,10 @@ impl TabDragState {
         };
         dragging.target = Some(target);
         dragging.valid = true;
+        if !folder.is_some_and(|folder| self.shows_nothing_inside(tabs, dragging, section, folder))
+        {
+            dragging.shown = Some(target);
+        }
         // Tap firmly on entering another section, such as favourites, and tick as the slot
         // moves within one; not when the drag first picks a target.
         if let Some(before) = previous.0 {
@@ -342,6 +348,25 @@ impl TabDragState {
             }
         }
         previous != (dragging.target, dragging.valid)
+    }
+
+    /// Whether `folder` shows no row inside once the dragged rows leave: shut, or empty.
+    fn shows_nothing_inside(
+        &self,
+        tabs: &[Tab],
+        dragging: &Dragging,
+        section: TabSection,
+        folder: FolderId,
+    ) -> bool {
+        let pressed = &dragging.pressed;
+        let lines = outline::prune(
+            &self.outline(section, tabs),
+            &pressed.members,
+            pressed.folder,
+        );
+        outline::entries(&lines, Some(folder))
+            .into_iter()
+            .all(|at| lines[at].hidden)
     }
 
     fn matches_order(

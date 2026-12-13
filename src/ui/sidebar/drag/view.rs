@@ -103,7 +103,7 @@ impl TabDragState {
                     lines = outline::prune(&lines, &pressed.members, pressed.folder);
                 }
                 let target = dragging
-                    .target
+                    .shown
                     .filter(|target| dragging.valid && target.section == section);
                 match target {
                     _ if self.outside => None,

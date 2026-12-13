@@ -280,17 +280,19 @@ fn the_tab_on_screen_stays_in_view_as_it_leaves_or_closes_in_a_closed_folder() {
     }
 }
 
-/// Drags `folder`'s header by pointer onto the row keyed `onto`, frame by frame, and drops it
-/// there. The folder shrinks to one slot as the drag starts, so `onto` is found after that.
-/// Asserts no tab, folder or drop slot key shows twice on any frame.
-fn drag_header_onto(runtime: &mut Runtime<AppState>, folder: FolderId, onto: &str) {
-    let (x, y) = runtime.find(&header_key(folder)).unwrap();
+/// Drags the row keyed `from` by pointer onto the row keyed `onto`, `nudge` points below its
+/// middle, frame by frame, and drops it there. A folder shrinks to one slot as its drag starts,
+/// so `onto` is found after that. Asserts no tab, folder or drop slot key shows twice on any
+/// frame.
+fn drag_onto(runtime: &mut Runtime<AppState>, from: &str, onto: &str, nudge: f32) {
+    let (x, y) = runtime.find(from).unwrap();
     runtime.pointer_move(x, y);
     runtime.pointer_down(x, y);
     runtime.frame(1.0 / 60.0);
     runtime.pointer_move(x, y + 8.0);
     settle(runtime);
     let (_, to) = runtime.find(onto).unwrap();
+    let to = to + nudge;
     for step in 1..=20 {
         runtime.pointer_move(x, y + 8.0 + (to - y - 8.0) * step as f32 / 20.0);
         runtime.frame(1.0 / 60.0);
@@ -330,7 +332,12 @@ fn a_folder_drags_whole_between_pinned_and_regular_tabs() {
         state.browser.activate_tab(scene.outside);
         let mut runtime = runtime(state);
 
-        drag_header_onto(&mut runtime, scene.folder, &tab_key(target));
+        drag_onto(
+            &mut runtime,
+            &header_key(scene.folder),
+            &tab_key(target),
+            0.0,
+        );
 
         let browser = &runtime.state.browser;
         for folder in [scene.folder, scene.sub] {
@@ -375,4 +382,70 @@ fn a_folder_drops_into_the_pin_spot_of_a_window_with_no_pinned_tabs() {
         TabSection::Pinned
     );
     assert!(browser.tab(scene.deep).unwrap().pinned_page().is_some());
+}
+
+#[test]
+fn a_tab_drags_into_an_open_closed_or_empty_folder_and_back_out() {
+    #[derive(Clone, Copy, Debug)]
+    enum Into {
+        Open,
+        Closed,
+        Empty,
+    }
+    for section in [TabSection::Pinned, TabSection::Regular] {
+        for into in [Into::Open, Into::Closed, Into::Empty] {
+            let case = format!("{section:?} {into:?}");
+            let (mut state, scene) = scene(section, false, Active::Outside);
+            let target = match into {
+                Into::Empty => state
+                    .browser
+                    .create_empty_folder(section, None, "Empty")
+                    .unwrap(),
+                _ => scene.folder,
+            };
+            if matches!(into, Into::Closed) {
+                state.browser.set_folder_collapsed(target, true);
+            }
+            let mut runtime = runtime(state);
+
+            drag_onto(
+                &mut runtime,
+                &tab_key(scene.outside),
+                &header_key(target),
+                0.0,
+            );
+            let browser = &runtime.state.browser;
+            assert_eq!(
+                browser.tab(scene.outside).unwrap().folder(),
+                Some(target),
+                "{case}: dropped on the header, the tab goes inside"
+            );
+            assert_eq!(active(&runtime), scene.outside, "{case}");
+            assert!(
+                shows(&runtime, &tab_key(scene.outside)),
+                "{case}: the tab on screen stays in view"
+            );
+            assert_eq!(
+                browser.folder(target).unwrap().collapsed,
+                matches!(into, Into::Closed),
+                "{case}: the folder stays as it was"
+            );
+
+            // Back out, just above the header, back at the top of the section.
+            drag_onto(
+                &mut runtime,
+                &tab_key(scene.outside),
+                &header_key(target),
+                -theme_row_quarter(),
+            );
+            let tab = runtime.state.browser.tab(scene.outside).unwrap();
+            assert_eq!(tab.folder(), None, "{case}: dragged back out");
+            assert_eq!(tab.section(), section, "{case}");
+        }
+    }
+}
+
+/// Far enough above a header's middle to land before it rather than in it.
+fn theme_row_quarter() -> f32 {
+    crate::ui::theme::ROW_HEIGHT * 0.4
 }

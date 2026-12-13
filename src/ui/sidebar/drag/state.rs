@@ -86,6 +86,9 @@ pub(super) struct Dragging {
     pub(super) pressed: Pressed,
     pub(super) target: Option<TabDropTarget>,
     pub(super) valid: bool,
+    /// The slot the list shows. A drop into a folder that shows nothing inside, shut or empty,
+    /// keeps the last one, so the header stays under the pointer instead of sliding away.
+    pub(super) shown: Option<TabDropTarget>,
 }
 
 pub(super) struct Settling {
