@@ -5,7 +5,7 @@ mod browser;
 mod engine;
 mod input;
 mod omnibox;
-mod page_accessibility;
+use elaris::page_accessibility;
 mod passkey;
 mod platform;
 mod shortcuts;

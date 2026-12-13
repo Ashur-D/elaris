@@ -43,6 +43,22 @@ pub struct AccessibilityNode {
     pub selection_start: i32,
     pub selection_end: i32,
     pub caret: i32,
+    /// The document root's BCP 47 language tag, empty elsewhere.
+    pub language: String,
+    /// An `accesskey` shortcut, empty when there is none.
+    pub keybinding: String,
+    pub multi_selectable: bool,
+    pub visited: bool,
+    /// Columns and rows a table cell covers. The bridge omits 1, so `None` means 1.
+    pub column_span: Option<i32>,
+    pub row_span: Option<i32>,
+    /// A cell's 0-based column in its row, and a row's index among the table's rows (counting
+    /// rows the tree leaves out). `None` outside tables.
+    pub cell_column: Option<i32>,
+    pub table_row: Option<i32>,
+    /// A table's row and column counts.
+    pub table_rows: Option<i32>,
+    pub table_columns: Option<i32>,
 }
 
 /// What the page reported about its accessibility tree.

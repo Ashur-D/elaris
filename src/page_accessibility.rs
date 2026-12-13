@@ -5,7 +5,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use elaris::ladybird::{AccessibilityEvent, AccessibilityNode};
+use crate::ladybird::{AccessibilityEvent, AccessibilityNode};
 use elaris_ui::accesskit::{
     Action, Live, Node, NodeId, Rect, Role, Toggled, TreeId, TreeInfo, TreeUpdate, Uuid,
 };
@@ -15,7 +15,7 @@ const TREE_ID_PREFIX: u128 = 0x454c_4152_4953_5041_u128 << 64;
 
 /// What the page asked of the browser after an event: nothing, or its whole tree again.
 #[derive(Debug, PartialEq, Eq)]
-pub(crate) enum Applied {
+pub enum Applied {
     Done,
     /// A change didn't fit the tree held; ask the page for the whole tree.
     NeedsWholeTree,
@@ -23,8 +23,10 @@ pub(crate) enum Applied {
 
 /// One page's accessibility tree and the AccessKit updates not yet handed to Rune.
 #[derive(Debug, Default)]
-pub(crate) struct PageAccessibility {
+pub struct PageAccessibility {
     nodes: HashMap<i64, AccessibilityNode>,
+    /// Each node's parent, kept as nodes arrive so set positions and table cells find theirs.
+    parents: HashMap<i64, i64>,
     root: Option<i64>,
     seq: Option<u64>,
     focus: Option<i64>,
@@ -34,17 +36,22 @@ pub(crate) struct PageAccessibility {
 }
 
 /// The id Rune grafts a tab's page tree under.
-pub(crate) fn tree_id(tab: u64) -> TreeId {
+pub fn tree_id(tab: u64) -> TreeId {
     TreeId(Uuid::from_u128(TREE_ID_PREFIX | u128::from(tab)))
 }
 
 impl PageAccessibility {
     /// Applies what the page reported. `scale` converts its CSS pixels to points (the page zoom).
-    pub(crate) fn apply(&mut self, tree: TreeId, event: AccessibilityEvent, scale: f32) -> Applied {
+    pub fn apply(&mut self, tree: TreeId, event: AccessibilityEvent, scale: f32) -> Applied {
         match event {
             AccessibilityEvent::Tree { seq, nodes } => {
                 self.root = nodes.first().map(|node| node.id);
                 self.nodes = nodes.into_iter().map(|node| (node.id, node)).collect();
+                self.parents = self
+                    .nodes
+                    .values()
+                    .flat_map(|node| node.children.iter().map(|child| (*child, node.id)))
+                    .collect();
                 self.seq = Some(seq);
                 self.focus = self
                     .nodes
@@ -69,15 +76,29 @@ impl PageAccessibility {
                 let removed_nodes = !removed.is_empty();
                 for id in removed {
                     self.nodes.remove(&id);
+                    self.parents.remove(&id);
                 }
                 let mut changed: Vec<i64> = nodes.iter().map(|node| node.id).collect();
                 for node in nodes {
                     if node.focused {
                         self.focus = Some(node.id);
                     }
+                    for child in &node.children {
+                        self.parents.insert(*child, node.id);
+                    }
                     self.nodes.insert(node.id, node);
                 }
                 let reachable = self.reachable();
+                // Blank text is left out of the graft, so it needs no update of its own. One that
+                // just went blank is removed through its parent's child list instead.
+                let dropped: Vec<i64> = changed
+                    .iter()
+                    .copied()
+                    .filter(|id| before.contains(id) && !reachable.contains(id))
+                    .filter_map(|id| self.parents.get(&id).copied())
+                    .collect();
+                changed.retain(|id| !self.nodes.get(id).is_some_and(blank_text));
+                changed.extend(dropped);
                 if changed.iter().any(|id| !reachable.contains(id)) {
                     // The stored tree no longer matches AccessKit's, so refuse later changes too
                     // until the page sends a whole tree.
@@ -97,6 +118,7 @@ impl PageAccessibility {
                 }
                 self.seq = Some(seq);
                 self.keep_focus_in(&reachable);
+                self.add_dependents(&mut changed, &reachable);
                 // A subtree that just became reachable is new to AccessKit, and its parent may not
                 // be in this update, which AccessKit rejects. Graft the whole tree instead.
                 let grafted = reachable.iter().any(|id| !before.contains(id));
@@ -116,14 +138,14 @@ impl PageAccessibility {
     }
 
     /// Converts every node again after the page zoom changed.
-    pub(crate) fn rescale(&mut self, tree: TreeId, scale: f32) {
+    pub fn rescale(&mut self, tree: TreeId, scale: f32) {
         if self.root.is_some() && scale != self.scale {
             self.scale = scale;
             self.push_whole(tree);
         }
     }
 
-    pub(crate) fn take_updates(&mut self) -> Vec<TreeUpdate> {
+    pub fn take_updates(&mut self) -> Vec<TreeUpdate> {
         std::mem::take(&mut self.pending)
     }
 
@@ -140,12 +162,38 @@ impl PageAccessibility {
         let mut stack: Vec<i64> = self.root.into_iter().collect();
         while let Some(id) = stack.pop() {
             if let Some(node) = self.nodes.get(&id)
+                && !blank_text(node)
                 && seen.insert(id)
             {
                 stack.extend(node.children.iter().copied());
             }
         }
         seen
+    }
+
+    /// Adds the nodes whose own data follows their parent's: a list's items and a row's cells
+    /// carry their place among their siblings, which a change to the parent's children moves.
+    fn add_dependents(&self, changed: &mut Vec<i64>, reachable: &HashSet<i64>) {
+        let mut more: Vec<i64> = Vec::new();
+        for id in changed.iter() {
+            let Some(node) = self.nodes.get(id) else {
+                continue;
+            };
+            more.extend(
+                node.children
+                    .iter()
+                    .copied()
+                    .filter(|child| reachable.contains(child))
+                    .filter(|child| {
+                        self.nodes
+                            .get(child)
+                            .is_some_and(|child| in_set(role(child)) || is_cell(role(child)))
+                    }),
+            );
+        }
+        changed.extend(more);
+        changed.sort_unstable();
+        changed.dedup();
     }
 
     fn push_whole(&mut self, tree: TreeId) {
@@ -172,13 +220,82 @@ impl PageAccessibility {
         });
     }
 
+    /// Where the node sits: its place among its siblings, its table cell or the table's size, and
+    /// the properties a reader announces about it.
+    fn set_structure(&self, node: &mut Node, page: &AccessibilityNode, role: Role) {
+        if !page.language.is_empty() {
+            node.set_language(page.language.as_str());
+        }
+        if !page.keybinding.is_empty() {
+            node.set_keyboard_shortcut(page.keybinding.as_str());
+        }
+        if page.multi_selectable {
+            node.set_multiselectable();
+        }
+        if page.visited {
+            node.set_visited();
+        }
+        if in_set(role) {
+            let siblings = self.siblings(page.id, role);
+            if let Some(at) = siblings.iter().position(|id| *id == page.id) {
+                node.set_position_in_set(at + 1);
+                node.set_size_of_set(siblings.len());
+            }
+        }
+        if matches!(role, Role::Table | Role::Grid) {
+            if let Some(rows) = page.table_rows.and_then(|n| usize::try_from(n).ok()) {
+                node.set_row_count(rows);
+            }
+            if let Some(columns) = page.table_columns.and_then(|n| usize::try_from(n).ok()) {
+                node.set_column_count(columns);
+            }
+        }
+        if (role == Role::Row || is_cell(role))
+            && let Some(row) = page.table_row.and_then(|n| usize::try_from(n).ok())
+        {
+            node.set_row_index(row);
+        }
+        if is_cell(role) {
+            if let Some(column) = page.cell_column.and_then(|n| usize::try_from(n).ok()) {
+                node.set_column_index(column);
+            }
+            if let Some(span) = page.column_span.and_then(|n| usize::try_from(n).ok()) {
+                node.set_column_span(span);
+            }
+            if let Some(span) = page.row_span.and_then(|n| usize::try_from(n).ok()) {
+                node.set_row_span(span);
+            }
+        }
+    }
+
+    /// The nodes of `role` among `id`'s parent's children, in order: the set `id` is counted in.
+    fn siblings(&self, id: i64, role: Role) -> Vec<i64> {
+        let Some(parent) = self
+            .parents
+            .get(&id)
+            .and_then(|parent| self.nodes.get(parent))
+        else {
+            return vec![id];
+        };
+        parent
+            .children
+            .iter()
+            .copied()
+            .filter(|child| {
+                self.nodes
+                    .get(child)
+                    .is_some_and(|node| self::role(node) == role)
+            })
+            .collect()
+    }
+
     fn node(&self, page: &AccessibilityNode) -> Node {
         let role = role(page);
         let mut node = Node::new(role);
         node.set_children(
             page.children
                 .iter()
-                .filter(|id| self.nodes.contains_key(id))
+                .filter(|id| self.nodes.get(id).is_some_and(|child| !blank_text(child)))
                 .copied()
                 .map(node_id)
                 .collect::<Vec<_>>(),
@@ -251,6 +368,7 @@ impl PageAccessibility {
         if let Some(value) = page.value_step {
             node.set_numeric_value_step(value);
         }
+        self.set_structure(&mut node, page, role);
         if role != Role::Label && !page.disabled {
             node.add_action(Action::Focus);
             node.add_action(Action::ScrollIntoView);
@@ -260,6 +378,33 @@ impl PageAccessibility {
         }
         node
     }
+}
+
+/// Text made only of whitespace, as the page's markup indentation leaves between elements. It
+/// says nothing to a reader and would only add a stop for each gap, so the graft drops it.
+fn blank_text(node: &AccessibilityNode) -> bool {
+    node.role == "text leaf" && node.name.trim().is_empty()
+}
+
+fn in_set(role: Role) -> bool {
+    matches!(
+        role,
+        Role::ListItem
+            | Role::ListBoxOption
+            | Role::Tab
+            | Role::MenuItem
+            | Role::MenuItemCheckBox
+            | Role::MenuItemRadio
+            | Role::TreeItem
+            | Role::RadioButton
+    )
+}
+
+fn is_cell(role: Role) -> bool {
+    matches!(
+        role,
+        Role::Cell | Role::GridCell | Role::ColumnHeader | Role::RowHeader
+    )
 }
 
 fn node_id(id: i64) -> NodeId {
@@ -328,7 +473,10 @@ fn role(node: &AccessibilityNode) -> Role {
         "tab" => Role::Tab,
         "tablist" => Role::TabList,
         "tabpanel" => Role::TabPanel,
-        "table" | "grid" => Role::Table,
+        "table" => Role::Table,
+        "grid" => Role::Grid,
+        "rowgroup" => Role::RowGroup,
+        "caption" => Role::Caption,
         "row" => Role::Row,
         "cell" | "gridcell" => Role::Cell,
         "columnheader" => Role::ColumnHeader,
@@ -591,5 +739,119 @@ mod tests {
         assert_eq!(role(&field), Role::PasswordInput);
         assert_eq!(role(&node(2, "text leaf", &[])), Role::Label);
         assert_eq!(role(&node(3, "made-up", &[])), Role::GenericContainer);
+    }
+
+    fn text(id: i64, name: &str) -> AccessibilityNode {
+        let mut leaf = node(id, "text leaf", &[]);
+        leaf.name = name.into();
+        leaf
+    }
+
+    fn held(nodes: Vec<AccessibilityNode>) -> std::collections::HashMap<NodeId, Node> {
+        let mut page = PageAccessibility::default();
+        page.apply(tree_id(1), AccessibilityEvent::Tree { seq: 1, nodes }, 1.0);
+        page.take_updates()
+            .into_iter()
+            .flat_map(|update| update.nodes)
+            .collect()
+    }
+
+    #[test]
+    fn blank_text_between_elements_is_left_out() {
+        let nodes = held(vec![
+            node(1, "document", &[2, 3, 4]),
+            text(2, "\n    "),
+            node(3, "button", &[]),
+            text(4, "Hello"),
+        ]);
+        assert!(!nodes.contains_key(&NodeId(2)));
+        assert_eq!(nodes[&NodeId(1)].children(), &[NodeId(3), NodeId(4)]);
+    }
+
+    #[test]
+    fn items_know_their_place_in_their_set() {
+        let nodes = held(vec![
+            node(1, "list", &[2, 3, 4]),
+            node(2, "listitem", &[]),
+            text(3, " "),
+            node(4, "listitem", &[]),
+        ]);
+        let place = |id| {
+            let node = &nodes[&NodeId(id)];
+            (node.position_in_set(), node.size_of_set())
+        };
+        assert_eq!(
+            (place(2), place(4)),
+            ((Some(1), Some(2)), (Some(2), Some(2)))
+        );
+    }
+
+    #[test]
+    fn tables_keep_their_size_and_cells_their_place_and_span() {
+        let mut table = node(1, "table", &[2]);
+        table.table_rows = Some(3);
+        table.table_columns = Some(4);
+        let mut row = node(2, "row", &[3]);
+        row.table_row = Some(2);
+        let mut cell = node(3, "cell", &[]);
+        cell.cell_column = Some(1);
+        cell.column_span = Some(2);
+        let nodes = held(vec![table, row, cell]);
+        let (table, row, cell) = (&nodes[&NodeId(1)], &nodes[&NodeId(2)], &nodes[&NodeId(3)]);
+        assert_eq!(
+            (table.row_count(), table.column_count()),
+            (Some(3), Some(4))
+        );
+        assert_eq!(row.row_index(), Some(2));
+        assert_eq!(
+            (cell.column_index(), cell.column_span(), cell.row_span()),
+            (Some(1), Some(2), None)
+        );
+    }
+
+    #[test]
+    fn grids_and_row_groups_keep_their_roles() {
+        assert_eq!(role(&node(1, "grid", &[])), Role::Grid);
+        assert_eq!(role(&node(2, "rowgroup", &[])), Role::RowGroup);
+    }
+
+    #[test]
+    fn language_shortcut_and_selection_mode_reach_the_node() {
+        let mut document = node(1, "document", &[2]);
+        document.language = "fr-CA".into();
+        let mut link = node(2, "link", &[]);
+        link.keybinding = "Alt+H".into();
+        link.visited = true;
+        let mut list = node(3, "listbox", &[]);
+        list.multi_selectable = true;
+        let nodes = held(vec![document, link, list]);
+        assert_eq!(nodes[&NodeId(1)].language(), Some("fr-CA"));
+        assert_eq!(nodes[&NodeId(2)].keyboard_shortcut(), Some("Alt+H"));
+        assert!(nodes[&NodeId(2)].is_visited());
+    }
+
+    #[test]
+    fn a_text_node_turning_blank_leaves_through_its_parent() {
+        let tree = tree_id(1);
+        let mut page = PageAccessibility::default();
+        page.apply(
+            tree,
+            AccessibilityEvent::Tree {
+                seq: 1,
+                nodes: vec![node(1, "document", &[2]), text(2, "Hi")],
+            },
+            1.0,
+        );
+        page.take_updates();
+        let change = AccessibilityEvent::Change {
+            base: 1,
+            seq: 2,
+            nodes: vec![text(2, " ")],
+            removed: Vec::new(),
+        };
+        assert_eq!(page.apply(tree, change, 1.0), Applied::Done);
+        let update = page.take_updates().remove(0);
+        assert_eq!(update.nodes.len(), 1);
+        assert!(update.nodes[0].1.children().is_empty());
     }
 }

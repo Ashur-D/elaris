@@ -1063,6 +1063,27 @@ static AK::JsonObject accessibility_node_json(WebView::AccessibilityNodeData con
     object.set("selection_start"sv, node.selection_start);
     object.set("selection_end"sv, node.selection_end);
     object.set("caret"sv, node.caret_offset);
+    // The rest are left out at their defaults, which most nodes hold, so a large page's payload stays small.
+    if (!details.language.is_empty())
+        object.set("language"sv, details.language);
+    if (!details.keybinding.is_empty())
+        object.set("keybinding"sv, details.keybinding);
+    if (node.is_multi_selectable)
+        object.set("multi_selectable"sv, true);
+    if (node.is_visited)
+        object.set("visited"sv, true);
+    if (details.column_span != 1)
+        object.set("column_span"sv, details.column_span);
+    if (details.row_span != 1)
+        object.set("row_span"sv, details.row_span);
+    if (details.cell_column_index >= 0)
+        object.set("cell_column"sv, details.cell_column_index);
+    if (details.table_row_index >= 0)
+        object.set("table_row"sv, details.table_row_index);
+    if (details.table_row_count >= 0)
+        object.set("table_rows"sv, details.table_row_count);
+    if (details.table_column_count >= 0)
+        object.set("table_columns"sv, details.table_column_count);
     return object;
 }
 

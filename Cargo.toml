@@ -238,6 +238,10 @@ required-features = ["ladybird-bridge"]
 name = "ladybird_permissions"
 required-features = ["ladybird-bridge"]
 
+[[example]]
+name = "ladybird_accessibility"
+required-features = ["ladybird-bridge"]
+
 [lints]
 workspace = true
 
