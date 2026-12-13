@@ -285,15 +285,14 @@ impl Browser {
         self.bump_tab_membership_revision();
         self.mark_session_changed();
         self.remove_from_split(id);
-        if self.selection.remove(id) {
-            if let Some(next) = self
+        if self.selection.remove(id)
+            && let Some(next) = self
                 .tabs
                 .get(index)
                 .or_else(|| self.tabs.last())
                 .map(Tab::id)
-            {
-                self.activate_tab(next);
-            }
+        {
+            self.activate_tab(next);
         }
         tab
     }
