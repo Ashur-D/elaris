@@ -17,6 +17,8 @@ use crate::tab::TabId;
 use crate::ui::components::controls::icon_button;
 use crate::ui::icons;
 use crate::ui::theme::{self, Theme};
+use crate::ui::toolbar::{self, Bar};
+use elaris_core::settings::{ToolbarArea, ToolbarItem};
 
 mod reload;
 mod zoom;
@@ -71,7 +73,13 @@ pub(crate) fn shown(state: &AppState) -> bool {
 }
 
 /// The toolbar's buttons atop the floating sidebar, while the hidden sidebar took the toolbar along.
-pub(in crate::ui) fn peek_row(state: &AppState, theme: &Theme, titlebar_inset: f32) -> El {
+/// `layer` holds the bookmarks menu.
+pub(in crate::ui) fn peek_row(
+    state: &AppState,
+    theme: &Theme,
+    titlebar_inset: f32,
+    layer: &mut Vec<El>,
+) -> El {
     let mut lead = row()
         .w_full()
         .h_full()
@@ -91,10 +99,11 @@ pub(in crate::ui) fn peek_row(state: &AppState, theme: &Theme, titlebar_inset: f
         let _ = titlebar_inset;
         lead = lead.pl(theme::SIDEBAR_PADDING + theme::ICON_BUTTON_INSET);
     }
-    lead = lead
-        .child(toggle_button(state, theme))
-        .child(spacer())
-        .children(navigation(state, theme));
+    // The bottom row floats in as well, so the toggle may sit there.
+    if !state.settings.toolbar.contains(ToolbarItem::SidebarToggle) {
+        lead = with_toggle(lead, state, theme);
+    }
+    lead = lead.children(start_area(state, theme, layer).map(measured));
     row()
         .key("sidebar-peek-header")
         .w_full()
@@ -104,7 +113,27 @@ pub(in crate::ui) fn peek_row(state: &AppState, theme: &Theme, titlebar_inset: f
         .child(lead)
 }
 
-fn toggle_button(state: &AppState, theme: &Theme) -> El {
+/// Leads a hidden sidebar's row with the toggle its toolbar lacks.
+fn with_toggle(lead: El, state: &AppState, theme: &Theme) -> El {
+    lead.child(toggle_button(state, theme))
+        .child(el().w(theme::HEADER_GROUP_GAP - theme::NAV_GAP))
+}
+
+/// Whether the toolbar row spans the window rather than sitting over the sidebar. On macOS a
+/// right-hand sidebar leaves the window controls over the page, so the row spans the window as it
+/// does with the sidebar hidden. On Linux the row sits over the sidebar on either side, unless it
+/// holds the address bar.
+fn spans_window(state: &AppState) -> bool {
+    state.sidebar.collapsed
+        || (state.sidebar_on_right() && (!cfg!(elaris_ui = "linux") || state.toolbar_address_bar()))
+}
+
+/// Whether the start area shares the sidebar's width, docked or floating.
+pub(in crate::ui) fn start_in_sidebar(state: &AppState) -> bool {
+    !spans_window(state) || state.toolbar_hidden()
+}
+
+pub(in crate::ui) fn toggle_button(state: &AppState, theme: &Theme) -> El {
     let label = if state.sidebar.collapsed {
         "Show sidebar"
     } else {
@@ -225,7 +254,6 @@ fn header_content(
     reduced: bool,
 ) -> El {
     let collapsed = state.sidebar.collapsed;
-    let toggle = toggle_button(state, theme);
     // The toggle and navigation keep their place whether or not the Linux window controls show:
     // with the sidebar open they span its width, and the controls take the rest of the row.
     let mut lead = row()
@@ -241,7 +269,16 @@ fn header_content(
     {
         lead = lead.pl(theme::SIDEBAR_PADDING + theme::ICON_BUTTON_INSET);
     }
-    lead = lead.child(toggle);
+    // A hidden sidebar always leaves its toggle here, wherever the toolbar keeps it.
+    if collapsed
+        && !state
+            .settings
+            .toolbar
+            .area(ToolbarArea::Start)
+            .contains(&ToolbarItem::SidebarToggle)
+    {
+        lead = with_toggle(lead, state, theme);
+    }
     if state.browser.private {
         lead = lead.child(
             text("Private")
@@ -251,20 +288,19 @@ fn header_content(
                 .label("Private window"),
         );
     }
-    // On macOS a right-hand sidebar leaves the window controls over the page, so the row spans
-    // the window as it does with the sidebar hidden. On Linux the row sits over the sidebar on
-    // either side, unless it holds the address bar.
     let right = state.sidebar_on_right();
-    let spans_window =
-        collapsed || (right && (!cfg!(elaris_ui = "linux") || state.toolbar_address_bar()));
-    lead = if spans_window {
-        lead.child(el().w(theme::HEADER_GROUP_GAP))
+    let spans_window = spans_window(state);
+    if !spans_window {
+        lead = lead
+            .w(state.sidebar.width)
+            .pr(super::trailing_padding(state) + theme::ICON_BUTTON_INSET);
+    }
+    let start = start_area(state, theme, overlays);
+    lead = lead.children(if spans_window {
+        start
     } else {
-        lead.w(state.sidebar.width)
-            .pr(super::trailing_padding(state) + theme::ICON_BUTTON_INSET)
-            .child(spacer())
-    };
-    lead = lead.children(navigation(state, theme));
+        start.map(measured)
+    });
 
     let mut header = row()
         .key("header")
@@ -324,55 +360,64 @@ fn fading_window_controls(state: &AppState, theme: &Theme, cx: &mut Cx<AppState>
         .collect()
 }
 
-pub(in crate::ui) fn navigation(state: &AppState, theme: &Theme) -> impl Iterator<Item = El> {
+/// Back, forward or reload. Other items draw nothing here.
+pub(in crate::ui) fn navigation_button(state: &AppState, theme: &Theme, item: ToolbarItem) -> El {
+    match item {
+        ToolbarItem::Back => history_button(state, theme, -1),
+        ToolbarItem::Forward => history_button(state, theme, 1),
+        _ => reload::button(state, theme),
+    }
+}
+
+fn start_area(state: &AppState, theme: &Theme, layer: &mut Vec<El>) -> Option<El> {
+    toolbar::area(state, theme, ToolbarArea::Start, Bar::Vertical, layer)
+}
+
+/// The start area while it sits over the sidebar, sharing its width.
+fn measured(start: El) -> El {
+    toolbar::measure(start, ToolbarArea::Start)
+}
+
+/// Back for a negative `direction`, forward otherwise. Right-click lists that way's history.
+fn history_button(state: &AppState, theme: &Theme, direction: i32) -> El {
     let tab = state.browser.active_tab();
-    let buttons: [(&str, &'static Icon, bool, Navigate); 2] = [
+    let (label, glyph, enabled, navigate, help): (_, _, _, Navigate, _) = if direction < 0 {
         (
             "Back",
             &icons::BACK,
             tab.is_some_and(|t| t.can_go_back),
             Browser::go_back,
-        ),
+            "Back (right-click for history)",
+        )
+    } else {
         (
             "Forward",
             &icons::FORWARD,
             tab.is_some_and(|t| t.can_go_forward),
             Browser::go_forward,
-        ),
-    ];
-    let reload = reload::button(state, theme);
-    buttons
-        .into_iter()
-        .enumerate()
-        .map(|(index, (label, glyph, enabled, navigate))| {
-            let button = nav_button(label, glyph, enabled, navigate, theme);
-            if !enabled {
-                return button;
-            }
-            let direction = if index == 0 { -1 } else { 1 };
-            let help = if direction < 0 {
-                "Back (right-click for history)"
-            } else {
-                "Forward (right-click for history)"
+            "Forward (right-click for history)",
+        )
+    };
+    let button = nav_button(label, glyph, enabled, navigate, theme);
+    if !enabled {
+        return button;
+    }
+    button
+        .help(help)
+        .on_secondary_press(move |state: &mut AppState, point, _| {
+            let Some(id) = state.browser.active_tab().map(crate::tab::Tab::id) else {
+                return;
             };
-            button
-                .help(help)
-                .on_secondary_press(move |state: &mut AppState, point, _| {
-                    let Some(id) = state.browser.active_tab().map(crate::tab::Tab::id) else {
-                        return;
-                    };
-                    state.dismiss_context_menu();
-                    state.zoom_menu = None;
-                    state.dismiss_page_menu();
-                    state.dismiss_navigation_menu();
-                    let request = state.browser.tab_mut(id).unwrap().clear_navigation_items();
-                    state.navigation_menu = Some((id, point));
-                    state
-                        .browser
-                        .send(id, ViewCommand::NavigationItems { direction, request });
-                })
+            state.dismiss_context_menu();
+            state.zoom_menu = None;
+            state.dismiss_page_menu();
+            state.dismiss_navigation_menu();
+            let request = state.browser.tab_mut(id).unwrap().clear_navigation_items();
+            state.navigation_menu = Some((id, point));
+            state
+                .browser
+                .send(id, ViewCommand::NavigationItems { direction, request });
         })
-        .chain(std::iter::once(reload))
 }
 
 pub(in crate::ui) fn history_menu(

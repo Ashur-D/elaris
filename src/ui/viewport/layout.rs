@@ -70,6 +70,9 @@ pub(crate) fn view(
     } else {
         viewport.h_full()
     };
+    if state.toolbar_customize.is_some() && !fullscreen {
+        return viewport.child(crate::ui::toolbar::workbench(state, theme, overlays));
+    }
     let panes = state.browser.visible_tabs();
     let preview = state.split_preview;
     let split = state.browser.displayed_split();

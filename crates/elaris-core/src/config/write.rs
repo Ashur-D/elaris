@@ -15,6 +15,7 @@ use crate::keybindings::KeyBindings;
 use crate::permissions::{AutoplayPolicy, PermissionKind, PermissionState, PermissionStore};
 use crate::settings::{
     DownloadDirectory, MAX_CUSTOM_CONTENT_BLOCKER_FILTERS_BYTES, SettingsChange, StartupMode,
+    ToolbarArea, ToolbarItem,
 };
 
 use super::{AUTOPLAY_KEY, DEFAULT_CONFIG, editable_document};
@@ -227,6 +228,32 @@ pub fn write_change(path: &Path, change: &SettingsChange) -> Result<(), String> 
             Value::Array(sites),
         );
     }
+    if let SettingsChange::Toolbar(toolbar) = change {
+        let mut document = document;
+        for (key, area) in [("start", ToolbarArea::Start), ("end", ToolbarArea::End)] {
+            let keys = toolbar
+                .area(area)
+                .iter()
+                .copied()
+                .map(ToolbarItem::config_key);
+            // An unchanged list stays as written, comments and all.
+            let unchanged = document
+                .get("toolbar")
+                .and_then(|table| table.get(key))
+                .and_then(Item::as_array)
+                .is_some_and(|saved| {
+                    saved.len() == keys.len()
+                        && saved
+                            .iter()
+                            .zip(keys.clone())
+                            .all(|(old, key)| old.as_str() == Some(key))
+                });
+            if !unchanged {
+                set(&mut document, "toolbar", key, Value::Array(keys.collect()))?;
+            }
+        }
+        return save(path, &document);
+    }
     if let SettingsChange::ContentBlockingCustomFilters(filters) = change {
         if filters.len() > MAX_CUSTOM_CONTENT_BLOCKER_FILTERS_BYTES {
             return Err("custom content filters must not exceed 4 MiB".to_owned());
@@ -244,6 +271,7 @@ pub fn write_change(path: &Path, change: &SettingsChange) -> Result<(), String> 
         | SettingsChange::ConfirmQuit(_)
         | SettingsChange::ClearOnQuit(_)
         | SettingsChange::KeepAwakeSites(_)
+        | SettingsChange::Toolbar(_)
         | SettingsChange::ContentBlockingCustomFilters(_)
         | SettingsChange::SearchEngines(_)
         | SettingsChange::SearchKeyword(..)
@@ -522,14 +550,7 @@ fn put(
     key: &str,
     new_value: Value,
 ) -> Result<(), String> {
-    let item = document
-        .as_table_mut()
-        .entry(section)
-        .or_insert(Item::Table(toml_edit::Table::new()));
-    let table = item
-        .as_table_mut()
-        .ok_or_else(|| format!("[{section}] must be a TOML table"))?;
-    set_value(table, key, new_value);
+    set(&mut document, section, key, new_value)?;
     save(path, &document)
 }
 
@@ -581,4 +602,22 @@ pub(super) fn write_atomic(path: &Path, contents: &[u8]) -> io::Result<()> {
         let _ = fs::remove_file(&temp);
     }
     result
+}
+
+/// Sets `key` in `section`, keeping the old value's comments and spacing.
+fn set(
+    document: &mut DocumentMut,
+    section: &str,
+    key: &str,
+    new_value: Value,
+) -> Result<(), String> {
+    let item = document
+        .as_table_mut()
+        .entry(section)
+        .or_insert(Item::Table(toml_edit::Table::new()));
+    let table = item
+        .as_table_mut()
+        .ok_or_else(|| format!("[{section}] must be a TOML table"))?;
+    set_value(table, key, new_value);
+    Ok(())
 }

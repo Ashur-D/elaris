@@ -145,6 +145,8 @@ pub(crate) struct AppState {
     pub(crate) site_controls_anchor: Option<[f32; 4]>,
     /// The Customize popover, while open.
     pub(crate) customize: Option<crate::ui::customize::Customize>,
+    /// Customize Toolbar, while the page area shows its workbench.
+    pub(crate) toolbar_customize: Option<crate::ui::toolbar::Customizing>,
     /// RGB or hex value being entered in the Customize popover.
     pub(crate) customize_color_input: TextEdit,
     /// The page currently shown inside the site controls popover.

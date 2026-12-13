@@ -60,3 +60,4 @@ mod split_view;
 mod startup;
 mod tabs;
 mod task_manager;
+mod toolbar;

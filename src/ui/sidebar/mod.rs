@@ -27,6 +27,7 @@ use crate::app::{self, AppState, BookmarkEditorOrigin};
 use crate::platform::haptics::{self, Haptic};
 use crate::ui::components::controls::row_button;
 use crate::ui::components::frosted::Frosted;
+use elaris_core::settings::ToolbarArea;
 
 /// How the sidebar is laid out: what the window shows of it, not of the browser.
 pub(crate) struct SidebarState {
@@ -53,6 +54,11 @@ pub(crate) struct SidebarState {
     /// Where the floating sidebar sits in the window.
     pub(in crate::ui) peek_rect: [f32; 4],
     pub(in crate::ui) horizontal_strip_width: Option<f32>,
+    /// The width the sidebar keeps from each toolbar row, by [`ToolbarArea`] (`Start`, `End`),
+    /// once laid out.
+    ///
+    /// [`ToolbarArea`]: elaris_core::settings::ToolbarArea
+    pub(in crate::ui) toolbar_reserved: [Option<f32>; 2],
     pub(in crate::ui) overflow_menu_open: bool,
     pub(in crate::ui) preferred_tab_widths:
         std::cell::RefCell<std::collections::HashMap<crate::tab::TabId, f32>>,
@@ -84,6 +90,7 @@ impl Default for SidebarState {
             peek_hide_at: None,
             peek_rect: [0.0; 4],
             horizontal_strip_width: None,
+            toolbar_reserved: [None; 2],
             overflow_menu_open: false,
             preferred_tab_widths: Default::default(),
             hover: hover::Hover::default(),
@@ -103,7 +110,7 @@ impl SidebarState {
             width: settings
                 .sidebar_width
                 .map_or(theme::SIDEBAR_WIDTH, |width| {
-                    resize::settled(f32::from(width))
+                    resize::settled(f32::from(width), theme::SIDEBAR_MIN_WIDTH)
                 }),
             collapsed: settings.sidebar_collapsed,
             ..Self::default()
@@ -111,11 +118,21 @@ impl SidebarState {
     }
 }
 
-/// Shows or hides the sidebar, snapping hover promotions and springing other toggles.
+/// Shows or hides the sidebar as the user asked, and remembers it.
 pub(crate) fn toggle(state: &mut AppState, tx: &mut Tx) {
     if state.horizontal_tabs() || state.is_mini() {
         return;
     }
+    flip(state, tx);
+    state.remember_sidebar_collapsed();
+    // The user's choice outlasts Customize Toolbar.
+    if let Some(customizing) = &mut state.toolbar_customize {
+        customizing.sidebar_was_hidden = false;
+    }
+}
+
+/// Shows or hides the sidebar for now, snapping hover promotions and springing other changes.
+pub(crate) fn flip(state: &mut AppState, tx: &mut Tx) {
     state.site_permissions_open = false;
     #[cfg(elaris_ui = "macos")]
     if state.cancel_tab_drag() {
@@ -130,7 +147,6 @@ pub(crate) fn toggle(state: &mut AppState, tx: &mut Tx) {
     state.sidebar.peeking = false;
     state.sidebar.peek_closing = false;
     state.sidebar.peek_hide_at = None;
-    state.remember_sidebar_collapsed();
     // The address bar moves between the toolbar and the sidebar's overlay, so close it mid-edit.
     if state.toolbar_address_bar() != inline && state.omnibox.open {
         state.omnibox.close();
@@ -307,7 +323,7 @@ pub(crate) fn peek(
         panel = panel.border(theme::OMNIBOX_BORDER_WIDTH, theme.overlay_border);
         // The native controls move in with the panel, so their placeholders start at its edge.
         let controls = (titlebar_inset - peek_controls_inset(state)).max(0.0);
-        panel = panel.child(header::peek_row(state, theme, controls));
+        panel = panel.child(header::peek_row(state, theme, controls, overlays));
     }
     if native_peek_glass {
         panel = panel.child(
@@ -577,18 +593,15 @@ fn body(
                 .w_full()
                 .px(theme::ICON_BUTTON_INSET)
                 .center_y()
-                .children(super::downloads::visible_trigger(state, theme))
-                .child(super::bookmarks::sidebar_button(state, theme, overlays))
-                .child(el().grow(1.0))
-                .child(
-                    crate::ui::components::controls::icon_button(
-                        "sidebar-settings",
-                        "Settings",
-                        &icons::SETTINGS,
-                        theme::ICON_BUTTON,
+                .children(
+                    super::toolbar::area(
+                        state,
                         theme,
+                        ToolbarArea::End,
+                        super::toolbar::Bar::Vertical,
+                        overlays,
                     )
-                    .on_press_tx(app::open_settings),
+                    .map(|row| super::toolbar::measure(row, ToolbarArea::End)),
                 ),
         )
 }

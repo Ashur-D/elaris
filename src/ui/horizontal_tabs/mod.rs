@@ -8,12 +8,13 @@ mod widths;
 
 use elaris_ui::{Cx, El, Transition, col, el, row};
 
-use super::downloads;
 use super::sidebar::drag::PreviewItem;
 use super::sidebar::header;
 use super::theme::{self, Theme};
 use crate::app::AppState;
 use crate::tab::{TabId, TabSection};
+use crate::ui::toolbar::{self as areas, Bar};
+use elaris_core::settings::{ToolbarArea, ToolbarItem};
 use tab::{divider, section_view};
 use toolbar::{navigation, new_tab_button, overflow_menu};
 use widths::{
@@ -81,19 +82,31 @@ pub(super) fn view(
         },
     );
 
-    // Compact tabs share their row with the toolbar: navigation and the address bar lead, the
-    // tabs follow, and downloads trail.
+    // Compact tabs share their row with the toolbar: its start area and the address bar lead,
+    // the tabs follow, and its end area trails.
     let compact = state.compact_tabs();
     if !tab_bar_visible(state) {
-        let navigation: Vec<_> = header::navigation(state, theme).collect();
+        let navigation_width = areas::area_width(state, ToolbarArea::Start);
+        let navigation = areas::area(state, theme, ToolbarArea::Start, Bar::Horizontal, overlays);
         let address = super::omnibox::address_bar(state, cx, theme, reduced, overlays);
-        let mut trailing = vec![new_tab_button(theme)];
+        // Without a tab strip, the row keeps a New Tab button unless the toolbar has one.
+        let mut trailing = Vec::new();
+        if !state.settings.toolbar.contains(ToolbarItem::NewTab) {
+            trailing.push(new_tab_button(theme));
+        }
         trailing.extend(super::bookmarks::expand_button(state, theme));
-        trailing.extend(downloads::visible_trigger(state, theme));
+        let button = theme::ICON_BUTTON + theme::NAV_GAP;
+        let trailing_buttons =
+            trailing.len() as f32 * button + areas::area_width(state, ToolbarArea::End);
+        trailing.extend(areas::area(
+            state,
+            theme,
+            ToolbarArea::End,
+            Bar::Horizontal,
+            overlays,
+        ));
         #[cfg(elaris_ui = "linux")]
-        let trailing_button_count = trailing.len() + window_controls.len();
-        #[cfg(not(elaris_ui = "linux"))]
-        let trailing_button_count = trailing.len();
+        let trailing_buttons = trailing_buttons + window_controls.len() as f32 * button;
         #[cfg(not(elaris_ui = "linux"))]
         let leading_width = if inset > 0.0 {
             inset
@@ -102,9 +115,7 @@ pub(super) fn view(
         };
         #[cfg(elaris_ui = "linux")]
         let leading_width = theme::SIDEBAR_PADDING;
-        let navigation_width = navigation.len() as f32 * (theme::ICON_BUTTON + theme::NAV_GAP);
-        let trailing_width = trailing_button_count as f32 * (theme::ICON_BUTTON + theme::NAV_GAP)
-            + theme::SIDEBAR_PADDING;
+        let trailing_width = trailing_buttons + theme::SIDEBAR_PADDING;
         let window_width = cx
             .layout_size("window")
             .map_or(theme::WINDOW_MIN_SIZE.0, |size| size[0]);
@@ -172,21 +183,37 @@ pub(super) fn view(
 
     let mut toolbar = Vec::new();
     let mut trailing = Vec::new();
+    // Each button takes its width and the gap after it.
+    let button = theme::ICON_BUTTON + theme::NAV_GAP;
+    let (mut toolbar_buttons, mut trailing_buttons) = (0.0, 0.0);
     if compact {
-        toolbar.extend(header::navigation(state, theme));
+        toolbar_buttons = areas::area_width(state, ToolbarArea::Start);
+        toolbar.extend(areas::area(
+            state,
+            theme,
+            ToolbarArea::Start,
+            Bar::Horizontal,
+            overlays,
+        ));
         trailing.extend(super::bookmarks::expand_button(state, theme));
-        trailing.extend(downloads::visible_trigger(state, theme));
+        trailing_buttons =
+            trailing.len() as f32 * button + areas::area_width(state, ToolbarArea::End);
+        trailing.extend(areas::area(
+            state,
+            theme,
+            ToolbarArea::End,
+            Bar::Horizontal,
+            overlays,
+        ));
     }
-    // Each button in the strip takes its width and the gap after it; the address bar holds its
-    // width so the tabs, not it, give way in a narrow window.
-    let mut toolbar_width = (toolbar.len() + trailing.len().saturating_sub(1)) as f32
-        * (theme::ICON_BUTTON + theme::NAV_GAP);
+    // The address bar holds its width so the tabs, not it, give way in a narrow window.
+    let mut toolbar_width = toolbar_buttons + (trailing_buttons - button).max(0.0);
     let mut editing_address = None;
     if compact {
         let address = super::omnibox::address_bar(state, cx, theme, reduced, overlays);
         if super::omnibox::editing(state) {
             // The tabs keep their place while the field spans the strip above them.
-            editing_address = Some((address, toolbar.len(), trailing.len()));
+            editing_address = Some((address, toolbar_buttons, trailing_buttons));
             toolbar.push(
                 el().w(theme::COMPACT_ADDRESS_WIDTH)
                     .min_w(theme::COMPACT_ADDRESS_WIDTH)
@@ -391,9 +418,8 @@ pub(super) fn view(
     }
 
     if let Some((address, before, after)) = editing_address {
-        let button = theme::ICON_BUTTON + theme::NAV_GAP;
-        let left = leading + before as f32 * button;
-        let right = strip_width - theme::SIDEBAR_PADDING - after as f32 * button;
+        let left = leading + before;
+        let right = strip_width - theme::SIDEBAR_PADDING - after;
         strip = strip.child(
             address
                 .absolute(

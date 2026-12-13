@@ -288,6 +288,7 @@ impl AppState {
             closed_overflow: std::rc::Weak::new(),
             next_closed_order: 0,
             closing_tabs: Vec::new(),
+            toolbar_customize: None,
         };
         state.browser.split_view_limit = state.settings.split_view_limit;
         state

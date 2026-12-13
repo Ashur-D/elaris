@@ -16,10 +16,9 @@ use crate::ui::components::hover_highlight;
 use crate::ui::theme::{self, Theme};
 use elaris_core::downloads::{Download, DownloadId, Status};
 
-/// The Downloads button for browser chrome, unless the idle setting hides it.
-pub(crate) fn visible_trigger(state: &AppState, theme: &Theme) -> Option<El> {
-    (!state.settings.hide_idle_downloads_button || state.browser.has_session_downloads())
-        .then(|| trigger(state, theme))
+/// Whether the toolbar shows its Downloads button, which the idle setting can hide.
+pub(crate) fn trigger_visible(state: &AppState) -> bool {
+    !state.settings.hide_idle_downloads_button || state.browser.has_session_downloads()
 }
 
 /// The Downloads button, with a count of running transfers.

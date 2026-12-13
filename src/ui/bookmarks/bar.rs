@@ -333,9 +333,14 @@ fn entry(state: &AppState, bookmark: &Bookmark, theme: &Theme) -> MenuItem {
     }
 }
 
-/// The vertical sidebar's bookmarks button, beside Downloads. Its menu manages and adds
-/// bookmarks, and lists the Bookmarks Bar with Other Bookmarks, whose folders open within it.
-pub(in crate::ui) fn sidebar_button(state: &AppState, theme: &Theme, layer: &mut Vec<El>) -> El {
+/// The toolbar's bookmarks button. Its menu manages and adds bookmarks, and lists the Bookmarks
+/// Bar with Other Bookmarks, whose folders open within it. `up` opens the menu above the button.
+pub(in crate::ui) fn toolbar_button(
+    state: &AppState,
+    theme: &Theme,
+    layer: &mut Vec<El>,
+    up: bool,
+) -> El {
     let open = state.bookmarks.sidebar_menu;
     let trigger = crate::ui::components::hover_highlight::attach(controls::icon_button_style(
         "bookmarks-button",
@@ -352,7 +357,7 @@ pub(in crate::ui) fn sidebar_button(state: &AppState, theme: &Theme, layer: &mut
     let mut menu = Menu::new("bookmarks-sidebar-menu")
         .trigger(trigger)
         .open(open)
-        .placement(Side::Top, Align::Start)
+        .placement(if up { Side::Top } else { Side::Bottom }, Align::Start)
         .min_width(theme::BOOKMARKS_MENU_WIDTH)
         .on_close(|state: &mut AppState| {
             state.bookmarks.sidebar_menu = false;
