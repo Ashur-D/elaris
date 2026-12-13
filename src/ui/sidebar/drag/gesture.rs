@@ -334,8 +334,15 @@ impl TabDragState {
         };
         dragging.target = Some(target);
         dragging.valid = true;
-        if !folder.is_some_and(|folder| self.shows_nothing_inside(tabs, dragging, section, folder))
-        {
+        let pressed = &dragging.pressed;
+        if folder.is_none_or(|folder| {
+            let lines = outline::prune(
+                &self.outline(section, tabs),
+                &pressed.members,
+                pressed.folder,
+            );
+            outline::shows_inside(&lines, folder)
+        }) {
             dragging.shown = Some(target);
         }
         // Tap firmly on entering another section, such as favourites, and tick as the slot
@@ -348,25 +355,6 @@ impl TabDragState {
             }
         }
         previous != (dragging.target, dragging.valid)
-    }
-
-    /// Whether `folder` shows no row inside once the dragged rows leave: shut, or empty.
-    fn shows_nothing_inside(
-        &self,
-        tabs: &[Tab],
-        dragging: &Dragging,
-        section: TabSection,
-        folder: FolderId,
-    ) -> bool {
-        let pressed = &dragging.pressed;
-        let lines = outline::prune(
-            &self.outline(section, tabs),
-            &pressed.members,
-            pressed.folder,
-        );
-        outline::entries(&lines, Some(folder))
-            .into_iter()
-            .all(|at| lines[at].hidden)
     }
 
     fn matches_order(

@@ -247,10 +247,11 @@ impl TabDragState {
     }
 
     /// The drop in a sidebar list, read from the section's folder outline without the dragged
-    /// rows. The middle of a header adds to the end of that folder, empty or not. A gap lands
-    /// in the deepest folder holding the rows on both sides, where a header above counts as
-    /// inside its folder, so the gap under an open header leads into it and the gap under a
-    /// folder's last row leads out. Rows hidden in collapsed folders take no drops but count.
+    /// rows. The middle of a header drops into that folder: at the top when it shows rows inside,
+    /// else at the end. A gap lands in the deepest folder holding the rows on both sides, where a
+    /// header above counts as inside its folder, so the gap under an open header leads into it
+    /// and the gap under a folder's last row leads out. Rows hidden in collapsed folders take no
+    /// drops but count.
     fn list_target(
         &self,
         tabs: &[Tab],
@@ -300,7 +301,14 @@ impl TabDragState {
                 && pointer[1] >= rect[1] + rect[3] / 4.0
                 && pointer[1] <= rect[1] + rect[3] * 3.0 / 4.0
             {
-                return landing(Some(folder), outline::entries(&lines, Some(folder)).len());
+                // An open folder takes it at the top, where the slot shows right under the
+                // header; one that shows nothing inside takes it at the end.
+                let slot = if outline::shows_inside(&lines, folder) {
+                    0
+                } else {
+                    outline::entries(&lines, Some(folder)).len()
+                };
+                return landing(Some(folder), slot);
             }
             if rect_before_pointer(*rect, pointer, moving_down, moving_up) {
                 boundary += 1;

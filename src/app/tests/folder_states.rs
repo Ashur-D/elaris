@@ -449,3 +449,71 @@ fn a_tab_drags_into_an_open_closed_or_empty_folder_and_back_out() {
 fn theme_row_quarter() -> f32 {
     crate::ui::theme::ROW_HEIGHT * 0.4
 }
+
+#[test]
+fn tabs_and_folders_drag_between_nested_folders() {
+    for section in [TabSection::Pinned, TabSection::Regular] {
+        let (state, scene) = scene(section, false, Active::Outside);
+        let mut runtime = runtime(state);
+
+        drag_onto(
+            &mut runtime,
+            &tab_key(scene.outside),
+            &header_key(scene.sub),
+            0.0,
+        );
+        let browser = &runtime.state.browser;
+        assert_eq!(
+            browser.tab(scene.outside).unwrap().folder(),
+            Some(scene.sub),
+            "{section:?}: onto the subfolder's header"
+        );
+
+        drag_onto(
+            &mut runtime,
+            &tab_key(scene.deep),
+            &header_key(scene.folder),
+            0.0,
+        );
+        let browser = &runtime.state.browser;
+        assert_eq!(
+            browser.tab(scene.deep).unwrap().folder(),
+            Some(scene.folder),
+            "{section:?}: out of the subfolder onto its parent's header"
+        );
+
+        drag_onto(
+            &mut runtime,
+            &header_key(scene.sub),
+            &header_key(scene.folder),
+            -theme_row_quarter(),
+        );
+        let browser = &runtime.state.browser;
+        let sub = browser.folder(scene.sub).unwrap();
+        let parent = browser.parent_of(crate::browser::folders::Node::Folder(scene.sub));
+        assert_eq!(parent, None, "{section:?}: the subfolder out to the root");
+        assert_eq!(sub.section, section, "{section:?}");
+        assert_eq!(
+            browser.tab(scene.outside).unwrap().folder(),
+            Some(scene.sub),
+            "{section:?}: its tab goes with it"
+        );
+        assert!(shows(&runtime, &header_key(scene.sub)), "{section:?}");
+
+        drag_onto(
+            &mut runtime,
+            &header_key(scene.sub),
+            &header_key(scene.folder),
+            0.0,
+        );
+        let parent = runtime
+            .state
+            .browser
+            .parent_of(crate::browser::folders::Node::Folder(scene.sub));
+        assert_eq!(
+            parent,
+            Some(scene.folder),
+            "{section:?}: and back in, onto the header"
+        );
+    }
+}

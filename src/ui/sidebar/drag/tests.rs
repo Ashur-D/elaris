@@ -775,8 +775,11 @@ fn drop_last_at(tabs: &[Tab], state: &mut TabDragState, from_y: f32, y: f32) -> 
 }
 
 #[test]
-fn the_middle_of_a_folder_header_adds_to_the_folders_end() {
+fn the_middle_of_a_folder_header_adds_to_an_open_folders_top_and_a_shut_ones_end() {
     let (tabs, folder, mut state) = folder_list(false);
+    let drop = drop_last_at(&tabs, &mut state, 307.0, 155.0);
+    assert_eq!((drop.target.index, drop.target.folder), (1, Some(folder)));
+    let (tabs, folder, mut state) = folder_list(true);
     let drop = drop_last_at(&tabs, &mut state, 307.0, 155.0);
     assert_eq!((drop.target.index, drop.target.folder), (3, Some(folder)));
 }
