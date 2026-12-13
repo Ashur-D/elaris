@@ -124,7 +124,7 @@ impl Browser {
     }
 
     pub(crate) fn section_tabs(&self, section: TabSection) -> impl Iterator<Item = &Tab> {
-        self.tabs.iter().filter(move |tab| tab.section() == section)
+        self.tabs[section.range(&self.tabs, Tab::section)].iter()
     }
 
     pub(crate) fn internal_tab(&self, page: InternalPage) -> Option<TabId> {

@@ -412,8 +412,7 @@ impl Browser {
             }
         }
         let scheme_known = window.applied_dark.get().is_some();
-        let (private, accessibility) = (self.private, self.accessibility);
-        let (default_zoom, display) = (self.default_zoom, self.display);
+        let setup = self.view_setup();
         let now = Instant::now();
         for tab in self
             .tabs
@@ -434,39 +433,14 @@ impl Browser {
             if on_screen {
                 tab.last_seen = now;
                 tab.kept_awake.clear();
-                if tab.asleep {
-                    wake_with(
-                        |command| engine.send(command),
-                        tab,
-                        private,
-                        accessibility,
-                        default_zoom,
-                        display,
-                    );
-                }
-            }
-            if tab.asleep {
+            } else if tab.asleep || (!tab.engine.opened && tab.engine.deferred_load) {
                 continue;
+            }
+            if tab.asleep || !tab.engine.opened {
+                setup.open(&engine, tab, None);
             }
             let applied = &mut tab.engine;
             let send = |command| engine.send(Command::View(id, command));
-            if !applied.opened {
-                if applied.deferred_load && !on_screen {
-                    continue;
-                }
-                engine.open(id, tab.surface.clone(), private, display);
-                applied.opened = true;
-                let zoom = tab.zoom_override.unwrap_or(default_zoom);
-                if zoom != 100 {
-                    send(ViewCommand::SetZoom(zoom));
-                }
-                if accessibility {
-                    send(ViewCommand::SetAccessibility(true));
-                }
-                if tab.muted {
-                    send(ViewCommand::SetMuted(true));
-                }
-            }
             if applied.hidden == on_screen {
                 applied.hidden = !on_screen;
                 send(ViewCommand::Visible(on_screen));
@@ -542,58 +516,6 @@ fn should_host_layer(
         // A macOS CALayerHost holds the page's only visible frame. Keep it attached while a
         // native popup temporarily makes the window resign key; visibility still pauses painting.
         && (cfg!(target_os = "macos") || !window_suspended)
-}
-
-/// Opens a sleeping tab's view again, as it was set up before it slept. Its page loads once the
-/// view has a viewport, as a first page does.
-pub(super) fn wake(
-    engine: &crate::engine::Engine,
-    tab: &mut Tab,
-    private: bool,
-    accessibility: bool,
-    zoom: u16,
-    display: elaris::ladybird::DisplayMetadata,
-) {
-    wake_with(
-        |command| engine.send(command),
-        tab,
-        private,
-        accessibility,
-        zoom,
-        display,
-    );
-}
-
-fn wake_with(
-    send: impl Fn(Command),
-    tab: &mut Tab,
-    private: bool,
-    accessibility: bool,
-    zoom: u16,
-    display: elaris::ladybird::DisplayMetadata,
-) {
-    let id = tab.id();
-    tab.asleep = false;
-    let revision = tab.surface.preview_source.revision();
-    send(Command::Open(
-        id,
-        tab.surface.clone(),
-        private,
-        display,
-        revision,
-    ));
-    tab.engine.opened = true;
-    let zoom = tab.zoom_override.unwrap_or(zoom);
-    if zoom != 100 {
-        send(Command::View(id, ViewCommand::SetZoom(zoom)));
-    }
-    if accessibility {
-        send(Command::View(id, ViewCommand::SetAccessibility(true)));
-    }
-    if tab.muted {
-        send(Command::View(id, ViewCommand::SetMuted(true)));
-    }
-    tab.engine.deferred_load = false;
 }
 
 #[cfg(test)]

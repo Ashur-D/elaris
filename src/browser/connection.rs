@@ -6,9 +6,65 @@ use super::Browser;
 #[cfg(any(feature = "ladybird-bridge", test))]
 use crate::engine::Engine;
 use crate::engine::{Command, ViewCommand};
-use crate::tab::TabId;
+use crate::tab::{Tab, TabId};
+
+/// Window policy captured before borrowing the tab list. Every new or reopened page
+/// receives the same initial commands, before its first viewport and load.
+pub(super) struct ViewSetup {
+    private: bool,
+    display: elaris::ladybird::DisplayMetadata,
+    zoom: u16,
+    accessibility: bool,
+}
+
+impl ViewSetup {
+    pub(super) fn open(
+        &self,
+        engine: &crate::engine::CommandBatch<'_>,
+        tab: &mut Tab,
+        popup: Option<(TabId, u64)>,
+    ) {
+        let id = tab.id();
+        let surface = tab.surface.clone();
+        if let Some((source, request)) = popup {
+            engine.send(Command::AdoptPopup {
+                source,
+                request,
+                tab: id,
+                surface,
+                display: self.display,
+            });
+        } else {
+            engine.open(id, surface, self.private, self.display);
+        }
+        if tab.asleep {
+            tab.asleep = false;
+            tab.engine.deferred_load = false;
+        }
+        tab.engine.opened = true;
+        let zoom = tab.zoom_override.unwrap_or(self.zoom);
+        if zoom != 100 {
+            engine.send(Command::View(id, ViewCommand::SetZoom(zoom)));
+        }
+        if self.accessibility {
+            engine.send(Command::View(id, ViewCommand::SetAccessibility(true)));
+        }
+        if tab.muted {
+            engine.send(Command::View(id, ViewCommand::SetMuted(true)));
+        }
+    }
+}
 
 impl Browser {
+    pub(super) fn view_setup(&self) -> ViewSetup {
+        ViewSetup {
+            private: self.private,
+            display: self.display,
+            zoom: self.default_zoom,
+            accessibility: self.accessibility,
+        }
+    }
+
     pub(crate) fn send_engine(&self, command: Command) {
         if let Some(engine) = &self.engine {
             engine.send(command);
@@ -52,23 +108,14 @@ impl Browser {
         // any views, so their initial surface uses the interface's scheme too.
         self.send_color_scheme();
         let visible = self.visible_tabs();
+        let setup = self.view_setup();
+        let engine = engine.batch();
         for tab in &mut self.tabs {
             if !tab.is_internal()
                 && !tab.asleep
                 && (!tab.engine.deferred_load || visible.contains(&Some(tab.id())))
             {
-                engine.open(tab.id(), tab.surface.clone(), self.private, self.display);
-                tab.engine.opened = true;
-                let zoom = tab.zoom_override.unwrap_or(self.default_zoom);
-                if zoom != 100 {
-                    engine.send(Command::View(tab.id(), ViewCommand::SetZoom(zoom)));
-                }
-                if self.accessibility {
-                    engine.send(Command::View(tab.id(), ViewCommand::SetAccessibility(true)));
-                }
-                if tab.muted {
-                    engine.send(Command::View(tab.id(), ViewCommand::SetMuted(true)));
-                }
+                setup.open(&engine, tab, None);
             }
         }
         for tab in &mut self.tabs {

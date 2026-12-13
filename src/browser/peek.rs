@@ -94,7 +94,7 @@ impl Browser {
             .take()
             .filter(|(owner, _)| *owner == source)
             .map_or([width / 2.0, height / 2.0], |(_, point)| point);
-        let id = self.next_page_id();
+        let id = TabId::next();
         let mut page = Tab::new(id, url);
         page.engine.pending_load = None;
         page.loading = true;

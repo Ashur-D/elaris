@@ -18,6 +18,13 @@ pub enum TabSection {
 }
 
 impl TabSection {
+    /// The contiguous range in a section-ordered list. An empty range marks the insertion point.
+    pub fn range<T>(self, tabs: &[T], section: impl Fn(&T) -> Self) -> std::ops::Range<usize> {
+        let start = tabs.partition_point(|tab| section(tab) < self);
+        let count = tabs[start..].partition_point(|tab| section(tab) == self);
+        start..start + count
+    }
+
     pub const ORDER: [Self; 3] = [Self::Favourite, Self::Pinned, Self::Regular];
 }
 
@@ -151,6 +158,15 @@ impl Selection {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn section_boundaries_include_empty_groups() {
+        use TabSection::*;
+        let sections = [Favourite, Regular, Regular];
+        assert_eq!(Favourite.range(&sections, |s| *s), 0..1);
+        assert_eq!(Pinned.range(&sections, |s| *s), 1..1);
+        assert_eq!(Regular.range(&sections, |s| *s), 1..3);
+    }
 
     #[test]
     fn blank_selection_keeps_order_and_closing_forgets_identity() {

@@ -13,11 +13,7 @@ use elaris_session::internal::InternalRoute;
 impl Browser {
     /// Opens a tab at the end of the list loading `address`, and makes it active if no tab is.
     pub(crate) fn open_tab(&mut self, address: &str) -> Result<TabId, Error> {
-        if let Some(route) = InternalRoute::parse(address) {
-            return Ok(self.insert_internal_tab(route));
-        }
-        let url = url_for_address(address).map_err(Error::Address)?;
-        Ok(self.insert_tab(url))
+        self.restore_tab_in_section(address, "", false, TabSection::Regular)
     }
 
     pub(super) fn insert_tab(&mut self, url: String) -> TabId {
@@ -43,40 +39,10 @@ impl Browser {
         section: TabSection,
     ) -> Result<TabId, Error> {
         if let Some(route) = InternalRoute::parse(address) {
-            return Ok(self.insert_internal_tab_in_section(route, section));
+            return Ok(self.insert_page(Tab::new_internal(TabId::next(), route), section));
         }
         let url = url_for_address(address).map_err(Error::Address)?;
         Ok(self.insert_tab_with_state(url, title.to_owned(), deferred_load, section, None))
-    }
-
-    fn insert_internal_tab(&mut self, route: InternalRoute) -> TabId {
-        self.insert_internal_tab_in_section(route, TabSection::Regular)
-    }
-
-    fn insert_internal_tab_in_section(
-        &mut self,
-        route: InternalRoute,
-        section: TabSection,
-    ) -> TabId {
-        let id = self.next_page_id();
-        let mut tab = Tab::new_internal(id, route);
-        tab.set_section(section);
-        let index = self
-            .tabs
-            .iter()
-            .position(|candidate| candidate.section() > section)
-            .unwrap_or(self.tabs.len());
-        self.tabs.insert(index, tab);
-        self.bump_tab_membership_revision();
-        self.mark_session_changed();
-        if self.selection.active().is_none() {
-            self.set_active(id);
-        }
-        id
-    }
-
-    pub(super) fn next_page_id(&mut self) -> TabId {
-        TabId::next()
     }
 
     pub(crate) fn insert_popup(&mut self, source: TabId, request: u64, activate: bool) {
@@ -101,46 +67,25 @@ impl Browser {
         section: TabSection,
         popup: Option<(TabId, u64)>,
     ) -> TabId {
-        let id = self.next_page_id();
+        let id = TabId::next();
         let mut tab = Tab::new(id, url);
         if let Some((source, _)) = popup {
             tab.engine.pending_load = None;
             id.set_opener(source);
         }
         tab.title = title;
-        tab.set_section(section);
         tab.engine.deferred_load = deferred_load;
         tab.error.clone_from(&self.engine_error);
-        if !tab.is_internal()
-            && !tab.engine.deferred_load
-            && let Some(engine) = &self.engine
-        {
-            let surface = tab.surface.clone();
-            if let Some((source, request)) = popup {
-                engine.send(Command::AdoptPopup {
-                    source,
-                    request,
-                    tab: id,
-                    surface,
-                    display: self.display,
-                });
-            } else {
-                engine.open(id, surface, self.private, self.display);
-            }
-            tab.engine.opened = true;
-            let zoom = self.default_zoom;
-            if zoom != 100 {
-                engine.send(Command::View(id, ViewCommand::SetZoom(zoom)));
-            }
-            if self.accessibility {
-                engine.send(Command::View(id, ViewCommand::SetAccessibility(true)));
-            }
+        if !deferred_load && let Some(engine) = &self.engine {
+            self.view_setup().open(&engine.batch(), &mut tab, popup);
         }
-        let index = self
-            .tabs
-            .iter()
-            .position(|candidate| candidate.section() > section)
-            .unwrap_or(self.tabs.len());
+        self.insert_page(tab, section)
+    }
+
+    fn insert_page(&mut self, mut tab: Tab, section: TabSection) -> TabId {
+        let id = tab.id();
+        tab.set_section(section);
+        let index = section.range(&self.tabs, Tab::section).end;
         self.tabs.insert(index, tab);
         self.bump_tab_membership_revision();
         self.mark_session_changed();
@@ -215,10 +160,7 @@ impl Browser {
         )?;
         // A tab arriving from another window joins no folder: the tree puts it at the root,
         // past the folder holding the tab before it.
-        let insertion = destination
-            .tabs
-            .partition_point(|tab| tab.section() < section)
-            + index;
+        let insertion = section.range(&destination.tabs, Tab::section).start + index;
 
         let mut tab = self.remove_tab_at(source_index);
         let previous_zoom = self.page_zoom(&tab);

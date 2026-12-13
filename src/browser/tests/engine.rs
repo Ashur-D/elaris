@@ -842,3 +842,27 @@ fn ui_poll_timings() {
         );
     }
 }
+
+#[test]
+fn resetting_a_private_pin_reopens_in_the_private_session() {
+    let (mut browser, fake) = connected();
+    browser.enter_private_mode();
+    let id = browser.open_tab("private.example").unwrap();
+    browser
+        .tab_mut(id)
+        .unwrap()
+        .set_section(crate::tab::TabSection::Pinned);
+    sent(&fake);
+    browser.reset_to_pinned_page(id, false).unwrap();
+    let commands = sent(&fake);
+    assert!(
+        commands
+            .iter()
+            .any(|command| matches!(command, Command::Open(tab,_,true,_,_) if *tab==id))
+    );
+    assert!(
+        !commands
+            .iter()
+            .any(|command| matches!(command, Command::Open(_, _, false, _, _)))
+    );
+}
