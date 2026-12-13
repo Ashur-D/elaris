@@ -76,7 +76,11 @@ accessibility tree is read back with `Runtime::accessibility_json`; it does not 
 | Tabs are `tab`s in a named `tablist`, the active one is `selected`, with position in set; Back and Forward stay buttons (dimmed) when unavailable | Headless |
 | The sidebar is a `navigation` landmark and the header a `toolbar` | Headless |
 | Tab reaches the address launcher, new tab, the tab list, Downloads, Bookmarks, Settings, the page and the toolbar; the tab list is one stop and its per-row close buttons are not stops | Headless (full keyboard access on, as Linux and Windows always are) |
-| F6 and Shift+F6 cycle tabs → toolbar → page, skipping a hidden sidebar | Headless |
+| Tab and F6 visit the browser controls, then the tabs, then the page (the header is first in the tree and `paint_order` keeps it on top); F6 skips a hidden sidebar | Headless |
+| The active tab is marked by a heavier title as well as fill and colour | Not separately tested; seen in the code only |
+| A web page's headings, landmarks, links, form fields (password fields as secure fields), checkboxes, sliders, tables (size, row and column indices, spans, captions), lists and tabs (position in set), document language, access keys and multiselectable lists reach AccessKit from the real engine; whitespace-only text is dropped | `cargo run --features ladybird-bridge --example ladybird_accessibility -- <resources> <profile> bridge/tests/accessibility.html --check` (exits non-zero on failure; needs the Ladybird build) |
+| Page actions act on the real engine: press (the page's script runs and its live status changes), focus, and setting a range input's value; increment and decrement become a set | Same example, `--check`; the step arithmetic is unit tested |
+| The running Elaris app's chrome and a loaded page are readable through the macOS accessibility API (System Events): toolbar, sidebar landmark, tab group with a `tab`, page headings, secure text field, table rows and cells, tab groups, and an `AXPress` on a page button runs the page's handler and its live text appears in the tree | Run by hand once (see below); not automated |
 | Return activates a focused control; Space already did | Set in `ui::view`; not separately tested |
 | Escape from the omnibox returns focus to the page | Headless |
 | A started download is announced politely whether or not the sidebar is visible | Headless |
@@ -90,11 +94,12 @@ accessibility tree is read back with `Runtime::accessibility_json`; it does not 
 
 | Platform | AT | Status |
 | --- | --- | --- |
-| macOS | AppKit accessibility API (`accessibilityChildren`, `accessibilityPerformPress`) on a Rune test window | **Run:** `RUNE_GUI_TESTS=1 cargo test --locked -p elaris-ui --test macos_harness -- accessibility_macos`. It passes. It does not exercise Elaris's chrome or a web page, and the harness process exits 0 even on failure, so read its output for `panicked`. |
-| macOS | **VoiceOver** with the Elaris chrome or web content | **Not verified.** |
+| macOS | AppKit accessibility API (`accessibilityChildren`, `accessibilityPerformPress`) on a Rune test window | **Run:** `RUNE_GUI_TESTS=1 cargo test --locked -p elaris-ui --test macos_harness -- accessibility_macos`. It passes, and now exits non-zero when a check fails. It does not exercise Elaris's chrome or a web page. |
+| macOS | AppKit accessibility API against the **real Elaris app** loading `bridge/tests/accessibility.html` | **Run by hand**, not automated: launch `target/debug/elaris file://…/accessibility.html` built with `--features ladybird-bridge` (set `ELARIS_DATA_DIR` and `ELARIS_LADYBIRD_PROFILE_DIR` to scratch folders to keep your profile out of it), then walk `window 1` with System Events. The tree and an `AXPress` on the page's "More" button behaved as listed above. `AXExpanded` is not exposed for a button. |
+| macOS | **VoiceOver** with the Elaris chrome or web content | **Not verified.** Nobody listened to it. The API checks above show what VoiceOver is given, not what it says. |
 | Linux | **Orca** / AT-SPI | **Not verified.** The Linux suite (`./elaris linux-test`) needs the engine build and a running container; neither was available. |
 | Windows | Narrator, NVDA, UI Automation | **Not verified.** `crates/elaris-ui/tests/gui_harness/accessibility_windows.rs` exists for the Rune bridge and was not run. |
-| Any | Page accessibility through a real Ladybird build | **Not verified.** The bridge needs `ELARIS_LADYBIRD_LIB_DIR`, which was not available. The find counter's live region is tested only with the `ladybird-bridge` feature for that reason. |
+| Any | Page accessibility through a real Ladybird build | **Run on macOS** with the example above (build with `./elaris build`, or set `ELARIS_LADYBIRD_LIB_DIR=build/cpp-ladybird/lib` and `DYLD_LIBRARY_PATH` as `bridge/README.md` shows). The find counter's live-region test runs with `--features ladybird-bridge`. |
 
 Before calling any behaviour here "works with VoiceOver" or "works with Orca", run it with that
 screen reader: walk the sidebar, the omnibox suggestions, a menu, a settings page and a page
@@ -106,21 +111,22 @@ Ordered roughly by impact on a screen-reader user. "Elaris" means fixable in thi
 
 **Web content**
 
-1. **The bridge forwards only part of the engine's tree.** `accessibility_node_json` in
-   `bridge/src/bridge.cpp` sends id, role, name, description, value, URL, bounds, focus, disabled,
-   levels, live, selected, checked, expanded, pressed, editable, multiline, password, read-only,
-   required, invalid, numeric ranges, selection and caret. Ladybird's `AccessibilityNodeData` also holds
-   **table geometry** (row and column counts and indices, spans, header ids, caption), language,
-   keybinding, set size and position, visited, and text style and per-character geometry.
-   Without table geometry a data table reads as an unstructured list of cells. The bridge does
-   send the caret and selection, but `page_accessibility.rs` never turns them into an AccessKit
-   text selection and builds no text runs, so a screen reader cannot be expected to follow
-   editing in a page's text field. *Owner: Elaris. Changing the bridge needs a Ladybird build
-   to compile and verify, which was not available.*
-2. **Page AT actions are limited** to press, focus, scroll into view and a single-node text
-   selection. Increment and decrement, set value, expand and collapse, scroll and context menu
-   requests return unhandled. *Elaris, partly engine-dependent.*
-3. **Role mapping is coarse.** `grid` becomes `table`; `separator` becomes a splitter whether or
+1. **A page's text fields are not followable by caret.** The bridge sends caret and selection,
+   but `page_accessibility.rs` builds no text runs and no AccessKit text selection, so a screen
+   reader cannot be expected to track editing in a page's text field (it reads the value). The
+   engine also holds per-character geometry and text style that the bridge does not send.
+   Header ids, the table caption id and summary are not forwarded either (the caption is mapped
+   from its role). *Owner: Elaris; needs synthetic text-run nodes and a mapping back to field
+   offsets.*
+2. **Page AT actions are limited** to press, focus, scroll into view, a single-node text
+   selection and setting a range input's value (which sliders offer as set, increment and
+   decrement). Expand, collapse, scroll and context menu requests return unhandled; ARIA sliders
+   that are not `<input type=range>` are ignored by the engine. *Upstream: `perform_accessibility_action`
+   handles only those.*
+   **Position in set, size of set and relationships** (`aria-controls`, `labelledby`,
+   `describedby`, `owns`) are not in Ladybird's `AccessibilityNodeData`. Elaris derives position
+   from siblings of the same role; relationships are *upstream, not available*.
+3. **Role mapping is coarse.** `separator` becomes a splitter whether or
    not it is focusable; unknown roles become generic containers. *Elaris, `page_accessibility.rs`.*
 4. **The engine's accessibility tree quality** (missing names, unexposed ARIA, no Windows support
    upstream) is Ladybird's. Compare against `vendor/ladybird/ACCESSIBILITY.md`, remembering its
