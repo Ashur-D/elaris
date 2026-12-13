@@ -6,20 +6,35 @@
 //! edits), then hover, press and Tab through the controls to see their states. `./elaris shots` captures it in light
 //! and dark at three sizes, plus hover and keyboard-focus states, for comparison.
 //!
+//! The "Dark theme" switch flips the sheet between light and dark without leaving the app; it starts on the system's
+//! appearance. Toast buttons show the toast stack.
+//!
 //! Add a component by writing a function that returns a [`section`] and listing it in [`view`]. Take every colour,
 //! size and font from `theme` and the kit, as the browser's own pages do.
 use crate::app::AppState;
+use crate::toast::Toast;
 use crate::ui::{
     components::{controls, widgets},
     icons, theme,
 };
 use elaris_ui::{Cx, El, ScrollSpec, col, icon, row, text};
 use elaris_ui_kit::{Button, ButtonVariant, Switch};
+use std::cell::Cell;
 
 pub(crate) const SEARCH: &str = "gallery-search";
 /// Keys of controls a capture can hover or focus to show those states.
 pub(crate) const PRIMARY_BUTTON: &str = "gallery-save";
 pub(crate) const SECONDARY_BUTTON: &str = "gallery-cancel";
+/// Key of the switch that flips the sheet's appearance.
+pub(crate) const THEME_SWITCH: &str = "gallery-theme";
+/// Keys of the buttons that show toasts.
+pub(crate) const TOAST_PLAIN: &str = "gallery-toast";
+pub(crate) const TOAST_DETAIL: &str = "gallery-toast-detail";
+
+thread_local! {
+    /// The appearance picked with the theme switch; `None` follows the system.
+    static DARK: Cell<Option<bool>> = const { Cell::new(None) };
+}
 
 /// Whether this process was asked to show the gallery instead of the browser.
 #[cfg(debug_assertions)]
@@ -29,7 +44,8 @@ pub(crate) fn requested() -> bool {
 }
 
 pub(crate) fn view(state: &AppState, cx: &mut Cx<AppState>) -> El {
-    let t = &theme::for_settings(&state.settings, cx.system_dark());
+    let dark = DARK.get().unwrap_or_else(|| cx.system_dark());
+    let t = &theme::for_settings(&state.settings, dark);
     // Narrow windows stack each row's control under its label, as the settings pages do.
     let compact = cx.window_size().0 < theme::PAGE_CONTENT_WIDTH;
     let sheet = col()
@@ -43,18 +59,20 @@ pub(crate) fn view(state: &AppState, cx: &mut Cx<AppState>) -> El {
                 .color(t.text)
                 .role("heading"),
         )
+        .child(appearance(t, compact, dark))
         .child(search(state, t))
         .child(buttons(t, compact))
         .child(switches(t, compact))
         .child(selection(t))
         .child(long_content(t))
+        .child(feedback(t, compact))
         .child(widgets::message(
             &icons::DOWNLOAD,
             "No downloads yet",
             "Files you download appear here.",
             t,
         ));
-    row()
+    let page = row()
         .w_full()
         .h_full()
         .justify_center()
@@ -70,7 +88,9 @@ pub(crate) fn view(state: &AppState, cx: &mut Cx<AppState>) -> El {
                     stick_bottom: false,
                 })
                 .child(sheet),
-        )
+        );
+    let toasts = crate::ui::toast::view(state, t, cx.window_size().0, false);
+    elaris_ui_kit::root(page, toasts)
 }
 
 /// A page section holding labelled rows, so every state of one control sits together.
@@ -89,6 +109,49 @@ fn state_row(t: &theme::Theme, compact: bool, caption: &str, control: El) -> El 
         .w_full()
         .child(text(caption).color(t.text_muted))
         .child(control)
+}
+
+fn appearance(t: &theme::Theme, compact: bool, dark: bool) -> El {
+    let kit = widgets::switch_kit(&t.kit(t.settings_surface));
+    let switch = Switch::new(dark)
+        .standard()
+        .label("Dark theme")
+        .on_toggle_tx(move |_: &mut AppState, _| DARK.set(Some(!dark)))
+        .build(&kit)
+        .key(THEME_SWITCH);
+    section(
+        "gallery-appearance",
+        "Appearance",
+        t,
+        [state_row(t, compact, "Dark theme", switch)],
+    )
+}
+
+fn feedback(t: &theme::Theme, compact: bool) -> El {
+    let kit = t.kit(t.settings_surface);
+    let plain = Button::new("Show toast")
+        .build(&kit)
+        .key(TOAST_PLAIN)
+        .on_press_tx(|state: &mut AppState, tx| state.toasts.show(tx, "Link copied"));
+    let rich = Button::new("With detail and Undo")
+        .build(&kit)
+        .key(TOAST_DETAIL)
+        .on_press_tx(|state: &mut AppState, tx| {
+            let toast = Toast::new("Closed 3 tabs")
+                .icon(&icons::HISTORY)
+                .detail("https://example.com/an/address/long/enough/to/truncate/in/the/toast")
+                .action("Undo", |_, _| {});
+            state.toasts.show(tx, toast);
+        });
+    section(
+        "gallery-feedback",
+        "Feedback",
+        t,
+        [
+            state_row(t, compact, "Toast", plain),
+            state_row(t, compact, "Toast with detail and action", rich),
+        ],
+    )
 }
 
 fn search(state: &AppState, t: &theme::Theme) -> El {
@@ -253,6 +316,56 @@ mod tests {
                     .any(|e| e.key.as_deref() == Some(SEARCH) && e.focused)
             );
         }
+    }
+
+    /// Presses the control with `key` in a window tall enough to show the whole sheet.
+    fn press(runtime: &mut elaris_ui::Runtime<AppState>, key: &str) {
+        let [x, y, w, h] = runtime
+            .elements()
+            .into_iter()
+            .find(|e| e.key.as_deref() == Some(key))
+            .unwrap_or_else(|| panic!("{key} missing"))
+            .rect;
+        let (x, y) = (x + w / 2., y + h / 2.);
+        runtime.pointer_move(x, y);
+        runtime.pointer_down(x, y);
+        runtime.pointer_up(x, y);
+        runtime.frame(0.016);
+    }
+
+    fn tall_runtime(dark: bool) -> elaris_ui::Runtime<AppState> {
+        let mut runtime = elaris_ui::Runtime::new(
+            AppState::new(None),
+            view,
+            (1000., 3000.),
+            elaris_ui::Env::new(dark, 1.),
+        );
+        runtime.set_system_reduced_motion(true);
+        for _ in 0..3 {
+            runtime.frame(0.016);
+        }
+        runtime
+    }
+
+    #[test]
+    fn the_theme_switch_overrides_the_system_appearance_and_flips_back() {
+        DARK.set(None);
+        let mut runtime = tall_runtime(false);
+        press(&mut runtime, THEME_SWITCH);
+        assert_eq!(DARK.get(), Some(true));
+        press(&mut runtime, THEME_SWITCH);
+        assert_eq!(DARK.get(), Some(false));
+        DARK.set(None);
+    }
+
+    #[test]
+    fn toast_buttons_show_toasts() {
+        let mut runtime = tall_runtime(false);
+        press(&mut runtime, TOAST_PLAIN);
+        press(&mut runtime, TOAST_DETAIL);
+        let shown = &runtime.state.toasts.shown;
+        assert_eq!(shown.len(), 2);
+        assert_eq!(shown[1].toast.message, "Closed 3 tabs");
     }
 
     /// Every key a capture relies on must exist, or its hover and focus shots would silently show nothing.
