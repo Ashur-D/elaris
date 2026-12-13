@@ -52,6 +52,7 @@ pub(super) fn view(state: &AppState, theme: &Theme, reduced_motion: bool) -> El 
         .is_some();
     let reorder_motion = theme::spatial_motion(reduced_motion, theme::TAB_REORDER_MOTION);
     let new_tab_position = state.settings.new_tab_position;
+    let fold = theme::spatial_motion(reduced_motion, theme::TAB_FOLD_MOTION);
     let mut scroll_content = col()
         .key("tabs-scroll-content")
         .w_full()
@@ -68,7 +69,7 @@ pub(super) fn view(state: &AppState, theme: &Theme, reduced_motion: bool) -> El 
     // Pinned tabs sit above the divider that clears the regular tabs below it.
     if has_pinned || pin_spot {
         scroll_content = scroll_content.child(
-            section_rows(state, TabSection::Pinned, active, theme, reduced_motion).arrives_whole(),
+            section_rows(state, TabSection::Pinned, active, theme, reduced_motion).fold_glide(fold),
         );
     }
     if pinned_divider {
@@ -79,7 +80,7 @@ pub(super) fn view(state: &AppState, theme: &Theme, reduced_motion: bool) -> El 
         scroll_content = scroll_content.child(new_tab_button(theme).arrives_whole());
     }
     scroll_content = scroll_content.child(
-        section_rows(state, TabSection::Regular, active, theme, reduced_motion).arrives_whole(),
+        section_rows(state, TabSection::Regular, active, theme, reduced_motion).fold_glide(fold),
     );
     if new_tab_position == NewTabPosition::Bottom {
         scroll_content = scroll_content.child(new_tab_button(theme).arrives_whole());

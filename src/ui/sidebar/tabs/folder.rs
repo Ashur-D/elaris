@@ -81,7 +81,7 @@ pub(super) fn folder_header(
                 }
                 state.toggle_folder(id);
                 tx.animated();
-                tx.motion(theme::TAB_REORDER_MOTION);
+                tx.keep_on_screen(folder_key(id));
             }),
             id,
         );

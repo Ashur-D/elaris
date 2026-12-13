@@ -3,7 +3,7 @@
 //! Section rendering for the sidebar: the favourites grid, the pinned and regular tab lists, and their dividers and new-tab button.
 
 use elaris_ui::tok::type_;
-use elaris_ui::{El, GrowthSpec, MotionSource, col, el, icon, row, text};
+use elaris_ui::{El, GrowthSpec, MotionSource, Transition, col, el, icon, row, text};
 
 use super::folder::{folder_header, folder_slot};
 use super::placeholder::{drop_placeholder, pin_spot, source_placeholder};
@@ -11,7 +11,7 @@ use super::row::{favourite_split_tile, favourite_tile, tab_row};
 use super::split::{TabRowStyle, view as split_tab_group};
 use crate::app;
 use crate::app::AppState;
-use crate::tab::{TabId, TabSection};
+use crate::tab::{FolderId, TabId, TabSection};
 use crate::ui::components::controls::row_button;
 use crate::ui::components::rule::hairline;
 use crate::ui::icons;
@@ -195,6 +195,27 @@ fn folder_indent_step(deepest: usize, width: f32) -> f32 {
     theme::FOLDER_INDENT.min(width * theme::FOLDER_INDENT_SHARE / deepest.max(1) as f32)
 }
 
+/// The key of the growth row that holds one line of a pinned or regular list. A tab or folder
+/// keeps its line while it turns into its drag slot, so the held press keeps its place in the
+/// tree.
+fn line_key(section: TabSection, kind: RowKind, dragged_folder: Option<FolderId>) -> String {
+    match (kind, dragged_folder) {
+        (RowKind::Header(folder), _)
+        | (RowKind::Item(PreviewItem::SourceSlot(_) | PreviewItem::DropSlot(..)), Some(folder)) => {
+            format!("folder-line-{}", folder.raw())
+        }
+        (
+            RowKind::Item(
+                PreviewItem::Tab(id)
+                | PreviewItem::SourceSlot(id)
+                | PreviewItem::DropSlot(id, true),
+            ),
+            _,
+        ) => format!("tab-line-{}", id.raw()),
+        (RowKind::Item(PreviewItem::DropSlot(_, false)), None) => format!("{section:?}-drop-line"),
+    }
+}
+
 /// The rows of the pinned or regular tab list.
 pub(super) fn section_rows(
     state: &AppState,
@@ -209,13 +230,13 @@ pub(super) fn section_rows(
     };
     let items = state.tab_drag.preview_items(state.browser.tabs(), section);
     let motion = theme::spatial_motion(reduced_motion, theme::TAB_REORDER_MOTION);
+    let fold = theme::spatial_motion(reduced_motion, theme::TAB_FOLD_MOTION);
     let mut rows = col()
         .key(rows_key)
         .role("tablist")
         .label(list_label)
         .focus_group()
         .w_full()
-        .gap(theme::TAB_GAP)
         .motion(motion)
         .growth(GrowthSpec {
             spring: theme::spatial_motion(reduced_motion, theme::TAB_PRESENCE_MOTION),
@@ -340,13 +361,26 @@ pub(super) fn section_rows(
                 }
             }
         };
-        index += 1;
         let element = if indent > 0.0 {
             element.w(row_width).ml(indent)
         } else {
             element
         };
-        rows = rows.child(element.arrives_whole());
+        // Each row carries the gap above it, so a row folding shut takes its gap along and the
+        // rows below never jump by it. A folder's rows fold as one block, fading as they go.
+        let holder = col()
+            .key(line_key(section, line.kind, dragged_folder))
+            .w_full()
+            .pt(if index == 0 { 0.0 } else { theme::TAB_GAP })
+            .child(element)
+            .fold_glide(fold);
+        let holder = if line.depth > 0 {
+            holder.transition(Transition::opacity())
+        } else {
+            holder
+        };
+        index += 1;
+        rows = rows.child(holder);
     }
     col()
         .key(section_key)

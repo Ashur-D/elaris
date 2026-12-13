@@ -1038,6 +1038,10 @@ pub(crate) const TAB_REORDER_MOTION: Spring = Spring::new(0.2, 0.12);
 pub(crate) const TAB_PRESENCE_MOTION: Spring = Spring::new(0.22, 0.0);
 /// The feathered edge a tab row reveals through as it opens: shallow and quick to clear.
 pub(crate) const TAB_PRESENCE_EDGE: elaris_ui::StreamEdge = elaris_ui::edge::FAST_FEATHER;
+/// How the rows of a pinned or regular list fold open and shut, a folder's rows as one block.
+/// The lists and the sections around them fold on this one spring for its own time, so rows
+/// below a folder move with its fold's edge, in its section and in the next.
+pub(crate) const TAB_FOLD_MOTION: Spring = Spring::new(0.12, 0.0);
 pub(crate) const TAB_DRAG_SCROLL_EDGE: f32 = 34.0;
 pub(crate) const TAB_DRAG_SCROLL_MAX: f32 = 520.0;
 pub(crate) const TAB_DRAG_SHADOW_Y: f32 = 3.0;
