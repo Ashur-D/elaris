@@ -29,12 +29,15 @@ def shots(args: argparse.Namespace) -> None:
     if args.baseline and not args.baseline.is_dir():
         raise SystemExit(f"elaris: baseline folder {args.baseline} does not exist; capture one first with --out")
     args.out.mkdir(parents=True, exist_ok=True)
+    # A diff from an earlier run would look like this run's mismatch.
+    for stale in args.out.glob("*.diff.png"):
+        stale.unlink()
     os.environ.update(shots_environment(args))
     run_step(
         "Screenshots",
-        "cargo", "test", "--locked", "settings_screenshots", "--", "--ignored", "--nocapture",
+        "cargo", "test", "--locked", "--bin", "elaris", "settings_screenshots", "--", "--ignored", "--nocapture",
     )
-    count = len(list(args.out.glob("*.png")))
+    count = len([path for path in args.out.glob("*.png") if not path.name.endswith(".diff.png")])
     ui.success(f"Captured {count} image(s) in {args.out}")
     if args.baseline:
         ui.success(f"Every capture matches {args.baseline}")

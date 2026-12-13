@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from elaris_cli import engine
+from elaris_cli import common, engine
 
 
 class DependenciesAreCurrentTests(unittest.TestCase):
@@ -62,14 +62,14 @@ class DependenciesAreCurrentTests(unittest.TestCase):
 class ToolchainIdentityTests(unittest.TestCase):
     def test_environment_that_selects_the_toolchain_changes_the_identity(self) -> None:
         with mock.patch.dict(os.environ, {"CMAKE_PREFIX_PATH": "/qt/6.10"}):
-            first = engine.toolchain_identity()
+            first = common.toolchain_identity()
         with mock.patch.dict(os.environ, {"CMAKE_PREFIX_PATH": "/qt/6.11"}):
-            second = engine.toolchain_identity()
+            second = common.toolchain_identity()
         self.assertNotEqual(first, second)
 
     def test_missing_tools_are_skipped(self) -> None:
-        with mock.patch.object(engine.shutil, "which", return_value=None), mock.patch.dict(os.environ, {}, clear=True):
-            self.assertEqual(engine.toolchain_identity(), "")
+        with mock.patch.object(common.shutil, "which", return_value=None), mock.patch.dict(os.environ, {}, clear=True):
+            self.assertEqual(common.toolchain_identity(), "")
 
 
 if __name__ == "__main__":

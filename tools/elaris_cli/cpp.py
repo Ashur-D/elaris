@@ -22,6 +22,7 @@ from .common import (
     require,
     run,
     run_step,
+    toolchain_identity,
     vcpkg_triplet,
 )
 
@@ -40,11 +41,12 @@ CONFIGURE_STAMP = CPP_BUILD_DIR / "elaris-configure.stamp"
 
 
 def configure_fingerprint(command: list) -> str:
-    """The CMake command line, the bridge's file list, the Ladybird pin and Elaris's patches to it.
+    """The CMake command line, the C++ toolchain, the bridge's file list, the Ladybird pin and Elaris's patches to it.
 
     Ninja re-runs CMake itself when a CMakeLists file changes, but not for these.
     """
     digest = hashlib.sha256("\0".join(command).encode())
+    digest.update(toolchain_identity().encode())
     for path in sorted(bridge_files()):
         digest.update(path.relative_to(ROOT).as_posix().encode())
     pin = subprocess.run(

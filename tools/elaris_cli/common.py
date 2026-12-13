@@ -187,3 +187,22 @@ def bridge_files() -> list[Path]:
     directories = (ROOT / "bridge" / "src", ROOT / "bridge" / "include", ROOT / "bridge" / "tests")
     extensions = {".c", ".cc", ".cpp", ".h", ".hh", ".hpp"}
     return sorted(path for directory in directories for path in directory.rglob("*") if path.suffix in extensions)
+
+
+# Environment that steers CMake and vcpkg toward different compilers, Qt or build trees.
+BUILD_ENVIRONMENT = ("CC", "CXX", "CMAKE_PREFIX_PATH", "CMAKE_TOOLCHAIN_FILE", "VCPKG_ROOT", "LADYBIRD_BUILD_DIR")
+
+
+def toolchain_identity() -> str:
+    """The compilers and build tools Ladybird's dependencies are built with, so upgrading one rebuilds them.
+
+    A tool that is missing contributes nothing; setup verifies the required ones separately.
+    """
+    parts = []
+    for command in (("cc", "--version"), ("c++", "--version"), ("cmake", "--version"), ("ninja", "--version")):
+        executable = shutil.which(command[0])
+        if executable:
+            result = subprocess.run((executable, *command[1:]), capture_output=True, text=True, check=False)
+            parts.append(f"{command[0]}: {' '.join(result.stdout.split()[:12])}")
+    parts += [f"{name}={os.environ[name]}" for name in BUILD_ENVIRONMENT if name in os.environ]
+    return "\n".join(parts)

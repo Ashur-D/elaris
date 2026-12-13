@@ -250,15 +250,15 @@ def build(args: argparse.Namespace) -> None:
         return
     if build_ladybird:
         _configure_bridge_environment(bridge_lib_dir())
-        run_step("Elaris browser", "cargo", "+stable", "build", "--locked", *release, *cargo_jobs, "--features", features)
+        run_step("Elaris browser", "cargo", "build", "--locked", *release, *cargo_jobs, "--features", features)
     else:
-        run_step("Elaris interface", "cargo", "+stable", "build", "--locked", *release, *cargo_jobs)
+        run_step("Elaris interface", "cargo", "build", "--locked", *release, *cargo_jobs)
     _build_stamp(not build_ladybird, _profile(args)).write_text(os.environ["ELARIS_CHANNEL"])
 
 
 def format_sources(_args: argparse.Namespace) -> None:
     require("cargo", "clang-format")
-    run("cargo", "+stable", "fmt")
+    run("cargo", "fmt")
     files = [str(path) for path in bridge_files()]
     if files:
         run("clang-format", "-i", *files)
@@ -464,7 +464,7 @@ def launch(args: argparse.Namespace) -> None:
         return
     # A separate target directory keeps this build's executable apart from the normal interface build.
     command = [
-        "cargo", "+stable", "run", "--locked", *release,
+        "cargo", "run", "--locked", *release,
         "--features", "linux-ui", "--target-dir", str(ROOT / "target" / "linux-ui"),
     ]
     if args.url:

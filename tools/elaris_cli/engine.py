@@ -3,14 +3,23 @@
 import argparse
 import hashlib
 import os
-import shutil
 import subprocess
 import sys
 from pathlib import Path
 from typing import Optional
 
 from . import cpp, dependencies, patches, ui
-from .common import CPP_BUILD_DIR, ENGINE, ROOT, VCPKG_INSTALLED, prepare_ladybird_paths, require, run_step, vcpkg_triplet
+from .common import (
+    CPP_BUILD_DIR,
+    ENGINE,
+    ROOT,
+    VCPKG_INSTALLED,
+    prepare_ladybird_paths,
+    require,
+    run_step,
+    toolchain_identity,
+    vcpkg_triplet,
+)
 
 BUILD_DIR = Path(os.environ.get("LADYBIRD_BUILD_DIR", ENGINE / "Build" / "release"))
 # Written after the Ladybird dependencies build, so a later run can skip them while the fingerprint still matches.
@@ -36,25 +45,6 @@ TEST_TARGETS = (
 if sys.platform == "darwin":
     # The app bundle's executable is Ladybird's own app target; the bundle step fails without it on a clean build.
     RUNTIME_TARGETS += ("ladybird", "ProcessReaper", "elaris_ladybird_picture_in_picture")
-
-
-# Environment that steers CMake and vcpkg toward different compilers, Qt or build trees.
-BUILD_ENVIRONMENT = ("CC", "CXX", "CMAKE_PREFIX_PATH", "CMAKE_TOOLCHAIN_FILE", "VCPKG_ROOT", "LADYBIRD_BUILD_DIR")
-
-
-def toolchain_identity() -> str:
-    """The compilers and build tools Ladybird's dependencies are built with, so upgrading one rebuilds them.
-
-    A tool that is missing contributes nothing; setup verifies the required ones separately.
-    """
-    parts = []
-    for command in (("cc", "--version"), ("c++", "--version"), ("cmake", "--version"), ("ninja", "--version")):
-        executable = shutil.which(command[0])
-        if executable:
-            result = subprocess.run((executable, *command[1:]), capture_output=True, text=True, check=False)
-            parts.append(f"{command[0]}: {' '.join(result.stdout.split()[:12])}")
-    parts += [f"{name}={os.environ[name]}" for name in BUILD_ENVIRONMENT if name in os.environ]
-    return "\n".join(parts)
 
 
 def toolchain_fingerprint() -> str:
