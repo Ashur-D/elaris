@@ -63,8 +63,8 @@ internal_pages! {
         "general", "appearance", "search", "bookmarks", "layout", "sites", "privacy",
         "performance", "keyboard", "advanced", "about"
     ]),
-    History => ("history", "History", true, true, []),
-    Bookmarks => ("bookmarks", "Bookmarks", true, true, []),
+    History => ("history", "History", true, false, []),
+    Bookmarks => ("bookmarks", "Bookmarks", true, false, []),
     Downloads => ("downloads", "Downloads", true, true, []),
     TaskManager => ("processes", "Task Manager", true, false, []),
     About => ("about", "About Elaris", true, false, []),
@@ -132,6 +132,19 @@ impl InternalRoute {
                 section,
                 query,
             })
+        })
+    }
+
+    /// `page` filtered by `query`; just the page when the query is blank or the page takes none.
+    pub fn filtered(page: InternalPage, query: &str) -> Self {
+        let query = query.trim();
+        if query.is_empty() || !page.searchable() {
+            return Self::Page(page);
+        }
+        Self::Located(Located {
+            page,
+            section: None,
+            query: Some(query.to_owned()),
         })
     }
 
@@ -269,8 +282,9 @@ mod tests {
             "elaris://settings?debug=true",
             "elaris://settings?q=privacy",
             "elaris://history/today",
-            "elaris://history?q=%zz",
-            "elaris://history?debug=true",
+            "elaris://downloads?q=%zz",
+            "elaris://downloads?debug=true",
+            "elaris://history?q=anything",
             "elaris://",
             "elaris:settings",
         ] {
@@ -285,7 +299,7 @@ mod tests {
     fn sections_and_filters_round_trip_through_their_address() {
         for (url, section, query) in [
             ("elaris://settings/privacy", Some("privacy"), None),
-            ("elaris://history?q=rust%20book", None, Some("rust book")),
+            ("elaris://downloads?q=rust%20book", None, Some("rust book")),
             ("elaris://downloads?q=a%26b%2Bc", None, Some("a&b+c")),
         ] {
             let route = InternalRoute::parse(url).unwrap();
@@ -293,7 +307,14 @@ mod tests {
             assert_eq!(InternalRoute::parse(&route.address()), Some(route));
         }
         assert_eq!(
-            InternalRoute::parse("elaris://history?q=").unwrap(),
+            InternalRoute::parse("elaris://downloads?q=").unwrap(),
+            InternalRoute::Page(InternalPage::Downloads)
+        );
+        let filtered = InternalRoute::filtered(InternalPage::Downloads, "  naïve file ");
+        assert_eq!(filtered.query(), Some("naïve file"));
+        assert_eq!(InternalRoute::parse(&filtered.address()), Some(filtered));
+        assert_eq!(
+            InternalRoute::filtered(InternalPage::History, "x"),
             InternalRoute::Page(InternalPage::History)
         );
         assert_eq!(

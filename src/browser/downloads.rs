@@ -25,6 +25,11 @@ impl Browser {
         self.download_list().rows(self.private, limit)
     }
 
+    /// The downloads page's rows: those matching `query`, up to `limit`.
+    pub(crate) fn search_downloads(&self, query: &str, limit: usize) -> downloads::Search {
+        self.download_list().search(self.private, query, limit)
+    }
+
     #[cfg(test)]
     pub(crate) fn downloads(&self) -> Vec<Download> {
         self.download_list()
