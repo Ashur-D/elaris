@@ -149,6 +149,17 @@ pub(crate) fn row_title(label: &str, color: Color) -> El {
         .truncate()
 }
 
+/// A [`row_title`] for a row that may be the current one. The current row's title is heavier, so
+/// the row stands out without relying on its colour or fill alone.
+pub(crate) fn current_row_title(label: &str, current: bool, color: Color) -> El {
+    let title = row_title(label, color);
+    if current {
+        title.font(type_::TITLE)
+    } else {
+        title
+    }
+}
+
 /// A [`row_button`] showing `title` for its label, such as the label with a note under it.
 pub(crate) fn row_button_titled(
     key: &str,

@@ -11,7 +11,8 @@ use super::split::{self, TabRowStyle};
 use crate::app::AppState;
 use crate::tab::{Tab, TabId, TabSection};
 use crate::ui::components::controls::{
-    compact_icon_button_style, icon_button_style, keyboard_reachable, row_button_titled, row_title,
+    compact_icon_button_style, current_row_title, icon_button_style, keyboard_reachable,
+    row_button_titled,
 };
 use crate::ui::icons;
 use crate::ui::sidebar::hover;
@@ -295,7 +296,7 @@ pub(super) fn tab_row(
         tab_icon(state, tab, active, theme::ICON, theme)
     };
     let leading = with_audio(icon, tab, active, theme);
-    let mut title = row_title(label, color);
+    let mut title = current_row_title(label, active, color);
     if let TabRowStyle::Grouped { folded, .. } = style {
         title = title
             .opacity(if folded { 0.0 } else { 1.0 })

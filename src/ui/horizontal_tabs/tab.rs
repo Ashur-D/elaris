@@ -10,7 +10,7 @@ use super::widths::{
 };
 use crate::app::AppState;
 use crate::tab::{Tab, TabId, TabSection};
-use crate::ui::components::controls::{row_button, row_button_titled, row_title};
+use crate::ui::components::controls::{current_row_title, row_button, row_button_titled};
 use crate::ui::components::hover_highlight;
 use crate::ui::components::rule::HAIRLINE;
 use crate::ui::sidebar::drag::PreviewItem;
@@ -224,7 +224,7 @@ fn split_view(
             } else {
                 tab_icon(state, tab, active, theme::ICON, theme)
             };
-            let title = row_title(tab.label(), color)
+            let title = current_row_title(tab.label(), active, color)
                 .opacity(if folded { 0.0 } else { 1.0 })
                 .opacity_motion(theme::spatial_motion(
                     state.reduced_motion(),
