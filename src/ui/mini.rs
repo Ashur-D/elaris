@@ -19,6 +19,7 @@ pub(super) fn view(state: &AppState, cx: &mut Cx<AppState>) -> El {
     if state.settings.reduce_motion {
         cx.reduced_motion(true);
     }
+    cx.press_on_return();
     let reduced_motion = cx.is_reduced_motion();
     state.browser.note_scale(cx.env().scale);
     state.browser.note_dark(dark);

@@ -213,6 +213,7 @@ pub(super) fn section_rows(
         .key(rows_key)
         .role("tablist")
         .label(list_label)
+        .focus_group()
         .w_full()
         .gap(theme::TAB_GAP)
         .motion(motion)

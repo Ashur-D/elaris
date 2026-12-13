@@ -60,9 +60,16 @@ pub(crate) fn compact_icon_button_style(
         .child(icon(glyph, icon_size).color(theme.icon))
 }
 
+/// `control` as a Tab stop the keyboard reaches and a click does not focus, as AppKit's buttons
+/// are, so the page keeps focus when a toolbar or sidebar control is pressed.
+pub(crate) fn keyboard_reachable(control: El) -> El {
+    control.focusable(true).keyboard_focus_only()
+}
+
 /// An icon button's surface without its glyph, for a caller that stacks its own.
 pub(crate) fn icon_button_frame(key: &str, label: &str, size: f32, theme: &Theme) -> El {
-    el().key(key)
+    keyboard_reachable(el())
+        .key(key)
         .size(size, size)
         .center()
         .radius(theme::ICON_BUTTON_RADIUS)
@@ -150,7 +157,7 @@ pub(crate) fn row_button_titled(
     title: El,
     theme: &Theme,
 ) -> El {
-    let row = row()
+    let row = keyboard_reachable(row())
         .key(key)
         .w_full()
         .h(theme::ROW_HEIGHT)

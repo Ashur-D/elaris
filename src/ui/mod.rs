@@ -9,6 +9,7 @@ mod cpu_notice;
 pub(crate) mod customize;
 mod downloads;
 mod find;
+pub(crate) mod focus_regions;
 mod folder_close;
 pub(crate) mod form_picker;
 pub(crate) mod horizontal_tabs;
@@ -94,6 +95,8 @@ pub(crate) fn view(state: &AppState, cx: &mut Cx<AppState>) -> El {
         theme::page_selection_colors(state.settings.accent_color);
     state
         .browser
+    // Return activates a focused button, as it does in every other browser's chrome.
+    cx.press_on_return();
         .note_selection_colors(light_selection, dark_selection);
     #[cfg(target_os = "linux")]
     crate::engine::wayland::note_page(

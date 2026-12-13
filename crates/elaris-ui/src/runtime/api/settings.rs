@@ -7,6 +7,12 @@ impl<S: 'static> Runtime<S> {
     #[inline(always)]
     pub fn set_system_dark(&mut self, dark: bool) { self.core_mut().set_system_dark(dark); }
 
+    /// The window's key-capture hook, as [`App::on_key_capture`](crate::App::on_key_capture)
+    /// sets it for a running app, so a headless runtime hears the same window-wide keymap.
+    pub fn set_on_key_capture(&mut self, hook: Option<fn(&mut S, &crate::KeyEvent, &mut crate::Tx) -> bool>) {
+        self.hooks.on_key_capture = hook;
+    }
+
     #[inline(always)]
     pub fn set_titlebar_inset(&mut self, points: f32) { self.core_mut().set_titlebar_inset(points); }
 

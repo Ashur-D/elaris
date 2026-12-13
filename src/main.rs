@@ -113,6 +113,8 @@ fn app_spec(init: fn() -> app::AppState, mini: bool) -> AppSpec<app::AppState> {
 
 fn configure_app(app: App<app::AppState>) -> App<app::AppState> {
     let app = app
+        // F6 moves between window regions from wherever focus is, a text field or the page included.
+        .on_key_capture(ui::focus_regions::capture)
         .window_options(WindowOptions {
             transparent: true,
             #[cfg(elaris_ui = "linux")]
