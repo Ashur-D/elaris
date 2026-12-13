@@ -433,6 +433,12 @@ static bool page_input(ElarisLadybird* bridge, ElarisLadybirdView* view, uint64_
         return check(elaris_ladybird_edit(view, command, reinterpret_cast<uint8_t const*>(text.data()), text.size()),
                      "edit");
     };
+    auto paste = [&](std::string const& text) -> int32_t {
+        ElarisLadybirdClipboard clipboard{};
+        clipboard.text = reinterpret_cast<uint8_t const*>(text.data());
+        clipboard.text_length = text.size();
+        return elaris_ladybird_paste(view, &clipboard, 1);
+    };
     auto expect = [&](auto predicate, char const* name) {
         if (pump_until(bridge, predicate))
             return true;
@@ -521,7 +527,8 @@ static bool page_input(ElarisLadybird* bridge, ElarisLadybirdView* view, uint64_
            expect([&] { return events.last_title == "input:a界"; }, "composition commit") &&
            edit(ELARIS_EDIT_SELECT_ALL) && edit(ELARIS_EDIT_COPY) &&
            expect([&] { return events.clipboard == "a界"; }, "copy selection") && edit(ELARIS_EDIT_CUT) &&
-           expect([&] { return events.last_title == "input:"; }, "cut") && edit(ELARIS_EDIT_PASTE, "pasted") &&
+           expect([&] { return events.last_title == "input:"; }, "cut") &&
+           check(paste("pasted"), "paste") &&
            expect([&] { return events.last_title == "input:pasted"; }, "paste");
 }
 
