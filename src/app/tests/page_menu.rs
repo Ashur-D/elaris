@@ -176,10 +176,10 @@ fn focused(runtime: &mut Runtime<AppState>) -> Option<String> {
     key
 }
 
-/// Shift-Tabs back from the sidebar, as the page keeps Tab, until a toast takes focus. `None`
+/// Shift-Tabs back from the window's first control, as the page keeps Tab, until a toast takes focus. `None`
 /// once focus is stuck in the page.
 fn tab_to_toast(runtime: &mut Runtime<AppState>, clock: &mut f64) -> Option<String> {
-    runtime.update(|_, tx| tx.focus("omnibox-launcher", true));
+    runtime.update(|_, tx| tx.focus("toggle-sidebar", true));
     runtime.frame(*clock);
     for _ in 0..20 {
         press(runtime, elaris_ui::Key::Tab, true, clock);

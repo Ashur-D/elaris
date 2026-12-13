@@ -393,7 +393,7 @@ fn focused(runtime: &Runtime<AppState>) -> Option<String> {
         .and_then(|element| element.label)
 }
 
-/// Shift-Tabs from the sidebar to the toasts, as the page keeps Tab, and presses Space twice.
+/// Shift-Tabs from the first control in the window round to the toasts, as the page keeps Tab, and presses Space twice.
 fn undo_from_keyboard(state: AppState) -> Runtime<AppState> {
     let mut runtime = Runtime::new(
         state,
@@ -402,7 +402,7 @@ fn undo_from_keyboard(state: AppState) -> Runtime<AppState> {
         Env::new(false, 1.0),
     );
     runtime.frame(0.0);
-    runtime.update(|_, tx| tx.focus("omnibox-launcher", true));
+    runtime.update(|_, tx| tx.focus("toggle-sidebar", true));
     runtime.frame(0.0);
     press(&mut runtime, elaris_ui::Key::Tab, true);
     assert_eq!(focused(&runtime).as_deref(), Some("Undo"));
