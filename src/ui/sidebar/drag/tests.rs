@@ -847,7 +847,21 @@ fn a_dragged_folder_nests_between_another_folders_tabs() {
     );
     // The pointer crosses the middle of O's header and stops between O's tabs.
     state.move_to(&tabs, [20.0, 269.0]);
+    assert_eq!(state.drop_header(), Some(other));
+    let section = TabSection::Regular;
+    let rows = state.preview_rows(section, &state.outline(section, &tabs));
+    assert!(
+        !rows
+            .iter()
+            .any(|row| matches!(row.kind, RowKind::Item(PreviewItem::DropSlot(..))))
+    );
     assert!(state.move_to(&tabs, [20.0, 326.0]) != MoveResult::Cancelled);
+    assert_eq!(state.drop_header(), None);
+    let rows = state.preview_rows(section, &state.outline(section, &tabs));
+    assert!(
+        rows.iter()
+            .any(|row| matches!(row.kind, RowKind::Item(PreviewItem::DropSlot(..))))
+    );
     assert_eq!(state.dragged_folder(), Some(folder));
     let drop = state.end(&tabs, false).1.expect("the folder drops");
     assert_eq!(drop.folder, Some(folder));
