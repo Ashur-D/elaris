@@ -3,12 +3,14 @@
 //! The Downloads page: every transfer, running ones first, with a filter. The sidebar panel stays
 //! the quick view; this is where a long list is searched and managed.
 
-use elaris_core::downloads::Download;
-use elaris_ui::{El, Key, col, row};
+use std::rc::Rc;
+
+use elaris_ui::tok::{space, type_};
+use elaris_ui::{El, GrowthSpec, Key, col, el, row, text};
 use elaris_ui_kit::{Button, ButtonVariant};
 
 use crate::app::AppState;
-use crate::app::downloads_page::PAGE_SIZE;
+use crate::app::downloads_page::Item;
 use crate::ui::components::widgets;
 use crate::ui::downloads::download_row;
 use crate::ui::theme::{self, Theme};
@@ -21,47 +23,66 @@ const SEARCH_WIDTH: f32 = 520.0;
 
 pub(super) fn view(cx: &mut PageContext) -> PageLayout {
     let (state, theme) = (cx.state, cx.theme);
-    let page = &state.downloads_page;
     let filter = state.downloads_route_filter().unwrap_or_default();
-    let found = state.browser.search_downloads(filter, page.limit());
+    let (total, active) = state.downloads_page.refresh(&state.browser, filter);
     let filtering = !filter.trim().is_empty();
 
-    let mut content = col()
-        .key("downloads-content")
-        .w_full()
-        .gap(theme::PAGE_SECTION_GAP);
-    if found.rows.is_empty() {
-        content = content.child(empty(state, filtering, cx));
+    let content = if total == 0 {
+        empty(state, filtering, cx)
     } else {
-        let (active, finished) = found.rows.split_at(found.active.min(found.rows.len()));
-        let earlier = if state.browser.private {
-            "This session"
-        } else {
-            "Earlier"
-        };
-        for (title, rows) in [("In progress", active), (earlier, finished)] {
-            if !rows.is_empty() {
-                content = content.child(section(state, title, rows, theme, cx.reduced_motion));
-            }
-        }
-        if found.total > found.rows.len() {
-            let more = (found.total - found.rows.len()).min(PAGE_SIZE);
-            content = content.child(
-                row().w_full().justify_center().child(
-                    Button::new(format!("Show {more} more"))
-                        .variant(ButtonVariant::Ghost)
-                        .on_press(|state: &mut AppState| {
-                            let shown = state.downloads_page.limit();
-                            state.downloads_page.shown = shown + PAGE_SIZE;
-                        })
-                        .build(&cx.kit),
-                ),
-            );
-        }
-    }
+        list(state, theme, cx.reduced_motion)
+    };
     PageLayout::new(DOWNLOADS_SCROLL, &icons::DOWNLOAD, content)
-        .description(summary(state, found.total, found.active, filtering))
+        .description(summary(state, total, active, filtering))
         .toolbar(search(state, theme))
+}
+
+/// Every match in one list that builds only the rows near the viewport, so thousands of downloads
+/// cost no more than a screenful. Headings are rows of the list, and stay pinned while their
+/// section scrolls.
+fn list(state: &AppState, theme: &Theme, reduced: bool) -> El {
+    let rows = Rc::new(theme.clone());
+    let headings = state.downloads_page.heading_rows();
+    let positions = state.downloads_page.positions();
+    let list = col()
+        .key("downloads-rows")
+        .w_full()
+        .growth(GrowthSpec::default())
+        .role("list")
+        .label("Downloads")
+        .virtual_rows(
+            state.downloads_page.len(),
+            theme::DOWNLOAD_ROW_HEIGHT,
+            |state: &AppState, index| match state.downloads_page.item(index) {
+                Some(Item::Download(download)) => format!("download-{}", download.id.get()).into(),
+                _ => format!("downloads-heading-{index}").into(),
+            },
+            move |state: &AppState, index| match state.downloads_page.item(index) {
+                Some(Item::Heading(title)) => heading(title, &rows),
+                Some(Item::Download(download)) => {
+                    download_row(state, &download, &rows, reduced, false)
+                }
+                None => el(),
+            },
+        )
+        .virtual_sticky_headers(headings)
+        .virtual_row_set_pos(move |index| positions.get(index).copied().flatten());
+    widgets::group(theme).child(list)
+}
+
+fn heading(title: &str, theme: &Theme) -> El {
+    row()
+        .w_full()
+        .h(theme::PAGE_NAV_ROW_HEIGHT + space::S2)
+        .px(theme::PAGE_GROUP_PADDING)
+        .center_y()
+        .fill(theme.settings_surface)
+        .child(
+            text(title.to_owned())
+                .font(type_::LABEL)
+                .color(theme.text_muted)
+                .role("heading"),
+        )
 }
 
 fn summary(state: &AppState, total: usize, active: usize, filtering: bool) -> String {
@@ -74,17 +95,6 @@ fn summary(state: &AppState, total: usize, active: usize, filtering: bool) -> St
         (total, active, false) => format!("{total} {}, {active} in progress", noun(total)),
         (total, _, true) => format!("{total} matching {}", noun(total)),
     }
-}
-
-fn section(state: &AppState, title: &str, rows: &[Download], theme: &Theme, reduced: bool) -> El {
-    let list = widgets::group(theme)
-        .role("list")
-        .label(title.to_owned())
-        .children(
-            rows.iter()
-                .map(|download| download_row(state, download, theme, reduced, false)),
-        );
-    widgets::section(format!("downloads-section-{title}"), title, theme, list)
 }
 
 fn empty(state: &AppState, filtering: bool, cx: &PageContext) -> El {

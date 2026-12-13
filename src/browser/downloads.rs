@@ -25,6 +25,11 @@ impl Browser {
         self.download_list().rows(self.private, limit)
     }
 
+    /// Changes whenever a download in this window's mode is added, changed or removed.
+    pub(crate) fn download_revision(&self) -> u64 {
+        self.download_list().revision(self.private)
+    }
+
     /// The downloads page's rows: those matching `query`, up to `limit`.
     pub(crate) fn search_downloads(&self, query: &str, limit: usize) -> downloads::Search {
         self.download_list().search(self.private, query, limit)
