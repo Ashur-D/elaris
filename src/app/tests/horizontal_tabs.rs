@@ -610,6 +610,10 @@ fn pinned_tabs_can_show_as_full_tabs_while_favourites_stay_icons() {
     assert_eq!(width(&window, favourite), theme::HORIZONTAL_COMPACT_TAB);
     assert_eq!(width(&window, pinned), theme::HORIZONTAL_AWAY_TAB);
     assert!(has(&window, format!("pinned-back-{}", pinned.raw())));
+    assert!(
+        !has(&window, format!("close-{}", pinned.raw())),
+        "an away icon tab has room for its back arrow alone"
+    );
     assert!(has(&window, "horizontal-divider-pinned".into()));
 
     window.update(|state, _| state.set_horizontal_full_pinned_tabs(true));
@@ -621,8 +625,10 @@ fn pinned_tabs_can_show_as_full_tabs_while_favourites_stay_icons() {
     assert!(has(&window, format!("pinned-back-{}", pinned.raw())));
     assert!(
         has(&window, format!("close-{}", pinned.raw())),
-        "a pinned tab away from its page can be closed for good"
+        "a full pinned tab away from its page keeps its unload button"
     );
+    let back = rect(&window, &format!("pinned-back-{}", pinned.raw()));
+    assert!(back[0] < rect(&window, &format!("close-{}", pinned.raw()))[0]);
 }
 
 #[test]

@@ -36,11 +36,9 @@ pub(in crate::ui) fn close_pressed(state: &mut AppState, id: TabId, tx: &mut ela
     state.close(id);
 }
 
-/// The buttons at the end of a tab in `section`, shown on hover or when the tab is active.
-/// A regular tab gets a close button. A pinned tab on its pinned page gets a "-" that does what
-/// the pinned close setting says, or a close button when that setting closes it. A pinned tab
-/// away from its pinned page always shows a back arrow, so the list tells which ones have
-/// wandered off, plus a close button that closes it for good.
+/// The buttons at the end of a tab in `section`, shown on hover or when the tab is active. A
+/// pinned tab away from its pinned page always shows a back arrow, so the list tells which ones
+/// have wandered off; the action button sits right of it, as [`end_action`] picks.
 pub(in crate::ui) fn end_button(
     state: &AppState,
     tab: &Tab,
@@ -51,57 +49,94 @@ pub(in crate::ui) fn end_button(
 ) -> Option<El> {
     let id = tab.id();
     let away = section == TabSection::Pinned && tab.left_pinned_page();
-    let behaviour = state.settings.pinned_close;
-    let (label, glyph) =
-        if section == TabSection::Regular || away || behaviour == PinnedClose::Close {
-            ("Close tab", &icons::CLOSE)
-        } else {
-            (unload_label(behaviour), &icons::MINIMIZE)
+    let button = end_action(state, tab, section).map(|action| {
+        let (label, glyph) = match action {
+            EndAction::Close | EndAction::CloseNow => ("Close tab", &icons::CLOSE),
+            EndAction::Unload(label) => (label, &icons::MINIMIZE),
         };
-    let key = format!("close-{}", id.raw());
-    let button = if compact_close {
-        compact_icon_button_style(
-            &key,
-            label,
-            glyph,
-            theme::HORIZONTAL_CLOSE_BUTTON,
-            theme::HORIZONTAL_CLOSE_ICON,
-            theme,
-        )
-    } else {
-        icon_button_style(&key, label, glyph, theme::CLOSE_BUTTON, theme).hover(theme.hover)
-    }
-    // Closing is Cmd+W or the tab's menu; a stop on every row would bury the tab list.
-    .focusable(false)
-    .on_press_tx(move |state: &mut AppState, tx| {
-        if away {
-            tx.instant();
-            state.close_now(id);
+        let key = format!("close-{}", id.raw());
+        let button = if compact_close {
+            compact_icon_button_style(
+                &key,
+                label,
+                glyph,
+                theme::HORIZONTAL_CLOSE_BUTTON,
+                theme::HORIZONTAL_CLOSE_ICON,
+                theme,
+            )
         } else {
-            close_pressed(state, id, tx);
+            icon_button_style(&key, label, glyph, theme::CLOSE_BUTTON, theme).hover(theme.hover)
+        }
+        // Closing is Cmd+W or the tab's menu; a stop on every row would bury the tab list.
+        .focusable(false)
+        .on_press_tx(move |state: &mut AppState, tx| {
+            if action == EndAction::CloseNow {
+                tx.instant();
+                state.close_now(id);
+            } else {
+                close_pressed(state, id, tx);
+            }
+        });
+        if active {
+            button
+        } else {
+            button.group_opacity(0.0, 1.0)
         }
     });
-    let button = if active {
-        button
+    if away {
+        Some(
+            row()
+                .center_y()
+                .child(pinned_back(tab, theme))
+                .children(button),
+        )
     } else {
-        button.group_opacity(0.0, 1.0)
-    };
-    Some(if away {
-        row().center_y().children([button, pinned_back(tab, theme)])
-    } else {
         button
-    })
+    }
 }
 
-/// What the "-" on a pinned tab does, by the pinned close setting.
-fn unload_label(behaviour: PinnedClose) -> &'static str {
-    if behaviour.sleeps() {
-        "Hibernate tab"
-    } else if behaviour.resets() {
-        "Reset tab"
-    } else {
-        "Switch away"
+/// What the action button at the end of a tab does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum EndAction {
+    /// Closes as the pinned close setting says, which for this tab closes it.
+    Close,
+    /// Closes a hibernated pinned tab for good, without waking or resetting it.
+    CloseNow,
+    /// A "-" that does what the pinned close setting says, named by its label.
+    Unload(&'static str),
+}
+
+/// The action button a tab in `section` shows. A regular tab, or any tab when the pinned close
+/// setting closes, gets a close button. A hibernated pinned tab has nothing left to unload, so it
+/// gets one that closes it for good. An awake one gets a "-" that does what the setting says, and
+/// none when the setting would do nothing to it: switching away from a tab not on screen.
+fn end_action(state: &AppState, tab: &Tab, section: TabSection) -> Option<EndAction> {
+    let behaviour = state.settings.pinned_close;
+    if section == TabSection::Regular || behaviour == PinnedClose::Close {
+        return Some(EndAction::Close);
     }
+    if tab.asleep {
+        return Some(EndAction::CloseNow);
+    }
+    // Resetting a tab away from its pinned page is what the back arrow does, and resetting one on
+    // it changes nothing it shows, so a reset alone earns no "-".
+    let resets = behaviour.resets() && tab.left_pinned_page();
+    let label = if behaviour.sleeps() {
+        if resets {
+            "Reset and hibernate tab"
+        } else {
+            "Hibernate tab"
+        }
+    } else if behaviour.switches() && state.browser.visible_tabs().contains(&Some(tab.id())) {
+        if resets {
+            "Reset and switch away"
+        } else {
+            "Switch away"
+        }
+    } else {
+        return None;
+    };
+    Some(EndAction::Unload(label))
 }
 
 /// Takes a pinned tab back to its pinned page, named in the button's tooltip.
