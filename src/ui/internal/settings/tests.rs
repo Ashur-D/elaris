@@ -249,8 +249,6 @@ fn pressing_a_tabs_and_sidebar_drawing_picks_its_option() {
     assert_eq!(runtime.state.settings.sidebar_side, SidebarSide::Right);
     press_sketch(&mut runtime, "split-all-titles-focused-title-only");
     assert!(!runtime.state.settings.split_all_titles);
-    press_sketch(&mut runtime, "split-view-limit-4-panes");
-    assert_eq!(runtime.state.settings.split_view_limit, 4);
 }
 
 #[test]

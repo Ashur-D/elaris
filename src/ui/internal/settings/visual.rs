@@ -285,28 +285,6 @@ fn horizontal(theme: &Theme, compact: bool, tabs: Vec<El>, page: El) -> El {
     frame(col().child(top).child(page.w_full().grow(1.0)), theme)
 }
 
-/// The window as the current settings arrange it, around `page`.
-fn current(state: &AppState, theme: &Theme, page: El) -> El {
-    let settings = &state.settings;
-    if state.horizontal_tabs() {
-        horizontal(
-            theme,
-            state.compact_tabs(),
-            vec![strip_tab(theme, true), strip_tab(theme, false)],
-            page,
-        )
-    } else {
-        vertical(
-            theme,
-            settings.sidebar_side,
-            settings.address_bar,
-            SIDEBAR,
-            sidebar_tabs(theme),
-            page,
-        )
-    }
-}
-
 /// A miniature Elaris window arranged as `preset` says, its sidebar on `side` and its page a card
 /// or edge to edge. Parts are flat blocks: where things sit is the whole message.
 pub(super) fn layout_sketch(
@@ -494,15 +472,6 @@ pub(super) fn split_titles_sketch(state: &AppState, theme: &Theme, all: bool) ->
         WIDE_SIDEBAR + SIDEBAR / 2.0,
         [sidebar_tab(theme, false), split, sidebar_tab(theme, false)],
         page_area(theme, state.settings.page_style, 2),
-    )
-}
-
-/// The current window with its page split into `panes`.
-pub(super) fn split_limit_sketch(state: &AppState, theme: &Theme, panes: usize) -> El {
-    current(
-        state,
-        theme,
-        page_area(theme, state.settings.page_style, panes),
     )
 }
 

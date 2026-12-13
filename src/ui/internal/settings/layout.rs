@@ -5,6 +5,7 @@
 //! is in Appearance.
 
 use elaris_ui::El;
+use elaris_ui_kit::SegmentedControl;
 
 use crate::app::AppState;
 use crate::ui::components::menu::Dropdown;
@@ -320,35 +321,27 @@ fn sidebar(cx: &mut PageContext) -> El {
 }
 
 fn split_view(cx: &mut PageContext) -> El {
+    const OPTIONS: [usize; 3] = [2, 3, 4];
+    let selected = OPTIONS
+        .iter()
+        .position(|limit| *limit == cx.state.settings.split_view_limit);
+    let limit = SegmentedControl::new(&["2", "3", "4"], selected)
+        .width(Some(theme::PAGE_CONTROL_WIDTH))
+        .label("Maximum split panes")
+        .on_pick(|state: &mut AppState, index, _| state.set_split_view_limit(OPTIONS[index]))
+        .build(&cx.kit);
     let state = cx.state;
     let theme = cx.theme;
-    let settings = &state.settings;
     section(
         "Split view",
         theme,
         [
-            visual::pictures(
-                cx,
-                &SPLIT_LIMIT,
-                None,
-                Some(settings.split_view_limit),
-                [(2, "2 panes"), (3, "3 panes"), (4, "4 panes")]
-                    .map(|(panes, label)| {
-                        (
-                            panes,
-                            label,
-                            visual::split_limit_sketch(state, theme, panes),
-                        )
-                    })
-                    .into(),
-                AppState::set_split_view_limit,
-                None,
-            ),
+            setting(cx, &SPLIT_LIMIT, limit),
             visual::pictures(
                 cx,
                 &SPLIT_ALL_TITLES,
                 None,
-                Some(settings.split_all_titles),
+                Some(state.settings.split_all_titles),
                 [(true, "All titles"), (false, "Focused title only")]
                     .map(|(all, label)| {
                         (all, label, visual::split_titles_sketch(state, theme, all))
