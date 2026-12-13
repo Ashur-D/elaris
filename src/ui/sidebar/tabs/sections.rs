@@ -308,7 +308,14 @@ pub(super) fn section_rows(
         - crate::ui::sidebar::leading_padding(state)
         - crate::ui::sidebar::trailing_padding(state))
     .max(0.0);
-    let visible: Vec<_> = lines.iter().filter(|line| !line.hidden).collect();
+    // Only lines that draw a row, so a folder's last row is the last one shown.
+    let visible: Vec<_> = lines
+        .iter()
+        .filter(|line| match line.kind {
+            RowKind::Header(_) => !line.hidden,
+            RowKind::Item(item) => !line.hidden && unit_at.contains_key(&item),
+        })
+        .collect();
     let count = visible
         .iter()
         .filter(|line| match line.kind {
@@ -320,21 +327,20 @@ pub(super) fn section_rows(
     let step = folder_indent_step(deepest, content_width);
     let mut index = 0;
     let mut visible = visible.into_iter().peekable();
-    // The depth of the folder whose header the pointer is on, while its rows are laid out.
-    let mut tinted: Option<usize> = None;
+    // The folders the current line sits in, outermost first, with their depths.
+    let mut folders: Vec<(FolderId, usize)> = Vec::new();
     while let Some(line) = visible.next() {
         let indent = line.depth as f32 * step;
         let row_width = (content_width - indent).max(0.0);
-        if tinted.is_some_and(|depth| line.depth <= depth) {
-            tinted = None;
+        while folders
+            .last()
+            .is_some_and(|&(_, depth)| depth >= line.depth)
+        {
+            folders.pop();
         }
-        let header = matches!(line.kind, RowKind::Header(folder)
-            if !state.tab_drag.is_dragging() && hovered(state, &folder_key(folder)));
-        if header {
-            tinted = Some(line.depth);
+        if let RowKind::Header(folder) = line.kind {
+            folders.push((folder, line.depth));
         }
-        let last =
-            tinted.is_some_and(|depth| visible.peek().is_none_or(|next| next.depth <= depth));
         let element = match line.kind {
             RowKind::Header(folder) => {
                 let Some(folder) = state.browser.folder(folder) else {
@@ -393,42 +399,11 @@ pub(super) fn section_rows(
                 }
             }
         };
-        // A hovered folder's header and rows share one tinted block, which starts at the
-        // header's indent and carries the gaps between its rows.
-        let lead = tinted.map_or(indent, |depth| depth as f32 * step);
-        let element = if indent > lead {
-            element.w(row_width).ml(indent - lead)
+        let element = if indent > 0.0 {
+            element.w(row_width).ml(indent)
         } else {
             element
         };
-        let gap = if index == 0 { 0.0 } else { theme::TAB_GAP };
-        let inner_gap = if tinted.is_some() && !header {
-            gap
-        } else {
-            0.0
-        };
-        let (fill, corners) = match tinted {
-            Some(_) => {
-                let r = theme::ROW_RADIUS;
-                let top = if header { r } else { 0.0 };
-                let bottom = if last { r } else { 0.0 };
-                (
-                    theme.hover.alpha(theme.hover.a * 0.75),
-                    [top, top, bottom, bottom],
-                )
-            }
-            None => (elaris_ui::Color::TRANSPARENT, [0.0; 4]),
-        };
-        let element = col()
-            .w((content_width - lead).max(0.0))
-            .ml(lead)
-            .pt(inner_gap)
-            .fill(fill)
-            .corners(corners)
-            .continuous_corners()
-            .child(element);
-        #[cfg(test)]
-        let element = element.test_id("row-block");
         // Each row carries the gap above it, so a row folding shut takes its gap along and the
         // rows below never jump by it. The partial row slides behind the top of its holder.
         let element = if line.depth > 0 {
@@ -436,10 +411,38 @@ pub(super) fn section_rows(
         } else {
             element
         };
+        let key = line_key(state, section, line.kind, dragged_folder);
+        let gap = if index == 0 { 0.0 } else { theme::TAB_GAP };
+        let next_depth = visible.peek().map(|next| next.depth);
+        // Each folder the row sits in paints its part of that folder's block under the row: from
+        // the folder's indent, over the gap above (except at the header), rounded at the block's
+        // ends. It takes no layout, so hovering moves nothing, and only its colour changes.
+        let tints = folders.iter().map(|&(folder, depth)| {
+            let header = line.kind == RowKind::Header(folder);
+            let last = next_depth.is_none_or(|next| next <= depth);
+            let r = theme::ROW_RADIUS;
+            let (top, bottom) = (if header { r } else { 0.0 }, if last { r } else { 0.0 });
+            let lit = !state.tab_drag.is_dragging() && hovered(state, &folder_key(folder));
+            let tint = theme
+                .hover
+                .alpha(if lit { theme.hover.a * 0.75 } else { 0.0 });
+            el().key(format!("{key}-tint-{}", folder.raw()))
+                .pin(
+                    Some(depth as f32 * step),
+                    Some(if header { gap } else { 0.0 }),
+                    Some(0.0),
+                    Some(0.0),
+                )
+                .fill(tint)
+                .corners([top, top, bottom, bottom])
+                .continuous_corners()
+        });
+        let tints: Vec<_> = tints.collect();
         let holder = col()
-            .key(line_key(state, section, line.kind, dragged_folder))
+            .key(key)
             .w_full()
-            .pt(gap - inner_gap)
+            .pt(gap)
+            .children(tints)
             .child(element)
             .fold_glide(fold);
         let holder = if line.depth > 0 && !reduced_motion {

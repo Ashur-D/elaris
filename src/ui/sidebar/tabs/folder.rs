@@ -151,7 +151,7 @@ mod tests {
 
     use super::folder_key;
     use crate::app::AppState;
-    use crate::tab::TabSection;
+    use crate::tab::{FolderId, TabId, TabSection};
     use crate::ui::folder_icon_open as open;
 
     #[test]
@@ -199,12 +199,103 @@ mod tests {
         assert!(!open(&runtime, empty));
     }
 
-    #[test]
-    fn hovering_a_folder_tints_its_header_and_tabs_only() {
-        let mut state = AppState::new(Some("one.example"));
-        let inside = state.browser.active_tab().unwrap().id();
-        let outside = state.browser.open_tab("two.example").unwrap();
-        let folder = state.browser.create_folder(&[inside], "Work").unwrap();
+    /// The place of every element in the tab list, and each folder tint's colour by key.
+    fn sample(runtime: &Runtime<AppState>) -> (Vec<(String, [f32; 4])>, Vec<(String, f32)>) {
+        let elements = runtime.elements();
+        let [sx, sy, sw, sh] = elements
+            .iter()
+            .find(|el| el.key.as_deref() == Some("regular-section"))
+            .unwrap()
+            .rect;
+        let rects = elements
+            .iter()
+            .filter(|el| {
+                let [x, y, w, h] = el.rect;
+                x >= sx && y >= sy && x + w <= sx + sw && y + h <= sy + sh
+            })
+            .map(|el| (el.key.clone().unwrap_or_default(), el.rect))
+            .collect();
+        let tints = elements
+            .iter()
+            .filter_map(|el| Some((el.key.clone()?, el.fill.a)))
+            .filter(|(key, _)| key.contains("-tint-"))
+            .collect();
+        (rects, tints)
+    }
+
+    fn tint(tints: &[(String, f32)], line: &str, folder: FolderId) -> f32 {
+        let key = format!("{line}-tint-{}", folder.raw());
+        tints.iter().find(|(k, _)| *k == key).unwrap().1
+    }
+
+    /// Runs half a second of frames, checking nothing moves on any of them, and returns each
+    /// frame's tints.
+    fn glide(
+        runtime: &mut Runtime<AppState>,
+        rects: &[(String, [f32; 4])],
+    ) -> Vec<Vec<(String, f32)>> {
+        (0..30)
+            .map(|_| {
+                runtime.frame(1.0 / 60.0);
+                let (now, tints) = sample(runtime);
+                assert_eq!(now, rects, "hovering a folder moved something");
+                tints
+            })
+            .collect()
+    }
+
+    /// A smooth climb to `to`: no step back beyond a spring's slight overshoot, at least one
+    /// frame partway, landing on `to`.
+    fn rises(values: &[f32], to: f32) {
+        let slack = to * 0.01;
+        assert!(
+            values.windows(2).all(|w| w[1] >= w[0] - slack),
+            "{values:?}"
+        );
+        assert!(
+            values.iter().any(|v| *v > to * 0.1 && *v < to * 0.9),
+            "no fade: {values:?}"
+        );
+        assert!((values.last().unwrap() - to).abs() < 1e-5, "{values:?}");
+    }
+
+    /// [`rises`] down to clear.
+    fn falls(values: &[f32], from: f32) {
+        let slack = from * 0.01;
+        assert!(
+            values.windows(2).all(|w| w[1] <= w[0] + slack),
+            "{values:?}"
+        );
+        assert!(
+            values.iter().any(|v| *v > from * 0.1 && *v < from * 0.9),
+            "no fade: {values:?}"
+        );
+        assert!(*values.last().unwrap() < 1e-5, "{values:?}");
+    }
+
+    struct Tree {
+        runtime: Runtime<AppState>,
+        work: FolderId,
+        inner: FolderId,
+        other: FolderId,
+        lines: [String; 6],
+    }
+
+    /// Work holds a tab and Inner, which holds a tab; Other holds a tab; one tab sits outside.
+    fn tree(reduce_motion: bool) -> Tree {
+        let mut state = AppState::new(Some("a.example"));
+        state.settings.reduce_motion = reduce_motion;
+        let a = state.browser.active_tab().unwrap().id();
+        let b = state.browser.open_tab("b.example").unwrap();
+        let c = state.browser.open_tab("c.example").unwrap();
+        let d = state.browser.open_tab("d.example").unwrap();
+        let work = state.browser.create_folder(&[a], "Work").unwrap();
+        let inner = state
+            .browser
+            .create_empty_folder(TabSection::Regular, Some(work), "Inner")
+            .unwrap();
+        state.browser.move_into_folder(&[b], inner);
+        let other = state.browser.create_folder(&[c], "Other").unwrap();
         let mut runtime = Runtime::new(
             state,
             crate::ui::view,
@@ -212,41 +303,160 @@ mod tests {
             Env::new(false, 1.0),
         );
         runtime.frame(0.0);
-        let center = |runtime: &Runtime<AppState>, key: &str| {
-            let [x, y, w, h] = runtime
-                .elements()
-                .into_iter()
-                .find(|el| el.key.as_deref() == Some(key))
-                .unwrap()
-                .rect;
-            (x + w / 2.0, y + h / 2.0)
-        };
-        let tinted = |runtime: &Runtime<AppState>, key: &str| {
-            let (x, y) = center(runtime, key);
-            runtime.elements().into_iter().any(|el| {
-                let [ex, ey, w, h] = el.rect;
-                el.test_id.as_deref() == Some("row-block")
-                    && el.fill.a > 0.0
-                    && (ex..ex + w).contains(&x)
-                    && (ey..ey + h).contains(&y)
-            })
-        };
-        let header = folder_key(folder);
-        let rows = [
-            header.clone(),
-            format!("tab-{}", inside.raw()),
-            format!("tab-{}", outside.raw()),
+        runtime.frame(1.0);
+        let folder = |id: FolderId| format!("folder-line-{}", id.raw());
+        let tab = |id: TabId| format!("tab-line-{}", id.raw());
+        let lines = [
+            folder(work),
+            tab(a),
+            folder(inner),
+            tab(b),
+            folder(other),
+            tab(c),
         ];
-        let (x, y) = center(&runtime, &header);
-        runtime.pointer_move(x, y);
-        runtime.frame(1.0);
-        assert_eq!(
-            rows.each_ref().map(|key| tinted(&runtime, key)),
-            [true, true, false]
-        );
+        assert!(runtime.find(&tab(d)).is_some());
+        Tree {
+            runtime,
+            work,
+            inner,
+            other,
+            lines,
+        }
+    }
 
+    fn hover(runtime: &mut Runtime<AppState>, key: &str) {
+        let (x, y) = runtime.find(key).unwrap();
+        runtime.pointer_move(x, y);
+    }
+
+    #[test]
+    fn a_hovered_folders_tint_fades_across_its_block_and_nothing_moves() {
+        let Tree {
+            mut runtime,
+            work,
+            inner,
+            other,
+            lines,
+        } = tree(false);
+        let (rects, tints) = sample(&runtime);
+        assert!(tints.iter().all(|(_, a)| *a == 0.0));
+        let target = crate::ui::theme::for_settings(&runtime.state.settings, false)
+            .hover
+            .a
+            * 0.75;
+        let column = |frames: &[Vec<(String, f32)>], line: usize, folder| {
+            frames
+                .iter()
+                .map(|t| tint(t, &lines[line], folder))
+                .collect::<Vec<_>>()
+        };
+
+        // Work's header lights Work's whole block, Inner included, and nothing else.
+        hover(&mut runtime, &folder_key(work));
+        let frames = glide(&mut runtime, &rects);
+        rises(&column(&frames, 0, work), target);
+        for frame in &frames {
+            let header = tint(frame, &lines[0], work);
+            for line in &lines[1..4] {
+                assert_eq!(tint(frame, line, work), header);
+            }
+            assert_eq!(tint(frame, &lines[2], inner), 0.0);
+            assert_eq!(tint(frame, &lines[4], other), 0.0);
+        }
+
+        // One header to the next: Work fades out while Other fades in, overlapping.
+        hover(&mut runtime, &folder_key(other));
+        let frames = glide(&mut runtime, &rects);
+        falls(&column(&frames, 3, work), target);
+        rises(&column(&frames, 5, other), target);
+        assert!(frames.iter().any(|t| {
+            let (out, into) = (tint(t, &lines[1], work), tint(t, &lines[4], other));
+            let partway = |v: f32| v > target * 0.1 && v < target * 0.9;
+            partway(out) && partway(into)
+        }));
+
+        // A nested header lights only its own rows.
+        hover(&mut runtime, &folder_key(inner));
+        let frames = glide(&mut runtime, &rects);
+        falls(&column(&frames, 4, other), target);
+        rises(&column(&frames, 2, inner), target);
+        rises(&column(&frames, 3, inner), target);
+        assert!(frames.iter().all(|t| tint(t, &lines[0], work) == 0.0));
+
+        // Leaving fades it all out.
         runtime.pointer_move(1000.0, 700.0);
+        let frames = glide(&mut runtime, &rects);
+        falls(&column(&frames, 3, inner), target);
+    }
+
+    #[test]
+    fn a_folders_tint_covers_its_rows_and_the_gaps_between_them() {
+        let Tree {
+            mut runtime,
+            work,
+            lines,
+            ..
+        } = tree(false);
+        hover(&mut runtime, &folder_key(work));
         runtime.frame(1.0);
-        assert_eq!(rows.each_ref().map(|key| tinted(&runtime, key)), [false; 3]);
+        let elements = runtime.elements();
+        let layer = |line: &str| {
+            let key = format!("{line}-tint-{}", work.raw());
+            elements
+                .iter()
+                .find(|el| el.key.as_deref() == Some(key.as_str()))
+                .unwrap()
+        };
+        let row = |line: &str| {
+            elements
+                .iter()
+                .find(|el| el.key.as_deref() == Some(line))
+                .unwrap()
+                .rect
+        };
+        let blocks: Vec<_> = lines[..4].iter().map(|line| layer(line).rect).collect();
+        // The header's layer starts below the gap above it, at the header's own top edge.
+        let header = elements
+            .iter()
+            .find(|el| el.key.as_deref() == Some(folder_key(work).as_str()))
+            .unwrap()
+            .rect;
+        assert_eq!(blocks[0][1], header[1]);
+        for pair in blocks.windows(2) {
+            assert!(
+                (pair[0][1] + pair[0][3] - pair[1][1]).abs() < 0.01,
+                "{blocks:?}"
+            );
+            assert_eq!((pair[0][0], pair[0][2]), (pair[1][0], pair[1][2]));
+        }
+        assert_eq!(
+            blocks[3][1] + blocks[3][3],
+            row(&lines[3])[1] + row(&lines[3])[3]
+        );
+        assert_eq!(layer(&lines[0]).radius, crate::ui::theme::ROW_RADIUS);
+        assert_eq!(layer(&lines[1]).radius, 0.0);
+    }
+
+    #[test]
+    fn a_folders_tint_moves_nothing_under_reduced_motion() {
+        let Tree {
+            mut runtime,
+            work,
+            lines,
+            ..
+        } = tree(true);
+        let (rects, _) = sample(&runtime);
+        let target = crate::ui::theme::for_settings(&runtime.state.settings, false)
+            .hover
+            .a
+            * 0.75;
+        hover(&mut runtime, &folder_key(work));
+        let frames = glide(&mut runtime, &rects);
+        let values: Vec<_> = frames.iter().map(|t| tint(t, &lines[1], work)).collect();
+        assert!(
+            values.windows(2).all(|w| w[1] >= w[0] - target * 0.01),
+            "{values:?}"
+        );
+        assert!((values.last().unwrap() - target).abs() < 1e-5, "{values:?}");
     }
 }
