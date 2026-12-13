@@ -11,6 +11,8 @@
 //! - `runtime`: Ladybird and its views, which only the engine thread touches.
 //! - `frames`: which of Ladybird's frames are worth showing.
 
+#[cfg(feature = "ladybird-bridge")]
+mod backend;
 mod frames;
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 mod gpu;
@@ -704,7 +706,7 @@ impl Engine {
         download_directory: Option<std::path::PathBuf>,
     ) -> Result<Self, String> {
         #[cfg(feature = "ladybird-bridge")]
-        return thread::start(notify, profile, download_directory);
+        return thread::start::<runtime::Runtime>(notify, profile, download_directory);
         #[cfg(not(feature = "ladybird-bridge"))]
         {
             let _ = notify;
