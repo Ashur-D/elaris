@@ -3,28 +3,64 @@
 For source builds, start with [development setup](../SETUP.md). For detailed engine build and test
 commands, see the [Ladybird bridge](../bridge/README.md).
 
-Elaris is a Cargo workspace: the `elaris` package, the UI-free `crates/elaris-core` library, the `crates/elaris-memory-saver` policy, and the Elaris UI framework in `crates/elaris-ui*` (see [Elaris UI](ElarisUI.md)). The browser depends on the framework, never the reverse. Elaris UI owns the window and interface on the UI thread. Ladybird runs on
-its own thread behind the Elaris-owned C++ bridge. A separate storage worker owns the SQLite
-connection and writes session files, so neither page work nor browser-data writes block Elaris UI.
+The `elaris` binary coordinates windows, page views, storage and platform callbacks. Elaris UI
+owns the interface on the UI thread. Ladybird runs on its own thread behind the Elaris C++ bridge.
+The storage worker owns SQLite and writes session files. The browser can exercise session,
+command and profile behaviour without constructing any of those runtime objects.
 
 ## Command and interface dependencies
 
-Arrows show selected Cargo dependencies. The app composes browser state, views, storage and platform callbacks in a single package.
+The arrows show direct Cargo dependencies within the workspace. The
+[full dependency graph](workspace-dependencies.md) includes the framework internals.
 
 ```mermaid
-flowchart TD
-    browser[elaris] --> commands[elaris-commands]
+flowchart LR
+    browser[elaris] --> session[elaris-session]
+    browser --> commands[elaris-commands]
+    browser --> imports[elaris-bookmark-import]
     browser --> core[elaris-core]
+    browser --> memory[elaris-memory-saver]
+    browser --> updater[elaris-updater]
     browser --> kit[elaris-ui-kit]
     browser --> ui[elaris-ui]
     commands --> core
-    commands --> edit[elaris-ui-edit]
-    core --> memory[elaris-memory-saver]
+    imports --> core
+    core --> memory
+    core --> migrator[elaris-migrator]
     kit --> ui
-    ui --> edit
 ```
 
-The command catalogue, reserved keys, overrides and conflict detection share one process keymap. The command crate consumes key events from the editor. It has no browser window, menu or dispatch dependency. The app installs the keymap before refreshing platform menus. The context menu converts resolved chords to native equivalents. Keyboard and menu activation converge in `src/shortcuts.rs`.
+### State ownership
+
+| State | Owner | Boundary |
+|---|---|---|
+| Live identities and selection | `elaris-session::tabs` | Identities and popup relationships survive transfers. Each window has one selection and recent-tab order. A blank viewport may retain that order. |
+| Tab order and folders | `Browser` | The live tab vector owns pages. Folder nodes and splits refer to stable IDs. Section bounds are computed from the ordered vector. Closing, moving and undo still coordinate engine and folder effects here. |
+| Split layout and find requests | `elaris-session::split` and `find` | Split operations calculate pane membership and geometry. Find generations reject late results. The browser supplies live pages and sends commands. |
+| Restore and save | `elaris-session` | Versioned bytes use tab positions. Restore retains holes so a rejected page cannot redirect a folder or split to another tab. The storage worker handles paths, file permissions and atomic replacement. |
+| Window lifetime | `WindowSessions` and `src/app/registry.rs` | Launch snapshots and the last closed ordinary window share one lock. Handoffs stage both sides before publication. The native registry owns handles, focus and private-window lifetime. |
+| Downloads | `elaris_core::downloads::DownloadList` | One list per process tracks ordinary and private revisions separately. Windows read their own rows and retain a revision. Only finished ordinary transfers enter history. |
+| Settings, permissions, bookmarks and history | `elaris-core` and the app's shared services | Core owns data formats, validation and stores. The app coordinates revisions, user choices, startup and acknowledgements. The storage worker performs disk writes. |
+| Window presentation | `AppState` and `src/ui` | Text edits, drag state, overlays and focus stay with the window. Settings dropdowns use one open key. The component handles dismissal and sends the chosen value to a settings action. |
+
+The current profile paths and private browsing mode define the existing storage boundaries.
+There is no independent workspace or container model to persist. Private windows bypass launch
+snapshots. Bookmarks belong to the profile, while favourites are tabs with a saved pinned page.
+
+A key event enters `src/shortcuts.rs`, which extracts the typed command chord. The command crate
+normalizes the key, resolves bindings and conflicts, and returns a shortcut. Keyboard and native
+menu actions converge in the app dispatcher. The editor, native menu and platform key event types
+stay outside the command crate.
+
+`Browser::poll` consumes typed engine updates. A committed navigation updates the tab before
+the app records a visit, so rejected internal routes and stale identities never become history.
+`ViewSetup` applies the window's privacy, display, zoom, accessibility and mute policy when
+opening or restoring tab views. Peek and hidden fetches keep their specialised setup. The
+surface, preview revision, native layer attachment and frame transport stay in the engine and
+presentation code.
+
+Run the domain tests independently with `cargo test --locked -p elaris-session -p elaris-core -p elaris-commands`.
+See the [test count audit and measurements](performance/session-architecture.md).
 
 Native pages choose a standard scrolling frame or provide a custom view. Settings owns its navigation and New Tab owns its blank or private content. Search fields share editor styling, clear controls and focus restoration. Pages retain their own submission, navigation and storage effects.
 
@@ -34,7 +70,8 @@ See the [architecture review, captures and measurements](refinement/README.md).
 
 | Module | Responsibility |
 |---|---|
-| `crates/elaris-core/` | UI-free core: settings, TOML configuration, permissions, address rules, the history and download stores, internal routes, storage paths and development timing. Builds and tests without Elaris UI or the engine. |
+| `crates/elaris-session/` | Live identity, section bounds, selection, find, native routes, split geometry, window snapshots and the session codec. Direct dependencies are Serde and serde_json. |
+| `crates/elaris-core/` | UI-free core: settings, TOML configuration, permissions, address rules, the history and download stores, storage paths and development timing. Builds and tests without Elaris UI or the engine. |
 | `crates/elaris-memory-saver/` | Memory Saver: its modes, which background tabs to sleep and when, and the system's memory pressure (macOS pressure level, Linux `/proc/meminfo`). Depends on nothing; `elaris-core` uses it for the setting. |
 | `crates/elaris-migrator/` | Versioned [profile migrations](profile-migrations.md) for editable config and SQLite. |
 | `crates/elaris-ui*/` | Elaris UI, the browser-focused UI framework derived from Rune: rendering, text, layout, input, animation, accessibility and platform integration. It knows nothing about tabs, history, sessions or permissions. See [Elaris UI](ElarisUI.md). |
@@ -42,12 +79,12 @@ See the [architecture review, captures and measurements](refinement/README.md).
 | `src/app.rs` and `src/app/` | `AppState`, construction and startup policy, window registry and per-window helpers; `lifecycle/poll.rs` coordinates per-frame updates. |
 | `src/browser.rs` and `src/browser/` | Ordered web and native tabs, section ordering, selection, navigation, find, lifecycle, engine connection and display state; download commands, engine polling and synchronization, input routing, Peek and Split View. |
 | `src/tab.rs` | Per-tab address, committed address, title, favicon, section, page state, native route, engine state and transient find query/results. |
-| `crates/elaris-commands/` | Shortcut identities, catalogue, keymap and key event resolution. |
+| `crates/elaris-commands/` | Shortcut identities, catalogue, keymap and chord resolution. |
 | `src/shortcuts.rs` | Window-level routing and command execution. |
 | `src/omnibox.rs` | Local suggestion ranking and typed actions. |
 | `src/omnibox/editor.rs` | Editing state, scopes, inline completion and selection. |
 | `src/app/history.rs` | Native History search, pagination, mutation acknowledgements and navigation. |
-| `src/storage.rs` and `src/storage/` | Asynchronous history and configuration API, the storage worker and its command protocol, session JSON validation and atomic replacement, and storage regressions. |
+| `src/storage.rs` and `src/storage/` | Asynchronous history and configuration API, the storage worker and its command protocol, session file access and atomic replacement, and storage regressions. |
 | `src/platform/` | Operating-system integration. Shared facades (default browser, trackpad) select the implementation in `macos/` or `linux/`. |
 | `src/engine/` | The engine thread and everything it owns (see below). |
 | `src/ui/sidebar/drag.rs` and `drag/` | Shared tab drag state transitions, axis-specific drop geometry and behavior tests. |
@@ -62,10 +99,9 @@ See the [architecture review, captures and measurements](refinement/README.md).
 | `tools/` | The `./elaris` CLI, notices generation, the Linux test runner and the desktop container. |
 | `packaging/` | macOS `Info.plist` and the Linux desktop entry and icons used by bundling. |
 
-The main dependency direction is `ui` → `app` → `browser` → `engine` → `ladybird` → bridge, with `elaris-core`
-(and its dependencies `elaris-memory-saver` and `elaris-migrator`) below all of them and depending on none of them.
-Storage is an app-owned boundary: the app queues committed visits and session snapshots, and the
-storage worker handles disk access. The UI knows tabs and pixels, not SQLite or C++.
+The runtime path from an interaction to a web page is `ui` → `app` → `browser` → `engine` →
+`ladybird` → bridge. The first four modules live in one binary and can share concrete types.
+The separate domain crates enforce the dependency boundary at compile time.
 
 ## Storage and privacy
 
