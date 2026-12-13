@@ -51,6 +51,8 @@ Each lists the places a change touches, found by following an existing example.
 
 **A surface or page.** Add its state to `AppState` and its view under `src/ui/`; keep the view a function of state. Add a fixture and key to `src/app/tests/settings_shots.rs` so `./elaris shots` captures it in both appearances and at the minimum window size.
 
+**Accessibility.** Every control needs an accessible name, the right role and a keyboard route; every new surface goes in the sweep in `src/app/tests/accessibility.rs`. Read [docs/accessibility.md](docs/accessibility.md) first, and say in your pull request whether you listened to the change with VoiceOver or Orca, not only whether tests pass.
+
 **A log message.** Use `elaris_core::log::{warn, error, info, debug}` with a subsystem from `elaris_core::log::targets`. Say what failed and give identifiers or counts, never an address, title, search text or the name of a saved file. See [Diagnostics](docs/architecture.md#diagnostics).
 
 ## Update the pinned Ladybird

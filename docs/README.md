@@ -15,6 +15,7 @@
 
 - [Architecture](architecture.md): code map, browser threads, and local storage.
 - [UI design and checks](ui-design.md): layout, controls, and graphical verification.
+- [Accessibility](accessibility.md): how the chrome and pages reach assistive technology, what is verified, what is not, and how to build accessible UI.
 - [Private browsing](private-browsing.md) and [downloads](downloads.md): behavior, boundaries, and tests.
 - [Passkeys](passkeys.md): what works today, Apple's entitlement requirement, and open work.
 - [Multiple windows](multi-window.md) and [live tab transfers](live-tab-transfer.md): ownership, restoration, and platform limits.
