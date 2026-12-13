@@ -3208,9 +3208,9 @@ extern "C" int32_t elaris_ladybird_selected_text(ElarisLadybirdView* handle, uin
 }
 
 extern "C" int32_t elaris_ladybird_paste(ElarisLadybirdView* handle, ElarisLadybirdClipboard const* clipboard,
-                                          int32_t plain_text_only) {
-    if (!handle || !clipboard || (!clipboard->text && clipboard->text_length) || (!clipboard->html && clipboard->html_length) ||
-        (!clipboard->png && clipboard->png_length))
+                                         int32_t plain_text_only) {
+    if (!handle || !clipboard || (!clipboard->text && clipboard->text_length) ||
+        (!clipboard->html && clipboard->html_length) || (!clipboard->png && clipboard->png_length))
         return fail("view and clipboard are required");
     if (!on_owner_thread(handle->bridge))
         return fail("edits must be sent on the initialization thread");
@@ -3219,7 +3219,8 @@ extern "C" int32_t elaris_ladybird_paste(ElarisLadybirdView* handle, ElarisLadyb
     Vector<Web::Clipboard::SystemClipboardRepresentation> representations;
     auto add = [&](String name, uint8_t const* bytes, size_t length) {
         if (length)
-            representations.append({ .name = AK::move(name), .data = ByteString(reinterpret_cast<char const*>(bytes), length) });
+            representations.append(
+                {.name = AK::move(name), .data = ByteString(reinterpret_cast<char const*>(bytes), length)});
     };
     add("text/plain"_string, clipboard->text, clipboard->text_length);
     add("text/html"_string, clipboard->html, clipboard->html_length);
@@ -3227,8 +3228,10 @@ extern "C" int32_t elaris_ladybird_paste(ElarisLadybirdView* handle, ElarisLadyb
     if (representations.is_empty())
         return succeed();
 
-    s_application->insert_clipboard_item(Web::Clipboard::SystemClipboardItem { .system_clipboard_representations = AK::move(representations) });
-    handle->view->paste_from_clipboard(plain_text_only ? Web::Clipboard::PasteMode::PlainTextOnly : Web::Clipboard::PasteMode::AllMimeTypes);
+    s_application->insert_clipboard_item(
+        Web::Clipboard::SystemClipboardItem{.system_clipboard_representations = AK::move(representations)});
+    handle->view->paste_from_clipboard(plain_text_only ? Web::Clipboard::PasteMode::PlainTextOnly
+                                                       : Web::Clipboard::PasteMode::AllMimeTypes);
     return succeed();
 }
 
@@ -3752,8 +3755,8 @@ extern "C" int32_t elaris_ladybird_mouse_event(ElarisLadybirdView* handle, Elari
         nullptr,
     };
     if (event->locked)
-        mouse.locked_pointer_movement = Gfx::FloatPoint{ static_cast<float>(event->locked_movement_x),
-                                                         static_cast<float>(event->locked_movement_y) };
+        mouse.locked_pointer_movement =
+            Gfx::FloatPoint{static_cast<float>(event->locked_movement_x), static_cast<float>(event->locked_movement_y)};
     handle->view->enqueue_input_event(AK::move(mouse));
     return succeed();
 }
@@ -3776,8 +3779,9 @@ extern "C" int32_t elaris_ladybird_pinch_event(ElarisLadybirdView* handle, Elari
     return succeed();
 }
 
-extern "C" int32_t elaris_ladybird_file_drag_event(ElarisLadybirdView* handle, ElarisLadybirdFileDragType type, int32_t x,
-                                                   int32_t y, int32_t modifiers, uint8_t const* paths, size_t length) {
+extern "C" int32_t elaris_ladybird_file_drag_event(ElarisLadybirdView* handle, ElarisLadybirdFileDragType type,
+                                                   int32_t x, int32_t y, int32_t modifiers, uint8_t const* paths,
+                                                   size_t length) {
     if (!handle || (!paths && length))
         return fail("view and file drag paths are required");
     if (!on_owner_thread(handle->bridge))

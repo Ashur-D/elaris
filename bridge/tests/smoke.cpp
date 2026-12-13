@@ -527,8 +527,7 @@ static bool page_input(ElarisLadybird* bridge, ElarisLadybirdView* view, uint64_
            expect([&] { return events.last_title == "input:a界"; }, "composition commit") &&
            edit(ELARIS_EDIT_SELECT_ALL) && edit(ELARIS_EDIT_COPY) &&
            expect([&] { return events.clipboard == "a界"; }, "copy selection") && edit(ELARIS_EDIT_CUT) &&
-           expect([&] { return events.last_title == "input:"; }, "cut") &&
-           check(paste("pasted"), "paste") &&
+           expect([&] { return events.last_title == "input:"; }, "cut") && check(paste("pasted"), "paste") &&
            expect([&] { return events.last_title == "input:pasted"; }, "paste");
 }
 
