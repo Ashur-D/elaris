@@ -259,7 +259,7 @@ The gallery draws the browser's real controls on one sheet, with no tabs, sideba
 ELARIS_GALLERY=1 ./elaris hot      # the same, with live function-body edits
 ```
 
-It shows buttons in every variant enabled and disabled, switches on and off, the search field, selected and unselected rows, text too long for its row, and a toast. Hover, press and Tab through the controls to see their states. It follows the system appearance, honours the reduced-motion setting, and stacks each row's control under its caption below the page content width, so resize the window to see both layouts.
+It shows buttons in every variant enabled and disabled, switches on and off, the search field, selected and unselected rows, text too long for its row. Hover, press and Tab through the controls to see their states. It follows the system appearance, honours the reduced-motion setting, and stacks each row's control under its caption below the page content width, so resize the window to see both layouts.
 
 To add a component, write a function in `src/ui/gallery.rs` that returns a `section(..)` of `state_row(..)`s, one per state, and list it in `view`. Take colours, sizes and fonts from `theme` and the kit rather than writing values. The capture tests then include it.
 

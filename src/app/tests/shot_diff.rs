@@ -44,7 +44,9 @@ fn read(path: &Path) -> Result<Image, String> {
     let rgba = match info.color_type {
         png::ColorType::Rgba => pixels,
         png::ColorType::Rgb => pixels
-            .chunks_exact(3)
+            .as_chunks::<3>()
+            .0
+            .iter()
             .flat_map(|p| [p[0], p[1], p[2], 255])
             .collect(),
         other => return Err(format!("{}: unsupported {other:?} PNG", path.display())),
@@ -76,11 +78,11 @@ pub(super) fn compare(
     }
     let mut diff = Vec::with_capacity(actual.rgba.len());
     let (mut changed, mut largest) = (0, 0);
-    for (a, b) in actual
-        .rgba
-        .chunks_exact(4)
-        .zip(expected.rgba.chunks_exact(4))
-    {
+    let (actual_pixels, expected_pixels) = (
+        actual.rgba.as_chunks::<4>().0,
+        expected.rgba.as_chunks::<4>().0,
+    );
+    for (a, b) in actual_pixels.iter().zip(expected_pixels) {
         let delta = a
             .iter()
             .zip(b)

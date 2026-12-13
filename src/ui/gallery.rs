@@ -48,7 +48,6 @@ pub(crate) fn view(state: &AppState, cx: &mut Cx<AppState>) -> El {
         .child(switches(t, compact))
         .child(selection(t))
         .child(long_content(t))
-        .child(feedback(t))
         .child(widgets::message(
             &icons::DOWNLOAD,
             "No downloads yet",
@@ -216,26 +215,6 @@ fn long_content(t: &theme::Theme) -> El {
         "Long content",
         t,
         col().w_full().children(rows),
-    )
-}
-
-/// Controls that animate on use. Honours the reduced-motion setting like the rest of the browser.
-fn feedback(t: &theme::Theme) -> El {
-    let kit = t.kit(t.settings_surface);
-    section(
-        "gallery-feedback",
-        "Feedback",
-        t,
-        [state_row(
-            t,
-            false,
-            "Toast",
-            Button::new("Show toast")
-                .build(&kit)
-                .on_press_tx(|state: &mut AppState, tx| {
-                    state.toasts.show(tx, "Saved to your downloads");
-                }),
-        )],
     )
 }
 
