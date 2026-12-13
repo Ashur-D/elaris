@@ -29,6 +29,24 @@ pub(crate) use overlay::floating_drag_preview;
 pub(in crate::ui) use row::{activate_pressed, close_pressed, end_button};
 use sections::{divider, favourites, new_tab_button, section_rows, shows_pin_spot};
 
+#[cfg(test)]
+pub(crate) fn folder_icon_open(
+    runtime: &elaris_ui::Runtime<AppState>,
+    folder: crate::tab::FolderId,
+) -> bool {
+    let key = format!("{}-icon", folder_key(folder));
+    let elements = runtime.elements();
+    let mut icons = elements.iter().filter(|el| el.key.as_ref() == Some(&key));
+    let icon = icons.next().expect("folder icon");
+    assert!(icons.next().is_none());
+    assert_eq!(icon.opacity, 1.0);
+    match icon.test_id.as_deref() {
+        Some("open") => true,
+        Some("shut") => false,
+        other => panic!("unknown folder icon state {other:?}"),
+    }
+}
+
 pub(super) fn view(state: &AppState, theme: &Theme, reduced_motion: bool) -> El {
     let active = state.browser.active_tab().map(Tab::id);
     let favourite_items = state

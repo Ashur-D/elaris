@@ -6,6 +6,7 @@
 
 use super::*;
 use crate::tab::{FolderId, TabSection};
+use crate::ui::folder_icon_open as icon_open;
 use elaris_ui::{Env, Key, KeyEvent, Mods, Runtime};
 
 #[derive(Clone, Copy, Debug)]
@@ -113,13 +114,6 @@ fn tab_key(tab: TabId) -> String {
 
 fn header_key(folder: FolderId) -> String {
     format!("folder-{}", folder.raw())
-}
-
-fn icon_open(runtime: &Runtime<AppState>, folder: FolderId) -> bool {
-    let header = header_key(folder);
-    let open = shows(runtime, &format!("{header}-icon-open"));
-    assert_ne!(open, shows(runtime, &format!("{header}-icon-shut")));
-    open
 }
 
 fn toggle(runtime: &mut Runtime<AppState>, folder: FolderId, input: Input) {

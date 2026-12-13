@@ -4,7 +4,7 @@
 //! folder, and the slot it leaves while dragged.
 
 use elaris_ui::tok::type_;
-use elaris_ui::{Color, El, Key, Spring, el, icon, text_input};
+use elaris_ui::{AnimPlayback, Color, El, Key, Spring, el, icon, text_input};
 
 use super::drag_handler::folder_drag_handler;
 use crate::app::AppState;
@@ -36,16 +36,19 @@ pub(super) fn folder_header(
     let renaming = state.renaming_folder == Some(id);
     let leaf = folder.children.is_empty();
     let open = showing_children || state.tab_drag.drop_folder() == Some(id);
-    let (glyph, look) = if open {
-        (&icons::FOLDER_OPEN, "open")
-    } else {
-        (&icons::FOLDER, "shut")
-    };
-    let leading = icon(glyph, theme::ICON)
-        .key(format!("{}-icon-{look}", folder_key(id)))
+    let playback = AnimPlayback::play()
+        .once()
+        .reversed(!open)
+        .snap_on_mount(true)
+        .snap_on_reduced_motion(true);
+    let leading = icon(&icons::FOLDER_MOTION, theme::ICON)
+        .key(format!("{}-icon", folder_key(id)))
         .color(theme.text_muted)
-        .transition(theme::glyph_morph(state.reduced_motion()))
+        .icon_anim_fps(60.0)
+        .icon_playback(playback)
         .a11y_hidden();
+    #[cfg(test)]
+    let leading = leading.test_id(if open { "open" } else { "shut" });
     let title = if renaming {
         name_field(state, id, theme)
     } else {
@@ -154,6 +157,7 @@ mod tests {
     use super::folder_key;
     use crate::app::AppState;
     use crate::tab::TabSection;
+    use crate::ui::folder_icon_open as open;
 
     #[test]
     fn the_folder_icon_shows_open_or_shut_and_an_empty_folder_stays_shut() {
@@ -171,14 +175,12 @@ mod tests {
             Env::new(false, 1.0),
         );
         runtime.frame(0.0);
-        let open = |runtime: &Runtime<AppState>, folder| {
-            let key = |look| format!("{}-icon-{look}", folder_key(folder));
-            match (runtime.find(&key("open")), runtime.find(&key("shut"))) {
-                (Some(_), None) => true,
-                (None, Some(_)) => false,
-                found => panic!("one icon shows: {found:?}"),
-            }
-        };
+        let (duration, repeats) = runtime
+            .text
+            .icon_anim_clip_info(&super::icons::FOLDER_MOTION)
+            .unwrap();
+        assert!(!repeats);
+        assert!((duration - 0.2).abs() < 0.001);
         assert!(open(&runtime, full));
         assert!(!open(&runtime, empty));
         let (x, y) = runtime.find(&folder_key(full)).unwrap();
