@@ -5,7 +5,7 @@
 use elaris_ui::tok::type_;
 use elaris_ui::{El, GrowthSpec, MotionSource, Transition, col, el, icon, row, text};
 
-use super::folder::{folder_header, folder_slot};
+use super::folder::{folder_header, folder_key, folder_slot};
 use super::placeholder::{drop_placeholder, pin_spot, source_placeholder};
 use super::row::{favourite_split_tile, favourite_tile, tab_row};
 use super::split::{TabRowStyle, view as split_tab_group};
@@ -13,6 +13,7 @@ use crate::app;
 use crate::app::AppState;
 use crate::tab::{FolderId, TabId, TabSection};
 use crate::ui::components::controls::row_button;
+use crate::ui::components::hover_highlight::hovered;
 use crate::ui::components::rule::hairline;
 use crate::ui::icons;
 use crate::ui::sidebar::drag::{
@@ -319,9 +320,21 @@ pub(super) fn section_rows(
     let step = folder_indent_step(deepest, content_width);
     let mut index = 0;
     let mut visible = visible.into_iter().peekable();
+    // The depth of the folder whose header the pointer is on, while its rows are laid out.
+    let mut tinted: Option<usize> = None;
     while let Some(line) = visible.next() {
         let indent = line.depth as f32 * step;
         let row_width = (content_width - indent).max(0.0);
+        if tinted.is_some_and(|depth| line.depth <= depth) {
+            tinted = None;
+        }
+        let header = matches!(line.kind, RowKind::Header(folder)
+            if !state.tab_drag.is_dragging() && hovered(state, &folder_key(folder)));
+        if header {
+            tinted = Some(line.depth);
+        }
+        let last =
+            tinted.is_some_and(|depth| visible.peek().is_none_or(|next| next.depth <= depth));
         let element = match line.kind {
             RowKind::Header(folder) => {
                 let Some(folder) = state.browser.folder(folder) else {
@@ -380,11 +393,42 @@ pub(super) fn section_rows(
                 }
             }
         };
-        let element = if indent > 0.0 {
-            element.w(row_width).ml(indent)
+        // A hovered folder's header and rows share one tinted block, which starts at the
+        // header's indent and carries the gaps between its rows.
+        let lead = tinted.map_or(indent, |depth| depth as f32 * step);
+        let element = if indent > lead {
+            element.w(row_width).ml(indent - lead)
         } else {
             element
         };
+        let gap = if index == 0 { 0.0 } else { theme::TAB_GAP };
+        let inner_gap = if tinted.is_some() && !header {
+            gap
+        } else {
+            0.0
+        };
+        let (fill, corners) = match tinted {
+            Some(_) => {
+                let r = theme::ROW_RADIUS;
+                let top = if header { r } else { 0.0 };
+                let bottom = if last { r } else { 0.0 };
+                (
+                    theme.hover.alpha(theme.hover.a * 0.75),
+                    [top, top, bottom, bottom],
+                )
+            }
+            None => (elaris_ui::Color::TRANSPARENT, [0.0; 4]),
+        };
+        let element = col()
+            .w((content_width - lead).max(0.0))
+            .ml(lead)
+            .pt(inner_gap)
+            .fill(fill)
+            .corners(corners)
+            .continuous_corners()
+            .child(element);
+        #[cfg(test)]
+        let element = element.test_id("row-block");
         // Each row carries the gap above it, so a row folding shut takes its gap along and the
         // rows below never jump by it. The partial row slides behind the top of its holder.
         let element = if line.depth > 0 {
@@ -395,7 +439,7 @@ pub(super) fn section_rows(
         let holder = col()
             .key(line_key(state, section, line.kind, dragged_folder))
             .w_full()
-            .pt(if index == 0 { 0.0 } else { theme::TAB_GAP })
+            .pt(gap - inner_gap)
             .child(element)
             .fold_glide(fold);
         let holder = if line.depth > 0 && !reduced_motion {

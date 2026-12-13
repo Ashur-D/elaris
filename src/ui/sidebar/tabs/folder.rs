@@ -198,4 +198,55 @@ mod tests {
         assert!(runtime.state.browser.folder(empty).unwrap().collapsed);
         assert!(!open(&runtime, empty));
     }
+
+    #[test]
+    fn hovering_a_folder_tints_its_header_and_tabs_only() {
+        let mut state = AppState::new(Some("one.example"));
+        let inside = state.browser.active_tab().unwrap().id();
+        let outside = state.browser.open_tab("two.example").unwrap();
+        let folder = state.browser.create_folder(&[inside], "Work").unwrap();
+        let mut runtime = Runtime::new(
+            state,
+            crate::ui::view,
+            (1280.0, 800.0),
+            Env::new(false, 1.0),
+        );
+        runtime.frame(0.0);
+        let center = |runtime: &Runtime<AppState>, key: &str| {
+            let [x, y, w, h] = runtime
+                .elements()
+                .into_iter()
+                .find(|el| el.key.as_deref() == Some(key))
+                .unwrap()
+                .rect;
+            (x + w / 2.0, y + h / 2.0)
+        };
+        let tinted = |runtime: &Runtime<AppState>, key: &str| {
+            let (x, y) = center(runtime, key);
+            runtime.elements().into_iter().any(|el| {
+                let [ex, ey, w, h] = el.rect;
+                el.test_id.as_deref() == Some("row-block")
+                    && el.fill.a > 0.0
+                    && (ex..ex + w).contains(&x)
+                    && (ey..ey + h).contains(&y)
+            })
+        };
+        let header = folder_key(folder);
+        let rows = [
+            header.clone(),
+            format!("tab-{}", inside.raw()),
+            format!("tab-{}", outside.raw()),
+        ];
+        let (x, y) = center(&runtime, &header);
+        runtime.pointer_move(x, y);
+        runtime.frame(1.0);
+        assert_eq!(
+            rows.each_ref().map(|key| tinted(&runtime, key)),
+            [true, true, false]
+        );
+
+        runtime.pointer_move(1000.0, 700.0);
+        runtime.frame(1.0);
+        assert_eq!(rows.each_ref().map(|key| tinted(&runtime, key)), [false; 3]);
+    }
 }

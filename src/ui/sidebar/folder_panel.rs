@@ -122,10 +122,12 @@ fn entry_key(id: TabId) -> String {
     format!("folder-panel-tab-{}", id.raw())
 }
 
-/// Follows the pointer over `folder`'s header.
+/// Follows the pointer over `folder`'s header, for its panel and the tint over its tabs.
 pub(in crate::ui) fn attach(header: El, folder: FolderId) -> El {
     header.on_hover_change(move |state: &mut AppState, inside, tx| {
         let now = tx.clock();
+        let tinted =
+            crate::ui::components::hover_highlight::update(state, &folder_key(folder), inside, tx);
         let collapsed = state
             .browser
             .folder(folder)
@@ -159,7 +161,9 @@ pub(in crate::ui) fn attach(header: El, folder: FolderId) -> El {
             panel.schedule_close(now);
         }
         wake(state, tx);
-        tx.live_only();
+        if !tinted {
+            tx.live_only();
+        }
     })
 }
 
