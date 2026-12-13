@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import shutil
 import subprocess
@@ -592,45 +593,85 @@ def hot_reload(args: argparse.Namespace) -> None:
                 os.environ["RUNE_DX"] = original_dx
 
 
-# The Elaris UI crates, tested beside the browser (Cargo tests only the default members otherwise). Keep these in
-# step with `UI_PACKAGES` and `FMT_PACKAGES` in .github/workflows/ci.yml.
-UI_PACKAGES = (
-    "elaris-ui", "elaris-ui-core", "elaris-ui-edit", "elaris-ui-gpu", "elaris-ui-highlights", "elaris-ui-image",
-    "elaris-ui-kit", "elaris-ui-media", "elaris-ui-mermaid", "elaris-ui-motion", "elaris-ui-spell",
-    "elaris-ui-staging", "elaris-ui-taffy", "elaris-ui-text", "procwatch",
-)
+# `elaris-ui` stays out of formatting (see "Quality policy" in docs/ElarisUI.md). `cargo fmt --all` would also reformat
+# the patched forks in vendor/, so formatting names its packages instead.
+UNFORMATTED = ("elaris-ui",)
 UI_FEATURES = "elaris-ui/test-gpu-counters,elaris-ui-gpu/test-gpu-counters,elaris-ui-kit/markdown,elaris-ui-kit/mermaid"
-# `elaris-ui` is left out of formatting (see "Quality policy" in docs/ElarisUI.md), and `cargo fmt --all` would
-# also reformat the patched forks in vendor/.
-FMT_PACKAGES = ("elaris", "elaris-core", "elaris-memory-saver", "elaris-migrator", *(name for name in UI_PACKAGES if name != "elaris-ui"))
+
+
+def workspace_members() -> tuple:
+    """Names of every workspace package, from Cargo itself so a new crate needs no list edit."""
+    output = subprocess.run(
+        ("cargo", "metadata", "--locked", "--no-deps", "--format-version", "1"),
+        cwd=ROOT, capture_output=True, text=True, check=True,
+    ).stdout
+    return tuple(sorted(package["name"] for package in json.loads(output)["packages"]))
 
 
 def package_flags(names) -> tuple:
     return tuple(flag for name in names for flag in ("-p", name))
 
 
-def check(_args: argparse.Namespace) -> None:
-    sync_workspace_lockfile()
+def _tool(name: str) -> str:
+    return str(ROOT / "tools" / name)
+
+
+def check_steps(*, ci: bool) -> list:
+    """Every check as (key, title, command, tier). Tier "fast" steps need no compilation of dependencies.
+
+    These run on the repository's pinned Rust toolchain, the one CI installs, so a local pass means a CI pass.
+    """
+    members = workspace_members()
+    ui_packages = [name for name in members if name.startswith("elaris-ui") or name == "procwatch"]
     # Metal runs the framework's GPU tests and doctests on macOS; elsewhere only the library tests run.
     framework_tests = (
-        ("cargo", "+stable", "test", "--locked", *package_flags(UI_PACKAGES), "--features", UI_FEATURES, "--no-fail-fast")
-        if sys.platform == "darwin"
-        else ("cargo", "+stable", "test", "--locked", *package_flags(UI_PACKAGES), "--lib", "--no-fail-fast")
+        ("--features", UI_FEATURES) if sys.platform == "darwin" else ("--lib",)
     )
-    steps = (
-        ("Formatting", "cargo", "+stable", "fmt", *package_flags(FMT_PACKAGES), "--", "--check"),
-        ("Type checking", "cargo", "+stable", "check", "--locked"),
-        ("Clippy lints", "cargo", "+stable", "clippy", "--workspace", "--all-targets", "--locked", "--", "-D", "warnings"),
-        ("Elaris UI source", sys.executable, str(ROOT / "tools" / "check_ui_source.py")),
-        ("Elaris UI lint ratchet", sys.executable, str(ROOT / "tools" / "check_ui_lints.py")),
-        ("Browser tests", "cargo", "+stable", "test", "--locked"),
-        ("Elaris UI tests", *framework_tests),
+    steps = [
+        ("fmt", "Formatting", ("cargo", "fmt", *package_flags(n for n in members if n not in UNFORMATTED), "--", "--check"), "fast"),
+        ("architecture", "Architecture boundaries", (sys.executable, _tool("check_architecture.py")), "fast"),
+        ("ui-source", "Elaris UI source", (sys.executable, _tool("check_ui_source.py")), "fast"),
+        ("types", "Type checking", ("cargo", "check", "--locked"), "fast"),
+        ("clippy", "Clippy lints", ("cargo", "clippy", "--workspace", "--all-targets", "--locked", "--", "-D", "warnings"), "full"),
+        ("ui-lints", "Elaris UI lint ratchet", (sys.executable, _tool("check_ui_lints.py")), "full"),
+        ("tests", "Browser tests", ("cargo", "test", "--locked"), "full"),
         (
-            "Developer CLI tests",
-            sys.executable, "-m", "unittest", "discover", "-s", str(ROOT / "tools" / "tests"), "-t", str(ROOT / "tools"),
+            "ui-tests", "Elaris UI tests",
+            ("cargo", "test", "--locked", *package_flags(ui_packages), *framework_tests, "--no-fail-fast"), "full",
         ),
-    )
-    for number, (title, *command) in enumerate(steps, start=1):
+        (
+            "tools-tests", "Developer CLI tests",
+            (sys.executable, "-m", "unittest", "discover", "-s", _tool("tests"), "-t", str(ROOT / "tools")), "fast",
+        ),
+    ]
+    if ci:
+        # What CI also checks. Both need a submodule or tool that a UI-only checkout may lack, so they are skipped there.
+        cli = (sys.executable, _tool("cli.py"))
+        if command_path("clang-format"):
+            steps.insert(1, ("cpp-format", "C++ formatting", (*cli, "cpp-format"), "fast"))
+        if (ROOT / "vendor" / "ladybird" / ".git").exists():
+            steps.insert(1, ("patches", "Ladybird patches apply", (*cli, "patches", "check"), "fast"))
+    return steps
+
+
+def check(args: argparse.Namespace) -> None:
+    steps = check_steps(ci=args.ci)
+    if args.list:
+        ui.table([(key, f"{title} ({tier})", None) for key, title, _, tier in steps], label_role="accent")
+        return
+    if args.only:
+        unknown = sorted(set(args.only) - {key for key, *_ in steps})
+        if unknown:
+            raise SystemExit(f"elaris: unknown check(s) {', '.join(unknown)}; see ./elaris check --list")
+        steps = [step for step in steps if step[0] in args.only]
+    elif args.fast:
+        steps = [step for step in steps if step[3] == "fast"]
+    else:
+        # Clippy compiles everything type checking would.
+        steps = [step for step in steps if step[0] != "types"]
+    if not args.only:
+        sync_workspace_lockfile()
+    for number, (_, title, command, _) in enumerate(steps, start=1):
         run_step(title, *command, position=(number, len(steps)))
     ui.success("All checks passed")
 
@@ -657,6 +698,13 @@ def register_commands(commands) -> None:
                 "--skip-system-deps",
                 action="store_true",
                 help="Skip package manager installs but still verify required tools",
+            )
+        elif handler is check:
+            subcommand.add_argument("--fast", action="store_true", help="Only the checks that skip Clippy and the test suites")
+            subcommand.add_argument("--only", nargs="+", metavar="STEP", help="Run just these steps (see --list)")
+            subcommand.add_argument("--list", action="store_true", help="List the steps without running them")
+            subcommand.add_argument(
+                "--ci", action="store_true", help="Also run the C++ formatting and Ladybird patch checks that CI runs"
             )
         elif handler is bundle:
             subcommand.add_argument("--release-engine-cache-key", help=argparse.SUPPRESS)
