@@ -3,114 +3,13 @@
 //! A tab: its stable identity, what the interface shows about its page, and what the engine was
 //! last told about it. The browser owns every tab and is the only one to change them.
 
+use std::sync::OnceLock;
 use crate::engine::{FindResult, Surface, TabUpdate, Thumbnail};
 use elaris_core::internal::InternalRoute;
 use elaris_core::permissions::{PermissionKind, PermissionState, PermissionStore};
 use elaris_core::settings::SiteForceDark;
+pub(crate) use elaris_core::tabs::{FolderId, TabId, TabSection};
 use elaris_ui::Pixels;
-use serde::{Deserialize, Serialize};
-use std::collections::HashSet;
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Mutex, OnceLock};
-
-/// A tab's position in the sidebar. Tabs remain the same live objects when this changes.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub(crate) enum TabSection {
-    Favourite,
-    Pinned,
-    #[default]
-    Regular,
-}
-
-impl TabSection {
-    pub(crate) const ORDER: [Self; 3] = [Self::Favourite, Self::Pinned, Self::Regular];
-}
-
-/// A tab's identity, stable for as long as the tab is open and never reused afterwards, so a
-/// stale id can only miss, never reach another tab.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub(crate) struct TabId(u64);
-
-static NEXT_TAB_ID: AtomicU64 = AtomicU64::new(1);
-static NEXT_FOLDER_ID: AtomicU64 = AtomicU64::new(1);
-
-/// A tab folder's identity, unique across windows and never reused, so a folder put back after
-/// a failed move cannot collide with one made since.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub(crate) struct FolderId(u64);
-
-impl FolderId {
-    pub(crate) fn next() -> Self {
-        Self(NEXT_FOLDER_ID.fetch_add(1, Ordering::Relaxed))
-    }
-
-    pub(crate) fn raw(self) -> u64 {
-        self.0
-    }
-}
-static LIVE_TAB_IDS: OnceLock<Mutex<HashSet<u64>>> = OnceLock::new();
-/// Each open popup with the tab that opened it, across every window, as (popup, opener).
-static OPENERS: Mutex<Vec<(u64, u64)>> = Mutex::new(Vec::new());
-
-fn openers() -> std::sync::MutexGuard<'static, Vec<(u64, u64)>> {
-    OPENERS
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-}
-
-impl TabId {
-    /// No tab's id: ids start at 1. Stands in where a drag of an empty folder needs one.
-    pub(crate) const NONE: Self = Self(0);
-
-    /// The number Ladybird tags the tab's view and events with.
-    pub(crate) fn raw(self) -> u64 {
-        self.0
-    }
-
-    #[cfg_attr(not(any(test, feature = "ladybird-bridge")), allow(dead_code))]
-    pub(crate) fn from_raw(raw: u64) -> Self {
-        Self(raw)
-    }
-
-    pub(crate) fn next() -> Self {
-        let id = Self(NEXT_TAB_ID.fetch_add(1, Ordering::Relaxed));
-        LIVE_TAB_IDS
-            .get_or_init(|| Mutex::new(HashSet::new()))
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .insert(id.0);
-        id
-    }
-
-    pub(crate) fn release(self) {
-        openers().retain(|&(popup, opener)| popup != self.0 && opener != self.0);
-        if let Some(ids) = LIVE_TAB_IDS.get() {
-            ids.lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .remove(&self.0);
-        }
-    }
-
-    /// Records that `opener` opened this popup, which may talk back to it through
-    /// `window.opener`, as a sign-in window does.
-    pub(crate) fn set_opener(self, opener: TabId) {
-        openers().push((self.0, opener.0));
-    }
-
-    /// Whether a popup this tab opened is still open.
-    pub(crate) fn has_open_popup(self) -> bool {
-        openers().iter().any(|&(_, opener)| opener == self.0)
-    }
-
-    pub(crate) fn is_live(self) -> bool {
-        LIVE_TAB_IDS.get().is_some_and(|ids| {
-            ids.lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .contains(&self.0)
-        })
-    }
-}
 
 pub(crate) struct Tab {
     id: TabId,

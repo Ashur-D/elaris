@@ -30,7 +30,7 @@ impl Browser {
         mods: Mods,
         clicks: u32,
     ) {
-        if let Some(id) = self.active {
+        if let Some(id) = self.selection.active() {
             self.drag_page(id, kind, point, button, mods, clicks);
         }
     }

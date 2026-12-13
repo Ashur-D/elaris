@@ -7,14 +7,6 @@ use super::Error;
 use crate::tab::{Tab, TabId, TabSection};
 use elaris_core::internal::{InternalPage, InternalRoute};
 
-pub(super) fn section_rank(section: TabSection) -> usize {
-    match section {
-        TabSection::Favourite => 0,
-        TabSection::Pinned => 1,
-        TabSection::Regular => 2,
-    }
-}
-
 impl Browser {
     /// Lets every load bar that was just drawn empty grow toward its progress.
     pub(crate) fn release_load_progress(&mut self) -> bool {

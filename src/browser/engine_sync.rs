@@ -83,7 +83,7 @@ impl Browser {
                 }
                 Update::Tab(id, update) => {
                     if matches!(update, crate::engine::TabUpdate::WebFullscreen(true))
-                        && self.active != Some(id)
+                        && self.selection.active() != Some(id)
                     {
                         self.send(id, ViewCommand::ExitWebFullscreen);
                         continue;
@@ -277,7 +277,7 @@ impl Browser {
                         self.join_source_folder(tab, source);
                         if activate {
                             self.activate_tab(tab);
-                        } else if self.active != Some(tab) {
+                        } else if self.selection.active() != Some(tab) {
                             polled.background_tabs.push(tab);
                         }
                         polled.changed = true;
@@ -292,7 +292,7 @@ impl Browser {
                     polled.changed = true;
                 }
                 Update::FindSelection(..) => {}
-                Update::ContextMenu(id, menu) if self.active == Some(id) => {
+                Update::ContextMenu(id, menu) if self.selection.active() == Some(id) => {
                     polled.menu = Some((id, menu));
                     polled.changed = true;
                 }
@@ -423,7 +423,7 @@ impl Browser {
         let window = &self.window;
         let scale = window.scale.get();
         let split = self.displayed_split();
-        let selected = self.active;
+        let selected = self.selection.active();
         let input_page = self.input_page();
         let peek_id = self.peek.as_ref().map(|peek| peek.page.id());
         let hosted_pages_allowed = self.hosted_pages_allowed;

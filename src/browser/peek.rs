@@ -64,7 +64,7 @@ impl Browser {
         self.peek
             .as_ref()
             .map(|peek| peek.page.id())
-            .or(self.active)
+            .or(self.selection.active())
     }
 
     pub(super) fn open_peek(&mut self, source: TabId, url: String, request: u64) -> bool {
@@ -249,7 +249,7 @@ mod tests {
         browser.note_peek_origin(source, [24.0, 38.0]);
         let preview = open(&mut browser, &fake, source, 1);
         assert_eq!(browser.tabs().len(), 1);
-        assert_eq!(browser.active, Some(source));
+        assert_eq!(browser.selection.active(), Some(source));
         assert_eq!(browser.input_page(), Some(preview));
         assert_eq!(browser.peek.as_ref().unwrap().origin, [24.0, 38.0]);
         let commands: Vec<_> = fake.commands.try_iter().collect();
@@ -332,7 +332,7 @@ mod tests {
         fake.commands.try_iter().for_each(drop);
         assert_eq!(browser.promote_peek(Destination::Tab), Some(preview));
         assert!(browser.peek.is_none());
-        assert_eq!(browser.active, Some(preview));
+        assert_eq!(browser.selection.active(), Some(preview));
         assert_eq!(browser.tabs().len(), 2);
         assert_eq!(browser.tab(preview).unwrap().surface, surface);
         assert_eq!(
@@ -358,7 +358,7 @@ mod tests {
         assert_eq!(browser.promote_peek(Destination::Split), Some(second));
         // A full split keeps the pane Peek opened from and replaces its neighbour.
         assert_eq!(browser.visible_tabs(), [Some(second), Some(first)]);
-        assert_eq!(browser.active, Some(second));
+        assert_eq!(browser.selection.active(), Some(second));
         assert!(browser.tab(source).is_some());
         assert!(browser.peek.is_none());
     }

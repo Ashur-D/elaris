@@ -122,7 +122,7 @@ impl Browser {
             .filter_map(|split| split.compacted(None))
             .filter(|split| split.tabs().all(inside))
             .collect();
-        let active = self.active.filter(|tab| inside(*tab));
+        let active = self.selection.active().filter(|tab| inside(*tab));
         Some(FolderSnapshot {
             section,
             parent,
@@ -157,7 +157,7 @@ impl Browser {
         if self.private && section != TabSection::Regular {
             return None;
         }
-        let active = self.active;
+        let active = self.selection.active();
         let mut copies: HashMap<TabId, TabId> = HashMap::new();
         for (original, copy) in &snapshot.tabs {
             let Ok(tab) = self.restore_tab_in_section(&copy.url, &copy.title, true, section) else {
@@ -171,9 +171,9 @@ impl Browser {
         }
         // A window showing no tab makes the first new tab active; it stays showing none.
         if active.is_none() {
-            self.active = None;
-            self.recent
-                .retain(|tab| !copies.values().any(|copy| copy == tab));
+            for &copy in copies.values() {
+                self.selection.remove(copy);
+            }
         }
         for copy in copies.values() {
             self.detach(Node::Tab(*copy));

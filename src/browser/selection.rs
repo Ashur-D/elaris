@@ -7,17 +7,16 @@ use crate::tab::{Tab, TabId};
 
 impl Browser {
     pub(crate) fn active_tab(&self) -> Option<&Tab> {
-        self.active.and_then(|id| self.tab(id))
+        self.selection.active().and_then(|id| self.tab(id))
     }
 
     pub(crate) fn clear_active_tab(&mut self) {
         self.reset_input();
-        if self.active.is_some() || self.split.is_some() {
+        if self.selection.active().is_some() || self.split.is_some() {
             self.mark_session_changed();
         }
-        self.active = None;
+        self.selection = Default::default();
         self.split = None;
-        self.recent.clear();
     }
 
     /// The tab to show after `id` sleeps: the first awake tab after it, else the nearest one
@@ -48,46 +47,22 @@ impl Browser {
     /// awake tab sleeps. Unlike [`Self::clear_active_tab`], the recent tabs stay as they were.
     pub(crate) fn show_no_tab(&mut self) {
         self.reset_input();
-        if self.active.is_some() || self.split.is_some() {
+        if self.selection.active().is_some() || self.split.is_some() {
             self.mark_session_changed();
         }
-        self.active = None;
+        self.selection.hide();
         self.park_split();
         self.sync_engine();
     }
 
     pub(super) fn set_active(&mut self, id: TabId) {
-        if self.active != Some(id) {
+        if self.selection.select(id) {
             self.mark_session_changed();
         }
-        self.active = Some(id);
-        self.recent.retain(|&tab| tab != id);
-        self.recent.insert(0, id);
-    }
-
-    /// Where `id` sits in the order tabs were last used, if it was used.
-    pub(crate) fn recent_index(&self, id: TabId) -> Option<usize> {
-        self.recent.iter().position(|&tab| tab == id)
-    }
-
-    /// Puts `id` back at `index` in the last-used order without showing it.
-    pub(crate) fn insert_recent(&mut self, id: TabId, index: usize) {
-        self.recent.retain(|&tab| tab != id);
-        self.recent.insert(index.min(self.recent.len()), id);
     }
 
     pub(crate) fn recent_tabs(&self) -> Vec<TabId> {
-        let seen: std::collections::HashSet<_> = self.recent.iter().copied().collect();
-        self.recent
-            .iter()
-            .copied()
-            .chain(
-                self.tabs
-                    .iter()
-                    .map(Tab::id)
-                    .filter(|id| !seen.contains(id)),
-            )
-            .collect()
+        self.selection.ordered(self.tabs.iter().map(Tab::id))
     }
 
     /// Shows the tab in the viewport and gives it the page's input.
@@ -118,7 +93,7 @@ impl Browser {
             self.release_parked(id);
             self.mark_session_changed();
         }
-        if self.active != Some(id) {
+        if self.selection.active() != Some(id) {
             self.reset_input();
             self.set_active(id);
         }

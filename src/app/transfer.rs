@@ -455,7 +455,7 @@ impl InTransit {
                     tab: id,
                     section,
                     index,
-                    recent: source.browser.recent_index(id),
+                    recent: source.browser.selection.recent_index(id),
                     deferred_load: tab.engine.deferred_load,
                     pinned_page: tab.pinned_page().cloned(),
                     place,
@@ -657,7 +657,7 @@ impl InTransit {
         used.sort_by_key(|(index, _)| *index);
         for (index, tab) in used {
             if source.browser.tab(tab).is_some() {
-                source.browser.insert_recent(tab, index);
+                source.browser.selection.insert_recent(tab, index);
             }
         }
         if let Some(active) = self.active {

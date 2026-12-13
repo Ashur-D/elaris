@@ -63,7 +63,7 @@ impl Browser {
                 !tab.is_internal()
                     && !tab.asleep
                     && !tab.engine.sleep_requested
-                    && Some(tab.id()) != self.active
+                    && Some(tab.id()) != self.selection.active()
                     && !visible.contains(&Some(tab.id()))
                     // A tab that has never loaded holds nothing to free.
                     && tab.engine.pending_load.is_none()
@@ -108,7 +108,8 @@ impl Browser {
         let Some(engine) = self.engine.clone() else {
             return false;
         };
-        let visible = self.visible_tabs().contains(&Some(id)) || self.active == Some(id);
+        let visible =
+            self.visible_tabs().contains(&Some(id)) || self.selection.active() == Some(id);
         let Some(tab) = self.tab_mut(id).filter(|tab| tab.engine.sleep_requested) else {
             return false;
         };

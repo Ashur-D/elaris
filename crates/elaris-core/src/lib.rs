@@ -20,3 +20,4 @@ pub mod perf;
 pub mod permissions;
 pub mod processes;
 pub mod settings;
+pub mod tabs;

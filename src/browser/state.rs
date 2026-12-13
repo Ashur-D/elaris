@@ -79,7 +79,7 @@ pub(crate) struct Browser {
     pub(super) tabs_revision: u64,
     pub(super) tab_membership_revision: u64,
     /// The active tab in this window.
-    pub(super) active: Option<TabId>,
+    pub(crate) selection: elaris_core::tabs::Selection,
     /// Opens every page in the shared private session.
     pub(crate) private: bool,
     /// An assistive client reads this window, so pages report their accessibility trees.
@@ -110,7 +110,6 @@ pub(crate) struct Browser {
     pub(super) display: elaris::ladybird::DisplayMetadata,
     /// The tab whose zoom changed since the window last polled.
     pub(super) zoom_changed: Option<TabId>,
-    pub(super) recent: Vec<TabId>,
     pub(super) input: input_routing::Held,
     /// None until the app connects one, and in a build without an engine.
     pub(super) engine: Option<Engine>,
@@ -156,7 +155,7 @@ impl Default for Browser {
             tabs: Vec::new(),
             tabs_revision: 0,
             tab_membership_revision: 0,
-            active: None,
+            selection: Default::default(),
             private: false,
             accessibility: false,
             accessibility_trees: Default::default(),
@@ -174,7 +173,6 @@ impl Default for Browser {
             site_zoom: BTreeMap::new(),
             display: 60.0.into(),
             zoom_changed: None,
-            recent: Vec::new(),
             input: Default::default(),
             engine: None,
             engine_error: None,

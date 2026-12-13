@@ -4,7 +4,7 @@
 
 use super::Browser;
 use super::Error;
-use super::tabs::section_rank;
+
 use crate::engine::{Command, ViewCommand};
 use crate::tab::{Tab, TabId, TabSection};
 use elaris_core::address::url_for_address;
@@ -64,12 +64,12 @@ impl Browser {
         let index = self
             .tabs
             .iter()
-            .position(|candidate| section_rank(candidate.section()) > section_rank(section))
+            .position(|candidate| candidate.section() > section)
             .unwrap_or(self.tabs.len());
         self.tabs.insert(index, tab);
         self.bump_tab_membership_revision();
         self.mark_session_changed();
-        if self.active.is_none() {
+        if self.selection.active().is_none() {
             self.set_active(id);
         }
         id
@@ -139,12 +139,12 @@ impl Browser {
         let index = self
             .tabs
             .iter()
-            .position(|candidate| section_rank(candidate.section()) > section_rank(section))
+            .position(|candidate| candidate.section() > section)
             .unwrap_or(self.tabs.len());
         self.tabs.insert(index, tab);
         self.bump_tab_membership_revision();
         self.mark_session_changed();
-        if self.active.is_none() {
+        if self.selection.active().is_none() {
             self.set_active(id);
         }
         id
@@ -217,7 +217,7 @@ impl Browser {
         // past the folder holding the tab before it.
         let insertion = destination
             .tabs
-            .partition_point(|tab| section_rank(tab.section()) < section_rank(section))
+            .partition_point(|tab| tab.section() < section)
             + index;
 
         let mut tab = self.remove_tab_at(source_index);
@@ -278,16 +278,14 @@ impl Browser {
 
     fn remove_tab_at(&mut self, index: usize) -> Tab {
         let id = self.tabs[index].id();
-        if self.active == Some(id) {
+        if self.selection.active() == Some(id) {
             self.reset_input();
         }
         let tab = self.tabs.remove(index);
         self.bump_tab_membership_revision();
         self.mark_session_changed();
-        self.recent.retain(|&tab| tab != id);
         self.remove_from_split(id);
-        if self.active == Some(id) {
-            self.active = None;
+        if self.selection.remove(id) {
             if let Some(next) = self
                 .tabs
                 .get(index)
@@ -325,8 +323,7 @@ impl Browser {
         }
         self.tabs.clear();
         self.bump_tab_membership_revision();
-        self.recent.clear();
-        self.active = None;
+        self.selection = Default::default();
         self.split = None;
         self.parked_splits.clear();
         self.mark_session_changed();

@@ -382,7 +382,7 @@ impl Browser {
     pub(crate) fn receive_split(&mut self, split: Split, shown: TabId) {
         self.split = Some(split);
         self.mark_session_changed();
-        if self.active != Some(shown) {
+        if self.selection.active() != Some(shown) {
             self.reset_input();
             self.set_active(shown);
         }
@@ -429,19 +429,24 @@ impl Browser {
 
     pub(crate) fn focused_side(&self) -> usize {
         self.displayed_split()
-            .and_then(|split| split.panes().iter().position(|pane| *pane == self.active))
+            .and_then(|split| {
+                split
+                    .panes()
+                    .iter()
+                    .position(|pane| *pane == self.selection.active())
+            })
             .unwrap_or(0)
     }
 
     pub(crate) fn visible_tabs(&self) -> Vec<Option<TabId>> {
         self.displayed_split().map_or_else(
-            || vec![self.active, None],
+            || vec![self.selection.active(), None],
             |split| {
                 let visible = split.panes();
-                if visible.contains(&None) || visible.contains(&self.active) {
+                if visible.contains(&None) || visible.contains(&self.selection.active()) {
                     visible.to_vec()
                 } else {
-                    vec![self.active, None]
+                    vec![self.selection.active(), None]
                 }
             },
         )
@@ -453,7 +458,7 @@ impl Browser {
                 return false;
             }
             let panes = split.panes();
-            panes.contains(&None) || panes.contains(&self.active)
+            panes.contains(&None) || panes.contains(&self.selection.active())
         })
     }
 
@@ -713,7 +718,9 @@ impl Browser {
     pub(crate) fn pane_tab_after(&self, step: isize) -> Option<TabId> {
         let split = self.displayed_split()?;
         let tabs: Vec<_> = split.tabs().collect();
-        let at = tabs.iter().position(|tab| Some(*tab) == self.active)?;
+        let at = tabs
+            .iter()
+            .position(|tab| Some(*tab) == self.selection.active())?;
         let next = (at as isize + step).rem_euclid(tabs.len() as isize) as usize;
         (next != at).then(|| tabs[next])
     }
@@ -724,7 +731,7 @@ impl Browser {
         let at = self.focused_side();
         let Some(to) = self
             .displayed_split()
-            .filter(|split| split.panes().get(at) == Some(&self.active))
+            .filter(|split| split.panes().get(at) == Some(&self.selection.active()))
             .and_then(|split| split.row_neighbor(at, step))
         else {
             return false;
@@ -779,7 +786,7 @@ impl Browser {
     ) -> Option<SplitUndo> {
         let before = *self.splits().find(|split| split.contains(id))?;
         let current = self.split == Some(before);
-        let active = self.active;
+        let active = self.selection.active();
         edit(self);
         let after = self
             .splits()
@@ -849,7 +856,7 @@ impl Browser {
         let Some(mut split) = self.split.filter(|split| split.contains(id)) else {
             return;
         };
-        let shown = self.active == Some(id) && self.displayed_split().is_some();
+        let shown = self.selection.active() == Some(id) && self.displayed_split().is_some();
         let count = split.pane_count.min(MAX_PANES);
         let at = split.panes[..count]
             .iter()
