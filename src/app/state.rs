@@ -203,20 +203,16 @@ pub(crate) struct AppState {
     pub(crate) settings_reset_confirm: bool,
     /// The row a Settings search result opened, and when its highlight ends.
     pub(crate) settings_highlight: Option<(String, f64)>,
-    pub(crate) settings_picker_open: bool,
-    pub(crate) startup_picker_open: bool,
-    pub(crate) pinned_close_picker_open: bool,
+    /// Stable key of the one expanded dropdown in this window.
+    pub(crate) open_dropdown: Option<&'static str>,
     /// Whether the Sidebar and Split View settings sections fold their previews shut. Kept only
     /// until the browser quits.
     pub(crate) sidebar_preview_shut: bool,
     pub(crate) split_preview_shut: bool,
-    /// The interface font picker: open, its search text, and the installed families it lists,
+    /// The interface font picker search text, and the installed families it lists,
     /// read from the system the first time it opens.
-    pub(crate) font_picker_open: bool,
     pub(crate) font_search: TextEdit,
     pub(crate) installed_fonts: Vec<String>,
-    #[cfg(elaris_ui = "linux")]
-    pub(crate) decorations_picker_open: bool,
     /// The window frame setting changed and applies the next time Elaris opens.
     #[cfg(elaris_ui = "linux")]
     pub(crate) restart_notice: bool,

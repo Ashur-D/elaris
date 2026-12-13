@@ -10,29 +10,25 @@ use crate::ui::theme::{self, Theme};
 /// A dropdown: a field showing the current choice, which opens a menu of every choice with the
 /// current one ticked.
 pub(crate) struct Dropdown<T> {
-    key: String,
+    key: &'static str,
     label: String,
     width: f32,
     current: Option<T>,
     options: Vec<(T, String)>,
-    open: bool,
-    toggle: Option<fn(&mut AppState, &mut elaris_ui::Tx)>,
-    close: Option<fn(&mut AppState)>,
+    on_open: Option<fn(&mut AppState, &mut elaris_ui::Tx)>,
     choose: Option<fn(&mut AppState, T)>,
     search: Option<El>,
 }
 
 impl<T: Clone + PartialEq + 'static> Dropdown<T> {
-    pub(crate) fn new(key: impl Into<String>, label: impl Into<String>) -> Self {
+    pub(crate) fn new(key: &'static str, label: impl Into<String>) -> Self {
         Self {
-            key: key.into(),
+            key,
             label: label.into(),
             width: theme::PAGE_CONTROL_WIDTH,
             current: None,
             options: Vec::new(),
-            open: false,
-            toggle: None,
-            close: None,
+            on_open: None,
             choose: None,
             search: None,
         }
@@ -54,18 +50,8 @@ impl<T: Clone + PartialEq + 'static> Dropdown<T> {
         self
     }
 
-    pub(crate) fn open(mut self, open: bool) -> Self {
-        self.open = open;
-        self
-    }
-
-    pub(crate) fn on_toggle(mut self, toggle: fn(&mut AppState, &mut elaris_ui::Tx)) -> Self {
-        self.toggle = Some(toggle);
-        self
-    }
-
-    pub(crate) fn on_close(mut self, close: fn(&mut AppState)) -> Self {
-        self.close = Some(close);
+    pub(crate) fn on_open(mut self, on_open: fn(&mut AppState, &mut elaris_ui::Tx)) -> Self {
+        self.on_open = Some(on_open);
         self
     }
 
@@ -80,6 +66,8 @@ impl<T: Clone + PartialEq + 'static> Dropdown<T> {
     }
 
     pub(crate) fn build(self, state: &AppState, theme: &Theme, layer: &mut Vec<El>) -> El {
+        let key = self.key;
+        let open = state.open_dropdown == Some(key);
         let shown = self
             .options
             .iter()
@@ -100,7 +88,7 @@ impl<T: Clone + PartialEq + 'static> Dropdown<T> {
             .focusable(true)
             .focus_ring(theme::FOCUS_WIDTH, 1.0, theme.focus)
             .role("combobox")
-            .expanded(self.open)
+            .expanded(open)
             .a11y_value(shown)
             .label(self.label.clone())
             .child(
@@ -118,25 +106,33 @@ impl<T: Clone + PartialEq + 'static> Dropdown<T> {
                     .color(theme.icon)
                     .a11y_hidden(),
             );
-        let field = match self.toggle {
-            Some(toggle) => field.on_press_tx(toggle),
-            None => field,
-        };
-
-        let mut menu = Menu::new(self.key.clone())
+        let field = field.on_press_tx(move |state: &mut AppState, tx| {
+            if state.open_dropdown == Some(key) {
+                state.open_dropdown = None;
+            } else {
+                state.open_dropdown = Some(key);
+                if let Some(on_open) = self.on_open {
+                    on_open(state, tx);
+                }
+            }
+        });
+        let mut menu = Menu::new(key)
             .trigger(field)
-            .open(self.open)
+            .open(open)
+            .on_close(move |state| {
+                state.open_dropdown.take_if(|current| *current == key);
+            })
             .min_width(self.width);
-        if let Some(close) = self.close {
-            menu = menu.on_close(close);
-        }
         if let Some(field) = self.search {
             menu = menu.search(field);
         }
         for (value, label) in self.options {
             let mut item = MenuItem::new(label).checked(Some(&value) == self.current.as_ref());
             if let Some(choose) = self.choose {
-                item = item.on_select(move |state: &mut AppState| choose(state, value.clone()));
+                item = item.on_select(move |state: &mut AppState| {
+                    state.open_dropdown = None;
+                    choose(state, value.clone());
+                });
             }
             menu = menu.item(item);
         }

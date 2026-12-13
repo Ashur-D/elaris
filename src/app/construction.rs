@@ -164,7 +164,6 @@ impl AppState {
             tab_switcher: None,
             find_input: TextEdit::default(),
             applied_font: None,
-            font_picker_open: false,
             font_search: TextEdit::default(),
             installed_fonts: Vec::new(),
             find_tab: None,
@@ -223,13 +222,9 @@ impl AppState {
             shortcut_filter: TextEdit::default(),
             settings_reset_confirm: false,
             settings_highlight: None,
-            settings_picker_open: false,
-            startup_picker_open: false,
-            pinned_close_picker_open: false,
+            open_dropdown: None,
             sidebar_preview_shut: false,
             split_preview_shut: false,
-            #[cfg(elaris_ui = "linux")]
-            decorations_picker_open: false,
             #[cfg(elaris_ui = "linux")]
             restart_notice: false,
             #[cfg(target_os = "linux")]

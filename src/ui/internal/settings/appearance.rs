@@ -423,7 +423,7 @@ fn fonts(cx: &mut PageContext) -> El {
         .on_edit(|state: &mut AppState| &mut state.font_search)
         .on_input_key(|state: &mut AppState, event, _| {
             if event.key == Key::Escape {
-                state.font_picker_open = false;
+                state.open_dropdown = None;
                 true
             } else {
                 false
@@ -438,27 +438,20 @@ fn fonts(cx: &mut PageContext) -> El {
         .continuous_corners()
         .fill(cx.theme.overlay_control)
         .child(input);
-    let families = if state.font_picker_open {
+    let families = if state.open_dropdown == Some(AppState::FONT_PICKER) {
         state.font_choices()
     } else {
         vec![state.settings.font.clone()]
     };
-    let font = Dropdown::new("settings-font", "Interface font")
+    let font = Dropdown::new(AppState::FONT_PICKER, "Interface font")
         .options(families.into_iter().map(|family| (family.clone(), family)))
         .current(state.settings.font.clone())
-        .open(state.font_picker_open)
         .search(search)
-        .on_toggle(|state, tx| {
-            state.toggle_font_picker();
-            if state.font_picker_open {
-                tx.focus_when_shown(FONT_SEARCH, false);
-            }
+        .on_open(|state, tx| {
+            state.prepare_font_picker();
+            tx.focus_when_shown(FONT_SEARCH, false);
         })
-        .on_close(|state| state.font_picker_open = false)
-        .on_choose(|state, family: String| {
-            state.set_font(&family);
-            state.font_picker_open = false;
-        })
+        .on_choose(|state, family: String| state.set_font(&family))
         .build(state, cx.theme, cx.overlays);
     section("Font", cx.theme, [setting(cx, &FONT, font)])
 }

@@ -273,13 +273,7 @@ fn pinned_tabs(cx: &mut PageContext) -> El {
     let close = Dropdown::new("settings-pinned-close", "When closing a pinned tab")
         .options(PinnedClose::ALL.map(|option| (option, option.label())))
         .current(settings.pinned_close)
-        .open(cx.state.pinned_close_picker_open)
-        .on_toggle(|state, _| state.pinned_close_picker_open = !state.pinned_close_picker_open)
-        .on_close(|state| state.pinned_close_picker_open = false)
-        .on_choose(|state, behaviour| {
-            state.set_pinned_close(behaviour);
-            state.pinned_close_picker_open = false;
-        })
+        .on_choose(AppState::set_pinned_close)
         .build(cx.state, cx.theme, cx.overlays);
     section(
         "Pinned tabs",

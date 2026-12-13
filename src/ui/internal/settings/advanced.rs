@@ -105,13 +105,7 @@ fn window_frame(cx: &mut PageContext) -> El {
     let select = Dropdown::new("settings-window-frame", "Window frame")
         .options(WindowDecorations::ALL.map(|mode| (mode, mode.label())))
         .current(cx.state.settings.window_decorations)
-        .open(cx.state.decorations_picker_open)
-        .on_toggle(|state, _| state.decorations_picker_open = !state.decorations_picker_open)
-        .on_close(|state| state.decorations_picker_open = false)
-        .on_choose(|state, mode| {
-            state.set_window_decorations(mode);
-            state.decorations_picker_open = false;
-        })
+        .on_choose(AppState::set_window_decorations)
         .build(cx.state, cx.theme, cx.overlays);
     let description = match LinuxDecorations::override_setting() {
         Some(mode) => format!(

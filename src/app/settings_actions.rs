@@ -146,20 +146,18 @@ impl super::AppState {
         }
     }
 
-    /// Opens or closes the font picker, clearing its search.
-    pub(crate) fn toggle_font_picker(&mut self) {
-        self.font_picker_open = !self.font_picker_open;
+    pub(crate) const FONT_PICKER: &'static str = "settings-font";
+
+    pub(crate) fn prepare_font_picker(&mut self) {
         self.font_search = elaris_ui::TextEdit::default();
-        if self.font_picker_open {
-            super::fonts::scan();
-            self.poll_installed_fonts();
-        }
+        super::fonts::scan();
+        self.poll_installed_fonts();
     }
 
     /// Takes in the installed families once the background scan has listed them, while the
     /// picker is open. Returns whether the list changed.
     pub(crate) fn poll_installed_fonts(&mut self) -> bool {
-        if !self.font_picker_open || !self.installed_fonts.is_empty() {
+        if self.open_dropdown != Some(Self::FONT_PICKER) || !self.installed_fonts.is_empty() {
             return false;
         }
         let Some(families) = super::fonts::installed() else {

@@ -61,13 +61,7 @@ fn address_bar(cx: &mut PageContext) -> El {
     let select = Dropdown::new("settings-search-engine", "Search engine")
         .options(options)
         .current(cx.state.settings.search_engine)
-        .open(cx.state.settings_picker_open)
-        .on_toggle(|state, _| state.settings_picker_open = !state.settings_picker_open)
-        .on_close(|state| state.settings_picker_open = false)
-        .on_choose(|state, engine| {
-            state.set_search_engine(engine);
-            state.settings_picker_open = false;
-        })
+        .on_choose(AppState::set_search_engine)
         .build(cx.state, cx.theme, cx.overlays);
     section("Address bar", cx.theme, [setting(cx, &ENGINE, select)])
 }

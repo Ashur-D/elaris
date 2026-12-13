@@ -579,3 +579,12 @@ fn linux_toolbar_keeps_the_full_top_edge_hover_range() {
         assert!(!runtime.state.titlebar.is_visible());
     }
 }
+
+#[test]
+fn escape_closes_the_active_settings_dropdown_once() {
+    let mut state = AppState::new(None);
+    state.open_dropdown = Some(AppState::FONT_PICKER);
+    assert!(crate::ui::components::menu::escape(&mut state));
+    assert_eq!(state.open_dropdown, None);
+    assert!(!crate::ui::components::menu::escape(&mut state));
+}

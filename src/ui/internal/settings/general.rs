@@ -80,13 +80,7 @@ fn startup(cx: &mut PageContext) -> El {
     let select = Dropdown::new("settings-startup", "Startup behavior")
         .options(OPTIONS.map(|option| (option, option.label())))
         .current(cx.state.settings.startup)
-        .open(cx.state.startup_picker_open)
-        .on_toggle(|state, _| state.startup_picker_open = !state.startup_picker_open)
-        .on_close(|state| state.startup_picker_open = false)
-        .on_choose(|state, startup| {
-            state.set_startup(startup);
-            state.startup_picker_open = false;
-        })
+        .on_choose(AppState::set_startup)
         .build(cx.state, cx.theme, cx.overlays);
     setting(cx, &STARTUP, select)
 }
