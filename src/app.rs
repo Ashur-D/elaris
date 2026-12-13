@@ -24,6 +24,7 @@ use crate::tab::{Tab, TabId, TabSection};
 use crate::ui::VIEWPORT;
 #[cfg(test)]
 use elaris_core::settings::StartupMode;
+#[cfg(test)]
 use elaris_session::Session;
 #[cfg(test)]
 use elaris_ui::{Key, KeyEvent, Tx};
