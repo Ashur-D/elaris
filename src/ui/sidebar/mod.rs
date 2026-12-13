@@ -826,10 +826,5 @@ pub(super) fn site_controls(theme: &Theme, size: f32) -> El {
             crate::engine::wake_all_windows();
         }
     });
-    #[cfg(not(elaris_ui = "macos"))]
-    let button = button.on_layout_tx(|state: &mut AppState, rect, tx| {
-        state.site_controls_anchor = Some(rect);
-        tx.live_only();
-    });
     button
 }

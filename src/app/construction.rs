@@ -183,6 +183,7 @@ impl AppState {
             shortcut_cheatsheet_selected: 0,
             downloads_shelf: Default::default(),
             site_permissions_open: false,
+            #[cfg(elaris_ui = "macos")]
             site_controls_anchor: None,
             customize: None,
             customize_color_input: TextEdit::default(),

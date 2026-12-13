@@ -139,8 +139,8 @@ pub(crate) struct AppState {
     pub(crate) downloads_shelf: crate::ui::DownloadsShelf,
     /// Whether the site controls popover is mounted.
     pub(crate) site_permissions_open: bool,
-    /// Bounds of the site controls button: in window points for the Rune popover, in global
-    /// screen points for the native one.
+    /// Bounds of the site controls button in screen points for the native popover.
+    #[cfg(elaris_ui = "macos")]
     pub(crate) site_controls_anchor: Option<[f32; 4]>,
     /// The Customize popover, while open.
     pub(crate) customize: Option<crate::ui::customize::Customize>,
