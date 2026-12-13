@@ -54,6 +54,11 @@ fn settings_screenshots() {
                 "folders-unloaded",
                 "folders-panel",
                 "folders-search",
+                "split-menu",
+                "split-drag",
+                "split-picker",
+                "split-undo",
+                "folders-split",
             ]) {
                 if only.as_deref().is_some_and(|only| !key.contains(only)) {
                     continue;
@@ -118,7 +123,9 @@ fn fixture(key: &'static str) -> AppState {
         "visits" | "confirm" => "elaris://history",
         "peek" => "example.com",
         "private" | "transfers" | "horizontal" | "commands" | "folders" | "folders-nested"
-        | "folders-unloaded" | "folders-panel" | "folders-search" => "elaris://newtab",
+        | "folders-unloaded" | "folders-panel" | "folders-search" | "folders-split" => {
+            "elaris://newtab"
+        }
         _ => "elaris://settings",
     };
     let mut state = AppState::new(Some(route));
@@ -272,6 +279,67 @@ fn fixture(key: &'static str) -> AppState {
             }
             let newtab = state.browser.tabs()[0].id();
             state.browser.activate_tab(newtab);
+        }
+        "split-menu" | "split-drag" | "split-undo" => {
+            use crate::browser::split::{PaneDrop, Split};
+            let first = state.browser.active_tab().unwrap().id();
+            let second = state.browser.open_tab("elaris://bookmarks").unwrap();
+            let third = state.browser.open_tab("elaris://history").unwrap();
+            state.set_split_view_limit(3);
+            state.browser.split = Split::of(&[first, second, third], 0.5);
+            state.browser.activate_tab(second);
+            match key {
+                "split-menu" => state.pane_menu = Some(second),
+                "split-drag" => {
+                    state.pane_drag = Some(crate::ui::viewport::PaneDrag {
+                        from: 2,
+                        tab: third,
+                        target: Some((0, PaneDrop::Before)),
+                        onto: Some(first),
+                    });
+                    state.pane_drag_card.set([300.0, 500.0]);
+                }
+                _ => {
+                    let toast = crate::toast::Toast::new("Removed from split")
+                        .icon(&crate::ui::icons::SPLIT_VIEW)
+                        .action("Undo", |_, _| {});
+                    state.toasts.show(&mut elaris_ui::Tx::default(), toast);
+                }
+            }
+        }
+        "folders-split" => {
+            use crate::browser::split::{MAX_PANES, Split};
+            use crate::tab::TabSection;
+            // A three-pane split with a row below, inside a subfolder, beside an empty folder.
+            let tabs = [
+                state.browser.open_tab("elaris://bookmarks").unwrap(),
+                state.browser.open_tab("elaris://history").unwrap(),
+                state.browser.open_tab("elaris://about").unwrap(),
+            ];
+            let outer = state.browser.create_folder(&tabs, "Project").unwrap();
+            let inner = state
+                .browser
+                .create_empty_folder(TabSection::Regular, Some(outer), "Side by side")
+                .unwrap();
+            state.browser.move_into_folder(&tabs, inner);
+            state
+                .browser
+                .create_empty_folder(TabSection::Regular, None, "Later")
+                .unwrap();
+            state.set_split_view_limit(3);
+            let mut split = Split::of(&tabs, 0.5).unwrap();
+            let mut rows = [0; MAX_PANES];
+            rows[2] = 1;
+            split.rows = Some(rows);
+            state.browser.split = Some(split);
+            state.browser.activate_tab(tabs[1]);
+        }
+        "split-picker" => {
+            let first = state.browser.active_tab().unwrap().id();
+            state.browser.open_tab("elaris://bookmarks").unwrap();
+            state.browser.open_tab("elaris://history").unwrap();
+            state.browser.activate_tab(first);
+            state.begin_split_picker(first, 1);
         }
         "search-results" => state.settings_search.text = "tab".into(),
         "empty-results" => state.settings_search.text = "zzzz".into(),

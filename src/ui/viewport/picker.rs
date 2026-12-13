@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use elaris_ui::{
-    El, Key, ScrollSpec, col, row, text,
+    El, Key, ScrollSpec, col, el, row, text,
     tok::{radius, space, type_},
 };
 
@@ -16,6 +16,8 @@ use crate::{
 };
 
 pub(crate) const PICKER: &str = "split-tab-picker";
+/// The narrowest pane whose picker footer fits its key hints; narrower ones show only buttons.
+const HINTS_WIDTH: f32 = 440.0;
 
 fn candidates(state: &AppState) -> Vec<&Tab> {
     let visible = state.browser.visible_tabs();
@@ -125,34 +127,60 @@ pub(super) fn view(state: &AppState, theme: &Theme, side: usize) -> El {
             (count as f32 * ROW + groups as f32 * (theme::ROW_HEIGHT / 2.0)).min(6.0 * ROW);
         panel = panel.child(list.h(height));
     }
-    let panel = panel.child(
+    let caps = |keys: &[&str]| {
+        crate::ui::components::keycap::keycaps(
+            theme,
+            &keys.iter().map(|key| (*key).to_owned()).collect::<Vec<_>>(),
+        )
+    };
+    let button = |label: &str, color, keys: Option<&[&str]>| {
         row()
             .gap(space::S2)
-            .child(
-                text("New Tab")
-                    .font(type_::LABEL)
-                    .color(theme.text)
-                    .px(space::S3)
-                    .py(space::S2)
-                    .radius(radius::MD)
-                    .hover(theme.hover)
-                    .on_press_tx(crate::app::new_tab),
+            .center_y()
+            .px(space::S3)
+            .py(space::S2)
+            .radius(radius::MD)
+            .hover(theme.hover)
+            .child(text(label).font(type_::LABEL).color(color))
+            .children(keys.map(caps))
+    };
+    let hints = state
+        .browser
+        .displayed_split()
+        .is_some_and(|split| split.pane_rect(state.split_rect, side)[2] >= HINTS_WIDTH);
+    // Enter places the selected tab, or opens a new one when there is nothing to choose.
+    let mut footer = row()
+        .w_full()
+        .gap(space::S2)
+        .center_y()
+        .child(
+            button(
+                "New Tab",
+                theme.text,
+                (hints && count == 0).then_some(&["Enter"][..]),
             )
-            .child(
-                text("Cancel")
-                    .font(type_::LABEL)
-                    .color(theme.text_muted)
-                    .px(space::S3)
-                    .py(space::S2)
-                    .radius(radius::MD)
-                    .hover(theme.hover)
-                    .on_press_tx(move |state: &mut AppState, tx| {
-                        state.browser.cancel_split_picker(side);
-                        tx.focus(focus_key(&state.browser), false);
-                        tx.animated();
-                    }),
+            .on_press_tx(crate::app::new_tab),
+        )
+        .child(
+            button("Cancel", theme.text_muted, hints.then_some(&["Esc"][..])).on_press_tx(
+                move |state: &mut AppState, tx| {
+                    state.browser.cancel_split_picker(side);
+                    tx.focus(focus_key(&state.browser), false);
+                    tx.animated();
+                },
             ),
-    );
+        );
+    if hints && count > 0 {
+        footer = footer.child(el().grow(1.0)).child(
+            row()
+                .gap(space::S2)
+                .center_y()
+                .px(space::S3)
+                .child(caps(&["Enter"]))
+                .child(text("to place").font(type_::LABEL).color(theme.text_muted)),
+        );
+    }
+    let panel = panel.child(footer);
     col()
         .w_full()
         .h_full()

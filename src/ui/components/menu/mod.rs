@@ -406,6 +406,8 @@ pub(crate) fn escape(state: &mut AppState) -> bool {
         state.reload_menu = None;
     } else if state.zoom_menu.is_some() {
         state.zoom_menu = None;
+    } else if state.pane_menu.is_some() {
+        state.pane_menu = None;
     } else if state.translate_menu.is_some() {
         state.translate_menu = None;
     } else if state.bookmarks.row_menu.is_some() {

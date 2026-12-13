@@ -519,6 +519,89 @@ fn two_folders_approved_in_one_poll_both_get_an_undo() {
     assert_eq!(state.browser.tabs().len(), 3);
 }
 
+fn three_pane_split_in_nested_folder() -> (AppState, Vec<TabId>, FolderId, FolderId) {
+    let (mut state, tabs) = window(&[
+        "https://a.example/",
+        "https://b.example/",
+        "https://c.example/",
+    ]);
+    let outer = state.browser.create_folder(&tabs[1..], "Outer").unwrap();
+    let inner = state
+        .browser
+        .create_empty_folder(TabSection::Regular, Some(outer), "Inner")
+        .unwrap();
+    for tab in &tabs[1..] {
+        state.move_tab_into_folder(*tab, inner);
+    }
+    state.set_split_view_limit(3);
+    let mut split = crate::browser::split::Split::of(&tabs[1..], 0.5).unwrap();
+    let mut rows = [0; crate::browser::split::MAX_PANES];
+    rows[2] = 1;
+    split.rows = Some(rows);
+    state.browser.split = Some(split);
+    state.activate(tabs[2]);
+    (state, tabs, outer, inner)
+}
+
+#[test]
+fn exiting_a_split_in_a_nested_folder_and_undoing_keeps_the_folder_and_split() {
+    let (mut state, tabs, outer, inner) = three_pane_split_in_nested_folder();
+    let before = state.browser.split.unwrap();
+    state.exit_split_of(tabs[2], &mut Tx::default());
+    assert!(state.browser.split.is_none());
+    assert_eq!(
+        urls(&state, inner).len(),
+        3,
+        "exiting leaves the tabs in the folder"
+    );
+
+    undo(&mut state);
+    assert!(state.browser.split == Some(before));
+    assert_eq!(active(&state), Some(tabs[2]));
+    assert_eq!(state.browser.parent_of(Node::Folder(inner)), Some(outer));
+    assert!(
+        tabs[1..]
+            .iter()
+            .all(|tab| state.browser.tab(*tab).unwrap().folder() == Some(inner))
+    );
+}
+
+#[test]
+fn closing_a_folder_and_undoing_brings_back_its_split_with_rows() {
+    let (mut state, tabs, outer, _) = three_pane_split_in_nested_folder();
+    let urls_before = urls(&state, outer);
+    confirm_close(&mut state, outer);
+    assert!(state.browser.split.is_none());
+    assert_eq!(state.browser.tabs().len(), 1);
+
+    undo(&mut state);
+    let copy = folder_named(&state, "Outer").unwrap();
+    let inner = folder_named(&state, "Inner").unwrap();
+    assert_eq!(state.browser.parent_of(Node::Folder(inner)), Some(copy));
+    assert_eq!(urls(&state, copy), urls_before);
+    let split = state.browser.split.expect("the split comes back on screen");
+    let panes: Vec<String> = split
+        .panes()
+        .iter()
+        .flatten()
+        .map(|tab| state.browser.tab(*tab).unwrap().url.clone())
+        .collect();
+    assert_eq!(
+        panes,
+        [
+            "https://a.example/",
+            "https://b.example/",
+            "https://c.example/"
+        ]
+    );
+    assert_eq!(split.row_ranges(), [0..2, 2..3]);
+    assert_eq!(
+        state.browser.active_tab().unwrap().url,
+        "https://b.example/"
+    );
+    assert!(state.browser.tab(tabs[1]).is_none());
+}
+
 fn undo_named(state: &mut AppState, name: &str) {
     let id = state
         .toasts

@@ -58,10 +58,6 @@ impl Browser {
         self.window.viewport[0]
     }
 
-    pub(crate) fn viewport_width(&self) -> f32 {
-        self.pane_width(self.focused_side())
-    }
-
     pub(crate) fn pane_width(&self, side: usize) -> f32 {
         self.displayed_split()
             .map_or(self.content_width(), |split| {

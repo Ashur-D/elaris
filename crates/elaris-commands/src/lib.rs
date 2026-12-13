@@ -70,6 +70,16 @@ pub enum Shortcut {
     OpenTaskManager,
     /// Open the separate native frame diagnostics window.
     OpenPerformanceInspector,
+    /// Add an empty split pane to the right, starting a split when there is none.
+    AddSplitPane,
+    /// Add an empty split pane in a new row below.
+    AddSplitPaneBelow,
+    /// Focus the next or previous pane of the split on screen.
+    FocusNextPane,
+    FocusPreviousPane,
+    /// Swap the focused pane with the one to its right or left in the same row.
+    MovePaneRight,
+    MovePaneLeft,
 }
 
 /// One chord that runs a shortcut.
@@ -139,6 +149,24 @@ const DEFAULTS: &[Binding] = &[
     },
     bind(Shortcut::ToggleBookmarksBar, 'b', true),
     bind(Shortcut::SearchBookmarks, 'o', true),
+    bind(Shortcut::AddSplitPane, '\\', false),
+    bind(Shortcut::AddSplitPaneBelow, '\\', true),
+    Binding {
+        shortcut: Shortcut::FocusNextPane,
+        chord: Chord::new(']', false, true),
+    },
+    Binding {
+        shortcut: Shortcut::FocusPreviousPane,
+        chord: Chord::new('[', false, true),
+    },
+    Binding {
+        shortcut: Shortcut::MovePaneRight,
+        chord: Chord::new(']', true, true),
+    },
+    Binding {
+        shortcut: Shortcut::MovePaneLeft,
+        chord: Chord::new('[', true, true),
+    },
 ];
 
 /// Command-Y on macOS, and Control-H elsewhere.
@@ -217,6 +245,17 @@ const GROUPS: &[(&str, &[(Shortcut, &str)])] = &[
         ],
     ),
     (
+        "Split view",
+        &[
+            (Shortcut::AddSplitPane, "Add pane"),
+            (Shortcut::AddSplitPaneBelow, "Add pane below"),
+            (Shortcut::FocusNextPane, "Focus next pane"),
+            (Shortcut::FocusPreviousPane, "Focus previous pane"),
+            (Shortcut::MovePaneRight, "Move pane right"),
+            (Shortcut::MovePaneLeft, "Move pane left"),
+        ],
+    ),
+    (
         "Bookmarks and history",
         &[
             (Shortcut::BookmarkPage, "Bookmark this page"),
@@ -289,6 +328,12 @@ const NAMES: &[(Shortcut, &str)] = &[
         "open_performance_inspector",
     ),
     (Shortcut::OpenShortcutCheatsheet, "open_shortcut_cheatsheet"),
+    (Shortcut::AddSplitPane, "add_split_pane"),
+    (Shortcut::AddSplitPaneBelow, "add_split_pane_below"),
+    (Shortcut::FocusNextPane, "focus_next_pane"),
+    (Shortcut::FocusPreviousPane, "focus_previous_pane"),
+    (Shortcut::MovePaneRight, "move_pane_right"),
+    (Shortcut::MovePaneLeft, "move_pane_left"),
 ];
 
 /// The keymap in use, shared by every window like the menu bar. `None` until the configuration
@@ -508,7 +553,8 @@ fn shortcut_in(keymap: &[Binding], event: &KeyEvent) -> Option<Shortcut> {
 }
 
 /// The unshifted key a typed character came from, so `{` and `+` match `[` and `=`, and Option-B
-/// (typed as `∫` on a US Mac layout) matches `b`.
+/// (typed as `∫` on a US Mac layout) matches `b`, as Option-[ and Option-] (`“` and `‘`, with
+/// Shift `”` and `’`) match `[` and `]`.
 fn base_key(typed: char) -> char {
     match typed.to_ascii_lowercase() {
         '{' => '[',
@@ -516,6 +562,9 @@ fn base_key(typed: char) -> char {
         '+' => '=',
         '?' => '/',
         '∫' => 'b',
+        '|' => '\\',
+        '“' | '”' => '[',
+        '‘' | '’' => ']',
         key => key,
     }
 }

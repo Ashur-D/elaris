@@ -70,7 +70,10 @@ pub(in crate::ui) fn page_key(state: &mut AppState, key: &KeyEvent, tx: &mut Tx)
     if key.key == Key::Escape && crate::ui::peek::dismiss(state, tx) {
         return true;
     }
-    if key.key == Key::Escape && (state.tab_drag.is_dragging() || state.has_split_picker()) {
+    // A pane menu opens on a press and leaves focus on the page, which would keep Escape.
+    if key.key == Key::Escape
+        && (state.tab_drag.is_dragging() || state.has_split_picker() || state.pane_menu.is_some())
+    {
         return crate::shortcuts::on_key(state, key, tx);
     }
     if crate::ui::tab_switcher::cycle_key(state, key, tx) {

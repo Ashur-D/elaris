@@ -5,10 +5,11 @@ use std::time::{Duration, Instant};
 use elaris_ui::{PointerPress, Tx};
 
 use super::{RECENTLY_CLOSED_LIMIT, RecentlyClosedTab};
+use crate::browser::split::Split;
 use crate::omnibox;
 use crate::shortcuts::Shortcut;
 use crate::tab::{FolderId, Tab, TabId, TabSection};
-use crate::ui::viewport::focus_key;
+use crate::ui::viewport::{focus_key, page_focus_key};
 use elaris_core::settings::PinnedClose;
 
 /// How long a page may take to answer an unload check before it is closed anyway, so a hung or
@@ -177,10 +178,52 @@ impl super::AppState {
         !full
     }
 
-    /// Remove Pane: see [`crate::browser::Browser::remove_from_split`].
-    pub(crate) fn remove_split_pane(&mut self, tab: TabId) {
-        self.browser.remove_from_split(tab);
+    /// Remove Pane: see [`crate::browser::Browser::remove_from_split`]. A toast offers Undo.
+    pub(crate) fn remove_split_pane(&mut self, tab: TabId, tx: &mut Tx) {
+        self.change_split(tab, "Removed from split", tx, |browser| {
+            browser.remove_from_split(tab)
+        });
+    }
+
+    /// Exit Split View on the split holding `tab`, shown or not. A toast offers Undo.
+    pub(crate) fn exit_split_of(&mut self, tab: TabId, tx: &mut Tx) {
+        self.change_split(tab, "Split view closed", tx, |browser| {
+            browser.exit_split_of(tab)
+        });
+    }
+
+    /// Runs `edit` on the split holding `tab` and shows `message` with an Undo that puts the split
+    /// back. Undo is separate from Reopen Closed Tab, and does nothing once the tabs moved on.
+    fn change_split(
+        &mut self,
+        tab: TabId,
+        message: &'static str,
+        tx: &mut Tx,
+        edit: impl FnOnce(&mut crate::browser::Browser),
+    ) {
+        let undo = self.browser.split_change(tab, edit);
         self.refresh_active_page();
+        let Some(undo) = undo else {
+            return;
+        };
+        let toast = crate::toast::Toast::new(message)
+            .icon(&crate::ui::icons::SPLIT_VIEW)
+            .action("Undo", move |state: &mut Self, tx| {
+                if state.browser.undo_split_change(undo) {
+                    state.refresh_active_page();
+                    let key = if state.has_split_picker() {
+                        crate::ui::viewport::PICKER
+                    } else {
+                        crate::ui::viewport::page_focus_key(&state.browser)
+                    };
+                    tx.focus(key, false);
+                } else {
+                    state
+                        .toasts
+                        .show(tx, "Split changed since, nothing to undo");
+                }
+            });
+        self.toasts.show(tx, toast);
     }
 
     /// Opens the link a page menu was opened on in tab `source` beside it in split view.
@@ -202,6 +245,51 @@ impl super::AppState {
         self.split_selection = 0;
     }
 
+    /// Add Pane and Add Pane Below: an empty pane waits for a tab in the split on screen, at the
+    /// end of the last row or in a new row. Without a split, the active tab starts one. Web
+    /// fullscreen hides the split, so neither runs then.
+    pub(crate) fn add_split_pane(&mut self, below: bool, tx: &mut Tx) {
+        if self.browser.fullscreen_tab().is_some() {
+            return;
+        }
+        if self.browser.displayed_split().is_some() {
+            if !self.browser.add_split_pane(below) {
+                return;
+            }
+        } else if let Some(tab) = self.browser.active_tab().map(Tab::id) {
+            self.begin_split_picker(tab, 0);
+            if below && let Some(split) = &mut self.browser.split {
+                *split = Split {
+                    pane_count: 1,
+                    ..*split
+                }
+                .grown_below();
+            }
+        } else {
+            return;
+        }
+        self.split_selection = 0;
+        tx.focus(crate::ui::viewport::PICKER, false);
+        tx.animated();
+    }
+
+    /// Focuses the pane `step` places from the active one in the split on screen.
+    pub(crate) fn focus_pane(&mut self, step: isize, tx: &mut Tx) {
+        if let Some(tab) = self.browser.pane_tab_after(step) {
+            self.activate(tab);
+            tx.focus(page_focus_key(&self.browser), false);
+            tx.animated();
+        }
+    }
+
+    /// Swaps the active pane with the one `step` places from it, keeping it focused.
+    pub(crate) fn move_active_pane(&mut self, step: isize, tx: &mut Tx) {
+        if self.browser.move_active_pane(step) {
+            tx.focus(page_focus_key(&self.browser), false);
+            tx.animated();
+        }
+    }
+
     pub(crate) fn promote_peek(
         &mut self,
         destination: crate::browser::peek::Destination,
@@ -220,6 +308,7 @@ impl super::AppState {
         self.dismiss_navigation_menu();
         self.reload_menu = None;
         self.zoom_menu = None;
+        self.pane_menu = None;
         self.sync_find_tab();
         self.address_error = None;
     }
@@ -556,7 +645,8 @@ impl super::AppState {
         };
         self.close_approved(close.targets, close.started);
         if let Some(keep) = keep {
-            self.browser.exit_split(None);
+            // Splits of the tabs left open, such as pinned ones, are put away rather than ended.
+            self.browser.park_split();
             self.activate(keep);
         }
         self.sync_find_tab();
@@ -590,6 +680,15 @@ impl super::AppState {
         }
         remembered.reverse();
         remembered
+    }
+
+    /// After a change that can move the focused page to another pane, such as a pane closing,
+    /// moves keyboard focus after it when the page held focus under `before`, its key until then.
+    pub(super) fn keep_page_focus(&self, before: &'static str, tx: &mut Tx) {
+        let after = page_focus_key(&self.browser);
+        if after != before && tx.focused() == Some(before) {
+            tx.focus(after, false);
+        }
     }
 
     pub(super) fn poll_tab_close(&mut self, polled: &crate::browser::Polled, tx: &mut Tx) {
@@ -634,6 +733,7 @@ impl super::AppState {
         match decision {
             Some(true) if !close.cancelled => {
                 let previous = self.browser.active_tab().map(Tab::id);
+                let page_key = page_focus_key(&self.browser);
                 close.checking += 1;
                 // The approval arrives from the engine, not input, so the closing rows need
                 // asking to fade and close their space rather than unmount at once.
@@ -647,6 +747,8 @@ impl super::AppState {
                         focus_key(&self.browser)
                     };
                     tx.focus(key, false);
+                } else {
+                    self.keep_page_focus(page_key, tx);
                 }
             }
             Some(_) => self.close_window_cancelled(quit),

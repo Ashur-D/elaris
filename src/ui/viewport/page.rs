@@ -134,7 +134,13 @@ pub(super) fn page(
             page = page.child(swipe_indicator(swipe, theme));
         }
     }
-    page = page.children(super::arrange::grip(state, theme, side, reduced_motion));
+    page = page.children(super::arrange::grip(
+        state,
+        theme,
+        side,
+        reduced_motion,
+        overlays,
+    ));
     page = page.child_exit(if reduced_motion {
         elaris_ui::Transition::none()
     } else {

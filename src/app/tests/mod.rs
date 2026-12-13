@@ -51,6 +51,7 @@ mod sidebar;
 mod site_controls;
 mod split_drag_card;
 mod split_marker;
+mod split_view;
 mod startup;
 mod tabs;
 mod task_manager;

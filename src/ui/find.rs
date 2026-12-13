@@ -157,13 +157,7 @@ pub(crate) fn view(
                 Some(
                     state.page_inset()
                         + theme::FIND_INSET
-                        + state
-                            .browser
-                            .split
-                            .filter(|_| state.browser.focused_side() == 0)
-                            .map_or(0.0, |_| {
-                                state.browser.content_width() - state.browser.viewport_width()
-                            }),
+                        + crate::ui::viewport::pane_right_gap(state),
                 ),
                 None,
             )

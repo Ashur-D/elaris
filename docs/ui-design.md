@@ -98,8 +98,20 @@ overlays were not reached in this pass.
 
 Split View opens with two panes. Settings → Split View sets the maximum between two and four;
 `[split_view].max_panes` in `config.toml` accepts values through 64. With three or more panes,
-panes share the width of their row. Drag another tab into the area where the next tile will appear, or click Add Pane to open a tab
-picker. Drag the vertical divider to adjust the width of the first column.
+panes share the width of their row.
+
+The focused pane shows a small handle at its top edge. It fades after two idle seconds so it
+does not cover page controls, and comes back when the pointer moves. Click it for the pane menu
+(move, add a pane, even out, remove, exit), or drag it to move the pane. Narrow panes drop the
+title from the handle. Drop previews say what will happen: swap with a pane, dock beside it, or
+replace it. A dragged tab adds a pane only from a pane's edge; the middle replaces that pane.
+Escape cancels any drag. Drag the vertical divider to resize, or double-click it to even out.
+
+Shortcuts (Command instead of Ctrl on macOS): `Ctrl+\` adds a pane, `Ctrl+Shift+\` adds one
+below, `Ctrl+Alt+]` and `[` focus the next or previous pane, and `Ctrl+Shift+Alt+]` and `[` move
+the focused pane within its row. Removing a pane or exiting Split View shows a toast with Undo.
+Undo does nothing once those tabs have moved on, or when the split no longer fits the Maximum
+panes setting.
 
 ## Repeatable graphical check
 

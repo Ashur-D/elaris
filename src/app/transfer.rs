@@ -763,7 +763,7 @@ mod tests {
             ["a.example", "b.example", "c.example"].map(|url| browser.open_tab(url).unwrap());
         browser.activate_tab(a);
         browser.place_split(b, 1);
-        assert!(browser.add_split_pane());
+        assert!(browser.add_split_pane(false));
         browser.place_split(c, 2);
         browser.split.as_mut().unwrap().ratio = 0.3;
         browser.activate_tab(b);
@@ -886,7 +886,7 @@ mod tests {
         let [a, b] = ["a.example", "b.example"].map(|url| browser.open_tab(url).unwrap());
         browser.activate_tab(a);
         browser.place_split(b, 1);
-        assert!(browser.add_split_pane());
+        assert!(browser.add_split_pane(false));
         let slots = card_slots(&browser, &[a, b]);
         assert_eq!(slots, [Some(a), Some(b), None]);
         assert_eq!(released_tabs(&browser, a, &slots), Some(vec![a, b]));
@@ -1088,7 +1088,7 @@ mod tests {
         let [a, b] = ["a.example", "b.example"].map(|url| browser.open_tab(url).unwrap());
         browser.activate_tab(a);
         browser.place_split(b, 1);
-        assert!(browser.add_split_pane());
+        assert!(browser.add_split_pane(false));
         request(&source, &destination, &[a, b], 1);
 
         let tx = &mut Tx::default();
@@ -1112,7 +1112,7 @@ mod tests {
         let [a, b] = ["a.example", "b.example"].map(|url| browser.open_tab(url).unwrap());
         browser.activate_tab(a);
         browser.place_split(b, 1);
-        assert!(browser.add_split_pane());
+        assert!(browser.add_split_pane(false));
         request(&source, &destination, &[a, b], 1);
 
         let tx = &mut Tx::default();
@@ -1136,7 +1136,7 @@ mod tests {
             .map(|url| browser.open_tab(url).unwrap());
         browser.place_split(a, 0);
         browser.place_split(b, 1);
-        assert!(browser.add_split_pane());
+        assert!(browser.add_split_pane(false));
         browser.place_split(c, 2);
         browser.park_split();
         browser.activate_tab(other);

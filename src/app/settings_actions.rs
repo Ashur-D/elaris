@@ -861,8 +861,9 @@ impl super::AppState {
         }
     }
 
-    pub(super) fn apply_config_load(&mut self, load: ConfigLoad) {
+    pub(super) fn apply_config_load(&mut self, load: ConfigLoad, tx: &mut elaris_ui::Tx) {
         let previous_download_directory = self.engine_download_directory();
+        let page_key = crate::ui::viewport::page_focus_key(&self.browser);
         #[cfg(target_os = "macos")]
         let dock_tag_changed = self.settings.show_dock_tag != load.settings.show_dock_tag;
         self.prepare_chrome(&load.settings);
@@ -875,6 +876,7 @@ impl super::AppState {
             .set_zoom_preferences(self.settings.page_zoom, &self.settings.site_zoom);
         self.browser
             .set_split_view_limit(self.settings.split_view_limit);
+        self.keep_page_focus(page_key, tx);
         super::publish_settings(&self.settings);
         self.sync_engine_permissions(&load.permissions);
         self.permission_store = load.permissions;

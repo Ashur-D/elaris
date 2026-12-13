@@ -4,7 +4,8 @@
 
 use crate::app::AppState;
 use crate::ui::theme::{self, Theme};
-use elaris_ui::{El, el};
+use elaris_ui::tok::type_;
+use elaris_ui::{El, el, text};
 
 pub(super) fn indicator(theme: &Theme, radius: f32) -> El {
     el().w_full()
@@ -13,6 +14,27 @@ pub(super) fn indicator(theme: &Theme, radius: f32) -> El {
         .a11y_hidden()
         .fill(theme.selection)
         .radius(radius)
+}
+
+/// The chip in the middle of a drop highlight saying what the drop does.
+pub(super) fn drop_label(theme: &Theme, label: &str) -> El {
+    text(label)
+        .font(type_::LABEL)
+        .color(theme.text)
+        .single_line()
+        .truncate()
+        .max_w(260.0)
+        .fill(theme.overlay_panel)
+        .radius(11.0)
+        .px(10.0)
+        .py(3.0)
+}
+
+/// [`indicator`] with a [`drop_label`] in its middle.
+pub(super) fn labeled_indicator(theme: &Theme, radius: f32, label: &str) -> El {
+    indicator(theme, radius)
+        .center()
+        .child(drop_label(theme, label))
 }
 
 /// Whether the header row sits over the page's column, so the page starts below it: with the
@@ -67,4 +89,15 @@ pub(crate) fn page_origin(state: &AppState) -> [f32; 2] {
     } else {
         [left + offset[0], top + offset[1]]
     }
+}
+
+/// How far the focused pane's right edge sits inside the split's, for overlays pinned to the
+/// page's right. Zero without a split on screen.
+pub(crate) fn pane_right_gap(state: &AppState) -> f32 {
+    state.browser.displayed_split().map_or(0.0, |split| {
+        let [width, height] = [state.split_rect[2], state.split_rect[3]];
+        let [x, _, pane, _] =
+            split.pane_rect([0.0, 0.0, width, height], state.browser.focused_side());
+        width - x - pane
+    })
 }

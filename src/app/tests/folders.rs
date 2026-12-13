@@ -237,7 +237,7 @@ fn three_pane_split() -> (AppState, [TabId; 4]) {
     state.browser.split_view_limit = 3;
     state.browser.activate_tab(tabs[1]);
     state.browser.place_split(tabs[2], 1);
-    assert!(state.browser.add_split_pane());
+    assert!(state.browser.add_split_pane(false));
     state.browser.place_split(tabs[3], 2);
     assert_eq!(state.browser.split_members(tabs[1]), tabs[1..]);
     (state, tabs)

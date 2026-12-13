@@ -144,7 +144,7 @@ defaults.
 ```toml
 [keybindings]
 new_tab = "mod+k"                          # one chord
-toggle_sidebar = ["mod+shift+s", "mod+\\"]  # several; menus show the first
+toggle_sidebar = ["mod+shift+s", "mod+e"]  # several; menus show the first
 copy_address = ""                          # no keys at all
 ```
 
@@ -202,6 +202,12 @@ to one of `mod+1` to `mod+8` takes precedence over tab selection.
 | `search_bookmarks` | `mod+shift+o` |
 | `toggle_bookmarks_bar` | `mod+shift+b` |
 | `open_task_manager` | none |
+| `add_split_pane` | `mod+\` |
+| `add_split_pane_below` | `mod+shift+\` |
+| `focus_next_pane` | `mod+alt+]` |
+| `focus_previous_pane` | `mod+alt+[` |
+| `move_pane_right` | `mod+alt+shift+]` |
+| `move_pane_left` | `mod+alt+shift+[` |
 
 Menus and the shortcut hints in Elaris's own menus follow the keymap after Reload config.toml.
 

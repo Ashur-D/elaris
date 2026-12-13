@@ -1183,7 +1183,7 @@ fn an_open_add_pane_picker_keeps_the_split_in_the_session() {
     state.set_split_view_limit(3);
     state.browser.place_split(one, 0);
     state.browser.place_split(two, 1);
-    assert!(state.browser.add_split_pane());
+    assert!(state.browser.add_split_pane(false));
 
     let split = state.session_snapshot().split.unwrap();
     assert_eq!((split.left, split.right), (0, 1));
@@ -1306,6 +1306,16 @@ fn dragging_a_pane_by_its_grip_rearranges_the_split_and_escape_cancels() {
     assert_eq!(
         runtime.state.pane_drag.and_then(|drag| drag.target),
         Some((0, crate::browser::split::PaneDrop::Swap))
+    );
+    let swap = format!(
+        "Swap with {}",
+        runtime.state.browser.tab(one).unwrap().label()
+    );
+    assert!(
+        runtime
+            .elements()
+            .iter()
+            .any(|element| element.text.as_deref() == Some(swap.as_str()))
     );
     runtime.key(KeyEvent {
         key: Key::Escape,

@@ -6,7 +6,7 @@ pub(crate) const DIVIDER: f32 = 8.0;
 const MIN_PANE: f32 = 240.0;
 pub(crate) const MAX_PANES: usize = 64;
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 pub(crate) struct Split {
     pub(crate) panes: [Option<TabId>; MAX_PANES],
     pub(crate) pane_count: usize,
@@ -14,6 +14,16 @@ pub(crate) struct Split {
     /// The row each pane sits in, never decreasing along `panes`, once panes were moved by
     /// hand. `None` lays them out as an even grid.
     pub(crate) rows: Option<[u8; MAX_PANES]>,
+}
+
+/// A split as it was before Remove Pane or Exit Split View, for Undo. See
+/// [`Browser::split_change`].
+#[derive(Clone, Copy)]
+pub(crate) struct SplitUndo {
+    before: Split,
+    after: Option<Split>,
+    current: bool,
+    active: Option<TabId>,
 }
 
 /// Where a pane dragged over another lands: in its place, beside it in its row, or in a new row
@@ -200,6 +210,31 @@ impl Split {
         split
     }
 
+    /// The pane `step` places from pane `at` in the same row, if the row has one there.
+    pub(crate) fn row_neighbor(&self, at: usize, step: isize) -> Option<usize> {
+        let to = at.checked_add_signed(step)?;
+        self.row_ranges()
+            .into_iter()
+            .any(|row| row.contains(&at) && row.contains(&to))
+            .then_some(to)
+    }
+
+    /// This split with one more empty pane in a new row below the others.
+    pub(crate) fn grown_below(&self) -> Self {
+        let mut split = *self;
+        if split.pane_count < MAX_PANES {
+            let mut rows = [0; MAX_PANES];
+            for (row, range) in self.row_ranges().into_iter().enumerate() {
+                rows[range].fill(row as u8);
+            }
+            rows[split.pane_count] = self.row_ranges().len() as u8;
+            split.rows = Some(rows);
+            split.panes[split.pane_count] = None;
+            split.pane_count += 1;
+        }
+        split
+    }
+
     /// Takes out pane `index`; the panes after it move up, keeping their rows.
     fn remove_pane(&mut self, index: usize) {
         let count = self.pane_count.min(MAX_PANES);
@@ -209,6 +244,7 @@ impl Split {
         self.panes.copy_within(index + 1..count, index);
         if let Some(rows) = &mut self.rows {
             rows.copy_within(index + 1..count, index);
+            rows[count - 1] = 0;
         }
         self.pane_count = count - 1;
         self.panes[self.pane_count] = None;
@@ -600,19 +636,30 @@ impl Browser {
         }
     }
 
-    pub(crate) fn add_split_pane(&mut self) -> bool {
+    /// Adds an empty pane for the split picker, at the end of the last row or in a new row
+    /// below, unless one already waits for a tab.
+    pub(crate) fn add_split_pane(&mut self, below: bool) -> bool {
         let Some(split) = &mut self.split else {
             return false;
         };
-        if split.pane_count >= self.split_view_limit.min(MAX_PANES) {
+        if split.pane_count >= self.split_view_limit.min(MAX_PANES) || split.panes().contains(&None)
+        {
             return false;
         }
-        *split = split.grown();
+        let rows = split.rows;
+        *split = if below {
+            split.grown_below()
+        } else {
+            split.grown()
+        };
+        let added = *split;
+        self.added_pane = Some((added, rows));
         self.mark_session_changed();
         true
     }
 
     pub(crate) fn cancel_split_picker(&mut self, side: usize) {
+        let added = self.added_pane.take();
         let Some(split) = &mut self.split else { return };
         let count = split.panes().len();
         if split.panes().get(side) != Some(&None) {
@@ -621,7 +668,14 @@ impl Browser {
         if count == 2 {
             self.exit_split(None);
         } else {
+            let before = *split;
             split.remove_pane(side);
+            if let Some((after, rows)) = added
+                && after == before
+                && side + 1 == count
+            {
+                split.rows = rows;
+            }
             self.mark_session_changed();
         }
     }
@@ -633,7 +687,8 @@ impl Browser {
         }
     }
 
-    /// Swaps the first two panes of the split holding `id`, on screen or put away.
+    /// Swaps `id`'s pane with the next one, or the one before when it is last, in the split
+    /// holding it, on screen or put away.
     pub(crate) fn swap_split_of(&mut self, id: TabId) {
         let Some(split) = self
             .split
@@ -643,8 +698,48 @@ impl Browser {
         else {
             return;
         };
-        split.panes.swap(0, 1);
+        let count = split.panes().len();
+        let Some(at) = split.panes().iter().position(|pane| *pane == Some(id)) else {
+            return;
+        };
+        split
+            .panes
+            .swap(at, if at + 1 < count { at + 1 } else { at - 1 });
         self.mark_session_changed();
+    }
+
+    /// The tab of the pane `step` places after the active one in the split on screen, wrapping
+    /// around and skipping an empty pane.
+    pub(crate) fn pane_tab_after(&self, step: isize) -> Option<TabId> {
+        let split = self.displayed_split()?;
+        let tabs: Vec<_> = split.tabs().collect();
+        let at = tabs.iter().position(|tab| Some(*tab) == self.active)?;
+        let next = (at as isize + step).rem_euclid(tabs.len() as isize) as usize;
+        (next != at).then(|| tabs[next])
+    }
+
+    /// Swaps the active pane of the split on screen with the one `step` places from it in its
+    /// row, so Move Left and Move Right never jump to another row. True when it moved.
+    pub(crate) fn move_active_pane(&mut self, step: isize) -> bool {
+        let at = self.focused_side();
+        let Some(to) = self
+            .displayed_split()
+            .filter(|split| split.panes().get(at) == Some(&self.active))
+            .and_then(|split| split.row_neighbor(at, step))
+        else {
+            return false;
+        };
+        self.move_pane(at, to, PaneDrop::Swap)
+    }
+
+    /// Gives the panes of the split on screen even widths.
+    pub(crate) fn even_split(&mut self) {
+        if let Some(split) = &mut self.split
+            && split.ratio != 0.5
+        {
+            split.ratio = 0.5;
+            self.mark_session_changed();
+        }
     }
 
     /// Drops pane `from` of the split on screen on pane `to`. True when the layout changed.
@@ -672,6 +767,78 @@ impl Browser {
             self.parked_splits.remove(index);
             self.mark_session_changed();
         }
+    }
+
+    /// Runs `edit` on the split holding `id`, and returns what puts it back as it was: the split
+    /// before, what the edit left of it, and whether it was the current split. None when no split
+    /// holds `id` or the edit left it as it was.
+    pub(crate) fn split_change(
+        &mut self,
+        id: TabId,
+        edit: impl FnOnce(&mut Self),
+    ) -> Option<SplitUndo> {
+        let before = *self.splits().find(|split| split.contains(id))?;
+        let current = self.split == Some(before);
+        let active = self.active;
+        edit(self);
+        let after = self
+            .splits()
+            .find(|split| before.tabs().any(|tab| split.contains(tab)))
+            .copied();
+        (after != Some(before)).then_some(SplitUndo {
+            before,
+            after,
+            current,
+            active,
+        })
+    }
+
+    /// Puts back the split `undo` saved, unless its tabs moved on since: one closed, joined
+    /// another split, or the split changed again, or it no longer fits the Maximum panes limit.
+    /// A split shown now stays shown. True when it did.
+    pub(crate) fn undo_split_change(&mut self, undo: SplitUndo) -> bool {
+        let SplitUndo {
+            before,
+            after,
+            current,
+            active,
+        } = undo;
+        if before.tabs().any(|tab| self.tab(tab).is_none())
+            || before.panes().len() > self.split_view_limit.min(MAX_PANES)
+        {
+            return false;
+        }
+        let parked = after.and_then(|after| self.parked_splits.iter().position(|s| *s == after));
+        let in_current = after.is_some() && self.split == after;
+        if after.is_some() && !in_current && parked.is_none() {
+            return false;
+        }
+        let elsewhere = self
+            .splits()
+            .any(|split| Some(*split) != after && before.tabs().any(|tab| split.contains(tab)));
+        if elsewhere {
+            return false;
+        }
+        if in_current {
+            self.split = Some(before);
+        } else if let Some(index) = parked {
+            self.parked_splits.remove(index);
+        }
+        if in_current {
+            if let Some(active) = active.filter(|id| current && before.contains(*id)) {
+                self.activate_tab(active);
+            }
+        } else if current {
+            self.park_split();
+            self.split = Some(before);
+            if let Some(active) = active.filter(|id| before.contains(*id)) {
+                self.activate_tab(active);
+            }
+        } else {
+            self.parked_splits.push(before);
+        }
+        self.mark_session_changed();
+        true
     }
 
     /// Takes `id` out of the split holding it. The split stays while two tabs remain. When `id`
@@ -839,6 +1006,148 @@ mod tests {
     }
 
     #[test]
+    fn undo_puts_back_a_removed_pane_or_an_exited_split() {
+        let mut browser = Browser {
+            split_view_limit: 3,
+            ..Browser::default()
+        };
+        let a = browser.open_tab("a.example").unwrap();
+        let b = browser.open_tab("b.example").unwrap();
+        let c = browser.open_tab("c.example").unwrap();
+        let d = browser.open_tab("d.example").unwrap();
+        browser.split = Split::of(&[a, b, c], 0.3);
+        browser.activate_tab(b);
+        let split = browser.split;
+
+        let undo = browser
+            .split_change(b, |browser| browser.remove_from_split(b))
+            .unwrap();
+        assert_eq!(browser.visible_tabs(), [Some(a), Some(c)]);
+        assert!(browser.undo_split_change(undo));
+        assert!(browser.split == split);
+        assert_eq!(browser.active_tab().map(|tab| tab.id()), Some(b));
+
+        // A parked split comes back parked, behind the page now on screen.
+        browser.park_split();
+        browser.activate_tab(d);
+        let parked = browser.parked_splits.clone();
+        let undo = browser
+            .split_change(a, |browser| browser.exit_split_of(a))
+            .unwrap();
+        assert!(browser.parked_splits.is_empty());
+        assert!(browser.undo_split_change(undo));
+        assert!(browser.parked_splits == parked);
+        assert!(browser.split.is_none());
+        assert_eq!(browser.active_tab().map(|tab| tab.id()), Some(d));
+    }
+
+    #[test]
+    fn undo_finds_a_split_parked_after_a_pane_left_its_rows() {
+        let mut browser = Browser {
+            split_view_limit: 3,
+            ..Browser::default()
+        };
+        let a = browser.open_tab("a.example").unwrap();
+        let b = browser.open_tab("b.example").unwrap();
+        let c = browser.open_tab("c.example").unwrap();
+        let d = browser.open_tab("d.example").unwrap();
+        let mut panes = [None; MAX_PANES];
+        panes[..3].copy_from_slice(&[Some(a), Some(b), Some(c)]);
+        let mut rows = [0; MAX_PANES];
+        rows[..3].copy_from_slice(&[0, 1, 2]);
+        browser.split = Some(Split {
+            panes,
+            pane_count: 3,
+            ratio: 0.5,
+            rows: Some(rows),
+        });
+        browser.activate_tab(b);
+
+        let undo = browser
+            .split_change(a, |browser| browser.remove_from_split(a))
+            .unwrap();
+        browser.park_split();
+        browser.activate_tab(d);
+        assert!(browser.undo_split_change(undo));
+    }
+
+    #[test]
+    fn undo_does_nothing_once_the_tabs_moved_on() {
+        let mut browser = Browser {
+            split_view_limit: 3,
+            ..Browser::default()
+        };
+        let a = browser.open_tab("a.example").unwrap();
+        let b = browser.open_tab("b.example").unwrap();
+        let c = browser.open_tab("c.example").unwrap();
+        browser.split = Split::of(&[a, b, c], 0.5);
+        browser.activate_tab(a);
+
+        // A tab of the old split closed.
+        let undo = browser
+            .split_change(a, |browser| browser.exit_split_of(a))
+            .unwrap();
+        browser.close_tab(c);
+        assert!(!browser.undo_split_change(undo));
+        assert!(browser.split.is_none());
+
+        // A tab of the old split joined another.
+        let c = browser.open_tab("c.example").unwrap();
+        browser.split = Split::of(&[a, b, c], 0.5);
+        browser.activate_tab(a);
+        let undo = browser
+            .split_change(a, |browser| browser.exit_split_of(a))
+            .unwrap();
+        browser.split = Split::of(&[b, c], 0.5);
+        assert!(!browser.undo_split_change(undo));
+        assert!(browser.split == Split::of(&[b, c], 0.5));
+
+        // What the edit left of the split changed again.
+        browser.split = Split::of(&[a, b, c], 0.5);
+        browser.activate_tab(a);
+        let undo = browser
+            .split_change(a, |browser| browser.remove_from_split(a))
+            .unwrap();
+        browser.swap_split_of(b);
+        assert!(!browser.undo_split_change(undo));
+
+        // The Maximum panes limit dropped below the old split.
+        browser.split = Split::of(&[a, b, c], 0.5);
+        browser.activate_tab(a);
+        let undo = browser
+            .split_change(a, |browser| browser.remove_from_split(a))
+            .unwrap();
+        browser.split_view_limit = 2;
+        assert!(!browser.undo_split_change(undo));
+        assert!(browser.split == Split::of(&[b, c], 0.5));
+    }
+
+    #[test]
+    fn undo_keeps_a_split_on_screen_that_was_put_away_when_edited() {
+        let mut browser = Browser {
+            split_view_limit: 3,
+            ..Browser::default()
+        };
+        let [a, b, c, d] = ["a.example", "b.example", "c.example", "d.example"]
+            .map(|url| browser.open_tab(url).unwrap());
+        browser.split = Split::of(&[a, b, c], 0.5);
+        browser.activate_tab(a);
+        browser.park_split();
+        browser.activate_tab(d);
+        let undo = browser
+            .split_change(a, |browser| browser.remove_from_split(a))
+            .unwrap();
+        browser.activate_tab(b);
+        assert_eq!(browser.visible_tabs(), [Some(b), Some(c)]);
+
+        assert!(browser.undo_split_change(undo));
+        assert!(browser.split == Split::of(&[a, b, c], 0.5));
+        assert!(browser.parked_splits.is_empty());
+        assert_eq!(browser.visible_tabs(), [Some(a), Some(b), Some(c)]);
+        assert_eq!(browser.active_tab().map(|tab| tab.id()), Some(b));
+    }
+
+    #[test]
     fn activating_another_tab_preserves_the_split_group() {
         let mut browser = Browser::default();
         let left = browser.open_tab("left.example").unwrap();
@@ -977,16 +1286,62 @@ mod tests {
         browser.place_split(tabs[0], 0);
         browser.place_split(tabs[1], 1);
         assert_eq!(browser.visible_tabs().len(), 2);
-        assert!(browser.add_split_pane());
+        assert!(browser.add_split_pane(false));
         browser.place_split(tabs[2], 2);
         assert_eq!(browser.visible_tabs().len(), 3);
-        assert!(browser.add_split_pane());
+        assert!(browser.add_split_pane(false));
         browser.place_split(tabs[3], 3);
-        assert!(!browser.add_split_pane());
+        assert!(!browser.add_split_pane(false));
         assert_eq!(
             browser.visible_tabs(),
             tabs.into_iter().map(Some).collect::<Vec<_>>()
         );
+    }
+
+    #[test]
+    fn only_one_empty_pane_waits_for_a_tab_at_a_time() {
+        let mut browser = Browser {
+            split_view_limit: 4,
+            ..Browser::default()
+        };
+        let [a, b, c] =
+            ["a.example", "b.example", "c.example"].map(|url| browser.open_tab(url).unwrap());
+        browser.activate_tab(a);
+        browser.place_split(b, 1);
+        assert!(browser.add_split_pane(false));
+        assert!(!browser.add_split_pane(false));
+        browser.activate_tab(c);
+        assert_eq!(browser.visible_tabs(), [Some(a), Some(b), Some(c)]);
+        assert!(browser.add_split_pane(false));
+    }
+
+    #[test]
+    fn cancelling_an_added_pane_keeps_the_layout_it_had() {
+        let mut browser = Browser {
+            split_view_limit: 4,
+            ..Browser::default()
+        };
+        let [a, b] = ["a.example", "b.example"].map(|url| browser.open_tab(url).unwrap());
+        browser.activate_tab(a);
+        browser.place_split(b, 1);
+
+        // An even grid stays even, so the next pane joins the grid.
+        assert!(browser.add_split_pane(true));
+        browser.cancel_split_picker(2);
+        assert!(browser.split.unwrap().rows.is_none());
+        assert!(browser.add_split_pane(false));
+        assert_eq!(browser.split.unwrap().row_ranges(), [0..2, 2..3]);
+        browser.cancel_split_picker(2);
+
+        // A layout arranged by hand stays as it was.
+        assert!(browser.move_pane(1, 0, PaneDrop::Below));
+        let arranged = browser.split.unwrap().rows;
+        assert_eq!(browser.split.unwrap().row_ranges(), [0..1, 1..2]);
+        for below in [true, false] {
+            assert!(browser.add_split_pane(below));
+            browser.cancel_split_picker(2);
+            assert!(browser.split.unwrap().rows == arranged, "below: {below}");
+        }
     }
 
     #[test]
@@ -1010,7 +1365,7 @@ mod tests {
             browser.activate_tab(tabs[0]);
             for (side, tab) in tabs.iter().enumerate().skip(1) {
                 if side > 1 {
-                    assert!(browser.add_split_pane());
+                    assert!(browser.add_split_pane(false));
                 }
                 browser.place_split(*tab, side);
             }
@@ -1219,7 +1574,7 @@ mod tests {
             ["a.example", "b.example", "c.example"].map(|url| browser.open_tab(url).unwrap());
         browser.activate_tab(a);
         browser.place_split(b, 1);
-        assert!(browser.add_split_pane());
+        assert!(browser.add_split_pane(false));
         browser.place_split(c, 2);
 
         browser.set_split_view_limit(2);
@@ -1345,7 +1700,63 @@ mod tests {
 
         browser.remove_from_split(b);
         assert_eq!(rows(&browser), [0..2, 2..4]);
-        assert!(browser.add_split_pane());
+        assert!(browser.add_split_pane(false));
         assert_eq!(rows(&browser), [0..2, 2..5]);
+    }
+
+    #[test]
+    fn swapping_a_pane_trades_places_with_its_neighbour() {
+        let mut browser = Browser {
+            split_view_limit: 4,
+            ..Browser::default()
+        };
+        let [a, b, c] =
+            ["a", "b", "c"].map(|host| browser.open_tab(&format!("{host}.example")).unwrap());
+        browser.split = Split::of(&[a, b, c], 0.5);
+        browser.activate_tab(b);
+        browser.swap_split_of(b);
+        assert_eq!(browser.visible_tabs(), [Some(a), Some(c), Some(b)]);
+        browser.swap_split_of(b);
+        assert_eq!(browser.visible_tabs(), [Some(a), Some(b), Some(c)]);
+    }
+
+    #[test]
+    fn the_active_pane_moves_within_its_row_and_focus_steps_in_reading_order() {
+        let mut browser = Browser {
+            split_view_limit: 4,
+            ..Browser::default()
+        };
+        let [a, b, c, d] =
+            ["a", "b", "c", "d"].map(|host| browser.open_tab(&format!("{host}.example")).unwrap());
+        browser.split = Split::of(&[a, b, c, d], 0.5);
+        browser.activate_tab(a);
+        assert_eq!(browser.pane_tab_after(1), Some(b));
+        assert_eq!(browser.pane_tab_after(-1), Some(d));
+        assert!(!browser.move_active_pane(-1));
+        assert!(browser.move_active_pane(1));
+        assert_eq!(browser.visible_tabs(), [Some(b), Some(a), Some(c), Some(d)]);
+        assert_eq!(browser.active_tab().map(|tab| tab.id()), Some(a));
+
+        // The top right pane never lands at the bottom left, nor the other way round.
+        assert!(!browser.move_active_pane(1));
+        browser.activate_tab(c);
+        assert!(!browser.move_active_pane(-1));
+        assert_eq!(browser.visible_tabs(), [Some(b), Some(a), Some(c), Some(d)]);
+    }
+
+    #[test]
+    fn a_pane_added_below_starts_a_row_and_evening_resets_the_ratio() {
+        let mut browser = Browser {
+            split_view_limit: 4,
+            ..Browser::default()
+        };
+        let [a, b] = ["a", "b"].map(|host| browser.open_tab(&format!("{host}.example")).unwrap());
+        browser.split = Split::of(&[a, b], 0.3);
+        browser.activate_tab(a);
+        assert!(browser.add_split_pane(true));
+        assert_eq!(browser.split.unwrap().row_ranges(), [0..2, 2..3]);
+        assert_eq!(browser.visible_tabs(), [Some(a), Some(b), None]);
+        browser.even_split();
+        assert_eq!(browser.split.unwrap().ratio, 0.5);
     }
 }

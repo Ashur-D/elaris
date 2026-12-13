@@ -1580,7 +1580,7 @@ fn a_split_that_breaks_up_mid_drag_drops_nothing() {
     let third = state.browser.open_tab("three.example").unwrap();
     state.activate(first);
     state.place_split_tab(second, 1);
-    assert!(state.browser.add_split_pane());
+    assert!(state.browser.add_split_pane(false));
     state.place_split_tab(third, 2);
     let mut runtime = Runtime::new(state, crate::ui::view, (960.0, 640.0), Env::new(false, 1.0));
     runtime.frame(0.0);
@@ -1943,7 +1943,7 @@ fn split_runtime(
     state.activate(tabs[0]);
     state.place_split_tab(tabs[1], 1);
     for (cell, tab) in tabs.iter().enumerate().skip(2) {
-        assert!(state.browser.add_split_pane());
+        assert!(state.browser.add_split_pane(false));
         state.browser.place_split(*tab, cell);
     }
     state.activate(tabs[0]);

@@ -3,7 +3,8 @@
 //! Which pane each side shows: the focus and page keys, and the drop target for a dragged tab.
 
 use crate::app::AppState;
-use crate::browser::{Browser, split};
+use crate::browser::Browser;
+use crate::browser::split::{self, PaneDrop};
 use crate::tab::TabId;
 use crate::ui::VIEWPORT;
 
@@ -138,13 +139,18 @@ fn drop_side(state: &AppState, id: TabId, point: [f32; 2]) -> Option<usize> {
         return state.browser.split_partner(id).map(|_| side);
     };
     let panes = current.panes();
+    let side = current.pane_at(state.split_rect, point)?;
+    // Where the grown layout's new pane overlaps a pane, the middle of that pane still replaces
+    // it and only its edges add a pane.
+    let [x, y, width, height] = current.pane_rect(state.split_rect, side);
+    let edge = PaneDrop::at([(point[0] - x) / width, (point[1] - y) / height]) != PaneDrop::Swap;
     if panes.len() < state.browser.split_view_limit.min(split::MAX_PANES)
         && !panes.contains(&Some(id))
         && !panes.contains(&None)
+        && edge
         && current.grown().pane_at(state.split_rect, point) == Some(panes.len())
     {
         return Some(panes.len());
     }
-    let side = current.pane_at(state.split_rect, point)?;
     (panes[side] != Some(id)).then_some(side)
 }

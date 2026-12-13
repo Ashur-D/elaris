@@ -36,6 +36,7 @@ fn settings_remains_scrollable_inside_a_multi_pane_grid() {
     runtime.pointer_up(x + width / 2.0, y + height / 2.0);
     runtime.frame(0.01);
     assert_eq!(runtime.state.browser.visible_tabs().len(), 3);
+    assert!(runtime.find("add-split-pane").is_none());
     runtime.update(|state, _| state.browser.place_split(tabs[1], 2));
     runtime.frame(0.01);
     let [x, y, width, height] = rect(&runtime, "add-split-pane");
@@ -148,9 +149,10 @@ fn layout_switch_preserves_split_tabs_and_window_state() {
     assert!((0.0..=4.0).contains(&(bar[1] - (tab[1] + tab[3]))));
     assert!(anchor[1] > nav[1] && anchor[1] + anchor[3] < page[1]);
     assert!(rect(&other, "page-layout")[0] > 0.0);
-    other.update(|state, _| {
+    other.update(|state, tx| {
         state.apply_config_load(
             elaris_core::config::parse("[appearance]\ntab_layout = 'horizontal'").unwrap(),
+            tx,
         );
     });
     other.frame(1.0);
@@ -932,7 +934,7 @@ fn dropping_tabs_into_the_next_tile_adds_panes_until_the_limit() {
     for (index, tab) in tabs[1..3].iter().copied().enumerate() {
         start_drag(&mut window, tab);
         let [x, y, width, height] = rect(&window, "page-layout");
-        let end = [x + width * 0.75, y + height * 0.72];
+        let end = [x + width * 0.75, y + height * 0.9];
         window.pointer_move(end[0], end[1]);
         window.frame(1.0 / 60.0);
         assert_eq!(
@@ -952,7 +954,15 @@ fn dropping_tabs_into_the_next_tile_adds_panes_until_the_limit() {
             (layout_width - crate::browser::split::DIVIDER) / 2.0
         };
         assert!((pane_width - expected).abs() <= 1.0);
-        assert!((window.state.browser.viewport_width() - expected).abs() <= 1.0);
+        assert!(
+            (window
+                .state
+                .browser
+                .pane_width(window.state.browser.focused_side())
+                - expected)
+                .abs()
+                <= 1.0
+        );
     }
 
     let [x, y, width, height] = rect(&window, "page-layout");
@@ -982,7 +992,7 @@ fn escape_cancels_only_the_extra_split_picker() {
     state.set_split_view_limit(4);
     state.browser.activate_tab(first);
     state.place_split_tab(second, 1);
-    assert!(state.browser.add_split_pane());
+    assert!(state.browser.add_split_pane(false));
     let mut window = runtime(state, 1000.0);
     window.update(|state, tx| {
         assert!(crate::shortcuts::on_key(

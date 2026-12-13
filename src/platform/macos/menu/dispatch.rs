@@ -47,7 +47,9 @@ pub(super) fn perform_action(state: &mut AppState, action: Action, key_repeat: b
             }
         }
         Action::ExitSplit => {
-            state.browser.exit_split(tab);
+            if let Some(tab) = tab {
+                state.exit_split_of(tab, tx);
+            }
             tx.focus(crate::ui::viewport::focus_key(&state.browser), false);
             tx.animated();
         }

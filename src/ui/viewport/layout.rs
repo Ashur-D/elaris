@@ -3,11 +3,11 @@
 //! Lays out the viewport's panes: one page, two side by side, or a grid, with the add-pane button.
 
 use super::arrange;
-use super::divider::{divider, grid_divider};
-use super::overlay::{header_above_page, indicator};
+use super::divider::{divider, grid_divider, live_divider};
+use super::overlay::{header_above_page, indicator, labeled_indicator};
 use super::page::{page, page_surface};
 use super::panes::DropPreview;
-use super::picker::{self, PICKER};
+use super::picker;
 use crate::app::AppState;
 use crate::browser::split;
 use crate::tab::TabId;
@@ -133,7 +133,7 @@ pub(crate) fn view(
                 .key("focused-pane-border")
                 .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
                 .radius(radius)
-                .border(1.0, theme.overlay_border)
+                .border(1.5, theme.accent.alpha(0.7))
                 .inert()
                 .a11y_hidden();
             pane = pane.child(if continuous {
@@ -167,11 +167,11 @@ pub(crate) fn view(
         let layout = match preview_side {
             Some(0) => layout
                 .child(preview_pane())
-                .child(divider(false, theme))
+                .child(divider(state, false, theme))
                 .child(page),
             Some(1) => layout
                 .child(page)
-                .child(divider(false, theme))
+                .child(divider(state, false, theme))
                 .child(preview_pane()),
             _ => layout.child(page),
         };
@@ -182,12 +182,31 @@ pub(crate) fn view(
         let [x, y, w, h] = split
             .grown()
             .pane_rect([0.0, 0.0, width, height], panes.len());
-        indicator(theme, radius)
+        labeled_indicator(theme, radius, "Add Pane")
             .key("split-add-preview")
             .absolute(x, y)
             .size(w, h)
             .border(2.0, theme.focus)
     });
+    // A tab dropped on a pane replaces the tab it shows.
+    let pane_child = |state: &AppState, overlays: &mut Vec<El>, side: usize| {
+        let Some(id) = panes[side] else {
+            return picker::view(state, theme, side);
+        };
+        let child = page(state, theme, overlays, reduced_motion, side);
+        if preview_side != Some(side) {
+            return child;
+        }
+        let label = state.browser.tab(id).map_or("", |tab| tab.label());
+        child.child(
+            labeled_indicator(theme, radius, &format!("Replace {label}")).pin(
+                Some(0.0),
+                Some(0.0),
+                Some(0.0),
+                Some(0.0),
+            ),
+        )
+    };
     arrange::card(state, theme, overlays);
     let arranging = arrange::preview(state, &split, theme, radius, reduced_motion);
     let rows = split.row_ranges();
@@ -206,15 +225,11 @@ pub(crate) fn view(
     };
     if rows.len() == 1 && split.pane_count == 2 {
         let mut layout = layout;
-        for (side, id) in panes.into_iter().enumerate() {
-            let child = if id.is_some() {
-                page(state, theme, overlays, reduced_motion, side)
-            } else {
-                picker::view(state, theme, side)
-            };
+        for (side, id) in panes.iter().copied().enumerate() {
+            let child = pane_child(state, overlays, side);
             let weight = share(&mut rects.iter().map(|rect| rect[2]), rects[side][2], 2);
             if side == 1 {
-                layout = layout.child(divider(true, theme));
+                layout = layout.child(live_divider(state, theme));
             }
             layout = layout.child(wrap(id, side, weight, child));
         }
@@ -252,21 +267,7 @@ pub(crate) fn view(
             ));
         for (column, id) in row_panes.iter().copied().enumerate() {
             let side = start + column;
-            let child = if id.is_some() {
-                page(state, theme, overlays, reduced_motion, side)
-            } else {
-                picker::view(state, theme, side)
-            };
-            let child = if preview_side == Some(side) {
-                child.child(indicator(theme, radius).pin(
-                    Some(0.0),
-                    Some(0.0),
-                    Some(0.0),
-                    Some(0.0),
-                ))
-            } else {
-                child
-            };
+            let child = pane_child(state, overlays, side);
             let count = row_panes.len();
             let weight = share(
                 &mut row_rects.iter().map(|rect| rect[2]),
@@ -274,7 +275,7 @@ pub(crate) fn view(
                 count,
             );
             if column == 1 {
-                grid_row = grid_row.child(grid_divider(row_index, count, theme));
+                grid_row = grid_row.child(grid_divider(state, row_index, count, theme));
             } else if column > 1 {
                 grid_row = grid_row.child(el().w(split::DIVIDER).inert());
             }
@@ -338,7 +339,8 @@ fn pane_content(
 
 fn add_split_pane_button(state: &AppState, theme: &Theme) -> Option<El> {
     let split = state.browser.displayed_split()?;
-    (split.pane_count < state.browser.split_view_limit.min(split::MAX_PANES)).then(|| {
+    let room = split.pane_count < state.browser.split_view_limit.min(split::MAX_PANES);
+    (room && !split.panes().contains(&None)).then(|| {
         crate::ui::components::controls::floating_icon_button(
             "add-split-pane",
             "Add Pane",
@@ -352,13 +354,7 @@ fn add_split_pane_button(state: &AppState, theme: &Theme) -> Option<El> {
             Some(theme::VIEWPORT_INSET),
             None,
         )
-        .on_press_tx(|state: &mut AppState, tx| {
-            if state.browser.add_split_pane() {
-                state.split_selection = 0;
-                tx.focus(PICKER, false);
-                tx.animated();
-            }
-        })
+        .on_press_tx(|state: &mut AppState, tx| state.add_split_pane(false, tx))
     })
 }
 

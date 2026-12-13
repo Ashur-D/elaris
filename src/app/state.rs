@@ -178,8 +178,12 @@ pub(crate) struct AppState {
     pub(crate) split_rect: [f32; 4],
     pub(crate) peek_presentation: crate::ui::peek::Presentation,
     pub(crate) split_preview: Option<crate::ui::viewport::DropPreview>,
-    /// The split pane whose Move grip shows, the pointer being near its top.
+    /// The split pane whose handle shows, the pointer being near its top.
     pub(crate) pane_grip: Option<usize>,
+    /// Whether the focused pane's handle shows after focus moved to it.
+    pub(crate) pane_handle: crate::ui::viewport::PaneHandle,
+    /// The tab whose split pane menu is open.
+    pub(crate) pane_menu: Option<TabId>,
     pub(crate) pane_drag: Option<crate::ui::viewport::PaneDrag>,
     /// Where the card of a dragged pane sits in the window, moved without rebuilding the view.
     pub(crate) pane_drag_card: elaris_ui::Live<[f32; 2]>,
