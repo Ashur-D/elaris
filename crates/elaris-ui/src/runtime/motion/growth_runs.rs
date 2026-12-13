@@ -102,10 +102,11 @@ impl tracks::MotionState {
     /// growing from nothing) or `shut` (fold rows that left) by it.
     pub(in crate::runtime) fn link_growth_runs(&mut self, stack: &mut Stack, order: &[NodeId], opened: &[NodeId], shut: &[NodeId], from_bottom: bool) {
         let grows = &mut self.grows;
-        stack.runs.retain_mut(|run| run.commit(order, grows));
+        // Shut rows aim at zero before blocks are judged, so a block still opening them breaks.
         for id in shut {
             if let Some(g) = grows.get_mut(id) { g.retarget(0.0); }
         }
+        stack.runs.retain_mut(|run| run.commit(order, grows));
         let fold = |g: &GrowTrack| (g.glide(), g.feather());
         for set in [opened, shut] {
             let mut block: Vec<NodeId> = Vec::new();
