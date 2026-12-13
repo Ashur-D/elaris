@@ -433,6 +433,16 @@ def install_rust_toolchain() -> None:
 
     require("rustup")
     _ensure_rust_toolchain("stable")
+    # Builds and `./elaris check` run on the version rust-toolchain.toml pins, the one CI installs.
+    pinned = pinned_rust_channel()
+    if pinned and pinned != "stable":
+        _ensure_rust_toolchain(pinned)
+
+
+def pinned_rust_channel() -> Optional[str]:
+    """The Rust channel the repository pins in rust-toolchain.toml, if any."""
+    match = re.search(r'^channel\s*=\s*"([^"]+)"', (ROOT / "rust-toolchain.toml").read_text(), re.MULTILINE)
+    return match.group(1) if match else None
 
 
 def install_ladybird_toolchain() -> None:

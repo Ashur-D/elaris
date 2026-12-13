@@ -119,7 +119,8 @@ class SetupTests(unittest.TestCase):
                 dependencies.install_rust_toolchain()
                 self.assertEqual(os.environ["PATH"].split(os.pathsep)[0], str(cargo_bin))
             self.assertIn("--no-modify-path", run.call_args.args)
-            ensure.assert_called_once_with("stable")
+            self.assertEqual(ensure.call_args_list[0], call("stable"))
+            self.assertEqual(ensure.call_args_list[1:], [call(dependencies.pinned_rust_channel())])
 
     def test_new_stamp_cannot_hide_an_old_executable(self):
         with tempfile.TemporaryDirectory() as temporary, patch.object(project, "ROOT", Path(temporary)):
