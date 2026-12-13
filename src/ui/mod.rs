@@ -12,6 +12,8 @@ mod find;
 pub(crate) mod focus_regions;
 mod folder_close;
 pub(crate) mod form_picker;
+#[cfg(any(test, debug_assertions))]
+pub(crate) mod gallery;
 pub(crate) mod horizontal_tabs;
 pub(crate) mod icons;
 pub(crate) mod internal;
@@ -80,6 +82,11 @@ pub(crate) fn view(state: &AppState, cx: &mut Cx<AppState>) -> El {
     #[cfg(elaris_ui = "macos")]
     crate::platform::macos::menu::refresh(state);
     state.system_reduced_motion.set(cx.system_reduced_motion());
+    // `./elaris run --ui --gallery`: the component sheet in place of the browser, for UI work.
+    #[cfg(debug_assertions)]
+    if gallery::requested() {
+        return gallery::view(state, cx);
+    }
     if state.is_mini() {
         return mini::view(state, cx);
     }

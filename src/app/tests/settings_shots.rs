@@ -7,6 +7,8 @@
 //! ```sh
 //! ELARIS_SETTINGS_SHOTS=/some/dir cargo test --locked settings_screenshots -- --ignored
 //! ```
+//!
+//! `./elaris shots` wraps this, adds `--only` and `--baseline`, and compares with a tolerance (see `shot_diff`).
 
 use super::*;
 use elaris_ui::render::{Gpu, Offscreen, Renderer, write_png};
@@ -56,6 +58,8 @@ fn settings_screenshots() {
                 "search-results",
                 "empty-results",
                 "gallery",
+                "gallery-hover",
+                "gallery-focus",
                 "cheatsheet",
                 "tabs",
                 "confirm",
@@ -84,18 +88,21 @@ fn settings_screenshots() {
                 let state = fixture(key);
                 let mut runtime = elaris_ui::Runtime::new(
                     state,
-                    if key == "gallery" {
-                        gallery::view
+                    if key.starts_with("gallery") {
+                        crate::ui::gallery::view
                     } else {
                         crate::ui::view
                     },
                     size,
                     elaris_ui::Env::new(dark, scale),
                 );
-                if key == "gallery" {
+                if key.starts_with("gallery") {
                     runtime.set_system_reduced_motion(true);
                     runtime.frame(0.0);
-                    runtime.update(|_, tx| tx.focus(gallery::SEARCH, true));
+                    runtime.update(|_, tx| match key {
+                        "gallery-focus" => tx.focus(crate::ui::gallery::SECONDARY_BUTTON, true),
+                        _ => tx.focus(crate::ui::gallery::SEARCH, true),
+                    });
                 }
                 // Long enough for the layout to settle after the first measurement.
                 for _ in 0..90 {
@@ -103,6 +110,15 @@ fn settings_screenshots() {
                 }
                 if key.starts_with("folders-") {
                     open_folder_panel(&mut runtime, key);
+                }
+                if key == "gallery-hover" {
+                    let ([x, y, w, h], _) = runtime
+                        .presented(crate::ui::gallery::PRIMARY_BUTTON)
+                        .expect("the gallery's primary button");
+                    runtime.pointer_move(x + w / 2.0, y + h / 2.0);
+                    for _ in 0..30 {
+                        runtime.frame(0.016);
+                    }
                 }
                 let (width, height) = (
                     (size.0 * scale).ceil() as u32,
@@ -125,10 +141,16 @@ fn settings_screenshots() {
                 write_png(&output, width, height, &target.read(&gpu.device)).unwrap();
                 captured += 1;
                 if let Some(path) = &baseline {
-                    let reference = std::fs::read(path.join(&name))
-                        .unwrap_or_else(|error| panic!("missing baseline {name}: {error}"));
-                    if reference != std::fs::read(output).unwrap() {
-                        changes.push(name);
+                    match shot_diff::compare(&path.join(&name), &output, shot_diff::tolerance()) {
+                        Ok(None) => {}
+                        Ok(Some(difference)) => changes.push(format!(
+                            "{name} ({} of {} pixels, up to {} levels; see {})",
+                            difference.changed,
+                            difference.total,
+                            difference.largest,
+                            output.with_extension("diff.png").display()
+                        )),
+                        Err(error) => panic!("cannot compare {name}: {error}"),
                     }
                 }
             }
