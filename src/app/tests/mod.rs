@@ -27,6 +27,7 @@ impl Drop for SessionRegistryGuard {
     }
 }
 
+mod accessibility;
 mod bookmarks;
 mod customize;
 mod find;

@@ -181,6 +181,8 @@ pub(crate) fn view(
     });
     let sidebar = col()
         .key("sidebar")
+        .role("navigation")
+        .label("Sidebar")
         .w(if collapsed { 0.0 } else { state.sidebar.width })
         .h_full()
         .window_drag()

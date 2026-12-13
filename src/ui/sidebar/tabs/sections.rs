@@ -203,14 +203,16 @@ pub(super) fn section_rows(
     theme: &Theme,
     reduced_motion: bool,
 ) -> El {
-    let (rows_key, section_key) = match section {
-        TabSection::Pinned => ("pinned-rows", "pinned-section"),
-        TabSection::Regular | TabSection::Favourite => ("regular-rows", "regular-section"),
+    let (rows_key, section_key, list_label) = match section {
+        TabSection::Pinned => ("pinned-rows", "pinned-section", "Pinned tabs"),
+        TabSection::Regular | TabSection::Favourite => ("regular-rows", "regular-section", "Tabs"),
     };
     let items = state.tab_drag.preview_items(state.browser.tabs(), section);
     let motion = theme::spatial_motion(reduced_motion, theme::TAB_REORDER_MOTION);
     let mut rows = col()
         .key(rows_key)
+        .role("tablist")
+        .label(list_label)
         .w_full()
         .gap(theme::TAB_GAP)
         .motion(motion)

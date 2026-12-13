@@ -268,6 +268,8 @@ fn header_content(
 
     let mut header = row()
         .key("header")
+        .role("toolbar")
+        .label("Browser controls")
         .h(theme::HEADER_HEIGHT)
         .gap(theme::NAV_GAP)
         .center_y()
@@ -498,6 +500,7 @@ fn nav_button(
             theme::ICON_BUTTON,
             theme,
         )
+        .role("button")
         .disabled(true)
         .opacity(theme.disabled_opacity)
     }

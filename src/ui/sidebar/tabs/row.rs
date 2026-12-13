@@ -127,6 +127,8 @@ pub(super) fn favourite_tile(
         .focus_ring(theme::FOCUS_WIDTH, 1.0, theme.focus)
         .press_scale(theme::PRESS_SCALE)
         .label(label)
+        .role("tab")
+        .checked(active)
         .child(
             tab_icon(state, tab, active, theme::FAVOURITE_ICON, theme)
                 .key(format!("favourite-icon-{}", id.raw())),
@@ -230,6 +232,8 @@ pub(super) fn favourite_split_tile(
             .radius(theme::SPLIT_TILE_PANE_RADIUS)
             .press_scale(theme::PRESS_SCALE)
             .label(tab.label())
+            .role("tab")
+            .checked(Some(id) == active)
             .child(
                 split_tabs::badged_icon(
                     state,
@@ -303,6 +307,8 @@ pub(super) fn tab_row(
         end_button(state, tab, section, active, false, theme)
     };
     let mut row = row_button_titled(&format!("tab-{}", id.raw()), leading, label, title, theme)
+        .role("tab")
+        .checked(active)
         .hover_group()
         .children(end)
         .position_in_set(index + 1, count);

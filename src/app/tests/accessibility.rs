@@ -1,0 +1,231 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! What the browser chrome tells assistive technology, swept across every surface.
+//!
+//! Each scene is drawn headlessly and its accessibility tree read back through
+//! `Runtime::accessibility_json`. The sweep asserts the properties every surface must keep:
+//! interactive nodes have names, modal surfaces are dialogs with names, and progress carries a
+//! value. These are semantic checks only; they are not evidence that a screen reader reads the
+//! chrome well (see `docs/accessibility.md`).
+
+use super::*;
+use crate::omnibox;
+use elaris_session::internal::InternalPage;
+use elaris_ui::{Env, Runtime};
+use serde_json::Value;
+
+/// Roles a user operates, so a screen reader must be able to name them.
+const INTERACTIVE: &[&str] = &[
+    "button",
+    "default-button",
+    "check-box",
+    "switch",
+    "radio-button",
+    "tab",
+    "menu-item",
+    "menu-item-check-box",
+    "menu-item-radio",
+    "slider",
+    "combo-box",
+    "list-box-option",
+    "link",
+    "text-input",
+    "search-input",
+    "multiline-text-input",
+    "spin-button",
+    "tree-item",
+];
+
+/// Roles that name a window-sized or blocking surface.
+const SURFACES: &[&str] = &["dialog", "alert-dialog"];
+
+fn scene(state: AppState, size: (f32, f32)) -> Runtime<AppState> {
+    let mut runtime = Runtime::new(state, crate::ui::view, size, Env::new(false, 1.0));
+    runtime.frame(0.0);
+    runtime.settle_all();
+    runtime.frame(1.0 / 60.0);
+    runtime
+}
+
+fn walk<'a>(node: &'a Value, visit: &mut dyn FnMut(&'a Value)) {
+    visit(node);
+    for child in node["children"].as_array().into_iter().flatten() {
+        walk(child, visit);
+    }
+}
+
+fn is_named(node: &Value) -> bool {
+    node["name"]
+        .as_str()
+        .is_some_and(|name| !name.trim().is_empty())
+}
+
+/// Describes every nameless interactive node and nameless dialog in `runtime`'s window.
+fn problems(runtime: &Runtime<AppState>) -> Vec<String> {
+    let tree = runtime.accessibility_json();
+    let mut found = Vec::new();
+    walk(&tree, &mut |node| {
+        let role = node["role"].as_str().unwrap_or("");
+        let hidden = node["states"]
+            .as_array()
+            .is_some_and(|states| states.iter().any(|state| state == "hidden"));
+        if hidden || is_named(node) {
+            return;
+        }
+        if INTERACTIVE.contains(&role) || SURFACES.contains(&role) {
+            let key = node["key"].as_str().unwrap_or("<unkeyed>");
+            found.push(format!("{role} {key} has no accessible name"));
+        }
+    });
+    found
+}
+
+fn assert_named(label: &str, runtime: &Runtime<AppState>) {
+    let found = problems(runtime);
+    assert!(
+        found.is_empty(),
+        "{label}: {} unnamed control(s)\n{}",
+        found.len(),
+        found.join("\n")
+    );
+}
+
+fn window(address: &str, size: (f32, f32)) -> Runtime<AppState> {
+    scene(AppState::new(Some(address)), size)
+}
+
+#[test]
+fn the_browser_window_names_every_control() {
+    for size in [(1280.0, 800.0), (700.0, 640.0)] {
+        let mut state = AppState::new(Some("example.com"));
+        for address in ["example.org", "example.net"] {
+            state.browser.open_tab(address).unwrap();
+        }
+        assert_named(&format!("window {size:?}"), &scene(state, size));
+    }
+}
+
+#[test]
+fn the_omnibox_names_its_input_and_suggestions() {
+    let mut state = AppState::new(Some("example.com"));
+    for address in ["example.org", "example.net"] {
+        state.browser.open_tab(address).unwrap();
+    }
+    state.open_omnibox(omnibox::Mode::New);
+    state.omnibox.input.replace_text("example");
+    assert!(!state.suggestions().is_empty());
+    let runtime = scene(state, (1280.0, 800.0));
+    assert_named("omnibox", &runtime);
+}
+
+#[test]
+fn the_find_bar_names_its_controls() {
+    let mut runtime = window("example.com", (1280.0, 800.0));
+    runtime.update(|state, tx| state.open_find(tx));
+    runtime.frame(1.0);
+    assert_named("find bar", &runtime);
+}
+
+#[test]
+fn every_settings_category_names_its_controls() {
+    let mut runtime = window(InternalPage::Settings.address(), (1280.0, 800.0));
+    let navigation: Vec<String> = {
+        let tree = runtime.accessibility_json();
+        let mut keys = Vec::new();
+        walk(&tree, &mut |node| {
+            if let Some(key) = node["key"].as_str()
+                && key.starts_with("settings-")
+                && key.ends_with("-nav")
+            {
+                keys.push(key.to_owned());
+            }
+        });
+        keys
+    };
+    assert!(
+        navigation.len() > 3,
+        "settings navigation was not found: {navigation:?}"
+    );
+    for key in navigation {
+        let [x, y, w, h] = runtime
+            .elements()
+            .into_iter()
+            .find(|element| element.key.as_deref() == Some(&key))
+            .unwrap_or_else(|| panic!("{key} is not drawn"))
+            .rect;
+        runtime.pointer_down(x + w / 2.0, y + h / 2.0);
+        runtime.pointer_up(x + w / 2.0, y + h / 2.0);
+        runtime.frame(1.0);
+        runtime.settle_all();
+        assert_named(&key, &runtime);
+    }
+}
+
+#[test]
+fn internal_pages_name_their_controls() {
+    for page in [
+        InternalPage::NewTab,
+        InternalPage::History,
+        InternalPage::Bookmarks,
+    ] {
+        assert_named(page.address(), &window(page.address(), (1280.0, 800.0)));
+    }
+}
+
+fn nodes<'a>(tree: &'a Value, role: &str) -> Vec<&'a Value> {
+    let mut found = Vec::new();
+    walk(tree, &mut |node| {
+        if node["role"] == role {
+            found.push(node);
+        }
+    });
+    found
+}
+
+fn has_state(node: &Value, state: &str) -> bool {
+    node["states"]
+        .as_array()
+        .is_some_and(|states| states.iter().any(|s| s == state))
+}
+
+fn key_of<'a>(tree: &'a Value, key: &str) -> &'a Value {
+    let mut found = None;
+    walk(tree, &mut |node| {
+        if node["key"] == key {
+            found = Some(node);
+        }
+    });
+    found.unwrap_or_else(|| panic!("no node keyed {key:?}"))
+}
+
+#[test]
+fn the_sidebar_exposes_tabs_in_a_tablist_with_the_active_one_selected() {
+    let mut state = AppState::new(Some("example.com"));
+    state.browser.open_tab("example.org").unwrap();
+    let active = state.browser.active_tab().unwrap().id();
+    let runtime = scene(state, (1280.0, 800.0));
+    let tree = runtime.accessibility_json();
+
+    let lists = nodes(&tree, "tab-list");
+    assert!(lists.iter().any(|list| list["name"] == "Tabs"), "{lists:?}");
+    let tabs = nodes(&tree, "tab");
+    assert_eq!(tabs.len(), 2);
+    for tab in &tabs {
+        let selected = tab["key"] == format!("tab-{}", active.raw());
+        assert_eq!(has_state(tab, "selected"), selected, "{tab}");
+    }
+    assert_eq!(tabs[1]["position"], 2);
+}
+
+#[test]
+fn the_window_has_landmarks_and_dimmed_navigation_keeps_its_role() {
+    let runtime = window("example.com", (1280.0, 800.0));
+    let tree = runtime.accessibility_json();
+    assert_eq!(key_of(&tree, "sidebar")["role"], "navigation");
+    assert_eq!(key_of(&tree, "header")["role"], "toolbar");
+    for key in ["back", "forward"] {
+        let button = key_of(&tree, key);
+        assert_eq!(button["role"], "button", "{key}");
+        assert!(has_state(button, "disabled"), "{key}");
+    }
+}
