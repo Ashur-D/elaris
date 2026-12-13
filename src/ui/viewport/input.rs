@@ -6,7 +6,7 @@ use super::panes::page_focus_key;
 use crate::app::AppState;
 use crate::engine::ViewCommand;
 use crate::tab::TabId;
-use elaris::ladybird::{Edit, MouseKind};
+use elaris::ladybird::{Edit, MouseKind, PastedContent};
 use elaris_ui::{Ime, Key, KeyEvent, Phase, Tx};
 
 pub(in crate::ui) fn mouse_kind(phase: Phase, cancelled: bool) -> MouseKind {
@@ -18,17 +18,29 @@ pub(in crate::ui) fn mouse_kind(phase: Phase, cancelled: bool) -> MouseKind {
     }
 }
 
-pub(crate) fn paste(id: TabId, tx: &mut Tx) {
+/// Pastes the clipboard into the page. Plain text pastes alone when `plain_text_only` is set.
+pub(crate) fn paste(id: TabId, plain_text_only: bool, tx: &mut Tx) {
     tx.read_clipboard(move |s: &mut AppState, content, tx| {
+        let has_content = !content.text().is_empty()
+            || (!plain_text_only && (content.html().is_some() || content.image().is_some()));
         if !s.omnibox.open
             && tx.focused() == Some(page_focus_key(&s.browser))
             && s.browser.input_page() == Some(id)
-            && !content.text().is_empty()
+            && has_content
         {
-            s.browser.send(
-                id,
-                ViewCommand::Edit(Edit::Paste(content.text().to_owned())),
-            );
+            let pasted = PastedContent {
+                text: content.text().to_owned(),
+                html: content
+                    .html()
+                    .filter(|_| !plain_text_only)
+                    .map(str::to_owned),
+                png: content
+                    .image()
+                    .filter(|_| !plain_text_only)
+                    .map(|image| image.png().to_vec()),
+                plain_text_only,
+            };
+            s.browser.send(id, ViewCommand::Edit(Edit::Paste(pasted)));
         }
     });
 }
@@ -57,7 +69,7 @@ pub(crate) fn menu_edit(state: &mut AppState, edit: PageEdit, tx: &mut Tx) -> bo
     match edit {
         PageEdit::Cut => state.browser.send(id, ViewCommand::Edit(Edit::Cut)),
         PageEdit::Copy => state.browser.send(id, ViewCommand::Edit(Edit::Copy)),
-        PageEdit::Paste => paste(id, tx),
+        PageEdit::Paste => paste(id, false, tx),
         PageEdit::SelectAll => state.browser.send(id, ViewCommand::Edit(Edit::SelectAll)),
     }
     true
@@ -90,6 +102,15 @@ pub(in crate::ui) fn page_key(state: &mut AppState, key: &KeyEvent, tx: &mut Tx)
     if state.omnibox.open || state.page_menu.open() {
         return false;
     }
+    // Shift Command V pastes plain text. The engine would paste the clipboard it last saw instead.
+    if key.mods.cmd
+        && key.mods.shift
+        && !key.mods.alt
+        && matches!(key.key, Key::Command(c) if c.eq_ignore_ascii_case(&'v'))
+    {
+        paste(id, true, tx);
+        return true;
+    }
     if key.mods.cmd
         && !key.mods.shift
         && !key.mods.alt
@@ -100,7 +121,7 @@ pub(in crate::ui) fn page_key(state: &mut AppState, key: &KeyEvent, tx: &mut Tx)
             'x' => Some(Edit::Cut),
             'c' => Some(Edit::Copy),
             'v' => {
-                paste(id, tx);
+                paste(id, false, tx);
                 return true;
             }
             // The engine undoes (and redoes, with Control-Y off macOS) from the key itself. A

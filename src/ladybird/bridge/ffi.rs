@@ -89,6 +89,16 @@ pub(super) struct RawMouseEvent {
 }
 
 #[repr(C)]
+pub(super) struct RawClipboard {
+    pub(super) text: *const u8,
+    pub(super) text_length: usize,
+    pub(super) html: *const u8,
+    pub(super) html_length: usize,
+    pub(super) png: *const u8,
+    pub(super) png_length: usize,
+}
+
+#[repr(C)]
 pub(super) struct RawPinchEvent {
     pub(super) x: i32,
     pub(super) y: i32,
@@ -191,6 +201,11 @@ unsafe extern "C" {
     pub(super) fn elaris_ladybird_mouse_event(
         view: *mut RawView,
         event: *const RawMouseEvent,
+    ) -> i32;
+    pub(super) fn elaris_ladybird_paste(
+        view: *mut RawView,
+        clipboard: *const RawClipboard,
+        plain_text_only: i32,
     ) -> i32;
     pub(super) fn elaris_ladybird_pinch_event(
         view: *mut RawView,

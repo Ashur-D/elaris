@@ -480,7 +480,7 @@ pub(crate) fn view(state: &AppState, theme: &Theme, layer: &mut Vec<El>, window_
         if !info.selection.is_empty() {
             menu = menu.separator();
         }
-        menu = menu.item(item(id, "Paste", move |_, tx| super::paste(id, tx)));
+        menu = menu.item(item(id, "Paste", move |_, tx| super::paste(id, false, tx)));
     }
     if info.url.is_empty() {
         if info.editable || !info.selection.is_empty() {

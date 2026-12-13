@@ -64,11 +64,22 @@ pub enum MediaAction {
     TogglePictureInPicture = 3,
 }
 
+/// What a paste puts on the page's clipboard. Plain text is always there; HTML and an image are
+/// pasted in full unless `plain_text_only` keeps only the text.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct PastedContent {
+    pub text: String,
+    pub html: Option<String>,
+    /// PNG bytes.
+    pub png: Option<Vec<u8>>,
+    pub plain_text_only: bool,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Edit {
     Copy,
     Cut,
-    Paste(String),
+    Paste(PastedContent),
     SelectAll,
     Mark(String),
     Commit(String),

@@ -3166,6 +3166,31 @@ extern "C" int32_t elaris_ladybird_selected_text(ElarisLadybirdView* handle, uin
     return succeed();
 }
 
+extern "C" int32_t elaris_ladybird_paste(ElarisLadybirdView* handle, ElarisLadybirdClipboard const* clipboard,
+                                          int32_t plain_text_only) {
+    if (!handle || !clipboard || (!clipboard->text && clipboard->text_length) || (!clipboard->html && clipboard->html_length) ||
+        (!clipboard->png && clipboard->png_length))
+        return fail("view and clipboard are required");
+    if (!on_owner_thread(handle->bridge))
+        return fail("edits must be sent on the initialization thread");
+
+    // The engine reads the clipboard the application holds, so the paste puts its representations there first.
+    Vector<Web::Clipboard::SystemClipboardRepresentation> representations;
+    auto add = [&](String name, uint8_t const* bytes, size_t length) {
+        if (length)
+            representations.append({ .name = AK::move(name), .data = ByteString(reinterpret_cast<char const*>(bytes), length) });
+    };
+    add("text/plain"_string, clipboard->text, clipboard->text_length);
+    add("text/html"_string, clipboard->html, clipboard->html_length);
+    add("image/png"_string, clipboard->png, clipboard->png_length);
+    if (representations.is_empty())
+        return succeed();
+
+    s_application->insert_clipboard_item(Web::Clipboard::SystemClipboardItem { .system_clipboard_representations = AK::move(representations) });
+    handle->view->paste_from_clipboard(plain_text_only ? Web::Clipboard::PasteMode::PlainTextOnly : Web::Clipboard::PasteMode::AllMimeTypes);
+    return succeed();
+}
+
 extern "C" int32_t elaris_ladybird_edit(ElarisLadybirdView* handle, ElarisEdit command, uint8_t const* bytes,
                                         size_t length) {
     if (!handle || !on_owner_thread(handle->bridge) || (!bytes && length))
@@ -3180,14 +3205,6 @@ extern "C" int32_t elaris_ladybird_edit(ElarisLadybirdView* handle, ElarisEdit c
             if (weak && !selection.is_empty())
                 emit(handle, ELARIS_LADYBIRD_CLIPBOARD, {selection.characters(), selection.length()});
         });
-        break;
-    }
-    case ELARIS_EDIT_PASTE: {
-        auto string = String::from_utf8(text);
-        if (string.is_error())
-            return fail("invalid paste text");
-        s_application->set_clipboard_text(string.release_value());
-        view.paste_from_clipboard(Web::Clipboard::PasteMode::PlainTextOnly);
         break;
     }
     case ELARIS_EDIT_SELECT_ALL:

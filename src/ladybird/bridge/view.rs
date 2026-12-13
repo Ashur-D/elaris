@@ -15,7 +15,7 @@ use super::app::Owner;
 use super::ffi::*;
 use crate::ladybird::{
     DisplayMetadata, FileDragStage, Frame, GpuFrame, GpuPoll, Key, KeyEvent, MouseEvent,
-    PasskeyAnswer, PinchEvent,
+    PasskeyAnswer, PastedContent, PinchEvent,
 };
 
 const NO_FRAME: i32 = 1;
@@ -463,14 +463,36 @@ impl WebView {
         let (command, text): (i32, &str) = match edit {
             Copy => (0, ""),
             Cut => (1, ""),
-            Paste(s) => (2, s),
-            SelectAll => (3, ""),
-            Mark(s) => (4, s),
-            Commit(s) => (5, s),
+            SelectAll => (2, ""),
+            Mark(s) => (3, s),
+            Commit(s) => (4, s),
+            Paste(content) => return self.paste(content),
         };
         // SAFETY: Text is borrowed only during this call on the view's owner thread.
         status_result(unsafe {
             elaris_ladybird_edit(self.raw.as_ptr(), command, text.as_ptr(), text.len())
+        })
+    }
+
+    /// Pastes the clipboard into the focused field, with each representation the page can take.
+    fn paste(&mut self, content: &PastedContent) -> Result<(), String> {
+        let html = content.html.as_deref().unwrap_or_default().as_bytes();
+        let png = content.png.as_deref().unwrap_or_default();
+        let clipboard = RawClipboard {
+            text: content.text.as_ptr(),
+            text_length: content.text.len(),
+            html: html.as_ptr(),
+            html_length: html.len(),
+            png: png.as_ptr(),
+            png_length: png.len(),
+        };
+        // SAFETY: The clipboard borrows its bytes from `content`, which outlives the call on the view's owner thread.
+        status_result(unsafe {
+            elaris_ladybird_paste(
+                self.raw.as_ptr(),
+                &clipboard,
+                i32::from(content.plain_text_only),
+            )
         })
     }
 

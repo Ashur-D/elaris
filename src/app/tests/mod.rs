@@ -42,6 +42,7 @@ mod omnibox;
 mod omnibox_cache;
 mod omnibox_keywords;
 mod page_menu;
+mod page_paste;
 mod page_undo;
 mod passport;
 mod pinned_tabs;

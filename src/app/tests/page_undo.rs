@@ -35,7 +35,7 @@ pub(super) fn window() -> (Runtime<AppState>, FakeEngine) {
 }
 
 /// The primary modifier as the window reports it: `cmd`, and the key it is on this platform.
-fn primary(shift: bool) -> Mods {
+pub(super) fn primary(shift: bool) -> Mods {
     Mods {
         cmd: true,
         ctrl: cfg!(not(target_os = "macos")),
@@ -45,7 +45,7 @@ fn primary(shift: bool) -> Mods {
     }
 }
 
-fn send(
+pub(super) fn send(
     runtime: &mut Runtime<AppState>,
     code: PhysicalKeyCode,
     key: Key,

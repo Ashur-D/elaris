@@ -456,12 +456,26 @@ int32_t elaris_ladybird_file_drag_event(ElarisLadybirdView* view, ElarisLadybird
 typedef enum {
     ELARIS_EDIT_COPY,
     ELARIS_EDIT_CUT,
-    ELARIS_EDIT_PASTE,
     ELARIS_EDIT_SELECT_ALL,
     ELARIS_EDIT_MARK,
     ELARIS_EDIT_COMMIT,
 } ElarisEdit;
 int32_t elaris_ladybird_edit(ElarisLadybirdView*, ElarisEdit, const uint8_t* text, size_t length);
+
+/* The clipboard a paste puts on the page. Each representation is left out when its length is zero: UTF-8 plain text
+ * and HTML, and PNG image bytes. */
+typedef struct {
+    const uint8_t* text;
+    size_t text_length;
+    const uint8_t* html;
+    size_t html_length;
+    const uint8_t* png;
+    size_t png_length;
+} ElarisLadybirdClipboard;
+
+/* Pastes the clipboard into the view's focused field, as Ladybird's own paste does. With plain_text_only nonzero, only
+ * the plain text is pasted. */
+int32_t elaris_ladybird_paste(ElarisLadybirdView*, const ElarisLadybirdClipboard* clipboard, int32_t plain_text_only);
 int32_t elaris_ladybird_discard_prepared(ElarisLadybirdView*, uint64_t request);
 int32_t elaris_ladybird_load_prepared(ElarisLadybirdView*, uint64_t source, uint64_t request);
 int32_t elaris_ladybird_open_context_target(ElarisLadybirdView*, uint64_t request, int32_t new_tab);
