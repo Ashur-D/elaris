@@ -1182,6 +1182,13 @@ extern "C" int32_t elaris_ladybird_accessibility_action(ElarisLadybirdView* hand
     return succeed();
 }
 
+extern "C" int32_t elaris_ladybird_accessibility_set_value(ElarisLadybirdView* handle, int64_t node, double value) {
+    if (!handle || !on_owner_thread(handle->bridge) || !std::isfinite(value))
+        return fail("invalid accessibility value");
+    handle->view->perform_accessibility_action(node, "set_value"_string, value);
+    return succeed();
+}
+
 extern "C" int32_t elaris_ladybird_accessibility_select(ElarisLadybirdView* handle, int64_t node, int32_t start,
                                                         int32_t end) {
     if (!handle || !on_owner_thread(handle->bridge) || start < 0 || end < 0)

@@ -405,6 +405,11 @@ pub(crate) enum ViewCommand {
         node: i64,
         action: &'static str,
     },
+    /// Sets a range input's value.
+    AccessibilitySetValue {
+        node: i64,
+        value: f64,
+    },
     /// Sets the caret or selection in a text node, in character offsets.
     AccessibilitySelect {
         node: i64,

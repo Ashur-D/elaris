@@ -1164,6 +1164,9 @@ fn apply_to_view(view: &mut View, command: ViewCommand, timing: &mut Timing) -> 
         ViewCommand::ExitWebFullscreen => web.exit_web_fullscreen(),
         ViewCommand::SetAccessibility(enabled) => web.set_accessibility(enabled),
         ViewCommand::AccessibilityAction { node, action } => web.accessibility_action(node, action),
+        ViewCommand::AccessibilitySetValue { node, value } => {
+            web.accessibility_set_value(node, value)
+        }
         ViewCommand::AccessibilitySelect { node, start, end } => {
             web.accessibility_select(node, start, end)
         }

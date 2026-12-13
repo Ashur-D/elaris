@@ -104,6 +104,8 @@ int32_t elaris_ladybird_exit_web_fullscreen(ElarisLadybirdView*);
 int32_t elaris_ladybird_set_accessibility(ElarisLadybirdView*, int32_t enabled);
 /* Asks the page to "press", "focus" or "scroll_into_view" an accessibility node. */
 int32_t elaris_ladybird_accessibility_action(ElarisLadybirdView*, int64_t node_id, char const* action);
+// Sets a range input's value. Ladybird honours it for `<input type=range>` only and ignores other nodes.
+int32_t elaris_ladybird_accessibility_set_value(ElarisLadybirdView*, int64_t node_id, double value);
 /* Sets the caret or selection in a text node, in Unicode character offsets. */
 int32_t elaris_ladybird_accessibility_select(ElarisLadybirdView*, int64_t node_id, int32_t start, int32_t end);
 /* Answers the view's current EXTERNAL_URL event; stale request ids are ignored. */

@@ -123,6 +123,15 @@ impl Browser {
                     end: a.max(b),
                 }
             }
+            (Action::SetValue | Action::Increment | Action::Decrement, data) => {
+                let Some(value) =
+                    tab.accessibility
+                        .slider_value(node, request.action, data.as_ref())
+                else {
+                    return false;
+                };
+                ViewCommand::AccessibilitySetValue { node, value }
+            }
             _ => return false,
         };
         self.send(tab.id(), command);

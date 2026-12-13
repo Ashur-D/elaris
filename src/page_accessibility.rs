@@ -7,7 +7,7 @@ use std::collections::{HashMap, HashSet};
 
 use crate::ladybird::{AccessibilityEvent, AccessibilityNode};
 use elaris_ui::accesskit::{
-    Action, Live, Node, NodeId, Rect, Role, Toggled, TreeId, TreeInfo, TreeUpdate, Uuid,
+    Action, ActionData, Live, Node, NodeId, Rect, Role, Toggled, TreeId, TreeInfo, TreeUpdate, Uuid,
 };
 
 /// High bits of every page tree's id, so page trees never collide with other grafted trees.
@@ -135,6 +135,28 @@ impl PageAccessibility {
             }
         }
         Applied::Done
+    }
+
+    /// The value a slider would take after `action`, kept inside its range. `None` when the node
+    /// isn't a slider holding a value, or the action isn't one that changes it.
+    pub fn slider_value(
+        &self,
+        node: i64,
+        action: Action,
+        data: Option<&ActionData>,
+    ) -> Option<f64> {
+        let slider = self.nodes.get(&node)?;
+        let current = slider.value_numeric?;
+        let step = slider.value_step.filter(|step| *step > 0.0).unwrap_or(1.0);
+        let target = match (action, data) {
+            (Action::SetValue, Some(ActionData::NumericValue(value))) => *value,
+            (Action::Increment, _) => current + step,
+            (Action::Decrement, _) => current - step,
+            _ => return None,
+        };
+        let low = slider.value_minimum.unwrap_or(f64::MIN);
+        let high = slider.value_maximum.unwrap_or(f64::MAX);
+        Some(target.clamp(low, high))
     }
 
     /// Converts every node again after the page zoom changed.
@@ -374,6 +396,12 @@ impl PageAccessibility {
             node.add_action(Action::ScrollIntoView);
             if presses(role) {
                 node.add_action(Action::Click);
+            }
+            // Ladybird sets a value for range inputs only, so only a slider offers to be set.
+            if role == Role::Slider && page.value_numeric.is_some() {
+                node.add_action(Action::SetValue);
+                node.add_action(Action::Increment);
+                node.add_action(Action::Decrement);
             }
         }
         node
@@ -853,5 +881,41 @@ mod tests {
         let update = page.take_updates().remove(0);
         assert_eq!(update.nodes.len(), 1);
         assert!(update.nodes[0].1.children().is_empty());
+    }
+
+    #[test]
+    fn a_slider_steps_and_sets_within_its_range() {
+        let mut slider = node(2, "slider", &[]);
+        slider.value_numeric = Some(9.0);
+        slider.value_minimum = Some(0.0);
+        slider.value_maximum = Some(10.0);
+        slider.value_step = Some(2.0);
+        let mut page = PageAccessibility::default();
+        page.apply(
+            tree_id(1),
+            AccessibilityEvent::Tree {
+                seq: 1,
+                nodes: vec![node(1, "document", &[2]), slider],
+            },
+            1.0,
+        );
+        let at = |action, data: Option<ActionData>| page.slider_value(2, action, data.as_ref());
+        assert_eq!(at(Action::Increment, None), Some(10.0));
+        assert_eq!(at(Action::Decrement, None), Some(7.0));
+        assert_eq!(
+            at(Action::SetValue, Some(ActionData::NumericValue(-4.0))),
+            Some(0.0)
+        );
+        assert_eq!(at(Action::Click, None), None);
+        assert_eq!(page.slider_value(1, Action::Increment, None), None);
+        let update = page.take_updates().remove(0);
+        let (_, slider) = update
+            .nodes
+            .iter()
+            .find(|(id, _)| *id == NodeId(2))
+            .unwrap();
+        assert!(
+            slider.supports_action(Action::Increment) && slider.supports_action(Action::SetValue)
+        );
     }
 }

@@ -14,9 +14,9 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-use elaris::ladybird::{AccessibilityEvent, Event, Ladybird};
+use elaris::ladybird::{AccessibilityEvent, Event, Ladybird, WebView};
 use elaris::page_accessibility::{PageAccessibility, tree_id};
-use elaris_ui::accesskit::{Live, Node, NodeId, Role, TreeUpdate};
+use elaris_ui::accesskit::{Live, Node, NodeId, Role, TreeId, TreeUpdate};
 
 fn main() {
     if let Err(error) = run() {
@@ -57,7 +57,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             page.apply(tree, event, 1.0);
         }
         held.take(page.take_updates());
-        if held.find_label("Fixture heading").is_some() {
+        if held.find(Role::Heading, "Fixture heading").is_some() {
             break;
         }
         if Instant::now() >= deadline {
@@ -70,7 +70,83 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     print!("{outline}");
     if check {
         checks::run(&held)?;
+        let mut live = Session {
+            browser: &mut browser,
+            events: &events,
+            page: &mut page,
+            held: &mut held,
+            tree,
+        };
+        dynamic(&mut live, &mut view)?;
+        println!("accessibility dynamic updates: ok");
     }
+    Ok(())
+}
+
+/// What the example needs to keep reading the page while it acts on it.
+struct Session<'a> {
+    browser: &'a mut Ladybird,
+    events: &'a RefCell<Vec<AccessibilityEvent>>,
+    page: &'a mut PageAccessibility,
+    held: &'a mut Held,
+    tree: TreeId,
+}
+
+impl Session<'_> {
+    /// Keeps pumping the engine until `done` holds of the tree, or five seconds pass.
+    fn until(
+        &mut self,
+        what: &str,
+        done: impl Fn(&Held) -> bool,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        loop {
+            self.browser.pump()?;
+            for event in self.events.borrow_mut().drain(..) {
+                if std::env::var_os("A11Y_TRACE").is_some() {
+                    eprintln!("event: {event:?}");
+                }
+                self.page.apply(self.tree, event, 1.0);
+            }
+            self.held.take(self.page.take_updates());
+            if done(self.held) {
+                return Ok(());
+            }
+            if Instant::now() >= deadline {
+                return Err(format!("accessibility fixture failed:\n  {what}").into());
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+}
+
+/// Acts on the page the way an assistive client does and waits for the tree to follow.
+fn dynamic(live: &mut Session, view: &mut WebView) -> Result<(), Box<dyn std::error::Error>> {
+    let id_of = |held: &Held, role, label: &str| held.find(role, label).map(|(id, _)| id.0 as i64);
+    let more = id_of(live.held, Role::Button, "More").ok_or("no More button")?;
+    view.accessibility_action(more, "press")?;
+    live.until(
+        "pressing More expands it and the status announces it",
+        |held| {
+            held.find(Role::Button, "More")
+                .is_some_and(|(_, n)| n.is_expanded() == Some(true))
+                && held.find(Role::Label, "Expanded").is_some()
+        },
+    )?;
+
+    let name = id_of(live.held, Role::TextInput, "Name").ok_or("no Name field")?;
+    view.accessibility_action(name, "focus")?;
+    live.until(
+        "focusing the Name field moves the page's focus to it",
+        |held| held.focus == Some(NodeId(name as u64)),
+    )?;
+
+    let volume = id_of(live.held, Role::Slider, "Volume").ok_or("no Volume slider")?;
+    view.accessibility_set_value(volume, 7.0)?;
+    live.until("setting the slider's value shows in the tree", |held| {
+        held.find(Role::Slider, "Volume")
+            .is_some_and(|(_, n)| n.numeric_value() == Some(7.0))
+    })?;
     Ok(())
 }
 
@@ -78,6 +154,8 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
 #[derive(Default)]
 struct Held {
     root: Option<NodeId>,
+    /// The node the page last reported as focused.
+    focus: Option<NodeId>,
     nodes: HashMap<NodeId, Node>,
 }
 
@@ -85,16 +163,19 @@ impl Held {
     fn take(&mut self, updates: Vec<TreeUpdate>) {
         for update in updates {
             if let Some(info) = update.tree {
+                // A whole tree replaces the one held, as AccessKit does.
                 self.root = Some(info.root);
+                self.nodes.clear();
             }
+            self.focus = Some(update.focus);
             self.nodes.extend(update.nodes);
         }
     }
 
-    fn find_label(&self, label: &str) -> Option<(NodeId, &Node)> {
+    fn find(&self, role: Role, label: &str) -> Option<(NodeId, &Node)> {
         self.nodes
             .iter()
-            .find(|(_, node)| node.label() == Some(label))
+            .find(|(_, node)| node.role() == role && node.label() == Some(label))
             .map(|(id, node)| (*id, node))
     }
 

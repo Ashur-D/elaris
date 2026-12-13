@@ -336,6 +336,11 @@ unsafe extern "C" {
         node: i64,
         action: *const c_char,
     ) -> i32;
+    pub(super) fn elaris_ladybird_accessibility_set_value(
+        view: *mut RawView,
+        node: i64,
+        value: f64,
+    ) -> i32;
     pub(super) fn elaris_ladybird_accessibility_select(
         view: *mut RawView,
         node: i64,

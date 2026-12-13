@@ -90,6 +90,14 @@ impl WebView {
         })
     }
 
+    /// Sets a range input's value. The page ignores any other kind of node.
+    pub fn accessibility_set_value(&mut self, node: i64, value: f64) -> Result<(), String> {
+        // SAFETY: The view is live on its owner thread.
+        status_result(unsafe {
+            elaris_ladybird_accessibility_set_value(self.raw.as_ptr(), node, value)
+        })
+    }
+
     /// Sets the caret (`start == end`) or selection in a text node, in character offsets.
     pub fn accessibility_select(&mut self, node: i64, start: i32, end: i32) -> Result<(), String> {
         // SAFETY: The view is live on its owner thread.
