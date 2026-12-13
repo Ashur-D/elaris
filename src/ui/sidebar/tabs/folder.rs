@@ -4,7 +4,7 @@
 //! folder, and the slot it leaves while dragged.
 
 use elaris_ui::tok::type_;
-use elaris_ui::{El, Key, Spring, el, icon, text_input};
+use elaris_ui::{Color, El, Key, Spring, el, icon, text_input};
 
 use super::drag_handler::folder_drag_handler;
 use crate::app::AppState;
@@ -52,6 +52,8 @@ pub(super) fn folder_header(
         row_title(&folder.name, theme.text_muted)
     };
     let mut header = row_button_titled(&folder_key(id), leading, &folder.name, title, theme)
+        .press(Color::TRANSPARENT)
+        .press_scale(1.0)
         .description_static("Folder")
         .position_in_set(index + 1, count);
     if state.tab_drag.drop_header() == Some(id) {
@@ -181,6 +183,13 @@ mod tests {
         assert!(!open(&runtime, empty));
         let (x, y) = runtime.find(&folder_key(full)).unwrap();
         runtime.pointer_down(x, y);
+        runtime.frame(0.08);
+        let header = runtime
+            .elements()
+            .into_iter()
+            .find(|el| el.key.as_ref() == Some(&folder_key(full)))
+            .unwrap();
+        assert_eq!(header.scale, 1.0);
         runtime.pointer_up(x, y);
         runtime.frame(1.0);
         assert!(!open(&runtime, full));
