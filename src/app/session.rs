@@ -2,37 +2,11 @@
 
 use crate::browser::Browser;
 use crate::browser::folders::{Node, SavedFolder};
-use crate::browser::split::{MAX_PANES, Split};
+use crate::browser::split::Split;
 use crate::storage::{self, PinnedPage, Session, SessionTab};
 use crate::tab::{TabId, TabSection};
+use elaris_core::session::Restore;
 use std::sync::Arc;
-
-/// Rebuilds a saved split from the tabs `restored` by session index, dropping missing ones.
-fn restore_split(saved: &storage::SessionSplit, restored: &[Option<TabId>]) -> Option<Split> {
-    let mut panes = [None; MAX_PANES];
-    let indices = [saved.left, saved.right]
-        .into_iter()
-        .chain(saved.additional.iter().copied());
-    for (pane, index) in panes.iter_mut().zip(indices) {
-        *pane = restored.get(index).copied().flatten();
-    }
-    let rows = (!saved.rows.is_empty()).then(|| {
-        let mut rows = [0; MAX_PANES];
-        let lengths = saved.rows.iter().enumerate();
-        let numbers = lengths.flat_map(|(row, length)| std::iter::repeat_n(row, *length));
-        for (pane, row) in rows.iter_mut().zip(numbers) {
-            *pane = u8::try_from(row).unwrap_or(u8::MAX);
-        }
-        rows
-    });
-    Split {
-        panes,
-        pane_count: (saved.additional.len() + 2).min(MAX_PANES),
-        ratio: f32::from(saved.ratio) / 10_000.0,
-        rows,
-    }
-    .compacted(None)
-}
 
 impl super::AppState {
     /// Runs `operation` on the active tab, if there is one.
@@ -56,22 +30,11 @@ impl super::AppState {
     }
 
     fn restore_session_inner(&mut self, session: &Session) {
-        let mut restored = Vec::with_capacity(session.tabs.len());
-        for (index, tab) in session.tabs.iter().enumerate() {
-            if self.horizontal_tabs()
-                && !self.settings.open_tab_on_startup
-                && tab.url == "about:blank"
-                && session.section_at(index) == TabSection::Regular
-            {
-                restored.push(None);
-                continue;
-            }
-            restored.push(self.restore_tab(
-                tab,
-                session.blank || index != session.active_tab,
-                session.section_at(index),
-            ));
-        }
+        let skip_blank = self.horizontal_tabs() && !self.settings.open_tab_on_startup;
+        let restored = session
+            .restore_tabs(Restore::All { skip_blank }, |tab, deferred, section| {
+                self.restore_tab(tab, deferred, section)
+            });
         let active = restored
             .get(session.active_tab)
             .copied()
@@ -80,7 +43,7 @@ impl super::AppState {
         self.browser.split = session
             .split
             .as_ref()
-            .and_then(|saved| restore_split(saved, &restored));
+            .and_then(|saved| saved.restore(&restored));
         self.restore_parked_splits(session.parked_splits.iter(), &restored);
         self.restore_folders(&session.folders, &restored, true);
         self.browser.trim_splits();
@@ -100,17 +63,9 @@ impl super::AppState {
     }
 
     fn restore_persistent_tabs_inner(&mut self, session: &Session) {
-        let restored: Vec<_> = session
-            .tabs
-            .iter()
-            .enumerate()
-            .map(|(index, tab)| {
-                let section = session.section_at(index);
-                (section != TabSection::Regular)
-                    .then(|| self.restore_tab(tab, true, section))
-                    .flatten()
-            })
-            .collect();
+        let restored = session.restore_tabs(Restore::Persistent, |tab, deferred, section| {
+            self.restore_tab(tab, deferred, section)
+        });
         self.browser.clear_active_tab();
         // A blank window shows no tab, so even the split that was on screen waits parked.
         self.restore_parked_splits(
@@ -152,7 +107,7 @@ impl super::AppState {
         saved: impl Iterator<Item = &'a storage::SessionSplit>,
         restored: &[Option<TabId>],
     ) {
-        for split in saved.filter_map(|saved| restore_split(saved, restored)) {
+        for split in saved.filter_map(|saved| saved.restore(restored)) {
             // A tab belongs to one split; a session that says otherwise keeps the first.
             if !split
                 .tabs()
@@ -280,28 +235,17 @@ impl super::AppState {
             .unwrap_or_default();
         let mut session = Session::new_with_sections(tabs, active_tab, favourites, pinned);
         session.blank = self.browser.active_tab().is_none() && !session.tabs.is_empty();
-        let save_split = |split: &Split| {
-            let indices: Vec<_> = split
+        // Share one index for all relationships. A flat window needs no map.
+        let indices = std::cell::LazyCell::new(|| {
+            self.browser
                 .tabs()
-                .filter_map(|id| self.browser.tabs().iter().position(|tab| tab.id() == id))
-                .collect();
-            // Saved splits hold no empty panes, so their rows only count the tabs.
-            let rows = split
-                .compacted(None)
-                .filter(|split| split.rows.is_some() && split.pane_count == indices.len())
-                .map(|split| split.row_ranges().iter().map(|range| range.len()).collect())
-                .unwrap_or_default();
-            let [left, right, additional @ ..] = indices.as_slice() else {
-                return None;
-            };
-            Some(storage::SessionSplit {
-                left: *left,
-                right: *right,
-                additional: additional.to_vec(),
-                ratio: (split.ratio * 10_000.0).round() as u16,
-                rows,
-            })
-        };
+                .iter()
+                .enumerate()
+                .map(|(index, tab)| (tab.id(), index))
+                .collect::<std::collections::HashMap<_, _>>()
+        });
+        let tab_index = |id| indices.get(&id).copied();
+        let save_split = |split: &Split| storage::SessionSplit::capture(split, tab_index);
         session.split = self.browser.split.as_ref().and_then(save_split);
         session.parked_splits = self
             .browser
@@ -309,14 +253,17 @@ impl super::AppState {
             .iter()
             .filter_map(save_split)
             .collect();
-        session.folders = self.saved_folders();
+        session.folders = self.saved_folders(tab_index);
         session
     }
 
     /// The window's folders in sidebar order, so each parent comes before its folders.
-    fn saved_folders(&self) -> Vec<storage::SessionFolder> {
+    fn saved_folders(
+        &self,
+        tab_index: impl Fn(TabId) -> Option<usize>,
+    ) -> Vec<storage::SessionFolder> {
         let folders = self.browser.folders();
-        let tab_index = |id: TabId| self.browser.tabs().iter().position(|tab| tab.id() == id);
+
         folders
             .iter()
             .map(|folder| {

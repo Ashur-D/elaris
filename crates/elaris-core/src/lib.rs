@@ -20,5 +20,7 @@ pub mod paths;
 pub mod perf;
 pub mod permissions;
 pub mod processes;
+pub mod session;
 pub mod settings;
+pub mod split;
 pub mod tabs;
