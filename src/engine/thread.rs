@@ -149,6 +149,12 @@ fn run(
         }) {
             Ok((mut runtime, download_directory_error)) => {
                 crate::startup_perf::mark_once("ladybird_runtime_ready");
+                elaris_core::log::info!(
+                    "engine",
+                    "web engine ready in {:?}{}",
+                    started.elapsed(),
+                    if first { "" } else { " after a restart" }
+                );
                 if let Some(error) = download_directory_error {
                     report(Update::DownloadDirectoryFailed(error));
                 }
@@ -182,11 +188,15 @@ fn run(
             failures = 0;
         }
         failures += 1;
-        eprintln!("Elaris: the web engine stopped: {failure}");
+        elaris_core::log::error!(
+            "engine",
+            "the web engine stopped ({failures} in a row, {MAX_RESTARTS} restarts allowed): {failure}"
+        );
         if failures > MAX_RESTARTS || !pause(commands, RESTART_DELAY) {
             report(Update::Failed(failure));
             return;
         }
+        elaris_core::log::info!("engine", "restarting the web engine in {RESTART_DELAY:?}");
     }
 }
 

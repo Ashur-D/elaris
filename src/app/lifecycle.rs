@@ -343,7 +343,7 @@ pub(crate) fn shut_down(state: &mut AppState, _: &mut Tx) {
     if let Some(storage) = &state.storage
         && let Err(error) = storage.flush_on_close()
     {
-        eprintln!("Elaris: {error}");
+        elaris_core::log::error!("lifecycle", "cannot flush storage on close: {error}");
         #[cfg(all(target_os = "linux", feature = "linux-updates"))]
         super::linux_updates::cancel_install();
     }
@@ -404,6 +404,6 @@ pub(crate) fn window_closed(state: &mut AppState, _: &mut Tx) {
     if let Some(storage) = &state.storage
         && let Err(error) = storage.queue_close_flush()
     {
-        eprintln!("Elaris: {error}");
+        elaris_core::log::error!("lifecycle", "cannot queue the close flush: {error}");
     }
 }

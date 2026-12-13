@@ -65,12 +65,18 @@ pub(super) fn perform_action(state: &mut AppState, action: Action, key_repeat: b
                     if let Err(error) =
                         crate::platform::macos::window_capture::capture(state.window_id, &path)
                     {
-                        eprintln!("Elaris could not capture the window: {error}");
+                        elaris_core::log::warn!(
+                            "platform",
+                            "could not capture the window: {error}"
+                        );
                     }
                 }
                 Ok(None) => {}
                 Err(error) => {
-                    eprintln!("Elaris could not open the screenshot save dialog: {error}")
+                    elaris_core::log::warn!(
+                        "platform",
+                        "could not open the screenshot save dialog: {error}"
+                    )
                 }
             });
         }

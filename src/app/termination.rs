@@ -61,7 +61,9 @@ pub(crate) fn install(wake: impl Fn() + Send + 'static) {
 /// 250 ms to wake the event loop.
 fn install_with(pipe: io::Result<(OwnedFd, OwnedFd)>, wake: impl Fn() + Send + 'static) {
     let pipe = pipe
-        .inspect_err(|error| eprintln!("Elaris: cannot wake on SIGTERM: {error}"))
+        .inspect_err(|error| {
+            elaris_core::log::warn!("lifecycle", "cannot wake on SIGTERM: {error}")
+        })
         .ok();
     if let Some((_, write)) = &pipe {
         WRITE_FD.store(write.as_raw_fd(), Ordering::Relaxed);
@@ -75,8 +77,9 @@ fn install_with(pipe: io::Result<(OwnedFd, OwnedFd)>, wake: impl Fn() + Send + '
         libc::sigemptyset(&mut action.sa_mask);
         if libc::sigaction(libc::SIGTERM, &action, std::ptr::null_mut()) < 0 {
             WRITE_FD.store(-1, Ordering::Relaxed);
-            eprintln!(
-                "Elaris: cannot handle SIGTERM: {}",
+            elaris_core::log::warn!(
+                "lifecycle",
+                "cannot handle SIGTERM: {}",
                 io::Error::last_os_error()
             );
             return;

@@ -162,6 +162,16 @@ impl Browser {
                     }
                     let title_reported = matches!(&update, crate::engine::TabUpdate::Title(_));
                     if let crate::engine::TabUpdate::Crashed(Some(crash)) = &update {
+                        // The reason only: the page's address stays out of logs.
+                        let reason = if crash.out_of_memory {
+                            "was ended for using too much memory"
+                        } else {
+                            "crashed"
+                        };
+                        elaris_core::log::warn!(
+                            "engine",
+                            "the page process of tab {id:?} {reason}"
+                        );
                         polled.crashed.push((id, crash.clone()));
                     }
                     polled.changed |= tab.update(update);

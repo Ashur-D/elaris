@@ -137,8 +137,9 @@ pub(super) fn run_worker(
     } = paths;
     let download_history = crate::startup_perf::measure_once("download_history_loading", || {
         elaris_core::download_history::load(&download_history_file).unwrap_or_else(|error| {
-            eprintln!(
-                "Elaris: ignoring unreadable download history {}: {error}",
+            elaris_core::log::warn!(
+                "storage",
+                "ignoring unreadable download history {}: {error}",
                 display_path(&download_history_file)
             );
             Vec::new()
@@ -161,8 +162,9 @@ pub(super) fn run_worker(
     let mut history = match history {
         Ok(history) => Some(history),
         Err(error) => {
-            eprintln!(
-                "Elaris: cannot open history {}: {error}",
+            elaris_core::log::error!(
+                "storage",
+                "cannot open history {}: {error}",
                 display_path(&history_file)
             );
             None
@@ -189,7 +191,7 @@ pub(super) fn run_worker(
             Command::RecordVisit(url, title) => {
                 if let Some(history) = &history {
                     if let Err(error) = history.record_visit(&url, &title) {
-                        eprintln!("Elaris: cannot record history visit: {error}");
+                        elaris_core::log::warn!("storage", "cannot record history visit: {error}");
                     }
                     refresh_history(history, &shared);
                 }
@@ -197,7 +199,7 @@ pub(super) fn run_worker(
             Command::UpdateTitle(url, title) => {
                 if let Some(history) = &history {
                     if let Err(error) = history.update_title(&url, &title) {
-                        eprintln!("Elaris: cannot update history title: {error}");
+                        elaris_core::log::warn!("storage", "cannot update history title: {error}");
                     }
                     refresh_history(history, &shared);
                 }
@@ -297,7 +299,7 @@ pub(super) fn run_worker(
                 if let Err(error) = write_sessions_atomic(&session_file, &latest.0, latest.1)
                     .map_err(|error| format!("cannot save session: {error}"))
                 {
-                    eprintln!("Elaris: {error}");
+                    elaris_core::log::error!("storage", "{error}");
                 }
                 metrics.session_write_finished(latest.2);
             }
@@ -332,7 +334,7 @@ pub(super) fn run_worker(
                 if let Err(error) =
                     session::write_private_atomic(&passport_file, encoded.as_bytes(), "passport")
                 {
-                    eprintln!("Elaris: could not save the Passport: {error}");
+                    elaris_core::log::error!("storage", "could not save the Passport: {error}");
                 }
             }
             Command::SaveDownloads(encoded) => {
@@ -341,7 +343,7 @@ pub(super) fn run_worker(
                     encoded.as_bytes(),
                     "downloads",
                 ) {
-                    eprintln!("Elaris: could not save download history: {error}");
+                    elaris_core::log::error!("storage", "could not save download history: {error}");
                 }
             }
             Command::MeasureBrowsingData => {
@@ -367,7 +369,10 @@ pub(super) fn run_worker(
                     })
                 {
                     browsing_data_measurement_pending.store(false, Ordering::Release);
-                    eprintln!("Elaris: cannot start browsing data size measurement: {error}");
+                    elaris_core::log::warn!(
+                        "storage",
+                        "cannot start browsing data size measurement: {error}"
+                    );
                 }
             }
             Command::SaveAutoplay(origin, policy) => {

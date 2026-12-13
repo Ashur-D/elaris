@@ -116,7 +116,7 @@ pub(crate) fn write_report() {
         }
     };
     if let Err(error) = result {
-        eprintln!("Elaris: cannot write startup timings: {error}");
+        elaris_core::log::warn!("storage", "cannot write startup timings: {error}");
     }
 }
 

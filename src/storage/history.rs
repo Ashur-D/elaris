@@ -89,7 +89,7 @@ impl HistoryHandle {
             let stale = snapshot.stale_searches.contains(query);
             drop(snapshot);
             if stale && let Err(error) = self.request_search(query) {
-                eprintln!("Elaris: cannot refresh history search: {error}");
+                elaris_core::log::warn!("storage", "cannot refresh history search: {error}");
             }
             return entries;
         }

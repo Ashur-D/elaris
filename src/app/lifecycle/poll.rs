@@ -454,12 +454,12 @@ fn record_history_updates(state: &AppState, polled: &crate::browser::Polled) {
     if let Some(storage) = &state.storage {
         for (_, url, title) in &polled.committed {
             if let Err(error) = storage.history().record_visit(url, title) {
-                eprintln!("Elaris: {error}");
+                elaris_core::log::warn!("storage", "cannot record a history visit: {error}");
             }
         }
         for (url, title) in &polled.titles {
             if let Err(error) = storage.history().update_title(url, title) {
-                eprintln!("Elaris: {error}");
+                elaris_core::log::warn!("storage", "cannot update a history title: {error}");
             }
         }
     }
@@ -502,7 +502,9 @@ fn copy_ready_image(state: &mut AppState, tx: &mut Tx) {
         return;
     };
     match image.error() {
-        Some(error) => eprintln!("Elaris: the image could not be copied: {error}"),
+        Some(error) => {
+            elaris_core::log::warn!("platform", "the image could not be copied: {error}")
+        }
         None => tx.copy_image(&image),
     }
 }

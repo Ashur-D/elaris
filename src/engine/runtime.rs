@@ -461,7 +461,7 @@ impl Runtime {
             // The last private view is gone; the next private window starts empty.
             self.private_force_dark_overrides.clear();
             if let Err(error) = self.ladybird.reset_private_session() {
-                eprintln!("Elaris: could not reset the private session: {error}");
+                elaris_core::log::warn!("engine", "could not reset the private session: {error}");
             }
         }
         // Destroying a view can raise final callbacks. Drop those with the queued ones before the
@@ -542,7 +542,7 @@ impl Runtime {
                 let result = apply_to_view(view, command, &mut self.timing);
                 if sleep && let Err(error) = &result {
                     // Ladybird won't answer a request it failed, so the browser stops waiting.
-                    eprintln!("Elaris: could not put a tab to sleep: {error}");
+                    elaris_core::log::warn!("engine", "could not put a tab to sleep: {error}");
                     return Some(Update::Tab(
                         tab,
                         TabUpdate::Slept {
@@ -809,7 +809,10 @@ impl Runtime {
                         ));
                     }
                 } else if !cleared {
-                    eprintln!("Elaris: Ladybird could not clear the selected browsing data");
+                    elaris_core::log::warn!(
+                        "engine",
+                        "Ladybird could not clear the selected browsing data"
+                    );
                 }
                 continue;
             }

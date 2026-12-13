@@ -285,11 +285,13 @@ pub(crate) fn open_file(tx: &mut Tx) {
                     state.activate(tab);
                     tx.focus(ui::viewport::focus_key(&state.browser), false);
                 }
-                Err(error) => eprintln!("Elaris: {error}"),
+                Err(error) => {
+                    elaris_core::log::warn!("commands", "cannot open the chosen file: {error}")
+                }
             }
         }
         Ok(None) => {}
-        Err(error) => eprintln!("Elaris: {error}"),
+        Err(error) => elaris_core::log::warn!("commands", "file dialog failed: {error}"),
     });
 }
 

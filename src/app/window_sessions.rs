@@ -18,7 +18,7 @@ fn persist(storage: &Storage, change: impl FnOnce(&mut WindowSessions)) {
     let mut windows = sessions();
     change(&mut windows);
     if let Err(error) = storage.save_sessions_for_launch(windows.snapshot(), true) {
-        eprintln!("Elaris: {error}");
+        elaris_core::log::error!("storage", "cannot save window sessions: {error}");
     }
 }
 

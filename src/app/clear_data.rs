@@ -141,7 +141,7 @@ impl super::AppState {
             if let Some(storage) = storage
                 && let Err(error) = storage.mark_quit_cleanup_pending()
             {
-                eprintln!("Elaris: could not mark quit cleanup pending: {error}");
+                elaris_core::log::warn!("storage", "could not mark quit cleanup pending: {error}");
             }
 
             let history = selected.contains(&BrowsingDataKind::History);
@@ -171,11 +171,15 @@ impl super::AppState {
                 if let Some(storage) = storage
                     && let Err(error) = storage.mark_quit_cleanup_complete()
                 {
-                    eprintln!("Elaris: could not mark quit cleanup complete: {error}");
+                    elaris_core::log::warn!(
+                        "storage",
+                        "could not mark quit cleanup complete: {error}"
+                    );
                 }
             } else {
-                eprintln!(
-                    "Elaris: browsing data cleanup on quit was incomplete: {}",
+                elaris_core::log::warn!(
+                    "storage",
+                    "browsing data cleanup on quit was incomplete: {}",
                     failures.join("; ")
                 );
             }

@@ -101,7 +101,7 @@ pub(crate) fn persist_download_history(storage: &Storage, browser: &crate::brows
         return;
     }
     if let Err(error) = storage.save_download_history(encoded.clone()) {
-        eprintln!("Elaris: {error}");
+        elaris_core::log::error!("storage", "cannot save download history: {error}");
         return;
     }
     *saved = Some(encoded);

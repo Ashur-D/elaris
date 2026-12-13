@@ -322,7 +322,7 @@ impl AppState {
                         }
                         Err(error) => {
                             super::cross_window_drag::finish(self, &transfer.tabs, false, tx);
-                            eprintln!("Elaris: {error}");
+                            elaris_core::log::warn!("browser", "tab transfer failed: {error}");
                             Phase::Cancelled(moved)
                         }
                     }
@@ -575,8 +575,9 @@ impl InTransit {
                         self.group.is_none(),
                     )
                 {
-                    eprintln!(
-                        "Elaris: could not put a tab back after a failed transfer: {error:?}"
+                    elaris_core::log::error!(
+                        "browser",
+                        "could not put a tab back after a failed transfer: {error:?}"
                     );
                 }
             }
@@ -602,7 +603,10 @@ impl InTransit {
                 index,
                 self.group.is_none(),
             ) {
-                eprintln!("Elaris: could not restore a tab after a failed transfer: {error:?}");
+                elaris_core::log::error!(
+                    "browser",
+                    "could not restore a tab after a failed transfer: {error:?}"
+                );
                 continue;
             }
             // Arriving tabs land by index at the root, so each goes back to the exact entry it

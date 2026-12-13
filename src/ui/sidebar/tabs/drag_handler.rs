@@ -155,7 +155,7 @@ pub(in crate::ui) fn tab_drag_handler(
                 ) {
                     Ok(()) => haptics::play(Haptic::Tap),
                     Err(error) => {
-                        eprintln!("Elaris: {error}");
+                        elaris_core::log::warn!("browser", "tab drop failed: {error}");
                         state.tab_drag.cancel();
                     }
                 }

@@ -43,13 +43,13 @@ pub(super) fn publish_history(shared: &SharedHistory, event: HistoryEvent) {
 
 pub(super) fn refresh_history(history: &History, shared: &SharedHistory) {
     let recent = history.recent(HISTORY_CACHE_LIMIT).unwrap_or_else(|error| {
-        eprintln!("Elaris: cannot read recent history: {error}");
+        elaris_core::log::warn!("storage", "cannot read recent history: {error}");
         Vec::new()
     });
     let frequent = history
         .frequent(HISTORY_CACHE_LIMIT)
         .unwrap_or_else(|error| {
-            eprintln!("Elaris: cannot read frequent history: {error}");
+            elaris_core::log::warn!("storage", "cannot read frequent history: {error}");
             Vec::new()
         });
     {
@@ -83,7 +83,7 @@ pub(super) fn update_search_cache(
         Some(Ok(matches)) => matches,
         // Left as it was, so the next request for this query searches again.
         Some(Err(error)) => {
-            eprintln!("Elaris: cannot search history: {error}");
+            elaris_core::log::warn!("storage", "cannot search history: {error}");
             return;
         }
         None => Vec::new(),

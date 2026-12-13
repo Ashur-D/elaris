@@ -78,7 +78,7 @@ impl AppState {
                         }
                         Err(error) => {
                             let message = format!("Cannot open browser storage: {error}");
-                            eprintln!("Elaris: {message}");
+                            elaris_core::log::error!("storage", "{message}");
                             (
                                 None,
                                 profile_dir,
@@ -92,7 +92,7 @@ impl AppState {
                 }
                 Err(error) => {
                     let message = format!("Cannot locate browser storage: {error}");
-                    eprintln!("Elaris: {message}");
+                    elaris_core::log::error!("storage", "{message}");
                     (None, None, None, None, Vec::new(), Some(message))
                 }
             };

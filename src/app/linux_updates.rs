@@ -420,15 +420,19 @@ pub(crate) fn finish() {
         match linux::replace_after_shutdown(&installation, prepared) {
             Ok(installed) => {
                 if installed.durability_warning() {
-                    eprintln!(
-                        "Elaris update was installed, but filesystem sync failed; keeping the previous image for recovery."
+                    elaris_core::log::error!(
+                        "lifecycle",
+                        "update was installed, but filesystem sync failed; keeping the previous image for recovery."
                     );
                 }
-                eprintln!("Elaris update relaunch failed: {}", installed.relaunch());
+                // Relaunching has effects, so it runs whether or not the message prints.
+                let relaunch = installed.relaunch();
+                elaris_core::log::error!("lifecycle", "update relaunch failed: {relaunch}");
             }
             Err(error) => {
-                eprintln!("Elaris update could not be installed: {error:?}");
-                eprintln!("Relaunch failed: {}", installation.relaunch());
+                elaris_core::log::error!("lifecycle", "update could not be installed: {error:?}");
+                let relaunch = installation.relaunch();
+                elaris_core::log::error!("lifecycle", "relaunch failed: {relaunch}");
             }
         }
     }

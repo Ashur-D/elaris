@@ -200,8 +200,9 @@ fn show_gpu_frame(
             let sample = show_bitmap(view, timing, sample, &cpu, skipped)?;
             if let Some(gpu) = &view.surface.gpu {
                 if !view.bitmap_requested && !gpu.shows_bitmap() {
-                    eprintln!(
-                        "Elaris: Ladybird returned a bitmap-only frame, switching to bitmaps"
+                    elaris_core::log::warn!(
+                        "engine",
+                        "Ladybird returned a bitmap-only frame, switching to bitmaps"
                     );
                 }
                 gpu.set_bitmap(true);

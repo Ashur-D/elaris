@@ -323,7 +323,7 @@ impl super::AppState {
             && let Some(storage) = &self.storage
             && let Err(error) = storage.history().request_search(self.omnibox.query())
         {
-            eprintln!("Elaris: {error}");
+            elaris_core::log::warn!("storage", "cannot request a history search: {error}");
         }
     }
 

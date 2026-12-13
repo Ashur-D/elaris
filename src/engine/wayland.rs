@@ -622,7 +622,10 @@ impl Dispatch<ZwpLinuxBufferParamsV1, Arc<Buffer>> for State {
                 Made::Ready(wl_buffer)
             }
             zwp_linux_buffer_params_v1::Event::Failed => {
-                eprintln!("Elaris: the compositor can't show a page's frames; Rune draws them");
+                elaris_core::log::warn!(
+                    "engine",
+                    "the compositor can't show a page's frames; Rune draws them"
+                );
                 Made::Failed
             }
             _ => return,

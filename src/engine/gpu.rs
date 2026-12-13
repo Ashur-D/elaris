@@ -772,8 +772,9 @@ impl GpuSurface {
             } else {
                 "the page is not hosted on Wayland for"
             };
-            eprintln!(
-                "Elaris: switching to bitmap frames because {reason} a dmabuf with modifier {:#x}",
+            elaris_core::log::warn!(
+                "engine",
+                "switching to bitmap frames because {reason} a dmabuf with modifier {:#x}",
                 dmabuf.modifier
             );
             return Ok(Shown::NeedsBitmap);
@@ -800,7 +801,10 @@ impl GpuSurface {
                     // If Rune cannot import the buffer, request bitmap frames.
                     let Ok(buffer) = DmabufBuffer::new(plane, [width, height], dmabuf.format)
                         .inspect_err(|error| {
-                            eprintln!("Elaris: Rune cannot import a GPU frame: {error}")
+                            elaris_core::log::warn!(
+                                "engine",
+                                "Rune cannot import a GPU frame: {error}"
+                            )
                         })
                     else {
                         return Ok(Shown::NeedsBitmap);
@@ -823,7 +827,7 @@ impl GpuSurface {
             if let Err(error) = result {
                 // The frame never shows, but the store must still go back to Ladybird. Dropping
                 // `frame` wakes the engine, which then switches the view to bitmaps.
-                eprintln!("Elaris: a GPU frame could not be shown: {error}");
+                elaris_core::log::warn!("engine", "a GPU frame could not be shown: {error}");
                 frame.linux.rune_failed.store(true, Ordering::Release);
             }
             drop(frame);

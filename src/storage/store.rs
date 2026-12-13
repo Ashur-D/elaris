@@ -96,8 +96,9 @@ impl Storage {
             }) {
                 Ok(session) => (session, true),
                 Err(error) => {
-                    eprintln!(
-                        "Elaris: leaving unreadable session untouched {}: {error}",
+                    elaris_core::log::warn!(
+                        "storage",
+                        "leaving unreadable session untouched {}: {error}",
                         display_path(&paths.session_file)
                     );
                     (None, false)
@@ -539,8 +540,9 @@ pub(super) fn load_passport(path: &std::path::Path) -> LoadedPassport {
         }
         Ok(None) => create(),
         Err(error) if error.kind() == io::ErrorKind::Unsupported => {
-            eprintln!(
-                "Elaris: Passport {} is from a newer Elaris ({error}); it is left as it is",
+            elaris_core::log::warn!(
+                "storage",
+                "Passport {} is from a newer Elaris ({error}); it is left as it is",
                 display_path(path)
             );
             return LoadedPassport {
@@ -552,13 +554,15 @@ pub(super) fn load_passport(path: &std::path::Path) -> LoadedPassport {
         Err(error) => {
             let aside = path.with_file_name("passport.unreadable.json");
             match std::fs::rename(path, &aside) {
-                Ok(()) => eprintln!(
-                    "Elaris: Passport {} could not be read ({error}); kept as {}",
+                Ok(()) => elaris_core::log::warn!(
+                    "storage",
+                    "Passport {} could not be read ({error}); kept as {}",
                     display_path(path),
                     display_path(&aside)
                 ),
-                Err(rename) => eprintln!(
-                    "Elaris: Passport {} could not be read ({error}) or kept aside ({rename})",
+                Err(rename) => elaris_core::log::warn!(
+                    "storage",
+                    "Passport {} could not be read ({error}) or kept aside ({rename})",
                     display_path(path)
                 ),
             }
@@ -568,7 +572,7 @@ pub(super) fn load_passport(path: &std::path::Path) -> LoadedPassport {
     if let Err(error) =
         super::session::write_private_atomic(path, passport.encode().as_bytes(), "passport")
     {
-        eprintln!("Elaris: could not save the new Passport: {error}");
+        elaris_core::log::error!("storage", "could not save the new Passport: {error}");
     }
     LoadedPassport {
         passport,

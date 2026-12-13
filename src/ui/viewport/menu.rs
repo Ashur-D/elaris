@@ -79,13 +79,13 @@ fn save_as(title: &'static str, url: String, fallback: &'static str, tx: &mut Tx
             Ok(Some(path)) => path,
             Ok(None) => return,
             Err(error) => {
-                eprintln!("Elaris: {error}");
+                elaris_core::log::warn!("ui", "save dialog failed: {error}");
                 return;
             }
         };
         let request = elaris_core::downloads::Request::new(url.clone()).destination(path);
         if let Err(error) = s.browser.start_download(request) {
-            eprintln!("Elaris: {error}");
+            elaris_core::log::warn!("ui", "cannot start the download: {error}");
         }
     });
 }

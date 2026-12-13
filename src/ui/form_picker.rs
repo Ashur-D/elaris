@@ -98,7 +98,7 @@ fn choose_file(tx: &mut Tx, tab: TabId, request_id: u64, extensions: Vec<String>
         let path = match result {
             Ok(path) => path,
             Err(error) => {
-                eprintln!("Elaris: {error}");
+                elaris_core::log::warn!("ui", "file picker failed: {error}");
                 None
             }
         };

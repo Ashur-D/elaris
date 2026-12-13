@@ -1000,7 +1000,7 @@ impl super::AppState {
         let partners = self.split_partners(tab, section);
         if let Err(error) = self.browser.move_tab_to(tab, section, target_index) {
             self.tab_drag.cancel();
-            eprintln!("Elaris: {error}");
+            elaris_core::log::warn!("browser", "cannot move the tab: {error}");
             return;
         }
         for (offset, partner) in partners.into_iter().enumerate() {
@@ -1014,7 +1014,7 @@ impl super::AppState {
                 .count()
                 .min(target_index + 1 + offset);
             if let Err(error) = self.browser.move_tab_to(partner, section, after) {
-                eprintln!("Elaris: {error}");
+                elaris_core::log::warn!("browser", "cannot move a split partner tab: {error}");
             }
         }
         self.persist_session_if_changed();

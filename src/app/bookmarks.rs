@@ -397,7 +397,7 @@ impl AppState {
                     && let Some(storage) = &self.storage
                     && let Err(error) = storage.save_bookmark_details(bookmarks.encode_toml())
                 {
-                    eprintln!("Elaris: {error}");
+                    elaris_core::log::error!("storage", "cannot save bookmark details: {error}");
                 }
             }
             if changed {
