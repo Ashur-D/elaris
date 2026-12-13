@@ -116,7 +116,7 @@ function(elaris_add_ladybird_bridge)
         "${CMAKE_BINARY_DIR}/Libraries"
         "${CMAKE_BINARY_DIR}/Services"
     )
-    target_link_libraries(elaris_ladybird PRIVATE AK LibWebView LibWebCommon LibCore LibFileSystem LibGfx LibHTTP LibIPC LibURL LibUnicode)
+    target_link_libraries(elaris_ladybird PRIVATE AK LibGamepad LibWebView LibWebCommon LibCore LibFileSystem LibGfx LibHTTP LibIPC LibURL LibUnicode)
 
     if(CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
         target_compile_options(elaris_ladybird PRIVATE -Wall -Wextra -Wpedantic)

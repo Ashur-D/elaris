@@ -2,6 +2,8 @@
 #include <limits>
 #include <sys/types.h>
 #ifdef ELARIS_BUILD_SMOKE_TESTS
+#include <LibGamepad/SDLGamepadSource.h>
+#include <LibWebView/GamepadManager.h>
 #include <LibWebView/RequestServerManager.h>
 
 #include "../tests/private_session.h"
@@ -1830,6 +1832,8 @@ extern "C" int32_t elaris_ladybird_create(char const* resource_dir, char const* 
         WebView::s_ladybird_resource_root = resource_dir;
     s_event_loop = &Core::EventLoop::current();
     s_event_loop_thread = std::this_thread::get_id();
+    // Pages receive gamepads from this source, which SDL starts only once a page asks for them.
+    WebView::GamepadManager::the().set_source(make<Gamepad::SDLGamepadSource>(Gamepad::IgnoreSystemGamepads::No));
 #if defined(ELARIS_HAS_TRANSLATOR)
     // The translator answers on the event loop, which only exists once the application does.
     s_application->set_translator(Ladybird::create_platform_translator());
