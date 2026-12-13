@@ -7,10 +7,12 @@ import sys
 from dataclasses import dataclass
 from typing import Callable, Optional
 
-from . import dependencies, engine, ui
+from . import clean, dependencies, engine, ui
 from .common import ENGINE, ROOT, command_path
 
 MIN_FREE_GIB = 20
+# Cargo never removes an incremental cache whose build settings changed, so they grow without bound.
+MAX_INCREMENTAL_GIB = 20
 # Roles from ui.THEME, one per finding status.
 ROLES = {"ok": "success", "warn": "warning", "fail": "error"}
 SYMBOLS = {"ok": "ok", "warn": "warn", "fail": "FAIL"}
@@ -77,6 +79,13 @@ def _disk() -> Optional[str]:
     return f"{free:.0f} GiB free"
 
 
+def _incremental_caches() -> Optional[str]:
+    gib = sum(clean.directory_kib(path) for path in clean.target_directories()) / 2**20
+    if gib > MAX_INCREMENTAL_GIB:
+        raise SystemExit(f"{gib:.0f} GiB of incremental caches in target/, many of them unused")
+    return f"{gib:.1f} GiB of incremental caches in target/"
+
+
 def findings(*, ui_only: bool) -> list:
     results = [
         attempt("git", _present("git"), "install Git"),
@@ -84,6 +93,7 @@ def findings(*, ui_only: bool) -> list:
         attempt("pinned Rust toolchain", _pinned_toolchain, "run ./elaris setup --ui"),
         attempt("UI system libraries", dependencies.verify_ui_system_dependencies, "run ./elaris setup --ui"),
         attempt("disk space", _disk, "free some space or run ./elaris clean", required=False),
+        attempt("build caches", _incremental_caches, "run ./elaris clean --stale --days 1", required=False),
     ]
     if not ui_only:
         results += [

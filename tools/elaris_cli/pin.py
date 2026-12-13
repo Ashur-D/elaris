@@ -25,10 +25,19 @@ def pin_ladybird(ref: Optional[str]) -> None:
     if ref:
         git("fetch", "--quiet", "origin", ref)
         git("checkout", "--quiet", "--detach", "FETCH_HEAD")
-    patches.ensure_patches_apply()
     revision = git("rev-parse", "HEAD")
+    results = patches.check_all()
+    if not patches.report(results, revision[:12]):
+        raise SystemExit("elaris: Ladybird patches conflict; fix them by hand in bridge/patches, then run ./elaris pin again")
     git("add", "vendor/ladybird", cwd=ROOT)
     ui.success(f"Ladybird is pinned to {revision} (was {previous})")
+    steps = [
+        ("./elaris build --ladybird", "Rebuild the engine against the new pin (dependencies rebuild automatically)"),
+        ("./elaris check --ci", "Run the same checks CI will"),
+    ]
+    if any(result.status == "fuzzy" for result in results):
+        steps.insert(0, ("./elaris patches refresh", "Regenerate the patches that apply with offset or fuzz"))
+    ui.next_steps(steps)
 
 
 def pin(args: argparse.Namespace) -> None:

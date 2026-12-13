@@ -415,6 +415,11 @@ def bundle(args: argparse.Namespace) -> None:
 
 
 def launch(args: argparse.Namespace) -> None:
+    if getattr(args, "gallery", False):
+        if args.release:
+            raise SystemExit("elaris: the component gallery is built into debug builds only")
+        args.ui = True
+        os.environ["ELARIS_GALLERY"] = "1"
     sync_workspace_lockfile()
     profile = _profile(args)
     os.environ.setdefault("ELARIS_CHANNEL", _default_channel(profile))
@@ -737,6 +742,11 @@ def register_commands(commands) -> None:
                 help="Run the interface with the Linux layout on any host, to preview it on macOS (implies --ui)",
             )
             subcommand.add_argument("--release", action="store_true", help="Run Elaris optimised (cargo --release)")
+            subcommand.add_argument(
+                "--gallery",
+                action="store_true",
+                help="Show the component gallery instead of the browser (debug builds, implies --ui)",
+            )
             subcommand.add_argument("--jobs", help="Parallel build jobs (default: ELARIS_JOBS or 4)")
             subcommand.add_argument("url", nargs="?", help="Address to open, such as example.com")
             subcommand.add_argument(

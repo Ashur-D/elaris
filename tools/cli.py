@@ -6,7 +6,7 @@ from pathlib import Path
 import subprocess
 import sys
 
-from elaris_cli import adopt_rune, clean, cpp, desktop, doctor, engine, linux, macos_sign, patches, pin, project, ui
+from elaris_cli import adopt_rune, clean, cpp, desktop, doctor, engine, linux, macos_sign, patches, pin, project, shots, ui
 
 
 if sys.version_info < (3, 9):
@@ -72,6 +72,7 @@ def parser() -> argparse.ArgumentParser:
     adopt_rune.register_commands(commands)
     clean.register_commands(commands)
     doctor.register_commands(commands)
+    shots.register_commands(commands)
     return cli
 
 
