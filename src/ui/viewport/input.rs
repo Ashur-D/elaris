@@ -76,10 +76,12 @@ pub(crate) fn menu_edit(state: &mut AppState, edit: PageEdit, tx: &mut Tx) -> bo
 }
 
 pub(in crate::ui) fn page_key(state: &mut AppState, key: &KeyEvent, tx: &mut Tx) -> bool {
+    // One Escape ends a pointer lock and a web fullscreen together, as a browser does.
+    let released_lock = key.key == Key::Escape && state.browser.release_pointer_lock();
     if key.key == Key::Escape && state.browser.exit_web_fullscreen() {
         return true;
     }
-    if key.key == Key::Escape && state.browser.release_pointer_lock() {
+    if released_lock {
         return true;
     }
     if key.key == Key::Escape && crate::ui::peek::dismiss(state, tx) {
