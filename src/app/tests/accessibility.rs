@@ -379,3 +379,34 @@ fn the_find_count_is_a_polite_live_region_with_a_spoken_name() {
     assert!(has_state(count, "live-polite"), "{count}");
     assert!(is_named(count), "{count}");
 }
+
+#[test]
+fn dismissing_the_omnibox_returns_focus_to_the_page() {
+    let mut runtime = scene(AppState::new(Some("example.com")), (1280.0, 800.0));
+    runtime.on_key = Some(crate::shortcuts::on_key);
+    runtime.set_full_keyboard_access(true);
+    runtime.update(|_, tx| tx.focus("sidebar-settings", true));
+    runtime.frame(1.0 / 60.0);
+
+    runtime.key(elaris_ui::KeyEvent {
+        key: elaris_ui::Key::Command('l'),
+        mods: elaris_ui::Mods {
+            cmd: true,
+            ..elaris_ui::Mods::default()
+        },
+    });
+    runtime.frame(1.0 / 60.0);
+    runtime.settle_all();
+    assert!(runtime.state.omnibox.open);
+    assert_eq!(focused_key(&runtime).as_deref(), Some("omnibox-input"));
+
+    // As in other browsers' address bars, Escape hands the keyboard to the page, not back to the
+    // control that held it before.
+    press(&mut runtime, elaris_ui::Key::Escape, false);
+    runtime.settle_all();
+    assert!(!runtime.state.omnibox.open);
+    assert_eq!(
+        focused_key(&runtime).as_deref(),
+        Some(crate::ui::viewport::page_focus_key(&runtime.state.browser))
+    );
+}
