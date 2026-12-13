@@ -897,6 +897,35 @@ mod tests {
     }
 
     #[test]
+    fn renaming_a_folder_keeps_the_floating_sidebar_out() {
+        let mut window = window((1000.0, 640.0));
+        window.runtime.update(|state, _| {
+            state.sidebar.collapsed = true;
+            state.sidebar.peeking = true;
+            state.sidebar.peek_inside = true;
+        });
+        window.runtime.frame(0.016);
+        window.runtime.frame(0.5);
+        let folder = window.folder;
+        window
+            .runtime
+            .update(move |state, tx| state.start_folder_rename(folder, tx));
+        window.runtime.frame(0.016);
+        window.runtime.frame(0.016);
+        let field = crate::app::folders::rename_key(folder);
+        assert_eq!(focused(&window.runtime), Some(field.clone()));
+        // The pointer leaves the sidebar, which would otherwise slide out by now.
+        window
+            .runtime
+            .update(|state, _| state.sidebar.peek_inside = false);
+        for _ in 0..120 {
+            window.runtime.frame(0.016);
+        }
+        assert!(window.runtime.state.sidebar.peeking);
+        assert_eq!(focused(&window.runtime), Some(field));
+    }
+
+    #[test]
     fn the_panel_stays_inside_a_short_window() {
         let mut window = window((720.0, 260.0));
         let folder = window.folder;
