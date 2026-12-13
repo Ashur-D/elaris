@@ -271,9 +271,9 @@ fn f6_cycles_focus_between_tabs_toolbar_and_page() {
     );
 
     press(&mut runtime, f6.clone(), false);
-    assert_eq!(focused_key(&runtime).as_deref(), Some(tab.as_str()));
-    press(&mut runtime, f6.clone(), false);
     assert_eq!(focused_key(&runtime).as_deref(), Some("reload"));
+    press(&mut runtime, f6.clone(), false);
+    assert_eq!(focused_key(&runtime).as_deref(), Some(tab.as_str()));
     press(&mut runtime, f6.clone(), false);
     assert_eq!(
         focused_key(&runtime).as_deref(),
@@ -283,7 +283,7 @@ fn f6_cycles_focus_between_tabs_toolbar_and_page() {
     press(&mut runtime, f6, true);
     assert_eq!(
         focused_key(&runtime).as_deref(),
-        Some("reload"),
+        Some(tab.as_str()),
         "Shift+F6 goes the other way"
     );
 }

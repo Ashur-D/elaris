@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! F6 and Shift+F6 move keyboard focus between the window's regions: the tabs, the toolbar and
-//! the page. Tab only walks the page once the page has focus, so without this a keyboard user
+//! F6 and Shift+F6 move keyboard focus between the window's regions: the toolbar, the tabs and
+//! the page, in the order Tab walks them. Tab only walks the page once the page has focus, so without this a keyboard user
 //! cannot leave a web page for the browser's own controls except through the address bar.
 //!
 //! The cycle never reaches a region that is not shown, and it leaves modal surfaces (the omnibox)
@@ -47,15 +47,15 @@ fn cycle(state: &AppState, event: &KeyEvent, tx: &mut Tx) -> bool {
 /// The regions on screen, in the order F6 visits them, each with the key focus lands on.
 fn regions(state: &AppState) -> Vec<(Region, String)> {
     let mut regions = Vec::new();
+    if !state.toolbar_hidden() {
+        regions.push((Region::Toolbar, TOOLBAR_ENTRY.to_owned()));
+    }
     if let Some(tab) = state.browser.active_tab() {
         if state.horizontal_tabs() {
             regions.push((Region::Tabs, super::horizontal_tabs::key(tab.id())));
         } else if !state.sidebar.collapsed {
             regions.push((Region::Tabs, format!("tab-{}", tab.id().raw())));
         }
-    }
-    if !state.toolbar_hidden() {
-        regions.push((Region::Toolbar, TOOLBAR_ENTRY.to_owned()));
     }
     regions.push((
         Region::Page,
