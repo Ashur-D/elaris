@@ -37,24 +37,20 @@ The first pass reduced secondary text contrast too far on dark active tabs. Rest
 
 ## Reproducing the review
 
-Run the gallery without launching the browser or connecting to Ladybird. Remove the filter for all 25 fixtures. The test renders 1280 × 860 and 640 × 860 in light and dark appearances. A GPU is required for PNG output.
+Capture the gallery without launching the browser or connecting to Ladybird. Leave out `--gallery` for every fixture. Each is rendered in light and dark appearances at 1280 × 860, 640 × 860 and the minimum window size. A GPU is required for PNG output.
 
 ```sh
-export ELARIS_SETTINGS_ONLY=gallery
-export ELARIS_SETTINGS_SHOTS="$(mktemp -d)"
-cargo test --locked --bin elaris settings_screenshots -- --ignored
-export ELARIS_SHOTS_BASELINE="$ELARIS_SETTINGS_SHOTS"
-export ELARIS_SETTINGS_SHOTS="$(mktemp -d)"
-cargo test --locked --bin elaris settings_screenshots -- --ignored
+./elaris shots --gallery --out target/shots/before
+./elaris shots --gallery --baseline target/shots/before
 ```
 
-Exact PNG matching is appropriate for repeated captures on the same GPU, fonts, build channel and OS. Compare images visually across machines. The committed samples are a review subset. Generate a complete reference directory before running an unfiltered comparison.
+Comparison allows 2 levels of difference per channel (`--tolerance 0` makes it exact), which absorbs most GPU differences, and writes a `.diff.png` for each mismatch. Compare images visually across machines with different fonts or operating systems. The committed samples are a review subset. Generate a complete reference directory before running an unfiltered comparison.
 
 ## Validation
 
 macOS arm64 passed locked metadata, formatting, check, Clippy with warnings denied and the default test suite. The browser binary suite passed 803 tests with five ignored. The gallery focus test exercises both appearances with reduced motion. The palette test reads the AccessKit tree to check the command name, group and shortcut. Two full runs produced 100 matching PNGs. Linux arm64 passed `cargo check --locked --tests` in the repository's Docker image.
 
-No live Ladybird page, Linux GUI, screen reader or GPU presentation trace was tested. The gallery is a test view with fixtures, not a standalone interactive application. Full onboarding, platform-native menus, populated site permission flows and engine-backed Peek content still need visual coverage. The stock blank page remains empty in ordinary windows.
+No live Ladybird page, Linux GUI, screen reader or GPU presentation trace was tested. The gallery also runs interactively in debug builds with `./elaris run --ui --gallery`. Full onboarding, platform-native menus, populated site permission flows and engine-backed Peek content still need visual coverage. The stock blank page remains empty in ordinary windows.
 
 ## Native performance comparison
 

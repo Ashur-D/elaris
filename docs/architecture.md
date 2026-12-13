@@ -30,6 +30,24 @@ flowchart LR
     kit --> ui
 ```
 
+### Boundaries
+
+`./elaris check` (and CI) runs `tools/check_architecture.py`, which fails when one of these breaks:
+
+| Rule | Why |
+|---|---|
+| Domain crates (`elaris-core`, `-session`, `-commands`, `-bookmark-import`, `-memory-saver`, `-migrator`, `-updater`) do not depend on Elaris UI or on windowing and graphics crates. | Browser behaviour builds and tests on any host without a window. |
+| Elaris UI crates (`elaris-ui*`) do not depend on a browser crate. | The framework knows nothing about tabs, history or permissions. |
+| `cfg(target_os)` in `src/` outside `src/platform/`, and in the domain crates, never grows past `tools/architecture_baseline.json`. | Shared browser logic stays platform-free. Move new platform code under `src/platform/`. Lower the baseline with `python3 tools/check_architecture.py --update` after removing conditionals. |
+
+The crate lists and the platform scopes are tables at the top of the script, so a new crate needs one line.
+
+### Diagnostics
+
+Failures are logged through `elaris_core::log` (`warn!`, `error!`, `info!`, `debug!`, `trace!`), each naming a subsystem such as `"storage"` or `"engine"`. `ELARIS_LOG` filters by level and subsystem; see [Logging](../SETUP.md#logging). A message says what failed and gives identifiers or counts. It never includes an address, title, search text, form data or a profile file name, because logs get pasted into bug reports and private windows must stay private. Log arguments are evaluated only when the message prints, so keep calls with side effects out of them. There is no telemetry and no crash reporting.
+
+For the engine, `engine` logs the web engine's start, each restart and a page process that crashes or is ended for memory. `ELARIS_PERF` and `ELARIS_STARTUP_PERF` remain the separate timing reports.
+
 ### State ownership
 
 | State | Owner | Boundary |

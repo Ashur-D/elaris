@@ -85,15 +85,37 @@ For editor integration, open the repository as a [Dev Container](.devcontainer/d
 
 | Command | What it does |
 | --- | --- |
-| `./elaris check` | Run Rust formatting checks, type checking, Clippy, Rust tests, and CLI tests. |
+| `./elaris doctor [--ui]` | Check this machine for what development needs and say how to fix anything missing. |
+| `./elaris check --fast` | The quick checks: formatting, type checking, architecture boundaries, source rules and CLI tests. No Clippy or test suites. |
+| `./elaris check` | Everything above plus Clippy, the browser tests and the Elaris UI tests. Runs on the pinned Rust toolchain, as CI does. |
+| `./elaris check --ci` | What CI runs on this machine, adding the C++ formatting and Ladybird patch checks when their tools are present. |
+| `./elaris check --only fmt tests` | Just the named steps. `./elaris check --list` shows them. |
 | `./elaris format` | Format Rust and Elaris-owned C++ code. |
+| `./elaris run --ui --gallery` | Open the [component gallery](docs/ui-design.md#component-gallery) instead of the browser. No engine needed. |
+| `./elaris shots [--gallery] [--only NAME]` | Capture screenshots of browser surfaces and compare them with an earlier set. See [UI design](docs/ui-design.md#screenshots-and-comparisons). |
 | `./elaris build` | Build Ladybird's browser runtime and Elaris without launching; bridge test executables are skipped. |
 | `./elaris build --rust` / `--ladybird` | Build just the interface or just Ladybird and the bridge, respectively. |
 | `./elaris engine build --tests` | Also build the C++ bridge test executables when you need to run them locally. |
 | `./elaris run --release` | Build and launch the optimized full browser. |
 | `./elaris run --ui --linux-ui` | Preview the Linux layout without the engine. Not a test of Linux-specific behavior. |
+| `./elaris bench` | Run the native UI integration benchmarks. |
 | `./elaris clean` | Remove build outputs. Add `--rust` or `--ladybird` to narrow what is cleaned. |
+| `./elaris clean --stale --days 1` | Remove only Cargo incremental caches nothing has used for a day. They grow without bound as flags change. |
 | `./elaris engine status` | See the pinned Ladybird revision and build status. |
+
+Rebuilding with nothing changed is fast on both sides: Cargo's no-op build takes under a second, and `./elaris build --ladybird` skips CMake and Ninja when the bridge configuration, the Ladybird pin, Elaris's patches and the C++ toolchain are unchanged.
+
+### Logging
+
+Elaris writes its own warnings and errors to stderr as `[seconds] LEVEL subsystem: message`. Nothing is sent anywhere, and messages never contain page addresses, titles or search text. Set `ELARIS_LOG` to see more or less:
+
+```sh
+ELARIS_LOG=debug ./elaris run --ui                # everything at debug and above
+ELARIS_LOG=warn,engine=trace,storage=debug ./elaris run   # a default, then per-subsystem levels
+ELARIS_LOG=off ./elaris run                       # silence
+```
+
+Subsystems are `storage`, `engine`, `browser`, `lifecycle`, `platform`, `commands` and `ui`. Add `-v` to `./elaris run` to stream the application's output; without it a macOS bundle run writes to `build/elaris-run.log`.
 
 Pass `--jobs N` to `setup --build`, `setup --run`, `build`, `run`, or a `linux-*` command. Without an explicit value, Ladybird uses `ELARIS_JOBS` or four jobs, and Cargo chooses its own default. Use `./elaris --verbose build` to stream full output. Interactive build steps save their output to `build/logs/`.
 

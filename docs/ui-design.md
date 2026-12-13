@@ -240,20 +240,41 @@ Row starts are spaced by 10 ms with a 50 ms maximum delay and no delay under red
 These timings use the existing frame clock.
 
 ```sh
-export ELARIS_SETTINGS_SHOTS="$(mktemp -d)"
-cargo test --locked --bin elaris settings_screenshots -- --ignored
 cargo test --locked --bin elaris settings_search_timing -- --ignored --nocapture
 cargo run --locked --release -p elaris-ui-motion --example bench
 ```
 
-The screenshot test renders Settings, search results, the component gallery and browser
-fixtures in both appearances at two widths. Use `ELARIS_SETTINGS_ONLY=gallery` to isolate
-controls. Use `ELARIS_SHOTS_BASELINE` to point at a separate reference directory for
-exact comparisons on the same machine. See the [capture guide](refinement/README.md). The timing test runs 6,000 local queries without drawing.
+Screenshots are covered in [Screenshots and comparisons](#screenshots-and-comparisons) below. The timing test runs 6,000 local queries without drawing.
 On an Apple Silicon development machine the debug mean went from 372 to 297 µs per query
 in one before/after run. The release motion benchmark sampled 10,000 mixed tracks in
 0.147 ms per frame at a simulated 120 Hz (best of nine runs). This measures sampling alone.
 GPU presentation and input latency require a separate [frame capture](../benchmarks/ui-performance.md).
+
+## Component gallery
+
+The gallery draws the browser's real controls on one sheet, with no tabs, sidebar or web engine, so a component can be built and judged on its own. It is compiled into debug builds and tests only.
+
+```sh
+./elaris run --ui --gallery        # open it in a window
+ELARIS_GALLERY=1 ./elaris hot      # the same, with live function-body edits
+```
+
+It shows buttons in every variant enabled and disabled, switches on and off, the search field, selected and unselected rows, text too long for its row, and a toast. Hover, press and Tab through the controls to see their states. It follows the system appearance, honours the reduced-motion setting, and stacks each row's control under its caption below the page content width, so resize the window to see both layouts.
+
+To add a component, write a function in `src/ui/gallery.rs` that returns a `section(..)` of `state_row(..)`s, one per state, and list it in `view`. Take colours, sizes and fonts from `theme` and the kit rather than writing values. The capture tests then include it.
+
+## Screenshots and comparisons
+
+`./elaris shots` renders the browser's surfaces headlessly (no window, GPU display or engine): Settings and each of its categories, search results, the gallery with its hover and keyboard-focus states, and the tab, folder, split and omnibox fixtures. Each is captured in light and dark at three sizes, including the minimum window size.
+
+```sh
+./elaris shots --out target/shots/before     # capture a baseline
+# ...change the UI...
+./elaris shots --baseline target/shots/before  # capture again and compare
+./elaris shots --gallery --scale 1.25          # one surface, at a fractional scale
+```
+
+Comparison is per pixel with a tolerance of 2 levels per channel, so a different GPU's anti-aliasing is not a regression (`--tolerance 0` demands an exact match). Each mismatch is reported with how many pixels moved and writes `<name>.diff.png` beside the capture, with changed pixels in red. A capture whose size differs from its baseline is an error rather than a pass. Add a surface by giving `fixture` and the key list in `src/app/tests/settings_shots.rs` a new case. See also the [capture guide](refinement/README.md).
 
 ## Animated icons
 
