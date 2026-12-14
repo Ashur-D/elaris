@@ -116,6 +116,9 @@ pub(super) fn start<B: Backend>(
     });
     Ok(Engine {
         commands,
+        owner: super::Owner::DEFAULT,
+        lease: None,
+        ownership: Default::default(),
         updates,
         wake,
     })

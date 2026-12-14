@@ -37,6 +37,11 @@ pub struct WebView {
 }
 
 impl WebView {
+    /// Which context this view belongs to.
+    pub fn context(&self) -> elaris_core::context::BrowsingContextId {
+        *self.context
+    }
+
     pub fn is_private(&self) -> bool {
         self.context.kind() == elaris_core::context::SessionKind::Private
     }

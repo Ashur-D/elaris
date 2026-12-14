@@ -50,6 +50,13 @@ struct Document {
     profiles: Vec<Record>,
 }
 
+/// The directories a native browsing session keeps its website data and its caches in.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct NativeRoots {
+    pub data: PathBuf,
+    pub cache: PathBuf,
+}
+
 /// What callers see of a registered profile.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ProfileInfo {
@@ -58,6 +65,7 @@ pub struct ProfileInfo {
     pub state: ProfileState,
 }
 
+#[derive(Clone)]
 pub struct ProfileRegistry {
     default_paths: Paths,
     directory: PathBuf,
@@ -67,6 +75,10 @@ pub struct ProfileRegistry {
 pub struct ProfileLease {
     id: ProfileId,
     paths: Paths,
+    /// Beside the registry for the default profile, whose own directory is the legacy layout.
+    native_base: PathBuf,
+    /// Asked whether the profile is still active before native storage opens in it.
+    registry: ProfileRegistry,
     _lock: File,
 }
 
@@ -77,6 +89,43 @@ impl ProfileLease {
 
     pub fn paths(&self) -> &Paths {
         &self.paths
+    }
+
+    /// Where the native session of `container` keeps its data, or `None` for the default container
+    /// of the default profile, which is the engine's own session on the legacy layout. Each
+    /// container of each profile has roots of its own, so no two sessions share a directory. The
+    /// parents are created private to this user. The engine creates and locks the last component,
+    /// which it requires to be named `Identity-<container>`.
+    pub fn native_roots(
+        &self,
+        container: crate::context::ContainerId,
+    ) -> io::Result<Option<NativeRoots>> {
+        if self.id == ProfileId::DEFAULT && container == crate::context::ContainerId::DEFAULT {
+            return Ok(None);
+        }
+        // A lease taken before deletion began still holds the files, but must not open new
+        // native storage in a profile that is being removed.
+        if self.registry.get(self.id)?.state != ProfileState::Active {
+            return Err(io::Error::new(
+                io::ErrorKind::NotFound,
+                "profile is not available",
+            ));
+        }
+        let name = format!("Identity-{}", container.raw());
+        let [data, cache] = ["data", "cache"].map(|kind| self.native_base.join(kind));
+        crate::paths::create_private_dir(&data)?;
+        crate::paths::create_private_dir(&cache)?;
+        Ok(Some(NativeRoots {
+            data: data.join(&name),
+            cache: cache.join(&name),
+        }))
+    }
+}
+
+/// Two leases of one profile protect the same storage, so they compare equal.
+impl PartialEq for ProfileLease {
+    fn eq(&self, other: &Self) -> bool {
+        self.id == other.id
     }
 }
 
@@ -252,6 +301,12 @@ impl ProfileRegistry {
         Ok(ProfileLease {
             id,
             paths: self.paths(id),
+            native_base: if id == ProfileId::DEFAULT {
+                self.directory.join("default")
+            } else {
+                self.root(id)
+            },
+            registry: self.clone(),
             _lock: lock,
         })
     }

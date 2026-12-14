@@ -133,6 +133,11 @@ pub enum Event {
     },
     /// A copied download snapshot raised by Ladybird's application-level downloader.
     Download(elaris_core::downloads::Update),
+    /// A transfer of a native session other than the engine's own, which owns its identifiers.
+    SessionCommand(
+        elaris_core::context::NativeSessionId,
+        elaris_core::downloads::Update,
+    ),
 }
 
 /// The frame a view displays, in device pixels. [`WebView::copy_frame`] returns its pixels as

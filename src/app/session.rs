@@ -134,6 +134,7 @@ impl super::AppState {
             if pinned.is_some() {
                 restored.set_pinned_page(pinned);
             }
+            restored.set_custom_title(tab.custom_title.as_deref());
         }
         Some(id)
     }
@@ -196,6 +197,7 @@ impl super::AppState {
                             && saved.title == tab.title
                             && saved.favicon == tab.favicon_data
                             && saved.pinned_page.as_ref() == tab.pinned_page()
+                            && saved.custom_title.as_deref() == tab.custom_title()
                     })
                 {
                     return Arc::clone(saved);
@@ -205,6 +207,7 @@ impl super::AppState {
                     title: tab.title.clone(),
                     favicon: tab.favicon_data.clone(),
                     pinned_page: tab.pinned_page().cloned(),
+                    custom_title: tab.custom_title().map(str::to_owned),
                 })
             })
             .collect();
@@ -278,7 +281,7 @@ impl super::AppState {
 
     fn queue_session(&mut self, session: Session) {
         if let Some(storage) = &self.storage {
-            super::store_window_session(self.window_id, session.clone(), storage);
+            super::store_window_session(&self.shared, self.window_id, session.clone(), storage);
             self.last_saved_session = Some(session);
         }
         self.saved_session_revision = self.browser.session_revision();

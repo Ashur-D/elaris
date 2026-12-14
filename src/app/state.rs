@@ -36,6 +36,7 @@ pub(crate) struct RecentlyClosedTab {
     pub(super) title: String,
     pub(super) section: TabSection,
     pub(super) pinned_page: Option<elaris_session::PinnedPage>,
+    pub(super) custom_title: Option<String>,
     /// Reopening puts the tab back in this folder when it is still open in the same section.
     pub(super) folder: Option<FolderId>,
     /// Set once this entry is reopened. Clones share it, so a folder's Undo can tell which of
@@ -57,6 +58,7 @@ impl RecentlyClosedTab {
             title: tab.title.clone(),
             section: tab.section(),
             pinned_page: tab.pinned_page().cloned(),
+            custom_title: tab.custom_title().map(str::to_owned),
             folder: tab.folder(),
             reopened: Rc::default(),
             order: 0,
@@ -116,11 +118,13 @@ pub(crate) struct AppState {
     /// Identifies asynchronous selected-text reads so previous tabs cannot seed this query.
     pub(super) find_selection_request: u64,
     pub(crate) settings: Settings,
-    /// Last process-wide settings revision copied into this window.
-    #[cfg(not(test))]
+    /// The settings, permissions and downloads this window shares with its profile's other windows.
+    pub(crate) shared: std::sync::Arc<crate::profiles::ProfileShared>,
+    /// Keeps the profile's storage open while this window exists.
+    pub(super) _profile: Option<std::sync::Arc<crate::profiles::ProfileServices>>,
+    /// Last revision of the profile's settings copied into this window.
     pub(super) shared_settings_revision: u64,
-    /// Last process-wide permissions revision copied into this window.
-    #[cfg(not(test))]
+    /// Last revision of the profile's permissions copied into this window.
     pub(super) shared_permissions_revision: u64,
     /// The last measured size of the persistent web profile and browsing history.
     pub(crate) browsing_data_size_bytes: Option<u64>,
@@ -296,6 +300,10 @@ pub(crate) struct AppState {
     /// The folder whose name field is open in the sidebar, editing `folder_name_input`.
     pub(crate) renaming_folder: Option<FolderId>,
     pub(crate) folder_name_input: TextEdit,
+    /// The tab whose name field is open, editing `tab_name_input` from `tab_name_start`.
+    pub(crate) renaming_tab: Option<TabId>,
+    pub(crate) tab_name_input: TextEdit,
+    pub(crate) tab_name_start: String,
     pub(super) recently_closed: Vec<RecentlyClosedTab>,
     pub(super) closed_overflow: std::rc::Weak<RefCell<Vec<RecentlyClosedTab>>>,
     /// The order the next entry in `recently_closed` gets.

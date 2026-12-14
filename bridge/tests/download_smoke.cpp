@@ -1196,13 +1196,29 @@ static bool persistent_probe(ElarisLadybird* bridge, Events& events, std::string
         auto one = open(a, 301);
         auto two = open(b, 302);
         events.prompts.clear();
-        bool granted = check(elaris_ladybird_load(ordinary.get(), url.c_str()), "ordinary load") &&
+        // A session whose profile has set no policy refuses every prompt instead of asking.
+        bool closed = check(elaris_ladybird_load(one.get(), url.c_str()), "unconfigured A") &&
+                      pump_until(bridge, [&] { return events.titles[301] == "error:1"; }, 8s) && !events.prompts[301];
+        // Each session takes its own profile's defaults. A blocks location, B allows the prompt.
+        closed =
+            closed &&
+            check(elaris_ladybird_test_set_session_permission_defaults(bridge, a, "[\"location\"]"), "A defaults") &&
+            check(elaris_ladybird_test_set_session_permission_defaults(bridge, b, "[]"), "B defaults");
+        events.titles.erase(301);
+        bool granted = closed && check(elaris_ladybird_load(ordinary.get(), url.c_str()), "ordinary load") &&
                        pump_until(bridge, [&] { return events.titles[320] == "allowed"; }, 8s) && !events.prompts[320];
         bool isolated = granted && check(elaris_ladybird_load(one.get(), url.c_str()), "A") &&
                         check(elaris_ladybird_load(two.get(), url.c_str()), "B") &&
                         pump_until(
-                            bridge, [&] { return events.prompts[301] && events.prompts[302]; }, 8s) &&
-                        events.titles[301] != "allowed" && events.titles[302] != "allowed";
+                            bridge, [&] { return events.prompts[302]; }, 8s) &&
+                        pump_until(
+                            bridge, [&] { return events.titles[301] == "error:1"; }, 8s) &&
+                        !events.prompts[301] && events.titles[302] != "allowed";
+        // Lift A's block: it prompts again, and B's policy never changed.
+        isolated = isolated && check(elaris_ladybird_test_set_session_permission_defaults(bridge, a, "[]"), "A open");
+        events.titles.erase(301);
+        isolated = isolated && check(elaris_ladybird_load(one.get(), url.c_str()), "A again") &&
+                   pump_until(bridge, [&] { return events.prompts[301]; }, 8s) && events.titles[301] != "allowed";
         // A delayed answer to a document that has since been replaced must not decide the new one.
         auto stale = events.prompts[301];
         events.titles.erase(301);
@@ -1218,9 +1234,9 @@ static bool persistent_probe(ElarisLadybird* bridge, Events& events, std::string
                   pump_until(bridge, [&] { return events.titles[301] == "error:1"; }, 8s);
         (void)elaris_ladybird_set_permission(bridge, origin.c_str(), "geolocation", 0);
         if (!granted || !isolated || !delayed)
-            std::cerr << "permission ownership failed granted=" << granted << " isolated=" << isolated
-                      << " delayed=" << delayed << " prompts=" << events.prompts[301] << "/" << events.prompts[302]
-                      << " titles=" << events.titles[301] << "/" << events.titles[302] << '\n';
+            std::cerr << "permission ownership failed closed=" << closed << " granted=" << granted
+                      << " isolated=" << isolated << " delayed=" << delayed << " prompts=" << events.prompts[301] << "/"
+                      << events.prompts[302] << " titles=" << events.titles[301] << "/" << events.titles[302] << '\n';
         one.reset();
         two.reset();
         ordinary.reset();
@@ -1422,7 +1438,9 @@ static bool persistent_probe(ElarisLadybird* bridge, Events& events, std::string
                 return false;
             current.reset();
             auto permission_url = origin + "/privacy/permission";
-            if (!check(elaris_ladybird_load(one.get(), permission_url.c_str()), "permission A") ||
+            if (!check(elaris_ladybird_test_set_session_permission_defaults(bridge, a, "[]"), "A defaults") ||
+                !check(elaris_ladybird_test_set_session_permission_defaults(bridge, b, "[]"), "B defaults") ||
+                !check(elaris_ladybird_load(one.get(), permission_url.c_str()), "permission A") ||
                 !check(elaris_ladybird_load(two.get(), permission_url.c_str()), "permission B") ||
                 !pump_until(bridge, [&] { return events.prompts[301] && events.prompts[302]; }, 8s)) {
                 std::cerr << "Missing permission requests " << events.prompts[301] << "/" << events.prompts[302] << " "
