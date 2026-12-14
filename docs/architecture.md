@@ -156,7 +156,8 @@ Elaris stores:
   folders save as `folders`, parents before their subfolders: each folder's name, whether it is
   collapsed, the indices of the tabs directly inside, its parent's position in the list, its
   section, and its slot among its parent's entries, which places a folder none of whose tabs came
-  back. The key is left out when a window has no folders. Older sessions restore without folders,
+  back. A folder with a chosen icon or colour also saves `icon` and `color`; a value this build does
+  not know restores as the default. The key is left out when a window has no folders. Older sessions restore without folders,
   and sessions from before nested folders restore as top-level folders. Unreadable folder data is dropped while the
   tabs still restore; a parent that is missing, later in the list, too deep or in another section
   puts the folder at the top level, so cyclic data never loses a tab. Elaris versions without folders
@@ -326,6 +327,11 @@ recent-tab order filtered to the folder's tabs, and its poll, run beside the tab
 after the hover delay and closes it once the target is no longer valid (folder gone, opened or
 empty), a blocking surface appears, or the folder row's rect moves. Picking a tab goes through the
 usual activate path; showing the panel never touches the engine.
+Customize Folder in a folder's context menu opens a picker (`src/ui/folder_style.rs`) at the
+menu's spot: an icon grid and a colour row, two radio groups that apply at once, plus Use Default
+Folder to reset both. Icon and colour are independent. The colour tints only the folder's icon, so
+the default folder keeps its open and close motion and the hover wash stays the same. While the
+picker is open the folder search panel stays closed.
 Split View keeps pane membership separate from tab ownership. A window remembers every split, as
 Zen and Arc do: the current one, and parked ones put away when a new split starts or a split tab
 moves off screen. Showing any tab of a parked split brings the whole split back, parking the one it

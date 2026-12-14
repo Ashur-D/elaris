@@ -47,7 +47,7 @@ The tab menu offers New Folder with Tab, which opens an inline name field, Move 
 every folder of the section by its path, and Remove from Folder, which moves up one level. The
 sidebar's empty space offers New Folder and, outside private windows, New Pinned Folder. The folder
 row's menu offers New Tab in Folder (regular folders), New Subfolder (off at the fifth level),
-Rename, Duplicate Folder, Collapse or Expand, Search Folder (folders with tabs), Sort Tabs by Site or
+Rename, Customize Folder, Duplicate Folder, Collapse or Expand, Search Folder (folders with tabs), Sort Tabs by Site or
 Title, Move Folder to (Top Level or another folder), Copy All Links and Copy All Links as Markdown
 (folders with an address), Unload All Tabs, Ungroup, which keeps every tab and subfolder in place
 one level up, Close Folder and Tabs (folders with tabs), and Delete Folder, offered only while no
@@ -59,6 +59,15 @@ just below with the same name, subfolders and tabs; the copied tabs load only on
 links puts every address in the folder and its subfolders on the clipboard in sidebar order, one
 per line or as a Markdown list named by tab titles, and shows a toast. Enter saves a
 name, Escape cancels, and leaving the field saves.
+
+Customize Folder opens a picker where the menu was. It has an icon grid of the default folder plus
+eleven icons, a row of a default and eight colours, and Use Default Folder, which resets both. A
+choice applies at once and the picker stays open. Icon and colour are set apart, and the colour
+tints only the icon, never the row, so the hover wash is unchanged and the default folder icon
+still animates when it opens and closes. Each colour has a light and a dark value that keeps 3:1
+contrast on the sidebar, its hover wash and the picker. The picker opens with focus on the current
+icon. Arrows move between choices and pick as they go, Tab moves to the colours and the reset, and
+Escape or a press outside closes it. It closes if the folder goes away.
 
 Resting the pointer on a closed folder with tabs, for the tab preview's hover delay, opens a
 floating panel beside it without taking focus. It holds a "Search <folder>" field and every tab in
