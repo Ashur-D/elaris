@@ -544,7 +544,6 @@ impl super::AppState {
         self.save_setting(SettingsChange::ShowDockTag(enabled));
     }
 
-    #[cfg(not(elaris_ui = "linux"))]
     pub(crate) fn set_glass_enabled(&mut self, enabled: bool) {
         if self.settings.glass_enabled == enabled {
             return;
@@ -562,7 +561,6 @@ impl super::AppState {
         self.save_setting(SettingsChange::GlassStyle(style));
     }
 
-    #[cfg(not(elaris_ui = "linux"))]
     pub(crate) fn set_tint_opacity(&mut self, opacity: u8) {
         let opacity = opacity.min(100);
         if self.settings.tint_opacity == opacity {
