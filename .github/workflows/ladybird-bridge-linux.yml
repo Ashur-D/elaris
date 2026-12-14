@@ -182,7 +182,16 @@ jobs:
         run: |
           runuser -u elaris-builder -- cmake --build build/cpp-ladybird --parallel 4 --target \
             elaris_ladybird_smoke elaris_ladybird_download_smoke
-          xvfb-run --auto-servernum --error-file=/tmp/elaris-xvfb.log ctest --test-dir build/cpp-ladybird --output-on-failure --timeout 120 --no-tests=error -R '^elaris_ladybird_(admission|smoke|session_tls|download_smoke)$'
+          xvfb-run --auto-servernum --error-file=/tmp/elaris-xvfb.log ctest --test-dir build/cpp-ladybird --output-on-failure --timeout 120 --no-tests=error -R '^elaris_ladybird_(admission|session_tls)$'
+          # The container checkout is mounted from the runner and is not a trusted profile path.
+          # Keep these two fixtures in a private directory owned by the test process.
+          smoke_root="$(mktemp -d /tmp/elaris-bridge-smoke.XXXXXX)"
+          trap 'rm -rf -- "${smoke_root}"' EXIT
+          export LD_LIBRARY_PATH="$PWD/build/cpp-ladybird/lib:$PWD/vendor/ladybird/Build/release/vcpkg_installed/x64-linux-dynamic/lib"
+          xvfb-run --auto-servernum --error-file=/tmp/elaris-xvfb.log timeout 120 \
+            build/cpp-ladybird/bin/elaris_ladybird_smoke "$PWD/vendor/ladybird/Base/res" "$smoke_root/profile" "$PWD/bridge/tests/smoke.html"
+          xvfb-run --auto-servernum --error-file=/tmp/elaris-xvfb.log timeout 120 \
+            build/cpp-ladybird/bin/elaris_ladybird_download_smoke "$PWD/vendor/ladybird/Base/res" "$smoke_root/downloads"
 
       - name: Check C++ smoke test left no Ladybird helpers
         timeout-minutes: 2
