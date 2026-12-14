@@ -116,11 +116,13 @@ pub(crate) struct AppState {
     /// Identifies asynchronous selected-text reads so previous tabs cannot seed this query.
     pub(super) find_selection_request: u64,
     pub(crate) settings: Settings,
-    /// Last process-wide settings revision copied into this window.
-    #[cfg(not(test))]
+    /// The settings, permissions and downloads this window shares with its profile's other windows.
+    pub(crate) shared: std::sync::Arc<crate::profiles::ProfileShared>,
+    /// Keeps the profile's storage open while this window exists.
+    pub(super) _profile: Option<std::sync::Arc<crate::profiles::ProfileServices>>,
+    /// Last revision of the profile's settings copied into this window.
     pub(super) shared_settings_revision: u64,
-    /// Last process-wide permissions revision copied into this window.
-    #[cfg(not(test))]
+    /// Last revision of the profile's permissions copied into this window.
     pub(super) shared_permissions_revision: u64,
     /// The last measured size of the persistent web profile and browsing history.
     pub(crate) browsing_data_size_bytes: Option<u64>,

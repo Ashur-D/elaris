@@ -44,12 +44,10 @@ pub(crate) use registry::{
     activate_window, is_private_window, private_window_count, register_window,
     reopen_or_create_window, session_window_count, unregister_window,
 };
-pub(crate) use shared::persist_download_history;
-use shared::{publish_permissions, publish_settings};
 
 #[cfg(target_os = "macos")]
 pub(crate) fn quit_confirmation_enabled() -> bool {
-    shared::quit_confirmation_enabled()
+    crate::profiles::quit_confirmation_enabled()
 }
 pub(crate) use state::{APP_NAME, AppState};
 use state::{RECENTLY_CLOSED_LIMIT, RecentlyClosedTab};

@@ -8,23 +8,22 @@ use super::AppState;
 use super::LinuxTitlebar;
 use super::history::HistoryPage;
 use super::registry::mark_private_window;
-#[cfg(not(test))]
-use super::shared::{shared_downloads, shared_permission_store, shared_settings};
 use super::window_sessions::seed_window_session;
 use crate::browser::Browser;
 use crate::omnibox;
 use crate::storage;
-#[cfg(not(test))]
-use crate::storage::Storage;
 use crate::ui::SidebarState;
 #[cfg(test)]
 use elaris_core::config::ConfigLoad;
+#[cfg(not(test))]
+use elaris_core::context::ProfileId;
 use elaris_core::permissions::PermissionStore;
 use elaris_core::settings::{Settings, StartupMode};
 use elaris_session::Session;
 use elaris_session::internal::InternalPage;
 use elaris_ui::TextEdit;
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 static NEXT_WINDOW_ID: AtomicU64 = AtomicU64::new(1);
@@ -43,24 +42,27 @@ impl AppState {
 
     fn build_inner(start: Option<&str>, restore: bool) -> Self {
         #[cfg(test)]
-        let (storage, _profile_dir, config_file, config_load, sessions, _storage_error) = (
+        let (storage, _profile_dir, config_file, config_load, sessions, _storage_error, profile) = (
             None,
             None::<PathBuf>,
             None,
             None::<Result<ConfigLoad, String>>,
             Vec::new(),
             None::<String>,
+            None::<Arc<crate::profiles::ProfileServices>>,
         );
         #[cfg(not(test))]
-        let (storage, _profile_dir, config_file, config_load, sessions, _storage_error) =
+        let (storage, _profile_dir, config_file, config_load, sessions, _storage_error, profile) =
             match crate::startup_perf::measure_once("profile_path_resolution", resolve_paths) {
                 Ok(paths) => {
                     let profile_dir = Some(paths.profile_dir.clone());
                     let config_file = Some(paths.config_file.clone());
                     match crate::startup_perf::measure_once("storage_initialization", || {
-                        Storage::open_shared(paths)
+                        crate::profiles::host(paths)
+                            .and_then(|profiles| profiles.services(ProfileId::DEFAULT))
                     }) {
-                        Ok(storage) => {
+                        Ok(services) => {
+                            let storage = Arc::clone(services.storage());
                             let sessions = if restore {
                                 storage.take_sessions().unwrap_or_default()
                             } else {
@@ -74,28 +76,30 @@ impl AppState {
                                 config_load,
                                 sessions,
                                 None,
+                                Some(services),
                             )
                         }
                         Err(error) => {
                             let message = format!("Cannot open browser storage: {error}");
                             elaris_core::log::error!("storage", "{message}");
-                            (None, None, None, None, Vec::new(), Some(message))
+                            (None, None, None, None, Vec::new(), Some(message), None)
                         }
                     }
                 }
                 Err(error) => {
                     let message = format!("Cannot locate browser storage: {error}");
                     elaris_core::log::error!("storage", "{message}");
-                    (None, None, None, None, Vec::new(), Some(message))
+                    (None, None, None, None, Vec::new(), Some(message), None)
                 }
             };
         let permission_store = config_load
             .as_ref()
             .and_then(|load| load.as_ref().ok())
             .map_or_else(PermissionStore::default, |load| load.permissions.clone());
-        #[cfg(not(test))]
-        let (permission_store, shared_permissions_revision) =
-            shared_permission_store(permission_store);
+        let shared = profile
+            .as_ref()
+            .map_or_else(Arc::default, |profile| Arc::clone(profile.shared()));
+        let (permission_store, shared_permissions_revision) = shared.permissions(permission_store);
         let (settings, mut configuration_issue) = match config_load.as_ref() {
             Some(Ok(load)) => (
                 load.settings.clone(),
@@ -104,8 +108,7 @@ impl AppState {
             Some(Err(error)) => (Settings::default(), Some(error.clone())),
             None => (Settings::default(), None),
         };
-        #[cfg(not(test))]
-        let (settings, shared_settings_revision) = shared_settings(settings);
+        let (settings, shared_settings_revision) = shared.settings(settings);
         let sidebar = SidebarState::remembered(&settings);
         let keybinding_issues = crate::shortcuts::apply_keybindings(&settings.keybindings);
         if !keybinding_issues.is_empty() {
@@ -163,9 +166,9 @@ impl AppState {
             omnibox_tab: None,
             find_selection_request: 0,
             settings,
-            #[cfg(not(test))]
+            shared,
+            _profile: profile,
             shared_settings_revision,
-            #[cfg(not(test))]
             shared_permissions_revision,
             browsing_data_size_bytes: None,
             browsing_data_refresh_at: 0.0,
@@ -288,7 +291,7 @@ impl AppState {
             .browser
             .set_zoom_preferences(state.settings.page_zoom, &state.settings.site_zoom);
         #[cfg(not(test))]
-        state.browser.share_downloads(shared_downloads());
+        state.browser.share_downloads(state.shared.downloads());
         #[cfg(not(test))]
         {
             state.bookmarks = super::bookmarks::BookmarksState::with_list(

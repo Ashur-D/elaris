@@ -1,0 +1,155 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! Settings, permissions and downloads that every window of one profile reads and writes.
+//! Each profile owns its own instance, so a window reaches only its profile's state.
+
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, OnceLock, RwLock};
+
+use crate::storage::Storage;
+use elaris_core::permissions::PermissionStore;
+use elaris_core::settings::Settings;
+
+#[derive(Default)]
+pub(crate) struct ProfileShared {
+    settings: OnceLock<RwLock<Settings>>,
+    permissions: OnceLock<RwLock<PermissionStore>>,
+    settings_revision: AtomicU64,
+    permissions_revision: AtomicU64,
+    saved_download_history: Mutex<Option<String>>,
+    download_history_write_pending: AtomicBool,
+    downloads: Arc<Mutex<elaris_core::downloads::DownloadList>>,
+}
+
+impl ProfileShared {
+    /// This profile's settings as the first window sees them, with their revision.
+    pub(crate) fn settings(&self, initial: Settings) -> (Settings, u64) {
+        let shared = self.settings.get_or_init(|| RwLock::new(initial));
+        let settings = shared.read().expect("shared settings poisoned");
+        (
+            settings.clone(),
+            self.settings_revision.load(Ordering::Relaxed),
+        )
+    }
+
+    pub(crate) fn settings_since(&self, revision: u64) -> Option<(Settings, u64)> {
+        if self.settings_revision.load(Ordering::Acquire) == revision {
+            return None;
+        }
+        self.settings
+            .get()
+            .expect("shared settings initialized before windows")
+            .read()
+            .map(|settings| {
+                let current = self.settings_revision.load(Ordering::Relaxed);
+                (current != revision).then(|| (settings.clone(), current))
+            })
+            .expect("shared settings poisoned")
+    }
+
+    pub(crate) fn confirm_quit(&self) -> bool {
+        self.settings
+            .get()
+            .and_then(|settings| settings.read().ok())
+            .is_none_or(|settings| settings.confirm_quit)
+    }
+
+    pub(crate) fn publish_settings(&self, settings: &Settings) {
+        let mut shared = self
+            .settings
+            .get_or_init(|| RwLock::new(settings.clone()))
+            .write()
+            .expect("shared settings poisoned");
+        if *shared != *settings {
+            *shared = settings.clone();
+            self.settings_revision.fetch_add(1, Ordering::Release);
+            drop(shared);
+            crate::engine::wake_all_windows();
+        }
+    }
+
+    /// The profile's download list, seeded once with the history kept from earlier runs.
+    pub(crate) fn downloads(&self) -> Arc<Mutex<elaris_core::downloads::DownloadList>> {
+        Arc::clone(&self.downloads)
+    }
+
+    /// Adds persisted entries without replacing downloads started while the storage worker was
+    /// loading the history. Returns whether a pre-load change needs to be persisted now.
+    #[cfg_attr(test, allow(dead_code))]
+    pub(crate) fn apply_startup_download_history(
+        &self,
+        history: Vec<elaris_core::downloads::Download>,
+    ) -> bool {
+        let mut downloads = self
+            .downloads
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        downloads.prepend_history(history);
+        self.download_history_write_pending
+            .swap(false, Ordering::AcqRel)
+    }
+
+    /// Saves the download history when the finished, non-private downloads changed.
+    pub(crate) fn persist_download_history(
+        &self,
+        storage: &Storage,
+        browser: &crate::browser::Browser,
+    ) {
+        if !storage.startup_data_applied() {
+            self.download_history_write_pending
+                .store(true, Ordering::Release);
+            return;
+        }
+        let encoded = browser.encoded_download_history();
+        let mut saved = self
+            .saved_download_history
+            .lock()
+            .expect("download history guard poisoned");
+        if saved.as_deref() == Some(encoded.as_str()) {
+            return;
+        }
+        if let Err(error) = storage.save_download_history(encoded.clone()) {
+            elaris_core::log::error!("storage", "cannot save download history: {error}");
+            return;
+        }
+        *saved = Some(encoded);
+    }
+
+    pub(crate) fn permissions(&self, initial: PermissionStore) -> (PermissionStore, u64) {
+        let shared = self.permissions.get_or_init(|| RwLock::new(initial));
+        let permissions = shared.read().expect("shared permissions poisoned");
+        (
+            permissions.clone(),
+            self.permissions_revision.load(Ordering::Relaxed),
+        )
+    }
+
+    pub(crate) fn permissions_since(&self, revision: u64) -> Option<(PermissionStore, u64)> {
+        if self.permissions_revision.load(Ordering::Acquire) == revision {
+            return None;
+        }
+        self.permissions
+            .get()
+            .expect("shared permissions initialized before windows")
+            .read()
+            .map(|permissions| {
+                let current = self.permissions_revision.load(Ordering::Relaxed);
+                (current != revision).then(|| (permissions.clone(), current))
+            })
+            .expect("shared permissions poisoned")
+    }
+
+    pub(crate) fn publish_permissions(&self, permissions: &PermissionStore) {
+        let mut shared = self
+            .permissions
+            .get_or_init(|| RwLock::new(permissions.clone()))
+            .write()
+            .expect("shared permissions poisoned");
+        if *shared != *permissions {
+            *shared = permissions.clone();
+            self.permissions_revision.fetch_add(1, Ordering::Release);
+            drop(shared);
+            crate::engine::wake_all_windows();
+        }
+    }
+}

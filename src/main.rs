@@ -8,6 +8,7 @@ mod omnibox;
 use elaris::page_accessibility;
 mod passkey;
 mod platform;
+mod profiles;
 mod shortcuts;
 mod site_controls;
 mod startup_perf;

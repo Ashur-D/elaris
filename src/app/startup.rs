@@ -15,13 +15,15 @@ impl AppState {
                 return false;
             };
 
-            let persist_downloads =
-                super::shared::apply_startup_download_history(data.download_history);
+            let persist_downloads = self
+                .shared
+                .apply_startup_download_history(data.download_history);
             super::bookmarks::apply_startup(data.bookmarks);
             super::passport::apply_startup(data.passport);
             storage.mark_startup_data_applied();
             if persist_downloads {
-                super::shared::persist_download_history(&storage, &self.browser);
+                self.shared
+                    .persist_download_history(&storage, &self.browser);
             }
             true
         }
