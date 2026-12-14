@@ -174,6 +174,30 @@ Results describe local Apple Silicon runs. Linux results require the correspondi
 | Local administrator, arbitrary same-user modification, OS trust and resolver caches, anonymity and fingerprinting | Threat model above | Out of scope | Out of scope | Explicitly outside the supported threat model |
 | Cross-platform checks, review, reproducible desktop performance | CI and session-desktop.py | Local evidence below | Pending | Unresolved release blocker |
 
+### Stage 4 host ownership
+
+Production admission stays closed: only the default profile opens, and no entry point creates another. The rows below are host-side evidence from Rust tests on macOS. Linux runs only in CI. None of them exercise a second native Ladybird session.
+
+| Requirement | Test | Status and limits |
+| --- | --- | --- |
+| Registry: stable identities, transactional creation, interrupted creation and deletion, fenced deletion, damaged metadata, concurrent registries | `elaris_core::profiles::tests` (12) | Verified. Numbers are never reused. A lease is a shared lock, so deletion waits for every holder, in any process. Deletion never follows a symlink and never touches the legacy root. A damaged registry is an error and is left untouched. |
+| Default profile keeps the legacy layout | `a_new_registry_holds_only_the_default_profile_at_its_legacy_paths`, `the_default_profile_and_its_legacy_files_are_never_deleted` | Verified. Other profiles own `profiles/<id>`. |
+| No process-global profile storage, settings, permissions, downloads, bookmarks, Passport or window-session map | `profiles::tests`, `app::tests::profiles` | Verified for those services. They live in the profile's `ProfileShared`, held by each window through its `ProfileServices`. `PROCESS_STORAGE` is removed. |
+| Same-profile windows follow shared settings and permissions; other profiles do not | `windows_of_one_profile_follow_its_settings`, `windows_of_another_profile_do_not_follow_them`, `permission_decisions_stay_inside_their_profile` | Verified. Synchronisation now runs in unit tests. |
+| A profile's session file lists only its own windows | `a_profile_saves_only_its_own_windows` | Verified. The map was process-wide before, so a second profile's file would have listed the first's windows. |
+| Tabs never move to a window of another profile | `tabs_never_move_to_a_window_of_another_profile` | Verified, with a negative control: the test fails without the check. The handoff is abandoned before any tab leaves the source. |
+| Configuration reloads belong to one profile and survive another closing | `a_configuration_reload_belongs_to_one_profile_and_survives_another_closing` | Verified. There is no file watcher. Each profile's storage worker reloads its own file on request. |
+| Engine commands are checked against the sending window's profile and mode before they are queued | `engine::ownership_tests` (3) | Verified for tab-keyed commands, including interleaved sends from two profiles, mode mismatch and reset. A view cannot open in a mode its window does not have. Global engine commands are unchecked. |
+
+Still open and still blocking admission:
+
+* **One engine, one profile directory.** `PROCESS_ENGINE` binds the process to a single profile directory and opens every ordinary view in the default native session. The checks above stop commands crossing profiles, but nothing yet opens a second profile's views in a second native session.
+* **Bridge-wide commands.** Autoplay, force-dark, content blocking, download directory, permissions and `blocked_by_default` are engine-wide. They need an owner and a native session before two profiles can differ.
+* **Host downloads** still target the default session.
+* **Session restoration** does not yet record profile, Space or container identity.
+* **Credentials.** The passport file is per profile. Passkeys, passwords and the system keychain are not audited for the originating profile and must not be called isolated.
+* The drift workflow against upstream master reports three Ladybird patches that no longer apply there. That does not affect the pinned revision.
+
 ### Ownership audit
 
 * **Open, navigate and restore.** Runtime::apply_tab_command dispatches by host TabId. The WebView retains its immutable lease. Adoption additionally requires the original request, live opener, identical native session and no pending clear. Discarded snapshots carry the native session. Renderer recovery keeps that view. Ordinary View, Close, ForgetSleep and delayed navigation commands have no independent context generation. Host reuse of a TabId with pending commands must be fenced before multi-profile dispatch.

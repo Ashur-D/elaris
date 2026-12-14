@@ -29,6 +29,11 @@ pub(crate) struct ProfileServices {
 }
 
 impl ProfileServices {
+    #[cfg_attr(not(feature = "ladybird-bridge"), allow(dead_code))]
+    pub(crate) fn id(&self) -> ProfileId {
+        self._lease.id()
+    }
+
     #[cfg_attr(test, allow(dead_code))]
     pub(crate) fn storage(&self) -> &Arc<Storage> {
         &self.storage

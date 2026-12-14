@@ -46,3 +46,20 @@ impl AppState {
         }
     }
 }
+
+impl AppState {
+    /// Who this window's engine views belong to. A window without profile services is the default
+    /// profile's, which is the only one that exists until profiles can be opened.
+    #[cfg_attr(not(feature = "ladybird-bridge"), allow(dead_code))]
+    pub(crate) fn engine_owner(&self) -> crate::engine::Owner {
+        crate::engine::Owner {
+            profile: self
+                ._profile
+                .as_ref()
+                .map_or(elaris_core::context::ProfileId::DEFAULT, |profile| {
+                    profile.id()
+                }),
+            private: self.browser.private,
+        }
+    }
+}

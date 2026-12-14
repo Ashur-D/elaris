@@ -164,6 +164,10 @@ impl Browser {
 
     pub(crate) fn enter_private_mode(&mut self) {
         self.private = true;
+        // A handle already connected keeps its views in the mode the browser now has.
+        if let Some(engine) = &mut self.engine {
+            *engine = engine.in_mode(true);
+        }
         self.site_zoom.clear();
     }
 
