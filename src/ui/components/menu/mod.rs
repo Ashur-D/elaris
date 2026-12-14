@@ -353,7 +353,7 @@ impl Menu {
             key: self.key.clone(),
             trigger: self.trigger.take(),
             open: self.open,
-            at: self.at,
+            at: self.at.map(|(x, y)| ([x, y, 0.0, 0.0], 0.0)),
             side: self.side,
             align: self.align,
             dismiss: self.dismiss.take(),

@@ -13,7 +13,7 @@ use crate::ui::theme::{self, Theme};
 pub(crate) struct Popover {
     key: String,
     trigger: Option<El>,
-    at: Option<(f32, f32)>,
+    at: Option<([f32; 4], f32)>,
     return_to: Option<String>,
     title: Option<String>,
     label: Option<String>,
@@ -48,8 +48,14 @@ impl Popover {
 
     /// Opens at a window point, such as where a context menu was, rather than beside a trigger,
     /// and hands focus to the control keyed `return_to` when it closes.
-    pub(crate) fn at(mut self, x: f32, y: f32, return_to: impl Into<String>) -> Self {
-        self.at = Some((x, y));
+    pub(crate) fn at(self, x: f32, y: f32, return_to: impl Into<String>) -> Self {
+        self.beside([x, y, 0.0, 0.0], 0.0, return_to)
+    }
+
+    /// Opens beside a window rect `[x, y, w, h]`, `gap` away on the [`Popover::placement`]
+    /// side, and hands focus to the control keyed `return_to` when it closes.
+    pub(crate) fn beside(mut self, rect: [f32; 4], gap: f32, return_to: impl Into<String>) -> Self {
+        self.at = Some((rect, gap));
         self.return_to = Some(return_to.into());
         self
     }

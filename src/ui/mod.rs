@@ -271,7 +271,7 @@ pub(crate) fn view(state: &AppState, cx: &mut Cx<AppState>) -> El {
     ));
     form_picker::view(state, &theme, &mut overlays, reduced_motion, window_size[1]);
     page_dialog::view(state, &theme, &mut overlays);
-    folder_style::view(state, &theme, &mut overlays);
+    folder_style::view(state, cx, &theme, &mut overlays);
     folder_close::view(state, &theme, &mut overlays);
     quit_dialog::view(state, &theme, &mut overlays);
     let (hover_enter, hover_exit) = if reduced_motion {

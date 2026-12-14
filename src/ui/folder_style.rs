@@ -6,7 +6,9 @@
 
 use elaris_session::folder_style::{FolderColor, FolderIcon};
 use elaris_ui::tok::{space, type_};
-use elaris_ui::{Color, Cursor, El, Icon, Tx, canvas, col, el, icon, row, text};
+use elaris_ui::{
+    Align, Color, Cursor, Cx, El, Icon, Shape, Side, Tx, canvas, col, el, icon, row, text,
+};
 
 use crate::app::AppState;
 use crate::tab::FolderId;
@@ -17,6 +19,9 @@ use crate::ui::theme::{self, Theme};
 const COLUMNS: usize = 6;
 const CELL: f32 = 32.0;
 const SWATCH: f32 = 20.0;
+/// How far the arrow reaches out of the panel toward the header; also the panel's gap to the sidebar.
+const ARROW: f32 = 6.0;
+const MENU: &str = "folder-style-menu";
 
 /// Opens the picker on `folder` with keyboard focus on the folder's current icon.
 pub(in crate::ui) fn open(state: &mut AppState, folder: FolderId, tx: &mut Tx) {
@@ -29,7 +34,7 @@ fn icon_key(label: &str) -> String {
     format!("folder-style-icon-{}", label.to_lowercase())
 }
 
-pub(super) fn view(state: &AppState, theme: &Theme, overlays: &mut Vec<El>) {
+pub(super) fn view(state: &AppState, cx: &mut Cx<AppState>, theme: &Theme, overlays: &mut Vec<El>) {
     let Some((folder, point)) = state.folder_style_picker() else {
         return;
     };
@@ -100,17 +105,72 @@ pub(super) fn view(state: &AppState, theme: &Theme, overlays: &mut Vec<El>) {
         )
         .child(separator(theme))
         .child(reset);
-    Popover::new("folder-style")
-        .at(
-            point.x,
-            point.y,
-            crate::ui::sidebar::tabs::folder_key(folder),
-        )
+    let return_to = crate::ui::sidebar::tabs::folder_key(folder);
+    let header = cx.window_layout(&return_to);
+    let sidebar = cx.window_layout("sidebar");
+    let on_right = state.sidebar_on_right();
+    let popover = Popover::new("folder-style")
         .label(format!("Customize \u{201c}{}\u{201d}", found.name))
         .open(true)
         .on_close_anywhere(AppState::close_folder_style_picker)
-        .child(body)
-        .build(state, theme, overlays);
+        .child(body);
+    // Beside the sidebar, level with the header, so the picker never covers the folder it
+    // restyles. A header that is not laid out falls back to where the menu was.
+    let popover = match header.zip(sidebar) {
+        Some((header, sidebar)) => {
+            let edge = if on_right {
+                sidebar[0]
+            } else {
+                sidebar[0] + sidebar[2]
+            };
+            let side = if on_right { Side::Left } else { Side::Right };
+            popover.placement(side, Align::Start).beside(
+                [edge, header[1], 0.0, header[3]],
+                ARROW,
+                return_to,
+            )
+        }
+        None => popover.at(point.x, point.y, return_to),
+    };
+    popover.build(state, theme, overlays);
+    if let Some((header, panel)) = header.zip(cx.window_layout(MENU)) {
+        overlays.extend(arrow(header, panel, theme));
+    }
+}
+
+/// The small arrow on the panel's edge that points at the header's middle. It follows the
+/// panel's laid-out rect, so it still points at the header when the panel shifts up near the
+/// bottom of the window or flips to the other side.
+fn arrow(header: [f32; 4], panel: [f32; 4], theme: &Theme) -> Option<El> {
+    let middle = header[1] + header[3] / 2.0;
+    // Kept off the rounded corners, where its base would leave a gap to the panel's edge.
+    let top = panel[1] + theme::MENU_RADIUS / 2.0;
+    let bottom = panel[1] + panel[3] - theme::MENU_RADIUS / 2.0;
+    if middle - ARROW < top || middle + ARROW > bottom {
+        return None;
+    }
+    // The panel is right of the header when its left edge is past the header's middle.
+    let pointing_left = panel[0] > header[0] + header[2] / 2.0;
+    let (x, tip, base) = if pointing_left {
+        (panel[0] - ARROW, 0.0, ARROW + 1.0)
+    } else {
+        (panel[0] + panel[2] - 1.0, ARROW + 1.0, 0.0)
+    };
+    let outline = vec![[base, 0.0], [tip, ARROW], [base, 2.0 * ARROW]];
+    let shape = Shape::new()
+        .fill(
+            vec![[base, 0.0], [tip, ARROW], [base, 2.0 * ARROW]],
+            theme.overlay_panel,
+        )
+        .stroke(outline, 1.0, theme.overlay_border)
+        .view_box(ARROW + 1.0, 2.0 * ARROW);
+    Some(
+        canvas(shape)
+            .key("folder-style-arrow")
+            .absolute(x, middle - ARROW)
+            .size(ARROW + 1.0, 2.0 * ARROW)
+            .a11y_hidden(),
+    )
 }
 
 fn icon_cell(
@@ -201,6 +261,8 @@ mod tests {
     use elaris_session::folder_style::{FolderColor, FolderIcon};
     use elaris_ui::{Env, Key, KeyEvent, Mods, Runtime};
 
+    use elaris_core::settings::SidebarSide;
+
     use crate::app::AppState;
     use crate::tab::{FolderId, TabSection};
     use crate::ui::sidebar::tabs::folder_key;
@@ -212,6 +274,10 @@ mod tests {
     }
 
     fn window() -> Window {
+        window_sized(800.0)
+    }
+
+    fn window_sized(height: f32) -> Window {
         let mut state = AppState::new(Some("https://one.example/"));
         let tab = state.browser.active_tab().unwrap().id();
         let outer = state.browser.create_folder(&[tab], "Work").unwrap();
@@ -222,7 +288,7 @@ mod tests {
         let mut runtime = Runtime::new(
             state,
             crate::ui::view,
-            (1280.0, 800.0),
+            (1280.0, height),
             Env::new(false, 1.0),
         );
         runtime.frame(0.0);
@@ -301,6 +367,56 @@ mod tests {
             .find(|element| element.key.as_ref() == Some(&key))
             .and_then(|element| element.test_id)
             .unwrap()
+    }
+
+    fn rect(runtime: &Runtime<AppState>, key: &str) -> [f32; 4] {
+        runtime
+            .presented(key)
+            .unwrap_or_else(|| panic!("{key} not presented"))
+            .0
+    }
+
+    /// The vertical middle of `rect`.
+    fn middle(rect: [f32; 4]) -> f32 {
+        rect[1] + rect[3] / 2.0
+    }
+
+    #[test]
+    fn the_picker_opens_beside_the_sidebar_level_with_the_header() {
+        for side in [SidebarSide::Left, SidebarSide::Right] {
+            let mut window = window();
+            let runtime = &mut window.runtime;
+            runtime.update(|state, _| state.set_sidebar_side(side));
+            settle(runtime);
+            customize(runtime, window.outer);
+            settle(runtime);
+            let header = rect(runtime, &folder_key(window.outer));
+            let sidebar = rect(runtime, "sidebar");
+            let panel = rect(runtime, "folder-style-menu");
+            let arrow = rect(runtime, "folder-style-arrow");
+            if side == SidebarSide::Left {
+                assert_eq!(panel[0], sidebar[0] + sidebar[2] + super::ARROW);
+                assert_eq!(arrow[0], panel[0] - super::ARROW, "{side:?}");
+            } else {
+                assert_eq!(panel[0] + panel[2], sidebar[0] - super::ARROW);
+                assert_eq!(arrow[0], panel[0] + panel[2] - 1.0, "{side:?}");
+            }
+            assert_eq!(panel[1], header[1], "{side:?}");
+            assert_eq!(middle(arrow), middle(header), "{side:?}");
+        }
+    }
+
+    #[test]
+    fn near_the_bottom_the_picker_shifts_up_and_its_arrow_still_points_at_the_header() {
+        let mut window = window_sized(360.0);
+        let runtime = &mut window.runtime;
+        customize(runtime, window.nested);
+        settle(runtime);
+        let header = rect(runtime, &folder_key(window.nested));
+        let panel = rect(runtime, "folder-style-menu");
+        assert!(panel[1] < header[1], "{panel:?} shifts above {header:?}");
+        assert!(panel[1] + panel[3] <= 360.0);
+        assert_eq!(middle(rect(runtime, "folder-style-arrow")), middle(header));
     }
 
     #[test]

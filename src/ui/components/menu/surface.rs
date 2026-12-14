@@ -16,7 +16,8 @@ pub(super) struct Anchored {
     pub(super) key: String,
     pub(super) trigger: Option<El>,
     pub(super) open: bool,
-    pub(super) at: Option<(f32, f32)>,
+    /// A window rect `[x, y, w, h]` to sit beside, and the gap to it, in place of the trigger.
+    pub(super) at: Option<([f32; 4], f32)>,
     pub(super) side: Side,
     pub(super) align: Align,
     pub(super) dismiss: Option<(El, Apply)>,
@@ -39,10 +40,10 @@ impl Anchored {
         }
 
         let (anchor_at, gap) = match self.at {
-            Some((x, y)) => {
+            Some(([x, y, w, h], gap)) => {
                 let point = format!("{}-point", self.key);
-                layer.push(el().key(point.clone()).absolute(x, y).size(0.0, 0.0));
-                (point, 0.0)
+                layer.push(el().key(point.clone()).absolute(x, y).size(w, h));
+                (point, gap)
             }
             None => (anchor_key.clone(), theme::MENU_GAP),
         };

@@ -327,8 +327,10 @@ recent-tab order filtered to the folder's tabs, and its poll, run beside the tab
 after the hover delay and closes it once the target is no longer valid (folder gone, opened or
 empty), a blocking surface appears, or the folder row's rect moves. Picking a tab goes through the
 usual activate path; showing the panel never touches the engine.
-Customize Folder in a folder's context menu opens a picker (`src/ui/folder_style.rs`) at the
-menu's spot: an icon grid and a colour row, two radio groups that apply at once, plus Use Default
+Customize Folder in a folder's context menu opens a picker (`src/ui/folder_style.rs`) beside
+the sidebar, level with the folder's header, with a small arrow at the header's middle. The arrow
+is placed from the picker's laid-out rect, so it follows the picker when it shifts up near the
+bottom of the window. The picker holds an icon grid and a colour row, two radio groups that apply at once, plus Use Default
 Folder to reset both. Icon and colour are independent. The colour tints only the folder's icon, so
 the default folder keeps its open and close motion and the hover wash stays the same. While the
 picker is open the folder search panel stays closed.

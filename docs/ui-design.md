@@ -65,8 +65,10 @@ per line or as a Markdown list named by tab titles, and shows a toast. Enter sav
 name, Escape cancels, and leaving the field saves.
 
 The Menu key or Shift+F10 on a focused folder row opens its menu with focus on the first item, so
-the keyboard reaches every action, Customize Folder included. Customize Folder opens a picker where
-the menu was. It has an icon grid of the default folder plus
+the keyboard reaches every action, Customize Folder included. Customize Folder opens a picker beside
+the sidebar, on the page side, level with the folder's header, so it never covers the folder it
+restyles. A small arrow on its edge points at the header, even when the picker shifts up near the
+bottom of the window. It has an icon grid of the default folder plus
 eleven icons, a row of a default and eight colours, and Use Default Folder, which resets both. A
 choice applies at once and the picker stays open. Icon and colour are set apart, and the colour
 tints only the icon, never the row, so the hover wash is unchanged and the default folder icon
