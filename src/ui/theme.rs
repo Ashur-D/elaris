@@ -14,8 +14,10 @@ use elaris_core::settings::Settings;
 
 /// The hue every neutral leans toward, a cool grey.
 const HUE: f32 = 265.0;
-/// The most a glass window's tint covers, at full blur: the glass stays visible through it.
+/// Maximum tint over macOS glass; the frost material supplies the rest.
 const GLASS_MAX_TINT: f32 = 0.55;
+/// Wayland blur is untinted. Leave some backdrop visible even at maximum tint.
+const WAYLAND_MAX_TINT: f32 = 0.85;
 /// Native internal pages sit just above the window tint while still letting glass show through.
 const INTERNAL_PAGE_OPACITY_BOOST: f32 = 0.08;
 /// The most opaque the selected tab and the address field get over glass, at full blur.
@@ -260,7 +262,13 @@ pub(crate) fn window_alpha(settings: &Settings) -> f32 {
         return 1.0;
     }
     let tint = f32::from(settings.tint_opacity.min(100)) / 100.0;
-    tint * GLASS_MAX_TINT
+    if cfg!(elaris_ui = "linux") {
+        // Reduce visual noise sooner on compositors with a light blur, without losing clear glass
+        // at zero. The protocol controls the region, not the blur radius.
+        WAYLAND_MAX_TINT * tint * (2.0 - tint)
+    } else {
+        tint * GLASS_MAX_TINT
+    }
 }
 
 /// Whether a frosted layer thickens Liquid Glass as the tint rises, so the glass blurs more the
@@ -1321,6 +1329,24 @@ mod tests {
         assert_ne!(normal.text_muted, normal.text);
         assert_eq!(increased.text_muted, increased.text);
         assert_ne!(normal.control_border, increased.control_border);
+    }
+
+    #[cfg(elaris_ui = "linux")]
+    #[test]
+    fn wayland_tint_softens_the_backdrop_without_an_opaque_maximum() {
+        let mut settings = Settings {
+            glass_enabled: true,
+            tint_opacity: 0,
+            ..Settings::default()
+        };
+        follow_compositor_blur(true);
+        assert_eq!(window_alpha(&settings), 0.0);
+        settings.tint_opacity = Settings::default().tint_opacity;
+        assert!(window_alpha(&settings) > 0.25);
+        settings.tint_opacity = 100;
+        assert!((window_alpha(&settings) - WAYLAND_MAX_TINT).abs() < f32::EPSILON);
+        follow_compositor_blur(false);
+        assert_eq!(window_alpha(&settings), 1.0);
     }
 
     #[test]

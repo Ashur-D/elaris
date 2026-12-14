@@ -68,7 +68,11 @@ const WINDOW_COLOUR: Entry = Entry::new(
 const GLASS: Entry = Entry::new(
     "glass",
     "Glass",
-    "What is behind the window shows through the tabs and the frame, blurred.",
+    if cfg!(elaris_ui = "linux") {
+        "Blur the desktop behind the window when supported by your compositor. The compositor controls blur strength."
+    } else {
+        "What is behind the window shows through the tabs and the frame, blurred."
+    },
 )
 .keywords(&["blur", "translucent", "transparent", "vibrancy"]);
 #[cfg(not(elaris_ui = "linux"))]
