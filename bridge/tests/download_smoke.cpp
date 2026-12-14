@@ -426,6 +426,14 @@ request.onsuccess = () => {
     const store = tx.objectStore("probe");
     const previous = store.get("owner");
     const value = location.pathname.split("/").pop();
+    if (value === "busy") {
+        const write = () => store.put("pending", "owner").onsuccess = () => {
+            document.title = "writing";
+            write();
+        };
+        write();
+        return;
+    }
     if (value !== "read") store.put(value, "owner");
     tx.onabort = () => document.title = "transaction aborted";
     tx.oncomplete = () => {
@@ -816,8 +824,8 @@ static bool click_link(ElarisLadybirdView* link_view) {
     return passed && check(elaris_ladybird_mouse_event(link_view, &click), "release link");
 }
 
-static bool persistent_probe(ElarisLadybird* bridge, Events& events, std::string const& origin,
-                             std::string_view phase) {
+static bool persistent_probe(ElarisLadybird* bridge, Events& events, std::string const& origin, std::string_view phase,
+                             std::filesystem::path const& profile) {
     uint64_t a{}, b{}, duplicate{};
     if (!check(elaris_ladybird_test_open_session(bridge, 1, &a), "open A") ||
         !check(elaris_ladybird_test_open_session(bridge, 2, &b), "open B") || a == b ||
@@ -839,13 +847,40 @@ static bool persistent_probe(ElarisLadybird* bridge, Events& events, std::string
                   << events.titles[tab] << '\n';
         return false;
     };
+    auto finish_clear = [&](ClearCategory category) {
+        bool site = category == ClearCategory::SiteData;
+        auto marker = profile / "data" / "Identity-1" / (site ? "ClearSiteData.pending" : "ClearHttpCache.pending");
+        auto blocker = marker / "commit-blocker";
+        int result{};
+        auto drain = [&] {
+            return pump_until(
+                bridge,
+                [&] {
+                    result = elaris_ladybird_test_clear_session(bridge, a, category);
+                    return result != 1;
+                },
+                5s);
+        };
+        auto reopen = [&] {
+            auto old = a;
+            return check(elaris_ladybird_test_open_session(bridge, 1, &a), "reopen A") && old != a;
+        };
+        ElarisLadybirdView* rejected{};
+        if (!std::filesystem::create_directory(blocker) || !drain() || result >= 0 ||
+            std::string_view(elaris_ladybird_last_error()) !=
+                (site ? "cannot commit site data clear" : "cannot commit HTTP cache clear") ||
+            !reopen() || elaris_ladybird_test_session_view(bridge, a, 307, &rejected) == 0 || rejected ||
+            !std::filesystem::remove(blocker))
+            return false;
+        return drain() && check(result, "retry clear") && !std::filesystem::exists(marker) && reopen();
+    };
     {
         auto two = open(b, 302);
         if (phase == "clear" || phase == "interrupt" || phase == "resume") {
             ElarisLadybirdView* rejected{};
             if (phase != "resume") {
                 auto active = open(a, 306);
-                if (!load(active, 306, "idb/read", "owner:alpha") ||
+                if (!load(active, 306, "idb/busy", "writing") ||
                     elaris_ladybird_test_clear_session(bridge, a, ClearCategory::SiteData) != 1)
                     return false;
             }
@@ -854,17 +889,7 @@ static bool persistent_probe(ElarisLadybird* bridge, Events& events, std::string
                 return false;
             if (phase == "interrupt")
                 return true;
-            int result{};
-            auto old = a;
-            if (!pump_until(
-                    bridge,
-                    [&] {
-                        result = elaris_ladybird_test_clear_session(bridge, old, ClearCategory::SiteData);
-                        return result != 1;
-                    },
-                    5s) ||
-                !check(result, "clear site data") ||
-                !check(elaris_ladybird_test_open_session(bridge, 1, &a), "reopen A") || old == a)
+            if (!finish_clear(ClearCategory::SiteData))
                 return false;
         }
         auto one = open(a, 301);
@@ -1048,23 +1073,17 @@ static bool persistent_probe(ElarisLadybird* bridge, Events& events, std::string
                           << transfer_b.url << " " << transfer_b.status << '\n';
                 return false;
             }
-            if (elaris_ladybird_test_clear_session(bridge, a, ClearCategory::HttpCache) != 1 ||
-                elaris_ladybird_test_clear_session(bridge, a, ClearCategory::SiteData) >= 0)
+            events.popups.erase(301);
+            if (!load(one, 301, "popup", "Open popup") || !click_link(one.get()) ||
+                !pump_until(
+                    bridge, [&] { return events.popups[301] != 0; }, 5s) ||
+                elaris_ladybird_test_clear_session(bridge, a, ClearCategory::HttpCache) != 1 ||
+                elaris_ladybird_test_clear_session(bridge, a, ClearCategory::SiteData) >= 0 ||
+                !check(elaris_ladybird_adopt_popup(bridge, 301, events.popups[301], 311, &raw), "expired popup") || raw)
                 return false;
             one.reset();
             peer.reset();
-            int result{};
-            auto old = a;
-            if (!load(two, 302, "cache", "cache:2") ||
-                !pump_until(
-                    bridge,
-                    [&] {
-                        result = elaris_ladybird_test_clear_session(bridge, old, ClearCategory::HttpCache);
-                        return result != 1;
-                    },
-                    5s) ||
-                !check(result, "clear HTTP cache") ||
-                !check(elaris_ladybird_test_open_session(bridge, 1, &a), "open after cache clear"))
+            if (!load(two, 302, "cache", "cache:2") || !finish_clear(ClearCategory::HttpCache))
                 return false;
             auto expired = open(a, 310);
             if (!expired || elaris_ladybird_restore_discarded(expired.get()) != 0)
@@ -1245,7 +1264,7 @@ int main(int argc, char** argv) {
             return 1;
         uint64_t alias{};
         bool ok = (std::string_view(argv[4]) == "seed" || elaris_ladybird_test_open_session(bridge, 3, &alias) != 0) &&
-                  persistent_probe(bridge, events, argv[3], argv[4]);
+                  persistent_probe(bridge, events, argv[3], argv[4], argv[2]);
         elaris_ladybird_destroy(bridge);
         return ok && !std::filesystem::is_empty(downloads) ? 0 : 1;
     }

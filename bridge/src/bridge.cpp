@@ -591,6 +591,7 @@ struct ElarisLadybird {
     };
     std::map<uint64_t, std::unique_ptr<Elaris::SessionRoots>> roots{};
     std::map<uint64_t, PendingClear> clearing{};
+    std::map<uint64_t, std::set<uint64_t>> closing_children{};
     std::map<uint64_t, NonnullRefPtr<WebView::BrowsingSession>> sessions{};
     std::map<uint64_t, std::unique_ptr<ElarisDownloadObserver>> session_downloads{};
 #endif
@@ -2550,7 +2551,12 @@ extern "C" int32_t elaris_ladybird_adopt_popup(ElarisLadybird* bridge, uint64_t 
     if (entry == bridge->views.end())
         return succeed();
     auto* popup = *entry;
-    if (popup->popup_closed) {
+    auto& session = popup->view->session();
+    bool expired = session.retired() || &session != &popup->popup_source->view->session();
+#ifdef ELARIS_BUILD_SMOKE_TESTS
+    expired = expired || bridge->clearing.contains(session.id());
+#endif
+    if (expired || popup->popup_closed) {
         elaris_ladybird_destroy_view(popup);
         return succeed();
     }
@@ -3184,13 +3190,18 @@ extern "C" int32_t elaris_ladybird_test_close_session(ElarisLadybird* bridge, ui
     if (session.file_downloader().has_active_downloads() || !session.pending_download_fetches.is_empty())
         return fail("session still owns downloads");
     if (!session.retired()) {
+        bridge->closing_children.emplace(id, network_children(session));
         WebView::Application::request_server_manager().retire_session(session);
         forget_retired_tabs();
     }
     // CookieJar and HSTSStore commit pending writes in their destructors.
     // Let the event loop drain content and worker clients before acknowledging close.
-    if (session.ref_count() != 1)
+    auto children = bridge->closing_children.find(id);
+    if (children == bridge->closing_children.end())
+        return fail("missing session retirement state");
+    if (session.ref_count() != 1 || children_running(children->second))
         return 1;
+    bridge->closing_children.erase(children);
     bridge->session_downloads.erase(id);
     bridge->sessions.erase(id);
     bridge->roots.erase(id);
