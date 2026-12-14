@@ -35,13 +35,14 @@ the next launch open the sidebar that way; windows already open keep their own.
 
 ## Tab folders
 
-A folder row in the pinned or regular tabs shows the folder icon, the name and a trailing chevron,
-with no tab count. An empty folder, with no tab or subfolder, shows no chevron and clicking it does
-nothing; its menu and dropping onto it still work. Each level indents its rows by `FOLDER_INDENT` (24 pt), narrowed so the deepest
-visible level takes at most `FOLDER_INDENT_SHARE` (30%) of the sidebar's width. Clicking the row
-only opens or closes it. A closed folder, or one inside a closed folder, still shows the active
-tab, or its whole split, with the folder rows above it, until another tab is selected. Keyboard tab
-switching still reaches every tab.
+A folder row in the pinned or regular tabs shows its icon and name, with no chevron and no tab
+count. The default folder icon opens and closes with the folder. Each level indents its rows by
+`FOLDER_INDENT` (24 pt), narrowed so the deepest visible level takes at most `FOLDER_INDENT_SHARE`
+(30%) of the sidebar's width. Clicking the row, or Enter on it, only opens or closes it, empty or
+not. Closing a folder hides everything inside it, the active tab included. A tab selected while
+its folder is closed, such as by keyboard tab switching, shows alone, or with its whole split,
+under the folder rows above it, until another tab is selected or the folder opens or closes.
+Keyboard tab switching still reaches every tab.
 
 The tab menu offers New Folder with Tab, which opens an inline name field, Move to Folder, listing
 every folder of the section by its path, and Remove from Folder, which moves up one level. The
@@ -60,14 +61,17 @@ links puts every address in the folder and its subfolders on the clipboard in si
 per line or as a Markdown list named by tab titles, and shows a toast. Enter saves a
 name, Escape cancels, and leaving the field saves.
 
-Customize Folder opens a picker where the menu was. It has an icon grid of the default folder plus
+The Menu key or Shift+F10 on a focused folder row opens its menu with focus on the first item, so
+the keyboard reaches every action, Customize Folder included. Customize Folder opens a picker where
+the menu was. It has an icon grid of the default folder plus
 eleven icons, a row of a default and eight colours, and Use Default Folder, which resets both. A
 choice applies at once and the picker stays open. Icon and colour are set apart, and the colour
 tints only the icon, never the row, so the hover wash is unchanged and the default folder icon
 still animates when it opens and closes. Each colour has a light and a dark value that keeps 3:1
 contrast on the sidebar, its hover wash and the picker. The picker opens with focus on the current
 icon. Arrows move between choices and pick as they go, Tab moves to the colours and the reset, and
-Escape or a press outside closes it. It closes if the folder goes away.
+Escape or a press outside closes it and returns focus to the folder row. It closes if the folder
+goes away. While it is open, a floating sidebar stays out.
 
 Resting the pointer on a closed folder with tabs, for the tab preview's hover delay, opens a
 floating panel beside it without taking focus. It holds a "Search <folder>" field and every tab in
