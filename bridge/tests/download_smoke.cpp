@@ -727,7 +727,7 @@ static bool persistent_probe(ElarisLadybird* bridge, Events& events, std::string
 
 // The parent keeps the same origin alive while each child starts a fresh engine.
 static bool restart_probe(char** argv, std::string origin) {
-    std::string profile = (std::filesystem::path(argv[2]) / "sessions").string();
+    std::string profile = (std::filesystem::canonical(argv[2]) / "sessions").string();
     std::filesystem::create_directories(profile);
     for (std::string phase : {"seed", "read", "clear", "verify"}) {
         char* args[]{argv[0], argv[1], profile.data(), origin.data(), phase.data(), nullptr};
@@ -737,6 +737,17 @@ static bool restart_probe(char** argv, std::string origin) {
             !WIFEXITED(status) || WEXITSTATUS(status) != 0) {
             std::cerr << "Persistent session probe failed during " << phase << " status " << status << '\n';
             return false;
+        }
+        if (phase == "seed") {
+            auto data = std::filesystem::path(profile) / "data";
+            for (auto file : {"Ladybird.db", "FileSystem/Index.db"}) {
+                auto first = data / "Identity-1" / file;
+                auto second = data / "Identity-2" / file;
+                if (!std::filesystem::is_regular_file(first) || !std::filesystem::is_regular_file(second) ||
+                    std::filesystem::equivalent(first, second))
+                    return false;
+            }
+            std::filesystem::create_directory_symlink(data / "Identity-1", data / "Identity-3");
         }
     }
     return true;
@@ -749,7 +760,9 @@ int main(int argc, char** argv) {
         ElarisLadybird* bridge{};
         if (!check(elaris_ladybird_create(argv[1], argv[2], on_event, &events, &bridge), "session engine"))
             return 1;
-        bool ok = persistent_probe(bridge, events, argv[3], argv[4]);
+        uint64_t alias{};
+        bool ok = (std::string_view(argv[4]) == "seed" || elaris_ladybird_test_open_session(bridge, 3, &alias) != 0) &&
+                  persistent_probe(bridge, events, argv[3], argv[4]);
         elaris_ladybird_destroy(bridge);
         return ok ? 0 : 1;
     }
