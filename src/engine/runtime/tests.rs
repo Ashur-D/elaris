@@ -337,6 +337,7 @@ mod two_profiles {
             &registry,
         );
         session_lifecycle(&mut runtime, &engine, &fake, &registry);
+        session_downloads(&mut runtime, &engine, &fake, &registry, &base);
         runtime.close();
     }
 
@@ -464,6 +465,183 @@ mod two_profiles {
                 .keys()
                 .any(|key| [a, b].contains(&key.profile()))
         );
+    }
+
+    /// Two profiles download a file of the same name at the same time, each in its own session and
+    /// directory. Neither can act on the other's transfer, and a session lives exactly as long as
+    /// its transfer.
+    fn session_downloads(
+        runtime: &mut Runtime,
+        engine: &Engine,
+        fake: &crate::engine::FakeEngine,
+        registry: &ProfileRegistry,
+        base: &std::path::Path,
+    ) {
+        use crate::engine::{SessionDownload, Update};
+        use elaris_core::downloads::{DownloadId, Request, Status};
+        use std::io::{ErrorKind, Read, Write};
+
+        let profiles = ["Download X", "Download Y"].map(|name| registry.create(name).unwrap());
+        let handles = profiles.map(|profile| {
+            let lease = Arc::new(registry.acquire(profile).unwrap());
+            engine
+                .owned_by(Owner {
+                    profile,
+                    container: ContainerId::DEFAULT,
+                    private: false,
+                })
+                .leased_by(Some(lease))
+        });
+        let keys = profiles.map(|profile| ContextKey::Persistent(profile, ContainerId::DEFAULT));
+        let directories = ["x", "y"].map(|name| base.join(format!("downloads-{name}")));
+        for (handle, directory) in handles.iter().zip(&directories) {
+            let scope = handle.session_scope().unwrap();
+            handle.send(Command::InSession(
+                scope,
+                SessionDownload::Directory(Some(directory.clone())),
+            ));
+        }
+        assert!(deliver(runtime, fake).is_empty());
+        // A directory is only a setting: it opens no session.
+        assert!(keys.iter().all(|key| !is_open(runtime, *key)));
+
+        // Each profile's own server, so a transfer that crossed sessions would be seen.
+        let bodies = [b"xxxxxxxxxx", b"yyyyyyyyyy"];
+        let servers = [0, 1].map(|_| {
+            let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+            listener.set_nonblocking(true).unwrap();
+            listener
+        });
+        let ids = [0, 1].map(|_| DownloadId::next().unwrap());
+        for index in 0..2 {
+            let url = format!("http://{}/same", servers[index].local_addr().unwrap());
+            handles[index].send(Command::InSession(
+                handles[index].session_scope().unwrap(),
+                SessionDownload::Start(
+                    ids[index],
+                    Request::new(url).suggested_filename("same.bin"),
+                ),
+            ));
+        }
+        // The first use of each profile's session is its download.
+        assert!(deliver(runtime, fake).is_empty());
+        assert!(keys.iter().all(|key| is_open(runtime, *key)));
+
+        let deadline = std::time::Instant::now() + Duration::from_secs(20);
+        let mut updates: Vec<Update> = Vec::new();
+        let pump = |runtime: &mut Runtime, updates: &mut Vec<Update>| {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "timed out waiting for a download"
+            );
+            runtime
+                .ladybird
+                .wait(Some(Duration::from_millis(4)))
+                .unwrap();
+            updates.extend(runtime.handle_events());
+        };
+        let mut streams = Vec::new();
+        for (index, server) in servers.iter().enumerate() {
+            let mut stream = loop {
+                match server.accept() {
+                    Ok((stream, _)) => break stream,
+                    Err(error) if error.kind() == ErrorKind::WouldBlock => {
+                        pump(runtime, &mut updates)
+                    }
+                    Err(error) => panic!("{error}"),
+                }
+            };
+            stream.set_nonblocking(true).unwrap();
+            let mut request = Vec::new();
+            while !request.ends_with(b"\r\n\r\n") {
+                let mut bytes = [0; 2048];
+                match stream.read(&mut bytes) {
+                    Ok(0) => panic!("unexpected EOF"),
+                    Ok(n) => request.extend_from_slice(&bytes[..n]),
+                    Err(error) if error.kind() == ErrorKind::WouldBlock => {
+                        pump(runtime, &mut updates)
+                    }
+                    Err(error) => panic!("{error}"),
+                }
+            }
+            stream.set_nonblocking(false).unwrap();
+            stream
+                .write_all(
+                    b"HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: 10\r\nConnection: close\r\n\r\n",
+                )
+                .unwrap();
+            stream.write_all(&bodies[index][..5]).unwrap();
+            streams.push(stream);
+        }
+        let running = |updates: &[Update], id| {
+            updates.iter().any(|update| {
+                matches!(update, Update::Download(got, download)
+                    if *got == id && download.status == Status::Downloading)
+            })
+        };
+        while !(running(&updates, ids[0]) && running(&updates, ids[1])) {
+            pump(runtime, &mut updates);
+        }
+
+        // Transfers in flight keep their sessions open, and each keeps its own profile's lease.
+        runtime.handle_events();
+        assert!(keys.iter().all(|key| is_open(runtime, *key)));
+        for profile in profiles {
+            assert_eq!(
+                registry.delete(profile).unwrap_err().kind(),
+                std::io::ErrorKind::WouldBlock
+            );
+        }
+
+        // Y cannot pause X's transfer, and cancelling it by X's identifier does nothing.
+        updates.clear();
+        handles[1].send(Command::InSession(
+            handles[1].session_scope().unwrap(),
+            SessionDownload::Action(ids[0], crate::engine::DownloadAction::Pause),
+        ));
+        handles[1].send(Command::InSession(
+            handles[1].session_scope().unwrap(),
+            SessionDownload::Action(ids[0], crate::engine::DownloadAction::Cancel),
+        ));
+        updates.extend(deliver(runtime, fake));
+        assert!(matches!(
+            updates.as_slice(),
+            [Update::DownloadActionFailed(id, _)] if *id == ids[0]
+        ));
+        // And a profile cannot send another's session scope at all.
+        handles[1].send(Command::InSession(
+            handles[0].session_scope().unwrap(),
+            SessionDownload::Action(ids[0], crate::engine::DownloadAction::Cancel),
+        ));
+        assert_eq!(fake.commands.try_iter().count(), 0);
+
+        // Both finish, and each file lands in its own profile's directory.
+        for (index, stream) in streams.iter_mut().enumerate() {
+            stream.write_all(&bodies[index][5..]).unwrap();
+        }
+        let done = |updates: &[Update], id| {
+            updates.iter().any(|update| {
+                matches!(update, Update::Download(got, download)
+                    if *got == id && download.status == Status::Completed)
+            })
+        };
+        while !(done(&updates, ids[0]) && done(&updates, ids[1])) {
+            pump(runtime, &mut updates);
+        }
+        for index in 0..2 {
+            assert_eq!(
+                std::fs::read(directories[index].join("same.bin")).unwrap(),
+                bodies[index]
+            );
+        }
+
+        // With nothing left running, the sessions retire and their profiles can be deleted.
+        runtime.handle_events();
+        assert!(keys.iter().all(|key| !is_open(runtime, *key)));
+        drop(handles);
+        for profile in profiles {
+            registry.delete(profile).unwrap();
+        }
     }
 
     #[test]

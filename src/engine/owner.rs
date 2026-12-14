@@ -107,6 +107,13 @@ impl Ownership {
                 tabs.remove(tab);
                 true
             }
+            // A session's downloads are for the profile whose session it is, and no other's.
+            Command::InSession(scope, _) => {
+                scope.key == owner.key()
+                    && !owner.private
+                    && !owner.is_engine_default()
+                    && scope.lease.id() == owner.profile
+            }
             // These act on the engine's own session or its process-wide settings. Another
             // profile's windows have no session-scoped path for them yet, so they are refused
             // rather than changing what the default profile browses with.

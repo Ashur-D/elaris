@@ -21,7 +21,7 @@ use super::thumbnails;
 
 mod downloads;
 mod presentation;
-use downloads::configure_download_directory;
+use downloads::{NativeDownload, configure_download_directory};
 use presentation::{
     RETAINED_HIDDEN_FRAMES, ThumbnailCapture, Timing, evict_frame, eviction_enabled, show_frame,
 };
@@ -77,8 +77,12 @@ pub(super) struct Runtime {
     cache_reloads: HashMap<u64, TabId>,
     next_cache_clear_request: u64,
     /// Ladybird identifiers are private to the engine; browser IDs stay stable across commands.
-    native_download_ids: HashMap<u64, DownloadId>,
-    native_ids_by_download: HashMap<DownloadId, u64>,
+    /// A transfer is named by the session it runs in as well as Ladybird's number, because each
+    /// session numbers its own. `None` is the engine's own session.
+    native_download_ids: HashMap<NativeDownload, DownloadId>,
+    native_ids_by_download: HashMap<DownloadId, NativeDownload>,
+    /// Where each session's downloads are saved, as its profile set it.
+    download_dirs: HashMap<ContextKey, PathBuf>,
     downloads: HashMap<DownloadId, Download>,
     timing: Timing,
     thumbnails: thumbnails::Cache,
@@ -177,6 +181,7 @@ impl Backend for Runtime {
                 next_cache_clear_request: 2,
                 native_download_ids: HashMap::new(),
                 native_ids_by_download: HashMap::new(),
+                download_dirs: HashMap::new(),
                 downloads: HashMap::new(),
                 timing: Timing::default(),
                 thumbnails: thumbnails::Cache::default(),
@@ -223,11 +228,12 @@ impl Backend for Runtime {
             );
         let update = match command {
             Command::StartDownload(id, request) => self
-                .start_download(id, request)
+                .start_download(None, id, request)
                 .err()
                 .map(|error| Update::DownloadStartFailed(id, error)),
+            Command::InSession(scope, operation) => self.session_download(scope, operation),
             Command::DownloadAction(id, action) => self
-                .download_action(id, action)
+                .download_action(None, id, action)
                 .err()
                 .map(|error| Update::DownloadActionFailed(id, error)),
             Command::SetAutoplay(default, sites) => {
@@ -659,6 +665,7 @@ impl Runtime {
             }
             Command::Shutdown
             | Command::StartDownload(..)
+            | Command::InSession(..)
             | Command::DownloadAction(..)
             | Command::SetDownloadDirectory(_)
             | Command::ClearBrowsingData(..)
@@ -774,9 +781,15 @@ impl Runtime {
             match self.ladybird.close_context(key) {
                 Ok(()) => {
                     self.sessions.remove(&key);
+                    // A reopened session numbers its transfers again from the start.
+                    self.native_download_ids
+                        .retain(|(session, _), _| *session != Some(key));
+                    self.native_ids_by_download
+                        .retain(|_, (session, _)| *session != Some(key));
                 }
                 // A download or a late callback still holds it. Not a failure to report.
-                Err(error) if error == "session in use" => {}
+                Err(error)
+                    if error == "session in use" || error == "session still owns downloads" => {}
                 Err(error) => {
                     elaris_core::log::warn!("engine", "could not retire a session: {error}");
                 }
@@ -927,7 +940,7 @@ impl Runtime {
         let mut surface_size_changed = false;
         for (id, event) in events {
             if let Event::Download(update) = event {
-                let native_id = update.native_id();
+                let native_id = (None, update.native_id());
                 let Some(id) = self
                     .native_download_ids
                     .get(&native_id)
@@ -940,6 +953,10 @@ impl Runtime {
                 self.native_ids_by_download.insert(id, native_id);
                 self.downloads.insert(id, update.clone().into_download(id));
                 updates.push(Update::Download(id, update));
+                continue;
+            }
+            if let Event::SessionDownload(session, update) = event {
+                updates.extend(self.session_download_update(session, update));
                 continue;
             }
             if let Event::BrowsingDataCleared { request, cleared } = event {
@@ -1157,7 +1174,9 @@ impl Runtime {
                     TabUpdate::NavigationItems { request, items }
                 }
                 Event::History { back, forward } => TabUpdate::History { back, forward },
-                Event::Download(_) => unreachable!("download events are handled above"),
+                Event::Download(_) | Event::SessionDownload(..) => {
+                    unreachable!("download events are handled above")
+                }
                 Event::PermissionSaved { .. } | Event::BrowsingDataCleared { .. } => {
                     unreachable!("browser-level events are handled above")
                 }

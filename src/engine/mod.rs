@@ -244,6 +244,9 @@ pub(crate) enum Command {
     StartDownload(DownloadId, DownloadRequest),
     /// Applies a browser-owned download action on the engine thread.
     DownloadAction(DownloadId, DownloadAction),
+    /// A download operation in one profile's own native session, which opens on first use and stays
+    /// open, holding the profile's lease, while a transfer of it runs.
+    InSession(SessionScope, SessionDownload),
     /// Whether pages see a dark colour scheme.
     ColorScheme(bool),
     /// The page text selection colour, as `0xAARRGGBB`, on light and dark pages.
@@ -329,6 +332,30 @@ pub(crate) enum PrivatePermissionChange {
 pub(crate) enum PrivateForceDarkChange {
     Read,
     Set(SiteForceDark),
+}
+
+/// The native session of a persistent context a command acts in, with the profile lease that
+/// keeps that profile's storage from deletion while the session exists.
+#[derive(Clone, Debug)]
+pub(crate) struct SessionScope {
+    pub(crate) key: elaris_core::context::ContextKey,
+    pub(crate) lease: Arc<elaris_core::profiles::ProfileLease>,
+}
+
+impl PartialEq for SessionScope {
+    fn eq(&self, other: &Self) -> bool {
+        self.key == other.key
+    }
+}
+
+/// What a download command asks of a session, in place of the engine-wide commands that act on the
+/// engine's own session.
+#[derive(Debug, PartialEq)]
+pub(crate) enum SessionDownload {
+    Start(DownloadId, DownloadRequest),
+    Action(DownloadId, DownloadAction),
+    /// Where this session's later downloads are saved. None is the platform Downloads directory.
+    Directory(Option<std::path::PathBuf>),
 }
 
 /// An operation applied to a download on the engine thread.
@@ -803,6 +830,17 @@ impl Engine {
         {
             wake();
         }
+    }
+
+    /// The session this owner's downloads run in, when it is not the engine's own.
+    pub(crate) fn session_scope(&self) -> Option<SessionScope> {
+        if self.owner.is_engine_default() || self.owner.private {
+            return None;
+        }
+        Some(SessionScope {
+            key: self.owner.key(),
+            lease: Arc::clone(self.lease.as_ref()?),
+        })
     }
 
     /// A handle for the window that `owner` describes. Commands from it reach only that owner's views.

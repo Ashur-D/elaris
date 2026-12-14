@@ -306,16 +306,16 @@ pub(super) unsafe extern "C" fn dispatch(context: *mut c_void, raw: *const RawEv
                     5 => DownloadStatus::Failed,
                     _ => return,
                 };
-                // Only the original ordinary/private stream can reach profile history.
-                if let Some(id) = std::num::NonZeroU64::new(raw.request_id) {
-                    #[cfg(elaris_session_probes)]
-                    state.downloads.update(
-                        elaris_core::context::NativeSessionId(id),
-                        raw.download_id,
-                        status,
-                    );
-                    #[cfg(not(elaris_session_probes))]
-                    let _ = id;
+                // A session's transfers carry its identity. Only the engine's own stream can reach
+                // the default profile's history, and only by the identity-less path below.
+                let session = std::num::NonZeroU64::new(raw.request_id)
+                    .map(elaris_core::context::NativeSessionId);
+                #[cfg(elaris_session_probes)]
+                if let Some(session) = session {
+                    state.downloads.update(session, raw.download_id, status);
+                }
+                #[cfg(not(elaris_session_probes))]
+                if session.is_some() {
                     return;
                 }
                 let filename = if raw.selection.is_null() {
@@ -345,7 +345,7 @@ pub(super) unsafe extern "C" fn dispatch(context: *mut c_void, raw: *const RawEv
                             .into_owned(),
                     )
                 };
-                Event::Download(DownloadUpdate {
+                let update = DownloadUpdate {
                     filename,
                     source_url: text,
                     destination,
@@ -358,7 +358,11 @@ pub(super) unsafe extern "C" fn dispatch(context: *mut c_void, raw: *const RawEv
                     retrying: raw.value & 4 != 0,
                     announced: raw.value & 8 != 0,
                     native_id: raw.download_id,
-                })
+                };
+                match session {
+                    Some(session) => Event::SessionDownload(session, update),
+                    None => Event::Download(update),
+                }
             }
             FIND_RESULT => Event::FindResult {
                 request_id: raw.request_id,

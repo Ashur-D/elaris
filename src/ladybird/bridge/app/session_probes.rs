@@ -27,6 +27,32 @@ unsafe extern "C" {
         terminate: bool,
     ) -> u64;
     fn elaris_ladybird_test_close_session(bridge: *mut RawBridge, id: u64) -> i32;
+    fn elaris_ladybird_test_session_start_download(
+        bridge: *mut RawBridge,
+        session: u64,
+        url: *const std::ffi::c_char,
+        filename: *const std::ffi::c_char,
+        directory: *const std::ffi::c_char,
+        id: *mut u64,
+    ) -> i32;
+    fn elaris_ladybird_test_session_start_download_to(
+        bridge: *mut RawBridge,
+        session: u64,
+        url: *const std::ffi::c_char,
+        destination: *const std::ffi::c_char,
+        id: *mut u64,
+    ) -> i32;
+    fn elaris_ladybird_test_pause_session_download(
+        bridge: *mut RawBridge,
+        session: u64,
+        id: u64,
+        pause: i32,
+    ) -> i32;
+    fn elaris_ladybird_test_cancel_session_download(
+        bridge: *mut RawBridge,
+        session: u64,
+        id: u64,
+    ) -> i32;
 }
 
 impl Ladybird {
@@ -65,6 +91,108 @@ impl Ladybird {
             .persistent_for(BrowsingContextId::Persistent(profile, container))
             .ok_or("context is not open")?;
         self.close_session(native)
+    }
+
+    /// The persistent context a native session serves, when it is open.
+    pub fn context_of(&self, session: NativeSessionId) -> Option<ContextKey> {
+        match *self.contexts.persistent_lease(session).ok()? {
+            BrowsingContextId::Persistent(profile, container) => {
+                Some(ContextKey::Persistent(profile, container))
+            }
+            BrowsingContextId::Ephemeral(..) => None,
+        }
+    }
+
+    fn native_of(&self, key: ContextKey) -> Result<NativeSessionId, String> {
+        let ContextKey::Persistent(profile, container) = key else {
+            return Err("only persistent contexts have downloads of their own".into());
+        };
+        self.contexts
+            .persistent_for(BrowsingContextId::Persistent(profile, container))
+            .map(|(native, _)| native)
+            .ok_or_else(|| "context is not open".into())
+    }
+
+    /// Starts a direct transfer in `key`'s own session, saved in `directory` or, with none, the
+    /// platform Downloads directory. The engine's download directory belongs to its own session.
+    pub fn start_context_download(
+        &mut self,
+        key: ContextKey,
+        url: &str,
+        suggested_filename: Option<&str>,
+        directory: Option<&Path>,
+    ) -> Result<u64, String> {
+        let session = self.native_of(key)?.0.get();
+        let url = CString::new(url).map_err(|_| "URL contains an interior NUL byte".to_owned())?;
+        let filename = CString::new(suggested_filename.unwrap_or_default())
+            .map_err(|_| "suggested filename contains an interior NUL byte".to_owned())?;
+        let directory = match directory {
+            Some(directory) => path_cstring(directory)?,
+            None => CString::default(),
+        };
+        let mut id = 0;
+        // SAFETY: Owner thread, live bridge, borrowed strings and a writable ID.
+        status_result(unsafe {
+            elaris_ladybird_test_session_start_download(
+                self.owner.raw.as_ptr(),
+                session,
+                url.as_ptr(),
+                filename.as_ptr(),
+                directory.as_ptr(),
+                &mut id,
+            )
+        })?;
+        Ok(id)
+    }
+
+    /// Starts a direct transfer in `key`'s own session to a destination the user chose.
+    pub fn start_context_download_to(
+        &mut self,
+        key: ContextKey,
+        url: &str,
+        destination: &Path,
+    ) -> Result<u64, String> {
+        let session = self.native_of(key)?.0.get();
+        let url = CString::new(url).map_err(|_| "URL contains an interior NUL byte".to_owned())?;
+        let destination = path_cstring(destination)?;
+        let mut id = 0;
+        // SAFETY: Owner thread, live bridge, borrowed strings and a writable ID.
+        status_result(unsafe {
+            elaris_ladybird_test_session_start_download_to(
+                self.owner.raw.as_ptr(),
+                session,
+                url.as_ptr(),
+                destination.as_ptr(),
+                &mut id,
+            )
+        })?;
+        Ok(id)
+    }
+
+    pub fn pause_context_download(
+        &mut self,
+        key: ContextKey,
+        id: u64,
+        pause: bool,
+    ) -> Result<(), String> {
+        let session = self.native_of(key)?.0.get();
+        // SAFETY: Owner thread and live bridge.
+        status_result(unsafe {
+            elaris_ladybird_test_pause_session_download(
+                self.owner.raw.as_ptr(),
+                session,
+                id,
+                i32::from(pause),
+            )
+        })
+    }
+
+    pub fn cancel_context_download(&mut self, key: ContextKey, id: u64) -> Result<(), String> {
+        let session = self.native_of(key)?.0.get();
+        // SAFETY: Owner thread and live bridge.
+        status_result(unsafe {
+            elaris_ladybird_test_cancel_session_download(self.owner.raw.as_ptr(), session, id)
+        })
     }
 
     /// A hold on a context's lease, as a download or a late callback has, so closing it fails.
@@ -364,11 +492,6 @@ fn two_profiles_keep_native_website_data_apart_and_across_restarts() {
 }
 
 impl WebView {
-    /// Which context this view belongs to.
-    pub fn context(&self) -> BrowsingContextId {
-        *self.context
-    }
-
     /// Seeds or checks the fixture values in this view's own session stores.
     pub fn session_stores(&self, value: u32, seed: bool) -> bool {
         // SAFETY: The view is live on this thread and belongs to a probe-built bridge.

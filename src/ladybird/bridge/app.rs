@@ -654,6 +654,52 @@ impl Ladybird {
         Err("this build cannot open additional profiles".into())
     }
 
+    /// Closes a context's native session. Production builds open none.
+    pub fn close_context(&mut self, _key: ContextKey) -> Result<(), String> {
+        Err("this build cannot open additional profiles".into())
+    }
+
+    /// The persistent context a native session serves. Production builds open none.
+    pub fn context_of(
+        &self,
+        _session: elaris_core::context::NativeSessionId,
+    ) -> Option<ContextKey> {
+        None
+    }
+
+    /// Starts a transfer in a context's own session. Unavailable in production builds.
+    pub fn start_context_download(
+        &mut self,
+        _key: ContextKey,
+        _url: &str,
+        _suggested_filename: Option<&str>,
+        _directory: Option<&Path>,
+    ) -> Result<u64, String> {
+        Err("this build cannot open additional profiles".into())
+    }
+
+    pub fn start_context_download_to(
+        &mut self,
+        _key: ContextKey,
+        _url: &str,
+        _destination: &Path,
+    ) -> Result<u64, String> {
+        Err("this build cannot open additional profiles".into())
+    }
+
+    pub fn pause_context_download(
+        &mut self,
+        _key: ContextKey,
+        _id: u64,
+        _pause: bool,
+    ) -> Result<(), String> {
+        Err("this build cannot open additional profiles".into())
+    }
+
+    pub fn cancel_context_download(&mut self, _key: ContextKey, _id: u64) -> Result<(), String> {
+        Err("this build cannot open additional profiles".into())
+    }
+
     /// Opens the native session for a persistent context. Unavailable in production builds.
     pub fn open_context(&mut self, _key: ContextKey, _roots: &ContextRoots) -> Result<(), String> {
         Err("this build cannot open additional profiles".into())

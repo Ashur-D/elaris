@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use super::{Browser, Error};
-use crate::engine::{Command, DownloadAction};
+use crate::engine::{Command, DownloadAction, SessionDownload};
 use crate::tab::TabId;
 use elaris_core::downloads::DownloadList;
 use elaris_core::downloads::{
@@ -98,7 +98,10 @@ impl Browser {
 
     pub(crate) fn set_download_directory(&self, directory: Option<std::path::PathBuf>) {
         if let Some(engine) = &self.engine {
-            engine.send(Command::SetDownloadDirectory(directory));
+            engine.send(match engine.session_scope() {
+                Some(scope) => Command::InSession(scope, SessionDownload::Directory(directory)),
+                None => Command::SetDownloadDirectory(directory),
+            });
         }
     }
 
@@ -130,7 +133,10 @@ impl Browser {
         let id = DownloadId::next().map_err(Error::Download)?;
         self.download_list()
             .push(Download::pending(id, &request, request.url.clone()));
-        engine.send(Command::StartDownload(id, request));
+        engine.send(match engine.session_scope() {
+            Some(scope) => Command::InSession(scope, SessionDownload::Start(id, request)),
+            None => Command::StartDownload(id, request),
+        });
         Ok(id)
     }
 
@@ -216,7 +222,10 @@ impl Browser {
         let Some(engine) = &self.engine else {
             return Err(Error::Download(downloads::Error::EngineUnavailable));
         };
-        engine.send(Command::DownloadAction(id, action));
+        engine.send(match engine.session_scope() {
+            Some(scope) => Command::InSession(scope, SessionDownload::Action(id, action)),
+            None => Command::DownloadAction(id, action),
+        });
         Ok(())
     }
 
