@@ -48,12 +48,18 @@ struct Events {
     std::map<uint64_t, std::string> titles;
     std::map<uint64_t, uint64_t> frames;
     std::map<uint64_t, uint64_t> callbacks;
+    std::map<uint64_t, uint64_t> prompts;
+    unsigned saved_permissions{};
     bool saw_unknown_length{};
 };
 
 static void on_event(void* context, ElarisLadybirdEvent const* event) {
     auto& events = *static_cast<Events*>(context);
     ++events.callbacks[event->view_id];
+    if (event->kind == ELARIS_LADYBIRD_PERMISSION_PROMPT)
+        events.prompts[event->view_id] = event->request_id;
+    if (event->kind == ELARIS_LADYBIRD_PERMISSION_SAVED)
+        ++events.saved_permissions;
     if (event->kind == ELARIS_LADYBIRD_TITLE) {
         events.titles[event->view_id] = event->text ? event->text : "";
         return;
@@ -233,6 +239,11 @@ class HttpFixture {
             body += std::string("document.title = '") + received +
                     ":' + (localStorage.getItem('session') || 'empty') + "
                     "':' + (sessionStorage.getItem('session') || 'empty');</script>";
+            if (path == "/privacy/permission")
+                body = R"HTML(<script>
+navigator.geolocation.getCurrentPosition(() => document.title="allowed",
+    error => document.title="error:" + error.code);
+</script>)HTML";
             if (path == "/privacy/worker")
                 body = R"HTML(<script>
 const worker = new SharedWorker("/worker.js");
@@ -676,6 +687,26 @@ static bool persistent_probe(ElarisLadybird* bridge, Events& events, std::string
             elaris_ladybird_test_clear_session(bridge, a) == 0)
             return false;
         if (phase == "seed") {
+            auto permission_url = origin + "/privacy/permission";
+            if (!check(elaris_ladybird_load(one.get(), permission_url.c_str()), "permission A") ||
+                !check(elaris_ladybird_load(two.get(), permission_url.c_str()), "permission B") ||
+                !pump_until(bridge, [&] { return events.prompts[301] && events.prompts[302]; }, 8s)) {
+                std::cerr << "Missing permission requests " << events.prompts[301] << "/" << events.prompts[302] << " "
+                          << events.titles[301] << "/" << events.titles[302] << '\n';
+                return false;
+            }
+            auto first = events.prompts[301];
+            auto second = events.prompts[302];
+            if (first == second || !check(elaris_ladybird_reply_to_permission(two.get(), first, 1), "wrong view") ||
+                events.prompts[302] != second ||
+                !check(elaris_ladybird_reply_to_permission(two.get(), second, 2), "deny B") ||
+                !check(elaris_ladybird_reply_to_permission(one.get(), first, 1), "allow A") ||
+                !pump_until(
+                    bridge, [&] { return events.titles[301] == "allowed" && events.titles[302] == "error:1"; }, 8s) ||
+                events.saved_permissions) {
+                std::cerr << "Permission mismatch " << events.titles[301] << "/" << events.titles[302] << '\n';
+                return false;
+            }
             if (!load(one, 301, "normal", "empty:normal:normal") || !load(two, 302, "read", "empty:empty:empty") ||
                 !load(two, 302, "private", "empty:private:private") || !load(one, 301, "idb/alpha", "owner:empty") ||
                 !load(two, 302, "idb/beta", "owner:empty"))
@@ -715,6 +746,8 @@ static bool persistent_probe(ElarisLadybird* bridge, Events& events, std::string
                 !events.downloads.empty() || !events.private_downloads.empty())
                 return false;
         } else {
+            if (!load(one, 301, "permission", "allowed") || !load(two, 302, "permission", "error:1"))
+                return false;
             bool cleared = phase != "read";
             if (!load(one, 301, "read", cleared ? "empty:empty:empty" : "normal:normal:empty") ||
                 !load(two, 302, "read", "private:private:empty") ||
@@ -768,6 +801,8 @@ static bool restart_probe(char** argv, std::string origin) {
 }
 
 int main(int argc, char** argv) {
+    if (argc == 5)
+        setenv("ELARIS_TEST_LOCATION", "1", 1);
     apply_dev_options_from_environment();
     if (argc == 5) {
         Events events;

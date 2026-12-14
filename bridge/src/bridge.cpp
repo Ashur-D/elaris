@@ -580,6 +580,7 @@ struct ElarisLadybird {
     std::vector<ElarisLadybirdView*> views;
     std::unique_ptr<ElarisDownloadObserver> download_observer;
     uint64_t next_picker_request{};
+    uint64_t next_permission_request{};
     bool permissions_initialized{};
     // Elaris's browser defaults. Ladybird only prompts when a site has no decision, so a blocked default
     // turns that prompt into a silent refusal and leaves explicit site exceptions in charge.
@@ -1270,7 +1271,7 @@ static WebView::CanonicalDocument const* active_permission_document(ElarisLadybi
 }
 
 static bool permission_still_pending(ElarisLadybirdView const& handle, PendingPermission const& pending) {
-    if (!active_permission_document(handle, pending.document))
+    if (handle.view->session().retired() || !active_permission_document(handle, pending.document))
         return false;
     if (pending.request.kind != WebView::PermissionPromptKind::Question)
         return true;
@@ -1423,7 +1424,7 @@ extern "C" int32_t elaris_ladybird_reply_to_permission(ElarisLadybirdView* handl
     if (request.kind == WebView::PermissionPromptKind::SystemDeniedNotice)
         handle->view->did_show_permission_prompt(request);
     pending.reply(outcome);
-    if (outcome != Outcome::Cancelled && handle->view->is_private() == WebView::IsPrivate::No &&
+    if (outcome != Outcome::Cancelled && &handle->view->session() == &WebView::Application::default_session() &&
         before != permission_choice(choice) &&
         manager.decision(request.name, request.top_level_origin) == permission_choice(choice))
         emit_permission(*handle, &pending, ELARIS_LADYBIRD_PERMISSION_SAVED, choice);
@@ -2042,7 +2043,10 @@ static int32_t create_view(ElarisLadybird* bridge, uint64_t view_id, WebView::Br
         });
     handle->view->on_request_permission = [handle](auto const& request, auto reply) {
         if (!permission_supported_by_elaris(request.name) || request.is_file || request.top_level_origin.is_opaque() ||
-            !handle->bridge->callback || handle->bridge->blocked_by_default.contains(request.name)) {
+            !handle->bridge->callback || handle->view->session().retired() ||
+            ((handle->view->is_private() == WebView::IsPrivate::Yes ||
+              &handle->view->session() == &WebView::Application::default_session()) &&
+             handle->bridge->blocked_by_default.contains(request.name))) {
             reply(Web::Permissions::PromptOutcome::Cancelled);
             return;
         }
@@ -2056,7 +2060,7 @@ static int32_t create_view(ElarisLadybird* bridge, uint64_t view_id, WebView::Br
         auto generation =
             handle->view->session().permission_manager->decision_generation(request.name, request.top_level_origin);
         handle->permissions.push_back(
-            {++handle->next_request, id, request, generation, AK::move(reply), origin.characters()});
+            {++handle->bridge->next_permission_request, id, request, generation, AK::move(reply), origin.characters()});
         if (handle->permissions.size() == 1)
             emit_permission_prompt(*handle);
     };
@@ -2903,6 +2907,7 @@ extern "C" int32_t elaris_ladybird_test_open_session(ElarisLadybird* bridge, uin
     if (result.is_error())
         return fail("cannot open session stores");
     auto session = result.release_value();
+    WebView::Application::the().observe_session_permissions(*session);
     *id = session->id();
     bridge->sessions.emplace(*id, AK::move(session));
     return succeed();

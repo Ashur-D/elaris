@@ -47,7 +47,7 @@ function(elaris_add_ladybird_bridge)
         Libraries/LibWebView/CanonicalTraversable.cpp
         Libraries/LibWebView/BrowsingSession.cpp
         Libraries/LibWebView/BrowsingSession.h
-        THEN renderer-session persistent-session)
+        THEN renderer-session persistent-session session-permissions)
     elaris_patch_ladybird_ipc(accessibility-text-selection-ipc Services/WebContent/WebContentServer.ipc)
     elaris_patch_ladybird(accessibility-text-selection
         Services/WebContent/ConnectionFromClient.cpp
