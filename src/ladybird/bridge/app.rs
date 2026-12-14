@@ -110,6 +110,8 @@ impl Ladybird {
         let profile_dir = path_cstring(profile_dir)?;
         let state = NonNull::from(Box::leak(Box::new(CallbackState {
             callback: Box::new(callback),
+            #[cfg(all(test, elaris_session_probes))]
+            downloads: Default::default(),
             panicked: false,
         })));
         let mut raw = std::ptr::null_mut();

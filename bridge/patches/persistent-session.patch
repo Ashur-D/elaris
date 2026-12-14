@@ -1,6 +1,15 @@
 --- a/Libraries/LibWebView/BrowsingSession.h
 +++ b/Libraries/LibWebView/BrowsingSession.h
-@@ -40,7 +40,13 @@
+@@ -28,6 +28,8 @@
+ 
+ namespace WebView {
+ 
++class FileDownloader;
++
+ enum class IsPrivate : u8 {
+     No,
+     Yes,
+@@ -40,7 +42,14 @@
      , public Weakable<BrowsingSession> {
  public:
      static NonnullRefPtr<BrowsingSession> create(IsPrivate);
@@ -8,33 +17,41 @@
      ~BrowsingSession();
 +
 +    ByteString const& cache_root() const { return m_cache_root; }
++    FileDownloader& file_downloader();
 +    bool retired() const { return m_retired; }
 +    void retire() { m_retired = true; }
 +    void clear_site_data_since(UnixDateTime);
  
      IsPrivate is_private() const { return m_is_private; }
  
-@@ -86,6 +92,8 @@
+@@ -86,6 +95,10 @@
  
      u64 m_id { 0 };
      IsPrivate m_is_private { IsPrivate::No };
 +    ByteString m_cache_root;
 +    bool m_retired { false };
++    OwnPtr<DownloadStore> m_download_store;
++    OwnPtr<FileDownloader> m_file_downloader;
  };
  
  }
 --- a/Libraries/LibWebView/BrowsingSession.cpp
 +++ b/Libraries/LibWebView/BrowsingSession.cpp
-@@ -4,6 +4,8 @@
+@@ -4,8 +4,13 @@
   * SPDX-License-Identifier: BSD-2-Clause
   */
  
 +#include <AK/LexicalPath.h>
 +#include <LibDatabase/Database.h>
  #include <LibFetch/Fetch/Engine/FetchExecutor.h>
++#include <LibWebView/Application.h>
  #include <LibWebView/BlobURLStore.h>
++#include <LibWebView/DownloadStore.h>
++#include <LibWebView/FileDownloader.h>
  #include <LibWebView/BrowsingSession.h>
-@@ -33,6 +35,40 @@
+ #include <LibWebView/CookieJar.h>
+ #include <LibWebView/FetchController.h>
+@@ -33,6 +38,51 @@
      IndexedDBRegistry::the().remove_session(m_id);
  }
  
@@ -49,6 +66,7 @@
 +        if (TRY(CookieJar::migrate_schema(database, mode)) != Database::MigrationOutcome::Success
 +            || TRY(HSTSStore::migrate_schema(database, mode)) != Database::MigrationOutcome::Success
 +            || TRY(StorageJar::migrate_schema(database, mode)) != Database::MigrationOutcome::Success
++            || TRY(DownloadStore::migrate_schema(database, mode)) != Database::MigrationOutcome::Success
 +            || TRY(IndexedDBStore::migrate_schema(database, mode)) != Database::MigrationOutcome::Success)
 +            return Error::from_string_literal("Incompatible session database");
 +    }
@@ -59,7 +77,17 @@
 +    session->blob_url_store = make<BlobURLStore>();
 +    session->permission_manager = PermissionManager::create_for_ordinary_session(LexicalPath::join(data, "Permissions.json"sv).string());
 +    session->m_cache_root = cache;
++    session->m_download_store = TRY(DownloadStore::create(database));
++    session->m_file_downloader = make<FileDownloader>(*session, *session->m_download_store);
 +    return session;
++}
++
++FileDownloader& BrowsingSession::file_downloader()
++{
++    if (m_file_downloader)
++        return *m_file_downloader;
++    VERIFY(is_private() == IsPrivate::Yes || this == &Application::default_session());
++    return Application::the().file_downloader();
 +}
 +
 +void BrowsingSession::clear_site_data_since(UnixDateTime since)
