@@ -115,7 +115,7 @@ impl AppState {
             || {
                 #[cfg(test)]
                 {
-                    provided.unwrap_or_else(crate::profiles::ProfileShared::detached)
+                    provided.unwrap_or_else(crate::profiles::ProfileShared::for_test_window)
                 }
                 #[cfg(not(test))]
                 Arc::default()
@@ -326,7 +326,7 @@ impl AppState {
         if start.is_none()
             && let Some(session) = initial_session
         {
-            seed_window_session(state.window_id, session);
+            seed_window_session(&state.shared, state.window_id, session);
         }
         state
     }
@@ -411,7 +411,7 @@ impl AppState {
         state.omnibox.close();
         state.restore_session(&session);
         state.last_saved_session = Some(session.clone());
-        seed_window_session(state.window_id, session);
+        seed_window_session(&state.shared, state.window_id, session);
         state
     }
 

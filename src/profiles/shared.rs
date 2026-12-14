@@ -12,6 +12,12 @@ use crate::storage::Storage;
 use elaris_core::permissions::PermissionStore;
 use elaris_core::settings::Settings;
 
+#[cfg(test)]
+thread_local! {
+    static THREAD_PROFILE: std::cell::RefCell<Arc<ProfileShared>> =
+        std::cell::RefCell::new(ProfileShared::detached());
+}
+
 #[derive(Default)]
 pub(crate) struct ProfileShared {
     settings: OnceLock<RwLock<Settings>>,
@@ -21,6 +27,7 @@ pub(crate) struct ProfileShared {
     saved_download_history: Mutex<Option<String>>,
     download_history_write_pending: AtomicBool,
     downloads: Arc<Mutex<elaris_core::downloads::DownloadList>>,
+    sessions: Mutex<elaris_session::WindowSessions>,
     bookmarks: OnceLock<SharedBookmarks>,
     passport: OnceLock<SharedPassport>,
 }
@@ -78,6 +85,26 @@ impl ProfileShared {
         let shared = Self::default();
         let _ = shared.passport.set(passport::editable_unsaved_shared());
         Arc::new(shared)
+    }
+
+    /// The profile a window built without one belongs to in a unit test: one shared by the windows
+    /// of this test's thread, so tests running in parallel never share a profile.
+    #[cfg(test)]
+    pub(crate) fn for_test_window() -> Arc<Self> {
+        THREAD_PROFILE.with(|profile| Arc::clone(&profile.borrow()))
+    }
+
+    /// Starts this thread's windows on a profile with no sessions or settings of earlier tests.
+    #[cfg(test)]
+    pub(crate) fn reset_test_windows() {
+        THREAD_PROFILE.with(|profile| *profile.borrow_mut() = Self::detached());
+    }
+
+    /// The sessions of this profile's open windows, which are what its session file records.
+    pub(crate) fn sessions(&self) -> std::sync::MutexGuard<'_, elaris_session::WindowSessions> {
+        self.sessions
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
     /// This profile's bookmarks, loading until its storage has read them.

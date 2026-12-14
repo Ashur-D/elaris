@@ -267,7 +267,9 @@ fn window_with_tabs(storage: &Arc<Storage>, prefix: &str) -> AppState {
 
 /// Drops a window's registry entry without writing, so one test's windows never reach the next.
 fn forget_registered(id: u64) {
-    window_sessions::sessions().remove(id);
+    crate::profiles::ProfileShared::for_test_window()
+        .sessions()
+        .remove(id);
 }
 
 fn restored_urls(paths: &Paths) -> (bool, Vec<String>) {
@@ -288,7 +290,8 @@ fn registry_has(id: u64) -> bool {
 }
 
 fn registered_session_is_empty(id: u64) -> Option<bool> {
-    window_sessions::sessions()
+    crate::profiles::ProfileShared::for_test_window()
+        .sessions()
         .get(id)
         .map(|session| session.tabs.is_empty())
 }
@@ -582,12 +585,12 @@ fn a_final_window_holding_only_a_blank_tab_is_not_kept() {
         }],
         0,
     );
-    crate::app::store_window_session(b.window_id, blank, &storage);
+    crate::app::store_window_session(&b.shared, b.window_id, blank, &storage);
     assert!(
         registry_has(b.window_id),
         "with no closed window, a blank window is saved"
     );
-    crate::app::save_closed_final_session(b.window_id, &storage);
+    crate::app::save_closed_final_session(&b.shared, b.window_id, &storage);
     assert!(
         !registry_has(b.window_id),
         "a final window holding only a blank tab is not kept as the last closed window"
@@ -637,7 +640,7 @@ fn polling_a_closed_window_keeps_it_out_of_a_multi_window_session() {
     assert_no_zero_tab_window(&file, &raw);
 
     crate::app::unregister_window(kept.window_id);
-    crate::app::remove_window_session(kept.window_id, &storage);
+    crate::app::remove_window_session(&kept.shared, kept.window_id, &storage);
     drop(kept);
     drop(closed);
     drop(storage);

@@ -395,9 +395,9 @@ pub(crate) fn window_closed(state: &mut AppState, _: &mut Tx) {
         && let Some(storage) = &state.storage
     {
         if others_remain {
-            super::remove_window_session(state.window_id, storage);
+            super::remove_window_session(&state.shared, state.window_id, storage);
         } else {
-            super::save_closed_final_session(state.window_id, storage);
+            super::save_closed_final_session(&state.shared, state.window_id, storage);
         }
     }
     state.window_was_closed = true;

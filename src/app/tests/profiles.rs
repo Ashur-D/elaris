@@ -63,3 +63,56 @@ fn permission_decisions_stay_inside_their_profile() {
         PermissionState::Allow
     );
 }
+
+/// A window of `profile` whose storage is the profile's own directory.
+fn window_with_storage(
+    profile: &std::sync::Arc<ProfileShared>,
+    root: &std::path::Path,
+    url: &str,
+) -> (
+    AppState,
+    std::sync::Arc<crate::storage::Storage>,
+    elaris_core::paths::Paths,
+) {
+    let paths = elaris_core::paths::Paths::for_profile_root(root);
+    paths.create_directories().unwrap();
+    let storage = std::sync::Arc::new(crate::storage::Storage::open(paths.clone()).unwrap());
+    let mut state = AppState::new_in(profile, Some(url));
+    state.storage = Some(std::sync::Arc::clone(&storage));
+    (state, storage, paths)
+}
+
+fn saved_urls(paths: &elaris_core::paths::Paths) -> Vec<String> {
+    let raw = std::fs::read_to_string(&paths.session_file).unwrap_or_default();
+    let file: serde_json::Value = serde_json::from_str(&raw).unwrap_or_default();
+    file["windows"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .flat_map(|window| window["tabs"].as_array().into_iter().flatten())
+        .filter_map(|tab| tab["url"].as_str().map(str::to_owned))
+        .collect()
+}
+
+#[test]
+fn a_profile_saves_only_its_own_windows() {
+    let root = tempfile::tempdir().unwrap();
+    let (first_profile, second_profile) = (ProfileShared::detached(), ProfileShared::detached());
+    let (mut first, first_storage, first_paths) = window_with_storage(
+        &first_profile,
+        &root.path().join("first"),
+        "https://first.example/",
+    );
+    let (mut second, second_storage, second_paths) = window_with_storage(
+        &second_profile,
+        &root.path().join("second"),
+        "https://second.example/",
+    );
+    first.persist_session_if_changed();
+    second.persist_session_if_changed();
+    first_storage.flush_on_close().unwrap();
+    second_storage.flush_on_close().unwrap();
+
+    assert_eq!(saved_urls(&first_paths), ["https://first.example/"]);
+    assert_eq!(saved_urls(&second_paths), ["https://second.example/"]);
+}
