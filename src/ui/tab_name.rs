@@ -69,11 +69,7 @@ pub(super) fn card(state: &AppState, cx: &mut Cx<AppState>, theme: &Theme) -> Op
     if inline(state, tab) {
         return None;
     }
-    let anchor = if state.horizontal_tabs() {
-        crate::ui::horizontal_tabs::key(id)
-    } else {
-        format!("favourite-{}", id.raw())
-    };
+    let anchor = crate::ui::sidebar::tabs::tab_key(state, id, tab.section());
     let anchor = cx.window_layout(&anchor)?;
     let window = cx.layout_size("window")?;
     let width = CARD_WIDTH.min((window[0] - 2.0 * EDGE).max(0.0));

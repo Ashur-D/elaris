@@ -45,6 +45,7 @@ pub(crate) fn context_menu(
             .browser
             .tab(tab)
             .map_or(TabSection::Regular, Tab::section);
+        menu = menu.focus_return(super::tab_key(state, tab, section));
         let section_action = match section {
             TabSection::Favourite => ("Remove from Favourites", TabSection::Regular),
             TabSection::Pinned | TabSection::Regular => {

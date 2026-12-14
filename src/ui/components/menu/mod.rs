@@ -70,6 +70,8 @@ pub(crate) struct Menu {
     native: bool,
     /// The band above the rows, and what leads the rows inside the body card below it.
     header: Option<(El, El)>,
+    /// What keyboard focus returns to when the menu closes. See [`Menu::focus_return`].
+    return_to: Option<String>,
     /// A field above the rows that stays put while they scroll, such as a search field.
     search: Option<El>,
 }
@@ -115,6 +117,7 @@ impl Menu {
             close: None,
             native: false,
             header: None,
+            return_to: None,
             search: None,
         }
     }
@@ -197,6 +200,13 @@ impl Menu {
         };
         self.dismiss = Some(dismissal(&self.key, close.clone()));
         self.close = Some(Rc::new(close));
+        self
+    }
+
+    /// Returns focus to the element keyed `key` when the menu closes with focus inside it, in
+    /// place of the trigger. A context menu's trigger is empty, so it names what opened it.
+    pub(crate) fn focus_return(mut self, key: impl Into<String>) -> Self {
+        self.return_to = Some(key.into());
         self
     }
 
@@ -291,6 +301,7 @@ impl Menu {
             side: self.side,
             align: self.align,
             dismiss: self.dismiss.take(),
+            return_to: self.return_to.take(),
         }
     }
 }
