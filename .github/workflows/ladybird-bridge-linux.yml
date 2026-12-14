@@ -182,7 +182,7 @@ jobs:
         run: |
           runuser -u elaris-builder -- cmake --build build/cpp-ladybird --parallel 4 --target \
             elaris_ladybird_smoke elaris_ladybird_download_smoke
-          xvfb-run --auto-servernum --error-file=/tmp/elaris-xvfb.log ctest --test-dir build/cpp-ladybird --output-on-failure --timeout 120 --no-tests=error -R '^elaris_ladybird_(admission|smoke|session_tls|download_smoke)$'
+          runuser -u elaris-builder -- xvfb-run --auto-servernum --error-file=/tmp/elaris-xvfb.log ctest --test-dir build/cpp-ladybird --output-on-failure --timeout 120 --no-tests=error -R '^elaris_ladybird_(admission|smoke|session_tls|download_smoke)$'
 
       - name: Check C++ smoke test left no Ladybird helpers
         timeout-minutes: 2
