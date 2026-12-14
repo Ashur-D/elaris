@@ -307,6 +307,33 @@ class HttpFixture {
             body += std::string("document.title = '") + received +
                     ":' + (localStorage.getItem('session') || 'empty') + "
                     "':' + (sessionStorage.getItem('session') || 'empty');</script>";
+            if (path.starts_with("/privacy/opfs/"))
+                body = R"HTML(<script>
+async function probe() {
+    const root = await navigator.storage.getDirectory();
+    const value = location.pathname.split("/").pop();
+    const handle = await root.getFileHandle("owner", {create: value !== "read"});
+    if (value !== "read") {
+        const writer = await handle.createWritable();
+        await writer.write(value);
+        await writer.close();
+    }
+    const file = await handle.getFile();
+    return file.name + ":" + file.size + ":" + await file.text();
+}
+probe().then(t => document.title = t, e => document.title = e.name);
+</script>)HTML";
+            if (path.starts_with("/privacy/cache-storage/"))
+                body = R"HTML(<script>
+async function probe() {
+    const cache = await caches.open("probe");
+    const previous = await cache.match("/entry");
+    if (previous) return "unexpected:" + await previous.text();
+    await cache.put("/entry", new Response(location.pathname.split("/").pop()));
+    return "stored:" + await (await cache.match("/entry")).text();
+}
+probe().then(t => document.title = t, e => document.title = e.name);
+</script>)HTML";
             if (path == "/privacy/token")
                 body = received;
             if (path == "/privacy/network-worker")
@@ -836,7 +863,20 @@ static bool persistent_probe(ElarisLadybird* bridge, Events& events, std::string
         auto one = open(a, 301);
         if (!one || !two || elaris_ladybird_test_close_session(bridge, a) == 0)
             return false;
-        if (phase == "seed") {
+        bool seed = phase == "seed";
+        bool cleared = !seed && phase != "read";
+        if (!elaris_ladybird_test_session_stores(one.get(), cleared ? 0 : 1, seed) ||
+            !elaris_ladybird_test_session_stores(two.get(), 2, seed)) {
+            std::cerr << "Partition or HSTS mismatch " << phase << '\n';
+            return false;
+        }
+        if (!load(one, 301, seed ? "opfs/alpha" : "opfs/read", cleared ? "NotFoundError" : "owner:5:alpha") ||
+            !load(two, 302, seed ? "opfs/beta" : "opfs/read", "owner:4:beta"))
+            return false;
+        if (seed) {
+            if (!load(one, 301, "cache-storage/alpha", "stored:alpha") ||
+                !load(two, 302, "cache-storage/beta", "stored:beta"))
+                return false;
             // Route a delayed answer after the host tab was replaced in a different session.
             auto dialog_url = origin + "/privacy/dialog";
             auto ask = [&](View const& view) {
@@ -1029,7 +1069,6 @@ static bool persistent_probe(ElarisLadybird* bridge, Events& events, std::string
         } else {
             if (!load(one, 301, "permission", "allowed") || !load(two, 302, "permission", "error:1"))
                 return false;
-            bool cleared = phase != "read";
             if (!load(one, 301, "read", cleared ? "empty:empty:empty" : "normal:normal:empty") ||
                 !load(two, 302, "read", "private:private:empty") ||
                 !load(one, 301, "idb/read", cleared ? "owner:empty" : "owner:alpha") ||

@@ -9,7 +9,10 @@
 #include <sys/types.h>
 
 #ifdef ELARIS_BUILD_SMOKE_TESTS
+#include <LibHTTP/Cookie/ParsedCookie.h>
 #include <LibRequests/RequestControlClient.h>
+#include <LibWebView/CookieJar.h>
+#include <LibWebView/HSTSStore.h>
 
 #include <filesystem>
 #include <optional>
@@ -2978,6 +2981,42 @@ extern "C" int32_t elaris_ladybird_test_session_view(ElarisLadybird* bridge, uin
     if (!bridge || !on_owner_thread(bridge) || !bridge->sessions.contains(id))
         return fail("unknown session");
     return create_view(bridge, tab, *bridge->sessions.at(id), out);
+}
+
+// Exercise the real stores without installing a trusted TLS certificate on the host.
+extern "C" bool elaris_ladybird_test_session_stores(ElarisLadybirdView* handle, unsigned value, bool seed) {
+    if (!handle || !on_owner_thread(handle->bridge) || value > 2 || (seed && !value))
+        return false;
+    auto& session = handle->view->session();
+    if (!handle->bridge->sessions.contains(session.id()) || session.retired())
+        return false;
+    auto url = URL::Parser::basic_parse("https://widget.example/"sv).release_value();
+    auto context = [](StringView top) {
+        return Optional<HTTP::Cookie::PartitionContext>{{Utf16String::from_utf8(top), false}};
+    };
+    auto partition = context("https://first.example"sv);
+    auto other = context("https://second.example"sv);
+    auto& jar = *session.cookie_jar;
+    auto& hsts = *session.hsts_store;
+    auto source = HTTP::Cookie::Source::Http;
+    auto same_site = HTTP::Cookie::SameSiteContext::same_site();
+    if (seed) {
+        HTTP::Cookie::ParsedCookie cookie{
+            .name = "embedded"_string,
+            .value = value == 1 ? "alpha"_string : "beta"_string,
+            .expiry_time_from_max_age_attribute = UnixDateTime::now() + AK::Duration::from_seconds(3600),
+            .path = "/"_string,
+            .secure_attribute_present = true,
+        };
+        jar.set_cookie(url, cookie, source, partition, same_site);
+        hsts.store_policy("widget.example"_string,
+                          {.max_age = AK::Duration::from_seconds(3600), .include_sub_domains = value == 1});
+    }
+    auto expected = !value ? String{} : value == 1 ? "embedded=alpha"_string : "embedded=beta"_string;
+    return jar.get_cookie(url, source, partition, same_site) == expected &&
+           jar.get_cookie(url, source, other, same_site).is_empty() &&
+           hsts.is_known_hsts_host("widget.example"sv) == (value != 0) &&
+           hsts.is_known_hsts_host("child.widget.example"sv) == (value == 1);
 }
 
 extern "C" int32_t elaris_ladybird_test_cancel_session_download(ElarisLadybird* bridge, uint64_t session_id,
