@@ -1399,6 +1399,21 @@ mod ownership_tests {
     }
 
     #[test]
+    fn only_the_engines_own_profile_changes_engine_wide_state() {
+        let (_dir, first, second, fake) = two_profiles();
+        // Conflicting settings from two profiles: the other profile's never reach the engine, so
+        // they cannot change what the default profile browses with.
+        for engine in [&second, &first, &second] {
+            engine.send(Command::SetForceDark(true, Vec::new()));
+            engine.send(Command::SetContentBlocking(true, Vec::new()));
+            engine.send(Command::SetDownloadDirectory(None));
+            engine.send(Command::SetPermissionDefault(PermissionKind::Camera, true));
+            engine.send(Command::ClearBrowsingData(None, Default::default()));
+        }
+        assert_eq!(queued(&fake).len(), 5);
+    }
+
+    #[test]
     fn a_view_cannot_open_in_the_wrong_mode_or_take_a_tab_that_exists() {
         let (_dir, first, second, fake) = two_profiles();
         let (a, b) = (TabId::next(), TabId::next());

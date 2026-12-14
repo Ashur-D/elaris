@@ -103,6 +103,10 @@ impl Ownership {
                 tabs.remove(tab);
                 true
             }
+            // These act on the engine's own session or its process-wide settings. Another
+            // profile's windows have no session-scoped path for them yet, so they are refused
+            // rather than changing what the default profile browses with.
+            command if command.engine_wide() => owner.is_engine_default(),
             Command::SetDisplay(many, _) => many.iter().all(|tab| owns(&tabs, tab)),
             other => other.tab().is_none_or(|tab| owns(&tabs, &tab)),
         }
@@ -110,6 +114,25 @@ impl Ownership {
 }
 
 impl Command {
+    /// Whether the command changes engine-wide state or the default session's data.
+    fn engine_wide(&self) -> bool {
+        match self {
+            Self::StartDownload(..)
+            | Self::DownloadAction(..)
+            | Self::SetDownloadDirectory(_)
+            | Self::SetAutoplay(..)
+            | Self::SetForceDark(..)
+            | Self::SetContentBlocking(..)
+            | Self::SetCustomContentBlockerFilters(_)
+            | Self::ClearBrowsingData(..)
+            | Self::SetPermissionDefault(..)
+            | Self::SetPermission(..) => true,
+            #[cfg(feature = "ladybird-bridge")]
+            Self::SetPermissions(_) | Self::ClearOnQuit(..) => true,
+            _ => false,
+        }
+    }
+
     /// The one tab a command acts on, when it acts on exactly one.
     fn tab(&self) -> Option<TabId> {
         match self {

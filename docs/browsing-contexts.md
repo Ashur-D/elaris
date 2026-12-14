@@ -174,6 +174,35 @@ Results describe local Apple Silicon runs. Linux results require the correspondi
 | Local administrator, arbitrary same-user modification, OS trust and resolver caches, anonymity and fingerprinting | Threat model above | Out of scope | Out of scope | Explicitly outside the supported threat model |
 | Cross-platform checks, review, reproducible desktop performance | CI and session-desktop.py | Local evidence below | Pending | Unresolved release blocker |
 
+### Stage 4 native session integration
+
+Verified (probe builds on macOS; the Linux bridge job runs the same tests):
+
+- Each profile and container opens a native session in `Identity-N` roots the profile owns, and
+  website data stays apart across restarts
+  (`two_profiles_keep_native_website_data_apart_and_across_restarts`).
+- The shared runtime opens views through `BindTab` then `Open`. The host refuses an `Open` from an
+  owner the engine does not serve by default when no context was named, and the runtime reports an
+  error rather than using the default session (`engine::runtime::tests::two_profiles`).
+- A session opened for another profile blocks every permission prompt until that profile's
+  defaults arrive; each session keeps its own set (`download_smoke`, permissions phase).
+- Engine-wide commands (settings, download directory, permission defaults, data clearing, host
+  downloads) are admitted only from the default profile's default container, so another profile
+  cannot change what the default profile browses with
+  (`only_the_engines_own_profile_changes_engine_wide_state`).
+
+Blockers before Profiles can be admitted:
+
+| Area | State |
+|---|---|
+| Autoplay, force-dark, content blocking | Process-wide in the pinned engine. A second profile's values are refused, not applied. Needs per-session policy. |
+| Host downloads for another profile | Refused. Needs a session-scoped start path and download ownership table. |
+| Private session | One native session, single owner. A second profile's private window is refused while another profile's private generation lives. |
+| Lifecycle | Sessions open lazily; retirement through the deletion fence is not wired to the runtime yet. |
+| Restoration | Session files do not yet record profile, Space or container. |
+| Credentials, autofill, passkeys | Audit not done. The OS credential services are shared and are not isolated by Elaris. |
+| Linux | Not run locally; relies on CI. |
+
 ### Stage 4 host ownership
 
 Production admission stays closed: only the default profile opens, and no entry point creates another. The rows below are host-side evidence from Rust tests on macOS. Linux runs only in CI. None of them exercise a second native Ladybird session.
