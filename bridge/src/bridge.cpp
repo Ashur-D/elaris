@@ -24,9 +24,9 @@
 #include "../tests/private_session.h"
 #include "session_directory.h"
 #endif
-#include "private_downloads.h"
-
 #include <elaris_ladybird.h>
+
+#include "private_downloads.h"
 #if defined(AK_OS_LINUX) && defined(USE_VULKAN_DMABUF_IMAGES)
 #include "presentation_gpu_linux.h"
 #endif

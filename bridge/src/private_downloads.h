@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #pragma once
 
-#include "session_directory.h"
-
 #include <random>
 #include <string>
 #include <string_view>
 #include <vector>
+
+#include "session_directory.h"
 
 namespace Elaris {
 
