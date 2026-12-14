@@ -35,6 +35,9 @@ impl super::AppState {
                 "storage",
                 "refusing to restore a session saved for another profile or container"
             );
+            if let Some(storage) = &self.storage {
+                storage.hold_session_file();
+            }
         }
         owned
     }

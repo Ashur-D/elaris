@@ -184,3 +184,34 @@ fn private_windows_never_save_a_session() {
     window.browser.open_tab("https://private.example/").unwrap();
     assert!(window.session_persistence_blocked());
 }
+
+#[test]
+fn a_refused_session_file_survives_every_later_save() {
+    let root = tempfile::tempdir().unwrap();
+    let paths = elaris_core::paths::Paths::for_profile_root(root.path());
+    paths.create_directories().unwrap();
+    let foreign = session_of(elaris_session::SessionIdentity {
+        profile: 2,
+        container: 1,
+    });
+    let saved = elaris_session::encode(&[foreign.clone()], true).unwrap();
+    std::fs::write(&paths.session_file, &saved).unwrap();
+    let storage = std::sync::Arc::new(crate::storage::Storage::open(paths.clone()).unwrap());
+
+    let mut window = AppState::new_in(&ProfileShared::detached(), None);
+    window.storage = Some(std::sync::Arc::clone(&storage));
+    window.restore_session(&foreign);
+    assert!(window.browser.tabs().is_empty());
+
+    // The window now saves, the way closing or any change would.
+    window.browser.open_tab("https://other.example/").unwrap();
+    window.persist_session();
+    window.persist_session_if_changed();
+    assert!(
+        storage
+            .save_sessions_for_launch(vec![window.session_snapshot()], true)
+            .is_err()
+    );
+    storage.flush_on_close().unwrap();
+    assert_eq!(std::fs::read(&paths.session_file).unwrap(), saved);
+}
