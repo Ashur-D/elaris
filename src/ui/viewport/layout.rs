@@ -78,6 +78,11 @@ pub(crate) fn view(
     let split = state.browser.displayed_split();
     let layout = elaris_ui::row()
         .key("page-layout")
+        .scale(if state.browser.peek.is_some() {
+            theme::PEEK_BACKGROUND_SCALE
+        } else {
+            1.0
+        })
         .w_full()
         .h_full()
         .min_w(0.0)

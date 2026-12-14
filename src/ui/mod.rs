@@ -194,7 +194,7 @@ pub(crate) fn view(state: &AppState, cx: &mut Cx<AppState>) -> El {
         sidebar::tabs::drag_overlay(state, &theme, &mut overlays, reduced_motion);
     }
     if state.browser.peek.is_some() {
-        window = window.child(peek::backdrop());
+        window = window.child(peek::backdrop(&theme));
     }
     window = window.child(peek::layer(state, &theme, reduced_motion));
     if state.browser.peek.is_none() && state.tab_switcher.is_none() {

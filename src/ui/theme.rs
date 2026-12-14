@@ -1016,6 +1016,8 @@ pub(crate) const SIDEBAR_PEEK_GLASS_TINT_ALPHA: f32 = 0.22;
 /// How far a toast starts below its place and how much it shrinks, as it rises in and falls out.
 pub(crate) const TOAST_RISE: f32 = 12.0;
 pub(crate) const TOAST_SCALE: f32 = 0.97;
+/// How far the page behind an open Peek shrinks, so the card reads as the focus.
+pub(crate) const PEEK_BACKGROUND_SCALE: f32 = 0.985;
 /// The springs a toast enters and leaves on: no bounce, so it never overshoots into its neighbours.
 pub(crate) const TOAST_PRESENCE: SpringPair =
     SpringPair::new(Spring::new(0.35, 0.0), Spring::new(0.25, 0.0));

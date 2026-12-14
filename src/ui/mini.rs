@@ -51,7 +51,7 @@ pub(super) fn view(state: &AppState, cx: &mut Cx<AppState>) -> El {
         window = window.child(page).child(toolbar(state, &theme, cx));
     }
     if state.browser.peek.is_some() {
-        window = window.child(peek::backdrop());
+        window = window.child(peek::backdrop(&theme));
     }
     window = window.child(peek::layer(state, &theme, reduced_motion));
     viewport::menu::view(state, &theme, &mut overlays, window_size[1]);
