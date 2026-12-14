@@ -16,6 +16,7 @@
 #include <string>
 #include <string_view>
 #include <sys/socket.h>
+#include <sys/time.h>
 #include <sys/wait.h>
 #include <thread>
 #include <unistd.h>
@@ -145,6 +146,9 @@ class HttpFixture {
     std::string url(std::string const& path) const {
         return m_base_url + path;
     }
+    bool crossed_connection() const {
+        return m_crossed_connection.load();
+    }
     bool saw_session_download() const {
         return m_session_download.load();
     }
@@ -206,6 +210,7 @@ class HttpFixture {
         if (request.starts_with("GET /connection ")) {
             static std::atomic<unsigned> connections{};
             auto token = std::to_string(++connections);
+            auto const* foreign_cookie = token == "1" ? "session=private" : "session=normal";
             timeval timeout{8, 0};
             if (setsockopt(socket, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout))) {
                 close(socket);
@@ -220,6 +225,9 @@ class HttpFixture {
                     return;
                 }
                 request = read_request(socket);
+                // Also catch a cross-session page load that closes the connection before its fetch.
+                if (request.find(foreign_cookie) != std::string::npos)
+                    m_crossed_connection = true;
             }
             if (request.empty()) {
                 close(socket);
@@ -493,6 +501,7 @@ request.onsuccess = () => {
     int m_listener{-1};
     std::atomic<bool> m_stopping{};
     std::atomic<bool> m_session_download{};
+    std::atomic<bool> m_crossed_connection{};
     std::string m_base_url;
     std::thread m_accept_thread;
     std::mutex m_workers_lock;
@@ -1082,7 +1091,7 @@ int main(int argc, char** argv) {
         std::cerr << fixture.error() << '\n';
         return 1;
     }
-    if (!restart_probe(argv, fixture.url("")) || !fixture.saw_session_download())
+    if (!restart_probe(argv, fixture.url("")) || !fixture.saw_session_download() || fixture.crossed_connection())
         return 1;
     Events events;
     ElarisLadybird* bridge = nullptr;
