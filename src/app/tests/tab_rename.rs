@@ -153,3 +153,209 @@ fn the_session_keeps_the_name_apart_from_the_page_title() {
     let bytes = elaris_session::encode(&[cleared], true).unwrap();
     assert!(!String::from_utf8(bytes).unwrap().contains("custom_title"));
 }
+
+#[test]
+fn a_page_retitled_while_the_field_is_open_keeps_updating() {
+    let (mut state, tab) = titled(PAGE, "Inbox");
+    state.start_tab_rename(tab, &mut Tx::default());
+    state
+        .browser
+        .tab_mut(tab)
+        .unwrap()
+        .update(TabUpdate::Title("Inbox (2)".into()));
+    state.commit_tab_rename();
+    let found = state.browser.tab(tab).unwrap();
+    assert_eq!((found.custom_title(), found.label()), (None, "Inbox (2)"));
+}
+
+#[test]
+fn an_untitled_tab_starts_from_its_label_and_keeps_it_unnamed() {
+    for (url, label) in [("about:blank", "New Tab"), (PAGE, "mail.example")] {
+        let mut state = AppState::new(None);
+        let tab = state.browser.open_tab(url).unwrap();
+        state.start_tab_rename(tab, &mut Tx::default());
+        assert_eq!(state.tab_name_input.text, label);
+        state.commit_tab_rename();
+        assert_eq!(state.browser.tab(tab).unwrap().custom_title(), None);
+    }
+}
+
+#[test]
+fn closing_the_tab_closes_its_name_field() {
+    let (mut state, tab) = titled(PAGE, "Inbox");
+    state.browser.open_tab("https://news.example/").unwrap();
+    state.start_tab_rename(tab, &mut Tx::default());
+    state.browser.close_tab(tab);
+    crate::app::poll(&mut state, 0.0, &mut Tx::default());
+    assert_eq!(state.renaming_tab, None);
+    assert!(state.tab_name_input.text.is_empty());
+}
+
+mod ui {
+    use elaris_core::settings::TabLayout;
+    use elaris_ui::{Env, Ime, Key, KeyEvent, Mods, PointerPress, Runtime};
+
+    use super::*;
+    use crate::app::tab_rename::rename_key;
+
+    fn runtime(state: AppState) -> Runtime<AppState> {
+        let mut runtime = Runtime::new(
+            state,
+            crate::ui::view,
+            (1040.0, 640.0),
+            Env::new(false, 1.0),
+        );
+        runtime.frame(0.0);
+        runtime.frame(1.0);
+        runtime
+    }
+
+    fn two_tabs(layout: TabLayout) -> (AppState, TabId, TabId) {
+        let (mut state, mail) = titled(PAGE, "Inbox");
+        let news = state.browser.open_tab("https://news.example/").unwrap();
+        state.set_tab_layout(layout);
+        (state, mail, news)
+    }
+
+    fn focused(runtime: &Runtime<AppState>) -> Option<String> {
+        runtime
+            .elements()
+            .into_iter()
+            .find(|element| element.focused)
+            .and_then(|element| element.key)
+    }
+
+    fn press(runtime: &mut Runtime<AppState>, key: Key) {
+        runtime.key(KeyEvent {
+            key,
+            mods: Mods::default(),
+        });
+        runtime.frame(2.0);
+    }
+
+    fn click(runtime: &mut Runtime<AppState>, key: &str, times: usize) {
+        let (x, y) = runtime.find(key).unwrap_or_else(|| panic!("no {key}"));
+        for _ in 0..times {
+            runtime.pointer_down(x, y);
+            runtime.pointer_up(x, y);
+        }
+        runtime.frame(1.5);
+    }
+
+    fn label(runtime: &Runtime<AppState>, tab: TabId) -> String {
+        runtime.state.browser.tab(tab).unwrap().label().to_owned()
+    }
+
+    #[test]
+    fn double_clicking_a_sidebar_tab_types_a_name_into_its_row() {
+        let (state, mail, _) = two_tabs(TabLayout::Vertical);
+        let mut runtime = runtime(state);
+        let row = format!("tab-{}", mail.raw());
+        click(&mut runtime, &row, 1);
+        assert_eq!(runtime.state.browser.active_tab().unwrap().id(), mail);
+        assert_eq!(
+            runtime.state.renaming_tab, None,
+            "one click only shows the tab"
+        );
+
+        click(&mut runtime, &row, 2);
+        assert_eq!(runtime.state.renaming_tab, Some(mail));
+        assert_eq!(focused(&runtime), Some(rename_key(mail)), "not the page");
+        runtime.ime(Ime::Commit("Mail".into()));
+        press(&mut runtime, Key::Enter);
+        assert_eq!(runtime.state.renaming_tab, None);
+        assert_eq!(label(&runtime, mail), "Mail");
+        assert!(runtime.find(&rename_key(mail)).is_none());
+    }
+
+    #[test]
+    fn escape_keeps_the_name_and_leaving_the_field_saves_it() {
+        let (state, mail, news) = two_tabs(TabLayout::Vertical);
+        let mut runtime = runtime(state);
+        runtime.update(|state, tx| state.start_tab_rename(mail, tx));
+        runtime.frame(1.2);
+        runtime.ime(Ime::Commit("Junk".into()));
+        press(&mut runtime, Key::Escape);
+        assert_eq!(runtime.state.renaming_tab, None);
+        assert_eq!(label(&runtime, mail), "Inbox");
+
+        runtime.update(|state, tx| state.start_tab_rename(mail, tx));
+        runtime.frame(2.2);
+        runtime.ime(Ime::Commit("Mail".into()));
+        click(&mut runtime, &format!("tab-{}", news.raw()), 1);
+        assert_eq!(label(&runtime, mail), "Mail");
+        assert_eq!(runtime.state.browser.active_tab().unwrap().id(), news);
+    }
+
+    #[test]
+    fn clearing_the_field_gives_back_the_page_title() {
+        let (mut state, mail, _) = two_tabs(TabLayout::Vertical);
+        renamed(&mut state, mail, "Mail");
+        let mut runtime = runtime(state);
+        runtime.update(|state, tx| state.start_tab_rename(mail, tx));
+        runtime.frame(1.2);
+        press(&mut runtime, Key::Backspace);
+        press(&mut runtime, Key::Enter);
+        let tab = runtime.state.browser.tab(mail).unwrap();
+        assert_eq!((tab.custom_title(), tab.label()), (None, "Inbox"));
+    }
+
+    #[test]
+    fn double_clicking_a_horizontal_tab_types_a_name_into_it() {
+        let (state, mail, _) = two_tabs(TabLayout::Horizontal);
+        let mut runtime = runtime(state);
+        click(&mut runtime, &crate::ui::horizontal_tabs::key(mail), 2);
+        assert_eq!(focused(&runtime), Some(rename_key(mail)));
+        runtime.ime(Ime::Commit("Mail".into()));
+        press(&mut runtime, Key::Enter);
+        assert_eq!(label(&runtime, mail), "Mail");
+    }
+
+    #[test]
+    fn the_menu_key_on_a_focused_tab_reaches_rename() {
+        let (state, mail, _) = two_tabs(TabLayout::Vertical);
+        let mut runtime = runtime(state);
+        let row = format!("tab-{}", mail.raw());
+        runtime.update(|_, tx| tx.focus(row.clone(), true));
+        runtime.frame(1.2);
+        assert_eq!(focused(&runtime), Some(row));
+        press(&mut runtime, Key::ContextMenu);
+        assert!(
+            runtime.elements().into_iter().any(|element| {
+                element.role == "menuitem" && element.label.as_deref() == Some("Rename Tab")
+            }),
+            "the tab menu opens from the keyboard"
+        );
+    }
+
+    #[test]
+    fn the_menu_renames_an_icon_only_tab_in_a_card() {
+        for layout in [TabLayout::Vertical, TabLayout::Horizontal] {
+            let (mut state, mail, _) = two_tabs(layout);
+            state
+                .browser
+                .move_tab_to(mail, TabSection::Favourite, 0)
+                .unwrap();
+            state.open_context_menu(Some(mail), PointerPress { x: 120.0, y: 160.0 });
+            let mut runtime = runtime(state);
+            let [x, y, w, h] = runtime
+                .elements()
+                .into_iter()
+                .find(|element| {
+                    element.role == "menuitem" && element.label.as_deref() == Some("Rename Tab")
+                })
+                .expect("the tab menu offers Rename Tab")
+                .rect;
+            runtime.pointer_down(x + w / 2.0, y + h / 2.0);
+            runtime.pointer_up(x + w / 2.0, y + h / 2.0);
+            runtime.frame(1.5);
+            runtime.frame(1.6);
+            assert!(runtime.find("tab-name-card").is_some(), "{layout:?}");
+            assert_eq!(focused(&runtime), Some(rename_key(mail)), "{layout:?}");
+            runtime.ime(Ime::Commit("Mail".into()));
+            press(&mut runtime, Key::Enter);
+            assert_eq!(label(&runtime, mail), "Mail", "{layout:?}");
+            assert!(runtime.find("tab-name-card").is_none(), "{layout:?}");
+        }
+    }
+}
