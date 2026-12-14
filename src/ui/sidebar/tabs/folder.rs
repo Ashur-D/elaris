@@ -154,6 +154,11 @@ mod tests {
     use crate::tab::{FolderId, TabId, TabSection};
     use crate::ui::folder_icon_open as open;
 
+    /// Each element's key and rect.
+    type Rects = Vec<(String, [f32; 4])>;
+    /// Each folder tint's key and alpha.
+    type Tints = Vec<(String, f32)>;
+
     #[test]
     fn the_folder_icon_shows_open_or_shut_for_full_and_empty_folders() {
         let mut state = AppState::new(Some("one.example"));
@@ -200,7 +205,7 @@ mod tests {
     }
 
     /// The place of every element in the tab list, and each folder tint's colour by key.
-    fn sample(runtime: &Runtime<AppState>) -> (Vec<(String, [f32; 4])>, Vec<(String, f32)>) {
+    fn sample(runtime: &Runtime<AppState>) -> (Rects, Tints) {
         let elements = runtime.elements();
         let [sx, sy, sw, sh] = elements
             .iter()
@@ -230,10 +235,7 @@ mod tests {
 
     /// Runs half a second of frames, checking nothing moves on any of them, and returns each
     /// frame's tints.
-    fn glide(
-        runtime: &mut Runtime<AppState>,
-        rects: &[(String, [f32; 4])],
-    ) -> Vec<Vec<(String, f32)>> {
+    fn glide(runtime: &mut Runtime<AppState>, rects: &[(String, [f32; 4])]) -> Vec<Tints> {
         (0..30)
             .map(|_| {
                 runtime.frame(1.0 / 60.0);
@@ -344,7 +346,7 @@ mod tests {
             .hover
             .a
             * 0.75;
-        let column = |frames: &[Vec<(String, f32)>], line: usize, folder| {
+        let column = |frames: &[Tints], line: usize, folder| {
             frames
                 .iter()
                 .map(|t| tint(t, &lines[line], folder))
