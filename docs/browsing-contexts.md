@@ -49,15 +49,16 @@ With matching helpers rebuilt at d43b0f6e, CTest passed elaris_ladybird_smoke (4
 * BroadcastChannel takes ownership from the sending WebContentClient or the worker's live weak session. Disconnected IPC endpoints are excluded. Native session equality is checked alongside the canonical storage key. Shared workers already include the session ID in their lookup. Worker quotas still use private mode, leaving possible resource contention.
 * Session creation opens separate SQLite stores and uses Ladybird's exclusive OPFS lock. Secondary paths are derived from a numeric key below the explicit profile's data and cache roots. The default layout is unchanged. The bridge rejects duplicate active roots, symlinks, non-private root permissions, unexpected file types and hard-linked files. This assumes a trusted, private fixture tree. Path inspection does not protect against concurrent filesystem replacement or all mount aliases.
 * RequestServerManager scopes connections by session and optional site. It rejects mismatched client bindings and retired sessions. Site cache directories use the existing keyed site digest under the session root. Secondary caches do not enter the default dormant cache list. Cache quota accounting and the site digest secret remain shared. Default clearing now targets only default site data, cache clients and views.
-* Contexts records the stable container identity separately from the nonzero native ID. Registration follows successful creation. A WebView retains its lease through native destruction. Close refuses live views, retires network instances and pumps until the last content references drain. This matters because CookieJar and HSTSStore synchronize in their destructors. Destruction leaves the files intact. The test clear operation accepts a quiescent secondary session with no other strong owner or pending download fetch. It clears the site-data category only. The underlying void APIs cannot report all partial write failures.
+* Contexts records the stable container identity separately from the nonzero native ID. Registration follows successful creation. A WebView retains its lease through native destruction. Close refuses live views, retires network instances and pumps until the last content references drain. This matters because CookieJar and HSTSStore synchronize in their destructors. Destruction leaves the files intact. Stage 3B adds a separate clear barrier and post-close verification below.
 
 ### Test evidence
 
-The macOS download smoke holds one loopback origin across four fresh engine processes. The seed process opens two persistent sessions and two views per identity. It checks different HTTP cookies, local storage and IndexedDB values, same-session BroadcastChannel delivery, independent SharedWorker connection counters, same-session cache hits with distinct HTTP response tokens and a blob URL readable only in the creating session. The next process checks persistence. The third clears A before opening views and verifies B. The fourth verifies both again. Tests check distinct Ladybird.db and FileSystem/Index.db files, refuse a symlink alias and reject duplicate and closed handles. The HTTP cache probe demonstrates reuse within a run. It does not establish disk persistence across restart.
+The macOS download smoke holds one loopback origin across six fresh engine processes. The seed process opens two persistent sessions and two views per identity. It checks different HTTP cookies, local storage and IndexedDB values, same-session BroadcastChannel delivery, independent SharedWorker connection counters, same-session cache hits with distinct HTTP response tokens and a blob URL readable only in the creating session. The next process checks persistence. The remaining processes exercise interrupted and live clearing, then verify both identities again. Tests check distinct Ladybird.db and FileSystem/Index.db files, refuse a symlink alias and reject duplicate and closed handles. The HTTP cache probe checks both reuse and restart.
 
 The macOS Rust probe also passed with two concurrent native identities. Run it with a matching smoke build using the command below.
 
 ```sh
+./elaris engine build --tests
 ELARIS_SESSION_PROBES=1 ELARIS_LADYBIRD_LIB_DIR="$PWD/build/cpp-ladybird/lib" \
   cargo test --locked --lib -p elaris --features ladybird-bridge native_session_leases
 ```
@@ -79,8 +80,68 @@ Three fresh-process runs with empty profiles used the same smoke bridge, a local
 
 Median bridge initialization took 30.8 ms. Opening A took 6.5 ms and B took 6.7 ms. Navigation to the fixture title took 154 ms for A's first view, 168 ms for its second and 158 ms for B's first. Closing remaining views and draining both sessions took 13.0 ms. The second identity added three processes and about 116 MiB at equal tab count. These figures do not measure full cold desktop startup, Linux, or the change from a pre-patch browser build.
 
+## Stage 3B production admission
+
+**Closed.** The production bridge exposes default and private view creation. The single test admission path is `elaris_ladybird_test_open_session` in the separate `probes/libelaris_session_probes` library. Its entry points, including the child termination fixture, are excluded from the runtime bridge even when CMake builds smoke executables. Only Rust unit tests built with the probe switch link the probe library. The admission CTest checks runtime exports. A macOS desktop build with the switch set still linked the runtime bridge. This boundary assumes a trusted host and trusted binaries.
+
+### Ownership and cleanup
+
+| Operation | Implemented behavior and local macOS evidence | Remaining boundary |
+| --- | --- | --- |
+| Secondary downloads | A session owns its FileDownloader and SQLite DownloadStore. Response adoption and destination continuations retain the session or reject retirement. Rust keys active leases by native session and download ID. Two same-name transfers reached different paths. Cancelling A left B's completed file intact. Neither entered the default or private event stream. | Normal close and clear refuse active downloads or pending fetches. Finish or cancel first. Forced shutdown pauses resumable transfers and cancels the rest. Explicitly saved files belong to the user. The default and private streams still use Ladybird's existing downloader. Resume, delayed destination prompts and interrupted shutdown need additional coverage. |
+| Permissions | Each secondary uses its own Permissions.json, expiry scheduling and OS authorization observer. Replies check the prompt ID, originating view, live document and decision generation. Concurrent geolocation requests at one origin accepted different decisions after a wrong-view reply. Decisions survived restart and site data clearing. | The fixture uses a test location provider. Camera, microphone and notifications use the same question path. OS grants remain necessary. File pickers use their own document checks. Clipboard, real devices, passkeys and OS dialogs lack two-session coverage. Legacy bulk settings target the ordinary profile. Private decisions stay in the private manager and respect ordinary blocks. |
+| Delayed work | Bridge-wide IDs prevent an old dialog response resolving a replacement view at the same host tab ID. Renderer crash drops pending navigation descriptors, menus, find requests, source requests, dialogs, permissions and pickers. | Host queues, arbitrary authentication and long-lived worker races still require generation checks and coverage. |
+| Recovery | Killing A's renderer and site RequestServer in turn required replacement child IDs, B's original child, correct redirect and worker cookies, local storage and IndexedDB values. Rust also checked the recovered view's original lease. | Controlled termination covers selected children. It does not exhaust crash timing, pending IPC or simultaneous failures. |
+
+### Clearing contract
+
+The smoke API accepts one category per operation. It creates a pending directory under the secondary data root, blocks new views including popups and returns pending while existing views are held. The caller closes A's views and pumps the owner loop. The bridge retires A's RequestServers, waits for tracked children and strong session references, and consumes the old ID. Existing documents may still run before the barrier drains. Success requires a fresh native session for subsequent browsing.
+
+* Site data invokes Ladybird's stores, releases them to flush writes and checks the closed SQLite files read-only for cookies, web storage, dynamic HSTS, IndexedDB metadata and records and OPFS entries. It also checks the OPFS files directory. Permission decisions and download history are separate.
+* HTTP cache waits for the same barrier, removes only the generated secondary cache directory and verifies an empty replacement. The legacy profile tree is never a removal target. The loopback test requires a fresh HTTP response token in A, the original token in B and intact cookies and IndexedDB in A. Both cache tokens survived a fresh engine process.
+* A competing category is rejected. Store, verification and marker errors fail the selected category. A surviving marker fences the next open until that category is retried. The restart fixture exits after fencing A, resumes in a new process, repeats a live clear and checks another restart. B navigates and writes IndexedDB while A is fenced.
+
+This is a drain-and-reopen test protocol. It requires trusted private fixture directories. It does not prove durable recovery from power loss, secure erasure, safety against concurrent local directory replacement, or exhaustive cancellation of background writers. Production orchestration, worker and transaction stress tests, category-specific fault injection, private clearing and robust filesystem ownership remain gates.
+
+### Network and worker boundaries
+
+The clipboard belongs to the user. Application holds one clipboard item. WebContentPage checks user input for paste and routes document reads through the view, including an origin and previous-writer check. This does not provide a private clipboard.
+
+The pinned RequestServer manager binds by session and site. The process owns its curl handles and resolver. Application request options still supply common environment proxy settings and PAC configuration. RequestServer's Rust dns.rs may delegate to the system resolver. OS caches, trust roots, client identities, outbound IP, proxy infrastructure and hardware are shared or externally controlled. TLS resumption, client certificates, proxy credentials, DNS behavior and speculative requests need controlled verification before offering per-session policy.
+
+The HTTP/1.1 fixture returned the same connection token twice to A and a different repeated token to B. The fixture also checked for foreign session cookies on subsequent requests to either socket. An explicit Basic authorization header reached the fixture from A and was absent from B. A separate 401 challenge produced AbortError. These checks cover loopback HTTP only.
+
+LibFetch Fetching.cpp aborts username/password prompts. Authentication entry creation, reuse and proxy authentication are unfinished. A successful explicit header test cannot establish separation of a future credential cache.
+
+The loopback document in A lacked navigator.serviceWorker. Navigator.idl marks serviceWorker experimental. LibWeb/ServiceWorker/Job.cpp omits worker creation, rejects Run Service Worker and leaves unregistration unimplemented. Keep service workers disabled for additional identities until registration, control, storage, network routing, termination and clearing have positive controls. SharedWorker counters and dedicated worker fetches exercise different features.
+
+### Threat model
+
+| Threat | Boundary |
+| --- | --- |
+| Accidental cross-identity access | Immutable sessions, typed leases, per-session stores and scoped callbacks. Host storage remains process-global. |
+| Malicious same-origin pages | Engine session checks supplement origin and partition checks. The tests cover the channels listed above. Shared external servers can correlate requests. |
+| Compromised renderer | Sender-derived IPC ownership and existing sandboxing reduce authority. This work establishes no general containment guarantee against renderer compromise or a compromised browser process. |
+| Stale IPC or callbacks | Retired senders, mismatched session bindings and stale request IDs are rejected on the covered paths. Untested queues remain a blocker. |
+| Filesystem aliases and local users | Numeric roots, owner and link checks and OPFS locking reject common mistakes. A local user with direct access, mount manipulation or replacement during a check is outside this guarantee. |
+| Shared OS services | GPU, OS services and network infrastructure can expose shared state or timing. Profiles and Containers provide neither network anonymity nor fingerprinting protection. |
+
+### Desktop measurements on Apple Silicon
+
+One exploratory series used the actual debug desktop application, a local HTTP fixture, isolated directories and two restored one-tab windows. A temporary instrumented build selected a secondary session for the second view and closed it after four seconds. This harness was excluded from the product. A CoreGraphics observer measured first visible window from launch. The first fresh-profile launch took 1,028 ms and a repeat took 184 ms. OS caches were uncontrolled. This measures process startup, with no claim of a cold OS cache.
+
+| State | Processes | Sum RSS MiB | Sum physical footprint MiB | Launch to last fixture ready ms |
+| --- | ---: | ---: | ---: | ---: |
+| Idle, fresh | 4 | 264.8 | 118.0 | — |
+| Idle, repeat | 4 | 260.2 | 119.9 | — |
+| One loaded view | 6 | 415.7 | 298.7 | 538 |
+| One loaded, second identity open without a view | 6 | 416.0 | 296.4 | 525 |
+| Two loaded, one session | 6 | 410.7 | 338.2 | 520 |
+| Two loaded, two sessions | 9 | 553.3 | 393.8 | 568 |
+| After closing secondary view and draining session | 6 | 399.9 | 243.5 | — |
+
+The process tree was sampled two seconds after visibility and again five seconds later for teardown. RSS from ps can double count shared pages. Footprint uses proc_pid_rusage for every sampled PID. In this run B opened in 1.32 ms and drained in 23.57 ms. Closing the unused session took 1.40 ms. The second active identity added three processes and 142.6 MiB summed RSS at equal view count. About 153 MiB RSS was reclaimed after closing B. The fixture's HTTP request to ready signal took 3–5 ms. This excludes navigation dispatch and connection setup. Fifteen requestAnimationFrame intervals took 245 ms with one session and 291 ms with two, with maxima of 17 and 39 ms respectively. Frame callbacks are a short responsiveness sample. They do not measure actual presentation latency. Repeat with a reproducible harness, presentation timestamps, Linux PSS and controlled cold starts before drawing performance conclusions.
+
 ### Remaining gates before Profiles
 
-1. FileDownloader still selects request clients by privacy mode. The download-session and save-session patches retain session ownership through delayed response and destination callbacks. They refuse retired sessions and block secondary downloads before FileDownloader can associate them with ordinary history. A loopback attachment was requested in B and produced neither a download event nor a file. This is a temporary admission restriction until upstream download routing and storage accept native sessions. Bind downloads, authentication, permissions, worker lifetimes, pending popup and navigation callbacks and queued Rust commands to leases. Exercise crash recovery, redirects and stale callbacks across ordinary identities. Never use the smoke interface for untrusted sites.
-2. Coordinate live and interrupted clears, propagate store errors, verify cache deletion by category and test private and dormant clearing. Prove shutdown with active background tasks. Add policy ownership for proxy, TLS, client certificates, HTTP authentication, DNS and speculation. Verify service workers, Cache Storage, partitioned cookies, OPFS contents, HSTS, cache restart and concurrent private generations. These remain unverified.
-3. Require both platform bridge jobs, real desktop benchmarks and review before advancing. Then replace process-global host storage with profile-owned services as described above. Keep UI admission disabled until all gates pass.
+Keep secondary identities unavailable until both bridge workflows pass, review is complete and the unresolved boundaries above are addressed. Require explicit evidence for partitioned cookies, dynamic HSTS, OPFS contents, Cache Storage where available, concurrent private generations, sleeping tabs and popups across two ordinary sessions. Keep the upstream patches independently removable against equivalent Ladybird behavior. Then replace process-global host storage and services with profile-owned services, inject those services into restore and queued operations, and validate the default migration before any UI work.
