@@ -58,6 +58,7 @@ mod split_drag_card;
 mod split_marker;
 mod split_view;
 mod startup;
+mod tab_rename;
 mod tabs;
 mod task_manager;
 mod toolbar;

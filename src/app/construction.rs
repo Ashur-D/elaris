@@ -284,6 +284,8 @@ impl AppState {
             folder_closed_toasts: Vec::new(),
             renaming_folder: None,
             folder_name_input: TextEdit::default(),
+            renaming_tab: None,
+            tab_name_input: TextEdit::default(),
             recently_closed: Vec::new(),
             closed_overflow: std::rc::Weak::new(),
             next_closed_order: 0,
