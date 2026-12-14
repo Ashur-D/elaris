@@ -68,10 +68,10 @@ pub(crate) struct Menu {
     close: Option<Close>,
     /// Whether the platform draws the menu where it has one. See [`Menu::native`].
     native: bool,
-    /// Where focus goes when it closes, in place of the trigger. See [`Menu::return_to`].
-    return_to: Option<String>,
     /// The band above the rows, and what leads the rows inside the body card below it.
     header: Option<(El, El)>,
+    /// What keyboard focus returns to when the menu closes. See [`Menu::focus_return`].
+    return_to: Option<String>,
     /// A field above the rows that stays put while they scroll, such as a search field.
     search: Option<El>,
 }
@@ -116,8 +116,8 @@ impl Menu {
             dismiss: None,
             close: None,
             native: false,
-            return_to: None,
             header: None,
+            return_to: None,
             search: None,
         }
     }
@@ -187,13 +187,6 @@ impl Menu {
         self
     }
 
-    /// Hands focus to the control keyed `key` when the menu closes, for a menu opened at a point
-    /// whose trigger is an empty anchor.
-    pub(crate) fn return_to(mut self, key: impl Into<String>) -> Self {
-        self.return_to = Some(key.into());
-        self
-    }
-
     fn window_height(mut self, height: f32) -> Self {
         self.window_height = Some(height);
         self
@@ -207,6 +200,13 @@ impl Menu {
         };
         self.dismiss = Some(dismissal(&self.key, close.clone()));
         self.close = Some(Rc::new(close));
+        self
+    }
+
+    /// Returns focus to the element keyed `key` when the menu closes with focus inside it, in
+    /// place of the trigger. A context menu's trigger is empty, so it names what opened it.
+    pub(crate) fn focus_return(mut self, key: impl Into<String>) -> Self {
+        self.return_to = Some(key.into());
         self
     }
 
