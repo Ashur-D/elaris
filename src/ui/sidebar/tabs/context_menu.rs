@@ -58,12 +58,14 @@ pub(crate) fn context_menu(
                     state.duplicate(tab);
                 },
             ))
-            .item(MenuItem::new("Rename Tab").on_select_tx(
-                move |state: &mut AppState, tx: &mut Tx| {
-                    state.dismiss_context_menu();
-                    state.start_tab_rename(tab, tx);
-                },
-            ));
+            .item(
+                MenuItem::new("Rename Tab")
+                    .icon(&icons::PENCIL)
+                    .on_select_tx(move |state: &mut AppState, tx: &mut Tx| {
+                        state.dismiss_context_menu();
+                        state.start_tab_rename(tab, tx);
+                    }),
+            );
         if let Some(muted) = state
             .browser
             .tab(tab)
