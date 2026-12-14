@@ -14,3 +14,4 @@ extern "C" int32_t elaris_ladybird_test_close_session(ElarisLadybird*, uint64_t 
 extern "C" int32_t elaris_ladybird_test_clear_session(ElarisLadybird*, uint64_t id);
 extern "C" int32_t elaris_ladybird_test_cancel_session_download(ElarisLadybird*, uint64_t session_id,
                                                                 uint64_t download_id);
+extern "C" uint64_t elaris_ladybird_test_session_child(ElarisLadybirdView*, bool network, bool terminate);

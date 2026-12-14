@@ -13,6 +13,11 @@ unsafe extern "C" {
         tab: u64,
         out: *mut *mut RawView,
     ) -> i32;
+    fn elaris_ladybird_test_session_child(
+        view: *mut RawView,
+        network: bool,
+        terminate: bool,
+    ) -> u64;
     fn elaris_ladybird_test_close_session(bridge: *mut RawBridge, id: u64) -> i32;
 }
 
@@ -100,6 +105,25 @@ fn native_session_leases() {
     let one = engine.session_view(a, 901).unwrap();
     let two = engine.session_view(b, 902).unwrap();
     assert_ne!(one.context, two.context);
+    let child = |view: &WebView, terminate| {
+        // SAFETY: Both secondary views remain owned by this thread until recovery completes.
+        unsafe { elaris_ladybird_test_session_child(view.raw.as_ptr(), false, terminate) }
+    };
+    let previous = child(&one, true);
+    let other = child(&two, false);
+    assert_ne!(previous, 0);
+    assert_ne!(other, 0);
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while matches!(child(&one,false), current if current == 0 || current == previous) {
+        assert!(Instant::now() < deadline, "renderer did not recover");
+        engine.pump().unwrap();
+        std::thread::sleep(Duration::from_millis(4));
+    }
+    assert_eq!(child(&two, false), other);
+    assert!(Rc::ptr_eq(
+        &one.context,
+        &engine.contexts.persistent_lease(a).unwrap()
+    ));
     assert!(engine.close_session(a).is_err());
     drop(one);
     engine.close_session(a).unwrap();

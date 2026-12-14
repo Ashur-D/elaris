@@ -200,6 +200,22 @@ class HttpFixture {
                         ? std::string{}
                         : request.substr(first_space + 1, second_space - first_space - 1);
 
+        if (path == "/privacy/redirect") {
+            constexpr std::string_view response = "HTTP/1.1 302 Found\r\nLocation: /privacy/read\r\nCache-Control: "
+                                                  "no-store\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+            (void)send_all(socket, response.data(), response.size());
+            close(socket);
+            return;
+        }
+        if (path == "/privacy/network-worker.js") {
+            std::string body = "fetch('/privacy/token').then(r=>r.text()).then(t=>postMessage(t));";
+            auto response = "HTTP/1.1 200 OK\r\nContent-Type: text/javascript\r\nCache-Control: "
+                            "no-store\r\nConnection: close\r\nContent-Length: " +
+                            std::to_string(body.size()) + "\r\n\r\n" + body;
+            (void)send_all(socket, response.data(), response.size());
+            close(socket);
+            return;
+        }
         if (path == "/worker.js" || path == "/cache-token") {
             static std::atomic<unsigned> requests{};
             bool worker = path == "/worker.js";
@@ -244,6 +260,13 @@ class HttpFixture {
             body += std::string("document.title = '") + received +
                     ":' + (localStorage.getItem('session') || 'empty') + "
                     "':' + (sessionStorage.getItem('session') || 'empty');</script>";
+            if (path == "/privacy/token")
+                body = received;
+            if (path == "/privacy/network-worker")
+                body = R"HTML(<script>
+const worker = new Worker("/privacy/network-worker.js");
+worker.onmessage = e => document.title = "network:" + e.data;
+</script>)HTML";
             if (path == "/privacy/permission")
                 body = R"HTML(<script>
 navigator.geolocation.getCurrentPosition(() => document.title="allowed",
@@ -776,6 +799,38 @@ static bool persistent_probe(ElarisLadybird* bridge, Events& events, std::string
                 !load(one, 301, "idb/read", cleared ? "owner:empty" : "owner:alpha") ||
                 !load(two, 302, "idb/read", "owner:beta"))
                 return false;
+            if (phase == "read") {
+                for (bool network : {false, true}) {
+                    if (!load(one, 301, "redirect", "normal:normal:empty") ||
+                        !load(two, 302, "redirect", "private:private:empty"))
+                        return false;
+                    auto other = elaris_ladybird_test_session_child(two.get(), network, false);
+                    // Child registration precedes automatic history restoration. Do not race the
+                    // restored document with a new navigation issued as soon as the PID changes.
+                    if (!network)
+                        events.titles.erase(301);
+                    auto lost = elaris_ladybird_test_session_child(one.get(), network, true);
+                    if (!other || !lost || other == lost ||
+                        !pump_until(
+                            bridge,
+                            [&] {
+                                auto current = elaris_ladybird_test_session_child(one.get(), network, false);
+                                return current && current != lost &&
+                                       (network || events.titles[301] == "normal:normal:empty");
+                            },
+                            10s) ||
+                        elaris_ladybird_test_session_child(two.get(), network, false) != other) {
+                        std::cerr << "Child replacement failed network=" << network << " lost=" << lost
+                                  << " other=" << other << " restored title=" << events.titles[301] << '\n';
+                        return false;
+                    }
+                    if (!load(two, 302, "network-worker", "network:private") ||
+                        !load(one, 301, "network-worker", "network:normal") ||
+                        !load(one, 301, "read", "normal:normal:empty") || !load(one, 301, "idb/read", "owner:alpha") ||
+                        !load(two, 302, "idb/read", "owner:beta"))
+                        return false;
+                }
+            }
         }
     }
     auto close_session = [&](uint64_t id) {
