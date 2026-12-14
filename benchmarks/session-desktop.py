@@ -21,6 +21,7 @@ TARGET = ROOT / "target/session-bench"
 SAMPLER = runpy.run_path(str(ROOT / "benchmarks/sample-processes.py"))
 CASES = {"fresh": 0, "warm": 0, "one": 1, "dormant": 1, "shared": 2, "separate": 2}
 PAGE = b"""<!doctype html><style>
+body { margin-inline: 0; }
 @keyframes slide {to {transform: translateX(300px)}}
 div {background: navy; width: 100px; height: 100px; animation: slide .5s linear infinite alternate}
 </style><div></div><script>fetch('/ready'+location.pathname)</script>"""
