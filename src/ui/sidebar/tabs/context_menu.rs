@@ -422,14 +422,12 @@ fn folder_action(
     )
 }
 
-/// The menu of a folder's header: add to it, rename, duplicate, open or close, search, sort,
-/// move, copy its links, unload, or end it. Ungroup keeps its tabs; Delete is only offered while
+/// The menu of a folder's header: add to it, rename, customize, duplicate, sort, move, copy its links, unload, or end it. Ungroup keeps its tabs; Delete is only offered while
 /// no tab is inside.
 fn folder_menu(state: &AppState, menu: Menu, folder: FolderId) -> Menu {
     let Some(found) = state.browser.folder(folder) else {
         return menu;
     };
-    let collapsed = found.collapsed;
     let section = found.section;
     let parent = state.browser.parent_of(Node::Folder(folder));
     let empty = state.browser.folder_tabs(folder).next().is_none();
@@ -477,45 +475,18 @@ fn folder_menu(state: &AppState, menu: Menu, folder: FolderId) -> Menu {
                     tx.motion(theme::TAB_REORDER_MOTION);
                 }),
         );
-    menu = menu.item(
-        MenuItem::new(if collapsed {
-            "Expand Folder"
-        } else {
-            "Collapse Folder"
-        })
-        .icon(if collapsed {
-            &icons::CHEVRON_DOWN
-        } else {
-            &icons::CHEVRON_RIGHT
-        })
-        .on_select_tx(move |state: &mut AppState, tx: &mut Tx| {
-            state.dismiss_context_menu();
-            state.toggle_folder(folder);
-            tx.animated();
-            tx.motion(theme::TAB_REORDER_MOTION);
-        }),
-    );
     if !empty {
-        menu = menu
-            .item(
-                MenuItem::new("Search Folder")
-                    .icon(&icons::SEARCH)
-                    .on_select_tx(move |state: &mut AppState, tx: &mut Tx| {
-                        state.dismiss_context_menu();
-                        crate::ui::search_folder(state, folder, tx);
-                    }),
-            )
-            .submenu(
-                "Sort Tabs",
-                vec![
-                    folder_action("By Site", move |state, _| {
-                        state.sort_folder(folder, FolderSort::Site);
-                    }),
-                    folder_action("By Title", move |state, _| {
-                        state.sort_folder(folder, FolderSort::Title);
-                    }),
-                ],
-            );
+        menu = menu.submenu(
+            "Sort Tabs",
+            vec![
+                folder_action("By Site", move |state, _| {
+                    state.sort_folder(folder, FolderSort::Site);
+                }),
+                folder_action("By Title", move |state, _| {
+                    state.sort_folder(folder, FolderSort::Title);
+                }),
+            ],
+        );
     }
     let mut places: Vec<MenuItem> = Vec::new();
     if parent.is_some() {
@@ -650,7 +621,7 @@ mod tests {
     }
 
     #[test]
-    fn a_folder_offers_collapsing_and_duplicating_always_and_copying_links_only_with_tabs() {
+    fn a_folder_offers_duplicating_always_and_copying_links_only_with_tabs() {
         let folder_labels = |empty: bool| {
             let mut state = AppState::new(Some("one.example"));
             let tab = state.browser.active_tab().unwrap().id();
@@ -669,13 +640,11 @@ mod tests {
             "Duplicate Folder",
             "Copy All Links",
             "Copy All Links as Markdown",
-            "Collapse Folder",
         ] {
             assert!(full.iter().any(|item| item == label), "{label} in {full:?}");
         }
         let empty = folder_labels(true);
         assert!(empty.iter().any(|item| item == "Duplicate Folder"));
-        assert!(empty.iter().any(|item| item == "Collapse Folder"));
         assert!(!empty.iter().any(|item| item.starts_with("Copy All Links")));
     }
 }

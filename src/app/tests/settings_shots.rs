@@ -615,8 +615,8 @@ fn seed_history(state: &mut AppState) {
     });
 }
 
-/// Opens the "Research" folder's panel: by resting the pointer on it, or from its menu with a
-/// query typed.
+/// Opens the "Research" folder's panel by resting the pointer on it, then for the search shot
+/// clicks its field and types a query.
 fn open_folder_panel(runtime: &mut elaris_ui::Runtime<AppState>, key: &str) {
     let Some(folder) = runtime
         .state
@@ -628,19 +628,28 @@ fn open_folder_panel(runtime: &mut elaris_ui::Runtime<AppState>, key: &str) {
     else {
         return;
     };
-    if key == "folders-search" {
-        runtime.update(move |state, tx| crate::ui::search_folder(state, folder, tx));
+    let ([x, y, w, h], _) = runtime
+        .presented(&format!("folder-{}", folder.raw()))
+        .unwrap();
+    runtime.pointer_move(x + w / 2.0, y + h / 2.0);
+    settle_folder_panel(runtime);
+    if key == "folders-search"
+        && let Some(([x, y, w, h], _)) = runtime.presented("folder-panel-input")
+    {
+        let (x, y) = (x + w / 2.0, y + h / 2.0);
+        runtime.pointer_move(x, y);
+        runtime.pointer_down(x, y);
+        runtime.pointer_up(x, y);
         runtime.frame(0.016);
         runtime.key(elaris_ui::KeyEvent {
             key: elaris_ui::Key::Text("docs".into()),
             mods: elaris_ui::Mods::default(),
         });
-    } else {
-        let ([x, y, w, h], _) = runtime
-            .presented(&format!("folder-{}", folder.raw()))
-            .unwrap();
-        runtime.pointer_move(x + w / 2.0, y + h / 2.0);
+        settle_folder_panel(runtime);
     }
+}
+
+fn settle_folder_panel(runtime: &mut elaris_ui::Runtime<AppState>) {
     for _ in 0..60 {
         runtime.frame(0.016);
         // Only the panel's poll: the app's would open the new tab's address field.

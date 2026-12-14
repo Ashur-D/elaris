@@ -36,7 +36,7 @@ mod toast;
 pub(crate) mod toolbar;
 mod translate;
 pub(crate) mod updates;
-pub(crate) use sidebar::folder_panel::{poll as poll_folder_panel, search_folder};
+pub(crate) use sidebar::folder_panel::poll as poll_folder_panel;
 pub(crate) use sidebar::hover::{
     dismiss as dismiss_tab_preview, displayed as displayed_tab_preview, poll as poll_tab_preview,
 };

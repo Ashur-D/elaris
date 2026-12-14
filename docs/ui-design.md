@@ -48,7 +48,7 @@ The tab menu offers New Folder with Tab, which opens an inline name field, Move 
 every folder of the section by its path, and Remove from Folder, which moves up one level. The
 sidebar's empty space offers New Folder and, outside private windows, New Pinned Folder. The folder
 row's menu offers New Tab in Folder (regular folders), New Subfolder (off at the fifth level),
-Rename, Customize Folder, Duplicate Folder, Collapse or Expand, Search Folder (folders with tabs), Sort Tabs by Site or
+Rename, Customize Folder, Duplicate Folder, Sort Tabs by Site or
 Title, Move Folder to (Top Level or another folder), Copy All Links and Copy All Links as Markdown
 (folders with an address), Unload All Tabs, Ungroup, which keeps every tab and subfolder in place
 one level up, Close Folder and Tabs (folders with tabs), and Delete Folder, offered only while no
