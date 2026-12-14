@@ -1003,6 +1003,18 @@ fn layout_adoption_retries_without_rewriting_legacy_files() {
         "https://example.test/"
     );
     let marker = paths.application_dir.join("browsing-layout.toml");
+    #[cfg(unix)]
+    {
+        let alias = marker.with_extension("alias");
+        fs::hard_link(&marker, &alias).unwrap();
+        assert!(adopt_storage(&paths, |_, _| unreachable!()).is_err());
+        fs::remove_file(&marker).unwrap();
+        std::os::unix::fs::symlink(&alias, &marker).unwrap();
+        assert!(adopt_storage(&paths, |_, _| unreachable!()).is_err());
+        fs::remove_file(&marker).unwrap();
+        fs::rename(alias, &marker).unwrap();
+        adopt_storage(&paths, |_, _| unreachable!()).unwrap();
+    }
     fs::write(&marker, "version = 99").unwrap();
     assert!(Storage::open(paths).is_err());
     assert_eq!(fs::read_to_string(marker).unwrap(), "version = 99");
