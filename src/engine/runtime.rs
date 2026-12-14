@@ -43,8 +43,6 @@ struct View {
     preview_revision: u64,
     preview_committed: bool,
     thumbnail_capture: ThumbnailCapture,
-    /// Whether the view belongs to the shared private session.
-    private: bool,
     /// The newest GPU frame serial the bridge was told the host renderer finished using.
     #[cfg(any(target_os = "macos", target_os = "linux"))]
     released_serial: u64,
@@ -344,7 +342,10 @@ impl Backend for Runtime {
                 use super::{PRIVATE_PERMISSION_KINDS, PrivatePermissionChange};
                 use elaris_core::permissions::{PermissionKind, PermissionState};
 
-                let view = self.views.get_mut(&tab).filter(|view| view.private)?;
+                let view = self
+                    .views
+                    .get_mut(&tab)
+                    .filter(|view| view.view.is_private())?;
                 let mut permissions = [PermissionState::Ask; PermissionKind::ALL.len()];
                 for kind in PRIVATE_PERMISSION_KINDS {
                     let choice = match change {
@@ -366,7 +367,11 @@ impl Backend for Runtime {
                 ))
             }
             Command::PrivateSiteForceDark(tab, origin, change) => {
-                if !self.views.get(&tab).is_some_and(|view| view.private) {
+                if !self
+                    .views
+                    .get(&tab)
+                    .is_some_and(|view| view.view.is_private())
+                {
                     return None;
                 }
                 let host = elaris_core::permissions::PermissionStore::host(&origin)?;
@@ -387,7 +392,11 @@ impl Backend for Runtime {
                     {
                         return Some(Update::Tab(tab, TabUpdate::Error(error)));
                     }
-                    for view in self.views.values_mut().filter(|view| view.private) {
+                    for view in self
+                        .views
+                        .values_mut()
+                        .filter(|view| view.view.is_private())
+                    {
                         view.thumbnail_capture.invalidate();
                     }
                 }
@@ -492,8 +501,11 @@ impl Runtime {
 
     /// Removes a view and its UI-owned callback events before its tab ID can be reused.
     fn close_view(&mut self, tab: TabId) {
-        let closed_private = self.views.remove(&tab).is_some_and(|view| view.private);
-        if closed_private && !self.views.values().any(|view| view.private) {
+        let closed_private = self
+            .views
+            .remove(&tab)
+            .is_some_and(|view| view.view.is_private());
+        if closed_private && !self.views.values().any(|view| view.view.is_private()) {
             // The last private view is gone; the next private window starts empty.
             self.private_force_dark_overrides.clear();
             if let Err(error) = self.ladybird.reset_private_session() {
@@ -530,14 +542,16 @@ impl Runtime {
                 surface,
                 display,
             } => {
+                let Some(opener) = self.views.get(&source) else {
+                    return Some(Update::PopupClosed(tab));
+                };
                 match self
                     .ladybird
-                    .adopt_popup(source.raw(), request, tab.raw(), display)
+                    .adopt_popup(&opener.view, request, tab.raw(), display)
                 {
                     Ok(Some(view)) => {
                         // Ladybird opens a popup in its opener's session.
-                        let private = self.views.get(&source).is_some_and(|view| view.private);
-                        if let Err(error) = self.insert_view(tab, view, surface, private, 0) {
+                        if let Err(error) = self.insert_view(tab, view, surface, 0) {
                             return Some(Update::Tab(tab, TabUpdate::Error(error)));
                         }
                     }
@@ -660,11 +674,20 @@ impl Runtime {
         preview_revision: u64,
     ) -> Result<(), String> {
         // A command sent before the browser noticed a restart can name a view this engine already opened.
-        if self.views.contains_key(&tab) {
+        if let Some(existing) = self.views.get(&tab) {
+            if existing.view.is_private() != private {
+                return Err("tab already belongs to another session".into());
+            }
             return Ok(());
         }
-        let view = self.ladybird.create_view_in(tab.raw(), display, private)?;
-        self.insert_view(tab, view, surface, private, preview_revision)
+        use elaris_core::context::SessionKind;
+        let kind = if private {
+            SessionKind::Private
+        } else {
+            SessionKind::Regular
+        };
+        let view = self.ladybird.create_view_in(tab.raw(), display, kind)?;
+        self.insert_view(tab, view, surface, preview_revision)
     }
 
     /// Starts showing `view`'s frames in `surface`, in the GPU's memory where it can.
@@ -673,10 +696,9 @@ impl Runtime {
         tab: TabId,
         #[cfg_attr(not(any(target_os = "macos", target_os = "linux")), allow(unused_mut))] mut view: WebView,
         surface: Surface,
-        private: bool,
         preview_revision: u64,
     ) -> Result<(), String> {
-        if private {
+        if view.is_private() {
             let sites = self.private_force_dark_engine_sites();
             self.ladybird
                 .set_private_force_dark(self.force_dark && self.dark, &sites)?;
@@ -707,7 +729,6 @@ impl Runtime {
                 preview_revision,
                 preview_committed: false,
                 thumbnail_capture: ThumbnailCapture::default(),
-                private,
                 #[cfg(any(target_os = "macos", target_os = "linux"))]
                 released_serial: 0,
                 #[cfg(any(target_os = "macos", target_os = "linux"))]
