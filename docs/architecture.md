@@ -285,8 +285,8 @@ in a split moves away with the whole split, which stays together. The close shor
 first only when the press would lose something: the setting closes the tab for good, or it resets a
 tab away from its pinned page. The first press shows a toast, and a second press while the toast is
 up goes ahead. With `other_sites_in_new_tab` (on by default), an address on another site opens in a new tab instead
-of replacing the pinned page. A pinned tab away from its pinned page (fragments aside) shows a
-U-turn at its end, active or not, which only resets it. The action button sits rightmost: a regular tab, or any tab when
+of replacing the pinned page. A pinned tab away from its pinned page (fragments aside, and so is the page the site
+redirects a load of the pinned page to, kept with the pinned page) shows a U-turn at its end, active or not, which only resets it. The action button sits rightmost: a regular tab, or any tab when
 the setting closes, gets a close button. An awake pinned tab gets a "-" that does what the setting
 says, and none when that would do nothing, such as switching away from a tab not on screen or a
 reset alone, which the U-turn already covers. Once the tab hibernates, its button closes it for good

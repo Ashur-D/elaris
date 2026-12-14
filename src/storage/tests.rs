@@ -805,6 +805,7 @@ fn version_4_pins_restore_as_pinned_tabs_and_save_their_pinned_page() {
         url: "https://example.com/start".into(),
         title: "Start".into(),
         favicon: None,
+        landing: Some("https://example.com/landed".into()),
     });
     write_session_atomic(&path, &session).unwrap();
     let saved: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
