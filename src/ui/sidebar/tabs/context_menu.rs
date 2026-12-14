@@ -22,6 +22,7 @@ pub(crate) fn context_menu(
         .native()
         .on_close(|state: &mut AppState| state.dismiss_context_menu());
     if let Some(folder) = state.context_folder() {
+        let menu = menu.return_to(super::folder_key(folder));
         folder_menu(state, menu, folder).build(state, theme, layer);
         return;
     }

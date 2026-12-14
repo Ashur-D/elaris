@@ -68,6 +68,8 @@ pub(crate) struct Menu {
     close: Option<Close>,
     /// Whether the platform draws the menu where it has one. See [`Menu::native`].
     native: bool,
+    /// Where focus goes when it closes, in place of the trigger. See [`Menu::return_to`].
+    return_to: Option<String>,
     /// The band above the rows, and what leads the rows inside the body card below it.
     header: Option<(El, El)>,
     /// A field above the rows that stays put while they scroll, such as a search field.
@@ -114,6 +116,7 @@ impl Menu {
             dismiss: None,
             close: None,
             native: false,
+            return_to: None,
             header: None,
             search: None,
         }
@@ -181,6 +184,13 @@ impl Menu {
 
     pub(crate) fn at(mut self, x: f32, y: f32) -> Self {
         self.at = Some((x, y));
+        self
+    }
+
+    /// Hands focus to the control keyed `key` when the menu closes, for a menu opened at a point
+    /// whose trigger is an empty anchor.
+    pub(crate) fn return_to(mut self, key: impl Into<String>) -> Self {
+        self.return_to = Some(key.into());
         self
     }
 
@@ -291,7 +301,7 @@ impl Menu {
             side: self.side,
             align: self.align,
             dismiss: self.dismiss.take(),
-            return_to: None,
+            return_to: self.return_to.take(),
         }
     }
 }
