@@ -12,9 +12,11 @@
 #include <memory>
 #include <mutex>
 #include <netinet/in.h>
+#include <spawn.h>
 #include <string>
 #include <string_view>
 #include <sys/socket.h>
+#include <sys/wait.h>
 #include <thread>
 #include <unistd.h>
 #include <utility>
@@ -24,6 +26,7 @@
 #include "private_session.h"
 
 using namespace std::chrono_literals;
+extern char** environ;
 
 struct DownloadState {
     uint64_t id{};
@@ -183,6 +186,19 @@ class HttpFixture {
                         ? std::string{}
                         : request.substr(first_space + 1, second_space - first_space - 1);
 
+        if (path == "/worker.js" || path == "/cache-token") {
+            static std::atomic<unsigned> requests{};
+            bool worker = path == "/worker.js";
+            std::string body =
+                worker ? "let count=0; onconnect=e=>e.ports[0].postMessage(++count);" : std::to_string(++requests);
+            std::string response = "HTTP/1.1 200 OK\r\nContent-Type: ";
+            response += worker ? "text/javascript\r\nCache-Control: no-store"
+                               : "text/plain\r\nCache-Control: public, max-age=3600";
+            response += "\r\nConnection: close\r\nContent-Length: " + std::to_string(body.size()) + "\r\n\r\n" + body;
+            (void)send_all(socket, response.data(), response.size());
+            close(socket);
+            return;
+        }
         if (path.starts_with("/privacy/")) {
             auto headers = request.substr(0, request.find("\r\n\r\n"));
             std::transform(headers.begin(), headers.end(), headers.begin(),
@@ -205,7 +221,7 @@ class HttpFixture {
             std::string body = "<!doctype html><script>";
             if (path == "/privacy/normal" || path == "/privacy/private") {
                 auto const value = path.substr(std::string("/privacy/").size());
-                response += "Set-Cookie: session=" + value + "; Path=/; HttpOnly\r\n";
+                response += "Set-Cookie: session=" + value + "; Path=/; Max-Age=3600; HttpOnly\r\n";
                 body += "localStorage.setItem('session','" + value +
                         "');"
                         "sessionStorage.setItem('session','" +
@@ -214,6 +230,21 @@ class HttpFixture {
             body += std::string("document.title = '") + received +
                     ":' + (localStorage.getItem('session') || 'empty') + "
                     "':' + (sessionStorage.getItem('session') || 'empty');</script>";
+            if (path == "/privacy/worker")
+                body = R"HTML(<script>
+const worker = new SharedWorker("/worker.js");
+worker.port.onmessage = e => document.title = "worker:" + e.data;
+</script>)HTML";
+            if (path == "/privacy/cache")
+                body = R"HTML(<script>
+fetch("/cache-token").then(r => r.text()).then(t => document.title = "cache:" + t);
+</script>)HTML";
+            if (path == "/privacy/blob")
+                body = R"HTML(<script>
+if (!location.hash) document.title = URL.createObjectURL(new Blob(["mine"]));
+else fetch(location.hash.slice(1)).then(r => r.text()).then(t => document.title = t,
+    () => document.title = "blocked");
+</script>)HTML";
             if (path.starts_with("/privacy/channel/")) {
                 body = R"HTML(<!doctype html><script>
 const channel = new BroadcastChannel("isolation");
@@ -607,8 +638,121 @@ static bool test_remote_page_cannot_navigate_to_local_file(ElarisLadybird* bridg
     return true;
 }
 
+static bool persistent_probe(ElarisLadybird* bridge, Events& events, std::string const& origin,
+                             std::string_view phase) {
+    uint64_t a{}, b{}, duplicate{};
+    if (!check(elaris_ladybird_test_open_session(bridge, 1, &a), "open A") ||
+        !check(elaris_ladybird_test_open_session(bridge, 2, &b), "open B") || a == b ||
+        elaris_ladybird_test_open_session(bridge, 1, &duplicate) == 0)
+        return false;
+    if (phase == "clear" && !check(elaris_ladybird_test_clear_session(bridge, a), "clear A"))
+        return false;
+
+    using View = std::unique_ptr<ElarisLadybirdView, decltype(&elaris_ladybird_destroy_view)>;
+    auto open = [&](uint64_t id, uint64_t tab) {
+        ElarisLadybirdView* view{};
+        check(elaris_ladybird_test_session_view(bridge, id, tab, &view), "session view");
+        return View(view, elaris_ladybird_destroy_view);
+    };
+    auto load = [&](View const& view, uint64_t tab, std::string const& route, std::string_view expected) {
+        events.titles.erase(tab);
+        if (view && check(elaris_ladybird_load(view.get(), (origin + "/privacy/" + route).c_str()), "navigate") &&
+            pump_until(bridge, [&] { return events.titles[tab] == expected; }, 8s))
+            return true;
+        std::cerr << phase << " tab " << tab << " " << route << " expected " << expected << " got "
+                  << events.titles[tab] << '\n';
+        return false;
+    };
+    {
+        auto one = open(a, 301);
+        auto two = open(b, 302);
+        if (!one || !two || elaris_ladybird_test_close_session(bridge, a) == 0 ||
+            elaris_ladybird_test_clear_session(bridge, a) == 0)
+            return false;
+        if (phase == "seed") {
+            if (!load(one, 301, "normal", "empty:normal:normal") || !load(two, 302, "read", "empty:empty:empty") ||
+                !load(two, 302, "private", "empty:private:private") || !load(one, 301, "idb/alpha", "owner:empty") ||
+                !load(two, 302, "idb/beta", "owner:empty"))
+                return false;
+            auto peer = open(a, 303);
+            auto other = open(b, 304);
+            if (!load(peer, 303, "read", "normal:normal:empty") || !load(other, 304, "read", "private:private:empty") ||
+                !load(peer, 303, "idb/read", "owner:alpha") || !load(other, 304, "idb/read", "owner:beta") ||
+                !load(one, 301, "channel/listen", "listening") || !load(two, 302, "channel/listen", "listening") ||
+                !load(peer, 303, "channel/alpha", "sent") || !load(other, 304, "channel/beta", "sent"))
+                return false;
+            auto until = std::chrono::steady_clock::now() + 500ms;
+            if (!pump_until(bridge, [&] { return std::chrono::steady_clock::now() >= until; }) ||
+                events.titles[301] != "alpha" || events.titles[302] != "beta") {
+                std::cerr << "persistent BroadcastChannel mismatch " << events.titles[301] << " / "
+                          << events.titles[302] << '\n';
+                return false;
+            }
+            if (!load(one, 301, "worker", "worker:1") || !load(peer, 303, "worker", "worker:2") ||
+                !load(two, 302, "worker", "worker:1") || !load(other, 304, "worker", "worker:2"))
+                return false;
+            if (!load(one, 301, "cache", "cache:1") || !load(peer, 303, "cache", "cache:1") ||
+                !load(two, 302, "cache", "cache:2") || !load(other, 304, "cache", "cache:2"))
+                return false;
+            if (!check(elaris_ladybird_load(one.get(), (origin + "/privacy/blob").c_str()), "create blob") ||
+                !pump_until(bridge, [&] { return events.titles[301].starts_with("blob:"); }, 8s))
+                return false;
+            auto route = "blob#" + events.titles[301];
+            if (!load(peer, 303, route, "mine") || !load(other, 304, route, "blocked"))
+                return false;
+        } else {
+            bool cleared = phase != "read";
+            if (!load(one, 301, "read", cleared ? "empty:empty:empty" : "normal:normal:empty") ||
+                !load(two, 302, "read", "private:private:empty") ||
+                !load(one, 301, "idb/read", cleared ? "owner:empty" : "owner:alpha") ||
+                !load(two, 302, "idb/read", "owner:beta"))
+                return false;
+        }
+    }
+    auto close_session = [&](uint64_t id) {
+        int result{};
+        return pump_until(
+                   bridge,
+                   [&] {
+                       result = elaris_ladybird_test_close_session(bridge, id);
+                       return result != 1;
+                   },
+                   5s) &&
+               check(result, "retire session");
+    };
+    ElarisLadybirdView* stale{};
+    return close_session(a) && elaris_ladybird_test_session_view(bridge, a, 305, &stale) != 0 && !stale &&
+           close_session(b);
+}
+
+// The parent keeps the same origin alive while each child starts a fresh engine.
+static bool restart_probe(char** argv, std::string origin) {
+    std::string profile = (std::filesystem::path(argv[2]) / "sessions").string();
+    std::filesystem::create_directories(profile);
+    for (std::string phase : {"seed", "read", "clear", "verify"}) {
+        char* args[]{argv[0], argv[1], profile.data(), origin.data(), phase.data(), nullptr};
+        pid_t pid{};
+        int status{};
+        if (posix_spawn(&pid, argv[0], nullptr, nullptr, args, environ) || waitpid(pid, &status, 0) != pid ||
+            !WIFEXITED(status) || WEXITSTATUS(status) != 0) {
+            std::cerr << "Persistent session probe failed during " << phase << " status " << status << '\n';
+            return false;
+        }
+    }
+    return true;
+}
+
 int main(int argc, char** argv) {
     apply_dev_options_from_environment();
+    if (argc == 5) {
+        Events events;
+        ElarisLadybird* bridge{};
+        if (!check(elaris_ladybird_create(argv[1], argv[2], on_event, &events, &bridge), "session engine"))
+            return 1;
+        bool ok = persistent_probe(bridge, events, argv[3], argv[4]);
+        elaris_ladybird_destroy(bridge);
+        return ok ? 0 : 1;
+    }
     if (argc != 3) {
         std::cerr << "usage: elaris_ladybird_download_smoke RESOURCE_DIR ISOLATED_TEST_ROOT\n";
         return 2;
@@ -652,6 +796,8 @@ int main(int argc, char** argv) {
         std::cerr << fixture.error() << '\n';
         return 1;
     }
+    if (!restart_probe(argv, fixture.url("")))
+        return 1;
     Events events;
     ElarisLadybird* bridge = nullptr;
     if (!check(elaris_ladybird_create(argv[1], profile.c_str(), on_event, &events, &bridge), "initialize") ||

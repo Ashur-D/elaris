@@ -6,6 +6,10 @@
 #include <LibWebView/GamepadManager.h>
 #include <LibWebView/RequestServerManager.h>
 
+#include <filesystem>
+#include <sys/stat.h>
+#include <unistd.h>
+
 #include "../tests/private_session.h"
 #endif
 
@@ -567,6 +571,9 @@ class ElarisWebView final : public WebView::HeadlessWebView {
 class ElarisDownloadObserver;
 
 struct ElarisLadybird {
+#ifdef ELARIS_BUILD_SMOKE_TESTS
+    std::map<uint64_t, NonnullRefPtr<WebView::BrowsingSession>> sessions{};
+#endif
     ElarisLadybirdEventCallback callback{};
     void* context{};
     std::thread::id owner_thread;
@@ -2857,6 +2864,87 @@ extern "C" int32_t elaris_ladybird_test_create_private_view(ElarisLadybird* brid
     return elaris_ladybird_create_private_view(bridge, view_id, out_view);
 }
 
+// Only controlled smoke profiles can allocate secondary identities. No caller-provided path.
+static bool prepare_session_directory(std::filesystem::path const& root) {
+    namespace fs = std::filesystem;
+    std::error_code ec;
+    if (!root.is_absolute() || fs::canonical(root.parent_path(), ec) != root.parent_path() || ec)
+        return false;
+    if (::mkdir(root.c_str(), 0700) != 0 && errno != EEXIST)
+        return false;
+    struct stat info{};
+    if (::lstat(root.c_str(), &info) || !S_ISDIR(info.st_mode) || info.st_uid != ::geteuid() || (info.st_mode & 077))
+        return false;
+    for (fs::recursive_directory_iterator it(root, ec), end; !ec && it != end; it.increment(ec)) {
+        struct stat entry{};
+        if (::lstat(it->path().c_str(), &entry) || entry.st_dev != info.st_dev || entry.st_uid != info.st_uid ||
+            !(S_ISDIR(entry.st_mode) || (S_ISREG(entry.st_mode) && entry.st_nlink == 1)))
+            return false;
+    }
+    return !ec;
+}
+
+extern "C" int32_t elaris_ladybird_test_open_session(ElarisLadybird* bridge, uint64_t key, uint64_t* id) {
+    if (!bridge || !on_owner_thread(bridge) || !id || !key)
+        return fail("invalid session request");
+    auto const& paths = WebView::Application::profile().paths();
+    auto name = AK::ByteString::formatted("Identity-{}", key);
+    auto data = AK::LexicalPath::join(paths.data, name).string();
+    auto cache = AK::LexicalPath::join(paths.cache, name).string();
+    for (auto const& item : bridge->sessions) {
+        if (item.second->cache_root() == cache)
+            return fail("session root is already active");
+    }
+    std::error_code ec;
+    if (!prepare_session_directory(data.characters()) || !prepare_session_directory(cache.characters()) ||
+        std::filesystem::equivalent(data.characters(), cache.characters(), ec) || ec)
+        return fail("unsafe session root");
+    auto result = WebView::BrowsingSession::create_persistent(data, cache);
+    if (result.is_error())
+        return fail("cannot open session stores");
+    auto session = result.release_value();
+    *id = session->id();
+    bridge->sessions.emplace(*id, AK::move(session));
+    return succeed();
+}
+
+extern "C" int32_t elaris_ladybird_test_session_view(ElarisLadybird* bridge, uint64_t id, uint64_t tab,
+                                                     ElarisLadybirdView** out) {
+    if (out)
+        *out = nullptr;
+    if (!bridge || !on_owner_thread(bridge) || !bridge->sessions.contains(id) || bridge->sessions.at(id)->retired())
+        return fail("unknown session");
+    return create_view(bridge, tab, *bridge->sessions.at(id), out);
+}
+
+extern "C" int32_t elaris_ladybird_test_clear_session(ElarisLadybird* bridge, uint64_t id) {
+    if (!bridge || !on_owner_thread(bridge) || !bridge->sessions.contains(id))
+        return fail("unknown session");
+    auto& session = *bridge->sessions.at(id);
+    if (session.ref_count() != 1 || !session.pending_download_fetches.is_empty())
+        return fail("session is in use");
+    session.clear_site_data_since(UnixDateTime::from_seconds_since_epoch(0));
+    return succeed();
+}
+
+extern "C" int32_t elaris_ladybird_test_close_session(ElarisLadybird* bridge, uint64_t id) {
+    if (!bridge || !on_owner_thread(bridge) || !bridge->sessions.contains(id))
+        return fail("unknown session");
+    for (auto* handle : bridge->views) {
+        if (handle->view->session().id() == id)
+            return fail("session still has views");
+    }
+    auto& session = *bridge->sessions.at(id);
+    if (!session.retired())
+        WebView::Application::request_server_manager().retire_session(session);
+    // CookieJar and HSTSStore commit pending writes in their destructors.
+    // Let the event loop drain content and worker clients before acknowledging close.
+    if (session.ref_count() != 1)
+        return 1;
+    bridge->sessions.erase(id);
+    return succeed();
+}
+
 extern "C" int32_t elaris_ladybird_test_reset_private_session(ElarisLadybird* bridge) {
     return elaris_ladybird_reset_private_session(bridge);
 }
@@ -4114,6 +4202,10 @@ extern "C" void elaris_ladybird_destroy(ElarisLadybird* bridge) {
         elaris_ladybird_destroy_view(bridge->views.back());
     while (!s_discarded_tabs.empty())
         elaris_ladybird_forget_discarded(s_discarded_tabs.begin()->first);
+#ifdef ELARIS_BUILD_SMOKE_TESTS
+    for (auto const& item : bridge->sessions)
+        WebView::Application::request_server_manager().retire_session(*item.second);
+#endif
     delete bridge;
     s_application = nullptr;
     s_download_directory_override.clear();
