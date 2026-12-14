@@ -891,10 +891,27 @@ static bool persistent_probe(ElarisLadybird* bridge, Events& events, std::string
             if (!load(peer, 303, route, "mine") || !load(other, 304, route, "blocked"))
                 return false;
             if (!check(elaris_ladybird_load(one.get(), (origin + "/slow-attachment").c_str()), "start A") ||
+                !pump_until(bridge, [&] { return !events.session_downloads[a].empty(); }, 8s))
+                return false;
+            // A paused partial may be older than the application's orphan sweep threshold.
+            auto directory =
+                std::filesystem::path(events.session_downloads[a].begin()->second.destination).parent_path();
+            std::filesystem::path partial;
+            for (auto const& entry : std::filesystem::directory_iterator(directory)) {
+                if (entry.path().extension() == ".download")
+                    partial = entry.path();
+            }
+            if (partial.empty())
+                return false;
+            auto old_time = std::filesystem::file_time_type::clock::now() - 48h;
+            std::filesystem::last_write_time(partial, old_time);
+            auto unrelated = directory / "other.77.12345678-1234-1234-1234-123456789012.download";
+            std::ofstream(unrelated) << "paused";
+            std::filesystem::last_write_time(unrelated, old_time);
+            if (!check(elaris_ladybird_load(two.get(), (origin + "/session-attachment").c_str()), "start B") ||
                 !pump_until(
-                    bridge, [&] { return !events.session_downloads[a].empty(); }, 8s) ||
-                !check(elaris_ladybird_load(two.get(), (origin + "/session-attachment").c_str()), "start B") ||
-                !pump_until(bridge, [&] { return !events.session_downloads[b].empty(); }, 8s))
+                    bridge, [&] { return !events.session_downloads[b].empty(); }, 8s) ||
+                !std::filesystem::exists(partial) || !std::filesystem::remove(unrelated))
                 return false;
             auto& transfer_a = events.session_downloads[a].begin()->second;
             auto& transfer_b = events.session_downloads[b].begin()->second;
@@ -910,7 +927,7 @@ static bool persistent_probe(ElarisLadybird* bridge, Events& events, std::string
                                transfer_b.status == ELARIS_LADYBIRD_DOWNLOAD_COMPLETED;
                     },
                     8s) ||
-                !events.downloads.empty() || !events.private_downloads.empty() ||
+                !events.downloads.empty() || !events.private_downloads.empty() || std::filesystem::exists(partial) ||
                 std::filesystem::exists(transfer_a.destination) || !std::filesystem::exists(transfer_b.destination)) {
                 std::cerr << "Unexpected download ownership " << transfer_a.url << " " << transfer_a.status << " "
                           << transfer_b.url << " " << transfer_b.status << '\n';

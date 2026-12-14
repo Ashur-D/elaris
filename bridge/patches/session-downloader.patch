@@ -56,7 +56,22 @@
  FileDownloader::~FileDownloader() = default;
  
  // The operating system checks a downloaded file before it is first opened, as long as the file carries the mark that
-@@ -242,7 +260,7 @@
+@@ -185,9 +203,11 @@
+ #endif
+ }
+
+-static LexicalPath temporary_destination_for(LexicalPath const& destination, u64 download_id)
+-{
+-    auto suffix = ByteString::formatted(".{}.{}.download", download_id, generate_random_uuid());
++static LexicalPath temporary_destination_for(LexicalPath const& destination, u64 download_id, bool session_owned)
++{
++    // The application downloader sweeps old partials with a numeric ID. A session may be
++    // dormant for longer than that sweep's age limit. Keep its files outside that namespace.
++    auto suffix = ByteString::formatted(".{}{}.{}.download", session_owned ? "s"sv : ""sv, download_id, generate_random_uuid());
+     auto truncated_basename = Web::truncate_filename_to_byte_length(destination.basename(), Web::maximum_filename_byte_length - suffix.length());
+     auto temporary_filename = ByteString::formatted("{}{}", truncated_basename, suffix);
+     return LexicalPath::join(destination.dirname(), temporary_filename.view());
+@@ -242,7 +262,7 @@
      auto request_headers = HTTP::HeaderList::create();
      request_headers->set({ "User-Agent"sv, Web::default_user_agent });
  
@@ -65,7 +80,7 @@
      if (client.is_error()) {
          fail_download(download_id, MUST(String::formatted("Unable to launch RequestServer: {}", client.error())));
          return;
-@@ -304,7 +322,9 @@
+@@ -304,7 +324,9 @@
  
      // The response lives in the RequestServer of its owner.
      RefPtr<Requests::Request> request;
@@ -76,7 +91,7 @@
          request = request_server->ui_client().adopt_request(request_server_client_id, request_server_request_id, Requests::RequestClient::TransferLease::No, owner_client_id);
      if (!request) {
          fail_download(download_id, "Unable to adopt request to download file"_string);
-@@ -345,15 +365,21 @@
+@@ -345,15 +367,21 @@
      request->set_body_delivery_paused(true);
  
      request->set_unbuffered_request_callbacks(
@@ -101,7 +116,7 @@
              if (observer) {
                  auto* active = active_download(download_id);
                  // NB: Offsets from a replacement or split request do not share the original fetch's start time.
-@@ -623,7 +649,7 @@
+@@ -623,7 +651,7 @@
  
      segment.request_is_ranged = true;
  
@@ -110,7 +125,7 @@
      if (client.is_error()) {
          fail_download(download_id, MUST(String::formatted("Unable to launch RequestServer: {}", client.error())));
          return;
-@@ -704,8 +730,9 @@
+@@ -704,8 +732,9 @@
          return;
  
      if (!active->stall_timer) {
@@ -122,7 +137,7 @@
          });
      }
  
-@@ -774,7 +801,9 @@
+@@ -774,7 +803,9 @@
          return;
      }
  
@@ -133,7 +148,7 @@
          auto* active = active_download(download_id);
          if (!active || active->stopped || segment_index >= active->segments.size())
              return;
-@@ -812,7 +841,9 @@
+@@ -812,7 +843,9 @@
          return true;
      }
  
@@ -144,7 +159,25 @@
          auto* active = active_download(download_id);
          if (!active || active->stopped || segment_index >= active->segments.size())
              return;
-@@ -1191,8 +1222,9 @@
+@@ -957,7 +990,7 @@
+     auto& download = m_downloads.last();
+     notify_download_added(download);
+
+-    auto temporary_destination = temporary_destination_for(download.destination, download_id);
++    auto temporary_destination = temporary_destination_for(download.destination, download_id, m_owner != nullptr);
+     auto file_or_error = Core::File::open(temporary_destination.string(), Core::File::OpenMode::ReadWrite | Core::File::OpenMode::MustBeNew);
+     if (file_or_error.is_error()) {
+         fail_download(download_id, MUST(String::formatted("Unable to save downloaded file: {}", file_or_error.error())));
+@@ -973,7 +1006,7 @@
+     // NB: Reading a folder such as the user's downloads folder can make the system ask the user for permission. The
+     //     user has just saved a file to this folder, so this is when to look for what earlier downloads left in it,
+     //     rather than when the browser starts.
+-    if (m_download_store)
++    if (m_download_store && !m_owner)
+         remove_orphaned_temporary_files_once(temporary_destination.dirname());
+
+     return download_id;
+@@ -1191,8 +1224,9 @@
          download->total_size = download->downloaded_size;
      notify_download_updated(*download);
  
@@ -156,7 +189,7 @@
      });
  }
  
-@@ -1326,6 +1358,11 @@
+@@ -1326,6 +1360,11 @@
  }
  
  void FileDownloader::adopt_download_store(Badge<Application>, DownloadStore& download_store)
@@ -168,7 +201,19 @@
  {
      m_download_store = &download_store;
  
-@@ -1618,8 +1655,9 @@
+@@ -1411,6 +1450,11 @@
+         (void)FileSystem::remove(temporary_destination.string(), FileSystem::RecursionMode::Disallowed);
+     }
+
++    // A session can only remove partials identified by its own records. The destination
++    // directory may also contain resumable downloads from other sessions.
++    if (m_owner)
++        return;
++
+     // NB: These folders hold downloads that we just looked at. Other folders wait for their next download.
+     remove_orphaned_temporary_files(directories, temporary_paths_in_use);
+     for (auto const& directory : directories)
+@@ -1618,8 +1662,9 @@
      active->file = nullptr;
      (void)FileSystem::remove(active->temporary_destination.string(), FileSystem::RecursionMode::Disallowed);
  
@@ -180,7 +225,7 @@
      });
  }
  
-@@ -1774,7 +1812,12 @@
+@@ -1774,7 +1819,12 @@
  }
  
  FileDownloaderObserver::FileDownloaderObserver()
