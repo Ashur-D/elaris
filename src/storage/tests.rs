@@ -297,12 +297,14 @@ fn session_round_trips_order_and_active_tab() {
             SessionTab {
                 url: "https://one.example/".into(),
                 title: "One".into(),
+                custom_title: None,
                 pinned_page: None,
                 favicon: None,
             },
             SessionTab {
                 url: "https://two.example/".into(),
                 title: "Two".into(),
+                custom_title: None,
                 pinned_page: None,
                 favicon: Some(std::sync::Arc::new(SessionFavicon::new(
                     1,
@@ -313,6 +315,7 @@ fn session_round_trips_order_and_active_tab() {
             SessionTab {
                 url: "https://three.example/".into(),
                 title: "Three".into(),
+                custom_title: None,
                 pinned_page: None,
                 favicon: None,
             },
@@ -359,6 +362,7 @@ fn session_round_trips_a_changed_favicon_without_changing_the_queued_save() {
                 url: tab.url.clone(),
                 title: tab.title.clone(),
                 favicon: tab.favicon_data.clone(),
+                custom_title: None,
                 pinned_page: None,
             }],
             0,
@@ -402,6 +406,7 @@ fn session_metadata_keeps_internal_page_addresses() {
         vec![SessionTab {
             url: "elaris://settings".into(),
             title: "Settings".into(),
+            custom_title: None,
             pinned_page: None,
             favicon: None,
         }],
@@ -506,6 +511,7 @@ fn closing_waits_for_the_latest_session_snapshot() {
         vec![SessionTab {
             url: "about:blank".into(),
             title: "Closing tab".into(),
+            custom_title: None,
             pinned_page: None,
             favicon: None,
         }],
@@ -543,6 +549,7 @@ fn immediate_shutdown_drains_snapshot_burst_and_restores_latest_state() {
         vec![SessionTab {
             url: "https://last-before-quit.example/".into(),
             title: "Last intended session".into(),
+            custom_title: None,
             pinned_page: None,
             favicon: None,
         }],
@@ -555,6 +562,7 @@ fn immediate_shutdown_drains_snapshot_burst_and_restores_latest_state() {
                 vec![SessionTab {
                     url: format!("https://snapshot-{index}.example/"),
                     title: format!("Snapshot {index}"),
+                    custom_title: None,
                     pinned_page: None,
                     favicon: None,
                 }],
@@ -596,6 +604,7 @@ fn acknowledged_session_commit_is_a_snapshot_coalescing_barrier() {
         vec![SessionTab {
             url: "https://queued.example/".into(),
             title: "Queued snapshot".into(),
+            custom_title: None,
             pinned_page: None,
             favicon: None,
         }],
@@ -605,6 +614,7 @@ fn acknowledged_session_commit_is_a_snapshot_coalescing_barrier() {
         vec![SessionTab {
             url: "https://committed.example/".into(),
             title: "Acknowledged snapshot".into(),
+            custom_title: None,
             pinned_page: None,
             favicon: None,
         }],
@@ -614,6 +624,7 @@ fn acknowledged_session_commit_is_a_snapshot_coalescing_barrier() {
         vec![SessionTab {
             url: "https://after.example/".into(),
             title: "Later snapshot".into(),
+            custom_title: None,
             pinned_page: None,
             favicon: None,
         }],
@@ -684,6 +695,7 @@ fn mixed_storage_burst_preserves_latest_state_and_reports_queue_cost() {
                 vec![SessionTab {
                     url: format!("https://{index}.burst.example/"),
                     title: format!("Snapshot {index}"),
+                    custom_title: None,
                     pinned_page: None,
                     favicon: None,
                 }],
@@ -700,6 +712,7 @@ fn mixed_storage_burst_preserves_latest_state_and_reports_queue_cost() {
             vec![SessionTab {
                 url: format!("https://{}.burst.example/", BURST_SIZE - 1),
                 title: format!("Snapshot {}", BURST_SIZE - 1),
+                custom_title: None,
                 pinned_page: None,
                 favicon: None,
             }],
@@ -728,6 +741,7 @@ fn session_write_replaces_atomically_and_leaves_no_temporary_file() {
         vec![SessionTab {
             url: "https://example.com/".into(),
             title: "Example".into(),
+            custom_title: None,
             pinned_page: None,
             favicon: None,
         }],
@@ -747,6 +761,7 @@ fn multi_window_sessions_round_trip_and_legacy_single_sessions_still_load() {
         vec![SessionTab {
             url: "https://first.example/".into(),
             title: "First".into(),
+            custom_title: None,
             pinned_page: None,
             favicon: None,
         }],
@@ -756,6 +771,7 @@ fn multi_window_sessions_round_trip_and_legacy_single_sessions_still_load() {
         vec![SessionTab {
             url: "https://second.example/".into(),
             title: "Second".into(),
+            custom_title: None,
             pinned_page: None,
             favicon: None,
         }],

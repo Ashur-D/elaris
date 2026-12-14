@@ -779,10 +779,11 @@ impl super::AppState {
             .browser
             .restore_tab_in_section(&closed.url, &closed.title, false, closed.section)
             .ok()?;
-        if let Some(page) = closed.pinned_page
-            && let Some(reopened) = self.browser.tab_mut(tab)
-        {
-            reopened.set_pinned_page(Some(page));
+        if let Some(reopened) = self.browser.tab_mut(tab) {
+            if closed.pinned_page.is_some() {
+                reopened.set_pinned_page(closed.pinned_page);
+            }
+            reopened.set_custom_title(closed.custom_title.as_deref());
         }
         if let Some(folder) = closed.folder
             && self.browser.folder_section(folder) == Some(closed.section)

@@ -564,7 +564,7 @@ fn new_window_title(state: &mut AppState) -> Option<String> {
     let title = state
         .browser
         .active_tab()
-        .map_or("", |tab| tab.title.as_str());
+        .map_or("", |tab| tab.display_title());
     (state.window_title.as_deref() != Some(title)).then(|| {
         state.window_title = Some(title.to_owned());
         title.to_owned()
