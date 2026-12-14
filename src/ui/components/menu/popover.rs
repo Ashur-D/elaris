@@ -13,7 +13,9 @@ use crate::ui::theme::{self, Theme};
 pub(crate) struct Popover {
     key: String,
     trigger: Option<El>,
+    at: Option<(f32, f32)>,
     title: Option<String>,
+    label: Option<String>,
     body: Option<El>,
     open: bool,
     side: Side,
@@ -26,7 +28,9 @@ impl Popover {
         Self {
             key: key.into(),
             trigger: None,
+            at: None,
             title: None,
+            label: None,
             body: None,
             open: false,
             side: Side::Bottom,
@@ -40,8 +44,20 @@ impl Popover {
         self
     }
 
+    /// Opens at a window point, such as where a context menu was, rather than beside a trigger.
+    pub(crate) fn at(mut self, x: f32, y: f32) -> Self {
+        self.at = Some((x, y));
+        self
+    }
+
     pub(crate) fn title(mut self, title: impl Into<String>) -> Self {
         self.title = Some(title.into());
+        self
+    }
+
+    /// Names a popover that has no title for assistive technology.
+    pub(crate) fn label(mut self, label: impl Into<String>) -> Self {
+        self.label = Some(label.into());
         self
     }
 
@@ -70,6 +86,7 @@ impl Popover {
         let reduced = state.reduced_motion();
         let stagger = theme::OVERLAY_ROW_STAGGER;
         let title = self.title.take();
+        let label = self.label.take();
         let body = self.body.take();
         let key = self.key.clone();
         let side = self.side;
@@ -77,7 +94,7 @@ impl Popover {
             key: self.key.clone(),
             trigger: self.trigger.take(),
             open: self.open,
-            at: None,
+            at: self.at,
             side: self.side,
             align: self.align,
             dismiss: self.dismiss.take(),
@@ -123,7 +140,7 @@ impl Popover {
                         .child(body),
                 );
             }
-            surface(
+            let panel = surface(
                 &key,
                 "dialog",
                 theme::MENU_MIN_WIDTH,
@@ -131,7 +148,11 @@ impl Popover {
                 theme.overlay_panel,
                 theme,
                 content,
-            )
+            );
+            match label {
+                Some(label) => panel.label(label),
+                None => panel,
+            }
         })
     }
 }

@@ -720,10 +720,6 @@ impl Browser {
     }
 
     /// Gives `id` an icon, or with `None` the plain folder back.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "the folder menu wires it after the mock pick")
-    )]
     pub(crate) fn set_folder_icon(&mut self, id: FolderId, icon: Option<FolderIcon>) {
         if let Some(folder) = self.folder_mut(id)
             && folder.icon != icon
@@ -735,10 +731,6 @@ impl Browser {
     }
 
     /// Gives `id` a colour, or with `None` the interface's own colours back.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "the folder menu wires it after the mock pick")
-    )]
     pub(crate) fn set_folder_color(&mut self, id: FolderId, color: Option<FolderColor>) {
         if let Some(folder) = self.folder_mut(id)
             && folder.color != color

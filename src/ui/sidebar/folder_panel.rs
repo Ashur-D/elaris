@@ -849,6 +849,21 @@ mod tests {
 
         reopen(&mut window);
         window.runtime.update(move |state, _| {
+            state.open_context_menu(Some(tab), elaris_ui::PointerPress { x: 10.0, y: 10.0 });
+            state.customize_folder(folder);
+        });
+        window.runtime.frame(0.016);
+        assert!(!open(&window.runtime), "the folder picker closes the panel");
+        hover_header(&mut window);
+        window.runtime.frame(0.5);
+        window.runtime.frame(0.016);
+        assert!(!open(&window.runtime), "and keeps hover from reopening it");
+        window
+            .runtime
+            .update(|state, _| state.close_folder_style_picker());
+
+        reopen(&mut window);
+        window.runtime.update(move |state, _| {
             let above = state.browser.open_tab("https://above.example/").unwrap();
             state
                 .browser

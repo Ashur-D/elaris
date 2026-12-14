@@ -290,6 +290,24 @@ impl AppState {
     pub(crate) fn context_folder(&self) -> Option<FolderId> {
         self.context_menu.and(self.context_folder)
     }
+
+    /// Swaps the open folder menu for `folder`'s icon and colour picker, at the same place.
+    pub(crate) fn customize_folder(&mut self, folder: FolderId) {
+        if let Some((_, point)) = self.context_menu {
+            self.dismiss_context_menu();
+            self.folder_style_picker = Some((folder, point));
+        }
+    }
+
+    /// The folder whose picker is open and where, while the folder still exists.
+    pub(crate) fn folder_style_picker(&self) -> Option<(FolderId, PointerPress)> {
+        self.folder_style_picker
+            .filter(|(folder, _)| self.browser.folder(*folder).is_some())
+    }
+
+    pub(crate) fn close_folder_style_picker(&mut self) {
+        self.folder_style_picker = None;
+    }
 }
 
 /// A Markdown list item linking `label` to `url`, escaped so neither breaks the link.

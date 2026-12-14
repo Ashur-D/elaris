@@ -11,6 +11,7 @@ use elaris_ui_kit::{Kit, PaletteFocus, PaletteSeed};
 
 use elaris_core::appearance::{AccentColor, BackgroundColor, GlassStyle};
 use elaris_core::settings::Settings;
+use elaris_session::folder_style::FolderColor;
 
 /// The hue every neutral leans toward, a cool grey.
 const HUE: f32 = 265.0;
@@ -111,6 +112,11 @@ pub(crate) struct Theme {
 }
 
 impl Theme {
+    /// A folder icon's ink: its chosen colour, or the sidebar's muted icon colour.
+    pub(crate) fn folder_ink(&self, color: Option<FolderColor>) -> Color {
+        color.map_or(self.text_muted, |color| folder_color(color, self.dark))
+    }
+
     /// This theme for someone who asked the system for more contrast: copy that matters less reads
     /// as strongly as body copy, icons and the focus ring take the text colour, and borders and
     /// hairlines are drawn in it rather than a faint tint. Every colour stays a token, so the
@@ -436,6 +442,22 @@ fn accent_values(accent: AccentColor) -> (f32, f32, f32) {
         AccentColor::Green => (0.67, 0.16, 150.0),
         AccentColor::Gray => (0.65, 0.015, HUE),
     }
+}
+
+/// A folder icon's colour. Light and dark share chroma and hue; dark runs lighter so every colour
+/// reads the same against its sidebar.
+fn folder_color(color: FolderColor, dark: bool) -> Color {
+    let (light, dark_lightness, chroma, hue) = match color {
+        FolderColor::Red => (0.58, 0.74, 0.17, 25.0),
+        FolderColor::Orange => (0.62, 0.78, 0.15, 58.0),
+        FolderColor::Yellow => (0.60, 0.86, 0.13, 92.0),
+        FolderColor::Green => (0.58, 0.76, 0.14, 150.0),
+        FolderColor::Teal => (0.58, 0.76, 0.1, 195.0),
+        FolderColor::Blue => (0.58, 0.74, 0.15, 255.0),
+        FolderColor::Purple => (0.58, 0.74, 0.15, 300.0),
+        FolderColor::Pink => (0.6, 0.76, 0.16, 350.0),
+    };
+    oklch(if dark { dark_lightness } else { light }, chroma, hue)
 }
 
 /// The sidebar left of the page: its width at launch, and the range dragging its edge keeps it
@@ -1141,6 +1163,24 @@ mod tests {
                 assert_eq!(solid.a, 1.0);
             }
             assert_eq!(tinted.text.a, 1.0);
+        }
+    }
+
+    #[test]
+    fn folder_colours_stand_out_on_the_sidebar_and_the_picker() {
+        for dark in [false, true] {
+            let theme = palette(dark, true, 100, AccentColor::ALL[0]);
+            for color in FolderColor::ALL {
+                let ink = folder_color(color, dark);
+                for surface in [
+                    theme.window,
+                    paint(theme.hover, theme.window),
+                    theme.overlay_panel,
+                ] {
+                    let ratio = contrast(ink, surface);
+                    assert!(ratio >= 3.0, "{color:?} (dark={dark}): {ratio:.2} < 3");
+                }
+            }
         }
     }
 

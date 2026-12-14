@@ -33,7 +33,11 @@ pub struct Session {
     #[serde(default, skip_serializing_if = "is_showing_a_tab")]
     pub blank: bool,
     /// Tab folders in sidebar order. Metadata that does not parse is dropped, keeping the tabs.
-    #[serde(default, deserialize_with = "lenient", skip_serializing_if = "Vec::is_empty")]
+    #[serde(
+        default,
+        deserialize_with = "lenient",
+        skip_serializing_if = "Vec::is_empty"
+    )]
     pub folders: Vec<SessionFolder>,
 }
 
@@ -516,7 +520,7 @@ mod tests {
             color,
         };
         session.folders = vec![
-            folder(Some(FolderIcon::Travel), Some(FolderColor::Pink)),
+            folder(Some(FolderIcon::Home), Some(FolderColor::Pink)),
             folder(Some(FolderIcon::Game), None),
             folder(None, None),
         ];

@@ -11,6 +11,7 @@ mod downloads;
 mod find;
 pub(crate) mod focus_regions;
 mod folder_close;
+mod folder_style;
 pub(crate) mod form_picker;
 #[cfg(any(test, debug_assertions))]
 pub(crate) mod gallery;
@@ -264,6 +265,7 @@ pub(crate) fn view(state: &AppState, cx: &mut Cx<AppState>) -> El {
     ));
     form_picker::view(state, &theme, &mut overlays, reduced_motion, window_size[1]);
     page_dialog::view(state, &theme, &mut overlays);
+    folder_style::view(state, &theme, &mut overlays);
     folder_close::view(state, &theme, &mut overlays);
     quit_dialog::view(state, &theme, &mut overlays);
     let (hover_enter, hover_exit) = if reduced_motion {

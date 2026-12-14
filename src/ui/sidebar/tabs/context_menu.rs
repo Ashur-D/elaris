@@ -454,6 +454,13 @@ fn folder_menu(state: &AppState, menu: Menu, folder: FolderId) -> Menu {
                 }),
         )
         .item(
+            MenuItem::new("Customize Folder…")
+                .icon(&icons::PALETTE)
+                .on_select_tx(move |state: &mut AppState, tx: &mut Tx| {
+                    crate::ui::folder_style::open(state, folder, tx);
+                }),
+        )
+        .item(
             MenuItem::new("Duplicate Folder")
                 .icon(&icons::COPY)
                 .on_select_tx(move |state: &mut AppState, tx: &mut Tx| {

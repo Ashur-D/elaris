@@ -41,14 +41,21 @@ pub(super) fn folder_header(
         .reversed(!open)
         .snap_on_mount(true)
         .snap_on_reduced_motion(true);
-    let leading = icon(&icons::FOLDER_MOTION, theme::ICON)
-        .key(format!("{}-icon", folder_key(id)))
-        .color(theme.text_muted)
-        .icon_anim_fps(60.0)
-        .icon_playback(playback)
-        .a11y_hidden();
+    let leading = match folder.icon {
+        Some(choice) => icon(icons::folder_icon(choice), theme::ICON),
+        None => icon(&icons::FOLDER_MOTION, theme::ICON)
+            .icon_anim_fps(60.0)
+            .icon_playback(playback),
+    }
+    .key(format!("{}-icon", folder_key(id)))
+    .color(theme.folder_ink(folder.color))
+    .a11y_hidden();
     #[cfg(test)]
-    let leading = leading.test_id(if open { "open" } else { "shut" });
+    let leading = leading.test_id(match folder.icon {
+        Some(choice) => choice.label(),
+        None if open => "open",
+        None => "shut",
+    });
     let title = if renaming {
         name_field(state, id, theme)
     } else {

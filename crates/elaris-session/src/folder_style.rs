@@ -19,12 +19,11 @@ pub enum FolderIcon {
     Game,
     School,
     Home,
-    Travel,
 }
 
 impl FolderIcon {
     /// Every icon, in the order a picker shows them.
-    pub const ALL: [Self; 12] = [
+    pub const ALL: [Self; 11] = [
         Self::Work,
         Self::Code,
         Self::Book,
@@ -36,7 +35,6 @@ impl FolderIcon {
         Self::Game,
         Self::School,
         Self::Home,
-        Self::Travel,
     ];
 
     pub fn label(self) -> &'static str {
@@ -52,7 +50,6 @@ impl FolderIcon {
             Self::Game => "Game",
             Self::School => "School",
             Self::Home => "Home",
-            Self::Travel => "Travel",
         }
     }
 }

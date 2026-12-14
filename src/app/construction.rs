@@ -279,6 +279,7 @@ impl AppState {
             reload_menu: None,
             context_menu: None,
             context_folder: None,
+            folder_style_picker: None,
             folder_close_prompt: None,
             folder_closed_toasts: Vec::new(),
             renaming_folder: None,

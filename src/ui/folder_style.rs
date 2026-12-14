@@ -1,0 +1,391 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! The picker Customize Folder opens: an icon grid, a colour row, and a reset. Each choice
+//! applies at once and leaves the other untouched; the plain folder icon keeps its open and
+//! close motion in any colour.
+
+use elaris_session::folder_style::{FolderColor, FolderIcon};
+use elaris_ui::tok::{space, type_};
+use elaris_ui::{Color, Cursor, El, Icon, Tx, canvas, col, el, icon, row, text};
+
+use crate::app::AppState;
+use crate::tab::FolderId;
+use crate::ui::components::menu::Popover;
+use crate::ui::icons;
+use crate::ui::theme::{self, Theme};
+
+const COLUMNS: usize = 6;
+const CELL: f32 = 32.0;
+const SWATCH: f32 = 20.0;
+
+/// Opens the picker on `folder` with keyboard focus on the folder's current icon.
+pub(in crate::ui) fn open(state: &mut AppState, folder: FolderId, tx: &mut Tx) {
+    state.customize_folder(folder);
+    let current = state.browser.folder(folder).and_then(|found| found.icon);
+    tx.focus(icon_key(current.map_or("Folder", FolderIcon::label)), false);
+}
+
+fn icon_key(label: &str) -> String {
+    format!("folder-style-icon-{}", label.to_lowercase())
+}
+
+pub(super) fn view(state: &AppState, theme: &Theme, overlays: &mut Vec<El>) {
+    let Some((folder, point)) = state.folder_style_picker() else {
+        return;
+    };
+    let Some(found) = state.browser.folder(folder) else {
+        return;
+    };
+    let ink = theme.folder_ink(found.color);
+    let choices = std::iter::once(None).chain(FolderIcon::ALL.map(Some));
+    let cells: Vec<El> = choices
+        .map(|choice| {
+            let glyph = choice.map_or(&icons::FOLDER, icons::folder_icon);
+            let label = choice.map_or("Folder", FolderIcon::label);
+            icon_cell(
+                folder,
+                choice,
+                glyph,
+                label,
+                found.icon == choice,
+                ink,
+                theme,
+            )
+        })
+        .collect();
+    let mut grid = col().gap(space::S1);
+    let mut cells = cells.into_iter().peekable();
+    while cells.peek().is_some() {
+        grid = grid.child(row().gap(space::S1).children(cells.by_ref().take(COLUMNS)));
+    }
+    let swatches = std::iter::once(None)
+        .chain(FolderColor::ALL.map(Some))
+        .map(|choice| swatch(folder, choice, found.color == choice, theme));
+    let reset = row()
+        .key("folder-style-reset")
+        .h(theme::MENU_ROW_HEIGHT)
+        .px(theme::MENU_ROW_PADDING)
+        .center_y()
+        .radius(theme::MENU_ITEM_RADIUS)
+        .continuous_corners()
+        .hover(theme.hover)
+        .press(theme.press)
+        .focus_highlight(theme.overlay_selected)
+        .focusable(true)
+        .press_on_return()
+        .role("button")
+        .label("Use Default Folder")
+        .on_press(move |state: &mut AppState| {
+            state.browser.set_folder_icon(folder, None);
+            state.browser.set_folder_color(folder, None);
+        })
+        .child(
+            text("Use Default Folder")
+                .font(type_::BODY)
+                .color(theme.text),
+        );
+    let body = col()
+        .gap(space::S1)
+        .child(heading("Icon", theme))
+        .child(grid.role("radiogroup").label("Icon").focus_group())
+        .child(separator(theme))
+        .child(heading("Colour", theme))
+        .child(
+            row()
+                .gap(space::S1)
+                .role("radiogroup")
+                .label("Colour")
+                .focus_group()
+                .children(swatches),
+        )
+        .child(separator(theme))
+        .child(reset);
+    Popover::new("folder-style")
+        .at(point.x, point.y)
+        .label(format!("Customize \u{201c}{}\u{201d}", found.name))
+        .open(true)
+        .on_close(AppState::close_folder_style_picker)
+        .child(body)
+        .build(state, theme, overlays);
+}
+
+fn icon_cell(
+    folder: FolderId,
+    choice: Option<FolderIcon>,
+    glyph: &'static Icon,
+    label: &'static str,
+    chosen: bool,
+    ink: Color,
+    theme: &Theme,
+) -> El {
+    let cell = el()
+        .key(icon_key(label))
+        .size(CELL, CELL)
+        .center()
+        .radius(theme::MENU_ITEM_RADIUS)
+        .continuous_corners()
+        .hover(theme.hover)
+        .press(theme.press)
+        .focus_highlight(theme.overlay_selected)
+        .focusable(true)
+        .focus_selected(chosen)
+        .press_on_return()
+        .role("radio")
+        .label(label)
+        .help(label)
+        .checked(chosen)
+        .cursor(Cursor::Pointer)
+        .on_press(move |state: &mut AppState| state.browser.set_folder_icon(folder, choice))
+        .child(icon(glyph, theme::ICON).color(if chosen { ink } else { theme.icon }));
+    if chosen {
+        cell.fill(theme.overlay_selected).border(1.0, theme.accent)
+    } else {
+        cell
+    }
+}
+
+fn swatch(folder: FolderId, choice: Option<FolderColor>, chosen: bool, theme: &Theme) -> El {
+    let label = choice.map_or("Default", FolderColor::label);
+    el().key(format!("folder-style-colour-{}", label.to_lowercase()))
+        .size(SWATCH, SWATCH)
+        .center()
+        .radius(SWATCH / 2.0)
+        .fill(theme.folder_ink(choice))
+        .hover_brightness(1.1)
+        .focus_ring(theme::FOCUS_WIDTH, 1.0, theme.focus)
+        .focusable(true)
+        .focus_selected(chosen)
+        .press_on_return()
+        .role("radio")
+        .label(label)
+        .help(label)
+        .checked(chosen)
+        .cursor(Cursor::Pointer)
+        .on_press(move |state: &mut AppState| state.browser.set_folder_color(folder, choice))
+        .children(chosen.then(|| {
+            canvas(
+                elaris_ui::Shape::new()
+                    .stroke(
+                        icons::TICK.to_vec(),
+                        theme::TICK_STROKE,
+                        theme.overlay_panel,
+                    )
+                    .view_box(theme::ICON, theme::ICON),
+            )
+            .size(12.0, 12.0)
+            .a11y_hidden()
+        }))
+}
+
+fn heading(label: &'static str, theme: &Theme) -> El {
+    row()
+        .h(theme::MENU_ROW_HEIGHT)
+        .center_y()
+        .a11y_hidden()
+        .child(text(label).font(type_::LABEL).color(theme.text_muted))
+}
+
+fn separator(theme: &Theme) -> El {
+    el().h(1.0)
+        .my(theme::MENU_SEPARATOR_GAP)
+        .fill(theme.separator)
+        .a11y_hidden()
+}
+
+#[cfg(test)]
+mod tests {
+    use elaris_session::folder_style::{FolderColor, FolderIcon};
+    use elaris_ui::{Env, Key, KeyEvent, Mods, Runtime};
+
+    use crate::app::AppState;
+    use crate::tab::{FolderId, TabSection};
+    use crate::ui::sidebar::tabs::folder_key;
+
+    struct Window {
+        runtime: Runtime<AppState>,
+        outer: FolderId,
+        nested: FolderId,
+    }
+
+    fn window() -> Window {
+        let mut state = AppState::new(Some("https://one.example/"));
+        let tab = state.browser.active_tab().unwrap().id();
+        let outer = state.browser.create_folder(&[tab], "Work").unwrap();
+        let nested = state
+            .browser
+            .create_empty_folder(TabSection::Regular, Some(outer), "Dev")
+            .unwrap();
+        let mut runtime = Runtime::new(
+            state,
+            crate::ui::view,
+            (1280.0, 800.0),
+            Env::new(false, 1.0),
+        );
+        runtime.frame(0.0);
+        Window {
+            runtime,
+            outer,
+            nested,
+        }
+    }
+
+    fn settle(runtime: &mut Runtime<AppState>) {
+        runtime.frame(0.016);
+        runtime.frame(0.3);
+    }
+
+    fn click_at(runtime: &mut Runtime<AppState>, [x, y]: [f32; 2]) {
+        runtime.pointer_move(x, y);
+        runtime.pointer_down(x, y);
+        runtime.pointer_up(x, y);
+        settle(runtime);
+    }
+
+    fn center(runtime: &Runtime<AppState>, key: &str) -> [f32; 2] {
+        let ([x, y, w, h], _) = runtime.presented(key).unwrap();
+        [x + w / 2.0, y + h / 2.0]
+    }
+
+    fn click(runtime: &mut Runtime<AppState>, key: &str) {
+        let point = center(runtime, key);
+        click_at(runtime, point);
+    }
+
+    fn press(runtime: &mut Runtime<AppState>, key: Key) {
+        runtime.key(KeyEvent {
+            key,
+            mods: Mods::default(),
+        });
+        settle(runtime);
+    }
+
+    /// Right-clicks `folder`'s header and picks Customize Folder from its menu.
+    fn customize(runtime: &mut Runtime<AppState>, folder: FolderId) {
+        let [x, y] = center(runtime, &folder_key(folder));
+        runtime.secondary_down(x, y);
+        runtime.secondary_up(x, y);
+        settle(runtime);
+        let item = runtime
+            .elements()
+            .into_iter()
+            .find(|element| {
+                element.role == "menuitem" && element.label.as_deref() == Some("Customize Folder…")
+            })
+            .expect("Customize Folder in the folder menu");
+        let [x, y, w, h] = item.rect;
+        click_at(runtime, [x + w / 2.0, y + h / 2.0]);
+    }
+
+    fn open(runtime: &Runtime<AppState>) -> bool {
+        runtime.presented("folder-style-menu").is_some()
+    }
+
+    fn style(
+        runtime: &Runtime<AppState>,
+        folder: FolderId,
+    ) -> (Option<FolderIcon>, Option<FolderColor>) {
+        let found = runtime.state.browser.folder(folder).unwrap();
+        (found.icon, found.color)
+    }
+
+    /// The header icon's test id: `open` or `shut` for the animated folder, else the icon's label.
+    fn header_icon(runtime: &Runtime<AppState>, folder: FolderId) -> String {
+        let key = format!("{}-icon", folder_key(folder));
+        runtime
+            .elements()
+            .into_iter()
+            .find(|element| element.key.as_ref() == Some(&key))
+            .and_then(|element| element.test_id)
+            .unwrap()
+    }
+
+    #[test]
+    fn a_nested_folder_takes_an_icon_and_a_colour_separately_and_resets_both() {
+        let mut window = window();
+        let runtime = &mut window.runtime;
+        let nested = window.nested;
+        customize(runtime, nested);
+        assert!(open(runtime));
+        assert!(runtime.state.context_menu().is_none());
+
+        click(runtime, "folder-style-colour-teal");
+        assert_eq!(style(runtime, nested), (None, Some(FolderColor::Teal)));
+        assert!(matches!(
+            header_icon(runtime, nested).as_str(),
+            "open" | "shut"
+        ));
+
+        click(runtime, "folder-style-icon-code");
+        assert_eq!(
+            style(runtime, nested),
+            (Some(FolderIcon::Code), Some(FolderColor::Teal))
+        );
+        assert_eq!(header_icon(runtime, nested), "Code");
+
+        click(runtime, "folder-style-icon-folder");
+        assert_eq!(style(runtime, nested), (None, Some(FolderColor::Teal)));
+        click(runtime, "folder-style-icon-star");
+        click(runtime, "folder-style-colour-default");
+        assert_eq!(style(runtime, nested), (Some(FolderIcon::Star), None));
+
+        click(runtime, "folder-style-colour-pink");
+        click(runtime, "folder-style-reset");
+        assert_eq!(style(runtime, nested), (None, None));
+        assert!(open(runtime), "choices keep the picker open");
+        assert_eq!(style(runtime, window.outer), (None, None));
+
+        press(runtime, Key::Escape);
+        assert!(!open(runtime));
+    }
+
+    #[test]
+    fn a_press_outside_or_losing_the_folder_closes_the_picker() {
+        let mut window = window();
+        let runtime = &mut window.runtime;
+        customize(runtime, window.outer);
+        assert!(open(runtime));
+        click_at(runtime, [1200.0, 700.0]);
+        assert!(!open(runtime));
+        assert_eq!(style(runtime, window.outer), (None, None));
+
+        customize(runtime, window.nested);
+        let nested = window.nested;
+        runtime.update(move |state, _| state.browser.ungroup_folder(nested));
+        settle(runtime);
+        assert!(!open(runtime));
+    }
+
+    #[test]
+    fn arrows_pick_an_icon_and_tab_moves_on_to_the_colours() {
+        let mut window = window();
+        let runtime = &mut window.runtime;
+        let outer = window.outer;
+        customize(runtime, outer);
+        let focused = |runtime: &Runtime<AppState>| {
+            runtime
+                .elements()
+                .into_iter()
+                .find(|element| element.focused)
+                .and_then(|element| element.key)
+        };
+        assert_eq!(
+            focused(runtime).as_deref(),
+            Some("folder-style-icon-folder")
+        );
+        // The first arrow shows the highlight where it is; the next moves it and picks.
+        press(runtime, Key::Right);
+        press(runtime, Key::Right);
+        assert_eq!(focused(runtime).as_deref(), Some("folder-style-icon-work"));
+        assert_eq!(style(runtime, outer), (Some(FolderIcon::Work), None));
+        press(runtime, Key::Tab);
+        assert_eq!(
+            focused(runtime).as_deref(),
+            Some("folder-style-colour-default")
+        );
+        press(runtime, Key::Right);
+        assert_eq!(
+            style(runtime, outer),
+            (Some(FolderIcon::Work), Some(FolderColor::Red))
+        );
+    }
+}
