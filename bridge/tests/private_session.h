@@ -20,6 +20,11 @@ extern "C" int32_t elaris_ladybird_test_close_session(ElarisLadybird*, uint64_t 
 extern "C" int32_t elaris_ladybird_test_drop_storage_guard(ElarisLadybird*, uint64_t id);
 enum class ClearCategory { SiteData, HttpCache };
 extern "C" int32_t elaris_ladybird_test_clear_session(ElarisLadybird*, uint64_t id, ClearCategory);
+extern "C" int32_t elaris_ladybird_test_set_session_force_dark(ElarisLadybird*, uint64_t id, int32_t enabled,
+                                                               char const* json);
+extern "C" int32_t elaris_ladybird_test_view_permission(ElarisLadybirdView*, char const* site, char const* key,
+                                                        int32_t* blocked, int32_t* decision);
+extern "C" int32_t elaris_ladybird_test_view_force_dark(ElarisLadybirdView*, int32_t* enabled, uint64_t* overrides);
 extern "C" int32_t elaris_ladybird_test_session_start_download(ElarisLadybird*, uint64_t session_id, char const* url,
                                                                char const* suggested_filename, char const* directory,
                                                                uint64_t* download_id);

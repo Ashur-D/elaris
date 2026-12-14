@@ -474,20 +474,34 @@ class ElarisWebView final : public WebView::HeadlessWebView {
         set_owner_view(owner);
     }
 
+    // Force dark for this view's pages, in place of Ladybird's process-wide setting. A private view always has
+    // one; a view of another profile's session has one once its host has chosen.
+    void set_force_dark_settings(bool enabled, AK::HashMap<AK::String, bool> overrides) {
+        m_force_dark_chosen = true;
+        m_force_dark_enabled = enabled;
+        m_force_dark_overrides = AK::move(overrides);
+        page().async_set_force_dark_settings(m_force_dark_enabled, m_force_dark_overrides);
+    }
+
+    bool force_dark_enabled() const {
+        return m_force_dark_enabled;
+    }
+    size_t force_dark_override_count() const {
+        return m_force_dark_overrides.size();
+    }
+
     void set_private_force_dark_settings(bool enabled, AK::HashMap<AK::String, bool> overrides) {
         if (is_private() != WebView::IsPrivate::Yes)
             return;
-        m_private_force_dark_enabled = enabled;
-        m_private_force_dark_overrides = AK::move(overrides);
-        page().async_set_force_dark_settings(m_private_force_dark_enabled, m_private_force_dark_overrides);
+        set_force_dark_settings(enabled, AK::move(overrides));
     }
 
     // A page that starts after the display is set paces its frames to it, as Ladybird's Hub view does.
     void prepare_page_for_navigable(WebView::WebContentPage& page) override {
         HeadlessWebView::prepare_page_for_navigable(page);
         update_compositor_display_metadata(page);
-        if (is_private() == WebView::IsPrivate::Yes)
-            page.async_set_force_dark_settings(m_private_force_dark_enabled, m_private_force_dark_overrides);
+        if (is_private() == WebView::IsPrivate::Yes || m_force_dark_chosen)
+            page.async_set_force_dark_settings(m_force_dark_enabled, m_force_dark_overrides);
     }
 
     void did_request_context_menu(WebView::ContextMenuRequest request) override {
@@ -503,8 +517,9 @@ class ElarisWebView final : public WebView::HeadlessWebView {
     Function<void()> on_discard_requested;
 
   private:
-    bool m_private_force_dark_enabled{};
-    AK::HashMap<AK::String, bool> m_private_force_dark_overrides;
+    bool m_force_dark_chosen{};
+    bool m_force_dark_enabled{};
+    AK::HashMap<AK::String, bool> m_force_dark_overrides;
 
     void did_change_state() override {
         if (on_navigation_state_change)
@@ -620,6 +635,12 @@ struct ElarisLadybird {
     std::optional<std::set<Web::Permissions::PermissionName>> private_blocked;
     // Temporary host choices applied only to private views, never to Ladybird's profile settings.
     AK::HashMap<AK::String, bool> private_force_dark_overrides;
+    // Force dark for a native session opened for another profile, which never follows the engine's own setting.
+    struct ForceDark {
+        bool enabled{};
+        AK::HashMap<AK::String, bool> overrides;
+    };
+    std::map<uint64_t, ForceDark> session_force_dark;
     // The view with system focus, which receives application-level error notices.
     ElarisLadybirdView* focused_view{};
 #if defined(AK_OS_MACOS)
@@ -1969,6 +1990,7 @@ extern "C" int32_t elaris_ladybird_create(char const* resource_dir, char const* 
         .session_blocked = {},
         .private_blocked = {},
         .private_force_dark_overrides = {},
+        .session_force_dark = {},
         .focused_view = nullptr,
 #if defined(AK_OS_MACOS)
         .media_link = nullptr,
@@ -2126,6 +2148,8 @@ static int32_t create_view(ElarisLadybird* bridge, uint64_t view_id, WebView::Br
         handle->view->set_private_force_dark_settings(content_settings.enable_force_dark,
                                                       bridge->private_force_dark_overrides);
     }
+    if (auto dark = bridge->session_force_dark.find(session.id()); dark != bridge->session_force_dark.end())
+        handle->view->set_force_dark_settings(dark->second.enabled, dark->second.overrides);
     // The callbacks live in the view, which the handle owns, so they never outlive it.
 
     install_form_pickers(*handle);
@@ -3078,6 +3102,8 @@ static int32_t open_persistent_session(ElarisLadybird* bridge, AK::ByteString co
     };
     bridge->roots.emplace(*id, std::move(roots));
     bridge->sessions.emplace(*id, AK::move(session));
+    // Never the engine's own force-dark setting, which belongs to another profile.
+    bridge->session_force_dark[*id] = {};
     if (pending)
         bridge->clearing.emplace(*id, std::move(*pending));
     bridge->session_downloads.emplace(
@@ -3364,6 +3390,7 @@ extern "C" int32_t elaris_ladybird_test_close_session(ElarisLadybird* bridge, ui
     bridge->closing_children.erase(children);
     bridge->session_downloads.erase(id);
     bridge->session_blocked.erase(id);
+    bridge->session_force_dark.erase(id);
     bridge->sessions.erase(id);
     bridge->roots.erase(id);
     return succeed();
@@ -3410,6 +3437,49 @@ extern "C" int32_t elaris_ladybird_test_set_session_site_permission(ElarisLadybi
     auto url = URL::Parser::basic_parse(AK::StringView{site, strlen(site)});
     if (name.has_value() && url.has_value() && (url->scheme() == "http"sv || url->scheme() == "https"sv))
         bridge->sessions.at(id)->permission_manager->set_decision(*name, url->origin(), permission_choice(choice));
+    return succeed();
+}
+
+// Force dark for one native session: the views it has now and the ones it opens later.
+extern "C" int32_t elaris_ladybird_test_set_session_force_dark(ElarisLadybird* bridge, uint64_t id, int32_t enabled,
+                                                               char const* json) {
+    if (!bridge || !on_owner_thread(bridge) || !bridge->sessions.contains(id))
+        return fail("unknown session");
+    auto overrides = parse_force_dark_overrides(json);
+    if (!overrides.has_value())
+        return fail("invalid force-dark site overrides");
+    bridge->session_force_dark[id] = {enabled != 0, *overrides};
+    for (auto* handle : bridge->views) {
+        if (handle->view->session().id() == id)
+            handle->view->set_force_dark_settings(enabled != 0, *overrides);
+    }
+    return succeed();
+}
+
+// What this view's session does with a permission prompt for a site: whether its policy blocks the permission, and
+// the site's own decision (0 none, 1 allow, 2 block).
+extern "C" int32_t elaris_ladybird_test_view_permission(ElarisLadybirdView* handle, char const* site, char const* key,
+                                                        int32_t* blocked, int32_t* decision) {
+    if (!handle || !site || !key || !blocked || !decision || !on_owner_thread(handle->bridge))
+        return fail("invalid permission probe");
+    auto name = permission_name(AK::StringView{key, strlen(key)});
+    auto url = URL::Parser::basic_parse(AK::StringView{site, strlen(site)});
+    if (!name.has_value() || !url.has_value())
+        return fail("invalid permission probe");
+    auto& session = handle->view->session();
+    *blocked = blocked_by_policy(*handle->bridge, session, *name);
+    auto found = session.permission_manager->decision(*name, url->origin());
+    *decision = found == WebView::PermissionDecision::Allow ? 1 : found == WebView::PermissionDecision::Block ? 2 : 0;
+    return succeed();
+}
+
+// The force-dark setting this view's pages were last given, as the page sees it.
+extern "C" int32_t elaris_ladybird_test_view_force_dark(ElarisLadybirdView* handle, int32_t* enabled,
+                                                        uint64_t* overrides) {
+    if (!handle || !enabled || !overrides || !on_owner_thread(handle->bridge))
+        return fail("invalid force-dark probe");
+    *enabled = handle->view->force_dark_enabled();
+    *overrides = handle->view->force_dark_override_count();
     return succeed();
 }
 
