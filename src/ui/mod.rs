@@ -30,6 +30,7 @@ mod prompt_card;
 mod quit_dialog;
 mod shortcuts_panel;
 mod sidebar;
+mod tab_name;
 mod tab_preview;
 mod toast;
 pub(crate) mod toolbar;
@@ -237,6 +238,7 @@ pub(crate) fn view(state: &AppState, cx: &mut Cx<AppState>) -> El {
     ));
     viewport::menu::view(state, &theme, &mut overlays, window_size[1]);
     sidebar::tabs::context_menu(state, &theme, &mut overlays, window_size[1]);
+    overlays.extend(tab_name::card(state, cx, &theme));
     #[cfg(elaris_ui = "macos")]
     customize::screen_anchor(state, &mut overlays, window_size);
     #[cfg(not(elaris_ui = "macos"))]

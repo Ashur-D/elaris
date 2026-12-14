@@ -57,6 +57,17 @@ impl Browser {
         self.tabs.iter().find(|tab| tab.id() == id)
     }
 
+    /// Gives `id` the name `name`; a blank name gives it back its page's title.
+    pub(crate) fn rename_tab(&mut self, id: TabId, name: &str) {
+        if self
+            .tab_mut(id)
+            .is_some_and(|tab| tab.set_custom_title(Some(name)))
+        {
+            self.bump_tabs_revision();
+            self.mark_session_changed();
+        }
+    }
+
     #[cfg(test)]
     pub(crate) fn restore_favicon(&mut self, id: TabId, width: u32, height: u32, rgba: Vec<u8>) {
         let Some(tab) = self.tab_mut(id) else { return };

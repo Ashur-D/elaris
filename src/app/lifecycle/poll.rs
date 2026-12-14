@@ -61,6 +61,12 @@ pub(crate) fn poll(state: &mut AppState, clock: f64, tx: &mut Tx) -> bool {
     state
         .tab_drag
         .forget_closed(state.browser.tabs(), state.browser.folders());
+    if state
+        .renaming_tab
+        .is_some_and(|tab| state.browser.tab(tab).is_none())
+    {
+        state.cancel_tab_rename();
+    }
     let incoming_drag = super::super::cross_window_drag::poll(state, tx);
     let transferred = state.advance_tab_transfer(tx);
     #[cfg(target_os = "macos")]
@@ -564,7 +570,7 @@ fn new_window_title(state: &mut AppState) -> Option<String> {
     let title = state
         .browser
         .active_tab()
-        .map_or("", |tab| tab.title.as_str());
+        .map_or("", |tab| tab.display_title());
     (state.window_title.as_deref() != Some(title)).then(|| {
         state.window_title = Some(title.to_owned());
         title.to_owned()

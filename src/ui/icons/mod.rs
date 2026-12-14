@@ -58,6 +58,7 @@ icon_module!(page, PAGE);
 icon_module!(palette, PALETTE);
 icon_module!(passkey, PASSKEY);
 icon_module!(pause, PAUSE);
+icon_module!(pencil, PENCIL);
 icon_module!(person, PERSON);
 icon_module!(plus, PLUS);
 icon_module!(reload, RELOAD);

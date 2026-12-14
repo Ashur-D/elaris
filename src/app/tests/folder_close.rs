@@ -69,6 +69,7 @@ fn remember(state: &mut AppState, url: &str) {
         title: url.to_owned(),
         section: TabSection::Regular,
         pinned_page: None,
+        custom_title: None,
         folder: None,
         reopened: Default::default(),
         order: 0,

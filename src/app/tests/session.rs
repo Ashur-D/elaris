@@ -46,18 +46,21 @@ fn restored_sessions_keep_internal_pages_in_their_tab_positions() {
             SessionTab {
                 url: "https://one.example/".into(),
                 title: "One".into(),
+                custom_title: None,
                 pinned_page: None,
                 favicon: None,
             },
             SessionTab {
                 url: "elaris://settings".into(),
                 title: "Settings".into(),
+                custom_title: None,
                 pinned_page: None,
                 favicon: None,
             },
             SessionTab {
                 url: "https://three.example/".into(),
                 title: "Three".into(),
+                custom_title: None,
                 pinned_page: None,
                 favicon: None,
             },
@@ -110,6 +113,7 @@ fn concurrent_window_churn_keeps_the_final_session_snapshot_complete() {
                     Arc::make_mut(&mut source.tabs).push(Arc::new(SessionTab {
                         url: format!("https://window-{window}-update-{update}.example/"),
                         title: format!("Window {window} update {update}"),
+                        custom_title: None,
                         pinned_page: None,
                         favicon: None,
                     }));
@@ -530,6 +534,7 @@ fn an_automatic_blank_tab_does_not_evict_the_last_closed_window() {
         vec![SessionTab {
             url: String::new(),
             title: String::new(),
+            custom_title: None,
             pinned_page: None,
             favicon: None,
         }],
@@ -577,6 +582,7 @@ fn a_final_window_holding_only_a_blank_tab_is_not_kept() {
         vec![SessionTab {
             url: "about:blank".to_owned(),
             title: String::new(),
+            custom_title: None,
             pinned_page: None,
             favicon: None,
         }],
@@ -997,18 +1003,21 @@ fn session_restoration_keeps_tab_order_and_active_tab() {
             SessionTab {
                 url: "https://one.example/".into(),
                 title: "One".into(),
+                custom_title: None,
                 pinned_page: None,
                 favicon: None,
             },
             SessionTab {
                 url: "https://two.example/".into(),
                 title: "Two".into(),
+                custom_title: None,
                 pinned_page: None,
                 favicon: None,
             },
             SessionTab {
                 url: "https://three.example/".into(),
                 title: "Three".into(),
+                custom_title: None,
                 pinned_page: None,
                 favicon: None,
             },

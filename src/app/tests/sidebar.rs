@@ -810,6 +810,26 @@ fn floating_sidebar_closes_when_the_pointer_crosses_the_page_and_leaves_before_a
 }
 
 #[test]
+fn a_tab_name_field_keeps_the_floating_sidebar_open_until_it_closes() {
+    let mut state = AppState::new(Some("one.example"));
+    state.sidebar.collapsed = true;
+    let mut runtime = peeking_runtime(state);
+    runtime.update(|state, tx| {
+        let tab = state.browser.active_tab().unwrap().id();
+        state.start_tab_rename(tab, tx);
+    });
+    runtime.pointer_move(480.0, 320.0);
+    settle_peek(&mut runtime, 0.0);
+    settle_peek(&mut runtime, 0.2);
+    assert!(element_rect(&runtime, "sidebar-peek").is_some());
+
+    runtime.update(|state, _| state.cancel_tab_rename());
+    settle_peek(&mut runtime, 0.0);
+    settle_peek(&mut runtime, 0.2);
+    assert!(element_rect(&runtime, "sidebar-peek").is_none());
+}
+
+#[test]
 fn floating_sidebar_closes_on_focus_loss_or_leaving_away_from_its_edge() {
     for lose_focus in [false, true] {
         let mut state = AppState::new(Some("one.example"));
