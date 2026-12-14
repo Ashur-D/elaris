@@ -25,6 +25,7 @@
 
 #include "dev_options.h"
 #include "private_session.h"
+#include "session_directory.h"
 
 using namespace std::chrono_literals;
 extern char** environ;
@@ -1116,7 +1117,49 @@ static bool restart_probe(char** argv, std::string origin) {
     return true;
 }
 
+static bool directory_probe(char* executable, std::filesystem::path const& fixture) {
+    namespace fs = std::filesystem;
+    auto path = fixture / "Identity-42";
+    Elaris::SessionDirectory owner;
+    if (!owner.acquire(path))
+        return false;
+    std::string name = path.string();
+    char flag[] = "--try-lock";
+    char* args[]{executable, flag, name.data(), nullptr};
+    pid_t child{};
+    int status{};
+    if (posix_spawn(&child, executable, nullptr, nullptr, args, environ) || waitpid(child, &status, 0) != child ||
+        !WIFEXITED(status) || WEXITSTATUS(status) != 0)
+        return false;
+    auto moved = fixture / "moved";
+    fs::rename(path, moved);
+    fs::create_directory(path);
+    fs::permissions(path, fs::perms::owner_all);
+    auto sentinel = path / "keep";
+    std::ofstream(sentinel) << "unrelated";
+    if (owner.clear_cache() || !fs::exists(sentinel))
+        return false;
+    fs::rename(path, fixture / "replacement");
+    fs::rename(moved, path);
+    auto outside = fixture / "replacement" / "keep";
+    fs::create_hard_link(outside, path / "alias");
+    if (owner.clear_cache() || !fs::exists(outside))
+        return false;
+    fs::remove(path / "alias");
+    fs::create_directory_symlink(fixture / "replacement", path / "alias");
+    if (owner.clear_cache() || !fs::exists(outside))
+        return false;
+    fs::remove(path / "alias");
+    fs::create_directory(path / "owned");
+    std::ofstream(path / "owned" / "file") << "cache";
+    return owner.clear_cache() && fs::is_empty(path) && fs::exists(outside);
+}
+
 int main(int argc, char** argv) {
+    if (argc == 3 && std::string_view(argv[1]) == "--try-lock") {
+        Elaris::SessionDirectory contender;
+        return contender.acquire(argv[2]) ? 1 : 0;
+    }
     if (argc == 5)
         setenv("ELARIS_TEST_LOCATION", "1", 1);
     apply_dev_options_from_environment();
@@ -1176,6 +1219,10 @@ int main(int argc, char** argv) {
     HttpFixture fixture;
     if (!fixture.valid()) {
         std::cerr << fixture.error() << '\n';
+        return 1;
+    }
+    if (!directory_probe(argv[0], root)) {
+        std::cerr << "Session directory ownership failure\n";
         return 1;
     }
     if (!restart_probe(argv, fixture.url("")) || !fixture.saw_session_download() || fixture.crossed_connection())
