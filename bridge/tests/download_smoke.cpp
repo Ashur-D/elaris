@@ -52,6 +52,8 @@ struct Events {
     std::map<uint64_t, uint64_t> callbacks;
     std::map<uint64_t, uint64_t> prompts;
     std::map<uint64_t, uint64_t> dialogs;
+    std::map<uint64_t, uint64_t> popups;
+    std::map<uint64_t, int> discarded;
     unsigned saved_permissions{};
     bool saw_unknown_length{};
 };
@@ -59,6 +61,10 @@ struct Events {
 static void on_event(void* context, ElarisLadybirdEvent const* event) {
     auto& events = *static_cast<Events*>(context);
     ++events.callbacks[event->view_id];
+    if (event->kind == ELARIS_LADYBIRD_POPUP)
+        events.popups[event->view_id] = event->request_id;
+    if (event->kind == ELARIS_LADYBIRD_DISCARD)
+        events.discarded[event->view_id] = event->value;
     if (event->kind == ELARIS_LADYBIRD_PAGE_DIALOG)
         events.dialogs[event->view_id] = event->request_id;
     if (event->kind == ELARIS_LADYBIRD_PERMISSION_PROMPT)
@@ -339,6 +345,9 @@ else navigator.serviceWorker.register("/worker.js").then(
     ()=>document.title="registered",
     error=>document.title="service:"+error.name+":"+error.message);
 </script>)HTML";
+            if (path == "/privacy/popup")
+                body = R"HTML(<title>Open popup</title>
+<button style="position:fixed;inset:0;width:100%;height:100%" onclick="window.open('/privacy/read')">Open</button>)HTML";
             if (path == "/privacy/dialog")
                 body = R"HTML(<script>document.title = confirm("Continue?") ? "accepted" : "declined";</script>)HTML";
             if (path == "/privacy/permission")
@@ -758,6 +767,20 @@ static bool test_remote_page_cannot_navigate_to_local_file(ElarisLadybird* bridg
     return true;
 }
 
+static bool click_link(ElarisLadybirdView* link_view) {
+    ElarisLadybirdMouseEvent click{};
+    click.type = ELARIS_LADYBIRD_MOUSE_DOWN;
+    click.x = 42;
+    click.y = 20;
+    click.button = ELARIS_LADYBIRD_BUTTON_PRIMARY;
+    click.buttons = ELARIS_LADYBIRD_BUTTON_PRIMARY;
+    click.click_count = 1;
+    bool passed = check(elaris_ladybird_mouse_event(link_view, &click), "press link");
+    click.type = ELARIS_LADYBIRD_MOUSE_UP;
+    click.buttons = 0;
+    return passed && check(elaris_ladybird_mouse_event(link_view, &click), "release link");
+}
+
 static bool persistent_probe(ElarisLadybird* bridge, Events& events, std::string const& origin,
                              std::string_view phase) {
     uint64_t a{}, b{}, duplicate{};
@@ -864,6 +887,50 @@ static bool persistent_probe(ElarisLadybird* bridge, Events& events, std::string
                 !load(two, 302, "auth-challenge", "auth:AbortError") || !load(one, 301, "connection", "socket:1:1") ||
                 !load(two, 302, "connection", "socket:2:2") || !load(one, 301, "service", "absent"))
                 return false;
+            if (!check(elaris_ladybird_resize(one.get(), 640, 480, 1), "size opener") ||
+                !load(one, 301, "popup", "Open popup") ||
+                !check(elaris_ladybird_set_focus(one.get(), 1), "focus opener") || !click_link(one.get()) ||
+                !pump_until(bridge, [&] { return events.popups[301] != 0; }, 5s)) {
+                std::cerr << "Popup did not open\n";
+                return false;
+            }
+            ElarisLadybirdView* raw{};
+            auto request = events.popups[301];
+            if (!check(elaris_ladybird_adopt_popup(bridge, 302, request, 310, &raw), "wrong opener") || raw ||
+                !check(elaris_ladybird_adopt_popup(bridge, 301, request, 310, &raw), "adopt A") || !raw)
+                return false;
+            View adopted(raw, elaris_ladybird_destroy_view);
+            if (!pump_until(bridge, [&] { return events.titles[310] == "normal:normal:normal"; }, 5s)) {
+                std::cerr << "Popup identity " << events.titles[310] << '\n';
+                return false;
+            }
+            auto sleep = [&](View& view) {
+                events.discarded.erase(310);
+                if (!check(elaris_ladybird_set_visible(view.get(), 0), "hide A") ||
+                    !check(elaris_ladybird_discard(view.get(), 1, 1), "discard A") ||
+                    !pump_until(bridge, [&] { return events.discarded.contains(310); }, 5s) || !events.discarded[310])
+                    return false;
+                view.reset();
+                return true;
+            };
+            if (!sleep(adopted))
+                return false;
+            auto wrong = open(b, 310);
+            if (!wrong || elaris_ladybird_restore_discarded(wrong.get()) >= 0)
+                return false;
+            wrong.reset();
+            auto awake = open(a, 310);
+            events.titles.erase(310);
+            if (!awake || elaris_ladybird_restore_discarded(awake.get()) != 1 ||
+                !pump_until(
+                    bridge,
+                    [&] { // Forced discard permits losing sessionStorage, never inheriting B's.
+                        return events.titles[310] == "normal:normal:normal" ||
+                               events.titles[310] == "normal:normal:empty";
+                    },
+                    5s) ||
+                !sleep(awake))
+                return false;
             auto peer = open(a, 303);
             auto other = open(b, 304);
             if (!load(peer, 303, "read", "normal:normal:empty") || !load(other, 304, "read", "private:private:empty") ||
@@ -950,6 +1017,9 @@ static bool persistent_probe(ElarisLadybird* bridge, Events& events, std::string
                     5s) ||
                 !check(result, "clear HTTP cache") ||
                 !check(elaris_ladybird_test_open_session(bridge, 1, &a), "open after cache clear"))
+                return false;
+            auto expired = open(a, 310);
+            if (!expired || elaris_ladybird_restore_discarded(expired.get()) != 0)
                 return false;
             one = open(a, 308);
             if (!load(one, 308, "cache", "cache:3") || !load(two, 302, "cache", "cache:2") ||
@@ -1155,19 +1225,8 @@ int main(int argc, char** argv) {
                  check(elaris_ladybird_resize(link_view, 640, 480, 1), "size download link tab") &&
                  check(elaris_ladybird_load(link_view, fixture.url("/link-page").c_str()), "load download link page") &&
                  pump_until(bridge, [&] { return events.titles[98] == "Download Link" && events.frames[98] > 0; });
-    if (passed) {
-        ElarisLadybirdMouseEvent click{};
-        click.type = ELARIS_LADYBIRD_MOUSE_DOWN;
-        click.x = 42;
-        click.y = 20;
-        click.button = ELARIS_LADYBIRD_BUTTON_PRIMARY;
-        click.buttons = ELARIS_LADYBIRD_BUTTON_PRIMARY;
-        click.click_count = 1;
-        passed = check(elaris_ladybird_mouse_event(link_view, &click), "press download link");
-        click.type = ELARIS_LADYBIRD_MOUSE_UP;
-        click.buttons = 0;
-        passed = passed && check(elaris_ladybird_mouse_event(link_view, &click), "release download link");
-    }
+    if (passed)
+        passed = click_link(link_view);
     uint64_t link_download_id{};
     if (passed)
         passed = pump_until(bridge, [&] {
