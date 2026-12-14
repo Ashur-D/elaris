@@ -224,9 +224,9 @@ fn fixture(key: &'static str) -> AppState {
         "library-empty"
         | "page-downloads-empty"
         | "page-about"
-        | "page-processes"
         | "page-privacy"
         | "page-unknown" => (),
+        "page-processes" => seed_processes(&mut state),
         "library" => seed_bookmarks(&mut state),
         "visits" => seed_history(&mut state),
         "visits-empty" => {
@@ -518,6 +518,40 @@ fn seed_bookmarks(state: &mut AppState) {
             Ok(())
         })
         .unwrap();
+}
+
+/// A browser process, two sites (one shared by two tabs) and a spare, as the engine reports them.
+fn seed_processes(state: &mut AppState) {
+    use elaris_core::processes::{Overview, Process, ProcessTab};
+    let process = |id: u64, kind: &str, site: &str, cpu: f64, mib: u64| Process {
+        id,
+        pid: 4000 + id as i64,
+        kind: kind.into(),
+        private: false,
+        title: None,
+        site: site.into(),
+        owner: None,
+        cpu,
+        memory: mib * 1024 * 1024,
+        spare: false,
+        tabs: Vec::new(),
+        frames: Vec::new(),
+    };
+    let tab = state.browser.active_tab().unwrap().id();
+    let mut mail = process(2, "WebContent", "mail.example.com", 3.2, 412);
+    mail.tabs = vec![ProcessTab {
+        view: tab.raw(),
+        title: "Inbox (3) — Mail".into(),
+    }];
+    let mut spare = process(5, "WebContent", "", 0.0, 38);
+    spare.spare = true;
+    state.task_manager.overview = Some(Overview::new(vec![
+        process(1, "Browser", "", 1.4, 186),
+        process(3, "WebContent", "doc.rust-lang.org", 0.4, 96),
+        process(4, "RequestServer", "", 0.1, 44),
+        mail,
+        spare,
+    ]));
 }
 
 fn seed_history(state: &mut AppState) {
