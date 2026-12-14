@@ -188,7 +188,7 @@ class HttpFixture {
         return true;
     }
 
-    void respond(int socket) {
+    static std::string read_request(int socket) {
         std::string request;
         char buffer[2048];
         while (request.find("\r\n\r\n") == std::string::npos && request.size() < 16384) {
@@ -196,6 +196,35 @@ class HttpFixture {
             if (count <= 0)
                 break;
             request.append(buffer, static_cast<size_t>(count));
+        }
+        return request;
+    }
+
+    void respond(int socket) {
+        auto request = read_request(socket);
+        // Leave the connection available across the other identity's fetch. A fresh socket gets a new token.
+        if (request.starts_with("GET /connection ")) {
+            static std::atomic<unsigned> connections{};
+            auto token = std::to_string(++connections);
+            timeval timeout{8, 0};
+            if (setsockopt(socket, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout))) {
+                close(socket);
+                return;
+            }
+            while (request.starts_with("GET /connection ")) {
+                std::string response =
+                    "HTTP/1.1 200 OK\r\nCache-Control: no-store\r\nConnection: keep-alive\r\nContent-Length: " +
+                    std::to_string(token.size()) + "\r\n\r\n" + token;
+                if (!send_all(socket, response.data(), response.size())) {
+                    close(socket);
+                    return;
+                }
+                request = read_request(socket);
+            }
+            if (request.empty()) {
+                close(socket);
+                return;
+            }
         }
         auto first_space = request.find(' ');
         auto second_space = first_space == std::string::npos ? std::string::npos : request.find(' ', first_space + 1);
@@ -269,6 +298,38 @@ class HttpFixture {
                 body = R"HTML(<script>
 const worker = new Worker("/privacy/network-worker.js");
 worker.onmessage = e => document.title = "network:" + e.data;
+</script>)HTML";
+            if (path == "/privacy/auth-token" || path == "/privacy/challenge") {
+                if (headers.find("\r\nauthorization:") == std::string::npos) {
+                    if (path == "/privacy/challenge")
+                        response = "HTTP/1.1 401 Unauthorized\r\nWWW-Authenticate: Basic realm=\"fixture\"\r\n"
+                                   "Cache-Control: no-store\r\nConnection: close\r\n";
+                    body = "anonymous";
+                } else {
+                    body = request.find("Basic YTph") != std::string::npos ? "alpha" : "unexpected";
+                }
+            }
+            if (path == "/privacy/auth" || path == "/privacy/auth-challenge")
+                body = R"HTML(<script>
+const headers = location.hash === "#explicit" ? {Authorization:"Basic YTph"} : {};
+fetch(location.pathname.endsWith("-challenge") ? "/privacy/challenge" : "/privacy/auth-token", {headers})
+    .then(r=>r.text()).then(t=>document.title="auth:"+t, e=>document.title="auth:"+e.name);
+</script>)HTML";
+            if (path == "/privacy/connection")
+                body = R"HTML(<script>
+async function probe() {
+    const first = await (await fetch("/connection")).text();
+    const second = await (await fetch("/connection")).text();
+    document.title = "socket:" + first + ":" + second;
+}
+probe();
+</script>)HTML";
+            if (path == "/privacy/service")
+                body = R"HTML(<script>
+if (!navigator.serviceWorker) document.title="absent";
+else navigator.serviceWorker.register("/worker.js").then(
+    ()=>document.title="registered",
+    error=>document.title="service:"+error.name+":"+error.message);
 </script>)HTML";
             if (path == "/privacy/dialog")
                 body = R"HTML(<script>document.title = confirm("Continue?") ? "accepted" : "declined";</script>)HTML";
@@ -789,6 +850,10 @@ static bool persistent_probe(ElarisLadybird* bridge, Events& events, std::string
             if (!load(one, 301, "normal", "empty:normal:normal") || !load(two, 302, "read", "empty:empty:empty") ||
                 !load(two, 302, "private", "empty:private:private") || !load(one, 301, "idb/alpha", "owner:empty") ||
                 !load(two, 302, "idb/beta", "owner:empty"))
+                return false;
+            if (!load(one, 301, "auth#explicit", "auth:alpha") || !load(two, 302, "auth", "auth:anonymous") ||
+                !load(two, 302, "auth-challenge", "auth:AbortError") || !load(one, 301, "connection", "socket:1:1") ||
+                !load(two, 302, "connection", "socket:2:2") || !load(one, 301, "service", "absent"))
                 return false;
             auto peer = open(a, 303);
             auto other = open(b, 304);
