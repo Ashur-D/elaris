@@ -126,8 +126,85 @@ fn native_session_leases() {
     ));
     assert!(engine.close_session(a).is_err());
     drop(one);
-    engine.close_session(a).unwrap();
+    verify_download_lease(&mut engine, a, profile.path());
     assert!(engine.session_view(a, 903).is_err());
     drop(two);
     engine.close_session(b).unwrap();
+}
+
+fn verify_download_lease(engine: &mut Ladybird, a: NativeSessionId, profile: &Path) {
+    // Keep the response open across view destruction. The transfer must pin the Rust
+    // lease even though its initiating tab is gone, then release it at completion.
+    use std::io::{ErrorKind, Read, Write};
+    let mut one = engine.session_view(a, 904).unwrap();
+    let destination = profile.canonicalize().unwrap().join("Downloads");
+    std::fs::create_dir_all(&destination).unwrap();
+    engine.set_download_directory(&destination).unwrap();
+    let fixture = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    fixture.set_nonblocking(true).unwrap();
+    one.load(&format!(
+        "http://{}/transfer",
+        fixture.local_addr().unwrap()
+    ))
+    .unwrap();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let pump = |engine: &mut Ladybird| {
+        assert!(Instant::now() < deadline, "timed out waiting for download");
+        engine.pump().unwrap();
+        std::thread::sleep(Duration::from_millis(4));
+    };
+    let mut stream = loop {
+        match fixture.accept() {
+            Ok((stream, _)) => break stream,
+            Err(error) if error.kind() == ErrorKind::WouldBlock => pump(engine),
+            Err(error) => panic!("{error}"),
+        }
+    };
+    stream.set_nonblocking(true).unwrap();
+    let mut request = Vec::new();
+    while !request.ends_with(b"\r\n\r\n") {
+        let mut bytes = [0; 2048];
+        match stream.read(&mut bytes) {
+            Ok(0) => panic!("unexpected EOF"),
+            Ok(n) => request.extend_from_slice(&bytes[..n]),
+            Err(error) if error.kind() == ErrorKind::WouldBlock => pump(engine),
+            Err(error) => panic!("{error}"),
+        }
+    }
+    assert!(request.starts_with(b"GET /transfer "));
+    stream.set_nonblocking(false).unwrap();
+    stream
+        .set_write_timeout(Some(Duration::from_secs(5)))
+        .unwrap();
+    stream
+        .write_all(
+            concat!(
+                "HTTP/1.1 200 OK\r\n",
+                "Content-Type: application/octet-stream\r\n",
+                "Content-Disposition: attachment; filename=lease.bin\r\n",
+                "Content-Length: 65539\r\nConnection: close\r\n\r\n"
+            )
+            .as_bytes(),
+        )
+        .unwrap();
+    let mut payload = vec![b'a'; 65536];
+    stream.write_all(&payload).unwrap();
+    let lease = Rc::downgrade(&one.context);
+    // Registry, WebView and active download each hold a reference.
+    while lease.strong_count() < 3 {
+        pump(engine);
+    }
+    drop(one);
+    assert_eq!(engine.close_session(a).unwrap_err(), "session in use");
+    stream.write_all(b"def").unwrap();
+    payload.extend_from_slice(b"def");
+    while lease.strong_count() > 1 {
+        pump(engine);
+    }
+    engine.close_session(a).unwrap();
+    assert_eq!(
+        std::fs::read(destination.join("lease.bin")).unwrap(),
+        payload
+    );
+    assert!(lease.upgrade().is_none());
 }
