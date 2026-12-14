@@ -187,10 +187,14 @@ jobs:
           # Keep these two fixtures in a private directory owned by the test process.
           smoke_root="$(mktemp -d /tmp/elaris-bridge-smoke.XXXXXX)"
           trap 'rm -rf -- "${smoke_root}"' EXIT
-          export LD_LIBRARY_PATH="$PWD/build/cpp-ladybird/lib:$PWD/vendor/ladybird/Build/release/vcpkg_installed/x64-linux-dynamic/lib"
-          xvfb-run --auto-servernum --error-file=/tmp/elaris-xvfb.log timeout 120 \
+          # A read-only fixture must be unwritable; root can bypass its permission bits.
+          chown elaris-builder:elaris-builder "$smoke_root"
+          library_path="$PWD/build/cpp-ladybird/lib:$PWD/vendor/ladybird/Build/release/vcpkg_installed/x64-linux-dynamic/lib"
+          runuser -u elaris-builder -- env LD_LIBRARY_PATH="$library_path" \
+            xvfb-run --auto-servernum --error-file="$smoke_root/xvfb.log" timeout 120 \
             build/cpp-ladybird/bin/elaris_ladybird_smoke "$PWD/vendor/ladybird/Base/res" "$smoke_root/profile" "$PWD/bridge/tests/smoke.html"
-          xvfb-run --auto-servernum --error-file=/tmp/elaris-xvfb.log timeout 120 \
+          runuser -u elaris-builder -- env LD_LIBRARY_PATH="$library_path" \
+            xvfb-run --auto-servernum --error-file="$smoke_root/xvfb.log" timeout 120 \
             build/cpp-ladybird/bin/elaris_ladybird_download_smoke "$PWD/vendor/ladybird/Base/res" "$smoke_root/downloads"
 
       - name: Check C++ smoke test left no Ladybird helpers
