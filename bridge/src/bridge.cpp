@@ -11,6 +11,7 @@
 
 #include <filesystem>
 #include <signal.h>
+#include <sqlite3.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -576,6 +577,7 @@ class ElarisDownloadObserver;
 
 struct ElarisLadybird {
 #ifdef ELARIS_BUILD_SMOKE_TESTS
+    std::map<uint64_t, std::filesystem::path> clearing{};
     std::map<uint64_t, NonnullRefPtr<WebView::BrowsingSession>> sessions{};
     std::map<uint64_t, std::unique_ptr<ElarisDownloadObserver>> session_downloads{};
 #endif
@@ -2923,6 +2925,10 @@ extern "C" int32_t elaris_ladybird_test_open_session(ElarisLadybird* bridge, uin
     if (!prepare_session_directory(data.characters()) || !prepare_session_directory(cache.characters()) ||
         std::filesystem::equivalent(data.characters(), cache.characters(), ec) || ec)
         return fail("unsafe session root");
+    auto marker = std::filesystem::path(data.characters()) / "ClearSiteData.pending";
+    bool resume = std::filesystem::exists(marker, ec);
+    if (ec || (resume && !std::filesystem::is_directory(marker, ec)))
+        return fail("invalid site data clear marker");
     auto result = WebView::BrowsingSession::create_persistent(data, cache);
     if (result.is_error())
         return fail("cannot open session stores");
@@ -2930,6 +2936,8 @@ extern "C" int32_t elaris_ladybird_test_open_session(ElarisLadybird* bridge, uin
     WebView::Application::the().observe_session_permissions(*session);
     *id = session->id();
     bridge->sessions.emplace(*id, AK::move(session));
+    if (resume)
+        bridge->clearing.emplace(*id, marker);
     bridge->session_downloads.emplace(
         *id, std::make_unique<ElarisDownloadObserver>(*bridge, bridge->sessions.at(*id)->file_downloader(), *id));
     return succeed();
@@ -2939,7 +2947,8 @@ extern "C" int32_t elaris_ladybird_test_session_view(ElarisLadybird* bridge, uin
                                                      ElarisLadybirdView** out) {
     if (out)
         *out = nullptr;
-    if (!bridge || !on_owner_thread(bridge) || !bridge->sessions.contains(id) || bridge->sessions.at(id)->retired())
+    if (!bridge || !on_owner_thread(bridge) || !bridge->sessions.contains(id) || bridge->clearing.contains(id) ||
+        bridge->sessions.at(id)->retired())
         return fail("unknown session");
     return create_view(bridge, tab, *bridge->sessions.at(id), out);
 }
@@ -2955,19 +2964,68 @@ extern "C" int32_t elaris_ladybird_test_cancel_session_download(ElarisLadybird* 
     return succeed();
 }
 
+// Only inspect closed stores. A query error or a surviving row leaves the identity fenced.
+static bool empty_store(std::filesystem::path const& path, char const* query) {
+    sqlite3* db{};
+    int rc = sqlite3_open_v2(path.c_str(), &db, SQLITE_OPEN_READONLY, nullptr);
+    sqlite3_stmt* statement{};
+    bool empty = rc == SQLITE_OK && sqlite3_prepare_v2(db, query, -1, &statement, nullptr) == SQLITE_OK &&
+                 sqlite3_step(statement) == SQLITE_DONE;
+    sqlite3_finalize(statement);
+    sqlite3_close(db);
+    return empty;
+}
+
+// Pending (1) requires the caller to drop this identity's views and pump. Completion consumes the ID.
 extern "C" int32_t elaris_ladybird_test_clear_session(ElarisLadybird* bridge, uint64_t id) {
+    namespace fs = std::filesystem;
     if (!bridge || !on_owner_thread(bridge) || !bridge->sessions.contains(id))
         return fail("unknown session");
     auto& session = *bridge->sessions.at(id);
-    if (session.ref_count() != 1 || !session.pending_download_fetches.is_empty())
-        return fail("session is in use");
+    if (session.file_downloader().has_active_downloads() || !session.pending_download_fetches.is_empty())
+        return fail("site data clear blocked by downloads");
+    if (!bridge->clearing.contains(id)) {
+        auto root = fs::path(WebView::Application::profile().paths().data.characters()) /
+                    fs::path(session.cache_root().characters()).filename();
+        auto marker = root / "ClearSiteData.pending";
+        if (session.retired() || !prepare_session_directory(root) || ::mkdir(marker.c_str(), 0700))
+            return fail("cannot fence site data");
+        bridge->clearing.emplace(id, marker);
+    }
+    for (auto* handle : bridge->views) {
+        if (handle->view->session().id() == id)
+            return 1;
+    }
+    if (!session.retired())
+        WebView::Application::request_server_manager().retire_session(session);
+    if (session.ref_count() != 1)
+        return 1;
     session.clear_site_data_since(UnixDateTime::from_seconds_since_epoch(0));
+    bridge->session_downloads.erase(id);
+    bridge->sessions.erase(id);
+    auto marker = bridge->clearing.extract(id).mapped();
+    auto root = marker.parent_path();
+    if (!prepare_session_directory(root) ||
+        !empty_store(root / "Ladybird.db",
+                     "SELECT 1 FROM Cookies UNION ALL SELECT 1 FROM WebStorage "
+                     "UNION ALL SELECT 1 FROM HSTSPolicies UNION ALL SELECT 1 FROM IndexedDBDatabases "
+                     "UNION ALL SELECT 1 FROM IndexedDBRecords LIMIT 1"))
+        return fail("site database clear incomplete");
+    if (!empty_store(root / "FileSystem/Index.db", "SELECT 1 FROM FileSystemEntries LIMIT 1"))
+        return fail("file system index clear incomplete");
+    std::error_code ec;
+    if (!fs::is_empty(root / "FileSystem/files", ec) || ec)
+        return fail("file system contents clear incomplete");
+    if (::rmdir(marker.c_str()))
+        return fail("cannot commit site data clear");
     return succeed();
 }
 
 extern "C" int32_t elaris_ladybird_test_close_session(ElarisLadybird* bridge, uint64_t id) {
     if (!bridge || !on_owner_thread(bridge) || !bridge->sessions.contains(id))
         return fail("unknown session");
+    if (bridge->clearing.contains(id))
+        return fail("site data clear pending");
     for (auto* handle : bridge->views) {
         if (handle->view->session().id() == id)
             return fail("session still has views");

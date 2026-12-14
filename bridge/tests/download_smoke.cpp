@@ -690,8 +690,6 @@ static bool persistent_probe(ElarisLadybird* bridge, Events& events, std::string
         !check(elaris_ladybird_test_open_session(bridge, 2, &b), "open B") || a == b ||
         elaris_ladybird_test_open_session(bridge, 1, &duplicate) == 0)
         return false;
-    if (phase == "clear" && !check(elaris_ladybird_test_clear_session(bridge, a), "clear A"))
-        return false;
 
     using View = std::unique_ptr<ElarisLadybirdView, decltype(&elaris_ladybird_destroy_view)>;
     auto open = [&](uint64_t id, uint64_t tab) {
@@ -709,10 +707,34 @@ static bool persistent_probe(ElarisLadybird* bridge, Events& events, std::string
         return false;
     };
     {
-        auto one = open(a, 301);
         auto two = open(b, 302);
-        if (!one || !two || elaris_ladybird_test_close_session(bridge, a) == 0 ||
-            elaris_ladybird_test_clear_session(bridge, a) == 0)
+        if (phase == "clear" || phase == "interrupt" || phase == "resume") {
+            ElarisLadybirdView* rejected{};
+            if (phase != "resume") {
+                auto active = open(a, 306);
+                if (!load(active, 306, "idb/read", "owner:alpha") || elaris_ladybird_test_clear_session(bridge, a) != 1)
+                    return false;
+            }
+            if (elaris_ladybird_test_session_view(bridge, a, 307, &rejected) == 0 || rejected ||
+                !load(two, 302, "idb/beta", "owner:beta"))
+                return false;
+            if (phase == "interrupt")
+                return true;
+            int result{};
+            auto old = a;
+            if (!pump_until(
+                    bridge,
+                    [&] {
+                        result = elaris_ladybird_test_clear_session(bridge, old);
+                        return result != 1;
+                    },
+                    5s) ||
+                !check(result, "clear site data") ||
+                !check(elaris_ladybird_test_open_session(bridge, 1, &a), "reopen A") || old == a)
+                return false;
+        }
+        auto one = open(a, 301);
+        if (!one || !two || elaris_ladybird_test_close_session(bridge, a) == 0)
             return false;
         if (phase == "seed") {
             auto permission_url = origin + "/privacy/permission";
@@ -799,6 +821,8 @@ static bool persistent_probe(ElarisLadybird* bridge, Events& events, std::string
                 !load(one, 301, "idb/read", cleared ? "owner:empty" : "owner:alpha") ||
                 !load(two, 302, "idb/read", "owner:beta"))
                 return false;
+            if (phase == "resume" && !load(one, 301, "idb/alpha", "owner:empty"))
+                return false;
             if (phase == "read") {
                 for (bool network : {false, true}) {
                     if (!load(one, 301, "redirect", "normal:normal:empty") ||
@@ -853,7 +877,7 @@ static bool persistent_probe(ElarisLadybird* bridge, Events& events, std::string
 static bool restart_probe(char** argv, std::string origin) {
     std::string profile = (std::filesystem::canonical(argv[2]) / "sessions").string();
     std::filesystem::create_directories(profile);
-    for (std::string phase : {"seed", "read", "clear", "verify"}) {
+    for (std::string phase : {"seed", "read", "interrupt", "resume", "clear", "verify"}) {
         char* args[]{argv[0], argv[1], profile.data(), origin.data(), phase.data(), nullptr};
         pid_t pid{};
         int status{};
