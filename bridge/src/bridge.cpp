@@ -689,6 +689,7 @@ static void emit_discard(ElarisLadybirdView& handle, bool kept) {
 #pragma GCC diagnostic ignored "-Wpedantic"
 #endif
 struct DiscardedTab {
+    u64 session_id;
     WebView::SessionHistorySnapshot history;
     u64 state_id{};
     // A load from the address bar that had not committed, which the history doesn't have yet.
@@ -2192,7 +2193,7 @@ static int32_t create_view(ElarisLadybird* bridge, uint64_t view_id, WebView::Is
             return;
         }
         s_discarded_tabs[handle->id] =
-            DiscardedTab{view.session_history_snapshot(), state_id.value_or(0), view.browser_ui_load_url().copy()};
+            DiscardedTab{view.session().id(), view.session_history_snapshot(), state_id.value_or(0), view.browser_ui_load_url().copy()};
         emit_discard(*handle, true);
     };
     handle->view->on_remote_layer = [handle](u64 context_id) {
@@ -3146,6 +3147,8 @@ extern "C" int32_t elaris_ladybird_restore_discarded(ElarisLadybirdView* handle)
     auto discarded = s_discarded_tabs.find(handle->id);
     if (discarded == s_discarded_tabs.end())
         return 0;
+    if (discarded->second.session_id != handle->view->session().id())
+        return fail("discarded tab cannot cross browsing sessions");
     auto tab = AK::move(discarded->second);
     s_discarded_tabs.erase(discarded);
     handle->view->restore_state_of_discarded_tab(tab.state_id);
