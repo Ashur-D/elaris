@@ -365,7 +365,7 @@ fn session_round_trips_a_changed_favicon_without_changing_the_queued_save() {
         )
     };
     let favicon = |rgba| {
-        crate::engine::TabUpdate::Favicon(Some(elaris::ladybird::Favicon {
+        crate::engine::TabUpdate::Favicon(Some(elaris::engine_api::Favicon {
             width: 1,
             height: 1,
             rgba,

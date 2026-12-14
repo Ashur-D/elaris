@@ -10,7 +10,6 @@ use crate::tab::Tab;
 use crate::ui::components::controls::icon_button_frame;
 use crate::ui::icons;
 use crate::ui::theme::{self, Theme};
-use elaris_session::internal::{InternalPage, InternalRoute};
 
 pub(in crate::ui) fn tab_icon(
     state: &AppState,
@@ -37,12 +36,7 @@ pub(in crate::ui) fn tab_icon(
     if let Some(favicon) = &tab.favicon {
         return el().size(size, size).center().pixels(favicon);
     }
-    let glyph = match tab.internal {
-        Some(InternalRoute::Page(InternalPage::History)) => &icons::HISTORY,
-        Some(InternalRoute::Page(InternalPage::TaskManager)) => &icons::ACTIVITY,
-        Some(InternalRoute::Page(InternalPage::Bookmarks)) => &icons::STAR,
-        _ => &icons::PAGE,
-    };
+    let glyph = crate::ui::internal::page_icon(tab.internal.as_ref());
     icon(glyph, size).color(color)
 }
 

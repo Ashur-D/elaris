@@ -11,6 +11,8 @@
 //! - `runtime`: Ladybird and its views, which only the engine thread touches.
 //! - `frames`: which of Ladybird's frames are worth showing.
 
+#[cfg(feature = "ladybird-bridge")]
+mod backend;
 mod frames;
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 mod gpu;
@@ -30,7 +32,7 @@ use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, Sender, TryRecvError};
 use std::sync::{Arc, Mutex, OnceLock};
 
-use elaris::ladybird::{Favicon, KeyEvent, MediaAction, MouseEvent};
+use elaris::engine_api::{Favicon, KeyEvent, MediaAction, MouseEvent};
 use elaris_core::downloads::{DownloadId, Request as DownloadRequest, Update as DownloadUpdate};
 use elaris_core::permissions::{PermissionKind, PermissionState};
 use elaris_core::settings::SiteForceDark;
@@ -206,13 +208,19 @@ pub(crate) enum Command {
     /// Creates the tab's view, which shows its frames in the surface and paces them to the
     /// display. The flag opens it in the shared private session. The revision is captured
     /// before later queued navigation requests invalidate the surface.
-    Open(TabId, Surface, bool, elaris::ladybird::DisplayMetadata, u64),
+    Open(
+        TabId,
+        Surface,
+        bool,
+        elaris::engine_api::DisplayMetadata,
+        u64,
+    ),
     AdoptPopup {
         source: TabId,
         request: u64,
         tab: TabId,
         surface: Surface,
-        display: elaris::ladybird::DisplayMetadata,
+        display: elaris::engine_api::DisplayMetadata,
     },
     View(TabId, ViewCommand),
     /// Destroys the tab's view. Nothing more is reported for it.
@@ -234,7 +242,7 @@ pub(crate) enum Command {
         dark: u32,
     },
     /// Paces these tabs' views to the display their window is on.
-    SetDisplay(Vec<TabId>, elaris::ladybird::DisplayMetadata),
+    SetDisplay(Vec<TabId>, elaris::engine_api::DisplayMetadata),
     /// Changes the native destination for subsequent downloads.
     SetDownloadDirectory(Option<std::path::PathBuf>),
     /// Replaces the autoplay default and its site exceptions.
@@ -267,11 +275,11 @@ pub(crate) enum Command {
     /// Replaces the user's custom content-blocker rules.
     SetCustomContentBlockerFilters(String),
     /// Clears engine data last used at or after the Unix millisecond time, or for all time.
-    ClearBrowsingData(Option<i64>, elaris::ladybird::BrowsingData),
+    ClearBrowsingData(Option<i64>, elaris::engine_api::BrowsingData),
     /// Clears the HTTP cache and reloads the tab without cached resources when it completes.
     ClearCacheAndReload(TabId),
     #[cfg(feature = "ladybird-bridge")]
-    ClearOnQuit(elaris::ladybird::BrowsingData, QuitCleanupReply),
+    ClearOnQuit(elaris::engine_api::BrowsingData, QuitCleanupReply),
     #[cfg(feature = "ladybird-bridge")]
     SetPermissions(elaris_core::permissions::PermissionStore),
     SetPermissionDefault(elaris_core::permissions::PermissionKind, bool),
@@ -349,12 +357,12 @@ pub(crate) enum ViewCommand {
         scale: f64,
     },
     Mouse(MouseEvent),
-    Pinch(elaris::ladybird::PinchEvent),
+    Pinch(elaris::engine_api::PinchEvent),
     Key(KeyEvent),
-    Edit(elaris::ladybird::Edit),
+    Edit(elaris::engine_api::Edit),
     /// One stage of a file drag from another app over the page, at a point in device pixels.
     FileDrag {
-        stage: elaris::ladybird::FileDragStage,
+        stage: elaris::engine_api::FileDragStage,
         point: [i32; 2],
         modifiers: i32,
         paths: Vec<std::path::PathBuf>,
@@ -422,7 +430,7 @@ pub(crate) enum ViewCommand {
     },
     ReplyToPasskey {
         request_id: u64,
-        answer: elaris::ladybird::PasskeyAnswer,
+        answer: elaris::engine_api::PasskeyAnswer,
     },
     ReplyToPermission {
         request_id: u64,
@@ -503,12 +511,12 @@ pub(crate) enum Update {
     /// The image a page menu was opened on, to copy to the clipboard.
     ContextImage(TabId, Favicon),
     Peek(TabId, String, u64),
-    ContextMenu(TabId, elaris::ladybird::PageMenu),
+    ContextMenu(TabId, elaris::engine_api::PageMenu),
     Clipboard(TabId, String),
     /// The page asked for the pointer (`true`), or its lock ended (`false`).
     PointerLock(TabId, bool),
     CloseDecision(TabId, bool),
-    FormPicker(TabId, Option<(u64, elaris::ladybird::FormPicker)>),
+    FormPicker(TabId, Option<(u64, elaris::engine_api::FormPicker)>),
     Download(DownloadId, DownloadUpdate),
     DownloadStartFailed(DownloadId, String),
     DownloadActionFailed(DownloadId, String),
@@ -538,7 +546,7 @@ pub(crate) enum ContentBlockerListAction {
     ListRemoved,
 }
 
-pub(crate) type CustomContentBlockerList = elaris::ladybird::CustomContentBlockerList;
+pub(crate) type CustomContentBlockerList = elaris::engine_api::CustomContentBlockerList;
 
 #[derive(Debug)]
 pub(crate) struct CustomContentBlockerListsUpdate {
@@ -598,23 +606,23 @@ pub(crate) enum TabUpdate {
     },
     NavigationItems {
         request: u64,
-        items: Vec<elaris::ladybird::NavigationItem>,
+        items: Vec<elaris::engine_api::NavigationItem>,
     },
     LoadError(String),
     HoveredLink(String),
     Tooltip(String),
     Cursor(String),
-    PageDialog(Option<elaris::ladybird::PageDialog>),
-    PermissionPrompt(Option<elaris::ladybird::PermissionPrompt>),
+    PageDialog(Option<elaris::engine_api::PageDialog>),
+    PermissionPrompt(Option<elaris::engine_api::PermissionPrompt>),
     PrivateSitePermissions(String, [PermissionState; PermissionKind::ALL.len()]),
     PrivateSiteForceDark(String, SiteForceDark),
-    ExternalUrl(Option<elaris::ladybird::ExternalUrl>),
-    Passkey(Option<elaris::ladybird::PasskeyPrompt>),
-    Accessibility(elaris::ladybird::AccessibilityEvent),
+    ExternalUrl(Option<elaris::engine_api::ExternalUrl>),
+    Passkey(Option<elaris::engine_api::PasskeyPrompt>),
+    Accessibility(elaris::engine_api::AccessibilityEvent),
     WebFullscreen(bool),
     PlayingAudio(bool),
-    Crashed(Option<elaris::ladybird::Crash>),
-    Translation(elaris::ladybird::Translation),
+    Crashed(Option<elaris::engine_api::Crash>),
+    Translation(elaris::engine_api::Translation),
     /// Whether Ladybird kept what the tab holds, so its view may close, and if not, its reasons.
     Slept {
         kept: bool,
@@ -662,7 +670,7 @@ impl CommandBatch<'_> {
         tab: TabId,
         surface: Surface,
         private: bool,
-        display: elaris::ladybird::DisplayMetadata,
+        display: elaris::engine_api::DisplayMetadata,
     ) {
         let revision = surface.preview_source.revision();
         self.send(Command::Open(tab, surface, private, display, revision));
@@ -698,7 +706,7 @@ impl Engine {
         download_directory: Option<std::path::PathBuf>,
     ) -> Result<Self, String> {
         #[cfg(feature = "ladybird-bridge")]
-        return thread::start(notify, profile, download_directory);
+        return thread::start::<runtime::Runtime>(notify, profile, download_directory);
         #[cfg(not(feature = "ladybird-bridge"))]
         {
             let _ = notify;
@@ -720,7 +728,7 @@ impl Engine {
             .clone()
     }
 
-    pub(crate) fn clear_on_quit(data: elaris::ladybird::BrowsingData) -> Result<(), String> {
+    pub(crate) fn clear_on_quit(data: elaris::engine_api::BrowsingData) -> Result<(), String> {
         #[cfg(feature = "ladybird-bridge")]
         {
             let engine = PROCESS_ENGINE
@@ -753,7 +761,7 @@ impl Engine {
         tab: TabId,
         surface: Surface,
         private: bool,
-        display: elaris::ladybird::DisplayMetadata,
+        display: elaris::engine_api::DisplayMetadata,
     ) {
         let revision = surface.preview_source.revision();
         self.send(Command::Open(tab, surface, private, display, revision));

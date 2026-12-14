@@ -1010,3 +1010,24 @@ fn word_moves_stop_where_chromium_stops() {
         assert_eq!(e.text.chars().count(), left[0], "word delete in {text:?}");
     }
 }
+
+#[test]
+fn ime_preedit_cursor_uses_ordered_utf8_boundaries() {
+    let mut edit = TextEdit::new("");
+    let text = "日本語";
+    for (offsets, cursor, target) in [
+        ((1, 4), (0, 3), Some((0, 3))),
+        ((5, 1), (0, 3), Some((0, 3))),
+        ((1, 2), (0, 0), None),
+        ((50, 99), (9, 9), None),
+        ((3, 6), (3, 6), Some((3, 6))),
+    ] {
+        edit.ime(&Ime::Preedit(text.into(), Some(offsets), Vec::new()));
+        assert_eq!(edit.preedit(), Some((text, Some(cursor))));
+        assert_eq!(edit.preedit_target(), target);
+        assert!(edit.preedit_clauses().iter().all(|clause| {
+            let range = clause.range();
+            text.is_char_boundary(range.start) && text.is_char_boundary(range.end)
+        }));
+    }
+}

@@ -97,6 +97,37 @@ pub(crate) struct Editor {
 pub(crate) struct Page {
     pub(crate) folder: BookmarkId,
     pub(crate) search: TextEdit,
+    list: std::cell::RefCell<RowList>,
+}
+
+/// The bookmarks the page lists, in order, so a row can be built from its index alone. Rebuilt
+/// from the view whenever the folder, search or bookmarks change.
+#[derive(Default)]
+struct RowList {
+    key: Option<(BookmarkId, String, u64)>,
+    ids: Vec<BookmarkId>,
+}
+
+impl Page {
+    /// Brings the list up to date with `folder` and `query` (a search when not blank) over
+    /// `bookmarks`, and returns how many rows it has.
+    pub(crate) fn refresh(&self, bookmarks: &Bookmarks, folder: &Bookmark, query: &str) -> usize {
+        let key = (folder.id, query.to_owned(), revision());
+        let mut list = self.list.borrow_mut();
+        if list.key.as_ref() != Some(&key) {
+            list.ids = if query.is_empty() {
+                folder.children().iter().map(|child| child.id).collect()
+            } else {
+                bookmarks.search(query).iter().map(|link| link.id).collect()
+            };
+            list.key = Some(key);
+        }
+        list.ids.len()
+    }
+
+    pub(crate) fn id(&self, index: usize) -> Option<BookmarkId> {
+        self.list.borrow().ids.get(index).copied()
+    }
 }
 
 impl Default for Page {
@@ -104,6 +135,7 @@ impl Default for Page {
         Self {
             folder: BookmarkId::BAR,
             search: TextEdit::default(),
+            list: Default::default(),
         }
     }
 }

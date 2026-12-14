@@ -47,6 +47,7 @@ pub(crate) fn follow_system_contrast(increased: bool) {
     INCREASED_CONTRAST.set(increased);
 }
 
+#[derive(Clone)]
 pub(crate) struct Theme {
     /// Whether the interface draws dark: the appearance setting, or the window colour's call.
     pub(crate) dark: bool,

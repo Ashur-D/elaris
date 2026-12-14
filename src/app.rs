@@ -7,6 +7,7 @@
 pub(crate) mod linux_updates;
 
 mod construction;
+pub(crate) mod downloads_page;
 mod history;
 mod idle;
 mod linux_frame;

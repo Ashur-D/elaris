@@ -151,12 +151,14 @@ pub(crate) fn poll(state: &mut AppState, clock: f64, tx: &mut Tx) -> bool {
     crate::ui::components::menu::present_native(tx, context_menu_open);
     let switcher_changed = crate::ui::tab_switcher::reconcile(state, tx);
     state.sync_find_tab();
+    state.sync_downloads_filter();
     state.sync_omnibox_tab();
     update_find_selection(state, &polled);
     let tab_drag_changed = update_tab_drag(state, clock, tx);
     let configuration_changed = update_configuration(state, &polled, tx);
     let browsing_data_changed = update_browsing_data_size(state, clock, tx);
     let shared_settings_changed = state.sync_shared_settings();
+    let sidebar_widened = crate::ui::widen_sidebar(state, tx);
     let shared_permissions_changed = state.sync_shared_permissions();
     for (origin, kind, permission) in std::mem::take(&mut polled.permission_choices) {
         if state.permission_store.state(&origin, kind)
@@ -241,6 +243,7 @@ pub(crate) fn poll(state: &mut AppState, clock: f64, tx: &mut Tx) -> bool {
         || configuration_changed
         || browsing_data_changed
         || shared_settings_changed
+        || sidebar_widened
         || shared_permissions_changed
         || context_menu_changed
         || switcher_changed
@@ -249,10 +252,9 @@ pub(crate) fn poll(state: &mut AppState, clock: f64, tx: &mut Tx) -> bool {
 }
 
 fn update_browsing_data_size(state: &mut AppState, clock: f64, tx: &mut Tx) -> bool {
-    let showing_privacy_settings = state.page_category == Some("settings-privacy")
-        && state.browser.active_tab().is_some_and(|tab| {
-            tab.internal.as_ref() == Some(&InternalRoute::Page(InternalPage::Settings))
-        });
+    let showing_privacy_settings = state.browser.active_tab().is_some_and(|tab| {
+        tab.internal.as_ref().and_then(InternalRoute::page) == Some(InternalPage::Settings)
+    }) && state.settings_category() == "settings-privacy";
     if !tx.window_visible() {
         state.browsing_data_refresh_at = 0.0;
     } else if showing_privacy_settings && clock >= state.browsing_data_refresh_at {

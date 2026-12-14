@@ -275,6 +275,12 @@ pub(crate) fn context_menu(
                     tx.animated();
                 }),
         )
+        .item(MenuItem::new("Customize Toolbar…").on_select_tx(
+            |state: &mut AppState, tx: &mut Tx| {
+                state.dismiss_context_menu();
+                state.open_toolbar_customize(tx);
+            },
+        ))
         .separator()
         .item(
             MenuItem::new("Task Manager").on_select_tx(|state: &mut AppState, tx: &mut Tx| {

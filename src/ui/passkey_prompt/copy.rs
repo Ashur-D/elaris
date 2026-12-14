@@ -2,7 +2,7 @@
 
 //! What each passkey step says. Titles name the site; details say what the user can do.
 
-use elaris::ladybird::{ChoiceKind, PasskeyMessage, PhoneState, PinReason};
+use elaris::engine_api::{ChoiceKind, PasskeyMessage, PhoneState, PinReason};
 
 pub(super) const CANCEL: &str = "Cancel";
 pub(super) const OK: &str = "OK";

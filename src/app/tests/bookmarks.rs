@@ -231,7 +231,7 @@ fn a_bookmark_readdressed_to_a_page_fetched_before_fetches_it_again() {
         assert_eq!(fetches.len(), 1, "{url} is fetched");
         for update in [
             crate::engine::TabUpdate::Title("Page".into()),
-            crate::engine::TabUpdate::Favicon(Some(elaris::ladybird::Favicon {
+            crate::engine::TabUpdate::Favicon(Some(elaris::engine_api::Favicon {
                 width: 1,
                 height: 1,
                 rgba: vec![1, 2, 3, 4],
@@ -279,7 +279,7 @@ fn a_bookmark_readdressed_in_another_window_fetches_its_page_again() {
     assert_eq!(fetch.len(), 1);
     for update in [
         crate::engine::TabUpdate::Title("Docs".into()),
-        crate::engine::TabUpdate::Favicon(Some(elaris::ladybird::Favicon {
+        crate::engine::TabUpdate::Favicon(Some(elaris::engine_api::Favicon {
             width: 1,
             height: 1,
             rgba: vec![1, 2, 3, 4],

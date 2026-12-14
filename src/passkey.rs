@@ -2,7 +2,7 @@
 
 //! The passkey step a tab is showing, and what the user has typed into it.
 
-use elaris::ladybird::{PasskeyPrompt, PasskeyStep};
+use elaris::engine_api::{PasskeyPrompt, PasskeyStep};
 use elaris_ui::TextEdit;
 
 /// A step of a site's passkey ceremony that waits for the user.

@@ -150,12 +150,13 @@ pub(super) fn view(cx: &mut PageContext) -> PageLayout {
             )
         });
     }
-    results = results.child(entries(state, theme, kit, cx.reduced_motion));
+    results = results.child(entries(state, theme, kit, cx.reduced_motion, cx.compact));
     PageLayout::new(
         HISTORY_SCROLL,
         &icons::HISTORY,
         results.children(pagination(state, kit)),
     )
+    .description("Pages you have visited, newest first.")
     .toolbar(toolbar)
 }
 
@@ -244,7 +245,7 @@ fn search(state: &AppState, theme: &Theme) -> El {
     .shrink()
 }
 
-fn entries(state: &AppState, theme: &Theme, kit: &Kit, reduced_motion: bool) -> El {
+fn entries(state: &AppState, theme: &Theme, kit: &Kit, reduced_motion: bool, compact: bool) -> El {
     let quiet = reduced_motion || !state.history_page.input.text.trim().is_empty();
     let motion = |list: El| {
         if quiet {
@@ -261,7 +262,15 @@ fn entries(state: &AppState, theme: &Theme, kit: &Kit, reduced_motion: bool) -> 
         let date = &day[0].date;
         let mut rows = motion(widgets::group(theme));
         for (index, entry) in day.iter().enumerate() {
-            rows = rows.child(entry_row(state, entry, index == 0, theme, kit, quiet));
+            rows = rows.child(entry_row(
+                state,
+                entry,
+                index == 0,
+                theme,
+                kit,
+                quiet,
+                compact,
+            ));
         }
         list = list.child({
             let section = widgets::section(
@@ -396,6 +405,7 @@ fn entry_row(
     theme: &Theme,
     kit: &Kit,
     quiet: bool,
+    compact: bool,
 ) -> El {
     let entry = &row_entry.entry;
     let title = if entry.title.trim().is_empty() {
@@ -463,37 +473,15 @@ fn entry_row(
         .on_middle_press(move |state: &mut AppState, tx| {
             state.open_history_entry(&middle_url, true, tx)
         })
-        .child(
+        .children((!compact).then(|| {
             text(clock_time(&row_entry.time))
                 .font(type_::BODY)
                 .color(theme.text_muted)
                 .single_line()
-                .w(TIME_WIDTH),
-        )
+                .w(TIME_WIDTH)
+        }))
         .child(el().child(favicon).a11y_hidden())
-        .child(
-            row()
-                .grow(1.0)
-                .min_w(0.0)
-                .gap(space::S3)
-                .center_y()
-                .child(
-                    text(title)
-                        .font(type_::BODY)
-                        .color(theme.text)
-                        .single_line()
-                        .truncate()
-                        .shrink(),
-                )
-                .child(
-                    text(address)
-                        .font(type_::BODY)
-                        .color(theme.text_muted)
-                        .single_line()
-                        .truncate()
-                        .shrink(),
-                ),
-        );
+        .child(copy(title, address, &row_entry.time, compact, theme));
     let label = format!("Remove all visits to {}", entry.url);
     let remove = controls::icon_button(
         &format!("history-remove:{}", entry.url),
@@ -639,6 +627,47 @@ fn confirmation(confirm: HistoryConfirm, theme: &Theme, overlays: &mut Vec<El>) 
                 .child(actions),
         )
         .build(&kit, overlays);
+}
+
+/// The page title with its site: side by side in a wide pane, or stacked with the time under the
+/// title when the pane is too narrow to give each a readable share.
+fn copy(title: &str, address: &str, time: &str, compact: bool, theme: &Theme) -> El {
+    let title = text(title.to_owned())
+        .font(type_::BODY)
+        .color(theme.text)
+        .single_line()
+        .truncate()
+        .shrink();
+    if compact {
+        let detail = format!("{} · {address}", clock_time(time));
+        return col()
+            .grow(1.0)
+            .min_w(0.0)
+            .gap(space::S1 / 2.0)
+            .child(title)
+            .child(
+                text(detail)
+                    .font(type_::LABEL)
+                    .color(theme.text_muted)
+                    .single_line()
+                    .truncate()
+                    .shrink(),
+            );
+    }
+    row()
+        .grow(1.0)
+        .min_w(0.0)
+        .gap(space::S3)
+        .center_y()
+        .child(title)
+        .child(
+            text(address.to_owned())
+                .font(type_::BODY)
+                .color(theme.text_muted)
+                .single_line()
+                .truncate()
+                .shrink(),
+        )
 }
 
 #[cfg(test)]

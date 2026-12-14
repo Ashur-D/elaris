@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use super::Browser;
 use super::Error;
 use crate::engine::{Command, Surface, TabUpdate, ViewCommand};
-use crate::tab::{Tab, TabId};
+use crate::tab::{Tab, TabId, Trail};
 use elaris_core::address::url_for_address;
 use elaris_core::permissions::PermissionStore;
 use elaris_session::internal::InternalRoute;
@@ -36,6 +36,7 @@ impl Browser {
         let open_view = tab.is_internal();
         if open_view {
             tab.internal = None;
+            tab.leave_for_web();
             tab.title.clear();
             tab.surface = Surface::default();
             tab.engine = Default::default();
@@ -64,14 +65,32 @@ impl Browser {
         route: InternalRoute,
     ) -> Result<(), Error> {
         let tab = self.tab_mut(id).ok_or(Error::NoSuchTab(id))?;
-        let (is_internal, asleep, sleep_requested) =
-            (tab.is_internal(), tab.asleep, tab.engine.sleep_requested);
+        if tab.is_internal() {
+            tab.push_route(route);
+            self.bump_tabs_revision();
+            return Ok(());
+        }
+        self.replace_with_internal(id, route, None);
+        Ok(())
+    }
+
+    /// Swaps a website tab for an internal page, closing its view. The page extends the tab's
+    /// internal trail, unless `resume` is that trail already positioned on it.
+    fn replace_with_internal(&mut self, id: TabId, route: InternalRoute, resume: Option<Trail>) {
+        let Some(tab) = self.tab_mut(id) else {
+            return;
+        };
+        let (asleep, sleep_requested) = (tab.asleep, tab.engine.sleep_requested);
         let mut internal = Tab::new_internal(id, route);
+        match resume {
+            Some(trail) => internal.resume_trail(trail),
+            None => internal.continue_trail(tab.take_trail()),
+        }
         internal.set_section(tab.section());
         internal.set_folder(tab.folder());
         internal.set_pinned_page(tab.pinned_page().cloned());
         *tab = internal;
-        if !is_internal && let Some(engine) = &self.engine {
+        if let Some(engine) = &self.engine {
             if !asleep {
                 engine.send(Command::Close(id));
             }
@@ -81,7 +100,16 @@ impl Browser {
             engine.discard_tab_updates(id);
         }
         self.bump_tabs_revision();
-        Ok(())
+    }
+
+    /// Changes the internal page a tab shows without a new Back entry, for state within a page
+    /// such as a filter. Does nothing for a tab that isn't showing an internal page.
+    pub(crate) fn replace_internal(&mut self, id: TabId, route: InternalRoute) {
+        if let Some(tab) = self.tab_mut(id).filter(|tab| tab.is_internal()) {
+            tab.replace_route(route);
+            self.bump_tabs_revision();
+            self.mark_session_changed();
+        }
     }
 
     /// Puts a favourite or pinned tab back on its pinned page as a fresh page, without the history
@@ -323,12 +351,53 @@ impl Browser {
     }
 
     pub(crate) fn go_back(&mut self, id: TabId) {
+        if self.step_internal(id, -1) || self.back_into_internal(id) {
+            return;
+        }
         self.invalidate_find(id);
         self.send(id, ViewCommand::Traverse(-1));
     }
 
     pub(crate) fn go_forward(&mut self, id: TabId) {
+        if self.step_internal(id, 1) {
+            return;
+        }
         self.invalidate_find(id);
         self.send(id, ViewCommand::Traverse(1));
+    }
+
+    /// Back or Forward on an internal page, which the engine knows nothing of. True if the tab
+    /// is one, whether or not there was a page to move to. Forward past the last internal page
+    /// loads the website Back left.
+    fn step_internal(&mut self, id: TabId, steps: isize) -> bool {
+        let Some(tab) = self.tab_mut(id).filter(|tab| tab.is_internal()) else {
+            return false;
+        };
+        if tab.step_route(steps) {
+            self.bump_tabs_revision();
+            self.mark_session_changed();
+        } else if steps > 0
+            && let Some(url) = tab.take_web_forward()
+        {
+            // Not Ladybird's entry: that site's session history ended when Back left it, so this
+            // loads the page afresh.
+            let _ = self.navigate(id, &url);
+            self.mark_session_changed();
+        }
+        true
+    }
+
+    /// Back from the first entry of a website that follows an internal page returns to that page.
+    /// The website's view closes, so Forward loads it again.
+    fn back_into_internal(&mut self, id: TabId) -> bool {
+        let Some(tab) = self.tab_mut(id).filter(|tab| tab.backs_into_internal()) else {
+            return false;
+        };
+        let Some((route, trail)) = tab.return_to_internal() else {
+            return false;
+        };
+        self.replace_with_internal(id, route, Some(trail));
+        self.mark_session_changed();
+        true
     }
 }

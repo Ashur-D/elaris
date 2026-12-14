@@ -12,7 +12,7 @@ use elaris_core::address::{self, Destination, SearchEngine, SearchEngineRef};
 use elaris_core::permissions::PermissionStore;
 use elaris_core::settings::NewTabPosition;
 use elaris_memory_saver::site_of;
-use elaris_session::internal::{InternalPage, InternalRoute};
+use elaris_session::internal::InternalRoute;
 use std::rc::Rc;
 
 /// How many matching history entries the omnibox reads from a search.
@@ -396,7 +396,7 @@ impl super::AppState {
         let new_tab_target = current.filter(|id| {
             self.browser
                 .tab(*id)
-                .is_some_and(|tab| tab.internal == Some(InternalRoute::Page(InternalPage::NewTab)))
+                .is_some_and(|tab| tab.internal.as_ref().is_some_and(InternalRoute::is_new_tab))
         });
         match (self.omnibox.mode, current, new_tab_target, route) {
             (omnibox::Mode::New, _, Some(tab), Some(route)) => {

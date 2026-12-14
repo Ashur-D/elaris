@@ -5,7 +5,7 @@
 use super::page_undo::{primary, send, window};
 use super::*;
 use crate::engine::{Command, FakeEngine, ViewCommand};
-use elaris::ladybird::{Edit, PastedContent};
+use elaris::engine_api::{Edit, PastedContent};
 use elaris_ui::{ClipboardContent, ClipboardImage, Key, PhysicalKeyCode};
 
 /// The pastes the page received.

@@ -183,7 +183,13 @@ pub(super) fn step(composition: &mut Composition, event: Event<'_>) -> Effects<E
                         && text.is_char_boundary(c.range.end)
                 };
                 let clauses = if clauses.iter().all(fits) { clauses.clone() } else { Vec::new() };
-                *composition = Composition::Composing { text: text.clone(), cursor: *cursor, clauses };
+                // Platform offsets may fall inside UTF-8 scalars or arrive in reverse order.
+                let cursor = cursor.map(|(a, b)| {
+                    let a = text.floor_char_boundary(a.min(text.len()));
+                    let b = text.floor_char_boundary(b.min(text.len()));
+                    (a.min(b), a.max(b))
+                });
+                *composition = Composition::Composing { text: text.clone(), cursor, clauses };
             }
             Effects::none()
         }

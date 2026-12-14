@@ -6,11 +6,34 @@ use std::time::Duration;
 
 use elaris_ui::Tx;
 
+use crate::tab::Tab;
 use crate::ui::theme;
+use elaris_session::internal::InternalRoute;
 
 impl super::AppState {
+    /// The Settings category the active tab shows: its route's section, or General.
+    pub(crate) fn settings_category(&self) -> &'static str {
+        let route = self
+            .browser
+            .active_tab()
+            .and_then(|tab| tab.internal.as_ref());
+        crate::ui::internal::settings_category(route.and_then(InternalRoute::section))
+    }
+
+    /// Shows `category` in the active Settings tab by navigating its route, so Back, the address
+    /// bar and session restore all follow it.
+    pub(crate) fn show_settings_category(&mut self, category: &'static str) {
+        let Some(id) = self.browser.active_tab().map(Tab::id) else {
+            return;
+        };
+        let route = crate::ui::internal::settings_route(category);
+        if self.browser.navigate_internal(id, route).is_ok() {
+            self.browser.mark_session_changed();
+        }
+    }
+
     pub(crate) fn select_settings_category(&mut self, category: &'static str, tx: &mut Tx) {
-        self.page_category = Some(category);
+        self.show_settings_category(category);
         self.settings_search.clear();
         self.settings_highlight = None;
         tx.animated();

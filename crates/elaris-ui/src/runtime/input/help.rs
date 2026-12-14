@@ -21,6 +21,28 @@ use super::*;
 mod machine;
 use machine::*;
 
+#[derive(Clone, Copy)]
+struct TargetRef<'a> {
+    path: &'a str,
+    link: Option<usize>,
+}
+
+impl<'a> From<&'a Target> for TargetRef<'a> {
+    fn from(target: &'a Target) -> Self {
+        Self { path: &target.path, link: target.link }
+    }
+}
+
+impl TargetRef<'_> {
+    fn matches(self, target: &Target) -> bool {
+        self.path == target.path.as_str() && self.link == target.link
+    }
+
+    fn into_owned(self) -> Target {
+        Target { path: self.path.to_owned(), link: self.link }
+    }
+}
+
 #[derive(Default)]
 pub(in crate::runtime) struct HelpState {
     state: Tip,
@@ -272,26 +294,31 @@ impl RuntimeCore {
         {
             return false;
         }
+        let tip_matches = |at: TargetRef<'_>| tip.target().is_some_and(|target| at.matches(target));
         match self.help_over().0 {
-            Over::Forced(at) => !matches!(tip, Tip::Open { target, .. } if *target == at),
-            Over::Focused(at) => tip.target() != Some(&at),
+            Over::Forced(at) => !matches!(tip, Tip::Open { target, .. } if at.matches(target)),
+            Over::Focused(at) => !tip_matches(at),
             Over::Help(at, pos) => match tip {
-                Tip::Waiting { target, at: wait_at, .. } if *target == at => moved_past_rest(*wait_at, pos),
-                _ => tip.target() != Some(&at),
+                Tip::Waiting { target, at: wait_at, .. } if at.matches(target) => moved_past_rest(*wait_at, pos),
+                _ => !tip_matches(at),
             },
-            Over::Covered(at) if tip.target() == Some(&at) => !matches!(tip, Tip::Suppressed { .. }),
+            Over::Covered(at) if tip_matches(at) => !matches!(tip, Tip::Suppressed { .. }),
             Over::Away if matches!(tip, Tip::Suppressed { .. }) => false,
             Over::Away | Over::Nothing | Over::Covered(_) => tip.target().is_some(),
         }
     }
 
+    // Borrow the path during probes; only a frame advancing the state machine needs ownership.
+    fn help_target_ref(&self, i: usize, link: Option<usize>) -> TargetRef<'_> {
+        TargetRef { path: &self.tree.nodes[i].path, link }
+    }
+
     /// What the pointer is over for the tooltip, and the node of a help element it reaches.
-    fn help_over(&self) -> (Over, Option<usize>) {
-        let target = |i: usize, link| Target { path: self.tree.nodes[i].path.clone(), link };
+    fn help_over(&self) -> (Over<TargetRef<'_>>, Option<usize>) {
         // A tooltip held open shows first (a Copy button's "Copied").
         // Noted as the frame's help hits were pushed (`HitState::help_held`): no walk, and no
         // lookup at all when nothing is held open, as almost always.
-        if let Some(i) = self.hit.help_held.and_then(|id| self.tree.node_index.get(&id).copied()) { return (Over::Forced(target(i, None)), Some(i)); }
+        if let Some(i) = self.hit.help_held.and_then(|id| self.tree.node_index.get(&id).copied()) { return (Over::Forced(self.help_target_ref(i, None)), Some(i)); }
         let (over, under) = self.pointer_help_over();
         // With the pointer on no help element, the one the keyboard focused shows its own.
         if matches!(over, Over::Nothing | Over::Away) && self.help_look().on_focus && self.kbd.focus.keyboard()
@@ -300,29 +327,28 @@ impl RuntimeCore {
         {
             let link = self.link_focus().filter(|&k| self.help_text(i, Some(k)).is_some());
             if link.is_some() || self.tree.nodes[i].help.is_some() {
-                return (Over::Focused(target(i, link)), Some(i));
+                return (Over::Focused(self.help_target_ref(i, link)), Some(i));
             }
         }
         (over, under)
     }
 
     /// What the pointer is over for the tooltip.
-    fn pointer_help_over(&self) -> (Over, Option<usize>) {
+    fn pointer_help_over(&self) -> (Over<TargetRef<'_>>, Option<usize>) {
         // A menu is up or about to open and has the pointer: the element it came from keeps
         // its tooltip hidden.
-        if !self.host.popups.is_empty() { return (self.pointer.help.state.target().cloned().map_or(Over::Away, Over::Covered), None); }
+        if !self.host.popups.is_empty() { return (self.pointer.help.state.target().map_or(Over::Away, |target| Over::Covered(target.into())), None); }
         let Some((x, y)) = self.pointer.pos.filter(|&(x, y)| self.in_viewport(x, y)) else { return (Over::Away, None) };
-        let target = |i: usize, link| Target { path: self.tree.nodes[i].path.clone(), link };
         // While moving layout holds hover, the tooltip keeps its element, and nothing sliding
         // under the pointer starts a wait.
         if self.held_hover().is_some() {
             let kept = self.pointer.help.state.target().and_then(|t| Some((self.hover_live(&t.path)?, t.link)));
-            return kept.map_or((Over::Nothing, None), |(i, k)| (Over::Help(target(i, k), (x, y)), Some(i)));
+            return kept.map_or((Over::Nothing, None), |(i, k)| (Over::Help(self.help_target_ref(i, k), (x, y)), Some(i)));
         }
         let Some((i, link, reaches)) = self.help_under(x, y) else { return (Over::Nothing, None) };
-        let at = target(i, link);
+        let at = self.help_target_ref(i, link);
         // A press holds the pointer: a drag across other elements starts no tooltip.
-        if self.pointer.captured() && self.pointer.help.state.target() != Some(&at) {
+        if self.pointer.captured() && !self.pointer.help.state.target().is_some_and(|target| at.matches(target)) {
             return (Over::Nothing, None);
         }
         if reaches { (Over::Help(at, (x, y)), Some(i)) } else { (Over::Covered(at), None) }
@@ -363,6 +389,7 @@ impl RuntimeCore {
             return;
         }
         let (over, under) = self.help_over();
+        let over = over.map_target(TargetRef::into_owned);
         let look = self.help_look();
         let over_link = match &over {
             Over::Help(t, _) | Over::Covered(t) | Over::Focused(t) | Over::Forced(t) => t.link,

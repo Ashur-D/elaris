@@ -2,7 +2,7 @@
 
 //! The QR code a phone scans to answer a passkey ceremony.
 
-use elaris::ladybird::QrCode;
+use elaris::engine_api::QrCode;
 use elaris_ui::{El, Shape, canvas_with};
 
 use crate::ui::theme;

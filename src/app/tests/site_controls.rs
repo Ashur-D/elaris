@@ -41,7 +41,7 @@ fn open() -> Runtime<AppState> {
     runtime(AppState::new(Some(ORIGIN)))
 }
 
-fn runtime(mut state: AppState) -> Runtime<AppState> {
+fn commit_navigation(state: &mut AppState) {
     if let Some(tab) = state.browser.active_tab().map(|tab| tab.id()) {
         state
             .browser
@@ -49,6 +49,10 @@ fn runtime(mut state: AppState) -> Runtime<AppState> {
             .unwrap()
             .update(TabUpdate::NavigationCommitted(ORIGIN.into()));
     }
+}
+
+fn runtime(mut state: AppState) -> Runtime<AppState> {
+    commit_navigation(&mut state);
     let mut runtime = Runtime::new(state, panel, (300.0, 600.0), Env::new(false, 1.0));
     runtime.frame(0.0);
     runtime
@@ -191,6 +195,72 @@ fn every_page_is_as_tall_as_the_native_popover_is_told() {
                     - 2.0 * crate::ui::site_control_style::PADDING,
                 "{name}, {page:?}"
             );
+        }
+    }
+}
+
+#[cfg(not(elaris_ui = "macos"))]
+#[test]
+fn site_controls_fit_below_the_button_in_each_address_bar() {
+    use elaris_core::settings::{AddressBarPosition, LayoutPresetId, SidebarSide};
+
+    let check = |mut state: AppState, (width, height)| {
+        commit_navigation(&mut state);
+        let mut window = Runtime::new(
+            state,
+            crate::ui::view,
+            (width, height),
+            Env::new(false, 1.0),
+        );
+        window.set_system_reduced_motion(true);
+        window.frame(0.0);
+        window.frame(1.0);
+        let ([x, y, w, h], _) = window.presented("omnibox-launcher").unwrap();
+        window.pointer_move(x + w / 2.0, y + h / 2.0);
+        window.frame(0.016);
+        window.frame(0.016);
+        press(&mut window, "site-controls");
+        let rect = |key| {
+            window
+                .presented(key)
+                .unwrap_or_else(|| panic!("missing {key}"))
+                .0
+        };
+        let [bx, by, bw, bh] = rect("site-controls");
+        let [ax, ay, aw, ah] = rect("site-controls-arrow");
+        let [x, y, w, h] = rect("site-controls-popover");
+        assert!(
+            x >= 0.0 && x + w <= width && y >= by + bh && y + h <= height,
+            "panel {x} {y} {w} {h}, window {width} {height}"
+        );
+        assert!((ax + aw / 2.0 - bx - bw / 2.0).abs() < 1.0);
+        assert!(ax >= x && ax + aw <= x + w && ay <= by + bh && ay + ah >= y);
+        if height == crate::ui::WINDOW_MIN_SIZE.1 {
+            window.wheel(x + w / 2.0, y + h / 2.0, -500.0);
+            window.frame(1.0);
+            let ([_, top, _, height], _) = window.presented("site-controls-footer").unwrap();
+            assert!(top >= y && top + height <= y + h);
+        }
+    };
+
+    for size in [(1080.0, 720.0), crate::ui::WINDOW_MIN_SIZE] {
+        for side in [SidebarSide::Right, SidebarSide::Left] {
+            for position in [AddressBarPosition::Sidebar, AddressBarPosition::Toolbar] {
+                let mut state = AppState::new(Some(ORIGIN));
+                state.set_layout_preset(LayoutPresetId::Vertical);
+                state.set_sidebar_side(side);
+                state.set_address_bar(position);
+                check(state, size);
+            }
+        }
+        for preset in [
+            LayoutPresetId::Classic,
+            LayoutPresetId::Dynamic,
+            LayoutPresetId::Compact,
+        ] {
+            let mut state = AppState::new(Some(ORIGIN));
+            state.set_layout_preset(preset);
+            check(state, size);
         }
     }
 }

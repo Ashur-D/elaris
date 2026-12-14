@@ -47,19 +47,32 @@ impl Tip {
 
 /// What the pointer is over as a frame draws.
 #[derive(Debug, PartialEq)]
-pub(super) enum Over {
+pub(super) enum Over<T = Target> {
     /// No pointer in the window: it left, or a menu took it.
     Away,
     /// No help element.
     Nothing,
     /// A reachable help element under the pointer at this window point.
-    Help(Target, (f32, f32)),
+    Help(T, (f32, f32)),
     /// A help element, under a popup or modal that the pointer can't reach it through.
-    Covered(Target),
+    Covered(T),
     /// The help element the keyboard focused, with the pointer on no other (`HelpLook::on_focus`).
-    Focused(Target),
+    Focused(T),
     /// A help element held open (`El::help_open`), whatever the pointer does.
-    Forced(Target),
+    Forced(T),
+}
+
+impl<T> Over<T> {
+    pub(super) fn map_target<U>(self, map: impl FnOnce(T) -> U) -> Over<U> {
+        match self {
+            Self::Away => Over::Away,
+            Self::Nothing => Over::Nothing,
+            Self::Help(target, pos) => Over::Help(map(target), pos),
+            Self::Covered(target) => Over::Covered(map(target)),
+            Self::Focused(target) => Over::Focused(map(target)),
+            Self::Forced(target) => Over::Forced(map(target)),
+        }
+    }
 }
 
 #[derive(Debug, PartialEq)]

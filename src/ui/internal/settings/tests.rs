@@ -23,7 +23,7 @@ fn runtime(state: AppState) -> Runtime<AppState> {
 
 fn settings_state(category: &'static str) -> AppState {
     let mut state = AppState::new(Some("elaris://settings"));
-    state.page_category = Some(category);
+    state.show_settings_category(category);
     state
 }
 
@@ -152,7 +152,7 @@ fn choosing_a_result_opens_its_page_highlights_the_row_and_the_highlight_ends() 
     assert!(rect(&runtime, "settings-search-results").is_some());
     click(&mut runtime, "result-setting-autoplay");
 
-    assert_eq!(runtime.state.page_category, Some("settings-sites"));
+    assert_eq!(runtime.state.settings_category(), "settings-sites");
     assert!(runtime.state.settings_search.text.is_empty());
     assert!(rect(&runtime, "setting-autoplay").is_some());
     assert!(keys(&runtime).contains(&"setting-highlight".to_owned()));
@@ -313,9 +313,22 @@ fn rapid_category_changes_settle_on_the_last_choice() {
                 runtime.frame(1.0 / 120.0);
             }
         }
-        assert_eq!(runtime.state.page_category, Some("settings-search"));
+        assert_eq!(runtime.state.settings_category(), "settings-search");
         let highlight = rect(&runtime, "page-nav-selection").unwrap();
         let selected = rect(&runtime, "settings-search-nav").unwrap();
         assert!((highlight[1] - selected[1]).abs() < 1.0);
     }
+}
+
+#[test]
+fn every_category_has_a_route_section_and_back() {
+    let sections = elaris_session::internal::InternalPage::Settings.sections();
+    let categories: Vec<_> = super::settings_categories().collect();
+    assert_eq!(categories.len(), sections.len());
+    for key in categories {
+        let route = super::route_for(key);
+        assert_eq!(route.section(), key.strip_prefix("settings-"), "{key}");
+        assert_eq!(super::category_for(route.section()), key);
+    }
+    assert_eq!(super::category_for(None), "settings-general");
 }

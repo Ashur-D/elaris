@@ -2,18 +2,21 @@
 
 //! Native Rune pages for routes owned by Elaris.
 //!
-//! To add a page: declare its route in `crates/elaris-core/src/internal.rs`, with whether the
-//! address bar shows its address, add its renderer here, and register it in [`page`]. Framed pages return a [`PageLayout`]; the New Tab page renders its
-//! pane directly. A page can also list [`PageAction`]s, which its context menu offers.
+//! To add a page: declare its route in `crates/elaris-session/src/internal.rs` (slug, title,
+//! whether the address bar shows it, its sections and whether it takes a `?q=` filter), add its
+//! renderer here, give it an icon in [`page_icon`] and register it in [`page`]. Framed pages return
+//! a [`PageLayout`]; the New Tab page renders its pane directly. A page can also list
+//! [`PageAction`]s, which its context menu offers.
 
 mod menu;
 
+mod about;
 mod bookmarks;
 mod clear_data;
+mod downloads;
 mod history;
 mod layout;
 mod new_tab;
-mod placeholders;
 mod privacy_notice;
 mod settings;
 mod task_manager;
@@ -84,7 +87,7 @@ fn page(page: InternalPage) -> Page {
             actions: bookmarks::ACTIONS,
         },
         InternalPage::Downloads => Page {
-            view: Frame::Standard(placeholders::downloads),
+            view: Frame::Standard(downloads::view),
             actions: &[],
         },
         InternalPage::TaskManager => Page {
@@ -92,7 +95,7 @@ fn page(page: InternalPage) -> Page {
             actions: task_manager::ACTIONS,
         },
         InternalPage::About => Page {
-            view: Frame::Standard(placeholders::about),
+            view: Frame::Standard(about::view),
             actions: &[],
         },
         InternalPage::Privacy => Page {
@@ -102,10 +105,26 @@ fn page(page: InternalPage) -> Page {
     }
 }
 
+/// The glyph for a tab showing `route`; any other tab gets the generic page glyph. The one table
+/// the sidebar, tab switcher and previews all read.
+pub(crate) fn page_icon(route: Option<&InternalRoute>) -> &'static elaris_ui::Icon {
+    match route.and_then(InternalRoute::page) {
+        Some(InternalPage::Settings) => &icons::SYSTEM,
+        Some(InternalPage::History) => &icons::HISTORY,
+        Some(InternalPage::Bookmarks) => &icons::STAR,
+        Some(InternalPage::Downloads) => &icons::DOWNLOAD,
+        Some(InternalPage::TaskManager) => &icons::ACTIVITY,
+        Some(InternalPage::About) => &icons::INFO,
+        Some(InternalPage::Privacy) => &icons::LOCK,
+        Some(InternalPage::NewTab) | None => &icons::PAGE,
+    }
+}
+
 pub(crate) use self::menu::context_menu;
 pub(crate) use self::settings::ABOUT_CATEGORY as SETTINGS_ABOUT;
 #[cfg(test)]
 pub(crate) use self::settings::settings_categories;
+pub(crate) use self::settings::{category_for as settings_category, route_for as settings_route};
 
 pub(crate) fn view(
     state: &AppState,
@@ -124,14 +143,12 @@ pub(crate) fn view(
         compact: pane_width > 0.0 && pane_width < theme::PAGE_COMPACT_BREAKPOINT,
         side_nav: pane_width <= 0.0 || pane_width >= theme::PAGE_NAV_BREAKPOINT,
     };
-    let content = match route {
-        InternalRoute::Page(page_id) => match page(*page_id).view {
+    let content = match route.page() {
+        Some(page_id) => match page(page_id).view {
             Frame::Custom(render) => render(&mut cx),
             Frame::Standard(render) => render(&mut cx).view(route.title(), theme, cx.side_nav),
         },
-        InternalRoute::NotFound(address) => {
-            not_found(address, theme).view(route.title(), theme, cx.side_nav)
-        }
+        None => not_found(&route.address(), theme).view(route.title(), theme, cx.side_nav),
     };
     // In very narrow split panes, keep controls reachable without collapsing
     // their labels or allowing adjacent targets to overlap.

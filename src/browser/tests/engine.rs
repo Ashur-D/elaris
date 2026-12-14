@@ -783,7 +783,7 @@ fn repeated_page_details_do_not_invalidate_session_or_suggestions() {
         fake.updates
             .send(Update::Tab(
                 id,
-                TabUpdate::Favicon(Some(elaris::ladybird::Favicon {
+                TabUpdate::Favicon(Some(elaris::engine_api::Favicon {
                     width: 1,
                     height: 1,
                     rgba: vec![9; 4],
@@ -883,4 +883,41 @@ fn closing_a_popup_mid_batch_does_not_redirect_its_remaining_events() {
     browser.poll();
     assert!(browser.tab(popup).is_none());
     assert_eq!(browser.tab(next).unwrap().title, "Keep");
+}
+
+#[test]
+#[ignore = "shell dispatch timing probe, run with --nocapture"]
+fn shell_dispatch_timings() {
+    let key = KeyEvent {
+        key: RuneKey::Enter,
+        mods: Mods::default(),
+    };
+    let mut samples = [const { Vec::new() }; 4];
+    for _ in 0..501 {
+        let (mut browser, fake) = connected();
+        let first = browser.open_tab("first.example").unwrap();
+        let mut measure = |index: usize, start: std::time::Instant| {
+            samples[index].push(start.elapsed());
+            std::hint::black_box(sent(&fake));
+        };
+        let start = std::time::Instant::now();
+        let second = browser.open_tab("second.example").unwrap();
+        measure(0, start);
+        let start = std::time::Instant::now();
+        browser.navigate(second, "next.example").unwrap();
+        measure(1, start);
+        let start = std::time::Instant::now();
+        browser.activate_tab(first);
+        measure(2, start);
+        let start = std::time::Instant::now();
+        assert!(browser.key(&key, true, false, None));
+        measure(3, start);
+    }
+    for (name, mut values) in ["open", "navigate", "switch", "key"]
+        .into_iter()
+        .zip(samples)
+    {
+        values.sort_unstable();
+        eprintln!("{name} median {:?} p95 {:?}", values[250], values[475]);
+    }
 }
