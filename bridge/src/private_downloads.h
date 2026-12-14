@@ -5,6 +5,8 @@
 
 #include <random>
 #include <string>
+#include <string_view>
+#include <vector>
 
 namespace Elaris {
 
@@ -88,7 +90,8 @@ class PrivateDownloads {
                     ::close(fd);
                 continue;
             }
-            ok = empty(fd) && !::unlinkat(locked.fd, name.c_str(), AT_REMOVEDIR) && ok;
+            // The journal goes with the directory, so it must be honoured first.
+            ok = reclaim_staged(fd, name) && empty(fd) && !::unlinkat(locked.fd, name.c_str(), AT_REMOVEDIR) && ok;
             ::close(fd);
         }
         return ok;
@@ -108,6 +111,57 @@ class PrivateDownloads {
             return fd >= 0 && !::flock(fd, LOCK_EX);
         }
     };
+
+    // A copy staged beside a user's destination is named after its generation, and the generation lists
+    // where copies may be. Only a regular, unlinked file of ours that carries that exact name is removed.
+    // A user file that merely looks similar is left alone, and so is a directory the user has since removed.
+    static bool reclaim_staged(int generation, std::string const& token) {
+        int journal = ::openat(generation, "destinations", O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
+        if (journal < 0)
+            return errno == ENOENT;
+        std::string text(64 * 1024, '\0');
+        auto length = ::read(journal, text.data(), text.size());
+        ::close(journal);
+        if (length < 0 || static_cast<size_t>(length) == text.size())
+            return false;
+        text.resize(static_cast<size_t>(length));
+        auto prefix = "." + token + ".";
+        bool ok = true;
+        size_t start = 0;
+        while (start < text.size()) {
+            auto end = text.find('\n', start);
+            if (end == std::string::npos)
+                return false;
+            auto directory = text.substr(start, end - start);
+            start = end + 1;
+            if (directory.empty() || directory[0] != '/')
+                continue;
+            int fd = ::open(directory.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+            if (fd < 0) {
+                ok = ok && errno == ENOENT;
+                continue;
+            }
+            DIR* dir = ::fdopendir(fd);
+            if (!dir) {
+                ::close(fd);
+                ok = false;
+                continue;
+            }
+            std::vector<std::string> names;
+            while (auto* entry = ::readdir(dir)) {
+                std::string_view name = entry->d_name;
+                if (name.starts_with(prefix) && name.ends_with(".download"))
+                    names.emplace_back(name);
+            }
+            for (auto const& name : names) {
+                struct stat st{};
+                ok = ok && !::fstatat(::dirfd(dir), name.c_str(), &st, AT_SYMLINK_NOFOLLOW) && S_ISREG(st.st_mode) &&
+                     st.st_nlink == 1 && st.st_uid == ::geteuid() && !::unlinkat(::dirfd(dir), name.c_str(), 0);
+            }
+            ::closedir(dir);
+        }
+        return ok;
+    }
 
     static bool empty(int directory) {
         int fd = ::openat(directory, ".", SessionDirectory::directory_flags);

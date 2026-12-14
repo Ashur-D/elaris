@@ -50,7 +50,7 @@
      auto file_or_error = Core::File::open(temporary_destination.string(), Core::File::OpenMode::ReadWrite | Core::File::OpenMode::MustBeNew);
      if (file_or_error.is_error()) {
          fail_download(download_id, MUST(String::formatted("Unable to save downloaded file: {}", file_or_error.error())));
-@@ -1189,7 +1199,48 @@
+@@ -1189,7 +1199,60 @@
              return result.release_error();
          auto numbered_filename = Web::numbered_download_filename(download.destination.basename(), index);
          destination = LexicalPath::join(download.destination.dirname(), numbered_filename.view());
@@ -62,7 +62,19 @@
 +// same rename a local partial gets. The copy is skipped whenever the rename alone works.
 +static ErrorOr<LexicalPath> stage_beside_destination(LexicalPath const& destination, LexicalPath const& source, u64 download_id)
 +{
-+    auto staged = LexicalPath::join(destination.dirname(), ByteString::formatted(".p{}.{}.download", download_id, generate_random_uuid()));
++    // The staged copy sits in the user's directory, which this process may not outlive. Its name carries the random
++    // name of the generation directory, and that directory lists where copies may be, so a later process can prove a
++    // leftover is ours without keeping anything beyond the generation. A name alone never identifies a file.
++    LexicalPath generation_path { source.dirname() };
++    auto generation = generation_path.basename();
++    if (destination.dirname().contains('\n'))
++        return Error::from_string_literal("Destination directory cannot be recorded");
++    auto journal = TRY(Core::File::open(LexicalPath::join(source.dirname(), "destinations"sv).string(), Core::File::OpenMode::Write | Core::File::OpenMode::Append));
++    auto entry = ByteString::formatted("{}\n", destination.dirname());
++    TRY(journal->write_until_depleted(entry.bytes()));
++    if (::fsync(journal->fd()) != 0)
++        return Error::from_errno(errno);
++    auto staged = LexicalPath::join(destination.dirname(), ByteString::formatted(".{}.{}.{}.download", generation, download_id, generate_random_uuid()));
 +    auto input = TRY(Core::File::open(source.string(), Core::File::OpenMode::Read));
 +    auto output = TRY(Core::File::open(staged.string(), Core::File::OpenMode::Write | Core::File::OpenMode::MustBeNew));
 +    ArmedScopeGuard remove_staged { [&] { (void)FileSystem::remove(staged.string(), FileSystem::RecursionMode::Disallowed); } };
@@ -99,7 +111,7 @@
  }
  
  void FileDownloader::finish_download(u64 id)
-@@ -1206,7 +1257,10 @@
+@@ -1206,7 +1269,10 @@
  
      active->file = nullptr;
  

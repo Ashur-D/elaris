@@ -4,6 +4,8 @@
 #include <cctype>
 #include <chrono>
 #include <cstdlib>
+#include <optional>
+#include <csignal>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -389,7 +391,7 @@ else navigator.serviceWorker.register("/worker.js").then(
 <button style="position:fixed;inset:0;width:100%;height:100%" onclick="window.open('/privacy/read')">Open</button>)HTML";
             if (path == "/privacy/dialog")
                 body = R"HTML(<script>document.title = confirm("Continue?") ? "accepted" : "declined";</script>)HTML";
-            if (path == "/privacy/permission")
+            if (path == "/privacy/permission" || path == "/privacy/permission-again")
                 body = R"HTML(<script>
 navigator.geolocation.getCurrentPosition(() => document.title="allowed",
     error => document.title="error:" + error.code);
@@ -950,6 +952,145 @@ static bool test_private_transfers(ElarisLadybird* bridge, HttpFixture const& fi
                                                          "private-active.bin", "private-probe.bin"});
 }
 
+// Runs in a child that the test ends with SIGKILL, so nothing it owns is released in an orderly way.
+static bool kill_child(ElarisLadybird* bridge, std::string const& origin, std::string_view phase,
+                       std::filesystem::path const& profile, std::filesystem::path const& destination) {
+    namespace fs = std::filesystem;
+    if (phase == "kill-recover")
+        return true;
+    auto generations = profile / "cache" / "PrivateDownloads";
+    auto partial = [&](uintmax_t minimum) {
+        std::error_code error;
+        for (fs::directory_iterator it(generations, error), end; !error && it != end; it.increment(error)) {
+            if (has_temporary_download(it->path(), minimum))
+                return true;
+        }
+        return false;
+    };
+    ElarisLadybirdView* raw = nullptr;
+    if (!check(elaris_ladybird_set_download_directory(bridge, destination.c_str()), "destination") ||
+        !check(elaris_ladybird_test_create_private_view(bridge, 240, &raw), "private view") ||
+        !check(elaris_ladybird_test_start_private_download(raw, (origin + "/slow").c_str(), "kill.bin"), "download"))
+        return false;
+    constexpr auto complete = 24U * 1024U * 1024U;
+    if (phase == "kill-active") {
+        if (!pump_until(bridge, [&] { return partial(1); }))
+            return false;
+    } else if (phase == "kill-generation") {
+        // The download is finished and moved, and the private generation is still live.
+        if (!pump_until(bridge, [&] {
+                std::error_code error;
+                return fs::exists(destination / "kill.bin") && fs::file_size(destination / "kill.bin", error) == complete;
+            }))
+            return false;
+    } else {
+        // The parent ends this process while the finished partial is being moved.
+        pump_until(bridge, [] { return false; }, 60s);
+        return false;
+    }
+    ::raise(SIGKILL);
+    return false;
+}
+
+static bool kill_probe(char** argv, std::string const& origin, std::filesystem::path const& root) {
+    namespace fs = std::filesystem;
+    constexpr auto complete = 24U * 1024U * 1024U;
+    for (std::string stage : {"active", "transfer", "generation"}) {
+        auto profile = root / ("kill-" + stage);
+        fs::create_directories(profile / "cache");
+        auto destination = profile / "Downloads";
+        std::optional<fs::path> other;
+        if (stage == "transfer") {
+            auto mount_root = profile / "mount-root";
+            fs::create_directories(mount_root);
+            other = other_filesystem(mount_root);
+            if (!other)
+                return false;
+            destination = *other / "dest";
+        }
+        fs::create_directories(destination);
+        // Files a user could own that look like ours. None carries a generation's name, so none may go.
+        auto decoys = {destination / ".Private-0123456789abcdef0123456789abcdef.1.0.download",
+                       destination / ".p9.cafe.download", destination / "notes.download"};
+        for (auto const& decoy : decoys)
+            std::ofstream(decoy) << "user";
+        setenv("ELARIS_TEST_DESTINATION", destination.c_str(), 1);
+
+        auto spawn = [&](std::string phase) {
+            std::string profile_text = profile.string(), origin_text = origin;
+            char* args[]{argv[0], argv[1], profile_text.data(), origin_text.data(), phase.data(), nullptr};
+            pid_t pid{};
+            return posix_spawn(&pid, argv[0], nullptr, nullptr, args, environ) ? pid_t{-1} : pid;
+        };
+        auto hidden_copy = [&] {
+            std::error_code error;
+            for (fs::directory_iterator it(destination, error), end; !error && it != end; it.increment(error)) {
+                auto name = it->path().filename().string();
+                if (name.starts_with(".Private-") && name != ".Private-0123456789abcdef0123456789abcdef.1.0.download")
+                    return true;
+            }
+            return false;
+        };
+        bool saw_copy = false;
+        auto pid = spawn("kill-" + stage);
+        int status{};
+        if (pid < 0)
+            return false;
+        if (stage == "transfer") {
+            // Poll tightly so the kill lands while the partial is moving. Either side of the move is valid.
+            auto until = std::chrono::steady_clock::now() + 60s;
+            while (std::chrono::steady_clock::now() < until && !saw_copy && !fs::exists(destination / "kill.bin") &&
+                   waitpid(pid, &status, WNOHANG) == 0)
+                saw_copy = hidden_copy();
+            ::kill(pid, SIGKILL);
+        }
+        if (waitpid(pid, &status, 0) != pid || !WIFSIGNALED(status) || WTERMSIG(status) != SIGKILL) {
+            std::cerr << "kill-" << stage << " was not ended by SIGKILL, status " << status << '\n';
+            return false;
+        }
+        auto generations = profile / "cache" / "PrivateDownloads";
+        auto count = [&] {
+            size_t found = 0;
+            std::error_code error;
+            for (fs::directory_iterator it(generations, error), end; !error && it != end; it.increment(error))
+                found += it->path().filename().string().starts_with("Private-");
+            return found;
+        };
+        if (count() != 1) {
+            std::cerr << "kill-" << stage << " left " << count() << " generation directories\n";
+            return false;
+        }
+        // A new process finds the dead generation by its released lock and removes what it can prove is its own.
+        auto recover = spawn("kill-recover");
+        if (recover < 0 || waitpid(recover, &status, 0) != recover || !WIFEXITED(status) || WEXITSTATUS(status) != 0)
+            return false;
+        bool ok = count() == 0;
+        std::error_code error;
+        for (auto const& decoy : decoys)
+            ok = ok && fs::exists(decoy);
+        for (fs::directory_iterator it(destination, error), end; !error && it != end; it.increment(error)) {
+            auto name = it->path().filename().string();
+            bool decoy = std::any_of(decoys.begin(), decoys.end(), [&](auto const& d) { return d.filename() == name; });
+            bool finished = name == "kill.bin" && fs::file_size(it->path()) == complete;
+            if (!decoy && !finished) {
+                std::cerr << "kill-" << stage << " kept " << name << '\n';
+                ok = false;
+            }
+        }
+        bool has_final = fs::exists(destination / "kill.bin");
+        ok = ok && (stage != "active" || !has_final) && (stage != "generation" || has_final);
+        std::cerr << "kill-" << stage << ": copy " << (saw_copy ? "in progress" : "not observed") << ", final file "
+                  << (has_final ? "present" : "absent") << '\n';
+        if (other)
+            release_other_filesystem(*other);
+        if (!ok) {
+            std::cerr << "kill-" << stage << " recovery was wrong\n";
+            return false;
+        }
+    }
+    return true;
+}
+
 static bool test_remote_page_cannot_navigate_to_local_file(ElarisLadybird* bridge, Events& events,
                                                            std::filesystem::path const& test_root) {
     using View = std::unique_ptr<ElarisLadybirdView, decltype(&elaris_ladybird_destroy_view)>;
@@ -1042,6 +1183,45 @@ static bool persistent_probe(ElarisLadybird* bridge, Events& events, std::string
                    5s) &&
                check(result, "retire session");
     };
+    if (phase == "permissions") {
+        // Bulk settings belong to the ordinary session. Secondary sessions keep their own decisions.
+        auto json = "[[\"" + origin + "\",\"geolocation\",1]]";
+        auto url = origin + "/privacy/permission";
+        ElarisLadybirdView* plain{};
+        if (!check(elaris_ladybird_set_permissions(bridge, json.c_str()), "bulk permissions") ||
+            !check(elaris_ladybird_create_view(bridge, 320, &plain), "ordinary view"))
+            return false;
+        View ordinary(plain, elaris_ladybird_destroy_view);
+        auto one = open(a, 301);
+        auto two = open(b, 302);
+        events.prompts.clear();
+        bool granted = check(elaris_ladybird_load(ordinary.get(), url.c_str()), "ordinary load") &&
+                       pump_until(bridge, [&] { return events.titles[320] == "allowed"; }, 8s) && !events.prompts[320];
+        bool isolated = granted && check(elaris_ladybird_load(one.get(), url.c_str()), "A") &&
+                        check(elaris_ladybird_load(two.get(), url.c_str()), "B") &&
+                        pump_until(bridge, [&] { return events.prompts[301] && events.prompts[302]; }, 8s) &&
+                        events.titles[301] != "allowed" && events.titles[302] != "allowed";
+        // A delayed answer to a document that has since been replaced must not decide the new one.
+        auto stale = events.prompts[301];
+        events.titles.erase(301);
+        bool delayed = isolated && check(elaris_ladybird_load(one.get(), (origin + "/privacy/permission-again").c_str()),
+                                         "second document");
+        delayed = delayed && pump_until(bridge, [&] { return events.prompts[301] && events.prompts[301] != stale; }, 8s);
+        auto fresh = events.prompts[301];
+        delayed = delayed && check(elaris_ladybird_reply_to_permission(one.get(), stale, 1), "stale reply") &&
+                  events.prompts[301] == fresh && events.titles[301] != "allowed" &&
+                  check(elaris_ladybird_reply_to_permission(one.get(), fresh, 0), "dismiss fresh") &&
+                  pump_until(bridge, [&] { return events.titles[301] == "error:1"; }, 8s);
+        (void)elaris_ladybird_set_permission(bridge, origin.c_str(), "geolocation", 0);
+        if (!granted || !isolated || !delayed)
+            std::cerr << "permission ownership failed granted=" << granted << " isolated=" << isolated
+                      << " delayed=" << delayed << " prompts=" << events.prompts[301] << "/" << events.prompts[302]
+                      << " titles=" << events.titles[301] << "/" << events.titles[302] << '\n';
+        one.reset();
+        two.reset();
+        ordinary.reset();
+        return granted && isolated && delayed && close_session(a) && close_session(b);
+    }
     if (phase == "replace" || phase == "replace-control") {
         namespace fs = std::filesystem;
         auto cache = profile / "cache" / "Identity-1";
@@ -1109,6 +1289,74 @@ static bool persistent_probe(ElarisLadybird* bridge, Events& events, std::string
     };
     {
         auto two = open(b, 302);
+        // A clear that cannot finish keeps its fence and says why, leaves B alone, and can be retried.
+        auto obstructed = [&](ClearCategory category, auto plant, auto unplant, char const* expected, bool consumed, bool fences) {
+            bool site = category == ClearCategory::SiteData;
+            auto marker = profile / "data" / "Identity-1" / (site ? "ClearSiteData.pending" : "ClearHttpCache.pending");
+            int result{};
+            auto drain = [&] {
+                return pump_until(
+                    bridge,
+                    [&] {
+                        result = elaris_ladybird_test_clear_session(bridge, a, category);
+                        return result != 1;
+                    },
+                    5s);
+            };
+            ElarisLadybirdView* rejected{};
+            bool failed = plant() && drain() && result < 0 && std::string_view(elaris_ladybird_last_error()) == expected;
+            if (!failed)
+                std::cerr << "obstructed clear: expected '" << expected << "' got '" << elaris_ladybird_last_error()
+                          << "'\n";
+            // The consumed session is gone, so reopening finds the surviving marker and stays fenced.
+            if (failed && consumed) {
+                auto old = a;
+                failed = check(elaris_ladybird_test_open_session(bridge, 1, &a), "reopen fenced A") && old != a;
+            }
+            // Without a fence the clear refused before changing anything, so no marker may exist.
+            bool fenced = failed && (fences ? std::filesystem::exists(marker) &&
+                                                  elaris_ladybird_test_session_view(bridge, a, 307, &rejected) != 0 &&
+                                                  !rejected
+                                            : !std::filesystem::exists(marker));
+            bool unrelated = fenced && load(two, 302, "idb/beta", "owner:beta");
+            unplant();
+            bool retried = unrelated && drain() && result == 0 && !std::filesystem::exists(marker);
+            if (!retried) {
+                std::cerr << "obstructed clear '" << expected << "': failed=" << failed << " fenced=" << fenced
+                          << " unrelated=" << unrelated << " result=" << result << " error='"
+                          << elaris_ladybird_last_error() << "'\n";
+                return false;
+            }
+            return check(elaris_ladybird_test_open_session(bridge, 1, &a), "reopen cleared A");
+        };
+        auto data_root = profile / "data" / "Identity-1";
+        auto cache_root = profile / "cache" / "Identity-1";
+        auto stray = data_root / "FileSystem" / "files" / "stray";
+        auto linked = cache_root / "linked";
+        auto original = cache_root / "original";
+        if (phase == "clear") {
+            // Run first: a failed clear leaves the identity fenced, which the next steps then retry.
+            auto obstruct_all = [&] {
+                return obstructed(
+                           ClearCategory::SiteData, [&] { return std::ofstream(stray) << "x" ? true : false; },
+                           [&] { std::filesystem::remove(stray); }, "file system contents clear incomplete", true, true) &&
+                       obstructed(
+                           ClearCategory::HttpCache,
+                           [&] {
+                               std::ofstream(original) << "x";
+                               std::error_code error;
+                               std::filesystem::create_hard_link(original, linked, error);
+                               return !error;
+                           },
+                           [&] {
+                               std::filesystem::remove(linked);
+                               std::filesystem::remove(original);
+                           },
+                           "cannot fence session", false, false);
+            };
+            if (!obstruct_all())
+                return false;
+        }
         if (phase == "clear" || phase == "interrupt" || phase == "resume") {
             ElarisLadybirdView* rejected{};
             if (phase != "resume") {
@@ -1405,7 +1653,7 @@ static bool persistent_probe(ElarisLadybird* bridge, Events& events, std::string
 static bool restart_probe(char** argv, std::string origin) {
     std::string profile = (std::filesystem::canonical(argv[2]) / "sessions").string();
     std::filesystem::create_directories(profile);
-    for (std::string phase : {"seed", "read", "interrupt", "resume", "clear", "verify", "replace", "replace-control"}) {
+    for (std::string phase : {"permissions", "seed", "read", "interrupt", "resume", "clear", "verify", "replace", "replace-control"}) {
         char* args[]{argv[0], argv[1], profile.data(), origin.data(), phase.data(), nullptr};
         pid_t pid{};
         int status{};
@@ -1510,8 +1758,15 @@ int main(int argc, char** argv) {
         std::filesystem::create_directories(downloads);
         if (!check(elaris_ladybird_set_download_directory(bridge, downloads.c_str()), "isolate session downloads"))
             return 1;
+        if (std::string_view(argv[4]).starts_with("kill-")) {
+            auto destination = std::filesystem::path(std::getenv("ELARIS_TEST_DESTINATION"));
+            bool ok = kill_child(bridge, argv[3], argv[4], argv[2], destination);
+            elaris_ladybird_destroy(bridge);
+            return ok ? 0 : 1;
+        }
         if (std::string_view(argv[4]) == "tls" || std::string_view(argv[4]) == "proxy" ||
-            std::string_view(argv[4]) == "replace" || std::string_view(argv[4]) == "replace-control") {
+            std::string_view(argv[4]) == "replace" || std::string_view(argv[4]) == "replace-control" ||
+            std::string_view(argv[4]) == "permissions") {
             bool ok = persistent_probe(bridge, events, argv[3], argv[4], argv[2]);
             elaris_ladybird_destroy(bridge);
             return ok ? 0 : 1;
@@ -1567,6 +1822,10 @@ int main(int argc, char** argv) {
     }
     if (!directory_probe(argv[0], root)) {
         std::cerr << "Session directory ownership failure\n";
+        return 1;
+    }
+    if (!kill_probe(argv, fixture.url(""), root)) {
+        std::cerr << "Private download termination recovery failure\n";
         return 1;
     }
     if (!restart_probe(argv, fixture.url("")) || !fixture.saw_session_download() || fixture.crossed_connection())
