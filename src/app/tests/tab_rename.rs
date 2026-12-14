@@ -242,6 +242,35 @@ mod ui {
         runtime.frame(1.5);
     }
 
+    /// The focused element that draws its focus ring.
+    fn ring(runtime: &Runtime<AppState>) -> Option<String> {
+        runtime
+            .elements()
+            .into_iter()
+            .find(|element| element.focused && element.focus_visible)
+            .and_then(|element| element.key)
+    }
+
+    /// Picks Rename Tab with the arrows and Return in the tab menu that has focus.
+    fn pick_rename(runtime: &mut Runtime<AppState>) {
+        let focused_label = |runtime: &Runtime<AppState>| {
+            runtime
+                .elements()
+                .into_iter()
+                .find(|element| element.focused)
+                .and_then(|element| element.label)
+        };
+        for _ in 0..8 {
+            if focused_label(runtime).as_deref() == Some("Rename Tab") {
+                break;
+            }
+            press(runtime, Key::Down);
+        }
+        assert_eq!(focused_label(runtime).as_deref(), Some("Rename Tab"));
+        press(runtime, Key::Enter);
+        runtime.frame(2.1);
+    }
+
     fn label(runtime: &Runtime<AppState>, tab: TabId) -> String {
         runtime.state.browser.tab(tab).unwrap().label().to_owned()
     }
@@ -344,22 +373,7 @@ mod ui {
             Some("sidebar-context-menu-item0"),
             "the menu takes focus"
         );
-        let focused_label = |runtime: &Runtime<AppState>| {
-            runtime
-                .elements()
-                .into_iter()
-                .find(|element| element.focused)
-                .and_then(|element| element.label)
-        };
-        for _ in 0..8 {
-            if focused_label(&runtime).as_deref() == Some("Rename Tab") {
-                break;
-            }
-            press(&mut runtime, Key::Down);
-        }
-        assert_eq!(focused_label(&runtime).as_deref(), Some("Rename Tab"));
-        press(&mut runtime, Key::Enter);
-        runtime.frame(2.1);
+        pick_rename(&mut runtime);
         assert_eq!(focused(&runtime), Some(rename_key(mail)));
         runtime.ime(Ime::Commit("Mail".into()));
         press(&mut runtime, Key::Enter);
@@ -412,6 +426,63 @@ mod ui {
             press(&mut runtime, Key::Enter);
             assert_eq!(label(&runtime, mail), "Mail", "{layout:?}");
             assert!(runtime.find("tab-name-card").is_none(), "{layout:?}");
+        }
+    }
+
+    #[test]
+    fn a_rename_the_pointer_started_shows_no_focus_ring_once_it_closes() {
+        for (case, end) in [
+            ("plain", Key::Enter),
+            ("plain", Key::Escape),
+            ("folder", Key::Enter),
+            ("split", Key::Enter),
+        ] {
+            let (mut state, mail, news) = two_tabs(TabLayout::Vertical);
+            match case {
+                "folder" => {
+                    state.browser.create_folder(&[mail, news], "Work").unwrap();
+                }
+                "split" => {
+                    state.activate(mail);
+                    state.place_split_tab(news, 1);
+                }
+                _ => {}
+            }
+            let mut runtime = runtime(state);
+            click(&mut runtime, &format!("tab-{}", mail.raw()), 2);
+            assert_eq!(focused(&runtime), Some(rename_key(mail)), "{case}");
+            runtime.ime(Ime::Commit("Microfab".into()));
+            press(&mut runtime, end.clone());
+            runtime.frame(3.0);
+            assert_eq!(runtime.state.renaming_tab, None, "{case}");
+            assert_eq!(ring(&runtime), None, "{case} {end:?}");
+        }
+    }
+
+    #[test]
+    fn a_rename_the_keys_started_hands_focus_back_to_the_tab_with_its_ring() {
+        for favourite in [false, true] {
+            let (mut state, mail, _) = two_tabs(TabLayout::Vertical);
+            let row = if favourite {
+                state
+                    .browser
+                    .move_tab_to(mail, TabSection::Favourite, 0)
+                    .unwrap();
+                format!("favourite-{}", mail.raw())
+            } else {
+                format!("tab-{}", mail.raw())
+            };
+            let mut runtime = runtime(state);
+            runtime.update(|_, tx| tx.focus(row.clone(), true));
+            runtime.frame(1.2);
+            press(&mut runtime, Key::ContextMenu);
+            pick_rename(&mut runtime);
+            assert_eq!(focused(&runtime), Some(rename_key(mail)), "{row}");
+            runtime.ime(Ime::Commit("Microfab".into()));
+            press(&mut runtime, Key::Enter);
+            runtime.frame(3.0);
+            assert_eq!(label(&runtime, mail), "Microfab", "{row}");
+            assert_eq!(ring(&runtime), Some(row));
         }
     }
 }

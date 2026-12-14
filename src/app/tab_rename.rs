@@ -15,7 +15,8 @@ pub(crate) fn rename_key(tab: TabId) -> String {
 
 impl AppState {
     /// Opens `tab`'s inline name field with its sidebar label selected, saving any rename in
-    /// progress.
+    /// progress. Focus shows as the change that opened it says: a rename the keys started hands
+    /// focus back to the tab with its ring when the field closes, one the pointer started doesn't.
     pub(crate) fn start_tab_rename(&mut self, tab: TabId, tx: &mut Tx) {
         self.commit_tab_rename();
         let Some(name) = self.browser.tab(tab).map(|found| found.label().to_owned()) else {
@@ -27,7 +28,8 @@ impl AppState {
         self.tab_name_input = input;
         self.tab_name_start = name;
         self.renaming_tab = Some(tab);
-        tx.focus(rename_key(tab), true);
+        let ring = tx.by_keys();
+        tx.focus(rename_key(tab), ring);
     }
 
     /// Names the tab being renamed from its field. A blank name gives the tab back its page's

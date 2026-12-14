@@ -16,7 +16,8 @@ const CARD_WIDTH: f32 = 220.0;
 const EDGE: f32 = space::S3;
 const GAP: f32 = space::S2;
 
-/// The field. Return or leaving it saves the name; Escape keeps the old one.
+/// The field. Return or leaving it saves the name; Escape keeps the old one. Return and Escape
+/// give focus back to the tab.
 pub(in crate::ui) fn field(state: &AppState, tab: TabId, theme: &Theme) -> El {
     text_input(&state.tab_name_input, type_::BODY)
         .key(rename_key(tab))
@@ -28,16 +29,19 @@ pub(in crate::ui) fn field(state: &AppState, tab: TabId, theme: &Theme) -> El {
         .no_focus_ring()
         .label("Tab name")
         .on_edit(|state: &mut AppState| &mut state.tab_name_input)
-        .on_input_key(|state: &mut AppState, event, _| match event.key {
-            Key::Enter => {
-                state.commit_tab_rename();
-                true
+        .on_input_key(move |state: &mut AppState, event, tx| {
+            match event.key {
+                Key::Enter => state.commit_tab_rename(),
+                Key::Escape => state.cancel_tab_rename(),
+                _ => return false,
             }
-            Key::Escape => {
-                state.cancel_tab_rename();
-                true
+            // Back to the tab, which a card's field leaves for the page otherwise. The ring
+            // shows only when the keys opened the field.
+            if let Some(found) = state.browser.tab(tab) {
+                let key = crate::ui::sidebar::tabs::tab_key(state, tab, found.section());
+                tx.focus(key, tx.focus_visible());
             }
-            _ => false,
+            true
         })
         .on_focus_change(move |state: &mut AppState, focused, _| {
             // Another tab's rename may have taken the field state as focus moved there.
