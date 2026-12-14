@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use crate::ui::components::menu::{Menu, MenuItem, context_menu as menu_at, layout_presets};
+use crate::ui::components::menu::{
+    Menu, MenuItem, Submenu, context_menu as menu_at, layout_presets,
+};
 use elaris_ui::{El, Tx, el};
 
 use crate::app::{self, AppState};
@@ -422,8 +424,8 @@ fn folder_action(
     )
 }
 
-/// The menu of a folder's header: add to it, rename, customize, duplicate, sort, move, copy its links, unload, or end it. Ungroup keeps its tabs; Delete is only offered while
-/// no tab is inside.
+/// The menu of a folder's header: add to it, change it, move it, act on its tabs, or end it.
+/// Ungroup keeps its tabs; Delete is only offered while no tab is inside.
 fn folder_menu(state: &AppState, menu: Menu, folder: FolderId) -> Menu {
     let Some(found) = state.browser.folder(folder) else {
         return menu;
@@ -450,44 +452,27 @@ fn folder_menu(state: &AppState, menu: Menu, folder: FolderId) -> Menu {
             .disabled(!state.browser.can_add_subfolder(folder)),
         )
         .separator()
+        .item(MenuItem::new("Rename…").icon(&icons::FOLDER).on_select_tx(
+            move |state: &mut AppState, tx: &mut Tx| {
+                state.dismiss_context_menu();
+                state.start_folder_rename(folder, tx);
+            },
+        ))
         .item(
-            MenuItem::new("Rename Folder")
-                .icon(&icons::FOLDER)
-                .on_select_tx(move |state: &mut AppState, tx: &mut Tx| {
-                    state.dismiss_context_menu();
-                    state.start_folder_rename(folder, tx);
-                }),
-        )
-        .item(
-            MenuItem::new("Customize Folder…")
+            MenuItem::new("Customize…")
                 .icon(&icons::PALETTE)
                 .on_select_tx(move |state: &mut AppState, tx: &mut Tx| {
                     crate::ui::folder_style::open(state, folder, tx);
                 }),
         )
-        .item(
-            MenuItem::new("Duplicate Folder")
-                .icon(&icons::COPY)
-                .on_select_tx(move |state: &mut AppState, tx: &mut Tx| {
-                    state.dismiss_context_menu();
-                    state.duplicate_folder(folder, tx);
-                    tx.animated();
-                    tx.motion(theme::TAB_REORDER_MOTION);
-                }),
-        );
-    if !empty {
-        menu = menu.submenu(
-            "Sort Tabs",
-            vec![
-                folder_action("By Site", move |state, _| {
-                    state.sort_folder(folder, FolderSort::Site);
-                }),
-                folder_action("By Title", move |state, _| {
-                    state.sort_folder(folder, FolderSort::Title);
-                }),
-            ],
-        );
-    }
+        .item(MenuItem::new("Duplicate").icon(&icons::COPY).on_select_tx(
+            move |state: &mut AppState, tx: &mut Tx| {
+                state.dismiss_context_menu();
+                state.duplicate_folder(folder, tx);
+                tx.animated();
+                tx.motion(theme::TAB_REORDER_MOTION);
+            },
+        ));
     let mut places: Vec<MenuItem> = Vec::new();
     if parent.is_some() {
         places.push(folder_action("Top Level", move |state, _| {
@@ -514,25 +499,37 @@ fn folder_menu(state: &AppState, menu: Menu, folder: FolderId) -> Menu {
             }),
     );
     if !places.is_empty() {
-        menu = menu.submenu("Move Folder to", places);
+        menu = menu.nested(Submenu::new("Move to").icon(&icons::FOLDER).items(places));
+    }
+    if !empty {
+        menu = menu.nested(
+            Submenu::new("Sort Tabs")
+                .icon(&icons::ARROW_DOWN)
+                .item(folder_action("By Site", move |state, _| {
+                    state.sort_folder(folder, FolderSort::Site);
+                }))
+                .item(folder_action("By Title", move |state, _| {
+                    state.sort_folder(folder, FolderSort::Title);
+                })),
+        );
     }
     if state.has_folder_links(folder) {
-        menu = menu.separator();
-        for (label, markdown) in [
-            ("Copy All Links", false),
-            ("Copy All Links as Markdown", true),
-        ] {
-            menu = menu.item(MenuItem::new(label).icon(&icons::LINK).on_select_tx(
-                move |state: &mut AppState, tx: &mut Tx| {
-                    state.dismiss_context_menu();
-                    state.copy_folder_links(folder, markdown, tx);
-                },
-            ));
-        }
+        let copies =
+            [("Copy Links", false), ("Copy as Markdown", true)].map(|(label, markdown)| {
+                MenuItem::new(label).icon(&icons::LINK).on_select_tx(
+                    move |state: &mut AppState, tx: &mut Tx| {
+                        state.dismiss_context_menu();
+                        state.copy_folder_links(folder, markdown, tx);
+                    },
+                )
+            });
+        menu = menu
+            .separator()
+            .nested(Submenu::new("Copy Links").icon(&icons::LINK).items(copies));
     }
     if !empty {
         menu = menu.separator().item(
-            MenuItem::new("Unload All Tabs")
+            MenuItem::new("Unload Tabs")
                 .icon(&icons::BED)
                 .disabled(state.browser.private || state.folder_unload_targets(folder).is_empty())
                 .on_select_tx(move |state: &mut AppState, tx: &mut Tx| {
@@ -620,31 +617,52 @@ mod tests {
         assert!(!horizontal.iter().any(|label| label.contains("Folder")));
     }
 
-    #[test]
-    fn a_folder_offers_duplicating_always_and_copying_links_only_with_tabs() {
-        let folder_labels = |empty: bool| {
-            let mut state = AppState::new(Some("one.example"));
-            let tab = state.browser.active_tab().unwrap().id();
-            let folder = if empty {
-                state
-                    .browser
-                    .create_empty_folder(crate::tab::TabSection::Regular, None, "Empty")
-            } else {
-                state.browser.create_folder(&[tab], "Work")
-            };
-            state.open_folder_menu(folder.unwrap(), PointerPress { x: 120.0, y: 160.0 });
-            rendered_labels(state)
+    fn folder_labels(empty: bool) -> Vec<String> {
+        let mut state = AppState::new(Some("one.example"));
+        let tab = state.browser.active_tab().unwrap().id();
+        state.browser.create_folder(&[tab], "Other");
+        let folder = if empty {
+            state
+                .browser
+                .create_empty_folder(crate::tab::TabSection::Regular, None, "Empty")
+        } else {
+            let tab = state.browser.open_tab("two.example").unwrap();
+            state.browser.create_folder(&[tab], "Work")
         };
-        let full = folder_labels(false);
-        for label in [
-            "Duplicate Folder",
-            "Copy All Links",
-            "Copy All Links as Markdown",
-        ] {
-            assert!(full.iter().any(|item| item == label), "{label} in {full:?}");
-        }
-        let empty = folder_labels(true);
-        assert!(empty.iter().any(|item| item == "Duplicate Folder"));
-        assert!(!empty.iter().any(|item| item.starts_with("Copy All Links")));
+        state.open_folder_menu(folder.unwrap(), PointerPress { x: 120.0, y: 160.0 });
+        rendered_labels(state)
+    }
+
+    #[test]
+    fn the_folder_menu_lists_its_actions_in_order() {
+        assert_eq!(
+            folder_labels(false),
+            [
+                "New Tab in Folder",
+                "New Subfolder",
+                "Rename…",
+                "Customize…",
+                "Duplicate",
+                "Move to",
+                "Sort Tabs",
+                "Copy Links",
+                "Unload Tabs",
+                "Ungroup Folder",
+                "Close Folder and Tabs",
+            ]
+        );
+        assert_eq!(
+            folder_labels(true),
+            [
+                "New Tab in Folder",
+                "New Subfolder",
+                "Rename…",
+                "Customize…",
+                "Duplicate",
+                "Move to",
+                "Ungroup Folder",
+                "Delete Folder",
+            ]
+        );
     }
 }

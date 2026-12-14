@@ -273,7 +273,7 @@ mod tests {
             .elements()
             .into_iter()
             .find(|element| {
-                element.role == "menuitem" && element.label.as_deref() == Some("Customize Folder…")
+                element.role == "menuitem" && element.label.as_deref() == Some("Customize…")
             })
             .expect("Customize Folder in the folder menu");
         let [x, y, w, h] = item.rect;
@@ -374,7 +374,7 @@ mod tests {
             .into_iter()
             .find(|element| element.focused)
             .and_then(|element| element.label);
-        assert_eq!(label.as_deref(), Some("Customize Folder…"));
+        assert_eq!(label.as_deref(), Some("Customize…"));
         press(runtime, Key::Enter);
         assert!(open(runtime));
         assert_eq!(

@@ -126,16 +126,13 @@ fn append_entries(entries: &[Entry], menu: &mut PopupMenu, picks: &mut Vec<Optio
                 picks.push(None);
                 Some(row)
             }
-            Entry::Submenu(title, items) => {
+            Entry::Submenu(nested) => {
                 let mut submenu = PopupMenu::new();
-                for item in items {
-                    submenu = submenu.item(item.popup_item(picks.len().to_string()));
-                    picks.push(item.selection());
-                }
+                append_entries(nested.entries(), &mut submenu, picks);
                 if std::mem::take(&mut separator_due) {
                     *menu = std::mem::take(menu).separator();
                 }
-                *menu = std::mem::take(menu).submenu(title.clone(), submenu);
+                *menu = std::mem::take(menu).submenu(nested.title().to_owned(), submenu);
                 after_row = true;
                 continue;
             }

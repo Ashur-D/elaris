@@ -27,7 +27,7 @@ mod surface;
 use std::rc::Rc;
 
 use elaris_ui::tok::type_;
-use elaris_ui::{Align, El, PointerPress, Side, Stagger, Vec2, col, el, row, text};
+use elaris_ui::{Align, El, Icon, PointerPress, Side, Stagger, Vec2, col, el, row, text};
 use elaris_ui_kit::popover as kit_popover;
 
 use crate::app::AppState;
@@ -80,7 +80,49 @@ pub(crate) enum Entry {
     Item(Box<MenuItem>),
     Separator,
     Label(String),
-    Submenu(String, Vec<MenuItem>),
+    Submenu(Box<Submenu>),
+}
+
+/// A row that opens a panel of its own beside the menu, with its own rows and, for a long list,
+/// a field above them that stays put while they scroll.
+pub(crate) struct Submenu {
+    title: String,
+    icon: Option<&'static Icon>,
+    entries: Vec<Entry>,
+    search: Option<El>,
+}
+
+impl Submenu {
+    pub(crate) fn new(title: impl Into<String>) -> Self {
+        Self {
+            title: title.into(),
+            icon: None,
+            entries: Vec::new(),
+            search: None,
+        }
+    }
+
+    pub(crate) fn icon(mut self, icon: &'static Icon) -> Self {
+        self.icon = Some(icon);
+        self
+    }
+
+    pub(crate) fn item(mut self, item: MenuItem) -> Self {
+        self.entries.push(Entry::Item(Box::new(item)));
+        self
+    }
+
+    pub(crate) fn items(self, items: impl IntoIterator<Item = MenuItem>) -> Self {
+        items.into_iter().fold(self, Self::item)
+    }
+
+    fn title(&self) -> &str {
+        &self.title
+    }
+
+    fn entries(&self) -> &[Entry] {
+        &self.entries
+    }
 }
 
 /// A menu at a window point, such as where a secondary press landed. Clear the point in
@@ -138,12 +180,15 @@ impl Menu {
     }
 
     pub(crate) fn submenu(
-        mut self,
+        self,
         title: impl Into<String>,
         items: impl IntoIterator<Item = MenuItem>,
     ) -> Self {
-        self.entries
-            .push(Entry::Submenu(title.into(), items.into_iter().collect()));
+        self.nested(Submenu::new(title).items(items))
+    }
+
+    pub(crate) fn nested(mut self, submenu: Submenu) -> Self {
+        self.entries.push(Entry::Submenu(Box::new(submenu)));
         self
     }
 
@@ -359,7 +404,7 @@ pub(crate) fn panel(
                         .color(theme.text_muted)
                         .a11y_hidden(),
                 ),
-            Entry::Submenu(title, _) => submenu::trigger_row(key, index, title, state, theme),
+            Entry::Submenu(nested) => submenu::trigger_row(key, index, &nested, state, theme),
         });
     }
     let rows = kit_popover::fit_scroll(col().key("rows").items_stretch().children(rows));
