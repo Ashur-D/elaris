@@ -194,7 +194,7 @@ fn a_refused_session_file_survives_every_later_save() {
         profile: 2,
         container: 1,
     });
-    let saved = elaris_session::encode(&[foreign.clone()], true).unwrap();
+    let saved = elaris_session::encode(std::slice::from_ref(&foreign), true).unwrap();
     std::fs::write(&paths.session_file, &saved).unwrap();
     let storage = std::sync::Arc::new(crate::storage::Storage::open(paths.clone()).unwrap());
 
