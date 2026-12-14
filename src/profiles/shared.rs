@@ -6,6 +6,8 @@
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, RwLock};
 
+use crate::app::bookmarks::{self, SharedBookmarks};
+use crate::app::passport::{self, SharedPassport};
 use crate::storage::Storage;
 use elaris_core::permissions::PermissionStore;
 use elaris_core::settings::Settings;
@@ -19,6 +21,8 @@ pub(crate) struct ProfileShared {
     saved_download_history: Mutex<Option<String>>,
     download_history_write_pending: AtomicBool,
     downloads: Arc<Mutex<elaris_core::downloads::DownloadList>>,
+    bookmarks: OnceLock<SharedBookmarks>,
+    passport: OnceLock<SharedPassport>,
 }
 
 impl ProfileShared {
@@ -66,6 +70,30 @@ impl ProfileShared {
             drop(shared);
             crate::engine::wake_all_windows();
         }
+    }
+
+    /// Shared state for a window in a unit test: no storage, an editable Passport of its own.
+    #[cfg(test)]
+    pub(crate) fn detached() -> Arc<Self> {
+        let shared = Self::default();
+        let _ = shared.passport.set(passport::editable_unsaved_shared());
+        Arc::new(shared)
+    }
+
+    /// This profile's bookmarks, loading until its storage has read them.
+    pub(crate) fn bookmarks(&self, has_storage: bool) -> SharedBookmarks {
+        Arc::clone(
+            self.bookmarks
+                .get_or_init(|| bookmarks::new_list(has_storage)),
+        )
+    }
+
+    /// This profile's Passport, loading until its storage has read or created it.
+    pub(crate) fn passport(&self, has_storage: bool) -> SharedPassport {
+        Arc::clone(
+            self.passport
+                .get_or_init(|| passport::new_shared(has_storage)),
+        )
     }
 
     /// The profile's download list, seeded once with the history kept from earlier runs.

@@ -34,13 +34,28 @@ impl AppState {
         Self::build(start, true)
     }
 
+    /// A window of the profile that owns `shared`, as production builds one.
+    #[cfg(test)]
+    pub(crate) fn new_in(
+        shared: &Arc<crate::profiles::ProfileShared>,
+        start: Option<&str>,
+    ) -> Self {
+        Self::build_inner(start, true, Some(Arc::clone(shared)))
+    }
+
     pub(super) fn build(start: Option<&str>, restore: bool) -> Self {
         crate::startup_perf::measure_once("application_state_construction", || {
-            Self::build_inner(start, restore)
+            Self::build_inner(start, restore, None)
         })
     }
 
-    fn build_inner(start: Option<&str>, restore: bool) -> Self {
+    fn build_inner(
+        start: Option<&str>,
+        restore: bool,
+        #[cfg_attr(not(test), allow(unused_variables))] provided: Option<
+            Arc<crate::profiles::ProfileShared>,
+        >,
+    ) -> Self {
         #[cfg(test)]
         let (storage, _profile_dir, config_file, config_load, sessions, _storage_error, profile) = (
             None,
@@ -96,9 +111,17 @@ impl AppState {
             .as_ref()
             .and_then(|load| load.as_ref().ok())
             .map_or_else(PermissionStore::default, |load| load.permissions.clone());
-        let shared = profile
-            .as_ref()
-            .map_or_else(Arc::default, |profile| Arc::clone(profile.shared()));
+        let shared = profile.as_ref().map_or_else(
+            || {
+                #[cfg(test)]
+                {
+                    provided.unwrap_or_else(crate::profiles::ProfileShared::detached)
+                }
+                #[cfg(not(test))]
+                Arc::default()
+            },
+            |profile| Arc::clone(profile.shared()),
+        );
         let (permission_store, shared_permissions_revision) = shared.permissions(permission_store);
         let (settings, mut configuration_issue) = match config_load.as_ref() {
             Some(Ok(load)) => (
@@ -292,14 +315,12 @@ impl AppState {
             .set_zoom_preferences(state.settings.page_zoom, &state.settings.site_zoom);
         #[cfg(not(test))]
         state.browser.share_downloads(state.shared.downloads());
-        #[cfg(not(test))]
         {
-            state.bookmarks = super::bookmarks::BookmarksState::with_list(
-                super::bookmarks::shared(state.storage.as_deref()),
-            );
-            state.passport = super::passport::PassportState::with_shared(super::passport::shared(
-                state.storage.as_deref(),
-            ));
+            let has_storage = state.storage.is_some();
+            state.bookmarks =
+                super::bookmarks::BookmarksState::with_list(state.shared.bookmarks(has_storage));
+            state.passport =
+                super::passport::PassportState::with_shared(state.shared.passport(has_storage));
         }
         state.open_start_page(start, initial_session.as_ref());
         if start.is_none()

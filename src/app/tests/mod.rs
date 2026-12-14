@@ -50,6 +50,7 @@ mod passkey_shots;
 mod passport;
 mod pinned_tabs;
 mod pointer_lock;
+mod profiles;
 mod session;
 mod settings;
 mod settings_shots;

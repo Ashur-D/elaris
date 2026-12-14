@@ -5,11 +5,7 @@
 use super::AppState;
 
 impl AppState {
-    /// Unit tests edit a window's settings directly, so they do not follow the profile's copy.
     pub(crate) fn sync_shared_settings(&mut self) -> bool {
-        if cfg!(test) {
-            return false;
-        }
         {
             let Some((settings, revision)) =
                 self.shared.settings_since(self.shared_settings_revision)
@@ -34,9 +30,6 @@ impl AppState {
     }
 
     pub(crate) fn sync_shared_permissions(&mut self) -> bool {
-        if cfg!(test) {
-            return false;
-        }
         {
             let Some((permissions, revision)) = self
                 .shared

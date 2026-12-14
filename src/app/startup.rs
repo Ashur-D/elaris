@@ -18,8 +18,8 @@ impl AppState {
             let persist_downloads = self
                 .shared
                 .apply_startup_download_history(data.download_history);
-            super::bookmarks::apply_startup(data.bookmarks);
-            super::passport::apply_startup(data.passport);
+            self.bookmarks.shared_list().apply_startup(data.bookmarks);
+            self.passport.apply_startup(data.passport);
             storage.mark_startup_data_applied();
             if persist_downloads {
                 self.shared
