@@ -62,6 +62,7 @@ pub struct ProfileInfo {
     pub state: ProfileState,
 }
 
+#[derive(Clone)]
 pub struct ProfileRegistry {
     default_paths: Paths,
     directory: PathBuf,
@@ -73,6 +74,8 @@ pub struct ProfileLease {
     paths: Paths,
     /// Beside the registry for the default profile, whose own directory is the legacy layout.
     native_base: PathBuf,
+    /// Asked whether the profile is still active before native storage opens in it.
+    registry: ProfileRegistry,
     _lock: File,
 }
 
@@ -97,6 +100,14 @@ impl ProfileLease {
         if self.id == ProfileId::DEFAULT && container == crate::context::ContainerId::DEFAULT {
             return Ok(None);
         }
+        // A lease taken before deletion began still holds the files, but must not open new
+        // native storage in a profile that is being removed.
+        if self.registry.get(self.id)?.state != ProfileState::Active {
+            return Err(io::Error::new(
+                io::ErrorKind::NotFound,
+                "profile is not available",
+            ));
+        }
         let name = format!("Identity-{}", container.raw());
         let [data, cache] = ["data", "cache"].map(|kind| self.native_base.join(kind));
         crate::paths::create_private_dir(&data)?;
@@ -105,6 +116,13 @@ impl ProfileLease {
             data: data.join(&name),
             cache: cache.join(&name),
         }))
+    }
+}
+
+/// Two leases of one profile protect the same storage, so they compare equal.
+impl PartialEq for ProfileLease {
+    fn eq(&self, other: &Self) -> bool {
+        self.id == other.id
     }
 }
 
@@ -266,6 +284,7 @@ impl ProfileRegistry {
             } else {
                 self.root(id)
             },
+            registry: self.clone(),
             _lock: lock,
         })
     }

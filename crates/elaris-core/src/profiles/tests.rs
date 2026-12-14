@@ -282,3 +282,24 @@ fn every_container_of_every_profile_has_native_roots_of_its_own() {
             .starts_with(registry.paths(other).application_dir)
     );
 }
+
+#[test]
+fn a_lease_held_through_a_failed_deletion_cannot_open_native_storage() {
+    let dir = tempfile::tempdir().unwrap();
+    let registry = registry(dir.path());
+    let id = registry.create("Other").unwrap();
+    let lease = registry.acquire(id).unwrap();
+    let container = crate::context::ContainerId::DEFAULT;
+    assert!(lease.native_roots(container).unwrap().is_some());
+    // The lease blocks removal, and the fence it leaves refuses new native storage.
+    assert_eq!(
+        registry.delete(id).unwrap_err().kind(),
+        io::ErrorKind::WouldBlock
+    );
+    assert_eq!(
+        lease.native_roots(container).unwrap_err().kind(),
+        io::ErrorKind::NotFound
+    );
+    drop(lease);
+    registry.delete(id).unwrap();
+}
