@@ -3,6 +3,10 @@
 #include <AK/JsonArray.h>
 #include <AK/StringBuilder.h>
 
+#include <LibCore/EventLoop.h>
+
+#include <utility>
+
 namespace Elaris {
 
 using namespace WebView;
@@ -165,6 +169,7 @@ PasskeyPrompter::PasskeyPrompter(ViewImplementation& view, Publish publish) : m_
         show(Step{Kind::Message}, move(payload));
     };
     view.on_dismiss_passkey_prompt = [this] { dismiss(); };
+    view.on_passkey_ceremony_succeeded = [this] { succeed(); };
 }
 
 PasskeyPrompter::~PasskeyPrompter() {
@@ -174,6 +179,7 @@ PasskeyPrompter::~PasskeyPrompter() {
     m_view.on_request_pin = nullptr;
     m_view.on_show_passkey_message = nullptr;
     m_view.on_dismiss_passkey_prompt = nullptr;
+    m_view.on_passkey_ceremony_succeeded = nullptr;
 }
 
 bool PasskeyPrompter::choose(uint64_t id, size_t index) {
@@ -203,6 +209,8 @@ bool PasskeyPrompter::cancel(uint64_t id) {
 }
 
 void PasskeyPrompter::abandon() {
+    if (auto held = std::exchange(m_held, std::nullopt))
+        m_publish(held->id, {});
     if (auto answer_nothing = clear())
         answer_nothing();
 }
@@ -213,6 +221,8 @@ void PasskeyPrompter::show(Step step, JsonObject payload) {
     // that the answer starts is replaced as well.
     while (auto answer_nothing = clear(Notify::No))
         answer_nothing();
+    // The new step takes the place of a held one in the host as well.
+    m_held.reset();
     step.id = ++m_next_id;
     m_step = move(step);
     m_payload = move(payload);
@@ -239,8 +249,36 @@ void PasskeyPrompter::dismiss() {
         return;
     // The prompt for the touch of a security key answers only when the user cancels it, and here the user did not.
     m_step->on_cancel = nullptr;
-    if (auto answer_nothing = clear())
+    auto id = m_step->id;
+    auto payload = m_payload;
+    auto answer_nothing = clear(Notify::No);
+    m_held = Held{id, move(payload)};
+    Core::deferred_invoke([this, lifetime = std::weak_ptr<int>{m_lifetime}, id] {
+        if (!lifetime.expired())
+            release_held(id);
+    });
+    if (answer_nothing)
         answer_nothing();
+}
+
+void PasskeyPrompter::succeed() {
+    // A step still up when the ceremony succeeds (an account the user chose) ends the same way as a dismissed one.
+    dismiss();
+    auto held = std::exchange(m_held, std::nullopt);
+    if (!held)
+        return;
+    JsonObject payload;
+    payload.set("step"sv, "succeeded"sv);
+    payload.set("rp_id"sv, held->payload.get("rp_id"sv).value_or(JsonValue{}));
+    auto json = payload.serialized().to_byte_string();
+    m_publish(held->id, std::string{json.characters(), json.length()});
+}
+
+void PasskeyPrompter::release_held(uint64_t id) {
+    if (!m_held || m_held->id != id)
+        return;
+    m_held.reset();
+    m_publish(id, {});
 }
 
 Function<void()> PasskeyPrompter::clear(Notify notify) {
