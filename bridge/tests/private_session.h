@@ -11,8 +11,7 @@ extern "C" uint64_t elaris_ladybird_test_private_request_servers(ElarisLadybird*
 extern "C" int32_t elaris_ladybird_test_open_session(ElarisLadybird*, uint64_t key, uint64_t* id);
 extern "C" int32_t elaris_ladybird_test_open_session_at(ElarisLadybird*, char const* data, char const* cache,
                                                         uint64_t* id);
-extern "C" int32_t elaris_ladybird_test_set_session_permission_defaults(ElarisLadybird*, uint64_t id,
-                                                                        char const* json);
+extern "C" int32_t elaris_ladybird_test_set_session_permission_defaults(ElarisLadybird*, uint64_t id, char const* json);
 extern "C" int32_t elaris_ladybird_test_set_session_site_permission(ElarisLadybird*, uint64_t id, char const* site,
                                                                     char const* key, int32_t choice);
 extern "C" int32_t elaris_ladybird_test_session_view(ElarisLadybird*, uint64_t id, uint64_t tab, ElarisLadybirdView**);
