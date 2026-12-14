@@ -89,6 +89,7 @@ pub(crate) fn view(state: &AppState, cx: &mut Cx<AppState>) -> El {
     #[cfg(elaris_ui = "macos")]
     crate::platform::macos::menu::refresh(state);
     state.system_reduced_motion.set(cx.system_reduced_motion());
+    theme::follow_compositor_blur(cx.window_backdrop_supported(elaris_ui::WindowBackdrop::Blur));
     // `./elaris run --ui --gallery`: the component sheet in place of the browser, for UI work.
     #[cfg(debug_assertions)]
     if gallery::requested() {
@@ -288,9 +289,15 @@ fn window_surface(state: &AppState, theme: &theme::Theme, vertical: bool, scale:
     let mut window = if vertical { col() } else { row() }
         .key("window")
         .w_full()
-        .h_full()
-        .fill(theme.window);
+        .h_full();
     let glass_enabled = theme::glass(&state.settings);
+    // macOS glass replaces the fill, while compositor blur keeps it as a tint. The "window-tint"
+    // layer already tints the glass, so only the fallback fill stays here.
+    window = window.fill(if glass_enabled && !cfg!(elaris_ui = "macos") {
+        elaris_ui::Color::TRANSPARENT
+    } else {
+        theme.window
+    });
     if glass_enabled {
         window = window.system_material(glass_material(state.settings.glass_style));
     }

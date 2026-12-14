@@ -251,7 +251,8 @@ fn colours(cx: &mut PageContext) -> El {
     )
 }
 
-/// Glass and its style and transparency. Elaris draws the glass material on macOS only.
+/// Glass and its style and transparency. Elaris draws glass on macOS and on Linux compositors that
+/// blur behind windows.
 #[cfg(not(elaris_ui = "linux"))]
 fn glass_rows(cx: &PageContext, kit: &elaris_ui_kit::Kit) -> Vec<El> {
     use elaris_core::appearance::GlassStyle;

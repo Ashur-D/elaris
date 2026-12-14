@@ -38,12 +38,21 @@ thread_local! {
     /// Whether the system asks for more contrast. The preference is the user's, not a window's,
     /// so the view records it once per build and every theme derived after reads it.
     static INCREASED_CONTRAST: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// Whether the window's compositor blurs what is behind it (Wayland `ext_background_effect_v1`
+    /// or KDE blur). It can change while running, so the view records it once per build.
+    static COMPOSITOR_BLUR: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 /// Records the system's Increase Contrast (macOS), high contrast (Windows, GNOME) preference for
 /// the themes built from now on. Call it at the top of each window's view.
 pub(crate) fn follow_system_contrast(increased: bool) {
     INCREASED_CONTRAST.set(increased);
+}
+
+/// Records whether the compositor can blur behind the window, for the themes built from now on.
+/// Call it at the top of each window's view.
+pub(crate) fn follow_compositor_blur(supported: bool) {
+    COMPOSITOR_BLUR.set(supported);
 }
 
 #[derive(Clone)]
@@ -221,10 +230,10 @@ fn resolved(settings: &Settings, system_dark: bool) -> Theme {
     theme
 }
 
-/// Whether the interface draws glass. Only macOS has a system material to show through, so Linux
-/// stays opaque whatever the setting says.
+/// Whether the interface draws glass: always on macOS, and on Linux where the compositor blurs
+/// behind the window. Elsewhere the window stays opaque whatever the setting says.
 pub(crate) fn glass(settings: &Settings) -> bool {
-    cfg!(elaris_ui = "macos") && settings.glass_enabled
+    settings.glass_enabled && (cfg!(elaris_ui = "macos") || COMPOSITOR_BLUR.get())
 }
 
 /// Hosts `content` in a native glass surface when `enabled`. Only macOS has one; elsewhere the
@@ -255,9 +264,9 @@ pub(crate) fn window_alpha(settings: &Settings) -> f32 {
 }
 
 /// Whether a frosted layer thickens Liquid Glass as the tint rises, so the glass blurs more the
-/// more opaque it gets.
+/// more opaque it gets. Compositor blur has one strength, so only macOS layers it.
 pub(crate) fn frosts(settings: &Settings) -> bool {
-    glass(settings) && settings.glass_style == GlassStyle::Liquid
+    cfg!(elaris_ui = "macos") && glass(settings) && settings.glass_style == GlassStyle::Liquid
 }
 
 pub(crate) fn background_color(color: BackgroundColor) -> Color {
@@ -1313,15 +1322,27 @@ mod tests {
     }
 
     #[test]
-    fn only_macos_windows_show_glass_through_the_tint() {
+    fn glass_shows_through_the_tint_where_the_system_blurs() {
         let settings = Settings {
             glass_enabled: true,
             tint_opacity: 20,
             ..Settings::default()
         };
         let mac = cfg!(elaris_ui = "macos");
-        assert_eq!(glass(&settings), mac);
-        assert_eq!(for_settings(&settings, true).window.a == 1.0, !mac);
+        for blur in [false, true] {
+            follow_compositor_blur(blur);
+            let glass_on = mac || blur;
+            assert_eq!(glass(&settings), glass_on);
+            assert_eq!(for_settings(&settings, true).window.a == 1.0, !glass_on);
+        }
+        follow_compositor_blur(false);
+        let off = Settings {
+            glass_enabled: false,
+            ..settings
+        };
+        follow_compositor_blur(true);
+        assert!(!glass(&off), "the setting still turns glass off");
+        follow_compositor_blur(false);
     }
 
     #[test]
