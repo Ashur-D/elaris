@@ -50,6 +50,7 @@ struct Events {
     std::map<uint64_t, uint64_t> frames;
     std::map<uint64_t, uint64_t> callbacks;
     std::map<uint64_t, uint64_t> prompts;
+    std::map<uint64_t, uint64_t> dialogs;
     unsigned saved_permissions{};
     bool saw_unknown_length{};
 };
@@ -57,6 +58,8 @@ struct Events {
 static void on_event(void* context, ElarisLadybirdEvent const* event) {
     auto& events = *static_cast<Events*>(context);
     ++events.callbacks[event->view_id];
+    if (event->kind == ELARIS_LADYBIRD_PAGE_DIALOG)
+        events.dialogs[event->view_id] = event->request_id;
     if (event->kind == ELARIS_LADYBIRD_PERMISSION_PROMPT)
         events.prompts[event->view_id] = event->request_id;
     if (event->kind == ELARIS_LADYBIRD_PERMISSION_SAVED)
@@ -267,6 +270,8 @@ class HttpFixture {
 const worker = new Worker("/privacy/network-worker.js");
 worker.onmessage = e => document.title = "network:" + e.data;
 </script>)HTML";
+            if (path == "/privacy/dialog")
+                body = R"HTML(<script>document.title = confirm("Continue?") ? "accepted" : "declined";</script>)HTML";
             if (path == "/privacy/permission")
                 body = R"HTML(<script>
 navigator.geolocation.getCurrentPosition(() => document.title="allowed",
@@ -738,6 +743,29 @@ static bool persistent_probe(ElarisLadybird* bridge, Events& events, std::string
         if (!one || !two || elaris_ladybird_test_close_session(bridge, a) == 0)
             return false;
         if (phase == "seed") {
+            // Route a delayed answer after the host tab was replaced in a different session.
+            auto dialog_url = origin + "/privacy/dialog";
+            auto ask = [&](View const& view) {
+                events.dialogs.erase(309);
+                return view && check(elaris_ladybird_load(view.get(), dialog_url.c_str()), "ask") &&
+                       pump_until(bridge, [&] { return events.dialogs[309] != 0; }, 5s);
+            };
+            auto replaced = open(a, 309);
+            if (!ask(replaced))
+                return false;
+            auto stale = events.dialogs[309];
+            replaced.reset();
+            auto current = open(b, 309);
+            if (!ask(current))
+                return false;
+            auto fresh = events.dialogs[309];
+            if (stale == fresh ||
+                !check(elaris_ladybird_reply_to_dialog(current.get(), stale, 1, nullptr, 0), "stale answer") ||
+                events.dialogs[309] != fresh ||
+                !check(elaris_ladybird_reply_to_dialog(current.get(), fresh, 0, nullptr, 0), "fresh answer") ||
+                !pump_until(bridge, [&] { return events.titles[309] == "declined"; }, 5s))
+                return false;
+            current.reset();
             auto permission_url = origin + "/privacy/permission";
             if (!check(elaris_ladybird_load(one.get(), permission_url.c_str()), "permission A") ||
                 !check(elaris_ladybird_load(two.get(), permission_url.c_str()), "permission B") ||

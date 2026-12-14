@@ -594,8 +594,8 @@ struct ElarisLadybird {
     std::thread::id owner_thread;
     std::vector<ElarisLadybirdView*> views;
     std::unique_ptr<ElarisDownloadObserver> download_observer;
-    uint64_t next_picker_request{};
-    uint64_t next_permission_request{};
+    // A delayed reply must never match a replacement view reusing the host tab ID.
+    uint64_t next_request{};
     bool permissions_initialized{};
     // Elaris's browser defaults. Ladybird only prompts when a site has no decision, so a blocked default
     // turns that prompt into a silent refusal and leaves explicit site exceptions in charge.
@@ -635,7 +635,6 @@ struct ElarisLadybirdView {
     uint64_t id{};
     AK::NonnullOwnPtr<ElarisWebView> view;
     Gfx::IntSize copied_size;
-    uint64_t next_request{};
     uint64_t menu_request{};
     Optional<Web::HTML::PreparedNavigationDescriptor> menu_target;
     std::map<uint64_t, Web::HTML::PreparedNavigationDescriptor> pending_tabs;
@@ -1002,8 +1001,8 @@ static void show_external_url(ElarisLadybirdView& handle, int32_t kind, std::str
                               std::string application, AK::Function<void(bool)> reply) {
     if (auto previous = std::exchange(handle.external_url.reply, {}))
         previous(false);
-    handle.external_url = {++handle.next_request, kind,           AK::move(url), AK::move(origin),
-                           AK::move(application), AK::move(reply)};
+    handle.external_url = {++handle.bridge->next_request, kind,           AK::move(url), AK::move(origin),
+                           AK::move(application),         AK::move(reply)};
     emit_external_url(handle);
 }
 
@@ -1581,7 +1580,8 @@ static void finish_page_dialog(ElarisLadybirdView& handle, bool accepted, Utf16S
 static void show_page_dialog(ElarisLadybirdView& handle, ElarisLadybirdDialogKind kind, std::string message,
                              Utf16String prompt_text = {}, AK::Function<void(bool)> before_unload = {}) {
     finish_page_dialog(handle, false);
-    handle.dialog = {++handle.next_request, kind, AK::move(message), AK::move(prompt_text), AK::move(before_unload)};
+    handle.dialog = {++handle.bridge->next_request, kind, AK::move(message), AK::move(prompt_text),
+                     AK::move(before_unload)};
     if (handle.bridge->callback)
         emit_page_dialog(handle);
     else
@@ -1620,7 +1620,7 @@ static void cancel_form_picker(ElarisLadybirdView& handle, bool notify_page) {
 
 static void show_form_picker(ElarisLadybirdView& handle, FormPicker picker, AK::JsonObject const& payload) {
     handle.picker = picker;
-    handle.picker_id = ++handle.bridge->next_picker_request;
+    handle.picker_id = ++handle.bridge->next_request;
     handle.picker_document = handle.view->traversable().active_document().id();
     if (!handle.bridge->callback) {
         cancel_form_picker(handle, true);
@@ -1911,7 +1911,7 @@ extern "C" int32_t elaris_ladybird_create(char const* resource_dir, char const* 
         .owner_thread = std::this_thread::get_id(),
         .views = {},
         .download_observer = nullptr,
-        .next_picker_request = 0,
+        .next_request = 0,
         .permissions_initialized = false,
         .blocked_by_default = {},
         .private_force_dark_overrides = {},
@@ -2062,7 +2062,7 @@ static int32_t create_view(ElarisLadybird* bridge, uint64_t view_id, WebView::Br
     if (result.is_error())
         return fail("could not initialize Ladybird view");
     auto view = result.release_value();
-    auto* handle = new ElarisLadybirdView{bridge, view_id, AK::move(view),   {}, 0,  0,  {},   {},
+    auto* handle = new ElarisLadybirdView{bridge, view_id, AK::move(view),   {}, 0,  {}, {},
                                           {},     {},      FormPicker::None, 0,  {}, {}, false};
     bridge->views.push_back(handle);
     if (session.is_private() == WebView::IsPrivate::Yes) {
@@ -2096,7 +2096,7 @@ static int32_t create_view(ElarisLadybird* bridge, uint64_t view_id, WebView::Br
         auto generation =
             handle->view->session().permission_manager->decision_generation(request.name, request.top_level_origin);
         handle->permissions.push_back(
-            {++handle->bridge->next_permission_request, id, request, generation, AK::move(reply), origin.characters()});
+            {++handle->bridge->next_request, id, request, generation, AK::move(reply), origin.characters()});
         if (handle->permissions.size() == 1)
             emit_permission_prompt(*handle);
     };
@@ -2145,7 +2145,7 @@ static int32_t create_view(ElarisLadybird* bridge, uint64_t view_id, WebView::Br
         if (create_view(handle->bridge, 0, handle->view->session(), &child, &traversable) != 0)
             return {};
         child->popup_source = handle;
-        child->popup_request = ++handle->next_request;
+        child->popup_request = ++handle->bridge->next_request;
         ElarisLadybirdEvent event{};
         event.kind = ELARIS_LADYBIRD_POPUP;
         event.view_id = handle->id;
@@ -2271,6 +2271,12 @@ static int32_t create_view(ElarisLadybird* bridge, uint64_t view_id, WebView::Br
     handle->view->on_web_content_crashed = [handle](auto) {
         set_web_fullscreen(*handle, false);
         handle->passkeys->abandon();
+        handle->pending_tabs.clear();
+        handle->menu_request = 0;
+        handle->menu_target.clear();
+        handle->menu_image_copyable = false;
+        handle->pending_find_requests.clear();
+        handle->source_requested = false;
         cancel_permissions(*handle);
         cancel_external_url(*handle);
         emit(handle, ELARIS_LADYBIRD_PERMISSION_USE, "location", false);
@@ -2311,7 +2317,7 @@ static int32_t create_view(ElarisLadybird* bridge, uint64_t view_id, WebView::Br
         if (!handle->bridge->callback)
             return;
         auto url = to_utf8(navigation.url);
-        auto request = ++handle->next_request;
+        auto request = ++handle->bridge->next_request;
         handle->pending_tabs.emplace(request, AK::move(navigation));
         ElarisLadybirdEvent event{};
         event.kind = activate == Elaris::peek_disposition ? ELARIS_LADYBIRD_PEEK : ELARIS_LADYBIRD_NEW_TAB;
@@ -2332,7 +2338,7 @@ static int32_t create_view(ElarisLadybird* bridge, uint64_t view_id, WebView::Br
         ElarisLadybirdEvent event{};
         event.kind = ELARIS_LADYBIRD_CONTEXT_MENU;
         event.view_id = handle->id;
-        event.request_id = handle->menu_request = ++handle->next_request;
+        event.request_id = handle->menu_request = ++handle->bridge->next_request;
         event.text = url.c_str();
         event.selection = selection.characters();
         event.value = (menu.kind == WebView::ContextMenuKind::Image ? 1 : 0) | (menu.is_editable ? 2 : 0) |
@@ -2501,7 +2507,7 @@ ElarisApplication::open_blank_new_tab(Web::HTML::ActivateTab, WebView::ViewImple
     if (create_view(host, 0, handle->view->session(), &child) != 0)
         return {};
     child->popup_source = handle;
-    child->popup_request = ++handle->next_request;
+    child->popup_request = ++handle->bridge->next_request;
     ElarisLadybirdEvent event{};
     event.kind = ELARIS_LADYBIRD_SOURCE_TAB;
     event.view_id = handle->id;
