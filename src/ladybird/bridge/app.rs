@@ -130,7 +130,7 @@ impl Ladybird {
         let profile_dir = path_cstring(profile_dir)?;
         let state = NonNull::from(Box::leak(Box::new(CallbackState {
             callback: Box::new(callback),
-            #[cfg(all(test, elaris_session_probes))]
+            #[cfg(elaris_session_probes)]
             downloads: Default::default(),
             panicked: false,
         })));
@@ -637,12 +637,12 @@ fn path_cstring(path: &Path) -> Result<CString, String> {
         .map_err(|_| "path contains an interior NUL byte".to_owned())
 }
 
-#[cfg(all(test, elaris_session_probes))]
+#[cfg(elaris_session_probes)]
 mod session_probes;
 
 /// Production builds open only the default profile's contexts. A secondary one is refused, so a
 /// request for it can never land in the default session.
-#[cfg(not(all(test, elaris_session_probes)))]
+#[cfg(not(elaris_session_probes))]
 impl Ladybird {
     fn persistent_view(
         &mut self,

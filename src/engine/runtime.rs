@@ -3,6 +3,7 @@
 //! Ladybird and its views, owned by the engine thread: applying commands, turning Ladybird's
 //! events into updates for the tab that raised them, and copying frames out.
 
+use elaris_core::context::{ContextKey, ProfileId};
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -60,6 +61,11 @@ pub(super) struct Runtime {
     /// Declared before `ladybird`, so views are destroyed before the application.
     views: HashMap<TabId, View>,
     ladybird: Ladybird,
+    /// The context each tab was told to open its view in, or why it cannot. A tab with no entry
+    /// is the engine's own: the default session, or the private one for the default profile.
+    bindings: HashMap<TabId, Result<ContextKey, String>>,
+    /// Contexts whose native session this runtime opened, so each opens once and on demand.
+    opened: std::collections::HashSet<ContextKey>,
     /// What Ladybird's callback raised during the last wait, by view id, handled after it
     /// returns.
     events: Rc<RefCell<Vec<(u64, Event)>>>,
@@ -160,6 +166,8 @@ impl Backend for Runtime {
             Self {
                 views: HashMap::new(),
                 ladybird,
+                bindings: HashMap::new(),
+                opened: Default::default(),
                 events,
                 cache_reloads: HashMap::new(),
                 next_cache_clear_request: 2,
@@ -501,6 +509,7 @@ impl Runtime {
 
     /// Removes a view and its UI-owned callback events before its tab ID can be reused.
     fn close_view(&mut self, tab: TabId) {
+        self.bindings.remove(&tab);
         let closed_private = self
             .views
             .remove(&tab)
@@ -532,6 +541,14 @@ impl Runtime {
 
     fn apply_tab_command(&mut self, command: Command) -> Option<Update> {
         let (tab, result) = match command {
+            Command::BindTab(tab, key, roots) => {
+                let bound = self.bind(key, roots.as_ref());
+                if let Err(error) = &bound {
+                    elaris_core::log::warn!("engine", "cannot open a context: {error}");
+                }
+                self.bindings.insert(tab, bound);
+                return None;
+            }
             Command::Open(tab, surface, private, display, revision) => {
                 (tab, self.open(tab, surface, private, display, revision))
             }
@@ -680,14 +697,34 @@ impl Runtime {
             }
             return Ok(());
         }
-        use elaris_core::context::{ContextKey, ProfileId};
-        let key = if private {
-            ContextKey::Private(ProfileId::DEFAULT)
-        } else {
-            ContextKey::DEFAULT
+        let key = match self.bindings.remove(&tab) {
+            // The context that was named, or the reason it cannot open. Never another session.
+            Some(bound) => bound?,
+            None if private => ContextKey::Private(ProfileId::DEFAULT),
+            None => ContextKey::DEFAULT,
         };
+        if matches!(key, ContextKey::Private(_)) != private {
+            return Err("view does not match its context".into());
+        }
         let view = self.ladybird.create_view_in(tab.raw(), display, key)?;
         self.insert_view(tab, view, surface, preview_revision)
+    }
+
+    /// Makes sure the native session of a context the engine does not serve by default is open.
+    fn bind(
+        &mut self,
+        key: ContextKey,
+        roots: Option<&elaris_core::profiles::NativeRoots>,
+    ) -> Result<ContextKey, String> {
+        if matches!(key, ContextKey::Persistent(..)) && key != ContextKey::DEFAULT {
+            let roots =
+                roots.ok_or("a context outside the default needs directories of its own")?;
+            if !self.opened.contains(&key) {
+                self.ladybird.open_context(key, roots)?;
+                self.opened.insert(key);
+            }
+        }
+        Ok(key)
     }
 
     /// Starts showing `view`'s frames in `surface`, in the GPU's memory where it can.

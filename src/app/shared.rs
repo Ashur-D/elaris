@@ -59,6 +59,7 @@ impl AppState {
                 .map_or(elaris_core::context::ProfileId::DEFAULT, |profile| {
                     profile.id()
                 }),
+            container: elaris_core::context::ContainerId::DEFAULT,
             private: self.browser.private,
         }
     }

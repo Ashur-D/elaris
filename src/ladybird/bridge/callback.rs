@@ -43,7 +43,7 @@ const SELECTED_TEXT: i32 = 14;
 
 pub(super) type EventCallback = unsafe extern "C" fn(*mut c_void, *const RawEvent);
 
-#[cfg(all(test, elaris_session_probes))]
+#[cfg(elaris_session_probes)]
 #[derive(Default)]
 pub(super) struct SessionDownloads {
     pub(super) owners: std::collections::HashMap<
@@ -56,7 +56,7 @@ pub(super) struct SessionDownloads {
     >,
 }
 
-#[cfg(all(test, elaris_session_probes))]
+#[cfg(elaris_session_probes)]
 impl SessionDownloads {
     fn update(
         &mut self,
@@ -79,7 +79,7 @@ impl SessionDownloads {
 }
 
 pub(super) struct CallbackState {
-    #[cfg(all(test, elaris_session_probes))]
+    #[cfg(elaris_session_probes)]
     pub(super) downloads: SessionDownloads,
     pub(super) callback: Box<dyn FnMut(u64, Event)>,
     pub(super) panicked: bool,
@@ -308,13 +308,13 @@ pub(super) unsafe extern "C" fn dispatch(context: *mut c_void, raw: *const RawEv
                 };
                 // Only the original ordinary/private stream can reach profile history.
                 if let Some(id) = std::num::NonZeroU64::new(raw.request_id) {
-                    #[cfg(all(test, elaris_session_probes))]
+                    #[cfg(elaris_session_probes)]
                     state.downloads.update(
                         elaris_core::context::NativeSessionId(id),
                         raw.download_id,
                         status,
                     );
-                    #[cfg(not(all(test, elaris_session_probes)))]
+                    #[cfg(not(elaris_session_probes))]
                     let _ = id;
                     return;
                 }

@@ -83,7 +83,20 @@ fn start_engine(state: &mut AppState) {
         Ok(engine) => {
             // The window's views belong to its profile and browsing mode, whichever others share
             // the engine.
-            let engine = engine.owned_by(state.engine_owner());
+            let owner = state.engine_owner();
+            let roots = match state
+                ._profile
+                .as_ref()
+                .map(|profile| profile.native_roots(owner.container))
+                .transpose()
+            {
+                Ok(roots) => roots.flatten(),
+                Err(error) => {
+                    state.browser.fail(error.to_string());
+                    return;
+                }
+            };
+            let engine = engine.owned_by(owner).rooted_in(roots);
             engine.send(crate::engine::Command::SetPermissions(
                 state.permission_store.clone(),
             ));

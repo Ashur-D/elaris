@@ -34,6 +34,16 @@ impl ProfileServices {
         self._lease.id()
     }
 
+    /// Where this profile's native session for `container` keeps its data. `None` is the engine's
+    /// own session, which serves only the default profile's default container.
+    #[cfg_attr(not(feature = "ladybird-bridge"), allow(dead_code))]
+    pub(crate) fn native_roots(
+        &self,
+        container: elaris_core::context::ContainerId,
+    ) -> io::Result<Option<elaris_core::profiles::NativeRoots>> {
+        self._lease.native_roots(container)
+    }
+
     #[cfg_attr(test, allow(dead_code))]
     pub(crate) fn storage(&self) -> &Arc<Storage> {
         &self.storage

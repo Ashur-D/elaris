@@ -2,6 +2,11 @@ fn main() {
     println!("cargo::rustc-check-cfg=cfg(elaris_session_probes)");
     println!("cargo:rerun-if-env-changed=ELARIS_SESSION_PROBES");
     let session_probes = std::env::var("ELARIS_SESSION_PROBES").as_deref() == Ok("1");
+    // The probe library opens sessions outside the default profile, which no shipped build may do.
+    assert!(
+        !session_probes || std::env::var("PROFILE").as_deref() == Ok("debug"),
+        "ELARIS_SESSION_PROBES requires a debug build"
+    );
     if session_probes {
         println!("cargo::rustc-cfg=elaris_session_probes");
     }

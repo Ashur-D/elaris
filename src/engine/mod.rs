@@ -227,6 +227,14 @@ pub(crate) enum Command {
     View(TabId, ViewCommand),
     /// Destroys the tab's view. Nothing more is reported for it.
     Close(TabId),
+    /// Names the context the next `Open` of this tab creates its view in, and the directories its
+    /// session needs when the engine has not opened it yet. Sent first for any owner the engine's
+    /// own sessions do not serve.
+    BindTab(
+        TabId,
+        elaris_core::context::ContextKey,
+        Option<elaris_core::profiles::NativeRoots>,
+    ),
     /// Closes the old view and reports a barrier before a reset reuses its tab identity.
     CloseForReset(TabId, u64),
     /// Forgets what a sleeping tab had, as it closed without waking.
@@ -651,6 +659,8 @@ pub(crate) use elaris_session::find::FindResult;
 pub(crate) struct Engine {
     commands: Sender<Command>,
     owner: Owner,
+    /// Where this owner's native session keeps its data, when it is not the engine's own.
+    roots: Option<elaris_core::profiles::NativeRoots>,
     ownership: Arc<owner::Ownership>,
     updates: Arc<SharedUpdates>,
     wake: Wake,
@@ -677,6 +687,7 @@ impl CommandBatch<'_> {
         display: elaris::engine_api::DisplayMetadata,
     ) {
         let revision = surface.preview_source.revision();
+        self.engine.bind(|command| self.send(command), tab);
         self.send(Command::Open(tab, surface, private, display, revision));
     }
 }
@@ -773,7 +784,15 @@ impl Engine {
         display: elaris::engine_api::DisplayMetadata,
     ) {
         let revision = surface.preview_source.revision();
+        self.bind(|command| self.send(command), tab);
         self.send(Command::Open(tab, surface, private, display, revision));
+    }
+
+    /// Names this owner's context before its view opens, unless the engine serves it by default.
+    fn bind(&self, send: impl FnOnce(Command), tab: TabId) {
+        if !self.owner.is_engine_default() {
+            send(Command::BindTab(tab, self.owner.key(), self.roots.clone()));
+        }
     }
 
     /// Queues `command` and wakes the engine for it.
@@ -790,6 +809,15 @@ impl Engine {
     pub(crate) fn owned_by(&self, owner: Owner) -> Self {
         Self {
             owner,
+            ..self.clone()
+        }
+    }
+
+    /// This handle for an owner whose native session lives in `roots`.
+    #[cfg_attr(not(feature = "ladybird-bridge"), allow(dead_code))]
+    pub(crate) fn rooted_in(&self, roots: Option<elaris_core::profiles::NativeRoots>) -> Self {
+        Self {
+            roots,
             ..self.clone()
         }
     }
@@ -1002,6 +1030,7 @@ impl Engine {
         let engine = Self {
             commands,
             owner: Owner::DEFAULT,
+            roots: None,
             ownership: Arc::default(),
             updates: Arc::new(SharedUpdates {
                 receiver: Mutex::new(updates),
@@ -1294,7 +1323,7 @@ mod tests {
 #[cfg(test)]
 mod ownership_tests {
     use super::*;
-    use elaris_core::context::ProfileId;
+    use elaris_core::context::{ContainerId, ProfileId};
     use elaris_core::paths::Paths;
     use elaris_core::profiles::ProfileRegistry;
 
@@ -1306,23 +1335,19 @@ mod ownership_tests {
         let (engine, fake) = Engine::fake();
         let first = engine.owned_by(Owner {
             profile: ProfileId::DEFAULT,
+            container: ContainerId::DEFAULT,
             private: false,
         });
         let second = engine.owned_by(Owner {
             profile: other,
+            container: ContainerId::DEFAULT,
             private: false,
         });
         (dir, first, second, fake)
     }
 
     fn open(engine: &Engine, tab: TabId, private: bool) {
-        engine.send(Command::Open(
-            tab,
-            Surface::default(),
-            private,
-            60.0.into(),
-            0,
-        ));
+        engine.open(tab, Surface::default(), private, 60.0.into());
     }
 
     fn reload(tab: TabId) -> Command {
@@ -1332,6 +1357,8 @@ mod ownership_tests {
     fn queued(fake: &FakeEngine) -> Vec<String> {
         fake.commands
             .try_iter()
+            // The context a handle names before it opens a view is checked in its own test.
+            .filter(|command| !matches!(command, Command::BindTab(..)))
             .map(|command| match command {
                 Command::Open(tab, ..) => format!("open {}", tab.raw()),
                 Command::Close(tab) => format!("close {}", tab.raw()),

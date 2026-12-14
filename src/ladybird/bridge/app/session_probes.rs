@@ -6,6 +6,7 @@ use elaris_core::context::{BrowsingContextId, ContainerId, NativeSessionId};
 use std::time::Instant;
 
 unsafe extern "C" {
+    #[cfg(test)]
     fn elaris_ladybird_test_open_session(bridge: *mut RawBridge, key: u64, id: *mut u64) -> i32;
     fn elaris_ladybird_test_open_session_at(
         bridge: *mut RawBridge,
@@ -19,6 +20,7 @@ unsafe extern "C" {
         tab: u64,
         out: *mut *mut RawView,
     ) -> i32;
+    #[cfg(test)]
     fn elaris_ladybird_test_session_child(
         view: *mut RawView,
         network: bool,
@@ -81,6 +83,7 @@ impl Ladybird {
         Ok(view)
     }
 
+    #[cfg(test)]
     fn open_session(&mut self, key: u64) -> Result<NativeSessionId, String> {
         let id = BrowsingContextId::Persistent(
             ProfileId::DEFAULT,
@@ -200,6 +203,7 @@ fn native_session_leases() {
     engine.close_session(b).unwrap();
 }
 
+#[cfg(test)]
 fn verify_download_lease(engine: &mut Ladybird, a: NativeSessionId, profile: &Path) {
     // Keep the response open across view destruction. The transfer must pin the Rust
     // lease even though its initiating tab is gone, then release it at completion.
@@ -347,4 +351,17 @@ fn two_profiles_keep_native_website_data_apart_and_across_restarts() {
     drop((again, two));
     engine.close_context(key_a).unwrap();
     engine.close_context(key_b).unwrap();
+}
+
+impl WebView {
+    /// Which context this view belongs to.
+    pub fn context(&self) -> BrowsingContextId {
+        *self.context
+    }
+
+    /// Seeds or checks the fixture values in this view's own session stores.
+    pub fn session_stores(&self, value: u32, seed: bool) -> bool {
+        // SAFETY: The view is live on this thread and belongs to a probe-built bridge.
+        unsafe { elaris_ladybird_test_session_stores(self.raw.as_ptr(), value, seed) }
+    }
 }
