@@ -214,6 +214,23 @@ class HttpFixture {
             body += std::string("document.title = '") + received +
                     ":' + (localStorage.getItem('session') || 'empty') + "
                     "':' + (sessionStorage.getItem('session') || 'empty');</script>";
+            if (path.starts_with("/privacy/channel/")) {
+                body = R"HTML(<!doctype html><script>
+const channel = new BroadcastChannel("isolation");
+const role = location.pathname.split("/").pop();
+if (role === "listen") {
+    const seen = new Set();
+    channel.onmessage = event => {
+        seen.add(event.data);
+        document.title = Array.from(seen).sort().join(",");
+    };
+    document.title = "listening";
+} else {
+    channel.postMessage(role);
+    document.title = "sent";
+}
+</script>)HTML";
+            }
             if (path.starts_with("/privacy/idb/")) {
                 body = R"HTML(<!doctype html><script>
 const request = indexedDB.open("identity", 1);
@@ -425,6 +442,23 @@ static bool test_private_session(ElarisLadybird* bridge, HttpFixture const& fixt
         !load(second, 203, "/privacy/idb/read", "owner:private") ||
         !load(normal, 201, "/privacy/idb/read", "owner:regular"))
         return false;
+    auto peer = create(208, false);
+    if (!load(normal, 201, "/privacy/channel/listen", "listening") ||
+        !load(first, 202, "/privacy/channel/listen", "listening") ||
+        !load(peer, 208, "/privacy/channel/ordinary", "sent") ||
+        !load(second, 203, "/privacy/channel/private", "sent") || !pump_until(bridge, [&] {
+            return !events.titles[201].empty() && events.titles[201] != "listening" && !events.titles[202].empty() &&
+                   events.titles[202] != "listening";
+        }))
+        return false;
+    auto deadline = std::chrono::steady_clock::now() + 250ms;
+    if (!pump_until(bridge, [&] { return std::chrono::steady_clock::now() >= deadline; }) ||
+        events.titles[201] != "ordinary" || events.titles[202] != "private") {
+        std::cerr << "Unexpected BroadcastChannel delivery: " << events.titles[201] << ", " << events.titles[202]
+                  << '\n';
+        return false;
+    }
+    peer.reset();
     auto const site = fixture.url("/");
     auto permission = [&](View const& view, char const* key, int32_t choice, int32_t expected) {
         int32_t result = -1;

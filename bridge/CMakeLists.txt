@@ -12,7 +12,10 @@ function(elaris_add_ladybird_bridge)
         Libraries/LibWebView/WebContentPage.cpp
         Libraries/LibWebView/ViewImplementation.h
         # Tells the host that a passkey ceremony it showed succeeded, so the prompt can say so before it goes.
-        THEN passkey-ceremony-succeeded)
+        Libraries/LibWebView/WorkerAgentManager.cpp
+        Libraries/LibWebView/WorkerAgentManager.h
+        Libraries/LibWebView/WebWorkerClient.cpp
+        THEN passkey-ceremony-succeeded session-broadcast)
     elaris_patch_ladybird(color-picker-cancel Libraries/LibWeb/HTML/HTMLInputElement.cpp)
     elaris_patch_ladybird(file-picker-document Libraries/LibWeb/Page/Page.cpp)
     elaris_patch_ladybird(external-url-host Libraries/LibWebView/ViewImplementation.cpp)
