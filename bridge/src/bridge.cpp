@@ -3,10 +3,14 @@
 #include <sys/types.h>
 #ifdef ELARIS_BUILD_SMOKE_TESTS
 #include <LibGamepad/SDLGamepadSource.h>
+#include <LibRequests/RequestControlClient.h>
 #include <LibWebView/GamepadManager.h>
 #include <LibWebView/RequestServerManager.h>
+#include <LibWebView/WebContentClient.h>
+#include <LibWebView/WebContentPage.h>
 
 #include <filesystem>
+#include <signal.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -2999,6 +3003,39 @@ extern "C" int32_t elaris_ladybird_test_start_private_download(ElarisLadybirdVie
     s_application->file_downloader().download_file(WebView::IsPrivate::Yes, *parsed, destination.release_value(),
                                                    WebView::FileDownloader::MayReplaceDestination::No);
     return succeed();
+}
+
+// Only exercise the secondary session's own child. The test supplies neither a PID nor a session ID.
+extern "C" uint64_t elaris_ladybird_test_session_child(ElarisLadybirdView* handle, bool network, bool terminate) {
+    if (!handle || !on_owner_thread(handle->bridge))
+        return 0;
+    auto& session = handle->view->session();
+    if (!handle->bridge->sessions.contains(session.id()) || session.retired())
+        return 0;
+    uint64_t child = 0;
+    WebView::Application::process_manager().for_each_process([&](WebView::Process& process) {
+        if (child || process.pid() <= 1)
+            return;
+        if (!network && process.type() == WebView::ProcessType::WebContent) {
+            auto client = process.client<WebView::WebContentClient>();
+            if (client && &client->session() == &session && client->is_open() &&
+                &handle->view->page().client() == client.ptr())
+                child = process.child_id();
+        } else if (network && process.type() == WebView::ProcessType::RequestServer) {
+            auto client = process.client<Requests::RequestControlClient>();
+            if (!client || !client->is_open())
+                return;
+            WebView::Application::request_server_manager().for_each_instance([&](auto& instance) {
+                if (&instance.session() == &session && instance.site().has_value() &&
+                    &instance.control_client() == client.ptr())
+                    child = process.child_id();
+                return IterationDecision::Continue;
+            });
+        }
+        if (child && terminate && ::kill(process.pid(), SIGKILL) != 0)
+            child = 0;
+    });
+    return child;
 }
 
 extern "C" uint64_t elaris_ladybird_test_private_request_servers(ElarisLadybird* bridge) {
