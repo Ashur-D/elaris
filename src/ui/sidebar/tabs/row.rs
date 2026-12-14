@@ -76,7 +76,9 @@ pub(in crate::ui) fn end_button(
         .hover(theme.hover)
     }
     // Closing is Cmd+W or the tab's menu; a stop on every row would bury the tab list.
+    // Taking no focus, it would draw its ring whenever the row draws its own.
     .focusable(false)
+    .no_focus_ring()
     .on_press_tx(move |state: &mut AppState, tx| close_pressed(state, id, tx));
     Some(if active {
         close
