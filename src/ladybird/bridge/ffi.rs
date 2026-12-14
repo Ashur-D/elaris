@@ -119,6 +119,8 @@ pub(super) struct RawKeyEvent {
     pub(super) repeat: i32,
 }
 
+#[cfg_attr(all(test, elaris_session_probes), link(name = "elaris_session_probes"))]
+#[cfg_attr(not(all(test, elaris_session_probes)), link(name = "elaris_ladybird"))]
 unsafe extern "C" {
     pub(super) fn elaris_ladybird_set_dev_options(options: u32);
     pub(super) fn elaris_ladybird_request_gpu_frames(requested: i32);

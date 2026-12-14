@@ -1,13 +1,15 @@
-#include <cmath>
-#include <limits>
-#include <sys/types.h>
-#ifdef ELARIS_BUILD_SMOKE_TESTS
 #include <LibGamepad/SDLGamepadSource.h>
-#include <LibRequests/RequestControlClient.h>
 #include <LibWebView/GamepadManager.h>
 #include <LibWebView/RequestServerManager.h>
 #include <LibWebView/WebContentClient.h>
 #include <LibWebView/WebContentPage.h>
+
+#include <cmath>
+#include <limits>
+#include <sys/types.h>
+
+#ifdef ELARIS_BUILD_SMOKE_TESTS
+#include <LibRequests/RequestControlClient.h>
 
 #include <filesystem>
 #include <signal.h>

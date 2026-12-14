@@ -70,94 +70,107 @@ function(elaris_add_ladybird_bridge)
         endforeach()
     endif()
 
-    add_library(elaris_ladybird SHARED
-        "${ELARIS_BRIDGE_DIR}/src/bridge.cpp"
-        "${ELARIS_BRIDGE_DIR}/src/passkey/passkey_prompter.cpp")
-    if(TARGET ladybird_build_resource_files)
-        # Ladybird's UI target stages the pages, templates, PDF.js viewer and fonts that the helper processes load. Build
-        # that step with the bridge, so a clean build has the resources it needs.
-        add_dependencies(elaris_ladybird ladybird_build_resource_files)
-    endif()
-    if(APPLE)
-        set(objc_sources
-            "${ELARIS_BRIDGE_DIR}/src/notification_backend_macos.mm"
-            "${ELARIS_BRIDGE_DIR}/src/external_url_handler_macos.mm"
-            "${ELARIS_BRIDGE_DIR}/src/spell_checker_macos.mm"
-            "${ELARIS_BRIDGE_DIR}/src/frame_blitter_macos.mm"
-            "${ELARIS_BRIDGE_DIR}/src/picture_in_picture_macos.mm"
-            "${ELARIS_BRIDGE_DIR}/src/media_controls_macos.mm"
-            "${LADYBIRD_SOURCE_DIR}/UI/Qt/CaptureAuthorizerMacOS.mm")
-        # Ladybird's macOS translator reaches Apple's Translation framework through its Swift library, which Ladybird's
-        # UI builds only with Swift and a recent enough SDK. Without it, pages are not offered translation.
-        if(TARGET ladybird_translation_service)
-            list(APPEND objc_sources
-                "${LADYBIRD_SOURCE_DIR}/UI/Qt/TranslatorMac.mm"
-                "${LADYBIRD_SOURCE_DIR}/UI/Qt/Conversions.mm")
-            target_link_libraries(elaris_ladybird PRIVATE ladybird_translation_service "-framework NaturalLanguage")
-            target_link_options(elaris_ladybird PRIVATE "LINKER:-weak_framework,Translation")
-            target_compile_definitions(elaris_ladybird PRIVATE ELARIS_HAS_TRANSLATOR)
-        endif()
-        target_sources(elaris_ladybird PRIVATE ${objc_sources})
-        set_source_files_properties(${objc_sources} PROPERTIES COMPILE_FLAGS "-fobjc-arc")
-        target_link_libraries(elaris_ladybird PRIVATE
-            "-framework AVFoundation" "-framework CoreServices" "-framework UserNotifications" "-framework Cocoa"
-            "-framework MediaPlayer" "-framework QuartzCore" "-framework Metal" "-framework IOSurface")
-    elseif(LINUX)
-        find_package(PkgConfig REQUIRED)
-        pkg_check_modules(ELARIS_GIO REQUIRED IMPORTED_TARGET gio-2.0)
-        target_sources(elaris_ladybird PRIVATE "${ELARIS_BRIDGE_DIR}/src/external_url_handler_linux.cpp")
-        target_link_libraries(elaris_ladybird PRIVATE PkgConfig::ELARIS_GIO)
-        # The GPU the window system presents on, for the Compositor to paint on.
-        if(USE_VULKAN_DMABUF_IMAGES)
-            target_sources(elaris_ladybird PRIVATE "${ELARIS_BRIDGE_DIR}/src/presentation_gpu_linux.cpp")
-            target_link_libraries(elaris_ladybird PRIVATE Vulkan::Vulkan)
-        endif()
-    endif()
-    target_compile_features(elaris_ladybird PRIVATE cxx_std_20)
-    target_include_directories(elaris_ladybird PUBLIC "${ELARIS_BRIDGE_DIR}/include")
-    target_compile_definitions(elaris_ladybird PRIVATE
-        "ELARIS_LADYBIRD_HELPER_DIR=\"$<TARGET_FILE_DIR:WebContent>\"")
-    if(ELARIS_VCPKG_PREFIX)
-        set_property(TARGET elaris_ladybird APPEND PROPERTY BUILD_RPATH "${ELARIS_VCPKG_PREFIX}/lib")
-        target_link_options(elaris_ladybird PRIVATE "-Wl,-rpath,${ELARIS_VCPKG_PREFIX}/lib")
-    endif()
     get_target_property(patched_headers LibWebView ELARIS_PATCHED_INCLUDE_DIRS)
     get_target_property(patched_common_headers LibWebCommon ELARIS_PATCHED_INCLUDE_DIRS)
     list(APPEND patched_headers ${patched_common_headers})
-    target_include_directories(elaris_ladybird SYSTEM BEFORE PRIVATE ${patched_headers})
-    target_include_directories(elaris_ladybird SYSTEM PRIVATE
-        "${LADYBIRD_SOURCE_DIR}"
-        "${LADYBIRD_SOURCE_DIR}/Libraries"
-        "${LADYBIRD_SOURCE_DIR}/Services"
-        "${CMAKE_BINARY_DIR}"
-        "${CMAKE_BINARY_DIR}/Libraries"
-        "${CMAKE_BINARY_DIR}/Services"
-    )
-    target_link_libraries(elaris_ladybird PRIVATE AK LibGamepad LibWebView LibWebCommon LibCore LibFileSystem LibGfx LibHTTP LibIPC LibURL LibUnicode)
 
-    if(CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
-        target_compile_options(elaris_ladybird PRIVATE -Wall -Wextra -Wpedantic)
-    endif()
-    if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
-        # Ladybird's application declaration macro expands AK::TRY's GNU statement expression.
-        target_compile_options(elaris_ladybird PRIVATE -Wno-gnu-statement-expression-from-macro-expansion)
-    endif()
+    function(elaris_add_bridge target)
+        add_library(${target} SHARED
+            "${ELARIS_BRIDGE_DIR}/src/bridge.cpp"
+            "${ELARIS_BRIDGE_DIR}/src/passkey/passkey_prompter.cpp")
+        if(TARGET ladybird_build_resource_files)
+            # Ladybird's UI target stages the pages, templates, PDF.js viewer and fonts that the helper processes load. Build
+            # that step with the bridge, so a clean build has the resources it needs.
+            add_dependencies(${target} ladybird_build_resource_files)
+        endif()
+        if(APPLE)
+            set(objc_sources
+                "${ELARIS_BRIDGE_DIR}/src/notification_backend_macos.mm"
+                "${ELARIS_BRIDGE_DIR}/src/external_url_handler_macos.mm"
+                "${ELARIS_BRIDGE_DIR}/src/spell_checker_macos.mm"
+                "${ELARIS_BRIDGE_DIR}/src/frame_blitter_macos.mm"
+                "${ELARIS_BRIDGE_DIR}/src/picture_in_picture_macos.mm"
+                "${ELARIS_BRIDGE_DIR}/src/media_controls_macos.mm"
+                "${LADYBIRD_SOURCE_DIR}/UI/Qt/CaptureAuthorizerMacOS.mm")
+            # Ladybird's macOS translator reaches Apple's Translation framework through its Swift library, which Ladybird's
+            # UI builds only with Swift and a recent enough SDK. Without it, pages are not offered translation.
+            if(TARGET ladybird_translation_service)
+                list(APPEND objc_sources
+                    "${LADYBIRD_SOURCE_DIR}/UI/Qt/TranslatorMac.mm"
+                    "${LADYBIRD_SOURCE_DIR}/UI/Qt/Conversions.mm")
+                target_link_libraries(${target} PRIVATE ladybird_translation_service "-framework NaturalLanguage")
+                target_link_options(${target} PRIVATE "LINKER:-weak_framework,Translation")
+                target_compile_definitions(${target} PRIVATE ELARIS_HAS_TRANSLATOR)
+            endif()
+            target_sources(${target} PRIVATE ${objc_sources})
+            set_source_files_properties(${objc_sources} PROPERTIES COMPILE_FLAGS "-fobjc-arc")
+            target_link_libraries(${target} PRIVATE
+                "-framework AVFoundation" "-framework CoreServices" "-framework UserNotifications" "-framework Cocoa"
+                "-framework MediaPlayer" "-framework QuartzCore" "-framework Metal" "-framework IOSurface")
+        elseif(LINUX)
+            find_package(PkgConfig REQUIRED)
+            pkg_check_modules(ELARIS_GIO REQUIRED IMPORTED_TARGET gio-2.0)
+            target_sources(${target} PRIVATE "${ELARIS_BRIDGE_DIR}/src/external_url_handler_linux.cpp")
+            target_link_libraries(${target} PRIVATE PkgConfig::ELARIS_GIO)
+            # The GPU the window system presents on, for the Compositor to paint on.
+            if(USE_VULKAN_DMABUF_IMAGES)
+                target_sources(${target} PRIVATE "${ELARIS_BRIDGE_DIR}/src/presentation_gpu_linux.cpp")
+                target_link_libraries(${target} PRIVATE Vulkan::Vulkan)
+            endif()
+        endif()
+        target_compile_features(${target} PRIVATE cxx_std_20)
+        target_include_directories(${target} PUBLIC "${ELARIS_BRIDGE_DIR}/include")
+        target_compile_definitions(${target} PRIVATE
+            "ELARIS_LADYBIRD_HELPER_DIR=\"$<TARGET_FILE_DIR:WebContent>\"")
+        if(ELARIS_VCPKG_PREFIX)
+            set_property(TARGET ${target} APPEND PROPERTY BUILD_RPATH "${ELARIS_VCPKG_PREFIX}/lib")
+            target_link_options(${target} PRIVATE "-Wl,-rpath,${ELARIS_VCPKG_PREFIX}/lib")
+        endif()
+        target_include_directories(${target} SYSTEM BEFORE PRIVATE ${patched_headers})
+        target_include_directories(${target} SYSTEM PRIVATE
+            "${LADYBIRD_SOURCE_DIR}"
+            "${LADYBIRD_SOURCE_DIR}/Libraries"
+            "${LADYBIRD_SOURCE_DIR}/Services"
+            "${CMAKE_BINARY_DIR}"
+            "${CMAKE_BINARY_DIR}/Libraries"
+            "${CMAKE_BINARY_DIR}/Services"
+        )
+        target_link_libraries(${target} PRIVATE AK LibGamepad LibWebView LibWebCommon LibCore LibFileSystem LibGfx LibHTTP LibIPC LibURL LibUnicode)
+
+        if(CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
+            target_compile_options(${target} PRIVATE -Wall -Wextra -Wpedantic)
+        endif()
+        if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+            # Ladybird's application declaration macro expands AK::TRY's GNU statement expression.
+            target_compile_options(${target} PRIVATE -Wno-gnu-statement-expression-from-macro-expansion)
+        endif()
+    endfunction()
+
+    elaris_add_bridge(elaris_ladybird)
 
     if(ELARIS_BUILD_SMOKE_TESTS)
         add_executable(elaris_snapshot_test "${ELARIS_BRIDGE_DIR}/tests/snapshot.cpp")
         target_compile_features(elaris_snapshot_test PRIVATE cxx_std_20)
         add_test(NAME elaris_snapshot_test COMMAND elaris_snapshot_test)
-        target_compile_definitions(elaris_ladybird PRIVATE ELARIS_BUILD_SMOKE_TESTS)
+        # Keep test-only identity creation and child termination out of runtime artifacts.
+        elaris_add_bridge(elaris_session_probes)
+        set_target_properties(elaris_session_probes PROPERTIES
+            EXCLUDE_FROM_ALL TRUE LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/probes")
+        target_compile_definitions(elaris_session_probes PRIVATE ELARIS_BUILD_SMOKE_TESTS)
         find_package(SQLite3 REQUIRED)
-        target_link_libraries(elaris_ladybird PRIVATE LibRequests)
+        target_link_libraries(elaris_session_probes PRIVATE LibRequests)
         if(TARGET SQLite3::SQLite3)
-            target_link_libraries(elaris_ladybird PRIVATE SQLite3::SQLite3)
+            target_link_libraries(elaris_session_probes PRIVATE SQLite3::SQLite3)
         else()
-            target_link_libraries(elaris_ladybird PRIVATE SQLite::SQLite3)
+            target_link_libraries(elaris_session_probes PRIVATE SQLite::SQLite3)
         endif()
+        add_test(NAME elaris_ladybird_admission COMMAND "${CMAKE_NM}" -g $<TARGET_FILE:elaris_ladybird>)
+        set_tests_properties(elaris_ladybird_admission PROPERTIES
+            PASS_REGULAR_EXPRESSION "elaris_ladybird_create_view"
+            FAIL_REGULAR_EXPRESSION "elaris_ladybird_test_")
         add_executable(elaris_ladybird_smoke "${ELARIS_BRIDGE_DIR}/tests/smoke.cpp")
         target_compile_features(elaris_ladybird_smoke PRIVATE cxx_std_20)
-        target_link_libraries(elaris_ladybird_smoke PRIVATE elaris_ladybird)
+        target_link_libraries(elaris_ladybird_smoke PRIVATE elaris_session_probes)
         if(ELARIS_VCPKG_PREFIX)
             set_property(TARGET elaris_ladybird_smoke APPEND PROPERTY BUILD_RPATH "${ELARIS_VCPKG_PREFIX}/lib")
             target_link_options(elaris_ladybird_smoke PRIVATE "-Wl,-rpath,${ELARIS_VCPKG_PREFIX}/lib")
@@ -185,7 +198,7 @@ function(elaris_add_ladybird_bridge)
 
         add_executable(elaris_ladybird_download_smoke "${ELARIS_BRIDGE_DIR}/tests/download_smoke.cpp")
         target_compile_features(elaris_ladybird_download_smoke PRIVATE cxx_std_20)
-        target_link_libraries(elaris_ladybird_download_smoke PRIVATE elaris_ladybird)
+        target_link_libraries(elaris_ladybird_download_smoke PRIVATE elaris_session_probes)
         if(ELARIS_VCPKG_PREFIX)
             set_property(TARGET elaris_ladybird_download_smoke APPEND PROPERTY BUILD_RPATH "${ELARIS_VCPKG_PREFIX}/lib")
             target_link_options(elaris_ladybird_download_smoke PRIVATE "-Wl,-rpath,${ELARIS_VCPKG_PREFIX}/lib")

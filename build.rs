@@ -1,7 +1,8 @@
 fn main() {
     println!("cargo::rustc-check-cfg=cfg(elaris_session_probes)");
     println!("cargo:rerun-if-env-changed=ELARIS_SESSION_PROBES");
-    if std::env::var("ELARIS_SESSION_PROBES").as_deref() == Ok("1") {
+    let session_probes = std::env::var("ELARIS_SESSION_PROBES").as_deref() == Ok("1");
+    if session_probes {
         println!("cargo::rustc-cfg=elaris_session_probes");
     }
     println!("cargo::rustc-check-cfg=cfg(elaris_ui, values(\"linux\", \"macos\", \"other\"))");
@@ -52,7 +53,10 @@ fn main() {
     let library_dir = std::env::var("ELARIS_LADYBIRD_LIB_DIR")
         .expect("ELARIS_LADYBIRD_LIB_DIR is required with ladybird-bridge");
     println!("cargo:rustc-link-search=native={library_dir}");
-    println!("cargo:rustc-link-lib=dylib=elaris_ladybird");
+    if session_probes {
+        println!("cargo:rustc-link-search=native={library_dir}/../probes");
+        println!("cargo:rustc-link-arg=-Wl,-rpath,{library_dir}/../probes");
+    }
     // Development builds load the bridge from where CMake built it.
     println!("cargo:rustc-link-arg=-Wl,-rpath,{library_dir}");
     println!("cargo:rerun-if-env-changed=ELARIS_LADYBIRD_LIB_DIR");
