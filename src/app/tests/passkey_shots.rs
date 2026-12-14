@@ -51,7 +51,7 @@ fn qr_json() -> String {
     format!(r#""qr_code":{{"size":{size},"modules":"{modules}"}}"#)
 }
 
-fn step(request_id: u64, json: &str) -> PasskeyPrompt {
+pub(super) fn step(request_id: u64, json: &str) -> PasskeyPrompt {
     PasskeyPrompt::parse(request_id, &format!(r#"{{"rp_id":"{SITE}",{json}}}"#)).expect("a step")
 }
 
@@ -124,21 +124,23 @@ struct Camera<'a> {
     dir: &'a std::path::Path,
     renderer: Renderer,
     target: Offscreen,
+    pixels: (u32, u32),
 }
 
 impl<'a> Camera<'a> {
-    fn new(gpu: &'a Gpu, dir: &'a std::path::Path) -> Self {
-        let (width, height) = ((SIZE.0 * SCALE) as u32, (SIZE.1 * SCALE) as u32);
+    fn new(gpu: &'a Gpu, dir: &'a std::path::Path, size: (f32, f32)) -> Self {
+        let (width, height) = ((size.0 * SCALE) as u32, (size.1 * SCALE) as u32);
         Self {
             gpu,
             dir,
+            pixels: (width, height),
             renderer: Renderer::new(&gpu.device, elaris_ui::render::OFFSCREEN_FORMAT),
             target: Offscreen::new(&gpu.device, width, height),
         }
     }
 
     fn capture(&mut self, runtime: &mut elaris_ui::Runtime<AppState>, name: &str) {
-        let (width, height) = ((SIZE.0 * SCALE) as u32, (SIZE.1 * SCALE) as u32);
+        let (width, height) = self.pixels;
         self.renderer.render_runtime_to_offscreen(
             &self.gpu.device,
             &self.gpu.queue,
@@ -156,15 +158,19 @@ impl<'a> Camera<'a> {
     }
 }
 
-/// A runtime over a new tab, its clock, and the tab the sheet belongs to.
-fn runtime(dark: bool) -> (elaris_ui::Runtime<AppState>, crate::tab::TabId) {
+/// A runtime over a new tab, and the tab the sheet belongs to.
+pub(super) fn runtime(dark: bool) -> (elaris_ui::Runtime<AppState>, crate::tab::TabId) {
+    runtime_at(dark, SIZE)
+}
+
+fn runtime_at(dark: bool, size: (f32, f32)) -> (elaris_ui::Runtime<AppState>, crate::tab::TabId) {
     let mut state = AppState::new(Some("elaris://newtab"));
     state.settings.glass_enabled = false;
     let tab = state.browser.active_tab().expect("a tab").id();
     let mut runtime = elaris_ui::Runtime::new(
         state,
         crate::ui::view,
-        SIZE,
+        size,
         elaris_ui::Env::new(dark, SCALE),
     );
     for _ in 0..60 {
@@ -175,7 +181,7 @@ fn runtime(dark: bool) -> (elaris_ui::Runtime<AppState>, crate::tab::TabId) {
 
 /// Delivers what the engine reports for the tab and polls the prompt guards at `clock`, as the
 /// app's poll does on the same commit.
-fn deliver(
+pub(super) fn deliver(
     runtime: &mut elaris_ui::Runtime<AppState>,
     tab: crate::tab::TabId,
     clock: f64,
@@ -223,20 +229,25 @@ fn passkey_screenshots() {
     for dark in [false, true] {
         let theme = if dark { "dark" } else { "light" };
 
+        let smallest = crate::ui::WINDOW_MIN_SIZE;
+        let sizes = [("", SIZE), ("-min", smallest)];
         for (name, prompt) in resting() {
-            let (mut runtime, tab) = runtime(dark);
-            deliver(&mut runtime, tab, 0.0, Some(Some(prompt)));
-            // Past the guard's arming, so the controls show as the user can use them.
-            deliver(&mut runtime, tab, 1.0, None);
-            for _ in 0..120 {
-                runtime.frame(0.016);
+            for (suffix, size) in sizes {
+                let (mut runtime, tab) = runtime_at(dark, size);
+                deliver(&mut runtime, tab, 0.0, Some(Some(prompt.clone())));
+                // Past the guard's arming, so the controls show as the user can use them.
+                deliver(&mut runtime, tab, 1.0, None);
+                for _ in 0..120 {
+                    runtime.frame(0.016);
+                }
+                Camera::new(&gpu, &dir, size)
+                    .capture(&mut runtime, &format!("rest-{name}{suffix}-{theme}"));
             }
-            Camera::new(&gpu, &dir).capture(&mut runtime, &format!("rest-{name}-{theme}"));
         }
 
         // The ceremony end to end, as the engine reports it.
         let (mut runtime, tab) = runtime(dark);
-        let mut camera = Camera::new(&gpu, &dir);
+        let mut camera = Camera::new(&gpu, &dir, SIZE);
         deliver(&mut runtime, tab, 0.0, Some(Some(code())));
         film(
             &mut camera,

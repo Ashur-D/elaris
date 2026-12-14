@@ -132,15 +132,32 @@ pub(crate) fn poll(state: &mut AppState, clock: f64, tx: &mut Tx) -> bool {
     changed
 }
 
-/// The prompt the shown tab asks: a card in the page's corner, or the passkey sheet over it.
+/// The prompt the shown tab asks, over the window: a card in the page's corner, or the passkey
+/// sheet of the Peek page, which covers the window as Peek does. A tab's own passkey sheet sits in
+/// its pane instead: see [`passkey_pane`].
 pub(super) fn view(state: &AppState, theme: &Theme, origin: [f32; 2]) -> Vec<El> {
     let Some(tab) = prompt_tab(state) else {
         return Vec::new();
     };
     match shown_request(tab) {
-        Some((PromptKind::Passkey, _)) => passkey_prompt::view(state, tab, theme, origin),
+        Some((PromptKind::Passkey, _)) if state.browser.peek.is_some() => {
+            passkey_prompt::view(state, tab, theme, origin, None)
+        }
+        Some((PromptKind::Passkey, _)) => Vec::new(),
         _ => card(state, tab, theme, origin).into_iter().collect(),
     }
+}
+
+/// The passkey sheet of the tab shown in the pane keyed `pane`. It dims and blocks only that page,
+/// so the sidebar and other panes stay usable. Hidden while Peek covers the window.
+pub(crate) fn passkey_pane(state: &AppState, tab: &Tab, theme: &Theme, pane: &str) -> Vec<El> {
+    let shows = state.browser.peek.is_none()
+        && prompt_tab(state).is_some_and(|shown| shown.id() == tab.id())
+        && matches!(shown_request(tab), Some((PromptKind::Passkey, _)));
+    if !shows {
+        return Vec::new();
+    }
+    passkey_prompt::view(state, tab, theme, [0.0, 0.0], Some(pane))
 }
 
 fn card(state: &AppState, tab: &Tab, theme: &Theme, origin: [f32; 2]) -> Option<El> {

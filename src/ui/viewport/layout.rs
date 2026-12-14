@@ -118,7 +118,9 @@ pub(crate) fn view(
             .map(|tab| &tab.surface);
         let (mut pane, continuous) = pane_content(pane, child, surface, radius, theme);
         if let Some(tab) = id.and_then(|id| state.browser.tab(id)) {
-            let prompt = crate::ui::page_dialog::pane(state, tab, theme, &wrapper_key(id, side));
+            let key = wrapper_key(id, side);
+            let mut prompt = crate::ui::permission_prompt::passkey_pane(state, tab, theme, &key);
+            prompt.extend(crate::ui::page_dialog::pane(state, tab, theme, &key));
             if !prompt.is_empty() {
                 pane = pane.child(
                     el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))

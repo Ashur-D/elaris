@@ -56,9 +56,9 @@ impl<'a> Sheet<'a> {
         self
     }
 
-    /// The backdrop and the sheet over the page that starts at `origin`, as two overlays: the
-    /// backdrop fades while the sheet scales.
-    pub(super) fn build(self, kit: &Kit, origin: [f32; 2]) -> [El; 2] {
+    /// The backdrop and the sheet over what starts at `origin`, as two layers: the backdrop fades
+    /// while the sheet scales. With a `scope`, the sheet blocks only the container of that key.
+    pub(super) fn build(self, kit: &Kit, origin: [f32; 2], scope: Option<&str>) -> [El; 2] {
         let theme = self.theme;
         let over_page = |e: El| e.pin(Some(origin[0]), Some(origin[1]), Some(0.0), Some(0.0));
         let backdrop = block_pointer(over_page(el()))
@@ -112,6 +112,10 @@ impl<'a> Sheet<'a> {
             .gap(theme::PASSKEY_SHEET_GAP)
             .items_center()
             .clip_rounded(theme::PASSKEY_SHEET_RADIUS)
+            // In a page too short for it, the sheet keeps inside and its content scrolls.
+            .shrink()
+            .min_h(0.0)
+            .scroll(elaris_ui::ScrollSpec::default())
             .child(site);
         if let Some(hero) = self.hero {
             content = content.child(hero);
@@ -123,12 +127,18 @@ impl<'a> Sheet<'a> {
             .label(format!("Passkey for {}", self.site))
             .w(theme::PASSKEY_SHEET_WIDTH)
             .max_w(theme::PASSKEY_SHEET_WIDTH)
+            .shrink()
+            .min_h(0.0)
             .radius(theme::PASSKEY_SHEET_RADIUS)
             .fill(theme.overlay_panel)
             .border(theme::OMNIBOX_BORDER_WIDTH, theme.overlay_border)
             .token_motion(theme::PASSKEY_STAGE_MOTION)
             .child(content);
         let sheet = block_pointer(kit.elevate(surface, &kit.elevation.overlay)).modal_trap();
+        let sheet = match scope {
+            Some(host) => sheet.modal_scope(host),
+            None => sheet,
+        };
         let layer = over_page(col())
             .key("passkey-layer")
             .center()

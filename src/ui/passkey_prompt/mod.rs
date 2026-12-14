@@ -110,8 +110,15 @@ pub(super) fn settle(
     }
 }
 
-/// The backdrop and sheet of the tab's passkey step, if it has one.
-pub(super) fn view(state: &AppState, tab: &Tab, theme: &Theme, origin: [f32; 2]) -> Vec<El> {
+/// The backdrop and sheet of the tab's passkey step, if it has one, over what starts at `origin`
+/// in their parent. With a `scope`, they block only the container of that key.
+pub(super) fn view(
+    state: &AppState,
+    tab: &Tab,
+    theme: &Theme,
+    origin: [f32; 2],
+    scope: Option<&str>,
+) -> Vec<El> {
     let Some(passkey) = tab.passkey.as_ref() else {
         return Vec::new();
     };
@@ -141,7 +148,7 @@ pub(super) fn view(state: &AppState, tab: &Tab, theme: &Theme, origin: [f32; 2])
         PasskeyStep::Succeeded => step.succeeded(site),
     };
     let (tab, request_id) = (step.tab, prompt.request_id);
-    let [backdrop, layer] = sheet.build(&kit, origin);
+    let [backdrop, layer] = sheet.build(&kit, origin, scope);
     let layer = layer.on_key(move |state: &mut AppState, event, tx: &mut Tx| {
         if event.key != Key::Escape {
             return false;
