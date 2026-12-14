@@ -16,8 +16,8 @@ use crate::ui::components::rule::HAIRLINE;
 use crate::ui::sidebar::drag::PreviewItem;
 use crate::ui::sidebar::hover;
 use crate::ui::sidebar::tabs::{
-    activate_pressed, close_pressed, dim_if_asleep, end_button, tab_drag_handler, tab_icon,
-    with_audio,
+    activate_pressed, close_pressed, dim_if_asleep, end_button, open_tab_menu, tab_drag_handler,
+    tab_icon, with_audio,
 };
 use crate::ui::split_tabs::{self, SplitItem, Unit, units};
 use crate::ui::tab_name;
@@ -398,8 +398,8 @@ fn tab_actions(tile: El, state: &AppState, tab: &Tab, active: bool, members: Vec
         .on_middle_press(move |state: &mut AppState, tx| {
             close_pressed(state, id, tx);
         })
-        .on_secondary_press(move |state: &mut AppState, press, _| {
-            state.open_context_menu(Some(id), press)
+        .on_secondary_press(move |state: &mut AppState, press, tx| {
+            open_tab_menu(state, id, press, &key(id), tx);
         })
         .on_layout_tx(move |state: &mut AppState, rect, tx| {
             let settled = state.tab_drag.record_tab_rect(section, id, rect);

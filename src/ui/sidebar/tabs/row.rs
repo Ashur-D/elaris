@@ -5,6 +5,7 @@
 use elaris_core::settings::PinnedClose;
 use elaris_ui::{El, Spring, el, row};
 
+use super::context_menu::open_tab_menu;
 use super::drag_handler::tab_drag_handler;
 use super::icon::{dim_if_asleep, tab_icon, with_audio};
 use super::split::{self, TabRowStyle};
@@ -141,8 +142,8 @@ pub(super) fn favourite_tile(
         .position_in_set(index + 1, count)
         .on_press_tx(move |state: &mut AppState, tx| activate_pressed(state, id, tx))
         .on_middle_press(move |state: &mut AppState, tx| close_pressed(state, id, tx))
-        .on_secondary_press(move |state: &mut AppState, press, _| {
-            state.open_context_menu(Some(id), press);
+        .on_secondary_press(move |state: &mut AppState, press, tx| {
+            open_tab_menu(state, id, press, &format!("favourite-{}", id.raw()), tx);
         })
         .on_layout_tx(move |state: &mut AppState, rect, tx| {
             let target_ready = state
@@ -251,8 +252,8 @@ pub(super) fn favourite_split_tile(
             )
             .on_press_tx(move |state: &mut AppState, tx| activate_pressed(state, id, tx))
             .on_middle_press(move |state: &mut AppState, tx| close_pressed(state, id, tx))
-            .on_secondary_press(move |state: &mut AppState, press, _| {
-                state.open_context_menu(Some(id), press);
+            .on_secondary_press(move |state: &mut AppState, press, tx| {
+                open_tab_menu(state, id, press, &format!("favourite-{}", id.raw()), tx);
             })
             .on_layout_tx(move |state: &mut AppState, rect, tx| {
                 state
@@ -328,8 +329,8 @@ pub(super) fn tab_row(
     }
     row = row
         .on_middle_press(move |state: &mut AppState, tx| close_pressed(state, id, tx))
-        .on_secondary_press(move |state: &mut AppState, press, _| {
-            state.open_context_menu(Some(id), press);
+        .on_secondary_press(move |state: &mut AppState, press, tx| {
+            open_tab_menu(state, id, press, &format!("tab-{}", id.raw()), tx);
         });
     match style {
         TabRowStyle::Standalone if active => row = row.fill(theme.tab_active),

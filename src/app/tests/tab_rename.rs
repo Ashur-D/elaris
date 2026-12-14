@@ -320,12 +320,31 @@ mod ui {
         runtime.frame(1.2);
         assert_eq!(focused(&runtime), Some(row));
         press(&mut runtime, Key::ContextMenu);
-        assert!(
-            runtime.elements().into_iter().any(|element| {
-                element.role == "menuitem" && element.label.as_deref() == Some("Rename Tab")
-            }),
-            "the tab menu opens from the keyboard"
+        assert_eq!(
+            focused(&runtime).as_deref(),
+            Some("sidebar-context-menu-item0"),
+            "the menu takes focus"
         );
+        let focused_label = |runtime: &Runtime<AppState>| {
+            runtime
+                .elements()
+                .into_iter()
+                .find(|element| element.focused)
+                .and_then(|element| element.label)
+        };
+        for _ in 0..8 {
+            if focused_label(&runtime).as_deref() == Some("Rename Tab") {
+                break;
+            }
+            press(&mut runtime, Key::Down);
+        }
+        assert_eq!(focused_label(&runtime).as_deref(), Some("Rename Tab"));
+        press(&mut runtime, Key::Enter);
+        runtime.frame(2.1);
+        assert_eq!(focused(&runtime), Some(rename_key(mail)));
+        runtime.ime(Ime::Commit("Mail".into()));
+        press(&mut runtime, Key::Enter);
+        assert_eq!(label(&runtime, mail), "Mail");
     }
 
     #[test]
