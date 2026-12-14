@@ -712,7 +712,8 @@ static bool persistent_probe(ElarisLadybird* bridge, Events& events, std::string
             ElarisLadybirdView* rejected{};
             if (phase != "resume") {
                 auto active = open(a, 306);
-                if (!load(active, 306, "idb/read", "owner:alpha") || elaris_ladybird_test_clear_session(bridge, a) != 1)
+                if (!load(active, 306, "idb/read", "owner:alpha") ||
+                    elaris_ladybird_test_clear_session(bridge, a, ClearCategory::SiteData) != 1)
                     return false;
             }
             if (elaris_ladybird_test_session_view(bridge, a, 307, &rejected) == 0 || rejected ||
@@ -725,7 +726,7 @@ static bool persistent_probe(ElarisLadybird* bridge, Events& events, std::string
             if (!pump_until(
                     bridge,
                     [&] {
-                        result = elaris_ladybird_test_clear_session(bridge, old);
+                        result = elaris_ladybird_test_clear_session(bridge, old, ClearCategory::SiteData);
                         return result != 1;
                     },
                     5s) ||
@@ -797,6 +798,7 @@ static bool persistent_probe(ElarisLadybird* bridge, Events& events, std::string
             auto& transfer_b = events.session_downloads[b].begin()->second;
             if (transfer_a.url != origin + "/slow-attachment" || transfer_b.url != origin + "/session-attachment" ||
                 transfer_a.destination == transfer_b.destination ||
+                elaris_ladybird_test_clear_session(bridge, a, ClearCategory::HttpCache) >= 0 ||
                 elaris_ladybird_test_cancel_session_download(bridge, 0, transfer_a.id) == 0 ||
                 !check(elaris_ladybird_test_cancel_session_download(bridge, a, transfer_a.id), "cancel A") ||
                 !pump_until(
@@ -812,6 +814,28 @@ static bool persistent_probe(ElarisLadybird* bridge, Events& events, std::string
                           << transfer_b.url << " " << transfer_b.status << '\n';
                 return false;
             }
+            if (elaris_ladybird_test_clear_session(bridge, a, ClearCategory::HttpCache) != 1 ||
+                elaris_ladybird_test_clear_session(bridge, a, ClearCategory::SiteData) >= 0)
+                return false;
+            one.reset();
+            peer.reset();
+            int result{};
+            auto old = a;
+            if (!load(two, 302, "cache", "cache:2") ||
+                !pump_until(
+                    bridge,
+                    [&] {
+                        result = elaris_ladybird_test_clear_session(bridge, old, ClearCategory::HttpCache);
+                        return result != 1;
+                    },
+                    5s) ||
+                !check(result, "clear HTTP cache") ||
+                !check(elaris_ladybird_test_open_session(bridge, 1, &a), "open after cache clear"))
+                return false;
+            one = open(a, 308);
+            if (!load(one, 308, "cache", "cache:3") || !load(two, 302, "cache", "cache:2") ||
+                !load(one, 308, "read", "normal:normal:empty") || !load(one, 308, "idb/read", "owner:alpha"))
+                return false;
         } else {
             if (!load(one, 301, "permission", "allowed") || !load(two, 302, "permission", "error:1"))
                 return false;
@@ -824,6 +848,8 @@ static bool persistent_probe(ElarisLadybird* bridge, Events& events, std::string
             if (phase == "resume" && !load(one, 301, "idb/alpha", "owner:empty"))
                 return false;
             if (phase == "read") {
+                if (!load(one, 301, "cache", "cache:3") || !load(two, 302, "cache", "cache:2"))
+                    return false;
                 for (bool network : {false, true}) {
                     if (!load(one, 301, "redirect", "normal:normal:empty") ||
                         !load(two, 302, "redirect", "private:private:empty"))

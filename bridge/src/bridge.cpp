@@ -12,6 +12,7 @@
 #include <LibRequests/RequestControlClient.h>
 
 #include <filesystem>
+#include <optional>
 #include <signal.h>
 #include <sqlite3.h>
 #include <sys/stat.h>
@@ -579,7 +580,12 @@ class ElarisDownloadObserver;
 
 struct ElarisLadybird {
 #ifdef ELARIS_BUILD_SMOKE_TESTS
-    std::map<uint64_t, std::filesystem::path> clearing{};
+    struct PendingClear {
+        std::filesystem::path marker;
+        ClearCategory category;
+        std::set<uint64_t> children{};
+    };
+    std::map<uint64_t, PendingClear> clearing{};
     std::map<uint64_t, NonnullRefPtr<WebView::BrowsingSession>> sessions{};
     std::map<uint64_t, std::unique_ptr<ElarisDownloadObserver>> session_downloads{};
 #endif
@@ -2042,6 +2048,12 @@ static int32_t create_view(ElarisLadybird* bridge, uint64_t view_id, WebView::Br
         return fail("invalid bridge or output pointer");
     if (!on_owner_thread(bridge))
         return fail("view creation must run on the initialization thread");
+    if (session.retired())
+        return fail("session has retired");
+#ifdef ELARIS_BUILD_SMOKE_TESTS
+    if (bridge->clearing.contains(session.id()))
+        return fail("session is clearing");
+#endif
     auto theme = load_page_theme();
     if (theme.is_error())
         return fail("could not load Ladybird's Default.ini theme");
@@ -2912,6 +2924,10 @@ static bool prepare_session_directory(std::filesystem::path const& root) {
     return !ec;
 }
 
+static std::filesystem::path clear_marker(std::filesystem::path const& root, ClearCategory category) {
+    return root / (category == ClearCategory::SiteData ? "ClearSiteData.pending" : "ClearHttpCache.pending");
+}
+
 extern "C" int32_t elaris_ladybird_test_open_session(ElarisLadybird* bridge, uint64_t key, uint64_t* id) {
     if (!bridge || !on_owner_thread(bridge) || !id || !key)
         return fail("invalid session request");
@@ -2927,10 +2943,17 @@ extern "C" int32_t elaris_ladybird_test_open_session(ElarisLadybird* bridge, uin
     if (!prepare_session_directory(data.characters()) || !prepare_session_directory(cache.characters()) ||
         std::filesystem::equivalent(data.characters(), cache.characters(), ec) || ec)
         return fail("unsafe session root");
-    auto marker = std::filesystem::path(data.characters()) / "ClearSiteData.pending";
-    bool resume = std::filesystem::exists(marker, ec);
-    if (ec || (resume && !std::filesystem::is_directory(marker, ec)))
-        return fail("invalid site data clear marker");
+    std::optional<ElarisLadybird::PendingClear> pending;
+    for (auto category : {ClearCategory::SiteData, ClearCategory::HttpCache}) {
+        auto marker = clear_marker(data.characters(), category);
+        if (std::filesystem::exists(marker, ec)) {
+            if (pending || !std::filesystem::is_directory(marker, ec))
+                return fail("invalid clear marker");
+            pending.emplace(marker, category);
+        }
+        if (ec)
+            return fail("cannot inspect clear marker");
+    }
     auto result = WebView::BrowsingSession::create_persistent(data, cache);
     if (result.is_error())
         return fail("cannot open session stores");
@@ -2938,8 +2961,8 @@ extern "C" int32_t elaris_ladybird_test_open_session(ElarisLadybird* bridge, uin
     WebView::Application::the().observe_session_permissions(*session);
     *id = session->id();
     bridge->sessions.emplace(*id, AK::move(session));
-    if (resume)
-        bridge->clearing.emplace(*id, marker);
+    if (pending)
+        bridge->clearing.emplace(*id, std::move(*pending));
     bridge->session_downloads.emplace(
         *id, std::make_unique<ElarisDownloadObserver>(*bridge, bridge->sessions.at(*id)->file_downloader(), *id));
     return succeed();
@@ -2949,8 +2972,7 @@ extern "C" int32_t elaris_ladybird_test_session_view(ElarisLadybird* bridge, uin
                                                      ElarisLadybirdView** out) {
     if (out)
         *out = nullptr;
-    if (!bridge || !on_owner_thread(bridge) || !bridge->sessions.contains(id) || bridge->clearing.contains(id) ||
-        bridge->sessions.at(id)->retired())
+    if (!bridge || !on_owner_thread(bridge) || !bridge->sessions.contains(id))
         return fail("unknown session");
     return create_view(bridge, tab, *bridge->sessions.at(id), out);
 }
@@ -2979,33 +3001,70 @@ static bool empty_store(std::filesystem::path const& path, char const* query) {
 }
 
 // Pending (1) requires the caller to drop this identity's views and pump. Completion consumes the ID.
-extern "C" int32_t elaris_ladybird_test_clear_session(ElarisLadybird* bridge, uint64_t id) {
+extern "C" int32_t elaris_ladybird_test_clear_session(ElarisLadybird* bridge, uint64_t id, ClearCategory category) {
     namespace fs = std::filesystem;
     if (!bridge || !on_owner_thread(bridge) || !bridge->sessions.contains(id))
         return fail("unknown session");
     auto& session = *bridge->sessions.at(id);
+    if (category != ClearCategory::HttpCache && category != ClearCategory::SiteData)
+        return fail("unknown clear category");
     if (session.file_downloader().has_active_downloads() || !session.pending_download_fetches.is_empty())
-        return fail("site data clear blocked by downloads");
+        return fail("clear blocked by downloads");
     if (!bridge->clearing.contains(id)) {
         auto root = fs::path(WebView::Application::profile().paths().data.characters()) /
                     fs::path(session.cache_root().characters()).filename();
-        auto marker = root / "ClearSiteData.pending";
+        auto marker = clear_marker(root, category);
         if (session.retired() || !prepare_session_directory(root) || ::mkdir(marker.c_str(), 0700))
-            return fail("cannot fence site data");
-        bridge->clearing.emplace(id, marker);
+            return fail("cannot fence session");
+        bridge->clearing.emplace(id, ElarisLadybird::PendingClear{marker, category});
     }
+    auto& pending = bridge->clearing.at(id);
+    if (pending.category != category)
+        return fail("another category is pending");
     for (auto* handle : bridge->views) {
         if (handle->view->session().id() == id)
             return 1;
     }
-    if (!session.retired())
+    if (!session.retired()) {
+        // Retiring disconnects IPC before the child necessarily closes its cache files.
+        WebView::Application::process_manager().for_each_process([&](WebView::Process& process) {
+            if (process.type() != WebView::ProcessType::RequestServer)
+                return;
+            auto client = process.client<Requests::RequestControlClient>();
+            WebView::Application::request_server_manager().for_each_instance([&](auto& instance) {
+                if (&instance.session() == &session && &instance.control_client() == client.ptr())
+                    pending.children.insert(process.child_id());
+                return IterationDecision::Continue;
+            });
+        });
         WebView::Application::request_server_manager().retire_session(session);
-    if (session.ref_count() != 1)
+    }
+    bool running = false;
+    WebView::Application::process_manager().for_each_process(
+        [&](WebView::Process& process) { running |= pending.children.contains(process.child_id()); });
+    if (running || session.ref_count() != 1)
         return 1;
-    session.clear_site_data_since(UnixDateTime::from_seconds_since_epoch(0));
+    fs::path cache(session.cache_root().characters());
+    if (category == ClearCategory::SiteData)
+        session.clear_site_data_since(UnixDateTime::from_seconds_since_epoch(0));
     bridge->session_downloads.erase(id);
     bridge->sessions.erase(id);
-    auto marker = bridge->clearing.extract(id).mapped();
+    auto marker = pending.marker;
+    bridge->clearing.erase(id);
+    if (category == ClearCategory::HttpCache) {
+        // Only this generated secondary root, never the parent or the default cache.
+        fs::path parent(WebView::Application::profile().paths().cache.characters());
+        if (cache.parent_path() != parent || !cache.filename().string().starts_with("Identity-") ||
+            cache.filename() != marker.parent_path().filename() || !prepare_session_directory(cache))
+            return fail("unsafe HTTP cache root");
+        std::error_code ec;
+        fs::remove_all(cache, ec);
+        if (ec || !prepare_session_directory(cache) || !fs::is_empty(cache, ec) || ec)
+            return fail("HTTP cache clear incomplete");
+        if (::rmdir(marker.c_str()))
+            return fail("cannot commit HTTP cache clear");
+        return succeed();
+    }
     auto root = marker.parent_path();
     if (!prepare_session_directory(root) ||
         !empty_store(root / "Ladybird.db",
@@ -3027,7 +3086,7 @@ extern "C" int32_t elaris_ladybird_test_close_session(ElarisLadybird* bridge, ui
     if (!bridge || !on_owner_thread(bridge) || !bridge->sessions.contains(id))
         return fail("unknown session");
     if (bridge->clearing.contains(id))
-        return fail("site data clear pending");
+        return fail("clear pending");
     for (auto* handle : bridge->views) {
         if (handle->view->session().id() == id)
             return fail("session still has views");
