@@ -21,7 +21,7 @@ mod split;
 
 pub(crate) use context_menu::context_menu;
 pub(in crate::ui) use drag_handler::tab_drag_handler;
-pub(in crate::ui) use folder::folder_key;
+pub(in crate::ui) use folder::{folder_glyph, folder_key};
 pub(in crate::ui) use icon::{dim_if_asleep, tab_icon, with_audio};
 pub(in crate::ui) use overlay::drag_overlay;
 #[cfg(target_os = "macos")]

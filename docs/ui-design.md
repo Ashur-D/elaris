@@ -44,17 +44,20 @@ its folder is closed, such as by keyboard tab switching, shows alone, or with it
 under the folder rows above it, until another tab is selected or the folder opens or closes.
 Keyboard tab switching still reaches every tab.
 
-The tab menu offers New Folder with Tab, which opens an inline name field, Move to Folder, listing
-every folder of the section by its path, and Remove from Folder, which moves up one level. The
-sidebar's empty space offers New Folder and, outside private windows, New Pinned Folder. The folder
-row's menu offers New Tab in Folder (regular folders), New Subfolder (off at the fifth level),
-Rename, Customize Folder, Duplicate Folder, Sort Tabs by Site or
-Title, Move Folder to (Top Level or another folder), Copy All Links and Copy All Links as Markdown
-(folders with an address), Unload All Tabs, Ungroup, which keeps every tab and subfolder in place
-one level up, Close Folder and Tabs (folders with tabs), and Delete Folder, offered only while no
+The tab menu offers New Folder with Tab, which opens an inline name field, Move to Folder, and
+Remove from Folder, which moves up one level. The sidebar's empty space offers New Folder and,
+outside private windows, New Pinned Folder. The folder row's menu offers, in groups: New Tab in
+Folder (regular folders) and New Subfolder (off at the fifth level); Rename, Customize, Duplicate,
+Move to and Sort Tabs (by Site or Title); Copy Links (plain or as Markdown, folders with an
+address); Unload Tabs; then Ungroup Folder, which keeps every tab and subfolder in place one level
+up, Close Folder and Tabs (folders with tabs), and Delete Folder, offered only while no
 tab is inside. Close Folder and Tabs first asks in a dialog naming the folder and its tab count,
 then closes the folder, its subfolders and its tabs, and shows a toast whose Undo brings the whole
-folder back in its place, minus any tab already brought back with Reopen Closed Tab. Sorting orders the folder's
+folder back in its place, minus any tab already brought back with Reopen Closed Tab. Both Move to
+menus list the section's folders as an indented tree, each with its own icon and colour, under Top
+Level for a nested folder. Where it is now shows ticked and can't be picked, and a folder is never
+offered itself or anything inside it. Past ten folders a search field filters the list, and each
+match shows its parent path. Sorting orders the folder's
 own tabs; a split moves as one, and subfolders keep their slots. Duplicate Folder adds a copy
 just below with the same name, subfolders and tabs; the copied tabs load only once shown. Copying
 links puts every address in the folder and its subfolders on the clipboard in sidebar order, one

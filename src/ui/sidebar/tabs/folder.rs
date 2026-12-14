@@ -16,6 +16,22 @@ use crate::ui::icons;
 use crate::ui::sidebar::folder_panel;
 use crate::ui::theme::{self, Theme};
 
+/// A folder's chosen icon, or the default folder that plays `playback` when it opens and shuts.
+/// Without `playback` the default stays still, as in a menu row. The caller colours it.
+pub(in crate::ui) fn folder_glyph(
+    folder: &Folder,
+    size: f32,
+    playback: Option<AnimPlayback>,
+) -> El {
+    match (folder.icon, playback) {
+        (Some(choice), _) => icon(icons::folder_icon(choice), size),
+        (None, Some(playback)) => icon(&icons::FOLDER_MOTION, size)
+            .icon_anim_fps(60.0)
+            .icon_playback(playback),
+        (None, None) => icon(&icons::FOLDER, size),
+    }
+}
+
 pub(in crate::ui) fn folder_key(folder: FolderId) -> String {
     format!("folder-{}", folder.raw())
 }
@@ -41,15 +57,10 @@ pub(super) fn folder_header(
         .reversed(!open)
         .snap_on_mount(true)
         .snap_on_reduced_motion(true);
-    let leading = match folder.icon {
-        Some(choice) => icon(icons::folder_icon(choice), theme::ICON),
-        None => icon(&icons::FOLDER_MOTION, theme::ICON)
-            .icon_anim_fps(60.0)
-            .icon_playback(playback),
-    }
-    .key(format!("{}-icon", folder_key(id)))
-    .color(theme.folder_ink(folder.color))
-    .a11y_hidden();
+    let leading = folder_glyph(folder, theme::ICON, Some(playback))
+        .key(format!("{}-icon", folder_key(id)))
+        .color(theme.folder_ink(folder.color))
+        .a11y_hidden();
     #[cfg(test)]
     let leading = leading.test_id(match folder.icon {
         Some(choice) => choice.label(),

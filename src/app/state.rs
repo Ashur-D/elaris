@@ -216,6 +216,8 @@ pub(crate) struct AppState {
     /// read from the system the first time it opens.
     pub(crate) font_search: TextEdit,
     pub(crate) installed_fonts: Vec<String>,
+    /// The search text of a long "Move to" folder list in the sidebar menu.
+    pub(crate) folder_move_search: TextEdit,
     /// The window frame setting changed and applies the next time Elaris opens.
     #[cfg(elaris_ui = "linux")]
     pub(crate) restart_notice: bool,

@@ -116,6 +116,17 @@ impl Submenu {
         items.into_iter().fold(self, Self::item)
     }
 
+    pub(crate) fn separator(mut self) -> Self {
+        self.entries.push(Entry::Separator);
+        self
+    }
+
+    /// A field above the rows, such as a search field, that stays put while they scroll.
+    pub(crate) fn search(mut self, field: El) -> Self {
+        self.search = Some(field);
+        self
+    }
+
     fn title(&self) -> &str {
         &self.title
     }

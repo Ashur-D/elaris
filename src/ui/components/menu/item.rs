@@ -24,6 +24,8 @@ pub(crate) struct MenuItem {
     shortcut: Option<String>,
     /// The same binding as an AppKit key equivalent on native context menus.
     key_equivalent: Option<elaris_ui::Shortcut>,
+    /// Extra space before the icon slot, for a row nested under the row above.
+    indent: f32,
     select: Option<Select>,
 }
 
@@ -37,6 +39,7 @@ impl MenuItem {
             disabled: false,
             shortcut: None,
             key_equivalent: None,
+            indent: 0.0,
             select: None,
         }
     }
@@ -46,6 +49,18 @@ impl MenuItem {
     pub(crate) fn shortcut_of(mut self, shortcut: crate::shortcuts::Shortcut) -> Self {
         self.shortcut = shortcut.hint();
         self.key_equivalent = key_equivalent(shortcut);
+        self
+    }
+
+    /// Muted text at the trailing edge, in the shortcut's place, such as a count.
+    pub(crate) fn hint(mut self, hint: impl Into<String>) -> Self {
+        self.shortcut = Some(hint.into());
+        self
+    }
+
+    /// Nests the row `levels` steps under the rows above it, as a tree does.
+    pub(crate) fn indent(mut self, levels: usize) -> Self {
+        self.indent = levels as f32 * theme::MENU_INDENT;
         self
     }
 
@@ -87,7 +102,9 @@ impl MenuItem {
 
     /// The row as a platform menu shows it, under `id`.
     pub(super) fn popup_item(&self, id: String) -> PopupItem {
-        let item = PopupItem::new(id, self.label.clone())
+        // Platform menus draw no indent, so a nested row leads with spaces instead.
+        let levels = (self.indent / theme::MENU_INDENT).round() as usize;
+        let item = PopupItem::new(id, format!("{}{}", "   ".repeat(levels), self.label))
             .enabled(!self.disabled)
             .checked(self.checked == Some(true));
         match self.key_equivalent.clone() {
@@ -127,6 +144,7 @@ impl MenuItem {
             .label(self.label.clone())
             .h(theme::MENU_ROW_HEIGHT)
             .px(theme::MENU_ROW_PADDING)
+            .pl(theme::MENU_ROW_PADDING + self.indent)
             .gap(theme::MENU_ICON_GAP)
             .center_y()
             .radius(theme::MENU_ITEM_RADIUS)

@@ -1069,6 +1069,8 @@ pub(crate) const MENU_SEARCH_ROWS: f32 = 10.0;
 pub(crate) const MENU_ROW_PADDING: f32 = space::S2 + space::S1 / 2.0;
 pub(crate) const MENU_ICON: f32 = 14.0;
 pub(crate) const MENU_ICON_GAP: f32 = space::S2;
+/// How far a nested menu row, such as a subfolder, steps in from its parent.
+pub(crate) const MENU_INDENT: f32 = space::S3;
 pub(crate) const MENU_SEPARATOR_GAP: f32 = space::S1;
 pub(crate) const MENU_SHADOW_Y: f32 = 8.0;
 pub(crate) const MENU_SHADOW_BLUR: f32 = 22.0;

@@ -166,6 +166,7 @@ impl AppState {
             applied_font: None,
             font_search: TextEdit::default(),
             installed_fonts: Vec::new(),
+            folder_move_search: TextEdit::default(),
             find_tab: None,
             omnibox_tab: None,
             find_selection_request: 0,

@@ -40,7 +40,12 @@ pub(super) fn active(
     match entries.get_mut(*index)? {
         Entry::Submenu(nested) => Some((
             *index,
-            *std::mem::replace(nested, Box::new(Submenu::new(nested.title.clone()))),
+            Submenu {
+                title: nested.title.clone(),
+                icon: nested.icon,
+                entries: std::mem::take(&mut nested.entries),
+                search: nested.search.take(),
+            },
         )),
         _ => None,
     }
