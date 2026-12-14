@@ -870,6 +870,27 @@ static bool persistent_probe(ElarisLadybird* bridge, Events& events, std::string
                    5s) &&
                check(result, "retire session");
     };
+    if (phase == "replace") {
+        namespace fs = std::filesystem;
+        auto cache = profile / "cache" / "Identity-1";
+        auto moved = profile / "cache" / "moved";
+        if (!fs::is_directory(cache))
+            return false;
+        // A cache directory swapped under a live session must not receive a new network child.
+        fs::rename(cache, moved);
+        fs::create_directory(cache);
+        fs::permissions(cache, fs::perms::owner_all);
+        auto view = open(a, 301);
+        bool loaded = view && check(elaris_ladybird_load(view.get(), (origin + "/privacy/cache").c_str()), "navigate") &&
+                      pump_until(bridge, [&] { return events.titles[301].starts_with("cache:"); }, 5s);
+        bool untouched = fs::is_empty(cache);
+        view.reset();
+        fs::remove_all(cache);
+        fs::rename(moved, cache);
+        if (loaded || !untouched)
+            std::cerr << "a session loaded or wrote into a replaced cache root\n";
+        return !loaded && untouched && close_session(a) && close_session(b);
+    }
     if (phase == "proxy" || phase == "tls") {
         auto one = open(a, 301);
         auto two = open(b, 302);
@@ -1205,7 +1226,7 @@ static bool persistent_probe(ElarisLadybird* bridge, Events& events, std::string
 static bool restart_probe(char** argv, std::string origin) {
     std::string profile = (std::filesystem::canonical(argv[2]) / "sessions").string();
     std::filesystem::create_directories(profile);
-    for (std::string phase : {"seed", "read", "interrupt", "resume", "clear", "verify"}) {
+    for (std::string phase : {"seed", "read", "interrupt", "resume", "clear", "verify", "replace"}) {
         char* args[]{argv[0], argv[1], profile.data(), origin.data(), phase.data(), nullptr};
         pid_t pid{};
         int status{};
@@ -1264,7 +1285,18 @@ static bool directory_probe(char* executable, std::filesystem::path const& fixtu
     fs::remove(path / "alias");
     fs::create_directory(path / "owned");
     std::ofstream(path / "owned" / "file") << "cache";
-    return owner.clear_cache() && fs::is_empty(path) && fs::exists(outside);
+    if (!owner.clear_cache() || !fs::is_empty(path) || !fs::exists(outside))
+        return false;
+    // Another user could rename a directory above the root while stores reopen files by path.
+    auto open_parent = fixture / "open-parent";
+    fs::create_directory(open_parent);
+    fs::permissions(open_parent, fs::perms::owner_all | fs::perms::group_write | fs::perms::others_write);
+    Elaris::SessionDirectory exposed;
+    if (exposed.acquire(open_parent / "Identity-43") || fs::exists(open_parent / "Identity-43"))
+        return false;
+    fs::permissions(open_parent, fs::perms::owner_all);
+    Elaris::SessionDirectory closed;
+    return closed.acquire(open_parent / "Identity-43");
 }
 
 int main(int argc, char** argv) {
@@ -1284,7 +1316,8 @@ int main(int argc, char** argv) {
         std::filesystem::create_directories(downloads);
         if (!check(elaris_ladybird_set_download_directory(bridge, downloads.c_str()), "isolate session downloads"))
             return 1;
-        if (std::string_view(argv[4]) == "tls" || std::string_view(argv[4]) == "proxy") {
+        if (std::string_view(argv[4]) == "tls" || std::string_view(argv[4]) == "proxy" ||
+            std::string_view(argv[4]) == "replace") {
             bool ok = persistent_probe(bridge, events, argv[3], argv[4], argv[2]);
             elaris_ladybird_destroy(bridge);
             return ok ? 0 : 1;

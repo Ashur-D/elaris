@@ -3022,6 +3022,11 @@ extern "C" int32_t elaris_ladybird_test_open_session(ElarisLadybird* bridge, uin
     auto session = result.release_value();
     WebView::Application::the().observe_session_permissions(*session);
     *id = session->id();
+    // Network children reopen the cache by path, so none may start once the roots are replaced.
+    session->storage_guard = [bridge, key = *id] {
+        auto roots = bridge->roots.find(key);
+        return roots != bridge->roots.end() && roots->second->valid();
+    };
     bridge->roots.emplace(*id, std::move(roots));
     bridge->sessions.emplace(*id, AK::move(session));
     if (pending)

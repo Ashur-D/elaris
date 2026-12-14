@@ -28,7 +28,7 @@ class SessionDirectory {
         if (m_fd >= 0 || !path.is_absolute() || path.lexically_normal() != path ||
             !path.filename().string().starts_with("Identity-"))
             return false;
-        int parent = open_directory(path.parent_path());
+        int parent = open_directory(path.parent_path(), true);
         if (parent < 0)
             return false;
         auto name = path.filename();
@@ -64,7 +64,18 @@ class SessionDirectory {
     static constexpr int flags = O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC;
     enum class Action { Validate, Remove, Empty };
 
-    static int open_directory(std::filesystem::path const& path) {
+    // Stores and network children reopen files by path, so no other user may be able to rename or
+    // replace anything above the root. With `trusted` every directory on the way must belong to this
+    // user or root and be closed to group and other writers, unless it is sticky.
+    static bool trusted_directory(int fd) {
+        struct stat st{};
+        if (::fstat(fd, &st))
+            return false;
+        bool owner = st.st_uid == ::geteuid() || st.st_uid == 0;
+        return owner && (!(st.st_mode & 022) || (st.st_mode & S_ISVTX));
+    }
+
+    static int open_directory(std::filesystem::path const& path, bool trusted = false) {
         if (!path.is_absolute())
             return -1;
         int fd = ::open("/", flags);
@@ -74,6 +85,10 @@ class SessionDirectory {
             int child = ::openat(fd, part.c_str(), flags);
             ::close(fd);
             fd = child;
+            if (trusted && fd >= 0 && !trusted_directory(fd)) {
+                ::close(fd);
+                fd = -1;
+            }
         }
         return fd;
     }
