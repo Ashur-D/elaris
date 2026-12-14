@@ -3182,6 +3182,76 @@ extern "C" int32_t elaris_ladybird_test_cancel_session_download(ElarisLadybird* 
     return succeed();
 }
 
+// The session a host-started download runs in: open, not retired, and not waiting on a clear.
+static WebView::BrowsingSession* active_download_session(ElarisLadybird* bridge, uint64_t id) {
+    if (!bridge || !on_owner_thread(bridge) || !bridge->sessions.contains(id) || bridge->clearing.contains(id))
+        return nullptr;
+    auto& session = *bridge->sessions.at(id);
+    return session.retired() ? nullptr : &session;
+}
+
+static bool http_url(char const* input, URL::URL& out) {
+    if (!input)
+        return false;
+    auto parsed = URL::Parser::basic_parse(AK::StringView(input, std::char_traits<char>::length(input)));
+    if (!parsed.has_value() || !parsed->scheme().is_one_of("http"sv, "https"sv))
+        return false;
+    out = parsed.release_value();
+    return true;
+}
+
+// A transfer in this session's own network state and downloader, so its cookies and its record stay with the
+// session. The host names the directory; an empty one is the platform Downloads directory, never another profile's
+// override.
+extern "C" int32_t elaris_ladybird_test_session_start_download(ElarisLadybird* bridge, uint64_t session_id,
+                                                               char const* input_url, char const* suggested_filename,
+                                                               char const* directory, uint64_t* out_download_id) {
+    if (out_download_id)
+        *out_download_id = 0;
+    auto* session = active_download_session(bridge, session_id);
+    URL::URL url{};
+    if (!session || !out_download_id || !http_url(input_url, url))
+        return fail("invalid session download request");
+    auto filename = suggested_filename && suggested_filename[0] ? AK::ByteString{suggested_filename} : url.basename();
+    if (filename.is_empty())
+        filename = AK::ByteString{"download"};
+    auto destination =
+        directory && directory[0]
+            ? unique_download_path(AK::ByteString{directory}, Web::sanitize_suggested_download_filename(filename))
+            : WebView::Application::the().WebView::Application::default_path_for_downloaded_file(filename);
+    if (destination.is_error())
+        return fail("could not select a destination for the download");
+    *out_download_id = session->file_downloader().download_file(
+        WebView::IsPrivate::No, url, destination.release_value(), WebView::FileDownloader::MayReplaceDestination::No);
+    return succeed();
+}
+
+extern "C" int32_t elaris_ladybird_test_session_start_download_to(ElarisLadybird* bridge, uint64_t session_id,
+                                                                  char const* input_url, char const* destination,
+                                                                  uint64_t* out_download_id) {
+    if (out_download_id)
+        *out_download_id = 0;
+    auto* session = active_download_session(bridge, session_id);
+    URL::URL url{};
+    if (!session || !out_download_id || !destination || !destination[0] || !http_url(input_url, url))
+        return fail("invalid session download request");
+    *out_download_id = session->file_downloader().download_file(
+        WebView::IsPrivate::No, url, AK::LexicalPath{destination}, WebView::FileDownloader::MayReplaceDestination::Yes);
+    return succeed();
+}
+
+extern "C" int32_t elaris_ladybird_test_pause_session_download(ElarisLadybird* bridge, uint64_t session_id,
+                                                               uint64_t download_id, int32_t pause) {
+    auto* session = active_download_session(bridge, session_id);
+    if (!session || !session->file_downloader().download(download_id).has_value())
+        return fail("unknown download");
+    if (pause)
+        session->file_downloader().pause_download(download_id);
+    else
+        session->file_downloader().resume_download(download_id);
+    return succeed();
+}
+
 // Only inspect closed stores. A query error or a surviving row leaves the identity fenced.
 static bool empty_store(std::filesystem::path const& path, char const* query) {
     sqlite3* db{};
