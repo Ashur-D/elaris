@@ -82,6 +82,7 @@ or upstream split a file we edited, the patch stops mid-way. Resolve it, `git am
 | 2026-12-09 | `734cb608f` | fix(render): keep slow GPU warm-ups available after completion | `f457dae84` |
 | 2026-12-12 | `dbf5f7a08` | fix(edit): keep IME preedit cursors on UTF-8 boundaries (ime preedit cursor normalization only) | `2c92fe604` |
 | 2026-12-12 | `29b16bfc5` | perf(ui): avoid allocating tooltip targets on pointer probes (borrowed tooltip target probes only) | `a4094a15e` |
+| 2026-12-11 | `bf4d06412` | fix(ui): snap layout when interface zoom changes | `849d65644` |
 
 ## Working on it
 
