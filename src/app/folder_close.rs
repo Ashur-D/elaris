@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! Close Folder and Tabs: once confirmed, every page inside the folder is asked whether it may
+//! Delete Folder: an empty folder goes at once. One with tabs asks first, unless that is turned
+//! off in Settings; then every page inside the folder is asked whether it may
 //! unload, as closing tabs asks, and only when all agree does the folder close with its
 //! subfolders and tabs. The toast that follows holds a snapshot of the folder, and its Undo
 //! builds the folder again from new tabs, leaving out any tab Reopen Closed Tab already brought
@@ -22,16 +23,29 @@ use crate::toast::Toast;
 use crate::ui::icons;
 
 impl AppState {
-    /// The tabs Close Folder and Tabs closes: every tab inside `folder`, in sidebar order.
+    /// The tabs Delete Folder closes: every tab inside `folder`, in sidebar order.
     pub(crate) fn folder_close_targets(&self, folder: FolderId) -> Vec<TabId> {
         self.browser.folder_tabs(folder).map(Tab::id).collect()
     }
 
-    /// Opens the confirmation for closing `folder` and its tabs.
-    pub(crate) fn ask_close_folder(&mut self, folder: FolderId) {
-        if !self.folder_close_targets(folder).is_empty() {
+    /// Delete Folder: removes an empty `folder` at once, and asks before closing one with tabs
+    /// while the setting says to.
+    pub(crate) fn ask_delete_folder(&mut self, folder: FolderId, tx: &mut Tx) {
+        if self.folder_close_targets(folder).is_empty() {
+            self.delete_empty_folder(folder);
+        } else if self.settings.confirm_folder_delete {
             self.folder_close_prompt = Some(folder);
+            self.folder_close_dont_ask = false;
+        } else {
+            self.close_folder(folder, tx);
         }
+    }
+
+    /// The tabs and subfolders at any depth Delete Folder would close with `folder`.
+    pub(crate) fn folder_delete_counts(&self, folder: FolderId) -> (usize, usize) {
+        let tabs = self.folder_close_targets(folder).len();
+        let folders = self.browser.folders_within(folder).len().saturating_sub(1);
+        (tabs, folders)
     }
 
     /// The folder the close confirmation is asking about, while it still holds tabs.
@@ -121,9 +135,9 @@ impl AppState {
             self.open_omnibox(omnibox::Mode::New);
         }
         let message = match remembered.len() {
-            1 => format!("Closed \u{201c}{}\u{201d} and 1 tab", snapshot.name()),
+            1 => format!("Deleted \u{201c}{}\u{201d} and 1 tab", snapshot.name()),
             count => format!(
-                "Closed \u{201c}{}\u{201d} and {count} tabs",
+                "Deleted \u{201c}{}\u{201d} and {count} tabs",
                 snapshot.name()
             ),
         };

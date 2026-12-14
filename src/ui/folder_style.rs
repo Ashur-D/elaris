@@ -19,7 +19,8 @@ use crate::ui::theme::{self, Theme};
 const COLUMNS: usize = 6;
 const CELL: f32 = 32.0;
 const SWATCH: f32 = 20.0;
-/// How far the arrow reaches out of the panel toward the header; also the panel's gap to the sidebar.
+/// How far the arrow reaches out of the panel toward the header; also the panel's gap to the
+/// sidebar.
 const ARROW: f32 = 6.0;
 const MENU: &str = "folder-style-menu";
 

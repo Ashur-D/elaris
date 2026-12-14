@@ -310,9 +310,10 @@ awake tab whose split holds none of them or else the blank page, sleeps them and
 Duplicate Folder copies the subtree as new tab ids at the originals' addresses, titles, icons and
 pinned pages, deferred like restored session tabs, so no page opens and the active tab stays. A
 split whose panes are all inside the folder is copied as a parked split with the same layout. If
-any tab fails to copy, the copies made so far close and nothing changes. Close Folder and Tabs
-(`src/app/folder_close.rs`) asks every page inside through the same unload check as closing tabs,
-and closes nothing if a page stays or the folder's tabs change meanwhile. Once all agree it takes a
+any tab fails to copy, the copies made so far close and nothing changes. Delete Folder
+(`src/app/folder_close.rs`) removes an empty folder at once. For one with tabs it asks first while
+`general.confirm_folder_delete` is on, then asks every page inside through the same unload check
+as closing tabs, and closes nothing if a page stays or the folder's tabs change meanwhile. Once all agree it takes a
 snapshot as Duplicate Folder does, moves off the closing tabs (keeping an outside pane of a mixed
 split on screen), closes them into Reopen Closed Tab and removes the folder. Undo builds the
 snapshot again with new deferred tabs in the folder's old slot, or at the section's end when its

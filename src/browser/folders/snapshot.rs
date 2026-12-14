@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! Folder snapshots: a folder's subtree, its place and what its tabs show, enough to build it
-//! again from new tabs. Duplicate Folder builds one just past the original, and Close Folder and
-//! Tabs keeps one for its Undo, so both share one way of copying folders.
+//! again from new tabs. Duplicate Folder builds one just past the original, and Delete Folder
+//! keeps one for its Undo, so both share one way of copying folders.
 
 use std::collections::HashMap;
 use std::sync::Arc;

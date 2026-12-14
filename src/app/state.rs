@@ -293,8 +293,10 @@ pub(crate) struct AppState {
     pub(super) context_folder: Option<FolderId>,
     /// The folder whose icon and colour picker is open, and where its menu was opened.
     pub(super) folder_style_picker: Option<(FolderId, PointerPress)>,
-    /// The folder Close Folder and Tabs is asking about.
+    /// The folder Delete Folder is asking about.
     pub(crate) folder_close_prompt: Option<FolderId>,
+    /// The prompt's Don't Ask Again box is ticked.
+    pub(crate) folder_close_dont_ask: bool,
     /// The Undo toasts for folders that just closed, shown once a `Tx` is at hand.
     pub(crate) folder_closed_toasts: Vec<crate::toast::Toast>,
     /// The folder whose name field is open in the sidebar, editing `folder_name_input`.

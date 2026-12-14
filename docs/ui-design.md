@@ -50,10 +50,11 @@ outside private windows, New Pinned Folder. The folder row's menu offers, in gro
 Folder (regular folders) and New Subfolder (off at the fifth level); Rename, Customize, Duplicate,
 Move to and Sort Tabs (by Site or Title); Copy Links (plain or as Markdown, folders with an
 address); Unload Tabs; then Ungroup Folder, which keeps every tab and subfolder in place one level
-up, Close Folder and Tabs (folders with tabs), and Delete Folder, offered only while no
-tab is inside. Close Folder and Tabs first asks in a dialog naming the folder and its tab count,
-then closes the folder, its subfolders and its tabs, and shows a toast whose Undo brings the whole
-folder back in its place, minus any tab already brought back with Reopen Closed Tab. Both Move to
+up, and Delete Folder, which shows how many tabs it will close. An empty folder goes at once.
+One with tabs first asks in a dialog naming the folder and how many tabs and subfolders it holds,
+with a Don't ask again box. Settings > Tabs > Ask before deleting a folder with tabs turns the
+dialog back on. Delete then closes the folder, its subfolders and its tabs, and shows a toast
+whose Undo brings the whole folder back in its place, minus any tab already brought back with Reopen Closed Tab. Both Move to
 menus list the section's folders as an indented tree, each with its own icon and colour, under Top
 Level for a nested folder. Where it is now shows ticked and can't be picked, and a folder is never
 offered itself or anything inside it. Past ten folders a search field filters the list, and each

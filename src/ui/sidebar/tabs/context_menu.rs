@@ -534,7 +534,7 @@ fn folder_action(
 }
 
 /// The menu of a folder's header: add to it, change it, move it, act on its tabs, or end it.
-/// Ungroup keeps its tabs; Delete is only offered while no tab is inside.
+/// Ungroup keeps its tabs; Delete closes them, and says how many.
 fn folder_menu(state: &AppState, theme: &Theme, menu: Menu, folder: FolderId) -> Menu {
     let Some(found) = state.browser.folder(folder) else {
         return menu;
@@ -627,30 +627,20 @@ fn folder_menu(state: &AppState, theme: &Theme, menu: Menu, folder: FolderId) ->
         .item(folder_action("Ungroup Folder", move |state, _| {
             state.ungroup_folder(folder);
         }));
-    if !empty {
-        menu = menu.item(
-            MenuItem::new("Close Folder and Tabs")
-                .icon(&icons::CLOSE)
-                .on_select_tx(move |state: &mut AppState, tx: &mut Tx| {
-                    state.dismiss_context_menu();
-                    state.ask_close_folder(folder);
-                    tx.animated();
-                }),
-        );
-    }
-    if empty {
-        menu = menu.item(
-            MenuItem::new("Delete Folder")
-                .icon(&icons::CLOSE)
-                .on_select_tx(move |state: &mut AppState, tx: &mut Tx| {
-                    state.dismiss_context_menu();
-                    state.delete_empty_folder(folder);
-                    tx.animated();
-                    tx.motion(theme::TAB_REORDER_MOTION);
-                }),
-        );
-    }
-    menu
+    let delete = MenuItem::new("Delete Folder")
+        .icon(&icons::CLOSE)
+        .on_select_tx(move |state: &mut AppState, tx: &mut Tx| {
+            state.dismiss_context_menu();
+            state.ask_delete_folder(folder, tx);
+            tx.animated();
+            tx.motion(theme::TAB_REORDER_MOTION);
+        });
+    let delete = match state.folder_close_targets(folder).len() {
+        0 => delete,
+        1 => delete.hint("1 tab"),
+        count => delete.hint(format!("{count} tabs")),
+    };
+    menu.item(delete)
 }
 
 #[cfg(test)]
@@ -731,7 +721,7 @@ mod tests {
                 "Copy Links",
                 "Unload Tabs",
                 "Ungroup Folder",
-                "Close Folder and Tabs",
+                "Delete Folder",
             ]
         );
         assert_eq!(

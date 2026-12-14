@@ -737,6 +737,8 @@ impl BrowsingDataKind {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Settings {
     pub confirm_quit: bool,
+    /// Deleting a folder that holds tabs asks first.
+    pub confirm_folder_delete: bool,
     pub automatic_update_checks: bool,
     pub automatic_update_downloads: bool,
     pub clear_on_quit: BTreeSet<BrowsingDataKind>,
@@ -824,6 +826,7 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             confirm_quit: true,
+            confirm_folder_delete: true,
             automatic_update_checks: true,
             automatic_update_downloads: true,
             clear_on_quit: BTreeSet::new(),
@@ -1121,6 +1124,7 @@ impl Settings {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SettingsChange {
     ConfirmQuit(bool),
+    ConfirmFolderDelete(bool),
     AutomaticUpdate {
         checks: bool,
         enabled: bool,

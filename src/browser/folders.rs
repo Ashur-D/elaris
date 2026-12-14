@@ -199,7 +199,7 @@ impl Browser {
     }
 
     /// `folder` and every folder inside it.
-    fn folders_within(&self, folder: FolderId) -> Vec<FolderId> {
+    pub(crate) fn folders_within(&self, folder: FolderId) -> Vec<FolderId> {
         self.folders
             .iter()
             .map(|inner| inner.id)
