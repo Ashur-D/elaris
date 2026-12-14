@@ -25,7 +25,7 @@ pub(crate) struct ProfileServices {
     storage: Arc<Storage>,
     shared: Arc<ProfileShared>,
     // Declared last so the lease outlives the storage that uses its directory.
-    _lease: ProfileLease,
+    _lease: Arc<ProfileLease>,
 }
 
 impl ProfileServices {
@@ -34,14 +34,11 @@ impl ProfileServices {
         self._lease.id()
     }
 
-    /// Where this profile's native session for `container` keeps its data. `None` is the engine's
-    /// own session, which serves only the default profile's default container.
+    /// The lease that keeps this profile's storage from deletion. The engine holds it for as long
+    /// as native sessions of the profile exist, which can be longer than any window does.
     #[cfg_attr(not(feature = "ladybird-bridge"), allow(dead_code))]
-    pub(crate) fn native_roots(
-        &self,
-        container: elaris_core::context::ContainerId,
-    ) -> io::Result<Option<elaris_core::profiles::NativeRoots>> {
-        self._lease.native_roots(container)
+    pub(crate) fn lease(&self) -> Arc<ProfileLease> {
+        Arc::clone(&self._lease)
     }
 
     #[cfg_attr(test, allow(dead_code))]
@@ -102,7 +99,7 @@ impl Profiles {
         let services = Arc::new(ProfileServices {
             storage,
             shared: Arc::default(),
-            _lease: lease,
+            _lease: Arc::new(lease),
         });
         slots.insert(
             id,

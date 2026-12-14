@@ -67,6 +67,16 @@ impl Ladybird {
         self.close_session(native)
     }
 
+    /// A hold on a context's lease, as a download or a late callback has, so closing it fails.
+    pub fn hold_context(&self, key: ContextKey) -> Option<Rc<BrowsingContextId>> {
+        let ContextKey::Persistent(profile, container) = key else {
+            return None;
+        };
+        self.contexts
+            .persistent_for(BrowsingContextId::Persistent(profile, container))
+            .map(|(_, lease)| lease)
+    }
+
     pub(super) fn persistent_view(
         &mut self,
         id: u64,

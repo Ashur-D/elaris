@@ -3,11 +3,13 @@
 //! Ladybird and its views, owned by the engine thread: applying commands, turning Ladybird's
 //! events into updates for the tab that raised them, and copying frames out.
 
-use elaris_core::context::{ContextKey, ProfileId};
+use elaris_core::context::{BrowsingContextId, ContextKey, ProfileId};
+use elaris_core::profiles::ProfileLease;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::rc::Rc;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use elaris::ladybird::{Event, Ladybird, Waker, WebView};
@@ -64,8 +66,10 @@ pub(super) struct Runtime {
     /// The context each tab was told to open its view in, or why it cannot. A tab with no entry
     /// is the engine's own: the default session, or the private one for the default profile.
     bindings: HashMap<TabId, Result<ContextKey, String>>,
-    /// Contexts whose native session this runtime opened, so each opens once and on demand.
-    opened: std::collections::HashSet<ContextKey>,
+    /// Contexts whose native session this runtime opened, so each opens once and on demand, with
+    /// the lease that keeps the profile's storage from deletion while native resources exist. A
+    /// session leaves this map only once Ladybird has closed it.
+    sessions: HashMap<ContextKey, Arc<ProfileLease>>,
     /// What Ladybird's callback raised during the last wait, by view id, handled after it
     /// returns.
     events: Rc<RefCell<Vec<(u64, Event)>>>,
@@ -167,7 +171,7 @@ impl Backend for Runtime {
                 views: HashMap::new(),
                 ladybird,
                 bindings: HashMap::new(),
-                opened: Default::default(),
+                sessions: Default::default(),
                 events,
                 cache_reloads: HashMap::new(),
                 next_cache_clear_request: 2,
@@ -457,7 +461,9 @@ impl Backend for Runtime {
     }
 
     fn handle_events(&mut self) -> Vec<Update> {
-        self.collect_updates()
+        let updates = self.collect_updates();
+        self.retire_idle();
+        updates
     }
 
     #[cfg(target_os = "macos")]
@@ -541,8 +547,8 @@ impl Runtime {
 
     fn apply_tab_command(&mut self, command: Command) -> Option<Update> {
         let (tab, result) = match command {
-            Command::BindTab(tab, key, roots) => {
-                let bound = self.bind(key, roots.as_ref());
+            Command::BindTab(tab, key, lease) => {
+                let bound = self.bind(key, lease);
                 if let Err(error) = &bound {
                     elaris_core::log::warn!("engine", "cannot open a context: {error}");
                 }
@@ -710,21 +716,72 @@ impl Runtime {
         self.insert_view(tab, view, surface, preview_revision)
     }
 
-    /// Makes sure the native session of a context the engine does not serve by default is open.
+    /// Makes sure the native session of a context the engine does not serve by default is open,
+    /// holding the profile's lease for as long as it stays open.
     fn bind(
         &mut self,
         key: ContextKey,
-        roots: Option<&elaris_core::profiles::NativeRoots>,
+        lease: Option<Arc<ProfileLease>>,
     ) -> Result<ContextKey, String> {
-        if matches!(key, ContextKey::Persistent(..)) && key != ContextKey::DEFAULT {
-            let roots =
-                roots.ok_or("a context outside the default needs directories of its own")?;
-            if !self.opened.contains(&key) {
-                self.ladybird.open_context(key, roots)?;
-                self.opened.insert(key);
+        let ContextKey::Persistent(profile, container) = key else {
+            return Ok(key);
+        };
+        if key == ContextKey::DEFAULT {
+            return Ok(key);
+        }
+        let open = self.sessions.contains_key(&key);
+        let lease = match self.sessions.get(&key) {
+            Some(held) => Arc::clone(held),
+            None => lease
+                .filter(|lease| lease.id() == profile)
+                .ok_or("a context outside the default needs its profile's lease")?,
+        };
+        // Also refuses a profile whose deletion has begun, whether or not its session is open.
+        let roots = lease
+            .native_roots(container)
+            .map_err(|error| error.to_string())?
+            .ok_or("a context outside the default needs directories of its own")?;
+        if open {
+            return Ok(key);
+        }
+        self.ladybird.open_context(key, &roots)?;
+        self.sessions.insert(key, lease);
+        Ok(key)
+    }
+
+    /// Closes the native sessions nothing uses: no view, no tab about to open one. A session a
+    /// download still holds, or one that fails to close, stays open with its lease, so its profile
+    /// cannot be deleted under it, and is tried again at the next pass.
+    fn retire_idle(&mut self) {
+        let wanted = |key: ContextKey| {
+            let ContextKey::Persistent(profile, container) = key else {
+                return true;
+            };
+            let id = BrowsingContextId::Persistent(profile, container);
+            self.views.values().any(|view| view.view.context() == id)
+                || self
+                    .bindings
+                    .values()
+                    .any(|bound| bound.as_ref() == Ok(&key))
+        };
+        let idle: Vec<ContextKey> = self
+            .sessions
+            .keys()
+            .copied()
+            .filter(|key| !wanted(*key))
+            .collect();
+        for key in idle {
+            match self.ladybird.close_context(key) {
+                Ok(()) => {
+                    self.sessions.remove(&key);
+                }
+                // A download or a late callback still holds it. Not a failure to report.
+                Err(error) if error == "session in use" => {}
+                Err(error) => {
+                    elaris_core::log::warn!("engine", "could not retire a session: {error}");
+                }
             }
         }
-        Ok(key)
     }
 
     /// Starts showing `view`'s frames in `surface`, in the GPU's memory where it can.

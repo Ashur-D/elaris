@@ -227,13 +227,13 @@ pub(crate) enum Command {
     View(TabId, ViewCommand),
     /// Destroys the tab's view. Nothing more is reported for it.
     Close(TabId),
-    /// Names the context the next `Open` of this tab creates its view in, and the directories its
-    /// session needs when the engine has not opened it yet. Sent first for any owner the engine's
-    /// own sessions do not serve.
+    /// Names the context the next `Open` of this tab creates its view in, and the profile lease
+    /// the engine keeps while it has that session open. Sent first for any owner the engine's own
+    /// sessions do not serve.
     BindTab(
         TabId,
         elaris_core::context::ContextKey,
-        Option<elaris_core::profiles::NativeRoots>,
+        Option<Arc<elaris_core::profiles::ProfileLease>>,
     ),
     /// Closes the old view and reports a barrier before a reset reuses its tab identity.
     CloseForReset(TabId, u64),
@@ -659,8 +659,8 @@ pub(crate) use elaris_session::find::FindResult;
 pub(crate) struct Engine {
     commands: Sender<Command>,
     owner: Owner,
-    /// Where this owner's native session keeps its data, when it is not the engine's own.
-    roots: Option<elaris_core::profiles::NativeRoots>,
+    /// The profile this owner's native session lives in, when it is not the engine's own.
+    lease: Option<Arc<elaris_core::profiles::ProfileLease>>,
     ownership: Arc<owner::Ownership>,
     updates: Arc<SharedUpdates>,
     wake: Wake,
@@ -791,7 +791,7 @@ impl Engine {
     /// Names this owner's context before its view opens, unless the engine serves it by default.
     fn bind(&self, send: impl FnOnce(Command), tab: TabId) {
         if !self.owner.is_engine_default() {
-            send(Command::BindTab(tab, self.owner.key(), self.roots.clone()));
+            send(Command::BindTab(tab, self.owner.key(), self.lease.clone()));
         }
     }
 
@@ -813,11 +813,14 @@ impl Engine {
         }
     }
 
-    /// This handle for an owner whose native session lives in `roots`.
+    /// This handle for an owner whose native session lives in the profile `lease` holds.
     #[cfg_attr(not(feature = "ladybird-bridge"), allow(dead_code))]
-    pub(crate) fn rooted_in(&self, roots: Option<elaris_core::profiles::NativeRoots>) -> Self {
+    pub(crate) fn leased_by(
+        &self,
+        lease: Option<Arc<elaris_core::profiles::ProfileLease>>,
+    ) -> Self {
         Self {
-            roots,
+            lease,
             ..self.clone()
         }
     }
@@ -1030,7 +1033,7 @@ impl Engine {
         let engine = Self {
             commands,
             owner: Owner::DEFAULT,
-            roots: None,
+            lease: None,
             ownership: Arc::default(),
             updates: Arc::new(SharedUpdates {
                 receiver: Mutex::new(updates),

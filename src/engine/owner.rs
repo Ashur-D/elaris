@@ -70,8 +70,12 @@ impl Ownership {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         match command {
-            Command::BindTab(tab, key, _) => {
-                if *key != owner.key() || !owns(&tabs, tab) {
+            Command::BindTab(tab, key, lease) => {
+                // The lease must be of the profile the context is in, or it protects another's.
+                let leased = lease
+                    .as_ref()
+                    .is_none_or(|lease| lease.id() == key.profile());
+                if *key != owner.key() || !leased || !owns(&tabs, tab) {
                     return false;
                 }
                 bound.insert(*tab);
