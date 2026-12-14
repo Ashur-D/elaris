@@ -2192,8 +2192,8 @@ static int32_t create_view(ElarisLadybird* bridge, uint64_t view_id, WebView::Is
             emit_discard(*handle, false);
             return;
         }
-        s_discarded_tabs[handle->id] =
-            DiscardedTab{view.session().id(), view.session_history_snapshot(), state_id.value_or(0), view.browser_ui_load_url().copy()};
+        s_discarded_tabs[handle->id] = DiscardedTab{view.session().id(), view.session_history_snapshot(),
+                                                    state_id.value_or(0), view.browser_ui_load_url().copy()};
         emit_discard(*handle, true);
     };
     handle->view->on_remote_layer = [handle](u64 context_id) {
