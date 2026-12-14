@@ -472,6 +472,7 @@ fn peek_held(state: &AppState) -> bool {
         || folder_panel::shown(state).is_some()
         || state.renaming_folder.is_some()
         || state.context_menu().is_some()
+        || state.folder_style_picker().is_some()
         || state.sidebar.overflow_menu_open
         || state.downloads_open
         || state.omnibox.open
