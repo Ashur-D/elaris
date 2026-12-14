@@ -758,6 +758,8 @@ pub(crate) const PAGE_GROUP_RADIUS: f32 = radius::MD + space::S1 / 2.0;
 pub(crate) const PAGE_GROUP_PADDING: f32 = space::S3 + space::S1;
 /// Native page column width, and the pane width below which rows stack.
 pub(crate) const PAGE_CONTENT_WIDTH: f32 = 760.0;
+/// The measure of prose pages, narrower than lists so lines stay comfortable to read.
+pub(crate) const PAGE_READING_WIDTH: f32 = 640.0;
 pub(crate) const PAGE_MIN_WIDTH: f32 =
     PAGE_CONTROL_WIDTH + 2.0 * (PAGE_GROUP_PADDING + PAGE_SECTION_GAP);
 pub(crate) const PAGE_COMPACT_BREAKPOINT: f32 = 560.0;
