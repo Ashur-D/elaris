@@ -47,6 +47,13 @@ struct Document {
     profiles: Vec<Record>,
 }
 
+/// The directories a native browsing session keeps its website data and its caches in.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct NativeRoots {
+    pub data: PathBuf,
+    pub cache: PathBuf,
+}
+
 /// What callers see of a registered profile.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ProfileInfo {
@@ -64,6 +71,8 @@ pub struct ProfileRegistry {
 pub struct ProfileLease {
     id: ProfileId,
     paths: Paths,
+    /// Beside the registry for the default profile, whose own directory is the legacy layout.
+    native_base: PathBuf,
     _lock: File,
 }
 
@@ -74,6 +83,28 @@ impl ProfileLease {
 
     pub fn paths(&self) -> &Paths {
         &self.paths
+    }
+
+    /// Where the native session of `container` keeps its data, or `None` for the default container
+    /// of the default profile, which is the engine's own session on the legacy layout. Each
+    /// container of each profile has roots of its own, so no two sessions share a directory. The
+    /// parents are created private to this user. The engine creates and locks the last component,
+    /// which it requires to be named `Identity-<container>`.
+    pub fn native_roots(
+        &self,
+        container: crate::context::ContainerId,
+    ) -> io::Result<Option<NativeRoots>> {
+        if self.id == ProfileId::DEFAULT && container == crate::context::ContainerId::DEFAULT {
+            return Ok(None);
+        }
+        let name = format!("Identity-{}", container.raw());
+        let [data, cache] = ["data", "cache"].map(|kind| self.native_base.join(kind));
+        crate::paths::create_private_dir(&data)?;
+        crate::paths::create_private_dir(&cache)?;
+        Ok(Some(NativeRoots {
+            data: data.join(&name),
+            cache: cache.join(&name),
+        }))
     }
 }
 
@@ -230,6 +261,11 @@ impl ProfileRegistry {
         Ok(ProfileLease {
             id,
             paths: self.paths(id),
+            native_base: if id == ProfileId::DEFAULT {
+                self.directory.join("default")
+            } else {
+                self.root(id)
+            },
             _lock: lock,
         })
     }

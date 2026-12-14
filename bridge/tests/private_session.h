@@ -9,6 +9,8 @@ extern "C" int32_t elaris_ladybird_test_start_private_download(ElarisLadybirdVie
 extern "C" uint64_t elaris_ladybird_test_private_request_servers(ElarisLadybird*);
 
 extern "C" int32_t elaris_ladybird_test_open_session(ElarisLadybird*, uint64_t key, uint64_t* id);
+extern "C" int32_t elaris_ladybird_test_open_session_at(ElarisLadybird*, char const* data, char const* cache,
+                                                        uint64_t* id);
 extern "C" int32_t elaris_ladybird_test_session_view(ElarisLadybird*, uint64_t id, uint64_t tab, ElarisLadybirdView**);
 extern "C" int32_t elaris_ladybird_test_close_session(ElarisLadybird*, uint64_t id);
 /* Negative control: removes the guard that stops network children after a root is replaced. */

@@ -3027,13 +3027,8 @@ static std::filesystem::path clear_marker(std::filesystem::path const& root, Cle
     return root / (category == ClearCategory::SiteData ? "ClearSiteData.pending" : "ClearHttpCache.pending");
 }
 
-extern "C" int32_t elaris_ladybird_test_open_session(ElarisLadybird* bridge, uint64_t key, uint64_t* id) {
-    if (!bridge || !on_owner_thread(bridge) || !id || !key)
-        return fail("invalid session request");
-    auto const& paths = WebView::Application::profile().paths();
-    auto name = AK::ByteString::formatted("Identity-{}", key);
-    auto data = AK::LexicalPath::join(paths.data, name).string();
-    auto cache = AK::LexicalPath::join(paths.cache, name).string();
+static int32_t open_persistent_session(ElarisLadybird* bridge, AK::ByteString const& data, AK::ByteString const& cache,
+                                       uint64_t* id) {
     for (auto const& item : bridge->sessions) {
         if (item.second->cache_root() == cache)
             return fail("session root is already active");
@@ -3070,6 +3065,25 @@ extern "C" int32_t elaris_ladybird_test_open_session(ElarisLadybird* bridge, uin
     bridge->session_downloads.emplace(
         *id, std::make_unique<ElarisDownloadObserver>(*bridge, bridge->sessions.at(*id)->file_downloader(), *id));
     return succeed();
+}
+
+extern "C" int32_t elaris_ladybird_test_open_session(ElarisLadybird* bridge, uint64_t key, uint64_t* id) {
+    if (!bridge || !on_owner_thread(bridge) || !id || !key)
+        return fail("invalid session request");
+    auto const& paths = WebView::Application::profile().paths();
+    auto name = AK::ByteString::formatted("Identity-{}", key);
+    auto data = AK::LexicalPath::join(paths.data, name).string();
+    auto cache = AK::LexicalPath::join(paths.cache, name).string();
+    return open_persistent_session(bridge, data, cache, id);
+}
+
+// A profile owns its own directories, so the host names both roots. The same trust rules apply:
+// every ancestor must belong to this user, and a root that is busy or replaced is refused.
+extern "C" int32_t elaris_ladybird_test_open_session_at(ElarisLadybird* bridge, char const* data, char const* cache,
+                                                        uint64_t* id) {
+    if (!bridge || !on_owner_thread(bridge) || !id || !data || !cache || data[0] != '/' || cache[0] != '/')
+        return fail("invalid session request");
+    return open_persistent_session(bridge, AK::ByteString(data), AK::ByteString(cache), id);
 }
 
 extern "C" int32_t elaris_ladybird_test_session_view(ElarisLadybird* bridge, uint64_t id, uint64_t tab,

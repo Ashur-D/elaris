@@ -467,7 +467,13 @@ mod tests {
         let mut downloads = SessionDownloads::default();
         let [a, b] = [2u64, 3].map(|key| {
             let id = contexts
-                .open_persistent(key, |_| Ok(NativeSessionId(key.try_into().unwrap())))
+                .open_persistent(
+                    elaris_core::context::BrowsingContextId::Persistent(
+                        elaris_core::context::ProfileId::DEFAULT,
+                        elaris_core::context::ContainerId::from_raw(key).unwrap(),
+                    ),
+                    || Ok(NativeSessionId(key.try_into().unwrap())),
+                )
                 .unwrap();
             downloads
                 .owners

@@ -680,13 +680,13 @@ impl Runtime {
             }
             return Ok(());
         }
-        use elaris_core::context::SessionKind;
-        let kind = if private {
-            SessionKind::Private
+        use elaris_core::context::{ContextKey, ProfileId};
+        let key = if private {
+            ContextKey::Private(ProfileId::DEFAULT)
         } else {
-            SessionKind::Regular
+            ContextKey::DEFAULT
         };
-        let view = self.ladybird.create_view_in(tab.raw(), display, kind)?;
+        let view = self.ladybird.create_view_in(tab.raw(), display, key)?;
         self.insert_view(tab, view, surface, preview_revision)
     }
 
