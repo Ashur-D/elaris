@@ -1,6 +1,6 @@
 --- a/Libraries/LibWebView/ViewImplementation.h
 +++ b/Libraries/LibWebView/ViewImplementation.h
-@@ -819,6 +819,9 @@
+@@ -820,6 +820,9 @@
      // Takes away what the user is being shown or asked for a WebAuthn ceremony, when it went on or ended without the
      // user. A question that is open then has no answer. A message stays.
      Function<void()> on_dismiss_passkey_prompt;

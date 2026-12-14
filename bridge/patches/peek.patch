@@ -13,7 +13,7 @@
                  m_navigable->page().client().page_did_middle_click_link(navigation(), link->get_attribute_value(HTML::AttributeNames::target).to_byte_string(), modifiers);
 --- a/Libraries/LibWebView/ViewImplementation.h
 +++ b/Libraries/LibWebView/ViewImplementation.h
-@@ -126,10 +126,11 @@
+@@ -127,10 +127,11 @@
      PermissionPromptKind kind { PermissionPromptKind::Question };
      // The devices the user is offered a choice of, where there is more than one and the site has not named its own.
      Vector<PermissionPromptDevice> devices {};
@@ -26,6 +26,14 @@
      }
  };
  
+@@ -517,6 +518,7 @@
+     void inspect_accessibility_tree();
+     void request_accessibility_tree();
+     void perform_accessibility_action(i64 node_id, String action, Optional<double> value = {});
++    void perform_accessibility_text_action(i64 node_id, String action, i32 offset_start, i32 offset_end);
+     void start_node_picker(DevTools::DevToolsDelegate::OnNodePickerEvent);
+     void stop_node_picker();
+     void clear_node_picker();
 --- a/Libraries/LibWebView/WebContentPage.cpp
 +++ b/Libraries/LibWebView/WebContentPage.cpp
 @@ -56,6 +56,7 @@
@@ -57,14 +65,3 @@
      // A page that names no camera gets the one the user chooses, where there are several to choose from.
      if (*permission_name == Web::Permissions::PermissionName::Camera && !names_device) {
          if (auto cameras = client().camera_devices(); cameras.size() > 1) {
-
---- a/Libraries/LibWebView/ViewImplementation.h
-+++ b/Libraries/LibWebView/ViewImplementation.h
-@@ -516,6 +516,7 @@
-     void inspect_accessibility_tree();
-     void request_accessibility_tree();
-     void perform_accessibility_action(i64 node_id, String action, Optional<double> value = {});
-+    void perform_accessibility_text_action(i64 node_id, String action, i32 offset_start, i32 offset_end);
-     void start_node_picker(DevTools::DevToolsDelegate::OnNodePickerEvent);
-     void stop_node_picker();
-     void clear_node_picker();
