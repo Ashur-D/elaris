@@ -73,8 +73,12 @@ pub(super) fn folder_header(
     }
     let header = header
         .expanded(!folder.collapsed)
-        .on_secondary_press(move |state: &mut AppState, press, _| {
+        .on_secondary_press(move |state: &mut AppState, press, tx| {
             state.open_folder_menu(id, press);
+            // The Menu key and Shift+F10 open it from the focused header; a click leaves focus be.
+            if tx.focused() == Some(folder_key(id).as_str()) {
+                tx.focus("sidebar-context-menu-menu", true);
+            }
         })
         .on_layout_tx(move |state: &mut AppState, rect, tx| {
             if state.tab_drag.record_folder_rect(id, rect) {

@@ -101,7 +101,11 @@ pub(super) fn view(state: &AppState, theme: &Theme, overlays: &mut Vec<El>) {
         .child(separator(theme))
         .child(reset);
     Popover::new("folder-style")
-        .at(point.x, point.y)
+        .at(
+            point.x,
+            point.y,
+            crate::ui::sidebar::tabs::folder_key(folder),
+        )
         .label(format!("Customize \u{201c}{}\u{201d}", found.name))
         .open(true)
         .on_close(AppState::close_folder_style_picker)
@@ -336,6 +340,98 @@ mod tests {
 
         press(runtime, Key::Escape);
         assert!(!open(runtime));
+    }
+
+    fn focused(runtime: &Runtime<AppState>) -> Option<String> {
+        runtime
+            .elements()
+            .into_iter()
+            .find(|element| element.focused)
+            .and_then(|element| element.key)
+    }
+
+    #[test]
+    fn the_menu_key_on_a_folder_reaches_customize_and_escape_closes_it() {
+        let mut window = window();
+        let runtime = &mut window.runtime;
+        let nested = window.nested;
+        runtime.set_full_keyboard_access(true);
+        runtime.update(move |_, tx| tx.focus(folder_key(nested), true));
+        settle(runtime);
+        assert_eq!(focused(runtime), Some(folder_key(nested)));
+        press(runtime, Key::ContextMenu);
+        assert_eq!(runtime.state.context_folder(), Some(nested));
+        assert_eq!(
+            focused(runtime).as_deref(),
+            Some("sidebar-context-menu-item0"),
+            "the menu takes focus"
+        );
+        for _ in 0..3 {
+            press(runtime, Key::Down);
+        }
+        let label = runtime
+            .elements()
+            .into_iter()
+            .find(|element| element.focused)
+            .and_then(|element| element.label);
+        assert_eq!(label.as_deref(), Some("Customize Folder…"));
+        press(runtime, Key::Enter);
+        assert!(open(runtime));
+        assert_eq!(
+            focused(runtime).as_deref(),
+            Some("folder-style-icon-folder")
+        );
+        press(runtime, Key::Escape);
+        assert!(!open(runtime));
+        assert_eq!(
+            focused(runtime),
+            Some(folder_key(nested)),
+            "focus goes back to the folder"
+        );
+    }
+
+    /// Runs the floating sidebar's hide timer `seconds` after the last frame, as `poll` does.
+    fn settle_peek(runtime: &mut Runtime<AppState>, seconds: f64) {
+        runtime.frame(seconds);
+        runtime.update_if(|state, tx| crate::ui::settle_sidebar_peek(state, tx.clock(), tx));
+        // Long enough for a leaving sidebar to finish its exit.
+        runtime.frame(0.0);
+        runtime.frame(1.0);
+        runtime.frame(0.0);
+    }
+
+    #[test]
+    fn the_floating_sidebar_stays_while_its_folder_picker_is_open() {
+        for escape in [true, false] {
+            let mut window = window();
+            let runtime = &mut window.runtime;
+            runtime.update(|state, _| state.sidebar.collapsed = true);
+            runtime.frame(0.0);
+            runtime.pointer_move(2.0, 320.0);
+            runtime.frame(1.0);
+            runtime.frame(1.0);
+            assert!(runtime.presented("sidebar-peek").is_some());
+            customize(runtime, window.nested);
+            assert!(open(runtime));
+
+            // Off the sidebar onto the page, past the hide delay.
+            runtime.pointer_move(900.0, 400.0);
+            settle_peek(runtime, 1.0);
+            settle_peek(runtime, 1.0);
+            assert!(runtime.presented("sidebar-peek").is_some());
+            assert!(open(runtime));
+
+            if escape {
+                press(runtime, Key::Escape);
+            } else {
+                click_at(runtime, [900.0, 400.0]);
+            }
+            assert!(!open(runtime));
+            runtime.pointer_move(900.0, 400.0);
+            settle_peek(runtime, 0.0);
+            settle_peek(runtime, 0.2);
+            assert!(runtime.presented("sidebar-peek").is_none());
+        }
     }
 
     #[test]

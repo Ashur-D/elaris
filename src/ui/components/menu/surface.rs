@@ -20,6 +20,8 @@ pub(super) struct Anchored {
     pub(super) side: Side,
     pub(super) align: Align,
     pub(super) dismiss: Option<(El, Apply)>,
+    /// Where focus goes when it closes, in place of the trigger.
+    pub(super) return_to: Option<String>,
 }
 
 impl Anchored {
@@ -57,7 +59,7 @@ impl Anchored {
         layer.push(
             panel
                 .anchored_fit(anchor_at, self.side, self.align, gap)
-                .focus_return(anchor_key),
+                .focus_return(self.return_to.unwrap_or(anchor_key)),
         );
         anchor
     }

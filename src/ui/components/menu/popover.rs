@@ -14,6 +14,7 @@ pub(crate) struct Popover {
     key: String,
     trigger: Option<El>,
     at: Option<(f32, f32)>,
+    return_to: Option<String>,
     title: Option<String>,
     label: Option<String>,
     body: Option<El>,
@@ -29,6 +30,7 @@ impl Popover {
             key: key.into(),
             trigger: None,
             at: None,
+            return_to: None,
             title: None,
             label: None,
             body: None,
@@ -44,9 +46,11 @@ impl Popover {
         self
     }
 
-    /// Opens at a window point, such as where a context menu was, rather than beside a trigger.
-    pub(crate) fn at(mut self, x: f32, y: f32) -> Self {
+    /// Opens at a window point, such as where a context menu was, rather than beside a trigger,
+    /// and hands focus to the control keyed `return_to` when it closes.
+    pub(crate) fn at(mut self, x: f32, y: f32, return_to: impl Into<String>) -> Self {
         self.at = Some((x, y));
+        self.return_to = Some(return_to.into());
         self
     }
 
@@ -98,6 +102,7 @@ impl Popover {
             side: self.side,
             align: self.align,
             dismiss: self.dismiss.take(),
+            return_to: self.return_to.take(),
         };
         anchored.attach(layer, |origin| {
             let mut content = col()

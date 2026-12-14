@@ -291,6 +291,7 @@ impl Menu {
             side: self.side,
             align: self.align,
             dismiss: self.dismiss.take(),
+            return_to: None,
         }
     }
 }
