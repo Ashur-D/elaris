@@ -1035,3 +1035,55 @@ fn layout_adoption_retries_without_rewriting_legacy_files() {
     assert!(Storage::open(paths).is_err());
     assert_eq!(fs::read_to_string(marker).unwrap(), "version = 99");
 }
+
+fn wait_for_reload(storage: &Storage) -> Box<elaris_core::config::ConfigLoad> {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    loop {
+        for event in storage.take_config_events() {
+            if let ConfigEvent::Reloaded(result) = event {
+                return result.expect("configuration reload succeeds");
+            }
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "storage reloads config"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+}
+
+#[test]
+fn a_configuration_reload_belongs_to_one_profile_and_survives_another_closing() {
+    let temp = TempDir::new();
+    let open = |name: &str| {
+        let paths = Paths::for_profile_root(&temp.0.join(name));
+        paths.create_directories().expect("create profile");
+        (
+            paths.config_file.clone(),
+            Storage::open(paths).expect("open profile storage"),
+        )
+    };
+    let (first_config, first) = open("first");
+    let (second_config, second) = open("second");
+    fs::write(&first_config, "[search]\nengine = \"brave\"\n").unwrap();
+    fs::write(&second_config, "[search]\nengine = \"bing\"\n").unwrap();
+
+    first.reload_configuration().unwrap();
+    let loaded = wait_for_reload(&first);
+    assert_eq!(
+        loaded.settings.search_engine,
+        elaris_core::address::SearchEngine::Brave
+    );
+    assert!(
+        second.take_config_events().is_empty(),
+        "another profile's reload never reaches this one"
+    );
+
+    drop(first);
+    second.reload_configuration().unwrap();
+    let loaded = wait_for_reload(&second);
+    assert_eq!(
+        loaded.settings.search_engine,
+        elaris_core::address::SearchEngine::Bing
+    );
+}

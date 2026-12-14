@@ -1168,9 +1168,11 @@ dependencies = [
  "adblock",
  "elaris-memory-saver",
  "elaris-migrator",
+ "libc",
  "rusqlite",
  "serde",
  "serde_json",
+ "tempfile",
  "toml_edit",
 ]
 

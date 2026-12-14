@@ -36,10 +36,10 @@ fn temp_paths() -> storage::Paths {
 /// assertion for no product reason.
 fn stable_pair(state: &AppState) -> (Rc<[omnibox::Suggestion]>, Rc<[omnibox::Suggestion]>) {
     for _ in 0..100 {
-        let before = crate::app::bookmarks::revision();
+        let before = state.bookmarks_revision();
         let first = state.suggestions();
         let second = state.suggestions();
-        if crate::app::bookmarks::revision() == before {
+        if state.bookmarks_revision() == before {
             return (first, second);
         }
     }

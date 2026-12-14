@@ -281,7 +281,7 @@ impl super::AppState {
 
     fn queue_session(&mut self, session: Session) {
         if let Some(storage) = &self.storage {
-            super::store_window_session(self.window_id, session.clone(), storage);
+            super::store_window_session(&self.shared, self.window_id, session.clone(), storage);
             self.last_saved_session = Some(session);
         }
         self.saved_session_revision = self.browser.session_revision();

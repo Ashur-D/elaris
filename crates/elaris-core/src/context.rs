@@ -7,6 +7,21 @@ use std::rc::{Rc, Weak};
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub struct ProfileId(u64);
+
+impl ProfileId {
+    /// The profile that adopted the legacy storage layout in place.
+    pub const DEFAULT: Self = Self(1);
+
+    /// The number the profile registry stores. Never a path component a caller may build alone.
+    pub fn raw(self) -> u64 {
+        self.0
+    }
+
+    /// Only the registry mints identities, and only for numbers it allocated.
+    pub(crate) fn from_raw(raw: u64) -> Option<Self> {
+        (raw != 0).then_some(Self(raw))
+    }
+}
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub struct SpaceId(u64);
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]

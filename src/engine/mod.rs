@@ -14,6 +14,8 @@
 #[cfg(feature = "ladybird-bridge")]
 mod backend;
 mod frames;
+mod owner;
+pub(crate) use owner::Owner;
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 mod gpu;
 #[cfg(feature = "ladybird-bridge")]
@@ -648,6 +650,8 @@ pub(crate) use elaris_session::find::FindResult;
 #[derive(Clone)]
 pub(crate) struct Engine {
     commands: Sender<Command>,
+    owner: Owner,
+    ownership: Arc<owner::Ownership>,
     updates: Arc<SharedUpdates>,
     wake: Wake,
 }
@@ -660,7 +664,7 @@ pub(crate) struct CommandBatch<'a> {
 
 impl CommandBatch<'_> {
     pub(crate) fn send(&self, command: Command) {
-        if self.engine.commands.send(command).is_ok() {
+        if self.engine.admit(&command) && self.engine.commands.send(command).is_ok() {
             self.queued.set(true);
         }
     }
@@ -774,11 +778,37 @@ impl Engine {
 
     /// Queues `command` and wakes the engine for it.
     pub(crate) fn send(&self, command: Command) {
-        if self.commands.send(command).is_ok()
+        if self.admit(&command)
+            && self.commands.send(command).is_ok()
             && let Some(wake) = self.wake.get()
         {
             wake();
         }
+    }
+
+    /// A handle for the window that `owner` describes. Commands from it reach only that owner's views.
+    pub(crate) fn owned_by(&self, owner: Owner) -> Self {
+        Self {
+            owner,
+            ..self.clone()
+        }
+    }
+
+    /// This handle for a browser that is, or is not, private. The profile stays as it was.
+    pub(crate) fn in_mode(&self, private: bool) -> Self {
+        self.owned_by(Owner {
+            private,
+            ..self.owner
+        })
+    }
+
+    /// Whether this handle's owner may send `command`. A refused command is never queued.
+    fn admit(&self, command: &Command) -> bool {
+        let admitted = self.ownership.admit(self.owner, command);
+        if !admitted {
+            elaris_core::log::warn!("engine", "refused a command for a view of another owner");
+        }
+        admitted
     }
 
     pub(crate) fn batch(&self) -> CommandBatch<'_> {
@@ -971,6 +1001,8 @@ impl Engine {
         let (sender, updates) = std::sync::mpsc::channel();
         let engine = Self {
             commands,
+            owner: Owner::DEFAULT,
+            ownership: Arc::default(),
             updates: Arc::new(SharedUpdates {
                 receiver: Mutex::new(updates),
                 pending: Mutex::new(VecDeque::new()),
@@ -1256,5 +1288,119 @@ mod tests {
         let queued: Vec<_> = fake.commands.try_iter().collect();
         assert!(matches!(&queued[0], Command::Open(_, _, _, _, 3)));
         assert_eq!(surface.preview_source.revision(), 4);
+    }
+}
+
+#[cfg(test)]
+mod ownership_tests {
+    use super::*;
+    use elaris_core::context::ProfileId;
+    use elaris_core::paths::Paths;
+    use elaris_core::profiles::ProfileRegistry;
+
+    /// Two windows of different profiles on one engine, as their own handles would be.
+    fn two_profiles() -> (tempfile::TempDir, Engine, Engine, FakeEngine) {
+        let dir = tempfile::tempdir().unwrap();
+        let registry = ProfileRegistry::open(Paths::for_profile_root(dir.path())).unwrap();
+        let other = registry.create("Other").unwrap();
+        let (engine, fake) = Engine::fake();
+        let first = engine.owned_by(Owner {
+            profile: ProfileId::DEFAULT,
+            private: false,
+        });
+        let second = engine.owned_by(Owner {
+            profile: other,
+            private: false,
+        });
+        (dir, first, second, fake)
+    }
+
+    fn open(engine: &Engine, tab: TabId, private: bool) {
+        engine.send(Command::Open(
+            tab,
+            Surface::default(),
+            private,
+            60.0.into(),
+            0,
+        ));
+    }
+
+    fn reload(tab: TabId) -> Command {
+        Command::View(tab, ViewCommand::Reload)
+    }
+
+    fn queued(fake: &FakeEngine) -> Vec<String> {
+        fake.commands
+            .try_iter()
+            .map(|command| match command {
+                Command::Open(tab, ..) => format!("open {}", tab.raw()),
+                Command::Close(tab) => format!("close {}", tab.raw()),
+                Command::View(tab, _) => format!("view {}", tab.raw()),
+                other => format!("{other:?}"),
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_profile_cannot_command_a_view_of_another() {
+        let (_dir, first, second, fake) = two_profiles();
+        let (a, b) = (TabId::next(), TabId::next());
+        open(&first, a, false);
+        open(&second, b, false);
+        // Interleaved: each profile acts on its own tab and then reaches for the other's.
+        first.send(reload(a));
+        second.send(reload(a));
+        second.send(reload(b));
+        first.send(reload(b));
+        second.send(Command::Close(a));
+        first.send(Command::SetDisplay(vec![a, b], 60.0.into()));
+        first.send(Command::Close(a));
+        second.send(Command::PreflightClose(b));
+        first.send(Command::PreflightClose(b));
+
+        assert_eq!(
+            queued(&fake),
+            [
+                format!("open {}", a.raw()),
+                format!("open {}", b.raw()),
+                format!("view {}", a.raw()),
+                format!("view {}", b.raw()),
+                format!("close {}", a.raw()),
+                format!("PreflightClose(TabId({}))", b.raw()),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_view_cannot_open_in_the_wrong_mode_or_take_a_tab_that_exists() {
+        let (_dir, first, second, fake) = two_profiles();
+        let (a, b) = (TabId::next(), TabId::next());
+        // A non-private window cannot open a private view, whichever tab it names.
+        open(&first, a, true);
+        assert!(queued(&fake).is_empty());
+        open(&first, a, false);
+        open(&first, b, false);
+        // A tab another profile already owns cannot be taken by opening it again.
+        open(&second, a, false);
+        open(&second, b, false);
+        assert_eq!(
+            queued(&fake),
+            [format!("open {}", a.raw()), format!("open {}", b.raw())]
+        );
+    }
+
+    #[test]
+    fn a_closed_tab_is_not_claimed_by_another_profile_and_a_reset_keeps_its_owner() {
+        let (_dir, first, second, fake) = two_profiles();
+        let a = TabId::next();
+        open(&first, a, false);
+        first.send(Command::CloseForReset(a, 1));
+        // The reset reuses the identity: only its owner can open it again.
+        open(&second, a, false);
+        open(&first, a, false);
+        first.send(Command::Close(a));
+        // Once closed it has no owner; the engine drops what is left for it.
+        second.send(reload(a));
+        assert_eq!(fake.commands.try_iter().count(), 5);
     }
 }

@@ -96,6 +96,20 @@ impl Paths {
         })
     }
 
+    /// The files of a profile that owns a whole directory. Its configuration lives beside its data.
+    pub fn for_profile_root(root: &Path) -> Self {
+        Self {
+            application_dir: root.to_path_buf(),
+            profile_dir: root.join("profile"),
+            history_file: root.join("history.sqlite"),
+            session_file: root.join("session.json"),
+            download_history_file: root.join("downloads.json"),
+            bookmarks_file: root.join("bookmarks.toml"),
+            passport_file: root.join("passport.json"),
+            config_file: root.join("config.toml"),
+        }
+    }
+
     pub fn create_directories(&self) -> io::Result<()> {
         create_private_dir(&self.application_dir)?;
         create_private_dir(&self.profile_dir)?;

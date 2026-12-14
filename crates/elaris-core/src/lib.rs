@@ -20,4 +20,5 @@ pub mod paths;
 pub mod perf;
 pub mod permissions;
 pub mod processes;
+pub mod profiles;
 pub mod settings;

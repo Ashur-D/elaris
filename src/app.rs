@@ -44,12 +44,10 @@ pub(crate) use registry::{
     activate_window, is_private_window, private_window_count, register_window,
     reopen_or_create_window, session_window_count, unregister_window,
 };
-pub(crate) use shared::persist_download_history;
-use shared::{publish_permissions, publish_settings};
 
 #[cfg(target_os = "macos")]
 pub(crate) fn quit_confirmation_enabled() -> bool {
-    shared::quit_confirmation_enabled()
+    crate::profiles::quit_confirmation_enabled()
 }
 pub(crate) use state::{APP_NAME, AppState};
 use state::{RECENTLY_CLOSED_LIMIT, RecentlyClosedTab};
@@ -62,7 +60,7 @@ pub(crate) use clear_data::{ClearDataDialog, ClearRange};
 mod content_blocking;
 pub(crate) use content_blocking::Dialog as ContentBlockingDialog;
 mod bookmark_import;
-mod bookmarks;
+pub(crate) mod bookmarks;
 pub(crate) mod cross_window_drag;
 pub(crate) mod detach;
 mod find;
@@ -75,7 +73,7 @@ pub(crate) use memory_saver::freed as memory_saver_freed;
 mod fonts;
 mod mini;
 mod omnibox_actions;
-mod passport;
+pub(crate) mod passport;
 mod performance_inspector;
 mod search_engines;
 mod session;

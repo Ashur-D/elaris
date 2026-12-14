@@ -177,7 +177,9 @@ pub(crate) fn poll(state: &mut AppState, clock: f64, tx: &mut Tx) -> bool {
     if polled.downloads_changed
         && let Some(storage) = &state.storage
     {
-        super::super::persist_download_history(storage, &state.browser);
+        state
+            .shared
+            .persist_download_history(storage, &state.browser);
     }
     let accessibility = state.browser.take_accessibility_changes();
     for tree in accessibility.removed {
