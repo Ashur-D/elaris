@@ -36,7 +36,7 @@ pub(super) fn view(state: &AppState, theme: &Theme, overlays: &mut Vec<El>) {
     let Some(found) = state.browser.folder(folder) else {
         return;
     };
-    let ink = theme.folder_ink(found.color);
+    let ink = theme.folder_picker_ink(found.color);
     let choices = std::iter::once(None).chain(FolderIcon::ALL.map(Some));
     let cells: Vec<El> = choices
         .map(|choice| {
@@ -154,7 +154,7 @@ fn swatch(folder: FolderId, choice: Option<FolderColor>, chosen: bool, theme: &T
         .size(SWATCH, SWATCH)
         .center()
         .radius(SWATCH / 2.0)
-        .fill(theme.folder_ink(choice))
+        .fill(theme.folder_picker_ink(choice))
         .hover_brightness(1.1)
         .focus_ring(theme::FOCUS_WIDTH, 1.0, theme.focus)
         .focusable(true)
