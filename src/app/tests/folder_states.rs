@@ -695,3 +695,35 @@ fn the_switcher_and_command_palette_reveal_tabs_without_expanding_the_folder() {
     assert!(icon_open(&runtime, scene.folder));
     assert!(!shows(&runtime, &tab_key(scene.direct)));
 }
+
+#[test]
+fn a_right_click_outside_an_open_menu_opens_the_menu_for_what_was_clicked() {
+    let (state, scene) = scene(TabSection::Regular, false, Active::Inside);
+    let mut runtime = runtime(state);
+    let press = |runtime: &mut Runtime<AppState>, key: &str, secondary: bool| {
+        let (x, y) = runtime.find(key).unwrap();
+        if secondary {
+            runtime.secondary_down(x, y);
+            runtime.secondary_up(x, y);
+        } else {
+            runtime.pointer_down(x, y);
+            runtime.pointer_up(x, y);
+        }
+        settle(runtime);
+    };
+    press(&mut runtime, &header_key(scene.folder), true);
+    assert_eq!(runtime.state.context_folder(), Some(scene.folder));
+
+    // A primary press outside only closes the menu: the tab it lands on stays in the background.
+    press(&mut runtime, &tab_key(scene.outside), false);
+    assert!(runtime.state.context_menu().is_none());
+    assert_eq!(active(&runtime), scene.direct);
+
+    press(&mut runtime, &header_key(scene.folder), true);
+    press(&mut runtime, &tab_key(scene.outside), true);
+    assert_eq!(runtime.state.context_folder(), None);
+    assert_eq!(
+        runtime.state.context_menu().map(|(tab, _)| tab),
+        Some(Some(scene.outside))
+    );
+}

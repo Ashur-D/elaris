@@ -65,7 +65,8 @@ impl Anchored {
     }
 }
 
-/// A scrim that closes the menu on a press outside it, and the Escape handler for its panel.
+/// A scrim that closes the menu on a press outside it (a right-click there also opens the menu
+/// for what lies under it), and the Escape handler for its panel.
 pub(crate) fn dismissal<S: 'static>(
     key: &str,
     close: impl Fn(&mut S) + Clone + 'static,
@@ -76,6 +77,7 @@ pub(crate) fn dismissal<S: 'static>(
         .absolute(0.0, 0.0)
         .w_full()
         .h_full()
+        .secondary_passes_below()
         .on_press(close.clone());
     let escape: Apply = Box::new(move |panel: El| {
         panel.on_key(move |state: &mut S, event: &KeyEvent, _: &mut Tx| {
