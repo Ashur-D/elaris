@@ -941,14 +941,20 @@ fn folder_icons_and_colours_survive_moves_copies_and_a_session_round_trip() {
         )
     );
 
-    let mut restored = AppState::new(None);
-    restored.restore_session(&state.session_snapshot());
-    assert_eq!(expected(&restored), expected(&state));
+    // Through the bytes the session file holds, as a restart reads them.
+    let restart = |state: &AppState| {
+        let bytes = elaris_session::encode(&[state.session_snapshot()], true).unwrap();
+        let mut restored = AppState::new(None);
+        restored.restore_session(&elaris_session::decode(&bytes).unwrap().unwrap()[0]);
+        restored
+    };
+    assert_eq!(expected(&restart(&state)), expected(&state));
 
     // Unset is the reset: the defaults come back and stay after a restart.
     state.browser.set_folder_icon(pins, None);
     state.browser.set_folder_color(pins, None);
-    let mut restored = AppState::new(None);
-    restored.restore_session(&state.session_snapshot());
-    assert_eq!(style(&restored, "Pins"), [(TabSection::Pinned, None, None)]);
+    assert_eq!(
+        style(&restart(&state), "Pins"),
+        [(TabSection::Pinned, None, None)]
+    );
 }
