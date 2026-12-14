@@ -1,6 +1,10 @@
 --- a/Libraries/LibWebView/BrowsingSession.h
 +++ b/Libraries/LibWebView/BrowsingSession.h
-@@ -28,6 +28,8 @@
+@@ -9,2 +9,3 @@
+ #include <AK/ByteString.h>
++#include <AK/Function.h>
+ #include <AK/HashMap.h>
+@@ -28,6 +29,8 @@
  
  namespace WebView {
  
@@ -9,7 +13,7 @@
  enum class IsPrivate : u8 {
      No,
      Yes,
-@@ -40,7 +42,14 @@
+@@ -40,7 +44,17 @@
      , public Weakable<BrowsingSession> {
  public:
      static NonnullRefPtr<BrowsingSession> create(IsPrivate);
@@ -21,10 +25,13 @@
 +    bool retired() const { return m_retired; }
 +    void retire() { m_retired = true; }
 +    void clear_site_data_since(UnixDateTime);
++    // Reports whether the host still owns this session's storage directories. Child processes
++    // reopen them by path, so they must not start once the host has lost them.
++    Function<bool()> storage_guard;
  
      IsPrivate is_private() const { return m_is_private; }
  
-@@ -86,6 +95,10 @@
+@@ -86,6 +99,10 @@
  
      u64 m_id { 0 };
      IsPrivate m_is_private { IsPrivate::No };
@@ -105,12 +112,14 @@
      auto session = adopt_ref(*new BrowsingSession(is_private));
 --- a/Libraries/LibWebView/RequestServerManager.cpp
 +++ b/Libraries/LibWebView/RequestServerManager.cpp
-@@ -136,6 +136,13 @@
+@@ -136,6 +136,15 @@
  ErrorOr<NonnullRefPtr<RequestServerInstance>> RequestServerManager::launch(NonnullRefPtr<BrowsingSession> session, Optional<Utf16String> site)
  {
      auto cache_path = site.has_value() ? cache_path_for_site(*site) : Application::request_server_options().cache_path;
 +    if (session->retired())
 +        return Error::from_string_literal("Session retired");
++    if (session->storage_guard && !session->storage_guard())
++        return Error::from_string_literal("Session storage is no longer owned");
 +    if (!session->cache_root().is_empty()) {
 +        cache_path = site.has_value()
 +            ? LexicalPath::join(session->cache_root(), "Sites"sv, LexicalPath(cache_path).basename()).string()
@@ -119,7 +128,7 @@
      auto instance = adopt_ref(*new RequestServerInstance(session, move(site), move(cache_path)));
      TRY(launch_process(*instance));
      m_instances.append(instance);
-@@ -194,6 +201,8 @@
+@@ -194,6 +203,8 @@
  
  ErrorOr<RequestServerClientConnection> RequestServerManager::connect_new_client(RequestServerInstance& instance, BrowsingSession& session, RequestServer::SiteBinding site_binding)
  {
@@ -128,7 +137,7 @@
      auto is_private = session.is_private() == IsPrivate::Yes ? RequestServer::IsPrivate::Yes : RequestServer::IsPrivate::No;
  
      // Random client IDs can collide across RequestServers. The UI identifies clients by ID alone, so retry collisions.
-@@ -303,7 +312,7 @@
+@@ -303,7 +314,7 @@
      // The process exits once its last client is gone; dropping the control connection and the UI client sees to that.
      m_instances.remove_first_matching([&](auto const& candidate) { return candidate.ptr() == &instance; });
  
@@ -137,7 +146,7 @@
          m_dormant_site_caches->set(instance.cache_path(), { .last_use = UnixDateTime::now(), .size = instance.m_disk_cache_size });
  }
  
-@@ -530,6 +539,10 @@
+@@ -530,6 +541,10 @@
  
      clearing->pending = m_instances.size() + 1;
      for (auto& instance : m_instances) {

@@ -11,8 +11,15 @@ extern "C" uint64_t elaris_ladybird_test_private_request_servers(ElarisLadybird*
 extern "C" int32_t elaris_ladybird_test_open_session(ElarisLadybird*, uint64_t key, uint64_t* id);
 extern "C" int32_t elaris_ladybird_test_session_view(ElarisLadybird*, uint64_t id, uint64_t tab, ElarisLadybirdView**);
 extern "C" int32_t elaris_ladybird_test_close_session(ElarisLadybird*, uint64_t id);
+/* Negative control: removes the guard that stops network children after a root is replaced. */
+extern "C" int32_t elaris_ladybird_test_drop_storage_guard(ElarisLadybird*, uint64_t id);
 enum class ClearCategory { SiteData, HttpCache };
 extern "C" int32_t elaris_ladybird_test_clear_session(ElarisLadybird*, uint64_t id, ClearCategory);
 extern "C" int32_t elaris_ladybird_test_cancel_session_download(ElarisLadybird*, uint64_t session_id,
                                                                 uint64_t download_id);
 extern "C" uint64_t elaris_ladybird_test_session_child(ElarisLadybirdView*, bool network, bool terminate);
+
+// 0 expects cleared stores, 1 and 2 identify the distinct fixture values.
+extern "C" bool elaris_ladybird_test_session_stores(ElarisLadybirdView*, unsigned value, bool seed);
+
+extern "C" int32_t elaris_ladybird_test_pause_transfer(ElarisLadybirdView* handle, bool pause, uint64_t* id);

@@ -10,7 +10,16 @@
      ~FileDownloader();
  
      // Whether the user chose to replace a file at the destination. A download never replaces any other file.
-@@ -178,14 +180,18 @@
+@@ -106,6 +108,8 @@
+     void finish_download(u64 id);
+     void cancel_unresumable_downloads();
+     void discard_private_downloads();
++    // Where private partial files live. Private downloads fail while it is empty.
++    void set_private_temporary_directory(ByteString directory) { m_private_temporary_directory = move(directory); }
+     void cancel_download(u64 id);
+     void pause_download(u64 id);
+     void resume_download(u64 id);
+@@ -178,14 +182,19 @@
      Vector<Download> m_downloads;
      HashMap<u64, NonnullOwnPtr<ActiveDownload>> m_active_downloads;
      Vector<FileDownloaderObserver&> m_observers;
@@ -20,6 +29,7 @@
      HashTable<ByteString> m_directories_cleared_of_orphaned_temporary_files;
      u64 m_next_download_id { 0 };
 +    BrowsingSession* m_owner { nullptr };
++    ByteString m_private_temporary_directory;
  };
  
  class WEBVIEW_API FileDownloaderObserver {
@@ -31,7 +41,31 @@
      virtual void download_added(FileDownloader::Download const&) { }
 --- a/Libraries/LibWebView/FileDownloader.cpp
 +++ b/Libraries/LibWebView/FileDownloader.cpp
-@@ -165,6 +165,24 @@
+@@ -5,6 +5,7 @@
+  */
+ 
+ #include <AK/AnyOf.h>
++#include <AK/Array.h>
+ #include <AK/CharacterTypes.h>
+ #include <AK/NumericLimits.h>
+ #include <AK/QuickSort.h>
+@@ -15,6 +16,7 @@
+ #include <LibCore/ElapsedTimer.h>
+ #include <LibCore/EventLoop.h>
+ #include <LibCore/File.h>
++#include <LibCore/System.h>
+ #include <LibCore/Timer.h>
+ #include <LibFileSystem/FileSystem.h>
+ #include <LibHTTP/HeaderList.h>
+@@ -29,6 +31,7 @@
+ #include <LibWebView/DownloadStore.h>
+ #include <LibWebView/FileDownloader.h>
+ #include <LibWebView/RequestServerManager.h>
++#include <unistd.h>
+ 
+ #if defined(AK_OS_MACOS)
+ #    include <LibWebView/QuarantineMacOS.h>
+@@ -165,6 +168,24 @@
  }
  
  FileDownloader::FileDownloader() = default;
@@ -56,22 +90,21 @@
  FileDownloader::~FileDownloader() = default;
  
  // The operating system checks a downloaded file before it is first opened, as long as the file carries the mark that
-@@ -185,9 +203,11 @@
+@@ -185,9 +206,11 @@
  #endif
  }
-
+ 
 -static LexicalPath temporary_destination_for(LexicalPath const& destination, u64 download_id)
--{
--    auto suffix = ByteString::formatted(".{}.{}.download", download_id, generate_random_uuid());
 +static LexicalPath temporary_destination_for(LexicalPath const& destination, u64 download_id, bool session_owned)
-+{
-+    // The application downloader sweeps old partials with a numeric ID. A session may be
+ {
+-    auto suffix = ByteString::formatted(".{}.{}.download", download_id, generate_random_uuid());
++    // Older application downloaders sweep old partials with a numeric ID. A session may be
 +    // dormant for longer than that sweep's age limit. Keep its files outside that namespace.
 +    auto suffix = ByteString::formatted(".{}{}.{}.download", session_owned ? "s"sv : ""sv, download_id, generate_random_uuid());
      auto truncated_basename = Web::truncate_filename_to_byte_length(destination.basename(), Web::maximum_filename_byte_length - suffix.length());
      auto temporary_filename = ByteString::formatted("{}{}", truncated_basename, suffix);
      return LexicalPath::join(destination.dirname(), temporary_filename.view());
-@@ -242,7 +262,7 @@
+@@ -242,7 +265,7 @@
      auto request_headers = HTTP::HeaderList::create();
      request_headers->set({ "User-Agent"sv, Web::default_user_agent });
  
@@ -80,7 +113,7 @@
      if (client.is_error()) {
          fail_download(download_id, MUST(String::formatted("Unable to launch RequestServer: {}", client.error())));
          return;
-@@ -304,7 +324,9 @@
+@@ -304,7 +327,9 @@
  
      // The response lives in the RequestServer of its owner.
      RefPtr<Requests::Request> request;
@@ -91,7 +124,7 @@
          request = request_server->ui_client().adopt_request(request_server_client_id, request_server_request_id, Requests::RequestClient::TransferLease::No, owner_client_id);
      if (!request) {
          fail_download(download_id, "Unable to adopt request to download file"_string);
-@@ -345,15 +367,21 @@
+@@ -345,15 +370,21 @@
      request->set_body_delivery_paused(true);
  
      request->set_unbuffered_request_callbacks(
@@ -116,7 +149,7 @@
              if (observer) {
                  auto* active = active_download(download_id);
                  // NB: Offsets from a replacement or split request do not share the original fetch's start time.
-@@ -623,7 +651,7 @@
+@@ -623,7 +654,7 @@
  
      segment.request_is_ranged = true;
  
@@ -125,7 +158,7 @@
      if (client.is_error()) {
          fail_download(download_id, MUST(String::formatted("Unable to launch RequestServer: {}", client.error())));
          return;
-@@ -704,8 +732,9 @@
+@@ -704,8 +735,9 @@
          return;
  
      if (!active->stall_timer) {
@@ -137,7 +170,7 @@
          });
      }
  
-@@ -774,7 +803,9 @@
+@@ -774,7 +806,9 @@
          return;
      }
  
@@ -148,7 +181,7 @@
          auto* active = active_download(download_id);
          if (!active || active->stopped || segment_index >= active->segments.size())
              return;
-@@ -812,7 +843,9 @@
+@@ -812,7 +846,9 @@
          return true;
      }
  
@@ -159,25 +192,110 @@
          auto* active = active_download(download_id);
          if (!active || active->stopped || segment_index >= active->segments.size())
              return;
-@@ -957,7 +990,7 @@
+@@ -957,7 +993,15 @@
      auto& download = m_downloads.last();
      notify_download_added(download);
-
+ 
 -    auto temporary_destination = temporary_destination_for(download.destination, download_id);
 +    auto temporary_destination = temporary_destination_for(download.destination, download_id, m_owner != nullptr);
++    if (is_private == IsPrivate::Yes) {
++        // A private partial never sits beside the user's files, whose directory outlives the session.
++        if (m_private_temporary_directory.is_empty()) {
++            fail_download(download_id, "Private downloads have no temporary directory"_string);
++            return download_id;
++        }
++        temporary_destination = LexicalPath::join(m_private_temporary_directory, temporary_destination.basename());
++    }
      auto file_or_error = Core::File::open(temporary_destination.string(), Core::File::OpenMode::ReadWrite | Core::File::OpenMode::MustBeNew);
      if (file_or_error.is_error()) {
          fail_download(download_id, MUST(String::formatted("Unable to save downloaded file: {}", file_or_error.error())));
-@@ -973,7 +1006,7 @@
-     // NB: Reading a folder such as the user's downloads folder can make the system ask the user for permission. The
-     //     user has just saved a file to this folder, so this is when to look for what earlier downloads left in it,
-     //     rather than when the browser starts.
+@@ -970,12 +1014,6 @@
+     active->may_replace_destination = may_replace_destination == MayReplaceDestination::Yes;
+     m_active_downloads.set(download_id, move(active));
+ 
+-    // NB: Reading a folder such as the user's downloads folder can make the system ask the user for permission. The
+-    //     user has just saved a file to this folder, so this is when to look for what earlier downloads left in it,
+-    //     rather than when the browser starts.
 -    if (m_download_store)
-+    if (m_download_store && !m_owner)
-         remove_orphaned_temporary_files_once(temporary_destination.dirname());
-
+-        remove_orphaned_temporary_files_once(temporary_destination.dirname());
+-
      return download_id;
-@@ -1191,8 +1224,9 @@
+ }
+ 
+@@ -1161,7 +1199,60 @@
+             return result.release_error();
+         auto numbered_filename = Web::numbered_download_filename(download.destination.basename(), index);
+         destination = LexicalPath::join(download.destination.dirname(), numbered_filename.view());
++    }
++}
++
++// A private partial lives in its generation's directory, which can be on another filesystem. Copy it beside the
++// destination under a hidden name, so a half-copied file never looks like a finished download, then finish with the
++// same rename a local partial gets. The copy is skipped whenever the rename alone works.
++static ErrorOr<LexicalPath> stage_beside_destination(LexicalPath const& destination, LexicalPath const& source, u64 download_id)
++{
++    // The staged copy sits in the user's directory, which this process may not outlive. Its name carries the random
++    // name of the generation directory, and that directory lists where copies may be, so a later process can prove a
++    // leftover is ours without keeping anything beyond the generation. A name alone never identifies a file.
++    LexicalPath generation_path { source.dirname() };
++    auto generation = generation_path.basename();
++    if (destination.dirname().contains('\n'))
++        return Error::from_string_literal("Destination directory cannot be recorded");
++    auto journal = TRY(Core::File::open(LexicalPath::join(source.dirname(), "destinations"sv).string(), Core::File::OpenMode::Write | Core::File::OpenMode::Append));
++    auto entry = ByteString::formatted("{}\n", destination.dirname());
++    TRY(journal->write_until_depleted(entry.bytes()));
++    if (::fsync(journal->fd()) != 0)
++        return Error::from_errno(errno);
++    auto staged = LexicalPath::join(destination.dirname(), ByteString::formatted(".{}.{}.{}.download", generation, download_id, generate_random_uuid()));
++    auto input = TRY(Core::File::open(source.string(), Core::File::OpenMode::Read));
++    auto output = TRY(Core::File::open(staged.string(), Core::File::OpenMode::Write | Core::File::OpenMode::MustBeNew));
++    ArmedScopeGuard remove_staged { [&] { (void)FileSystem::remove(staged.string(), FileSystem::RecursionMode::Disallowed); } };
++    Array<u8, 64 * KiB> buffer;
++    while (!input->is_eof())
++        TRY(output->write_until_depleted(TRY(input->read_some(buffer))));
++    if (::fsync(output->fd()) != 0)
++        return Error::from_errno(errno);
++    remove_staged.disarm();
++    return staged;
++}
++
++static bool crosses_filesystems(ErrorOr<void> const& result)
++{
++    return result.is_error() && result.error().is_errno() && result.error().code() == EXDEV;
++}
++
++static ErrorOr<void> move_private_to_destination(FileDownloader::Download& download, LexicalPath const& partial, bool may_replace_destination)
++{
++    auto move_file = [&](LexicalPath const& file) {
++        return may_replace_destination ? Core::System::rename(file.string(), download.destination.string()) : move_to_destination(download, file, false);
++    };
++    auto result = move_file(partial);
++    if (!crosses_filesystems(result))
++        return result;
++    auto staged = TRY(stage_beside_destination(download.destination, partial, download.id));
++    result = move_file(staged);
++    if (result.is_error()) {
++        (void)FileSystem::remove(staged.string(), FileSystem::RecursionMode::Disallowed);
++        return result;
+     }
++    (void)FileSystem::remove(partial.string(), FileSystem::RecursionMode::Disallowed);
++    return {};
+ }
+ 
+ void FileDownloader::finish_download(u64 id)
+@@ -1178,7 +1269,10 @@
+ 
+     active->file = nullptr;
+ 
+-    if (auto result = move_to_destination(*download, active->temporary_destination, active->may_replace_destination); result.is_error()) {
++    auto result = download->is_private == IsPrivate::Yes
++        ? move_private_to_destination(*download, active->temporary_destination, active->may_replace_destination)
++        : move_to_destination(*download, active->temporary_destination, active->may_replace_destination);
++    if (result.is_error()) {
+         fail_download(id, MUST(String::formatted("Unable to save downloaded file: {}", result.error())));
+         return;
+     }
+@@ -1191,8 +1285,9 @@
          download->total_size = download->downloaded_size;
      notify_download_updated(*download);
  
@@ -189,31 +307,63 @@
      });
  }
  
-@@ -1326,6 +1360,11 @@
- }
+@@ -1327,6 +1422,11 @@
  
  void FileDownloader::adopt_download_store(Badge<Application>, DownloadStore& download_store)
-+{
+ {
 +    attach_store(download_store);
 +}
 +
 +void FileDownloader::attach_store(DownloadStore& download_store)
- {
++{
      m_download_store = &download_store;
  
-@@ -1411,6 +1450,11 @@
-         (void)FileSystem::remove(temporary_destination.string(), FileSystem::RecursionMode::Disallowed);
+     m_next_download_id = max(m_next_download_id, static_cast<u64>(download_store.maximum_download_id()) + 1);
+@@ -1395,26 +1495,12 @@
+ {
+     VERIFY(m_download_store);
+ 
+-    HashTable<ByteString> directories;
+-    HashTable<ByteString> temporary_paths_in_use;
+-
++    // Shared destination directories can contain user files and other sessions' partials.
++    // Neither a matching name nor an invalid record authorizes unlinking a file.
+     for (auto& record : m_download_store->resumable_downloads()) {
+-        LexicalPath temporary_destination { record.temporary_destination };
+-        directories.set(temporary_destination.dirname());
+-
+-        if (restore_persisted_download(record)) {
+-            temporary_paths_in_use.set(temporary_destination.string());
+-            continue;
+-        }
+-
+-        m_download_store->remove_download(record.id);
+-        (void)FileSystem::remove(temporary_destination.string(), FileSystem::RecursionMode::Disallowed);
++        if (!restore_persisted_download(record))
++            m_download_store->remove_download(record.id);
      }
-
-+    // A session can only remove partials identified by its own records. The destination
-+    // directory may also contain resumable downloads from other sessions.
-+    if (m_owner)
-+        return;
-+
-     // NB: These folders hold downloads that we just looked at. Other folders wait for their next download.
-     remove_orphaned_temporary_files(directories, temporary_paths_in_use);
-     for (auto const& directory : directories)
-@@ -1618,8 +1662,9 @@
+-
+-    // NB: These folders hold downloads that we just looked at. Other folders wait for their next download.
+-    remove_orphaned_temporary_files(directories, temporary_paths_in_use);
+-    for (auto const& directory : directories)
+-        m_directories_cleared_of_orphaned_temporary_files.set(directory);
+ }
+ 
+ void FileDownloader::remove_orphaned_temporary_files_once(ByteString const& directory)
+@@ -1464,6 +1550,12 @@
+ 
+     LexicalPath temporary_destination { record.temporary_destination };
+ 
++    LexicalPath destination { record.destination };
++    if (temporary_destination.dirname() != destination.dirname() || temporary_destination.string() == destination.string())
++        return false;
++    auto metadata = Core::System::lstat(temporary_destination.string());
++    if (metadata.is_error() || !S_ISREG(metadata.value().st_mode) || metadata.value().st_nlink != 1)
++        return false;
+     auto size = FileSystem::size_from_stat(temporary_destination.string());
+     if (size.is_error() || size.value() < highest_next_offset)
+         return false;
+@@ -1618,8 +1710,9 @@
      active->file = nullptr;
      (void)FileSystem::remove(active->temporary_destination.string(), FileSystem::RecursionMode::Disallowed);
  
@@ -225,17 +375,18 @@
      });
  }
  
-@@ -1774,7 +1819,12 @@
+@@ -1774,8 +1867,13 @@
  }
  
  FileDownloaderObserver::FileDownloaderObserver()
 -    : m_file_downloader(Application::the().file_downloader())
 +    : FileDownloaderObserver(Application::the().file_downloader())
-+{
+ {
 +}
 +
 +FileDownloaderObserver::FileDownloaderObserver(FileDownloader& downloader)
 +    : m_file_downloader(downloader)
- {
++{
      m_file_downloader->add_observer({}, *this);
  }
+ 
