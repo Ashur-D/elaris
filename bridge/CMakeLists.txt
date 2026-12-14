@@ -135,7 +135,7 @@ function(elaris_add_ladybird_bridge)
             "${CMAKE_BINARY_DIR}/Libraries"
             "${CMAKE_BINARY_DIR}/Services"
         )
-        target_link_libraries(${target} PRIVATE AK LibGamepad LibWebView LibWebCommon LibCore LibFileSystem LibGfx LibHTTP LibIPC LibURL LibUnicode)
+        target_link_libraries(${target} PRIVATE AK LibGamepad LibRequests LibWebView LibWebCommon LibCore LibFileSystem LibGfx LibHTTP LibIPC LibURL LibUnicode)
 
         if(CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
             target_compile_options(${target} PRIVATE -Wall -Wextra -Wpedantic)
@@ -158,7 +158,6 @@ function(elaris_add_ladybird_bridge)
             EXCLUDE_FROM_ALL TRUE LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/probes")
         target_compile_definitions(elaris_session_probes PRIVATE ELARIS_BUILD_SMOKE_TESTS)
         find_package(SQLite3 REQUIRED)
-        target_link_libraries(elaris_session_probes PRIVATE LibRequests)
         if(TARGET SQLite3::SQLite3)
             target_link_libraries(elaris_session_probes PRIVATE SQLite3::SQLite3)
         else()

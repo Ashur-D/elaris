@@ -47,6 +47,23 @@ pub(super) struct Owner {
 }
 
 impl Owner {
+    fn retire_private(&self) -> Result<(), String> {
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        loop {
+            // SAFETY: The owner and its callback state remain alive on the engine thread.
+            let status = unsafe { elaris_ladybird_reset_private_session(self.raw.as_ptr()) };
+            self.check_callback()?;
+            if status != 1 {
+                return status_result(status);
+            }
+            if std::time::Instant::now() >= deadline {
+                return Err("previous private session is still draining".into());
+            }
+            self.pump()?;
+            std::thread::sleep(Duration::from_millis(4));
+        }
+    }
+
     fn pump(&self) -> Result<(), String> {
         // SAFETY: `Owner` is reachable only through non-Send `Rc`s on the initializing thread.
         status_result(unsafe { elaris_ladybird_pump(self.raw.as_ptr()) })?;
@@ -156,10 +173,9 @@ impl Ladybird {
         kind: SessionKind,
     ) -> Result<WebView, String> {
         let mut raw = std::ptr::null_mut();
-        let context = self.contexts.acquire(kind, || {
-            // SAFETY: The bridge is live on its owner thread.
-            status_result(unsafe { elaris_ladybird_reset_private_session(self.owner.raw.as_ptr()) })
-        })?;
+        let context = self
+            .contexts
+            .acquire(kind, || self.owner.retire_private())?;
         let create = if kind == SessionKind::Private {
             elaris_ladybird_create_private_view
         } else {
@@ -406,10 +422,7 @@ impl Ladybird {
 
     /// Discards the private session once no private view remains, so the next one starts empty.
     pub fn reset_private_session(&mut self) -> Result<(), String> {
-        self.contexts.end_private(|| {
-            // SAFETY: The bridge is live on its owner thread.
-            status_result(unsafe { elaris_ladybird_reset_private_session(self.owner.raw.as_ptr()) })
-        })
+        self.contexts.end_private(|| self.owner.retire_private())
     }
 
     pub fn pump(&mut self) -> Result<(), String> {

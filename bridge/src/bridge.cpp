@@ -1,4 +1,5 @@
 #include <LibGamepad/SDLGamepadSource.h>
+#include <LibRequests/RequestControlClient.h>
 #include <LibWebView/GamepadManager.h>
 #include <LibWebView/RequestServerManager.h>
 #include <LibWebView/WebContentClient.h>
@@ -10,7 +11,6 @@
 
 #ifdef ELARIS_BUILD_SMOKE_TESTS
 #include <LibHTTP/Cookie/ParsedCookie.h>
-#include <LibRequests/RequestControlClient.h>
 #include <LibWebView/CookieJar.h>
 #include <LibWebView/HSTSStore.h>
 
@@ -594,6 +594,9 @@ struct ElarisLadybird {
     std::map<uint64_t, NonnullRefPtr<WebView::BrowsingSession>> sessions{};
     std::map<uint64_t, std::unique_ptr<ElarisDownloadObserver>> session_downloads{};
 #endif
+    WeakPtr<WebView::BrowsingSession> private_generation{};
+    std::set<uint64_t> retiring_private_children{};
+    bool resetting_private{};
     ElarisLadybirdEventCallback callback{};
     void* context{};
     std::thread::id owner_thread;
@@ -2903,11 +2906,39 @@ extern "C" int32_t elaris_ladybird_set_custom_content_blocker_filters(ElarisLady
     return succeed();
 }
 
+static std::set<uint64_t> network_children(WebView::BrowsingSession& session) {
+    std::set<uint64_t> children;
+    // Retiring disconnects IPC before the child necessarily closes its cache files.
+    WebView::Application::process_manager().for_each_process([&](WebView::Process& process) {
+        if (process.type() != WebView::ProcessType::RequestServer)
+            return;
+        auto client = process.client<Requests::RequestControlClient>();
+        WebView::Application::request_server_manager().for_each_instance([&](auto& instance) {
+            if (&instance.session() == &session && &instance.control_client() == client.ptr())
+                children.insert(process.child_id());
+            return IterationDecision::Continue;
+        });
+    });
+    return children;
+}
+
+static bool children_running(std::set<uint64_t> const& children) {
+    bool running = false;
+    WebView::Application::process_manager().for_each_process(
+        [&](WebView::Process& process) { running |= children.contains(process.child_id()); });
+    return running;
+}
+
 extern "C" int32_t elaris_ladybird_create_private_view(ElarisLadybird* bridge, uint64_t view_id,
                                                        ElarisLadybirdView** out_view) {
     if (!bridge || !on_owner_thread(bridge) || !s_application)
         return fail("view creation requires a live engine on the owner thread");
+    if (out_view)
+        *out_view = nullptr;
+    if (bridge->resetting_private)
+        return fail("previous private session is still draining");
     auto session = WebView::Application::session_for_new_view(WebView::IsPrivate::Yes);
+    bridge->private_generation = session->make_weak_ptr();
     return create_view(bridge, view_id, *session, out_view);
 }
 
@@ -2918,9 +2949,19 @@ extern "C" int32_t elaris_ladybird_reset_private_session(ElarisLadybird* bridge)
         if (handle->view->is_private() == WebView::IsPrivate::Yes)
             return fail("close all private views before resetting the session");
     }
-    s_application->reset_private_browsing_session();
-    forget_retired_tabs();
-    bridge->private_force_dark_overrides.clear();
+    if (!bridge->resetting_private) {
+        bridge->resetting_private = true;
+        if (auto session = bridge->private_generation.strong_ref())
+            bridge->retiring_private_children = network_children(*session);
+        s_application->reset_private_browsing_session();
+        forget_retired_tabs();
+        bridge->private_force_dark_overrides.clear();
+        return 1;
+    }
+    if (bridge->private_generation || children_running(bridge->retiring_private_children))
+        return 1;
+    bridge->retiring_private_children.clear();
+    bridge->resetting_private = false;
     return succeed();
 }
 
@@ -3069,24 +3110,11 @@ extern "C" int32_t elaris_ladybird_test_clear_session(ElarisLadybird* bridge, ui
             return 1;
     }
     if (!session.retired()) {
-        // Retiring disconnects IPC before the child necessarily closes its cache files.
-        WebView::Application::process_manager().for_each_process([&](WebView::Process& process) {
-            if (process.type() != WebView::ProcessType::RequestServer)
-                return;
-            auto client = process.client<Requests::RequestControlClient>();
-            WebView::Application::request_server_manager().for_each_instance([&](auto& instance) {
-                if (&instance.session() == &session && &instance.control_client() == client.ptr())
-                    pending.children.insert(process.child_id());
-                return IterationDecision::Continue;
-            });
-        });
+        pending.children = network_children(session);
         WebView::Application::request_server_manager().retire_session(session);
         forget_retired_tabs();
     }
-    bool running = false;
-    WebView::Application::process_manager().for_each_process(
-        [&](WebView::Process& process) { running |= pending.children.contains(process.child_id()); });
-    if (running || session.ref_count() != 1)
+    if (children_running(pending.children) || session.ref_count() != 1)
         return 1;
     if (!roots.valid())
         return fail("session root changed during clear");
@@ -3148,7 +3176,13 @@ extern "C" int32_t elaris_ladybird_test_close_session(ElarisLadybird* bridge, ui
 }
 
 extern "C" int32_t elaris_ladybird_test_reset_private_session(ElarisLadybird* bridge) {
-    return elaris_ladybird_reset_private_session(bridge);
+    auto deadline = MonotonicTime::now() + AK::Duration::from_seconds(5);
+    int32_t result;
+    while ((result = elaris_ladybird_reset_private_session(bridge)) == 1) {
+        if (MonotonicTime::now() >= deadline || elaris_ladybird_wait(bridge, 4000) < 0)
+            return fail("private retirement did not drain");
+    }
+    return result;
 }
 extern "C" int32_t elaris_ladybird_test_start_private_download(ElarisLadybirdView* view, char const* url,
                                                                char const* filename) {

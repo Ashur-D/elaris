@@ -404,7 +404,7 @@ int32_t elaris_ladybird_remove_content_blocker_list(ElarisLadybird*, char const*
 int32_t elaris_ladybird_import_content_blocker_list(ElarisLadybird*, char const* name, char const* contents);
 /* Replaces the custom adblock rules applied to every page. */
 int32_t elaris_ladybird_set_custom_content_blocker_filters(ElarisLadybird*, char const* filters);
-/* Starts a fresh private session. Fails while any private view is open. */
+/* Retire the private session after closing its views. Pump and retry on 1. Only 0 admits a new generation. */
 int32_t elaris_ladybird_reset_private_session(ElarisLadybird*);
 /* Sets the maximum frame rate reported to pages and used by Ladybird's compositor. */
 int32_t elaris_ladybird_set_display_refresh_rate(ElarisLadybirdView* view, double refresh_rate);

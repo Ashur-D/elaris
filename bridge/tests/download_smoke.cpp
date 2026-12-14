@@ -684,7 +684,8 @@ static bool test_private_session(ElarisLadybird* bridge, HttpFixture const& fixt
         return false;
     }
     first.reset();
-    if (!load(second, 203, "/privacy/read-again", "private:private:empty"))
+    if (!load(second, 203, "/privacy/opfs/private", "owner:7:private") ||
+        !load(second, 203, "/privacy/read-again", "private:private:empty"))
         return false;
     auto private_download = downloads_dir / "private-probe.bin";
     auto download_url = fixture.url("/small");
@@ -716,6 +717,10 @@ static bool test_private_session(ElarisLadybird* bridge, HttpFixture const& fixt
     }
     second.reset();
     auto closed_callbacks = events.callbacks[203];
+    ElarisLadybirdView* overlapping{};
+    if (elaris_ladybird_reset_private_session(bridge) != 1 ||
+        elaris_ladybird_create_private_view(bridge, 204, &overlapping) >= 0 || overlapping)
+        return false;
     if (!check(elaris_ladybird_test_reset_private_session(bridge), "reset private browsing session"))
         return false;
 
@@ -729,7 +734,8 @@ static bool test_private_session(ElarisLadybird* bridge, HttpFixture const& fixt
     }
     for (uint64_t id = 204; id < 207; ++id) {
         auto fresh = create(id, true);
-        if (!load(fresh, id, "/privacy/idb/read", "owner:empty") ||
+        if (!load(fresh, id, "/privacy/opfs/read", "NotFoundError") ||
+            !load(fresh, id, "/privacy/idb/read", "owner:empty") ||
             !load(fresh, id, "/privacy/read", "empty:empty:empty") || !permission(fresh, "microphone", -1, 0) ||
             !permission(fresh, "camera", -1, 0))
             return false;
