@@ -924,6 +924,40 @@ pub(crate) const PASSKEY_QR_DARK: Color = Color::BLACK;
 pub(crate) const PASSKEY_QR_LIGHT: Color = Color::WHITE;
 /// The security key drawn while the prompt waits for a touch.
 pub(crate) const PASSKEY_TOUCH_ICON: f32 = 32.0;
+/// The passkey sheet centred over the page: its width, corners, inset and the site it names.
+pub(crate) const PASSKEY_SHEET_WIDTH: f32 = 340.0;
+pub(crate) const PASSKEY_SHEET_RADIUS: f32 = 18.0;
+pub(crate) const PASSKEY_SHEET_PADDING: f32 = space::S6;
+/// The gap between the sheet's parts: the site, what the step shows, its words and its controls.
+pub(crate) const PASSKEY_SHEET_GAP: f32 = 16.0;
+pub(crate) const PASSKEY_SITE_FONT: elaris_ui::TextStyle = elaris_ui::TextStyle::new(17.0, 600.0);
+/// How the sheet arrives (scaling up with a little overshoot) and leaves (quicker, no bounce).
+pub(crate) const PASSKEY_SHEET_SCALE: f32 = 0.94;
+pub(crate) const PASSKEY_SHEET_SPRINGS: SpringPair =
+    SpringPair::new(Spring::new(0.46, 0.2), Spring::new(0.22, 0.0));
+/// How the sheet resizes between steps, and how what it shows fades through: what leaves goes
+/// quickly where it was, and what comes waits until it has mostly gone, so the two never overlap.
+pub(crate) const PASSKEY_STAGE_MOTION: Spring = Spring::new(0.42, 0.0);
+pub(crate) const PASSKEY_STAGE_SPRINGS: SpringPair =
+    SpringPair::new(Spring::new(0.36, 0.0), Spring::new(0.12, 0.0));
+pub(crate) const PASSKEY_STAGE_ENTER_DELAY: f32 = 0.09;
+/// How much the QR code shrinks as it gives way to the ring.
+pub(crate) const PASSKEY_STAGE_SCALE: f32 = 0.92;
+/// The ring that turns while a phone works on the request and closes when it succeeds: its
+/// side, stroke, the share of it drawn while it turns, one turn's seconds, and its faint track.
+pub(crate) const PASSKEY_RING_SIDE: f32 = 88.0;
+pub(crate) const PASSKEY_RING_STROKE: f32 = 3.5;
+pub(crate) const PASSKEY_RING_ARC: f32 = 0.26;
+pub(crate) const PASSKEY_RING_PERIOD: f64 = 1.1;
+pub(crate) const PASSKEY_RING_TRACK_ALPHA: f32 = 0.16;
+/// On success the ring closes, the check draws once it has mostly closed, and the sheet stays
+/// that long before it goes.
+pub(crate) const PASSKEY_RING_CLOSE: SpringPair =
+    SpringPair::new(Spring::new(0.55, 0.0), Spring::new(0.18, 0.0));
+pub(crate) const PASSKEY_CHECK_DELAY: f32 = 0.36;
+pub(crate) const PASSKEY_CHECK_DRAW: SpringPair =
+    SpringPair::new(Spring::new(0.38, 0.0), Spring::new(0.18, 0.0));
+pub(crate) const PASSKEY_SUCCESS_SECONDS: f64 = 1.5;
 /// How tall the list of passkeys grows before it scrolls.
 pub(crate) const PASSKEY_LIST_MAX_HEIGHT: f32 = 208.0;
 /// How long the page-zoom chip stays up after a zoom change, in seconds.

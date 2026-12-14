@@ -7,13 +7,32 @@ reading the code on 2026-12-07; none of the follow-up work below has been built 
 
 | Layer | Where | Role |
 | --- | --- | --- |
-| UI bridge | `bridge/src/passkey/passkey_prompter.*` | Turns Ladybird's passkey steps (choice, security key and QR code, PIN, message) into JSON for the Elaris UI. Touches no OS passkey API. |
+| UI bridge | `bridge/src/passkey/passkey_prompter.*` | Turns Ladybird's passkey steps (choice, security key and QR code, PIN, message, success) into JSON for the Elaris UI. Touches no OS passkey API. |
+| Success | `bridge/patches/passkey-ceremony-succeeded.patch` | Ladybird's dismissal does not say how a ceremony ended; this patch reports a success so the sheet can show it. |
+| Sheet | `src/ui/passkey_prompt/` | The modal sheet over the page. Its motion follows the engine's events (see below). |
 | macOS backend | `vendor/ladybird/Libraries/LibWebView/PlatformAuthenticatorBackendMacOS.mm` | Stores **Ladybird's own** passkeys as generic-password keychain items (service "Ladybird Passkeys"). Touch ID or password through `LAContext`. |
 | Linux backend | `vendor/ladybird/Libraries/LibWebView/PlatformAuthenticatorBackendLinux.cpp` | Not reviewed yet. |
 | Phone / QR code | Hub helper | Has the Bluetooth entitlement (`signing.py` `DEVICE_GRANTS`). |
 
 These passkeys are browser-local: they do not sync, and iCloud Keychain, Safari and other browsers cannot see them.
 They need **no permission from Apple**.
+
+## What the sheet shows, and which event drives it
+
+| Engine event | Sheet |
+| --- | --- |
+| A step arrives | Scales up from 94 % on a slightly bouncy spring over a dimmed page. |
+| Phone `connecting` / `waiting_for_user` | The QR code fades away and a turning ring takes its place; the sheet shrinks to fit. |
+| Bluetooth off, not allowed, or missing | The QR code gives way to the security key, with the reason in the danger colour. |
+| `on_passkey_ceremony_succeeded` (patch) | The ring closes clockwise, a check draws inside it, and the sheet leaves after 1.5 s. |
+| Dismissal, cancel, timeout, page abort | The sheet scales down and fades, with no success shown. |
+
+A success shows only for a step that is still up when it comes: the security key, phone and account-choice paths.
+The platform's own Touch ID prompt and a browser PIN dismiss the sheet before the credential exists, so they show no
+check. Reduce Motion draws the ring and check whole and holds the turning ring still.
+
+`ELARIS_PASSKEY_SHOTS=<dir> cargo test --locked passkey_screenshots -- --ignored` renders every step and the motion
+frame by frame, light and dark.
 
 ## Apple: what needs approval
 

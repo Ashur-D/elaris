@@ -32,6 +32,9 @@ pub(crate) struct Guards {
     prompt_armed: bool,
     /// The fullscreen tab whose entry has been announced.
     fullscreen: Option<TabId>,
+    /// The passkey sheet's stage as last drawn, and when a succeeded one goes.
+    passkey: Option<(TabId, u64, passkey_prompt::Stage)>,
+    passkey_done_at: Option<f64>,
 }
 
 impl Guards {
@@ -119,14 +122,30 @@ pub(crate) fn poll(state: &mut AppState, clock: f64, tx: &mut Tx) -> bool {
     if new_prompt && let Some(tab) = prompt_tab(state) {
         passkey_prompt::take_keyboard(tab, tx);
     }
+    let passkey = prompt_tab(state)
+        .filter(|tab| matches!(shown_request(tab), Some((PromptKind::Passkey, _))))
+        .and_then(passkey_prompt::stage);
+    let (mut seen, mut done_at) = (state.page_guards.passkey, state.page_guards.passkey_done_at);
+    changed |= passkey_prompt::settle(state, passkey, &mut seen, &mut done_at, clock, tx);
+    state.page_guards.passkey = seen;
+    state.page_guards.passkey_done_at = done_at;
     changed
 }
 
-pub(super) fn view(state: &AppState, theme: &Theme, origin: [f32; 2]) -> Option<El> {
-    let tab = prompt_tab(state)?;
+/// The prompt the shown tab asks: a card in the page's corner, or the passkey sheet over it.
+pub(super) fn view(state: &AppState, theme: &Theme, origin: [f32; 2]) -> Vec<El> {
+    let Some(tab) = prompt_tab(state) else {
+        return Vec::new();
+    };
+    match shown_request(tab) {
+        Some((PromptKind::Passkey, _)) => passkey_prompt::view(state, tab, theme, origin),
+        _ => card(state, tab, theme, origin).into_iter().collect(),
+    }
+}
+
+fn card(state: &AppState, tab: &Tab, theme: &Theme, origin: [f32; 2]) -> Option<El> {
     let Some(prompt) = tab.permission_prompt.as_ref() else {
-        return external_url(state, tab, theme, origin)
-            .or_else(|| passkey_prompt::view(state, tab, theme, origin));
+        return external_url(state, tab, theme, origin);
     };
     let kind = PermissionKind::from_key(&prompt.key)?;
     let id = tab.id();
@@ -309,7 +328,7 @@ mod tests {
         let guards = Guards {
             prompt: Some((tab, PromptKind::Permission, 1, 0.0)),
             prompt_armed: true,
-            fullscreen: None,
+            ..Guards::default()
         };
         assert!(guards.armed(tab, PromptKind::Permission, 1));
         assert!(!guards.armed(tab, PromptKind::Passkey, 1));
