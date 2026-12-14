@@ -34,3 +34,7 @@ Remaining host work includes replacing privacy flags on queued browser commands 
 ### Local measurement
 
 A macOS optimized Rust microbenchmark ran five batches of one million iterations with black-boxed results. Median times were 0.68 ms for a boolean control, 0.70 ms for repeated regular acquisition and release with an existing lease, and 17.0 ms for private generation creation, release and retirement with a no-op reset. These small loop timings are sensitive to compiler optimization and machine load during the concurrent native build. They exclude native startup, IO and teardown. Browser-level before/after measurements remain outstanding.
+
+### Engine validation on macOS
+
+With matching helpers rebuilt at d43b0f6e, CTest passed elaris_ladybird_smoke (4.41 s), elaris_ladybird_download_smoke (7.05 s) and elaris_ladybird_engine_features (0.90 s). These are test durations. The sleeping-tab probe rejected a private view with the same host ID and then successfully restored the ordinary view. The loopback IndexedDB probe observed an empty private store after an ordinary write, shared the private write with another private view, read the original ordinary value and found an empty store after reset. This covers the two existing modes only. Linux validation runs in the bridge workflow.
