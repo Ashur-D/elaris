@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! Versioned session snapshots. File permissions and atomic writes belong to the storage worker.
-use crate::folder_style::{FolderColor, FolderIcon, lenient};
+use crate::folder_style::{FolderColor, FolderIcon};
 use crate::internal::InternalPage;
 use crate::split::{MAX_PANES, Split};
 use crate::tabs::{TabId, TabSection};
@@ -33,11 +33,7 @@ pub struct Session {
     #[serde(default, skip_serializing_if = "is_showing_a_tab")]
     pub blank: bool,
     /// Tab folders in sidebar order. Metadata that does not parse is dropped, keeping the tabs.
-    #[serde(
-        default,
-        deserialize_with = "lenient_folders",
-        skip_serializing_if = "Vec::is_empty"
-    )]
+    #[serde(default, deserialize_with = "lenient", skip_serializing_if = "Vec::is_empty")]
     pub folders: Vec<SessionFolder>,
 }
 
@@ -75,9 +71,12 @@ pub struct SessionFolder {
     pub color: Option<FolderColor>,
 }
 
-fn lenient_folders<'de, D>(deserializer: D) -> Result<Vec<SessionFolder>, D::Error>
+/// Reads a value that does not parse as its default, so a session from another build keeps its
+/// tabs and only loses the folder metadata it cannot read.
+fn lenient<'de, D, T>(deserializer: D) -> Result<T, D::Error>
 where
     D: serde::Deserializer<'de>,
+    T: serde::de::DeserializeOwned + Default,
 {
     let value = serde_json::Value::deserialize(deserializer)?;
     Ok(serde_json::from_value(value).unwrap_or_default())

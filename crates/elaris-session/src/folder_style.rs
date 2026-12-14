@@ -3,7 +3,7 @@
 //! The icon and colour a user can give a tab folder. Both are names, never pixels or RGB: the
 //! interface draws each icon and picks each colour's light and dark value itself.
 
-use serde::{Deserialize, Deserializer, Serialize};
+use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -95,17 +95,6 @@ impl FolderColor {
             Self::Pink => "Pink",
         }
     }
-}
-
-/// Reads an optional style value, taking one this build does not know as none, so a session
-/// from a newer build keeps its folders.
-pub(crate) fn lenient<'de, D, T>(deserializer: D) -> Result<Option<T>, D::Error>
-where
-    D: Deserializer<'de>,
-    T: serde::de::DeserializeOwned,
-{
-    let value = serde_json::Value::deserialize(deserializer)?;
-    Ok(serde_json::from_value(value).ok())
 }
 
 #[cfg(test)]
