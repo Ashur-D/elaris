@@ -601,8 +601,16 @@ fn body(
                         super::toolbar::Bar::Vertical,
                         overlays,
                     )
-                    .map(|row| super::toolbar::measure(row, ToolbarArea::End)),
-                ),
+                    .map(|row| {
+                        let row = if crate::app::feedback::available(state) {
+                            row.grow(1.0).min_w(0.0).w(0.0)
+                        } else {
+                            row
+                        };
+                        super::toolbar::measure(row, ToolbarArea::End)
+                    }),
+                )
+                .children(super::feedback::trigger(state, theme)),
         )
 }
 

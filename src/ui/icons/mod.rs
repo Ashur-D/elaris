@@ -29,6 +29,7 @@ icon_module!(download, DOWNLOAD, DOWNLOAD_MOTION);
 icon_module!(drop, DROP);
 icon_module!(duplicate, DUPLICATE);
 icon_module!(folder, FOLDER);
+icon_module!(feedback, FEEDBACK);
 icon_module!(forward, FORWARD);
 icon_module!(gear, SETTINGS);
 icon_module!(grip, GRIP);

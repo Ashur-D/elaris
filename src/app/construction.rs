@@ -179,6 +179,7 @@ impl AppState {
             address_error: None,
             browser: Browser::default(),
             downloads_open: false,
+            feedback: Default::default(),
             shortcut_cheatsheet_open: false,
             shortcut_cheatsheet_selected: 0,
             downloads_shelf: Default::default(),
