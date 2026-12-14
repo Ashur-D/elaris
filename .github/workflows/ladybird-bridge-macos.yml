@@ -122,7 +122,7 @@ jobs:
         run: |
           cmake --build build/cpp-ladybird --parallel 2 --target \
             elaris_ladybird_smoke elaris_ladybird_download_smoke elaris_ladybird_engine_features
-          ctest --test-dir build/cpp-ladybird --output-on-failure --timeout 180 --no-tests=error -R '^elaris_ladybird_(admission|smoke|download_smoke|engine_features)$'
+          ctest --test-dir build/cpp-ladybird --output-on-failure --timeout 180 --no-tests=error -R '^elaris_ladybird_(admission|smoke|session_tls|download_smoke|engine_features)$'
 
       - name: Test Rust persistent session leases
         timeout-minutes: 10

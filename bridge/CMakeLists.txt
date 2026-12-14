@@ -202,16 +202,20 @@ function(elaris_add_ladybird_bridge)
             set_property(TARGET elaris_ladybird_download_smoke APPEND PROPERTY BUILD_RPATH "${ELARIS_VCPKG_PREFIX}/lib")
             target_link_options(elaris_ladybird_download_smoke PRIVATE "-Wl,-rpath,${ELARIS_VCPKG_PREFIX}/lib")
         endif()
+        find_package(Python3 3.10 REQUIRED COMPONENTS Interpreter)
+        add_test(NAME elaris_ladybird_session_tls
+            COMMAND "${Python3_EXECUTABLE}" "${ELARIS_BRIDGE_DIR}/tests/session_tls.py"
+                $<TARGET_FILE:elaris_ladybird_download_smoke> "${LADYBIRD_SOURCE_DIR}/Base/res")
         add_test(NAME elaris_ladybird_download_smoke
             COMMAND elaris_ladybird_download_smoke
                 "${LADYBIRD_SOURCE_DIR}/Base/res"
                 "${CMAKE_BINARY_DIR}/elaris-download-smoke"
         )
         if(APPLE)
-            set_tests_properties(elaris_ladybird_download_smoke PROPERTIES
+            set_tests_properties(elaris_ladybird_download_smoke elaris_ladybird_session_tls PROPERTIES
                 ENVIRONMENT "DYLD_LIBRARY_PATH=${CMAKE_BINARY_DIR}/lib:${ELARIS_VCPKG_PREFIX}/lib")
         elseif(UNIX)
-            set_tests_properties(elaris_ladybird_download_smoke PROPERTIES
+            set_tests_properties(elaris_ladybird_download_smoke elaris_ladybird_session_tls PROPERTIES
                 ENVIRONMENT "LD_LIBRARY_PATH=${CMAKE_BINARY_DIR}/lib:${ELARIS_VCPKG_PREFIX}/lib")
         endif()
 

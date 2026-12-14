@@ -1904,6 +1904,16 @@ extern "C" int32_t elaris_ladybird_create(char const* resource_dir, char const* 
     bool const sandbox_free = (s_dev_options & ELARIS_LADYBIRD_DEV_SANDBOX_OFF) != 0;
     Main::Arguments main_arguments{
         0, nullptr, sandbox_free ? Span<AK::StringView>{sandbox_free_arguments} : Span<AK::StringView>{arguments}};
+#ifdef ELARIS_BUILD_SMOKE_TESTS
+    Vector<AK::StringView> fixture_arguments;
+    if (auto* ca = ::getenv("ELARIS_TEST_CA")) {
+        for (auto arg : main_arguments.strings)
+            fixture_arguments.append(arg);
+        fixture_arguments.append("--certificate"sv);
+        fixture_arguments.append(AK::StringView(ca, std::strlen(ca)));
+        main_arguments.strings = fixture_arguments.span();
+    }
+#endif
     auto application = ElarisApplication::create(main_arguments, helper_directory());
     if (application.is_error()) {
         if (Core::EventLoop::is_running()) {

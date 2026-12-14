@@ -847,6 +847,27 @@ static bool persistent_probe(ElarisLadybird* bridge, Events& events, std::string
                   << events.titles[tab] << '\n';
         return false;
     };
+    auto close_session = [&](uint64_t id) {
+        int result{};
+        return pump_until(
+                   bridge,
+                   [&] {
+                       result = elaris_ladybird_test_close_session(bridge, id);
+                       return result != 1;
+                   },
+                   5s) &&
+               check(result, "retire session");
+    };
+    if (phase == "proxy" || phase == "tls") {
+        auto one = open(a, 301);
+        auto two = open(b, 302);
+        if (!load(one, 301, "alpha", phase == "proxy" ? "proxy:alpha" : "reused") ||
+            !load(two, 302, "beta", phase == "proxy" ? "proxy:beta" : "reused"))
+            return false;
+        one.reset();
+        two.reset();
+        return close_session(a) && close_session(b);
+    }
     auto finish_clear = [&](ClearCategory category) {
         bool site = category == ClearCategory::SiteData;
         auto marker = profile / "data" / "Identity-1" / (site ? "ClearSiteData.pending" : "ClearHttpCache.pending");
@@ -1163,17 +1184,6 @@ static bool persistent_probe(ElarisLadybird* bridge, Events& events, std::string
             }
         }
     }
-    auto close_session = [&](uint64_t id) {
-        int result{};
-        return pump_until(
-                   bridge,
-                   [&] {
-                       result = elaris_ladybird_test_close_session(bridge, id);
-                       return result != 1;
-                   },
-                   5s) &&
-               check(result, "retire session");
-    };
     ElarisLadybirdView* stale{};
     return close_session(a) && elaris_ladybird_test_session_view(bridge, a, 305, &stale) != 0 && !stale &&
            close_session(b);
@@ -1262,6 +1272,11 @@ int main(int argc, char** argv) {
         std::filesystem::create_directories(downloads);
         if (!check(elaris_ladybird_set_download_directory(bridge, downloads.c_str()), "isolate session downloads"))
             return 1;
+        if (std::string_view(argv[4]) == "tls" || std::string_view(argv[4]) == "proxy") {
+            bool ok = persistent_probe(bridge, events, argv[3], argv[4], argv[2]);
+            elaris_ladybird_destroy(bridge);
+            return ok ? 0 : 1;
+        }
         uint64_t alias{};
         bool ok = (std::string_view(argv[4]) == "seed" || elaris_ladybird_test_open_session(bridge, 3, &alias) != 0) &&
                   persistent_probe(bridge, events, argv[3], argv[4], argv[2]);
