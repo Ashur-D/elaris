@@ -33,7 +33,7 @@ class SessionDirectory {
             return false;
         auto name = path.filename();
         if (::mkdirat(parent, name.c_str(), 0700) == 0 || errno == EEXIST)
-            m_fd = ::openat(parent, name.c_str(), flags);
+            m_fd = ::openat(parent, name.c_str(), directory_flags);
         ::close(parent);
         if (m_fd < 0 || ::flock(m_fd, LOCK_EX | LOCK_NB) || ::fstat(m_fd, &m_identity))
             return false;
@@ -60,37 +60,77 @@ class SessionDirectory {
         return m_fd;
     }
 
+    // The ancestor rule on its own, so a test can feed it ownership this user cannot create.
+    static bool trusts_ancestor(struct stat const& directory, struct stat const* child) {
+        return ancestor_ok(directory, child);
+    }
+
+    // Whether `fd` is a directory only this user can use.
+    static bool owned_private(int fd) {
+        struct stat st{};
+        return !::fstat(fd, &st) && st.st_uid == ::geteuid() && !(st.st_mode & 077);
+    }
+
+    static constexpr int directory_flags = O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC;
+
+    // A directory only this user can use, created if missing, below ancestors others cannot replace.
+    static int open_private_directory(std::filesystem::path const& path, bool create) {
+        int parent = open_directory(path.parent_path(), true);
+        if (parent < 0)
+            return -1;
+        if (create && ::mkdirat(parent, path.filename().c_str(), 0700) && errno != EEXIST) {
+            ::close(parent);
+            return -1;
+        }
+        int fd = ::openat(parent, path.filename().c_str(), directory_flags);
+        ::close(parent);
+        return fd >= 0 && !owned_private(fd) ? close_and_fail(fd) : fd;
+    }
+
   private:
-    static constexpr int flags = O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC;
     enum class Action { Validate, Remove, Empty };
 
     // Stores and network children reopen files by path, so no other user may be able to rename or
-    // replace anything above the root. With `trusted` every directory on the way must belong to this
-    // user or root and be closed to group and other writers, unless it is sticky.
-    static bool trusted_directory(int fd) {
-        struct stat st{};
-        if (::fstat(fd, &st))
+    // replace anything above a root. Every directory on the way must belong to this user or root and be
+    // closed to group and other writers. A sticky directory that others can write to only keeps them
+    // from renaming entries they do not own, so it is trusted only for an entry this user owns.
+    static bool ancestor_ok(struct stat const& directory, struct stat const* child) {
+        if (directory.st_uid != ::geteuid() && directory.st_uid != 0)
             return false;
-        bool owner = st.st_uid == ::geteuid() || st.st_uid == 0;
-        return owner && (!(st.st_mode & 022) || (st.st_mode & S_ISVTX));
+        if (!(directory.st_mode & 022))
+            return true;
+        return (directory.st_mode & S_ISVTX) && (!child || child->st_uid == ::geteuid());
     }
 
+    // `trusted` also requires the final directory to be safe to create entries in.
     static int open_directory(std::filesystem::path const& path, bool trusted = false) {
         if (!path.is_absolute())
             return -1;
-        int fd = ::open("/", flags);
+        int fd = ::open("/", directory_flags);
+        struct stat parent{};
+        if (fd >= 0 && trusted && ::fstat(fd, &parent))
+            return close_and_fail(fd);
         for (auto const& part : path.relative_path()) {
             if (fd < 0)
                 break;
-            int child = ::openat(fd, part.c_str(), flags);
+            int child = ::openat(fd, part.c_str(), directory_flags);
             ::close(fd);
             fd = child;
-            if (trusted && fd >= 0 && !trusted_directory(fd)) {
-                ::close(fd);
-                fd = -1;
-            }
+            if (!trusted || fd < 0)
+                continue;
+            struct stat current{};
+            if (::fstat(fd, &current) || !ancestor_ok(parent, &current))
+                return close_and_fail(fd);
+            parent = current;
         }
+        if (trusted && fd >= 0 && !ancestor_ok(parent, nullptr))
+            return close_and_fail(fd);
         return fd;
+    }
+
+    static int close_and_fail(int fd) {
+        ::close(fd);
+        return -1;
     }
 
     static bool same(struct stat const& a, struct stat const& b) {
@@ -98,7 +138,7 @@ class SessionDirectory {
     }
 
     bool walk(int parent, Action action) const {
-        int fd = ::openat(parent, ".", flags);
+        int fd = ::openat(parent, ".", directory_flags);
         if (fd < 0)
             return false;
         DIR* dir = ::fdopendir(fd);
@@ -125,7 +165,7 @@ class SessionDirectory {
             }
             bool directory = S_ISDIR(before.st_mode);
             if (directory) {
-                int child = ::openat(parent, name, flags);
+                int child = ::openat(parent, name, directory_flags);
                 struct stat actual{};
                 ok = child >= 0 && !::fstat(child, &actual) && same(before, actual) && walk(child, action);
                 if (child >= 0)
