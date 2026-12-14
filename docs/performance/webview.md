@@ -293,8 +293,9 @@ WebContent and its display ticks, changed little (0.85 to 0.57 per 100 draws).
   is deliberately out of scope.
 - **Copy scales with pixels.** About 1 ms for 2.5 MP; a full-screen 5K-class window would be
   around 4–6 ms, now on the engine thread rather than the UI thread.
-- **A live resize can temporarily scale the last frame.** Rune keeps that frame pinned to the
-  viewport while Ladybird lays out and presents the new size; the next complete frame replaces it.
+- **Live resize can expose an edge.** Layout sends the new viewport immediately. While Ladybird
+  repaints, the pane crops the previous frame at its original scale and fills exposed space
+  with the sampled page background when available.
 
 ## Not verified
 
