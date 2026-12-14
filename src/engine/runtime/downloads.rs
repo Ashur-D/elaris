@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command as ProcessCommand;
 
 use super::{Ladybird, Runtime};
-use crate::engine::{DownloadAction, SessionDownload, SessionScope, Update};
+use crate::engine::{DownloadAction, SessionCommand, SessionScope, Update};
 use elaris_core::context::{ContextKey, NativeSessionId};
 use elaris_core::downloads::{DownloadId, Request as DownloadRequest};
 
@@ -83,20 +83,24 @@ impl Runtime {
     pub(super) fn session_download(
         &mut self,
         scope: SessionScope,
-        operation: SessionDownload,
+        operation: SessionCommand,
     ) -> Option<Update> {
         let key = scope.key;
         match operation {
-            SessionDownload::Start(id, request) => self
+            SessionCommand::Start(id, request) => self
                 .bind(key, Some(scope.lease))
                 .and_then(|_| self.start_download(Some(key), id, request))
                 .err()
                 .map(|error| Update::DownloadStartFailed(id, error)),
-            SessionDownload::Action(id, action) => self
+            SessionCommand::Action(id, action) => self
                 .download_action(Some(key), id, action)
                 .err()
                 .map(|error| Update::DownloadActionFailed(id, error)),
-            SessionDownload::Directory(path) => {
+            setting @ (SessionCommand::ForceDark(..)
+            | SessionCommand::PermissionDefault(..)
+            | SessionCommand::Permission(..)
+            | SessionCommand::Permissions(_)) => self.change_session_setting(key, setting),
+            SessionCommand::Directory(path) => {
                 let result = match &path {
                     None => Ok(()),
                     Some(path) => validate_download_directory(path),

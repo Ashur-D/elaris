@@ -27,6 +27,36 @@ unsafe extern "C" {
         terminate: bool,
     ) -> u64;
     fn elaris_ladybird_test_close_session(bridge: *mut RawBridge, id: u64) -> i32;
+    fn elaris_ladybird_test_set_session_force_dark(
+        bridge: *mut RawBridge,
+        session: u64,
+        enabled: i32,
+        json: *const std::ffi::c_char,
+    ) -> i32;
+    fn elaris_ladybird_test_set_session_permission_defaults(
+        bridge: *mut RawBridge,
+        session: u64,
+        json: *const std::ffi::c_char,
+    ) -> i32;
+    fn elaris_ladybird_test_set_session_site_permission(
+        bridge: *mut RawBridge,
+        session: u64,
+        site: *const std::ffi::c_char,
+        key: *const std::ffi::c_char,
+        choice: i32,
+    ) -> i32;
+    fn elaris_ladybird_test_view_permission(
+        view: *mut RawView,
+        site: *const std::ffi::c_char,
+        key: *const std::ffi::c_char,
+        blocked: *mut i32,
+        decision: *mut i32,
+    ) -> i32;
+    fn elaris_ladybird_test_view_force_dark(
+        view: *mut RawView,
+        enabled: *mut i32,
+        overrides: *mut u64,
+    ) -> i32;
     fn elaris_ladybird_test_session_start_download(
         bridge: *mut RawBridge,
         session: u64,
@@ -167,6 +197,69 @@ impl Ladybird {
             )
         })?;
         Ok(id)
+    }
+
+    /// Force dark for one session's pages. The engine's own setting is another profile's.
+    pub fn set_context_force_dark(
+        &mut self,
+        key: ContextKey,
+        enabled: bool,
+        sites: &[(String, bool)],
+    ) -> Result<(), String> {
+        let session = self.native_of(key)?.0.get();
+        let json = serde_json::to_string(sites).map_err(|error| error.to_string())?;
+        let json = CString::new(json).map_err(|error| error.to_string())?;
+        // SAFETY: Owner thread, live bridge and a borrowed string.
+        status_result(unsafe {
+            elaris_ladybird_test_set_session_force_dark(
+                self.owner.raw.as_ptr(),
+                session,
+                i32::from(enabled),
+                json.as_ptr(),
+            )
+        })
+    }
+
+    /// The permissions `key`'s session blocks for sites with no decision.
+    pub fn set_context_permission_defaults(
+        &mut self,
+        key: ContextKey,
+        blocked: &[&str],
+    ) -> Result<(), String> {
+        let session = self.native_of(key)?.0.get();
+        let json = serde_json::to_string(blocked).map_err(|error| error.to_string())?;
+        let json = CString::new(json).map_err(|error| error.to_string())?;
+        // SAFETY: Owner thread, live bridge and a borrowed string.
+        status_result(unsafe {
+            elaris_ladybird_test_set_session_permission_defaults(
+                self.owner.raw.as_ptr(),
+                session,
+                json.as_ptr(),
+            )
+        })
+    }
+
+    /// One site's decision in `key`'s session. `None` resets it.
+    pub fn set_context_permission(
+        &mut self,
+        key: ContextKey,
+        origin: &str,
+        permission: &str,
+        choice: Option<bool>,
+    ) -> Result<(), String> {
+        let session = self.native_of(key)?.0.get();
+        let origin = CString::new(origin).map_err(|error| error.to_string())?;
+        let permission = CString::new(permission).map_err(|error| error.to_string())?;
+        // SAFETY: Owner thread, live bridge and borrowed strings.
+        status_result(unsafe {
+            elaris_ladybird_test_set_session_site_permission(
+                self.owner.raw.as_ptr(),
+                session,
+                origin.as_ptr(),
+                permission.as_ptr(),
+                permission_choice(choice),
+            )
+        })
     }
 
     pub fn pause_context_download(
@@ -496,5 +589,45 @@ impl WebView {
     pub fn session_stores(&self, value: u32, seed: bool) -> bool {
         // SAFETY: The view is live on this thread and belongs to a probe-built bridge.
         unsafe { elaris_ladybird_test_session_stores(self.raw.as_ptr(), value, seed) }
+    }
+
+    /// Whether this view's session blocks `permission` for sites with no decision, and what it has
+    /// decided for `site` (`Some(true)` allows, `Some(false)` blocks).
+    pub fn session_permission(
+        &self,
+        site: &str,
+        permission: &str,
+    ) -> Result<(bool, Option<bool>), String> {
+        let site = CString::new(site).map_err(|error| error.to_string())?;
+        let permission = CString::new(permission).map_err(|error| error.to_string())?;
+        let (mut blocked, mut decision) = (0, 0);
+        // SAFETY: The view is live on this thread and belongs to a probe-built bridge.
+        status_result(unsafe {
+            elaris_ladybird_test_view_permission(
+                self.raw.as_ptr(),
+                site.as_ptr(),
+                permission.as_ptr(),
+                &mut blocked,
+                &mut decision,
+            )
+        })?;
+        Ok((
+            blocked != 0,
+            match decision {
+                1 => Some(true),
+                2 => Some(false),
+                _ => None,
+            },
+        ))
+    }
+
+    /// The force-dark setting this view's pages were given, and how many host overrides came with it.
+    pub fn session_force_dark(&self) -> Result<(bool, u64), String> {
+        let (mut enabled, mut overrides) = (0, 0);
+        // SAFETY: The view is live on this thread and belongs to a probe-built bridge.
+        status_result(unsafe {
+            elaris_ladybird_test_view_force_dark(self.raw.as_ptr(), &mut enabled, &mut overrides)
+        })?;
+        Ok((enabled != 0, overrides))
     }
 }

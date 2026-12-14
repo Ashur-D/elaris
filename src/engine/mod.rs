@@ -246,7 +246,7 @@ pub(crate) enum Command {
     DownloadAction(DownloadId, DownloadAction),
     /// A download operation in one profile's own native session, which opens on first use and stays
     /// open, holding the profile's lease, while a transfer of it runs.
-    InSession(SessionScope, SessionDownload),
+    InSession(SessionScope, SessionCommand),
     /// Whether pages see a dark colour scheme.
     ColorScheme(bool),
     /// The page text selection colour, as `0xAARRGGBB`, on light and dark pages.
@@ -348,14 +348,23 @@ impl PartialEq for SessionScope {
     }
 }
 
-/// What a download command asks of a session, in place of the engine-wide commands that act on the
-/// engine's own session.
+/// What a command asks of one native session, in place of the engine-wide command that acts on the
+/// engine's own session. A setting is kept by the engine and applied whenever the session opens.
 #[derive(Debug, PartialEq)]
-pub(crate) enum SessionDownload {
+pub(crate) enum SessionCommand {
     Start(DownloadId, DownloadRequest),
     Action(DownloadId, DownloadAction),
     /// Where this session's later downloads are saved. None is the platform Downloads directory.
     Directory(Option<std::path::PathBuf>),
+    /// Force dark for this session's pages, with the saved host overrides.
+    ForceDark(bool, Vec<(String, bool)>),
+    /// Whether sites with no decision are blocked from this permission in this session.
+    PermissionDefault(PermissionKind, bool),
+    /// One site's decision for this session.
+    Permission(String, PermissionKind, PermissionState),
+    /// Replaces every site decision of this session.
+    #[cfg_attr(not(feature = "ladybird-bridge"), allow(dead_code))]
+    Permissions(elaris_core::permissions::PermissionStore),
 }
 
 /// An operation applied to a download on the engine thread.
@@ -701,6 +710,7 @@ pub(crate) struct CommandBatch<'a> {
 
 impl CommandBatch<'_> {
     pub(crate) fn send(&self, command: Command) {
+        let command = self.engine.scoped(command);
         if self.engine.admit(&command) && self.engine.commands.send(command).is_ok() {
             self.queued.set(true);
         }
@@ -822,8 +832,30 @@ impl Engine {
         }
     }
 
+    /// The command as this owner may send it: a setting of the engine's own session becomes one of
+    /// the owner's session, which the engine keeps and applies when that session opens.
+    fn scoped(&self, command: Command) -> Command {
+        let Some(scope) = self.session_scope() else {
+            return command;
+        };
+        let setting = match command {
+            Command::SetForceDark(on, sites) => SessionCommand::ForceDark(on, sites),
+            Command::SetPermissionDefault(kind, blocked) => {
+                SessionCommand::PermissionDefault(kind, blocked)
+            }
+            Command::SetPermission(origin, kind, state) => {
+                SessionCommand::Permission(origin, kind, state)
+            }
+            #[cfg(feature = "ladybird-bridge")]
+            Command::SetPermissions(store) => SessionCommand::Permissions(store),
+            other => return other,
+        };
+        Command::InSession(scope, setting)
+    }
+
     /// Queues `command` and wakes the engine for it.
     pub(crate) fn send(&self, command: Command) {
+        let command = self.scoped(command);
         if self.admit(&command)
             && self.commands.send(command).is_ok()
             && let Some(wake) = self.wake.get()

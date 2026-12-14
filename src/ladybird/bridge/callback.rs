@@ -360,7 +360,7 @@ pub(super) unsafe extern "C" fn dispatch(context: *mut c_void, raw: *const RawEv
                     native_id: raw.download_id,
                 };
                 match session {
-                    Some(session) => Event::SessionDownload(session, update),
+                    Some(session) => Event::SessionCommand(session, update),
                     None => Event::Download(update),
                 }
             }

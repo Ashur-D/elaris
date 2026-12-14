@@ -21,6 +21,7 @@ use super::thumbnails;
 
 mod downloads;
 mod presentation;
+mod session_settings;
 use downloads::{NativeDownload, configure_download_directory};
 use presentation::{
     RETAINED_HIDDEN_FRAMES, ThumbnailCapture, Timing, evict_frame, eviction_enabled, show_frame,
@@ -83,6 +84,8 @@ pub(super) struct Runtime {
     native_ids_by_download: HashMap<DownloadId, NativeDownload>,
     /// Where each session's downloads are saved, as its profile set it.
     download_dirs: HashMap<ContextKey, PathBuf>,
+    /// What each profile chose for its own session, applied whenever that session opens.
+    session_settings: HashMap<ContextKey, session_settings::SessionSettings>,
     downloads: HashMap<DownloadId, Download>,
     timing: Timing,
     thumbnails: thumbnails::Cache,
@@ -109,6 +112,10 @@ impl Runtime {
         }
         let sites = self.force_dark_engine_sites();
         let private_sites = self.private_force_dark_engine_sites();
+        let open: Vec<ContextKey> = self.sessions.keys().copied().collect();
+        let sessions = open
+            .into_iter()
+            .find_map(|key| self.apply_session_force_dark(key).err());
         self.ladybird
             .set_force_dark(self.force_dark && self.dark, &sites)
             .err()
@@ -117,6 +124,7 @@ impl Runtime {
                     .set_private_force_dark(self.force_dark && self.dark, &private_sites)
                     .err()
             })
+            .or(sessions)
     }
 
     fn force_dark_engine_sites(&self) -> Vec<(String, bool)> {
@@ -182,6 +190,7 @@ impl Backend for Runtime {
                 native_download_ids: HashMap::new(),
                 native_ids_by_download: HashMap::new(),
                 download_dirs: HashMap::new(),
+                session_settings: HashMap::new(),
                 downloads: HashMap::new(),
                 timing: Timing::default(),
                 thumbnails: thumbnails::Cache::default(),
@@ -752,7 +761,15 @@ impl Runtime {
             return Ok(key);
         }
         self.ladybird.open_context(key, &roots)?;
+        // A session never runs without what its profile chose for it. One that cannot be set up
+        // is closed again rather than left to run on the engine's own defaults.
         self.sessions.insert(key, lease);
+        if let Err(error) = self.apply_session_settings(key) {
+            if self.ladybird.close_context(key).is_ok() {
+                self.sessions.remove(&key);
+            }
+            return Err(error);
+        }
         Ok(key)
     }
 
@@ -955,7 +972,7 @@ impl Runtime {
                 updates.push(Update::Download(id, update));
                 continue;
             }
-            if let Event::SessionDownload(session, update) = event {
+            if let Event::SessionCommand(session, update) = event {
                 updates.extend(self.session_download_update(session, update));
                 continue;
             }
@@ -1174,7 +1191,7 @@ impl Runtime {
                     TabUpdate::NavigationItems { request, items }
                 }
                 Event::History { back, forward } => TabUpdate::History { back, forward },
-                Event::Download(_) | Event::SessionDownload(..) => {
+                Event::Download(_) | Event::SessionCommand(..) => {
                     unreachable!("download events are handled above")
                 }
                 Event::PermissionSaved { .. } | Event::BrowsingDataCleared { .. } => {

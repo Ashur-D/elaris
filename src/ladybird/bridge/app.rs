@@ -696,6 +696,33 @@ impl Ladybird {
         Err("this build cannot open additional profiles".into())
     }
 
+    pub fn set_context_force_dark(
+        &mut self,
+        _key: ContextKey,
+        _enabled: bool,
+        _sites: &[(String, bool)],
+    ) -> Result<(), String> {
+        Err("this build cannot open additional profiles".into())
+    }
+
+    pub fn set_context_permission_defaults(
+        &mut self,
+        _key: ContextKey,
+        _blocked: &[&str],
+    ) -> Result<(), String> {
+        Err("this build cannot open additional profiles".into())
+    }
+
+    pub fn set_context_permission(
+        &mut self,
+        _key: ContextKey,
+        _origin: &str,
+        _permission: &str,
+        _choice: Option<bool>,
+    ) -> Result<(), String> {
+        Err("this build cannot open additional profiles".into())
+    }
+
     pub fn cancel_context_download(&mut self, _key: ContextKey, _id: u64) -> Result<(), String> {
         Err("this build cannot open additional profiles".into())
     }

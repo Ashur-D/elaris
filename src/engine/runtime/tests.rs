@@ -338,6 +338,7 @@ mod two_profiles {
         );
         session_lifecycle(&mut runtime, &engine, &fake, &registry);
         session_downloads(&mut runtime, &engine, &fake, &registry, &base);
+        session_settings(&mut runtime, &engine, &fake, &registry);
         runtime.close();
     }
 
@@ -477,7 +478,7 @@ mod two_profiles {
         registry: &ProfileRegistry,
         base: &std::path::Path,
     ) {
-        use crate::engine::{SessionDownload, Update};
+        use crate::engine::{SessionCommand, Update};
         use elaris_core::downloads::{DownloadId, Request, Status};
         use std::io::{ErrorKind, Read, Write};
 
@@ -498,7 +499,7 @@ mod two_profiles {
             let scope = handle.session_scope().unwrap();
             handle.send(Command::InSession(
                 scope,
-                SessionDownload::Directory(Some(directory.clone())),
+                SessionCommand::Directory(Some(directory.clone())),
             ));
         }
         assert!(deliver(runtime, fake).is_empty());
@@ -517,10 +518,7 @@ mod two_profiles {
             let url = format!("http://{}/same", servers[index].local_addr().unwrap());
             handles[index].send(Command::InSession(
                 handles[index].session_scope().unwrap(),
-                SessionDownload::Start(
-                    ids[index],
-                    Request::new(url).suggested_filename("same.bin"),
-                ),
+                SessionCommand::Start(ids[index], Request::new(url).suggested_filename("same.bin")),
             ));
         }
         // The first use of each profile's session is its download.
@@ -597,11 +595,11 @@ mod two_profiles {
         updates.clear();
         handles[1].send(Command::InSession(
             handles[1].session_scope().unwrap(),
-            SessionDownload::Action(ids[0], crate::engine::DownloadAction::Pause),
+            SessionCommand::Action(ids[0], crate::engine::DownloadAction::Pause),
         ));
         handles[1].send(Command::InSession(
             handles[1].session_scope().unwrap(),
-            SessionDownload::Action(ids[0], crate::engine::DownloadAction::Cancel),
+            SessionCommand::Action(ids[0], crate::engine::DownloadAction::Cancel),
         ));
         updates.extend(deliver(runtime, fake));
         assert!(matches!(
@@ -611,7 +609,7 @@ mod two_profiles {
         // And a profile cannot send another's session scope at all.
         handles[1].send(Command::InSession(
             handles[0].session_scope().unwrap(),
-            SessionDownload::Action(ids[0], crate::engine::DownloadAction::Cancel),
+            SessionCommand::Action(ids[0], crate::engine::DownloadAction::Cancel),
         ));
         assert_eq!(fake.commands.try_iter().count(), 0);
 
@@ -642,6 +640,132 @@ mod two_profiles {
         for profile in profiles {
             registry.delete(profile).unwrap();
         }
+    }
+
+    /// Each profile's permissions and force dark live in its own session, outlive its retirement,
+    /// and never leak from the engine's own session or from another profile.
+    fn session_settings(
+        runtime: &mut Runtime,
+        engine: &Engine,
+        fake: &crate::engine::FakeEngine,
+        registry: &ProfileRegistry,
+    ) {
+        use elaris_core::permissions::{PermissionKind, PermissionState};
+
+        let [chosen, unchosen] =
+            ["Settings P", "Settings Q"].map(|name| registry.create(name).unwrap());
+        let handle = |profile| {
+            engine
+                .owned_by(Owner {
+                    profile,
+                    container: ContainerId::DEFAULT,
+                    private: false,
+                })
+                .leased_by(Some(Arc::new(registry.acquire(profile).unwrap())))
+        };
+        let [p, q] = [handle(chosen), handle(unchosen)];
+        let key = ContextKey::Persistent(chosen, ContainerId::DEFAULT);
+        let site = "https://example.com";
+
+        // The engine's own session is dark; a profile's settings are about its own session.
+        let ordinary = engine.owned_by(Owner::DEFAULT);
+        ordinary.send(Command::ColorScheme(true));
+        ordinary.send(Command::SetForceDark(true, Vec::new()));
+        ordinary.send(Command::SetPermissionDefault(
+            PermissionKind::Microphone,
+            true,
+        ));
+        p.send(Command::SetForceDark(
+            true,
+            vec![("kept.example".into(), false)],
+        ));
+        p.send(Command::SetPermissionDefault(PermissionKind::Camera, true));
+        p.send(Command::SetPermission(
+            site.into(),
+            PermissionKind::Camera,
+            PermissionState::Allow,
+        ));
+        assert!(deliver(runtime, fake).is_empty());
+        // Choosing a setting opens nothing.
+        assert!(!is_open(runtime, key));
+
+        let tabs = [TabId::next(), TabId::next()];
+        open_tab(&p, tabs[0]);
+        open_tab(&q, tabs[1]);
+        assert!(deliver(runtime, fake).is_empty());
+        let view =
+            |runtime: &Runtime, tab| runtime.views[&tab].view.session_permission(site, "camera");
+        let ready = |runtime: &Runtime, tab| {
+            let view = &runtime.views[&tab].view;
+            (
+                view.session_permission(site, "camera").unwrap(),
+                view.session_permission(site, "microphone").unwrap(),
+                view.session_force_dark().unwrap(),
+            )
+        };
+        // The profile's own choices, as soon as its session opened: camera blocked by default
+        // with this site allowed, microphone (blocked only for the engine) left to prompt, and
+        // force dark on with its one host override.
+        assert_eq!(
+            ready(runtime, tabs[0]),
+            ((true, Some(true)), (false, None), (true, 1))
+        );
+        // A profile that chose nothing fails closed, and never takes the engine's force dark.
+        assert_eq!(
+            ready(runtime, tabs[1]),
+            ((true, None), (true, None), (false, 0))
+        );
+
+        // A change while the session is open reaches it, and only it.
+        p.send(Command::SetPermissionDefault(PermissionKind::Camera, false));
+        p.send(Command::SetPermission(
+            site.into(),
+            PermissionKind::Camera,
+            PermissionState::Block,
+        ));
+        assert!(deliver(runtime, fake).is_empty());
+        assert_eq!(view(runtime, tabs[0]).unwrap(), (false, Some(false)));
+        assert_eq!(view(runtime, tabs[1]).unwrap(), (true, None));
+        // Force dark only applies while pages see a dark scheme.
+        ordinary.send(Command::ColorScheme(false));
+        assert!(deliver(runtime, fake).is_empty());
+        assert!(!runtime.views[&tabs[0]].view.session_force_dark().unwrap().0);
+        ordinary.send(Command::ColorScheme(true));
+        assert!(deliver(runtime, fake).is_empty());
+        assert!(runtime.views[&tabs[0]].view.session_force_dark().unwrap().0);
+
+        // Retire the profile's session, and reopening brings every choice back.
+        p.send(Command::Close(tabs[0]));
+        assert!(deliver(runtime, fake).is_empty());
+        runtime.handle_events();
+        assert!(!is_open(runtime, key));
+        let again = TabId::next();
+        open_tab(&p, again);
+        assert!(deliver(runtime, fake).is_empty());
+        assert_eq!(
+            ready(runtime, again),
+            ((false, Some(false)), (false, None), (true, 1))
+        );
+
+        // A profile cannot reach the engine's session through its own settings commands.
+        let before = ready(runtime, tabs[1]);
+        q.send(Command::SetAutoplay(Default::default(), Vec::new()));
+        q.send(Command::SetContentBlocking(true, Vec::new()));
+        assert_eq!(fake.commands.try_iter().count(), 0);
+        assert_eq!(ready(runtime, tabs[1]), before);
+
+        for (handle, tab) in [(&p, again), (&q, tabs[1])] {
+            handle.send(Command::Close(tab));
+        }
+        assert!(deliver(runtime, fake).is_empty());
+        runtime.handle_events();
+        drop((p, q));
+        for profile in [chosen, unchosen] {
+            registry.delete(profile).unwrap();
+        }
+        // The engine's own session kept its settings throughout.
+        ordinary.send(Command::SetForceDark(false, Vec::new()));
+        assert!(deliver(runtime, fake).is_empty());
     }
 
     #[test]

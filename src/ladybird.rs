@@ -134,7 +134,7 @@ pub enum Event {
     /// A copied download snapshot raised by Ladybird's application-level downloader.
     Download(elaris_core::downloads::Update),
     /// A transfer of a native session other than the engine's own, which owns its identifiers.
-    SessionDownload(
+    SessionCommand(
         elaris_core::context::NativeSessionId,
         elaris_core::downloads::Update,
     ),
