@@ -27,7 +27,7 @@ use super::worker::{Command, ProfileFiles, register_worker, run_worker};
 use elaris_session::Session;
 
 const STORAGE_FLUSH_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
-static PROCESS_STORAGE: OnceLock<Result<Arc<Storage>, String>> = OnceLock::new();
+static PROCESS_STORAGE: OnceLock<Result<(Paths, Arc<Storage>), String>> = OnceLock::new();
 
 pub(crate) struct Storage {
     session: Mutex<Option<Vec<Session>>>,
@@ -72,17 +72,25 @@ pub(crate) enum ConfigEvent {
 
 impl Storage {
     pub(crate) fn open_shared(paths: Paths) -> io::Result<Arc<Self>> {
-        match PROCESS_STORAGE
-            .get_or_init(|| Self::open(paths).map(Arc::new).map_err(|e| e.to_string()))
-        {
-            Ok(storage) => Ok(Arc::clone(storage)),
+        match PROCESS_STORAGE.get_or_init(|| {
+            Self::open(paths.clone())
+                .map(|storage| (paths.clone(), Arc::new(storage)))
+                .map_err(|e| e.to_string())
+        }) {
+            Ok((owner, storage)) if owner == &paths => Ok(Arc::clone(storage)),
+            Ok(_) => Err(io::Error::other(
+                "storage already bound to different profile paths",
+            )),
             Err(error) => Err(io::Error::other(error.clone())),
         }
     }
 
     pub(crate) fn open(paths: Paths) -> io::Result<Self> {
         crate::startup_perf::measure_once("profile_directory_initialization", || {
-            paths.create_directories()
+            paths.create_directories()?;
+            elaris_core::context::adopt_storage(&paths, |path, bytes| {
+                session::create_private_atomic(path, bytes, "layout")
+            })
         })?;
         let config_load = Some(crate::startup_perf::measure_once(
             "configuration_load",

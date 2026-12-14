@@ -90,5 +90,33 @@ pub fn migrate_sqlite(connection: &mut Connection, steps: &[&str]) -> rusqlite::
     transaction.commit()
 }
 
+/// Adopt unversioned files in place. Publish only a complete record, never
+/// replace another writer's metadata, and validate the winner after a race.
+pub fn adopt_initial_layout(
+    root: &std::path::Path,
+    create: impl FnOnce(&std::path::Path, &[u8]) -> std::io::Result<()>,
+) -> std::io::Result<()> {
+    use std::{fs, io};
+    const V1: &[u8] = b"version = 1\nprofile = 1\ncontainer = 1\nspace = 1\n";
+    let path = root.join("browsing-layout.toml");
+    let metadata = match path.symlink_metadata() {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            match create(&path, V1) {
+                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
+                result => result?,
+            }
+            path.symlink_metadata()?
+        }
+        result => result?,
+    };
+    if !metadata.is_file() || metadata.len() != V1.len() as u64 || fs::read(&path)? != V1 {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "Invalid or unsupported browsing-layout.toml. Restore the original file or open this profile with the version that created it.",
+        ));
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests;

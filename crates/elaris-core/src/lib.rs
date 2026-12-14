@@ -8,6 +8,7 @@ pub mod address;
 pub mod appearance;
 pub mod bookmarks;
 pub mod config;
+pub mod context;
 pub mod dev;
 pub mod download_history;
 pub mod downloads;
