@@ -83,6 +83,7 @@ fn settings_screenshots() {
                 "split-picker",
                 "split-undo",
                 "folders-split",
+                "tab-name-card",
                 "page-downloads-empty",
                 "page-downloads",
                 "library-empty",
@@ -184,9 +185,8 @@ fn fixture(key: &'static str) -> AppState {
         "page-unknown" => "elaris://nothing-here",
         "peek" => "example.com",
         "private" | "transfers" | "horizontal" | "commands" | "folders" | "folders-nested"
-        | "folders-unloaded" | "folders-panel" | "folders-search" | "folders-split" => {
-            "elaris://newtab"
-        }
+        | "folders-unloaded" | "folders-panel" | "folders-search" | "folders-split"
+        | "tab-name-card" => "elaris://newtab",
         _ => "elaris://settings",
     };
     let mut state = AppState::new(Some(route));
@@ -405,6 +405,15 @@ fn fixture(key: &'static str) -> AppState {
             split.rows = Some(rows);
             state.browser.split = Some(split);
             state.browser.activate_tab(tabs[1]);
+        }
+        "tab-name-card" => {
+            // A favourite shows only its icon, so its name field opens in a card under it.
+            let tab = state.browser.open_tab("elaris://history").unwrap();
+            state
+                .browser
+                .move_tab_to(tab, crate::tab::TabSection::Favourite, 0)
+                .unwrap();
+            state.start_tab_rename(tab, &mut elaris_ui::Tx::default());
         }
         "split-picker" => {
             let first = state.browser.active_tab().unwrap().id();

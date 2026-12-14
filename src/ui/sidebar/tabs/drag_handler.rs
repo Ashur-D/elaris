@@ -168,6 +168,15 @@ pub(in crate::ui) fn tab_drag_handler(
                     tx.motion(theme::TAB_REORDER_MOTION);
                 }
                 tx.wake_after(std::time::Duration::ZERO);
+            } else if drag.clicks == 2
+                && !cancelled
+                && state
+                    .browser
+                    .tab(id)
+                    .is_some_and(|tab| crate::ui::tab_name::inline(state, tab))
+            {
+                // A double click on a tab that shows its title opens its name field.
+                state.start_tab_rename(id, tx);
             }
         }
     })

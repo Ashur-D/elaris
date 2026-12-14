@@ -100,6 +100,7 @@ mod tests {
                 url: "https://example.org".into(),
                 title: String::new(),
                 favicon: None,
+                custom_title: None,
                 pinned_page: None,
             }],
             0,

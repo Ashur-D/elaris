@@ -36,6 +36,7 @@ pub(crate) struct RecentlyClosedTab {
     pub(super) title: String,
     pub(super) section: TabSection,
     pub(super) pinned_page: Option<elaris_session::PinnedPage>,
+    pub(super) custom_title: Option<String>,
     /// Reopening puts the tab back in this folder when it is still open in the same section.
     pub(super) folder: Option<FolderId>,
     /// Set once this entry is reopened. Clones share it, so a folder's Undo can tell which of
@@ -57,6 +58,7 @@ impl RecentlyClosedTab {
             title: tab.title.clone(),
             section: tab.section(),
             pinned_page: tab.pinned_page().cloned(),
+            custom_title: tab.custom_title().map(str::to_owned),
             folder: tab.folder(),
             reopened: Rc::default(),
             order: 0,
@@ -298,6 +300,10 @@ pub(crate) struct AppState {
     /// The folder whose name field is open in the sidebar, editing `folder_name_input`.
     pub(crate) renaming_folder: Option<FolderId>,
     pub(crate) folder_name_input: TextEdit,
+    /// The tab whose name field is open, editing `tab_name_input` from `tab_name_start`.
+    pub(crate) renaming_tab: Option<TabId>,
+    pub(crate) tab_name_input: TextEdit,
+    pub(crate) tab_name_start: String,
     pub(super) recently_closed: Vec<RecentlyClosedTab>,
     pub(super) closed_overflow: std::rc::Weak<RefCell<Vec<RecentlyClosedTab>>>,
     /// The order the next entry in `recently_closed` gets.

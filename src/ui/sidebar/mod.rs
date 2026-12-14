@@ -477,6 +477,7 @@ fn peek_held(state: &AppState) -> bool {
         || state.navigation_menu.is_some()
         || state.reload_menu.is_some()
         || state.zoom_menu.is_some()
+        || state.renaming_tab.is_some()
 }
 
 /// Hides the floating sidebar a moment after the pointer leaves it, once nothing holds it open.

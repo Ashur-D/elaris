@@ -81,6 +81,7 @@ mod settings_actions;
 mod settings_search;
 mod site_exceptions;
 mod startup;
+pub(crate) mod tab_rename;
 mod tabs;
 mod task_manager;
 pub(crate) mod termination;

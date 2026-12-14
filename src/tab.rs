@@ -25,7 +25,10 @@ pub(crate) struct Tab {
     pub(crate) url: String,
     /// Last top-level URL Ladybird confirmed as committed.
     pub(crate) committed_url: String,
+    /// The page's own title, which history, bookmarks and the session keep.
     pub(crate) title: String,
+    /// The name the user gave the tab, shown in place of `title`. Navigating keeps it.
+    custom_title: Option<String>,
     pub(crate) loading: bool,
     pub(crate) load_progress: LoadProgress,
     pub(crate) ime_caret: Option<[i32; 4]>,
@@ -256,6 +259,7 @@ impl Tab {
             url,
             committed_url: String::new(),
             title: String::new(),
+            custom_title: None,
             loading: false,
             load_progress: LoadProgress::default(),
             ime_caret: None,
@@ -406,9 +410,29 @@ impl Tab {
         (!hidden && !self.url.is_empty() && self.url != "about:blank").then_some(self.url.as_str())
     }
 
-    /// What the sidebar calls the tab: its title, or its site until it has one.
+    pub(crate) fn custom_title(&self) -> Option<&str> {
+        self.custom_title.as_deref()
+    }
+
+    /// Names the tab `name`, or gives it back its page's title when `name` is blank. Returns
+    /// whether the name changed.
+    pub(crate) fn set_custom_title(&mut self, name: Option<&str>) -> bool {
+        let name = name.map(str::trim).filter(|name| !name.is_empty());
+        if self.custom_title.as_deref() == name {
+            return false;
+        }
+        self.custom_title = name.map(str::to_owned);
+        true
+    }
+
+    /// The tab's name as the interface shows it: the user's name for it, else the page's title.
+    pub(crate) fn display_title(&self) -> &str {
+        self.custom_title.as_deref().unwrap_or(&self.title)
+    }
+
+    /// What the sidebar calls the tab: its name, or its site until it has one.
     pub(crate) fn label(&self) -> &str {
-        match (self.title.trim(), self.url.as_str()) {
+        match (self.display_title().trim(), self.url.as_str()) {
             ("", "" | "about:blank") => "New Tab",
             ("", url) => elaris_core::address::compact_address(url),
             (title, _) => title,
@@ -746,6 +770,20 @@ mod tests {
         assert_eq!(tab.label(), "example.com");
         tab.update(TabUpdate::Title("Example".into()));
         assert_eq!(tab.label(), "Example");
+    }
+
+    #[test]
+    fn a_custom_name_shows_over_the_page_title_until_cleared() {
+        let mut tab = tab("https://example.com/");
+        tab.update(TabUpdate::Title("Example".into()));
+        assert!(tab.set_custom_title(Some("  Mail  ")));
+        assert!(!tab.set_custom_title(Some("Mail")));
+        assert_eq!((tab.label(), tab.display_title()), ("Mail", "Mail"));
+        tab.update(TabUpdate::Navigation("https://example.org/".into()));
+        tab.update(TabUpdate::Title("Inbox (3)".into()));
+        assert_eq!((tab.label(), tab.title.as_str()), ("Mail", "Inbox (3)"));
+        assert!(tab.set_custom_title(Some(" ")));
+        assert_eq!((tab.custom_title(), tab.label()), (None, "Inbox (3)"));
     }
 
     #[test]
