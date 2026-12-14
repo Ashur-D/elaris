@@ -82,6 +82,7 @@ fn settings_screenshots() {
                 "split-picker",
                 "split-undo",
                 "folders-split",
+                "folders-style",
                 "page-downloads",
                 "page-about",
                 "page-processes",
@@ -177,9 +178,8 @@ fn fixture(key: &'static str) -> AppState {
         "page-unknown" => "elaris://nothing-here",
         "peek" => "example.com",
         "private" | "transfers" | "horizontal" | "commands" | "folders" | "folders-nested"
-        | "folders-unloaded" | "folders-panel" | "folders-search" | "folders-split" => {
-            "elaris://newtab"
-        }
+        | "folders-unloaded" | "folders-panel" | "folders-search" | "folders-split"
+        | "folders-style" => "elaris://newtab",
         _ => "elaris://settings",
     };
     let mut state = AppState::new(Some(route));
@@ -389,6 +389,39 @@ fn fixture(key: &'static str) -> AppState {
             split.rows = Some(rows);
             state.browser.split = Some(split);
             state.browser.activate_tab(tabs[1]);
+        }
+        "folders-style" => {
+            use crate::tab::TabSection;
+            use elaris_session::folder_style::{FolderColor, FolderIcon};
+            // Each mix of icon and colour, nested, with the picker open on the coloured folder.
+            let mail = state.browser.open_tab("elaris://history").unwrap();
+            state
+                .browser
+                .move_tab_to(mail, TabSection::Pinned, 0)
+                .unwrap();
+            let pinned = state.browser.create_folder(&[mail], "Inbox").unwrap();
+            state
+                .browser
+                .set_folder_icon(pinned, Some(FolderIcon::Home));
+            let work = [
+                state.browser.open_tab("elaris://bookmarks").unwrap(),
+                state.browser.open_tab("elaris://about").unwrap(),
+            ];
+            let outer = state.browser.create_folder(&work, "Work").unwrap();
+            state.browser.set_folder_icon(outer, Some(FolderIcon::Work));
+            state
+                .browser
+                .set_folder_color(outer, Some(FolderColor::Blue));
+            let dev = state
+                .browser
+                .create_empty_folder(TabSection::Regular, Some(outer), "Dev")
+                .unwrap();
+            state.browser.set_folder_color(dev, Some(FolderColor::Teal));
+            state
+                .browser
+                .create_empty_folder(TabSection::Regular, None, "Later")
+                .unwrap();
+            state.folder_style_picker = Some((dev, elaris_ui::PointerPress { x: 140.0, y: 160.0 }));
         }
         "split-picker" => {
             let first = state.browser.active_tab().unwrap().id();
