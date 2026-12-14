@@ -1168,6 +1168,7 @@ dependencies = [
  "adblock",
  "elaris-memory-saver",
  "elaris-migrator",
+ "getrandom 0.4.3",
  "libc",
  "rusqlite",
  "serde",

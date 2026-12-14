@@ -133,15 +133,24 @@ fn an_abandoned_creation_is_removed_but_one_in_progress_is_not() {
     let _guard = registry.lock().unwrap();
     let mut document = registry.load().unwrap();
     for raw in [2, 3] {
+        let owner = [raw as u8; 16];
         document.profiles.push(Record {
             id: raw,
             name: "Half".into(),
             state: ProfileState::Creating,
+            owner: Some(owner),
         });
         fs::create_dir_all(
             registry
                 .root(ProfileId::from_raw(raw).unwrap())
                 .join("profile"),
+        )
+        .unwrap();
+        fs::write(
+            registry
+                .root(ProfileId::from_raw(raw).unwrap())
+                .join(OWNER_FILE),
+            owner,
         )
         .unwrap();
     }
@@ -248,6 +257,64 @@ fn registry_files_are_private_to_the_user() {
     assert_eq!(mode(&dir.path().join("profiles")), 0o700);
     assert_eq!(mode(&dir.path().join("profiles/registry.json")), 0o600);
     assert_eq!(mode(&registry.paths(id).application_dir), 0o700);
+}
+
+#[test]
+fn failed_creation_does_not_remove_an_existing_directory() {
+    let dir = tempfile::tempdir().unwrap();
+    let registry = registry(dir.path());
+    let existing = dir.path().join("profiles/2");
+    fs::create_dir(&existing).unwrap();
+    let history = existing.join("history.sqlite");
+    fs::write(&history, b"keep").unwrap();
+
+    assert_eq!(
+        registry.create("Collision").unwrap_err().kind(),
+        io::ErrorKind::AlreadyExists
+    );
+    let reopened = ProfileRegistry::open(Paths::for_profile_root(dir.path())).unwrap();
+    assert_eq!(fs::read(&history).unwrap(), b"keep");
+    assert_eq!(reopened.create("Next").unwrap().raw(), 3);
+}
+
+#[test]
+fn crash_recovery_preserves_a_root_with_an_unrelated_marker() {
+    let dir = tempfile::tempdir().unwrap();
+    let registry = registry(dir.path());
+    let root = dir.path().join("profiles/2");
+    fs::create_dir(&root).unwrap();
+    fs::write(root.join(OWNER_FILE), [7; 16]).unwrap();
+    let data = root.join("session.json");
+    fs::write(&data, b"keep").unwrap();
+    let mut document = registry.load().unwrap();
+    document.profiles.push(Record {
+        id: 2,
+        name: "Interrupted".into(),
+        state: ProfileState::Creating,
+        owner: Some([8; 16]),
+    });
+    document.next_id = 3;
+    registry.save(&document).unwrap();
+
+    let reopened = ProfileRegistry::open(Paths::for_profile_root(dir.path())).unwrap();
+    assert_eq!(fs::read(&data).unwrap(), b"keep");
+    assert!(reopened.get(ProfileId::from_raw(2).unwrap()).is_err());
+}
+
+#[test]
+fn a_replaced_root_cannot_be_opened_or_deleted() {
+    let dir = tempfile::tempdir().unwrap();
+    let registry = registry(dir.path());
+    let id = registry.create("Original").unwrap();
+    let root = registry.paths(id).application_dir;
+    fs::rename(&root, dir.path().join("original")).unwrap();
+    fs::create_dir(&root).unwrap();
+    let data = root.join("session.json");
+    fs::write(&data, b"keep").unwrap();
+
+    assert!(registry.acquire(id).is_err());
+    assert!(registry.delete(id).is_err());
+    assert_eq!(fs::read(data).unwrap(), b"keep");
 }
 
 #[test]

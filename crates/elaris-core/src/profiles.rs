@@ -12,7 +12,7 @@
 //! exclusive lock, which means every lease in every process has been released.
 
 use std::fs::{self, File, OpenOptions, TryLockError};
-use std::io::{self, Write};
+use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -21,6 +21,7 @@ use crate::context::ProfileId;
 use crate::paths::Paths;
 
 const VERSION: u32 = 1;
+const OWNER_FILE: &str = ".elaris-profile-owner";
 const MAX_NAME_CHARS: usize = 64;
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -38,6 +39,8 @@ struct Record {
     id: u64,
     name: String,
     state: ProfileState,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    owner: Option<[u8; 16]>,
 }
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -164,7 +167,10 @@ impl ProfileRegistry {
             directory,
         };
         let _guard = registry.lock()?;
-        if registry.registry_file().symlink_metadata().is_err() {
+        if matches!(
+            registry.registry_file().symlink_metadata(),
+            Err(error) if error.kind() == io::ErrorKind::NotFound
+        ) {
             registry.save(&Document {
                 version: VERSION,
                 next_id: ProfileId::DEFAULT.raw() + 1,
@@ -172,6 +178,7 @@ impl ProfileRegistry {
                     id: ProfileId::DEFAULT.raw(),
                     name: "Default".to_owned(),
                     state: ProfileState::Active,
+                    owner: None,
                 }],
             })?;
         }
@@ -201,10 +208,15 @@ impl ProfileRegistry {
         document.next_id = raw
             .checked_add(1)
             .ok_or_else(|| invalid("profile numbers exhausted"))?;
+        let mut owner = [0; 16];
+        getrandom::fill(&mut owner).map_err(|error| {
+            io::Error::other(format!("could not create profile ownership token: {error}"))
+        })?;
         document.profiles.push(Record {
             id: raw,
             name: name.trim().to_owned(),
             state: ProfileState::Creating,
+            owner: Some(owner),
         });
         self.save(&document)?;
         // Held until the profile is complete, so recovery in another process leaves it alone.
@@ -215,6 +227,13 @@ impl ProfileRegistry {
         let built = (|| {
             fs::create_dir(&root)?;
             restrict(&root)?;
+            let mut marker = private_options()
+                .write(true)
+                .create_new(true)
+                .open(root.join(OWNER_FILE))?;
+            marker.write_all(&owner)?;
+            marker.sync_all()?;
+            File::open(&root)?.sync_all()?;
             Paths::for_profile_root(&root).create_directories()
         })();
         let guard = self.lock()?;
@@ -230,7 +249,7 @@ impl ProfileRegistry {
                 Ok(id)
             }
             Err(error) => {
-                let _ = self.remove_root(id);
+                self.remove_root(id, Some(owner), ProfileState::Creating)?;
                 document.profiles.retain(|r| r.id != raw);
                 self.save(&document)?;
                 Err(error)
@@ -264,6 +283,9 @@ impl ProfileRegistry {
                 io::ErrorKind::NotFound,
                 "profile is not available",
             ));
+        }
+        if id != ProfileId::DEFAULT && !self.owns_root(&self.root(id), record.owner)? {
+            return Err(invalid("profile storage ownership could not be verified"));
         }
         let lock = self.lease_file(id)?;
         match lock.try_lock_shared() {
@@ -316,8 +338,15 @@ impl ProfileRegistry {
     fn finish_deletion(&self, id: ProfileId) -> io::Result<()> {
         let held = self.exclusive_lease_lock(id)?;
         let _guard = self.lock()?;
-        self.remove_root(id)?;
         let mut document = self.load()?;
+        let Some(record) = document
+            .profiles
+            .iter()
+            .find(|record| record.id == id.raw())
+        else {
+            return Ok(());
+        };
+        self.remove_root(id, record.owner, record.state)?;
         document.profiles.retain(|record| record.id != id.raw());
         self.save(&document)?;
         let _ = fs::remove_file(self.lease_path(id));
@@ -343,7 +372,7 @@ impl ProfileRegistry {
                     }
                 }
             };
-            self.remove_root(id)?;
+            self.remove_root(id, record.owner, record.state)?;
             let mut document = self.load()?;
             document.profiles.retain(|r| r.id != record.id);
             self.save(&document)?;
@@ -365,9 +394,14 @@ impl ProfileRegistry {
         self.directory.join(id.raw().to_string())
     }
 
-    /// Removes the profile's own directory. A symlink, or anything that is not a directory this
-    /// registry created, is left alone and reported.
-    fn remove_root(&self, id: ProfileId) -> io::Result<()> {
+    /// Refuses unmarked or replaced roots. A crash before writing the marker may leave
+    /// an empty directory, but recovery must not guess who created it.
+    fn remove_root(
+        &self,
+        id: ProfileId,
+        owner: Option<[u8; 16]>,
+        state: ProfileState,
+    ) -> io::Result<()> {
         if id == ProfileId::DEFAULT {
             return Err(io::Error::new(
                 io::ErrorKind::PermissionDenied,
@@ -378,9 +412,31 @@ impl ProfileRegistry {
         match root.symlink_metadata() {
             Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
             Err(error) => Err(error),
-            Ok(metadata) if metadata.is_dir() => fs::remove_dir_all(&root),
-            Ok(_) => Err(invalid("profile storage root is not a directory")),
+            Ok(_) if self.owns_root(&root, owner)? => fs::remove_dir_all(&root),
+            Ok(_) if state == ProfileState::Creating => Ok(()),
+            Ok(_) => Err(invalid("profile storage ownership could not be verified")),
         }
+    }
+
+    fn owns_root(&self, root: &Path, owner: Option<[u8; 16]>) -> io::Result<bool> {
+        let Some(owner) = owner else { return Ok(false) };
+        match root.symlink_metadata() {
+            Ok(metadata) if metadata.is_dir() => {}
+            Ok(_) => return Ok(false),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(false),
+            Err(error) => return Err(error),
+        }
+        let path = root.join(OWNER_FILE);
+        match path.symlink_metadata() {
+            Ok(metadata) if metadata.is_file() && metadata.len() == owner.len() as u64 => {}
+            Ok(_) => return Ok(false),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(false),
+            Err(error) => return Err(error),
+        }
+        let mut file = private_options().read(true).open(path)?;
+        let mut marker = [0; 16];
+        file.read_exact(&mut marker)?;
+        Ok(marker == owner)
     }
 
     fn record(&self, document: &Document, id: ProfileId) -> io::Result<Record> {
