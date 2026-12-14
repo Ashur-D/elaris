@@ -79,13 +79,14 @@ pub(super) fn card(state: &AppState, cx: &mut Cx<AppState>, theme: &Theme) -> Op
     let width = CARD_WIDTH.min((window[0] - 2.0 * EDGE).max(0.0));
     let x =
         (anchor[0] + (anchor[2] - width) / 2.0).clamp(EDGE, (window[0] - EDGE - width).max(EDGE));
-    let y = anchor[1] + anchor[3] + GAP;
+    let height = theme::ROW_HEIGHT + 2.0 * space::S1;
+    let y = card_y(anchor, window[1], height);
     Some(block_pointer(
         row()
             .key("tab-name-card")
             .absolute(x, y)
             .w(width)
-            .h(theme::ROW_HEIGHT + 2.0 * space::S1)
+            .h(height)
             .px(space::S3)
             .center_y()
             .radius(radius::LG)
@@ -97,4 +98,34 @@ pub(super) fn card(state: &AppState, cx: &mut Cx<AppState>, theme: &Theme) -> Op
             .label("Rename tab")
             .child(field(state, id, theme)),
     ))
+}
+
+/// The card's top: under the tab, or over it when the window ends first, and always inside it.
+fn card_y(anchor: [f32; 4], window_h: f32, height: f32) -> f32 {
+    let below = anchor[1] + anchor[3] + GAP;
+    let y = if below + height + EDGE <= window_h {
+        below
+    } else {
+        anchor[1] - GAP - height
+    };
+    y.min(window_h - EDGE - height).max(EDGE)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_card_stays_inside_the_window() {
+        let tab = [10.0, 20.0, 40.0, 40.0];
+        assert_eq!(card_y(tab, 600.0, 42.0), 60.0 + GAP, "under the tab");
+        let low = [10.0, 540.0, 40.0, 40.0];
+        assert_eq!(card_y(low, 600.0, 42.0), 540.0 - GAP - 42.0, "over it");
+        let tiny = [10.0, 10.0, 40.0, 40.0];
+        assert_eq!(
+            card_y(tiny, 70.0, 42.0),
+            EDGE,
+            "a window too short for either"
+        );
+    }
 }
