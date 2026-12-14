@@ -255,7 +255,17 @@ class HttpFixture {
             return;
         }
         if (path == "/privacy/network-worker.js") {
-            std::string body = "fetch('/privacy/token').then(r=>r.text()).then(t=>postMessage(t));";
+            std::string body = R"JS(
+fetch('/privacy/token').then(r => r.text()).then(token => {
+    const request = indexedDB.open("identity", 1);
+    request.onsuccess = () => {
+        const db = request.result;
+        const get = db.transaction("probe").objectStore("probe").get("owner");
+        get.onsuccess = () => postMessage(token + ":" + (get.result ?? "empty"));
+    };
+    request.onerror = () => postMessage("open failed");
+});
+)JS";
             auto response = "HTTP/1.1 200 OK\r\nContent-Type: text/javascript\r\nCache-Control: "
                             "no-store\r\nConnection: close\r\nContent-Length: " +
                             std::to_string(body.size()) + "\r\n\r\n" + body;
@@ -824,6 +834,8 @@ static bool click_link(ElarisLadybirdView* link_view) {
     return passed && check(elaris_ladybird_mouse_event(link_view, &click), "release link");
 }
 
+static constexpr int interrupted_after_fence = 73;
+
 static bool persistent_probe(ElarisLadybird* bridge, Events& events, std::string const& origin, std::string_view phase,
                              std::filesystem::path const& profile) {
     uint64_t a{}, b{}, duplicate{};
@@ -909,7 +921,7 @@ static bool persistent_probe(ElarisLadybird* bridge, Events& events, std::string
                 !load(two, 302, "idb/beta", "owner:beta"))
                 return false;
             if (phase == "interrupt")
-                return true;
+                ::_exit(interrupted_after_fence); // B remains live. Bypass all host and bridge destructors.
             if (!finish_clear(ClearCategory::SiteData))
                 return false;
         }
@@ -1175,8 +1187,8 @@ static bool persistent_probe(ElarisLadybird* bridge, Events& events, std::string
                                   << " other=" << other << " restored title=" << events.titles[301] << '\n';
                         return false;
                     }
-                    if (!load(two, 302, "network-worker", "network:private") ||
-                        !load(one, 301, "network-worker", "network:normal") ||
+                    if (!load(two, 302, "network-worker", "network:private:beta") ||
+                        !load(one, 301, "network-worker", "network:normal:alpha") ||
                         !load(one, 301, "read", "normal:normal:empty") || !load(one, 301, "idb/read", "owner:alpha") ||
                         !load(two, 302, "idb/read", "owner:beta"))
                         return false;
@@ -1198,7 +1210,7 @@ static bool restart_probe(char** argv, std::string origin) {
         pid_t pid{};
         int status{};
         if (posix_spawn(&pid, argv[0], nullptr, nullptr, args, environ) || waitpid(pid, &status, 0) != pid ||
-            !WIFEXITED(status) || WEXITSTATUS(status) != 0) {
+            !WIFEXITED(status) || WEXITSTATUS(status) != (phase == "interrupt" ? interrupted_after_fence : 0)) {
             std::cerr << "Persistent session probe failed during " << phase << " status " << status << '\n';
             return false;
         }
