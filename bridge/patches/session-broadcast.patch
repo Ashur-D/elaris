@@ -19,7 +19,7 @@
 -{
 +void WorkerAgentManager::post_broadcast_channel_message(Web::HTML::PostedBroadcastChannelMessage posted_message, CanonicalEnvironmentSettingsObject const& source_settings, IPC::ConnectionBase const& source_connection, BrowsingSession const& source_session)
 +{
-+    if (!source_connection.is_open())
++    if (!source_connection.is_open() || source_session.retired())
 +        return;
 +
      // 4. Let sourceOrigin be this's relevant settings object's origin.

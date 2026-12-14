@@ -15,14 +15,14 @@ function(elaris_add_ladybird_bridge)
         Libraries/LibWebView/WorkerAgentManager.cpp
         Libraries/LibWebView/WorkerAgentManager.h
         Libraries/LibWebView/WebWorkerClient.cpp
-        THEN passkey-ceremony-succeeded session-broadcast view-session-header)
+        THEN passkey-ceremony-succeeded session-broadcast view-session-header download-session)
     elaris_patch_ladybird(color-picker-cancel Libraries/LibWeb/HTML/HTMLInputElement.cpp)
     elaris_patch_ladybird(file-picker-document Libraries/LibWeb/Page/Page.cpp)
     elaris_patch_ladybird(external-url-host
         Libraries/LibWebView/ViewImplementation.cpp
         Libraries/LibWebView/HeadlessWebView.cpp
         Libraries/LibWebView/HeadlessWebView.h
-        THEN view-session)
+        THEN view-session save-session)
     elaris_patch_ladybird(audio-output Libraries/LibWebView/HelperProcess.cpp)
     # Tells the host whether a wheel event scrolled sideways, so a sideways swipe over a scroller does not go back.
     elaris_patch_ladybird(wheel-scroll-result
