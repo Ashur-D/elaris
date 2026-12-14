@@ -805,18 +805,23 @@ static bool persistent_probe(ElarisLadybird* bridge, Events& events, std::string
                         !load(two, 302, "redirect", "private:private:empty"))
                         return false;
                     auto other = elaris_ladybird_test_session_child(two.get(), network, false);
+                    // Child registration precedes automatic history restoration. Do not race the
+                    // restored document with a new navigation issued as soon as the PID changes.
+                    if (!network)
+                        events.titles.erase(301);
                     auto lost = elaris_ladybird_test_session_child(one.get(), network, true);
                     if (!other || !lost || other == lost ||
                         !pump_until(
                             bridge,
                             [&] {
                                 auto current = elaris_ladybird_test_session_child(one.get(), network, false);
-                                return current && current != lost;
+                                return current && current != lost &&
+                                       (network || events.titles[301] == "normal:normal:empty");
                             },
                             10s) ||
                         elaris_ladybird_test_session_child(two.get(), network, false) != other) {
                         std::cerr << "Child replacement failed network=" << network << " lost=" << lost
-                                  << " other=" << other << '\n';
+                                  << " other=" << other << " restored title=" << events.titles[301] << '\n';
                         return false;
                     }
                     if (!load(two, 302, "network-worker", "network:private") ||
