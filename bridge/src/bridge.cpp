@@ -612,6 +612,12 @@ struct ElarisLadybird {
     // Elaris's browser defaults. Ladybird only prompts when a site has no decision, so a blocked default
     // turns that prompt into a silent refusal and leaves explicit site exceptions in charge.
     std::set<Web::Permissions::PermissionName> blocked_by_default;
+    // The same defaults for a native session opened for another profile. A session with no entry has no policy
+    // yet, which blocks every prompt rather than letting it through.
+    std::map<uint64_t, std::set<Web::Permissions::PermissionName>> session_blocked;
+    // The one native private session serves a single profile at a time. While that profile's own defaults are set
+    // they replace `blocked_by_default` for private views, and they end with the private generation.
+    std::optional<std::set<Web::Permissions::PermissionName>> private_blocked;
     // Temporary host choices applied only to private views, never to Ladybird's profile settings.
     AK::HashMap<AK::String, bool> private_force_dark_overrides;
     // The view with system focus, which receives application-level error notices.
@@ -1357,6 +1363,17 @@ static void discard_stale_permissions(ElarisLadybird& bridge) {
     }
 }
 
+// Whether the owning profile blocks this permission by default in `session`.
+static bool blocked_by_policy(ElarisLadybird const& bridge, WebView::BrowsingSession& session,
+                              Web::Permissions::PermissionName name) {
+    if (&session == &WebView::Application::default_session())
+        return bridge.blocked_by_default.contains(name);
+    if (session.is_private() == WebView::IsPrivate::Yes)
+        return (bridge.private_blocked ? *bridge.private_blocked : bridge.blocked_by_default).contains(name);
+    auto policy = bridge.session_blocked.find(session.id());
+    return policy == bridge.session_blocked.end() || policy->second.contains(name);
+}
+
 static Optional<Web::Permissions::PermissionName> permission_name(AK::StringView key) {
     return Web::Permissions::permission_name_from_string(key == "location"sv ? "geolocation"sv : key);
 }
@@ -1949,6 +1966,8 @@ extern "C" int32_t elaris_ladybird_create(char const* resource_dir, char const* 
         .next_request = 0,
         .permissions_initialized = false,
         .blocked_by_default = {},
+        .session_blocked = {},
+        .private_blocked = {},
         .private_force_dark_overrides = {},
         .focused_view = nullptr,
 #if defined(AK_OS_MACOS)
@@ -2117,9 +2136,7 @@ static int32_t create_view(ElarisLadybird* bridge, uint64_t view_id, WebView::Br
     handle->view->on_request_permission = [handle](auto const& request, auto reply) {
         if (!permission_supported_by_elaris(request.name) || request.is_file || request.top_level_origin.is_opaque() ||
             !handle->bridge->callback || handle->view->session().retired() ||
-            ((handle->view->is_private() == WebView::IsPrivate::Yes ||
-              &handle->view->session() == &WebView::Application::default_session()) &&
-             handle->bridge->blocked_by_default.contains(request.name))) {
+            blocked_by_policy(*handle->bridge, handle->view->session(), request.name)) {
             reply(Web::Permissions::PromptOutcome::Cancelled);
             return;
         }
@@ -3005,6 +3022,7 @@ extern "C" int32_t elaris_ladybird_reset_private_session(ElarisLadybird* bridge)
         s_application->reset_private_browsing_session();
         forget_retired_tabs();
         bridge->private_force_dark_overrides.clear();
+        bridge->private_blocked.reset();
         return 1;
     }
     if (bridge->private_generation || children_running(bridge->retiring_private_children))
@@ -3275,8 +3293,53 @@ extern "C" int32_t elaris_ladybird_test_close_session(ElarisLadybird* bridge, ui
         return 1;
     bridge->closing_children.erase(children);
     bridge->session_downloads.erase(id);
+    bridge->session_blocked.erase(id);
     bridge->sessions.erase(id);
     bridge->roots.erase(id);
+    return succeed();
+}
+
+static bool parse_permission_names(char const* json, std::set<Web::Permissions::PermissionName>& names) {
+    auto data = JsonValue::from_string(AK::StringView{json, strlen(json)});
+    if (data.is_error() || !data.value().is_array())
+        return false;
+    for (auto const& item : data.value().as_array().values()) {
+        if (!item.is_string())
+            return false;
+        auto key = item.as_string().to_byte_string();
+        auto name = permission_name({key.characters(), key.length()});
+        if (!name.has_value())
+            return false;
+        names.insert(*name);
+    }
+    return true;
+}
+
+// The permissions a profile blocks by default, for one native session, or the private session when `id` is 0.
+// A session opened for a profile blocks every prompt until its profile's policy arrives.
+extern "C" int32_t elaris_ladybird_test_set_session_permission_defaults(ElarisLadybird* bridge, uint64_t id,
+                                                                        char const* json) {
+    if (!bridge || !on_owner_thread(bridge) || !json || (id && !bridge->sessions.contains(id)))
+        return fail("unknown session");
+    std::set<Web::Permissions::PermissionName> names;
+    if (!parse_permission_names(json, names))
+        return fail("invalid permission list");
+    if (id)
+        bridge->session_blocked[id] = AK::move(names);
+    else
+        bridge->private_blocked = AK::move(names);
+    return succeed();
+}
+
+extern "C" int32_t elaris_ladybird_test_set_session_site_permission(ElarisLadybird* bridge, uint64_t id,
+                                                                    char const* site, char const* key, int32_t choice) {
+    if (!bridge || !on_owner_thread(bridge) || !site || !key || choice < 0 || choice > 2 ||
+        !bridge->sessions.contains(id))
+        return fail("invalid site permission");
+    auto name = permission_name(AK::StringView{key, strlen(key)});
+    auto url = URL::Parser::basic_parse(AK::StringView{site, strlen(site)});
+    if (name.has_value() && url.has_value() && (url->scheme() == "http"sv || url->scheme() == "https"sv))
+        bridge->sessions.at(id)->permission_manager->set_decision(*name, url->origin(), permission_choice(choice));
     return succeed();
 }
 
