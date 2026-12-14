@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use elaris_core::permissions::{PermissionKind, PermissionState};
-use elaris_core::settings::{LayoutPresetId, NewTabPosition, SidebarSide, TabLayout};
+use elaris_core::settings::{
+    AddressBarPosition, LayoutPresetId, NewTabPosition, SidebarSide, TabLayout,
+};
 use elaris_ui::{Env, Runtime};
 
 use super::search::search;
@@ -249,6 +251,42 @@ fn pressing_a_tabs_and_sidebar_drawing_picks_its_option() {
     assert_eq!(runtime.state.settings.sidebar_side, SidebarSide::Right);
     press_sketch(&mut runtime, "split-all-titles-focused-title-only");
     assert!(!runtime.state.settings.split_all_titles);
+}
+
+#[test]
+fn split_limit_switch_and_address_choices_stay_separate() {
+    let mut runtime = runtime_sized(settings_state("settings-layout"), (1280.0, 2400.0));
+
+    // The limit is a 2, 3, 4 switch, not a picture.
+    let [rx, ry, rw, rh] = rect(&runtime, "setting-split-view-limit").expect("limit row");
+    let [x, y, width, height] = runtime
+        .elements()
+        .into_iter()
+        .filter(|element| element.key.as_deref() == Some("segment1") && !element.exiting)
+        .map(|element| element.rect)
+        .find(|[x, y, _, _]| *x >= rx && *x < rx + rw && *y >= ry && *y < ry + rh)
+        .expect("the 3 segment");
+    let (x, y) = (x + width / 2.0, y + height / 2.0);
+    runtime.pointer_down(x, y);
+    runtime.pointer_up(x, y);
+    runtime.frame(0.016);
+    assert_eq!(runtime.state.settings.split_view_limit, 3);
+
+    // Where the address bar sits and what a hidden sidebar leaves are two choices.
+    let kept = runtime.state.settings.collapsed_toolbar;
+    click(&mut runtime, "address-bar-toolbar");
+    assert_eq!(
+        runtime.state.settings.address_bar,
+        AddressBarPosition::Toolbar
+    );
+    assert_eq!(runtime.state.settings.collapsed_toolbar, kept);
+    click(&mut runtime, "address-bar-sidebar");
+    click(&mut runtime, "hidden-sidebar-fill-window");
+    assert!(!runtime.state.settings.collapsed_toolbar);
+    assert_eq!(
+        runtime.state.settings.address_bar,
+        AddressBarPosition::Sidebar
+    );
 }
 
 #[test]
