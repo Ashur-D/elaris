@@ -1,4 +1,9 @@
 fn main() {
+    println!("cargo::rustc-check-cfg=cfg(elaris_session_probes)");
+    println!("cargo:rerun-if-env-changed=ELARIS_SESSION_PROBES");
+    if std::env::var("ELARIS_SESSION_PROBES").as_deref() == Ok("1") {
+        println!("cargo::rustc-cfg=elaris_session_probes");
+    }
     println!("cargo::rustc-check-cfg=cfg(elaris_ui, values(\"linux\", \"macos\", \"other\"))");
     println!("cargo:rerun-if-env-changed=CARGO_CFG_TARGET_OS");
     println!("cargo:rerun-if-env-changed=CARGO_FEATURE_LINUX_UI");
