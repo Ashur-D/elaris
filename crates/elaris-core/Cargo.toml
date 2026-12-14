@@ -28,6 +28,9 @@ path = "../elaris-memory-saver"
 [dependencies.elaris-migrator]
 path = "../elaris-migrator"
 
+[dependencies.getrandom]
+version = "0.4"
+
 [dependencies.libc]
 workspace = true
 
