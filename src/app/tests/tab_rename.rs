@@ -269,6 +269,25 @@ mod ui {
     }
 
     #[test]
+    fn double_clicking_a_split_tab_keeps_focus_in_its_name_field() {
+        let (mut state, mail, news) = two_tabs(TabLayout::Vertical);
+        state.activate(mail);
+        state.place_split_tab(news, 1);
+        let mut runtime = runtime(state);
+        let row = format!("tab-{}", mail.raw());
+        click(&mut runtime, &row, 1);
+        assert_eq!(
+            focused(&runtime).as_deref(),
+            Some(crate::ui::viewport::focus_key(&runtime.state.browser)),
+            "one click focuses the page"
+        );
+
+        click(&mut runtime, &row, 2);
+        assert_eq!(runtime.state.renaming_tab, Some(mail));
+        assert_eq!(focused(&runtime), Some(rename_key(mail)));
+    }
+
+    #[test]
     fn escape_keeps_the_name_and_leaving_the_field_saves_it() {
         let (state, mail, news) = two_tabs(TabLayout::Vertical);
         let mut runtime = runtime(state);
