@@ -108,7 +108,7 @@ pub(super) fn view(state: &AppState, theme: &Theme, overlays: &mut Vec<El>) {
         )
         .label(format!("Customize \u{201c}{}\u{201d}", found.name))
         .open(true)
-        .on_close(AppState::close_folder_style_picker)
+        .on_close_anywhere(AppState::close_folder_style_picker)
         .child(body)
         .build(state, theme, overlays);
 }
@@ -388,6 +388,37 @@ mod tests {
             Some(folder_key(nested)),
             "focus goes back to the folder"
         );
+    }
+
+    #[test]
+    fn escape_on_a_folder_menu_opened_from_the_keyboard_goes_back_to_the_folder() {
+        let mut window = window();
+        let runtime = &mut window.runtime;
+        let nested = window.nested;
+        runtime.set_full_keyboard_access(true);
+        runtime.update(move |_, tx| tx.focus(folder_key(nested), true));
+        settle(runtime);
+        press(runtime, Key::ContextMenu);
+        assert!(runtime.state.context_menu().is_some());
+        press(runtime, Key::Escape);
+        assert!(runtime.state.context_menu().is_none());
+        assert_eq!(focused(runtime), Some(folder_key(nested)));
+    }
+
+    #[test]
+    fn escape_closes_the_picker_after_focus_leaves_it() {
+        let mut window = window();
+        let runtime = &mut window.runtime;
+        runtime.set_full_keyboard_access(true);
+        customize(runtime, window.nested);
+        assert!(open(runtime));
+        let outer = window.outer;
+        runtime.update(move |_, tx| tx.focus(folder_key(outer), true));
+        settle(runtime);
+        assert_eq!(focused(runtime), Some(folder_key(outer)));
+        assert!(open(runtime));
+        press(runtime, Key::Escape);
+        assert!(!open(runtime));
     }
 
     /// Runs the floating sidebar's hide timer `seconds` after the last frame, as `poll` does.

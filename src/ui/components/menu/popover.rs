@@ -86,6 +86,20 @@ impl Popover {
         self
     }
 
+    /// [`Popover::on_close`] whose Escape also closes it once focus has left it, as a menu's does.
+    pub(crate) fn on_close_anywhere<S: 'static>(
+        self,
+        close: impl Fn(&mut S) + Clone + 'static,
+    ) -> Self {
+        let mut popover = self.on_close(close.clone());
+        if let Some((scrim, inside)) = popover.dismiss.take() {
+            let anywhere: Apply =
+                Box::new(move |panel| inside(panel).on_escape(move |state, _| close(state)));
+            popover.dismiss = Some((scrim, anywhere));
+        }
+        popover
+    }
+
     pub(crate) fn build(mut self, state: &AppState, theme: &Theme, layer: &mut Vec<El>) -> El {
         let reduced = state.reduced_motion();
         let stagger = theme::OVERLAY_ROW_STAGGER;
