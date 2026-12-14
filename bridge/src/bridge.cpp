@@ -712,7 +712,7 @@ static void emit_discard(ElarisLadybirdView& handle, bool kept) {
 #pragma GCC diagnostic ignored "-Wpedantic"
 #endif
 struct DiscardedTab {
-    u64 session_id;
+    WeakPtr<WebView::BrowsingSession> session;
     WebView::SessionHistorySnapshot history;
     u64 state_id{};
     // A load from the address bar that had not committed, which the history doesn't have yet.
@@ -722,6 +722,17 @@ struct DiscardedTab {
 #pragma GCC diagnostic pop
 #endif
 static std::map<uint64_t, DiscardedTab> s_discarded_tabs;
+
+// Ladybird holds the sessionStorage snapshot independently of the session and its views.
+static void forget_retired_tabs() {
+    std::erase_if(s_discarded_tabs, [](auto const& entry) {
+        auto const& tab = entry.second;
+        if (tab.session && !tab.session->retired())
+            return false;
+        WebView::ViewImplementation::forget_state_of_discarded_tab(tab.state_id);
+        return true;
+    });
+}
 
 static AK::OwnPtr<ElarisApplication> s_application;
 static thread_local std::string s_last_error;
@@ -2232,8 +2243,11 @@ static int32_t create_view(ElarisLadybird* bridge, uint64_t view_id, WebView::Br
     handle->view->set_reports_session_history(true);
     handle->view->on_discard_requested = [handle] {
         auto& view = *handle->view;
-        if (!std::exchange(handle->discard_requested_by_host, false)) {
+        bool requested = std::exchange(handle->discard_requested_by_host, false);
+        if (!requested || s_discarded_tabs.contains(handle->id)) {
             view.did_decline_discard();
+            if (requested)
+                emit_discard(*handle, false);
             return;
         }
         // Ladybird has the final say, as the tab may have started to do something the user would miss, unless the user
@@ -2243,7 +2257,7 @@ static int32_t create_view(ElarisLadybird* bridge, uint64_t view_id, WebView::Br
             emit_discard(*handle, false);
             return;
         }
-        s_discarded_tabs[handle->id] = DiscardedTab{view.session().id(), view.session_history_snapshot(),
+        s_discarded_tabs[handle->id] = DiscardedTab{view.session().make_weak_ptr(), view.session_history_snapshot(),
                                                     state_id.value_or(0), view.browser_ui_load_url().copy()};
         emit_discard(*handle, true);
     };
@@ -2900,6 +2914,7 @@ extern "C" int32_t elaris_ladybird_reset_private_session(ElarisLadybird* bridge)
             return fail("close all private views before resetting the session");
     }
     s_application->reset_private_browsing_session();
+    forget_retired_tabs();
     bridge->private_force_dark_overrides.clear();
     return succeed();
 }
@@ -3044,6 +3059,7 @@ extern "C" int32_t elaris_ladybird_test_clear_session(ElarisLadybird* bridge, ui
             });
         });
         WebView::Application::request_server_manager().retire_session(session);
+        forget_retired_tabs();
     }
     bool running = false;
     WebView::Application::process_manager().for_each_process(
@@ -3100,8 +3116,10 @@ extern "C" int32_t elaris_ladybird_test_close_session(ElarisLadybird* bridge, ui
     auto& session = *bridge->sessions.at(id);
     if (session.file_downloader().has_active_downloads() || !session.pending_download_fetches.is_empty())
         return fail("session still owns downloads");
-    if (!session.retired())
+    if (!session.retired()) {
         WebView::Application::request_server_manager().retire_session(session);
+        forget_retired_tabs();
+    }
     // CookieJar and HSTSStore commit pending writes in their destructors.
     // Let the event loop drain content and worker clients before acknowledging close.
     if (session.ref_count() != 1)
@@ -3442,7 +3460,7 @@ extern "C" int32_t elaris_ladybird_restore_discarded(ElarisLadybirdView* handle)
     auto discarded = s_discarded_tabs.find(handle->id);
     if (discarded == s_discarded_tabs.end())
         return 0;
-    if (discarded->second.session_id != handle->view->session().id())
+    if (discarded->second.session.ptr() != &handle->view->session() || handle->view->session().retired())
         return fail("discarded tab cannot cross browsing sessions");
     auto tab = AK::move(discarded->second);
     s_discarded_tabs.erase(discarded);
