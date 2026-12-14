@@ -131,6 +131,9 @@ class HttpFixture {
     std::string url(std::string const& path) const {
         return m_base_url + path;
     }
+    bool saw_session_download() const {
+        return m_session_download.load();
+    }
     bool valid() const {
         return m_valid;
     }
@@ -313,7 +316,9 @@ request.onsuccess = () => {
 
         auto const is_unknown = path == "/unknown";
         auto const is_slow = path == "/slow" || path == "/slow-attachment";
-        auto const is_attachment = path == "/attachment" || path == "/slow-attachment";
+        if (path == "/session-attachment")
+            m_session_download = true;
+        auto const is_attachment = path == "/session-attachment" || path == "/attachment" || path == "/slow-attachment";
         auto const size = is_slow ? 24U * 1024U * 1024U : path == "/large" ? 3U * 1024U * 1024U : 64U * 1024U;
         std::string headers = "HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Type: application/octet-stream\r\n";
         if (!is_unknown)
@@ -382,6 +387,7 @@ request.onsuccess = () => {
 
     int m_listener{-1};
     std::atomic<bool> m_stopping{};
+    std::atomic<bool> m_session_download{};
     std::string m_base_url;
     std::thread m_accept_thread;
     std::mutex m_workers_lock;
@@ -700,6 +706,14 @@ static bool persistent_probe(ElarisLadybird* bridge, Events& events, std::string
             auto route = "blob#" + events.titles[301];
             if (!load(peer, 303, route, "mine") || !load(other, 304, route, "blocked"))
                 return false;
+            // Until FileDownloader has per-session stores, refuse secondary downloads.
+            if (!check(elaris_ladybird_load(two.get(), (origin + "/session-attachment").c_str()),
+                       "secondary attachment"))
+                return false;
+            auto deadline = std::chrono::steady_clock::now() + 1s;
+            if (!pump_until(bridge, [&] { return std::chrono::steady_clock::now() >= deadline; }) ||
+                !events.downloads.empty() || !events.private_downloads.empty())
+                return false;
         } else {
             bool cleared = phase != "read";
             if (!load(one, 301, "read", cleared ? "empty:empty:empty" : "normal:normal:empty") ||
@@ -760,11 +774,15 @@ int main(int argc, char** argv) {
         ElarisLadybird* bridge{};
         if (!check(elaris_ladybird_create(argv[1], argv[2], on_event, &events, &bridge), "session engine"))
             return 1;
+        auto downloads = std::filesystem::path(argv[2]) / "Downloads";
+        std::filesystem::create_directories(downloads);
+        if (!check(elaris_ladybird_set_download_directory(bridge, downloads.c_str()), "isolate session downloads"))
+            return 1;
         uint64_t alias{};
         bool ok = (std::string_view(argv[4]) == "seed" || elaris_ladybird_test_open_session(bridge, 3, &alias) != 0) &&
                   persistent_probe(bridge, events, argv[3], argv[4]);
         elaris_ladybird_destroy(bridge);
-        return ok ? 0 : 1;
+        return ok && std::filesystem::is_empty(downloads) ? 0 : 1;
     }
     if (argc != 3) {
         std::cerr << "usage: elaris_ladybird_download_smoke RESOURCE_DIR ISOLATED_TEST_ROOT\n";
@@ -809,7 +827,7 @@ int main(int argc, char** argv) {
         std::cerr << fixture.error() << '\n';
         return 1;
     }
-    if (!restart_probe(argv, fixture.url("")))
+    if (!restart_probe(argv, fixture.url("")) || !fixture.saw_session_download())
         return 1;
     Events events;
     ElarisLadybird* bridge = nullptr;
