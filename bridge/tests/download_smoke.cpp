@@ -214,6 +214,26 @@ class HttpFixture {
             body += std::string("document.title = '") + received +
                     ":' + (localStorage.getItem('session') || 'empty') + "
                     "':' + (sessionStorage.getItem('session') || 'empty');</script>";
+            if (path.starts_with("/privacy/idb/")) {
+                body = R"HTML(<!doctype html><script>
+const request = indexedDB.open("identity", 1);
+request.onupgradeneeded = () => request.result.createObjectStore("probe");
+request.onerror = () => document.title = "open failed";
+request.onsuccess = () => {
+    const db = request.result;
+    const tx = db.transaction("probe", "readwrite");
+    const store = tx.objectStore("probe");
+    const previous = store.get("owner");
+    const value = location.pathname.split("/").pop();
+    if (value !== "read") store.put(value, "owner");
+    tx.onabort = () => document.title = "transaction aborted";
+    tx.oncomplete = () => {
+        db.close();
+        document.title = "owner:" + (previous.result ?? "empty");
+    };
+};
+</script>)HTML";
+            }
             response += "Content-Length: " + std::to_string(body.size()) + "\r\n\r\n" + body;
             (void)send_all(socket, response.data(), response.size());
             close(socket);
@@ -400,6 +420,11 @@ static bool test_private_session(ElarisLadybird* bridge, HttpFixture const& fixt
         !load(second, 203, "/privacy/read", "private:private:empty") ||
         !load(normal, 201, "/privacy/read", "normal:normal:normal"))
         return false;
+    if (!load(normal, 201, "/privacy/idb/regular", "owner:empty") ||
+        !load(first, 202, "/privacy/idb/private", "owner:empty") ||
+        !load(second, 203, "/privacy/idb/read", "owner:private") ||
+        !load(normal, 201, "/privacy/idb/read", "owner:regular"))
+        return false;
     auto const site = fixture.url("/");
     auto permission = [&](View const& view, char const* key, int32_t choice, int32_t expected) {
         int32_t result = -1;
@@ -482,7 +507,8 @@ static bool test_private_session(ElarisLadybird* bridge, HttpFixture const& fixt
     }
     for (uint64_t id = 204; id < 207; ++id) {
         auto fresh = create(id, true);
-        if (!load(fresh, id, "/privacy/read", "empty:empty:empty") || !permission(fresh, "microphone", -1, 0) ||
+        if (!load(fresh, id, "/privacy/idb/read", "owner:empty") ||
+            !load(fresh, id, "/privacy/read", "empty:empty:empty") || !permission(fresh, "microphone", -1, 0) ||
             !permission(fresh, "camera", -1, 0))
             return false;
         if (!load(fresh, id, "/privacy/private", "empty:private:private"))
