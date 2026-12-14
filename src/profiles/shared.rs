@@ -58,6 +58,7 @@ impl ProfileShared {
             .expect("shared settings poisoned")
     }
 
+    #[cfg(target_os = "macos")]
     pub(crate) fn confirm_quit(&self) -> bool {
         self.settings
             .get()
