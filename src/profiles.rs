@@ -25,13 +25,20 @@ pub(crate) struct ProfileServices {
     storage: Arc<Storage>,
     shared: Arc<ProfileShared>,
     // Declared last so the lease outlives the storage that uses its directory.
-    _lease: ProfileLease,
+    _lease: Arc<ProfileLease>,
 }
 
 impl ProfileServices {
     #[cfg_attr(not(feature = "ladybird-bridge"), allow(dead_code))]
     pub(crate) fn id(&self) -> ProfileId {
         self._lease.id()
+    }
+
+    /// The lease that keeps this profile's storage from deletion. The engine holds it for as long
+    /// as native sessions of the profile exist, which can be longer than any window does.
+    #[cfg_attr(not(feature = "ladybird-bridge"), allow(dead_code))]
+    pub(crate) fn lease(&self) -> Arc<ProfileLease> {
+        Arc::clone(&self._lease)
     }
 
     #[cfg_attr(test, allow(dead_code))]
@@ -92,7 +99,7 @@ impl Profiles {
         let services = Arc::new(ProfileServices {
             storage,
             shared: Arc::default(),
-            _lease: lease,
+            _lease: Arc::new(lease),
         });
         slots.insert(
             id,

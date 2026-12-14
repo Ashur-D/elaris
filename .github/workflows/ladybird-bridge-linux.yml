@@ -182,20 +182,7 @@ jobs:
         run: |
           runuser -u elaris-builder -- cmake --build build/cpp-ladybird --parallel 4 --target \
             elaris_ladybird_smoke elaris_ladybird_download_smoke
-          xvfb-run --auto-servernum --error-file=/tmp/elaris-xvfb.log ctest --test-dir build/cpp-ladybird --output-on-failure --timeout 120 --no-tests=error -R '^elaris_ladybird_(admission|session_tls)$'
-          # The container checkout is mounted from the runner and is not a trusted profile path.
-          # Keep these two fixtures in a private directory owned by the test process.
-          smoke_root="$(mktemp -d /tmp/elaris-bridge-smoke.XXXXXX)"
-          trap 'rm -rf -- "${smoke_root}"' EXIT
-          # A read-only fixture must be unwritable; root can bypass its permission bits.
-          chown elaris-builder:elaris-builder "$smoke_root"
-          library_path="$PWD/build/cpp-ladybird/lib:$PWD/vendor/ladybird/Build/release/vcpkg_installed/x64-linux-dynamic/lib"
-          runuser -u elaris-builder -- env LD_LIBRARY_PATH="$library_path" \
-            xvfb-run --auto-servernum --error-file="$smoke_root/xvfb.log" timeout 120 \
-            build/cpp-ladybird/bin/elaris_ladybird_smoke "$PWD/vendor/ladybird/Base/res" "$smoke_root/profile" "$PWD/bridge/tests/smoke.html"
-          runuser -u elaris-builder -- env LD_LIBRARY_PATH="$library_path" \
-            xvfb-run --auto-servernum --error-file="$smoke_root/xvfb.log" timeout 120 \
-            build/cpp-ladybird/bin/elaris_ladybird_download_smoke "$PWD/vendor/ladybird/Base/res" "$smoke_root/downloads"
+          runuser -u elaris-builder -- xvfb-run --auto-servernum --error-file=/tmp/elaris-xvfb.log ctest --test-dir build/cpp-ladybird --output-on-failure --timeout 120 --no-tests=error -R '^elaris_ladybird_(admission|smoke|session_tls|download_smoke)$'
 
       - name: Check C++ smoke test left no Ladybird helpers
         timeout-minutes: 2
@@ -230,6 +217,24 @@ jobs:
           LD_LIBRARY_PATH: ${{ github.workspace }}/build/cpp-ladybird/lib:${{ github.workspace }}/vendor/ladybird/Build/release/vcpkg_installed/x64-linux-dynamic/lib
           LIBGL_ALWAYS_SOFTWARE: '1'
         run: xvfb-run --auto-servernum cargo test --locked --lib -p elaris --features ladybird-bridge native_session_leases
+
+      - name: Test two profiles in native sessions
+        timeout-minutes: 10
+        env:
+          ELARIS_SESSION_PROBES: '1'
+          ELARIS_LADYBIRD_LIB_DIR: ${{ github.workspace }}/build/cpp-ladybird/lib
+          LD_LIBRARY_PATH: ${{ github.workspace }}/build/cpp-ladybird/lib:${{ github.workspace }}/vendor/ladybird/Build/release/vcpkg_installed/x64-linux-dynamic/lib
+          LIBGL_ALWAYS_SOFTWARE: '1'
+        run: xvfb-run --auto-servernum cargo test --locked --lib -p elaris --features ladybird-bridge two_profiles_keep
+
+      - name: Test two profiles through the host runtime
+        timeout-minutes: 10
+        env:
+          ELARIS_SESSION_PROBES: '1'
+          ELARIS_LADYBIRD_LIB_DIR: ${{ github.workspace }}/build/cpp-ladybird/lib
+          LD_LIBRARY_PATH: ${{ github.workspace }}/build/cpp-ladybird/lib:${{ github.workspace }}/vendor/ladybird/Build/release/vcpkg_installed/x64-linux-dynamic/lib
+          LIBGL_ALWAYS_SOFTWARE: '1'
+        run: xvfb-run --auto-servernum cargo test --locked --bin elaris --features ladybird-bridge -- two_profiles --include-ignored
 
       - name: Link and run Rust FFI smoke example
         timeout-minutes: 10

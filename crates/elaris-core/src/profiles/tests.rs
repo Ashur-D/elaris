@@ -249,3 +249,57 @@ fn registry_files_are_private_to_the_user() {
     assert_eq!(mode(&dir.path().join("profiles/registry.json")), 0o600);
     assert_eq!(mode(&registry.paths(id).application_dir), 0o700);
 }
+
+#[test]
+fn every_container_of_every_profile_has_native_roots_of_its_own() {
+    use crate::context::ContainerId;
+    let dir = tempfile::tempdir().unwrap();
+    let registry = registry(dir.path());
+    let other = registry.create("Other").unwrap();
+    let default = registry.acquire(ProfileId::DEFAULT).unwrap();
+    let second = registry.acquire(other).unwrap();
+    let extra = ContainerId::from_raw(2).unwrap();
+
+    // The default container of the default profile is the engine's own session on the legacy layout.
+    assert_eq!(default.native_roots(ContainerId::DEFAULT).unwrap(), None);
+    let roots = [
+        default.native_roots(extra).unwrap().unwrap(),
+        second.native_roots(ContainerId::DEFAULT).unwrap().unwrap(),
+        second.native_roots(extra).unwrap().unwrap(),
+    ];
+    for (index, one) in roots.iter().enumerate() {
+        assert!(one.data.is_absolute() && one.cache.is_absolute());
+        assert_ne!(one.data, one.cache);
+        for other in &roots[index + 1..] {
+            assert_ne!(one.data, other.data);
+            assert_ne!(one.cache, other.cache);
+            assert!(!one.data.starts_with(&other.data) && !other.data.starts_with(&one.data));
+        }
+    }
+    assert!(
+        roots[1]
+            .data
+            .starts_with(registry.paths(other).application_dir)
+    );
+}
+
+#[test]
+fn a_lease_held_through_a_failed_deletion_cannot_open_native_storage() {
+    let dir = tempfile::tempdir().unwrap();
+    let registry = registry(dir.path());
+    let id = registry.create("Other").unwrap();
+    let lease = registry.acquire(id).unwrap();
+    let container = crate::context::ContainerId::DEFAULT;
+    assert!(lease.native_roots(container).unwrap().is_some());
+    // The lease blocks removal, and the fence it leaves refuses new native storage.
+    assert_eq!(
+        registry.delete(id).unwrap_err().kind(),
+        io::ErrorKind::WouldBlock
+    );
+    assert_eq!(
+        lease.native_roots(container).unwrap_err().kind(),
+        io::ErrorKind::NotFound
+    );
+    drop(lease);
+    registry.delete(id).unwrap();
+}

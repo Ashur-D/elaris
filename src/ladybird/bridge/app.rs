@@ -12,7 +12,7 @@ use super::callback::{CallbackState, dispatch};
 use super::ffi::*;
 use super::view::WebView;
 use crate::ladybird::{DisplayMetadata, Event};
-use elaris_core::context::{Contexts, SessionKind};
+use elaris_core::context::{ContextKey, Contexts, ProfileId, SessionKind};
 
 // The bridge's development and test switches, matching `ELARIS_LADYBIRD_DEV_*` in `elaris_ladybird.h`.
 const DEV_SANDBOX_OFF: u32 = 1;
@@ -115,6 +115,9 @@ pub fn set_presentation_device(device: u64, modifiers: &[u64]) {
     unsafe { elaris_ladybird_set_presentation_device(device, modifiers.as_ptr(), modifiers.len()) };
 }
 
+/// The directories of a persistent context, chosen by the host from the profile that owns it.
+pub use elaris_core::profiles::NativeRoots as ContextRoots;
+
 impl Ladybird {
     /// Starts Ladybird. `callback` receives every view's events with the id the view was
     /// created with, synchronously while [`Self::wait`] or [`Self::pump`] runs.
@@ -127,7 +130,7 @@ impl Ladybird {
         let profile_dir = path_cstring(profile_dir)?;
         let state = NonNull::from(Box::leak(Box::new(CallbackState {
             callback: Box::new(callback),
-            #[cfg(all(test, elaris_session_probes))]
+            #[cfg(elaris_session_probes)]
             downloads: Default::default(),
             panicked: false,
         })));
@@ -160,22 +163,30 @@ impl Ladybird {
         })
     }
 
-    /// A new view, whose events carry `id`.
+    /// A new view, whose events carry `id`, in the default profile's default session.
     pub fn create_view(&mut self, id: u64, display_refresh_rate: f64) -> Result<WebView, String> {
-        self.create_view_in(id, display_refresh_rate, SessionKind::Regular)
+        self.create_view_in(id, display_refresh_rate, ContextKey::DEFAULT)
     }
 
-    /// Acquires the requested session before allocating a native view.
+    /// Acquires the requested context before allocating a native view. A context that is not
+    /// open, or that this build cannot open, is an error and never another context's session.
     pub fn create_view_in(
         &mut self,
         id: u64,
         display: impl Into<DisplayMetadata>,
-        kind: SessionKind,
+        key: ContextKey,
     ) -> Result<WebView, String> {
+        let (profile, kind) = match key {
+            ContextKey::DEFAULT => (ProfileId::DEFAULT, SessionKind::Regular),
+            ContextKey::Persistent(profile, container) => {
+                return self.persistent_view(id, display.into(), profile, container);
+            }
+            ContextKey::Private(profile) => (profile, SessionKind::Private),
+        };
         let mut raw = std::ptr::null_mut();
         let context = self
             .contexts
-            .acquire(kind, || self.owner.retire_private())?;
+            .acquire(profile, kind, || self.owner.retire_private())?;
         let create = if kind == SessionKind::Private {
             elaris_ladybird_create_private_view
         } else {
@@ -626,5 +637,98 @@ fn path_cstring(path: &Path) -> Result<CString, String> {
         .map_err(|_| "path contains an interior NUL byte".to_owned())
 }
 
-#[cfg(all(test, elaris_session_probes))]
+#[cfg(elaris_session_probes)]
 mod session_probes;
+
+/// Production builds open only the default profile's contexts. A secondary one is refused, so a
+/// request for it can never land in the default session.
+#[cfg(not(elaris_session_probes))]
+impl Ladybird {
+    fn persistent_view(
+        &mut self,
+        _id: u64,
+        _display: DisplayMetadata,
+        _profile: ProfileId,
+        _container: elaris_core::context::ContainerId,
+    ) -> Result<WebView, String> {
+        Err("this build cannot open additional profiles".into())
+    }
+
+    /// Closes a context's native session. Production builds open none.
+    pub fn close_context(&mut self, _key: ContextKey) -> Result<(), String> {
+        Err("this build cannot open additional profiles".into())
+    }
+
+    /// The persistent context a native session serves. Production builds open none.
+    pub fn context_of(
+        &self,
+        _session: elaris_core::context::NativeSessionId,
+    ) -> Option<ContextKey> {
+        None
+    }
+
+    /// Starts a transfer in a context's own session. Unavailable in production builds.
+    pub fn start_context_download(
+        &mut self,
+        _key: ContextKey,
+        _url: &str,
+        _suggested_filename: Option<&str>,
+        _directory: Option<&Path>,
+    ) -> Result<u64, String> {
+        Err("this build cannot open additional profiles".into())
+    }
+
+    pub fn start_context_download_to(
+        &mut self,
+        _key: ContextKey,
+        _url: &str,
+        _destination: &Path,
+    ) -> Result<u64, String> {
+        Err("this build cannot open additional profiles".into())
+    }
+
+    pub fn pause_context_download(
+        &mut self,
+        _key: ContextKey,
+        _id: u64,
+        _pause: bool,
+    ) -> Result<(), String> {
+        Err("this build cannot open additional profiles".into())
+    }
+
+    pub fn set_context_force_dark(
+        &mut self,
+        _key: ContextKey,
+        _enabled: bool,
+        _sites: &[(String, bool)],
+    ) -> Result<(), String> {
+        Err("this build cannot open additional profiles".into())
+    }
+
+    pub fn set_context_permission_defaults(
+        &mut self,
+        _key: ContextKey,
+        _blocked: &[&str],
+    ) -> Result<(), String> {
+        Err("this build cannot open additional profiles".into())
+    }
+
+    pub fn set_context_permission(
+        &mut self,
+        _key: ContextKey,
+        _origin: &str,
+        _permission: &str,
+        _choice: Option<bool>,
+    ) -> Result<(), String> {
+        Err("this build cannot open additional profiles".into())
+    }
+
+    pub fn cancel_context_download(&mut self, _key: ContextKey, _id: u64) -> Result<(), String> {
+        Err("this build cannot open additional profiles".into())
+    }
+
+    /// Opens the native session for a persistent context. Unavailable in production builds.
+    pub fn open_context(&mut self, _key: ContextKey, _roots: &ContextRoots) -> Result<(), String> {
+        Err("this build cannot open additional profiles".into())
+    }
+}

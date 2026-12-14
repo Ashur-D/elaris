@@ -43,7 +43,7 @@ const SELECTED_TEXT: i32 = 14;
 
 pub(super) type EventCallback = unsafe extern "C" fn(*mut c_void, *const RawEvent);
 
-#[cfg(all(test, elaris_session_probes))]
+#[cfg(elaris_session_probes)]
 #[derive(Default)]
 pub(super) struct SessionDownloads {
     pub(super) owners: std::collections::HashMap<
@@ -56,7 +56,7 @@ pub(super) struct SessionDownloads {
     >,
 }
 
-#[cfg(all(test, elaris_session_probes))]
+#[cfg(elaris_session_probes)]
 impl SessionDownloads {
     fn update(
         &mut self,
@@ -79,7 +79,7 @@ impl SessionDownloads {
 }
 
 pub(super) struct CallbackState {
-    #[cfg(all(test, elaris_session_probes))]
+    #[cfg(elaris_session_probes)]
     pub(super) downloads: SessionDownloads,
     pub(super) callback: Box<dyn FnMut(u64, Event)>,
     pub(super) panicked: bool,
@@ -306,16 +306,16 @@ pub(super) unsafe extern "C" fn dispatch(context: *mut c_void, raw: *const RawEv
                     5 => DownloadStatus::Failed,
                     _ => return,
                 };
-                // Only the original ordinary/private stream can reach profile history.
-                if let Some(id) = std::num::NonZeroU64::new(raw.request_id) {
-                    #[cfg(all(test, elaris_session_probes))]
-                    state.downloads.update(
-                        elaris_core::context::NativeSessionId(id),
-                        raw.download_id,
-                        status,
-                    );
-                    #[cfg(not(all(test, elaris_session_probes)))]
-                    let _ = id;
+                // A session's transfers carry its identity. Only the engine's own stream can reach
+                // the default profile's history, and only by the identity-less path below.
+                let session = std::num::NonZeroU64::new(raw.request_id)
+                    .map(elaris_core::context::NativeSessionId);
+                #[cfg(elaris_session_probes)]
+                if let Some(session) = session {
+                    state.downloads.update(session, raw.download_id, status);
+                }
+                #[cfg(not(elaris_session_probes))]
+                if session.is_some() {
                     return;
                 }
                 let filename = if raw.selection.is_null() {
@@ -345,7 +345,7 @@ pub(super) unsafe extern "C" fn dispatch(context: *mut c_void, raw: *const RawEv
                             .into_owned(),
                     )
                 };
-                Event::Download(DownloadUpdate {
+                let update = DownloadUpdate {
                     filename,
                     source_url: text,
                     destination,
@@ -358,7 +358,11 @@ pub(super) unsafe extern "C" fn dispatch(context: *mut c_void, raw: *const RawEv
                     retrying: raw.value & 4 != 0,
                     announced: raw.value & 8 != 0,
                     native_id: raw.download_id,
-                })
+                };
+                match session {
+                    Some(session) => Event::SessionCommand(session, update),
+                    None => Event::Download(update),
+                }
             }
             FIND_RESULT => Event::FindResult {
                 request_id: raw.request_id,
@@ -467,7 +471,13 @@ mod tests {
         let mut downloads = SessionDownloads::default();
         let [a, b] = [2u64, 3].map(|key| {
             let id = contexts
-                .open_persistent(key, |_| Ok(NativeSessionId(key.try_into().unwrap())))
+                .open_persistent(
+                    elaris_core::context::BrowsingContextId::Persistent(
+                        elaris_core::context::ProfileId::DEFAULT,
+                        elaris_core::context::ContainerId::from_raw(key).unwrap(),
+                    ),
+                    || Ok(NativeSessionId(key.try_into().unwrap())),
+                )
                 .unwrap();
             downloads
                 .owners
