@@ -340,7 +340,9 @@ fn split_view(cx: &mut PageContext) -> El {
             visual::pictures(
                 cx,
                 &SPLIT_ALL_TITLES,
-                None,
+                state
+                    .compact_tabs()
+                    .then_some("The compact bar keeps only the focused tab's title."),
                 Some(state.settings.split_all_titles),
                 [(true, "All titles"), (false, "Focused title only")]
                     .map(|(all, label)| {

@@ -80,6 +80,7 @@ pub(super) fn option(
         .checked(selected)
         .position_in_set(index + 1, count)
         .focusable(true)
+        .focus_selected(selected)
         .focus_ring(theme::FOCUS_WIDTH, 1.0, theme.focus)
         .radius(CORNER)
         .gap(space::S2)
@@ -103,12 +104,14 @@ pub(super) fn option(
         )
 }
 
-/// The choices side by side, wrapping when the pane is narrow.
+/// The choices side by side, wrapping when the pane is narrow. Tab reaches the chosen one and
+/// the arrow keys pick its neighbours.
 pub(super) fn group(key: &str, label: &str, options: impl IntoIterator<Item = El>) -> El {
     row()
         .key(key)
         .role("radiogroup")
         .label(label)
+        .focus_group()
         .w_full()
         .gap(theme::PAGE_ROW_GAP)
         .children(options)
@@ -421,21 +424,18 @@ pub(super) fn empty_address_sketch(state: &AppState, theme: &Theme, full_width: 
 
 /// The window with its sidebar hidden: a toolbar kept above the page, or the page alone.
 pub(super) fn hidden_sidebar_sketch(state: &AppState, theme: &Theme, keep_toolbar: bool) -> El {
-    let page = if keep_toolbar {
-        page_area(theme, state.settings.page_style, 1)
-    } else {
-        el().fill(theme.page)
-    };
     frame(
-        col()
-            .children(keep_toolbar.then(|| toolbar(theme)))
-            .child(page.w_full().grow(1.0)),
+        col().children(keep_toolbar.then(|| toolbar(theme))).child(
+            page_area(theme, state.settings.page_style, 1)
+                .w_full()
+                .grow(1.0),
+        ),
         theme,
     )
 }
 
-/// The sidebar holding a two-pane split between two tabs: every pane titled, or the focused one
-/// alone, the other folded to its icon.
+/// A two-pane split between two tabs, in the sidebar or the tab strip: every pane titled, or the
+/// focused one alone, the other folded to its icon. The compact bar always folds.
 pub(super) fn split_titles_sketch(state: &AppState, theme: &Theme, all: bool) -> El {
     let pane = |titled: bool| {
         let pane = row()
@@ -457,21 +457,33 @@ pub(super) fn split_titles_sketch(state: &AppState, theme: &Theme, all: bool) ->
         }
     };
     let split = row()
-        .w_full()
         .h(BAR + 2.0)
         .radius(radius::SM)
         .fill(theme.tab_active)
         .center_y()
         .child(pane(true))
         .child(el().w(1.0).h(BAR - 2.0).fill(theme.separator))
-        .child(pane(all));
+        .child(pane(all && !state.compact_tabs()));
+    let page = page_area(theme, state.settings.page_style, 2);
+    if state.horizontal_tabs() {
+        let tabs = vec![
+            strip_tab(theme, false),
+            split.w(0.0).grow(2.0).max_w(3.0 * TAB),
+            strip_tab(theme, false),
+        ];
+        return horizontal(theme, state.compact_tabs(), tabs, page);
+    }
     vertical(
         theme,
         state.settings.sidebar_side,
         state.settings.address_bar,
         WIDE_SIDEBAR + SIDEBAR / 2.0,
-        [sidebar_tab(theme, false), split, sidebar_tab(theme, false)],
-        page_area(theme, state.settings.page_style, 2),
+        [
+            sidebar_tab(theme, false),
+            split.w_full(),
+            sidebar_tab(theme, false),
+        ],
+        page,
     )
 }
 

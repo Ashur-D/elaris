@@ -254,6 +254,45 @@ fn pressing_a_tabs_and_sidebar_drawing_picks_its_option() {
 }
 
 #[test]
+fn arrow_keys_pick_the_next_picture() {
+    let mut runtime = runtime_sized(settings_state("settings-layout"), (1280.0, 2400.0));
+    click(&mut runtime, "new-tab-button-top");
+    let focused = runtime
+        .elements()
+        .into_iter()
+        .find(|element| element.focused)
+        .and_then(|element| element.key);
+    assert_eq!(focused.as_deref(), Some("new-tab-button-top"));
+    runtime.key(elaris_ui::KeyEvent {
+        key: elaris_ui::Key::Right,
+        mods: elaris_ui::Mods::default(),
+    });
+    runtime.frame(0.016);
+    assert_eq!(
+        runtime.state.settings.new_tab_position,
+        NewTabPosition::Bottom
+    );
+}
+
+#[test]
+fn compact_tabs_explain_that_split_titles_fold() {
+    let shows_note = |compact: bool| {
+        let mut state = settings_state("settings-layout");
+        state.settings.tab_layout = TabLayout::Horizontal;
+        state.settings.compact_tabs = compact;
+        runtime_sized(state, (1280.0, 2400.0))
+            .elements()
+            .into_iter()
+            .any(|element| {
+                element.text.as_deref()
+                    == Some("The compact bar keeps only the focused tab's title.")
+            })
+    };
+    assert!(!shows_note(false));
+    assert!(shows_note(true));
+}
+
+#[test]
 fn split_limit_switch_and_address_choices_stay_separate() {
     let mut runtime = runtime_sized(settings_state("settings-layout"), (1280.0, 2400.0));
 
