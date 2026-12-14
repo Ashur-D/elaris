@@ -623,6 +623,8 @@ fn cyclic_or_dangling_folder_parents_restore_at_the_root_without_losing_tabs() {
         parent,
         pinned: Some(false),
         slot: None,
+        icon: None,
+        color: None,
     };
     session.folders = vec![
         folder(Some(0), vec![0]),
@@ -848,4 +850,105 @@ fn a_folder_moves_to_the_other_section_in_tab_order_but_never_pins_in_a_private_
         state.browser.folder(regular).unwrap().section,
         TabSection::Regular
     );
+}
+
+#[test]
+fn folder_icons_and_colours_survive_moves_copies_and_a_session_round_trip() {
+    use elaris_session::folder_style::{FolderColor, FolderIcon};
+    let (mut state, tabs) = four_tabs();
+    state
+        .browser
+        .move_tab_to(tabs[0], TabSection::Pinned, 0)
+        .unwrap();
+    let pins = state
+        .browser
+        .create_empty_folder(TabSection::Pinned, None, "Pins")
+        .unwrap();
+    let outer = state.browser.create_folder(&tabs[2..3], "Outer").unwrap();
+    let inner = state
+        .browser
+        .create_empty_folder(TabSection::Regular, Some(outer), "Inner")
+        .unwrap();
+    let plain = state
+        .browser
+        .create_empty_folder(TabSection::Regular, None, "Plain")
+        .unwrap();
+    assert_eq!(state.browser.folder(plain).unwrap().icon, None);
+    assert_eq!(state.browser.folder(plain).unwrap().color, None);
+
+    let revision = state.browser.session_revision();
+    state.browser.set_folder_icon(pins, Some(FolderIcon::Star));
+    state
+        .browser
+        .set_folder_color(pins, Some(FolderColor::Yellow));
+    state.browser.set_folder_icon(outer, Some(FolderIcon::Work));
+    state
+        .browser
+        .set_folder_color(inner, Some(FolderColor::Teal));
+    assert_ne!(state.browser.session_revision(), revision);
+    let revision = state.browser.session_revision();
+    state.browser.set_folder_icon(outer, Some(FolderIcon::Work));
+    assert_eq!(
+        state.browser.session_revision(),
+        revision,
+        "setting the same icon saves nothing"
+    );
+
+    // A folder keeps its style when it moves, nests, crosses sections or is copied.
+    assert!(
+        state
+            .browser
+            .move_folder_to(inner, TabSection::Pinned, Some(pins), 0)
+    );
+    assert!(
+        state
+            .browser
+            .move_folder_to(inner, TabSection::Regular, None, 0)
+    );
+    assert!(state.browser.move_folder(inner, Some(outer), 0));
+    let (copy, _) = state.browser.duplicate_folder(outer).unwrap();
+    let style = |state: &AppState, name: &str| {
+        let folders: Vec<_> = state
+            .browser
+            .folders()
+            .iter()
+            .filter(|folder| folder.name == name)
+            .map(|folder| (folder.section, folder.icon, folder.color))
+            .collect();
+        folders
+    };
+    let copied = state.browser.folder(copy).unwrap();
+    assert_eq!((copied.icon, copied.color), (Some(FolderIcon::Work), None));
+    let expected = |state: &AppState| {
+        (
+            style(state, "Pins"),
+            style(state, "Outer"),
+            style(state, "Inner"),
+            style(state, "Plain"),
+        )
+    };
+    assert_eq!(
+        expected(&state),
+        (
+            vec![(
+                TabSection::Pinned,
+                Some(FolderIcon::Star),
+                Some(FolderColor::Yellow)
+            )],
+            vec![(TabSection::Regular, Some(FolderIcon::Work), None); 2],
+            vec![(TabSection::Regular, None, Some(FolderColor::Teal)); 2],
+            vec![(TabSection::Regular, None, None)],
+        )
+    );
+
+    let mut restored = AppState::new(None);
+    restored.restore_session(&state.session_snapshot());
+    assert_eq!(expected(&restored), expected(&state));
+
+    // Unset is the reset: the defaults come back and stay after a restart.
+    state.browser.set_folder_icon(pins, None);
+    state.browser.set_folder_color(pins, None);
+    let mut restored = AppState::new(None);
+    restored.restore_session(&state.session_snapshot());
+    assert_eq!(style(&restored, "Pins"), [(TabSection::Pinned, None, None)]);
 }

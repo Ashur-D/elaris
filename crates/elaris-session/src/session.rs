@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! Versioned session snapshots. File permissions and atomic writes belong to the storage worker.
+use crate::folder_style::{FolderColor, FolderIcon, lenient};
 use crate::internal::InternalPage;
 use crate::split::{MAX_PANES, Split};
 use crate::tabs::{TabId, TabSection};
@@ -58,6 +59,20 @@ pub struct SessionFolder {
     /// folder's tabs came back to place it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub slot: Option<usize>,
+    /// Unset draws the plain folder. An icon this build does not know reads as unset.
+    #[serde(
+        default,
+        deserialize_with = "lenient",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub icon: Option<FolderIcon>,
+    /// Unset draws the folder in the interface's own colours. Unknown colours read as unset.
+    #[serde(
+        default,
+        deserialize_with = "lenient",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub color: Option<FolderColor>,
 }
 
 fn lenient_folders<'de, D>(deserializer: D) -> Result<Vec<SessionFolder>, D::Error>
@@ -460,6 +475,58 @@ pub fn encode(sessions: &[Session], restore_on_launch: bool) -> io::Result<Vec<u
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn folder_style_reads_unknown_or_missing_values_as_unset_and_keeps_the_folders() {
+        let folders = |styles: &str| {
+            let text = format!(r#"{{"version":5,"tabs":[],"active_tab":0,"folders":[{styles}]}}"#);
+            let windows = decode(text.as_bytes()).unwrap().unwrap();
+            windows[0]
+                .folders
+                .iter()
+                .map(|folder| (folder.icon, folder.color))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            folders(
+                r##"{"name":"A","tabs":[],"icon":"code","color":"teal"},
+                {"name":"B","tabs":[]},
+                {"name":"C","tabs":[],"icon":"rocket","color":"#ff0000"},
+                {"name":"D","tabs":[],"icon":7,"color":null}"##
+            ),
+            [
+                (Some(FolderIcon::Code), Some(FolderColor::Teal)),
+                (None, None),
+                (None, None),
+                (None, None),
+            ]
+        );
+    }
+
+    #[test]
+    fn folder_style_round_trips_and_unset_style_is_not_written() {
+        let mut session = Session::new(Vec::new(), 0);
+        let folder = |icon, color| SessionFolder {
+            name: "F".into(),
+            collapsed: false,
+            tabs: Vec::new(),
+            parent: None,
+            pinned: Some(true),
+            slot: None,
+            icon,
+            color,
+        };
+        session.folders = vec![
+            folder(Some(FolderIcon::Travel), Some(FolderColor::Pink)),
+            folder(Some(FolderIcon::Game), None),
+            folder(None, None),
+        ];
+        let bytes = encode(std::slice::from_ref(&session), true).unwrap();
+        let text = String::from_utf8(bytes.clone()).unwrap();
+        assert_eq!(text.matches("\"icon\"").count(), 2);
+        assert_eq!(text.matches("\"color\"").count(), 1);
+        assert_eq!(decode(&bytes).unwrap().unwrap(), [session]);
+    }
 
     #[test]
     fn legacy_session_preserves_indices_and_defers_persistent_tabs() {
