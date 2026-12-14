@@ -43,6 +43,7 @@ struct DownloadState {
 
 struct Events {
     std::map<uint64_t, DownloadState> downloads;
+    std::map<uint64_t, std::map<uint64_t, DownloadState>> session_downloads;
     /* Downloads the bridge marked private, which only private windows list. */
     std::map<uint64_t, DownloadState> private_downloads;
     std::map<uint64_t, std::string> titles;
@@ -83,6 +84,10 @@ static void on_event(void* context, ElarisLadybirdEvent const* event) {
         .can_resume = (event->value & 2) != 0,
     };
     events.saw_unknown_length |= state.status == ELARIS_LADYBIRD_DOWNLOAD_IN_PROGRESS && !state.has_total;
+    if (event->request_id) {
+        events.session_downloads[event->request_id][state.id] = std::move(state);
+        return;
+    }
     auto& store = (event->value & 1) ? events.private_downloads : events.downloads;
     store[state.id] = std::move(state);
 }
@@ -737,14 +742,31 @@ static bool persistent_probe(ElarisLadybird* bridge, Events& events, std::string
             auto route = "blob#" + events.titles[301];
             if (!load(peer, 303, route, "mine") || !load(other, 304, route, "blocked"))
                 return false;
-            // Until FileDownloader has per-session stores, refuse secondary downloads.
-            if (!check(elaris_ladybird_load(two.get(), (origin + "/session-attachment").c_str()),
-                       "secondary attachment"))
+            if (!check(elaris_ladybird_load(one.get(), (origin + "/slow-attachment").c_str()), "start A") ||
+                !pump_until(
+                    bridge, [&] { return !events.session_downloads[a].empty(); }, 8s) ||
+                !check(elaris_ladybird_load(two.get(), (origin + "/session-attachment").c_str()), "start B") ||
+                !pump_until(bridge, [&] { return !events.session_downloads[b].empty(); }, 8s))
                 return false;
-            auto deadline = std::chrono::steady_clock::now() + 1s;
-            if (!pump_until(bridge, [&] { return std::chrono::steady_clock::now() >= deadline; }) ||
-                !events.downloads.empty() || !events.private_downloads.empty())
+            auto& transfer_a = events.session_downloads[a].begin()->second;
+            auto& transfer_b = events.session_downloads[b].begin()->second;
+            if (transfer_a.url != origin + "/slow-attachment" || transfer_b.url != origin + "/session-attachment" ||
+                transfer_a.destination == transfer_b.destination ||
+                elaris_ladybird_test_cancel_session_download(bridge, 0, transfer_a.id) == 0 ||
+                !check(elaris_ladybird_test_cancel_session_download(bridge, a, transfer_a.id), "cancel A") ||
+                !pump_until(
+                    bridge,
+                    [&] {
+                        return transfer_a.status == ELARIS_LADYBIRD_DOWNLOAD_CANCELLED &&
+                               transfer_b.status == ELARIS_LADYBIRD_DOWNLOAD_COMPLETED;
+                    },
+                    8s) ||
+                !events.downloads.empty() || !events.private_downloads.empty() ||
+                std::filesystem::exists(transfer_a.destination) || !std::filesystem::exists(transfer_b.destination)) {
+                std::cerr << "Unexpected download ownership " << transfer_a.url << " " << transfer_a.status << " "
+                          << transfer_b.url << " " << transfer_b.status << '\n';
                 return false;
+            }
         } else {
             if (!load(one, 301, "permission", "allowed") || !load(two, 302, "permission", "error:1"))
                 return false;
@@ -817,7 +839,7 @@ int main(int argc, char** argv) {
         bool ok = (std::string_view(argv[4]) == "seed" || elaris_ladybird_test_open_session(bridge, 3, &alias) != 0) &&
                   persistent_probe(bridge, events, argv[3], argv[4]);
         elaris_ladybird_destroy(bridge);
-        return ok && std::filesystem::is_empty(downloads) ? 0 : 1;
+        return ok && !std::filesystem::is_empty(downloads) ? 0 : 1;
     }
     if (argc != 3) {
         std::cerr << "usage: elaris_ladybird_download_smoke RESOURCE_DIR ISOLATED_TEST_ROOT\n";

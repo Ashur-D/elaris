@@ -4,17 +4,25 @@
  
  void ViewImplementation::download_url(URL::URL const& url, PromptForPath prompt_for_path, Optional<String> const& image_mime_type)
  {
-+    if (session().retired() || (is_private() == IsPrivate::No && &session() != &Application::default_session()))
++    if (session().retired())
 +        return;
 +
      // URLs with an opaque path, such as data: URLs, do not contain a usable filename, so the default filename is
      // used instead.
      auto suggested_filename = url.has_an_opaque_path() ? ByteString {} : url.basename();
-@@ -6510,12 +6513,15 @@
-         return;
-     }
+@@ -6506,16 +6509,19 @@
  
+     if (prompt_for_path == PromptForPath::No) {
+         if (auto download_path = Application::the().default_path_for_downloaded_file(suggested_filename); !download_path.is_error())
+-            Application::the().file_downloader().download_file(is_private(), url, download_path.release_value(), FileDownloader::MayReplaceDestination::No);
+-        return;
+-    }
+-
 -    Application::the().path_for_downloaded_file(suggested_filename)->when_resolved([is_private = is_private(), url](auto const& download_path) {
++            session().file_downloader().download_file(is_private(), url, download_path.release_value(), FileDownloader::MayReplaceDestination::No);
++        return;
++    }
++
 +    Application::the().path_for_downloaded_file(suggested_filename)->when_resolved([owner = session().make_weak_ptr(), url](auto const& download_path) {
 +        auto session = owner.strong_ref();
 +        if (!session || session->retired())
@@ -24,7 +32,7 @@
              ? FileDownloader::MayReplaceDestination::Yes
              : FileDownloader::MayReplaceDestination::No;
 -        Application::the().file_downloader().download_file(is_private, url, download_path, may_replace_destination);
-+        Application::the().file_downloader().download_file(session->is_private(), url, download_path, may_replace_destination);
++        session->file_downloader().download_file(session->is_private(), url, download_path, may_replace_destination);
      });
  }
  

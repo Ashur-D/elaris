@@ -573,6 +573,7 @@ class ElarisDownloadObserver;
 struct ElarisLadybird {
 #ifdef ELARIS_BUILD_SMOKE_TESTS
     std::map<uint64_t, NonnullRefPtr<WebView::BrowsingSession>> sessions{};
+    std::map<uint64_t, std::unique_ptr<ElarisDownloadObserver>> session_downloads{};
 #endif
     ElarisLadybirdEventCallback callback{};
     void* context{};
@@ -741,10 +742,11 @@ ErrorOr<Core::AnonymousBuffer> load_page_theme() {
 
 class ElarisDownloadObserver final : public WebView::FileDownloaderObserver {
   public:
-    explicit ElarisDownloadObserver(ElarisLadybird& bridge) : m_bridge(bridge) {
+    ElarisDownloadObserver(ElarisLadybird& bridge, WebView::FileDownloader& downloader, uint64_t session_id = 0)
+        : FileDownloaderObserver(downloader), m_bridge(bridge), m_session_id(session_id) {
         // Ladybird restores the resumable downloads a previous run paused; report them so the
         // host lists them, paused, for the user to resume or cancel.
-        for (auto const& download : WebView::Application::the().file_downloader().downloads())
+        for (auto const& download : downloader.downloads())
             emit_download(download);
     }
 
@@ -770,6 +772,7 @@ class ElarisDownloadObserver final : public WebView::FileDownloaderObserver {
         event.selection = filename.characters();
         event.destination = path.characters();
         event.error = error.is_empty() ? nullptr : error.characters();
+        event.request_id = m_session_id;
         event.download_id = download.id;
         event.bytes_downloaded = download.downloaded_size;
         event.has_total_bytes = download.total_size.has_value();
@@ -783,11 +786,23 @@ class ElarisDownloadObserver final : public WebView::FileDownloaderObserver {
     }
 
     ElarisLadybird& m_bridge;
+    uint64_t m_session_id;
 };
 
 static bool download_path_is_available(AK::LexicalPath const& path) {
     if (FileSystem::exists(path.string()))
         return false;
+#ifdef ELARIS_BUILD_SMOKE_TESTS
+    if (s_application->host) {
+        for (auto const& entry : s_application->host->sessions) {
+            for (auto const& download : entry.second->file_downloader().downloads()) {
+                if (WebView::FileDownloader::status_is_active(download.status) &&
+                    download.destination.string() == path.string())
+                    return false;
+            }
+        }
+    }
+#endif
     for (auto const& download : WebView::Application::the().file_downloader().downloads()) {
         if (WebView::FileDownloader::status_is_active(download.status) &&
             download.destination.string() == path.string())
@@ -1901,7 +1916,8 @@ extern "C" int32_t elaris_ladybird_create(char const* resource_dir, char const* 
             post_to_owner(link, [bridge, command] { media_command(*bridge, command); });
         });
 #endif
-    (*out_bridge)->download_observer = std::make_unique<ElarisDownloadObserver>(**out_bridge);
+    (*out_bridge)->download_observer =
+        std::make_unique<ElarisDownloadObserver>(**out_bridge, s_application->file_downloader());
     return succeed();
 }
 
@@ -2910,6 +2926,8 @@ extern "C" int32_t elaris_ladybird_test_open_session(ElarisLadybird* bridge, uin
     WebView::Application::the().observe_session_permissions(*session);
     *id = session->id();
     bridge->sessions.emplace(*id, AK::move(session));
+    bridge->session_downloads.emplace(
+        *id, std::make_unique<ElarisDownloadObserver>(*bridge, bridge->sessions.at(*id)->file_downloader(), *id));
     return succeed();
 }
 
@@ -2920,6 +2938,17 @@ extern "C" int32_t elaris_ladybird_test_session_view(ElarisLadybird* bridge, uin
     if (!bridge || !on_owner_thread(bridge) || !bridge->sessions.contains(id) || bridge->sessions.at(id)->retired())
         return fail("unknown session");
     return create_view(bridge, tab, *bridge->sessions.at(id), out);
+}
+
+extern "C" int32_t elaris_ladybird_test_cancel_session_download(ElarisLadybird* bridge, uint64_t session_id,
+                                                                uint64_t download_id) {
+    if (!bridge || !on_owner_thread(bridge) || !bridge->sessions.contains(session_id))
+        return fail("unknown download session");
+    auto& session = *bridge->sessions.at(session_id);
+    if (session.retired() || !session.file_downloader().download(download_id).has_value())
+        return fail("unknown download");
+    session.file_downloader().cancel_download(download_id);
+    return succeed();
 }
 
 extern "C" int32_t elaris_ladybird_test_clear_session(ElarisLadybird* bridge, uint64_t id) {
@@ -2940,12 +2969,15 @@ extern "C" int32_t elaris_ladybird_test_close_session(ElarisLadybird* bridge, ui
             return fail("session still has views");
     }
     auto& session = *bridge->sessions.at(id);
+    if (session.file_downloader().has_active_downloads() || !session.pending_download_fetches.is_empty())
+        return fail("session still owns downloads");
     if (!session.retired())
         WebView::Application::request_server_manager().retire_session(session);
     // CookieJar and HSTSStore commit pending writes in their destructors.
     // Let the event loop drain content and worker clients before acknowledging close.
     if (session.ref_count() != 1)
         return 1;
+    bridge->session_downloads.erase(id);
     bridge->sessions.erase(id);
     return succeed();
 }
@@ -4208,8 +4240,12 @@ extern "C" void elaris_ladybird_destroy(ElarisLadybird* bridge) {
     while (!s_discarded_tabs.empty())
         elaris_ladybird_forget_discarded(s_discarded_tabs.begin()->first);
 #ifdef ELARIS_BUILD_SMOKE_TESTS
-    for (auto const& item : bridge->sessions)
+    for (auto const& item : bridge->sessions) {
+        auto& downloader = item.second->file_downloader();
+        downloader.cancel_unresumable_downloads();
+        downloader.pause_active_downloads();
         WebView::Application::request_server_manager().retire_session(*item.second);
+    }
 #endif
     delete bridge;
     s_application = nullptr;

@@ -18,7 +18,7 @@ unsafe extern "C" {
 
 impl Ladybird {
     fn open_session(&mut self, key: u64) -> Result<NativeSessionId, String> {
-        self.contexts.open_persistent(key, |key| {
+        let session = self.contexts.open_persistent(key, |key| {
             let mut id = 0;
             // SAFETY: Owner thread, live bridge and writable ID.
             status_result(unsafe {
@@ -27,7 +27,15 @@ impl Ladybird {
             Ok(NativeSessionId(
                 id.try_into().map_err(|_| "invalid native ID")?,
             ))
-        })
+        })?;
+        let lease = self.contexts.persistent_lease(session)?;
+        // SAFETY: No callback can run outside a bridge call on the owner thread.
+        let state = unsafe { &mut *self.owner.callback.as_ptr() };
+        state
+            .downloads
+            .owners
+            .insert(session, Rc::downgrade(&lease));
+        Ok(session)
     }
 
     fn session_view(&self, session: NativeSessionId, id: u64) -> Result<WebView, String> {
@@ -69,7 +77,11 @@ impl Ladybird {
                 self.owner.pump()?;
                 std::thread::sleep(Duration::from_millis(4));
             }
-        })
+        })?;
+        // SAFETY: The close call and its callbacks have returned.
+        let state = unsafe { &mut *self.owner.callback.as_ptr() };
+        state.downloads.owners.remove(&session);
+        Ok(())
     }
 }
 
