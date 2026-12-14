@@ -298,9 +298,10 @@ pub(crate) struct AppState {
     /// The folder whose name field is open in the sidebar, editing `folder_name_input`.
     pub(crate) renaming_folder: Option<FolderId>,
     pub(crate) folder_name_input: TextEdit,
-    /// The tab whose name field is open, editing `tab_name_input`.
+    /// The tab whose name field is open, editing `tab_name_input` from `tab_name_start`.
     pub(crate) renaming_tab: Option<TabId>,
     pub(crate) tab_name_input: TextEdit,
+    pub(crate) tab_name_start: String,
     pub(super) recently_closed: Vec<RecentlyClosedTab>,
     pub(super) closed_overflow: std::rc::Weak<RefCell<Vec<RecentlyClosedTab>>>,
     /// The order the next entry in `recently_closed` gets.
