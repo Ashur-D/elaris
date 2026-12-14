@@ -514,7 +514,8 @@ request.onsuccess = () => {
                 last = std::min<uint64_t>(std::stoull(spec.substr(dash + 1)), size - 1);
         }
         std::string response = range == std::string::npos ? "HTTP/1.1 200 OK\r\n" : "HTTP/1.1 206 Partial Content\r\n";
-        response += "Connection: close\r\nContent-Type: application/octet-stream\r\nAccept-Ranges: bytes\r\n"
+        response += "Content-Disposition: attachment; filename=resume.bin\r\nConnection: close\r\nContent-Type: "
+                    "application/octet-stream\r\nAccept-Ranges: bytes\r\n"
                     "ETag: \"resumable-v1\"\r\nCache-Control: no-store\r\n";
         response += "Content-Length: " + std::to_string(last - first + 1) + "\r\n";
         if (range != std::string::npos)
@@ -1029,8 +1030,8 @@ static bool persistent_probe(ElarisLadybird* bridge, Events& events, std::string
                 return false;
             auto& transfer_a = events.session_downloads[a].begin()->second;
             auto& transfer_b = events.session_downloads[b].begin()->second;
-            if (transfer_a.url != origin + "/slow-attachment" || transfer_b.url != origin + "/session-attachment" ||
-                transfer_a.destination == transfer_b.destination ||
+            if (transfer_a.id != transfer_b.id || transfer_a.url != origin + "/slow-attachment" ||
+                transfer_b.url != origin + "/session-attachment" || transfer_a.destination == transfer_b.destination ||
                 elaris_ladybird_test_clear_session(bridge, a, ClearCategory::HttpCache) >= 0 ||
                 elaris_ladybird_test_cancel_session_download(bridge, 0, transfer_a.id) == 0 ||
                 !check(elaris_ladybird_test_cancel_session_download(bridge, a, transfer_a.id), "cancel A") ||
@@ -1072,6 +1073,20 @@ static bool persistent_probe(ElarisLadybird* bridge, Events& events, std::string
             if (!load(one, 308, "cache", "cache:3") || !load(two, 302, "cache", "cache:2") ||
                 !load(one, 308, "read", "normal:normal:empty") || !load(one, 308, "idb/read", "owner:alpha"))
                 return false;
+            uint64_t paused{};
+            if (!check(elaris_ladybird_load(two.get(), (origin + "/resumable").c_str()), "start resumable B") ||
+                !pump_until(bridge,
+                            [&] {
+                                for (auto const& [id, item] : events.session_downloads[b])
+                                    if (item.url == origin + "/resumable" && item.can_resume && item.bytes > 0)
+                                        return true;
+                                return false;
+                            }) ||
+                !check(elaris_ladybird_test_pause_transfer(two.get(), true, &paused), "pause B") ||
+                !pump_until(bridge, [&] {
+                    return events.session_downloads[b][paused].status == ELARIS_LADYBIRD_DOWNLOAD_PAUSED;
+                }))
+                return false;
         } else {
             if (!load(one, 301, "permission", "allowed") || !load(two, 302, "permission", "error:1"))
                 return false;
@@ -1083,6 +1098,17 @@ static bool persistent_probe(ElarisLadybird* bridge, Events& events, std::string
             if (phase == "resume" && !load(one, 301, "idb/alpha", "owner:empty"))
                 return false;
             if (phase == "read") {
+                uint64_t resumed{};
+                if (elaris_ladybird_test_pause_transfer(one.get(), false, &resumed) == 0 ||
+                    !check(elaris_ladybird_test_pause_transfer(two.get(), false, &resumed), "resume B after restart") ||
+                    !pump_until(bridge, [&] {
+                        return events.session_downloads[b][resumed].status == ELARIS_LADYBIRD_DOWNLOAD_COMPLETED;
+                    }))
+                    return false;
+                std::ifstream saved(events.session_downloads[b][resumed].destination, std::ios::binary);
+                std::string contents((std::istreambuf_iterator<char>(saved)), {});
+                if (contents != std::string(8U * 1024U * 1024U, 'r') || !events.session_downloads[a].empty())
+                    return false;
                 if (!load(one, 301, "cache", "cache:3") || !load(two, 302, "cache", "cache:2"))
                     return false;
                 for (bool network : {false, true}) {
@@ -1280,9 +1306,16 @@ int main(int argc, char** argv) {
 
     bool passed = test_remote_page_cannot_navigate_to_local_file(bridge, events, root) &&
                   test_private_session(bridge, fixture, events, downloads_dir);
+    auto personal = downloads_dir / "personal.77.12345678-1234-1234-1234-123456789012.download";
+    std::ofstream(personal) << "user file";
+    std::filesystem::last_write_time(personal, std::filesystem::file_time_type::clock::now() - 48h);
     uint64_t unsafe_id{};
     passed = passed && start(bridge, fixture.url("/small"), "../../unsafe.txt", unsafe_id) &&
              pump_until(bridge, [&] { return finished(events, unsafe_id, ELARIS_LADYBIRD_DOWNLOAD_COMPLETED); });
+    if (!std::filesystem::remove(personal)) {
+        std::cerr << "Default downloader removed an unrelated file\n";
+        passed = false;
+    }
     auto unsafe = events.downloads[unsafe_id];
     if (passed &&
         (unsafe.filename != "unsafe.txt" || std::filesystem::path(unsafe.destination).parent_path() != downloads_dir ||

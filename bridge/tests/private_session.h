@@ -19,3 +19,5 @@ extern "C" uint64_t elaris_ladybird_test_session_child(ElarisLadybirdView*, bool
 
 // 0 expects cleared stores, 1 and 2 identify the distinct fixture values.
 extern "C" bool elaris_ladybird_test_session_stores(ElarisLadybirdView*, unsigned value, bool seed);
+
+extern "C" int32_t elaris_ladybird_test_pause_transfer(ElarisLadybirdView* handle, bool pause, uint64_t* id);

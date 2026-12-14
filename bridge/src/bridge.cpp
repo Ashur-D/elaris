@@ -3060,6 +3060,28 @@ extern "C" bool elaris_ladybird_test_session_stores(ElarisLadybirdView* handle, 
            hsts.is_known_hsts_host("child.widget.example"sv) == (value == 1);
 }
 
+extern "C" int32_t elaris_ladybird_test_pause_transfer(ElarisLadybirdView* handle, bool pause, uint64_t* id) {
+    if (!handle || !id || !on_owner_thread(handle->bridge))
+        return fail("invalid transfer probe");
+    auto& session = handle->view->session();
+    if (session.retired() || !handle->bridge->sessions.contains(session.id()) ||
+        handle->bridge->clearing.contains(session.id()))
+        return fail("inactive transfer session");
+    auto& downloader = session.file_downloader();
+    using Status = WebView::FileDownloader::DownloadStatus;
+    for (auto const& item : downloader.downloads()) {
+        if (!item.can_resume || item.status != (pause ? Status::InProgress : Status::Paused))
+            continue;
+        *id = item.id;
+        if (pause)
+            downloader.pause_download(*id);
+        else
+            downloader.resume_download(*id);
+        return succeed();
+    }
+    return fail("no matching resumable transfer");
+}
+
 extern "C" int32_t elaris_ladybird_test_cancel_session_download(ElarisLadybird* bridge, uint64_t session_id,
                                                                 uint64_t download_id) {
     if (!bridge || !on_owner_thread(bridge) || !bridge->sessions.contains(session_id))
