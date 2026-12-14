@@ -200,7 +200,7 @@ impl PartialEq for QuitCleanupReply {
     }
 }
 
-static PROCESS_ENGINE: OnceLock<Result<Engine, String>> = OnceLock::new();
+static PROCESS_ENGINE: OnceLock<Result<(std::path::PathBuf, Engine), String>> = OnceLock::new();
 
 /// What the browser asks of the engine.
 #[derive(Debug, PartialEq)]
@@ -723,15 +723,20 @@ impl Engine {
         profile: std::path::PathBuf,
         download_directory: Option<std::path::PathBuf>,
     ) -> Result<Self, String> {
-        PROCESS_ENGINE
-            .get_or_init(|| Self::start(notify, profile, download_directory))
-            .clone()
+        match PROCESS_ENGINE.get_or_init(|| {
+            Self::start(notify, profile.clone(), download_directory)
+                .map(|engine| (profile.clone(), engine))
+        }) {
+            Ok((owner, engine)) if owner == &profile => Ok(engine.clone()),
+            Ok(_) => Err("engine already bound to another profile directory".into()),
+            Err(error) => Err(error.clone()),
+        }
     }
 
     pub(crate) fn clear_on_quit(data: elaris::engine_api::BrowsingData) -> Result<(), String> {
         #[cfg(feature = "ladybird-bridge")]
         {
-            let engine = PROCESS_ENGINE
+            let (_, engine) = PROCESS_ENGINE
                 .get()
                 .and_then(|engine| engine.as_ref().ok())
                 .ok_or_else(|| "web engine is unavailable".to_owned())?;

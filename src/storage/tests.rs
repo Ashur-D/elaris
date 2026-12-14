@@ -966,3 +966,44 @@ fn old_multi_window_snapshot_keeps_tabs_selection_and_favicons_on_upgrade() {
     write_sessions_atomic(&path, &windows, true).unwrap();
     assert_eq!(load_sessions(&path).unwrap().unwrap(), windows);
 }
+
+#[test]
+fn layout_adoption_retries_without_rewriting_legacy_files() {
+    use elaris_core::context::adopt_storage;
+    let temp = TempDir::new();
+    let paths = Paths::resolve_with(
+        Platform::MacOs,
+        Some(&temp.0),
+        None,
+        None,
+        None,
+        None,
+        false,
+    )
+    .unwrap();
+    paths.create_directories().unwrap();
+    let legacy = br#"{"version":4,"tabs":[{"url":"https://example.test/","title":"Example"}],"active_tab":0}"#;
+    fs::write(&paths.session_file, legacy).unwrap();
+    let database = History::open(&paths.history_file).unwrap();
+    database
+        .record_visit("https://example.test/", "Example")
+        .unwrap();
+    drop(database);
+    let original = fs::read(&paths.history_file).unwrap();
+    assert!(adopt_storage(&paths, |_, _| Err(io::Error::other("interrupted"))).is_err());
+    adopt_storage(&paths, |path, bytes| {
+        super::session::create_private_atomic(path, bytes, "layout")
+    })
+    .unwrap();
+    adopt_storage(&paths, |_, _| unreachable!()).unwrap();
+    assert_eq!(fs::read(&paths.history_file).unwrap(), original);
+    assert_eq!(fs::read(&paths.session_file).unwrap(), legacy);
+    assert_eq!(
+        load_session(&paths.session_file).unwrap().unwrap().tabs[0].url,
+        "https://example.test/"
+    );
+    let marker = paths.application_dir.join("browsing-layout.toml");
+    fs::write(&marker, "version = 99").unwrap();
+    assert!(Storage::open(paths).is_err());
+    assert_eq!(fs::read_to_string(marker).unwrap(), "version = 99");
+}

@@ -79,14 +79,7 @@ impl AppState {
                         Err(error) => {
                             let message = format!("Cannot open browser storage: {error}");
                             elaris_core::log::error!("storage", "{message}");
-                            (
-                                None,
-                                profile_dir,
-                                config_file,
-                                None,
-                                Vec::new(),
-                                Some(message),
-                            )
+                            (None, None, None, None, Vec::new(), Some(message))
                         }
                     }
                 }

@@ -12,6 +12,7 @@ use super::callback::{CallbackState, dispatch};
 use super::ffi::*;
 use super::view::WebView;
 use crate::ladybird::{DisplayMetadata, Event};
+use elaris_core::context::{Contexts, SessionKind};
 
 // The bridge's development and test switches, matching `ELARIS_LADYBIRD_DEV_*` in `elaris_ladybird.h`.
 const DEV_SANDBOX_OFF: u32 = 1;
@@ -73,6 +74,7 @@ impl Drop for Owner {
 /// Owns the Ladybird application. It is neither `Send` nor `Sync` because all bridge
 /// operations and callbacks must stay on the initializing thread.
 pub struct Ladybird {
+    contexts: Contexts,
     owner: Rc<Owner>,
 }
 
@@ -131,6 +133,7 @@ impl Ladybird {
             return Err(last_error());
         };
         Ok(Self {
+            contexts: Contexts::default(),
             owner: Rc::new(Owner {
                 raw,
                 callback: state,
@@ -140,18 +143,22 @@ impl Ladybird {
 
     /// A new view, whose events carry `id`.
     pub fn create_view(&mut self, id: u64, display_refresh_rate: f64) -> Result<WebView, String> {
-        self.create_view_in(id, display_refresh_rate, false)
+        self.create_view_in(id, display_refresh_rate, SessionKind::Regular)
     }
 
-    /// Creates a view in the ordinary session, or in the shared private session when `private`.
+    /// Acquires the requested session before allocating a native view.
     pub fn create_view_in(
         &mut self,
         id: u64,
         display: impl Into<DisplayMetadata>,
-        private: bool,
+        kind: SessionKind,
     ) -> Result<WebView, String> {
         let mut raw = std::ptr::null_mut();
-        let create = if private {
+        let context = self.contexts.acquire(kind, || {
+            // SAFETY: The bridge is live on its owner thread.
+            status_result(unsafe { elaris_ladybird_reset_private_session(self.owner.raw.as_ptr()) })
+        })?;
+        let create = if kind == SessionKind::Private {
             elaris_ladybird_create_private_view
         } else {
             elaris_ladybird_create_view
@@ -161,6 +168,8 @@ impl Ladybird {
         status_result(status)?;
         let raw = NonNull::new(raw).ok_or_else(|| "Ladybird returned a null view".to_owned())?;
         let view = WebView {
+            id,
+            context,
             raw,
             _owner: Rc::clone(&self.owner),
         };
@@ -171,20 +180,32 @@ impl Ladybird {
     /// Takes ownership of a popup opened by `source` and gives it the host's view id.
     pub fn adopt_popup(
         &mut self,
-        source: u64,
+        source: &WebView,
         request_id: u64,
         id: u64,
         display: impl Into<DisplayMetadata>,
     ) -> Result<Option<WebView>, String> {
+        if !Rc::ptr_eq(&self.owner, &source._owner) {
+            return Err("popup belongs to another engine".into());
+        }
+        let context = Rc::clone(&source.context);
         let mut raw = std::ptr::null_mut();
         // SAFETY: The bridge is live on this thread and the output pointer is writable.
         status_result(unsafe {
-            elaris_ladybird_adopt_popup(self.owner.raw.as_ptr(), source, request_id, id, &mut raw)
+            elaris_ladybird_adopt_popup(
+                self.owner.raw.as_ptr(),
+                source.id,
+                request_id,
+                id,
+                &mut raw,
+            )
         })?;
         let Some(raw) = NonNull::new(raw) else {
             return Ok(None);
         };
         let view = WebView {
+            id,
+            context,
             raw,
             _owner: Rc::clone(&self.owner),
         };
@@ -383,8 +404,10 @@ impl Ladybird {
 
     /// Discards the private session once no private view remains, so the next one starts empty.
     pub fn reset_private_session(&mut self) -> Result<(), String> {
-        // SAFETY: The bridge is live on its owner thread.
-        status_result(unsafe { elaris_ladybird_reset_private_session(self.owner.raw.as_ptr()) })
+        self.contexts.end_private(|| {
+            // SAFETY: The bridge is live on its owner thread.
+            status_result(unsafe { elaris_ladybird_reset_private_session(self.owner.raw.as_ptr()) })
+        })
     }
 
     pub fn pump(&mut self) -> Result<(), String> {
