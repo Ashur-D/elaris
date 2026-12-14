@@ -61,7 +61,7 @@ impl Browser {
     pub(crate) fn restore_favicon(&mut self, id: TabId, width: u32, height: u32, rgba: Vec<u8>) {
         let Some(tab) = self.tab_mut(id) else { return };
         tab.update(crate::engine::TabUpdate::Favicon(Some(
-            elaris::ladybird::Favicon {
+            elaris::engine_api::Favicon {
                 width,
                 height,
                 rgba,
@@ -130,7 +130,7 @@ impl Browser {
     pub(crate) fn internal_tab(&self, page: InternalPage) -> Option<TabId> {
         self.tabs
             .iter()
-            .find(|tab| tab.internal == Some(InternalRoute::Page(page)))
+            .find(|tab| tab.internal.as_ref().and_then(InternalRoute::page) == Some(page))
             .map(Tab::id)
     }
 

@@ -13,7 +13,7 @@ use crate::ui::theme;
 
 use super::entry::Category;
 
-/// One destination: its key, as stored in [`AppState::page_category`], and how it is shown.
+/// One destination: its key, as named by the route's section, and how it is shown.
 pub(crate) struct NavItem {
     pub(crate) key: &'static str,
     pub(crate) title: &'static str,

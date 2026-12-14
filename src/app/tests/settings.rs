@@ -58,7 +58,7 @@ fn settings_navigation_shows_one_category_in_narrow_and_wide_windows() {
         runtime.pointer_up(x + width / 2.0, y + height / 2.0);
         runtime.frame(0.0);
 
-        assert_eq!(runtime.state.page_category, Some("settings-privacy"));
+        assert_eq!(runtime.state.settings_category(), "settings-privacy");
         assert!(find(&runtime, "settings-general").is_none(), "{size:?}");
         let heading = find(&runtime, "settings-privacy").expect("privacy category");
         let scroll = find(&runtime, "settings-scroll").expect("scroll region");

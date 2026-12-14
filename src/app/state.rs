@@ -6,6 +6,7 @@
 use super::LinuxTitlebar;
 use super::MiniStart;
 use super::clear_data;
+use super::downloads_page::DownloadsPage;
 use super::history::HistoryPage;
 use super::omnibox_actions::SuggestionCacheKey;
 use super::tabs;
@@ -139,11 +140,13 @@ pub(crate) struct AppState {
     pub(crate) downloads_shelf: crate::ui::DownloadsShelf,
     /// Whether the site controls popover is mounted.
     pub(crate) site_permissions_open: bool,
-    /// Bounds of the site controls button: in window points for the Rune popover, in global
-    /// screen points for the native one.
+    /// Bounds of the site controls button in screen points for the native popover.
+    #[cfg(elaris_ui = "macos")]
     pub(crate) site_controls_anchor: Option<[f32; 4]>,
     /// The Customize popover, while open.
     pub(crate) customize: Option<crate::ui::customize::Customize>,
+    /// Customize Toolbar, while the page area shows its workbench.
+    pub(crate) toolbar_customize: Option<crate::ui::toolbar::Customizing>,
     /// RGB or hex value being entered in the Customize popover.
     pub(crate) customize_color_input: TextEdit,
     /// The page currently shown inside the site controls popover.
@@ -193,7 +196,6 @@ pub(crate) struct AppState {
     pub(crate) tab_selection: Vec<TabId>,
     pub(crate) tab_drag: crate::ui::TabDragState,
     /// The category a native page with side navigation shows; its first when unset.
-    pub(crate) page_category: Option<&'static str>,
     /// The query typed into Settings' search field.
     pub(crate) settings_search: TextEdit,
     /// The host filter above Settings' list of saved site settings.
@@ -252,6 +254,7 @@ pub(crate) struct AppState {
     pub(super) restored_windows: Vec<Session>,
     pub(super) history_revision: u64,
     pub(crate) history_page: HistoryPage,
+    pub(crate) downloads_page: DownloadsPage,
     pub(crate) task_manager: TaskManagerPage,
     pub(crate) memory_saver: super::memory_saver::MemorySaverState,
     /// Whether this window was last visible and active for page rendering.

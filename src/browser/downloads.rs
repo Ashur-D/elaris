@@ -25,6 +25,22 @@ impl Browser {
         self.download_list().rows(self.private, limit)
     }
 
+    /// Lists `download` as is, for fixtures that need transfers in a given state.
+    #[cfg(test)]
+    pub(crate) fn seed_download(&self, download: Download) {
+        self.download_list().push(download);
+    }
+
+    /// Changes whenever a download in this window's mode is added, changed or removed.
+    pub(crate) fn download_revision(&self) -> u64 {
+        self.download_list().revision(self.private)
+    }
+
+    /// The downloads page's rows: those matching `query`, up to `limit`.
+    pub(crate) fn search_downloads(&self, query: &str, limit: usize) -> downloads::Search {
+        self.download_list().search(self.private, query, limit)
+    }
+
     #[cfg(test)]
     pub(crate) fn downloads(&self) -> Vec<Download> {
         self.download_list()
@@ -214,7 +230,7 @@ impl Browser {
     pub(crate) fn clear_browsing_data(
         &self,
         since: Option<std::time::SystemTime>,
-        data: elaris::ladybird::BrowsingData,
+        data: elaris::engine_api::BrowsingData,
     ) {
         if data.download_history {
             self.remove_finished_downloads(since);

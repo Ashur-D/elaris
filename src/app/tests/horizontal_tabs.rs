@@ -1061,6 +1061,7 @@ fn an_empty_horizontal_window_keeps_only_the_toolbar_until_a_tab_arrives() {
     state.settings.open_tab_on_startup = false;
     state.settings.horizontal_address_bar_full_width = false;
     let mut window = runtime(state, 1000.0);
+    assert!(window.presented("site-controls").is_none());
 
     assert!(window.presented("horizontal-tab-strip").is_none());
     assert!(window.presented("horizontal-navigation").is_some());

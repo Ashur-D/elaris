@@ -4,7 +4,7 @@
 
 use super::*;
 use crate::engine::{Command, Engine, FakeEngine, ViewCommand};
-use elaris::ladybird::{Key as PageKey, KeyEvent as PageKeyEvent, modifier};
+use elaris::engine_api::{Key as PageKey, KeyEvent as PageKeyEvent, modifier};
 use elaris_ui::{Env, Key, KeyEvent, Mods, PhysicalInput, PhysicalKeyCode, Runtime};
 
 const PRIMARY: i32 = if cfg!(target_os = "macos") {

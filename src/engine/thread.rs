@@ -10,9 +10,9 @@ use std::sync::{Arc, Mutex, Once};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use super::runtime::Runtime;
+use super::backend::{Backend, dispatch};
 use super::{Command, Engine, Notify, Update, Wake, drain};
-use elaris::ladybird::Waker;
+
 use elaris_core::perf::{self, Stage};
 
 /// How many times in a row the engine is restarted before it stays down.
@@ -22,8 +22,8 @@ const RESTART_DELAY: Duration = Duration::from_millis(750);
 /// How long a run must last before a failure after it counts as a first one again.
 const HEALTHY_RUN: Duration = Duration::from_secs(60);
 
-/// The waker for the engine's current Ladybird, which a restart replaces.
-type WakerSlot = Arc<Mutex<Option<Waker>>>;
+/// The waker for the current backend, which a restart replaces.
+type WakerSlot<B> = Arc<Mutex<Option<<B as Backend>::Waker>>>;
 
 /// What the process needs to finish the engine as it exits. Rune ends the process from within
 /// its event loop once the window has gone, so the only place left to wait for the engine
@@ -58,7 +58,7 @@ extern "C" fn finish_at_exit() {
     }
 }
 
-/// Wake Ladybird if startup has installed its waker. Otherwise the queued command is seen
+/// Wake the engine if startup has installed its waker. Otherwise the queued command is seen
 /// before the engine's first wait.
 fn wake(wake_handle: &Wake) {
     if let Some(wake) = wake_handle.get() {
@@ -72,7 +72,7 @@ fn request_shutdown(commands: &Sender<Command>, wake_handle: &Wake) {
     }
 }
 
-pub(super) fn start(
+pub(super) fn start<B: Backend>(
     notify: Notify,
     profile: std::path::PathBuf,
     download_directory: Option<std::path::PathBuf>,
@@ -92,7 +92,7 @@ pub(super) fn start(
         std::thread::Builder::new()
             .name("elaris-engine".to_owned())
             .spawn(move || {
-                run(
+                run::<B>(
                     &received,
                     &sender,
                     &updates.restarts,
@@ -121,11 +121,11 @@ pub(super) fn start(
     })
 }
 
-/// The engine thread: starts Ladybird, runs its work as it comes, between commands, and closes
-/// every view gracefully however it stops. When Ladybird fails or the thread panics, it starts
+/// The engine thread: starts the backend, runs its work as it comes, between commands, and closes
+/// every view gracefully however it stops. When the backend fails or the thread panics, it starts
 /// Ladybird again, up to [`MAX_RESTARTS`] times in a row, and counts each in `restarts` for the
 /// windows to open their tabs again. Past that it reports the failure and stops.
-fn run(
+fn run<B: Backend>(
     commands: &Receiver<Command>,
     updates: &Sender<Update>,
     restarts: &AtomicU64,
@@ -139,13 +139,13 @@ fn run(
             notify();
         }
     };
-    let slot = WakerSlot::default();
+    let slot = WakerSlot::<B>::default();
     let mut failures = 0;
     let mut first = true;
     loop {
         let started = Instant::now();
         let failure = match crate::startup_perf::measure_once("ladybird_runtime_start", || {
-            start_runtime(&profile, download_directory.clone())
+            start_runtime::<B>(&profile, download_directory.clone())
         }) {
             Ok((mut runtime, download_directory_error)) => {
                 crate::startup_perf::mark_once("ladybird_runtime_ready");
@@ -159,7 +159,7 @@ fn run(
                     report(Update::DownloadDirectoryFailed(error));
                 }
                 if !first {
-                    // Whatever was queued names views the old Ladybird had. The windows open
+                    // Whatever was queued names views the old backend had. The windows open
                     // theirs again once they see the count change.
                     if !drain(commands, |_| {}) {
                         runtime.close();
@@ -174,7 +174,7 @@ fn run(
                 }));
                 #[cfg(target_os = "macos")]
                 crate::platform::macos::dock_tag::queue_progress(Default::default());
-                // A panic can leave Ladybird half-closed, so closing it must not take the thread down.
+                // A panic can leave the backend half-closed, so closing it must not take the thread down.
                 let _ = catch_unwind(AssertUnwindSafe(|| runtime.close()));
                 match outcome {
                     Ok(Ok(())) => return,
@@ -200,13 +200,13 @@ fn run(
     }
 }
 
-/// Starts Ladybird, turning a panic while it starts into an error.
-fn start_runtime(
+/// Starts the backend, turning a panic while it starts into an error.
+fn start_runtime<B: Backend>(
     profile: &std::path::Path,
     download_directory: Option<std::path::PathBuf>,
-) -> Result<(Runtime, Option<String>), String> {
+) -> Result<(B, Option<String>), String> {
     catch_unwind(AssertUnwindSafe(|| {
-        Runtime::start(profile.to_path_buf(), download_directory)
+        B::start(profile.to_path_buf(), download_directory)
     }))
     .unwrap_or_else(|panic| {
         Err(format!(
@@ -230,36 +230,30 @@ fn pause(commands: &Receiver<Command>, delay: Duration) -> bool {
     drain(commands, |_| {})
 }
 
-/// Applies commands and runs Ladybird until the browser shuts it down or Ladybird fails.
-fn serve(
-    runtime: &mut Runtime,
+/// Applies commands and runs the backend until the browser shuts it down or the backend fails.
+fn serve<B: Backend>(
+    runtime: &mut B,
     commands: &Receiver<Command>,
-    slot: &WakerSlot,
+    slot: &WakerSlot<B>,
     wake: &Wake,
     report: &impl Fn(Update),
 ) -> Result<(), String> {
     *slot.lock().unwrap_or_else(|e| e.into_inner()) = Some(runtime.waker()?);
-    // The wake handle is set once and reaches whichever Ladybird is running.
+    // The wake handle is set once and reaches whichever backend is running.
     if wake.get().is_none() {
         let slot = Arc::clone(slot);
         let _ = wake.set(Box::new(move || {
             if let Some(waker) = &*slot.lock().unwrap_or_else(|e| e.into_inner()) {
-                waker.wake();
+                B::wake(waker);
             }
         }));
     }
     #[cfg(target_os = "macos")]
     let mut progress = elaris_core::downloads::PublicProgress::default();
     loop {
-        let open = drain(commands, |command| {
-            if let Some(error) = runtime.apply(command) {
-                report(error);
-            }
-        });
-        if !open {
+        if !dispatch(runtime, commands, report) {
             return Ok(());
         }
-        runtime.trim_hidden_frames();
         runtime.wait()?;
         let events = perf::time(Stage::Pump, || runtime.handle_events());
         #[cfg(target_os = "macos")]

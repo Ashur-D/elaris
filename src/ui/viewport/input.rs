@@ -6,7 +6,7 @@ use super::panes::page_focus_key;
 use crate::app::AppState;
 use crate::engine::ViewCommand;
 use crate::tab::TabId;
-use elaris::ladybird::{Edit, MouseKind, PastedContent};
+use elaris::engine_api::{Edit, MouseKind, PastedContent};
 use elaris_ui::{Ime, Key, KeyEvent, Phase, Tx};
 
 pub(in crate::ui) fn mouse_kind(phase: Phase, cancelled: bool) -> MouseKind {

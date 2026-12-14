@@ -638,11 +638,16 @@ impl RuntimeCore {
         }
         self.note_drawn_rows();
         let mut measured = self.measure_commit(app, tx);
-        // A new zoom lays the view out again at the scale and size it gives, in this commit.
-        if self.apply_zoom(measured.zoom) {
+        // Treat the new coordinate space as a relayout, like a window resize.
+        let zoom_tx;
+        let tx = if self.apply_zoom(measured.zoom) {
             self.discard_measured(measured);
-            measured = self.measure_commit(app, tx);
-        }
+            zoom_tx = Tx { relayout: true, ..tx.clone() };
+            measured = self.measure_commit(app, &zoom_tx);
+            &zoom_tx
+        } else {
+            tx
+        };
         self.kbd.focus_before_commit = self.kbd.focus.owned();
         // Settle layout reads first so a field that mounts once a rect is known is in `nodes`.
         measured = self.settle_layout_reads(app, measured, tx);

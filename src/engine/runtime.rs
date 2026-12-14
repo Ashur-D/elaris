@@ -12,6 +12,7 @@ use std::time::{Duration, Instant};
 use elaris::ladybird::{Event, Ladybird, Waker, WebView};
 use elaris_core::downloads::{Download, DownloadId};
 
+use super::backend::Backend;
 use super::frames::{FrameGate, Verdict};
 use super::thumbnails;
 
@@ -119,8 +120,16 @@ impl Runtime {
             .map(|(host, enabled)| (host.clone(), *enabled && self.dark))
             .collect()
     }
+}
 
-    pub(super) fn start(
+impl Backend for Runtime {
+    type Waker = Waker;
+
+    fn wake(waker: &Waker) {
+        waker.wake();
+    }
+
+    fn start(
         profile: PathBuf,
         download_directory: Option<PathBuf>,
     ) -> Result<(Self, Option<String>), String> {
@@ -178,21 +187,22 @@ impl Runtime {
     }
 
     /// A handle any thread can use to end a [`Self::wait`].
-    pub(super) fn waker(&mut self) -> Result<Waker, String> {
+    fn waker(&mut self) -> Result<Waker, String> {
         self.ladybird.waker()
     }
 
     /// Runs Ladybird work, blocking until there is some or a waker wakes it. Events a command
     /// raised synchronously, such as an immediate close decision, are already waiting, so it
     /// only runs ready work then rather than blocking on unrelated activity.
-    pub(super) fn wait(&mut self) -> Result<(), String> {
+    fn wait(&mut self) -> Result<(), String> {
+        self.trim_hidden_frames();
         let timeout = (!self.events.borrow().is_empty()).then_some(Duration::ZERO);
         self.ladybird.wait(timeout)
     }
 
     /// Applies `command`, returning the error to report if it failed. Commands for a tab that
     /// has closed are dropped: the browser may have sent them before it closed the tab.
-    pub(super) fn apply(&mut self, command: Command) -> Option<Update> {
+    fn apply(&mut self, command: Command) -> Option<Update> {
         let report_surfaces = perf::enabled()
             && matches!(
                 command,
@@ -429,6 +439,32 @@ impl Runtime {
         update
     }
 
+    fn handle_events(&mut self) -> Vec<Update> {
+        self.collect_updates()
+    }
+
+    #[cfg(target_os = "macos")]
+    fn public_download_progress(&self) -> elaris_core::downloads::PublicProgress {
+        elaris_core::downloads::PublicProgress::from_downloads(self.downloads.values())
+    }
+
+    /// Closes every view, then keeps Ladybird running briefly so helper processes see them go.
+    fn close(self) {
+        let Self {
+            views,
+            mut ladybird,
+            ..
+        } = self;
+        drop(views);
+        let deadline = Instant::now() + CLOSE_GRACE;
+        let _ = ladybird.suspend_downloads();
+        while let Some(left) = deadline.checked_duration_since(Instant::now())
+            && ladybird.wait(Some(left)).is_ok()
+        {}
+    }
+}
+
+impl Runtime {
     fn report_surfaces(&self) {
         let mut visible = 0;
         let mut visible_rgba_bytes = 0;
@@ -620,7 +656,7 @@ impl Runtime {
         tab: TabId,
         surface: Surface,
         private: bool,
-        display: elaris::ladybird::DisplayMetadata,
+        display: elaris::engine_api::DisplayMetadata,
         preview_revision: u64,
     ) -> Result<(), String> {
         // A command sent before the browser noticed a restart can name a view this engine already opened.
@@ -736,7 +772,7 @@ impl Runtime {
     }
 
     /// Keeps full frames for the newest hidden views that have painted.
-    pub(super) fn trim_hidden_frames(&mut self) {
+    fn trim_hidden_frames(&mut self) {
         if !std::mem::take(&mut self.hidden_frames_dirty) {
             return;
         }
@@ -766,7 +802,7 @@ impl Runtime {
 
     /// Turns the events Ladybird raised into updates, showing each tab's new frame if it has
     /// one. Events from views that have closed since are dropped.
-    pub(super) fn handle_events(&mut self) -> Vec<Update> {
+    fn collect_updates(&mut self) -> Vec<Update> {
         #[cfg(any(target_os = "macos", target_os = "linux"))]
         let mut updates = self.release_gpu_frames();
         #[cfg(not(any(target_os = "macos", target_os = "linux")))]
@@ -1056,13 +1092,8 @@ impl Runtime {
         updates
     }
 
-    #[cfg(target_os = "macos")]
-    pub(super) fn public_download_progress(&self) -> elaris_core::downloads::PublicProgress {
-        elaris_core::downloads::PublicProgress::from_downloads(self.downloads.values())
-    }
-
     /// Stop page activity before erasing persistent data. Only the engine thread pumps Ladybird.
-    fn clear_on_quit(&mut self, data: elaris::ladybird::BrowsingData) -> Result<(), String> {
+    fn clear_on_quit(&mut self, data: elaris::engine_api::BrowsingData) -> Result<(), String> {
         const REQUEST: u64 = 1; // Manual clears use request zero.
         self.views.clear();
         self.ladybird.suspend_downloads()?;
@@ -1105,7 +1136,7 @@ impl Runtime {
         self.cache_reloads.insert(request, tab);
         if let Err(error) = self.ladybird.clear_browsing_data(
             None,
-            elaris::ladybird::BrowsingData {
+            elaris::engine_api::BrowsingData {
                 cache: true,
                 ..Default::default()
             },
@@ -1115,21 +1146,6 @@ impl Runtime {
             return Err(error);
         }
         Ok(())
-    }
-
-    /// Closes every view, then keeps Ladybird running briefly so helper processes see them go.
-    pub(super) fn close(self) {
-        let Self {
-            views,
-            mut ladybird,
-            ..
-        } = self;
-        drop(views);
-        let deadline = Instant::now() + CLOSE_GRACE;
-        let _ = ladybird.suspend_downloads();
-        while let Some(left) = deadline.checked_duration_since(Instant::now())
-            && ladybird.wait(Some(left)).is_ok()
-        {}
     }
 }
 

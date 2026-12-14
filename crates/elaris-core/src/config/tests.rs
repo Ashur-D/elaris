@@ -13,7 +13,7 @@ use crate::permissions::{AutoplayPolicy, PermissionKind, PermissionState, Permis
 use crate::settings::{
     AddressBarPosition, ContentBlockList, DownloadDirectory, NewTabPosition, PageStyle,
     PinnedClose, Settings, SettingsChange, SidebarSide, SiteForceDark, StartupMode, TabLayout,
-    WindowDecorations,
+    Toolbar, ToolbarArea, ToolbarItem, WindowDecorations,
 };
 
 use super::write::NEXT_TEMP_FILE;
@@ -303,6 +303,151 @@ fn keep_awake_sites_round_trip_and_skip_what_names_no_site() {
     assert!(!contents.contains("keep_awake"), "{contents}");
     assert_eq!(parse(&contents).unwrap().settings.keep_awake_sites, sites);
     fs::remove_dir_all(directory).unwrap();
+}
+
+#[test]
+fn saving_one_toolbar_area_keeps_comments_in_the_other() {
+    let directory = std::env::temp_dir().join(format!(
+        "elaris-config-toolbar-comments-{}-{}",
+        std::process::id(),
+        NEXT_TEMP_FILE.fetch_add(1, Ordering::Relaxed)
+    ));
+    fs::create_dir_all(&directory).unwrap();
+    let path = directory.join("config.toml");
+    fs::write(
+        &path,
+        "[toolbar]\nstart = [\"back\"]\nend = [\n  # history first\n  \"history\",\n  \"settings\",\n]\n",
+    )
+    .unwrap();
+    let toolbar = Toolbar {
+        start: vec![ToolbarItem::Back, ToolbarItem::Forward],
+        end: vec![ToolbarItem::History, ToolbarItem::Settings],
+    };
+    write_change(&path, &SettingsChange::Toolbar(toolbar.clone())).unwrap();
+    let contents = fs::read_to_string(&path).unwrap();
+    assert!(contents.contains("# history first"), "{contents}");
+    assert_eq!(parse(&contents).unwrap().settings.toolbar, toolbar);
+    fs::remove_dir_all(directory).unwrap();
+}
+
+#[test]
+fn toolbar_round_trips_and_skips_unknown_or_repeated_buttons() {
+    let directory = std::env::temp_dir().join(format!(
+        "elaris-config-toolbar-{}-{}",
+        std::process::id(),
+        NEXT_TEMP_FILE.fetch_add(1, Ordering::Relaxed)
+    ));
+    let path = directory.join("config.toml");
+    assert_eq!(parse("").unwrap().settings.toolbar, Toolbar::default());
+    let moved = Toolbar {
+        start: vec![ToolbarItem::Reload, ToolbarItem::Downloads],
+        end: Vec::new(),
+    };
+    for toolbar in [moved, Toolbar::default()] {
+        write_change(&path, &SettingsChange::Toolbar(toolbar.clone())).unwrap();
+        let contents = fs::read_to_string(&path).unwrap();
+        assert_eq!(parse(&contents).unwrap().settings.toolbar, toolbar);
+    }
+    let mixed = parse(
+        "[toolbar]\nstart = [\"reload\", \"home\", \"reload\", \"spacer\", \"spacer\", \"back\"]\nend = [\"back\", \"spacer\", \"settings\"]\n",
+    )
+    .unwrap();
+    assert_eq!(
+        mixed.settings.toolbar,
+        Toolbar {
+            start: vec![ToolbarItem::Reload, ToolbarItem::Spacer, ToolbarItem::Back],
+            end: vec![ToolbarItem::Spacer, ToolbarItem::Settings],
+        }
+    );
+    assert_eq!(mixed.issues.len(), 1);
+    // An area the file lists takes its buttons from the other area's defaults.
+    let moved = parse("[toolbar]\nend = [\"back\", \"settings\"]\n").unwrap();
+    assert_eq!(
+        moved.settings.toolbar,
+        Toolbar {
+            start: vec![
+                ToolbarItem::SidebarToggle,
+                ToolbarItem::Spacer,
+                ToolbarItem::Forward,
+                ToolbarItem::Reload
+            ],
+            end: vec![ToolbarItem::Back, ToolbarItem::Settings],
+        }
+    );
+    fs::remove_dir_all(directory).unwrap();
+}
+
+#[test]
+fn a_button_moved_elsewhere_mid_drag_never_repeats() {
+    use ToolbarArea::{End, Start};
+    use ToolbarItem::{Back, Forward, Settings, Spacer};
+    let changed = Toolbar {
+        start: vec![Forward],
+        end: vec![Settings, Back],
+    };
+    let stale = Some((Start, 0));
+    let mut toolbar = changed.clone();
+    toolbar.place(Back, stale, (Start, 1));
+    assert_eq!(toolbar.start, [Forward, Back]);
+    assert_eq!(toolbar.end, [Settings]);
+    let mut toolbar = changed.clone();
+    toolbar.remove(Back, stale);
+    assert!(!toolbar.contains(Back));
+    // A spacer that is gone from its place has nothing to move.
+    let mut toolbar = changed.clone();
+    toolbar.place(Spacer, stale, (End, 1));
+    toolbar.remove(Spacer, stale);
+    assert_eq!(toolbar, changed);
+}
+
+#[test]
+fn placing_a_toolbar_button_moves_it_from_its_old_place() {
+    use ToolbarArea::{End, Start};
+    use ToolbarItem::{Back, Forward, History, Reload, Settings, Spacer};
+    let mut toolbar = Toolbar {
+        start: vec![Back, Forward, Reload],
+        end: vec![Spacer, Settings],
+    };
+    // Back moves after Reload: index 3 counts Back's old place.
+    toolbar.place(Back, Some((Start, 0)), (Start, 3));
+    assert_eq!(toolbar.start, [Forward, Reload, Back]);
+    toolbar.place(Settings, Some((End, 1)), (Start, 0));
+    assert_eq!(toolbar.start[0], Settings);
+    assert_eq!(toolbar.end, [Spacer]);
+    // From the workbench, a button already placed moves from where it sits.
+    toolbar.place(History, None, (End, usize::MAX));
+    toolbar.place(History, None, (End, 0));
+    assert_eq!(toolbar.end, [History, Spacer]);
+    toolbar.remove(History, None);
+    assert!(!toolbar.contains(History));
+}
+
+#[test]
+fn spacers_repeat_but_merge_side_by_side() {
+    use ToolbarArea::{End, Start};
+    use ToolbarItem::{Back, Forward, Reload, Settings, Spacer};
+    let mut toolbar = Toolbar {
+        start: vec![Back, Forward, Reload],
+        end: vec![Settings],
+    };
+    // Each spacer from the workbench is a new one.
+    toolbar.place(Spacer, None, (Start, 1));
+    toolbar.place(Spacer, None, (Start, 3));
+    assert_eq!(toolbar.start, [Back, Spacer, Forward, Spacer, Reload]);
+    // One dropped beside another merges into it.
+    toolbar.place(Spacer, None, (Start, 2));
+    assert_eq!(toolbar.start, [Back, Spacer, Forward, Spacer, Reload]);
+    // A dragged spacer moves by its place, and only that one moves.
+    toolbar.place(Spacer, Some((Start, 3)), (End, 0));
+    assert_eq!(toolbar.start, [Back, Spacer, Forward, Reload]);
+    assert_eq!(toolbar.end, [Spacer, Settings]);
+    // Taking away what sat between two spacers merges them.
+    toolbar.place(Spacer, None, (Start, 3));
+    assert_eq!(toolbar.start, [Back, Spacer, Forward, Spacer, Reload]);
+    toolbar.remove(Forward, None);
+    assert_eq!(toolbar.start, [Back, Spacer, Reload]);
+    toolbar.remove(Spacer, Some((Start, 1)));
+    assert_eq!(toolbar.start, [Back, Reload]);
 }
 
 #[test]

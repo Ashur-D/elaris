@@ -32,6 +32,7 @@ mod shortcuts_panel;
 mod sidebar;
 mod tab_preview;
 mod toast;
+pub(crate) mod toolbar;
 mod translate;
 pub(crate) mod updates;
 pub(crate) use sidebar::folder_panel::{poll as poll_folder_panel, search_folder};
@@ -54,8 +55,8 @@ pub(crate) use sidebar::drag::{
     DragVisual, MoveResult as TabDragMoveResult, TabDragState, TabDropTarget,
 };
 pub(crate) use sidebar::header::settle_zoom_chip;
-pub(crate) use sidebar::resize::settle as settle_sidebar;
-pub(crate) use sidebar::{SidebarState, toggle as toggle_sidebar};
+pub(crate) use sidebar::resize::{settle as settle_sidebar, widen as widen_sidebar};
+pub(crate) use sidebar::{SidebarState, flip as flip_sidebar, toggle as toggle_sidebar};
 pub(crate) use sidebar::{settle_copy_link, settle_peek as settle_sidebar_peek};
 pub(crate) use site_permissions::settle_site_action;
 pub(crate) use theme::{TAB_REORDER_MOTION, WINDOW_MIN_SIZE, traffic_lights_origin};
@@ -74,6 +75,8 @@ pub(crate) const VIEWPORT: &str = "viewport";
 pub(crate) const HISTORY_SEARCH: &str = "history-search";
 pub(crate) const HISTORY_SCROLL: &str = "history-scroll";
 pub(crate) const TASK_MANAGER_SEARCH: &str = "task-manager-search";
+pub(crate) const DOWNLOADS_SCROLL: &str = "downloads-scroll";
+pub(crate) const DOWNLOADS_SEARCH: &str = "downloads-search";
 pub(crate) const BOOKMARKS_SEARCH: &str = "bookmarks-search";
 pub(crate) const BOOKMARKS_SCROLL: &str = "bookmarks-scroll";
 pub(crate) const TASK_MANAGER_SCROLL: &str = "task-manager-scroll";
@@ -137,7 +140,10 @@ pub(crate) fn view(state: &AppState, cx: &mut Cx<AppState>) -> El {
     let titlebar_inset = cx.titlebar_inset();
     #[cfg(elaris_ui = "linux")]
     let titlebar_inset = 0.0;
-    let mut window = window_surface(state, &theme, horizontal, cx.env().scale);
+    let mut window = toolbar::track_drags(
+        state,
+        window_surface(state, &theme, horizontal, cx.env().scale),
+    );
     if !horizontal {
         window = sidebar::observe_edges(window, state, window_size);
     }
@@ -248,7 +254,7 @@ pub(crate) fn view(state: &AppState, cx: &mut Cx<AppState>) -> El {
     ));
     overlays.extend(toast::view(state, &theme, window_size[0], reduced_motion));
     #[cfg(not(elaris_ui = "macos"))]
-    site_permissions::view(state, cx, &theme, &mut overlays, reduced_motion);
+    site_permissions::view(state, &theme, &mut overlays, reduced_motion);
     overlays.extend(cpu_notice::view(
         state,
         &theme,

@@ -3,8 +3,8 @@
 use super::*;
 use crate::engine::Update;
 
-fn image() -> elaris::ladybird::Favicon {
-    elaris::ladybird::Favicon {
+fn image() -> elaris::engine_api::Favicon {
+    elaris::engine_api::Favicon {
         width: 2,
         height: 1,
         rgba: vec![255, 0, 0, 255, 0, 0, 255, 128],

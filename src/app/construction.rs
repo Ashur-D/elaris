@@ -183,6 +183,7 @@ impl AppState {
             shortcut_cheatsheet_selected: 0,
             downloads_shelf: Default::default(),
             site_permissions_open: false,
+            #[cfg(elaris_ui = "macos")]
             site_controls_anchor: None,
             customize: None,
             customize_color_input: TextEdit::default(),
@@ -216,7 +217,6 @@ impl AppState {
             split_selection: 0,
             tab_selection: Vec::new(),
             tab_drag: crate::ui::TabDragState::default(),
-            page_category: None,
             settings_search: TextEdit::default(),
             site_filter: TextEdit::default(),
             shortcut_filter: TextEdit::default(),
@@ -257,6 +257,7 @@ impl AppState {
             restored_windows,
             history_revision: 0,
             history_page: HistoryPage::default(),
+            downloads_page: Default::default(),
             task_manager: Default::default(),
             memory_saver: Default::default(),
             window_active: None,
@@ -285,6 +286,7 @@ impl AppState {
             closed_overflow: std::rc::Weak::new(),
             next_closed_order: 0,
             closing_tabs: Vec::new(),
+            toolbar_customize: None,
         };
         state.browser.split_view_limit = state.settings.split_view_limit;
         state

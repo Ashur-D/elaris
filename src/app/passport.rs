@@ -288,14 +288,21 @@ impl AppState {
         }
     }
 
-    /// Whether the Passport is on screen: the About settings or its expanded view.
+    /// Whether the Passport is on screen: the About page or settings, or its expanded view.
     fn passport_on_show(&self) -> bool {
-        use elaris_session::internal::{InternalPage, InternalRoute};
+        use elaris_session::internal::InternalPage;
         self.passport.sharing
             || self.passport.editor.is_some()
             || self.browser.active_tab().is_some_and(|tab| {
-                tab.internal == Some(InternalRoute::Page(InternalPage::Settings))
-                    && self.page_category == Some(crate::ui::internal::SETTINGS_ABOUT)
+                tab.internal
+                    .as_ref()
+                    .is_some_and(|route| match route.page() {
+                        Some(InternalPage::About) => true,
+                        Some(InternalPage::Settings) => {
+                            self.settings_category() == crate::ui::internal::SETTINGS_ABOUT
+                        }
+                        _ => false,
+                    })
             })
     }
 

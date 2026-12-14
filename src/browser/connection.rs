@@ -12,7 +12,7 @@ use crate::tab::{Tab, TabId};
 /// receives the same initial commands, before its first viewport and load.
 pub(super) struct ViewSetup {
     private: bool,
-    display: elaris::ladybird::DisplayMetadata,
+    display: elaris::engine_api::DisplayMetadata,
     zoom: u16,
     accessibility: bool,
 }
@@ -80,7 +80,7 @@ impl Browser {
         )),
         allow(dead_code)
     )]
-    pub(crate) fn set_display(&mut self, display: elaris::ladybird::DisplayMetadata) {
+    pub(crate) fn set_display(&mut self, display: elaris::engine_api::DisplayMetadata) {
         if self.display != display {
             self.display = display;
             let tabs = self
