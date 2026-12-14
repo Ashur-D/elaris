@@ -352,13 +352,14 @@ static void post_to_owner(std::shared_ptr<OwnerLink> const& link, AK::Function<v
 // A headless view whose frames the host reads from CPU memory, as Ladybird's TerminalWebView does.
 class ElarisWebView final : public WebView::HeadlessWebView {
   public:
-    static AK::NonnullOwnPtr<ElarisWebView> create(Core::AnonymousBuffer theme, Web::DevicePixelSize size,
-                                                   WebView::IsPrivate mode, WebView::CanonicalTraversable* popup) {
-        auto view = AK::adopt_own(*new ElarisWebView(AK::move(theme), size, mode));
+    static AK::ErrorOr<AK::NonnullOwnPtr<ElarisWebView>> create(Core::AnonymousBuffer theme, Web::DevicePixelSize size,
+                                                                WebView::BrowsingSession& session,
+                                                                WebView::CanonicalTraversable* popup) {
+        auto view = AK::adopt_own(*new ElarisWebView(AK::move(theme), size, session));
         if (popup)
-            MUST(view->initialize_tab(Web::HTML::VisibilityState::Visible, *popup));
+            TRY(view->initialize_tab(Web::HTML::VisibilityState::Visible, *popup));
         else
-            MUST(view->initialize_tab(Web::HTML::VisibilityState::Visible));
+            TRY(view->initialize_tab(Web::HTML::VisibilityState::Visible));
         view->set_presents_from_cpu_memory(true);
         return view;
     }
@@ -502,8 +503,8 @@ class ElarisWebView final : public WebView::HeadlessWebView {
             on_discard_requested();
     }
 
-    ElarisWebView(Core::AnonymousBuffer theme, Web::DevicePixelSize size, WebView::IsPrivate mode)
-        : HeadlessWebView(AK::move(theme), size, mode) {}
+    ElarisWebView(Core::AnonymousBuffer theme, Web::DevicePixelSize size, WebView::BrowsingSession& session)
+        : HeadlessWebView(AK::move(theme), size, session) {}
 
 #if defined(AK_OS_LINUX)
     void release_backing_store(i32 bitmap_id) override {
@@ -2001,7 +2002,7 @@ extern "C" int32_t elaris_ladybird_cancel_active_downloads(ElarisLadybird* bridg
     return succeed();
 }
 
-static int32_t create_view(ElarisLadybird* bridge, uint64_t view_id, WebView::IsPrivate mode,
+static int32_t create_view(ElarisLadybird* bridge, uint64_t view_id, WebView::BrowsingSession& session,
                            ElarisLadybirdView** out_view, WebView::CanonicalTraversable* popup = nullptr) {
     if (out_view)
         *out_view = nullptr;
@@ -2013,11 +2014,14 @@ static int32_t create_view(ElarisLadybird* bridge, uint64_t view_id, WebView::Is
     if (theme.is_error())
         return fail("could not load Ladybird's Default.ini theme");
 
-    auto view = ElarisWebView::create(theme.release_value(), {1024, 768}, mode, popup);
+    auto result = ElarisWebView::create(theme.release_value(), {1024, 768}, session, popup);
+    if (result.is_error())
+        return fail("could not initialize Ladybird view");
+    auto view = result.release_value();
     auto* handle = new ElarisLadybirdView{bridge, view_id, AK::move(view),   {}, 0,  0,  {},   {},
                                           {},     {},      FormPicker::None, 0,  {}, {}, false};
     bridge->views.push_back(handle);
-    if (mode == WebView::IsPrivate::Yes) {
+    if (session.is_private() == WebView::IsPrivate::Yes) {
         auto const& content_settings = WebView::Application::settings().content_settings();
         handle->view->set_private_force_dark_settings(content_settings.enable_force_dark,
                                                       bridge->private_force_dark_overrides);
@@ -2091,7 +2095,7 @@ static int32_t create_view(ElarisLadybird* bridge, uint64_t view_id, WebView::Is
         if (!handle->id || !handle->bridge->callback)
             return {};
         ElarisLadybirdView* child{};
-        if (create_view(handle->bridge, 0, handle->view->is_private(), &child, &traversable) != 0)
+        if (create_view(handle->bridge, 0, handle->view->session(), &child, &traversable) != 0)
             return {};
         child->popup_source = handle;
         child->popup_request = ++handle->next_request;
@@ -2421,8 +2425,7 @@ AK::OwnPtr<WebView::PictureInPictureWindow> ElarisApplication::create_picture_in
         return {};
     auto& owner = requesting_page.view();
     ElarisLadybirdView* handle = nullptr;
-    auto mode = owner.is_private() == WebView::IsPrivate::Yes ? WebView::IsPrivate::Yes : WebView::IsPrivate::No;
-    if (create_view(host, 0, mode, &handle, &traversable) != 0 || !handle)
+    if (create_view(host, 0, owner.session(), &handle, &traversable) != 0 || !handle)
         return {};
     handle->picture_in_picture = true;
     handle->view->set_owner(owner);
@@ -2448,7 +2451,7 @@ ElarisApplication::open_blank_new_tab(Web::HTML::ActivateTab, WebView::ViewImple
     auto* handle = *source;
     handle->source_requested = false;
     ElarisLadybirdView* child{};
-    if (create_view(host, 0, handle->view->is_private(), &child) != 0)
+    if (create_view(host, 0, handle->view->session(), &child) != 0)
         return {};
     child->popup_source = handle;
     child->popup_request = ++handle->next_request;
@@ -2495,7 +2498,9 @@ extern "C" int32_t elaris_ladybird_adopt_popup(ElarisLadybird* bridge, uint64_t 
 
 extern "C" int32_t elaris_ladybird_create_view(ElarisLadybird* bridge, uint64_t view_id,
                                                ElarisLadybirdView** out_view) {
-    return create_view(bridge, view_id, WebView::IsPrivate::No, out_view);
+    if (!bridge || !on_owner_thread(bridge) || !s_application)
+        return fail("view creation requires a live engine on the owner thread");
+    return create_view(bridge, view_id, WebView::Application::default_session(), out_view);
 }
 
 extern "C" int32_t elaris_ladybird_clear_browsing_data(ElarisLadybird* bridge, int64_t since_ms, int32_t flags,
@@ -2828,7 +2833,10 @@ extern "C" int32_t elaris_ladybird_set_custom_content_blocker_filters(ElarisLady
 
 extern "C" int32_t elaris_ladybird_create_private_view(ElarisLadybird* bridge, uint64_t view_id,
                                                        ElarisLadybirdView** out_view) {
-    return create_view(bridge, view_id, WebView::IsPrivate::Yes, out_view);
+    if (!bridge || !on_owner_thread(bridge) || !s_application)
+        return fail("view creation requires a live engine on the owner thread");
+    auto session = WebView::Application::session_for_new_view(WebView::IsPrivate::Yes);
+    return create_view(bridge, view_id, *session, out_view);
 }
 
 extern "C" int32_t elaris_ladybird_reset_private_session(ElarisLadybird* bridge) {

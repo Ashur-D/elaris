@@ -15,10 +15,14 @@ function(elaris_add_ladybird_bridge)
         Libraries/LibWebView/WorkerAgentManager.cpp
         Libraries/LibWebView/WorkerAgentManager.h
         Libraries/LibWebView/WebWorkerClient.cpp
-        THEN passkey-ceremony-succeeded session-broadcast)
+        THEN passkey-ceremony-succeeded session-broadcast view-session-header)
     elaris_patch_ladybird(color-picker-cancel Libraries/LibWeb/HTML/HTMLInputElement.cpp)
     elaris_patch_ladybird(file-picker-document Libraries/LibWeb/Page/Page.cpp)
-    elaris_patch_ladybird(external-url-host Libraries/LibWebView/ViewImplementation.cpp)
+    elaris_patch_ladybird(external-url-host
+        Libraries/LibWebView/ViewImplementation.cpp
+        Libraries/LibWebView/HeadlessWebView.cpp
+        Libraries/LibWebView/HeadlessWebView.h
+        THEN view-session)
     elaris_patch_ladybird(audio-output Libraries/LibWebView/HelperProcess.cpp)
     # Tells the host whether a wheel event scrolled sideways, so a sideways swipe over a scroller does not go back.
     elaris_patch_ladybird(wheel-scroll-result
@@ -37,7 +41,11 @@ function(elaris_add_ladybird_bridge)
     elaris_patch_ladybird(private-request-servers
         Libraries/LibWebView/Application.cpp
         Libraries/LibWebView/RequestServerManager.cpp
-        Libraries/LibWebView/RequestServerManager.h)
+        Libraries/LibWebView/RequestServerManager.h
+        Libraries/LibWebView/Application.h
+        Libraries/LibWebView/CanonicalNavigable.cpp
+        Libraries/LibWebView/CanonicalTraversable.cpp
+        THEN renderer-session)
     elaris_patch_ladybird_ipc(accessibility-text-selection-ipc Services/WebContent/WebContentServer.ipc)
     elaris_patch_ladybird(accessibility-text-selection
         Services/WebContent/ConnectionFromClient.cpp
