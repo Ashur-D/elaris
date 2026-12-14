@@ -5,6 +5,7 @@
 use super::*;
 use crate::profiles::ProfileShared;
 use elaris_core::permissions::{PermissionKind, PermissionState};
+use elaris_session::{Session, SessionTab};
 
 const ORIGIN: &str = "https://example.test";
 
@@ -115,4 +116,71 @@ fn a_profile_saves_only_its_own_windows() {
 
     assert_eq!(saved_urls(&first_paths), ["https://first.example/"]);
     assert_eq!(saved_urls(&second_paths), ["https://second.example/"]);
+}
+
+fn saved_tab(url: &str) -> SessionTab {
+    SessionTab {
+        url: url.into(),
+        title: String::new(),
+        favicon: None,
+        pinned_page: None,
+        custom_title: None,
+    }
+}
+
+fn session_of(owner: elaris_session::SessionIdentity) -> Session {
+    let mut session = Session::new(vec![saved_tab("https://a.example/")], 0);
+    session.set_identity(owner);
+    session
+}
+
+#[test]
+fn a_session_restores_only_into_the_identity_that_saved_it() {
+    let default = elaris_session::SessionIdentity::DEFAULT;
+    let mut own = AppState::new_in(&ProfileShared::detached(), None);
+    own.restore_session(&session_of(default));
+    assert_eq!(own.browser.tabs().len(), 1);
+
+    // A deleted or unknown profile or container never falls back to this window's identity.
+    for other in [
+        elaris_session::SessionIdentity {
+            profile: 2,
+            ..default
+        },
+        elaris_session::SessionIdentity {
+            container: 2,
+            ..default
+        },
+    ] {
+        let mut window = AppState::new_in(&ProfileShared::detached(), None);
+        window.restore_session(&session_of(other));
+        assert!(window.browser.tabs().is_empty(), "{other:?}");
+        window.restore_persistent_tabs(&session_of(other));
+        assert!(window.browser.tabs().is_empty(), "{other:?}");
+        let window = AppState::new_window_from_session(session_of(other));
+        assert!(window.browser.tabs().is_empty(), "{other:?}");
+        assert!(window.last_saved_session.is_none(), "{other:?}");
+    }
+}
+
+#[test]
+fn a_session_saved_before_profiles_belongs_to_the_default_identity() {
+    let legacy =
+        br#"{"version":5,"tabs":[{"url":"https://a.example/","title":""}],"active_tab":0}"#;
+    let session = elaris_session::decode(legacy).unwrap().unwrap().remove(0);
+    let mut window = AppState::new_in(&ProfileShared::detached(), None);
+    window.restore_session(&session);
+    assert_eq!(window.browser.tabs().len(), 1);
+    assert_eq!(
+        window.session_snapshot().identity(),
+        window.session_identity()
+    );
+}
+
+#[test]
+fn private_windows_never_save_a_session() {
+    let mut window = AppState::new_in(&ProfileShared::detached(), None);
+    window.make_private();
+    window.browser.open_tab("https://private.example/").unwrap();
+    assert!(window.session_persistence_blocked());
 }
