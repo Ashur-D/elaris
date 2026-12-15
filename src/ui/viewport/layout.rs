@@ -132,12 +132,14 @@ pub(crate) fn view(
             .and_then(|id| state.browser.tab(id))
             .filter(|tab| !tab.is_internal())
             .map(|tab| &tab.surface);
-        let (mut pane, continuous) = pane_content(pane, child, surface, radius, theme);
         // The toolbar above carries the card's top corners, so the page itself is square there.
-        if compact && split.is_none() {
-            let corners = [0.0, 0.0, radius, radius];
-            pane = pane.corners(corners).clip_corners(corners);
-        }
+        let corners = if compact && split.is_none() {
+            [0.0, 0.0, radius, radius]
+        } else {
+            [radius; 4]
+        };
+        let (mut pane, continuous) =
+            pane_content(pane.corners(corners), child, surface, corners, theme);
         if let Some(tab) = id.and_then(|id| state.browser.tab(id)) {
             let key = wrapper_key(id, side);
             let mut prompt = crate::ui::permission_prompt::passkey_pane(state, tab, theme, &key);
@@ -326,7 +328,7 @@ fn pane_content(
     pane: El,
     child: El,
     surface: Option<&crate::engine::Surface>,
-    radius: f32,
+    corners: [f32; 4],
     theme: &Theme,
 ) -> (El, bool) {
     #[cfg(any(target_os = "macos", target_os = "linux"))]
@@ -347,11 +349,11 @@ fn pane_content(
         // clip multiplies its edge coverage and leaves dark fringes along the cutout.
         return (
             anchored_frame(pane.native_surface(gpu.native(), elaris_ui::SurfaceFit::Fill))
-                .child(child.clip_rounded(radius)),
+                .child(child.clip_corners(corners)),
             false,
         );
     }
-    let pane = pane.continuous_corners().clip_rounded(radius);
+    let pane = pane.continuous_corners().clip_corners(corners);
     let content = match surface {
         #[cfg(any(target_os = "macos", target_os = "linux"))]
         Some(surface) if surface.gpu.as_ref().is_some_and(|gpu| !gpu.shows_bitmap()) => {
