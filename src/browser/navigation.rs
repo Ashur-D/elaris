@@ -141,6 +141,10 @@ impl Browser {
         } else {
             None
         };
+        // A page pinned before its favicon arrived keeps the one the tab shows on it.
+        let favicon = page
+            .favicon
+            .or_else(|| tab.favicon_data.clone().filter(|_| !tab.left_pinned_page()));
         // A fresh tab, so nothing the old page was doing (audio, dialogs, fullscreen, its last
         // frame) outlives it.
         let mut fresh = Tab::new(id, page.url.clone());
@@ -149,7 +153,7 @@ impl Browser {
         fresh.set_section(tab.section());
         fresh.set_folder(tab.folder());
         fresh.title = page.title;
-        fresh.set_favicon(page.favicon);
+        fresh.set_favicon(favicon);
         fresh.muted = tab.muted;
         fresh.zoom_override = tab.zoom_override;
         fresh.last_seen = tab.last_seen;
