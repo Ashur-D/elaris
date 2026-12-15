@@ -211,6 +211,8 @@ pub(super) fn page(
                     tab.dodge_hovered_link([pointer.x, pointer.y], [pointer.w, pointer.h])
                 });
             }
+            // The pointer over the page has left the floating toolbar.
+            changed |= super::toolbar::hovered(state, false, tx);
             if !changed {
                 tx.live_only();
             }
@@ -227,21 +229,12 @@ pub(super) fn page(
         })
         .on_wheel(move |state: &mut AppState, wheel, tx| {
             if let Some(id) = id.filter(|_| !internal) {
-                // Once the toolbar is fully overlapped, further scrolling stays
-                // entirely in Ladybird unless a history swipe is moving.
-                let mut moved = false;
-                if wheel.dy.abs() > wheel.dx.abs()
-                    && super::overlay::can_scroll_under_toolbar(state)
-                    && let Some(tab) = state.browser.tab_mut(id)
-                {
-                    let next =
-                        (tab.toolbar_overlap - wheel.dy).clamp(0.0, theme::COMPACT_TOOLBAR_HEIGHT);
-                    moved = tab.toolbar_overlap != next;
-                    tab.toolbar_overlap = next;
-                }
-                if moved {
-                    tx.instant();
-                } else if state.browser.swipe().is_none() {
+                // Ladybird paints the scroll. Only an existing history swipe can move
+                // or dismiss the arrow here, and a floating toolbar changing shape.
+                // Starting a swipe happens on the engine reply.
+                let folded = wheel.dy.abs() > wheel.dx.abs()
+                    && super::toolbar::scrolled(state, id, wheel.dy, tx);
+                if !folded && state.browser.swipe().is_none() {
                     tx.live_only();
                 }
                 if state.browser.wheel_page(id, wheel) {

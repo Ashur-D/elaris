@@ -12,7 +12,8 @@ use crate::ui::components::menu::Dropdown;
 use crate::ui::internal::PageContext;
 use crate::ui::theme;
 use elaris_core::settings::{
-    AddressBarPosition, NewTabPosition, PinnedClose, SidebarSide, visible_layouts,
+    AddressBarPosition, CompactToolbarStyle, NewTabPosition, PinnedClose, SidebarSide,
+    visible_layouts,
 };
 
 use super::entry::Entry;
@@ -91,6 +92,13 @@ const HIDDEN_SIDEBAR: Entry = Entry::new(
 )
 .keywords(&["collapse", "toolbar", "full window", "reveal"])
 .when(hidden_sidebar_choice);
+const COMPACT_TOOLBAR_STYLE: Entry = Entry::new(
+    "compact-toolbar-style",
+    "Compact toolbar",
+    "Keep the toolbar in a row above the page, or float it over the page, shrinking as you scroll.",
+)
+.keywords(&["floating", "docked", "address bar", "scroll", "shrink"])
+.when(compact_toolbar_choice);
 const SPLIT_LIMIT: Entry = Entry::new(
     "split-view-limit",
     "Maximum panes",
@@ -116,6 +124,10 @@ fn hidden_sidebar_choice(state: &AppState) -> bool {
     vertical(state) && state.settings.address_bar == AddressBarPosition::Sidebar
 }
 
+fn compact_toolbar_choice(state: &AppState) -> bool {
+    state.compact_toolbar()
+}
+
 pub(super) const ENTRIES: &[&Entry] = &[
     &LAYOUT,
     &HORIZONTAL_PINNED,
@@ -128,6 +140,7 @@ pub(super) const ENTRIES: &[&Entry] = &[
     &SIDEBAR_SIDE,
     &ADDRESS_BAR,
     &HIDDEN_SIDEBAR,
+    &COMPACT_TOOLBAR_STYLE,
     &SPLIT_LIMIT,
     &SPLIT_ALL_TITLES,
 ];
@@ -302,6 +315,23 @@ fn sidebar(cx: &mut PageContext) -> El {
                 Some(theme::SIDEBAR_TOGGLE),
             ));
         }
+    }
+    if compact_toolbar_choice(state) {
+        let style = SegmentedControl::new(
+            &CompactToolbarStyle::ALL.map(CompactToolbarStyle::label),
+            CompactToolbarStyle::ALL
+                .iter()
+                .position(|style| *style == settings.compact_toolbar_style),
+        )
+        .width(Some(theme::PAGE_CONTROL_WIDTH))
+        .label("Compact toolbar")
+        .on_pick(|state: &mut AppState, index, tx| {
+            state.set_compact_toolbar_style(CompactToolbarStyle::ALL[index]);
+            tx.animated();
+            tx.motion(theme::SIDEBAR_TOGGLE);
+        })
+        .build(&cx.kit);
+        rows.push(setting(cx, &COMPACT_TOOLBAR_STYLE, style));
     }
     section("Sidebar", theme, rows)
 }

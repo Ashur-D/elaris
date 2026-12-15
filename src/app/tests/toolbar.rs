@@ -597,13 +597,19 @@ fn compact_toolbar_shares_the_page_width_and_keeps_navigation_inside_the_field()
 }
 
 #[test]
-fn compact_toolbar_fill_stops_at_the_translucent_settings_page() {
+fn internal_pages_always_float_the_compact_toolbar_over_a_band_above_the_page() {
     let mut state = AppState::new(Some("elaris://settings"));
     state.set_address_bar(elaris_core::settings::AddressBarPosition::CompactToolbar);
     let window = runtime(state);
-    let fill = rect(&window, "compact-toolbar-fill").unwrap();
+    assert_eq!(
+        window.state.settings.compact_toolbar_style,
+        elaris_core::settings::CompactToolbarStyle::Docked
+    );
+    assert!(rect(&window, "compact-toolbar-fill").is_none());
+    assert!(rect(&window, "compact-toolbar-panel").is_some());
+    let band = rect(&window, "compact-toolbar-band").unwrap();
     let page = rect(&window, "page-layout").unwrap();
-    assert_eq!(fill[1] + fill[3], page[1]);
+    assert_eq!(band[1] + band[3], page[1]);
 }
 
 #[test]
@@ -630,51 +636,126 @@ fn compact_toolbar_reveals_address_actions_and_keeps_the_bookmark_anchor() {
     assert!(rect(&window, "bookmark-star").is_some());
 }
 
+fn floating_runtime() -> Runtime<AppState> {
+    let mut state = AppState::new(Some("https://example.org"));
+    state.set_address_bar(elaris_core::settings::AddressBarPosition::CompactToolbar);
+    state.set_compact_toolbar_style(elaris_core::settings::CompactToolbarStyle::Floating);
+    runtime(state)
+}
+
+fn scroll(window: &mut Runtime<AppState>, dy: f32) {
+    let page = rect(window, "page-layout").unwrap();
+    window.wheel_event(
+        elaris_ui::WheelEvent::new(0.0, dy).at(page[0] + 20.0, page[1] + page[3] / 2.0),
+    );
+    window.frame(2.0);
+    window.frame(3.0);
+}
+
 #[test]
-fn scrolling_moves_the_page_under_the_stationary_compact_toolbar() {
+fn floating_toolbar_shrinks_while_scrolling_down_and_returns_on_hover_or_scroll_up() {
+    let mut window = floating_runtime();
+    let width = |window: &Runtime<AppState>| rect(window, "horizontal-address-bar").unwrap()[2];
+    let page = rect(&window, "page-layout").unwrap();
+    let wide = width(&window);
+    let height = crate::ui::theme::COMPACT_TOOLBAR_HEIGHT;
+    let rules = &crate::ui::theme::TOOLBAR_SCROLL;
+    assert!(rect(&window, "compact-toolbar-panel").is_some());
+    assert!(rect(&window, "compact-toolbar-fill").is_none());
+
+    // A nudge changes nothing; a real scroll down shrinks the field and lifts the page under it.
+    scroll(&mut window, -rules.shrink_after / 2.0);
+    assert_eq!(width(&window), wide);
+    scroll(&mut window, -rules.shrink_after);
+    let shrunk = rect(&window, "page-layout").unwrap();
+    assert_eq!(width(&window), crate::ui::theme::COMPACT_PILL_WIDTH);
+    let pill = rect(&window, "horizontal-address-bar").unwrap();
+    assert_eq!(pill[3], crate::ui::theme::COMPACT_PILL_HEIGHT);
+    assert_eq!(pill[1], shrunk[1] + crate::ui::theme::COMPACT_PILL_TOP);
+    assert_eq!(shrunk[1], page[1] - height);
+    assert_eq!(shrunk[3], page[3] + height);
+
+    // A wavering scroll right after a change holds the toolbar still.
+    scroll(&mut window, rules.return_after * 2.0);
+    assert_eq!(width(&window), crate::ui::theme::COMPACT_PILL_WIDTH);
+    // Scrolling up brings the field back over the page without moving the page again.
+    std::thread::sleep(rules.hold);
+    scroll(&mut window, rules.return_after);
+    assert_eq!(width(&window), wide);
+    assert_eq!(rect(&window, "page-layout").unwrap(), shrunk);
+
+    std::thread::sleep(rules.hold);
+    scroll(&mut window, -rules.shrink_after * 2.0);
+    assert_eq!(width(&window), crate::ui::theme::COMPACT_PILL_WIDTH);
+    let [x, y] = center(&window, "horizontal-address-bar");
+    window.pointer_move(x, y);
+    window.frame(4.0);
+    window.frame(5.0);
+    assert_eq!(width(&window), wide);
+    window.pointer_move(x, y + 300.0);
+    window.frame(6.0);
+    window.frame(7.0);
+    assert_eq!(width(&window), crate::ui::theme::COMPACT_PILL_WIDTH);
+}
+
+#[test]
+fn toolbar_fold_follows_the_scroll_direction_holds_and_resets_at_the_top() {
+    use std::time::{Duration, Instant};
+    let rules = &crate::ui::theme::TOOLBAR_SCROLL;
+    let start = Instant::now();
+    let later = start + rules.hold;
+    let mut fold = crate::tab::ToolbarFold::default();
+    assert!(fold.reserved && !fold.shrunk);
+    assert!(!fold.scrolled(-rules.shrink_after / 2.0, rules, start));
+    assert!(fold.scrolled(-rules.shrink_after, rules, start));
+    assert!(!fold.reserved && fold.shrunk);
+    // A bounce straight after the change, or a short way back, leaves it shrunk.
+    assert!(!fold.scrolled(
+        rules.return_after * 2.0,
+        rules,
+        start + Duration::from_millis(1)
+    ));
+    assert!(!fold.scrolled(-rules.shrink_after, rules, later));
+    assert!(!fold.scrolled(rules.return_after / 2.0, rules, later));
+    // The page keeps its place under the toolbar when it returns.
+    assert!(fold.scrolled(rules.return_after, rules, later));
+    assert!(!fold.reserved && !fold.shrunk);
+    fold.hovered = true;
+    fold.reset();
+    assert!(fold.reserved && !fold.shrunk && fold.hovered);
+}
+
+#[test]
+fn docked_toolbar_never_floats_over_the_page() {
     let mut state = AppState::new(Some("https://example.org"));
     state.set_address_bar(elaris_core::settings::AddressBarPosition::CompactToolbar);
     let mut window = runtime(state);
-    let field = rect(&window, "horizontal-address-bar").unwrap();
     let page = rect(&window, "page-layout").unwrap();
-    let height = crate::ui::theme::COMPACT_TOOLBAR_HEIGHT;
-    let backing = rect(&window, "compact-toolbar-fill").unwrap();
-    let toolbar = rect(&window, "compact-toolbar-background").unwrap();
-    assert_eq!(backing[1] + backing[3], page[1] + page[3]);
-    for (delta, overlap) in [
-        (-height / 2.0, height / 2.0),
-        (1.0 - height / 2.0, height - 1.0),
-        (-height, height),
-        (height, 0.0),
-    ] {
-        window.wheel_event(elaris_ui::WheelEvent::new(0.0, delta).at(
-            page[0] + 20.0,
-            if delta > 0.0 { field[1] + 10.0 } else { 360.0 },
-        ));
-        window.frame(0.016);
-        assert_eq!(rect(&window, "horizontal-address-bar").unwrap(), field);
-        assert_eq!(rect(&window, "compact-toolbar-fill").unwrap(), backing);
-        assert_eq!(
-            rect(&window, "compact-toolbar-background").unwrap(),
-            toolbar
-        );
-        #[cfg(target_os = "macos")]
-        {
-            let material = window
-                .system_materials()
-                .iter()
-                .find(|draw| draw.material == elaris_ui::SystemMaterial::Toolbar);
-            assert_eq!(
-                material.map(|draw| draw.rect),
-                (overlap > 0.0).then_some(toolbar)
-            );
-        }
-        let moved = rect(&window, "page-layout").unwrap();
-        assert_eq!(moved[1], page[1] - overlap);
-        assert_eq!(moved[3], page[3] + overlap);
-        assert_eq!(
-            crate::ui::viewport::page_origin(&window.state),
-            [moved[0], moved[1]]
-        );
-    }
+    scroll(
+        &mut window,
+        -crate::ui::theme::TOOLBAR_SCROLL.shrink_after * 4.0,
+    );
+    assert_eq!(rect(&window, "page-layout").unwrap(), page);
+    assert!(rect(&window, "compact-toolbar-fill").is_some());
+    assert!(rect(&window, "compact-toolbar-panel").is_none());
+}
+
+#[test]
+fn hovering_the_pill_scales_it_up_instead_of_snapping() {
+    let mut window = floating_runtime();
+    let rules = &crate::ui::theme::TOOLBAR_SCROLL;
+    scroll(&mut window, -rules.shrink_after * 2.0);
+    let width =
+        |window: &Runtime<AppState>| window.presented("horizontal-address-bar").unwrap().0[2];
+    let [x, y] = center(&window, "horizontal-address-bar");
+    window.pointer_move(x, y);
+    window.frame(0.04);
+    let midway = width(&window);
+    assert!(
+        midway > crate::ui::theme::COMPACT_PILL_WIDTH
+            && midway < crate::ui::theme::COMPACT_TOOLBAR_WIDTH,
+        "{midway}"
+    );
+    window.frame(2.0);
+    assert_eq!(width(&window), crate::ui::theme::COMPACT_TOOLBAR_WIDTH);
 }

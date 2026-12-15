@@ -323,16 +323,32 @@ fn header_content(
         } else {
             inset
         };
+        let floating = crate::ui::viewport::floating_toolbar(state);
         let field = crate::ui::omnibox::address_bar(state, cx, theme, reduced, overlays)
-            .max_w(theme::COMPACT_TOOLBAR_WIDTH);
-        let bar = row()
-            .grow(1.0)
-            .min_w(0.0)
-            .h_full()
-            .pt(inset)
-            .px(theme::ROW_PADDING)
-            .center()
-            .child(field);
+            .max_w(crate::ui::viewport::field_width(state));
+        // Floating, the field scales between its sizes; hovering it calls it back from a pill.
+        let field = if floating {
+            field
+                .token_motion(theme::spatial_motion(reduced, theme::TOOLBAR_FLOAT_MOTION))
+                .on_pointer_move_local(|state: &mut AppState, _, tx| {
+                    crate::ui::viewport::toolbar_hovered(state, true, tx);
+                })
+                .on_hover_change(|state: &mut AppState, inside, tx| {
+                    crate::ui::viewport::toolbar_hovered(state, inside, tx);
+                })
+        } else {
+            field
+        };
+        let bar = row().grow(1.0).min_w(0.0).h_full().px(theme::ROW_PADDING);
+        // The pill the floating toolbar shrinks to hangs from the top of the page.
+        let bar = if crate::ui::viewport::toolbar_shrunk(state) {
+            bar.pt(inset + theme::COMPACT_PILL_TOP)
+                .justify_center()
+                .items_start()
+        } else {
+            bar.pt(inset).center()
+        }
+        .child(field);
         // Only the page column gets the taller drag region. The first sidebar tab
         // begins immediately below the standard window controls.
         header = header
@@ -341,13 +357,11 @@ fn header_content(
             .gap(0.0)
             .pr(trailing)
             .child(draggable(lead.h(theme::HEADER_HEIGHT).self_start()))
-            .child(if crate::ui::viewport::toolbar_overlap(state) > 0.0 {
-                bar
-            } else {
-                draggable(bar)
-            });
+            // Floating, the row lies over the page, which keeps every press the field leaves.
+            .child(if floating { bar } else { draggable(bar) });
+        // The window controls come down with the titlebar's own reveal, not with the toolbar.
         #[cfg(elaris_ui = "linux")]
-        if revealed {
+        if revealed && state.titlebar.is_visible() {
             header = header.children(fading_window_controls(state, theme, cx));
         }
         return header;

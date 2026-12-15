@@ -17,9 +17,9 @@ use elaris_core::permissions::{
 #[cfg(elaris_ui = "linux")]
 use elaris_core::settings::WindowDecorations;
 use elaris_core::settings::{
-    AddressBarPosition, ContentBlockList, DownloadDirectory, LAYOUT_PRESETS, LayoutPresetId,
-    NewTabPosition, PageStyle, PinnedClose, Settings, SettingsChange, SidebarSide, SiteForceDark,
-    StartupMode, TabLayout, Toolbar, ToolbarItem, ToolbarSlot,
+    AddressBarPosition, CompactToolbarStyle, ContentBlockList, DownloadDirectory, LAYOUT_PRESETS,
+    LayoutPresetId, NewTabPosition, PageStyle, PinnedClose, Settings, SettingsChange, SidebarSide,
+    SiteForceDark, StartupMode, TabLayout, Toolbar, ToolbarItem, ToolbarSlot,
 };
 use elaris_session::internal::InternalPage;
 
@@ -390,6 +390,13 @@ impl super::AppState {
         if self.settings.page_style != style {
             self.settings.page_style = style;
             self.save_setting(SettingsChange::PageStyle(style));
+        }
+    }
+
+    pub(crate) fn set_compact_toolbar_style(&mut self, style: CompactToolbarStyle) {
+        if self.settings.compact_toolbar_style != style {
+            self.settings.compact_toolbar_style = style;
+            self.save_setting(SettingsChange::CompactToolbarStyle(style));
         }
     }
 

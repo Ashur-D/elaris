@@ -335,6 +335,11 @@ pub fn write_change(path: &Path, change: &SettingsChange) -> Result<(), String> 
         SettingsChange::PageStyle(value) => {
             ("appearance", "page_style", value.config_key().to_owned())
         }
+        SettingsChange::CompactToolbarStyle(value) => (
+            "appearance",
+            "compact_toolbar_style",
+            value.config_key().to_owned(),
+        ),
         SettingsChange::WindowDecorations(value) => {
             ("linux", "decorations", value.config_key().to_owned())
         }

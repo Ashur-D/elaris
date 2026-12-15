@@ -27,6 +27,7 @@ pub(crate) mod peek;
 pub(crate) mod performance_inspector;
 pub(crate) mod permission_prompt;
 pub(crate) mod press_ripple;
+pub(crate) mod profile_look;
 mod prompt_card;
 mod quit_dialog;
 mod shortcuts_panel;
@@ -91,9 +92,6 @@ pub(crate) fn view(state: &AppState, cx: &mut Cx<AppState>) -> El {
     #[cfg(elaris_ui = "macos")]
     crate::platform::macos::menu::refresh(state);
     state.system_reduced_motion.set(cx.system_reduced_motion());
-    state
-        .system_reduced_transparency
-        .set(cx.system_reduced_transparency());
     theme::follow_compositor_blur(cx.window_backdrop_supported(elaris_ui::WindowBackdrop::Blur));
     // `./elaris run --ui --gallery`: the component sheet in place of the browser, for UI work.
     #[cfg(debug_assertions)]

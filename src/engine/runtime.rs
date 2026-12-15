@@ -32,6 +32,7 @@ use super::{
     Command, FindResult, PrivateForceDarkChange, Surface, TabUpdate, Thumbnail, Update, ViewCommand,
 };
 use crate::tab::TabId;
+use elaris::engine_api::MouseKind;
 use elaris_core::perf::{self, Stage};
 
 /// How long closing keeps running Ladybird so helper processes see the views close.
@@ -179,6 +180,7 @@ impl Backend for Runtime {
         let mut ladybird = Ladybird::new(resources.as_deref(), &profile, move |view, event| {
             sink.borrow_mut().push((view, event));
         })?;
+        crate::admission::record(ladybird.additional_profiles_admitted());
         let download_directory_error =
             configure_download_directory(&mut ladybird, download_directory.as_deref()).err();
         Ok((
@@ -1519,6 +1521,9 @@ fn apply_to_view(view: &mut View, command: ViewCommand, timing: &mut Timing) -> 
         }
         ViewCommand::Mouse(event) => {
             timing.input();
+            if event.kind == MouseKind::Wheel {
+                view.thumbnail_capture.scrolled();
+            }
             web.mouse_event(event)
         }
         ViewCommand::Pinch(event) => {

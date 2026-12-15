@@ -12,6 +12,7 @@ pub(crate) mod drag;
 pub(crate) mod folder_panel;
 pub(crate) mod header;
 pub(crate) mod hover;
+mod profile_switcher;
 pub(crate) mod resize;
 pub(super) mod tabs;
 
@@ -575,6 +576,14 @@ fn body(
             reduced_motion,
             &state.update_outline_trim,
         ))
+        .children(
+            profile_switcher::view(state, theme, overlays).map(|switcher| {
+                elaris_ui::row()
+                    .w_full()
+                    .px(theme::ICON_BUTTON_INSET)
+                    .child(switcher)
+            }),
+        )
         .child(
             elaris_ui::row()
                 .key("sidebar-bottom-controls")

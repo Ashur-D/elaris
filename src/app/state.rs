@@ -181,7 +181,6 @@ pub(crate) struct AppState {
     pub(crate) form_picker: Option<crate::ui::form_picker::ActivePicker>,
     /// Last host preference, sampled at the window root for callbacks between frames.
     pub(crate) system_reduced_motion: Cell<bool>,
-    pub(crate) system_reduced_transparency: Cell<bool>,
     pub(crate) sidebar: SidebarState,
     pub(crate) hover_highlight: Option<crate::ui::components::hover_highlight::Target>,
     /// The animated icon under the pointer, which plays its motion glyph.
@@ -219,6 +218,17 @@ pub(crate) struct AppState {
     pub(crate) settings_search: TextEdit,
     /// The host filter above Settings' list of saved site settings.
     pub(crate) site_filter: TextEdit,
+    /// The name typed for a profile to create, or to rename another to.
+    pub(crate) profile_name: TextEdit,
+    pub(crate) profile_menu: bool,
+    /// The profile whose deletion the settings page is asking to confirm.
+    pub(crate) profile_delete_confirm: Option<elaris_core::context::ProfileId>,
+    /// The profiles as last read, for the switcher and the window's own identity. Reading them is
+    /// a read of the registry file and opens no profile.
+    pub(crate) profile_directory: Vec<elaris_core::profiles::ProfileInfo>,
+    pub(super) profile_directory_revision: u64,
+    /// Why the last profile operation failed, until the next one.
+    pub(crate) profile_error: Option<String>,
     /// The filter above Settings' list of keyboard shortcuts.
     pub(crate) shortcut_filter: TextEdit,
     /// Settings is asking whether to put every setting back to its default.
