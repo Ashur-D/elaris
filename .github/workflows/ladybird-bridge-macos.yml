@@ -146,6 +146,12 @@ jobs:
           ELARIS_LADYBIRD_LIB_DIR: ${{ github.workspace }}/build/cpp-ladybird/lib
         run: cargo test --locked --bin elaris --features ladybird-bridge -- two_profiles --include-ignored
 
+      - name: Test the shipped library refuses a second profile
+        timeout-minutes: 10
+        env:
+          ELARIS_LADYBIRD_LIB_DIR: ${{ github.workspace }}/build/cpp-ladybird/lib
+        run: cargo test --locked --bin elaris --features ladybird-bridge -- production_admission --include-ignored
+
       - name: Check the tests left no Ladybird helpers
         run: |
           sleep 1
