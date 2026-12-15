@@ -820,6 +820,7 @@ impl super::AppState {
         self.browser
             .send_application(crate::engine::Command::SetCustomContentBlockerFilters(
                 blocking.custom_filters.clone(),
+                self.engine_owner().key(),
             ));
     }
 
@@ -1043,6 +1044,22 @@ impl super::AppState {
                 permission,
             ));
         self.save_permission_choice(origin, kind, permission);
+    }
+
+    /// Stores the choices the user asked to keep for sites that had none. A private window keeps
+    /// its choices in its private session and stores nothing.
+    pub(crate) fn keep_permission_choices(
+        &mut self,
+        choices: Vec<(String, PermissionKind, PermissionState)>,
+    ) {
+        if self.browser.private {
+            return;
+        }
+        for (origin, kind, permission) in choices {
+            if self.permission_store.state(&origin, kind) == PermissionState::Ask {
+                self.save_permission_choice(origin, kind, permission);
+            }
+        }
     }
 
     pub(crate) fn save_permission_choice(

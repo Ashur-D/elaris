@@ -658,7 +658,7 @@ mod two_profiles {
             });
             assert!(own.clone().count() > 0);
             assert!(
-                own.map(Update::download_origin)
+                own.map(Update::origin)
                     .all(|origin| origin == Some(keys[index]) || origin == Some(keys[1]))
             );
         }
@@ -832,6 +832,7 @@ mod two_profiles {
             .application()
             .send(Command::SetCustomContentBlockerFilters(
                 "||127.0.0.1^$script".into(),
+                ContextKey::DEFAULT,
             ));
         ordinary.send(Command::SetContentBlocking(true, Vec::new()));
         hx.send(Command::SetContentBlocking(true, Vec::new()));
@@ -947,7 +948,10 @@ mod two_profiles {
         }
         ordinary
             .application()
-            .send(Command::SetCustomContentBlockerFilters(String::new()));
+            .send(Command::SetCustomContentBlockerFilters(
+                String::new(),
+                ContextKey::DEFAULT,
+            ));
         assert!(deliver(runtime, fake).is_empty());
     }
 

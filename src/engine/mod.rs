@@ -287,7 +287,8 @@ pub(crate) enum Command {
     /// Reads user-added list names and sources from Ladybird's profile.
     GetContentBlockerLists(TabId),
     /// Replaces the user's custom content-blocker rules.
-    SetCustomContentBlockerFilters(String),
+    /// The rules, and the context of the window that asked, which alone hears if they are rejected.
+    SetCustomContentBlockerFilters(String, elaris_core::context::ContextKey),
     /// Clears engine data last used at or after the Unix millisecond time, or for all time.
     ClearBrowsingData(Option<i64>, elaris::engine_api::BrowsingData),
     /// Clears the HTTP cache and reloads the tab without cached resources when it completes.
@@ -588,11 +589,13 @@ pub(crate) enum Update {
     /// Current custom lists, optionally returned after a user action.
     ContentBlockerLists(CustomContentBlockerListsUpdate),
     /// Ladybird rejected a proposed user ruleset, leaving its active filters untouched.
-    ContentBlockerRulesRejected(String),
+    ContentBlockerRulesRejected(String, elaris_core::context::ContextKey),
+    /// A permission the user chose to keep, in the context whose view asked.
     PermissionSaved(
         String,
         elaris_core::permissions::PermissionKind,
         elaris_core::permissions::PermissionState,
+        elaris_core::context::ContextKey,
     ),
     /// The engine's processes, for the Task Manager in this tab.
     Processes(TabId, Result<Vec<elaris_core::processes::Process>, String>),
@@ -998,9 +1001,9 @@ impl Engine {
                 failure.1 = error;
                 continue;
             }
-            // A download update goes only to the windows of the context its session belongs to,
-            // and a private one only to private windows. Other windows' updates stay queued.
-            if let Some(origin) = update.download_origin() {
+            // An update with an origin goes only to the windows of that context, and a private
+            // download only to private windows. Other windows' updates stay queued.
+            if let Some(origin) = update.origin() {
                 let private_mismatch = matches!(&update, Update::Download(_, download, _) if download.private != private);
                 if origin != window || private_mismatch {
                     if let Update::Download(id, download, _) = &update {
@@ -1087,13 +1090,17 @@ impl Engine {
 }
 
 impl Update {
-    /// The context whose session a download update is about, if it is one.
-    fn download_origin(&self) -> Option<elaris_core::context::ContextKey> {
+    /// The context an update is about when it is not about a tab: a transfer's session, the
+    /// window that asked for a ruleset, or the view that saved a permission. Only the windows of
+    /// that context may receive it.
+    fn origin(&self) -> Option<elaris_core::context::ContextKey> {
         match self {
             Self::Download(_, _, origin)
             | Self::DownloadStartFailed(_, _, origin)
             | Self::DownloadActionFailed(_, _, origin)
-            | Self::DownloadDirectoryFailed(_, origin) => Some(*origin),
+            | Self::DownloadDirectoryFailed(_, origin)
+            | Self::ContentBlockerRulesRejected(_, origin)
+            | Self::PermissionSaved(_, _, _, origin) => Some(*origin),
             _ => None,
         }
     }
@@ -1627,10 +1634,12 @@ mod ownership_tests {
                 Command::GetContentBlockerLists(tab),
             ]
         };
-        let rules = || Command::SetCustomContentBlockerFilters(String::new());
+        let rules = |handle: &Engine| {
+            Command::SetCustomContentBlockerFilters(String::new(), handle.owner.key())
+        };
         // Ordinary handles hold no such authority: default, secondary or private.
         for (handle, tab) in [(&first, a), (&second, b), (&private, p)] {
-            for command in commands(tab).into_iter().chain([rules()]) {
+            for command in commands(tab).into_iter().chain([rules(handle)]) {
                 handle.send(command);
             }
         }
@@ -1645,17 +1654,25 @@ mod ownership_tests {
             "another profile's tab is no authority"
         );
         // A private window gains nothing persistent from it.
-        for command in commands(p).into_iter().chain([rules()]) {
+        for command in commands(p).into_iter().chain([rules(&private)]) {
             private.application().send(command);
         }
         assert_eq!(queued(&fake).len(), 0);
         // Positive controls: the default and a secondary profile's ordinary windows.
         for (handle, tab) in [(&first, a), (&second, b)] {
-            for command in commands(tab).into_iter().chain([rules()]) {
+            for command in commands(tab).into_iter().chain([rules(handle)]) {
                 handle.application().send(command);
             }
         }
         assert_eq!(queued(&fake).len(), 10);
+        // A ruleset's rejection goes back to the window that sent it, so it cannot name another.
+        first
+            .application()
+            .send(Command::SetCustomContentBlockerFilters(
+                String::new(),
+                second.owner.key(),
+            ));
+        assert_eq!(queued(&fake).len(), 0);
     }
 
     #[test]
@@ -1735,7 +1752,7 @@ mod ownership_tests {
             .send(Update::DownloadActionFailed(id, "no".into(), origin))
             .unwrap();
         let origins = |updates: Vec<Update>| -> Vec<ContextKey> {
-            updates.iter().filter_map(Update::download_origin).collect()
+            updates.iter().filter_map(Update::origin).collect()
         };
         assert_eq!(
             origins(first.updates_for(Vec::new, false)),
@@ -1751,6 +1768,57 @@ mod ownership_tests {
         assert_eq!(
             origins(second.updates_for(Vec::new, false)),
             [origin, origin]
+        );
+    }
+
+    /// A saved permission or a rejected ruleset goes only to the windows of the context it is
+    /// about, so another profile never stores another's choice or hears another's error.
+    #[test]
+    fn saved_permissions_and_rejected_rules_reach_only_their_own_contexts_windows() {
+        let (_dir, first, second, fake) = two_profiles();
+        let private = first.in_mode(true);
+        let (x, d) = (second.owner.key(), ContextKey::DEFAULT);
+        let own = ContextKey::Private(ProfileId::DEFAULT);
+        let saved = |origin: &str, key| {
+            Update::PermissionSaved(
+                origin.into(),
+                PermissionKind::Camera,
+                PermissionState::Allow,
+                key,
+            )
+        };
+        for update in [
+            saved("https://x.test", x),
+            saved("https://d.test", d),
+            saved("https://p.test", own),
+            Update::ContentBlockerRulesRejected("x".into(), x),
+            Update::ContentBlockerRulesRejected("d".into(), d),
+        ] {
+            fake.updates.send(update).unwrap();
+        }
+        let text = |updates: Vec<Update>| -> Vec<String> {
+            updates
+                .into_iter()
+                .map(|update| match update {
+                    Update::PermissionSaved(origin, ..) => origin,
+                    Update::ContentBlockerRulesRejected(error, _) => error,
+                    other => panic!("unexpected {other:?}"),
+                })
+                .collect()
+        };
+        assert_eq!(
+            text(first.updates_for(Vec::new, false)),
+            ["https://d.test", "d"]
+        );
+        assert_eq!(
+            text(private.updates_for(Vec::new, true)),
+            ["https://p.test"]
+        );
+        // Nothing is redirected to another window once the first ones have taken theirs.
+        assert!(first.updates_for(Vec::new, false).is_empty());
+        assert_eq!(
+            text(second.updates_for(Vec::new, false)),
+            ["https://x.test", "x"]
         );
     }
 

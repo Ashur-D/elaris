@@ -322,14 +322,14 @@ impl Backend for Runtime {
                     result: self.ladybird.content_blocker_lists(),
                 },
             )),
-            Command::SetCustomContentBlockerFilters(filters) => {
+            Command::SetCustomContentBlockerFilters(filters, origin) => {
                 match elaris_core::settings::validate_content_blocker_rules(&filters) {
                     Ok(()) => self
                         .ladybird
                         .set_custom_content_blocker_filters(&filters)
                         .err()
-                        .map(Update::ContentBlockerRulesRejected),
-                    Err(error) => Some(Update::ContentBlockerRulesRejected(error)),
+                        .map(|error| Update::ContentBlockerRulesRejected(error, origin)),
+                    Err(error) => Some(Update::ContentBlockerRulesRejected(error, origin)),
                 }
             }
             Command::ClearBrowsingData(since, data) => self
@@ -1024,7 +1024,16 @@ impl Runtime {
                     } else {
                         PermissionState::Block
                     };
-                    updates.push(Update::PermissionSaved(origin, kind, state));
+                    // A choice from a view that is gone cannot be attributed, so it is dropped
+                    // rather than offered to every window.
+                    if let Some(view) = self.views.get(&TabId::from_raw(id)) {
+                        updates.push(Update::PermissionSaved(
+                            origin,
+                            kind,
+                            state,
+                            view.view.context().key(),
+                        ));
+                    }
                 }
                 continue;
             }
