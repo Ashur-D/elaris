@@ -200,6 +200,23 @@ pub(crate) fn for_settings(settings: &Settings, system_dark: bool) -> Theme {
     }
 }
 
+/// Glass over a web page can have the opposite contrast to the browser window.
+pub(crate) fn toolbar_theme(settings: &Settings, background: Color) -> Theme {
+    let dark = background.to_oklab()[0] < DARK_BELOW_LIGHTNESS;
+    let theme = tinted(
+        dark,
+        window_alpha(settings),
+        glass(settings),
+        Neutral::default(),
+        settings.accent_color,
+    );
+    if INCREASED_CONTRAST.get() {
+        theme.with_increased_contrast()
+    } else {
+        theme
+    }
+}
+
 fn resolved(settings: &Settings, system_dark: bool) -> Theme {
     let appearance_dark = system_dark;
     let alpha = window_alpha(settings);
@@ -505,6 +522,9 @@ pub(crate) const HORIZONTAL_NAV_HEIGHT: f32 = HORIZONTAL_FIELD_HEIGHT;
 pub(crate) const HORIZONTAL_CHROME_HEIGHT: f32 = HORIZONTAL_STRIP_HEIGHT + HORIZONTAL_NAV_HEIGHT;
 /// The address bar's width when compact tabs share its row.
 pub(crate) const COMPACT_ADDRESS_WIDTH: f32 = 320.0;
+pub(crate) const COMPACT_TOOLBAR_WIDTH: f32 = 480.0;
+pub(crate) const COMPACT_FIELD_HEIGHT: f32 = 34.0;
+pub(crate) const COMPACT_TOOLBAR_HEIGHT: f32 = COMPACT_FIELD_HEIGHT + 2.0 * space::S1;
 /// The narrowest a toolbar address bar beside the vertical sidebar's header gets.
 pub(crate) const TOOLBAR_ADDRESS_MIN: f32 = 160.0;
 pub(crate) const HORIZONTAL_TAB_HEIGHT: f32 = ROW_HEIGHT - 8.0;

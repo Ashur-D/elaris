@@ -206,6 +206,9 @@ fn shown(state: &AppState, items: &[ToolbarItem], bar: Bar) -> Vec<(usize, Toolb
         .enumerate()
         .filter(|&(_, item)| match item {
             ToolbarItem::SidebarToggle => bar == Bar::Vertical,
+            ToolbarItem::Back | ToolbarItem::Forward | ToolbarItem::Reload => {
+                !state.compact_toolbar()
+            }
             ToolbarItem::Downloads => crate::ui::downloads::trigger_visible(state),
             _ => true,
         })

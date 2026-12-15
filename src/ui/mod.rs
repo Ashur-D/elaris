@@ -206,7 +206,7 @@ pub(crate) fn view(state: &AppState, cx: &mut Cx<AppState>) -> El {
         {
             overlays.push(find);
         }
-        if !state.toolbar_address_bar()
+        if !state.inline_omnibox()
             && let Some(overlay) = omnibox::view(
                 state,
                 cx,

@@ -164,15 +164,21 @@ fn layout_switch_preserves_split_tabs_and_window_state() {
     let bar = rect(&window, "horizontal-address-bar");
     assert!((0.0..=4.0).contains(&(bar[1] - (tab[1] + tab[3]))));
     assert!(anchor[1] > nav[1] && anchor[1] + anchor[3] < page[1]);
-    assert!(rect(&other, "page-layout")[0] > 0.0);
+    let vertical_page = rect(&other, "page-layout");
+    assert!(vertical_page[0] > 0.0);
     other.update(|state, tx| {
         state.apply_config_load(
-            elaris_core::config::parse("[appearance]\ntab_layout = 'horizontal'").unwrap(),
+            elaris_core::config::parse(
+                "[appearance]\ntab_layout = 'horizontal'\ncompact_tabs = true",
+            )
+            .unwrap(),
             tx,
         );
     });
     other.frame(1.0);
-    assert_eq!(rect(&other, "page-layout")[2], 800.0 - 2.0 * inset);
+    assert!(!other.state.horizontal_tabs());
+    assert!(!other.state.settings.compact_tabs);
+    assert_eq!(rect(&other, "page-layout"), vertical_page);
     assert!(active_url(&other.state).contains("other.example"));
 
     window.update(|state, _| state.set_tab_layout(TabLayout::Vertical));
@@ -565,7 +571,8 @@ fn browser_layout_opens_as_a_side_submenu_on_hover() {
         window.pointer_move(x, y);
         settle(&mut window);
         for preset in &elaris_core::settings::LAYOUT_PRESETS {
-            assert!(
+            assert_eq!(
+                preset.tab_layout == TabLayout::Vertical,
                 rows(&window)
                     .iter()
                     .any(|item| item.label.as_deref() == Some(preset.label))
@@ -573,7 +580,7 @@ fn browser_layout_opens_as_a_side_submenu_on_hover() {
         }
         let item = rows(&window)
             .into_iter()
-            .find(|item| item.label.as_deref() == Some("Classic"))
+            .find(|item| item.label.as_deref() == Some("Compact toolbar"))
             .unwrap();
         let [x, y] = center(item.rect);
         assert!(x < parent[0] || x > parent[0] + parent[2]);
@@ -585,11 +592,11 @@ fn browser_layout_opens_as_a_side_submenu_on_hover() {
             window.pointer_down(x, y);
             window.pointer_up(x, y);
             settle(&mut window);
-            let classic = elaris_core::settings::LAYOUT_PRESETS
+            let compact_toolbar = elaris_core::settings::LAYOUT_PRESETS
                 .iter()
-                .find(|preset| preset.label == "Classic")
+                .find(|preset| preset.label == "Compact toolbar")
                 .unwrap();
-            assert_eq!(window.state.layout_preset(), Some(classic.id));
+            assert_eq!(window.state.layout_preset(), Some(compact_toolbar.id));
             assert!(window.state.context_menu().is_none());
         } else {
             window.update(|state, _| state.dismiss_context_menu());
@@ -626,6 +633,10 @@ fn pinned_tabs_can_show_as_full_tabs_while_favourites_stay_icons() {
     assert_eq!(width(&window, favourite), theme::HORIZONTAL_COMPACT_TAB);
     assert_eq!(width(&window, pinned), theme::HORIZONTAL_AWAY_TAB);
     assert!(has(&window, format!("pinned-back-{}", pinned.raw())));
+    assert!(
+        !has(&window, format!("close-{}", pinned.raw())),
+        "an away icon tab has room for its back arrow alone"
+    );
     assert!(has(&window, "horizontal-divider-pinned".into()));
 
     window.update(|state, _| state.set_horizontal_full_pinned_tabs(true));
@@ -636,9 +647,11 @@ fn pinned_tabs_can_show_as_full_tabs_while_favourites_stay_icons() {
     assert!(pinned_x < rect(&window, &horizontal_tabs::key(regular))[0]);
     assert!(has(&window, format!("pinned-back-{}", pinned.raw())));
     assert!(
-        !has(&window, format!("close-{}", pinned.raw())),
-        "closing a pinned tab resets it, so it has no close button"
+        has(&window, format!("close-{}", pinned.raw())),
+        "a full pinned tab away from its page keeps its unload button"
     );
+    let back = rect(&window, &format!("pinned-back-{}", pinned.raw()));
+    assert!(back[0] < rect(&window, &format!("close-{}", pinned.raw()))[0]);
 }
 
 #[test]

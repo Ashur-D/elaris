@@ -32,6 +32,7 @@ use super::{
     Command, FindResult, PrivateForceDarkChange, Surface, TabUpdate, Thumbnail, Update, ViewCommand,
 };
 use crate::tab::TabId;
+use elaris::engine_api::MouseKind;
 use elaris_core::perf::{self, Stage};
 
 /// How long closing keeps running Ladybird so helper processes see the views close.
@@ -1098,7 +1099,7 @@ impl Runtime {
                     });
                     view.thumbnail_capture.completed(sample.is_some());
                     if let Some(pixels) =
-                        sample.and_then(|sample| self.thumbnails.store(tab, sample))
+                        sample.and_then(|sample| self.thumbnails.store(tab, sample, &view.surface))
                     {
                         updates.push(Update::Thumbnail(
                             tab,
@@ -1260,7 +1261,7 @@ impl Runtime {
             let previous_size = perf::enabled().then(|| view.surface.pixels.size());
             match show_frame(view, &mut self.timing, sample) {
                 Ok(Some(sample)) => {
-                    if let Some(pixels) = self.thumbnails.store(tab, sample) {
+                    if let Some(pixels) = self.thumbnails.store(tab, sample, &view.surface) {
                         updates.push(Update::Thumbnail(
                             tab,
                             Thumbnail {
@@ -1519,6 +1520,9 @@ fn apply_to_view(view: &mut View, command: ViewCommand, timing: &mut Timing) -> 
         }
         ViewCommand::Mouse(event) => {
             timing.input();
+            if event.kind == MouseKind::Wheel {
+                view.thumbnail_capture.scrolled();
+            }
             web.mouse_event(event)
         }
         ViewCommand::Pinch(event) => {

@@ -21,6 +21,8 @@ pub(crate) struct Tab {
     /// Where a favourite or pinned tab was pinned, which resetting it goes back to. Only
     /// favourites and pinned tabs have one.
     pinned_page: Option<elaris_session::PinnedPage>,
+    /// The browser asked to load the pinned page, so the next commit is where it lands.
+    awaiting_pinned_landing: bool,
     /// The page's address, once Ladybird has committed it; the address asked for until then.
     pub(crate) url: String,
     /// Last top-level URL Ladybird confirmed as committed.
@@ -256,6 +258,7 @@ impl Tab {
             section: TabSection::Regular,
             folder: None,
             pinned_page: None,
+            awaiting_pinned_landing: false,
             url,
             committed_url: String::new(),
             title: String::new(),
@@ -363,6 +366,7 @@ impl Tab {
             url: self.url.clone(),
             title: self.title.clone(),
             favicon: self.favicon_data.clone(),
+            landing: None,
         }));
     }
 
@@ -380,14 +384,25 @@ impl Tab {
         self.navigation_request
     }
 
-    /// Whether the tab has moved off its pinned page. Fragments don't count, as in Zen.
-    pub(crate) fn left_pinned_page(&self) -> bool {
-        fn page(url: &str) -> &str {
-            url.split_once('#').map_or(url, |(page, _)| page)
-        }
-        self.pinned_page
+    /// Notes that the browser asked the view to load `url`. A load of the pinned page lands on
+    /// the address the tab commits next, which a server redirect may have changed.
+    pub(crate) fn note_load(&mut self, url: &str) {
+        self.awaiting_pinned_landing = self
+            .pinned_page
             .as_ref()
-            .is_some_and(|pinned| page(&pinned.url) != page(&self.url))
+            .is_some_and(|pinned| same_page(&pinned.url, url));
+    }
+
+    /// Whether the tab has moved off its pinned page. Fragments don't count, as in Zen, and nor
+    /// does where the site sent the pinned page when it last loaded.
+    pub(crate) fn left_pinned_page(&self) -> bool {
+        self.pinned_page.as_ref().is_some_and(|pinned| {
+            !same_page(&pinned.url, &self.url)
+                && pinned
+                    .landing
+                    .as_deref()
+                    .is_none_or(|landing| !same_page(landing, &self.url))
+        })
     }
 
     /// Shows `favicon`, which the session keeps with the tab.
@@ -567,6 +582,11 @@ impl Tab {
                 self.error = None;
             }
             TabUpdate::NavigationCommitted(url) => {
+                if std::mem::take(&mut self.awaiting_pinned_landing)
+                    && let Some(pinned) = &mut self.pinned_page
+                {
+                    pinned.landing = (!same_page(&pinned.url, &url)).then(|| url.clone());
+                }
                 self.thumbnail = None;
                 self.clear_page_hover();
                 self.url.clone_from(&url);
@@ -621,6 +641,14 @@ impl Tab {
         }
         true
     }
+}
+
+/// Whether two addresses are the same page, fragments aside.
+fn same_page(a: &str, b: &str) -> bool {
+    fn page(url: &str) -> &str {
+        url.split_once('#').map_or(url, |(page, _)| page)
+    }
+    page(a) == page(b)
 }
 
 fn favicon_pixels(favicon: &elaris_session::SessionFavicon) -> Pixels {

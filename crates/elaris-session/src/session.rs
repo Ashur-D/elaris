@@ -126,6 +126,10 @@ pub struct PinnedPage {
     pub title: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub favicon: Option<std::sync::Arc<SessionFavicon>>,
+    /// Where loading `url` last ended up when the site sent it elsewhere, as a home page sent to
+    /// `/questions`. That address still counts as the pinned page.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub landing: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

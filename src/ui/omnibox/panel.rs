@@ -74,6 +74,12 @@ pub(crate) fn view(
         .child(results)
         .children(status);
 
+    // Keep the scrim stationary so the glass samples the page throughout the reveal.
+    let panel = if state.omnibox.from_compact_launcher {
+        panel.transition(theme::overlay_reveal(reduced_motion))
+    } else {
+        panel
+    };
     let panel = theme::native_glass_panel(
         cx,
         native_glass,

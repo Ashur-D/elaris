@@ -101,6 +101,8 @@ pub(crate) struct Surface {
     frames: Arc<AtomicU64>,
     /// The sRGB colour the page painted at its edges, packed with a marker bit (0: not yet known).
     background: Arc<AtomicU32>,
+    /// The top edge can differ from the right and bottom edges used for resize fills.
+    top_edge: Arc<AtomicU32>,
     pub(crate) preview_source: PreviewSource,
 }
 
@@ -112,6 +114,7 @@ impl Default for Surface {
             gpu: gpu::enabled().then(gpu::GpuSurface::new),
             frames: Arc::default(),
             background: Arc::default(),
+            top_edge: Arc::default(),
             preview_source: PreviewSource::default(),
         }
     }
@@ -131,13 +134,21 @@ impl Surface {
     }
 
     pub(crate) fn request_preview_invalidation(&self) {
+        self.top_edge.store(0, Ordering::Relaxed);
         self.preview_source.0.fetch_add(1, Ordering::Relaxed);
     }
 
     /// What the page painted at its edges as of its last sampled frame, for the pane to show
     /// wherever the page has yet to fill it, falling back to `fallback`.
     pub(crate) fn background_or(&self, fallback: elaris_ui::Color) -> elaris_ui::Color {
-        let packed = self.background.load(Ordering::Relaxed);
+        Self::decode_color(self.background.load(Ordering::Relaxed), fallback)
+    }
+
+    pub(crate) fn toolbar_background(&self, fallback: elaris_ui::Color) -> elaris_ui::Color {
+        Self::decode_color(self.top_edge.load(Ordering::Relaxed), fallback)
+    }
+
+    fn decode_color(packed: u32, fallback: elaris_ui::Color) -> elaris_ui::Color {
         if packed == 0 {
             return fallback;
         }

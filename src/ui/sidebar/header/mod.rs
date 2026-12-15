@@ -309,11 +309,46 @@ fn header_content(
         .h(theme::HEADER_HEIGHT)
         .gap(theme::NAV_GAP)
         .center_y()
-        .absolute(0.0, 0.0)
-        .window_drag()
-        .on_secondary_press(|state: &mut AppState, press, _| {
-            state.open_context_menu(None, press);
-        });
+        .absolute(0.0, 0.0);
+    let draggable = |area: El| {
+        area.window_drag()
+            .on_secondary_press(|state: &mut AppState, press, _| {
+                state.open_context_menu(None, press);
+            })
+    };
+    if state.compact_toolbar() {
+        let inset = state.page_inset();
+        let trailing = if right && !collapsed {
+            state.sidebar.width
+        } else {
+            inset
+        };
+        let field = crate::ui::omnibox::address_bar(state, cx, theme, reduced, overlays)
+            .max_w(theme::COMPACT_TOOLBAR_WIDTH);
+        let bar = row()
+            .grow(1.0)
+            .min_w(0.0)
+            .h_full()
+            .pt(inset)
+            .px(theme::ROW_PADDING)
+            .center()
+            .child(field);
+        // Only the page column gets the taller drag region. The first sidebar tab
+        // begins immediately below the standard window controls.
+        header = header
+            .w_full()
+            .h(inset + theme::COMPACT_TOOLBAR_HEIGHT)
+            .gap(0.0)
+            .pr(trailing)
+            .child(draggable(lead.h(theme::HEADER_HEIGHT).self_start()))
+            .child(draggable(bar));
+        #[cfg(elaris_ui = "linux")]
+        if revealed {
+            header = header.children(fading_window_controls(state, theme, cx));
+        }
+        return header;
+    }
+    header = draggable(header);
     if right && !spans_window {
         // Revealed, the row spans the window with the controls at its far end from the sidebar,
         // so the buttons over the sidebar stay put.
