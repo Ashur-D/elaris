@@ -715,6 +715,10 @@ impl RuntimeCore {
             self.build();
             self.end_exit_mask();
         }
+        // Over link text a primary click is the link's, which a repost doesn't follow: it reaches
+        // nothing rather than the element around the link.
+        let on_link = |(x, y): (f32, f32)| self.primary_target(x, y).is_some_and(|t| self.link_at(t, x, y).is_some());
+        if button == PointerButton::Primary && (on_link(down) || on_link(up)) { return false; }
         let Some((i, None)) = self.button_target(down.0, down.1, button) else { return false };
         if self.button_target(up.0, up.1, button) != Some((i, None)) { return false; }
         let handlers = &self.tree.nodes[i].handlers;

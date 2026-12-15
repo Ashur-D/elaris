@@ -107,6 +107,8 @@ impl RuntimeCore {
             self.pointer.pos = Some((x, y));
             return false;
         }
+        // A press whose release was lost no longer presses anything on this one's.
+        self.pointer.primary_repost = None;
         // A second primary press while one is already held (for example mouse and touch sharing
         // one pointer on a layer-shell overlay, or a lost release) ends the held drag or press
         // cleanly before targeting the new one.
@@ -242,7 +244,10 @@ impl RuntimeCore {
         self.primary_released();
         self.host.titlebar.release_primary();
         if let Some((modal, outer, down)) = self.pointer.primary_repost.take() {
-            self.frame.queue.push(Action::ButtonRepost { button: crate::PointerButton::Primary, modal, outer, down, up: (x, y) });
+            // A press that travelled past the click slop was a drag, which reaches nothing.
+            if press_run::within_slop(down, (x, y)) {
+                self.frame.queue.push(Action::ButtonRepost { button: crate::PointerButton::Primary, modal, outer, down, up: (x, y) });
+            }
             return;
         }
         if self.finish_app_drag_on_up(x, y) {
