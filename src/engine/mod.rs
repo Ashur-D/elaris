@@ -1471,6 +1471,43 @@ mod ownership_tests {
         );
     }
 
+    /// Filter list management writes the engine's one settings object, so only the profile the
+    /// engine serves may send it, whichever tab it names.
+    #[test]
+    fn only_the_engines_own_profile_manages_content_blocker_lists() {
+        let (_dir, first, second, fake) = two_profiles();
+        let (a, b) = (TabId::next(), TabId::next());
+        open(&first, a, false);
+        open(&second, b, false);
+        let _ = queued(&fake);
+        let commands = |tab: TabId| {
+            vec![
+                Command::AddContentBlockerSubscription {
+                    tab,
+                    url: "https://example.test/list.txt".into(),
+                },
+                Command::ImportContentBlockerList {
+                    tab,
+                    name: "x".into(),
+                    contents: String::new(),
+                },
+                Command::RemoveContentBlockerList {
+                    tab,
+                    identifier: "x".into(),
+                },
+                Command::GetContentBlockerLists(tab),
+            ]
+        };
+        for command in commands(b).into_iter().chain(commands(a)) {
+            second.send(command);
+        }
+        assert_eq!(queued(&fake).len(), 0, "another profile's own tab is no authority");
+        for command in commands(a) {
+            first.send(command);
+        }
+        assert_eq!(queued(&fake).len(), 4);
+    }
+
     #[test]
     fn only_the_engines_own_profile_changes_engine_wide_state() {
         let (_dir, first, second, fake) = two_profiles();

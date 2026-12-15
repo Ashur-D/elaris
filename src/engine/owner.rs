@@ -135,6 +135,10 @@ impl Command {
             | Self::SetForceDark(..)
             | Self::SetContentBlocking(..)
             | Self::SetCustomContentBlockerFilters(_)
+            | Self::AddContentBlockerSubscription { .. }
+            | Self::ImportContentBlockerList { .. }
+            | Self::RemoveContentBlockerList { .. }
+            | Self::GetContentBlockerLists(_)
             | Self::ClearBrowsingData(..)
             | Self::SetPermissionDefault(..)
             | Self::SetPermission(..) => true,
