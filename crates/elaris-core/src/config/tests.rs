@@ -59,7 +59,7 @@ fn address_bar_and_compact_tabs_default_and_round_trip() {
     assert!(!defaults.open_tab_on_startup);
     assert!(defaults.horizontal_address_bar_full_width);
     assert!(!defaults.horizontal_full_pinned_tabs);
-    for position in [AddressBarPosition::Toolbar, AddressBarPosition::Sidebar] {
+    for position in AddressBarPosition::ALL {
         write_change(&path, &SettingsChange::AddressBar(position)).unwrap();
         let settings = parse(&fs::read_to_string(&path).unwrap()).unwrap().settings;
         assert_eq!(settings.address_bar, position);

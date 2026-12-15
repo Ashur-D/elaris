@@ -1593,7 +1593,7 @@ mod tests {
         assert_eq!(browser.splits().count(), splits + 1);
         assert_eq!(browser.split_members(copies[0]), [copies[1], copies[0]]);
         let copied = browser.splits().last().unwrap();
-        assert_eq!(copied.ratio, 0.3);
+        assert_eq!(copied.dividers[0], 0.3);
         assert_eq!(browser.split_members(copies[2]), [copies[2]]);
         assert_eq!(browser.active_tab().map(Tab::id), Some(c));
         assert_eq!(browser.split_members(c), [c, d]);
@@ -1612,7 +1612,7 @@ mod tests {
             Split {
                 panes,
                 pane_count: members.len() + 1,
-                ratio: 0.4,
+                dividers: std::array::from_fn(|i| if i == 0 { 0.4 } else { 0.0 }),
                 rows: None,
             }
         };
@@ -1627,7 +1627,7 @@ mod tests {
         assert_eq!(browser.parked_splits.len(), parked + 1);
         let copied = browser.parked_splits.last().unwrap();
         assert_eq!(copied.panes(), [Some(copies[1]), Some(copies[2])]);
-        assert_eq!(copied.ratio, 0.4);
+        assert_eq!(copied.dividers[0], 0.4);
         assert_eq!(browser.split_members(copies[0]), [copies[0]]);
         assert!(
             browser

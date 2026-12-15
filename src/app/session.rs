@@ -152,6 +152,7 @@ impl super::AppState {
                 url: tab.url.clone(),
                 title: tab.title.clone(),
                 favicon: tab.favicon.clone(),
+                landing: None,
             })
         });
         let (url, title, favicon) = match &pinned {

@@ -2,7 +2,7 @@
 
 //! The registered browser layout presets shared by the sidebar and horizontal bar menus.
 
-use elaris_core::settings::LAYOUT_PRESETS;
+use elaris_core::settings::visible_layouts;
 use elaris_ui::Tx;
 
 use crate::app::AppState;
@@ -11,8 +11,7 @@ use super::{Menu, MenuItem};
 use crate::ui::theme;
 
 pub(crate) fn layout_presets(state: &AppState, menu: Menu, close: fn(&mut AppState)) -> Menu {
-    let items = LAYOUT_PRESETS
-        .iter()
+    let items = visible_layouts()
         .map(|preset| {
             let id = preset.id;
             MenuItem::new(preset.label)

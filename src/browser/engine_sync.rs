@@ -519,12 +519,13 @@ impl Browser {
                 send(if std::mem::take(&mut applied.restore) {
                     ViewCommand::Restore(url)
                 } else {
+                    tab.note_load(&url);
                     ViewCommand::Load(url)
                 });
             }
             let focused = !window.suspended && active && window.focused && window.viewport_focused;
-            if applied.focused != focused {
-                applied.focused = focused;
+            if tab.engine.focused != focused {
+                tab.engine.focused = focused;
                 send(ViewCommand::Focus(focused));
             }
         }

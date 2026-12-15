@@ -100,9 +100,8 @@ pub(crate) struct Browser {
     /// A tab coming on screen inside a closed regular folder opens it instead of peeking out,
     /// as the horizontal tab strip shows no tab outside its closed folder.
     pub(super) open_folders_on_peek: bool,
-    /// The split on screen right after Add Pane, and its rows before, so cancelling the picker
-    /// puts back an even grid that Add Pane Below made explicit.
-    pub(crate) added_pane: Option<(split::Split, Option<[u8; split::MAX_PANES]>)>,
+    /// Splits after and before Add Pane, so cancellation restores the original layout.
+    pub(crate) added_pane: Option<(split::Split, split::Split)>,
     pub(crate) split_view_limit: usize,
     /// The window's current page shape and chrome can cover the edges of a hosted surface.
     pub(super) hosted_pages_allowed: bool,
