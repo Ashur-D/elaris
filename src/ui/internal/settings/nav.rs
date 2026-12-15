@@ -64,6 +64,7 @@ pub(super) fn nav(categories: &[Category], selected: &str, cx: &PageContext) -> 
             .center_y()
             .radius(radius)
             .clip_rounded(radius)
+            .motion(elaris_ui::Spring::NONE)
             .role("button")
             .label(item.title)
             .help(item.title)
@@ -88,6 +89,7 @@ pub(super) fn nav(categories: &[Category], selected: &str, cx: &PageContext) -> 
                 }
             });
         let glyph = icon(item.icon, theme::ICON + space::S1)
+            .key(format!("{key}-nav-icon"))
             .color(if on { theme.accent } else { theme.icon })
             .a11y_hidden();
         if vertical {
@@ -118,6 +120,7 @@ pub(super) fn nav(categories: &[Category], selected: &str, cx: &PageContext) -> 
                 .child(glyph)
                 .child(
                     text(item.title)
+                        .key(format!("{key}-nav-title"))
                         .font(type_::BODY)
                         .color(if on { theme.text } else { theme.text_muted })
                         .single_line()

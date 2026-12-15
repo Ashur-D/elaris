@@ -92,6 +92,8 @@ fn settings_navigation_hover_stays_in_place_while_selection_is_instant() {
     let first = rect(&runtime, "settings-general-nav").unwrap();
     let privacy = rect(&runtime, "settings-privacy-nav").unwrap();
     let setup = rect(&runtime, "settings-advanced-nav").unwrap();
+    let setup_icon = rect(&runtime, "settings-advanced-nav-icon").unwrap();
+    let setup_title = rect(&runtime, "settings-advanced-nav-title").unwrap();
     assert!(rect(&runtime, "page-nav-hover").is_none());
     assert_eq!(rect(&runtime, "page-nav-selection").unwrap()[1], first[1]);
 
@@ -109,9 +111,25 @@ fn settings_navigation_hover_stays_in_place_while_selection_is_instant() {
     runtime.pointer_down(x, y);
     runtime.frame(0.016);
     assert!(runtime.state.settings_nav_ripple.is_some());
+    assert_eq!(
+        rect(&runtime, "settings-advanced-nav-icon").unwrap(),
+        setup_icon
+    );
+    assert_eq!(
+        rect(&runtime, "settings-advanced-nav-title").unwrap(),
+        setup_title
+    );
     runtime.pointer_up(x, y);
     runtime.frame(0.016);
     assert_eq!(rect(&runtime, "page-nav-selection").unwrap()[1], setup[1]);
+    assert_eq!(
+        rect(&runtime, "settings-advanced-nav-icon").unwrap(),
+        setup_icon
+    );
+    assert_eq!(
+        rect(&runtime, "settings-advanced-nav-title").unwrap(),
+        setup_title
+    );
     let ripple = runtime.state.settings_nav_ripple.as_ref().unwrap();
     let ripple_key = format!("settings-nav-ripple-{}", ripple.id);
     let ripple_rect = rect(&runtime, &ripple_key).unwrap();

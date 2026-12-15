@@ -813,7 +813,8 @@ pub(crate) const SETTINGS_HIGHLIGHT_SECONDS: f64 = 1.6;
 pub(crate) const PAGE_HIGHLIGHT_ALPHA: f32 = 0.16;
 /// How long a category button's press ripple remains mounted before it fades away.
 pub(crate) const SETTINGS_NAV_RIPPLE_SECONDS: f64 = 0.42;
-pub(crate) const SETTINGS_NAV_RIPPLE_ALPHA: f32 = 0.18;
+pub(crate) const SETTINGS_NAV_RIPPLE_MAX_RADIUS: f32 = 24.0;
+pub(crate) const SETTINGS_NAV_RIPPLE_ALPHA: f32 = 0.12;
 /// Width shared by field-style controls (selects, segmented controls, sliders) in page rows.
 pub(crate) const PAGE_CONTROL_WIDTH: f32 = 220.0;
 /// Height of the colour area beside the hue and opacity sliders in Appearance.

@@ -55,7 +55,9 @@ impl super::AppState {
             key: category,
             x,
             y,
-            radius: far_x.hypot(far_y),
+            radius: far_x
+                .hypot(far_y)
+                .min(crate::ui::theme::SETTINGS_NAV_RIPPLE_MAX_RADIUS),
             id: self.settings_nav_ripple_id,
             until: tx.clock() + crate::ui::theme::SETTINGS_NAV_RIPPLE_SECONDS,
         });
