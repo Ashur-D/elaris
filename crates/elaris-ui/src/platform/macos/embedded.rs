@@ -542,14 +542,6 @@ impl Hosts {
             rt.repaint_hosted_glass(Vec::new());
             return;
         }
-        // Hosted glass must stay clear of GPU siblings (`Cx::native_glass`), and a page's layer is
-        // one: over it the panels use the regular parent-pass material instead.
-        if !rt.surfaces.is_empty() {
-            self.by_key.clear();
-            self.sync_native_view_hierarchy(window, rt);
-            rt.repaint_hosted_glass(Vec::new());
-            return;
-        }
         let declarations = rt.native_glass().to_vec();
         let mut ready = Vec::with_capacity(declarations.len());
         let mut seen = HashSet::with_capacity(declarations.len());
@@ -749,6 +741,11 @@ impl Hosts {
         if capture.has_surfaces || capture.size.0.max(capture.size.1) > gpu.device.limits().max_texture_dimension_2d {
             return false;
         }
+        // Both rectangles are in window device pixels. Only overlapping panels need
+        // the parent-pass fallback; a sibling above or beside a page can use AppKit.
+        if rt.surfaces.iter().any(|draw| overlaps_surface(capture.origin_px, capture.size, draw.rect)) {
+            return false;
+        }
         let device = renderer.device_key();
         if self.by_key.get(key).is_some_and(|host| host.device != device || host.srgb != capture.srgb_blend) {
             self.by_key.remove(key);
@@ -908,6 +905,10 @@ fn update_native_value_control(host: &NativeButtonHost, declaration: &crate::nat
     }
 }
 
+fn overlaps_surface([x, y]: [f32; 2], size: (u32, u32), [left, top, width, height]: [f32; 4]) -> bool {
+    x < left + width && left < x + size.0 as f32 && y < top + height && top < y + size.1 as f32
+}
+
 fn frame_in_parent(bounds: NSRect, flipped: bool, origin: [f32; 2], size: (u32, u32), scale: f64) -> NSRect {
     let width = f64::from(size.0) / scale;
     let height = f64::from(size.1) / scale;
@@ -930,6 +931,16 @@ fn frame_for_rect(bounds: NSRect, flipped: bool, rect: [f32; 4]) -> NSRect {
 #[cfg(test)]
 mod tests {
     use super::{NSPoint, NSRect, NSSize, frame_for_rect, frame_in_parent};
+
+    #[test]
+    fn glass_clear_of_a_native_page_can_stay_hosted() {
+        let page = [400.0, 112.0, 1600.0, 1200.0];
+        let overlaps = |origin, size| super::overlaps_surface(origin, size, page);
+        assert!(!overlaps([720.0, 28.0], (960, 68)));
+        assert!(!overlaps([0.0, 200.0], (400, 80)));
+        assert!(overlaps([720.0, 45.0], (960, 68)));
+        assert!(overlaps([600.0, 200.0], (800, 400)));
+    }
 
     #[test]
     fn frame_converts_pixels_to_parent_points() {
