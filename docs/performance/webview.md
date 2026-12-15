@@ -184,6 +184,13 @@ to know when the fingers lift.
 thread now applies only the newest size from each batch of commands, so Ladybird lays out the
 size the window has now instead of working through stale ones.
 
+On macOS, visible remote layers use Ladybird's synchronized resize protocol. The UI registers
+Core Animation pre-commit and post-commit handlers before sending the size. The engine begins
+the hold, applies the viewport and requests a matching frame. All panes share a single display
+interval to become ready. After commit the UI posts each release to the engine thread and
+allows up to 50 ms for acknowledgments. A missed deadline disables waits until the drag pauses
+for four display intervals. Without commit handlers, resizes stay asynchronous.
+
 ## Results
 
 Steady-state 5 s windows after startup, release Elaris build unless noted; "first" is the
@@ -293,8 +300,9 @@ WebContent and its display ticks, changed little (0.85 to 0.57 per 100 draws).
   is deliberately out of scope.
 - **Copy scales with pixels.** About 1 ms for 2.5 MP; a full-screen 5K-class window would be
   around 4–6 ms, now on the engine thread rather than the UI thread.
-- **A live resize can temporarily scale the last frame.** Rune keeps that frame pinned to the
-  viewport while Ladybird lays out and presents the new size; the next complete frame replaces it.
+- **Live resize can expose an edge.** Layout sends the new viewport immediately. While Ladybird
+  repaints, the pane crops the previous frame at its original scale and fills exposed space
+  with the sampled page background when available.
 
 ## Not verified
 

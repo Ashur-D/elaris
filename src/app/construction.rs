@@ -415,6 +415,9 @@ impl AppState {
     pub(crate) fn new_window_from_session(session: Session) -> Self {
         let mut state = Self::build(None, false);
         state.omnibox.close();
+        if !state.owns_session(&session) {
+            return state;
+        }
         state.restore_session(&session);
         state.last_saved_session = Some(session.clone());
         seed_window_session(&state.shared, state.window_id, session);
