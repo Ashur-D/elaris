@@ -516,22 +516,14 @@ pub(crate) fn settle_peek(state: &mut AppState, clock: f64, tx: &mut Tx) -> bool
     }
 }
 
-/// The sidebar's padding on its left and right: a docked sidebar is padded alike on both sides,
-/// matching the page's inset. The floating sidebar uses the regular sidebar padding.
-pub(in crate::ui) fn leading_padding(state: &AppState) -> f32 {
-    side_padding(state)
+/// The sidebar's padding on its left and right: the same on both sides, docked, hovering or
+/// closed, and matching the page's inset.
+pub(in crate::ui) fn leading_padding(_state: &AppState) -> f32 {
+    theme::SIDEBAR_PAGE_PADDING
 }
 
-pub(in crate::ui) fn trailing_padding(state: &AppState) -> f32 {
-    side_padding(state)
-}
-
-fn side_padding(state: &AppState) -> f32 {
-    if state.sidebar.collapsed {
-        theme::SIDEBAR_PADDING
-    } else {
-        theme::SIDEBAR_PAGE_PADDING
-    }
+pub(in crate::ui) fn trailing_padding(_state: &AppState) -> f32 {
+    theme::SIDEBAR_PAGE_PADDING
 }
 
 /// Everything below the header, inset from the sidebar's edges.
