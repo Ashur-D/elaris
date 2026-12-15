@@ -25,6 +25,8 @@ pub(crate) struct ViewDefaults {
     #[cfg(target_os = "macos")]
     pub(crate) native_glass: Vec<(&'static str, u32, crate::ColorScheme)>,
     #[cfg(target_os = "macos")]
+    pub(crate) glass_overlays: Vec<&'static str>,
+    #[cfg(target_os = "macos")]
     pub(crate) native_glass_groups: Vec<(String, f32)>,
     pub(crate) native_views: Vec<crate::native_view::Declaration>,
     /// [`Cx::focus_ring`].
@@ -651,6 +653,13 @@ impl<S: 'static> Cx<S> {
     /// parent pass keeps the authored fallback styles.
     pub fn native_glass(&mut self, key: &'static str, radius: u32, content: El) -> El {
         self.native_glass_with_scheme(key, radius, crate::ColorScheme::System, content)
+    }
+
+    /// Host glass above native surfaces. The caller must keep this overlay in
+    /// front of any surface it intersects for the lifetime of the declaration.
+    pub fn native_glass_overlay(&mut self, key: &'static str, radius: u32, scheme: crate::ColorScheme, content: El) -> El {
+        self.core.defaults.glass_overlays.push(key);
+        self.native_glass_with_scheme(key, radius, scheme, content)
     }
 
     /// Like [`Self::native_glass`], with a local appearance for glass over a contrasting

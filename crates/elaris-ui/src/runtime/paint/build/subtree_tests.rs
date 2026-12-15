@@ -281,7 +281,7 @@ fn gpu_renderer_capture_subtree_isolates_keyed_element() {
 #[test]
 fn native_glass_readiness_controls_each_subtree_independently() {
     fn view(second: &bool, cx: &mut Cx<bool>) -> El {
-        let first = cx.native_glass_with_scheme("first", 12, crate::ColorScheme::Light, el().size(20.0, 20.0)
+        let first = cx.native_glass_overlay("first", 12, crate::ColorScheme::Light, el().size(20.0, 20.0)
             .child(el().size(10.0, 10.0).fill(Color::WHITE)));
         let second = second.then(|| cx.native_glass("second", 12, el().absolute(25.0, 0.0)
             .size(20.0, 20.0).fill(Color::BLACK)));
@@ -294,6 +294,8 @@ fn native_glass_readiness_controls_each_subtree_independently() {
     let first = core.native_glass_node("first").expect("first node");
     let second = core.native_glass_node("second").expect("second node");
     assert_eq!(core.native_glass(), &[("first", 12, crate::ColorScheme::Light), ("second", 12, crate::ColorScheme::System)]);
+    assert!(core.is_glass_overlay("first"));
+    assert!(!core.is_glass_overlay("second"));
     let fallback = core.instances.clone();
     assert_eq!(fallback.len(), 2);
 

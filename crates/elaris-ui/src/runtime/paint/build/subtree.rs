@@ -107,6 +107,11 @@ impl RuntimeCore {
     }
 
     #[cfg(target_os = "macos")]
+    pub(crate) fn is_glass_overlay(&self, key: &str) -> bool {
+        self.commit.defaults.glass_overlays.contains(&key)
+    }
+
+    #[cfg(target_os = "macos")]
     pub(crate) fn native_glass_groups(&self) -> &[(String, f32)] {
         &self.commit.defaults.native_glass_groups
     }
