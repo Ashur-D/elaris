@@ -218,6 +218,19 @@ jobs:
           LIBGL_ALWAYS_SOFTWARE: '1'
         run: xvfb-run --auto-servernum cargo test --locked --lib -p elaris --features ladybird-bridge native_session_leases
 
+      - name: Backtrace a crashed persistent session test
+        if: failure()
+        timeout-minutes: 10
+        env:
+          ELARIS_SESSION_PROBES: '1'
+          ELARIS_LADYBIRD_LIB_DIR: ${{ github.workspace }}/build/cpp-ladybird/lib
+          LD_LIBRARY_PATH: ${{ github.workspace }}/build/cpp-ladybird/lib:${{ github.workspace }}/vendor/ladybird/Build/release/vcpkg_installed/x64-linux-dynamic/lib
+          LIBGL_ALWAYS_SOFTWARE: '1'
+        run: |
+          apt-get install -y --no-install-recommends gdb >/dev/null
+          test=$(cargo test --locked --lib -p elaris --features ladybird-bridge --no-run --message-format=json | sed -n 's/.*"executable":"\([^"]*\)".*/\1/p' | tail -1)
+          xvfb-run --auto-servernum gdb -batch -ex run -ex 'thread apply all bt 25' --args "$test" native_session_leases --test-threads=1 || true
+
       - name: Test two profiles in native sessions
         timeout-minutes: 10
         env:

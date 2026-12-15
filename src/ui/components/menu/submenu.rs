@@ -68,6 +68,7 @@ pub(super) fn trigger_row(
     menu: &str,
     index: usize,
     title: String,
+    reserve_icon: bool,
     state: &AppState,
     theme: &Theme,
 ) -> El {
@@ -95,6 +96,7 @@ pub(super) fn trigger_row(
         .hover(theme.hover)
         .focus_highlight(theme.hover)
         .focusable(true)
+        .children(reserve_icon.then(|| el().w(theme::MENU_ICON).a11y_hidden()))
         .child(
             text(title)
                 .font(type_::BODY)

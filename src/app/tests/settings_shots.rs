@@ -547,6 +547,7 @@ fn seed_processes(state: &mut AppState) {
         spare: false,
         tabs: Vec::new(),
         frames: Vec::new(),
+        contexts: Vec::new(),
     };
     let tab = state.browser.active_tab().unwrap().id();
     let mut mail = process(2, "WebContent", "mail.example.com", 3.2, 412);

@@ -8,7 +8,7 @@ use elaris_ui_kit::Button;
 
 use crate::app::AppState;
 use crate::ui::components::controls;
-use crate::ui::components::widgets::{self, row_title, setting};
+use crate::ui::components::widgets::{row_title, setting};
 use crate::ui::icons;
 use crate::ui::internal::PageContext;
 use crate::ui::theme;
@@ -58,10 +58,10 @@ pub(super) fn sections(cx: &mut PageContext) -> Vec<El> {
 /// The mode list under a heading, with what Memory Saver does and has freed as its caption.
 fn mode_section(mode: MemorySaver, cx: &PageContext) -> El {
     let theme = cx.theme;
-    widgets::section(
-        "settings-section-Memory Saver",
+    super::section_content(
         "Memory Saver",
         theme,
+        None,
         col()
             .w_full()
             .gap(theme::PAGE_SECTION_TITLE_GAP)
@@ -75,7 +75,6 @@ fn caption(cx: &PageContext) -> El {
     let theme = cx.theme;
     let mut caption = col()
         .gap(theme::PAGE_ROW_COPY_GAP)
-        .px(theme::PAGE_GROUP_PADDING)
         .child(
             text("Hibernates background tabs to free memory. They pick up where they left off when you return.")
                 .font(type_::BODY)

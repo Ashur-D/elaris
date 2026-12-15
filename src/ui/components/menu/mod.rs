@@ -319,6 +319,9 @@ pub(crate) fn panel(
 ) -> El {
     let (origin, side) = placement;
     let reduced = state.reduced_motion();
+    let reserve_icon = entries
+        .iter()
+        .any(|entry| matches!(entry, Entry::Item(item) if item.has_icon()));
     let items = entries
         .iter()
         .filter(|entry| matches!(entry, Entry::Item(_)))
@@ -337,7 +340,7 @@ pub(crate) fn panel(
                     .delay(item_index, items)
                     .min(theme::OVERLAY_ROW_MAX_DELAY);
                 item_index += 1;
-                item.build(key, index, delay, side, state, theme)
+                item.build(key, index, (delay, side), reserve_icon, state, theme)
             }
             Entry::Separator => el()
                 .key(format!("{key}-sep{index}"))
@@ -359,7 +362,9 @@ pub(crate) fn panel(
                         .color(theme.text_muted)
                         .a11y_hidden(),
                 ),
-            Entry::Submenu(title, _) => submenu::trigger_row(key, index, title, state, theme),
+            Entry::Submenu(title, _) => {
+                submenu::trigger_row(key, index, title, reserve_icon, state, theme)
+            }
         });
     }
     let rows = kit_popover::fit_scroll(col().key("rows").items_stretch().children(rows));

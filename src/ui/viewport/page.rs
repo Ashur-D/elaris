@@ -84,8 +84,7 @@ pub(in crate::ui) fn page_hover(page: El, tab: &crate::tab::Tab, theme: &Theme) 
     )
 }
 
-/// The page's latest frame fills the viewport over its appearance-aware background. During a live
-/// resize Rune scales a frame to new bounds.
+/// The interactive page content above the pane's backing surface.
 pub(super) fn page(
     state: &AppState,
     theme: &Theme,

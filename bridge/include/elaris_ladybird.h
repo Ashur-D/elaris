@@ -90,7 +90,8 @@ typedef enum {
 
 /* Permission event text is the origin and selection is the permission key.
  * Prompt value 1 is a question, 2 is an OS denial notice, and 0 clears the prompt.
- * Saved value 1 is Allow and 2 is Block. */
+ * Saved value 1 is Allow and 2 is Block. Reply choice 0 dismisses, 1 allows, 2 blocks and 3 allows while the
+ * site is in use, which saves nothing. */
 int32_t elaris_ladybird_reply_to_permission(ElarisLadybirdView*, uint64_t request_id, int32_t choice);
 /* Replace the ordinary session's site decisions with rows of [origin, key, choice]. */
 int32_t elaris_ladybird_set_permissions(ElarisLadybird*, char const* json);
@@ -424,6 +425,10 @@ int32_t elaris_ladybird_traverse_history(ElarisLadybirdView* view, int32_t delta
 /* Whether the view is on screen. Hidden views stop painting and pages see document.hidden. */
 int32_t elaris_ladybird_set_visible(ElarisLadybirdView* view, int32_t visible);
 /* Sets the viewport in device pixels and the device pixel ratio (display scale) it is laid out at. */
+#ifdef __APPLE__
+// Main thread only, before dispatching a visible remote layer's resize to the owner.
+void elaris_ladybird_schedule_resize(uint64_t view, int32_t width, int32_t height, double hz);
+#endif
 int32_t elaris_ladybird_resize(ElarisLadybirdView* view, int32_t width, int32_t height, double device_pixel_ratio);
 /* Describes the frame on display, or returns ELARIS_LADYBIRD_NO_FRAME. */
 int32_t elaris_ladybird_frame(ElarisLadybirdView* view, ElarisLadybirdFrame* out_frame);

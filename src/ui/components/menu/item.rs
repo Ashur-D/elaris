@@ -109,8 +109,8 @@ impl MenuItem {
         self,
         key: &str,
         index: usize,
-        delay: f32,
-        side: Side,
+        (delay, side): (f32, Side),
+        reserve_icon: bool,
         state: &AppState,
         theme: &Theme,
     ) -> El {
@@ -156,7 +156,7 @@ impl MenuItem {
         } else {
             theme.text
         };
-        if self.has_icon() {
+        if reserve_icon {
             let glyph = match (self.lead, self.icon) {
                 (Some(lead), _) => Some(lead),
                 (None, Some(icon_glyph)) => {

@@ -61,7 +61,7 @@ impl AppState {
             return;
         };
         self.browser
-            .send_engine(Command::AddContentBlockerSubscription {
+            .send_application(Command::AddContentBlockerSubscription {
                 tab,
                 url: url.to_owned(),
             });
@@ -102,11 +102,12 @@ impl AppState {
                         .show(tx, "Open a browser tab to import a filter list");
                     return true;
                 };
-                self.browser.send_engine(Command::ImportContentBlockerList {
-                    tab,
-                    name,
-                    contents,
-                });
+                self.browser
+                    .send_application(Command::ImportContentBlockerList {
+                        tab,
+                        name,
+                        contents,
+                    });
             }
             Err(error) => self.toasts.show(tx, error),
         }
@@ -142,13 +143,13 @@ impl AppState {
             return;
         };
         self.browser
-            .send_engine(Command::RemoveContentBlockerList { tab, identifier });
+            .send_application(Command::RemoveContentBlockerList { tab, identifier });
     }
 
     fn refresh_custom_content_blocker_lists(&self) {
         if let Some(tab) = self.browser.active_tab().map(crate::tab::Tab::id) {
             self.browser
-                .send_engine(Command::GetContentBlockerLists(tab));
+                .send_application(Command::GetContentBlockerLists(tab));
         }
     }
 
@@ -215,7 +216,7 @@ impl AppState {
             filters.clone(),
         ));
         self.browser
-            .send_engine(Command::SetCustomContentBlockerFilters(filters));
+            .send_application(Command::SetCustomContentBlockerFilters(filters));
         self.content_blocking_dialog = None;
         self.content_blocking_error = None;
         self.toasts.show(tx, "Custom filters saved");

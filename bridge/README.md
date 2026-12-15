@@ -108,6 +108,8 @@ The [Peek patch](patches/peek.patch) uses Ladybird's verified link callback for 
 on HTTP, HTTPS and file links. Normal links, downloads and other modifier combinations keep
 their upstream activation paths.
 
+The `session-policies`, `session-policies-view` and `session-policies-network` patches give a `BrowsingSession` its own autoplay settings and content blocking switch with site exceptions. A session that has chosen follows them in place of the application's settings: `Application::apply_content_blocking_policy`, `send_autoplay_settings`, the network loader and the shield state all read the page's session, and `Application::apply_session_policies` sends a change to the session's live pages. The filter rules stay one immutable buffer shared by every session, so only whether they apply is per session. `persistent-session` also lets `ClearBrowsingDataOptions` name one session, so `clear_browsing_data` clears that session's stores, request-server caches and downloads and never another's. Drop each patch with the code that reads the new fields.
+
 The [wheel-scroll-result patch](patches/wheel-scroll-result.patch) lets the host tell a wheel event that scrolled something sideways from one that did not. `LocalNavigable` counts the compositor's scroll offsets it adopts that moved a box along the x axis, and `EventLoop` finishes a wheel event the compositor scrolled with the new `EventResult::HandledScrolledHorizontally` when that count rose since the last wheel event. The bridge reports it as `WHEEL_RESULT` value 2 and Elaris keeps that gesture a scroll. Elastic overscroll moves no box, so it still allows a history swipe. Scrolling that another wheel event or a rendering update adopts in between can be counted for the neighbouring event.
 
 The [passkey-ceremony-succeeded patch](patches/passkey-ceremony-succeeded.patch) tells the host that a WebAuthn ceremony it showed gave the site its credential. Ladybird's `on_dismiss_passkey_prompt` says nothing about how a ceremony ended, so the prompt could not tell success from a timeout or a page that took its request back. `WebContentPage`'s two completion callbacks now call the new `ViewImplementation::on_passkey_ceremony_succeeded` before they dismiss the prompt, only for a result that is not an `AuthenticatorError` and only while the ceremony still asks the view's user. It changes the same files as the Peek patch, so `elaris_patch_ladybird(peek ... THEN passkey-ceremony-succeeded)` applies it to Peek's staged copies. An authenticator that answers dismisses its prompt a moment before this, on the same turn of the event loop, so `PasskeyPrompter` holds an engine dismissal until the next turn and ends the step as `succeeded` when the success comes first. `./elaris patches check` dry-runs each patch on its own against the checkout, so it does not check this one on top of Peek's; the build applies them in order and stops if that fails.
@@ -151,6 +153,11 @@ override to Block and request again to check browser denial. Enable microphone
 access in the system and allow the site to check the activity indicator and
 **Stop microphone**. Notifications use Notification Center in the macOS app
 bundle and the desktop notification daemon on the Linux session bus.
+
+Set `ELARIS_TEST_CAMERA=1` for the example to also check the camera: a blocked
+site gets `NotAllowedError`, and an unset one gets a `camera` prompt whose
+denial is saved. It needs no camera hardware. Run it with a real camera and
+allow the prompt by hand to check the picture and the tab's camera indicator.
 
 Defaults can be edited in Elaris's `config.toml` using `ask` or `block`.
 Elaris applies a blocked default in the bridge by refusing the prompt, so a

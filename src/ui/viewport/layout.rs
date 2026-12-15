@@ -5,7 +5,7 @@
 use super::arrange;
 use super::divider::{divider, grid_divider, live_divider};
 use super::overlay::{header_above_page, indicator, labeled_indicator};
-use super::page::{page, page_surface};
+use super::page::page;
 use super::panes::DropPreview;
 use super::picker;
 use crate::app::AppState;
@@ -90,7 +90,7 @@ pub(crate) fn view(
             if state.split_rect == rect {
                 tx.live_only();
             } else {
-                // The next poll sends the page its new size; a window resize may bring no other.
+                // Refresh chrome that depends on the measured pane geometry.
                 tx.wake_after(std::time::Duration::ZERO);
             }
             state.split_rect = rect;
@@ -330,7 +330,7 @@ fn pane_content(
         // A native surface already clips to its own radius. An additional rounded
         // clip multiplies its edge coverage and leaves dark fringes along the cutout.
         return (
-            pane.native_surface(gpu.native(), elaris_ui::SurfaceFit::Fill)
+            anchored_frame(pane.native_surface(gpu.native(), elaris_ui::SurfaceFit::Fill))
                 .child(child.clip_rounded(radius)),
             false,
         );
@@ -341,10 +341,27 @@ fn pane_content(
         Some(surface) if surface.gpu.as_ref().is_some_and(|gpu| !gpu.shows_bitmap()) => {
             pane.child(child)
         }
-        Some(surface) => page_surface(pane, surface).child(child),
+        Some(surface) => {
+            let frame = el()
+                .key("page-pixels-surface")
+                .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+                .inert()
+                .pixels_fit(&surface.pixels, elaris_ui::SurfaceFit::Fill);
+            pane.fill(surface.background_or(theme.page))
+                .child(anchored_frame(frame))
+                .child(child)
+        }
         None => pane.child(child),
     };
     (content, true)
+}
+
+/// Keep the last paint at device scale while Ladybird catches up with the pane.
+/// Peek uses its own scaled surface for the card animation.
+fn anchored_frame(frame: El) -> El {
+    frame
+        .surface_anchor(elaris_ui::Align::Start, elaris_ui::Align::Start)
+        .surface_unscaled(true)
 }
 
 fn add_split_pane_button(state: &AppState, theme: &Theme) -> Option<El> {
