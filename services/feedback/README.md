@@ -24,13 +24,14 @@ on **only** `elarisbrowser/elaris`.
 ## 2. Deploy the disabled Worker
 
 From the Elaris checkout containing this change, using Node.js and access to
-the Cloudflare account that manages `elarisbrowser.com`:
+the Cloudflare account with the `theoslater1.workers.dev` subdomain. This does
+not change the Vercel site or DNS:
 
 ```sh
 cd services/feedback
 node --test worker.test.mjs
 npx wrangler login
-npx wrangler deploy --domain feedback.elarisbrowser.com
+npx wrangler deploy
 ```
 
 Leave `FEEDBACK_ENABLED` unset. In the same directory, add the credentials
@@ -45,7 +46,7 @@ npx wrangler secret put GITHUB_APP_PRIVATE_KEY < "$HOME/Downloads/your-app.priva
 openssl rand -hex 32 | npx wrangler secret put FEEDBACK_RATE_KEY
 ```
 
-`curl -i -X POST https://feedback.elarisbrowser.com/v1/report` should return
+`curl -i -X POST https://elaris-feedback.theoslater1.workers.dev/v1/report` should return
 HTTP 503 with `{"error":"unavailable"}` while disabled. Do not put the key in
 Git, shell arguments, the app binary or chat.
 

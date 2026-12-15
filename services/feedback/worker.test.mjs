@@ -11,7 +11,7 @@ const report = {
   os: "linux",
   public: true,
 };
-const request = (value = report) => new Request("https://feedback.elarisbrowser.com/v1/report", {
+const request = (value = report) => new Request("https://elaris-feedback.theoslater1.workers.dev/v1/report", {
   method: "POST",
   headers: { "Content-Type": "application/json", "CF-Connecting-IP": "192.0.2.1" },
   body: JSON.stringify(value),

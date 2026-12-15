@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use super::AppState;
 
-const ENDPOINT: &str = "https://feedback.elarisbrowser.com/v1/report";
+const ENDPOINT: &str = "https://elaris-feedback.theoslater1.workers.dev/v1/report";
 const ISSUE_PREFIX: &str = "https://github.com/elarisbrowser/elaris/issues/";
 pub(crate) const VERSION: &str = env!("ELARIS_BUILD_VERSION");
 pub(crate) const OS: &str = std::env::consts::OS;
