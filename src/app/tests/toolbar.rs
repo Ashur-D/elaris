@@ -597,13 +597,19 @@ fn compact_toolbar_shares_the_page_width_and_keeps_navigation_inside_the_field()
 }
 
 #[test]
-fn compact_toolbar_fill_stops_at_the_translucent_settings_page() {
+fn internal_pages_always_float_the_compact_toolbar_over_a_band_above_the_page() {
     let mut state = AppState::new(Some("elaris://settings"));
     state.set_address_bar(elaris_core::settings::AddressBarPosition::CompactToolbar);
     let window = runtime(state);
-    let fill = rect(&window, "compact-toolbar-fill").unwrap();
+    assert_eq!(
+        window.state.settings.compact_toolbar_style,
+        elaris_core::settings::CompactToolbarStyle::Docked
+    );
+    assert!(rect(&window, "compact-toolbar-fill").is_none());
+    assert!(rect(&window, "compact-toolbar-panel").is_some());
+    let band = rect(&window, "compact-toolbar-band").unwrap();
     let page = rect(&window, "page-layout").unwrap();
-    assert_eq!(fill[1] + fill[3], page[1]);
+    assert_eq!(band[1] + band[3], page[1]);
 }
 
 #[test]

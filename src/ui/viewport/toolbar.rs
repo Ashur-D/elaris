@@ -11,17 +11,18 @@ use crate::ui::theme::{self, Theme};
 use elaris_core::settings::CompactToolbarStyle;
 use elaris_ui::{El, Spring, Tx, col, el};
 
-/// Whether the toolbar floats on the active page. Internal pages, splits and fullscreen keep the
-/// docked row, as a floating toolbar has no single page to sit on.
+/// Whether the toolbar floats on the active page. Internal pages always float it, as their
+/// translucent surface has no top edge for a docked row to carry; a web page does when the
+/// setting says so. Splits and fullscreen keep the docked row, as they have no single page to
+/// float on.
 pub(in crate::ui) fn floating(state: &AppState) -> bool {
     state.compact_toolbar()
-        && state.settings.compact_toolbar_style == CompactToolbarStyle::Floating
         && state.browser.fullscreen_tab().is_none()
         && state.browser.displayed_split().is_none()
-        && state
-            .browser
-            .active_tab()
-            .is_some_and(|tab| !tab.is_internal())
+        && state.browser.active_tab().is_some_and(|tab| {
+            tab.is_internal()
+                || state.settings.compact_toolbar_style == CompactToolbarStyle::Floating
+        })
 }
 
 /// How far down the page starts below the top of its column: the toolbar's row, unless the
