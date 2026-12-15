@@ -766,6 +766,7 @@ impl RuntimeCore {
         if !matches!(button, PointerButton::Primary | PointerButton::Secondary) && self.pointer.autoscroll_release(button) { self.pointer.pos = Some((x, y)); return; }
         if button == PointerButton::Middle && let Some((modal, outer, down)) = self.pointer.middle_repost.take() {
             self.frame.queue.push(Action::ButtonRepost { button, modal, outer, down, up: (x, y) });
+            self.pointer.pos = Some((x, y));
             return;
         }
         match button {

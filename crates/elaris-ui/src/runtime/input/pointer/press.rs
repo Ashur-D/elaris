@@ -248,6 +248,7 @@ impl RuntimeCore {
             if press_run::within_slop(down, (x, y)) {
                 self.frame.queue.push(Action::ButtonRepost { button: crate::PointerButton::Primary, modal, outer, down, up: (x, y) });
             }
+            self.pointer.pos = Some((x, y));
             return;
         }
         if self.finish_app_drag_on_up(x, y) {

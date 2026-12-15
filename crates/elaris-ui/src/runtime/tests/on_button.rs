@@ -509,7 +509,8 @@ fn middle_press_outside_a_modal_dismisses_it_and_reaches_what_lies_under() {
     let mut rt = Runtime::new(S { open: true, ..S::default() }, view, (400.0, 200.0), Env::new(true, 1.0));
     rt.frame(0.0);
     rt.button_down(50.0, 30.0, PointerButton::Middle);
-    rt.button_up(50.0, 30.0, PointerButton::Middle);
+    rt.button_up(53.0, 30.0, PointerButton::Middle);
+    assert_eq!(rt.pointer(), Some((53.0, 30.0)));
     rt.frame(0.0);
     assert_eq!((rt.state.open, rt.state.closes, rt.state.hits), (false, 1, 1));
 
@@ -552,7 +553,8 @@ fn primary_press_outside_a_modal_reaches_what_lies_under_only_when_it_opts_in() 
     rt.update(|s, tx| { s.open = true; s.repost = true; tx.instant(); });
     rt.frame(0.0);
     rt.pointer_down(50.0, 30.0);
-    rt.pointer_up(50.0, 30.0);
+    rt.pointer_up(52.0, 30.0);
+    assert_eq!(rt.pointer(), Some((52.0, 30.0)));
     rt.frame(0.0);
     assert_eq!((rt.state.open, rt.state.closes, rt.state.hits), (false, 2, 1));
 
