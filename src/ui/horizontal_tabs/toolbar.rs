@@ -4,7 +4,7 @@
 
 use super::{SCROLL, key};
 use crate::app::{self, AppState};
-use crate::tab::Tab;
+use crate::tab::{Tab, TabSection};
 use crate::ui::components::controls::icon_button;
 use crate::ui::components::menu::{Menu, MenuItem};
 use crate::ui::sidebar::hover;
@@ -97,6 +97,7 @@ pub(super) fn overflow_menu(
     if open && let Some([left, _, width, _]) = cx.window_layout(SCROLL) {
         let right = left + width;
         let active = state.browser.active_tab().map(Tab::id);
+        let mut group = None;
         for tab in state.browser.tabs() {
             let id = tab.id();
             if cx
@@ -105,10 +106,22 @@ pub(super) fn overflow_menu(
             {
                 continue;
             }
+            // The strip shows no folders around pinned tabs, so only regular tabs group.
+            let folder = tab
+                .folder()
+                .filter(|_| tab.section() == TabSection::Regular);
+            if folder != group {
+                match folder.and_then(|folder| state.browser.folder(folder)) {
+                    Some(found) => menu = menu.group_label(found.name.clone()),
+                    None => menu = menu.separator(),
+                }
+                group = folder;
+            }
             menu = menu.item(
                 MenuItem::new(tab.label())
                     .lead(tab_icon(state, tab, active == Some(id), theme::ICON, theme))
                     .checked(active == Some(id))
+                    .indent(usize::from(group.is_some()))
                     .on_select_tx(move |state: &mut AppState, tx| {
                         state.sidebar.overflow_menu_open = false;
                         state.activate(id);
