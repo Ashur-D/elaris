@@ -43,14 +43,17 @@ pub(crate) struct FolderPanel {
     previous_focus: Option<String>,
     query: TextEdit,
     selected: Option<TabId>,
+    /// Whether it opened under a chip in the tab strip; a layout switch moves its anchor away.
+    horizontal: bool,
 }
 
 impl FolderPanel {
-    fn open(&mut self, folder: FolderId, previous_focus: Option<String>) {
+    fn open(&mut self, folder: FolderId, previous_focus: Option<String>, horizontal: bool) {
         *self = Self {
             shown: Some(folder),
             over_header: true,
             previous_focus,
+            horizontal,
             ..Self::default()
         };
     }
@@ -75,12 +78,9 @@ pub(crate) fn shown(state: &AppState) -> Option<FolderId> {
     state.sidebar.folder_panel.shown
 }
 
-/// A panel opens only beside the docked sidebar.
+/// A panel opens beside the docked sidebar, or under a folder's chip in the tab strip.
 fn allowed(state: &AppState) -> bool {
-    hover::allowed(state)
-        && !state.horizontal_tabs()
-        && state.renaming_folder.is_none()
-        && state.browser.peek.is_none()
+    hover::allowed(state) && state.renaming_folder.is_none() && state.browser.peek.is_none()
 }
 
 /// A folder with tabs in it, which the pointer opens only while it is collapsed.
@@ -209,7 +209,9 @@ fn pick(state: &mut AppState, tab: TabId, tx: &mut Tx) {
 pub(crate) fn poll(state: &mut AppState, now: f64, tx: &mut Tx) -> bool {
     let panel = &state.sidebar.folder_panel;
     if let Some(folder) = panel.shown
-        && (!allowed(state) || !valid(state, folder, panel.engaged))
+        && (!allowed(state)
+            || !valid(state, folder, panel.engaged)
+            || panel.horizontal != state.horizontal_tabs())
     {
         // Find, the tab switcher and the omnibox focus their own surface as they open; giving
         // focus back would take it away.
@@ -243,7 +245,9 @@ pub(crate) fn poll(state: &mut AppState, now: f64, tx: &mut Tx) -> bool {
     if let Some(folder) = panel.candidate.take()
         && panel.shown != Some(folder)
     {
-        panel.open(folder, tx.focused().map(str::to_owned));
+        let horizontal = state.horizontal_tabs();
+        let panel = &mut state.sidebar.folder_panel;
+        panel.open(folder, tx.focused().map(str::to_owned), horizontal);
         select_first(state);
         hover::dismiss(state);
         tx.animated();
@@ -315,6 +319,13 @@ fn placement(
     [x, y, width]
 }
 
+/// Under a chip in the tab strip, from its left edge, kept inside the window.
+fn strip_placement(window: [f32; 2], anchor: [f32; 4]) -> [f32; 3] {
+    let width = WIDTH.min((window[0] - 2.0 * EDGE).max(0.0));
+    let x = anchor[0].clamp(EDGE, (window[0] - EDGE - width).max(EDGE));
+    [x, anchor[1] + anchor[3] + GAP, width]
+}
+
 pub(in crate::ui) fn view(
     state: &AppState,
     cx: &mut Cx<AppState>,
@@ -327,11 +338,20 @@ pub(in crate::ui) fn view(
         return None;
     }
     let anchor = cx.window_layout(&folder_key(folder.id))?;
-    let sidebar = cx.window_layout("sidebar")?;
+    let horizontal = state.horizontal_tabs();
+    let list = cx.window_layout(if horizontal {
+        crate::ui::horizontal_tabs::SCROLL
+    } else {
+        "sidebar"
+    })?;
     let window = cx.layout_size("window")?;
     // A header scrolled out of the tab list has nothing to point at.
-    let middle = anchor[1] + anchor[3] / 2.0;
-    if middle < sidebar[1] || middle > sidebar[1] + sidebar[3] {
+    let (middle, axis) = if horizontal {
+        (anchor[0] + anchor[2] / 2.0, 0)
+    } else {
+        (anchor[1] + anchor[3] / 2.0, 1)
+    };
+    if middle < list[axis] || middle > list[axis] + list[axis + 2] {
         return None;
     }
     let found = matches(state, folder.id);
@@ -339,13 +359,17 @@ pub(in crate::ui) fn view(
     let chrome = theme::ROW_HEIGHT + 1.0 + 4.0 * space::S2;
     let rows = found.len().clamp(1, VISIBLE_ROWS) as f32 * ROW;
     let list_height = rows.min((window[1] - 2.0 * EDGE - chrome).max(ROW));
-    let [x, y, width] = placement(
-        window,
-        sidebar,
-        anchor,
-        state.sidebar_on_right(),
-        list_height + chrome,
-    );
+    let [x, y, width] = if horizontal {
+        strip_placement(window, anchor)
+    } else {
+        placement(
+            window,
+            list,
+            anchor,
+            state.sidebar_on_right(),
+            list_height + chrome,
+        )
+    };
 
     let label = format!("Search {}", folder.name);
     let mut field = text_input(&panel.query, type_::BODY);
