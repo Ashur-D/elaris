@@ -269,24 +269,24 @@ Closed in this stage:
 | Event ownership | `PermissionSaved` and `ContentBlockerRulesRejected` carry the context that produced them, are delivered only to windows of that context, and the saved permission is attributed to the originating view's context. A private window stores nothing. `SetCustomContentBlockerFilters` names a context and the application scope refuses a key that is not the sender's. | `saved_permissions_and_rejected_rulesets_reach_only_their_own_contexts_windows`, `only_the_application_manages_content_blocker_lists`, `a_private_window_stores_no_permission_choice` |
 | Retained events | Updates held for windows that never poll are bounded: a download keeps its announcement and its newest report (each report is a whole snapshot), finished downloads are dropped first beyond 256 and running ones last, a private cancellation leaves only itself, and failures, saved permissions and rejected rulesets are capped at 32 per context with the newest kept. Held updates name a context and hold no lease, so closing a window frees its lease at once. | `what_is_held_for_a_window_that_never_polls_is_bounded`, `held_private_downloads_collapse_and_closed_windows_release_their_lease`, `progress_held_for_absent_windows_keeps_the_announcement_and_the_newest_report` |
 | Host-started downloads | Retry and Save Link As start in the originating window's own session, never the default, and a private window starts nothing. | `session_host_downloads` over two profiles: each saves what its own server sends, where it chose, the other never lists it, a retry replaces the failed record, and a private window sends no request |
-| Pending close | A session whose close outlasted its wait stayed registered while Ladybird was closing it, so a view for that context failed to open (seen on the slower x86_64 runner). The context now remembers the close and finishes it before it opens afresh. | `two_profiles` on x86_64 (pending the run below) |
+| Pending close | A session whose close outlasted its wait stayed registered while Ladybird was closing it, so a view for that context failed to open (seen on the slower x86_64 runner). The context now remembers the close and finishes it before it opens afresh. | `two_profiles` on x86_64 (run 49583831846) |
 | Native session path | See the table above. | See above. |
 
-Validation record. Results are for the commit named; a blank means no run exists.
+Validation record. Validated head `8770f36a4`, which contains every Stage 4 change. Linux x86_64 is CI run 49583831846 and macOS is run 49583831751 (the macOS job was re-run once after the runner cancelled it before any step started). Arm64 Linux ran locally in Docker.
 
-| Check | macOS arm64 (local) | Linux arm64 (Docker, local) | Linux x86_64 (CI) |
+| Check | macOS arm64 (CI and local) | Linux arm64 (Docker, local) | Linux x86_64 (CI) |
 | --- | --- | --- | --- |
-| `elaris_ladybird_smoke`, `form_pickers` | Pass | Pass | Pass (run 49559835286) |
-| `elaris_ladybird_session_tls` | Pass | Pass | Pass (run 49559835286) |
-| `elaris_ladybird_download_smoke`, whose phase list includes interrupted SQLite writes (`crashwrite`, `recover`) | Pass | Pass | Pass (run 49559835286, before the session code moved into the shipped library) |
-| `elaris_ladybird_admission*` | Pass | Pass | Pending (run 49580658177) |
-| `native_session_leases` (2) | Pass | Pass | Pass (run 49559835286) |
-| `two_profiles` native (2), including `session_host_downloads` | Pass | Pass | Pending (run 49580658177). The same suite failed there on `session still draining` before the pending-close fix. |
-| `production_admission` | Pass | Pass | Pending (run 49580658177) |
-| Rust workspace suite (5708 in the main crate), clippy, `cargo fmt --check` | Pass | | CI |
-| Ladybird patches apply | Pass (23) | | |
+| `elaris_ladybird_smoke`, `form_pickers` | Pass | Pass | Pass |
+| `elaris_ladybird_session_tls` | Pass | Pass | Pass |
+| `elaris_ladybird_download_smoke`, whose phase list includes interrupted SQLite writes (`crashwrite`, `recover`) | Pass | Pass | Pass |
+| `elaris_ladybird_admission`, `_exports_*`, `_closed` | Pass | Pass | Pass |
+| `native_session_leases` (2) | Pass | Pass | Pass |
+| `two_profiles` native (2), including `session_host_downloads` and the pending-close fix | Pass | Pass | Pass |
+| `production_admission` | Pass | Pass | Pass |
+| Rust workspace suite (5708 in the main crate), clippy, `cargo fmt --check` | Pass (local) | | CI |
+| Ladybird patches apply | Pass (23, local) | | |
 
-Everything the pending runs cover passes on the two platforms that were run locally. The x86_64 results above come from the earlier head; the pending run is the first on the final code.
+**Stage 4 is complete.** The temporary crash backtrace step is removed. Production admission remains closed.
 
 Not blockers, and not claimed to be isolated:
 

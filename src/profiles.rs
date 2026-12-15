@@ -14,7 +14,7 @@ use std::io;
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 
 use elaris_core::context::ProfileId;
-use elaris_core::profiles::{ProfileLease, ProfileRegistry};
+use elaris_core::profiles::{ProfileInfo, ProfileLease, ProfileRegistry};
 
 use crate::storage::{Paths, Storage};
 pub(crate) use shared::ProfileShared;
@@ -50,7 +50,6 @@ impl ProfileServices {
         &self.shared
     }
 
-    #[cfg(test)]
     pub(crate) fn paths(&self) -> &Paths {
         self._lease.paths()
     }
@@ -116,6 +115,79 @@ impl Profiles {
     pub(crate) fn registry(&self) -> &ProfileRegistry {
         &self.registry
     }
+
+    /// Every profile, the default first.
+    #[allow(dead_code)]
+    pub(crate) fn list(&self) -> io::Result<Vec<ProfileInfo>> {
+        self.registry.list()
+    }
+
+    /// Makes a profile. Refused outright in a build that does not admit one, so no interface can
+    /// create what the engine would then refuse to open.
+    #[allow(dead_code)]
+    pub(crate) fn create(&self, name: &str) -> io::Result<ProfileId> {
+        if !crate::admission::additional_profiles() {
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "this build does not admit additional profiles",
+            ));
+        }
+        let created = self.registry.create(name);
+        directory_changed();
+        created
+    }
+
+    /// Renames a profile. The default one may be renamed like any other.
+    #[allow(dead_code)]
+    pub(crate) fn rename(&self, id: ProfileId, name: &str) -> io::Result<()> {
+        let renamed = self.registry.rename(id, name);
+        directory_changed();
+        renamed
+    }
+
+    /// Sets a profile's colour and icon. Only this profile's look changes.
+    pub(crate) fn set_appearance(
+        &self,
+        id: ProfileId,
+        color: Option<&str>,
+        icon: Option<&str>,
+    ) -> io::Result<()> {
+        let changed = self.registry.set_appearance(id, color, icon);
+        directory_changed();
+        changed
+    }
+
+    /// Deletes a profile once no window, session or job holds it. The registry refuses the default
+    /// profile and waits for every lease.
+    #[allow(dead_code)]
+    pub(crate) fn delete(&self, id: ProfileId) -> io::Result<()> {
+        if id == ProfileId::DEFAULT {
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "the default profile cannot be deleted",
+            ));
+        }
+        self.slots
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .remove(&id);
+        let deleted = self.registry.delete(id);
+        directory_changed();
+        deleted
+    }
+}
+
+static DIRECTORY_REVISION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+
+/// Changes whenever a profile is made, renamed, restyled or deleted, in any window. Windows keep
+/// the revision they last read and read the directory again when it moves.
+pub(crate) fn directory_revision() -> u64 {
+    DIRECTORY_REVISION.load(std::sync::atomic::Ordering::Acquire)
+}
+
+fn directory_changed() {
+    DIRECTORY_REVISION.fetch_add(1, std::sync::atomic::Ordering::Release);
+    crate::engine::wake_all_windows();
 }
 
 static HOST: OnceLock<Result<Profiles, String>> = OnceLock::new();
@@ -131,6 +203,11 @@ pub(crate) fn host(default_paths: Paths) -> io::Result<&'static Profiles> {
         )),
         Err(error) => Err(io::Error::other(error.clone())),
     }
+}
+
+/// The profiles of this process once a window has opened them, else none.
+pub(crate) fn opened() -> Option<&'static Profiles> {
+    HOST.get().and_then(|host| host.as_ref().ok())
 }
 
 /// The default profile's quit confirmation, which is application behaviour until configuration is

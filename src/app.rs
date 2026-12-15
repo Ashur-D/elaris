@@ -42,8 +42,8 @@ pub(crate) use registry::{
     PerformanceSource, performance_sources, register_performance_handle, with_performance_recorder,
 };
 pub(crate) use registry::{
-    activate_window, is_private_window, private_window_count, register_window,
-    reopen_or_create_window, session_window_count, unregister_window,
+    activate_window, focus_window_of, is_private_window, open_windows_of, private_window_count,
+    register_window, reopen_or_create_window, session_window_count, unregister_window,
 };
 
 #[cfg(target_os = "macos")]
@@ -77,6 +77,7 @@ mod mini;
 mod omnibox_actions;
 pub(crate) mod passport;
 mod performance_inspector;
+mod profile_actions;
 mod search_engines;
 mod session;
 mod settings_actions;

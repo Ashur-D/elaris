@@ -12,6 +12,84 @@ pub(crate) use elaris_session::tabs::{FolderId, TabId, TabSection};
 use elaris_ui::Pixels;
 use std::sync::OnceLock;
 
+/// How far and how fast scrolling must go to fold the floating toolbar. Returning takes more
+/// than shrinking, and a change holds for a while, so a bounce at the end of a scroll or a
+/// wavering trackpad cannot make the toolbar flicker.
+pub(crate) struct ToolbarScroll {
+    pub(crate) shrink_after: f32,
+    pub(crate) return_after: f32,
+    pub(crate) hold: std::time::Duration,
+}
+
+/// How the floating compact toolbar follows a tab's scrolling: it shrinks as the page scrolls
+/// down, and comes back when the page scrolls up or the pointer reaches it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct ToolbarFold {
+    /// The page still starts below the toolbar, because it has not scrolled down yet.
+    pub(crate) reserved: bool,
+    pub(crate) shrunk: bool,
+    pub(crate) hovered: bool,
+    /// Net scrolling since the direction last changed, in points; positive moves content down.
+    run: f32,
+    /// When scrolling last shrank or returned the toolbar.
+    changed: Option<std::time::Instant>,
+}
+
+impl Default for ToolbarFold {
+    fn default() -> Self {
+        Self {
+            reserved: true,
+            shrunk: false,
+            hovered: false,
+            run: 0.0,
+            changed: None,
+        }
+    }
+}
+
+impl ToolbarFold {
+    /// Follows a wheel step at `now`. Whether the toolbar's layout changed.
+    pub(crate) fn scrolled(
+        &mut self,
+        dy: f32,
+        rules: &ToolbarScroll,
+        now: std::time::Instant,
+    ) -> bool {
+        if dy == 0.0 {
+            return false;
+        }
+        if self.run.signum() != dy.signum() {
+            self.run = 0.0;
+        }
+        self.run += dy;
+        let held = self
+            .changed
+            .is_some_and(|at| now.saturating_duration_since(at) < rules.hold);
+        if held {
+            return false;
+        }
+        if self.run <= -rules.shrink_after && !self.shrunk {
+            self.reserved = false;
+            self.shrunk = true;
+        } else if self.run >= rules.return_after && self.shrunk {
+            self.shrunk = false;
+        } else {
+            return false;
+        }
+        self.changed = Some(now);
+        self.run = 0.0;
+        true
+    }
+
+    /// The page is back at its top, as after a navigation or a jump to the start.
+    pub(crate) fn reset(&mut self) {
+        *self = Self {
+            hovered: self.hovered,
+            ..Self::default()
+        };
+    }
+}
+
 pub(crate) struct Tab {
     id: TabId,
     section: TabSection,
@@ -35,6 +113,7 @@ pub(crate) struct Tab {
     pub(crate) load_progress: LoadProgress,
     pub(crate) ime_caret: Option<[i32; 4]>,
     pub(crate) hovered_link: String,
+    pub(crate) toolbar_fold: ToolbarFold,
     /// Whether the hovered-link bubble has moved to the right to stay clear of the pointer.
     pub(crate) hovered_link_right: bool,
     pub(crate) tooltip: String,
@@ -267,6 +346,7 @@ impl Tab {
             load_progress: LoadProgress::default(),
             ime_caret: None,
             hovered_link: String::new(),
+            toolbar_fold: ToolbarFold::default(),
             hovered_link_right: false,
             tooltip: String::new(),
             page_cursor: elaris_ui::Cursor::Default,
@@ -576,6 +656,7 @@ impl Tab {
                 return std::mem::replace(&mut self.page_cursor, cursor) != cursor;
             }
             TabUpdate::Navigation(url) => {
+                self.toolbar_fold.reset();
                 self.thumbnail = None;
                 self.clear_page_hover();
                 self.url = url;
@@ -587,6 +668,7 @@ impl Tab {
                 {
                     pinned.landing = (!same_page(&pinned.url, &url)).then(|| url.clone());
                 }
+                self.toolbar_fold.reset();
                 self.thumbnail = None;
                 self.clear_page_hover();
                 self.url.clone_from(&url);

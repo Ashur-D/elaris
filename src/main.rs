@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+mod admission;
 mod app;
 mod browser;
 mod engine;
@@ -234,6 +235,14 @@ fn start_window_workers(handle: elaris_ui::AppHandle<app::AppState>) {
 /// Queues a full browser window in Rune's current event loop turn.
 pub(crate) fn open_browser_window() {
     queue_browser_window(app::AppState::new_window(), None);
+}
+
+/// Queues a full browser window of `profile`, or says why it cannot open.
+pub(crate) fn open_browser_window_for_profile(
+    profile: elaris_core::context::ProfileId,
+) -> Result<(), String> {
+    queue_browser_window(app::AppState::new_window_for_profile(profile)?, None);
+    Ok(())
 }
 
 /// Queues a private browser window in Rune's current event loop turn.

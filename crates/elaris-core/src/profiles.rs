@@ -23,6 +23,7 @@ use crate::paths::Paths;
 const VERSION: u32 = 1;
 const OWNER_FILE: &str = ".elaris-profile-owner";
 const MAX_NAME_CHARS: usize = 64;
+const MAX_TOKEN_CHARS: usize = 24;
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -41,6 +42,13 @@ struct Record {
     state: ProfileState,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     owner: Option<[u8; 16]>,
+    /// A token the interface resolves to a colour. Unknown tokens fall back to the interface's
+    /// default for the profile, so an older or newer build never fails on one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    color: Option<String>,
+    /// A token the interface resolves to an icon, with the same fallback.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    icon: Option<String>,
 }
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -63,6 +71,8 @@ pub struct ProfileInfo {
     pub id: ProfileId,
     pub name: String,
     pub state: ProfileState,
+    pub color: Option<String>,
+    pub icon: Option<String>,
 }
 
 #[derive(Clone)]
@@ -142,6 +152,22 @@ fn invalid(message: impl Into<String>) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, message.into())
 }
 
+/// A token is short ASCII, so it can never be a path or markup whatever a caller passes.
+fn valid_token(token: &str) -> io::Result<()> {
+    if token.is_empty()
+        || token.len() > MAX_TOKEN_CHARS
+        || !token
+            .bytes()
+            .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
+    {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "a colour or icon is 1 to 24 lowercase letters, digits or dashes",
+        ));
+    }
+    Ok(())
+}
+
 fn valid_name(name: &str) -> io::Result<()> {
     let trimmed = name.trim();
     if trimmed.is_empty()
@@ -179,6 +205,8 @@ impl ProfileRegistry {
                     name: "Default".to_owned(),
                     state: ProfileState::Active,
                     owner: None,
+                    color: None,
+                    icon: None,
                 }],
             })?;
         }
@@ -217,6 +245,8 @@ impl ProfileRegistry {
             name: name.trim().to_owned(),
             state: ProfileState::Creating,
             owner: Some(owner),
+            color: None,
+            icon: None,
         });
         self.save(&document)?;
         // Held until the profile is complete, so recovery in another process leaves it alone.
@@ -269,6 +299,31 @@ impl ProfileRegistry {
             .find(|record| record.id == id.raw())
         {
             record.name = name.trim().to_owned();
+        }
+        self.save(&document)
+    }
+
+    /// Sets how the interface shows the profile. Neither changes its identity or where it stores
+    /// anything. `None` returns that part to the interface's default.
+    pub fn set_appearance(
+        &self,
+        id: ProfileId,
+        color: Option<&str>,
+        icon: Option<&str>,
+    ) -> io::Result<()> {
+        for token in [color, icon].into_iter().flatten() {
+            valid_token(token)?;
+        }
+        let _guard = self.lock()?;
+        let mut document = self.load()?;
+        self.record(&document, id)?;
+        if let Some(record) = document
+            .profiles
+            .iter_mut()
+            .find(|record| record.id == id.raw())
+        {
+            record.color = color.map(str::to_owned);
+            record.icon = icon.map(str::to_owned);
         }
         self.save(&document)
     }
@@ -548,6 +603,8 @@ fn info(record: &Record) -> ProfileInfo {
         id: ProfileId::from_raw(record.id).expect("loaded records have nonzero identities"),
         name: record.name.clone(),
         state: record.state,
+        color: record.color.clone(),
+        icon: record.icon.clone(),
     }
 }
 

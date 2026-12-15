@@ -1,6 +1,6 @@
 # Profiles, Spaces and Containers: implementation plan
 
-Status: steps 0 and 1 are implemented and validated locally, and wait on the Linux x86_64 and macOS bridge jobs for the final head (see the closing assessment in [browsing-contexts.md](browsing-contexts.md)). Steps 2 onward have not started. Production admission stays closed until every gate in the last section passes. Evidence and limits for what exists today are in [browsing-contexts.md](browsing-contexts.md).
+Status: steps 0 and 1 are done and green on macOS and Linux x86_64 CI at `8770f36a4` (see the closing assessment in [browsing-contexts.md](browsing-contexts.md)). Step 2 is next. Production admission stays closed until every gate in the last section passes. Evidence and limits for what exists today are in [browsing-contexts.md](browsing-contexts.md).
 
 ## Starting point
 
