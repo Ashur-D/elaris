@@ -71,9 +71,9 @@ impl RecentlyClosedTab {
     }
 }
 
-/// A temporary ripple, anchored to the press point in one Settings category row.
-pub(crate) struct SettingsNavRipple {
-    pub(crate) key: &'static str,
+/// A temporary ripple, anchored to an opted-in interactable's press point.
+pub(crate) struct PressRipple {
+    pub(crate) key: String,
     pub(crate) x: f32,
     pub(crate) y: f32,
     pub(crate) radius: f32,
@@ -223,9 +223,9 @@ pub(crate) struct AppState {
     pub(crate) settings_reset_confirm: bool,
     /// The row a Settings search result opened, and when its highlight ends.
     pub(crate) settings_highlight: Option<(String, f64)>,
-    /// The current press ripple in the settings category sidebar.
-    pub(crate) settings_nav_ripple: Option<SettingsNavRipple>,
-    pub(crate) settings_nav_ripple_id: u64,
+    /// Active ripples for interactables that opt into the shared press feedback.
+    pub(crate) press_ripples: Vec<PressRipple>,
+    pub(crate) press_ripple_id: u64,
     /// Stable key of the one expanded dropdown in this window.
     pub(crate) open_dropdown: Option<&'static str>,
     /// Whether the Sidebar and Split View settings sections fold their previews shut. Kept only

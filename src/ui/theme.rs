@@ -811,12 +811,12 @@ pub(crate) const SELECTED_BORDER: f32 = 2.0;
 /// Settings search: how long a result's row stays highlighted, and the accent's strength there.
 pub(crate) const SETTINGS_HIGHLIGHT_SECONDS: f64 = 1.6;
 pub(crate) const PAGE_HIGHLIGHT_ALPHA: f32 = 0.16;
-/// How long a category button's press ripple remains mounted before it fades away.
-pub(crate) const SETTINGS_NAV_RIPPLE_SECONDS: f64 = 0.42;
-pub(crate) const SETTINGS_NAV_RIPPLE_EXPAND_SECONDS: f64 = 0.28;
-pub(crate) const SETTINGS_NAV_RIPPLE_FADE_START_SECONDS: f64 = 0.12;
-pub(crate) const SETTINGS_NAV_RIPPLE_ALPHA: f32 = 0.12;
-pub(crate) const SETTINGS_NAV_RIPPLE_START_SCALE: f32 = 0.08;
+/// Shared press-ripple timing, scale and opacity for interactables that opt into the effect.
+pub(crate) const PRESS_RIPPLE_SECONDS: f64 = 0.42;
+pub(crate) const PRESS_RIPPLE_EXPAND_SECONDS: f64 = 0.28;
+pub(crate) const PRESS_RIPPLE_FADE_START_SECONDS: f64 = 0.12;
+pub(crate) const PRESS_RIPPLE_ALPHA: f32 = 0.12;
+pub(crate) const PRESS_RIPPLE_START_SCALE: f32 = 0.08;
 /// Width shared by field-style controls (selects, segmented controls, sliders) in page rows.
 pub(crate) const PAGE_CONTROL_WIDTH: f32 = 220.0;
 /// Height of the colour area beside the hue and opacity sliders in Appearance.

@@ -5,7 +5,7 @@
 
 use elaris_ui::tok::space;
 use elaris_ui::tok::type_;
-use elaris_ui::{Anim, Color, El, Icon, PointerButton, col, el, icon, row, text};
+use elaris_ui::{Color, El, Icon, col, el, icon, row, text};
 
 use crate::app::AppState;
 use crate::ui::internal::PageContext;
@@ -29,7 +29,6 @@ pub(super) fn nav(categories: &[Category], selected: &str, cx: &PageContext) -> 
         None
     };
     let vertical = cx.side_nav;
-    let reduced_motion = cx.reduced_motion;
     let height = theme::PAGE_NAV_ROW_HEIGHT + space::S1;
     let pitch = height + theme::PAGE_NAV_GAP;
     let radius = theme::PAGE_GROUP_RADIUS - theme::PAGE_NAV_INSET;
@@ -63,7 +62,6 @@ pub(super) fn nav(categories: &[Category], selected: &str, cx: &PageContext) -> 
             .gap(space::S2 + space::S1 / 2.0)
             .center_y()
             .radius(radius)
-            .clip_rounded(radius)
             .motion(elaris_ui::Spring::NONE)
             .role("button")
             .label(item.title)
@@ -77,43 +75,12 @@ pub(super) fn nav(categories: &[Category], selected: &str, cx: &PageContext) -> 
             .on_press_tx(move |state: &mut AppState, tx| {
                 state.select_settings_category(key, tx);
                 tx.scroll_to_instant(super::SCROLL, 0.0, 0.0);
-            })
-            .on_any_press(move |state: &mut AppState, button, point, tx| {
-                if vertical
-                    && !reduced_motion
-                    && button == PointerButton::Primary
-                    && (0.0..=point.w).contains(&point.x)
-                    && (0.0..=point.h).contains(&point.y)
-                {
-                    state.ripple_settings_category(key, point.x, point.y, point.w, point.h, tx);
-                }
             });
         let glyph = icon(item.icon, theme::ICON + space::S1)
             .key(format!("{key}-nav-icon"))
             .color(if on { theme.accent } else { theme.icon })
             .a11y_hidden();
         if vertical {
-            if let Some(ripple) = cx
-                .state
-                .settings_nav_ripple
-                .as_ref()
-                .filter(|ripple| ripple.key == key)
-            {
-                let diameter = ripple.radius * 2.0;
-                entry = entry.child(
-                    el().key(format!("settings-nav-ripple-{}", ripple.id))
-                        .absolute(ripple.x - ripple.radius, ripple.y - ripple.radius)
-                        .size(diameter, diameter)
-                        .radius(ripple.radius)
-                        .scale(ripple.scale)
-                        .scale_motion(Anim::INSTANT)
-                        .opacity(ripple.opacity)
-                        .opacity_motion(Anim::INSTANT)
-                        .fill(theme.accent.alpha(theme::SETTINGS_NAV_RIPPLE_ALPHA))
-                        .inert()
-                        .a11y_hidden(),
-                );
-            }
             entry = entry
                 .w_full()
                 .px(theme::PAGE_NAV_ROW_PADDING)
@@ -130,7 +97,11 @@ pub(super) fn nav(categories: &[Category], selected: &str, cx: &PageContext) -> 
         } else {
             entry = entry.grid_cell(index).justify_center().child(glyph);
         }
-        entry
+        if vertical {
+            crate::ui::press_ripple::attach(entry, key, cx.state, theme, radius, cx.reduced_motion)
+        } else {
+            entry
+        }
     });
     let list = if vertical {
         col().w_full()

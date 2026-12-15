@@ -110,16 +110,17 @@ fn settings_navigation_hover_stays_in_place_while_selection_is_instant() {
     // Choosing an item moves the selected-category indicator immediately.
     runtime.pointer_down(x, y);
     runtime.frame(0.016);
-    assert!(runtime.state.settings_nav_ripple.is_some());
-    let ripple_started = runtime.state.settings_nav_ripple.as_ref().unwrap().started;
-    let initial_scale = runtime.state.settings_nav_ripple.as_ref().unwrap().scale;
+    assert_eq!(runtime.state.press_ripples.len(), 1);
+    let ripple_started = runtime.state.press_ripples[0].started;
+    let initial_scale = runtime.state.press_ripples[0].scale;
     runtime.update(|state, tx| {
-        state.advance_settings_nav_ripple(
-            ripple_started + crate::ui::theme::SETTINGS_NAV_RIPPLE_FADE_START_SECONDS + 0.1,
+        crate::ui::press_ripple::advance(
+            state,
+            ripple_started + crate::ui::theme::PRESS_RIPPLE_FADE_START_SECONDS + 0.1,
             tx,
         );
     });
-    let ripple = runtime.state.settings_nav_ripple.as_ref().unwrap();
+    let ripple = &runtime.state.press_ripples[0];
     assert!(ripple.scale > initial_scale, "ripple radius expands");
     assert!(ripple.opacity < 1.0, "ripple fades as it expands");
     assert_eq!(
@@ -141,8 +142,13 @@ fn settings_navigation_hover_stays_in_place_while_selection_is_instant() {
         rect(&runtime, "settings-advanced-nav-title").unwrap(),
         setup_title
     );
-    let ripple = runtime.state.settings_nav_ripple.as_ref().unwrap();
-    let ripple_key = format!("settings-nav-ripple-{}", ripple.id);
+    let ripple = runtime
+        .state
+        .press_ripples
+        .iter()
+        .find(|ripple| ripple.key == "settings-advanced")
+        .unwrap();
+    let ripple_key = format!("press-ripple-{}", ripple.id);
     let ripple_rect = rect(&runtime, &ripple_key).unwrap();
     let far_x = ripple.x.max(setup[2] - ripple.x);
     let far_y = ripple.y.max(setup[3] - ripple.y);

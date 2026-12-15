@@ -26,6 +26,7 @@ pub(crate) mod passport;
 pub(crate) mod peek;
 pub(crate) mod performance_inspector;
 pub(crate) mod permission_prompt;
+pub(crate) mod press_ripple;
 mod prompt_card;
 mod quit_dialog;
 mod shortcuts_panel;

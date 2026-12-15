@@ -49,7 +49,7 @@ pub(crate) use registry::{
 pub(crate) fn quit_confirmation_enabled() -> bool {
     crate::profiles::quit_confirmation_enabled()
 }
-pub(crate) use state::{APP_NAME, AppState};
+pub(crate) use state::{APP_NAME, AppState, PressRipple};
 use state::{RECENTLY_CLOSED_LIMIT, RecentlyClosedTab};
 #[cfg(test)]
 use std::path::PathBuf;
