@@ -13,7 +13,7 @@ use crate::appearance::{AccentColor, BackgroundColor, GlassStyle};
 use crate::keybindings::{Chord, KeyBindings};
 use crate::permissions::{AutoplayPolicy, PermissionKind, PermissionState, PermissionStore};
 use crate::settings::{
-    AddressBarPosition, BrowsingDataKind, ContentBlockList, DownloadDirectory,
+    AddressBarPosition, BrowsingDataKind, CompactToolbarStyle, ContentBlockList, DownloadDirectory,
     MAX_CUSTOM_CONTENT_BLOCKER_FILTERS_BYTES, NewTabPosition, PageStyle, PinnedClose, Settings,
     SidebarSide, SiteForceDark, StartupMode, TabLayout, Toolbar, ToolbarArea, ToolbarItem,
     WindowDecorations,
@@ -245,6 +245,23 @@ pub fn parse(contents: &str) -> Result<ConfigLoad, String> {
         } else {
             issues.push(format!(
                 "Invalid value for [appearance].page_style: {value:?}; expected card or edge_to_edge"
+            ));
+        }
+    }
+    if let Some(value) = string_value(
+        &document,
+        "appearance",
+        "compact_toolbar_style",
+        &mut issues,
+    ) {
+        if let Some(style) = CompactToolbarStyle::ALL
+            .into_iter()
+            .find(|style| style.config_key() == value)
+        {
+            settings.compact_toolbar_style = style;
+        } else {
+            issues.push(format!(
+                "Invalid value for [appearance].compact_toolbar_style: {value:?}; expected docked or floating"
             ));
         }
     }

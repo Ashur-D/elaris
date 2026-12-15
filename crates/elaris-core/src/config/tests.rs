@@ -11,9 +11,9 @@ use crate::appearance::{AccentColor, BackgroundColor, GlassStyle};
 use crate::keybindings::Chord;
 use crate::permissions::{AutoplayPolicy, PermissionKind, PermissionState, PermissionStore};
 use crate::settings::{
-    AddressBarPosition, ContentBlockList, DownloadDirectory, NewTabPosition, PageStyle,
-    PinnedClose, Settings, SettingsChange, SidebarSide, SiteForceDark, StartupMode, TabLayout,
-    Toolbar, ToolbarArea, ToolbarItem, WindowDecorations,
+    AddressBarPosition, CompactToolbarStyle, ContentBlockList, DownloadDirectory, NewTabPosition,
+    PageStyle, PinnedClose, Settings, SettingsChange, SidebarSide, SiteForceDark, StartupMode,
+    TabLayout, Toolbar, ToolbarArea, ToolbarItem, WindowDecorations,
 };
 
 use super::write::NEXT_TEMP_FILE;
@@ -204,6 +204,29 @@ fn dock_tag_defaults_to_visible_and_round_trips() {
     }
     let invalid = parse("[macos]\nshow_dock_tag = \"yes\"").unwrap();
     assert!(invalid.settings.show_dock_tag);
+    assert_eq!(invalid.issues.len(), 1);
+    fs::remove_dir_all(directory).unwrap();
+}
+
+#[test]
+fn compact_toolbar_style_defaults_to_docked_and_round_trips() {
+    let directory = std::env::temp_dir().join(format!(
+        "elaris-config-compact-toolbar-style-{}-{}",
+        std::process::id(),
+        NEXT_TEMP_FILE.fetch_add(1, Ordering::Relaxed)
+    ));
+    let path = directory.join("config.toml");
+    let style = |text: &str| parse(text).unwrap().settings.compact_toolbar_style;
+    assert_eq!(style(""), CompactToolbarStyle::Docked);
+    for expected in [CompactToolbarStyle::Floating, CompactToolbarStyle::Docked] {
+        write_change(&path, &SettingsChange::CompactToolbarStyle(expected)).unwrap();
+        assert_eq!(style(&fs::read_to_string(&path).unwrap()), expected);
+    }
+    let invalid = parse("[appearance]\ncompact_toolbar_style = 'glass'").unwrap();
+    assert_eq!(
+        invalid.settings.compact_toolbar_style,
+        CompactToolbarStyle::Docked
+    );
     assert_eq!(invalid.issues.len(), 1);
     fs::remove_dir_all(directory).unwrap();
 }

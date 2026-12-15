@@ -55,6 +55,7 @@ pub(super) const ENTRIES: &[&Entry] = &[
     &DEFAULT_BROWSER,
     &DOWNLOADS,
     &HIDE_IDLE_DOWNLOADS,
+    &super::profiles::PROFILES,
 ];
 
 pub(super) fn sections(cx: &mut PageContext) -> Vec<El> {
@@ -72,7 +73,9 @@ pub(super) fn sections(cx: &mut PageContext) -> Vec<El> {
             default_browser(cx),
         ],
     );
-    vec![browser, downloads(cx)]
+    let mut sections = vec![browser, downloads(cx)];
+    sections.extend(super::profiles::section_if_available(cx));
+    sections
 }
 
 fn startup(cx: &mut PageContext) -> El {

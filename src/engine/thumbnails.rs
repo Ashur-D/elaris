@@ -228,7 +228,13 @@ mod tests {
         let tab = TabId::from_raw(1);
         let header = |value| {
             let mut pixels = [0, 0, 0, 255].repeat(16 * 9);
-            for row in pixels.chunks_exact_mut(16 * 4).skip(1).take(2) {
+            for row in pixels
+                .as_chunks_mut::<{ 16 * 4 }>()
+                .0
+                .iter_mut()
+                .skip(1)
+                .take(2)
+            {
                 row[..15 * 4].fill(value);
             }
             sample(16, 9, &pixels).unwrap()

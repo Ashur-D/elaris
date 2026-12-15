@@ -180,6 +180,7 @@ impl Backend for Runtime {
         let mut ladybird = Ladybird::new(resources.as_deref(), &profile, move |view, event| {
             sink.borrow_mut().push((view, event));
         })?;
+        crate::admission::record(ladybird.additional_profiles_admitted());
         let download_directory_error =
             configure_download_directory(&mut ladybird, download_directory.as_deref()).err();
         Ok((

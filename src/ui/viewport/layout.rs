@@ -8,6 +8,7 @@ use super::overlay::{header_above_page, indicator, labeled_indicator};
 use super::page::page;
 use super::panes::DropPreview;
 use super::picker;
+use super::toolbar;
 use crate::app::AppState;
 use crate::browser::split;
 use crate::tab::TabId;
@@ -101,33 +102,15 @@ pub(crate) fn view(
             state.split_rect = rect;
             state.browser.set_viewport([rect[2], rect[3]]);
         });
+    let floating = toolbar::floating(state);
     let (viewport, layout) = if compact {
-        let web_page = state.browser.active_tab().filter(|tab| !tab.is_internal());
-        let background = web_page.map_or(theme.internal_page, |tab| {
-            tab.surface.toolbar_background(theme.page)
-        });
-        // Only opaque web pages need backing behind their rounded native corners.
-        // Painting twice over a translucent internal page would leave a dark band.
-        let extension = if web_page.is_some() && split.is_none() {
-            radius
+        let layout = layout.h(0.0).grow(1.0).min_h(0.0);
+        if floating {
+            (viewport, layout)
         } else {
-            0.0
-        };
-        let strip = el()
-            .key("compact-toolbar-background")
-            .w_full()
-            .h(theme::COMPACT_TOOLBAR_HEIGHT)
-            .child(
-                el().key("compact-toolbar-fill")
-                    .w_full()
-                    .h(theme::COMPACT_TOOLBAR_HEIGHT + extension)
-                    .absolute(0.0, 0.0)
-                    .corners([radius, radius, 0.0, 0.0])
-                    .continuous_corners()
-                    .fill(background)
-                    .inert(),
-            );
-        (viewport.child(strip), layout.h(0.0).grow(1.0).min_h(0.0))
+            let strip = toolbar::docked_strip(state, theme, radius, split.is_none());
+            (viewport.child(strip), layout)
+        }
     } else {
         (viewport, layout)
     };
@@ -148,7 +131,6 @@ pub(crate) fn view(
             } else {
                 theme.page
             })
-            .radius(radius)
             // A page replaces another at once, as in a tab switch. An animated update, such as
             // the sidebar rows closing, must not fade the old pane out and the new one in.
             .transition(elaris_ui::Transition::none());
@@ -156,11 +138,9 @@ pub(crate) fn view(
             .and_then(|id| state.browser.tab(id))
             .filter(|tab| !tab.is_internal())
             .map(|tab| &tab.surface);
-        let (mut pane, continuous) = pane_content(pane, child, surface, radius, theme);
-        if compact && themed_background && split.is_none() {
-            let corners = [0.0, 0.0, radius, radius];
-            pane = pane.corners(corners).clip_corners(corners);
-        }
+        let corners = toolbar::page_corners(state, radius, split.is_none());
+        let (mut pane, continuous) =
+            pane_content(pane.corners(corners), child, surface, corners, theme);
         if let Some(tab) = id.and_then(|id| state.browser.tab(id)) {
             let key = wrapper_key(id, side);
             let mut prompt = crate::ui::permission_prompt::passkey_pane(state, tab, theme, &key);
@@ -168,7 +148,7 @@ pub(crate) fn view(
             if !prompt.is_empty() {
                 pane = pane.child(
                     el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-                        .clip_rounded(radius)
+                        .clip_corners(corners)
                         .children(prompt),
                 );
             }
@@ -224,7 +204,12 @@ pub(crate) fn view(
                 .child(preview_pane()),
             _ => layout.child(page),
         };
-        return viewport.child(layout.children(page_preview));
+        let layout = layout.children(page_preview);
+        return viewport.child(if floating {
+            toolbar::floating_panel(state, theme, radius, layout)
+        } else {
+            layout
+        });
     };
     let append_preview = (preview_side == Some(panes.len())).then(|| {
         let [_, _, width, height] = state.split_rect;
@@ -348,7 +333,7 @@ fn pane_content(
     pane: El,
     child: El,
     surface: Option<&crate::engine::Surface>,
-    radius: f32,
+    corners: [f32; 4],
     theme: &Theme,
 ) -> (El, bool) {
     #[cfg(any(target_os = "macos", target_os = "linux"))]
@@ -369,11 +354,11 @@ fn pane_content(
         // clip multiplies its edge coverage and leaves dark fringes along the cutout.
         return (
             anchored_frame(pane.native_surface(gpu.native(), elaris_ui::SurfaceFit::Fill))
-                .child(child.clip_rounded(radius)),
+                .child(child.clip_corners(corners)),
             false,
         );
     }
-    let pane = pane.continuous_corners().clip_rounded(radius);
+    let pane = pane.continuous_corners().clip_corners(corners);
     let content = match surface {
         #[cfg(any(target_os = "macos", target_os = "linux"))]
         Some(surface) if surface.gpu.as_ref().is_some_and(|gpu| !gpu.shows_bitmap()) => {

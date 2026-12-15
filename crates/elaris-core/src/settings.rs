@@ -550,6 +550,32 @@ impl PageStyle {
     }
 }
 
+/// How the compact toolbar sits over the page: in a row of its own above it, or floating on it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum CompactToolbarStyle {
+    #[default]
+    Docked,
+    Floating,
+}
+
+impl CompactToolbarStyle {
+    pub const ALL: [Self; 2] = [Self::Docked, Self::Floating];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Docked => "Docked",
+            Self::Floating => "Floating",
+        }
+    }
+
+    pub fn config_key(self) -> &'static str {
+        match self {
+            Self::Docked => "docked",
+            Self::Floating => "floating",
+        }
+    }
+}
+
 /// Who draws the window frame on Linux and Windows. Changes apply after a restart.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum WindowDecorations {
@@ -785,6 +811,7 @@ pub struct Settings {
     pub sidebar_side: SidebarSide,
     pub new_tab_position: NewTabPosition,
     pub page_style: PageStyle,
+    pub compact_toolbar_style: CompactToolbarStyle,
     /// What closing a pinned or favourite tab does.
     pub pinned_close: PinnedClose,
     /// Restored pinned and favourite tabs open their pinned page instead of the last one shown.
@@ -863,6 +890,7 @@ impl Default for Settings {
             sidebar_side: SidebarSide::default(),
             new_tab_position: NewTabPosition::default(),
             page_style: PageStyle::default(),
+            compact_toolbar_style: CompactToolbarStyle::default(),
             pinned_close: PinnedClose::default(),
             pinned_restore_home: false,
             pinned_other_sites_in_new_tab: true,
@@ -1161,6 +1189,7 @@ pub enum SettingsChange {
     SidebarSide(SidebarSide),
     NewTabPosition(NewTabPosition),
     PageStyle(PageStyle),
+    CompactToolbarStyle(CompactToolbarStyle),
     PinnedClose(PinnedClose),
     PinnedRestoreHome(bool),
     PinnedOtherSitesInNewTab(bool),

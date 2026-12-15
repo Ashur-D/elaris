@@ -60,6 +60,8 @@ fn click(runtime: &mut Runtime<AppState>, key: &str) {
 /// that show or hide rows.
 #[test]
 fn every_visible_entry_has_its_row_and_every_row_its_entry() {
+    // The profile controls depend on what the build admits, which tests share.
+    let _closed = crate::admission::set_for_test(false);
     type Variant = fn(&mut AppState);
     let variants: [(&str, Variant); 4] = [
         ("default", |_| {}),
@@ -336,4 +338,84 @@ fn every_category_has_a_route_section_and_back() {
         assert_eq!(super::category_for(route.section()), key);
     }
     assert_eq!(super::category_for(None), "settings-general");
+}
+
+#[test]
+fn profile_controls_appear_only_in_a_build_that_admits_profiles() {
+    let shown = |admitted: bool| {
+        let _turn = crate::admission::set_for_test(admitted);
+        let runtime = runtime(settings_state("settings-general"));
+        keys(&runtime).contains(&"setting-profiles".to_owned())
+    };
+    assert!(!shown(false), "a closed build shows no profile controls");
+    assert!(shown(true), "an admitting build shows them");
+}
+
+#[test]
+fn searching_finds_profiles_only_where_they_are_available() {
+    let state = settings_state("settings-general");
+    let found = |admitted: bool| {
+        let _turn = crate::admission::set_for_test(admitted);
+        search("profiles", &state, CATEGORIES)
+            .iter()
+            .any(|hit| hit.title == "Profiles")
+    };
+    assert!(!found(false));
+    assert!(found(true));
+}
+
+/// The profiles a registry holds, as a window reads them: the default and one more.
+fn two_profiles() -> (tempfile::TempDir, Vec<elaris_core::profiles::ProfileInfo>) {
+    let dir = tempfile::tempdir().unwrap();
+    let registry = elaris_core::profiles::ProfileRegistry::open(
+        elaris_core::paths::Paths::for_profile_root(dir.path()),
+    )
+    .unwrap();
+    registry.create("Work").unwrap();
+    let listed = registry.list().unwrap();
+    (dir, listed)
+}
+
+#[test]
+fn each_profile_gets_its_choices_and_deleting_asks_first() {
+    let _admitted = crate::admission::set_for_test(true);
+    let (_dir, listed) = two_profiles();
+    let other = listed[1].id.raw();
+    let mut state = settings_state("settings-general");
+    state.profile_directory = listed;
+    let open = keys(&runtime(state));
+    assert!(open.contains(&format!("profile-{other}")));
+    assert!(open.contains(&format!("profile-{other}-colour-green")));
+    assert!(open.contains(&format!("profile-{other}-icon-star")));
+    assert!(
+        !open.contains(&"profile-delete-confirm".to_owned()),
+        "nothing is asked until Delete is pressed"
+    );
+}
+
+#[test]
+fn deleting_a_profile_says_what_is_removed_and_the_switcher_names_every_profile() {
+    let _admitted = crate::admission::set_for_test(true);
+    let (_dir, listed) = two_profiles();
+    let other = listed[1].id;
+    let mut state = settings_state("settings-general");
+    state.profile_directory = listed;
+    state.ask_delete_profile(other);
+    state.profile_menu = true;
+    let shown = keys(&runtime(state));
+    assert!(shown.contains(&"profile-delete-confirm".to_owned()));
+    assert!(shown.contains(&"profile-switcher".to_owned()));
+    assert!(
+        shown.contains(&format!("profile-badge-{}", other.raw())),
+        "the open menu lists the other profile with its badge"
+    );
+}
+
+#[test]
+fn a_closed_build_shows_no_switcher() {
+    let _closed = crate::admission::set_for_test(false);
+    let (_dir, listed) = two_profiles();
+    let mut state = settings_state("settings-general");
+    state.profile_directory = listed;
+    assert!(!keys(&runtime(state)).contains(&"profile-switcher".to_owned()));
 }
