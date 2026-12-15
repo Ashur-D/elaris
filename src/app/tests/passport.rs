@@ -272,7 +272,7 @@ fn an_anniversary_is_saved_once_and_private_windows_cannot_award_it() {
 #[test]
 fn the_alpha_settings_offer_only_edit_and_share_with_a_stamp_tooltip() {
     let mut state = AppState::new(Some("elaris://settings"));
-    state.page_category = Some(crate::ui::internal::SETTINGS_ABOUT);
+    state.show_settings_category(crate::ui::internal::SETTINGS_ABOUT);
     crate::ui::passport::card::wait_for_artwork(&state.passport_card()).unwrap();
     let mut runtime = elaris_ui::Runtime::new(
         state,
@@ -301,7 +301,7 @@ fn the_alpha_settings_offer_only_edit_and_share_with_a_stamp_tooltip() {
 #[test]
 fn about_shows_its_version_while_passport_is_loading() {
     let mut state = AppState::new(Some("elaris://settings"));
-    state.page_category = Some(crate::ui::internal::SETTINGS_ABOUT);
+    state.show_settings_category(crate::ui::internal::SETTINGS_ABOUT);
     state.set_passport_loading();
     let mut runtime = elaris_ui::Runtime::new(
         state,

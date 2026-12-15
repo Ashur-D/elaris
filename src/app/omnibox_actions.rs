@@ -2,7 +2,6 @@
 
 use elaris_ui::Tx;
 
-use super::bookmarks;
 use super::new_tab;
 use crate::browser::Browser;
 use crate::omnibox::{self, Action, Completion, Scope, Suggestion};
@@ -12,7 +11,7 @@ use elaris_core::address::{self, Destination, SearchEngine, SearchEngineRef};
 use elaris_core::permissions::PermissionStore;
 use elaris_core::settings::NewTabPosition;
 use elaris_memory_saver::site_of;
-use elaris_session::internal::{InternalPage, InternalRoute};
+use elaris_session::internal::InternalRoute;
 use std::rc::Rc;
 
 /// How many matching history entries the omnibox reads from a search.
@@ -45,7 +44,7 @@ impl SuggestionCacheKey {
                 .storage
                 .as_ref()
                 .map_or(0, |storage| storage.history().revision()),
-            bookmarks_revision: bookmarks::revision(),
+            bookmarks_revision: state.bookmarks_revision(),
             tabs_revision: state.browser.tabs_revision(),
             sidebar_collapsed: state.sidebar.collapsed,
             search_engine: state.omnibox_engine_name().to_owned(),
@@ -278,7 +277,7 @@ impl super::AppState {
     }
 
     fn bookmark_hints(&self) -> Rc<[omnibox::BookmarkHint]> {
-        let revision = bookmarks::revision();
+        let revision = self.bookmarks_revision();
         if let Some((cached, hints)) = self.bookmark_hint_cache.borrow().as_ref()
             && *cached == revision
         {
@@ -396,7 +395,7 @@ impl super::AppState {
         let new_tab_target = current.filter(|id| {
             self.browser
                 .tab(*id)
-                .is_some_and(|tab| tab.internal == Some(InternalRoute::Page(InternalPage::NewTab)))
+                .is_some_and(|tab| tab.internal.as_ref().is_some_and(InternalRoute::is_new_tab))
         });
         match (self.omnibox.mode, current, new_tab_target, route) {
             (omnibox::Mode::New, _, Some(tab), Some(route)) => {

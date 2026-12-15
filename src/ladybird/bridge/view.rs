@@ -13,6 +13,7 @@ use elaris_core::permissions::{PermissionKind, PermissionState};
 
 use super::app::Owner;
 use super::ffi::*;
+use crate::engine_api::{MediaAction, MouseKind, WheelPhase};
 use crate::ladybird::{
     DisplayMetadata, FileDragStage, Frame, GpuFrame, GpuPoll, Key, KeyEvent, MouseEvent,
     PasskeyAnswer, PastedContent, PinchEvent,
@@ -28,12 +29,22 @@ const KEY_RELEASE: i32 = 2;
 
 /// One page view. It keeps its application alive and, like it, stays on the initializing thread.
 pub struct WebView {
+    pub(super) id: u64,
+    pub(super) context: Rc<elaris_core::context::BrowsingContextId>,
     pub(super) raw: NonNull<RawView>,
     /// Keeps the bridge alive until after this view is destroyed.
     pub(super) _owner: Rc<Owner>,
 }
 
 impl WebView {
+    /// Which context this view belongs to.
+    pub fn context(&self) -> elaris_core::context::BrowsingContextId {
+        *self.context
+    }
+
+    pub fn is_private(&self) -> bool {
+        self.context.kind() == elaris_core::context::SessionKind::Private
+    }
     pub fn set_display_metadata(&self, display: DisplayMetadata) -> Result<(), String> {
         // SAFETY: The view is live and owned by this thread.
         status_result(unsafe {
@@ -543,7 +554,16 @@ impl WebView {
 
     pub fn media_action(&mut self, action: crate::ladybird::MediaAction) -> Result<(), String> {
         // SAFETY: The view lives on the calling engine thread.
-        status_result(unsafe { elaris_ladybird_media_action(self.raw.as_ptr(), action as i32) })
+        status_result(unsafe {
+            elaris_ladybird_media_action(
+                self.raw.as_ptr(),
+                match action {
+                    MediaAction::TogglePlay => 1,
+                    MediaAction::ToggleMute => 2,
+                    MediaAction::TogglePictureInPicture => 3,
+                },
+            )
+        })
     }
 
     pub fn set_muted(&mut self, muted: bool) -> Result<(), String> {
@@ -553,7 +573,14 @@ impl WebView {
 
     pub fn mouse_event(&mut self, event: MouseEvent) -> Result<(), String> {
         let raw = RawMouseEvent {
-            kind: event.kind as i32,
+            kind: match event.kind {
+                MouseKind::Down => 1,
+                MouseKind::Up => 2,
+                MouseKind::Move => 3,
+                MouseKind::Leave => 4,
+                MouseKind::Wheel => 5,
+                MouseKind::Cancel => 6,
+            },
             x: event.x,
             y: event.y,
             button: event.button,
@@ -562,7 +589,12 @@ impl WebView {
             wheel_delta_x: event.wheel.0,
             wheel_delta_y: event.wheel.1,
             wheel_precise: event.precise.into(),
-            wheel_phase: event.phase as i32,
+            wheel_phase: match event.phase {
+                WheelPhase::None => 0,
+                WheelPhase::Ongoing => 1,
+                WheelPhase::Momentum => 2,
+                WheelPhase::Ended => 3,
+            },
             click_count: event.clicks,
             locked: event.locked_movement.is_some().into(),
             locked_movement_x: event.locked_movement.map_or(0.0, |movement| movement.0),
@@ -617,7 +649,12 @@ impl WebView {
         status_result(unsafe {
             elaris_ladybird_file_drag_event(
                 self.raw.as_ptr(),
-                stage as i32,
+                match stage {
+                    FileDragStage::Start => 1,
+                    FileDragStage::Move => 2,
+                    FileDragStage::End => 3,
+                    FileDragStage::Drop => 4,
+                },
                 point[0],
                 point[1],
                 modifiers,

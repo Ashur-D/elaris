@@ -13,7 +13,7 @@ pub(crate) fn session_registry_guard() -> SessionRegistryGuard {
     let lock = LOCK
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    *super::window_sessions::sessions() = Default::default();
+    crate::profiles::ProfileShared::reset_test_windows();
     SessionRegistryGuard { _lock: lock }
 }
 
@@ -23,7 +23,7 @@ pub(crate) struct SessionRegistryGuard {
 
 impl Drop for SessionRegistryGuard {
     fn drop(&mut self) {
-        *super::window_sessions::sessions() = Default::default();
+        crate::profiles::ProfileShared::reset_test_windows();
     }
 }
 
@@ -46,9 +46,13 @@ mod omnibox_keywords;
 mod page_menu;
 mod page_paste;
 mod page_undo;
+mod pages;
+mod passkey_sheet;
+mod passkey_shots;
 mod passport;
 mod pinned_tabs;
 mod pointer_lock;
+mod profiles;
 mod session;
 mod settings;
 mod settings_shots;
@@ -59,5 +63,7 @@ mod split_drag_card;
 mod split_marker;
 mod split_view;
 mod startup;
+mod tab_rename;
 mod tabs;
 mod task_manager;
+mod toolbar;

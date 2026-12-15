@@ -40,6 +40,7 @@ use crate::ui::theme::{self, Theme};
 
 use super::widgets;
 use super::{PageAction, PageContext};
+use elaris_session::internal::{InternalPage, InternalRoute};
 use entry::Category;
 use nav::NavItem;
 
@@ -178,11 +179,40 @@ pub(crate) fn settings_categories() -> impl Iterator<Item = &'static str> {
     CATEGORIES.iter().map(|category| category.nav.key)
 }
 
+/// The category a route's section names; General when it names none.
+pub(crate) fn category_for(section: Option<&str>) -> &'static str {
+    section
+        .and_then(|slug| {
+            CATEGORIES
+                .iter()
+                .find(|category| category.nav.key.strip_prefix("settings-") == Some(slug))
+        })
+        .map_or(CATEGORIES[0].nav.key, |category| category.nav.key)
+}
+
+/// The route that opens Settings at `category`.
+pub(crate) fn route_for(category: &str) -> InternalRoute {
+    let section = InternalPage::Settings
+        .sections()
+        .iter()
+        .find(|slug| category.strip_prefix("settings-") == Some(**slug));
+    InternalRoute::parse(&format!(
+        "{}/{}",
+        InternalPage::Settings.address(),
+        section.copied().unwrap_or_default()
+    ))
+    .unwrap_or(InternalRoute::Page(InternalPage::Settings))
+}
+
+/// What the About category lists, for the standalone About page.
+pub(super) fn about_sections(cx: &mut PageContext) -> Vec<El> {
+    about::sections(cx)
+}
+
 pub(super) fn view(cx: &mut PageContext) -> El {
-    let current = cx
-        .state
-        .page_category
-        .and_then(|key| CATEGORIES.iter().find(|category| category.nav.key == key))
+    let current = CATEGORIES
+        .iter()
+        .find(|category| category.nav.key == cx.state.settings_category())
         .unwrap_or(&CATEGORIES[0]);
     shell::shell(cx, current)
 }

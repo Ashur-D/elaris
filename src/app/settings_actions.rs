@@ -19,7 +19,7 @@ use elaris_core::settings::WindowDecorations;
 use elaris_core::settings::{
     AddressBarPosition, ContentBlockList, DownloadDirectory, LAYOUT_PRESETS, LayoutPresetId,
     NewTabPosition, PageStyle, PinnedClose, Settings, SettingsChange, SidebarSide, SiteForceDark,
-    StartupMode, TabLayout,
+    StartupMode, TabLayout, Toolbar, ToolbarItem, ToolbarSlot,
 };
 use elaris_session::internal::InternalPage;
 
@@ -295,6 +295,56 @@ impl super::AppState {
         self.save_setting(SettingsChange::BookmarksBar(shown));
     }
 
+    /// Opens Customize Toolbar, showing a hidden sidebar so its bottom row can take buttons. The
+    /// settings still remember it hidden.
+    pub(crate) fn open_toolbar_customize(&mut self, tx: &mut elaris_ui::Tx) {
+        if self.toolbar_customize.is_some() {
+            return;
+        }
+        let sidebar_was_hidden =
+            !self.horizontal_tabs() && !self.is_mini() && self.sidebar.collapsed;
+        if sidebar_was_hidden {
+            crate::ui::flip_sidebar(self, tx);
+        }
+        self.toolbar_customize = Some(crate::ui::toolbar::Customizing::new(sidebar_was_hidden));
+        tx.animated();
+    }
+
+    /// Ends Customize Toolbar, hiding the sidebar again if opening it showed it.
+    pub(crate) fn close_toolbar_customize(&mut self, tx: &mut elaris_ui::Tx) {
+        let Some(customizing) = self.toolbar_customize.take() else {
+            return;
+        };
+        if customizing.sidebar_was_hidden && !self.sidebar.collapsed {
+            crate::ui::flip_sidebar(self, tx);
+        }
+        tx.animated();
+    }
+
+    /// Moves a toolbar button from the place it left, if any, to a place counted before the
+    /// move, or takes it off the toolbar for `None`, and saves the toolbar.
+    pub(crate) fn place_toolbar_item(
+        &mut self,
+        item: ToolbarItem,
+        from: Option<ToolbarSlot>,
+        to: Option<ToolbarSlot>,
+    ) {
+        // Another window may have moved buttons since this one last polled.
+        self.sync_shared_settings();
+        match to {
+            Some(to) => self.settings.toolbar.place(item, from, to),
+            None => self.settings.toolbar.remove(item, from),
+        }
+        self.save_setting(SettingsChange::Toolbar(self.settings.toolbar.clone()));
+    }
+
+    /// Puts the toolbar back to its default buttons and saves it.
+    pub(crate) fn reset_toolbar(&mut self) {
+        self.sync_shared_settings();
+        self.settings.toolbar = Toolbar::default();
+        self.save_setting(SettingsChange::Toolbar(self.settings.toolbar.clone()));
+    }
+
     /// Remembers the sidebar's width for new windows and the next launch.
     pub(crate) fn remember_sidebar_width(&mut self, width: f32) {
         let width = width.round() as u16;
@@ -388,7 +438,10 @@ impl super::AppState {
         self.dismiss_page_menu();
         crate::ui::dismiss_tab_preview(self);
         self.sidebar.folder_panel.reset();
-        self.site_controls_anchor = None;
+        #[cfg(elaris_ui = "macos")]
+        {
+            self.site_controls_anchor = None;
+        }
         self.site_permissions_open = false;
     }
 
@@ -491,7 +544,6 @@ impl super::AppState {
         self.save_setting(SettingsChange::ShowDockTag(enabled));
     }
 
-    #[cfg(not(elaris_ui = "linux"))]
     pub(crate) fn set_glass_enabled(&mut self, enabled: bool) {
         if self.settings.glass_enabled == enabled {
             return;
@@ -509,7 +561,6 @@ impl super::AppState {
         self.save_setting(SettingsChange::GlassStyle(style));
     }
 
-    #[cfg(not(elaris_ui = "linux"))]
     pub(crate) fn set_tint_opacity(&mut self, opacity: u8) {
         let opacity = opacity.min(100);
         if self.settings.tint_opacity == opacity {
@@ -651,7 +702,7 @@ impl super::AppState {
             return;
         };
         self.permission_store.set_autoplay(&origin, policy);
-        super::publish_permissions(&self.permission_store);
+        self.shared.publish_permissions(&self.permission_store);
         self.sync_engine_autoplay();
         if let Some(storage) = &self.storage
             && let Err(error) = storage.save_autoplay(origin, policy)
@@ -799,7 +850,7 @@ impl super::AppState {
     }
 
     pub(super) fn save_setting(&mut self, change: SettingsChange) {
-        super::publish_settings(&self.settings);
+        self.shared.publish_settings(&self.settings);
         if let Some(storage) = &self.storage
             && let Err(error) = storage.save_setting(change)
         {
@@ -875,10 +926,10 @@ impl super::AppState {
         self.browser
             .set_split_view_limit(self.settings.split_view_limit);
         self.keep_page_focus(page_key, tx);
-        super::publish_settings(&self.settings);
+        self.shared.publish_settings(&self.settings);
         self.sync_engine_permissions(&load.permissions);
         self.permission_store = load.permissions;
-        super::publish_permissions(&self.permission_store);
+        self.shared.publish_permissions(&self.permission_store);
         self.sync_engine_autoplay();
         self.sync_engine_content_blocking();
         self.sync_engine_force_dark();
@@ -996,7 +1047,7 @@ impl super::AppState {
         permission: PermissionState,
     ) {
         self.permission_store.set(&origin, kind, permission);
-        super::publish_permissions(&self.permission_store);
+        self.shared.publish_permissions(&self.permission_store);
         if let Some(storage) = &self.storage
             && let Err(error) = storage.save_permission(origin, kind, permission)
         {
@@ -1021,7 +1072,7 @@ impl super::AppState {
     pub(super) fn reset_origin_permissions(&mut self, origin: String) {
         let had_autoplay = self.permission_store.autoplay(&origin).is_some();
         self.permission_store.reset(&origin);
-        super::publish_permissions(&self.permission_store);
+        self.shared.publish_permissions(&self.permission_store);
         if had_autoplay {
             self.sync_engine_autoplay();
             if let Some(storage) = &self.storage

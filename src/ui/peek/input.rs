@@ -2,12 +2,13 @@
 
 //! Routes pointer, wheel, and keyboard input for Peek and its backdrop.
 
-use elaris::ladybird::MouseKind;
-use elaris_ui::{El, Phase, PointerButton, el};
+use elaris::engine_api::MouseKind;
+use elaris_ui::{El, Phase, PointerButton, Transition, el};
 
 use crate::app::AppState;
 use crate::browser::peek;
 use crate::tab::TabId;
+use crate::ui::theme::Theme;
 use crate::ui::viewport;
 
 use super::{PAGE, dismiss};
@@ -65,8 +66,10 @@ pub(super) fn webpage(id: TabId) -> El {
 }
 
 /// A transparent hit target under the panel catches dismissals without altering sidebar layout.
-pub(in crate::ui) fn backdrop() -> El {
+pub(in crate::ui) fn backdrop(theme: &Theme) -> El {
     el().key("peek-backdrop")
+        .fill(theme.overlay_scrim)
+        .transition(Transition::opacity())
         .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
         .a11y_hidden()
         .pointer_buttons([PointerButton::Middle])

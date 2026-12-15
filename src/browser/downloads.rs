@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use super::{Browser, Error};
-use crate::engine::{Command, DownloadAction};
+use crate::engine::{Command, DownloadAction, SessionCommand};
 use crate::tab::TabId;
 use elaris_core::downloads::DownloadList;
 use elaris_core::downloads::{
@@ -23,6 +23,22 @@ impl Browser {
 
     pub(crate) fn download_rows(&self, limit: usize) -> (Vec<Download>, usize) {
         self.download_list().rows(self.private, limit)
+    }
+
+    /// Lists `download` as is, for fixtures that need transfers in a given state.
+    #[cfg(test)]
+    pub(crate) fn seed_download(&self, download: Download) {
+        self.download_list().push(download);
+    }
+
+    /// Changes whenever a download in this window's mode is added, changed or removed.
+    pub(crate) fn download_revision(&self) -> u64 {
+        self.download_list().revision(self.private)
+    }
+
+    /// The downloads page's rows: those matching `query`, up to `limit`.
+    pub(crate) fn search_downloads(&self, query: &str, limit: usize) -> downloads::Search {
+        self.download_list().search(self.private, query, limit)
     }
 
     #[cfg(test)]
@@ -82,7 +98,10 @@ impl Browser {
 
     pub(crate) fn set_download_directory(&self, directory: Option<std::path::PathBuf>) {
         if let Some(engine) = &self.engine {
-            engine.send(Command::SetDownloadDirectory(directory));
+            engine.send(match engine.session_scope() {
+                Some(scope) => Command::InSession(scope, SessionCommand::Directory(directory)),
+                None => Command::SetDownloadDirectory(directory),
+            });
         }
     }
 
@@ -114,7 +133,10 @@ impl Browser {
         let id = DownloadId::next().map_err(Error::Download)?;
         self.download_list()
             .push(Download::pending(id, &request, request.url.clone()));
-        engine.send(Command::StartDownload(id, request));
+        engine.send(match engine.session_scope() {
+            Some(scope) => Command::InSession(scope, SessionCommand::Start(id, request)),
+            None => Command::StartDownload(id, request),
+        });
         Ok(id)
     }
 
@@ -200,7 +222,10 @@ impl Browser {
         let Some(engine) = &self.engine else {
             return Err(Error::Download(downloads::Error::EngineUnavailable));
         };
-        engine.send(Command::DownloadAction(id, action));
+        engine.send(match engine.session_scope() {
+            Some(scope) => Command::InSession(scope, SessionCommand::Action(id, action)),
+            None => Command::DownloadAction(id, action),
+        });
         Ok(())
     }
 
@@ -214,7 +239,7 @@ impl Browser {
     pub(crate) fn clear_browsing_data(
         &self,
         since: Option<std::time::SystemTime>,
-        data: elaris::ladybird::BrowsingData,
+        data: elaris::engine_api::BrowsingData,
     ) {
         if data.download_history {
             self.remove_finished_downloads(since);

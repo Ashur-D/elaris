@@ -3,7 +3,7 @@
 use super::*;
 use crate::engine::{Command, Engine, FakeEngine, Update, ViewCommand};
 use crate::tab::TabId;
-use elaris::ladybird::PageMenu;
+use elaris::engine_api::PageMenu;
 use elaris_ui::{Env, Runtime};
 
 const PAGE: [f32; 2] = [700.0, 400.0];
@@ -400,7 +400,7 @@ fn copy_image_copies_the_image_the_menu_was_opened_on() {
     );
 
     // Two pixels, red then translucent blue, as the engine answers.
-    let image = elaris::ladybird::Favicon {
+    let image = elaris::engine_api::Favicon {
         width: 2,
         height: 1,
         rgba: vec![255, 0, 0, 255, 0, 0, 255, 128],
@@ -432,7 +432,7 @@ fn closing_history_drops_entries_and_rejects_replies_from_older_menus() {
     let (mut runtime, fake, id) = window(false);
     let point = elaris_ui::PointerPress { x: 100.0, y: 100.0 };
     let items = || {
-        vec![elaris::ladybird::NavigationItem {
+        vec![elaris::engine_api::NavigationItem {
             step: 1,
             url: "https://old.example".into(),
         }]

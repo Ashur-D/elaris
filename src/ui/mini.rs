@@ -51,7 +51,7 @@ pub(super) fn view(state: &AppState, cx: &mut Cx<AppState>) -> El {
         window = window.child(page).child(toolbar(state, &theme, cx));
     }
     if state.browser.peek.is_some() {
-        window = window.child(peek::backdrop());
+        window = window.child(peek::backdrop(&theme));
     }
     window = window.child(peek::layer(state, &theme, reduced_motion));
     viewport::menu::view(state, &theme, &mut overlays, window_size[1]);
@@ -99,16 +99,27 @@ fn toolbar(state: &AppState, theme: &Theme, _cx: &mut Cx<AppState>) -> El {
             .absolute(0.0, 0.0)
             .child(header::window_controls(_cx.titlebar_inset(), theme));
     }
-    bar = bar.children(header::navigation(state, theme)).child(
-        text(site)
-            .key("mini-site")
-            .font(type_::LABEL)
-            .color(theme.text_muted)
-            .single_line()
-            .truncate()
-            .grow(1.0)
-            .label("Site"),
-    );
+    bar = bar
+        .children(
+            state
+                .settings
+                .toolbar
+                .start
+                .iter()
+                .chain(&state.settings.toolbar.end)
+                .filter(|item| item.navigates())
+                .map(|&item| header::navigation_button(state, theme, item)),
+        )
+        .child(
+            text(site)
+                .key("mini-site")
+                .font(type_::LABEL)
+                .color(theme.text_muted)
+                .single_line()
+                .truncate()
+                .grow(1.0)
+                .label("Site"),
+        );
     let open = controls::icon_button(
         "mini-open-in-elaris",
         "Open in Elaris",

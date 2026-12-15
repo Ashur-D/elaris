@@ -332,7 +332,7 @@ fn quit_dialog_confirms_with_enter_and_cancels_after_shift_tab() {
         assert!(
             !fake.commands.try_iter().any(|command| matches!(&command,
                 Command::View(_, ViewCommand::Key(key))
-                    if key.key == elaris::ladybird::Key::Return
+                    if key.key == elaris::engine_api::Key::Return
             )),
             "Enter never reaches the page while the quit dialog is open"
         );

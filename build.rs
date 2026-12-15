@@ -1,4 +1,15 @@
 fn main() {
+    println!("cargo::rustc-check-cfg=cfg(elaris_session_probes)");
+    println!("cargo:rerun-if-env-changed=ELARIS_SESSION_PROBES");
+    let session_probes = std::env::var("ELARIS_SESSION_PROBES").as_deref() == Ok("1");
+    // The probe library opens sessions outside the default profile, which no shipped build may do.
+    assert!(
+        !session_probes || std::env::var("PROFILE").as_deref() == Ok("debug"),
+        "ELARIS_SESSION_PROBES requires a debug build"
+    );
+    if session_probes {
+        println!("cargo::rustc-cfg=elaris_session_probes");
+    }
     println!("cargo::rustc-check-cfg=cfg(elaris_ui, values(\"linux\", \"macos\", \"other\"))");
     println!("cargo:rerun-if-env-changed=CARGO_CFG_TARGET_OS");
     println!("cargo:rerun-if-env-changed=CARGO_FEATURE_LINUX_UI");
@@ -47,7 +58,10 @@ fn main() {
     let library_dir = std::env::var("ELARIS_LADYBIRD_LIB_DIR")
         .expect("ELARIS_LADYBIRD_LIB_DIR is required with ladybird-bridge");
     println!("cargo:rustc-link-search=native={library_dir}");
-    println!("cargo:rustc-link-lib=dylib=elaris_ladybird");
+    if session_probes {
+        println!("cargo:rustc-link-search=native={library_dir}/../probes");
+        println!("cargo:rustc-link-arg=-Wl,-rpath,{library_dir}/../probes");
+    }
     // Development builds load the bridge from where CMake built it.
     println!("cargo:rustc-link-arg=-Wl,-rpath,{library_dir}");
     println!("cargo:rerun-if-env-changed=ELARIS_LADYBIRD_LIB_DIR");

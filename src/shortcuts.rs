@@ -98,6 +98,10 @@ pub(crate) fn on_key(state: &mut AppState, event: &KeyEvent, tx: &mut Tx) -> boo
     if crate::ui::site_permissions::escape(state, event) {
         return true;
     }
+    if event.key == Key::Escape && state.toolbar_customize.is_some() {
+        state.close_toolbar_customize(tx);
+        return true;
+    }
     let Some(shortcut) = shortcut(event) else {
         return false;
     };

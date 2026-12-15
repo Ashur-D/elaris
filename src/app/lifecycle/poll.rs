@@ -61,6 +61,12 @@ pub(crate) fn poll(state: &mut AppState, clock: f64, tx: &mut Tx) -> bool {
     state
         .tab_drag
         .forget_closed(state.browser.tabs(), state.browser.folders());
+    if state
+        .renaming_tab
+        .is_some_and(|tab| state.browser.tab(tab).is_none())
+    {
+        state.cancel_tab_rename();
+    }
     let incoming_drag = super::super::cross_window_drag::poll(state, tx);
     let transferred = state.advance_tab_transfer(tx);
     #[cfg(target_os = "macos")]
@@ -151,12 +157,14 @@ pub(crate) fn poll(state: &mut AppState, clock: f64, tx: &mut Tx) -> bool {
     crate::ui::components::menu::present_native(tx, context_menu_open);
     let switcher_changed = crate::ui::tab_switcher::reconcile(state, tx);
     state.sync_find_tab();
+    state.sync_downloads_filter();
     state.sync_omnibox_tab();
     update_find_selection(state, &polled);
     let tab_drag_changed = update_tab_drag(state, clock, tx);
     let configuration_changed = update_configuration(state, &polled, tx);
     let browsing_data_changed = update_browsing_data_size(state, clock, tx);
     let shared_settings_changed = state.sync_shared_settings();
+    let sidebar_widened = crate::ui::widen_sidebar(state, tx);
     let shared_permissions_changed = state.sync_shared_permissions();
     for (origin, kind, permission) in std::mem::take(&mut polled.permission_choices) {
         if state.permission_store.state(&origin, kind)
@@ -169,7 +177,9 @@ pub(crate) fn poll(state: &mut AppState, clock: f64, tx: &mut Tx) -> bool {
     if polled.downloads_changed
         && let Some(storage) = &state.storage
     {
-        super::super::persist_download_history(storage, &state.browser);
+        state
+            .shared
+            .persist_download_history(storage, &state.browser);
     }
     let accessibility = state.browser.take_accessibility_changes();
     for tree in accessibility.removed {
@@ -241,6 +251,7 @@ pub(crate) fn poll(state: &mut AppState, clock: f64, tx: &mut Tx) -> bool {
         || configuration_changed
         || browsing_data_changed
         || shared_settings_changed
+        || sidebar_widened
         || shared_permissions_changed
         || context_menu_changed
         || switcher_changed
@@ -249,10 +260,9 @@ pub(crate) fn poll(state: &mut AppState, clock: f64, tx: &mut Tx) -> bool {
 }
 
 fn update_browsing_data_size(state: &mut AppState, clock: f64, tx: &mut Tx) -> bool {
-    let showing_privacy_settings = state.page_category == Some("settings-privacy")
-        && state.browser.active_tab().is_some_and(|tab| {
-            tab.internal.as_ref() == Some(&InternalRoute::Page(InternalPage::Settings))
-        });
+    let showing_privacy_settings = state.browser.active_tab().is_some_and(|tab| {
+        tab.internal.as_ref().and_then(InternalRoute::page) == Some(InternalPage::Settings)
+    }) && state.settings_category() == "settings-privacy";
     if !tx.window_visible() {
         state.browsing_data_refresh_at = 0.0;
     } else if showing_privacy_settings && clock >= state.browsing_data_refresh_at {
@@ -574,7 +584,7 @@ fn new_window_title(state: &mut AppState) -> Option<String> {
     let title = state
         .browser
         .active_tab()
-        .map_or("", |tab| tab.title.as_str());
+        .map_or("", |tab| tab.display_title());
     (state.window_title.as_deref() != Some(title)).then(|| {
         state.window_title = Some(title.to_owned());
         title.to_owned()

@@ -1,0 +1,185 @@
+--- a/src/main.rs
++++ b/src/main.rs
+@@ -181,6 +181,13 @@
+     app.modifier_keys()
+         .on_frame_drawn(|_| {
+             perf::frame_drawn();
++            eprintln!(
++                "sample frame {}",
++                std::time::SystemTime::now()
++                    .duration_since(std::time::UNIX_EPOCH)
++                    .unwrap()
++                    .as_micros()
++            );
+             if !FIRST_UI_FRAME_DRAWN.swap(true, Ordering::Relaxed) {
+                 startup_perf::mark_once("first_ui_frame_drawn");
+             }
+--- a/src/engine/runtime.rs
++++ b/src/engine/runtime.rs
+@@ -58,6 +58,11 @@
+
+ pub(super) struct Runtime {
+     /// Declared before `ladybird`, so views are destroyed before the application.
++    bench: Option<(
++        elaris_core::context::NativeSessionId,
++        Option<TabId>,
++        std::time::Instant,
++    )>,
+     views: HashMap<TabId, View>,
+     ladybird: Ladybird,
+     /// What Ladybird's callback raised during the last wait, by view id, handled after it
+@@ -158,6 +163,7 @@
+             configure_download_directory(&mut ladybird, download_directory.as_deref()).err();
+         Ok((
+             Self {
++                bench: None,
+                 views: HashMap::new(),
+                 ladybird,
+                 events,
+@@ -686,7 +692,20 @@
+         } else {
+             SessionKind::Regular
+         };
+-        let view = self.ladybird.create_view_in(tab.raw(), display, kind)?;
++        let view = if !self.views.is_empty() && std::env::var_os("BENCH_SECOND").is_some() {
++            let start = std::time::Instant::now();
++            let session = self.ladybird.open_session(2)?;
++            eprintln!("sample init {}", start.elapsed().as_micros());
++            self.bench = Some((session, Some(tab), start));
++            self.ladybird.session_view(session, tab.raw())?
++        } else {
++            if std::env::var_os("BENCH_DORMANT").is_some() {
++                let start = std::time::Instant::now();
++                let session = self.ladybird.open_session(2)?;
++                self.bench = Some((session, None, start));
++            }
++            self.ladybird.create_view_in(tab.raw(), display, kind)?
++        };
+         self.insert_view(tab, view, surface, preview_revision)
+     }
+
+@@ -824,6 +843,19 @@
+     /// Turns the events Ladybird raised into updates, showing each tab's new frame if it has
+     /// one. Events from views that have closed since are dropped.
+     fn collect_updates(&mut self) -> Vec<Update> {
++        if let Some((session, tab, start)) = self.bench {
++            if start.elapsed().as_secs() >= 4 {
++                self.bench = None;
++                let now = std::time::Instant::now();
++                if let Some(tab) = tab {
++                    self.close_view(tab);
++                }
++                let result = self.ladybird.close_session(session);
++                result.unwrap();
++                eprintln!("sample close {}", now.elapsed().as_micros());
++            }
++        }
++
+         #[cfg(any(target_os = "macos", target_os = "linux"))]
+         let mut updates = self.release_gpu_frames();
+         #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+--- a/src/ladybird/bridge/ffi.rs
++++ b/src/ladybird/bridge/ffi.rs
+@@ -119,8 +119,8 @@
+     pub(super) repeat: i32,
+ }
+
+-#[cfg_attr(all(test, elaris_session_probes), link(name = "elaris_session_probes"))]
+-#[cfg_attr(not(all(test, elaris_session_probes)), link(name = "elaris_ladybird"))]
++#[cfg_attr(elaris_session_probes, link(name = "elaris_session_probes"))]
++#[cfg_attr(not(elaris_session_probes), link(name = "elaris_ladybird"))]
+ unsafe extern "C" {
+     pub(super) fn elaris_ladybird_set_dev_options(options: u32);
+     pub(super) fn elaris_ladybird_request_gpu_frames(requested: i32);
+--- a/src/ladybird/bridge/app.rs
++++ b/src/ladybird/bridge/app.rs
+@@ -110,7 +110,7 @@
+         let profile_dir = path_cstring(profile_dir)?;
+         let state = NonNull::from(Box::leak(Box::new(CallbackState {
+             callback: Box::new(callback),
+-            #[cfg(all(test, elaris_session_probes))]
++            #[cfg(elaris_session_probes)]
+             downloads: Default::default(),
+             panicked: false,
+         })));
+@@ -613,5 +613,5 @@
+         .map_err(|_| "path contains an interior NUL byte".to_owned())
+ }
+
+-#[cfg(all(test, elaris_session_probes))]
++#[cfg(elaris_session_probes)]
+ mod session_probes;
+--- a/src/ladybird/bridge/callback.rs
++++ b/src/ladybird/bridge/callback.rs
+@@ -43,7 +43,7 @@
+
+ pub(super) type EventCallback = unsafe extern "C" fn(*mut c_void, *const RawEvent);
+
+-#[cfg(all(test, elaris_session_probes))]
++#[cfg(elaris_session_probes)]
+ #[derive(Default)]
+ pub(super) struct SessionDownloads {
+     pub(super) owners: std::collections::HashMap<
+@@ -56,7 +56,7 @@
+     >,
+ }
+
+-#[cfg(all(test, elaris_session_probes))]
++#[cfg(elaris_session_probes)]
+ impl SessionDownloads {
+     fn update(
+         &mut self,
+@@ -79,7 +79,7 @@
+ }
+
+ pub(super) struct CallbackState {
+-    #[cfg(all(test, elaris_session_probes))]
++    #[cfg(elaris_session_probes)]
+     pub(super) downloads: SessionDownloads,
+     pub(super) callback: Box<dyn FnMut(u64, Event)>,
+     pub(super) panicked: bool,
+@@ -308,13 +308,13 @@
+                 };
+                 // Only the original ordinary/private stream can reach profile history.
+                 if let Some(id) = std::num::NonZeroU64::new(raw.request_id) {
+-                    #[cfg(all(test, elaris_session_probes))]
++                    #[cfg(elaris_session_probes)]
+                     state.downloads.update(
+                         elaris_core::context::NativeSessionId(id),
+                         raw.download_id,
+                         status,
+                     );
+-                    #[cfg(not(all(test, elaris_session_probes)))]
++                    #[cfg(not(elaris_session_probes))]
+                     let _ = id;
+                     return;
+                 }
+--- a/src/ladybird/bridge/app/session_probes.rs
++++ b/src/ladybird/bridge/app/session_probes.rs
+@@ -22,7 +22,7 @@
+ }
+
+ impl Ladybird {
+-    fn open_session(&mut self, key: u64) -> Result<NativeSessionId, String> {
++    pub fn open_session(&mut self, key: u64) -> Result<NativeSessionId, String> {
+         let session = self.contexts.open_persistent(key, |key| {
+             let mut id = 0;
+             // SAFETY: Owner thread, live bridge and writable ID.
+@@ -43,7 +43,7 @@
+         Ok(session)
+     }
+
+-    fn session_view(&self, session: NativeSessionId, id: u64) -> Result<WebView, String> {
++    pub fn session_view(&self, session: NativeSessionId, id: u64) -> Result<WebView, String> {
+         let context = self.contexts.persistent_lease(session)?;
+         let mut raw = std::ptr::null_mut();
+         // SAFETY: The native session belongs to this live bridge and the output is writable.
+@@ -65,7 +65,7 @@
+         Ok(view)
+     }
+
+-    fn close_session(&mut self, session: NativeSessionId) -> Result<(), String> {
++    pub fn close_session(&mut self, session: NativeSessionId) -> Result<(), String> {
+         self.contexts.close_persistent(session, || {
+             let deadline = Instant::now() + Duration::from_secs(5);
+             loop {

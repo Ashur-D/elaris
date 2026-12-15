@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use super::*;
+use crate::profiles::ProfileShared;
 use crate::tab::TabSection;
 use elaris_core::bookmarks::BookmarkId;
 use elaris_session::internal::{InternalPage, InternalRoute};
@@ -115,12 +116,36 @@ fn a_new_folder_opens_its_editor_to_be_named() {
 
 #[test]
 fn a_change_in_one_window_is_seen_by_the_others() {
-    let mut state = AppState::new(Some("https://example.com/"));
-    let mut other = AppState::new(Some("https://example.org/"));
+    let profile = ProfileShared::detached();
+    let mut state = AppState::new_in(&profile, Some("https://example.com/"));
+    let mut other = AppState::new_in(&profile, Some("https://example.org/"));
     other.poll_bookmarks();
     state.bookmark_active_tab();
-    // Other tests change bookmarks in parallel, so only the change being seen is certain.
     assert!(other.poll_bookmarks());
+}
+
+#[test]
+fn a_change_in_one_profile_is_not_seen_by_another() {
+    let mut state = AppState::new_in(&ProfileShared::detached(), Some("https://example.com/"));
+    let mut other = AppState::new_in(&ProfileShared::detached(), Some("https://example.org/"));
+    other.poll_bookmarks();
+    let before = other
+        .bookmarks()
+        .get(BookmarkId::BAR)
+        .unwrap()
+        .children()
+        .len();
+    state.bookmark_active_tab();
+    assert!(!other.poll_bookmarks());
+    assert_eq!(
+        other
+            .bookmarks()
+            .get(BookmarkId::BAR)
+            .unwrap()
+            .children()
+            .len(),
+        before
+    );
 }
 
 #[test]
@@ -231,7 +256,7 @@ fn a_bookmark_readdressed_to_a_page_fetched_before_fetches_it_again() {
         assert_eq!(fetches.len(), 1, "{url} is fetched");
         for update in [
             crate::engine::TabUpdate::Title("Page".into()),
-            crate::engine::TabUpdate::Favicon(Some(elaris::ladybird::Favicon {
+            crate::engine::TabUpdate::Favicon(Some(elaris::engine_api::Favicon {
                 width: 1,
                 height: 1,
                 rgba: vec![1, 2, 3, 4],
@@ -279,7 +304,7 @@ fn a_bookmark_readdressed_in_another_window_fetches_its_page_again() {
     assert_eq!(fetch.len(), 1);
     for update in [
         crate::engine::TabUpdate::Title("Docs".into()),
-        crate::engine::TabUpdate::Favicon(Some(elaris::ladybird::Favicon {
+        crate::engine::TabUpdate::Favicon(Some(elaris::engine_api::Favicon {
             width: 1,
             height: 1,
             rgba: vec![1, 2, 3, 4],

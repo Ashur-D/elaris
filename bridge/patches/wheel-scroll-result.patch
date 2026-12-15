@@ -27,7 +27,7 @@
              // The pointer is over content another process hosts: that process handles the event, at the position in
 --- a/Libraries/LibWeb/HTML/LocalNavigable.cpp
 +++ b/Libraries/LibWeb/HTML/LocalNavigable.cpp
-@@ -4173,7 +4173,14 @@
+@@ -4174,7 +4174,14 @@
              local_navigable->active_document()->decode_images_at_sizes_drawn();
      }
  }
@@ -42,7 +42,7 @@
  void LocalNavigable::adopt_pending_async_scroll_offsets(Compositing::AsyncScrollUpdateFreshness freshness)
  {
      if (!has_compositor_context())
-@@ -4286,6 +4293,8 @@
+@@ -4287,6 +4294,8 @@
          auto scroll_offset_before_scroll = scroll_offset_for(async_scroll_offset.stable_node_id);
          bool adopted_visual_viewport_scale = async_scroll_offset.stable_node_id.kind == Web::AsyncScrollNodeKind::VisualViewport && adopt_compositor_visual_viewport_scale(async_scroll_offset.visual_viewport_scale);
          bool moved_the_box = store_scroll_offset(async_scroll_offset.stable_node_id, css_scroll_offset, Painting::CompositorScrollRequest::None);

@@ -6,6 +6,7 @@
 use super::LinuxTitlebar;
 use super::MiniStart;
 use super::clear_data;
+use super::downloads_page::DownloadsPage;
 use super::history::HistoryPage;
 use super::omnibox_actions::SuggestionCacheKey;
 use super::tabs;
@@ -35,6 +36,7 @@ pub(crate) struct RecentlyClosedTab {
     pub(super) title: String,
     pub(super) section: TabSection,
     pub(super) pinned_page: Option<elaris_session::PinnedPage>,
+    pub(super) custom_title: Option<String>,
     /// Reopening puts the tab back in this folder when it is still open in the same section.
     pub(super) folder: Option<FolderId>,
     /// Set once this entry is reopened. Clones share it, so a folder's Undo can tell which of
@@ -56,6 +58,7 @@ impl RecentlyClosedTab {
             title: tab.title.clone(),
             section: tab.section(),
             pinned_page: tab.pinned_page().cloned(),
+            custom_title: tab.custom_title().map(str::to_owned),
             folder: tab.folder(),
             reopened: Rc::default(),
             order: 0,
@@ -115,11 +118,13 @@ pub(crate) struct AppState {
     /// Identifies asynchronous selected-text reads so previous tabs cannot seed this query.
     pub(super) find_selection_request: u64,
     pub(crate) settings: Settings,
-    /// Last process-wide settings revision copied into this window.
-    #[cfg(not(test))]
+    /// The settings, permissions and downloads this window shares with its profile's other windows.
+    pub(crate) shared: std::sync::Arc<crate::profiles::ProfileShared>,
+    /// Keeps the profile's storage open while this window exists.
+    pub(super) _profile: Option<std::sync::Arc<crate::profiles::ProfileServices>>,
+    /// Last revision of the profile's settings copied into this window.
     pub(super) shared_settings_revision: u64,
-    /// Last process-wide permissions revision copied into this window.
-    #[cfg(not(test))]
+    /// Last revision of the profile's permissions copied into this window.
     pub(super) shared_permissions_revision: u64,
     /// The last measured size of the persistent web profile and browsing history.
     pub(crate) browsing_data_size_bytes: Option<u64>,
@@ -139,11 +144,13 @@ pub(crate) struct AppState {
     pub(crate) downloads_shelf: crate::ui::DownloadsShelf,
     /// Whether the site controls popover is mounted.
     pub(crate) site_permissions_open: bool,
-    /// Bounds of the site controls button: in window points for the Rune popover, in global
-    /// screen points for the native one.
+    /// Bounds of the site controls button in screen points for the native popover.
+    #[cfg(elaris_ui = "macos")]
     pub(crate) site_controls_anchor: Option<[f32; 4]>,
     /// The Customize popover, while open.
     pub(crate) customize: Option<crate::ui::customize::Customize>,
+    /// Customize Toolbar, while the page area shows its workbench.
+    pub(crate) toolbar_customize: Option<crate::ui::toolbar::Customizing>,
     /// RGB or hex value being entered in the Customize popover.
     pub(crate) customize_color_input: TextEdit,
     /// The page currently shown inside the site controls popover.
@@ -193,7 +200,6 @@ pub(crate) struct AppState {
     pub(crate) tab_selection: Vec<TabId>,
     pub(crate) tab_drag: crate::ui::TabDragState,
     /// The category a native page with side navigation shows; its first when unset.
-    pub(crate) page_category: Option<&'static str>,
     /// The query typed into Settings' search field.
     pub(crate) settings_search: TextEdit,
     /// The host filter above Settings' list of saved site settings.
@@ -256,6 +262,7 @@ pub(crate) struct AppState {
     pub(super) restored_windows: Vec<Session>,
     pub(super) history_revision: u64,
     pub(crate) history_page: HistoryPage,
+    pub(crate) downloads_page: DownloadsPage,
     pub(crate) task_manager: TaskManagerPage,
     pub(crate) memory_saver: super::memory_saver::MemorySaverState,
     /// Whether this window was last visible and active for page rendering.
@@ -293,6 +300,10 @@ pub(crate) struct AppState {
     /// The folder whose name field is open in the sidebar, editing `folder_name_input`.
     pub(crate) renaming_folder: Option<FolderId>,
     pub(crate) folder_name_input: TextEdit,
+    /// The tab whose name field is open, editing `tab_name_input` from `tab_name_start`.
+    pub(crate) renaming_tab: Option<TabId>,
+    pub(crate) tab_name_input: TextEdit,
+    pub(crate) tab_name_start: String,
     pub(super) recently_closed: Vec<RecentlyClosedTab>,
     pub(super) closed_overflow: std::rc::Weak<RefCell<Vec<RecentlyClosedTab>>>,
     /// The order the next entry in `recently_closed` gets.
