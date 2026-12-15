@@ -174,24 +174,30 @@ fn site_footer<S: 'static>(
         .press(theme.press)
         .focus_ring(theme::FOCUS_WIDTH, 1.0, theme.focus)
         .label(format!("{}, {status}", hostname(presentation)))
-        .help("Show connection security details")
-        .help_side(elaris_ui::Side::Top)
         .role("button")
         .focusable(true)
         .child(icon(glyph, design::ROW_GLYPH).color(theme.icon))
-        .child(title_stack(hostname(presentation), status, theme))
+        .child(
+            text(hostname(presentation).to_owned())
+                .font(design::ROW_TITLE)
+                .color(theme.text)
+                .grow(1.0)
+                .min_w(0.0)
+                .single_line()
+                .truncate(),
+        )
         .child(icon(&icons::CHEVRON_RIGHT, 11.0).color(theme.text_muted));
     let more = header_button(
         "site-controls-overflow",
         "More site actions",
         &icons::MORE,
-        design::HEADER_HEIGHT,
+        design::CYCLE_ROW_HEIGHT,
         theme,
     );
     row()
         .key("site-controls-footer")
         .w_full()
-        .h(design::HEADER_HEIGHT)
+        .h(design::CYCLE_ROW_HEIGHT)
         .gap(design::ROW_GAP)
         .center_y()
         .child(press(
@@ -370,7 +376,7 @@ pub(crate) fn height(site: &SiteControlPresentation, page: SiteControlsPage) -> 
                 + design::CAPTION_HEIGHT
                 + appearance
                 + rule
-                + design::HEADER_HEIGHT
+                + design::CYCLE_ROW_HEIGHT
         }
         SiteControlsPage::Security => subpage(
             design::SECTION_GAP * 2.0
@@ -495,6 +501,7 @@ fn hostname(presentation: &SiteControlPresentation) -> &str {
         .origin
         .as_deref()
         .and_then(|origin| origin.rsplit("//").next())
+        .map(|host| host.strip_prefix("www.").unwrap_or(host))
         .unwrap_or("This site")
 }
 
@@ -592,15 +599,12 @@ fn next<T: Copy + PartialEq>(all: &[T], current: T) -> T {
 }
 
 /// A single-line setting row: pressing it sends `event`, which moves the setting to its next value.
-#[allow(clippy::too_many_arguments)]
 fn cycle_row<S: 'static>(
     theme: &Theme,
     key: String,
     glyph: &'static elaris_ui::Icon,
     title: &str,
-    value: &str,
-    tone: Tone,
-    help: &str,
+    (value, tone): (&str, Tone),
     apply: Apply<S>,
     event: SiteControlEvent,
 ) -> El {
@@ -638,8 +642,6 @@ fn cycle_row<S: 'static>(
         )
         .role("button")
         .label(format!("{title}, {value}"))
-        .help(help.to_owned())
-        .help_side(elaris_ui::Side::Right)
         .focusable(true);
     press(row, apply, event)
 }
@@ -671,9 +673,7 @@ fn permission_row<S: 'static>(
         format!("site-permission-{}", kind.key()),
         glyph,
         kind.label(),
-        label,
-        tone,
-        "Click to cycle Default, Allowed and Blocked",
+        (label, tone),
         apply,
         SiteControlEvent::Permission(kind, next(&all, permission)),
     )
@@ -697,9 +697,7 @@ fn autoplay_row<S: 'static>(
         "site-autoplay".to_owned(),
         &icons::AUTOPLAY,
         "Autoplay",
-        &label,
-        tone,
-        "Click to cycle whether this site may start media on its own",
+        (&label, tone),
         apply,
         SiteControlEvent::Autoplay(next(&all, presentation.autoplay)),
     )
@@ -720,9 +718,7 @@ fn force_dark_row<S: 'static>(
         "site-force-dark".to_owned(),
         &icons::CONTRAST,
         "Force dark mode",
-        label,
-        tone,
-        "Click to cycle Default, On and Off for this site",
+        (label, tone),
         apply,
         SiteControlEvent::ForceDark(next(&SiteForceDark::ALL, presentation.force_dark)),
     )
