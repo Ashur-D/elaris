@@ -122,9 +122,13 @@ pub(super) fn view(state: &AppState, cx: &mut Cx<AppState>, theme: &Theme, overl
         .on_close_anywhere(AppState::close_folder_style_picker)
         .child(body);
     // Beside the sidebar, level with the header, so the picker never covers the folder it
-    // restyles. A header that is not laid out falls back to where the menu was.
-    let popover = match header.zip(sidebar) {
-        Some((header, sidebar)) => {
+    // restyles; under the chip in the tab strip. A header that is not laid out falls back to
+    // where the menu was.
+    let popover = match (header, sidebar) {
+        (Some(chip), _) if state.horizontal_tabs() => popover
+            .placement(Side::Bottom, Align::Center)
+            .beside(chip, ARROW, return_to),
+        (Some(header), Some(sidebar)) => {
             let edge = if on_right {
                 sidebar[0]
             } else {
@@ -137,7 +141,7 @@ pub(super) fn view(state: &AppState, cx: &mut Cx<AppState>, theme: &Theme, overl
                 return_to,
             )
         }
-        None => popover.at(point.x, point.y, return_to),
+        _ => popover.at(point.x, point.y, return_to),
     };
     popover.build(state, theme, overlays);
     if let Some((header, panel)) = header.zip(cx.window_layout(MENU)) {
@@ -147,8 +151,29 @@ pub(super) fn view(state: &AppState, cx: &mut Cx<AppState>, theme: &Theme, overl
 
 /// The small arrow on the panel's edge that points at the header's middle. It follows the
 /// panel's laid-out rect, so it still points at the header when the panel shifts up near the
-/// bottom of the window or flips to the other side.
+/// bottom of the window or flips to the other side. Under a chip in the tab strip it sits on the
+/// panel's top edge, even when the panel shifts sideways to stay in the window.
 fn arrow(header: [f32; 4], panel: [f32; 4], theme: &Theme) -> Option<El> {
+    if panel[1] >= header[1] + header[3] {
+        let middle = header[0] + header[2] / 2.0;
+        let left = panel[0] + theme::MENU_RADIUS / 2.0;
+        let right = panel[0] + panel[2] - theme::MENU_RADIUS / 2.0;
+        if middle - ARROW < left || middle + ARROW > right {
+            return None;
+        }
+        let outline = vec![[0.0, ARROW + 1.0], [ARROW, 0.0], [2.0 * ARROW, ARROW + 1.0]];
+        let shape = Shape::new()
+            .fill(outline.clone(), theme.overlay_panel)
+            .stroke(outline, 1.0, theme.overlay_border)
+            .view_box(2.0 * ARROW, ARROW + 1.0);
+        return Some(
+            canvas(shape)
+                .key("folder-style-arrow")
+                .absolute(middle - ARROW, panel[1] - ARROW)
+                .size(2.0 * ARROW, ARROW + 1.0)
+                .a11y_hidden(),
+        );
+    }
     let middle = header[1] + header[3] / 2.0;
     // Kept off the rounded corners, where its base would leave a gap to the panel's edge.
     let top = panel[1] + theme::MENU_RADIUS / 2.0;

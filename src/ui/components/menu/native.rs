@@ -121,7 +121,7 @@ fn append_entries(entries: &[Entry], menu: &mut PopupMenu, picks: &mut Vec<Optio
                 picks.push(item.selection());
                 Some(row)
             }
-            Entry::Label(label) => {
+            Entry::Label(label, _) => {
                 let row = PopupItem::new(picks.len().to_string(), label.clone()).enabled(false);
                 picks.push(None);
                 Some(row)
@@ -168,7 +168,7 @@ mod tests {
             item("Open"),
             Entry::Separator,
             Entry::Separator,
-            Entry::Label("Translate".into()),
+            Entry::Label("Translate".into(), 0),
             Entry::Item(Box::new(MenuItem::new("Off").checked(true).disabled(true))),
             Entry::Separator,
         ];

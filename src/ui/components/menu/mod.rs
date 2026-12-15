@@ -79,7 +79,8 @@ pub(crate) struct Menu {
 pub(crate) enum Entry {
     Item(Box<MenuItem>),
     Separator,
-    Label(String),
+    /// A muted heading over the rows after it, stepped in by its levels.
+    Label(String, usize),
     Submenu(Box<Submenu>),
 }
 
@@ -200,8 +201,13 @@ impl Menu {
         self
     }
 
-    pub(crate) fn group_label(mut self, label: impl Into<String>) -> Self {
-        self.entries.push(Entry::Label(label.into()));
+    pub(crate) fn group_label(self, label: impl Into<String>) -> Self {
+        self.nested_label(label, 0)
+    }
+
+    /// A group label stepped in by `levels`, as [`MenuItem::indent`] steps in a row.
+    pub(crate) fn nested_label(mut self, label: impl Into<String>, levels: usize) -> Self {
+        self.entries.push(Entry::Label(label.into(), levels));
         self
     }
 
@@ -315,7 +321,7 @@ impl Menu {
             .iter()
             .map(|entry| match entry {
                 Entry::Separator => 1.0 + 2.0 * theme::MENU_SEPARATOR_GAP,
-                Entry::Item(_) | Entry::Label(_) | Entry::Submenu(..) => theme::MENU_ROW_HEIGHT,
+                Entry::Item(_) | Entry::Label(..) | Entry::Submenu(..) => theme::MENU_ROW_HEIGHT,
             })
             .sum();
         let header_height = if self.header.is_some() {
@@ -404,10 +410,11 @@ pub(crate) fn panel(
                 .mr(theme::MENU_ROW_PADDING)
                 .fill(theme.separator)
                 .a11y_hidden(),
-            Entry::Label(label) => row()
+            Entry::Label(label, levels) => row()
                 .key(format!("{key}-label{index}"))
                 .h(theme::MENU_ROW_HEIGHT)
                 .px(theme::MENU_ROW_PADDING)
+                .pl(theme::MENU_ROW_PADDING + levels as f32 * theme::MENU_INDENT)
                 .center_y()
                 .child(
                     text(label)

@@ -4,6 +4,7 @@
 
 use std::collections::HashMap;
 
+use super::folders::{Entry, Strip, chip, folder_slot, holder};
 use super::key;
 use super::widths::{
     CAPSULE_GAP, CAPSULE_INSET, Joined, full_tab, icon_tab_widens, joined, unit_width,
@@ -38,10 +39,12 @@ pub(super) fn divider(section: TabSection, theme: &Theme) -> El {
     .a11y_hidden()
 }
 
+/// One section of the strip. The regular tabs lay out from `strip`, with their folders.
 pub(super) fn section_view(
     state: &AppState,
     section: TabSection,
     items: &[PreviewItem],
+    strip: &Strip,
     widths: &HashMap<TabId, f32>,
     motion: Spring,
     theme: &Theme,
@@ -82,6 +85,47 @@ pub(super) fn section_view(
                 .fill(theme.hover)
                 .a11y_hidden(),
         );
+    }
+    if section == TabSection::Regular {
+        let count = strip.lines.len();
+        let dragged_folder = state.tab_drag.dragged_folder();
+        for (index, line) in strip.lines.iter().enumerate() {
+            let element = match line.entry {
+                Entry::Chip(folder) => state
+                    .browser
+                    .folder(folder)
+                    .map(|folder| chip(state, folder, theme)),
+                Entry::Unit(at) => {
+                    let unit = &strip.units[at];
+                    let size = |element: El| {
+                        element.size(
+                            unit_width(state, section, unit, widths),
+                            theme::HORIZONTAL_TAB_HEIGHT,
+                        )
+                    };
+                    match (unit, dragged_folder) {
+                        (Unit::Item(PreviewItem::SourceSlot(_)), Some(folder)) => {
+                            Some(folder_slot(state, folder, false, theme))
+                        }
+                        (Unit::Item(PreviewItem::DropSlot(_, true)), Some(folder)) => {
+                            Some(folder_slot(state, folder, true, theme))
+                        }
+                        (Unit::Split(item), _) => split_view(state, section, item, theme).map(size),
+                        (Unit::Item(item), _) => item_view(state, section, *item, theme).map(size),
+                    }
+                }
+            };
+            let Some(element) = element else {
+                continue;
+            };
+            let element = element.position_in_set(index + 1, count);
+            group = group.child(
+                holder(state, strip, index, element, theme)
+                    .motion(motion)
+                    .animate_layout(),
+            );
+        }
+        return group;
     }
     let units = units(state, section, items);
     for (index, unit) in units.iter().enumerate() {

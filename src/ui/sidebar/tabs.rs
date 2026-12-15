@@ -21,13 +21,14 @@ mod split;
 
 pub(crate) use context_menu::context_menu;
 pub(in crate::ui) use context_menu::open_tab_menu;
-pub(in crate::ui) use drag_handler::tab_drag_handler;
-pub(in crate::ui) use folder::{folder_glyph, folder_key};
+pub(in crate::ui) use drag_handler::{folder_drag_handler, tab_drag_handler};
+pub(in crate::ui) use folder::{folder_glyph, folder_key, name_field};
 pub(in crate::ui) use icon::{dim_if_asleep, tab_icon, with_audio};
 pub(in crate::ui) use overlay::drag_overlay;
 #[cfg(target_os = "macos")]
 pub(crate) use overlay::floating_drag_preview;
 pub(in crate::ui) use row::{activate_pressed, close_pressed, end_button, pinned_back};
+pub(in crate::ui) use sections::line_key;
 use sections::{divider, favourites, new_tab_button, section_rows, shows_pin_spot};
 
 #[cfg(test)]

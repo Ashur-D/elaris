@@ -184,7 +184,7 @@ pub(in crate::ui) fn tab_drag_handler(
 
 /// Drags a folder whole by its header, into another folder or between pinned and regular
 /// tabs. It does not leave the window.
-pub(super) fn folder_drag_handler(row: El, folder: FolderId) -> El {
+pub(in crate::ui) fn folder_drag_handler(row: El, folder: FolderId) -> El {
     row.on_drag(move |state: &mut AppState, drag, tx| match drag.phase {
         elaris_ui::Phase::Down => {
             hover::dismiss(state);

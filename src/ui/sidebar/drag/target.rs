@@ -23,7 +23,7 @@ pub(super) struct Placement {
     pub(super) top_level: bool,
     /// The folder dragged whole, which stays within the depth limit.
     pub(super) folder: Option<FolderId>,
-    /// The folder the tabs stay in on the strip, which shows no folders.
+    /// The folder the tabs stay in among the strip's pinned tabs, which shows no folders.
     pub(super) keep: Option<FolderId>,
 }
 
@@ -175,8 +175,9 @@ impl TabDragState {
             let index = self.favourite_insertion_index(tabs, dragged, pointer, previous, grid);
             return (index, None, None);
         }
-        if self.horizontal {
-            // The strip shows no folders, so a tab keeps its own and lands nearest inside it.
+        if self.horizontal && section != TabSection::Regular {
+            // The strip's pinned tabs show no folders, so a tab keeps its own and lands nearest
+            // inside it.
             let others: Vec<&Tab> = tabs
                 .iter()
                 .filter(|tab| tab.section() == section && !dragged.contains(&tab.id()))
@@ -251,7 +252,8 @@ impl TabDragState {
     /// else at the end. A gap lands in the deepest folder holding the rows on both sides, where a
     /// header above counts as inside its folder, so the gap under an open header leads into it
     /// and the gap under a folder's last row leads out. Rows hidden in collapsed folders take no
-    /// drops but count.
+    /// drops but count. The strip's regular tabs run sideways, so there it reads every rect and
+    /// the pointer with their axes swapped.
     fn list_target(
         &self,
         tabs: &[Tab],
@@ -274,6 +276,18 @@ impl TabDragState {
         let fits = |container: Option<FolderId>| {
             outline::inner_depth(&lines, container) + height <= MAX_FOLDER_DEPTH
         };
+        let pointer = if self.horizontal {
+            [pointer[1], pointer[0]]
+        } else {
+            pointer
+        };
+        let along = |[x, y, w, h]: [f32; 4]| {
+            if self.horizontal {
+                [y, x, h, w]
+            } else {
+                [x, y, w, h]
+            }
+        };
         let rows: Vec<(usize, [f32; 4])> = lines
             .iter()
             .enumerate()
@@ -283,7 +297,7 @@ impl TabDragState {
                     LineKind::Header(folder) => self.folder_rects.get(&folder),
                     LineKind::Tab(tab) => self.tab_rects.get(&tab),
                 }?;
-                Some((at, *rect))
+                Some((at, along(*rect)))
             })
             .collect();
         let landing = |container: Option<FolderId>, slot: usize| {

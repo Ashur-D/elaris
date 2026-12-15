@@ -138,6 +138,19 @@ impl Theme {
         })
     }
 
+    /// A folder's chip in the horizontal tab strip: its fill, and the ink for the name and icon on
+    /// it. White as on Chrome's tab groups, unless the fill is too light for white to read.
+    pub(crate) fn folder_chip(&self, color: Option<FolderColor>) -> (Color, Color) {
+        let fill = self.folder_ink(color);
+        let ink =
+            if contrast(Color::WHITE, paint(fill, self.window.alpha(1.0))) >= FOLDER_INK_CONTRAST {
+                Color::WHITE
+            } else {
+                Color::BLACK
+            };
+        (fill, ink)
+    }
+
     /// A folder colour in the Customize Folder picker, at rest, hovered and chosen.
     pub(crate) fn folder_picker_ink(&self, color: Option<FolderColor>) -> Color {
         let panel = self.overlay_panel;

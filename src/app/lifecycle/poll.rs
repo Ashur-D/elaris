@@ -174,6 +174,12 @@ pub(crate) fn poll(state: &mut AppState, clock: f64, tx: &mut Tx) -> bool {
     state.sync_downloads_filter();
     state.sync_omnibox_tab();
     update_find_selection(state, &polled);
+    let folders_opened = state
+        .browser
+        .set_open_folders_on_peek(state.horizontal_tabs());
+    if folders_opened {
+        tx.animated();
+    }
     let tab_drag_changed = update_tab_drag(state, clock, tx);
     let configuration_changed = update_configuration(state, &polled, tx);
     let browsing_data_changed = update_browsing_data_size(state, clock, tx);
@@ -278,7 +284,8 @@ pub(crate) fn poll(state: &mut AppState, clock: f64, tx: &mut Tx) -> bool {
         || shared_permissions_changed
         || context_menu_changed
         || switcher_changed
-        || tab_drag_changed;
+        || tab_drag_changed
+        || folders_opened;
     idle_changed || (changed && state.window_active != Some(false))
 }
 
