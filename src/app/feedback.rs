@@ -8,6 +8,10 @@ use std::time::Duration;
 
 use super::AppState;
 
+pub(crate) const TITLE_MAX: usize = 100;
+pub(crate) const DETAILS_MIN: usize = 10;
+pub(crate) const DETAILS_MAX: usize = 3000;
+
 const ENDPOINT: &str = "https://elaris-feedback.theoslater1.workers.dev/v1/report";
 const ISSUE_PREFIX: &str = "https://github.com/elarisbrowser/elaris/issues/";
 pub(crate) const VERSION: &str = env!("ELARIS_BUILD_VERSION");
@@ -60,9 +64,9 @@ impl Feedback {
         let description = self.description.text.trim();
         (self.consent
             && !title.is_empty()
-            && title.encode_utf16().count() <= 100
+            && title.encode_utf16().count() <= TITLE_MAX
             && !title.chars().any(char::is_control)
-            && (10..=3000).contains(&description.encode_utf16().count())
+            && (DETAILS_MIN..=DETAILS_MAX).contains(&description.encode_utf16().count())
             && !description
                 .chars()
                 .any(|ch| ch.is_control() && !matches!(ch, '\n' | '\r' | '\t')))

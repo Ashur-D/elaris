@@ -155,6 +155,11 @@ impl Theme {
         kit.c.icon_faint = self.icon;
         kit.c.hover = self.hover;
         kit.c.pressed = self.press;
+        kit.metrics.dialog = Some(elaris_ui_kit::DialogMetrics {
+            radius: radius::LG,
+            padding: DIALOG_INSET,
+            title: Some(DIALOG_TITLE),
+        });
         kit
     }
 }
@@ -785,6 +790,9 @@ pub(crate) const CRASH_PAGE_WIDTH: f32 = 420.0;
 /// Space between sections, and the larger space between categories (twice as wide, so each
 /// category reads as one group).
 pub(crate) const PAGE_SECTION_GAP: f32 = space::S6;
+pub(crate) const DIALOG_INSET: f32 = space::S3 + space::S2;
+const DIALOG_TITLE: elaris_ui::TextStyle = elaris_ui::TextStyle::new(17.0, 600.0).lh(20.0);
+
 /// Width of confirmation and notice dialogs on internal pages.
 pub(crate) const PAGE_DIALOG_WIDTH: f32 = 400.0;
 pub(crate) const PAGE_CATEGORY_GAP: f32 = PAGE_SECTION_GAP * 2.0;
