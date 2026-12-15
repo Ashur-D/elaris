@@ -8,7 +8,7 @@ use elaris_ui_kit::{Button, ButtonVariant, Dialog};
 use crate::app::AppState;
 use crate::engine::ViewCommand;
 use crate::tab::{Tab, TabId};
-use crate::ui::theme::Theme;
+use crate::ui::theme::{self, Theme};
 
 /// The Peek page's prompt, over the whole window as Peek is. A tab's own prompt sits in its
 /// page instead: see [`pane`].
@@ -67,6 +67,8 @@ fn build(tab: &Tab, theme: &Theme, scope: Option<&str>, layer: &mut Vec<El>) {
         .w_full()
         .shrink()
         .min_h(0.0)
+        .px(theme::DIALOG_INSET)
+        .pb(theme::DIALOG_INSET)
         .gap(space::S3)
         .child(message);
     if prompt {

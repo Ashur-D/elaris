@@ -5,9 +5,9 @@
 
 mod bookmarks;
 pub(crate) mod components;
-mod cpu_notice;
 pub(crate) mod customize;
 mod downloads;
+mod feedback;
 mod find;
 pub(crate) mod focus_regions;
 mod folder_close;
@@ -27,6 +27,7 @@ pub(crate) mod passport;
 pub(crate) mod peek;
 pub(crate) mod performance_inspector;
 pub(crate) mod permission_prompt;
+pub(crate) mod press_ripple;
 mod prompt_card;
 mod quit_dialog;
 mod shortcuts_panel;
@@ -261,12 +262,6 @@ pub(crate) fn view(state: &AppState, cx: &mut Cx<AppState>) -> El {
     overlays.extend(toast::view(state, &theme, window_size[0], reduced_motion));
     #[cfg(not(elaris_ui = "macos"))]
     site_permissions::view(state, &theme, &mut overlays, reduced_motion);
-    overlays.extend(cpu_notice::view(
-        state,
-        &theme,
-        viewport::page_origin(state),
-        window_size[0],
-    ));
     overlays.extend(permission_prompt::view(
         state,
         &theme,
@@ -276,6 +271,7 @@ pub(crate) fn view(state: &AppState, cx: &mut Cx<AppState>) -> El {
     page_dialog::view(state, &theme, &mut overlays);
     folder_style::view(state, cx, &theme, &mut overlays);
     folder_close::view(state, &theme, &mut overlays);
+    feedback::view(state, &theme, &mut overlays);
     quit_dialog::view(state, &theme, &mut overlays);
     let (hover_enter, hover_exit) = if reduced_motion {
         (elaris_ui::Anim::INSTANT, elaris_ui::Anim::INSTANT)

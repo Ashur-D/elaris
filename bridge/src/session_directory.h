@@ -60,6 +60,11 @@ class SessionDirectory {
         return m_fd;
     }
 
+    // Where this directory was opened, which is where the session's files are, whatever the profile.
+    std::filesystem::path const& path() const {
+        return m_path;
+    }
+
     // The ancestor rule on its own, so a test can feed it ownership this user cannot create.
     static bool trusts_ancestor(struct stat const& directory, struct stat const* child) {
         return ancestor_ok(directory, child);

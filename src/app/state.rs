@@ -71,6 +71,19 @@ impl RecentlyClosedTab {
     }
 }
 
+/// A temporary ripple, anchored to an opted-in interactable's press point.
+pub(crate) struct PressRipple {
+    pub(crate) key: String,
+    pub(crate) x: f32,
+    pub(crate) y: f32,
+    pub(crate) radius: f32,
+    pub(crate) scale: f32,
+    pub(crate) opacity: f32,
+    pub(crate) id: u64,
+    pub(crate) started: f64,
+    pub(crate) until: f64,
+}
+
 /// State for one Rune window. Its Browser owns its tabs; process services are shared separately.
 pub(crate) struct AppState {
     pub(crate) window_id: u64,
@@ -136,6 +149,7 @@ pub(crate) struct AppState {
     pub(super) load_progress_before: Vec<crate::tab::LoadProgress>,
     /// Whether the downloads panel is open.
     pub(crate) downloads_open: bool,
+    pub(crate) feedback: super::feedback::Feedback,
     /// Whether the keyboard shortcut cheatsheet is open.
     pub(crate) shortcut_cheatsheet_open: bool,
     /// Selected action in the shortcut cheatsheet.
@@ -210,6 +224,9 @@ pub(crate) struct AppState {
     pub(crate) settings_reset_confirm: bool,
     /// The row a Settings search result opened, and when its highlight ends.
     pub(crate) settings_highlight: Option<(String, f64)>,
+    /// Active ripples for interactables that opt into the shared press feedback.
+    pub(crate) press_ripples: Vec<PressRipple>,
+    pub(crate) press_ripple_id: u64,
     /// Stable key of the one expanded dropdown in this window.
     pub(crate) open_dropdown: Option<&'static str>,
     /// Whether the Sidebar and Split View settings sections fold their previews shut. Kept only
@@ -288,8 +305,8 @@ pub(crate) struct AppState {
     pub(crate) toasts: crate::toast::Toasts,
     /// The pinned tab or favourite the close shortcut last asked about, and the toast asking.
     pub(crate) close_prompt: Option<(TabId, u64)>,
-    /// The notice that pages are painted on the CPU was closed, for the rest of this window's life.
-    pub(crate) cpu_notice_dismissed: bool,
+    /// The notice that pages are painted on the CPU has already appeared in this window.
+    pub(crate) cpu_notice_shown: bool,
     pub(crate) navigation_menu: Option<(TabId, PointerPress)>,
     pub(crate) reload_menu: Option<(TabId, PointerPress)>,
     pub(super) context_menu: Option<(Option<TabId>, PointerPress)>,

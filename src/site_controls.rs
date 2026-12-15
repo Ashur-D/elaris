@@ -2,6 +2,7 @@
 
 //! The presentation data and edits shared by the native and Rune site controls.
 
+use elaris::engine_api::BrowsingData;
 use elaris_ui::Tx;
 
 use crate::app::{self, AppState};
@@ -18,10 +19,6 @@ pub(crate) enum SiteControlsPage {
     #[default]
     Main,
     Security,
-    /// The choices for one permission.
-    Permission(PermissionKind),
-    Autoplay,
-    ForceDark,
     /// The site's less common actions.
     More,
 }
@@ -37,6 +34,8 @@ pub(crate) enum SiteControlEvent {
     /// Returns the site's permissions and autoplay to their defaults.
     Reset,
     CopyAddress,
+    /// Empties the browser's cache.
+    ClearCache,
     Close,
 }
 
@@ -50,6 +49,7 @@ impl SiteControlEvent {
             | Self::ForceDark(_)
             | Self::Reset
             | Self::CopyAddress
+            | Self::ClearCache
             | Self::Close => SiteControlsPage::Main,
             Self::Action(_) => current,
         }
@@ -213,6 +213,16 @@ impl AppState {
                 if let Some(url) = &site.url {
                     tx.copy(url);
                 }
+            }
+            SiteControlEvent::ClearCache => {
+                self.browser.clear_browsing_data(
+                    None,
+                    BrowsingData {
+                        cache: true,
+                        ..BrowsingData::default()
+                    },
+                );
+                self.toasts.show(tx, "Cache cleared");
             }
             SiteControlEvent::Action(action) => {
                 self.run_site_action(action, site, tx);

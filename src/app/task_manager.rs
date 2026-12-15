@@ -144,17 +144,18 @@ impl AppState {
         let (Some(tab), Some(id)) = (page.active, page.selected) else {
             return;
         };
-        if !page
+        let Some(process) = page
             .overview
             .as_ref()
             .and_then(|overview| overview.process(id))
-            .is_some_and(elaris_core::processes::Process::can_end)
-        {
+            .filter(|process| process.can_end())
+        else {
             return;
-        }
+        };
+        let pid = process.pid;
         page.action_error = None;
         page.selected = None;
-        self.browser.end_process(tab, id);
+        self.browser.end_process(tab, id, pid);
         // Show the process gone as soon as the engine has ended it.
         page.last_request = None;
     }

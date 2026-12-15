@@ -513,6 +513,11 @@ impl super::AppState {
         self.save_setting(SettingsChange::DownloadDirectory(directory));
     }
 
+    pub(crate) fn dismiss_feedback_bar(&mut self) {
+        self.settings.feedback_bar_dismissed = true;
+        self.save_setting(SettingsChange::FeedbackBarDismissed(true));
+    }
+
     pub(crate) fn set_hide_idle_downloads_button(&mut self, enabled: bool) {
         self.settings.hide_idle_downloads_button = enabled;
         self.save_setting(SettingsChange::HideIdleDownloadsButton(enabled));
@@ -820,7 +825,7 @@ impl super::AppState {
                 lists,
             ));
         self.browser
-            .send_engine(crate::engine::Command::SetCustomContentBlockerFilters(
+            .send_application(crate::engine::Command::SetCustomContentBlockerFilters(
                 blocking.custom_filters.clone(),
             ));
     }

@@ -31,6 +31,8 @@ jobs:
       - run: python3 tools/check_ui_source.py
       - name: Test contributor commands
         run: python3 -m unittest discover -s tools/tests -t tools
+      - name: Test feedback relay
+        run: node --test services/feedback/worker.test.mjs
 
   check:
     name: Check (${{ matrix.os }})
