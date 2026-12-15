@@ -334,14 +334,16 @@ fn header_content(
         } else {
             field
         };
-        let bar = row()
-            .grow(1.0)
-            .min_w(0.0)
-            .h_full()
-            .pt(inset)
-            .px(theme::ROW_PADDING)
-            .center()
-            .child(field);
+        let bar = row().grow(1.0).min_w(0.0).h_full().px(theme::ROW_PADDING);
+        // The pill the floating toolbar shrinks to hangs from the top of the page.
+        let bar = if crate::ui::viewport::toolbar_shrunk(state) {
+            bar.pt(inset + theme::COMPACT_PILL_TOP)
+                .justify_center()
+                .items_start()
+        } else {
+            bar.pt(inset).center()
+        }
+        .child(field);
         // Only the page column gets the taller drag region. The first sidebar tab
         // begins immediately below the standard window controls.
         header = header

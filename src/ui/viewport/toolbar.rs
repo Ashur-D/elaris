@@ -53,7 +53,7 @@ pub(in crate::ui) fn shrunk(state: &AppState) -> bool {
 /// The widest the toolbar's field gets.
 pub(in crate::ui) fn field_width(state: &AppState) -> f32 {
     if shrunk(state) {
-        theme::COMPACT_SHRUNK_WIDTH
+        theme::COMPACT_PILL_WIDTH
     } else {
         theme::COMPACT_TOOLBAR_WIDTH
     }
@@ -162,7 +162,7 @@ pub(in crate::ui) fn scrolled(state: &mut AppState, id: TabId, dy: f32, tx: &mut
     }
     let moved = active_fold(state, id).is_some_and(|tab| {
         tab.toolbar_fold
-            .scrolled(dy, theme::TOOLBAR_SCROLL_THRESHOLD)
+            .scrolled(dy, &theme::TOOLBAR_SCROLL, std::time::Instant::now())
     });
     if moved {
         animate(state, tx);

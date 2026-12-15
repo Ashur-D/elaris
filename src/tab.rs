@@ -12,6 +12,15 @@ pub(crate) use elaris_session::tabs::{FolderId, TabId, TabSection};
 use elaris_ui::Pixels;
 use std::sync::OnceLock;
 
+/// How far and how fast scrolling must go to fold the floating toolbar. Returning takes more
+/// than shrinking, and a change holds for a while, so a bounce at the end of a scroll or a
+/// wavering trackpad cannot make the toolbar flicker.
+pub(crate) struct ToolbarScroll {
+    pub(crate) shrink_after: f32,
+    pub(crate) return_after: f32,
+    pub(crate) hold: std::time::Duration,
+}
+
 /// How the floating compact toolbar follows a tab's scrolling: it shrinks as the page scrolls
 /// down, and comes back when the page scrolls up or the pointer reaches it.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -22,6 +31,8 @@ pub(crate) struct ToolbarFold {
     pub(crate) hovered: bool,
     /// Net scrolling since the direction last changed, in points; positive moves content down.
     run: f32,
+    /// When scrolling last shrank or returned the toolbar.
+    changed: Option<std::time::Instant>,
 }
 
 impl Default for ToolbarFold {
@@ -31,14 +42,19 @@ impl Default for ToolbarFold {
             shrunk: false,
             hovered: false,
             run: 0.0,
+            changed: None,
         }
     }
 }
 
 impl ToolbarFold {
-    /// Follows a wheel step, ignoring the first `threshold` points of a run so that a nudge
-    /// does not flicker the toolbar. Whether the toolbar's layout changed.
-    pub(crate) fn scrolled(&mut self, dy: f32, threshold: f32) -> bool {
+    /// Follows a wheel step at `now`. Whether the toolbar's layout changed.
+    pub(crate) fn scrolled(
+        &mut self,
+        dy: f32,
+        rules: &ToolbarScroll,
+        now: std::time::Instant,
+    ) -> bool {
         if dy == 0.0 {
             return false;
         }
@@ -46,14 +62,23 @@ impl ToolbarFold {
             self.run = 0.0;
         }
         self.run += dy;
-        let before = *self;
-        if self.run <= -threshold {
+        let held = self
+            .changed
+            .is_some_and(|at| now.saturating_duration_since(at) < rules.hold);
+        if held {
+            return false;
+        }
+        if self.run <= -rules.shrink_after && !self.shrunk {
             self.reserved = false;
             self.shrunk = true;
-        } else if self.run >= threshold {
+        } else if self.run >= rules.return_after && self.shrunk {
             self.shrunk = false;
+        } else {
+            return false;
         }
-        *self != before
+        self.changed = Some(now);
+        self.run = 0.0;
+        true
     }
 
     /// The page is back at its top, as after a navigation or a jump to the start.

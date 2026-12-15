@@ -653,26 +653,34 @@ fn floating_toolbar_shrinks_while_scrolling_down_and_returns_on_hover_or_scroll_
     let page = rect(&window, "page-layout").unwrap();
     let wide = width(&window);
     let height = crate::ui::theme::COMPACT_TOOLBAR_HEIGHT;
-    let threshold = crate::ui::theme::TOOLBAR_SCROLL_THRESHOLD;
+    let rules = &crate::ui::theme::TOOLBAR_SCROLL;
     assert!(rect(&window, "compact-toolbar-panel").is_some());
     assert!(rect(&window, "compact-toolbar-fill").is_none());
 
     // A nudge changes nothing; a real scroll down shrinks the field and lifts the page under it.
-    scroll(&mut window, -threshold / 2.0);
+    scroll(&mut window, -rules.shrink_after / 2.0);
     assert_eq!(width(&window), wide);
-    scroll(&mut window, -threshold);
+    scroll(&mut window, -rules.shrink_after);
     let shrunk = rect(&window, "page-layout").unwrap();
-    assert_eq!(width(&window), crate::ui::theme::COMPACT_SHRUNK_WIDTH);
+    assert_eq!(width(&window), crate::ui::theme::COMPACT_PILL_WIDTH);
+    let pill = rect(&window, "horizontal-address-bar").unwrap();
+    assert_eq!(pill[3], crate::ui::theme::COMPACT_PILL_HEIGHT);
+    assert_eq!(pill[1], shrunk[1] + crate::ui::theme::COMPACT_PILL_TOP);
     assert_eq!(shrunk[1], page[1] - height);
     assert_eq!(shrunk[3], page[3] + height);
 
+    // A wavering scroll right after a change holds the toolbar still.
+    scroll(&mut window, rules.return_after * 2.0);
+    assert_eq!(width(&window), crate::ui::theme::COMPACT_PILL_WIDTH);
     // Scrolling up brings the field back over the page without moving the page again.
-    scroll(&mut window, threshold * 2.0);
+    std::thread::sleep(rules.hold);
+    scroll(&mut window, rules.return_after);
     assert_eq!(width(&window), wide);
     assert_eq!(rect(&window, "page-layout").unwrap(), shrunk);
 
-    scroll(&mut window, -threshold * 2.0);
-    assert_eq!(width(&window), crate::ui::theme::COMPACT_SHRUNK_WIDTH);
+    std::thread::sleep(rules.hold);
+    scroll(&mut window, -rules.shrink_after * 2.0);
+    assert_eq!(width(&window), crate::ui::theme::COMPACT_PILL_WIDTH);
     let [x, y] = center(&window, "horizontal-address-bar");
     window.pointer_move(x, y);
     window.frame(4.0);
@@ -681,19 +689,30 @@ fn floating_toolbar_shrinks_while_scrolling_down_and_returns_on_hover_or_scroll_
     window.pointer_move(x, y + 300.0);
     window.frame(6.0);
     window.frame(7.0);
-    assert_eq!(width(&window), crate::ui::theme::COMPACT_SHRUNK_WIDTH);
+    assert_eq!(width(&window), crate::ui::theme::COMPACT_PILL_WIDTH);
 }
 
 #[test]
-fn toolbar_fold_follows_the_scroll_direction_and_resets_at_the_top() {
+fn toolbar_fold_follows_the_scroll_direction_holds_and_resets_at_the_top() {
+    use std::time::{Duration, Instant};
+    let rules = &crate::ui::theme::TOOLBAR_SCROLL;
+    let start = Instant::now();
+    let later = start + rules.hold;
     let mut fold = crate::tab::ToolbarFold::default();
     assert!(fold.reserved && !fold.shrunk);
-    assert!(!fold.scrolled(-10.0, 24.0));
-    assert!(fold.scrolled(-20.0, 24.0));
+    assert!(!fold.scrolled(-rules.shrink_after / 2.0, rules, start));
+    assert!(fold.scrolled(-rules.shrink_after, rules, start));
     assert!(!fold.reserved && fold.shrunk);
-    assert!(!fold.scrolled(-50.0, 24.0));
+    // A bounce straight after the change, or a short way back, leaves it shrunk.
+    assert!(!fold.scrolled(
+        rules.return_after * 2.0,
+        rules,
+        start + Duration::from_millis(1)
+    ));
+    assert!(!fold.scrolled(-rules.shrink_after, rules, later));
+    assert!(!fold.scrolled(rules.return_after / 2.0, rules, later));
     // The page keeps its place under the toolbar when it returns.
-    assert!(fold.scrolled(30.0, 24.0));
+    assert!(fold.scrolled(rules.return_after, rules, later));
     assert!(!fold.reserved && !fold.shrunk);
     fold.hovered = true;
     fold.reset();
@@ -708,7 +727,7 @@ fn docked_toolbar_never_floats_over_the_page() {
     let page = rect(&window, "page-layout").unwrap();
     scroll(
         &mut window,
-        -crate::ui::theme::TOOLBAR_SCROLL_THRESHOLD * 4.0,
+        -crate::ui::theme::TOOLBAR_SCROLL.shrink_after * 4.0,
     );
     assert_eq!(rect(&window, "page-layout").unwrap(), page);
     assert!(rect(&window, "compact-toolbar-fill").is_some());

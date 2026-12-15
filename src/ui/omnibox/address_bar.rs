@@ -44,11 +44,13 @@ pub(in crate::ui) fn address_bar(
         // The field swaps between its states at once: no springing size, corners or fill.
         .token_motion(Spring::NONE);
     if state.compact_toolbar() {
-        let bar = bar
-            .h(theme::COMPACT_FIELD_HEIGHT)
-            .radius(state.chrome_radius())
-            .px(theme::NAV_GAP)
-            .gap(0.0);
+        // Shrunk, the field is a small, fully rounded pill.
+        let (height, radius) = if viewport::toolbar_shrunk(state) {
+            (theme::COMPACT_PILL_HEIGHT, theme::COMPACT_PILL_HEIGHT / 2.0)
+        } else {
+            (theme::COMPACT_FIELD_HEIGHT, state.chrome_radius())
+        };
+        let bar = bar.h(height).radius(radius).px(theme::NAV_GAP).gap(0.0);
         let page_background = state
             .browser
             .active_tab()
@@ -83,7 +85,7 @@ pub(in crate::ui) fn address_bar(
             } else {
                 elaris_ui::ColorScheme::Light
             };
-            let radius = state.chrome_radius().round() as u32;
+            let radius = radius.round() as u32;
             let key = "horizontal-address-bar";
             return if floating {
                 cx.native_glass_overlay(key, radius, scheme, bar)
@@ -173,7 +175,7 @@ fn launcher(bar: El, state: &AppState, theme: &Theme, reduced: bool, overlays: &
     let compact = state.compact_toolbar();
     let bar = if compact && viewport::toolbar_shrunk(state) {
         // A small pill: the address alone, which hovering the toolbar opens up again.
-        bar.child(launcher.center().child(title))
+        bar.child(launcher.center().child(title.font(type_::LABEL)))
     } else if compact {
         let nav = |item| sidebar::header::navigation_button(state, theme, item);
         let star = bookmarks::star(state, theme, overlays);
@@ -231,7 +233,9 @@ fn launcher(bar: El, state: &AppState, theme: &Theme, reduced: bool, overlays: &
                 .children(zoom),
         )
     };
-    let radius = if compact {
+    let radius = if compact && viewport::toolbar_shrunk(state) {
+        theme::COMPACT_PILL_HEIGHT / 2.0
+    } else if compact {
         state.chrome_radius()
     } else {
         theme::HORIZONTAL_FIELD_RADIUS

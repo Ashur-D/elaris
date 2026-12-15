@@ -529,10 +529,17 @@ pub(crate) const HORIZONTAL_CHROME_HEIGHT: f32 = HORIZONTAL_STRIP_HEIGHT + HORIZ
 pub(crate) const COMPACT_ADDRESS_WIDTH: f32 = 320.0;
 pub(crate) const COMPACT_TOOLBAR_WIDTH: f32 = 480.0;
 pub(crate) const COMPACT_FIELD_HEIGHT: f32 = 34.0;
-/// How wide the floating compact toolbar's field gets once the page has scrolled down.
-pub(crate) const COMPACT_SHRUNK_WIDTH: f32 = 200.0;
-/// How far a scroll must run before the floating toolbar shrinks or returns, in points.
-pub(crate) const TOOLBAR_SCROLL_THRESHOLD: f32 = 24.0;
+/// The floating compact toolbar once the page has scrolled down: a small pill with the address,
+/// pinned `COMPACT_PILL_TOP` below the top of the page.
+pub(crate) const COMPACT_PILL_WIDTH: f32 = 148.0;
+pub(crate) const COMPACT_PILL_HEIGHT: f32 = 22.0;
+pub(crate) const COMPACT_PILL_TOP: f32 = 6.0;
+/// When scrolling folds the floating toolbar.
+pub(crate) const TOOLBAR_SCROLL: crate::tab::ToolbarScroll = crate::tab::ToolbarScroll {
+    shrink_after: 24.0,
+    return_after: 96.0,
+    hold: std::time::Duration::from_millis(400),
+};
 pub(crate) const COMPACT_TOOLBAR_HEIGHT: f32 = COMPACT_FIELD_HEIGHT + 2.0 * space::S1;
 /// The narrowest a toolbar address bar beside the vertical sidebar's header gets.
 pub(crate) const TOOLBAR_ADDRESS_MIN: f32 = 160.0;
