@@ -82,14 +82,13 @@ goes away. While it is open, a floating sidebar stays out.
 Resting the pointer on a closed folder with tabs, for the tab preview's hover delay, opens a
 floating panel beside it without taking focus. It holds a "Search <folder>" field and every tab in
 the folder and its subfolders, most recent first, with sleeping tabs dimmed. Typing filters by
-title or URL. The pointer can cross from the row into the panel; leaving both closes it. Search
-Folder opens the same panel with the field focused. Up and Down move the selection, Enter or a
+title or URL. The pointer can cross from the row into the panel; leaving both closes it. Up and Down move the selection, Enter or a
 click shows the tab and leaves the folder closed, and Escape closes the panel and returns focus.
 The panel fits inside the window and scrolls past seven rows. It closes when a drag, menu or other
 overlay starts, when the folder row moves, opens, empties or goes away, and it never wakes a tab.
 
-Dragging a tab or a folder row onto the middle of a folder row adds it to that folder's end, empty
-or not. A gap lands in the deepest folder holding the rows on both sides, where an open folder row
+Dragging a tab or a folder row onto the middle of a folder row adds it to that folder: at the top
+when the folder shows rows inside, at its end when it shows none. A gap lands in the deepest folder holding the rows on both sides, where an open folder row
 counts as inside its folder: the gap under an open folder row leads in, the gap under a folder's
 last row leads out. A dragged folder that would pass the fifth level goes up until it fits. Tabs
 hidden in a closed folder still count toward the drop index. The horizontal strip shows no folders:
