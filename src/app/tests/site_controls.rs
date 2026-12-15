@@ -41,7 +41,7 @@ fn open() -> Runtime<AppState> {
     runtime(AppState::new(Some(ORIGIN)))
 }
 
-fn runtime(mut state: AppState) -> Runtime<AppState> {
+fn commit_navigation(state: &mut AppState) {
     if let Some(tab) = state.browser.active_tab().map(|tab| tab.id()) {
         state
             .browser
@@ -49,6 +49,10 @@ fn runtime(mut state: AppState) -> Runtime<AppState> {
             .unwrap()
             .update(TabUpdate::NavigationCommitted(ORIGIN.into()));
     }
+}
+
+fn runtime(mut state: AppState) -> Runtime<AppState> {
+    commit_navigation(&mut state);
     let mut runtime = Runtime::new(state, panel, (300.0, 600.0), Env::new(false, 1.0));
     runtime.frame(0.0);
     runtime
@@ -70,63 +74,51 @@ fn press(runtime: &mut Runtime<AppState>, key: &str) {
 }
 
 #[test]
-fn choosing_a_permission_returns_to_the_main_page() {
+fn pressing_a_permission_cycles_default_allow_block() {
     let mut runtime = open();
-    press(&mut runtime, "site-permission-camera");
-    assert_eq!(
-        runtime.state.site_controls_page,
-        SiteControlsPage::Permission(PermissionKind::Camera)
-    );
-    // Ask, Allow, Block.
-    press(&mut runtime, "site-permission-choice-1");
-    assert_eq!(runtime.state.site_controls_page, SiteControlsPage::Main);
-    assert_eq!(
+    let camera = |runtime: &Runtime<AppState>| {
         runtime
             .state
             .permission_store
-            .state(ORIGIN, PermissionKind::Camera),
-        PermissionState::Allow
-    );
+            .state(ORIGIN, PermissionKind::Camera)
+    };
+    for expected in [
+        PermissionState::Allow,
+        PermissionState::Block,
+        PermissionState::Ask,
+    ] {
+        press(&mut runtime, "site-permission-camera");
+        assert_eq!(runtime.state.site_controls_page, SiteControlsPage::Main);
+        assert_eq!(camera(&runtime), expected);
+    }
 }
 
 #[test]
-fn choosing_autoplay_returns_to_the_main_page() {
+fn pressing_autoplay_cycles_default_then_each_policy() {
     let mut runtime = open();
-    press(&mut runtime, "site-autoplay");
-    assert_eq!(runtime.state.site_controls_page, SiteControlsPage::Autoplay);
-    // The default, then each policy.
-    press(&mut runtime, "site-autoplay-choice-3");
-    assert_eq!(runtime.state.site_controls_page, SiteControlsPage::Main);
-    assert_eq!(
-        runtime.state.permission_store.autoplay(ORIGIN),
-        Some(AutoplayPolicy::ALL[2])
-    );
+    for expected in [Some(AutoplayPolicy::ALL[0]), Some(AutoplayPolicy::ALL[1])] {
+        press(&mut runtime, "site-autoplay");
+        assert_eq!(runtime.state.permission_store.autoplay(ORIGIN), expected);
+    }
 }
 
 #[test]
-fn site_force_dark_can_follow_global_and_override_the_global_choice() {
+fn site_force_dark_cycles_global_on_off() {
     let mut runtime = open();
     press(&mut runtime, "site-force-dark");
-    assert_eq!(
-        runtime.state.site_controls_page,
-        SiteControlsPage::ForceDark
-    );
-    press(&mut runtime, "site-force-dark-choice-1");
     assert_eq!(runtime.state.site_controls_page, SiteControlsPage::Main);
     assert_eq!(
         runtime.state.settings.site_force_dark["example.com"],
         SiteForceDark::ForceOn
     );
-
     press(&mut runtime, "site-force-dark");
-    press(&mut runtime, "site-force-dark-choice-2");
     assert_eq!(
         runtime.state.settings.site_force_dark["example.com"],
         SiteForceDark::ForceOff
     );
 
     press(&mut runtime, "site-controls-overflow");
-    press(&mut runtime, "site-more-action-0");
+    press(&mut runtime, "site-more-action-1");
     assert!(
         !runtime
             .state
@@ -166,14 +158,7 @@ fn every_page_is_as_tall_as_the_native_popover_is_told() {
     ];
     for (name, state, pages) in sites {
         let mut runtime = runtime(state);
-        let all = [
-            Main,
-            Security,
-            Permission(PermissionKind::Camera),
-            Autoplay,
-            ForceDark,
-            More,
-        ];
+        let all = [Main, Security, More];
         for page in all.into_iter().take(if pages { all.len() } else { 1 }) {
             runtime.update(move |state, _| state.site_controls_page = page);
             runtime.frame(0.0);
@@ -191,6 +176,72 @@ fn every_page_is_as_tall_as_the_native_popover_is_told() {
                     - 2.0 * crate::ui::site_control_style::PADDING,
                 "{name}, {page:?}"
             );
+        }
+    }
+}
+
+#[cfg(not(elaris_ui = "macos"))]
+#[test]
+fn site_controls_fit_below_the_button_in_each_address_bar() {
+    use elaris_core::settings::{AddressBarPosition, LayoutPresetId, SidebarSide};
+
+    let check = |mut state: AppState, (width, height)| {
+        commit_navigation(&mut state);
+        let mut window = Runtime::new(
+            state,
+            crate::ui::view,
+            (width, height),
+            Env::new(false, 1.0),
+        );
+        window.set_system_reduced_motion(true);
+        window.frame(0.0);
+        window.frame(1.0);
+        let ([x, y, w, h], _) = window.presented("omnibox-launcher").unwrap();
+        window.pointer_move(x + w / 2.0, y + h / 2.0);
+        window.frame(0.016);
+        window.frame(0.016);
+        press(&mut window, "site-controls");
+        let rect = |key| {
+            window
+                .presented(key)
+                .unwrap_or_else(|| panic!("missing {key}"))
+                .0
+        };
+        let [bx, by, bw, bh] = rect("site-controls");
+        let [ax, ay, aw, ah] = rect("site-controls-arrow");
+        let [x, y, w, h] = rect("site-controls-popover");
+        assert!(
+            x >= 0.0 && x + w <= width && y >= by + bh && y + h <= height,
+            "panel {x} {y} {w} {h}, window {width} {height}"
+        );
+        assert!((ax + aw / 2.0 - bx - bw / 2.0).abs() < 1.0);
+        assert!(ax >= x && ax + aw <= x + w && ay <= by + bh && ay + ah >= y);
+        if height == crate::ui::WINDOW_MIN_SIZE.1 {
+            window.wheel(x + w / 2.0, y + h / 2.0, -500.0);
+            window.frame(1.0);
+            let ([_, top, _, height], _) = window.presented("site-controls-footer").unwrap();
+            assert!(top >= y && top + height <= y + h);
+        }
+    };
+
+    for size in [(1080.0, 720.0), crate::ui::WINDOW_MIN_SIZE] {
+        for side in [SidebarSide::Right, SidebarSide::Left] {
+            for position in [AddressBarPosition::Sidebar, AddressBarPosition::Toolbar] {
+                let mut state = AppState::new(Some(ORIGIN));
+                state.set_layout_preset(LayoutPresetId::Vertical);
+                state.set_sidebar_side(side);
+                state.set_address_bar(position);
+                check(state, size);
+            }
+        }
+        for preset in [
+            LayoutPresetId::Classic,
+            LayoutPresetId::Dynamic,
+            LayoutPresetId::Compact,
+        ] {
+            let mut state = AppState::new(Some(ORIGIN));
+            state.set_layout_preset(preset);
+            check(state, size);
         }
     }
 }

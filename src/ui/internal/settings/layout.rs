@@ -11,16 +11,12 @@ use crate::ui::components::menu::Dropdown;
 use crate::ui::components::widgets::switch_kit;
 use crate::ui::internal::PageContext;
 use crate::ui::theme;
-use elaris_core::settings::{
-    AddressBarPosition, NewTabPosition, PinnedClose, SidebarSide, TabLayout,
-};
+use elaris_core::settings::{AddressBarPosition, NewTabPosition, PinnedClose, SidebarSide};
 
 use super::entry::Entry;
 use super::row::{preference, setting, toggle};
 use super::{previewed_section, section, sketch};
 
-const TAB_LAYOUT: Entry = Entry::new("tab-layout", "Tab layout", "Choose where open tabs appear.")
-    .keywords(&["vertical", "horizontal", "sidebar", "tab bar"]);
 const COMPACT_TABS: Entry = Entry::new(
     "compact-tabs",
     "Compact tabs",
@@ -90,9 +86,9 @@ const SIDEBAR_SIDE: Entry = Entry::new(
 const ADDRESS_BAR: Entry = Entry::new(
     "address-bar",
     "Address bar",
-    "Choose whether the address bar sits in the sidebar or in a toolbar above the page.",
+    "Place the address bar in the sidebar, above the page, or in a compact toolbar inside the page.",
 )
-.keywords(&["omnibox", "url", "toolbar", "sidebar"])
+.keywords(&["omnibox", "url", "compact", "toolbar", "sidebar"])
 .when(vertical);
 const HIDDEN_SIDEBAR: Entry = Entry::new(
     "hidden-sidebar",
@@ -127,7 +123,6 @@ fn hidden_sidebar_choice(state: &AppState) -> bool {
 }
 
 pub(super) const ENTRIES: &[&Entry] = &[
-    &TAB_LAYOUT,
     &COMPACT_TABS,
     &HORIZONTAL_PINNED,
     &OPEN_TAB_ON_STARTUP,
@@ -190,16 +185,7 @@ fn layout_segments(
 fn tabs(cx: &mut PageContext) -> El {
     let state = cx.state;
     let settings = &state.settings;
-    let tab_layout = layout_segments(
-        cx,
-        "Tab Layout",
-        &TabLayout::ALL.map(TabLayout::label),
-        TabLayout::ALL
-            .iter()
-            .position(|layout| *layout == settings.tab_layout),
-        |state, index| state.set_tab_layout(TabLayout::ALL[index]),
-    );
-    let mut rows = vec![setting(cx, &TAB_LAYOUT, tab_layout)];
+    let mut rows = Vec::new();
     if horizontal(state) {
         rows.extend([
             toggle(

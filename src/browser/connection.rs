@@ -12,7 +12,7 @@ use crate::tab::{Tab, TabId};
 /// receives the same initial commands, before its first viewport and load.
 pub(super) struct ViewSetup {
     private: bool,
-    display: elaris::ladybird::DisplayMetadata,
+    display: elaris::engine_api::DisplayMetadata,
     zoom: u16,
     accessibility: bool,
 }
@@ -65,6 +65,15 @@ impl Browser {
         }
     }
 
+    /// Sends a command that belongs to the application rather than to this window's profile: the
+    /// Task Manager's and the shared filter lists'. The engine still refuses it from a private
+    /// window when it would change what persists.
+    pub(crate) fn send_application(&self, command: Command) {
+        if let Some(engine) = &self.engine {
+            engine.application().send(command);
+        }
+    }
+
     pub(crate) fn send_engine(&self, command: Command) {
         if let Some(engine) = &self.engine {
             engine.send(command);
@@ -80,7 +89,7 @@ impl Browser {
         )),
         allow(dead_code)
     )]
-    pub(crate) fn set_display(&mut self, display: elaris::ladybird::DisplayMetadata) {
+    pub(crate) fn set_display(&mut self, display: elaris::engine_api::DisplayMetadata) {
         if self.display != display {
             self.display = display;
             let tabs = self
@@ -102,6 +111,8 @@ impl Browser {
     /// Gives the browser the engine that shows its tabs, opening a view for each.
     #[cfg(any(feature = "ladybird-bridge", test))]
     pub(crate) fn connect(&mut self, engine: Engine) {
+        // Whether its views are private is the browser's own, whichever handle it was given.
+        let engine = engine.in_mode(self.private);
         self.engine = Some(engine.clone());
         self.engine_restarts = engine.restarts();
         // Ladybird creates each view with its current global appearance. Set it before creating

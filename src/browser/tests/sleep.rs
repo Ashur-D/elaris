@@ -79,7 +79,7 @@ fn a_forced_sleep_leaves_nothing_the_page_was_doing() {
     tab.update(crate::engine::TabUpdate::PlayingAudio(true));
     tab.update(crate::engine::TabUpdate::WebFullscreen(true));
     tab.update(crate::engine::TabUpdate::ExternalUrl(Some(
-        elaris::ladybird::ExternalUrl {
+        elaris::engine_api::ExternalUrl {
             request_id: 1,
             url: "mailto:someone@example.org".into(),
             origin: "https://example.org".into(),
@@ -88,7 +88,7 @@ fn a_forced_sleep_leaves_nothing_the_page_was_doing() {
         },
     )));
     tab.update(crate::engine::TabUpdate::Passkey(
-        elaris::ladybird::PasskeyPrompt::parse(
+        elaris::engine_api::PasskeyPrompt::parse(
             1,
             r#"{"rp_id":"example.org","step":"pin","reason":"security_key_required","shortest":4}"#,
         ),
@@ -323,7 +323,7 @@ fn abandoning_a_pending_sleep_forgets_saved_state() {
 #[test]
 fn sleeping_releases_the_accessibility_graft_and_waking_requests_a_fresh_tree() {
     use crate::engine::{TabUpdate, Update};
-    use elaris::ladybird::{AccessibilityEvent, AccessibilityNode};
+    use elaris::engine_api::{AccessibilityEvent, AccessibilityNode};
     use elaris_ui::accesskit::NodeId;
 
     let (mut browser, fake) = ready();

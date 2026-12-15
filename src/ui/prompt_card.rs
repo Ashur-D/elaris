@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! The card that page-driven prompts share, anchored to the top-left of the page: permission
-//! requests, links that open another application, and the steps of a passkey ceremony.
+//! requests and links that open another application.
 
 use elaris_ui::tok::{space, type_};
 use elaris_ui::{El, Icon, col, row, text};

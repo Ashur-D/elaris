@@ -40,6 +40,7 @@ use crate::ui::theme::{self, Theme};
 
 use super::widgets;
 use super::{PageAction, PageContext};
+use elaris_session::internal::{InternalPage, InternalRoute};
 use entry::Category;
 use nav::NavItem;
 
@@ -178,11 +179,40 @@ pub(crate) fn settings_categories() -> impl Iterator<Item = &'static str> {
     CATEGORIES.iter().map(|category| category.nav.key)
 }
 
+/// The category a route's section names; General when it names none.
+pub(crate) fn category_for(section: Option<&str>) -> &'static str {
+    section
+        .and_then(|slug| {
+            CATEGORIES
+                .iter()
+                .find(|category| category.nav.key.strip_prefix("settings-") == Some(slug))
+        })
+        .map_or(CATEGORIES[0].nav.key, |category| category.nav.key)
+}
+
+/// The route that opens Settings at `category`.
+pub(crate) fn route_for(category: &str) -> InternalRoute {
+    let section = InternalPage::Settings
+        .sections()
+        .iter()
+        .find(|slug| category.strip_prefix("settings-") == Some(**slug));
+    InternalRoute::parse(&format!(
+        "{}/{}",
+        InternalPage::Settings.address(),
+        section.copied().unwrap_or_default()
+    ))
+    .unwrap_or(InternalRoute::Page(InternalPage::Settings))
+}
+
+/// What the About category lists, for the standalone About page.
+pub(super) fn about_sections(cx: &mut PageContext) -> Vec<El> {
+    about::sections(cx)
+}
+
 pub(super) fn view(cx: &mut PageContext) -> El {
-    let current = cx
-        .state
-        .page_category
-        .and_then(|key| CATEGORIES.iter().find(|category| category.nav.key == key))
+    let current = CATEGORIES
+        .iter()
+        .find(|category| category.nav.key == cx.state.settings_category())
         .unwrap_or(&CATEGORIES[0]);
     shell::shell(cx, current)
 }
@@ -190,12 +220,34 @@ pub(super) fn view(cx: &mut PageContext) -> El {
 /// A settings section, keyed by its title so tests and focus can find it. Its rows pad
 /// themselves, so each is a [`row::setting`] or another full row.
 fn section(title: &str, theme: &Theme, rows: impl IntoIterator<Item = El>) -> El {
-    widgets::section(
-        format!("settings-section-{title}"),
-        title,
-        theme,
-        settings_rows(theme, rows),
-    )
+    section_content(title, theme, None, settings_rows(theme, rows))
+}
+
+fn section_content(title: &str, theme: &Theme, action: Option<El>, content: El) -> El {
+    let header = row()
+        .w_full()
+        .center_y()
+        .child(
+            text(title)
+                .font(theme::PAGE_SECTION_TITLE)
+                .color(theme.text)
+                .role("heading")
+                .w(0.0)
+                .grow(1.0),
+        )
+        .children(action);
+    col()
+        .key(format!("settings-section-{title}"))
+        .w_full()
+        .gap(theme::PAGE_SECTION_TITLE_GAP)
+        .child(header)
+        .child(content)
+}
+
+fn settings_group(theme: &Theme) -> El {
+    widgets::group(theme)
+        .fill(theme.overlay_panel)
+        .border(1.0, theme.separator)
 }
 
 /// A [`section`] whose card opens with a live `preview`, which the Preview button beside its
@@ -243,19 +295,6 @@ fn previewed_section(
                 .a11y_hidden(),
         )
         .child(chevron);
-    let header = row()
-        .w_full()
-        .center_y()
-        .px(theme::PAGE_GROUP_PADDING)
-        .child(
-            text(title)
-                .font(theme::PAGE_SECTION_TITLE)
-                .color(theme.text)
-                .role("heading")
-                .w(0.0)
-                .grow(1.0),
-        )
-        .child(button);
     let preview = (!shut).then(|| {
         col()
             .key(format!("settings-preview-{title}"))
@@ -270,28 +309,28 @@ fn previewed_section(
             )
             .child(widgets::separator(theme))
     });
-    col()
-        .key(format!("settings-section-{title}"))
-        .w_full()
-        .gap(theme::PAGE_SECTION_TITLE_GAP)
-        .child(header)
-        .child(
-            // The preview folds on the group's growth while the rows below snap, as in any
-            // other settings group. Each is keyed, so neither takes the other's place.
-            widgets::group(theme)
-                .growth(GrowthSpec::default())
-                .children(preview)
-                .child(
-                    col()
-                        .key(format!("settings-rows-{title}"))
-                        .w_full()
-                        .instant_changes()
-                        .children(widgets::padded_rows(theme, rows)),
-                ),
-        )
+    section_content(
+        title,
+        theme,
+        Some(button),
+        // The preview folds on the group's growth while the rows below snap, as in any
+        // other settings group. Each is keyed, so neither takes the other's place.
+        settings_group(theme)
+            .growth(GrowthSpec::default())
+            .children(preview)
+            .child(
+                col()
+                    .key(format!("settings-rows-{title}"))
+                    .w_full()
+                    .instant_changes()
+                    .children(widgets::padded_rows(theme, rows)),
+            ),
+    )
 }
 
 /// Settings groups resize immediately when their contents change.
 fn settings_rows(theme: &Theme, rows: impl IntoIterator<Item = El>) -> El {
-    widgets::rows(theme, rows).instant_changes()
+    settings_group(theme)
+        .instant_changes()
+        .children(widgets::padded_rows(theme, rows))
 }

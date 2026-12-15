@@ -66,6 +66,7 @@ pub(crate) fn view(state: &AppState, cx: &mut Cx<AppState>) -> El {
         .child(selection(t))
         .child(long_content(t))
         .child(feedback(t, compact))
+        .child(internal_pages(t))
         .child(widgets::message(
             &icons::DOWNLOAD,
             "No downloads yet",
@@ -151,6 +152,119 @@ fn feedback(t: &theme::Theme, compact: bool) -> El {
             state_row(t, compact, "Toast", plain),
             state_row(t, compact, "Toast with detail and action", rich),
         ],
+    )
+}
+
+/// What a browser page is made of: header, grouped list under a heading, and the states a list
+/// shows instead of rows. Every internal page composes these same parts.
+fn internal_pages(t: &theme::Theme) -> El {
+    let kit = t.kit(t.settings_surface);
+    let sample_row = |key: &str, title: &str, detail: &str| {
+        row()
+            .key(key.to_owned())
+            .w_full()
+            .min_h(theme::PAGE_ROW_MIN_HEIGHT)
+            .px(theme::PAGE_GROUP_PADDING)
+            .gap(theme::PAGE_ROW_GAP)
+            .center_y()
+            .role("listitem")
+            .label(format!("{title}, {detail}"))
+            .child(icon(&icons::PAGE, theme::ICON).color(t.icon).a11y_hidden())
+            .child(
+                text(title.to_owned())
+                    .font(elaris_ui::tok::type_::BODY)
+                    .color(t.text)
+                    .single_line()
+                    .truncate()
+                    .shrink(),
+            )
+            .child(
+                text(detail.to_owned())
+                    .font(elaris_ui::tok::type_::BODY)
+                    .color(t.text_muted)
+                    .single_line()
+                    .truncate()
+                    .shrink(),
+            )
+    };
+    let list = widgets::section(
+        "gallery-page-list",
+        "Today",
+        t,
+        widgets::group(t).role("list").label("Today").children([
+            sample_row(
+                "gallery-row-1",
+                "The Rust Programming Language",
+                "doc.rust-lang.org",
+            ),
+            sample_row("gallery-row-2", "Ladybird Browser", "ladybird.org"),
+            sample_row(
+                "gallery-row-3",
+                "A long page title that is cut short rather than wrapping",
+                "example.com",
+            ),
+        ]),
+    );
+    let retry = Button::new("Try Again")
+        .variant(ButtonVariant::Ghost)
+        .build(&kit)
+        .key("gallery-page-retry");
+    let states = [
+        ("Loading", widgets::loading("Loading history…", t)),
+        (
+            "Empty",
+            widgets::message(
+                &icons::HISTORY,
+                "No browsing history yet",
+                "Pages you visit will appear here.",
+                t,
+            ),
+        ),
+        (
+            "Error",
+            widgets::message(
+                &icons::INFO,
+                "History unavailable",
+                "The database could not be read.",
+                t,
+            )
+            .child(retry),
+        ),
+    ];
+    // Each part sits under its caption on the page surface, as it does on a real page, rather than
+    // inside the grouped rows the other sections use.
+    let part = |caption: &str, sample: El| {
+        col()
+            .w_full()
+            .gap(theme::PAGE_SECTION_TITLE_GAP)
+            .child(
+                text(caption.to_owned())
+                    .font(elaris_ui::tok::type_::LABEL)
+                    .color(t.text_muted)
+                    .px(theme::PAGE_GROUP_PADDING),
+            )
+            .child(sample)
+    };
+    let header = crate::ui::internal::layout::header(
+        &icons::HISTORY,
+        "History",
+        Some("Pages you have visited, newest first."),
+        t,
+    );
+    widgets::section(
+        "gallery-internal-pages",
+        "Internal pages",
+        t,
+        col()
+            .w_full()
+            .gap(theme::PAGE_SECTION_GAP)
+            .child(part("Header", header))
+            .child(part("List", list))
+            .children(
+                states
+                    .into_iter()
+                    .map(|(caption, state)| part(caption, widgets::group(t).child(state))),
+            ),
     )
 }
 

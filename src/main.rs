@@ -8,6 +8,7 @@ mod omnibox;
 use elaris::page_accessibility;
 mod passkey;
 mod platform;
+mod profiles;
 mod shortcuts;
 mod site_controls;
 mod startup_perf;
@@ -78,8 +79,11 @@ fn main() {
             });
         }
         start_window_workers(app_handle.clone());
-        let wake_handle = app_handle.clone();
-        app::termination::install(move || wake_handle.wake());
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        {
+            let wake_handle = app_handle.clone();
+            app::termination::install(move || wake_handle.wake());
+        }
     });
     app.run();
     startup_perf::write_report();
@@ -117,7 +121,7 @@ fn configure_app(app: App<app::AppState>) -> App<app::AppState> {
         .on_key_capture(ui::focus_regions::capture)
         .window_options(WindowOptions {
             transparent: true,
-            #[cfg(elaris_ui = "linux")]
+            #[cfg(all(elaris_ui = "linux", not(target_os = "windows")))]
             borderless: app::LinuxDecorations::current() == app::LinuxDecorations::Elaris,
             ..WindowOptions::default()
         })
@@ -130,6 +134,13 @@ fn configure_app(app: App<app::AppState>) -> App<app::AppState> {
         });
     #[cfg(elaris_ui = "macos")]
     let app = app.titlebar(ui::theme::native_titlebar(ui::theme::HEADER_HEIGHT, 0.0));
+    // The Win32 custom frame retains resizing and Snap. Elaris draws the buttons itself.
+    #[cfg(target_os = "windows")]
+    let app = if app::LinuxDecorations::current() == app::LinuxDecorations::Elaris {
+        app.titlebar(elaris_ui::Titlebar::new(ui::theme::HEADER_HEIGHT).controls(false))
+    } else {
+        app
+    };
     #[cfg(elaris_ui = "linux")]
     let app = {
         let app_handle = app.handle();

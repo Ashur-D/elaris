@@ -28,10 +28,10 @@ pub(crate) struct Polled {
     )>,
     pub(crate) clipboard: Option<String>,
     /// An image a page menu's Copy Image asked for.
-    pub(crate) clipboard_image: Option<elaris::ladybird::Favicon>,
+    pub(crate) clipboard_image: Option<elaris::engine_api::Favicon>,
     pub(crate) close_decisions: Vec<(TabId, bool)>,
-    pub(crate) form_pickers: Vec<(TabId, Option<(u64, elaris::ladybird::FormPicker)>)>,
-    pub(crate) menu: Option<(TabId, elaris::ladybird::PageMenu)>,
+    pub(crate) form_pickers: Vec<(TabId, Option<(u64, elaris::engine_api::FormPicker)>)>,
+    pub(crate) menu: Option<(TabId, elaris::engine_api::PageMenu)>,
     /// A visible tab showed a frame since the last poll, so it is likely animating.
     pub(crate) animating: bool,
     /// New preview handles. Pixel updates to existing handles wake Rune directly.
@@ -63,7 +63,7 @@ pub(crate) struct Polled {
     /// Why a process the Task Manager in this tab asked to end could not be ended.
     pub(crate) processes_error: Option<(TabId, String)>,
     /// Pages whose process crashed or ran out of memory in this poll.
-    pub(crate) crashed: Vec<(TabId, elaris::ladybird::Crash)>,
+    pub(crate) crashed: Vec<(TabId, elaris::engine_api::Crash)>,
     /// The engine failed and was started again, so this window's tabs open again.
     pub(crate) engine_restarted: bool,
     /// The engine failed and stays down, with the reason.
@@ -107,7 +107,7 @@ pub(crate) struct Browser {
     /// Saved overrides in a normal window; temporary overrides in a private window.
     pub(super) site_zoom: BTreeMap<String, u16>,
     /// The current Ladybird page/video pacing hint, updated from known per-frame display rates.
-    pub(super) display: elaris::ladybird::DisplayMetadata,
+    pub(super) display: elaris::engine_api::DisplayMetadata,
     /// The tab whose zoom changed since the window last polled.
     pub(super) zoom_changed: Option<TabId>,
     pub(super) input: input_routing::Held,

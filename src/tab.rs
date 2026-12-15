@@ -27,7 +27,10 @@ pub(crate) struct Tab {
     pub(crate) url: String,
     /// Last top-level URL Ladybird confirmed as committed.
     pub(crate) committed_url: String,
+    /// The page's own title, which history, bookmarks and the session keep.
     pub(crate) title: String,
+    /// The name the user gave the tab, shown in place of `title`. Navigating keeps it.
+    custom_title: Option<String>,
     pub(crate) loading: bool,
     pub(crate) load_progress: LoadProgress,
     pub(crate) ime_caret: Option<[i32; 4]>,
@@ -37,28 +40,28 @@ pub(crate) struct Tab {
     pub(crate) tooltip: String,
     pub(crate) page_cursor: elaris_ui::Cursor,
     pub(crate) page_dialog: Option<PageDialog>,
-    pub(crate) permission_prompt: Option<elaris::ladybird::PermissionPrompt>,
+    pub(crate) permission_prompt: Option<elaris::engine_api::PermissionPrompt>,
     /// Read-back for the open private Site Control Centre, never written to storage.
     pub(crate) private_site_permissions: Option<[PermissionState; PermissionKind::ALL.len()]>,
     /// Read-back for the private site's temporary force-dark choice.
     pub(crate) private_site_force_dark: SiteForceDark,
-    pub(crate) external_url: Option<elaris::ladybird::ExternalUrl>,
+    pub(crate) external_url: Option<elaris::engine_api::ExternalUrl>,
     /// The step of a site's passkey ceremony that waits for the user.
     pub(crate) passkey: Option<crate::passkey::PasskeyState>,
     /// Accessibility reports not yet applied; the browser applies them with the page zoom.
-    pub(crate) accessibility_events: Vec<elaris::ladybird::AccessibilityEvent>,
+    pub(crate) accessibility_events: Vec<elaris::engine_api::AccessibilityEvent>,
     pub(crate) accessibility: crate::page_accessibility::PageAccessibility,
     pub(crate) web_fullscreen: bool,
     pub(crate) playing_audio: bool,
     /// The user muted the tab. The engine forgets it with the view, so each new view gets it again.
     pub(crate) muted: bool,
     /// The page's process crashed or ran out of memory; a reload recovers it.
-    pub(crate) crash: Option<elaris::ladybird::Crash>,
+    pub(crate) crash: Option<elaris::engine_api::Crash>,
     /// When a crash last reloaded this page by itself, so a page that keeps crashing isn't
     /// reloaded in a loop.
     pub(crate) crash_reloaded: Option<std::time::Instant>,
     /// What the page can be translated into.
-    pub(crate) translation: elaris::ladybird::Translation,
+    pub(crate) translation: elaris::engine_api::Translation,
     /// Memory Saver closed the page's view; it loads again when next shown.
     pub(crate) asleep: bool,
     /// Why Ladybird last kept the tab loaded when asked to put it to sleep, until it is next shown.
@@ -72,11 +75,18 @@ pub(crate) struct Tab {
     pub(crate) favicon_data: Option<std::sync::Arc<elaris_session::SessionFavicon>>,
     pub(crate) error: Option<String>,
     pub(crate) internal: Option<InternalRoute>,
+    /// The internal pages this tab has shown, so Back and Forward work between them. Web pages
+    /// keep their history in the engine instead.
+    internal_trail: Trail,
+    /// What the engine last said Back and Forward can do. Kept apart from `can_go_back` and
+    /// `can_go_forward`, which also count the internal pages around the website; see
+    /// [`Tab::sync_history`].
+    web_history: (bool, bool),
     /// Whether the omnibox is showing on this tab, so it is there again when the tab is. Only a
     /// tab with no address to edit keeps it; a New Tab starts with it showing.
     pub(crate) omnibox_open: bool,
     pub(crate) zoom_override: Option<u16>,
-    pub(crate) navigation_items: Vec<elaris::ladybird::NavigationItem>,
+    pub(crate) navigation_items: Vec<elaris::engine_api::NavigationItem>,
     pub(crate) navigation_request: u64,
     pub(crate) can_go_back: bool,
     pub(crate) can_go_forward: bool,
@@ -119,7 +129,7 @@ pub(crate) struct Applied {
 }
 
 pub(crate) struct PageDialog {
-    pub(crate) request: elaris::ladybird::PageDialog,
+    pub(crate) request: elaris::engine_api::PageDialog,
     pub(crate) response: elaris_ui::TextEdit,
 }
 
@@ -132,16 +142,114 @@ impl Tab {
     }
 
     pub(crate) fn new_internal(id: TabId, route: InternalRoute) -> Self {
-        let address = match &route {
-            InternalRoute::Page(page) => page.address().to_owned(),
-            InternalRoute::NotFound(address) => address.clone(),
+        let mut tab = Self::base(id, route.address());
+        tab.show_route(route.clone());
+        tab.omnibox_open = route.is_new_tab();
+        tab.internal_trail = Trail::new(route);
+        tab.sync_history();
+        tab
+    }
+
+    /// Shows `route` on a tab that is already showing an internal page, so Back returns to the
+    /// page it replaces. The tab keeps its other state: mute, zoom, section and the like.
+    pub(crate) fn push_route(&mut self, route: InternalRoute) {
+        self.omnibox_open = route.is_new_tab();
+        self.internal_trail.push(route.clone());
+        self.show_route(route);
+        self.sync_history();
+    }
+
+    /// Shows `route` in place of the current page, so Back skips the page it replaced. For
+    /// changes within a page, such as typing in its filter.
+    pub(crate) fn replace_route(&mut self, route: InternalRoute) {
+        self.internal_trail.replace(route.clone());
+        self.show_route(route);
+    }
+
+    /// Moves `steps` through the internal pages shown here; false when there is nowhere to go.
+    pub(crate) fn step_route(&mut self, steps: isize) -> bool {
+        let Some(route) = self.internal_trail.step(steps) else {
+            return false;
         };
-        Self {
-            title: route.title().to_owned(),
-            omnibox_open: route.is_new_tab(),
-            internal: Some(route),
-            ..Self::base(id, address)
+        self.show_route(route);
+        self.sync_history();
+        true
+    }
+
+    fn show_route(&mut self, route: InternalRoute) {
+        self.url = route.address();
+        self.title = route.title().to_owned();
+        self.internal = Some(route);
+    }
+
+    /// Works out what Back and Forward can do. On an internal page that is the trail; on a website
+    /// it is the engine's answer, plus Back to the internal page the tab came from once the
+    /// engine has no earlier entry. Ladybird's entries are never copied, only these boundaries.
+    fn sync_history(&mut self) {
+        let (web_back, web_forward) = self.web_history;
+        let (trail_back, trail_forward) = self.internal_trail.can_step();
+        (self.can_go_back, self.can_go_forward) = if self.internal.is_some() {
+            (
+                trail_back,
+                trail_forward || self.internal_trail.web_forward.is_some(),
+            )
+        } else {
+            (web_back || !self.internal_trail.is_empty(), web_forward)
+        };
+    }
+
+    /// The tab is on a website whose earliest entry follows an internal page, so Back returns to
+    /// that page rather than asking the engine.
+    pub(crate) fn backs_into_internal(&self) -> bool {
+        self.internal.is_none() && !self.web_history.0 && !self.internal_trail.is_empty()
+    }
+
+    /// Notes that the tab shows a website (set `internal` to none first), which follows the internal pages shown so far and
+    /// replaces any website Forward would have returned to.
+    pub(crate) fn leave_for_web(&mut self) {
+        self.internal_trail.web_forward = None;
+        self.web_history = (false, false);
+        self.internal_trail.truncate_forward();
+        self.sync_history();
+    }
+
+    /// The website to load when Forward leaves the last internal page, if the tab came from one.
+    pub(crate) fn take_web_forward(&mut self) -> Option<String> {
+        let at_end = !self.internal_trail.can_step().1;
+        at_end
+            .then(|| self.internal_trail.web_forward.take())
+            .flatten()
+    }
+
+    /// The internal page a website's first entry follows, and the website to return to with
+    /// Forward.
+    pub(crate) fn return_to_internal(&mut self) -> Option<(InternalRoute, Trail)> {
+        let route = self.internal_trail.current()?.clone();
+        let mut trail = std::mem::take(&mut self.internal_trail);
+        trail.web_forward = Some(self.url.clone());
+        Some((route, trail))
+    }
+
+    /// Takes the trail from a tab about to be rebuilt.
+    pub(crate) fn take_trail(&mut self) -> Trail {
+        std::mem::take(&mut self.internal_trail)
+    }
+
+    /// Continues `earlier`'s trail on this freshly built internal tab, with its page as the next
+    /// entry.
+    pub(crate) fn continue_trail(&mut self, mut earlier: Trail) {
+        earlier.web_forward = None;
+        if let Some(route) = self.internal.clone() {
+            earlier.push(route);
         }
+        self.internal_trail = earlier;
+        self.sync_history();
+    }
+
+    /// Resumes `trail` unchanged on this freshly built internal tab, which shows its current page.
+    pub(crate) fn resume_trail(&mut self, trail: Trail) {
+        self.internal_trail = trail;
+        self.sync_history();
     }
 
     fn base(id: TabId, url: String) -> Self {
@@ -154,6 +262,7 @@ impl Tab {
             url,
             committed_url: String::new(),
             title: String::new(),
+            custom_title: None,
             loading: false,
             load_progress: LoadProgress::default(),
             ime_caret: None,
@@ -186,6 +295,8 @@ impl Tab {
             error: None,
             omnibox_open: false,
             internal: None,
+            internal_trail: Trail::default(),
+            web_history: (false, false),
             zoom_override: None,
             navigation_items: Vec::new(),
             navigation_request: 0,
@@ -314,9 +425,29 @@ impl Tab {
         (!hidden && !self.url.is_empty() && self.url != "about:blank").then_some(self.url.as_str())
     }
 
-    /// What the sidebar calls the tab: its title, or its site until it has one.
+    pub(crate) fn custom_title(&self) -> Option<&str> {
+        self.custom_title.as_deref()
+    }
+
+    /// Names the tab `name`, or gives it back its page's title when `name` is blank. Returns
+    /// whether the name changed.
+    pub(crate) fn set_custom_title(&mut self, name: Option<&str>) -> bool {
+        let name = name.map(str::trim).filter(|name| !name.is_empty());
+        if self.custom_title.as_deref() == name {
+            return false;
+        }
+        self.custom_title = name.map(str::to_owned);
+        true
+    }
+
+    /// The tab's name as the interface shows it: the user's name for it, else the page's title.
+    pub(crate) fn display_title(&self) -> &str {
+        self.custom_title.as_deref().unwrap_or(&self.title)
+    }
+
+    /// What the sidebar calls the tab: its name, or its site until it has one.
     pub(crate) fn label(&self) -> &str {
-        match (self.title.trim(), self.url.as_str()) {
+        match (self.display_title().trim(), self.url.as_str()) {
             ("", "" | "about:blank") => "New Tab",
             ("", url) => elaris_core::address::compact_address(url),
             (title, _) => title,
@@ -337,7 +468,7 @@ impl Tab {
         self.page_cursor = elaris_ui::Cursor::Default;
     }
 
-    pub(crate) fn favicon_matches(&self, favicon: Option<&elaris::ladybird::Favicon>) -> bool {
+    pub(crate) fn favicon_matches(&self, favicon: Option<&elaris::engine_api::Favicon>) -> bool {
         match (self.favicon_data.as_deref(), favicon) {
             (None, None) => true,
             (Some(current), Some(next)) => {
@@ -502,8 +633,8 @@ impl Tab {
                 self.navigation_items = items;
             }
             TabUpdate::History { back, forward } => {
-                self.can_go_back = back;
-                self.can_go_forward = forward;
+                self.web_history = (back, forward);
+                self.sync_history();
             }
             TabUpdate::LoadError(_) => {}
             TabUpdate::Error(error) => self.error = Some(error),
@@ -589,6 +720,68 @@ impl LoadProgress {
     }
 }
 
+/// The internal routes a tab has shown, and where it is among them.
+#[derive(Default)]
+pub(crate) struct Trail {
+    routes: Vec<InternalRoute>,
+    index: usize,
+    /// The website this trail's last page was left for with Back, which Forward loads again.
+    web_forward: Option<String>,
+}
+
+impl Trail {
+    fn new(route: InternalRoute) -> Self {
+        Self {
+            routes: vec![route],
+            index: 0,
+            web_forward: None,
+        }
+    }
+
+    /// Drops the pages Forward would have returned to, then adds `route`.
+    fn push(&mut self, route: InternalRoute) {
+        self.web_forward = None;
+        if self.routes.get(self.index) == Some(&route) {
+            return;
+        }
+        self.routes
+            .truncate(self.index + usize::from(!self.routes.is_empty()));
+        self.routes.push(route);
+        self.index = self.routes.len() - 1;
+    }
+
+    fn is_empty(&self) -> bool {
+        self.routes.is_empty()
+    }
+
+    fn current(&self) -> Option<&InternalRoute> {
+        self.routes.get(self.index)
+    }
+
+    /// Drops the entries after the current one.
+    fn truncate_forward(&mut self) {
+        self.routes.truncate(self.index + 1);
+    }
+
+    fn replace(&mut self, route: InternalRoute) {
+        match self.routes.get_mut(self.index) {
+            Some(current) => *current = route,
+            None => self.push(route),
+        }
+    }
+
+    fn step(&mut self, steps: isize) -> Option<InternalRoute> {
+        let index = self.index.checked_add_signed(steps)?;
+        let route = self.routes.get(index)?.clone();
+        self.index = index;
+        Some(route)
+    }
+
+    fn can_step(&self) -> (bool, bool) {
+        (self.index > 0, self.index + 1 < self.routes.len())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -605,6 +798,20 @@ mod tests {
         assert_eq!(tab.label(), "example.com");
         tab.update(TabUpdate::Title("Example".into()));
         assert_eq!(tab.label(), "Example");
+    }
+
+    #[test]
+    fn a_custom_name_shows_over_the_page_title_until_cleared() {
+        let mut tab = tab("https://example.com/");
+        tab.update(TabUpdate::Title("Example".into()));
+        assert!(tab.set_custom_title(Some("  Mail  ")));
+        assert!(!tab.set_custom_title(Some("Mail")));
+        assert_eq!((tab.label(), tab.display_title()), ("Mail", "Mail"));
+        tab.update(TabUpdate::Navigation("https://example.org/".into()));
+        tab.update(TabUpdate::Title("Inbox (3)".into()));
+        assert_eq!((tab.label(), tab.title.as_str()), ("Mail", "Inbox (3)"));
+        assert!(tab.set_custom_title(Some(" ")));
+        assert_eq!((tab.custom_title(), tab.label()), (None, "Inbox (3)"));
     }
 
     #[test]
@@ -632,7 +839,7 @@ mod tests {
         assert!(tab.sleeping_favicon().is_none());
 
         let favicon = |rgba| {
-            TabUpdate::Favicon(Some(elaris::ladybird::Favicon {
+            TabUpdate::Favicon(Some(elaris::engine_api::Favicon {
                 width: 1,
                 height: 1,
                 rgba,
@@ -677,7 +884,7 @@ mod tests {
     fn repeated_page_details_keep_pixels_but_still_advance_load_progress() {
         let mut tab = tab("https://example.com/");
         let icon = || {
-            TabUpdate::Favicon(Some(elaris::ladybird::Favicon {
+            TabUpdate::Favicon(Some(elaris::engine_api::Favicon {
                 width: 1,
                 height: 1,
                 rgba: vec![9; 4],
@@ -727,7 +934,7 @@ mod tests {
     fn a_crash_is_kept_until_a_reload_recovers_the_tab() {
         let mut tab = tab("https://example.com/");
         tab.loading = true;
-        let crash = elaris::ladybird::Crash {
+        let crash = elaris::engine_api::Crash {
             url: "https://example.com/".into(),
             out_of_memory: true,
         };
@@ -755,7 +962,7 @@ mod tests {
         let json = r#"{"offered":true,"translated":false,"items":[
             {"language":"en","label":"Translate to English","checked":false,"download":false,"enabled":true},
             {"language":"de","label":"Download German to Translate…","checked":false,"download":true,"enabled":true}]}"#;
-        let translation: elaris::ladybird::Translation = serde_json::from_str(json).unwrap();
+        let translation: elaris::engine_api::Translation = serde_json::from_str(json).unwrap();
         let mut tab = tab("https://example.fr/");
         tab.update(TabUpdate::Translation(translation));
         assert!(tab.translation.offered && !tab.translation.translated);

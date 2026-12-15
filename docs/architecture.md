@@ -149,7 +149,9 @@ Elaris stores:
   visit count. Internal, invalid and non-web URLs are excluded. Typed omnibox queries are never
   recorded.
 - `session.json`: a versioned list of open tab URLs and titles plus the active tab index and the
-  indices classified as Favourite or Pinned. Favourites and pinned tabs also save the page they
+  indices classified as Favourite or Pinned. A tab the user named saves the name as
+  `custom_title`; the key is left out otherwise, and Elaris versions without tab names reject a
+  session that has one. Favourites and pinned tabs also save the page they
   were pinned on; older sessions pin them where they were. Every completed split saves its pane
   indices and divider ratio: the current one in `split`, the others in `parked_splits`. The
   active tab index also identifies the focused pane. Older sessions restore without a split. Tab
@@ -294,6 +296,15 @@ without waking or resetting it. Favourites never show the U-turn or the "-". The
 icons, or as full tabs with `[appearance].horizontal_full_pinned_tabs`; an icon tab away from its
 pinned page widens to hold the U-turn alone. Favourites stay icons. A hairline divides the strip's
 sections. Elaris UI's sidebar owns the transient drag preview and shared row-to-tile transition, while the browser commits a move only on release or a context-menu action.
+Any tab can carry a name the user gave it (`src/app/tab_rename.rs`). It shows in place of the
+page's title in the sidebar, the strip, the tab switcher and the window title, while history,
+bookmarks and the session keep the page's own title. The name stays through navigation, reset,
+hibernation, moves between sections and windows, closing and reopening, and restarts; saving a
+blank name removes it. A double click on a tab that shows its title, or Rename Tab in the tab's
+menu (the Menu key or Shift+F10 opens it from a focused tab), puts a name field in place of the
+title. A tab that shows only its icon gets the field in a small card under it, and a split's
+folded pane unfolds while it is named. Return or leaving the field saves, Escape keeps the old
+name, and a field left as it opened names nothing, so the page's title keeps updating.
 Tab folders group pinned or regular tabs, never favourites, and nest up to five levels, as in Zen.
 Each of the two sections owns a tree of tabs and folders; the flat tab list, which keyboard
 switching and every shortcut use, is the tree read top to bottom and is rebuilt from it after each

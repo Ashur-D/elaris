@@ -19,11 +19,13 @@ use super::AppState;
 use crate::ui::icons;
 use crate::ui::passport::export::{self, Rendered};
 
-/// Counts changes to the shared Passport or its artwork, so every window redraws.
-static REVISION: AtomicU64 = AtomicU64::new(0);
+/// Counts finished artwork decodes. Artwork is the same for every profile, so this is application-wide.
+static ARTWORK_REVISION: AtomicU64 = AtomicU64::new(0);
 
 pub(crate) struct Shared {
     passport: Passport,
+    /// Counts changes to this profile's Passport, so every window of it redraws.
+    revision: u64,
     /// False when the file on disk is from a newer Elaris, which this run must not overwrite.
     writable: bool,
     loaded: bool,
@@ -36,6 +38,7 @@ impl Shared {
     fn new(passport: Passport, writable: bool, created: bool) -> Self {
         Self {
             passport,
+            revision: 0,
             writable,
             loaded: true,
             fresh: if created { vec![THE_ORBIT] } else { Vec::new() },
@@ -45,6 +48,7 @@ impl Shared {
     fn loading() -> Self {
         Self {
             passport: unsaved_passport(),
+            revision: 0,
             writable: false,
             loaded: false,
             fresh: Vec::new(),
@@ -53,32 +57,47 @@ impl Shared {
 }
 
 pub(crate) type SharedPassport = Arc<Mutex<Shared>>;
-#[cfg(not(test))]
-static SHARED: std::sync::OnceLock<SharedPassport> = std::sync::OnceLock::new();
 
-/// The process's Passport, seeded once from what storage read or created at launch.
-#[cfg(not(test))]
-pub(super) fn shared(storage: Option<&crate::storage::Storage>) -> SharedPassport {
-    Arc::clone(SHARED.get_or_init(|| {
-        let shared = if storage.is_some() {
-            Shared::loading()
-        } else {
-            // Without storage the Passport lives for this run only.
-            Shared::new(unsaved_passport(), false, false)
-        };
-        Arc::new(Mutex::new(shared))
-    }))
+/// A Passport that is never saved but can be edited, for tests.
+pub(crate) fn editable_unsaved_shared() -> SharedPassport {
+    Arc::new(Mutex::new(Shared::new(unsaved_passport(), true, false)))
 }
 
-#[cfg(not(test))]
-pub(super) fn apply_startup(loaded: crate::storage::LoadedPassport) {
-    let shared = SHARED.get_or_init(|| Arc::new(Mutex::new(Shared::loading())));
-    *shared
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner) =
-        Shared::new(loaded.passport, loaded.writable, loaded.created);
-    REVISION.fetch_add(1, Ordering::Release);
-    crate::engine::wake_all_windows();
+/// A profile's Passport, which stays loading until storage has read or created it.
+pub(crate) fn new_shared(has_storage: bool) -> SharedPassport {
+    let shared = if has_storage {
+        Shared::loading()
+    } else {
+        // Without storage the Passport lives for this run only.
+        Shared::new(unsaved_passport(), false, false)
+    };
+    Arc::new(Mutex::new(shared))
+}
+
+impl PassportState {
+    /// Fills the Passport with what storage read or created at launch.
+    #[cfg_attr(test, allow(dead_code))]
+    pub(super) fn apply_startup(&self, loaded: crate::storage::LoadedPassport) {
+        let mut shared = self
+            .shared
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let revision = shared.revision + 1;
+        *shared = Shared::new(loaded.passport, loaded.writable, loaded.created);
+        shared.revision = revision;
+        drop(shared);
+        crate::engine::wake_all_windows();
+    }
+
+    /// Everything that should redraw this window's Passport when it moves.
+    fn revision(&self) -> u64 {
+        let own = self
+            .shared
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .revision;
+        own + ARTWORK_REVISION.load(Ordering::Acquire)
+    }
 }
 
 fn unsaved_passport() -> Passport {
@@ -125,26 +144,24 @@ pub(crate) struct PassportState {
 impl Default for PassportState {
     /// A Passport of its own that is never saved, for tests and windows without storage.
     fn default() -> Self {
-        Self::with_shared(Arc::new(Mutex::new(Shared::new(
-            unsaved_passport(),
-            true,
-            false,
-        ))))
+        Self::with_shared(editable_unsaved_shared())
     }
 }
 
 impl PassportState {
     pub(super) fn with_shared(shared: SharedPassport) -> Self {
-        Self {
+        let mut state = Self {
             shared,
-            seen: REVISION.load(Ordering::Relaxed),
+            seen: 0,
             editor: None,
             sharing: false,
             light: Default::default(),
             next_anniversary_check: 0.0,
             export: None,
             impressions_end: None,
-        }
+        };
+        state.seen = state.revision();
+        state
     }
 
     pub(crate) fn exporting(&self) -> bool {
@@ -155,7 +172,7 @@ impl PassportState {
 impl AppState {
     /// A decoder worker finished a bundled image that the Passport may be waiting for.
     pub(crate) fn passport_artwork_changed() {
-        REVISION.fetch_add(1, Ordering::Release);
+        ARTWORK_REVISION.fetch_add(1, Ordering::Release);
         crate::engine::wake_all_windows();
     }
 
@@ -216,7 +233,8 @@ impl AppState {
         {
             elaris_core::log::error!("storage", "cannot save the Passport: {error}");
         }
-        self.passport.seen = REVISION.fetch_add(1, Ordering::Relaxed) + 1;
+        self.shared_passport().revision += 1;
+        self.passport.seen = self.passport.revision();
         crate::engine::wake_all_windows();
         true
     }
@@ -225,7 +243,7 @@ impl AppState {
     /// pressed on. Reports whether the window should redraw.
     pub(super) fn poll_passport(&mut self, clock: f64, tx: &mut Tx) -> bool {
         let mut changed = false;
-        let revision = REVISION.load(Ordering::Acquire);
+        let revision = self.passport.revision();
         changed |= std::mem::replace(&mut self.passport.seen, revision) != revision;
         changed |= self.finish_export(tx);
         if let Some(release) = PUBLIC_RELEASE
@@ -288,14 +306,21 @@ impl AppState {
         }
     }
 
-    /// Whether the Passport is on screen: the About settings or its expanded view.
+    /// Whether the Passport is on screen: the About page or settings, or its expanded view.
     fn passport_on_show(&self) -> bool {
-        use elaris_session::internal::{InternalPage, InternalRoute};
+        use elaris_session::internal::InternalPage;
         self.passport.sharing
             || self.passport.editor.is_some()
             || self.browser.active_tab().is_some_and(|tab| {
-                tab.internal == Some(InternalRoute::Page(InternalPage::Settings))
-                    && self.page_category == Some(crate::ui::internal::SETTINGS_ABOUT)
+                tab.internal
+                    .as_ref()
+                    .is_some_and(|route| match route.page() {
+                        Some(InternalPage::About) => true,
+                        Some(InternalPage::Settings) => {
+                            self.settings_category() == crate::ui::internal::SETTINGS_ABOUT
+                        }
+                        _ => false,
+                    })
             })
     }
 

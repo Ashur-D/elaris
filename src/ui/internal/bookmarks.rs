@@ -4,7 +4,9 @@
 //! link, and editing in a dialog.
 
 use elaris_ui::tok::{space, type_};
-use elaris_ui::{El, Key, col, icon, row, text};
+use std::rc::Rc;
+
+use elaris_ui::{El, GrowthSpec, Key, col, el, icon, row, text};
 use elaris_ui_kit::{Button, ButtonVariant, Dialog};
 
 use crate::app::{AppState, BookmarkEditorOrigin};
@@ -56,10 +58,7 @@ pub(super) fn view(cx: &mut PageContext) -> PageLayout {
     let toolbar = if cx.compact {
         col().gap(space::S2)
     } else {
-        row()
-            .gap(theme::PAGE_GROUP_PADDING)
-            .center_y()
-            .justify_between()
+        row().gap(theme::PAGE_GROUP_PADDING).center_y()
     }
     .key("bookmarks-header")
     .w_full()
@@ -89,21 +88,22 @@ pub(super) fn view(cx: &mut PageContext) -> PageLayout {
                 .role("alert"),
         );
     }
-    let (title, items): (String, Vec<&Bookmark>) = if query.is_empty() {
-        (
-            bookmarks
-                .path(folder.id)
-                .iter()
-                .chain(std::iter::once(&folder))
-                .map(|folder| folder.label())
-                .collect::<Vec<_>>()
-                .join(" › "),
-            folder.children().iter().collect(),
-        )
+    let title = if query.is_empty() {
+        bookmarks
+            .path(folder.id)
+            .iter()
+            .chain(std::iter::once(&folder))
+            .map(|folder| folder.label())
+            .collect::<Vec<_>>()
+            .join(" › ")
     } else {
-        ("Search results".to_owned(), bookmarks.search(query))
+        "Search results".to_owned()
     };
-    if items.is_empty() {
+    let count = state
+        .bookmarks
+        .page
+        .refresh(&bookmarks, state.bookmarks_revision(), folder, query);
+    if count == 0 {
         content = content.child(if !state.bookmarks_ready() {
             widgets::message(
                 &icons::STAR,
@@ -127,27 +127,50 @@ pub(super) fn view(cx: &mut PageContext) -> PageLayout {
             )
         });
     } else {
-        let rows: Vec<El> = items
-            .iter()
-            .map(|item| {
-                bookmark_row(
-                    state,
-                    &bookmarks,
-                    item,
-                    !query.is_empty(),
-                    theme,
-                    cx.overlays,
-                )
-            })
-            .collect();
+        // The list builds only the rows near the viewport, which cannot push into the overlay
+        // layer, so the open More menu is built here instead, anchored to its row's button.
+        if let Some(open) = state.bookmarks.row_menu.and_then(|id| bookmarks.get(id)) {
+            row_menu(state, &bookmarks, open, theme, cx.overlays);
+        }
+        let rows = Rc::new(theme.clone());
+        let searching = !query.is_empty();
+        let list = col()
+            .key("bookmarks-rows")
+            .w_full()
+            .px(space::S1)
+            .py(space::S1)
+            .growth(GrowthSpec::default())
+            .role("list")
+            .label(title.clone())
+            .virtual_rows(
+                count,
+                theme::TASK_MANAGER_ROW_HEIGHT,
+                |state: &AppState, index| match state.bookmarks.page.id(index) {
+                    Some(id) => format!("bookmarks-row-{}", id.get()).into(),
+                    None => format!("bookmarks-row-missing-{index}").into(),
+                },
+                move |state: &AppState, index| {
+                    let bookmarks = state.bookmarks();
+                    state
+                        .bookmarks
+                        .page
+                        .id(index)
+                        .and_then(|id| bookmarks.get(id))
+                        .map_or_else(el, |item| {
+                            bookmark_row(state, &bookmarks, item, searching, &rows, &mut Vec::new())
+                        })
+                },
+            )
+            .virtual_row_set_pos(move |index| Some((index + 1, Some(count))));
         content = content.child(widgets::section(
             "bookmarks-list",
             &title,
             theme,
-            widgets::rows(theme, rows),
+            widgets::group(theme).child(list),
         ));
     }
     PageLayout::new(BOOKMARKS_SCROLL, &icons::STAR, content)
+        .description("Your saved pages, in folders.")
         .toolbar(toolbar)
         .nav(folder_tree(&bookmarks, folder.id, theme))
 }
@@ -416,7 +439,12 @@ fn edit_dialog(state: &AppState, theme: &Theme, overlays: &mut Vec<El>) {
         .open(true)
         .fit()
         .on_close(|state: &mut AppState| state.close_bookmark_editor())
-        .child(col().px(space::S3).pb(space::S3).child(body))
+        .child(
+            col()
+                .px(theme::DIALOG_INSET)
+                .pb(theme::DIALOG_INSET)
+                .child(body),
+        )
         .build(&kit, overlays);
     overlays.extend(body_layer);
 }

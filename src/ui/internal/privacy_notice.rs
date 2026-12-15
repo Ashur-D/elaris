@@ -9,7 +9,6 @@ use crate::ui::{icons, theme};
 
 use super::PageContext;
 use super::layout::PageLayout;
-use super::widgets;
 
 const SECTIONS: &[(&str, &[&str])] = &[
     (
@@ -45,23 +44,26 @@ const SECTIONS: &[(&str, &[&str])] = &[
 ];
 
 pub(super) fn view(cx: &mut PageContext) -> PageLayout {
+    // A notice is read, not scanned: prose sits straight on the page under its headings, at a
+    // comfortable line length, rather than inside grouped surfaces.
     let sections = SECTIONS.iter().map(|(title, paragraphs)| {
-        let copy = col()
+        col()
+            .key(format!("privacy-section-{title}"))
             .w_full()
             .gap(theme::PAGE_GROUP_PADDING)
+            .child(
+                text(*title)
+                    .font(theme::PAGE_SECTION_TITLE)
+                    .color(cx.theme.text)
+                    .role("heading"),
+            )
             .children(paragraphs.iter().map(|paragraph| {
                 text(*paragraph)
                     .font(type_::BODY)
                     .color(cx.theme.text)
                     .wrap()
                     .selectable(true)
-            }));
-        widgets::section(
-            format!("privacy-section-{title}"),
-            title,
-            cx.theme,
-            widgets::rows(cx.theme, [copy]),
-        )
+            }))
     });
 
     PageLayout::new(
@@ -69,7 +71,9 @@ pub(super) fn view(cx: &mut PageContext) -> PageLayout {
         &icons::LOCK,
         col()
             .w_full()
+            .max_w(theme::PAGE_READING_WIDTH)
             .gap(theme::PAGE_SECTION_GAP)
             .children(sections),
     )
+    .description("What Elaris keeps on this device, and what it sends.")
 }

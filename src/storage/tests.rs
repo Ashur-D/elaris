@@ -297,12 +297,14 @@ fn session_round_trips_order_and_active_tab() {
             SessionTab {
                 url: "https://one.example/".into(),
                 title: "One".into(),
+                custom_title: None,
                 pinned_page: None,
                 favicon: None,
             },
             SessionTab {
                 url: "https://two.example/".into(),
                 title: "Two".into(),
+                custom_title: None,
                 pinned_page: None,
                 favicon: Some(std::sync::Arc::new(SessionFavicon::new(
                     1,
@@ -313,6 +315,7 @@ fn session_round_trips_order_and_active_tab() {
             SessionTab {
                 url: "https://three.example/".into(),
                 title: "Three".into(),
+                custom_title: None,
                 pinned_page: None,
                 favicon: None,
             },
@@ -359,13 +362,14 @@ fn session_round_trips_a_changed_favicon_without_changing_the_queued_save() {
                 url: tab.url.clone(),
                 title: tab.title.clone(),
                 favicon: tab.favicon_data.clone(),
+                custom_title: None,
                 pinned_page: None,
             }],
             0,
         )
     };
     let favicon = |rgba| {
-        crate::engine::TabUpdate::Favicon(Some(elaris::ladybird::Favicon {
+        crate::engine::TabUpdate::Favicon(Some(elaris::engine_api::Favicon {
             width: 1,
             height: 1,
             rgba,
@@ -402,6 +406,7 @@ fn session_metadata_keeps_internal_page_addresses() {
         vec![SessionTab {
             url: "elaris://settings".into(),
             title: "Settings".into(),
+            custom_title: None,
             pinned_page: None,
             favicon: None,
         }],
@@ -506,6 +511,7 @@ fn closing_waits_for_the_latest_session_snapshot() {
         vec![SessionTab {
             url: "about:blank".into(),
             title: "Closing tab".into(),
+            custom_title: None,
             pinned_page: None,
             favicon: None,
         }],
@@ -543,6 +549,7 @@ fn immediate_shutdown_drains_snapshot_burst_and_restores_latest_state() {
         vec![SessionTab {
             url: "https://last-before-quit.example/".into(),
             title: "Last intended session".into(),
+            custom_title: None,
             pinned_page: None,
             favicon: None,
         }],
@@ -555,6 +562,7 @@ fn immediate_shutdown_drains_snapshot_burst_and_restores_latest_state() {
                 vec![SessionTab {
                     url: format!("https://snapshot-{index}.example/"),
                     title: format!("Snapshot {index}"),
+                    custom_title: None,
                     pinned_page: None,
                     favicon: None,
                 }],
@@ -596,6 +604,7 @@ fn acknowledged_session_commit_is_a_snapshot_coalescing_barrier() {
         vec![SessionTab {
             url: "https://queued.example/".into(),
             title: "Queued snapshot".into(),
+            custom_title: None,
             pinned_page: None,
             favicon: None,
         }],
@@ -605,6 +614,7 @@ fn acknowledged_session_commit_is_a_snapshot_coalescing_barrier() {
         vec![SessionTab {
             url: "https://committed.example/".into(),
             title: "Acknowledged snapshot".into(),
+            custom_title: None,
             pinned_page: None,
             favicon: None,
         }],
@@ -614,6 +624,7 @@ fn acknowledged_session_commit_is_a_snapshot_coalescing_barrier() {
         vec![SessionTab {
             url: "https://after.example/".into(),
             title: "Later snapshot".into(),
+            custom_title: None,
             pinned_page: None,
             favicon: None,
         }],
@@ -684,6 +695,7 @@ fn mixed_storage_burst_preserves_latest_state_and_reports_queue_cost() {
                 vec![SessionTab {
                     url: format!("https://{index}.burst.example/"),
                     title: format!("Snapshot {index}"),
+                    custom_title: None,
                     pinned_page: None,
                     favicon: None,
                 }],
@@ -700,6 +712,7 @@ fn mixed_storage_burst_preserves_latest_state_and_reports_queue_cost() {
             vec![SessionTab {
                 url: format!("https://{}.burst.example/", BURST_SIZE - 1),
                 title: format!("Snapshot {}", BURST_SIZE - 1),
+                custom_title: None,
                 pinned_page: None,
                 favicon: None,
             }],
@@ -728,6 +741,7 @@ fn session_write_replaces_atomically_and_leaves_no_temporary_file() {
         vec![SessionTab {
             url: "https://example.com/".into(),
             title: "Example".into(),
+            custom_title: None,
             pinned_page: None,
             favicon: None,
         }],
@@ -747,6 +761,7 @@ fn multi_window_sessions_round_trip_and_legacy_single_sessions_still_load() {
         vec![SessionTab {
             url: "https://first.example/".into(),
             title: "First".into(),
+            custom_title: None,
             pinned_page: None,
             favicon: None,
         }],
@@ -756,6 +771,7 @@ fn multi_window_sessions_round_trip_and_legacy_single_sessions_still_load() {
         vec![SessionTab {
             url: "https://second.example/".into(),
             title: "Second".into(),
+            custom_title: None,
             pinned_page: None,
             favicon: None,
         }],
@@ -966,4 +982,109 @@ fn old_multi_window_snapshot_keeps_tabs_selection_and_favicons_on_upgrade() {
     assert_eq!(windows[1].tabs[0].url, "https://other.test");
     write_sessions_atomic(&path, &windows, true).unwrap();
     assert_eq!(load_sessions(&path).unwrap().unwrap(), windows);
+}
+
+#[test]
+fn layout_adoption_retries_without_rewriting_legacy_files() {
+    use elaris_core::context::adopt_storage;
+    let temp = TempDir::new();
+    let paths = Paths::resolve_with(
+        Platform::MacOs,
+        Some(&temp.0),
+        None,
+        None,
+        None,
+        None,
+        false,
+    )
+    .unwrap();
+    paths.create_directories().unwrap();
+    let legacy = br#"{"version":4,"tabs":[{"url":"https://example.test/","title":"Example"}],"active_tab":0}"#;
+    fs::write(&paths.session_file, legacy).unwrap();
+    let database = History::open(&paths.history_file).unwrap();
+    database
+        .record_visit("https://example.test/", "Example")
+        .unwrap();
+    drop(database);
+    let original = fs::read(&paths.history_file).unwrap();
+    assert!(adopt_storage(&paths, |_, _| Err(io::Error::other("interrupted"))).is_err());
+    adopt_storage(&paths, |path, bytes| {
+        super::session::create_private_atomic(path, bytes, "layout")
+    })
+    .unwrap();
+    adopt_storage(&paths, |_, _| unreachable!()).unwrap();
+    assert_eq!(fs::read(&paths.history_file).unwrap(), original);
+    assert_eq!(fs::read(&paths.session_file).unwrap(), legacy);
+    assert_eq!(
+        load_session(&paths.session_file).unwrap().unwrap().tabs[0].url,
+        "https://example.test/"
+    );
+    let marker = paths.application_dir.join("browsing-layout.toml");
+    #[cfg(unix)]
+    {
+        let alias = marker.with_extension("alias");
+        fs::hard_link(&marker, &alias).unwrap();
+        assert!(adopt_storage(&paths, |_, _| unreachable!()).is_err());
+        fs::remove_file(&marker).unwrap();
+        std::os::unix::fs::symlink(&alias, &marker).unwrap();
+        assert!(adopt_storage(&paths, |_, _| unreachable!()).is_err());
+        fs::remove_file(&marker).unwrap();
+        fs::rename(alias, &marker).unwrap();
+        adopt_storage(&paths, |_, _| unreachable!()).unwrap();
+    }
+    fs::write(&marker, "version = 99").unwrap();
+    assert!(Storage::open(paths).is_err());
+    assert_eq!(fs::read_to_string(marker).unwrap(), "version = 99");
+}
+
+fn wait_for_reload(storage: &Storage) -> Box<elaris_core::config::ConfigLoad> {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    loop {
+        for event in storage.take_config_events() {
+            if let ConfigEvent::Reloaded(result) = event {
+                return result.expect("configuration reload succeeds");
+            }
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "storage reloads config"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+}
+
+#[test]
+fn a_configuration_reload_belongs_to_one_profile_and_survives_another_closing() {
+    let temp = TempDir::new();
+    let open = |name: &str| {
+        let paths = Paths::for_profile_root(&temp.0.join(name));
+        paths.create_directories().expect("create profile");
+        (
+            paths.config_file.clone(),
+            Storage::open(paths).expect("open profile storage"),
+        )
+    };
+    let (first_config, first) = open("first");
+    let (second_config, second) = open("second");
+    fs::write(&first_config, "[search]\nengine = \"brave\"\n").unwrap();
+    fs::write(&second_config, "[search]\nengine = \"bing\"\n").unwrap();
+
+    first.reload_configuration().unwrap();
+    let loaded = wait_for_reload(&first);
+    assert_eq!(
+        loaded.settings.search_engine,
+        elaris_core::address::SearchEngine::Brave
+    );
+    assert!(
+        second.take_config_events().is_empty(),
+        "another profile's reload never reaches this one"
+    );
+
+    drop(first);
+    second.reload_configuration().unwrap();
+    let loaded = wait_for_reload(&second);
+    assert_eq!(
+        loaded.settings.search_engine,
+        elaris_core::address::SearchEngine::Bing
+    );
 }

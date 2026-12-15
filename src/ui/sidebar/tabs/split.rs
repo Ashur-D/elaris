@@ -84,7 +84,7 @@ pub(super) fn view(
         let Some(tab) = state.browser.tab(id) else {
             continue;
         };
-        let folded = fold.folds(id, item.focus);
+        let folded = fold.folds(id, item.focus) && state.renaming_tab != Some(id);
         let mut pane = tab_row(
             state,
             tab,

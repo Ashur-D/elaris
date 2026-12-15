@@ -198,3 +198,25 @@ fn step_machine_emits_rescheduled_wake_only_past_rest_slop() {
     assert!(eff.is_empty());
     assert_eq!(tip, Tip::Open { target, since: 1.8 });
 }
+
+#[test]
+fn crossing_help_targets_wakes_an_unchanged_frame_host() {
+    fn view(_: &(), cx: &mut Cx<()>) -> El {
+        cx.help_look(HelpLook::system(true).delay(0.5));
+        col().gap(0.0).size(500.0, 200.0)
+            .child(el().key("first").size(400.0, 40.0).help("First tip"))
+            .child(el().key("second").size(400.0, 40.0).help("Second tip"))
+    }
+
+    let mut rt = Runtime::new((), view, (500.0, 200.0), Env::new(true, 1.0));
+    rt.frame(0.0);
+    rt.pointer_move(20.0, 20.0);
+    rt.frame(0.0);
+    rt.frame(0.60);
+    assert_eq!(rt.help_tooltip().map(|(s, _)| s), Some("First tip"));
+    assert!(!rt.observe_pointer(30.0, 20.0));
+    assert!(rt.observe_pointer(30.0, 60.0));
+    rt.frame(0.0);
+    rt.frame(0.60);
+    assert_eq!(rt.help_tooltip().map(|(s, _)| s), Some("Second tip"));
+}

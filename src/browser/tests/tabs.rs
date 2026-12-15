@@ -3,7 +3,7 @@
 use super::*;
 use crate::engine::{TabUpdate, Update};
 use crate::tab::TabSection;
-use elaris::ladybird::{FileDragStage, MouseEvent, MouseKind, PinchEvent};
+use elaris::engine_api::{FileDragStage, MouseEvent, MouseKind, PinchEvent};
 use elaris_ui::{GesturePhase, Key as RuneKey, KeyEvent, MagnifyEvent, Mods, PointerButton};
 
 #[test]
@@ -113,7 +113,7 @@ fn input_goes_only_to_the_active_tab_in_device_pixels() {
 
 #[test]
 fn mouse_side_buttons_reach_the_page_for_ladybird_to_traverse() {
-    use elaris::ladybird::button;
+    use elaris::engine_api::button;
 
     let (mut browser, fake) = ready();
     let tab = browser.open_tab("example.com").unwrap();

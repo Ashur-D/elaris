@@ -10,10 +10,9 @@ use crate::app::AppState;
 use crate::tab::{Tab, TabId};
 use crate::ui::components::frosted::Frosted;
 use crate::ui::{
-    VIEWPORT, icons,
+    VIEWPORT,
     theme::{self, Theme},
 };
-use elaris_session::internal::{InternalPage, InternalRoute};
 
 const PANEL: &str = "quick-tab-switcher";
 const LIST: &str = "quick-tab-list";
@@ -299,8 +298,8 @@ pub(in crate::ui) fn tab_labels(tab: &Tab) -> (&str, &str) {
     } else {
         elaris_core::address::host_for_address(&tab.url)
     };
-    let title = if !tab.title.trim().is_empty() {
-        &tab.title
+    let title = if !tab.display_title().trim().is_empty() {
+        tab.display_title()
     } else if address.is_empty() {
         "Untitled tab"
     } else {
@@ -311,14 +310,7 @@ pub(in crate::ui) fn tab_labels(tab: &Tab) -> (&str, &str) {
 
 /// A tab's favicon, or the glyph of its internal page.
 pub(in crate::ui) fn tab_symbol(tab: &Tab, size: f32, theme: &Theme) -> El {
-    let glyph = match tab.internal {
-        Some(InternalRoute::Page(InternalPage::History)) => &icons::HISTORY,
-        Some(InternalRoute::Page(InternalPage::Downloads)) => &icons::DOWNLOAD,
-        Some(InternalRoute::Page(InternalPage::Settings)) => &icons::SYSTEM,
-        Some(InternalRoute::Page(InternalPage::TaskManager)) => &icons::ACTIVITY,
-        Some(InternalRoute::Page(InternalPage::Bookmarks)) => &icons::STAR,
-        _ => &icons::PAGE,
-    };
+    let glyph = crate::ui::internal::page_icon(tab.internal.as_ref());
     tab.favicon.as_ref().map_or_else(
         || icon(glyph, size).color(theme.icon),
         |pixels| el().size(size, size).pixels(pixels),

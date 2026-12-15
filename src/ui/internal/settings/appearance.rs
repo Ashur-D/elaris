@@ -13,7 +13,7 @@ use crate::ui::customize::{self, Change};
 use crate::ui::internal::PageContext;
 use crate::ui::theme::{self, Theme};
 use elaris_core::appearance::AccentColor;
-use elaris_core::settings::{LAYOUT_PRESETS, PageStyle};
+use elaris_core::settings::{PageStyle, visible_layouts};
 
 use super::entry::Entry;
 use super::row::{marked, preference, setting, toggle};
@@ -33,14 +33,7 @@ const LAYOUT: Entry = Entry::new(
     "Browser layout",
     "Where the tabs and the address bar sit.",
 )
-.keywords(&[
-    "classic",
-    "dynamic",
-    "compact",
-    "vertical",
-    "horizontal",
-    "preset",
-]);
+.keywords(&["toolbar", "compact", "vertical", "preset"]);
 const PAGE_STYLE: Entry = Entry::new(
     "page-style",
     "Page style",
@@ -65,11 +58,14 @@ const WINDOW_COLOUR: Entry = Entry::new(
     "Tint the window behind the interface. Opacity sets how strongly it shows.",
 )
 .keywords(&["background", "color", "tint", "hex"]);
-#[cfg(not(elaris_ui = "linux"))]
 const GLASS: Entry = Entry::new(
     "glass",
     "Glass",
-    "What is behind the window shows through the tabs and the frame, blurred.",
+    if cfg!(elaris_ui = "linux") {
+        "Blur the desktop behind the window when supported by your compositor. The compositor controls blur strength."
+    } else {
+        "What is behind the window shows through the tabs and the frame, blurred."
+    },
 )
 .keywords(&["blur", "translucent", "transparent", "vibrancy"]);
 #[cfg(not(elaris_ui = "linux"))]
@@ -80,7 +76,6 @@ const GLASS_STYLE: Entry = Entry::new(
 )
 .keywords(&["frosted", "liquid"])
 .when(glass_on);
-#[cfg(not(elaris_ui = "linux"))]
 const TRANSPARENCY: Entry = Entry::new(
     "glass-transparency",
     "Transparency",
@@ -110,7 +105,6 @@ const REDUCE_MOTION: Entry = Entry::new(
 )
 .keywords(&["animation", "transitions", "accessibility"]);
 
-#[cfg(not(elaris_ui = "linux"))]
 fn glass_on(state: &AppState) -> bool {
     state.settings.glass_enabled
 }
@@ -125,11 +119,9 @@ pub(super) const ENTRIES: &[&Entry] = &[
     &FORCE_DARK,
     &ACCENT,
     &WINDOW_COLOUR,
-    #[cfg(not(elaris_ui = "linux"))]
     &GLASS,
     #[cfg(not(elaris_ui = "linux"))]
     &GLASS_STYLE,
-    #[cfg(not(elaris_ui = "linux"))]
     &TRANSPARENCY,
     &GRAIN,
     &GRAIN_INTENSITY,
@@ -153,12 +145,12 @@ fn layout(cx: &mut PageContext) -> El {
     let state = cx.state;
     let theme = cx.theme;
     let current = state.layout_preset();
-    let count = LAYOUT_PRESETS.len();
-    let presets = LAYOUT_PRESETS.iter().enumerate().map(|(index, preset)| {
+    let count = visible_layouts().count();
+    let presets = visible_layouts().enumerate().map(|(index, preset)| {
         let id = preset.id;
         visual::option(
             theme,
-            format!("layout-{}", preset.label.to_lowercase()),
+            format!("layout-{}", preset.label.to_lowercase().replace(' ', "-")),
             preset.label,
             current == Some(id),
             (index, count),
@@ -251,12 +243,9 @@ fn colours(cx: &mut PageContext) -> El {
     )
 }
 
-/// Glass and its style and transparency. Elaris draws the glass material on macOS only.
-#[cfg(not(elaris_ui = "linux"))]
+/// Glass and its style and transparency. Elaris draws glass on macOS and on Linux compositors that
+/// blur behind windows.
 fn glass_rows(cx: &PageContext, kit: &elaris_ui_kit::Kit) -> Vec<El> {
-    use elaris_core::appearance::GlassStyle;
-    use elaris_ui_kit::SegmentedControl;
-
     let state = cx.state;
     let glass = elaris_ui_kit::Switch::new(state.settings.glass_enabled)
         .standard()
@@ -270,17 +259,9 @@ fn glass_rows(cx: &PageContext, kit: &elaris_ui_kit::Kit) -> Vec<El> {
     let mut rows = vec![toggle(cx, &GLASS, glass)];
     // The other glass settings only show through glass, so their rows leave while it is off.
     if glass_on(state) {
-        let style = SegmentedControl::new(
-            &GlassStyle::ALL.map(GlassStyle::label),
-            GlassStyle::ALL
-                .iter()
-                .position(|style| *style == state.settings.glass_style),
-        )
-        .width(Some(theme::PAGE_CONTROL_WIDTH))
-        .label("Glass style")
-        .on_pick(|state: &mut AppState, index, _| state.set_glass_style(GlassStyle::ALL[index]))
-        .build(&cx.kit);
-        rows.push(setting(cx, &GLASS_STYLE, style));
+        // Compositor blur has one look, so the style choice is the Mac's alone.
+        #[cfg(not(elaris_ui = "linux"))]
+        rows.push(setting(cx, &GLASS_STYLE, glass_style(cx)));
         rows.push(setting(
             cx,
             &TRANSPARENCY,
@@ -297,14 +278,28 @@ fn glass_rows(cx: &PageContext, kit: &elaris_ui_kit::Kit) -> Vec<El> {
     rows
 }
 
+/// Frosted or Liquid Glass.
+#[cfg(not(elaris_ui = "linux"))]
+fn glass_style(cx: &PageContext) -> El {
+    use elaris_core::appearance::GlassStyle;
+
+    elaris_ui_kit::SegmentedControl::new(
+        &GlassStyle::ALL.map(GlassStyle::label),
+        GlassStyle::ALL
+            .iter()
+            .position(|style| *style == cx.state.settings.glass_style),
+    )
+    .width(Some(theme::PAGE_CONTROL_WIDTH))
+    .label("Glass style")
+    .on_pick(|state: &mut AppState, index, _| state.set_glass_style(GlassStyle::ALL[index]))
+    .build(&cx.kit)
+}
+
 /// What the window is made of: glass and grain, each with its strength while on.
 fn material(cx: &mut PageContext) -> El {
     let state = cx.state;
     let kit = switch_kit(&cx.kit);
-    #[cfg(not(elaris_ui = "linux"))]
     let mut rows = glass_rows(cx, &kit);
-    #[cfg(elaris_ui = "linux")]
-    let mut rows = Vec::new();
     let grain = elaris_ui_kit::Switch::new(state.settings.grain_enabled)
         .standard()
         .label("Grain")

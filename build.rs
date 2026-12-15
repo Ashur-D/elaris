@@ -1,14 +1,32 @@
 fn main() {
+    println!("cargo::rustc-check-cfg=cfg(elaris_session_probes)");
+    println!("cargo:rerun-if-env-changed=ELARIS_SESSION_PROBES");
+    let session_probes = std::env::var("ELARIS_SESSION_PROBES").as_deref() == Ok("1");
+    // The probe library opens sessions outside the default profile, which no shipped build may do.
+    assert!(
+        !session_probes || std::env::var("PROFILE").as_deref() == Ok("debug"),
+        "ELARIS_SESSION_PROBES requires a debug build"
+    );
+    if session_probes {
+        println!("cargo::rustc-cfg=elaris_session_probes");
+        // rusqlite bundles a SQLite into the test binary and Ladybird links its own. Whether the
+        // binary exports its copy depends on what the linker sees, so a database could be opened
+        // by one SQLite and used by the other, and free memory the other allocated. Export all of
+        // the binary's SQLite on every Linux build, so every caller in the process shares one.
+        if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("linux") {
+            println!("cargo::rustc-link-arg=-Wl,--export-dynamic-symbol=sqlite3_*");
+        }
+    }
     println!("cargo::rustc-check-cfg=cfg(elaris_ui, values(\"linux\", \"macos\", \"other\"))");
     println!("cargo:rerun-if-env-changed=CARGO_CFG_TARGET_OS");
     println!("cargo:rerun-if-env-changed=CARGO_FEATURE_LINUX_UI");
-    // The window's interface picks its layout from `elaris_ui`. The `linux-ui` feature forces the Linux layout so
-    // macOS can preview it.
+    // Windows shares the Linux layout and controls. Native frame setup still uses target_os.
+    // The linux-ui feature previews this layout on macOS.
     let ui = if std::env::var_os("CARGO_FEATURE_LINUX_UI").is_some() {
         "linux"
     } else {
         match std::env::var("CARGO_CFG_TARGET_OS").as_deref() {
-            Ok("linux") => "linux",
+            Ok("linux" | "windows") => "linux",
             Ok("macos") => "macos",
             _ => "other",
         }
@@ -47,7 +65,10 @@ fn main() {
     let library_dir = std::env::var("ELARIS_LADYBIRD_LIB_DIR")
         .expect("ELARIS_LADYBIRD_LIB_DIR is required with ladybird-bridge");
     println!("cargo:rustc-link-search=native={library_dir}");
-    println!("cargo:rustc-link-lib=dylib=elaris_ladybird");
+    if session_probes {
+        println!("cargo:rustc-link-search=native={library_dir}/../probes");
+        println!("cargo:rustc-link-arg=-Wl,-rpath,{library_dir}/../probes");
+    }
     // Development builds load the bridge from where CMake built it.
     println!("cargo:rustc-link-arg=-Wl,-rpath,{library_dir}");
     println!("cargo:rerun-if-env-changed=ELARIS_LADYBIRD_LIB_DIR");

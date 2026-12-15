@@ -27,6 +27,7 @@ use crate::app::{self, AppState, BookmarkEditorOrigin};
 use crate::platform::haptics::{self, Haptic};
 use crate::ui::components::controls::row_button;
 use crate::ui::components::frosted::Frosted;
+use elaris_core::settings::ToolbarArea;
 
 /// How the sidebar is laid out: what the window shows of it, not of the browser.
 pub(crate) struct SidebarState {
@@ -53,6 +54,11 @@ pub(crate) struct SidebarState {
     /// Where the floating sidebar sits in the window.
     pub(in crate::ui) peek_rect: [f32; 4],
     pub(in crate::ui) horizontal_strip_width: Option<f32>,
+    /// The width the sidebar keeps from each toolbar row, by [`ToolbarArea`] (`Start`, `End`),
+    /// once laid out.
+    ///
+    /// [`ToolbarArea`]: elaris_core::settings::ToolbarArea
+    pub(in crate::ui) toolbar_reserved: [Option<f32>; 2],
     pub(in crate::ui) overflow_menu_open: bool,
     pub(in crate::ui) preferred_tab_widths:
         std::cell::RefCell<std::collections::HashMap<crate::tab::TabId, f32>>,
@@ -62,6 +68,7 @@ pub(crate) struct SidebarState {
     pub(in crate::ui) split_hover_part: Option<String>,
     /// The pointer is over the sidebar, which reveals the omnibox's buttons.
     pub(in crate::ui) pointer_inside: bool,
+    pub(in crate::ui) compact_bar_hovered: bool,
     /// When the copy-link button stops showing its tick, on the window clock.
     pub(in crate::ui) link_copied_until: Option<f64>,
     /// The copy-link button showed its tick since the buttons appeared, so its chain morphs back;
@@ -84,12 +91,14 @@ impl Default for SidebarState {
             peek_hide_at: None,
             peek_rect: [0.0; 4],
             horizontal_strip_width: None,
+            toolbar_reserved: [None; 2],
             overflow_menu_open: false,
             preferred_tab_widths: Default::default(),
             hover: hover::Hover::default(),
             folder_panel: folder_panel::FolderPanel::default(),
             split_hover_part: None,
             pointer_inside: false,
+            compact_bar_hovered: false,
             link_copied_until: None,
             link_tick_shown: false,
         }
@@ -103,7 +112,7 @@ impl SidebarState {
             width: settings
                 .sidebar_width
                 .map_or(theme::SIDEBAR_WIDTH, |width| {
-                    resize::settled(f32::from(width))
+                    resize::settled(f32::from(width), theme::SIDEBAR_MIN_WIDTH)
                 }),
             collapsed: settings.sidebar_collapsed,
             ..Self::default()
@@ -111,18 +120,28 @@ impl SidebarState {
     }
 }
 
-/// Shows or hides the sidebar, snapping hover promotions and springing other toggles.
+/// Shows or hides the sidebar as the user asked, and remembers it.
 pub(crate) fn toggle(state: &mut AppState, tx: &mut Tx) {
     if state.horizontal_tabs() || state.is_mini() {
         return;
     }
+    flip(state, tx);
+    state.remember_sidebar_collapsed();
+    // The user's choice outlasts Customize Toolbar.
+    if let Some(customizing) = &mut state.toolbar_customize {
+        customizing.sidebar_was_hidden = false;
+    }
+}
+
+/// Shows or hides the sidebar for now, snapping hover promotions and springing other changes.
+pub(crate) fn flip(state: &mut AppState, tx: &mut Tx) {
     state.site_permissions_open = false;
     #[cfg(elaris_ui = "macos")]
     if state.cancel_tab_drag() {
         tx.animated();
         tx.motion(theme::TAB_REORDER_MOTION);
     }
-    let inline = state.toolbar_address_bar();
+    let inline = state.inline_omnibox();
     let was_collapsed = state.sidebar.collapsed;
     let promoting_peek = was_collapsed && state.sidebar.peeking;
     state.sidebar.promoting_peek = promoting_peek;
@@ -130,9 +149,8 @@ pub(crate) fn toggle(state: &mut AppState, tx: &mut Tx) {
     state.sidebar.peeking = false;
     state.sidebar.peek_closing = false;
     state.sidebar.peek_hide_at = None;
-    state.remember_sidebar_collapsed();
     // The address bar moves between the toolbar and the sidebar's overlay, so close it mid-edit.
-    if state.toolbar_address_bar() != inline && state.omnibox.open {
+    if state.inline_omnibox() != inline && state.omnibox.open {
         state.omnibox.close();
         tx.focus(super::viewport::focus_key(&state.browser), false);
     }
@@ -307,7 +325,7 @@ pub(crate) fn peek(
         panel = panel.border(theme::OMNIBOX_BORDER_WIDTH, theme.overlay_border);
         // The native controls move in with the panel, so their placeholders start at its edge.
         let controls = (titlebar_inset - peek_controls_inset(state)).max(0.0);
-        panel = panel.child(header::peek_row(state, theme, controls));
+        panel = panel.child(header::peek_row(state, theme, controls, overlays));
     }
     if native_peek_glass {
         panel = panel.child(
@@ -461,6 +479,7 @@ fn peek_held(state: &AppState) -> bool {
         || state.navigation_menu.is_some()
         || state.reload_menu.is_some()
         || state.zoom_menu.is_some()
+        || state.renaming_tab.is_some()
 }
 
 /// Hides the floating sidebar a moment after the pointer leaves it, once nothing holds it open.
@@ -499,30 +518,14 @@ pub(crate) fn settle_peek(state: &mut AppState, clock: f64, tx: &mut Tx) -> bool
     }
 }
 
-/// The sidebar's padding on its left and right: the side facing a page beside the docked sidebar
-/// matches the page's inset. The floating sidebar is padded alike on both sides.
-pub(in crate::ui) fn leading_padding(state: &AppState) -> f32 {
-    if state.sidebar_on_right() {
-        page_side_padding(state)
-    } else {
-        theme::SIDEBAR_PADDING
-    }
+/// The sidebar's padding on its left and right: the same on both sides, docked, hovering or
+/// closed, and matching the page's inset.
+pub(in crate::ui) fn leading_padding(_state: &AppState) -> f32 {
+    theme::SIDEBAR_PAGE_PADDING
 }
 
-pub(in crate::ui) fn trailing_padding(state: &AppState) -> f32 {
-    if state.sidebar_on_right() {
-        theme::SIDEBAR_PADDING
-    } else {
-        page_side_padding(state)
-    }
-}
-
-fn page_side_padding(state: &AppState) -> f32 {
-    if state.sidebar.collapsed {
-        theme::SIDEBAR_PADDING
-    } else {
-        theme::SIDEBAR_PAGE_PADDING
-    }
+pub(in crate::ui) fn trailing_padding(_state: &AppState) -> f32 {
+    theme::SIDEBAR_PAGE_PADDING
 }
 
 /// Everything below the header, inset from the sidebar's edges.
@@ -566,6 +569,7 @@ fn body(
     }
     body.child(tabs::view(state, theme, reduced_motion))
         .children(super::downloads::strip(state, theme, reduced_motion))
+        .children(super::feedback::trigger(state, theme))
         .children(super::updates::indicator(
             theme,
             reduced_motion,
@@ -577,18 +581,15 @@ fn body(
                 .w_full()
                 .px(theme::ICON_BUTTON_INSET)
                 .center_y()
-                .children(super::downloads::visible_trigger(state, theme))
-                .child(super::bookmarks::sidebar_button(state, theme, overlays))
-                .child(el().grow(1.0))
-                .child(
-                    crate::ui::components::controls::icon_button(
-                        "sidebar-settings",
-                        "Settings",
-                        &icons::SETTINGS,
-                        theme::ICON_BUTTON,
+                .children(
+                    super::toolbar::area(
+                        state,
                         theme,
+                        ToolbarArea::End,
+                        super::toolbar::Bar::Vertical,
+                        overlays,
                     )
-                    .on_press_tx(app::open_settings),
+                    .map(|row| super::toolbar::measure(row, ToolbarArea::End)),
                 ),
         )
 }
@@ -694,32 +695,13 @@ fn search_field(
                 reduced,
             )
         }));
-    // Keep the buttons while site controls or the bookmark editor are open, since their popovers
-    // are anchored to them.
-    let editing_bookmark = state
-        .bookmarks
-        .editor
-        .as_ref()
-        .is_some_and(|editor| editor.origin == BookmarkEditorOrigin::Address);
-    let revealed = state.sidebar.pointer_inside || state.site_permissions_open || editing_bookmark;
-    let launcher = if state.browser.active_tab().is_none() || !revealed {
-        launcher
-    } else {
-        let fade = if reduced {
-            Transition::none()
-        } else {
-            Transition::opacity()
-        };
-        let mut buttons = row()
-            .key("omnibox-buttons")
-            .center_y()
-            .transition(fade)
-            .children(star);
-        if let Some(url) = address {
-            buttons = buttons.child(copy_link(state, url, theme, reduced));
-        }
-        launcher.child(buttons.child(site_controls(theme, theme::ICON_BUTTON)))
-    };
+    let launcher = launcher.children(address_actions(
+        state,
+        theme,
+        reduced,
+        state.sidebar.pointer_inside,
+        star,
+    ));
 
     if hosted_glass {
         let glass = el()
@@ -743,6 +725,44 @@ fn search_field(
     } else {
         launcher
     }
+}
+
+pub(super) fn address_actions(
+    state: &AppState,
+    theme: &Theme,
+    reduced: bool,
+    hovered: bool,
+    star: Option<El>,
+) -> Option<El> {
+    let address = state
+        .browser
+        .active_tab()
+        .and_then(crate::tab::Tab::display_address);
+    // Keep the buttons while site controls or the bookmark editor are open, since their popovers
+    // are anchored to them.
+    let editing_bookmark = state
+        .bookmarks
+        .editor
+        .as_ref()
+        .is_some_and(|editor| editor.origin == BookmarkEditorOrigin::Address);
+    let revealed = hovered || state.site_permissions_open || editing_bookmark;
+    if state.browser.active_tab().is_none() || !revealed {
+        return None;
+    }
+    let fade = if reduced {
+        Transition::none()
+    } else {
+        Transition::opacity()
+    };
+    let mut buttons = row()
+        .key("omnibox-buttons")
+        .center_y()
+        .transition(fade)
+        .children(star);
+    if let Some(url) = address {
+        buttons = buttons.child(copy_link(state, url, theme, reduced));
+    }
+    Some(buttons.child(site_controls(theme, theme::ICON_BUTTON)))
 }
 
 /// Copies the page's address, then morphs its chain into a tick that draws itself on.
@@ -825,11 +845,6 @@ pub(super) fn site_controls(theme: &Theme, size: f32) -> El {
             state.site_controls_anchor = Some(rect);
             crate::engine::wake_all_windows();
         }
-    });
-    #[cfg(not(elaris_ui = "macos"))]
-    let button = button.on_layout_tx(|state: &mut AppState, rect, tx| {
-        state.site_controls_anchor = Some(rect);
-        tx.live_only();
     });
     button
 }

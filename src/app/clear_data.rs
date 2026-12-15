@@ -6,7 +6,7 @@ use std::collections::BTreeSet;
 use std::sync::Once;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use elaris::ladybird::BrowsingData;
+use elaris::engine_api::BrowsingData;
 use elaris_core::settings::{BrowsingDataKind, SettingsChange};
 use elaris_ui::Tx;
 

@@ -12,7 +12,7 @@ use elaris_ui::{El, ScrollSpec, col, el, icon, row, text};
 /// Rows inside the toolbar dropdown sit in from its edge, so their own padding gives way to keep
 /// their icons and text on the lines of the field above.
 fn row_padding(state: &AppState) -> f32 {
-    if state.toolbar_address_bar() {
+    if state.inline_omnibox() {
         theme::HORIZONTAL_EDIT_PADDING - theme::TOOLBAR_RESULTS_PADDING
     } else {
         theme::ROW_PADDING
@@ -20,7 +20,7 @@ fn row_padding(state: &AppState) -> f32 {
 }
 
 fn row_radius(state: &AppState) -> f32 {
-    if state.toolbar_address_bar() {
+    if state.inline_omnibox() {
         theme::TOOLBAR_INNER_RADIUS
     } else {
         state.chrome_radius()
@@ -42,7 +42,7 @@ pub(super) fn results(
         })
         .role("listbox")
         .label("Suggestions");
-    let height = if state.toolbar_address_bar() {
+    let height = if state.inline_omnibox() {
         theme::ROW_HEIGHT
     } else {
         theme::OMNIBOX_ROW_HEIGHT

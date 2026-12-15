@@ -130,7 +130,7 @@ impl Browser {
                         self.invalidate_find(id);
                     }
                     let tab = if matches!(&update, crate::engine::TabUpdate::PageDialog(Some(dialog))
-                        if dialog.kind == elaris::ladybird::PageDialogKind::BeforeUnload)
+                        if dialog.kind == elaris::engine_api::PageDialogKind::BeforeUnload)
                         && self.tabs[index].awaiting_close
                     {
                         self.dismiss_peek();
@@ -198,7 +198,7 @@ impl Browser {
                         self.bump_tabs_revision();
                     }
                 }
-                Update::PermissionSaved(origin, kind, state) => {
+                Update::PermissionSaved(origin, kind, state, _) => {
                     polled.permission_choices.push((origin, kind, state));
                     polled.changed = true;
                 }
@@ -297,7 +297,7 @@ impl Browser {
                 }
                 Update::ContextImage(..) | Update::ContextMenu(..) | Update::Clipboard(..) => {}
                 Update::Failed(_) => unreachable!("terminal failures are shared by the engine"),
-                Update::Download(id, update) => {
+                Update::Download(id, update, _) => {
                     polled.started_downloads.extend(self.download_list().apply(
                         id,
                         update,
@@ -305,15 +305,15 @@ impl Browser {
                     ));
                     polled.changed = true;
                 }
-                Update::DownloadStartFailed(id, error) => {
+                Update::DownloadStartFailed(id, error, _) => {
                     self.download_list().record_error(id, error, true);
                     polled.changed = true;
                 }
-                Update::DownloadActionFailed(id, error) => {
+                Update::DownloadActionFailed(id, error, _) => {
                     self.download_list().record_error(id, error, false);
                     polled.changed = true;
                 }
-                Update::DownloadDirectoryFailed(error) => {
+                Update::DownloadDirectoryFailed(error, _) => {
                     polled.download_directory_error = Some(error);
                     polled.changed = true;
                 }
@@ -321,7 +321,7 @@ impl Browser {
                     polled.content_blocker_lists.push(update);
                     polled.changed = true;
                 }
-                Update::ContentBlockerRulesRejected(error) => {
+                Update::ContentBlockerRulesRejected(error, _) => {
                     polled.content_blocker_rules_errors.push(error);
                     polled.changed = true;
                 }
@@ -375,14 +375,14 @@ impl Browser {
     pub(crate) fn request_processes(&self, tab: TabId) -> bool {
         self.engine
             .as_ref()
-            .map(|engine| engine.send(Command::Processes(tab)))
+            .map(|engine| engine.application().send(Command::Processes(tab)))
             .is_some()
     }
 
     /// Ends the engine process with Ladybird's child ID `id`, for the Task Manager in `tab`.
-    pub(crate) fn end_process(&self, tab: TabId, id: u64) {
+    pub(crate) fn end_process(&self, tab: TabId, id: u64, pid: i64) {
         if let Some(engine) = &self.engine {
-            engine.send(Command::EndProcess(tab, id));
+            engine.application().send(Command::EndProcess(tab, id, pid));
         }
     }
 
@@ -491,6 +491,15 @@ impl Browser {
                 let scale = f64::from(scale);
                 let wanted = (width, height, scale);
                 if width > 0 && height > 0 && applied.viewport != Some(wanted) {
+                    #[cfg(all(feature = "ladybird-bridge", target_os = "macos"))]
+                    if hosted && on_screen && applied.viewport.is_some() {
+                        elaris::ladybird::schedule_resize(
+                            id.raw(),
+                            width,
+                            height,
+                            self.display.refresh_rate,
+                        );
+                    }
                     send(ViewCommand::Resize {
                         width,
                         height,
