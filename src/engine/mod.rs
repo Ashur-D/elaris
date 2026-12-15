@@ -358,6 +358,16 @@ pub(crate) enum SessionCommand {
     Directory(Option<std::path::PathBuf>),
     /// Force dark for this session's pages, with the saved host overrides.
     ForceDark(bool, Vec<(String, bool)>),
+    /// This session's autoplay default and site exceptions.
+    Autoplay(
+        elaris_core::permissions::AutoplayPolicy,
+        Vec<(String, elaris_core::permissions::AutoplayPolicy)>,
+    ),
+    /// Whether the content blocker applies in this session. The filter lists stay the engine's and
+    /// are shared, so only this switch is the session's own.
+    ContentBlocking(bool),
+    /// Clears this session's data, and no other's. Opens the session if it is not open.
+    ClearBrowsingData(Option<i64>, elaris::engine_api::BrowsingData),
     /// Whether sites with no decision are blocked from this permission in this session.
     PermissionDefault(PermissionKind, bool),
     /// One site's decision for this session.
@@ -840,6 +850,11 @@ impl Engine {
         };
         let setting = match command {
             Command::SetForceDark(on, sites) => SessionCommand::ForceDark(on, sites),
+            Command::SetAutoplay(default, sites) => SessionCommand::Autoplay(default, sites),
+            Command::SetContentBlocking(enabled, _) => SessionCommand::ContentBlocking(enabled),
+            Command::ClearBrowsingData(since, data) => {
+                SessionCommand::ClearBrowsingData(since, data)
+            }
             Command::SetPermissionDefault(kind, blocked) => {
                 SessionCommand::PermissionDefault(kind, blocked)
             }
@@ -1469,6 +1484,105 @@ mod ownership_tests {
                 format!("PreflightClose(TabId({}))", b.raw()),
             ]
         );
+    }
+
+    /// Every answer to something a page asked for goes to the view that asked. A profile that
+    /// knows another's tab cannot answer its passkey ceremony, permission prompt, dialog, picker
+    /// or external-link question, whatever request number it names.
+    #[test]
+    fn prompt_replies_stay_with_the_profile_that_owns_the_view() {
+        let (_dir, first, second, fake) = two_profiles();
+        let (a, b) = (TabId::next(), TabId::next());
+        open(&first, a, false);
+        open(&second, b, false);
+        let replies = |tab| {
+            [
+                ViewCommand::ReplyToPasskey {
+                    request_id: 1,
+                    answer: elaris::engine_api::PasskeyAnswer::Pin("1234".into()),
+                },
+                ViewCommand::ReplyToPasskey {
+                    request_id: 1,
+                    answer: elaris::engine_api::PasskeyAnswer::Choose(0),
+                },
+                ViewCommand::ReplyToPermission {
+                    request_id: 1,
+                    choice: Some(true),
+                },
+                ViewCommand::ReplyToDialog {
+                    request_id: 1,
+                    response: Some("x".into()),
+                },
+                ViewCommand::ReplyToPicker {
+                    request_id: 1,
+                    response: None,
+                },
+                ViewCommand::ReplyToExternalUrl {
+                    request_id: 1,
+                    open: true,
+                },
+            ]
+            .into_iter()
+            .map(move |reply| Command::View(tab, reply))
+        };
+        let own = replies(a).count();
+        for command in replies(a) {
+            second.send(command);
+        }
+        for command in replies(b) {
+            first.send(command);
+        }
+        // Only the two opens got through: nothing answered across profiles.
+        assert_eq!(
+            queued(&fake),
+            [format!("open {}", a.raw()), format!("open {}", b.raw())]
+        );
+        // Positive control: the owner's own replies are admitted.
+        for command in replies(a) {
+            first.send(command);
+        }
+        assert_eq!(queued(&fake).len(), own);
+    }
+
+    /// Filter list management writes the engine's one settings object, so only the profile the
+    /// engine serves may send it, whichever tab it names.
+    #[test]
+    fn only_the_engines_own_profile_manages_content_blocker_lists() {
+        let (_dir, first, second, fake) = two_profiles();
+        let (a, b) = (TabId::next(), TabId::next());
+        open(&first, a, false);
+        open(&second, b, false);
+        let _ = queued(&fake);
+        let commands = |tab: TabId| {
+            vec![
+                Command::AddContentBlockerSubscription {
+                    tab,
+                    url: "https://example.test/list.txt".into(),
+                },
+                Command::ImportContentBlockerList {
+                    tab,
+                    name: "x".into(),
+                    contents: String::new(),
+                },
+                Command::RemoveContentBlockerList {
+                    tab,
+                    identifier: "x".into(),
+                },
+                Command::GetContentBlockerLists(tab),
+            ]
+        };
+        for command in commands(b).into_iter().chain(commands(a)) {
+            second.send(command);
+        }
+        assert_eq!(
+            queued(&fake).len(),
+            0,
+            "another profile's own tab is no authority"
+        );
+        for command in commands(a) {
+            first.send(command);
+        }
+        assert_eq!(queued(&fake).len(), 4);
     }
 
     #[test]

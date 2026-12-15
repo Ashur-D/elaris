@@ -118,6 +118,19 @@ pub fn set_presentation_device(device: u64, modifiers: &[u64]) {
 /// The directories of a persistent context, chosen by the host from the profile that owns it.
 pub use elaris_core::profiles::NativeRoots as ContextRoots;
 
+/// Ladybird's Rust libraries chain panic hooks they allocate with Ladybird's allocator. The test
+/// harness drops the hook chain when it finishes, with the system allocator, which aborts the
+/// process on glibc after every test has passed. The browser never drops its hooks, so only test
+/// builds with the session probes, which is what the native tests use, keep the chain alive for
+/// the rest of the process.
+#[cfg(elaris_session_probes)]
+fn outlive_native_panic_hook() {
+    static WRAPPING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _serial = WRAPPING.lock().unwrap_or_else(|e| e.into_inner());
+    let native = std::mem::ManuallyDrop::new(std::panic::take_hook());
+    std::panic::set_hook(Box::new(move |info| (*native)(info)));
+}
+
 impl Ladybird {
     /// Starts Ladybird. `callback` receives every view's events with the id the view was
     /// created with, synchronously while [`Self::wait`] or [`Self::pump`] runs.
@@ -154,6 +167,8 @@ impl Ladybird {
             drop(unsafe { Box::from_raw(state.as_ptr()) });
             return Err(last_error());
         };
+        #[cfg(elaris_session_probes)]
+        outlive_native_panic_hook();
         Ok(Self {
             contexts: Contexts::default(),
             owner: Rc::new(Owner {
@@ -701,6 +716,34 @@ impl Ladybird {
         _key: ContextKey,
         _enabled: bool,
         _sites: &[(String, bool)],
+    ) -> Result<(), String> {
+        Err("this build cannot open additional profiles".into())
+    }
+
+    pub fn set_context_autoplay(
+        &mut self,
+        _key: ContextKey,
+        _default_policy: i32,
+        _sites: &[(String, i32)],
+    ) -> Result<(), String> {
+        Err("this build cannot open additional profiles".into())
+    }
+
+    pub fn set_context_content_blocking(
+        &mut self,
+        _key: ContextKey,
+        _enabled: bool,
+        _disabled_sites: &[String],
+    ) -> Result<(), String> {
+        Err("this build cannot open additional profiles".into())
+    }
+
+    pub fn clear_context_data(
+        &mut self,
+        _key: ContextKey,
+        _since_ms: Option<i64>,
+        _data: crate::ladybird::BrowsingData,
+        _request_id: u64,
     ) -> Result<(), String> {
         Err("this build cannot open additional profiles".into())
     }
