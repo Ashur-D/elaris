@@ -60,6 +60,8 @@ fn click(runtime: &mut Runtime<AppState>, key: &str) {
 /// that show or hide rows.
 #[test]
 fn every_visible_entry_has_its_row_and_every_row_its_entry() {
+    // The profile controls depend on what the build admits, which tests share.
+    let _closed = crate::admission::set_for_test(false);
     type Variant = fn(&mut AppState);
     let variants: [(&str, Variant); 4] = [
         ("default", |_| {}),
@@ -336,4 +338,28 @@ fn every_category_has_a_route_section_and_back() {
         assert_eq!(super::category_for(route.section()), key);
     }
     assert_eq!(super::category_for(None), "settings-general");
+}
+
+#[test]
+fn profile_controls_appear_only_in_a_build_that_admits_profiles() {
+    let shown = |admitted: bool| {
+        let _turn = crate::admission::set_for_test(admitted);
+        let runtime = runtime(settings_state("settings-general"));
+        keys(&runtime).contains(&"setting-profiles".to_owned())
+    };
+    assert!(!shown(false), "a closed build shows no profile controls");
+    assert!(shown(true), "an admitting build shows them");
+}
+
+#[test]
+fn searching_finds_profiles_only_where_they_are_available() {
+    let state = settings_state("settings-general");
+    let found = |admitted: bool| {
+        let _turn = crate::admission::set_for_test(admitted);
+        search("profiles", &state, CATEGORIES)
+            .iter()
+            .any(|hit| hit.title == "Profiles")
+    };
+    assert!(!found(false));
+    assert!(found(true));
 }

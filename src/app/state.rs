@@ -218,6 +218,10 @@ pub(crate) struct AppState {
     pub(crate) settings_search: TextEdit,
     /// The host filter above Settings' list of saved site settings.
     pub(crate) site_filter: TextEdit,
+    /// The name typed for a profile to create, or to rename another to.
+    pub(crate) profile_name: TextEdit,
+    /// Why the last profile operation failed, until the next one.
+    pub(crate) profile_error: Option<String>,
     /// The filter above Settings' list of keyboard shortcuts.
     pub(crate) shortcut_filter: TextEdit,
     /// Settings is asking whether to put every setting back to its default.

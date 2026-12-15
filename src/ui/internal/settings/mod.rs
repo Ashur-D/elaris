@@ -20,6 +20,7 @@ mod layout;
 mod memory;
 mod nav;
 mod privacy;
+mod profiles;
 mod row;
 mod search;
 mod shell;

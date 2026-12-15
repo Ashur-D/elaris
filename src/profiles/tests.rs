@@ -74,3 +74,43 @@ fn a_fenced_or_unknown_profile_never_opens() {
     profiles.registry().delete(gone).unwrap();
     assert!(profiles.services(gone).is_err());
 }
+
+#[test]
+fn a_build_that_does_not_admit_profiles_creates_none() {
+    let dir = tempfile::tempdir().unwrap();
+    let profiles = host_in(dir.path());
+    let _closed = crate::admission::set_for_test(false);
+    let error = profiles.create("Other").unwrap_err();
+    assert_eq!(error.kind(), io::ErrorKind::PermissionDenied);
+    assert_eq!(profiles.list().unwrap().len(), 1, "only the default exists");
+}
+
+#[test]
+fn profiles_are_created_renamed_and_deleted_while_another_stays_live() {
+    let dir = tempfile::tempdir().unwrap();
+    let profiles = host_in(dir.path());
+    let _open = crate::admission::set_for_test(true);
+    let work = profiles.create("Work").unwrap();
+    let home = profiles.create("Home").unwrap();
+    profiles.rename(work, "Office").unwrap();
+    let names: Vec<_> = profiles
+        .list()
+        .unwrap()
+        .into_iter()
+        .map(|p| p.name)
+        .collect();
+    assert!(names.contains(&"Office".to_owned()) && names.contains(&"Home".to_owned()));
+
+    let live = profiles.services(home).unwrap();
+    let held = profiles.services(work).unwrap();
+    // A profile someone holds cannot be deleted from under them.
+    assert!(profiles.delete(work).is_err());
+    drop(held);
+    profiles.delete(work).unwrap();
+    assert!(
+        profiles.services(work).is_err(),
+        "a deleted profile never loads again"
+    );
+    assert_eq!(live.id(), home, "the other profile kept running");
+    assert!(profiles.delete(ProfileId::DEFAULT).is_err());
+}
