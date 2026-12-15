@@ -544,7 +544,6 @@ impl super::AppState {
         self.save_setting(SettingsChange::ShowDockTag(enabled));
     }
 
-    #[cfg(not(elaris_ui = "linux"))]
     pub(crate) fn set_glass_enabled(&mut self, enabled: bool) {
         if self.settings.glass_enabled == enabled {
             return;
@@ -562,7 +561,6 @@ impl super::AppState {
         self.save_setting(SettingsChange::GlassStyle(style));
     }
 
-    #[cfg(not(elaris_ui = "linux"))]
     pub(crate) fn set_tint_opacity(&mut self, opacity: u8) {
         let opacity = opacity.min(100);
         if self.settings.tint_opacity == opacity {
@@ -704,7 +702,7 @@ impl super::AppState {
             return;
         };
         self.permission_store.set_autoplay(&origin, policy);
-        super::publish_permissions(&self.permission_store);
+        self.shared.publish_permissions(&self.permission_store);
         self.sync_engine_autoplay();
         if let Some(storage) = &self.storage
             && let Err(error) = storage.save_autoplay(origin, policy)
@@ -852,7 +850,7 @@ impl super::AppState {
     }
 
     pub(super) fn save_setting(&mut self, change: SettingsChange) {
-        super::publish_settings(&self.settings);
+        self.shared.publish_settings(&self.settings);
         if let Some(storage) = &self.storage
             && let Err(error) = storage.save_setting(change)
         {
@@ -928,10 +926,10 @@ impl super::AppState {
         self.browser
             .set_split_view_limit(self.settings.split_view_limit);
         self.keep_page_focus(page_key, tx);
-        super::publish_settings(&self.settings);
+        self.shared.publish_settings(&self.settings);
         self.sync_engine_permissions(&load.permissions);
         self.permission_store = load.permissions;
-        super::publish_permissions(&self.permission_store);
+        self.shared.publish_permissions(&self.permission_store);
         self.sync_engine_autoplay();
         self.sync_engine_content_blocking();
         self.sync_engine_force_dark();
@@ -1049,7 +1047,7 @@ impl super::AppState {
         permission: PermissionState,
     ) {
         self.permission_store.set(&origin, kind, permission);
-        super::publish_permissions(&self.permission_store);
+        self.shared.publish_permissions(&self.permission_store);
         if let Some(storage) = &self.storage
             && let Err(error) = storage.save_permission(origin, kind, permission)
         {
@@ -1074,7 +1072,7 @@ impl super::AppState {
     pub(super) fn reset_origin_permissions(&mut self, origin: String) {
         let had_autoplay = self.permission_store.autoplay(&origin).is_some();
         self.permission_store.reset(&origin);
-        super::publish_permissions(&self.permission_store);
+        self.shared.publish_permissions(&self.permission_store);
         if had_autoplay {
             self.sync_engine_autoplay();
             if let Some(storage) = &self.storage

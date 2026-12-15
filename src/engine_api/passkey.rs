@@ -1,6 +1,6 @@
 //! The steps of a WebAuthn ceremony that the engine asks the browser to show: which passkey or
-//! authenticator to use, the touch of a security key (with a QR code for a phone), a PIN, or a
-//! message.
+//! authenticator to use, the touch of a security key (with a QR code for a phone), a PIN, a
+//! message, or that the ceremony succeeded.
 
 use serde::Deserialize;
 
@@ -34,6 +34,9 @@ pub enum PasskeyStep {
     Pin { reason: PinReason, shortest: usize },
     /// Why the ceremony cannot go on. The user reads it and closes it.
     Message { message: PasskeyMessage },
+    /// The ceremony gave the site its credential. It ends the step it has the id of, and nothing
+    /// answers it.
+    Succeeded,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]

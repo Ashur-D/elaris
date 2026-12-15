@@ -8,7 +8,7 @@
      m_private_session.clear();
      WorkerAgentManager::the().remove_private_workers_without_owners();
 +    if (ending_session)
-+        request_server_manager().retire_private_session(*ending_session);
++        request_server_manager().retire_session(*ending_session);
  }
  
  Web::CompositorContextId Application::allocate_compositor_context_id()
@@ -29,7 +29,7 @@
      // Makes every RequestServer of the session accept the certificate, including those launched later.
      void trust_certificate(BrowsingSession&, BrowsingSession::CertificateException const&);
  
-+    void retire_private_session(BrowsingSession&);
++    void retire_session(BrowsingSession&);
      void disk_cache_settings_changed();
      void dns_settings_changed();
  
@@ -64,14 +64,15 @@
          return;
  
      // The process took every client with it; nothing will report their disconnection.
-@@ -307,6 +313,25 @@
+@@ -307,6 +313,26 @@
          m_dormant_site_caches->set(instance.cache_path(), { .last_use = UnixDateTime::now(), .size = instance.m_disk_cache_size });
  }
  
-+void RequestServerManager::retire_private_session(BrowsingSession& session)
++void RequestServerManager::retire_session(BrowsingSession& session)
 +{
-+    VERIFY(session.is_private() == IsPrivate::Yes);
-+    s_last_retired_private_session_id = max(s_last_retired_private_session_id, session.id());
++    session.retire();
++    if (session.is_private() == IsPrivate::Yes)
++        s_last_retired_private_session_id = max(s_last_retired_private_session_id, session.id());
 +    for (auto& instance : Vector { m_instances }) {
 +        if (&instance->session() != &session)
 +            continue;

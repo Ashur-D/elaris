@@ -404,7 +404,7 @@ int32_t elaris_ladybird_remove_content_blocker_list(ElarisLadybird*, char const*
 int32_t elaris_ladybird_import_content_blocker_list(ElarisLadybird*, char const* name, char const* contents);
 /* Replaces the custom adblock rules applied to every page. */
 int32_t elaris_ladybird_set_custom_content_blocker_filters(ElarisLadybird*, char const* filters);
-/* Starts a fresh private session. Fails while any private view is open. */
+/* Retire the private session after closing its views. Pump and retry on 1. Only 0 admits a new generation. */
 int32_t elaris_ladybird_reset_private_session(ElarisLadybird*);
 /* Sets the maximum frame rate reported to pages and used by Ladybird's compositor. */
 int32_t elaris_ladybird_set_display_refresh_rate(ElarisLadybirdView* view, double refresh_rate);
@@ -424,6 +424,10 @@ int32_t elaris_ladybird_traverse_history(ElarisLadybirdView* view, int32_t delta
 /* Whether the view is on screen. Hidden views stop painting and pages see document.hidden. */
 int32_t elaris_ladybird_set_visible(ElarisLadybirdView* view, int32_t visible);
 /* Sets the viewport in device pixels and the device pixel ratio (display scale) it is laid out at. */
+#ifdef __APPLE__
+// Main thread only, before dispatching a visible remote layer's resize to the owner.
+void elaris_ladybird_schedule_resize(uint64_t view, int32_t width, int32_t height, double hz);
+#endif
 int32_t elaris_ladybird_resize(ElarisLadybirdView* view, int32_t width, int32_t height, double device_pixel_ratio);
 /* Describes the frame on display, or returns ELARIS_LADYBIRD_NO_FRAME. */
 int32_t elaris_ladybird_frame(ElarisLadybirdView* view, ElarisLadybirdFrame* out_frame);

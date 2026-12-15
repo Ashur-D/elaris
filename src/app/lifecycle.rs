@@ -81,6 +81,11 @@ fn start_engine(state: &mut AppState) {
         state.engine_download_directory(),
     ) {
         Ok(engine) => {
+            // The window's views belong to its profile and browsing mode, whichever others share
+            // the engine.
+            let owner = state.engine_owner();
+            let lease = state._profile.as_ref().map(|profile| profile.lease());
+            let engine = engine.owned_by(owner).leased_by(lease);
             engine.send(crate::engine::Command::SetPermissions(
                 state.permission_store.clone(),
             ));
@@ -395,9 +400,9 @@ pub(crate) fn window_closed(state: &mut AppState, _: &mut Tx) {
         && let Some(storage) = &state.storage
     {
         if others_remain {
-            super::remove_window_session(state.window_id, storage);
+            super::remove_window_session(&state.shared, state.window_id, storage);
         } else {
-            super::save_closed_final_session(state.window_id, storage);
+            super::save_closed_final_session(&state.shared, state.window_id, storage);
         }
     }
     state.window_was_closed = true;

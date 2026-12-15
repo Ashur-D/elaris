@@ -598,6 +598,7 @@ fn a_saved_favourite_without_a_pinned_page_is_pinned_where_it_was() {
     let tab = SessionTab {
         url: DEEP.into(),
         title: "Deep".into(),
+        custom_title: None,
         pinned_page: None,
         favicon: None,
     };

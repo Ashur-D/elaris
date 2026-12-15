@@ -30,10 +30,10 @@ mod visual;
 #[cfg(test)]
 mod tests;
 
-use elaris_ui::El;
+use elaris_ui::{El, col, row, text};
 
 use crate::ui::icons;
-use crate::ui::theme::Theme;
+use crate::ui::theme::{self, Theme};
 
 use super::widgets;
 use super::{PageAction, PageContext};
@@ -217,15 +217,39 @@ pub(super) fn view(cx: &mut PageContext) -> El {
 /// A settings section, keyed by its title so tests and focus can find it. Its rows pad
 /// themselves, so each is a [`row::setting`] or another full row.
 fn section(title: &str, theme: &Theme, rows: impl IntoIterator<Item = El>) -> El {
-    widgets::section(
-        format!("settings-section-{title}"),
-        title,
-        theme,
-        settings_rows(theme, rows),
-    )
+    section_content(title, theme, None, settings_rows(theme, rows))
+}
+
+fn section_content(title: &str, theme: &Theme, action: Option<El>, content: El) -> El {
+    let header = row()
+        .w_full()
+        .center_y()
+        .child(
+            text(title)
+                .font(theme::PAGE_SECTION_TITLE)
+                .color(theme.text)
+                .role("heading")
+                .w(0.0)
+                .grow(1.0),
+        )
+        .children(action);
+    col()
+        .key(format!("settings-section-{title}"))
+        .w_full()
+        .gap(theme::PAGE_SECTION_TITLE_GAP)
+        .child(header)
+        .child(content)
+}
+
+fn settings_group(theme: &Theme) -> El {
+    widgets::group(theme)
+        .fill(theme.overlay_panel)
+        .border(1.0, theme.separator)
 }
 
 /// Settings groups resize immediately when their contents change.
 fn settings_rows(theme: &Theme, rows: impl IntoIterator<Item = El>) -> El {
-    widgets::rows(theme, rows).instant_changes()
+    settings_group(theme)
+        .instant_changes()
+        .children(widgets::padded_rows(theme, rows))
 }

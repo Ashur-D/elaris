@@ -89,6 +89,7 @@ impl Browser {
         internal.set_section(tab.section());
         internal.set_folder(tab.folder());
         internal.set_pinned_page(tab.pinned_page().cloned());
+        internal.set_custom_title(tab.custom_title());
         *tab = internal;
         if let Some(engine) = &self.engine {
             if !asleep {
@@ -143,6 +144,7 @@ impl Browser {
         // frame) outlives it.
         let mut fresh = Tab::new(id, page.url.clone());
         fresh.set_pinned_page(tab.pinned_page().cloned());
+        fresh.set_custom_title(tab.custom_title());
         fresh.set_section(tab.section());
         fresh.set_folder(tab.folder());
         fresh.title = page.title;
@@ -164,6 +166,10 @@ impl Browser {
 
     pub(crate) fn enter_private_mode(&mut self) {
         self.private = true;
+        // A handle already connected keeps its views in the mode the browser now has.
+        if let Some(engine) = &mut self.engine {
+            *engine = engine.in_mode(true);
+        }
         self.site_zoom.clear();
     }
 

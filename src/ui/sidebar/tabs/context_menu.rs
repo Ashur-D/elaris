@@ -1,13 +1,28 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use crate::ui::components::menu::{Menu, MenuItem, context_menu as menu_at, layout_presets};
-use elaris_ui::{El, Tx, el};
+use elaris_ui::{El, PointerPress, Tx, el};
 
 use crate::app::{self, AppState};
 use crate::browser::folders::{FolderSort, Node};
 use crate::tab::{FolderId, Tab, TabId, TabSection};
 use crate::ui::icons;
 use crate::ui::theme::{self, Theme};
+
+/// Opens the tab menu from a tab keyed `own_key`. The Menu key and Shift+F10 open it from the
+/// focused tab, so the menu takes focus; a click leaves focus be.
+pub(in crate::ui) fn open_tab_menu(
+    state: &mut AppState,
+    tab: TabId,
+    press: PointerPress,
+    own_key: &str,
+    tx: &mut Tx,
+) {
+    state.open_context_menu(Some(tab), press);
+    if tx.focused() == Some(own_key) {
+        tx.focus("sidebar-context-menu-menu", true);
+    }
+}
 
 pub(crate) fn context_menu(
     state: &AppState,
@@ -30,6 +45,7 @@ pub(crate) fn context_menu(
             .browser
             .tab(tab)
             .map_or(TabSection::Regular, Tab::section);
+        menu = menu.focus_return(super::tab_key(state, tab, section));
         let section_action = match section {
             TabSection::Favourite => ("Remove from Favourites", TabSection::Regular),
             TabSection::Pinned | TabSection::Regular => {
@@ -57,7 +73,15 @@ pub(crate) fn context_menu(
                     state.dismiss_context_menu();
                     state.duplicate(tab);
                 },
-            ));
+            ))
+            .item(
+                MenuItem::new("Rename Tab")
+                    .icon(&icons::PENCIL)
+                    .on_select_tx(move |state: &mut AppState, tx: &mut Tx| {
+                        state.dismiss_context_menu();
+                        state.start_tab_rename(tab, tx);
+                    }),
+            );
         if let Some(muted) = state
             .browser
             .tab(tab)

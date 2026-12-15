@@ -119,6 +119,8 @@ pub(super) struct RawKeyEvent {
     pub(super) repeat: i32,
 }
 
+#[cfg_attr(elaris_session_probes, link(name = "elaris_session_probes"))]
+#[cfg_attr(not(elaris_session_probes), link(name = "elaris_ladybird"))]
 unsafe extern "C" {
     pub(super) fn elaris_ladybird_set_dev_options(options: u32);
     pub(super) fn elaris_ladybird_request_gpu_frames(requested: i32);
@@ -182,6 +184,8 @@ unsafe extern "C" {
     pub(super) fn elaris_ladybird_stop_loading(view: *mut RawView) -> i32;
     pub(super) fn elaris_ladybird_traverse_history(view: *mut RawView, delta: i32) -> i32;
     pub(super) fn elaris_ladybird_set_visible(view: *mut RawView, visible: i32) -> i32;
+    #[cfg(target_os = "macos")]
+    pub(super) fn elaris_ladybird_schedule_resize(view: u64, width: i32, height: i32, hz: f64);
     pub(super) fn elaris_ladybird_resize(
         view: *mut RawView,
         width: i32,

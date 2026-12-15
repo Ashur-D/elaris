@@ -5,6 +5,7 @@ import io
 import os
 from pathlib import Path
 import tempfile
+from types import SimpleNamespace
 import unittest
 from unittest.mock import MagicMock, call, patch
 
@@ -136,6 +137,23 @@ class SetupTests(unittest.TestCase):
                 self.assertFalse(project._run_artifacts_are_current(True, "release"))
                 os.utime(executable, (25, 25))
                 self.assertTrue(project._run_artifacts_are_current(True, "release"))
+
+    def test_bridge_stamp_from_another_ladybird_revision_is_stale(self):
+        with tempfile.TemporaryDirectory() as temporary, patch.object(project, "ROOT", Path(temporary)):
+            with patch.dict(os.environ, {"CARGO_TARGET_DIR": "target", "ELARIS_CHANNEL": "dev"}), \
+                patch.object(project, "BRIDGE_LIB_DIRS", (Path(temporary) / "lib",)), \
+                patch.object(project, "bridge_files", return_value=[]), \
+                patch.object(project.subprocess, "run", return_value=SimpleNamespace(stdout="new\n")):
+                (Path(temporary) / "lib").mkdir()
+                (Path(temporary) / "lib" / "libelaris_ladybird.dylib").write_text("")
+                executable = project._executable("debug")
+                executable.parent.mkdir(parents=True)
+                executable.write_text("")
+                stamp = project._build_stamp(False, "debug")
+                stamp.write_text("dev\nold")
+                self.assertFalse(project._run_artifacts_are_current(False, "debug"))
+                stamp.write_text("dev\nnew")
+                self.assertTrue(project._run_artifacts_are_current(False, "debug"))
 
     def test_build_and_launch_use_the_same_custom_target_directory(self):
         with patch.dict(os.environ, {"CARGO_TARGET_DIR": "alternate-target"}):

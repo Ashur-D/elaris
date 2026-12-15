@@ -264,6 +264,16 @@ pub(crate) fn actions(buttons: impl IntoIterator<Item = El>) -> El {
 
 /// A centred inline state inside a page's content column: empty, unavailable or unknown.
 /// Append a button with `.child(..)` to offer a way forward.
+/// A page's loading state: one quiet line that screen readers announce.
+pub(crate) fn loading(text_: &str, theme: &Theme) -> El {
+    text(text_.to_owned())
+        .font(type_::BODY)
+        .color(theme.text_muted)
+        .role("status")
+        .px(theme::PAGE_GROUP_PADDING)
+        .py(theme::PAGE_SECTION_GAP)
+}
+
 pub(crate) fn message(glyph: &'static Icon, title: &str, detail: &str, theme: &Theme) -> El {
     col()
         .w_full()

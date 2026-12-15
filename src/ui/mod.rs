@@ -30,6 +30,7 @@ mod prompt_card;
 mod quit_dialog;
 mod shortcuts_panel;
 mod sidebar;
+mod tab_name;
 mod tab_preview;
 mod toast;
 pub(crate) mod toolbar;
@@ -89,6 +90,7 @@ pub(crate) fn view(state: &AppState, cx: &mut Cx<AppState>) -> El {
     #[cfg(elaris_ui = "macos")]
     crate::platform::macos::menu::refresh(state);
     state.system_reduced_motion.set(cx.system_reduced_motion());
+    theme::follow_compositor_blur(cx.window_backdrop_supported(elaris_ui::WindowBackdrop::Blur));
     // `./elaris run --ui --gallery`: the component sheet in place of the browser, for UI work.
     #[cfg(debug_assertions)]
     if gallery::requested() {
@@ -193,7 +195,7 @@ pub(crate) fn view(state: &AppState, cx: &mut Cx<AppState>) -> El {
         sidebar::tabs::drag_overlay(state, &theme, &mut overlays, reduced_motion);
     }
     if state.browser.peek.is_some() {
-        window = window.child(peek::backdrop());
+        window = window.child(peek::backdrop(&theme));
     }
     window = window.child(peek::layer(state, &theme, reduced_motion));
     if state.browser.peek.is_none() && state.tab_switcher.is_none() {
@@ -236,6 +238,7 @@ pub(crate) fn view(state: &AppState, cx: &mut Cx<AppState>) -> El {
     ));
     viewport::menu::view(state, &theme, &mut overlays, window_size[1]);
     sidebar::tabs::context_menu(state, &theme, &mut overlays, window_size[1]);
+    overlays.extend(tab_name::card(state, cx, &theme));
     #[cfg(elaris_ui = "macos")]
     customize::screen_anchor(state, &mut overlays, window_size);
     #[cfg(not(elaris_ui = "macos"))]
@@ -288,9 +291,15 @@ fn window_surface(state: &AppState, theme: &theme::Theme, vertical: bool, scale:
     let mut window = if vertical { col() } else { row() }
         .key("window")
         .w_full()
-        .h_full()
-        .fill(theme.window);
+        .h_full();
     let glass_enabled = theme::glass(&state.settings);
+    // macOS glass replaces the fill, while compositor blur keeps it as a tint. The "window-tint"
+    // layer already tints the glass, so only the fallback fill stays here.
+    window = window.fill(if glass_enabled && !cfg!(elaris_ui = "macos") {
+        elaris_ui::Color::TRANSPARENT
+    } else {
+        theme.window
+    });
     if glass_enabled {
         window = window.system_material(glass_material(state.settings.glass_style));
     }

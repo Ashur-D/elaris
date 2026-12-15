@@ -491,6 +491,15 @@ impl Browser {
                 let scale = f64::from(scale);
                 let wanted = (width, height, scale);
                 if width > 0 && height > 0 && applied.viewport != Some(wanted) {
+                    #[cfg(all(feature = "ladybird-bridge", target_os = "macos"))]
+                    if hosted && on_screen && applied.viewport.is_some() {
+                        elaris::ladybird::schedule_resize(
+                            id.raw(),
+                            width,
+                            height,
+                            self.display.refresh_rate,
+                        );
+                    }
                     send(ViewCommand::Resize {
                         width,
                         height,
