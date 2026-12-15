@@ -319,11 +319,12 @@ fn placement(
     [x, y, width]
 }
 
-/// Under a chip in the tab strip, from its left edge, kept inside the window.
-fn strip_placement(window: [f32; 2], anchor: [f32; 4]) -> [f32; 3] {
+/// Under the tab `strip`, from its chip's left edge, kept inside the window, as the strip's menus
+/// open under it.
+fn strip_placement(window: [f32; 2], strip: [f32; 4], anchor: [f32; 4]) -> [f32; 3] {
     let width = WIDTH.min((window[0] - 2.0 * EDGE).max(0.0));
     let x = anchor[0].clamp(EDGE, (window[0] - EDGE - width).max(EDGE));
-    [x, anchor[1] + anchor[3] + GAP, width]
+    [x, strip[1] + strip[3] + theme::MENU_GAP, width]
 }
 
 pub(in crate::ui) fn view(
@@ -360,7 +361,7 @@ pub(in crate::ui) fn view(
     let rows = found.len().clamp(1, VISIBLE_ROWS) as f32 * ROW;
     let list_height = rows.min((window[1] - 2.0 * EDGE - chrome).max(ROW));
     let [x, y, width] = if horizontal {
-        strip_placement(window, anchor)
+        strip_placement(window, list, anchor)
     } else {
         placement(
             window,
