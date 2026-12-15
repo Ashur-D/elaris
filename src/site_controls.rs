@@ -18,8 +18,6 @@ pub(crate) enum SiteControlsPage {
     #[default]
     Main,
     Security,
-    Autoplay,
-    ForceDark,
     /// The site's less common actions.
     More,
 }

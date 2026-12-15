@@ -94,36 +94,24 @@ fn pressing_a_permission_cycles_default_allow_block() {
 }
 
 #[test]
-fn choosing_autoplay_returns_to_the_main_page() {
+fn pressing_autoplay_cycles_default_then_each_policy() {
     let mut runtime = open();
-    press(&mut runtime, "site-autoplay");
-    assert_eq!(runtime.state.site_controls_page, SiteControlsPage::Autoplay);
-    // The default, then each policy.
-    press(&mut runtime, "site-autoplay-choice-3");
-    assert_eq!(runtime.state.site_controls_page, SiteControlsPage::Main);
-    assert_eq!(
-        runtime.state.permission_store.autoplay(ORIGIN),
-        Some(AutoplayPolicy::ALL[2])
-    );
+    for expected in [Some(AutoplayPolicy::ALL[0]), Some(AutoplayPolicy::ALL[1])] {
+        press(&mut runtime, "site-autoplay");
+        assert_eq!(runtime.state.permission_store.autoplay(ORIGIN), expected);
+    }
 }
 
 #[test]
-fn site_force_dark_can_follow_global_and_override_the_global_choice() {
+fn site_force_dark_cycles_global_on_off() {
     let mut runtime = open();
     press(&mut runtime, "site-force-dark");
-    assert_eq!(
-        runtime.state.site_controls_page,
-        SiteControlsPage::ForceDark
-    );
-    press(&mut runtime, "site-force-dark-choice-1");
     assert_eq!(runtime.state.site_controls_page, SiteControlsPage::Main);
     assert_eq!(
         runtime.state.settings.site_force_dark["example.com"],
         SiteForceDark::ForceOn
     );
-
     press(&mut runtime, "site-force-dark");
-    press(&mut runtime, "site-force-dark-choice-2");
     assert_eq!(
         runtime.state.settings.site_force_dark["example.com"],
         SiteForceDark::ForceOff
@@ -170,7 +158,7 @@ fn every_page_is_as_tall_as_the_native_popover_is_told() {
     ];
     for (name, state, pages) in sites {
         let mut runtime = runtime(state);
-        let all = [Main, Security, Autoplay, ForceDark, More];
+        let all = [Main, Security, More];
         for page in all.into_iter().take(if pages { all.len() } else { 1 }) {
             runtime.update(move |state, _| state.site_controls_page = page);
             runtime.frame(0.0);

@@ -68,8 +68,6 @@ pub(crate) fn content<S: 'static>(panel: &Panel, apply: Apply<S>) -> El {
     match page {
         SiteControlsPage::Main => main_page(panel, apply),
         SiteControlsPage::Security => security_page(theme, site, apply),
-        SiteControlsPage::Autoplay => autoplay_page(theme, site, apply),
-        SiteControlsPage::ForceDark => force_dark_page(theme, site, apply),
         SiteControlsPage::More => more_page(theme, site, apply),
     }
     .key(format!("site-controls-page-{}", page_key(page)))
@@ -80,8 +78,6 @@ fn page_key(page: SiteControlsPage) -> &'static str {
     match page {
         SiteControlsPage::Main => "main",
         SiteControlsPage::Security => "security",
-        SiteControlsPage::Autoplay => "autoplay",
-        SiteControlsPage::ForceDark => "force-dark",
         SiteControlsPage::More => "more",
     }
 }
@@ -139,10 +135,16 @@ fn main_page<S: 'static>(panel: &Panel, apply: Apply<S>) -> El {
                         .role("heading"),
                 ),
         )
-        .child(force_dark_row(theme, site, apply));
-    if !site.private {
-        main = main.child(autoplay_row(theme, site, apply));
-    }
+        .child({
+            let mut appearance = elaris_ui::col()
+                .w_full()
+                .gap(design::ROW_GAP)
+                .child(force_dark_row(theme, site, apply));
+            if !site.private {
+                appearance = appearance.child(autoplay_row(theme, site, apply));
+            }
+            appearance
+        });
     main.child(separator(theme).my(design::SECTION_GAP / 2.0))
         .child(site_footer(theme, site, apply))
 }
@@ -302,87 +304,6 @@ fn security_page<S: 'static>(
     subpage(theme, presentation, "Security", apply, body)
 }
 
-fn autoplay_page<S: 'static>(
-    theme: &Theme,
-    presentation: &SiteControlPresentation,
-    apply: Apply<S>,
-) -> El {
-    let default = format!("Default ({})", presentation.autoplay_default.label());
-    let choices = std::iter::once((None, default))
-        .chain(
-            AutoplayPolicy::ALL
-                .into_iter()
-                .map(|policy| (Some(policy), policy.label().to_owned())),
-        )
-        .map(|(policy, label)| {
-            (
-                label,
-                policy == presentation.autoplay,
-                SiteControlEvent::Autoplay(policy),
-            )
-        });
-    subpage(
-        theme,
-        presentation,
-        "Autoplay",
-        apply,
-        choices_list(theme, "site-autoplay-choice", choices, apply),
-    )
-}
-
-fn force_dark_page<S: 'static>(
-    theme: &Theme,
-    presentation: &SiteControlPresentation,
-    apply: Apply<S>,
-) -> El {
-    let choices = SiteForceDark::ALL.map(|choice| {
-        let label = match choice {
-            SiteForceDark::FollowGlobal => "Follow global setting",
-            SiteForceDark::ForceOn => "Force dark on",
-            SiteForceDark::ForceOff => "Force dark off",
-        };
-        (
-            label.to_owned(),
-            choice == presentation.force_dark,
-            SiteControlEvent::ForceDark(choice),
-        )
-    });
-    subpage(
-        theme,
-        presentation,
-        "Force dark mode",
-        apply,
-        choices_list(theme, "site-force-dark-choice", choices, apply),
-    )
-}
-
-fn force_dark_row<S: 'static>(
-    theme: &Theme,
-    presentation: &SiteControlPresentation,
-    apply: Apply<S>,
-) -> El {
-    let label = match presentation.force_dark {
-        SiteForceDark::FollowGlobal => "Global setting",
-        SiteForceDark::ForceOn => "On for this site",
-        SiteForceDark::ForceOff => "Off for this site",
-    };
-    let row = setting_row(
-        theme,
-        "site-force-dark".to_owned(),
-        &icons::CONTRAST,
-        "Force dark mode",
-        label,
-        presentation.force_dark == SiteForceDark::ForceOn,
-    )
-    .help("Choose how this site follows Force Dark Mode")
-    .help_side(elaris_ui::Side::Right);
-    press(
-        row,
-        apply,
-        SiteControlEvent::Page(SiteControlsPage::ForceDark),
-    )
-}
-
 /// The actions on the more page.
 fn more_choices(site: &SiteControlPresentation) -> Vec<(String, bool, SiteControlEvent)> {
     let mut actions = Vec::new();
@@ -432,14 +353,14 @@ pub(crate) fn height(site: &SiteControlPresentation, page: SiteControlsPage) -> 
         SiteControlsPage::Main => {
             let permissions = if site.permissions_ready {
                 listed_permissions(site).count() as f32
-                    * (design::PERMISSION_ROW_HEIGHT + design::ROW_GAP)
+                    * (design::CYCLE_ROW_HEIGHT + design::ROW_GAP)
             } else {
                 design::NOTE_HEIGHT
             };
-            let autoplay = if site.private {
-                0.0
+            let appearance = if site.private {
+                design::CYCLE_ROW_HEIGHT
             } else {
-                design::ROW_HEIGHT
+                design::CYCLE_ROW_HEIGHT * 2.0 + design::ROW_GAP
             };
             design::ACTION_HEIGHT
                 + design::SECTION_GAP / 2.0
@@ -447,8 +368,7 @@ pub(crate) fn height(site: &SiteControlPresentation, page: SiteControlsPage) -> 
                 + permissions
                 + design::SECTION_GAP / 2.0
                 + design::CAPTION_HEIGHT
-                + design::ROW_HEIGHT
-                + autoplay
+                + appearance
                 + rule
                 + design::HEADER_HEIGHT
         }
@@ -458,8 +378,6 @@ pub(crate) fn height(site: &SiteControlPresentation, page: SiteControlsPage) -> 
                 + design::ROW_GAP * 2.0
                 + design::EXPLANATION_HEIGHT,
         ),
-        SiteControlsPage::Autoplay => subpage(rows(1 + AutoplayPolicy::ALL.len())),
-        SiteControlsPage::ForceDark => subpage(rows(SiteForceDark::ALL.len())),
         SiteControlsPage::More => subpage(rows(more_choices(site).len())),
     }
 }
@@ -656,8 +574,76 @@ pub(crate) fn settle_site_action(state: &mut AppState, clock: f64) -> bool {
     }
 }
 
-/// A permission row: pressing it cycles the site's setting to the next of Default, Allowed and
-/// Blocked.
+/// How a cycling row's glyph and value are coloured.
+#[derive(Clone, Copy)]
+enum Tone {
+    Neutral,
+    Accent,
+    Danger,
+}
+
+/// The item after `current` in `all`, wrapping to the first.
+fn next<T: Copy + PartialEq>(all: &[T], current: T) -> T {
+    let index = all
+        .iter()
+        .position(|item| *item == current)
+        .map_or(0, |i| i + 1);
+    all[index % all.len()]
+}
+
+/// A single-line setting row: pressing it sends `event`, which moves the setting to its next value.
+#[allow(clippy::too_many_arguments)]
+fn cycle_row<S: 'static>(
+    theme: &Theme,
+    key: String,
+    glyph: &'static elaris_ui::Icon,
+    title: &str,
+    value: &str,
+    tone: Tone,
+    help: &str,
+    apply: Apply<S>,
+    event: SiteControlEvent,
+) -> El {
+    let (glyph_color, value_color) = match tone {
+        Tone::Neutral => (theme.icon, theme.text_muted),
+        Tone::Accent => (theme.accent, theme.accent),
+        Tone::Danger => (theme.danger, theme.danger),
+    };
+    let row = row()
+        .key(key)
+        .w_full()
+        .h(design::CYCLE_ROW_HEIGHT)
+        .px(design::INSET)
+        .gap(design::ICON_GAP)
+        .center_y()
+        .radius(design::INNER_RADIUS)
+        .hover(theme.hover)
+        .press(theme.press)
+        .focus_ring(theme::FOCUS_WIDTH, 1.0, theme.focus)
+        .child(icon(glyph, design::ROW_GLYPH).color(glyph_color))
+        .child(
+            text(title.to_owned())
+                .font(design::ROW_TITLE)
+                .color(theme.text)
+                .grow(1.0)
+                .min_w(0.0)
+                .single_line()
+                .truncate(),
+        )
+        .child(
+            text(value.to_owned())
+                .font(design::SUBTITLE)
+                .color(value_color)
+                .single_line(),
+        )
+        .role("button")
+        .label(format!("{title}, {value}"))
+        .help(help.to_owned())
+        .help_side(elaris_ui::Side::Right)
+        .focusable(true);
+    press(row, apply, event)
+}
+
 fn permission_row<S: 'static>(
     theme: &Theme,
     kind: PermissionKind,
@@ -670,66 +656,27 @@ fn permission_row<S: 'static>(
         PermissionKind::Location => &icons::LOCATION,
         PermissionKind::Notifications => &icons::NOTIFICATIONS,
     };
-    let (glyph_color, value_color) = match permission {
-        PermissionState::Ask => (theme.icon, theme.text_muted),
-        PermissionState::Allow => (theme.accent, theme.accent),
-        PermissionState::Block => (theme.danger, theme.danger),
+    let (label, tone) = match permission {
+        PermissionState::Ask => ("Default", Tone::Neutral),
+        PermissionState::Allow => ("Allowed", Tone::Accent),
+        PermissionState::Block => ("Blocked", Tone::Danger),
     };
-    let label = permission_label(permission);
-    let row = row()
-        .key(format!("site-permission-{}", kind.key()))
-        .w_full()
-        .h(design::PERMISSION_ROW_HEIGHT)
-        .px(design::INSET)
-        .gap(design::ICON_GAP)
-        .center_y()
-        .radius(design::INNER_RADIUS)
-        .hover(theme.hover)
-        .press(theme.press)
-        .focus_ring(theme::FOCUS_WIDTH, 1.0, theme.focus)
-        .child(icon(glyph, design::ROW_GLYPH).color(glyph_color))
-        .child(
-            text(kind.label())
-                .font(design::ROW_TITLE)
-                .color(theme.text)
-                .grow(1.0)
-                .min_w(0.0)
-                .single_line()
-                .truncate(),
-        )
-        .child(
-            text(label)
-                .font(design::SUBTITLE)
-                .color(value_color)
-                .single_line(),
-        )
-        .role("button")
-        .label(format!("{}, {label}", kind.label()))
-        .help("Click to cycle Default, Allowed and Blocked")
-        .help_side(elaris_ui::Side::Right)
-        .focusable(true);
-    press(
-        row,
+    let all = [
+        PermissionState::Ask,
+        PermissionState::Allow,
+        PermissionState::Block,
+    ];
+    cycle_row(
+        theme,
+        format!("site-permission-{}", kind.key()),
+        glyph,
+        kind.label(),
+        label,
+        tone,
+        "Click to cycle Default, Allowed and Blocked",
         apply,
-        SiteControlEvent::Permission(kind, next_permission(permission)),
+        SiteControlEvent::Permission(kind, next(&all, permission)),
     )
-}
-
-/// The setting after `permission` in the cycle.
-fn next_permission(permission: PermissionState) -> PermissionState {
-    match permission {
-        PermissionState::Ask => PermissionState::Allow,
-        PermissionState::Allow => PermissionState::Block,
-        PermissionState::Block => PermissionState::Ask,
-    }
-}
-
-fn permission_label(permission: PermissionState) -> &'static str {
-    match permission {
-        PermissionState::Ask => "Default",
-        PermissionState::Allow => "Allowed",
-        PermissionState::Block => "Blocked",
-    }
 }
 
 fn autoplay_row<S: 'static>(
@@ -737,74 +684,48 @@ fn autoplay_row<S: 'static>(
     presentation: &SiteControlPresentation,
     apply: Apply<S>,
 ) -> El {
-    let policy = presentation
-        .autoplay
-        .unwrap_or(presentation.autoplay_default);
-    let label = match presentation.autoplay {
-        Some(policy) => policy.label().to_owned(),
-        None => format!("{} (default)", presentation.autoplay_default.label()),
+    let (label, tone) = match presentation.autoplay {
+        None => ("Default".to_owned(), Tone::Neutral),
+        Some(AutoplayPolicy::Allow) => ("Allowed".to_owned(), Tone::Accent),
+        Some(policy) => (policy.label().to_owned(), Tone::Danger),
     };
-    let row = setting_row(
+    let all = std::iter::once(None)
+        .chain(AutoplayPolicy::ALL.map(Some))
+        .collect::<Vec<_>>();
+    cycle_row(
         theme,
         "site-autoplay".to_owned(),
         &icons::AUTOPLAY,
         "Autoplay",
         &label,
-        policy == AutoplayPolicy::Allow,
-    )
-    .help("Choose whether this site may start media on its own")
-    .help_side(elaris_ui::Side::Right);
-    press(
-        row,
+        tone,
+        "Click to cycle whether this site may start media on its own",
         apply,
-        SiteControlEvent::Page(SiteControlsPage::Autoplay),
+        SiteControlEvent::Autoplay(next(&all, presentation.autoplay)),
     )
 }
 
-/// A site setting row: an icon, its name and current value, and a cue that it can be changed.
-fn setting_row(
+fn force_dark_row<S: 'static>(
     theme: &Theme,
-    key: String,
-    glyph: &'static elaris_ui::Icon,
-    title: &str,
-    label: &str,
-    active: bool,
+    presentation: &SiteControlPresentation,
+    apply: Apply<S>,
 ) -> El {
-    let glyph_color = if active { theme.accent } else { theme.icon };
-    row()
-        .key(key)
-        .w_full()
-        .h(design::ROW_HEIGHT)
-        .px(design::INSET)
-        .gap(design::ICON_GAP)
-        .center_y()
-        .radius(design::INNER_RADIUS)
-        .hover(theme.hover)
-        .press(theme.press)
-        .focus_ring(theme::FOCUS_WIDTH, 1.0, theme.focus)
-        .child(icon(glyph, design::ROW_GLYPH).color(glyph_color))
-        .child(
-            elaris_ui::col()
-                .grow(1.0)
-                .min_w(0.0)
-                .gap(design::ROW_GAP)
-                .child(
-                    text(title.to_owned())
-                        .font(design::ROW_TITLE)
-                        .color(theme.text),
-                )
-                .child(
-                    text(label.to_owned())
-                        .font(design::SUBTITLE)
-                        .color(theme.text_muted)
-                        .single_line()
-                        .truncate(),
-                ),
-        )
-        .child(icon(&icons::CHEVRON_RIGHT, 11.0).color(theme.text_muted))
-        .role("button")
-        .label(format!("{title}, {label}"))
-        .focusable(true)
+    let (label, tone) = match presentation.force_dark {
+        SiteForceDark::FollowGlobal => ("Default", Tone::Neutral),
+        SiteForceDark::ForceOn => ("On", Tone::Accent),
+        SiteForceDark::ForceOff => ("Off", Tone::Neutral),
+    };
+    cycle_row(
+        theme,
+        "site-force-dark".to_owned(),
+        &icons::CONTRAST,
+        "Force dark mode",
+        label,
+        tone,
+        "Click to cycle Default, On and Off for this site",
+        apply,
+        SiteControlEvent::ForceDark(next(&SiteForceDark::ALL, presentation.force_dark)),
+    )
 }
 
 fn separator(theme: &Theme) -> El {
