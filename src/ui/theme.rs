@@ -999,8 +999,10 @@ pub(crate) const FIND_SHADOW_BLUR: f32 = 12.0;
 pub(crate) const FIND_INPUT_TEXT: elaris_ui::TextStyle = elaris_ui::TextStyle::new(14.0, 400.0);
 
 /// Bottom-right notification cards.
-pub(crate) const TOAST_WIDTH: f32 = 360.0;
-pub(crate) const TOAST_HEIGHT: f32 = 60.0;
+pub(crate) const TOAST_WIDTH: f32 = 200.0;
+pub(crate) const TOAST_WIDE_WIDTH: f32 = 340.0;
+pub(crate) const TOAST_HEIGHT: f32 = 38.0;
+pub(crate) const TOAST_DETAIL_HEIGHT: f32 = 52.0;
 pub(crate) const TOAST_RADIUS: f32 = radius::MD;
 pub(crate) const TOAST_INSET: f32 = 16.0;
 /// The space between toasts when the stack is open, and between a toast's icon and text.
@@ -1010,7 +1012,7 @@ pub(crate) const TOAST_PEEK: f32 = 8.0;
 pub(crate) const TOAST_STACK_SHRINK: f32 = 0.05;
 pub(crate) const TOAST_STACK_FADE: f32 = 0.25;
 pub(crate) const TOAST_ICON: f32 = 14.0;
-pub(crate) const TOAST_PAD_X: f32 = 14.0;
+pub(crate) const TOAST_PAD_X: f32 = 12.0;
 pub(crate) const TOAST_SHADOW_Y: f32 = 4.0;
 pub(crate) const TOAST_SHADOW_BLUR: f32 = 14.0;
 
