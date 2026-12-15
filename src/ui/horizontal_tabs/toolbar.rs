@@ -4,7 +4,7 @@
 
 use super::{SCROLL, key};
 use crate::app::{self, AppState};
-use crate::tab::{Tab, TabSection};
+use crate::tab::{FolderId, Tab, TabSection};
 use crate::ui::components::controls::icon_button;
 use crate::ui::components::menu::{Menu, MenuItem};
 use crate::ui::sidebar::hover;
@@ -97,7 +97,8 @@ pub(super) fn overflow_menu(
     if open && let Some([left, _, width, _]) = cx.window_layout(SCROLL) {
         let right = left + width;
         let active = state.browser.active_tab().map(Tab::id);
-        let mut group = None;
+        // The folders the last listed tab sat in, outermost first.
+        let mut path: Vec<FolderId> = Vec::new();
         for tab in state.browser.tabs() {
             let id = tab.id();
             if cx
@@ -107,21 +108,35 @@ pub(super) fn overflow_menu(
                 continue;
             }
             // The strip shows no folders around pinned tabs, so only regular tabs group.
-            let folder = tab
-                .folder()
-                .filter(|_| tab.section() == TabSection::Regular);
-            if folder != group {
-                match folder.and_then(|folder| state.browser.folder(folder)) {
-                    Some(found) => menu = menu.group_label(found.name.clone()),
-                    None => menu = menu.separator(),
+            let folders = match tab.folder() {
+                Some(folder) if tab.section() == TabSection::Regular => {
+                    let mut folders = state.browser.folder_ancestors(folder);
+                    folders.reverse();
+                    folders.push(folder);
+                    folders
                 }
-                group = folder;
+                _ => Vec::new(),
+            };
+            let shared = path
+                .iter()
+                .zip(&folders)
+                .take_while(|(was, now)| was == now)
+                .count();
+            if folders.len() == shared && path.len() > shared && shared == 0 {
+                menu = menu.separator();
             }
+            for (level, folder) in folders.iter().enumerate().skip(shared) {
+                if let Some(found) = state.browser.folder(*folder) {
+                    menu = menu.nested_label(found.name.clone(), level);
+                }
+            }
+            let depth = folders.len();
+            path = folders;
             menu = menu.item(
                 MenuItem::new(tab.label())
                     .lead(tab_icon(state, tab, active == Some(id), theme::ICON, theme))
                     .checked(active == Some(id))
-                    .indent(usize::from(group.is_some()))
+                    .indent(depth)
                     .on_select_tx(move |state: &mut AppState, tx| {
                         state.sidebar.overflow_menu_open = false;
                         state.activate(id);
