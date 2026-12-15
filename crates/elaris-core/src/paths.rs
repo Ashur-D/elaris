@@ -309,6 +309,64 @@ pub fn config_directory(
     })
 }
 
+/// Makes sure `path` is a directory only this user can enter, deciding everything on one open
+/// directory rather than on the path, which could be replaced between a check and a change: what
+/// is inspected is what is changed, and a symlink is never followed to change its target.
+///
+/// With `allow_symlink`, a symlink to a directory is accepted when that directory is already
+/// private to this user, and refused otherwise.
+#[cfg(unix)]
+pub(crate) fn restrict_directory(path: &Path, allow_symlink: bool) -> io::Result<()> {
+    use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+
+    let open = |follow: bool| {
+        let flags = libc::O_DIRECTORY | if follow { 0 } else { libc::O_NOFOLLOW };
+        fs::OpenOptions::new()
+            .read(true)
+            .custom_flags(flags)
+            .open(path)
+    };
+    let not_a_directory = || {
+        io::Error::new(
+            io::ErrorKind::NotADirectory,
+            "browser data path is not a directory",
+        )
+    };
+    match open(false) {
+        Ok(directory) => {
+            if directory.metadata()?.permissions().mode() & 0o077 != 0 {
+                directory.set_permissions(fs::Permissions::from_mode(0o700))?;
+            }
+            Ok(())
+        }
+        // Where the final component is a symlink, `O_NOFOLLOW` fails with `ELOOP`, or with
+        // `ENOTDIR` beside `O_DIRECTORY`, depending on the system.
+        Err(error)
+            if allow_symlink
+                && matches!(error.raw_os_error(), Some(libc::ELOOP | libc::ENOTDIR)) =>
+        {
+            let target = open(true).map_err(|error| {
+                if error.raw_os_error() == Some(libc::ENOTDIR) {
+                    not_a_directory()
+                } else {
+                    error
+                }
+            })?;
+            if target.metadata()?.permissions().mode() & 0o077 != 0 {
+                return Err(io::Error::new(
+                    io::ErrorKind::PermissionDenied,
+                    "symlinked browser data directory is accessible by other users",
+                ));
+            }
+            Ok(())
+        }
+        Err(error) if matches!(error.raw_os_error(), Some(libc::ENOTDIR | libc::ELOOP)) => {
+            Err(not_a_directory())
+        }
+        Err(error) => Err(error),
+    }
+}
+
 pub(crate) fn create_private_dir(path: &Path) -> io::Result<()> {
     let mut builder = fs::DirBuilder::new();
     builder.recursive(true);
@@ -320,25 +378,9 @@ pub(crate) fn create_private_dir(path: &Path) -> io::Result<()> {
     builder.create(path)?;
     #[cfg(unix)]
     {
-        use std::os::unix::fs::PermissionsExt;
-
-        let link_metadata = fs::symlink_metadata(path)?;
-        let metadata = fs::metadata(path)?;
-        if !metadata.is_dir() {
-            return Err(io::Error::new(
-                io::ErrorKind::NotADirectory,
-                "browser data path is not a directory",
-            ));
-        }
-        if metadata.permissions().mode() & 0o077 != 0 {
-            if link_metadata.file_type().is_symlink() {
-                return Err(io::Error::new(
-                    io::ErrorKind::PermissionDenied,
-                    "symlinked browser data directory is accessible by other users",
-                ));
-            }
-            fs::set_permissions(path, fs::Permissions::from_mode(0o700))?;
-        }
+        // A symlinked data directory is the user's own arrangement: it is accepted when its target
+        // is already private, and never changed.
+        restrict_directory(path, true)?;
     }
     Ok(())
 }
@@ -495,6 +537,48 @@ mod resolution_tests {
                 "{path:?} must not be readable by other users"
             );
         }
+    }
+
+    /// The check and the change are made on one open directory, so a path that is a symlink when
+    /// the change is made is never followed, whatever it was a moment before.
+    #[cfg(unix)]
+    #[test]
+    fn restricting_a_directory_never_changes_what_a_symlink_points_at() {
+        use std::os::unix::fs::{PermissionsExt, symlink};
+
+        let temp = TempDir::new();
+        let mode = |path: &Path| fs::metadata(path).unwrap().permissions().mode() & 0o777;
+        let victim = temp.0.join("victim");
+        fs::create_dir(&victim).unwrap();
+        fs::set_permissions(&victim, fs::Permissions::from_mode(0o755)).unwrap();
+        let link = temp.0.join("link");
+        symlink(&victim, &link).unwrap();
+        // Negative controls: a real directory is tightened, and a file is not a directory.
+        let real = temp.0.join("real");
+        fs::create_dir(&real).unwrap();
+        fs::set_permissions(&real, fs::Permissions::from_mode(0o755)).unwrap();
+        restrict_directory(&real, false).unwrap();
+        assert_eq!(mode(&real), 0o700);
+        let file = temp.0.join("file");
+        fs::write(&file, b"x").unwrap();
+        for allow in [false, true] {
+            assert_eq!(
+                restrict_directory(&file, allow).unwrap_err().kind(),
+                io::ErrorKind::NotADirectory
+            );
+        }
+        // The symlink is refused, or accepted only for a target that is already private, and in
+        // no case is the target's mode changed.
+        assert!(restrict_directory(&link, false).is_err());
+        assert_eq!(
+            restrict_directory(&link, true).unwrap_err().kind(),
+            io::ErrorKind::PermissionDenied
+        );
+        assert_eq!(mode(&victim), 0o755);
+        fs::set_permissions(&victim, fs::Permissions::from_mode(0o700)).unwrap();
+        restrict_directory(&link, true).unwrap();
+        assert!(restrict_directory(&link, false).is_err());
+        assert_eq!(mode(&victim), 0o700);
     }
 
     #[cfg(unix)]
