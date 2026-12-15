@@ -67,8 +67,11 @@ pub(crate) struct Theme {
     pub(crate) page: Color,
     /// Background for Elaris pages, slightly more opaque than the window tint.
     pub(crate) internal_page: Color,
-    /// Soft surface behind cohesive settings groups.
+    /// Soft surface behind cohesive settings groups. It thins with the window tint so glass
+    /// reads through it.
     pub(crate) settings_surface: Color,
+    /// The settings sidebar and cards, raised above `settings_surface` and as translucent.
+    pub(crate) settings_panel: Color,
     /// Hairlines between rows inside a grouped surface.
     pub(crate) separator: Color,
     pub(crate) text: Color,
@@ -352,7 +355,8 @@ fn tinted(dark: bool, alpha: f32, glass: bool, tint: Neutral, accent_choice: Acc
             page: neutral(0.232, 0.005),
             internal_page: neutral(0.232, 0.005)
                 .alpha((alpha + INTERNAL_PAGE_OPACITY_BOOST).min(1.0)),
-            settings_surface: neutral(0.255, 0.006),
+            settings_surface: neutral(0.255, 0.006).alpha(chrome_alpha),
+            settings_panel: neutral(0.255, 0.006).alpha(chrome_alpha),
             separator: oklcha(1.0, 0.0, 0.0, 0.07),
             text: ink(0.955, 0.003),
             text_muted: ink(0.81, 0.008),
@@ -395,7 +399,8 @@ fn tinted(dark: bool, alpha: f32, glass: bool, tint: Neutral, accent_choice: Acc
             page: oklch(1.0, 0.0, 0.0),
             internal_page: oklch(1.0, 0.0, 0.0)
                 .alpha((alpha + INTERNAL_PAGE_OPACITY_BOOST).min(1.0)),
-            settings_surface: neutral(0.971, 0.005),
+            settings_surface: neutral(0.971, 0.005).alpha(chrome_alpha),
+            settings_panel: neutral(0.995, 0.002).alpha(chrome_alpha),
             separator: neutral(0.2, 0.02).alpha(0.08),
             text: ink(0.2, 0.008),
             text_muted: ink(0.38, 0.016),

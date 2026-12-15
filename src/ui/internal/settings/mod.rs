@@ -246,7 +246,7 @@ fn section_content(title: &str, theme: &Theme, action: Option<El>, content: El) 
 
 fn settings_group(theme: &Theme) -> El {
     widgets::group(theme)
-        .fill(theme.overlay_panel)
+        .fill(theme.settings_panel)
         .border(1.0, theme.separator)
 }
 
