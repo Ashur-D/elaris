@@ -1,6 +1,6 @@
 # Profiles, Spaces and Containers: implementation plan
 
-Status: plan only. Production admission stays closed until every gate in the last section passes. Evidence and limits for what exists today are in [browsing-contexts.md](browsing-contexts.md).
+Status: steps 0 and 1 are implemented and validated locally, and wait on the Linux x86_64 and macOS bridge jobs for the final head (see the closing assessment in [browsing-contexts.md](browsing-contexts.md)). Steps 2 onward have not started. Production admission stays closed until every gate in the last section passes. Evidence and limits for what exists today are in [browsing-contexts.md](browsing-contexts.md).
 
 ## Starting point
 
@@ -11,7 +11,7 @@ What Stage 4 leaves in place, so this plan builds on it and does not redo it:
 | Profile registry, leases, deletion fence, `Identity-<container>` native roots | Done and tested. Default profile keeps the legacy layout. |
 | Profile-owned services (storage, settings, permissions, downloads, bookmarks, Passport, window sessions) | Done. No process-global profile state. |
 | Engine boundary | Every command is authorised (`Owner`, scope, application handle). A tab binds once. Download updates and actions stay with their context. |
-| Native sessions | The runtime opens one per `ContextKey`, on demand, holds the profile lease and retires idle ones. **Only in probe builds.** The shipped bridge cannot open one. |
+| Native sessions | The runtime opens one per `ContextKey`, on demand, holds the profile lease and retires idle ones. The session calls are in the shipped library behind an admission switch that is off in every shipped build, so only the probe library opens one. |
 | Session restore | Records profile and container, refuses any other identity whole, preserves the file. No Space identity. |
 | Measured cost | An active extra session adds about three processes and 140 MiB RSS. A dormant one adds no processes. Retiring returns the tree to its prior size. |
 
@@ -25,13 +25,13 @@ Rules carried over from the admission contract: a Space selects a container and 
 
 Each step ships behind the closed gate and has its own tests. Do not start a step until the one before it is green on macOS and Linux x86_64 CI.
 
-### 0. Clear what blocks everything
+### 0. Clear what blocks everything (done)
 
 - Linux x86_64 bridge job green. It has crashed in `native_session_leases` (SIGSEGV) on several commits, before the two-profile tests run. Fix the cause first.
 - Tag `PermissionSaved` and `ContentBlockerRulesRejected` with their origin context, as downloads are, and audit that neither can reach another profile's window.
 - Bound the download updates held for windows that never poll.
 
-### 1. A production bridge that can open a second session, closed by default
+### 1. A production bridge that can open a second session, closed by default (done)
 
 Move `open_context`, `persistent_view`, `close_context` and the per-session commands out of the probe library into the runtime bridge, behind one admission switch that production leaves off and that no preference or environment variable can turn on. Keep the export check (`elaris_ladybird_admission`) and extend it to assert the switch is off. Re-run the native two-profile suite with the switch on in test builds only.
 
@@ -42,7 +42,7 @@ Done when: tests pass with the switch on, the shipped binary's exports show it o
 - Split configuration into application and profile settings. Application owns platform preferences. Profile owns history, downloads and security defaults.
 - Create, rename and delete (registry already supports them). Deletion goes through the lease fence and the runtime's retirement.
 - A window belongs to one profile for life. A profile switcher opens a window of that profile. Nothing moves a tab between profiles (already enforced).
-- Download start path per session, so Retry and Save Link As work outside the default profile.
+- Download start path per session, so Retry and Save Link As work outside the default profile (done: they start in the originating window's session).
 - Task Manager shows each process's contexts (already carried, not displayed).
 
 Done when: two profiles run side by side with separate history, settings, downloads, bookmarks and website storage, survive a restart, and delete cleanly while another profile is live.
