@@ -287,9 +287,12 @@ pub(super) fn view(
     } else {
         0.0
     };
-    let regular_spacing = regular.saturating_sub(1) as f32 * theme::TAB_GAP
-        + joined_chrome(state, TabSection::Regular, &hidden)
-        + folders::chips_width(state, &strip_entries);
+    // Chips count as entries too, so the gaps are one fewer than tabs and chips together.
+    let regular_spacing = (regular as f32 * theme::TAB_GAP
+        + folders::chips_width(state, &strip_entries)
+        - theme::TAB_GAP)
+        .max(0.0)
+        + joined_chrome(state, TabSection::Regular, &hidden);
     let dividers = sections
         .windows(2)
         .filter(|pair| !pair[0].1.is_empty() && !pair[1].1.is_empty())

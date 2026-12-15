@@ -150,11 +150,29 @@ fn dropping_between_a_folders_tabs_puts_a_tab_in_and_past_its_end_takes_it_out()
         runtime.state.browser.tab(tabs[4]).unwrap().folder(),
         Some(folder)
     );
+    assert_eq!(
+        order(&runtime),
+        [tabs[0], tabs[1], tabs[4], tabs[2], tabs[3]]
+    );
 
     let last = tab_rect(&runtime, tabs[3]);
     let past = [last[0] + last[2] + 40.0, last[1] + last[3] / 2.0];
     drag(&mut runtime, tabs[2], past);
     assert_eq!(runtime.state.browser.tab(tabs[2]).unwrap().folder(), None);
+    assert_eq!(
+        order(&runtime),
+        [tabs[0], tabs[1], tabs[4], tabs[3], tabs[2]]
+    );
+}
+
+fn order(runtime: &Runtime<AppState>) -> Vec<TabId> {
+    runtime
+        .state
+        .browser
+        .tabs()
+        .iter()
+        .map(|tab| tab.id())
+        .collect()
 }
 
 #[test]
