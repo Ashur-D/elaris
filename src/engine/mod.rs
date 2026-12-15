@@ -287,7 +287,8 @@ pub(crate) enum Command {
     /// Reads user-added list names and sources from Ladybird's profile.
     GetContentBlockerLists(TabId),
     /// Replaces the user's custom content-blocker rules.
-    SetCustomContentBlockerFilters(String),
+    /// The rules, and the context of the window that asked, which alone hears if they are rejected.
+    SetCustomContentBlockerFilters(String, elaris_core::context::ContextKey),
     /// Clears engine data last used at or after the Unix millisecond time, or for all time.
     ClearBrowsingData(Option<i64>, elaris::engine_api::BrowsingData),
     /// Clears the HTTP cache and reloads the tab without cached resources when it completes.
@@ -588,11 +589,13 @@ pub(crate) enum Update {
     /// Current custom lists, optionally returned after a user action.
     ContentBlockerLists(CustomContentBlockerListsUpdate),
     /// Ladybird rejected a proposed user ruleset, leaving its active filters untouched.
-    ContentBlockerRulesRejected(String),
+    ContentBlockerRulesRejected(String, elaris_core::context::ContextKey),
+    /// A permission the user chose to keep, in the context whose view asked.
     PermissionSaved(
         String,
         elaris_core::permissions::PermissionKind,
         elaris_core::permissions::PermissionState,
+        elaris_core::context::ContextKey,
     ),
     /// The engine's processes, for the Task Manager in this tab.
     Processes(TabId, Result<Vec<elaris_core::processes::Process>, String>),
@@ -998,28 +1001,12 @@ impl Engine {
                 failure.1 = error;
                 continue;
             }
-            // A download update goes only to the windows of the context its session belongs to,
-            // and a private one only to private windows. Other windows' updates stay queued.
-            if let Some(origin) = update.download_origin() {
+            // An update with an origin goes only to the windows of that context, and a private
+            // download only to private windows. Other windows' updates stay queued.
+            if let Some(origin) = update.origin() {
                 let private_mismatch = matches!(&update, Update::Download(_, download, _) if download.private != private);
                 if origin != window || private_mismatch {
-                    if let Update::Download(id, download, _) = &update {
-                        use elaris_core::downloads::Status;
-                        // Held progress keeps only its newest tick after the announcement. A
-                        // private session's reset cancels its downloads, and only the
-                        // cancellation is kept.
-                        let id = *id;
-                        let cancelled = download.private && download.status == Status::Cancelled;
-                        let tick = download.status == Status::Downloading;
-                        if cancelled || tick {
-                            retained.retain(|queued| {
-                                !matches!(queued, Update::Download(other, earlier, _) if *other == id
-                                    && (cancelled
-                                        || (tick && earlier.status == Status::Downloading && !earlier.announced)))
-                            });
-                        }
-                    }
-                    retained.push_back(update);
+                    hold(&mut retained, update);
                     continue;
                 }
             }
@@ -1086,14 +1073,86 @@ impl Engine {
     }
 }
 
+/// Most updates other than download progress held for the windows of one context: failures,
+/// saved permissions and rejected rulesets. A window that never polls keeps no more than this.
+const MAX_HELD_NOTICES: usize = 32;
+/// Most downloads whose updates are held for absent windows, whichever contexts they are for.
+const MAX_HELD_DOWNLOADS: usize = 256;
+
+/// Holds an update for the windows it is for, in bounded space. A download keeps its
+/// announcement, which a window needs to list it, and its newest report, which is the whole
+/// state: each report is a snapshot. A private session's cancellation drops the rest, so a late
+/// window never lists what was cancelled with its session. When too many downloads are held the
+/// finished ones go first, and the oldest notices of a context go once it holds too many.
+fn hold(retained: &mut VecDeque<Update>, update: Update) {
+    match &update {
+        Update::Download(id, download, origin) => {
+            use elaris_core::downloads::Status;
+            let cancelled = download.private && download.status == Status::Cancelled;
+            retained.retain(|queued| {
+                !matches!(queued, Update::Download(other, earlier, from)
+                    if other == id && from == origin && (cancelled || !earlier.announced))
+            });
+            retained.push_back(update);
+            bound_held_downloads(retained);
+        }
+        _ => {
+            let origin = update.origin();
+            retained.push_back(update);
+            let held = |queued: &Update| queued.origin() == origin && !queued.is_download();
+            while retained.iter().filter(|queued| held(queued)).count() > MAX_HELD_NOTICES {
+                if let Some(oldest) = retained.iter().position(held) {
+                    retained.remove(oldest);
+                }
+            }
+        }
+    }
+}
+
+fn bound_held_downloads(retained: &mut VecDeque<Update>) {
+    loop {
+        // Each held download once, oldest first, and whether its newest report is final.
+        let mut held: Vec<(DownloadId, elaris_core::context::ContextKey, bool)> = Vec::new();
+        for queued in retained.iter() {
+            if let Update::Download(id, download, origin) = queued {
+                let finished = !download.status.is_active();
+                match held.iter_mut().find(|(i, o, _)| i == id && o == origin) {
+                    Some(entry) => entry.2 = finished,
+                    None => held.push((*id, *origin, finished)),
+                }
+            }
+        }
+        if held.len() <= MAX_HELD_DOWNLOADS {
+            return;
+        }
+        let (id, origin, _) = held
+            .iter()
+            .find(|entry| entry.2)
+            .or(held.first())
+            .copied()
+            .expect("more than the limit are held");
+        retained.retain(|queued| {
+            !matches!(queued, Update::Download(other, _, from) if *other == id && *from == origin)
+        });
+    }
+}
+
 impl Update {
-    /// The context whose session a download update is about, if it is one.
-    fn download_origin(&self) -> Option<elaris_core::context::ContextKey> {
+    fn is_download(&self) -> bool {
+        matches!(self, Self::Download(..))
+    }
+
+    /// The context an update is about when it is not about a tab: a transfer's session, the
+    /// window that asked for a ruleset, or the view that saved a permission. Only the windows of
+    /// that context may receive it.
+    fn origin(&self) -> Option<elaris_core::context::ContextKey> {
         match self {
             Self::Download(_, _, origin)
             | Self::DownloadStartFailed(_, _, origin)
             | Self::DownloadActionFailed(_, _, origin)
-            | Self::DownloadDirectoryFailed(_, origin) => Some(*origin),
+            | Self::DownloadDirectoryFailed(_, origin)
+            | Self::ContentBlockerRulesRejected(_, origin)
+            | Self::PermissionSaved(_, _, _, origin) => Some(*origin),
             _ => None,
         }
     }
@@ -1223,7 +1282,7 @@ mod tests {
     }
 
     #[test]
-    fn progress_held_for_absent_windows_keeps_only_the_newest_tick() {
+    fn progress_held_for_absent_windows_keeps_the_announcement_and_the_newest_report() {
         let (engine, fake) = Engine::fake();
         let id = elaris_core::downloads::DownloadId::next().unwrap();
         for (status, bytes) in [
@@ -1263,7 +1322,7 @@ mod tests {
                 _ => panic!("only downloads were sent"),
             })
             .collect();
-        assert_eq!(held, [0, 2, 3]);
+        assert_eq!(held, [0, 3]);
     }
 
     fn resize(tab: u64, width: i32) -> Command {
@@ -1627,10 +1686,12 @@ mod ownership_tests {
                 Command::GetContentBlockerLists(tab),
             ]
         };
-        let rules = || Command::SetCustomContentBlockerFilters(String::new());
+        let rules = |handle: &Engine| {
+            Command::SetCustomContentBlockerFilters(String::new(), handle.owner.key())
+        };
         // Ordinary handles hold no such authority: default, secondary or private.
         for (handle, tab) in [(&first, a), (&second, b), (&private, p)] {
-            for command in commands(tab).into_iter().chain([rules()]) {
+            for command in commands(tab).into_iter().chain([rules(handle)]) {
                 handle.send(command);
             }
         }
@@ -1645,17 +1706,25 @@ mod ownership_tests {
             "another profile's tab is no authority"
         );
         // A private window gains nothing persistent from it.
-        for command in commands(p).into_iter().chain([rules()]) {
+        for command in commands(p).into_iter().chain([rules(&private)]) {
             private.application().send(command);
         }
         assert_eq!(queued(&fake).len(), 0);
         // Positive controls: the default and a secondary profile's ordinary windows.
         for (handle, tab) in [(&first, a), (&second, b)] {
-            for command in commands(tab).into_iter().chain([rules()]) {
+            for command in commands(tab).into_iter().chain([rules(handle)]) {
                 handle.application().send(command);
             }
         }
         assert_eq!(queued(&fake).len(), 10);
+        // A ruleset's rejection goes back to the window that sent it, so it cannot name another.
+        first
+            .application()
+            .send(Command::SetCustomContentBlockerFilters(
+                String::new(),
+                second.owner.key(),
+            ));
+        assert_eq!(queued(&fake).len(), 0);
     }
 
     #[test]
@@ -1735,7 +1804,7 @@ mod ownership_tests {
             .send(Update::DownloadActionFailed(id, "no".into(), origin))
             .unwrap();
         let origins = |updates: Vec<Update>| -> Vec<ContextKey> {
-            updates.iter().filter_map(Update::download_origin).collect()
+            updates.iter().filter_map(Update::origin).collect()
         };
         assert_eq!(
             origins(first.updates_for(Vec::new, false)),
@@ -1751,6 +1820,221 @@ mod ownership_tests {
         assert_eq!(
             origins(second.updates_for(Vec::new, false)),
             [origin, origin]
+        );
+    }
+
+    fn report(
+        status: elaris_core::downloads::Status,
+        bytes: u64,
+        private: bool,
+        announced: bool,
+    ) -> elaris_core::downloads::Update {
+        elaris_core::downloads::Update {
+            filename: "file.zip".into(),
+            source_url: "https://example.com/file.zip".into(),
+            destination: None,
+            status,
+            bytes_downloaded: bytes,
+            total_bytes: None,
+            error: None,
+            private,
+            can_resume: false,
+            retrying: false,
+            announced,
+            native_id: 1,
+        }
+    }
+
+    /// A window that never polls holds a bounded amount, however much arrives: pausing and
+    /// resuming one download keeps its announcement and newest report, and many downloads across
+    /// profiles drop the finished ones first and never the running.
+    #[test]
+    fn what_is_held_for_a_window_that_never_polls_is_bounded() {
+        use elaris_core::downloads::Status;
+        let (_dir, first, second, fake) = two_profiles();
+        let x = second.owner.key();
+        let held = |engine: &Engine| engine.updates.pending.lock().unwrap().len();
+        let one = DownloadId::next().unwrap();
+        for round in 0..1000 {
+            let status = if round % 2 == 0 {
+                Status::Paused
+            } else {
+                Status::Downloading
+            };
+            fake.updates
+                .send(Update::Download(
+                    one,
+                    report(status, round, false, round == 0),
+                    x,
+                ))
+                .unwrap();
+            // Only the default profile polls, so these wait for a window of the other.
+            assert!(first.updates_for(Vec::new, false).is_empty());
+        }
+        assert_eq!(held(&first), 2, "the announcement and the newest report");
+        // Simultaneous downloads: far more than may be held, some finished, some running.
+        let running = DownloadId::next().unwrap();
+        fake.updates
+            .send(Update::Download(
+                running,
+                report(Status::Downloading, 0, false, true),
+                x,
+            ))
+            .unwrap();
+        for _ in 0..(MAX_HELD_DOWNLOADS * 2) {
+            let id = DownloadId::next().unwrap();
+            for (status, announced) in [(Status::Downloading, true), (Status::Completed, false)] {
+                fake.updates
+                    .send(Update::Download(id, report(status, 1, false, announced), x))
+                    .unwrap();
+            }
+        }
+        // Another profile's downloads are held beside them without displacing them.
+        let own = DownloadId::next().unwrap();
+        fake.updates
+            .send(Update::Download(
+                own,
+                report(Status::Downloading, 0, false, true),
+                ContextKey::DEFAULT,
+            ))
+            .unwrap();
+        assert_eq!(first.updates_for(Vec::new, false).len(), 1);
+        assert!(held(&first) <= MAX_HELD_DOWNLOADS * 2 + 2);
+        let kept: Vec<_> = second
+            .updates_for(Vec::new, false)
+            .into_iter()
+            .filter_map(|update| match update {
+                Update::Download(id, _, _) => Some(id),
+                _ => None,
+            })
+            .collect();
+        assert!(
+            kept.contains(&running),
+            "a running download is never dropped"
+        );
+        assert!(kept.len() <= MAX_HELD_DOWNLOADS * 2 + 2);
+        // Every report in the queue is the last of its download or its announcement.
+        // Notices are bounded per context too, and the newest survive.
+        for n in 0..(MAX_HELD_NOTICES * 3) {
+            fake.updates
+                .send(Update::DownloadStartFailed(
+                    DownloadId::next().unwrap(),
+                    n.to_string(),
+                    x,
+                ))
+                .unwrap();
+            assert!(first.updates_for(Vec::new, false).is_empty());
+        }
+        let notices = second.updates_for(Vec::new, false);
+        assert_eq!(notices.len(), MAX_HELD_NOTICES);
+        assert!(matches!(
+            notices.last(),
+            Some(Update::DownloadStartFailed(_, error, _)) if *error == (MAX_HELD_NOTICES * 3 - 1).to_string()
+        ));
+    }
+
+    /// A private session's cancellation leaves only itself held, so a window that polls late
+    /// never lists what the session took with it, and a closed window releases its lease.
+    #[test]
+    fn held_private_downloads_collapse_and_closed_windows_release_their_lease() {
+        use elaris_core::downloads::Status;
+        let (_dir, first, _second, fake) = two_profiles();
+        let private = first.in_mode(true);
+        let origin = ContextKey::Private(ProfileId::DEFAULT);
+        let id = DownloadId::next().unwrap();
+        for (status, announced) in [
+            (Status::Downloading, true),
+            (Status::Downloading, false),
+            (Status::Cancelled, false),
+        ] {
+            fake.updates
+                .send(Update::Download(
+                    id,
+                    report(status, 1, true, announced),
+                    origin,
+                ))
+                .unwrap();
+            assert!(first.updates_for(Vec::new, false).is_empty());
+        }
+        let held = private.updates_for(Vec::new, true);
+        assert!(matches!(
+            held.as_slice(),
+            [Update::Download(_, download, _)] if download.status == Status::Cancelled
+        ));
+        // Held updates name a context and hold no lease, so closing the window frees it.
+        let dir = tempfile::tempdir().unwrap();
+        let registry = ProfileRegistry::open(Paths::for_profile_root(dir.path())).unwrap();
+        let profile = registry.create("Leased").unwrap();
+        let lease = Arc::new(registry.acquire(profile).unwrap());
+        let window = first
+            .owned_by(Owner {
+                profile,
+                container: ContainerId::DEFAULT,
+                private: false,
+            })
+            .leased_by(Some(Arc::clone(&lease)));
+        let before = Arc::strong_count(&lease);
+        fake.updates
+            .send(Update::Download(
+                DownloadId::next().unwrap(),
+                report(Status::Downloading, 0, false, true),
+                window.owner.key(),
+            ))
+            .unwrap();
+        assert!(first.updates_for(Vec::new, false).is_empty());
+        assert_eq!(Arc::strong_count(&lease), before);
+        drop(window);
+        assert_eq!(Arc::strong_count(&lease), before - 1);
+    }
+
+    /// A saved permission or a rejected ruleset goes only to the windows of the context it is
+    /// about, so another profile never stores another's choice or hears another's error.
+    #[test]
+    fn saved_permissions_and_rejected_rules_reach_only_their_own_contexts_windows() {
+        let (_dir, first, second, fake) = two_profiles();
+        let private = first.in_mode(true);
+        let (x, d) = (second.owner.key(), ContextKey::DEFAULT);
+        let own = ContextKey::Private(ProfileId::DEFAULT);
+        let saved = |origin: &str, key| {
+            Update::PermissionSaved(
+                origin.into(),
+                PermissionKind::Camera,
+                PermissionState::Allow,
+                key,
+            )
+        };
+        for update in [
+            saved("https://x.test", x),
+            saved("https://d.test", d),
+            saved("https://p.test", own),
+            Update::ContentBlockerRulesRejected("x".into(), x),
+            Update::ContentBlockerRulesRejected("d".into(), d),
+        ] {
+            fake.updates.send(update).unwrap();
+        }
+        let text = |updates: Vec<Update>| -> Vec<String> {
+            updates
+                .into_iter()
+                .map(|update| match update {
+                    Update::PermissionSaved(origin, ..) => origin,
+                    Update::ContentBlockerRulesRejected(error, _) => error,
+                    other => panic!("unexpected {other:?}"),
+                })
+                .collect()
+        };
+        assert_eq!(
+            text(first.updates_for(Vec::new, false)),
+            ["https://d.test", "d"]
+        );
+        assert_eq!(
+            text(private.updates_for(Vec::new, true)),
+            ["https://p.test"]
+        );
+        // Nothing is redirected to another window once the first ones have taken theirs.
+        assert!(first.updates_for(Vec::new, false).is_empty());
+        assert_eq!(
+            text(second.updates_for(Vec::new, false)),
+            ["https://x.test", "x"]
         );
     }
 

@@ -531,8 +531,7 @@ impl PageStyle {
     }
 }
 
-/// Who draws the window frame on Linux. It is read once at launch, so a change applies after a
-/// restart.
+/// Who draws the window frame on Linux and Windows. Changes apply after a restart.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum WindowDecorations {
     /// System decorations on tiling window managers, Elaris's own elsewhere.
@@ -540,7 +539,7 @@ pub enum WindowDecorations {
     Auto,
     /// The compositor's frame, or none at all on tiling window managers.
     System,
-    /// A borderless window with Elaris's own controls.
+    /// Elaris draws the title bar and window controls.
     Elaris,
 }
 
