@@ -23,7 +23,8 @@ function(elaris_add_ladybird_bridge)
         Libraries/LibWebView/HeadlessWebView.cpp
         Libraries/LibWebView/HeadlessWebView.h
         THEN view-session save-session session-policies-view)
-    elaris_patch_ladybird(audio-output Libraries/LibWebView/HelperProcess.cpp)
+    # The audio and camera servers get the platform devices, not the synthetic ones a manual headless view would pick.
+    elaris_patch_ladybird(audio-output Libraries/LibWebView/HelperProcess.cpp THEN camera-source)
     # Tells the host whether a wheel event scrolled sideways, so a sideways swipe over a scroller does not go back.
     elaris_patch_ladybird(wheel-scroll-result
         Libraries/LibWebCommon/Page/EventResult.h

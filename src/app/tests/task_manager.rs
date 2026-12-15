@@ -18,6 +18,7 @@ fn process(id: u64, kind: &str, site: &str) -> Process {
         spare: false,
         tabs: Vec::new(),
         frames: Vec::new(),
+        contexts: Vec::new(),
     }
 }
 
@@ -83,7 +84,7 @@ fn task_manager_lists_engine_processes_and_ends_the_selected_one() {
     assert!(
         fake.commands
             .try_iter()
-            .any(|command| command == Command::EndProcess(tab, 2))
+            .any(|command| command == Command::EndProcess(tab, 2, 102))
     );
     assert_eq!(runtime.state.task_manager.selected, None);
 }

@@ -409,9 +409,10 @@ impl super::AppState {
             TabSection::Favourite => "favourite",
             _ => "pinned tab",
         };
-        self.toasts
-            .show(tx, format!("Press {key} again to {verb} this {kind}"));
-        self.close_prompt = self.toasts.shown.last().map(|shown| (tab, shown.id));
+        let id = self
+            .toasts
+            .show_with_id(tx, format!("Press {key} again to {verb} this {kind}"));
+        self.close_prompt = Some((tab, id));
         false
     }
 

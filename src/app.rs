@@ -49,7 +49,7 @@ pub(crate) use registry::{
 pub(crate) fn quit_confirmation_enabled() -> bool {
     crate::profiles::quit_confirmation_enabled()
 }
-pub(crate) use state::{APP_NAME, AppState};
+pub(crate) use state::{APP_NAME, AppState, PressRipple};
 use state::{RECENTLY_CLOSED_LIMIT, RecentlyClosedTab};
 #[cfg(test)]
 use std::path::PathBuf;
@@ -63,6 +63,7 @@ mod bookmark_import;
 pub(crate) mod bookmarks;
 pub(crate) mod cross_window_drag;
 pub(crate) mod detach;
+pub(crate) mod feedback;
 mod find;
 mod folder_close;
 pub(crate) mod folders;
@@ -87,6 +88,8 @@ mod task_manager;
 pub(crate) mod termination;
 mod transfer;
 
+#[cfg(all(test, elaris_session_probes))]
+mod profile_harness;
 #[cfg(test)]
 mod tests;
 

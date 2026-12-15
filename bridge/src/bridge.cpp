@@ -1524,7 +1524,7 @@ extern "C" int32_t elaris_ladybird_set_permissions(ElarisLadybird* bridge, char 
 }
 
 extern "C" int32_t elaris_ladybird_reply_to_permission(ElarisLadybirdView* handle, uint64_t id, int32_t choice) {
-    if (!handle || !on_owner_thread(handle->bridge) || choice < 0 || choice > 2)
+    if (!handle || !on_owner_thread(handle->bridge) || choice < 0 || choice > 3)
         return fail("invalid permission response");
     if (handle->permissions.empty() || handle->permissions.front().id != id)
         return succeed();
@@ -1540,6 +1540,8 @@ extern "C" int32_t elaris_ladybird_reply_to_permission(ElarisLadybirdView* handl
             outcome = Outcome::AllowAlways;
         else if (choice == 2)
             outcome = Outcome::Block;
+        else if (choice == 3)
+            outcome = Outcome::AllowOnce;
     }
     if (request.kind == WebView::PermissionPromptKind::SystemDeniedNotice)
         handle->view->did_show_permission_prompt(request);
@@ -3341,9 +3343,21 @@ static bool empty_store(std::filesystem::path const& path, char const* query) {
     return empty;
 }
 
+// Where the session's own data lives: the root it was opened in, which belongs to its profile and is not the
+// application's. A probe must never look at the default profile's directory in its place.
 static std::filesystem::path session_data_root(ElarisLadybird* bridge, uint64_t id) {
-    return std::filesystem::path(WebView::Application::profile().paths().data.characters()) /
-           std::filesystem::path(bridge->sessions.at(id)->cache_root().characters()).filename();
+    return bridge->roots.at(id)->data.path();
+}
+
+extern "C" int32_t elaris_ladybird_test_session_data_root(ElarisLadybird* bridge, uint64_t id, char* out,
+                                                          size_t capacity) {
+    if (!bridge || !on_owner_thread(bridge) || !out || !bridge->sessions.contains(id) || !bridge->roots.contains(id))
+        return fail("unknown session");
+    auto path = session_data_root(bridge, id).string();
+    if (path.size() + 1 > capacity)
+        return fail("path does not fit");
+    std::memcpy(out, path.c_str(), path.size() + 1);
+    return succeed();
 }
 
 // Ends the process in the middle of a write transaction on the session's own database: an open transaction whose
@@ -3408,8 +3422,7 @@ extern "C" int32_t elaris_ladybird_test_clear_session(ElarisLadybird* bridge, ui
         return fail("clear blocked by downloads");
     auto& roots = *bridge->roots.at(id);
     if (!bridge->clearing.contains(id)) {
-        auto root = fs::path(WebView::Application::profile().paths().data.characters()) /
-                    fs::path(session.cache_root().characters()).filename();
+        auto root = roots.data.path();
         auto marker = clear_marker(root, category);
         if (session.retired() || !roots.valid() || ::mkdirat(roots.data.fd(), marker.filename().c_str(), 0700))
             return fail("cannot fence session");

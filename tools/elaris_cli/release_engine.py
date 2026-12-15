@@ -55,6 +55,7 @@ SERVICE_BY_HELPER = {
     "ladybird-gpu": "Compositor",
     "ladybird-probe": "SystemProbe",
     "ladybird-audio": "AudioServer",
+    "ladybird-camera": "CameraServer",
     "ladybird-media": "MediaServer",
     "ladybird-video": "VideoDecoderServer",
     "ladybird-webrtc": "WebRTCClient",

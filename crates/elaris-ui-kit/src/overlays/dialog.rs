@@ -172,7 +172,7 @@ impl Dialog {
                 if self.close_disabled { dismiss } else { button(dismiss) }.size(20.0, 20.0).mt(-2.0).mr(-2.0);
             header = header.child(dismiss);
         }
-        let body = col().key("body").w_full().px(dm.padding).pb(dm.padding).shrink().min_h(0.0).children(self.body);
+        let body = col().key("body").w_full().shrink().min_h(0.0).children(self.body);
         let (panel, body) = if self.fit { (col(), body) } else { (col().h(368.0), body.grow(1.0)) };
         let panel = panel.description(self.description.unwrap_or_default());
         let panel = k.elevate(

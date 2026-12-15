@@ -200,13 +200,13 @@ Blockers before Profiles can be admitted:
 
 | Area | State |
 |---|---|
-| Autoplay, force-dark, content blocking | Per session. A profile's commands become its own session's and are applied when it opens, with Elaris's defaults (block audio, blocking on) until it chooses. The filter lists, subscriptions and custom rules stay engine-wide and shared, so another profile's list choice is refused. Verified in `two_profiles` (opposite autoplay and blocking in two live sessions, observed through page behaviour). |
-| Host downloads for another profile | Refused. Needs a session-scoped start path and download ownership table. |
+| Autoplay, force-dark, content blocking | Per session. A profile's commands become its own session's and are applied when it opens, with Elaris's defaults (block audio, blocking on) until it chooses. The filter lists, subscriptions and custom rules are application-wide, and so is their management: only the application handle of a non-private window may change them (`only_the_application_manages_content_blocker_lists`). Enforcement of the resulting rules is per session. Verified in `two_profiles` (opposite autoplay and blocking in two live sessions, observed through page behaviour). |
+| Downloads | Every update carries the context that started it and reaches only windows of that context. Actions need a matching privacy kind. Host-started downloads (retry, Save Link As) still start in the default session and are refused elsewhere. Verified by `download_updates_reach_only_their_own_contexts_windows` and the native `session_downloads` test. |
 | Private session | One native session, single owner. A second profile's private window is refused while another profile's private generation lives. |
 | Lifecycle | Sessions open lazily; retirement through the deletion fence is not wired to the runtime yet. |
 | Restoration | A window's session records its profile and container (the default pair is left implicit). A session naming any other identity is refused whole, never restored into the default, and its file is kept. Spaces own no tab or engine state yet, so none is recorded. |
 | Credentials, autofill, passkeys | Audited: requests and answers are bound to their view and profile (`prompt_replies_stay_with_the_profile_that_owns_the_view`). The OS keychain and Secret Service entries behind platform passkeys are shared by every profile, container and private window, so they are not isolated and stay a blocker for any isolation claim. See `passkeys.md`. |
-| Linux | Not run locally; relies on CI. |
+| Linux | Not run locally; relies on CI. See the validation record below. |
 
 ### Stage 4 host ownership
 
@@ -228,9 +228,32 @@ Still open and still blocking admission:
 * **One engine, one profile directory.** `PROCESS_ENGINE` binds the process to a single profile directory and opens every ordinary view in the default native session. The checks above stop commands crossing profiles, but nothing yet opens a second profile's views in a second native session.
 * **Bridge-wide commands.** Autoplay, force-dark, content blocking, download directory, permissions and `blocked_by_default` are engine-wide. They need an owner and a native session before two profiles can differ.
 * **Host downloads** still target the default session.
-* **Session restoration** records profile and container per window session and refuses a mismatch (`a_session_restores_only_into_the_identity_that_saved_it`). Private windows never save, and no runtime handle is serialised. A refused file is preserved byte for byte: the storage holds session writes for the rest of the process (`a_refused_session_file_survives_every_later_save`). Legacy sessions without an identity restore as the default profile's. **Outstanding:** Space identity is not recorded or restored, since no Space model owns tabs yet, and no test restores into a successfully opened non-default profile. Nothing can open one until the engine runs second native sessions.
+* **Session restoration** records profile and container per window session and refuses a mismatch (`a_session_restores_only_into_the_identity_that_saved_it`). Private windows never save, and no runtime handle is serialised. A refused file is preserved byte for byte: the storage holds session writes for the rest of the process (`a_refused_session_file_survives_every_later_save`). Legacy sessions without an identity restore as the default profile's. Verified through real native sessions by `session_restoration`. **Outstanding:** Space identity is not recorded or restored, since no Space model owns tabs yet.
 * **Credentials.** Prompt routing is audited and covered. Platform passkeys live in OS credential services shared by all profiles (`passkeys.md`) and must not be called isolated. Elaris has no password manager.
 * The drift workflow against upstream master reports three Ladybird patches that no longer apply there. That does not affect the pinned revision.
+
+### Stage 4 final remediation
+
+Each row names the test that fails without the fix. Results are from macOS Apple Silicon probe builds unless stated.
+
+| Boundary | Change | Evidence |
+| --- | --- | --- |
+| Tab ownership | A host `TabId` binds once, to the owner that names it. `Open` consumes only its own pending naming, a popup joins only its opener's owner and a closed tab keeps its owner. | `a_tab_binds_only_once_to_the_owner_that_names_it`, `another_owner_cannot_consume_a_pending_binding`, `popups_join_only_their_openers_owner` |
+| Cache clearing | Reloading without cache clears the tab's own session cache. A private tab only bypasses cache. | Native `session_cache_reload` over two profiles, a container, the default and the private session. Forcing the default session makes it fail. |
+| Command authority | Every command has a scope. Appearance is open. Application scope (filter lists, clear on quit) and diagnostics (processes) need the application handle. Default-session scope is for the default non-private owner. | `a_private_window_cannot_change_the_default_sessions_state`, `process_commands_need_the_applications_authority` |
+| Download events | Updates and failures are tagged with the originating context and held for windows that do not match. Stale callbacks from retired sessions are dropped. | Native `session_downloads`, `download_actions_stay_with_their_own_kind_of_window` |
+| Task Manager | Listing carries each process's contexts. Ending a process re-reads the list and refuses a changed pid or the browser process. An ordinary handle is refused. | Native `session_processes`: ending one profile's renderer leaves the default's alone and the tab recovers in its own session. |
+| Filesystem | Data directories are restricted on one open handle (`O_DIRECTORY|O_NOFOLLOW`, `fstat`, `fchmod` on that descriptor), so a swapped symlink cannot redirect the chmod. The original reports were not available, so this covers the two sites an audit found. Other candidates were reviewed and left as they are. | `restricting_a_directory_never_changes_what_a_symlink_points_at` |
+| Probes | The session probes inspect the selected session's own root instead of a derived path. | `download_smoke` phase `outside-clear`. The old derivation fails it. |
+| Restoration | Each profile restores its own tabs into its own native session with its own website storage. Another profile's, a deleted, an unknown or another container's session is refused whole and kept byte for byte. A legacy session restores as the default's. A private window saves nothing. | Native `session_restoration` |
+
+### Behaviour classes
+
+* **Verified.** The rows above and the evidence table, within each row's stated limits.
+* **Unsupported upstream.** Service workers and interactive HTTP authentication are absent. Client certificate selection, per-session DNS and proxy configuration, and scoped request ownership for downloads have no upstream support in this pin.
+* **Shared operating-system services.** Platform passkeys, the system credential stores, the clipboard, the resolver and OS trust are shared by every profile, container and private window. They are not independently isolated and no claim is made that they are.
+* **Application-wide by design.** Filter-list resources and their management. Content-blocking enforcement is session-specific.
+* **Threat model.** A same-user process that can modify the data directories, a local administrator, fingerprinting and anonymity are out of scope.
 
 ### Ownership audit
 
@@ -259,6 +282,22 @@ Run `python3 benchmarks/session-desktop.py --runs 3` with the native test build 
 B opened in 3.74 ms (3.72–3.79) and drained in 21.45 ms (21.32–21.59). At seven seconds the tree returned to six processes and 380.7 MiB RSS (370.3–381.4). Dormant B closed in 3.06 ms (1.80–3.50). The active second identity adds independent child processes and about 148 MiB aggregate RSS versus sharing. RSS can double-count pages.
 
 For one, shared and separate, the slowest request-to-ready interval per run was 2.42 (2.38–2.89), 5.30 (4.54–5.67) and 29.55 (29.39–29.88) ms respectively. This excludes dispatch and initial connection setup. Launch-to-ready medians were 499, 495 and 579 ms. The additional latency needs profiling before assigning a cause. Median p95 gaps between application draws were 17.60, 16.61 and 16.55 ms. Windows interleave and draw counts vary with occlusion. These are responsiveness samples, without physical display timestamps. Linux PSS support is in the sampler. No Linux desktop results are recorded.
+
+### Final Stage 4 desktop sample
+
+Reproduced after the remediation with `python3 benchmarks/session-desktop.py --runs 3`. The harness now builds a disposable `bench-session` profile (optimised, inheriting dev, because the build script refuses probe builds in the release profile) and opens its second profile through the engine's own path: registry, lease, `bind`, `retire_idle`. Apple Silicon, medians of three runs, three seconds after launch.
+
+| Workload | Processes | RSS MiB | Footprint MiB | First draw ms | Session open ms | Retire ms | After retirement (procs / RSS MiB) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| Fresh idle | 4 | 230.6 | 138.8 | 175.3 | | | |
+| Warm idle | 4 | 223.6 | 135.8 | 158.3 | | | |
+| One | 6 | 387.9 | 233.0 | 186.8 | | | |
+| One plus dormant profile | 6 | 389.6 | 303.9 | 195.9 | 18.0 | 0.0 | 6 / 378.6 |
+| Two sharing | 6 | 392.4 | 364.3 | 184.8 | | | |
+| Two profiles | 9 | 531.2 | 415.0 | 192.4 | 18.4 | 22.4 | 6 / 381.1 |
+| Three containers | 12 | 674.1 | 522.4 | 198.0 | 3.9 (last) | 33.9 | 6 / 386.3 |
+
+An active second session adds about three processes and 140 MiB RSS, and a dormant one adds no processes. Retiring returns the tree to six processes. Session open time is the `bind` call and, for three containers, only the last is recorded. No Linux numbers exist. Footprint varies between runs, so treat it as indicative.
 
 ### Release sequence
 

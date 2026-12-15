@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use elaris_ui::tok::type_;
-use elaris_ui::{El, Shape, Transition, Tx, el, icon, row, text};
+use elaris_ui::{El, PopupItem, PopupMenu, Shape, Transition, Tx, el, icon, row, text};
 
 use crate::app::AppState;
 use crate::site_controls::{
@@ -14,6 +14,9 @@ use crate::ui::site_control_style as design;
 use crate::ui::theme::{self, Theme};
 use elaris_core::permissions::{AutoplayPolicy, PermissionKind, PermissionState};
 use elaris_core::settings::SiteForceDark;
+
+/// The overflow button's key, which its menu anchors to.
+const MORE_KEY: &str = "site-controls-overflow";
 
 /// Where the controls send their edits, so the same panel drives the app's state or a native
 /// popover's copy of it.
@@ -68,9 +71,6 @@ pub(crate) fn content<S: 'static>(panel: &Panel, apply: Apply<S>) -> El {
     match page {
         SiteControlsPage::Main => main_page(panel, apply),
         SiteControlsPage::Security => security_page(theme, site, apply),
-        SiteControlsPage::Permission(kind) => permission_page(theme, site, kind, apply),
-        SiteControlsPage::Autoplay => autoplay_page(theme, site, apply),
-        SiteControlsPage::ForceDark => force_dark_page(theme, site, apply),
         SiteControlsPage::More => more_page(theme, site, apply),
     }
     .key(format!("site-controls-page-{}", page_key(page)))
@@ -81,9 +81,6 @@ fn page_key(page: SiteControlsPage) -> &'static str {
     match page {
         SiteControlsPage::Main => "main",
         SiteControlsPage::Security => "security",
-        SiteControlsPage::Permission(_) => "permission",
-        SiteControlsPage::Autoplay => "autoplay",
-        SiteControlsPage::ForceDark => "force-dark",
         SiteControlsPage::More => "more",
     }
 }
@@ -141,10 +138,16 @@ fn main_page<S: 'static>(panel: &Panel, apply: Apply<S>) -> El {
                         .role("heading"),
                 ),
         )
-        .child(force_dark_row(theme, site, apply));
-    if !site.private {
-        main = main.child(autoplay_row(theme, site, apply));
-    }
+        .child({
+            let mut appearance = elaris_ui::col()
+                .w_full()
+                .gap(design::ROW_GAP)
+                .child(force_dark_row(theme, site, apply));
+            if !site.private {
+                appearance = appearance.child(autoplay_row(theme, site, apply));
+            }
+            appearance
+        });
     main.child(separator(theme).my(design::SECTION_GAP / 2.0))
         .child(site_footer(theme, site, apply))
 }
@@ -174,24 +177,30 @@ fn site_footer<S: 'static>(
         .press(theme.press)
         .focus_ring(theme::FOCUS_WIDTH, 1.0, theme.focus)
         .label(format!("{}, {status}", hostname(presentation)))
-        .help("Show connection security details")
-        .help_side(elaris_ui::Side::Top)
         .role("button")
         .focusable(true)
         .child(icon(glyph, design::ROW_GLYPH).color(theme.icon))
-        .child(title_stack(hostname(presentation), status, theme))
+        .child(
+            text(hostname(presentation).to_owned())
+                .font(design::ROW_TITLE)
+                .color(theme.text)
+                .grow(1.0)
+                .min_w(0.0)
+                .single_line()
+                .truncate(),
+        )
         .child(icon(&icons::CHEVRON_RIGHT, 11.0).color(theme.text_muted));
     let more = header_button(
-        "site-controls-overflow",
+        MORE_KEY,
         "More site actions",
         &icons::MORE,
-        design::HEADER_HEIGHT,
+        design::CYCLE_ROW_HEIGHT,
         theme,
     );
     row()
         .key("site-controls-footer")
         .w_full()
-        .h(design::HEADER_HEIGHT)
+        .h(design::CYCLE_ROW_HEIGHT)
         .gap(design::ROW_GAP)
         .center_y()
         .child(press(
@@ -199,11 +208,10 @@ fn site_footer<S: 'static>(
             apply,
             SiteControlEvent::Page(SiteControlsPage::Security),
         ))
-        .child(press(
-            more,
-            apply,
-            SiteControlEvent::Page(SiteControlsPage::More),
-        ))
+        .child(more.on_press_tx({
+            let site = presentation.clone();
+            move |state: &mut S, tx: &mut Tx| open_more(tx, &site, apply, state)
+        }))
 }
 
 /// An icon button for the panel. The panel also runs in the native popover, whose state is not the
@@ -304,136 +312,74 @@ fn security_page<S: 'static>(
     subpage(theme, presentation, "Security", apply, body)
 }
 
-/// The choices for a permission, in the order they are listed.
-const PERMISSION_CHOICES: [(PermissionState, &str); 3] = [
-    (PermissionState::Ask, "Ask"),
-    (PermissionState::Allow, "Allow"),
-    (PermissionState::Block, "Block"),
-];
-
-fn permission_page<S: 'static>(
-    theme: &Theme,
-    presentation: &SiteControlPresentation,
-    kind: PermissionKind,
-    apply: Apply<S>,
-) -> El {
-    let selected = presentation.permissions[kind.index()].1;
-    let choices = PERMISSION_CHOICES.map(|(permission, label)| {
-        (
-            label.to_owned(),
-            permission == selected,
-            SiteControlEvent::Permission(kind, permission),
-        )
-    });
-    subpage(
-        theme,
-        presentation,
-        kind.label(),
-        apply,
-        choices_list(theme, "site-permission-choice", choices, apply),
-    )
-}
-
-fn autoplay_page<S: 'static>(
-    theme: &Theme,
-    presentation: &SiteControlPresentation,
-    apply: Apply<S>,
-) -> El {
-    let default = format!("Default ({})", presentation.autoplay_default.label());
-    let choices = std::iter::once((None, default))
-        .chain(
-            AutoplayPolicy::ALL
-                .into_iter()
-                .map(|policy| (Some(policy), policy.label().to_owned())),
-        )
-        .map(|(policy, label)| {
-            (
-                label,
-                policy == presentation.autoplay,
-                SiteControlEvent::Autoplay(policy),
-            )
-        });
-    subpage(
-        theme,
-        presentation,
-        "Autoplay",
-        apply,
-        choices_list(theme, "site-autoplay-choice", choices, apply),
-    )
-}
-
-fn force_dark_page<S: 'static>(
-    theme: &Theme,
-    presentation: &SiteControlPresentation,
-    apply: Apply<S>,
-) -> El {
-    let choices = SiteForceDark::ALL.map(|choice| {
-        let label = match choice {
-            SiteForceDark::FollowGlobal => "Follow global setting",
-            SiteForceDark::ForceOn => "Force dark on",
-            SiteForceDark::ForceOff => "Force dark off",
-        };
-        (
-            label.to_owned(),
-            choice == presentation.force_dark,
-            SiteControlEvent::ForceDark(choice),
-        )
-    });
-    subpage(
-        theme,
-        presentation,
-        "Force dark mode",
-        apply,
-        choices_list(theme, "site-force-dark-choice", choices, apply),
-    )
-}
-
-fn force_dark_row<S: 'static>(
-    theme: &Theme,
-    presentation: &SiteControlPresentation,
-    apply: Apply<S>,
-) -> El {
-    let label = match presentation.force_dark {
-        SiteForceDark::FollowGlobal => "Global setting",
-        SiteForceDark::ForceOn => "On for this site",
-        SiteForceDark::ForceOff => "Off for this site",
-    };
-    let row = setting_row(
-        theme,
-        "site-force-dark".to_owned(),
-        &icons::CONTRAST,
-        "Force dark mode",
-        label,
-        presentation.force_dark == SiteForceDark::ForceOn,
-    )
-    .help("Choose how this site follows Force Dark Mode")
-    .help_side(elaris_ui::Side::Right);
-    press(
-        row,
-        apply,
-        SiteControlEvent::Page(SiteControlsPage::ForceDark),
-    )
-}
-
-/// The actions on the more page.
-fn more_choices(site: &SiteControlPresentation) -> Vec<(String, bool, SiteControlEvent)> {
-    let mut actions = Vec::new();
+/// The actions behind the overflow button, in groups the native menu separates.
+fn more_groups(site: &SiteControlPresentation) -> Vec<Vec<(String, bool, SiteControlEvent)>> {
+    let choice = |label: &str, event| (label.to_owned(), false, event);
+    let mut site_actions = Vec::new();
     if !site.private || site.permissions_ready {
         let label = if site.private {
             "Reset private permissions for this site"
         } else {
             "Reset settings for this site"
         };
-        actions.push((label.to_owned(), false, SiteControlEvent::Reset));
+        site_actions.push(choice(label, SiteControlEvent::Reset));
     }
     if site.url.is_some() {
-        actions.push((
-            "Copy page address".to_owned(),
-            false,
-            SiteControlEvent::CopyAddress,
-        ));
+        site_actions.push(choice("Copy page address", SiteControlEvent::CopyAddress));
     }
-    actions
+    vec![
+        vec![choice("Clear Cache", SiteControlEvent::ClearCache)],
+        site_actions,
+        vec![choice(
+            "All Site Settings",
+            SiteControlEvent::Action(SiteControlAction::Settings),
+        )],
+    ]
+}
+
+/// The actions on the more page.
+fn more_choices(site: &SiteControlPresentation) -> Vec<(String, bool, SiteControlEvent)> {
+    more_groups(site).into_iter().flatten().collect()
+}
+
+/// Opens the overflow actions as the platform's menu below the overflow button. Where the
+/// platform has none, it opens the more page.
+fn open_more<S: 'static>(
+    tx: &mut Tx,
+    site: &SiteControlPresentation,
+    apply: Apply<S>,
+    state: &mut S,
+) {
+    if cfg!(test) || !elaris_ui::popup_menu_supported() {
+        apply(state, SiteControlEvent::Page(SiteControlsPage::More), tx);
+        return;
+    }
+    let mut menu = PopupMenu::new();
+    let mut events = Vec::new();
+    for group in more_groups(site)
+        .into_iter()
+        .filter(|group| !group.is_empty())
+    {
+        if !events.is_empty() {
+            menu = menu.separator();
+        }
+        for (label, _, event) in group {
+            menu = menu.item(PopupItem::new(events.len().to_string(), label));
+            events.push(event);
+        }
+    }
+    tx.popup_menu(
+        menu,
+        MORE_KEY,
+        move |state: &mut S, picked: Option<&str>, tx: &mut Tx| {
+            let event = picked
+                .and_then(|id| id.parse::<usize>().ok())
+                .and_then(|index| events.get(index).copied());
+            if let Some(event) = event {
+                apply(state, event, tx);
+            }
+        },
+    );
 }
 
 /// The permissions the main page lists: a private window lists only those it can change.
@@ -463,14 +409,15 @@ pub(crate) fn height(site: &SiteControlPresentation, page: SiteControlsPage) -> 
         }
         SiteControlsPage::Main => {
             let permissions = if site.permissions_ready {
-                listed_permissions(site).count() as f32 * (design::ROW_HEIGHT + design::ROW_GAP)
+                listed_permissions(site).count() as f32
+                    * (design::CYCLE_ROW_HEIGHT + design::ROW_GAP)
             } else {
                 design::NOTE_HEIGHT
             };
-            let autoplay = if site.private {
-                0.0
+            let appearance = if site.private {
+                design::CYCLE_ROW_HEIGHT
             } else {
-                design::ROW_HEIGHT
+                design::CYCLE_ROW_HEIGHT * 2.0 + design::ROW_GAP
             };
             design::ACTION_HEIGHT
                 + design::SECTION_GAP / 2.0
@@ -478,10 +425,9 @@ pub(crate) fn height(site: &SiteControlPresentation, page: SiteControlsPage) -> 
                 + permissions
                 + design::SECTION_GAP / 2.0
                 + design::CAPTION_HEIGHT
-                + design::ROW_HEIGHT
-                + autoplay
+                + appearance
                 + rule
-                + design::HEADER_HEIGHT
+                + design::CYCLE_ROW_HEIGHT
         }
         SiteControlsPage::Security => subpage(
             design::SECTION_GAP * 2.0
@@ -489,9 +435,6 @@ pub(crate) fn height(site: &SiteControlPresentation, page: SiteControlsPage) -> 
                 + design::ROW_GAP * 2.0
                 + design::EXPLANATION_HEIGHT,
         ),
-        SiteControlsPage::Permission(_) => subpage(rows(PERMISSION_CHOICES.len())),
-        SiteControlsPage::Autoplay => subpage(rows(1 + AutoplayPolicy::ALL.len())),
-        SiteControlsPage::ForceDark => subpage(rows(SiteForceDark::ALL.len())),
         SiteControlsPage::More => subpage(rows(more_choices(site).len())),
     }
 }
@@ -609,6 +552,7 @@ fn hostname(presentation: &SiteControlPresentation) -> &str {
         .origin
         .as_deref()
         .and_then(|origin| origin.rsplit("//").next())
+        .map(|host| host.strip_prefix("www.").unwrap_or(host))
         .unwrap_or("This site")
 }
 
@@ -688,6 +632,71 @@ pub(crate) fn settle_site_action(state: &mut AppState, clock: f64) -> bool {
     }
 }
 
+/// How a cycling row's glyph and value are coloured.
+#[derive(Clone, Copy)]
+enum Tone {
+    Neutral,
+    Accent,
+    Danger,
+}
+
+/// The item after `current` in `all`, wrapping to the first.
+fn next<T: Copy + PartialEq>(all: &[T], current: T) -> T {
+    let index = all
+        .iter()
+        .position(|item| *item == current)
+        .map_or(0, |i| i + 1);
+    all[index % all.len()]
+}
+
+/// A single-line setting row: pressing it sends `event`, which moves the setting to its next value.
+fn cycle_row<S: 'static>(
+    theme: &Theme,
+    key: String,
+    glyph: &'static elaris_ui::Icon,
+    title: &str,
+    (value, tone): (&str, Tone),
+    apply: Apply<S>,
+    event: SiteControlEvent,
+) -> El {
+    let (glyph_color, value_color) = match tone {
+        Tone::Neutral => (theme.icon, theme.text_muted),
+        Tone::Accent => (theme.accent, theme.accent),
+        Tone::Danger => (theme.danger, theme.danger),
+    };
+    let row = row()
+        .key(key)
+        .w_full()
+        .h(design::CYCLE_ROW_HEIGHT)
+        .px(design::INSET)
+        .gap(design::ICON_GAP)
+        .center_y()
+        .radius(design::INNER_RADIUS)
+        .hover(theme.hover)
+        .press(theme.press)
+        .focus_ring(theme::FOCUS_WIDTH, 1.0, theme.focus)
+        .child(icon(glyph, design::ROW_GLYPH).color(glyph_color))
+        .child(
+            text(title.to_owned())
+                .font(design::ROW_TITLE)
+                .color(theme.text)
+                .grow(1.0)
+                .min_w(0.0)
+                .single_line()
+                .truncate(),
+        )
+        .child(
+            text(value.to_owned())
+                .font(design::SUBTITLE)
+                .color(value_color)
+                .single_line(),
+        )
+        .role("button")
+        .label(format!("{title}, {value}"))
+        .focusable(true);
+    press(row, apply, event)
+}
+
 fn permission_row<S: 'static>(
     theme: &Theme,
     kind: PermissionKind,
@@ -700,29 +709,25 @@ fn permission_row<S: 'static>(
         PermissionKind::Location => &icons::LOCATION,
         PermissionKind::Notifications => &icons::NOTIFICATIONS,
     };
-    let row = setting_row(
+    let (label, tone) = match permission {
+        PermissionState::Ask => ("Default", Tone::Neutral),
+        PermissionState::Allow => ("Allowed", Tone::Accent),
+        PermissionState::Block => ("Blocked", Tone::Danger),
+    };
+    let all = [
+        PermissionState::Ask,
+        PermissionState::Allow,
+        PermissionState::Block,
+    ];
+    cycle_row(
         theme,
         format!("site-permission-{}", kind.key()),
         glyph,
         kind.label(),
-        permission_label(permission),
-        permission == PermissionState::Allow,
-    )
-    .help("Choose Ask, Allow or Block")
-    .help_side(elaris_ui::Side::Right);
-    press(
-        row,
+        (label, tone),
         apply,
-        SiteControlEvent::Page(SiteControlsPage::Permission(kind)),
+        SiteControlEvent::Permission(kind, next(&all, permission)),
     )
-}
-
-fn permission_label(permission: PermissionState) -> &'static str {
-    match permission {
-        PermissionState::Ask => "Ask",
-        PermissionState::Allow => "Allowed",
-        PermissionState::Block => "Blocked for this site",
-    }
 }
 
 fn autoplay_row<S: 'static>(
@@ -730,74 +735,44 @@ fn autoplay_row<S: 'static>(
     presentation: &SiteControlPresentation,
     apply: Apply<S>,
 ) -> El {
-    let policy = presentation
-        .autoplay
-        .unwrap_or(presentation.autoplay_default);
-    let label = match presentation.autoplay {
-        Some(policy) => policy.label().to_owned(),
-        None => format!("{} (default)", presentation.autoplay_default.label()),
+    let (label, tone) = match presentation.autoplay {
+        None => ("Default".to_owned(), Tone::Neutral),
+        Some(AutoplayPolicy::Allow) => ("Allowed".to_owned(), Tone::Accent),
+        Some(policy) => (policy.label().to_owned(), Tone::Danger),
     };
-    let row = setting_row(
+    let all = std::iter::once(None)
+        .chain(AutoplayPolicy::ALL.map(Some))
+        .collect::<Vec<_>>();
+    cycle_row(
         theme,
         "site-autoplay".to_owned(),
         &icons::AUTOPLAY,
         "Autoplay",
-        &label,
-        policy == AutoplayPolicy::Allow,
-    )
-    .help("Choose whether this site may start media on its own")
-    .help_side(elaris_ui::Side::Right);
-    press(
-        row,
+        (&label, tone),
         apply,
-        SiteControlEvent::Page(SiteControlsPage::Autoplay),
+        SiteControlEvent::Autoplay(next(&all, presentation.autoplay)),
     )
 }
 
-/// A site setting row: an icon, its name and current value, and a cue that it can be changed.
-fn setting_row(
+fn force_dark_row<S: 'static>(
     theme: &Theme,
-    key: String,
-    glyph: &'static elaris_ui::Icon,
-    title: &str,
-    label: &str,
-    active: bool,
+    presentation: &SiteControlPresentation,
+    apply: Apply<S>,
 ) -> El {
-    let glyph_color = if active { theme.accent } else { theme.icon };
-    row()
-        .key(key)
-        .w_full()
-        .h(design::ROW_HEIGHT)
-        .px(design::INSET)
-        .gap(design::ICON_GAP)
-        .center_y()
-        .radius(design::INNER_RADIUS)
-        .hover(theme.hover)
-        .press(theme.press)
-        .focus_ring(theme::FOCUS_WIDTH, 1.0, theme.focus)
-        .child(icon(glyph, design::ROW_GLYPH).color(glyph_color))
-        .child(
-            elaris_ui::col()
-                .grow(1.0)
-                .min_w(0.0)
-                .gap(design::ROW_GAP)
-                .child(
-                    text(title.to_owned())
-                        .font(design::ROW_TITLE)
-                        .color(theme.text),
-                )
-                .child(
-                    text(label.to_owned())
-                        .font(design::SUBTITLE)
-                        .color(theme.text_muted)
-                        .single_line()
-                        .truncate(),
-                ),
-        )
-        .child(icon(&icons::CHEVRON_RIGHT, 11.0).color(theme.text_muted))
-        .role("button")
-        .label(format!("{title}, {label}"))
-        .focusable(true)
+    let (label, tone) = match presentation.force_dark {
+        SiteForceDark::FollowGlobal => ("Default", Tone::Neutral),
+        SiteForceDark::ForceOn => ("On", Tone::Accent),
+        SiteForceDark::ForceOff => ("Off", Tone::Neutral),
+    };
+    cycle_row(
+        theme,
+        "site-force-dark".to_owned(),
+        &icons::CONTRAST,
+        "Force dark mode",
+        (label, tone),
+        apply,
+        SiteControlEvent::ForceDark(next(&SiteForceDark::ALL, presentation.force_dark)),
+    )
 }
 
 fn separator(theme: &Theme) -> El {

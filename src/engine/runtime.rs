@@ -239,12 +239,14 @@ impl Backend for Runtime {
             Command::StartDownload(id, request) => self
                 .start_download(None, id, request)
                 .err()
-                .map(|error| Update::DownloadStartFailed(id, error)),
+                .map(|error| Update::DownloadStartFailed(id, error, ContextKey::DEFAULT)),
             Command::InSession(scope, operation) => self.session_download(scope, operation),
-            Command::DownloadAction(id, action) => self
-                .download_action(None, id, action)
+            Command::DownloadAction(id, action, private) => self
+                .engine_download_action(id, action, private)
                 .err()
-                .map(|error| Update::DownloadActionFailed(id, error)),
+                .map(|error| {
+                    Update::DownloadActionFailed(id, error, self.engine_download_origin(private))
+                }),
             Command::SetAutoplay(default, sites) => {
                 let sites = sites
                     .iter()
@@ -446,16 +448,23 @@ impl Backend for Runtime {
                     TabUpdate::PrivateSiteForceDark(origin, choice),
                 ))
             }
-            Command::Processes(tab) => Some(Update::Processes(tab, self.ladybird.processes())),
-            Command::EndProcess(tab, id) => self
-                .ladybird
-                .end_process(id)
+            Command::Processes(tab) => {
+                let processes = self.ladybird.processes().map(|mut processes| {
+                    for process in &mut processes {
+                        process.contexts = self.contexts_of(process);
+                    }
+                    processes
+                });
+                Some(Update::Processes(tab, processes))
+            }
+            Command::EndProcess(tab, id, pid) => self
+                .end_process(id, pid)
                 .err()
                 .map(|error| Update::EndProcessFailed(tab, error)),
             Command::SetDownloadDirectory(path) => {
                 configure_download_directory(&mut self.ladybird, path.as_deref())
                     .err()
-                    .map(Update::DownloadDirectoryFailed)
+                    .map(|error| Update::DownloadDirectoryFailed(error, ContextKey::DEFAULT))
             }
             Command::SetDisplay(tabs, display) => {
                 // Update every view even if one fails, reporting only the first error.
@@ -969,7 +978,8 @@ impl Runtime {
                 self.native_download_ids.insert(native_id, id);
                 self.native_ids_by_download.insert(id, native_id);
                 self.downloads.insert(id, update.clone().into_download(id));
-                updates.push(Update::Download(id, update));
+                let origin = self.engine_download_origin(update.private);
+                updates.push(Update::Download(id, update, origin));
                 continue;
             }
             if let Event::SessionCommand(session, update) = event {
@@ -1276,7 +1286,97 @@ impl Runtime {
         }
     }
 
+    /// The context a transfer of the engine's own sessions belongs to: the default profile's
+    /// ordinary session, or the one private session, which is whichever profile's private views
+    /// are open.
+    fn engine_download_origin(&self, private: bool) -> ContextKey {
+        if !private {
+            return ContextKey::DEFAULT;
+        }
+        let profile = self
+            .views
+            .values()
+            .find_map(|view| match view.view.context() {
+                BrowsingContextId::Ephemeral(profile, _) => Some(profile),
+                BrowsingContextId::Persistent(..) => None,
+            });
+        ContextKey::Private(profile.unwrap_or(ProfileId::DEFAULT))
+    }
+
+    /// An action on a transfer of the engine's own sessions. A private window reaches only
+    /// private transfers and an ordinary one only ordinary ones, whichever identifier it names.
+    fn engine_download_action(
+        &mut self,
+        id: DownloadId,
+        action: super::DownloadAction,
+        private: bool,
+    ) -> Result<(), String> {
+        if self
+            .downloads
+            .get(&id)
+            .is_some_and(|download| download.private != private)
+        {
+            return Err("download belongs to another session".to_owned());
+        }
+        self.download_action(None, id, action)
+    }
+
+    /// The browsing contexts of the tabs a process hosts, without repeats.
+    fn contexts_of(&self, process: &elaris_core::processes::Process) -> Vec<BrowsingContextId> {
+        let mut contexts = Vec::new();
+        for tab in process.tabs.iter().filter(|tab| tab.view != 0) {
+            if let Some(view) = self.views.get(&TabId::from_raw(tab.view)) {
+                let context = view.view.context();
+                if !contexts.contains(&context) {
+                    contexts.push(context);
+                }
+            }
+        }
+        contexts
+    }
+
+    /// Ends the process the Task Manager listed under this child ID and process ID. A pair that
+    /// no longer names a live process, such as one a replacement has since taken over, ends
+    /// nothing: the child ID is never reused, and the process ID has to agree with it.
+    fn end_process(&mut self, id: u64, pid: i64) -> Result<(), String> {
+        let processes = self.ladybird.processes()?;
+        match processes.iter().find(|process| process.id == id) {
+            // Already gone, which is what was asked for.
+            None => Ok(()),
+            Some(process) if process.pid != pid => {
+                Err("the process was replaced since it was listed".to_owned())
+            }
+            Some(process) if !process.can_end() => {
+                Err("the browser's own process cannot be ended".to_owned())
+            }
+            Some(_) => self.ladybird.end_process(id),
+        }
+    }
+
     fn clear_cache_for_reload(&mut self, tab: TabId) -> Result<(), String> {
+        // Only the cache of the session the tab belongs to may be cleared for it.
+        let context = self
+            .views
+            .get(&tab)
+            .map(|view| view.view.context())
+            .ok_or("tab has no open view")?;
+        let session = match context {
+            BrowsingContextId::Persistent(profile, container) => {
+                Some(ContextKey::Persistent(profile, container))
+                    .filter(|key| *key != ContextKey::DEFAULT)
+            }
+            // A private session holds its cache in memory and shares nothing with persistent
+            // data, so a reload that bypasses the cache is all it needs. Clearing another
+            // session's cache for it would be wrong.
+            BrowsingContextId::Ephemeral(..) => {
+                return self
+                    .views
+                    .get_mut(&tab)
+                    .ok_or("tab has no open view")?
+                    .view
+                    .reload_bypassing_cache();
+            }
+        };
         let request = loop {
             let request = self.next_cache_clear_request;
             self.next_cache_clear_request = self.next_cache_clear_request.wrapping_add(1).max(2);
@@ -1285,14 +1385,15 @@ impl Runtime {
             }
         };
         self.cache_reloads.insert(request, tab);
-        if let Err(error) = self.ladybird.clear_browsing_data(
-            None,
-            elaris::engine_api::BrowsingData {
-                cache: true,
-                ..Default::default()
-            },
-            request,
-        ) {
+        let cache = elaris::engine_api::BrowsingData {
+            cache: true,
+            ..Default::default()
+        };
+        let cleared = match session {
+            Some(key) => self.ladybird.clear_context_data(key, None, cache, request),
+            None => self.ladybird.clear_browsing_data(None, cache, request),
+        };
+        if let Err(error) = cleared {
             self.cache_reloads.remove(&request);
             return Err(error);
         }
@@ -1345,6 +1446,9 @@ fn apply_to_view(view: &mut View, command: ViewCommand, timing: &mut Timing) -> 
         }
         ViewCommand::ReplyToPermission { request_id, choice } => {
             web.reply_to_permission(request_id, choice)
+        }
+        ViewCommand::AllowPermissionWhileVisiting { request_id } => {
+            web.allow_permission_while_visiting(request_id)
         }
         ViewCommand::ReplyToDialog {
             request_id,

@@ -132,6 +132,8 @@ pub(super) fn dialog(cx: &mut PageContext, preview: &Card) {
         .child(
             col()
                 .w_full()
+                .px(theme::DIALOG_INSET)
+                .pb(theme::DIALOG_INSET)
                 .gap(theme::PAGE_SECTION_GAP)
                 .child(body)
                 .child(actions),

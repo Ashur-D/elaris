@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Run after ./elaris engine build --tests. Requires an interactive desktop."""
+# Opens a second profile through the engine's own session path (registry, lease, bind, retire).
 
 import argparse
 import ctypes
@@ -19,7 +20,8 @@ ROOT = Path(__file__).resolve().parents[1]
 LIB = ROOT / "build/cpp-ladybird/lib"
 TARGET = ROOT / "target/session-bench"
 SAMPLER = runpy.run_path(str(ROOT / "benchmarks/sample-processes.py"))
-CASES = {"fresh": 0, "warm": 0, "one": 1, "dormant": 1, "shared": 2, "separate": 2}
+CASES = {"fresh": 0, "warm": 0, "one": 1, "dormant": 1, "shared": 2, "separate": 2, "containers": 3}
+EXTRA = {"separate": "BENCH_SECOND", "dormant": "BENCH_DORMANT", "containers": "BENCH_CONTAINERS"}
 PAGE = b"""<!doctype html><style>
 body { margin-inline: 0; }
 @keyframes slide {to {transform: translateX(300px)}}
@@ -38,7 +40,7 @@ def build():
                        cwd=src, check=True)
         env = dict(os.environ, ELARIS_LADYBIRD_LIB_DIR=str(LIB), ELARIS_SESSION_PROBES="1",
                    CARGO_TARGET_DIR=str(TARGET))
-        subprocess.run(["cargo", "build", "--locked", "--release", "--features", "ladybird-bridge",
+        subprocess.run(["cargo", "build", "--locked", "--profile", "bench-session", "--features", "ladybird-bridge",
                         "-p", "elaris", "--bin", "elaris"], cwd=src, env=env, check=True)
 
 
@@ -93,21 +95,21 @@ def measure(server, root, case):
                ELARIS_LADYBIRD_PROFILE_DIR=str(root / "engine"),
                ELARIS_DOWNLOAD_DIR=str(root / "downloads"),
                ELARIS_LADYBIRD_RESOURCE_DIR=str(ROOT / "vendor/ladybird/Base/res"))
-    for key in ("BENCH_SECOND", "BENCH_DORMANT"):
+    for key in ("BENCH_SECOND", "BENCH_DORMANT", "BENCH_CONTAINERS"):
         env.pop(key, None)
-    if case in ("separate", "dormant"):
-        env["BENCH_SECOND" if case == "separate" else "BENCH_DORMANT"] = "1"
+    if case in EXTRA:
+        env[EXTRA[case]] = "1"
     if sys.platform == "linux":
         env["LD_LIBRARY_PATH"] = f"{LIB}:{LIB.parent}/probes:" + env.get("LD_LIBRARY_PATH", "")
     server.events = {}
     log = root / "samples"
     with log.open("w") as output:
         start = time.time_ns() // 1000
-        proc = subprocess.Popen([TARGET / "release/elaris"], env=env, stderr=output, stdout=output)
+        proc = subprocess.Popen([TARGET / "bench-session/elaris"], env=env, stderr=output, stdout=output)
         try:
             time.sleep(3)
             result = memory(proc.pid)
-            if case in ("separate", "dormant"):
+            if case in EXTRA:
                 time.sleep(4)
                 result.update({"after_" + k: v for k, v in memory(proc.pid).items()})
         finally:
@@ -121,7 +123,7 @@ def measure(server, root, case):
                 frames.append(int(value))
             else:
                 result[key + "_ms"] = int(value) / 1000
-    if not frames or case in ("separate", "dormant") and "close_ms" not in result:
+    if not frames or case in EXTRA and "close_ms" not in result:
         raise RuntimeError(log.read_text(errors="replace")[-1500:])
     result["first_draw_ms"] = (frames[0] - start) / 1000
     if tabs:

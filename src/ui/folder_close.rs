@@ -48,6 +48,8 @@ pub(super) fn view(state: &AppState, theme: &Theme, overlays: &mut Vec<El>) {
         col()
             .w_full()
             .gap(space::S3)
+            .px(theme::DIALOG_INSET)
+            .pb(theme::DIALOG_INSET)
             .child(text(body).font(type_::BODY).color(theme.text_muted).wrap())
             .child(
                 row()

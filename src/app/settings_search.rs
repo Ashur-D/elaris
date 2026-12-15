@@ -36,7 +36,7 @@ impl super::AppState {
         self.show_settings_category(category);
         self.settings_search.clear();
         self.settings_highlight = None;
-        tx.animated();
+        tx.instant();
     }
 
     /// Shows `category`, scrolls the row keyed `target` into view and highlights it briefly.

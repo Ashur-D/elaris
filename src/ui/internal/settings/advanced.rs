@@ -157,6 +157,8 @@ fn restart_notice(cx: &mut PageContext) {
         .child(
             col()
                 .w_full()
+                .px(theme::DIALOG_INSET)
+                .pb(theme::DIALOG_INSET)
                 .gap(theme::PAGE_SECTION_GAP)
                 .child(
                     text("Elaris will use the new window frame the next time it opens.")
@@ -245,6 +247,8 @@ fn reset_dialog(cx: &mut PageContext) {
         .child(
             col()
                 .w_full()
+                .px(theme::DIALOG_INSET)
+                .pb(theme::DIALOG_INSET)
                 .gap(theme::PAGE_SECTION_GAP)
                 .child(
                     text(
