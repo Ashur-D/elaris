@@ -297,7 +297,7 @@ impl Browser {
                 }
                 Update::ContextImage(..) | Update::ContextMenu(..) | Update::Clipboard(..) => {}
                 Update::Failed(_) => unreachable!("terminal failures are shared by the engine"),
-                Update::Download(id, update) => {
+                Update::Download(id, update, _) => {
                     polled.started_downloads.extend(self.download_list().apply(
                         id,
                         update,
@@ -305,15 +305,15 @@ impl Browser {
                     ));
                     polled.changed = true;
                 }
-                Update::DownloadStartFailed(id, error) => {
+                Update::DownloadStartFailed(id, error, _) => {
                     self.download_list().record_error(id, error, true);
                     polled.changed = true;
                 }
-                Update::DownloadActionFailed(id, error) => {
+                Update::DownloadActionFailed(id, error, _) => {
                     self.download_list().record_error(id, error, false);
                     polled.changed = true;
                 }
-                Update::DownloadDirectoryFailed(error) => {
+                Update::DownloadDirectoryFailed(error, _) => {
                     polled.download_directory_error = Some(error);
                     polled.changed = true;
                 }

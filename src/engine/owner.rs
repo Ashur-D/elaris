@@ -241,8 +241,14 @@ impl Ownership {
                         && command.tab().is_none_or(|tab| registry.owns(owner, &tab))
                 }
                 Scope::DefaultSession => owner.default_session(),
-                // A private window acts on private transfers and the default profile on its own.
-                Scope::Transfer => owner.is_engine_default(),
+                // The default profile starts and acts on its own transfers, and a private window
+                // only on private ones, whichever identifier it names.
+                Scope::Transfer => match command {
+                    Command::DownloadAction(_, _, private) => {
+                        owner.is_engine_default() && *private == owner.private
+                    }
+                    _ => owner.default_session(),
+                },
                 // A session's downloads are for the profile whose session it is, and no other's.
                 Scope::Session => match command {
                     Command::InSession(scope, _) => {

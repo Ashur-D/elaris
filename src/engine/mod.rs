@@ -242,8 +242,9 @@ pub(crate) enum Command {
     PreflightClose(TabId),
     /// Starts a browser-owned transfer through Ladybird (a retry, Save Link As).
     StartDownload(DownloadId, DownloadRequest),
-    /// Applies a browser-owned download action on the engine thread.
-    DownloadAction(DownloadId, DownloadAction),
+    /// Applies a browser-owned download action on the engine thread. The flag is whether the
+    /// download is a private one, which only a private window may act on, and the reverse.
+    DownloadAction(DownloadId, DownloadAction, bool),
     /// A download operation in one profile's own native session, which opens on first use and stays
     /// open, holding the profile's lease, while a transfer of it runs.
     InSession(SessionScope, SessionCommand),
@@ -574,10 +575,12 @@ pub(crate) enum Update {
     PointerLock(TabId, bool),
     CloseDecision(TabId, bool),
     FormPicker(TabId, Option<(u64, elaris::engine_api::FormPicker)>),
-    Download(DownloadId, DownloadUpdate),
-    DownloadStartFailed(DownloadId, String),
-    DownloadActionFailed(DownloadId, String),
-    DownloadDirectoryFailed(String),
+    /// Every download update names the context whose session the transfer runs in, which only that
+    /// context's windows may receive.
+    Download(DownloadId, DownloadUpdate, elaris_core::context::ContextKey),
+    DownloadStartFailed(DownloadId, String, elaris_core::context::ContextKey),
+    DownloadActionFailed(DownloadId, String, elaris_core::context::ContextKey),
+    DownloadDirectoryFailed(String, elaris_core::context::ContextKey),
     /// Current custom lists, optionally returned after a user action.
     ContentBlockerLists(CustomContentBlockerListsUpdate),
     /// Ladybird rejected a proposed user ruleset, leaving its active filters untouched.
@@ -973,6 +976,11 @@ impl Engine {
             return Vec::new();
         }
         let tabs = tabs();
+        let window = Owner {
+            private,
+            ..self.owner
+        }
+        .key();
         let mut owned = Vec::new();
         let mut retained = VecDeque::new();
         while let Some(update) = pending.pop_front() {
@@ -986,24 +994,30 @@ impl Engine {
                 failure.1 = error;
                 continue;
             }
-            if let Update::Download(id, download) = &update
-                && download.private != private
-            {
-                use elaris_core::downloads::Status;
-                // Held progress keeps only its newest tick after the announcement. A private
-                // session's reset cancels its downloads, and only the cancellation is kept.
-                let id = *id;
-                let cancelled = download.private && download.status == Status::Cancelled;
-                let tick = download.status == Status::Downloading;
-                if cancelled || tick {
-                    retained.retain(|queued| {
-                        !matches!(queued, Update::Download(other, earlier) if *other == id
-                            && (cancelled
-                                || (tick && earlier.status == Status::Downloading && !earlier.announced)))
-                    });
+            // A download update goes only to the windows of the context its session belongs to,
+            // and a private one only to private windows. Other windows' updates stay queued.
+            if let Some(origin) = update.download_origin() {
+                let private_mismatch = matches!(&update, Update::Download(_, download, _) if download.private != private);
+                if origin != window || private_mismatch {
+                    if let Update::Download(id, download, _) = &update {
+                        use elaris_core::downloads::Status;
+                        // Held progress keeps only its newest tick after the announcement. A
+                        // private session's reset cancels its downloads, and only the
+                        // cancellation is kept.
+                        let id = *id;
+                        let cancelled = download.private && download.status == Status::Cancelled;
+                        let tick = download.status == Status::Downloading;
+                        if cancelled || tick {
+                            retained.retain(|queued| {
+                                !matches!(queued, Update::Download(other, earlier, _) if *other == id
+                                    && (cancelled
+                                        || (tick && earlier.status == Status::Downloading && !earlier.announced)))
+                            });
+                        }
+                    }
+                    retained.push_back(update);
+                    continue;
                 }
-                retained.push_back(update);
-                continue;
             }
             match update_tab(&update) {
                 Some(id) if !id.is_live() => {}
@@ -1050,8 +1064,9 @@ impl Engine {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         pending.extend(receiver.try_iter());
-        pending
-            .retain(|update| !matches!(update, Update::Download(_, download) if download.private));
+        pending.retain(
+            |update| !matches!(update, Update::Download(_, download, _) if download.private),
+        );
     }
 
     /// How many times the engine has restarted after failing. A restart leaves every view closed,
@@ -1064,6 +1079,19 @@ impl Engine {
     /// for it as it exits.
     pub(crate) fn shut_down(&self) {
         self.application().send(Command::Shutdown);
+    }
+}
+
+impl Update {
+    /// The context whose session a download update is about, if it is one.
+    fn download_origin(&self) -> Option<elaris_core::context::ContextKey> {
+        match self {
+            Self::Download(_, _, origin)
+            | Self::DownloadStartFailed(_, _, origin)
+            | Self::DownloadActionFailed(_, _, origin)
+            | Self::DownloadDirectoryFailed(_, origin) => Some(*origin),
+            _ => None,
+        }
     }
 }
 
@@ -1217,6 +1245,7 @@ mod tests {
                         announced: bytes == 0,
                         native_id: 1,
                     },
+                    elaris_core::context::ContextKey::DEFAULT,
                 ))
                 .unwrap();
             // Only a private window polls.
@@ -1226,7 +1255,7 @@ mod tests {
             .updates_for(Vec::new, false)
             .into_iter()
             .map(|update| match update {
-                Update::Download(_, download) => download.bytes_downloaded,
+                Update::Download(_, download, _) => download.bytes_downloaded,
                 _ => panic!("only downloads were sent"),
             })
             .collect();
@@ -1430,7 +1459,7 @@ mod tests {
 #[cfg(test)]
 mod ownership_tests {
     use super::*;
-    use elaris_core::context::{ContainerId, ProfileId};
+    use elaris_core::context::{ContainerId, ContextKey, ProfileId};
     use elaris_core::paths::Paths;
     use elaris_core::profiles::ProfileRegistry;
 
@@ -1637,6 +1666,87 @@ mod ownership_tests {
             engine.send(Command::ClearBrowsingData(None, Default::default()));
         }
         assert_eq!(queued(&fake).len(), 5);
+    }
+
+    fn download(private: bool) -> DownloadUpdate {
+        DownloadUpdate {
+            filename: "file.zip".into(),
+            source_url: "https://example.com/file.zip".into(),
+            destination: None,
+            status: elaris_core::downloads::Status::Downloading,
+            bytes_downloaded: 1,
+            total_bytes: None,
+            error: None,
+            private,
+            can_resume: false,
+            retrying: false,
+            announced: true,
+            native_id: 1,
+        }
+    }
+
+    /// Actions on transfers stay with the window kind that owns them, whichever identifier is
+    /// named, and a profile's session transfers only with its own scope.
+    #[test]
+    fn download_actions_stay_with_their_own_kind_of_window() {
+        let (_dir, first, second, fake) = two_profiles();
+        let private = first.in_mode(true);
+        let id = DownloadId::next().unwrap();
+        let act = |private| Command::DownloadAction(id, DownloadAction::Cancel, private);
+        private.send(act(false));
+        first.send(act(true));
+        second.send(act(false));
+        second.send(act(true));
+        private.send(Command::StartDownload(
+            id,
+            DownloadRequest::new("https://example.com/"),
+        ));
+        assert!(queued(&fake).is_empty());
+        // Negative controls: each window's own.
+        first.send(act(false));
+        private.send(act(true));
+        assert_eq!(queued(&fake).len(), 2);
+    }
+
+    /// A download update goes only to the windows of the context its session belongs to. It
+    /// waits for them, and closing a window never hands it to another.
+    #[test]
+    fn download_updates_reach_only_their_own_contexts_windows() {
+        let (_dir, first, second, fake) = two_profiles();
+        let private = first.in_mode(true);
+        let origin = second.owner.key();
+        let id = DownloadId::next().unwrap();
+        // The same identifier from two sessions does not collide: they are different updates.
+        for (id, origin, private) in [
+            (id, origin, false),
+            (id, ContextKey::DEFAULT, false),
+            (id, ContextKey::Private(ProfileId::DEFAULT), true),
+        ] {
+            fake.updates
+                .send(Update::Download(id, download(private), origin))
+                .unwrap();
+        }
+        fake.updates
+            .send(Update::DownloadActionFailed(id, "no".into(), origin))
+            .unwrap();
+        let origins = |updates: Vec<Update>| -> Vec<ContextKey> {
+            updates.iter().filter_map(Update::download_origin).collect()
+        };
+        assert_eq!(
+            origins(first.updates_for(Vec::new, false)),
+            [ContextKey::DEFAULT]
+        );
+        assert_eq!(
+            origins(private.updates_for(Vec::new, true)),
+            [ContextKey::Private(ProfileId::DEFAULT)]
+        );
+        // With every window of the profile closed, nothing is redirected to another's.
+        assert!(first.updates_for(Vec::new, false).is_empty());
+        assert!(private.updates_for(Vec::new, true).is_empty());
+        assert_eq!(
+            origins(second.updates_for(Vec::new, false)),
+            [origin, origin]
+        );
     }
 
     /// A private window of the default profile is not the default profile's ordinary session: it

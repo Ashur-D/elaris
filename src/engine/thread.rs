@@ -160,7 +160,10 @@ fn run<B: Backend>(
                     if first { "" } else { " after a restart" }
                 );
                 if let Some(error) = download_directory_error {
-                    report(Update::DownloadDirectoryFailed(error));
+                    report(Update::DownloadDirectoryFailed(
+                        error,
+                        elaris_core::context::ContextKey::DEFAULT,
+                    ));
                 }
                 if !first {
                     // Whatever was queued names views the old backend had. The windows open

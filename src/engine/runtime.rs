@@ -239,12 +239,14 @@ impl Backend for Runtime {
             Command::StartDownload(id, request) => self
                 .start_download(None, id, request)
                 .err()
-                .map(|error| Update::DownloadStartFailed(id, error)),
+                .map(|error| Update::DownloadStartFailed(id, error, ContextKey::DEFAULT)),
             Command::InSession(scope, operation) => self.session_download(scope, operation),
-            Command::DownloadAction(id, action) => self
-                .download_action(None, id, action)
+            Command::DownloadAction(id, action, private) => self
+                .engine_download_action(id, action, private)
                 .err()
-                .map(|error| Update::DownloadActionFailed(id, error)),
+                .map(|error| {
+                    Update::DownloadActionFailed(id, error, self.engine_download_origin(private))
+                }),
             Command::SetAutoplay(default, sites) => {
                 let sites = sites
                     .iter()
@@ -462,7 +464,7 @@ impl Backend for Runtime {
             Command::SetDownloadDirectory(path) => {
                 configure_download_directory(&mut self.ladybird, path.as_deref())
                     .err()
-                    .map(Update::DownloadDirectoryFailed)
+                    .map(|error| Update::DownloadDirectoryFailed(error, ContextKey::DEFAULT))
             }
             Command::SetDisplay(tabs, display) => {
                 // Update every view even if one fails, reporting only the first error.
@@ -976,7 +978,8 @@ impl Runtime {
                 self.native_download_ids.insert(native_id, id);
                 self.native_ids_by_download.insert(id, native_id);
                 self.downloads.insert(id, update.clone().into_download(id));
-                updates.push(Update::Download(id, update));
+                let origin = self.engine_download_origin(update.private);
+                updates.push(Update::Download(id, update, origin));
                 continue;
             }
             if let Event::SessionCommand(session, update) = event {
@@ -1281,6 +1284,41 @@ impl Runtime {
                 .ok_or_else(|| "Ladybird did not confirm the cleanup in time".to_owned())?;
             self.ladybird.wait(Some(left))?;
         }
+    }
+
+    /// The context a transfer of the engine's own sessions belongs to: the default profile's
+    /// ordinary session, or the one private session, which is whichever profile's private views
+    /// are open.
+    fn engine_download_origin(&self, private: bool) -> ContextKey {
+        if !private {
+            return ContextKey::DEFAULT;
+        }
+        let profile = self
+            .views
+            .values()
+            .find_map(|view| match view.view.context() {
+                BrowsingContextId::Ephemeral(profile, _) => Some(profile),
+                BrowsingContextId::Persistent(..) => None,
+            });
+        ContextKey::Private(profile.unwrap_or(ProfileId::DEFAULT))
+    }
+
+    /// An action on a transfer of the engine's own sessions. A private window reaches only
+    /// private transfers and an ordinary one only ordinary ones, whichever identifier it names.
+    fn engine_download_action(
+        &mut self,
+        id: DownloadId,
+        action: super::DownloadAction,
+        private: bool,
+    ) -> Result<(), String> {
+        if self
+            .downloads
+            .get(&id)
+            .is_some_and(|download| download.private != private)
+        {
+            return Err("download belongs to another session".to_owned());
+        }
+        self.download_action(None, id, action)
     }
 
     /// The browsing contexts of the tabs a process hosts, without repeats.
