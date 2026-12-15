@@ -231,7 +231,7 @@ impl super::AppState {
         }
     }
 
-    /// Saves the Linux window frame. The open windows keep theirs, so a change that would give a
+    /// Saves the window frame. The open windows keep theirs, so a change that would give a
     /// different frame asks for a restart.
     #[cfg(elaris_ui = "linux")]
     pub(crate) fn set_window_decorations(&mut self, mode: WindowDecorations) {
@@ -248,7 +248,7 @@ impl super::AppState {
     }
 
     /// Draws Linux page frames in Rune's window GPU path instead of a Wayland layer.
-    #[cfg(elaris_ui = "linux")]
+    #[cfg(all(elaris_ui = "linux", not(target_os = "windows")))]
     pub(crate) fn set_rune_compositor(&mut self, enabled: bool) {
         if self.settings.rune_compositor != enabled {
             self.settings.rune_compositor = enabled;

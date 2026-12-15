@@ -14,6 +14,22 @@ fn runtime(state: AppState, width: f32) -> Runtime<AppState> {
     runtime
 }
 
+#[cfg(elaris_ui = "linux")]
+#[test]
+fn horizontal_controls_follow_the_window_frame() {
+    let mut state = AppState::new(Some("one.example"));
+    state.set_tab_layout(TabLayout::Horizontal);
+    let window = runtime(state, 1200.0);
+    let custom = crate::app::LinuxDecorations::current() == crate::app::LinuxDecorations::Elaris;
+    for key in ["maximize-window", "close-window"] {
+        assert_eq!(window.presented(key).is_some(), custom, "{key}");
+    }
+    assert_eq!(
+        window.presented("minimize-window").is_some(),
+        custom && !cfg!(target_os = "macos")
+    );
+}
+
 #[test]
 fn settings_remains_scrollable_inside_a_multi_pane_grid() {
     let mut state = AppState::new(Some("elaris://settings"));
