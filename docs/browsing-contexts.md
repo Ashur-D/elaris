@@ -199,8 +199,8 @@ Blockers before Profiles can be admitted:
 | Host downloads for another profile | Refused. Needs a session-scoped start path and download ownership table. |
 | Private session | One native session, single owner. A second profile's private window is refused while another profile's private generation lives. |
 | Lifecycle | Sessions open lazily; retirement through the deletion fence is not wired to the runtime yet. |
-| Restoration | Session files do not yet record profile, Space or container. |
-| Credentials, autofill, passkeys | Audit not done. The OS credential services are shared and are not isolated by Elaris. |
+| Restoration | A window's session records its profile and container (the default pair is left implicit). A session naming any other identity is refused whole, never restored into the default, and its file is kept. Spaces own no tab or engine state yet, so none is recorded. |
+| Credentials, autofill, passkeys | Audited: requests and answers are bound to their view and profile (`prompt_replies_stay_with_the_profile_that_owns_the_view`). The OS keychain and Secret Service entries behind platform passkeys are shared by every profile, container and private window, so they are not isolated and stay a blocker for any isolation claim. See `passkeys.md`. |
 | Linux | Not run locally; relies on CI. |
 
 ### Stage 4 host ownership
@@ -223,8 +223,8 @@ Still open and still blocking admission:
 * **One engine, one profile directory.** `PROCESS_ENGINE` binds the process to a single profile directory and opens every ordinary view in the default native session. The checks above stop commands crossing profiles, but nothing yet opens a second profile's views in a second native session.
 * **Bridge-wide commands.** Autoplay, force-dark, content blocking, download directory, permissions and `blocked_by_default` are engine-wide. They need an owner and a native session before two profiles can differ.
 * **Host downloads** still target the default session.
-* **Session restoration** does not yet record profile, Space or container identity.
-* **Credentials.** The passport file is per profile. Passkeys, passwords and the system keychain are not audited for the originating profile and must not be called isolated.
+* **Session restoration** records profile and container per window session and refuses a mismatch (`a_session_restores_only_into_the_identity_that_saved_it`). Private windows never save, and no runtime handle is serialised. A refused file is preserved byte for byte: the storage holds session writes for the rest of the process (`a_refused_session_file_survives_every_later_save`). Legacy sessions without an identity restore as the default profile's. **Outstanding:** Space identity is not recorded or restored, since no Space model owns tabs yet, and no test restores into a successfully opened non-default profile. Nothing can open one until the engine runs second native sessions.
+* **Credentials.** Prompt routing is audited and covered. Platform passkeys live in OS credential services shared by all profiles (`passkeys.md`) and must not be called isolated. Elaris has no password manager.
 * The drift workflow against upstream master reports three Ladybird patches that no longer apply there. That does not affect the pinned revision.
 
 ### Ownership audit
