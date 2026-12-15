@@ -333,6 +333,8 @@ impl Materials {
                         if let Some(i) = at {
                             let _: () = msg_send![&*self.layers[i].2, removeFromSuperlayer];
                         }
+                        // Match the flipped host's origin so a resize keeps remote content fixed.
+                        let _: () = msg_send![&*layer, setAnchorPoint: CGPoint { x: 0.0, y: 0.0 }];
                         let _: () = msg_send![&*clip, addSublayer: &*layer];
                     }
                     let _: () = msg_send![&*layer, setFrame: rect(place[5], place[6], place[7], place[8])];

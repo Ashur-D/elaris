@@ -30,7 +30,7 @@ pub(super) fn nav(categories: &[Category], selected: &str, cx: &PageContext) -> 
     };
     let motion = theme::spatial_motion(cx.reduced_motion, theme::HIGHLIGHT_MOTION);
     let vertical = cx.side_nav;
-    let height = theme::PAGE_NAV_ROW_HEIGHT;
+    let height = theme::PAGE_NAV_ROW_HEIGHT + space::S1;
     let pitch = height + theme::PAGE_NAV_GAP;
     let radius = theme::PAGE_GROUP_RADIUS - theme::PAGE_NAV_INSET;
     // The highlight sits under the rows: in a column it slides by offset, in a row it shares the
@@ -76,7 +76,7 @@ pub(super) fn nav(categories: &[Category], selected: &str, cx: &PageContext) -> 
                 state.select_settings_category(key, tx);
                 tx.scroll_to_instant(super::SCROLL, 0.0, 0.0);
             });
-        let glyph = icon(item.icon, theme::ICON)
+        let glyph = icon(item.icon, theme::ICON + space::S1)
             .color(if on { theme.accent } else { theme.icon })
             .a11y_hidden();
         if vertical {
@@ -85,9 +85,12 @@ pub(super) fn nav(categories: &[Category], selected: &str, cx: &PageContext) -> 
                 .px(theme::PAGE_NAV_ROW_PADDING)
                 .child(glyph)
                 .child(
-                    // One style for every state, so selecting an item never resizes its label.
                     text(item.title)
-                        .font(type_::BODY)
+                        .font(if on {
+                            theme::PAGE_ROW_TITLE
+                        } else {
+                            type_::BODY
+                        })
                         .color(if on { theme.text } else { theme.text_muted })
                         .single_line()
                         .truncate()
@@ -103,7 +106,7 @@ pub(super) fn nav(categories: &[Category], selected: &str, cx: &PageContext) -> 
     } else {
         row()
             .w_full()
-            .min_w(count as f32 * height)
+            .min_w(count as f32 * theme::PAGE_NAV_ROW_HEIGHT)
             .equal_columns(count)
     }
     .gap(theme::PAGE_NAV_GAP)

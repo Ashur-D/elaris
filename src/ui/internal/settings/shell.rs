@@ -30,17 +30,20 @@ pub(super) fn shell(cx: &mut PageContext, current: &'static Category) -> El {
     } else {
         results(cx, query)
     };
-    let content = content(body);
+    let mut content = content(body);
+    if !cx.theme.dark {
+        content = content.fill(cx.theme.settings_surface);
+    }
     if cx.side_nav {
         let sidebar = col()
             .key("settings-sidebar")
-            .fill(cx.theme.settings_surface)
+            .fill(cx.theme.overlay_panel)
             .w(theme::SETTINGS_SIDEBAR_WIDTH)
             .h_full()
             .min_h(0.0)
             .px(space::S3)
             .pt(theme::PAGE_TOP_PADDING)
-            .gap(space::S3)
+            .gap(theme::PAGE_GROUP_PADDING)
             .child(
                 text("Settings")
                     .font(theme::PAGE_CATEGORY_TITLE)
@@ -72,11 +75,12 @@ pub(super) fn shell(cx: &mut PageContext, current: &'static Category) -> El {
         let strip = col()
             .key("settings-strip")
             .w_full()
-            .px(theme::PAGE_SECTION_GAP)
+            .px(space::S3)
             .pt(space::S3)
             .gap(space::S2)
             .child(search_field(cx))
-            .child(nav);
+            .child(nav)
+            .pb(space::S2);
         col()
             .key("settings")
             .w_full()
@@ -110,18 +114,59 @@ fn content(body: El) -> El {
 /// A page's heading and summary above its sections.
 fn page(cx: &mut PageContext, current: &Category) -> El {
     let theme = cx.theme;
-    let header = crate::ui::internal::layout::header(
-        current.nav.icon,
-        current.nav.title,
-        Some(current.summary),
-        theme,
-    );
+    let header = page_heading(current.nav.icon, current.nav.title, current.summary, theme);
     col()
         .key(current.nav.key)
         .w_full()
         .gap(theme::PAGE_SECTION_GAP)
         .child(header)
         .children((current.sections)(cx))
+}
+
+fn page_heading(
+    glyph: &'static elaris_ui::Icon,
+    title: &str,
+    summary: &str,
+    theme: &theme::Theme,
+) -> El {
+    let size = theme::PAGE_HEADER_ICON + theme::PAGE_GROUP_PADDING;
+    row()
+        .w_full()
+        .center_y()
+        .gap(theme::PAGE_GROUP_PADDING)
+        .child(
+            row()
+                .size(size, size)
+                .center()
+                .radius(theme::PAGE_GROUP_RADIUS)
+                .continuous_corners()
+                .fill(theme.accent.alpha(theme::PAGE_HIGHLIGHT_ALPHA))
+                .child(
+                    icon(glyph, theme::PAGE_HEADER_ICON)
+                        .color(theme.accent)
+                        .a11y_hidden(),
+                ),
+        )
+        .child(
+            col()
+                .grow(1.0)
+                .min_w(0.0)
+                .gap(theme::PAGE_ROW_COPY_GAP)
+                .child(
+                    text(title)
+                        .font(theme::PAGE_TITLE)
+                        .color(theme.text)
+                        .wrap()
+                        .role("heading"),
+                )
+                .child(
+                    text(summary)
+                        .key("internal-page-description")
+                        .font(type_::BODY)
+                        .color(theme.text_muted)
+                        .wrap(),
+                ),
+        )
 }
 
 fn search_field(cx: &PageContext) -> El {
@@ -172,12 +217,7 @@ fn results(cx: &PageContext, query: &str) -> El {
         n => format!("{n} matches"),
     };
     hits.truncate(MAX_RESULTS);
-    let heading = crate::ui::internal::layout::header(
-        &crate::ui::icons::SEARCH,
-        "Search results",
-        Some(&summary),
-        theme,
-    );
+    let heading = page_heading(&crate::ui::icons::SEARCH, "Search results", &summary, theme);
     let list = if hits.is_empty() {
         widgets::message(
             &icons::SEARCH,
