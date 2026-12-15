@@ -612,11 +612,11 @@ impl super::AppState {
         self.save_setting(SettingsChange::TintOpacity(opacity));
     }
 
-    /// Opens the Customize popover beside the sidebar, or where a context menu was when there's
-    /// no sidebar to sit beside.
+    /// Opens the Customize popover beside the sidebar, docked or floating, or where a context
+    /// menu was when there's no sidebar to sit beside.
     pub(crate) fn open_customize(&mut self, point: [f32; 2]) {
         use crate::ui::customize::{Customize, Origin, Page};
-        let origin = if self.horizontal_tabs() || self.sidebar.collapsed {
+        let origin = if self.horizontal_tabs() {
             Origin::Point(point)
         } else {
             Origin::Sidebar
