@@ -85,6 +85,10 @@ pub(crate) enum Entry {
 
 /// A row that opens a panel of its own beside the menu, with its own rows and, for a long list,
 /// a field above them that stays put while they scroll.
+/// The rows under a menu's search field. Its Down key focuses this, which lands on the first
+/// row that can be picked.
+pub(crate) const SEARCH_RESULTS: &str = "menu-search-results";
+
 pub(crate) struct Submenu {
     title: String,
     icon: Option<&'static Icon>,
@@ -418,7 +422,12 @@ pub(crate) fn panel(
             Entry::Submenu(nested) => submenu::trigger_row(key, index, &nested, state, theme),
         });
     }
-    let rows = kit_popover::fit_scroll(col().key("rows").items_stretch().children(rows));
+    let rows_key = if search.is_some() {
+        SEARCH_RESULTS
+    } else {
+        "rows"
+    };
+    let rows = kit_popover::fit_scroll(col().key(rows_key).items_stretch().children(rows));
     let rows = match search {
         // A searchable list can be long, so it scrolls past a few rows.
         Some(field) => col()

@@ -67,8 +67,9 @@ fn open(state: &mut AppState, menu: &str, index: usize, focus: bool, tx: &mut Tx
         state.open_menu_submenu = Some((menu.to_owned(), index));
         tx.animated();
     }
+    // The panel hands focus to its search field, else its first row that can be picked.
     if focus {
-        tx.focus(row_key(&panel_key(menu, index), 0), true);
+        tx.focus(format!("{}-menu", panel_key(menu, index)), true);
     }
 }
 
