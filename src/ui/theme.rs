@@ -483,8 +483,8 @@ pub(crate) const RUBBER_BAND_REACH: f32 = 44.0;
 /// How the edge springs back once released: quick, with a lively overshoot.
 pub(crate) const SIDEBAR_SETTLE: Spring = Spring::new(0.32, 0.42);
 pub(crate) const SIDEBAR_PADDING: f32 = space::S2 + space::S1 / 2.0;
-/// The docked sidebar's padding on the side facing the page, so the gap between its rows and the
-/// page matches the page's inset from the window's other edges.
+/// The docked sidebar's padding on both sides, so the gap between its rows and the window edge
+/// and the page matches the page's inset.
 pub(crate) const SIDEBAR_PAGE_PADDING: f32 = VIEWPORT_INSET;
 pub(crate) const SIDEBAR_GAP: f32 = space::S2;
 /// Space above and below a sidebar divider, so the divider sits close to the sections it separates.
