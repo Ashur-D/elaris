@@ -516,30 +516,14 @@ pub(crate) fn settle_peek(state: &mut AppState, clock: f64, tx: &mut Tx) -> bool
     }
 }
 
-/// The sidebar's padding on its left and right: the side facing a page beside the docked sidebar
-/// matches the page's inset. The floating sidebar is padded alike on both sides.
-pub(in crate::ui) fn leading_padding(state: &AppState) -> f32 {
-    if state.sidebar_on_right() {
-        page_side_padding(state)
-    } else {
-        theme::SIDEBAR_PADDING
-    }
+/// The sidebar's padding on its left and right: the same on both sides, docked, hovering or
+/// closed, and matching the page's inset.
+pub(in crate::ui) fn leading_padding(_state: &AppState) -> f32 {
+    theme::SIDEBAR_PAGE_PADDING
 }
 
-pub(in crate::ui) fn trailing_padding(state: &AppState) -> f32 {
-    if state.sidebar_on_right() {
-        theme::SIDEBAR_PADDING
-    } else {
-        page_side_padding(state)
-    }
-}
-
-fn page_side_padding(state: &AppState) -> f32 {
-    if state.sidebar.collapsed {
-        theme::SIDEBAR_PADDING
-    } else {
-        theme::SIDEBAR_PAGE_PADDING
-    }
+pub(in crate::ui) fn trailing_padding(_state: &AppState) -> f32 {
+    theme::SIDEBAR_PAGE_PADDING
 }
 
 /// Everything below the header, inset from the sidebar's edges.
@@ -583,6 +567,7 @@ fn body(
     }
     body.child(tabs::view(state, theme, reduced_motion))
         .children(super::downloads::strip(state, theme, reduced_motion))
+        .children(super::feedback::trigger(state, theme))
         .children(super::updates::indicator(
             theme,
             reduced_motion,

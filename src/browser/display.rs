@@ -51,7 +51,12 @@ impl Browser {
     }
 
     pub(crate) fn set_viewport(&mut self, size: [f32; 2]) {
-        self.window.viewport = size;
+        let previous = std::mem::replace(&mut self.window.viewport, size);
+        // Leave first loads to the normal poll. During a resize, let Ladybird
+        // start layout before the host presents the new bounds.
+        if previous != size && previous.into_iter().all(|extent| extent > 0.0) {
+            self.sync_engine();
+        }
     }
 
     pub(crate) fn content_width(&self) -> f32 {

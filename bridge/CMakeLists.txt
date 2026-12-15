@@ -15,15 +15,16 @@ function(elaris_add_ladybird_bridge)
         Libraries/LibWebView/WorkerAgentManager.cpp
         Libraries/LibWebView/WorkerAgentManager.h
         Libraries/LibWebView/WebWorkerClient.cpp
-        THEN passkey-ceremony-succeeded session-broadcast view-session-header download-session)
+        THEN passkey-ceremony-succeeded session-broadcast view-session-header download-session session-policies-network)
     elaris_patch_ladybird(color-picker-cancel Libraries/LibWeb/HTML/HTMLInputElement.cpp)
     elaris_patch_ladybird(file-picker-document Libraries/LibWeb/Page/Page.cpp)
     elaris_patch_ladybird(external-url-host
         Libraries/LibWebView/ViewImplementation.cpp
         Libraries/LibWebView/HeadlessWebView.cpp
         Libraries/LibWebView/HeadlessWebView.h
-        THEN view-session save-session)
-    elaris_patch_ladybird(audio-output Libraries/LibWebView/HelperProcess.cpp)
+        THEN view-session save-session session-policies-view)
+    # The audio and camera servers get the platform devices, not the synthetic ones a manual headless view would pick.
+    elaris_patch_ladybird(audio-output Libraries/LibWebView/HelperProcess.cpp THEN camera-source)
     # Tells the host whether a wheel event scrolled sideways, so a sideways swipe over a scroller does not go back.
     elaris_patch_ladybird(wheel-scroll-result
         Libraries/LibWebCommon/Page/EventResult.h
@@ -49,7 +50,7 @@ function(elaris_add_ladybird_bridge)
         Libraries/LibWebView/BrowsingSession.h
         Libraries/LibWebView/FileDownloader.cpp
         Libraries/LibWebView/FileDownloader.h
-        THEN renderer-session persistent-session session-permissions session-downloader)
+        THEN renderer-session persistent-session session-permissions session-downloader session-policies)
     elaris_patch_ladybird_ipc(accessibility-text-selection-ipc Services/WebContent/WebContentServer.ipc)
     elaris_patch_ladybird(accessibility-text-selection
         Services/WebContent/ConnectionFromClient.cpp
@@ -85,6 +86,7 @@ function(elaris_add_ladybird_bridge)
         endif()
         if(APPLE)
             set(objc_sources
+                "${ELARIS_BRIDGE_DIR}/src/resize_macos.mm"
                 "${ELARIS_BRIDGE_DIR}/src/notification_backend_macos.mm"
                 "${ELARIS_BRIDGE_DIR}/src/external_url_handler_macos.mm"
                 "${ELARIS_BRIDGE_DIR}/src/spell_checker_macos.mm"
@@ -149,6 +151,16 @@ function(elaris_add_ladybird_bridge)
     elaris_add_bridge(elaris_ladybird)
 
     if(ELARIS_BUILD_SMOKE_TESTS)
+        if(APPLE)
+            add_executable(elaris_resize_test
+                "${ELARIS_BRIDGE_DIR}/tests/resize_macos.mm"
+                "${ELARIS_BRIDGE_DIR}/src/resize_macos.mm")
+            target_include_directories(elaris_resize_test PRIVATE "${ELARIS_BRIDGE_DIR}/include")
+            target_link_libraries(elaris_resize_test PRIVATE "-framework Foundation" "-framework QuartzCore")
+            set_target_properties(elaris_resize_test PROPERTIES OBJCXX_STANDARD 20)
+            add_test(NAME elaris_resize_test COMMAND elaris_resize_test)
+            set_tests_properties(elaris_resize_test PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 5)
+        endif()
         add_executable(elaris_snapshot_test "${ELARIS_BRIDGE_DIR}/tests/snapshot.cpp")
         target_compile_features(elaris_snapshot_test PRIVATE cxx_std_20)
         add_test(NAME elaris_snapshot_test COMMAND elaris_snapshot_test)
@@ -156,7 +168,8 @@ function(elaris_add_ladybird_bridge)
         elaris_add_bridge(elaris_session_probes)
         set_target_properties(elaris_session_probes PROPERTIES
             EXCLUDE_FROM_ALL TRUE LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/probes")
-        target_compile_definitions(elaris_session_probes PRIVATE ELARIS_BUILD_SMOKE_TESTS)
+        # The only library that opens sessions beyond the default profile's. The shipped one is built without this.
+        target_compile_definitions(elaris_session_probes PRIVATE ELARIS_BUILD_SMOKE_TESTS ELARIS_ADMIT_ADDITIONAL_PROFILES)
         find_package(SQLite3 REQUIRED)
         if(TARGET SQLite3::SQLite3)
             target_link_libraries(elaris_session_probes PRIVATE SQLite3::SQLite3)
@@ -167,6 +180,31 @@ function(elaris_add_ladybird_bridge)
         set_tests_properties(elaris_ladybird_admission PROPERTIES
             PASS_REGULAR_EXPRESSION "elaris_ladybird_create_view"
             FAIL_REGULAR_EXPRESSION "elaris_ladybird_test_")
+        # The shipped library exports the session calls and the switch that keeps them closed.
+        foreach(symbol elaris_ladybird_open_session_at elaris_ladybird_additional_profiles_admitted)
+            add_test(NAME elaris_ladybird_admission_exports_${symbol}
+                COMMAND "${CMAKE_NM}" -g $<TARGET_FILE:elaris_ladybird>)
+            set_tests_properties(elaris_ladybird_admission_exports_${symbol} PROPERTIES
+                PASS_REGULAR_EXPRESSION "${symbol}")
+        endforeach()
+        add_executable(elaris_ladybird_admission_smoke "${ELARIS_BRIDGE_DIR}/tests/admission.cpp")
+        target_compile_features(elaris_ladybird_admission_smoke PRIVATE cxx_std_20)
+        target_link_libraries(elaris_ladybird_admission_smoke PRIVATE elaris_ladybird)
+        if(ELARIS_VCPKG_PREFIX)
+            set_property(TARGET elaris_ladybird_admission_smoke APPEND PROPERTY BUILD_RPATH "${ELARIS_VCPKG_PREFIX}/lib")
+            target_link_options(elaris_ladybird_admission_smoke PRIVATE "-Wl,-rpath,${ELARIS_VCPKG_PREFIX}/lib")
+        endif()
+        add_test(NAME elaris_ladybird_admission_closed
+            COMMAND elaris_ladybird_admission_smoke
+                "${LADYBIRD_SOURCE_DIR}/Base/res"
+                "${CMAKE_BINARY_DIR}/elaris-admission-profile")
+        if(APPLE)
+            set_tests_properties(elaris_ladybird_admission_closed PROPERTIES
+                ENVIRONMENT "DYLD_LIBRARY_PATH=${CMAKE_BINARY_DIR}/lib:${ELARIS_VCPKG_PREFIX}/lib")
+        elseif(UNIX)
+            set_tests_properties(elaris_ladybird_admission_closed PROPERTIES
+                ENVIRONMENT "LD_LIBRARY_PATH=${CMAKE_BINARY_DIR}/lib:${ELARIS_VCPKG_PREFIX}/lib")
+        endif()
         add_executable(elaris_ladybird_smoke "${ELARIS_BRIDGE_DIR}/tests/smoke.cpp")
         target_compile_features(elaris_ladybird_smoke PRIVATE cxx_std_20)
         target_link_libraries(elaris_ladybird_smoke PRIVATE elaris_session_probes)

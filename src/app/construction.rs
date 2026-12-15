@@ -198,6 +198,7 @@ impl AppState {
             address_error: None,
             browser: Browser::default(),
             downloads_open: false,
+            feedback: Default::default(),
             shortcut_cheatsheet_open: false,
             shortcut_cheatsheet_selected: 0,
             downloads_shelf: Default::default(),
@@ -241,6 +242,8 @@ impl AppState {
             shortcut_filter: TextEdit::default(),
             settings_reset_confirm: false,
             settings_highlight: None,
+            press_ripples: Vec::new(),
+            press_ripple_id: 0,
             open_dropdown: None,
             sidebar_preview_shut: false,
             split_preview_shut: false,
@@ -294,7 +297,7 @@ impl AppState {
             zoom_chip: None,
             toasts: Default::default(),
             close_prompt: None,
-            cpu_notice_dismissed: false,
+            cpu_notice_shown: false,
             navigation_menu: None,
             reload_menu: None,
             context_menu: None,
@@ -412,6 +415,9 @@ impl AppState {
     pub(crate) fn new_window_from_session(session: Session) -> Self {
         let mut state = Self::build(None, false);
         state.omnibox.close();
+        if !state.owns_session(&session) {
+            return state;
+        }
         state.restore_session(&session);
         state.last_saved_session = Some(session.clone());
         seed_window_session(&state.shared, state.window_id, session);

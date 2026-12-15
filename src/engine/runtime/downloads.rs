@@ -91,12 +91,19 @@ impl Runtime {
                 .bind(key, Some(scope.lease))
                 .and_then(|_| self.start_download(Some(key), id, request))
                 .err()
-                .map(|error| Update::DownloadStartFailed(id, error)),
+                .map(|error| Update::DownloadStartFailed(id, error, key)),
             SessionCommand::Action(id, action) => self
                 .download_action(Some(key), id, action)
                 .err()
-                .map(|error| Update::DownloadActionFailed(id, error)),
+                .map(|error| Update::DownloadActionFailed(id, error, key)),
+            SessionCommand::ClearBrowsingData(since, data) => self
+                .bind(key, Some(scope.lease))
+                .and_then(|_| self.ladybird.clear_context_data(key, since, data, 0))
+                .err()
+                .map(Update::Failed),
             setting @ (SessionCommand::ForceDark(..)
+            | SessionCommand::Autoplay(..)
+            | SessionCommand::ContentBlocking(_)
             | SessionCommand::PermissionDefault(..)
             | SessionCommand::Permission(..)
             | SessionCommand::Permissions(_)) => self.change_session_setting(key, setting),
@@ -111,7 +118,9 @@ impl Runtime {
                         None => self.download_dirs.remove(&key),
                     };
                 }
-                result.err().map(Update::DownloadDirectoryFailed)
+                result
+                    .err()
+                    .map(|error| Update::DownloadDirectoryFailed(error, key))
             }
         }
     }
@@ -138,7 +147,7 @@ impl Runtime {
             self.native_ids_by_download.remove(&id);
         }
         self.downloads.insert(id, update.clone().into_download(id));
-        Some(Update::Download(id, update))
+        Some(Update::Download(id, update, key))
     }
 }
 

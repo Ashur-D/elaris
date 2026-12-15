@@ -569,11 +569,12 @@ fn create_private_directory(path: &Path) -> io::Result<()> {
 fn restrict(path: &Path) -> io::Result<()> {
     #[cfg(unix)]
     {
-        use std::os::unix::fs::PermissionsExt;
-        if !fs::symlink_metadata(path)?.is_dir() {
-            return Err(invalid("profile directory is not a directory"));
-        }
-        fs::set_permissions(path, fs::Permissions::from_mode(0o700))?;
+        // One open directory is inspected and changed, so a path swapped for a symlink in
+        // between cannot redirect the change, and a symlink is refused outright.
+        crate::paths::restrict_directory(path, false).map_err(|error| match error.kind() {
+            io::ErrorKind::NotADirectory => invalid("profile directory is not a directory"),
+            _ => error,
+        })?;
     }
     Ok(())
 }

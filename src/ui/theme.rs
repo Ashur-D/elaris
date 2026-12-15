@@ -155,6 +155,11 @@ impl Theme {
         kit.c.icon_faint = self.icon;
         kit.c.hover = self.hover;
         kit.c.pressed = self.press;
+        kit.metrics.dialog = Some(elaris_ui_kit::DialogMetrics {
+            radius: radius::LG,
+            padding: DIALOG_INSET,
+            title: Some(DIALOG_TITLE),
+        });
         kit
     }
 }
@@ -483,8 +488,8 @@ pub(crate) const RUBBER_BAND_REACH: f32 = 44.0;
 /// How the edge springs back once released: quick, with a lively overshoot.
 pub(crate) const SIDEBAR_SETTLE: Spring = Spring::new(0.32, 0.42);
 pub(crate) const SIDEBAR_PADDING: f32 = space::S2 + space::S1 / 2.0;
-/// The docked sidebar's padding on the side facing the page, so the gap between its rows and the
-/// page matches the page's inset from the window's other edges.
+/// The docked sidebar's padding on both sides, so the gap between its rows and the window edge
+/// and the page matches the page's inset.
 pub(crate) const SIDEBAR_PAGE_PADDING: f32 = VIEWPORT_INSET;
 pub(crate) const SIDEBAR_GAP: f32 = space::S2;
 /// Space above and below a sidebar divider, so the divider sits close to the sections it separates.
@@ -717,7 +722,6 @@ pub(crate) const SWIPE_INDICATOR_MIN_OPACITY: f32 = 0.35;
 pub(crate) const SWIPE_INDICATOR_REST_SCALE: f32 = 0.86;
 pub(crate) const SWIPE_INDICATOR_SETTLE: Anim = Anim::new(Curve::tween(0.14, Easing::EASE_OUT));
 
-pub(super) const HIGHLIGHT_MOTION: Spring = Spring::new(0.10, 0.0);
 pub(super) const HOVER_ENTER: Anim = Anim::new(Curve::tween(0.08, Easing::EASE_OUT));
 pub(super) const HOVER_EXIT: Anim = Anim::new(Curve::tween(0.15, Easing::EASE_OUT));
 /// The scale a swapped-out glyph shrinks to (and a swapped-in one grows from).
@@ -786,6 +790,9 @@ pub(crate) const CRASH_PAGE_WIDTH: f32 = 420.0;
 /// Space between sections, and the larger space between categories (twice as wide, so each
 /// category reads as one group).
 pub(crate) const PAGE_SECTION_GAP: f32 = space::S6;
+pub(crate) const DIALOG_INSET: f32 = space::S3 + space::S2;
+const DIALOG_TITLE: elaris_ui::TextStyle = elaris_ui::TextStyle::new(17.0, 600.0).lh(20.0);
+
 /// Width of confirmation and notice dialogs on internal pages.
 pub(crate) const PAGE_DIALOG_WIDTH: f32 = 400.0;
 pub(crate) const PAGE_CATEGORY_GAP: f32 = PAGE_SECTION_GAP * 2.0;
@@ -803,7 +810,7 @@ pub(crate) const SETTINGS_SIDEBAR_WIDTH: f32 = 224.0;
 pub(crate) const PAGE_NAV_ROW_HEIGHT: f32 = 32.0;
 pub(crate) const PAGE_NAV_ROW_PADDING: f32 = space::S2;
 pub(crate) const PAGE_NAV_BREAKPOINT: f32 = 760.0;
-/// Inset between the navigation container and the highlights that slide inside it.
+/// Inset between the navigation container and its selected-category highlight.
 pub(crate) const PAGE_NAV_INSET: f32 = space::S1;
 /// Space between navigation items.
 pub(crate) const PAGE_NAV_GAP: f32 = space::S1 / 2.0;
@@ -812,6 +819,12 @@ pub(crate) const SELECTED_BORDER: f32 = 2.0;
 /// Settings search: how long a result's row stays highlighted, and the accent's strength there.
 pub(crate) const SETTINGS_HIGHLIGHT_SECONDS: f64 = 1.6;
 pub(crate) const PAGE_HIGHLIGHT_ALPHA: f32 = 0.16;
+/// Shared press-ripple timing, scale and opacity for interactables that opt into the effect.
+pub(crate) const PRESS_RIPPLE_SECONDS: f64 = 0.42;
+pub(crate) const PRESS_RIPPLE_EXPAND_SECONDS: f64 = 0.28;
+pub(crate) const PRESS_RIPPLE_FADE_START_SECONDS: f64 = 0.12;
+pub(crate) const PRESS_RIPPLE_ALPHA: f32 = 0.12;
+pub(crate) const PRESS_RIPPLE_START_SCALE: f32 = 0.08;
 /// Width shared by field-style controls (selects, segmented controls, sliders) in page rows.
 pub(crate) const PAGE_CONTROL_WIDTH: f32 = 220.0;
 /// Height of the colour area beside the hue and opacity sliders in Appearance.
@@ -930,11 +943,8 @@ pub(crate) const CUSTOMIZE_SWAP: SpringPair =
 pub(crate) const FIND_WIDTH: f32 = 344.0;
 pub(crate) const FIND_HEIGHT: f32 = 44.0;
 pub(crate) const FIND_INSET: f32 = 16.0;
-/// The notice that pages are painted on the CPU: its width and its distance from the page's corner.
-pub(crate) const CPU_NOTICE_WIDTH: f32 = 420.0;
-pub(crate) const CPU_NOTICE_INSET: f32 = 16.0;
 /// How long a website permission prompt ignores clicks, so a page cannot time one under the pointer.
-pub(crate) const PERMISSION_PROMPT_ARM_SECONDS: f64 = 0.6;
+pub(crate) const PERMISSION_PROMPT_ARM_SECONDS: f64 = 0.2;
 /// The passkey prompt's QR code: its side, the modules' quiet border around it, and the colours a
 /// phone's camera needs (dark on light, whatever the theme).
 pub(crate) const PASSKEY_QR_SIDE: f32 = 184.0;
@@ -996,11 +1006,12 @@ pub(crate) const FIND_SHADOW_Y: f32 = 3.0;
 pub(crate) const FIND_SHADOW_BLUR: f32 = 12.0;
 pub(crate) const FIND_INPUT_TEXT: elaris_ui::TextStyle = elaris_ui::TextStyle::new(14.0, 400.0);
 
-/// Toasts: compact single-line pills that rise over the window's bottom edge and stack behind one
-/// another.
-pub(crate) const TOAST_WIDTH: f32 = 280.0;
-pub(crate) const TOAST_HEIGHT: f32 = 40.0;
-pub(crate) const TOAST_RADIUS: f32 = TOAST_HEIGHT / 2.0;
+/// Bottom-right notification cards.
+pub(crate) const TOAST_WIDTH: f32 = 200.0;
+pub(crate) const TOAST_WIDE_WIDTH: f32 = 340.0;
+pub(crate) const TOAST_HEIGHT: f32 = 38.0;
+pub(crate) const TOAST_DETAIL_HEIGHT: f32 = 52.0;
+pub(crate) const TOAST_RADIUS: f32 = radius::MD;
 pub(crate) const TOAST_INSET: f32 = 16.0;
 /// The space between toasts when the stack is open, and between a toast's icon and text.
 pub(crate) const TOAST_GAP: f32 = 8.0;
@@ -1009,7 +1020,7 @@ pub(crate) const TOAST_PEEK: f32 = 8.0;
 pub(crate) const TOAST_STACK_SHRINK: f32 = 0.05;
 pub(crate) const TOAST_STACK_FADE: f32 = 0.25;
 pub(crate) const TOAST_ICON: f32 = 14.0;
-pub(crate) const TOAST_PAD_X: f32 = 14.0;
+pub(crate) const TOAST_PAD_X: f32 = 12.0;
 pub(crate) const TOAST_SHADOW_Y: f32 = 4.0;
 pub(crate) const TOAST_SHADOW_BLUR: f32 = 14.0;
 
@@ -1021,9 +1032,8 @@ pub(crate) const SIDEBAR_PEEK_BLUR: f32 = 48.0;
 pub(crate) const SIDEBAR_PEEK_TINT_ALPHA: f32 = 0.84;
 /// The tint layered over native Liquid Glass to make the floating sidebar easier to read.
 pub(crate) const SIDEBAR_PEEK_GLASS_TINT_ALPHA: f32 = 0.22;
-/// How far a toast starts below its place and how much it shrinks, as it rises in and falls out.
+/// How far a toast starts below its place as it rises in and falls out.
 pub(crate) const TOAST_RISE: f32 = 12.0;
-pub(crate) const TOAST_SCALE: f32 = 0.97;
 /// How far the page behind an open Peek shrinks, so the card reads as the focus.
 pub(crate) const PEEK_BACKGROUND_SCALE: f32 = 0.985;
 /// The springs a toast enters and leaves on: no bounce, so it never overshoots into its neighbours.
@@ -1043,13 +1053,13 @@ pub(crate) const MENU_MIN_WIDTH: f32 = 160.0;
 pub(crate) const MENU_GAP: f32 = 6.0;
 /// Keep point-anchored menus inside Rune's anchored-overlay window margin when choosing a side.
 pub(crate) const MENU_WINDOW_MARGIN: f32 = 8.0;
-pub(crate) const MENU_ROW_HEIGHT: f32 = 28.0;
+pub(crate) const MENU_ROW_HEIGHT: f32 = 23.0;
 /// The rows a menu with a search field shows before it scrolls.
 pub(crate) const MENU_SEARCH_ROWS: f32 = 10.0;
-pub(crate) const MENU_ROW_PADDING: f32 = space::S2 + space::S1 / 2.0;
+pub(crate) const MENU_ROW_PADDING: f32 = space::S2;
 pub(crate) const MENU_ICON: f32 = 14.0;
 pub(crate) const MENU_ICON_GAP: f32 = space::S2;
-pub(crate) const MENU_SEPARATOR_GAP: f32 = space::S1;
+pub(crate) const MENU_SEPARATOR_GAP: f32 = 3.0;
 pub(crate) const MENU_SHADOW_Y: f32 = 8.0;
 pub(crate) const MENU_SHADOW_BLUR: f32 = 22.0;
 /// The scale a menu panel grows from as it opens.

@@ -9,6 +9,7 @@ use elaris_session::internal::{InternalPage, InternalRoute};
 
 /// Rune's per-frame hook: forwards UI changes to the browser and shows what it reported.
 pub(crate) fn poll(state: &mut AppState, clock: f64, tx: &mut Tx) -> bool {
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     if super::super::termination::take_request() {
         // A SIGTERM quits as the Quit command does, so the session is saved first.
         tx.quit();
@@ -17,6 +18,7 @@ pub(crate) fn poll(state: &mut AppState, clock: f64, tx: &mut Tx) -> bool {
     let startup_data_changed = state.poll_startup_data();
     let filter_file_import_changed = state.poll_filter_file_import(tx);
     let bookmark_import_changed = state.poll_bookmark_import(tx);
+    let feedback_changed = state.feedback.poll();
     state.browser.sync_pointer_lock(clock, tx);
     let idle_changed = state.poll_idle(tx) | crate::ui::viewport::poll_handle(state, clock, tx);
     #[cfg(any(
@@ -89,8 +91,20 @@ pub(crate) fn poll(state: &mut AppState, clock: f64, tx: &mut Tx) -> bool {
     let peek_settled = crate::ui::settle_sidebar_peek(state, clock, tx);
     let site_action_settled = crate::ui::settle_site_action(state, clock);
     let highlight_settled = state.settle_settings_highlight(clock, tx);
+    let press_ripple_advanced = crate::ui::press_ripple::advance(state, clock, tx);
     let zoom_chip_settled = crate::ui::settle_zoom_chip(state, clock);
     let animated_icons_settled = crate::ui::components::animated_icon::settle(state, clock, tx);
+    let cpu_notice = !state.cpu_notice_shown && crate::engine::cpu_fallback();
+    if cpu_notice {
+        state.cpu_notice_shown = true;
+        state.toasts.show(
+            tx,
+            crate::toast::Toast::new("GPU unavailable. Using CPU rendering")
+                .icon(&crate::ui::icons::INFO)
+                .detail("Scrolling and animations may be slower.")
+                .persistent(),
+        );
+    }
     let toast_settled = state.toasts.settle(clock);
     if toast_settled {
         tx.animated();
@@ -166,13 +180,7 @@ pub(crate) fn poll(state: &mut AppState, clock: f64, tx: &mut Tx) -> bool {
     let shared_settings_changed = state.sync_shared_settings();
     let sidebar_widened = crate::ui::widen_sidebar(state, tx);
     let shared_permissions_changed = state.sync_shared_permissions();
-    for (origin, kind, permission) in std::mem::take(&mut polled.permission_choices) {
-        if state.permission_store.state(&origin, kind)
-            == elaris_core::permissions::PermissionState::Ask
-        {
-            state.save_permission_choice(origin, kind, permission);
-        }
-    }
+    state.keep_permission_choices(std::mem::take(&mut polled.permission_choices));
     let guards_changed = crate::ui::permission_prompt::poll(state, clock, tx);
     if polled.downloads_changed
         && let Some(storage) = &state.storage
@@ -219,6 +227,7 @@ pub(crate) fn poll(state: &mut AppState, clock: f64, tx: &mut Tx) -> bool {
         || startup_data_changed
         || filter_file_import_changed
         || bookmark_import_changed
+        || feedback_changed
         || mini_changed
         || native_preview_changed
         || customize_changed
@@ -242,9 +251,11 @@ pub(crate) fn poll(state: &mut AppState, clock: f64, tx: &mut Tx) -> bool {
         || peek_settled
         || site_action_settled
         || highlight_settled
+        || press_ripple_advanced
         || zoom_chip_settled
         || zoom_chip_shown
         || animated_icons_settled
+        || cpu_notice
         || toast_settled
         || focus_changed
         || load_released

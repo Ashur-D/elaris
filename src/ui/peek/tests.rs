@@ -108,11 +108,13 @@ fn panel_tracks_content_and_escape_restores_page_focus() {
         .into_iter()
         .find(|el| el.key.as_deref() == Some(key.as_str()))
         .unwrap();
+    assert!(shrinking.rect[2] < at_dismissal.rect[2]);
     assert!(shrinking.rect[2] > settled.rect[2] * 0.9);
     assert!(shrinking.opacity < 0.25);
     let [sx, sy, sw, sh] = shrinking.rect;
-    assert!((sx + sw / 2.0 - (x + origin[0])).abs() < 80.0);
-    assert!((sy + sh / 2.0 - (y + origin[1])).abs() < 60.0);
+    let [dx, dy, dw, dh] = at_dismissal.rect;
+    assert!((sx + sw / 2.0 - (dx + dw / 2.0)).abs() < 0.05);
+    assert!((sy + sh / 2.0 - (dy + dh / 2.0)).abs() < 0.05);
     window.update_if(|state, tx| crate::app::poll(state, 2.25, tx));
     window.frame(0.016);
     assert!(

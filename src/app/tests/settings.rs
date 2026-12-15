@@ -72,7 +72,7 @@ fn settings_navigation_shows_one_category_in_narrow_and_wide_windows() {
 }
 
 #[test]
-fn settings_navigation_hover_stays_in_place_while_selection_slides() {
+fn settings_navigation_hover_stays_in_place_while_selection_is_instant() {
     let state = AppState::new(Some("elaris://settings"));
     let mut runtime = elaris_ui::Runtime::new(
         state,
@@ -92,6 +92,8 @@ fn settings_navigation_hover_stays_in_place_while_selection_slides() {
     let first = rect(&runtime, "settings-general-nav").unwrap();
     let privacy = rect(&runtime, "settings-privacy-nav").unwrap();
     let setup = rect(&runtime, "settings-advanced-nav").unwrap();
+    let setup_icon = rect(&runtime, "settings-advanced-nav-icon").unwrap();
+    let setup_title = rect(&runtime, "settings-advanced-nav-title").unwrap();
     assert!(rect(&runtime, "page-nav-hover").is_none());
     assert_eq!(rect(&runtime, "page-nav-selection").unwrap()[1], first[1]);
 
@@ -105,16 +107,59 @@ fn settings_navigation_hover_stays_in_place_while_selection_slides() {
     runtime.frame(0.016);
     assert!(rect(&runtime, "page-nav-hover").is_none());
 
-    // Choosing an item still moves the selected-category indicator.
+    // Choosing an item moves the selected-category indicator immediately.
     runtime.pointer_down(x, y);
+    runtime.frame(0.016);
+    assert_eq!(runtime.state.press_ripples.len(), 1);
+    let ripple_started = runtime.state.press_ripples[0].started;
+    let initial_scale = runtime.state.press_ripples[0].scale;
+    runtime.update(|state, tx| {
+        crate::ui::press_ripple::advance(
+            state,
+            ripple_started + crate::ui::theme::PRESS_RIPPLE_FADE_START_SECONDS + 0.1,
+            tx,
+        );
+    });
+    let ripple = &runtime.state.press_ripples[0];
+    assert!(ripple.scale > initial_scale, "ripple radius expands");
+    assert!(ripple.opacity < 1.0, "ripple fades as it expands");
+    assert_eq!(
+        rect(&runtime, "settings-advanced-nav-icon").unwrap(),
+        setup_icon
+    );
+    assert_eq!(
+        rect(&runtime, "settings-advanced-nav-title").unwrap(),
+        setup_title
+    );
     runtime.pointer_up(x, y);
     runtime.frame(0.016);
-    let sliding = rect(&runtime, "page-nav-selection").unwrap()[1];
-    assert!(sliding > first[1] && sliding < setup[1], "{sliding}");
-    for _ in 0..60 {
-        runtime.frame(0.016);
-    }
     assert_eq!(rect(&runtime, "page-nav-selection").unwrap()[1], setup[1]);
+    assert_eq!(
+        rect(&runtime, "settings-advanced-nav-icon").unwrap(),
+        setup_icon
+    );
+    assert_eq!(
+        rect(&runtime, "settings-advanced-nav-title").unwrap(),
+        setup_title
+    );
+    let ripple = runtime
+        .state
+        .press_ripples
+        .iter()
+        .find(|ripple| ripple.key == "settings-advanced")
+        .unwrap();
+    let ripple_key = format!("press-ripple-{}", ripple.id);
+    let ripple_rect = rect(&runtime, &ripple_key).unwrap();
+    let far_x = ripple.x.max(setup[2] - ripple.x);
+    let far_y = ripple.y.max(setup[3] - ripple.y);
+    assert!(ripple.radius >= far_x.hypot(far_y));
+    assert!(
+        (ripple_rect[0] + ripple_rect[2] / 2.0 - (setup[0] + ripple.x)).abs() < 0.1,
+        "rect {ripple_rect:?}, setup {setup:?}, point ({}, {})",
+        ripple.x,
+        ripple.y
+    );
+    assert!((ripple_rect[1] + ripple_rect[3] / 2.0 - (setup[1] + ripple.y)).abs() < 0.1);
 
     // Hover continues to use the row surface after selection changes.
     let (x, y) = centre(privacy);

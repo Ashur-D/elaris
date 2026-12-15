@@ -184,6 +184,8 @@ unsafe extern "C" {
     pub(super) fn elaris_ladybird_stop_loading(view: *mut RawView) -> i32;
     pub(super) fn elaris_ladybird_traverse_history(view: *mut RawView, delta: i32) -> i32;
     pub(super) fn elaris_ladybird_set_visible(view: *mut RawView, visible: i32) -> i32;
+    #[cfg(target_os = "macos")]
+    pub(super) fn elaris_ladybird_schedule_resize(view: u64, width: i32, height: i32, hz: f64);
     pub(super) fn elaris_ladybird_resize(
         view: *mut RawView,
         width: i32,
@@ -441,6 +443,9 @@ pub(super) fn last_error() -> String {
             .into_owned()
     }
 }
+
+/// The reply that allows a permission only while the site is in use.
+pub(super) const PERMISSION_ALLOW_WHILE_VISITING: i32 = 3;
 
 pub(super) fn permission_choice(choice: Option<bool>) -> i32 {
     match choice {

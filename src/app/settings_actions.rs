@@ -231,7 +231,7 @@ impl super::AppState {
         }
     }
 
-    /// Saves the Linux window frame. The open windows keep theirs, so a change that would give a
+    /// Saves the window frame. The open windows keep theirs, so a change that would give a
     /// different frame asks for a restart.
     #[cfg(elaris_ui = "linux")]
     pub(crate) fn set_window_decorations(&mut self, mode: WindowDecorations) {
@@ -248,7 +248,7 @@ impl super::AppState {
     }
 
     /// Draws Linux page frames in Rune's window GPU path instead of a Wayland layer.
-    #[cfg(elaris_ui = "linux")]
+    #[cfg(all(elaris_ui = "linux", not(target_os = "windows")))]
     pub(crate) fn set_rune_compositor(&mut self, enabled: bool) {
         if self.settings.rune_compositor != enabled {
             self.settings.rune_compositor = enabled;
@@ -504,6 +504,11 @@ impl super::AppState {
         self.browser
             .set_download_directory(self.engine_download_directory());
         self.save_setting(SettingsChange::DownloadDirectory(directory));
+    }
+
+    pub(crate) fn dismiss_feedback_bar(&mut self) {
+        self.settings.feedback_bar_dismissed = true;
+        self.save_setting(SettingsChange::FeedbackBarDismissed(true));
     }
 
     pub(crate) fn set_hide_idle_downloads_button(&mut self, enabled: bool) {
@@ -813,8 +818,9 @@ impl super::AppState {
                 lists,
             ));
         self.browser
-            .send_engine(crate::engine::Command::SetCustomContentBlockerFilters(
+            .send_application(crate::engine::Command::SetCustomContentBlockerFilters(
                 blocking.custom_filters.clone(),
+                self.engine_owner().key(),
             ));
     }
 
@@ -1038,6 +1044,22 @@ impl super::AppState {
                 permission,
             ));
         self.save_permission_choice(origin, kind, permission);
+    }
+
+    /// Stores the choices the user asked to keep for sites that had none. A private window keeps
+    /// its choices in its private session and stores nothing.
+    pub(crate) fn keep_permission_choices(
+        &mut self,
+        choices: Vec<(String, PermissionKind, PermissionState)>,
+    ) {
+        if self.browser.private {
+            return;
+        }
+        for (origin, kind, permission) in choices {
+            if self.permission_store.state(&origin, kind) == PermissionState::Ask {
+                self.save_permission_choice(origin, kind, permission);
+            }
+        }
     }
 
     pub(crate) fn save_permission_choice(

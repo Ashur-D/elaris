@@ -19,6 +19,8 @@ pub(crate) const ACTION_HEIGHT: f32 = 36.0;
 pub(crate) const ACTION_GAP: f32 = space::S1 + space::S1 / 2.0;
 pub(crate) const HEADER_HEIGHT: f32 = 44.0;
 pub(crate) const ROW_HEIGHT: f32 = 40.0;
+/// Rows that cycle a setting are a single line, so they sit tighter than the two-line rows.
+pub(crate) const CYCLE_ROW_HEIGHT: f32 = 32.0;
 pub(crate) const GLYPH: f32 = 16.0;
 pub(crate) const ROW_GLYPH: f32 = 16.0;
 pub(crate) const ROW_GAP: f32 = 2.0;
