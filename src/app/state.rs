@@ -149,6 +149,7 @@ pub(crate) struct AppState {
     pub(super) load_progress_before: Vec<crate::tab::LoadProgress>,
     /// Whether the downloads panel is open.
     pub(crate) downloads_open: bool,
+    pub(crate) feedback: super::feedback::Feedback,
     /// Whether the keyboard shortcut cheatsheet is open.
     pub(crate) shortcut_cheatsheet_open: bool,
     /// Selected action in the shortcut cheatsheet.

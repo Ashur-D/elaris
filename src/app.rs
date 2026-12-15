@@ -63,6 +63,7 @@ mod bookmark_import;
 pub(crate) mod bookmarks;
 pub(crate) mod cross_window_drag;
 pub(crate) mod detach;
+pub(crate) mod feedback;
 mod find;
 mod folder_close;
 pub(crate) mod folders;
