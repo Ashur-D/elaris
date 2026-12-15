@@ -108,7 +108,13 @@ pub(super) fn view(state: &AppState, cx: &mut Cx<AppState>, theme: &Theme, overl
         .child(reset);
     let return_to = crate::ui::sidebar::tabs::folder_key(folder);
     let header = cx.window_layout(&return_to);
-    let sidebar = cx.window_layout("sidebar");
+    // A collapsed sidebar's docked rect is a zero-width strip at the window's edge; while it
+    // floats, the panel over the page is the sidebar the picker sits beside.
+    let sidebar = cx.window_layout(if state.sidebar.peeking {
+        "sidebar-peek"
+    } else {
+        "sidebar"
+    });
     let on_right = state.sidebar_on_right();
     let popover = Popover::new("folder-style")
         .label(format!("Customize \u{201c}{}\u{201d}", found.name))
@@ -403,6 +409,38 @@ mod tests {
                 assert_eq!(arrow[0], panel[0] + panel[2] - 1.0, "{side:?}");
             }
             assert_eq!(panel[1], header[1], "{side:?}");
+            assert_eq!(middle(arrow), middle(header), "{side:?}");
+        }
+    }
+
+    #[test]
+    fn the_picker_opens_outside_the_floating_sidebar_with_its_arrow_at_the_header() {
+        for side in [SidebarSide::Left, SidebarSide::Right] {
+            let mut window = window();
+            let runtime = &mut window.runtime;
+            runtime.update(|state, _| {
+                state.set_sidebar_side(side);
+                state.sidebar.collapsed = true;
+            });
+            runtime.frame(0.0);
+            let edge = if side == SidebarSide::Left { 2.0 } else { 1278.0 };
+            runtime.pointer_move(edge, 320.0);
+            runtime.frame(1.0);
+            runtime.frame(1.0);
+            customize(runtime, window.nested);
+            settle(runtime);
+            let panel = rect(runtime, "sidebar-peek");
+            let header = rect(runtime, &folder_key(window.nested));
+            let picker = rect(runtime, "folder-style-menu");
+            let arrow = rect(runtime, "folder-style-arrow");
+            if side == SidebarSide::Left {
+                assert_eq!(picker[0], panel[0] + panel[2] + super::ARROW, "{side:?}");
+                assert_eq!(arrow[0], picker[0] - super::ARROW, "{side:?}");
+            } else {
+                assert_eq!(picker[0] + picker[2], panel[0] - super::ARROW, "{side:?}");
+                assert_eq!(arrow[0], picker[0] + picker[2] - 1.0, "{side:?}");
+            }
+            assert_eq!(picker[1], header[1], "{side:?}");
             assert_eq!(middle(arrow), middle(header), "{side:?}");
         }
     }
