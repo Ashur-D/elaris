@@ -380,6 +380,8 @@ pub(in crate::runtime) struct PointerState {
     secondary: Secondary,
     /// The middle or secondary button's pressed look (`capture::Tint`).
     tint: Tint,
+    /// A middle press that dismissed a modal: its path, the outer modal, and where it went down.
+    pub(super) middle_repost: Option<(String, Option<String>, (f32, f32))>,
     /// Elements with `hover_delays`: which heard the enter, and which wait out a delay.
     pub(in crate::runtime) hover_delays: crate::runtime::hover_delay::HoverDelays,
     /// `on_hover_change` handlers of elements that left the tree, owed their queued leave.
@@ -437,6 +439,7 @@ impl PointerState {
             press: Default::default(),
             secondary: Default::default(),
             tint: Default::default(),
+            middle_repost: None,
             press_clicks: Default::default(),
             press_repeat: Default::default(),
             drag_data: 0.0,
@@ -528,6 +531,7 @@ impl PointerState {
     pub(in crate::runtime) fn clear_buttons_down(&mut self) {
         self.buttons_down = 0;
         self.other_buttons_down.clear();
+        self.middle_repost = None;
     }
 
     #[inline]

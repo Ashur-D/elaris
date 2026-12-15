@@ -487,3 +487,38 @@ fn synthetic_back_forward_press_release_pair_reaches_on_button_and_pointer_butto
         [PointerButton::Back, PointerButton::Forward, PointerButton::Back, PointerButton::Forward],
     );
 }
+
+#[test]
+fn middle_press_outside_a_modal_dismisses_it_and_reaches_what_lies_under() {
+    #[derive(Default)]
+    struct S { open: bool, closes: u32, hits: u32 }
+    fn view(s: &S, _: &mut Cx<S>) -> El {
+        let mut root = col().w_full().h_full().child(
+            el().key("bg").absolute(0.0, 0.0).size(120.0, 60.0).on_middle_press(|s: &mut S, _| s.hits += 1),
+        );
+        if s.open {
+            root = root.child(
+                el().key("scrim").absolute(0.0, 0.0).w_full().h_full().child(
+                    el().key("modal").absolute(200.0, 0.0).size(140.0, 120.0)
+                        .modal(true, |s: &mut S| { s.open = false; s.closes += 1; }),
+                ),
+            );
+        }
+        root
+    }
+    let mut rt = Runtime::new(S { open: true, ..S::default() }, view, (400.0, 200.0), Env::new(true, 1.0));
+    rt.frame(0.0);
+    rt.button_down(50.0, 30.0, PointerButton::Middle);
+    rt.button_up(50.0, 30.0, PointerButton::Middle);
+    rt.frame(0.0);
+    assert_eq!((rt.state.open, rt.state.closes, rt.state.hits), (false, 1, 1));
+
+    // A cancelled press still dismisses, but its late release reaches nothing.
+    rt.update(|s, tx| { s.open = true; tx.instant(); });
+    rt.frame(0.0);
+    rt.button_down(50.0, 30.0, PointerButton::Middle);
+    rt.cancel_pointer();
+    rt.button_up(50.0, 30.0, PointerButton::Middle);
+    rt.frame(0.0);
+    assert_eq!((rt.state.open, rt.state.closes, rt.state.hits), (false, 2, 1));
+}

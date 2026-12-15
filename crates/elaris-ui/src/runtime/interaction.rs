@@ -69,6 +69,7 @@ impl RuntimeCore {
             Action::DoublePress(p, ..) => ("on_double_press", 3, Some(p)),
             Action::SecondaryPress(p, _) => ("on_secondary_press", 3, Some(p)),
             Action::SecondaryRepost { .. } => ("on_secondary_press", 3, None),
+            Action::MiddleRepost { .. } => ("on_middle_press", 3, None),
             Action::MiddlePress(p, ..) => ("on_middle_press", 3, Some(p)),
             Action::AnyPress(p, ..) => ("on_any_press", 2, Some(p)),
             Action::Link(p, ..) => ("on_link", 3, Some(p)),

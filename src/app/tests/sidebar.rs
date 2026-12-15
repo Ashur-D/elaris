@@ -2446,3 +2446,37 @@ fn site_controls_keep_a_floating_sidebars_buttons_for_their_popover() {
     assert!(element_rect(&runtime, "sidebar-peek").is_some());
     assert!(element_rect(&runtime, "site-controls").is_some());
 }
+
+#[test]
+fn middle_clicking_a_tab_opened_from_the_sidebar_new_tab_button_closes_it() {
+    use elaris_ui::{Env, PointerButton, Runtime};
+
+    let mut state = AppState::new(Some("one.example"));
+    state.set_tab_layout(elaris_core::settings::TabLayout::Vertical);
+    let mut window = Runtime::new(state, crate::ui::view, (960.0, 640.0), Env::new(false, 1.0));
+    settle(&mut window);
+    let center = |window: &Runtime<AppState>, key: &str| {
+        let [x, y, w, h] = window
+            .elements()
+            .into_iter()
+            .find(|item| !item.exiting && item.key.as_deref() == Some(key))
+            .unwrap_or_else(|| panic!("missing {key}"))
+            .rect;
+        (x + w / 2.0, y + h / 2.0)
+    };
+    let (x, y) = center(&window, "new-tab");
+    window.pointer_move(x, y);
+    window.pointer_down(x, y);
+    window.pointer_up(x, y);
+    settle(&mut window);
+    let opened = window.state.browser.active_tab().unwrap().id();
+    assert_eq!(window.state.browser.tabs().len(), 2);
+    assert!(element_rect(&window, "omnibox-panel").is_some());
+
+    let (x, y) = center(&window, &format!("tab-{}", opened.raw()));
+    window.pointer_move(x, y);
+    window.button_down(x, y, PointerButton::Middle);
+    window.button_up(x, y, PointerButton::Middle);
+    settle(&mut window);
+    assert!(window.state.browser.tab(opened).is_none());
+}

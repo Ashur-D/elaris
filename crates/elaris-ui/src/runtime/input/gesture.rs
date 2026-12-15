@@ -658,19 +658,16 @@ impl RuntimeCore {
         #[cfg(not(any(target_os = "linux", test)))]
         let _ = primary_paste;
         self.dismiss_help();
-        if self.modal_blocking_point(x, y).is_some() { return; }
-        let hit = self.hit.top_hit(|id, r| self.hit_contains(id, r, x, y)).and_then(|id| self.tree.node_index.get(&id).copied());
         let middle = button == PointerButton::Middle;
-        let target = std::iter::successors(hit, |&i| self.tree.nodes[i].parent)
-            .take_while(|&i| !self.subtree_exiting(i) && self.allowed(i))
-            .find_map(|i| {
-                let h = &self.tree.nodes[i].handlers;
-                if self.takes_button(i, button) && (h.on_press.is_some() || h.on_drag.is_some()) { return Some((i, None)); }
-                if !middle { return None; }
-                if let Some(k) = self.middle_link_at(i, x, y) { return Some((i, Some(k))); }
-                h.on_middle_press.is_some().then_some((i, None))
-            });
-        let Some((i, link)) = target else {
+        // A middle click outside a modal that closes on outside clicks closes it, then goes to
+        // what lies under it once the dismissal commits (`Self::run_middle_repost`).
+        let blocked = self.modal_blocking_point(x, y);
+        self.pointer.middle_repost = blocked
+            .filter(|&i| middle && self.tree.nodes[i].handlers.modal.as_ref().is_some_and(|m| m.outside && m.dismiss.is_some()))
+            .map(|i| (self.tree.nodes[i].path.clone(), self.outer_modal_path(i), (x, y)));
+        if let Some((modal, ..)) = &self.pointer.middle_repost { self.frame.queue.push(Action::Dismiss(modal.clone())); }
+        if blocked.is_some() { return; }
+        let Some((i, link)) = self.button_target(x, y, button) else {
             let chain = self.gesture_chain(x, y, |g| g.button.is_some());
             if !chain.is_empty() {
                 self.frame.queue.push(Action::Gesture(chain, Gesture::Button { button, x, y, released: None }));
@@ -687,6 +684,41 @@ impl RuntimeCore {
         self.pointer.clear_press_clicks();
         let now = self.now_clock();
         self.pointer.hold_press(capture::Held::new(path, d, button, (x, y), now, false, None).on_link(link).drag_handler(drag_handler));
+    }
+
+    /// The innermost element at (x, y) that takes a press of `button` (see [`Self::button_down`]),
+    /// with the link of its text a middle click opens.
+    fn button_target(&self, x: f32, y: f32, button: PointerButton) -> Option<(usize, Option<usize>)> {
+        let hit = self.hit.top_hit(|id, r| self.hit_contains(id, r, x, y)).and_then(|id| self.tree.node_index.get(&id).copied());
+        std::iter::successors(hit, |&i| self.tree.nodes[i].parent)
+            .take_while(|&i| !self.subtree_exiting(i) && self.allowed(i))
+            .find_map(|i| {
+                let h = &self.tree.nodes[i].handlers;
+                if self.takes_button(i, button) && (h.on_press.is_some() || h.on_drag.is_some()) { return Some((i, None)); }
+                if button != PointerButton::Middle { return None; }
+                if let Some(k) = self.middle_link_at(i, x, y) { return Some((i, Some(k))); }
+                h.on_middle_press.is_some().then_some((i, None))
+            })
+    }
+
+    /// Runs a middle click (`down` -> `up`) that dismissed `modal` on what lay under it: the
+    /// `El::on_middle_press` of the element both ends land on. Runs after the dismissal
+    /// commits, so hit-testing sees the tree without the modal.
+    pub(super) fn run_middle_repost(&mut self, app: &mut dyn AppDriver, modal: &str, outer: Option<&str>, down: (f32, f32), up: (f32, f32), one: &mut Tx) -> bool {
+        if !self.repost_allowed(modal, outer) { return false; }
+        if !self.tree.built {
+            self.scene.present();
+            self.begin_exit_mask();
+            self.build();
+            self.end_exit_mask();
+        }
+        let Some((i, None)) = self.button_target(down.0, down.1, PointerButton::Middle) else { return false };
+        if self.button_target(up.0, up.1, PointerButton::Middle) != Some((i, None)) || self.takes_button(i, PointerButton::Middle) { return false; }
+        let Some(f) = self.tree.nodes[i].handlers.on_middle_press.clone() else { return false };
+        one.button = PointerButton::Middle;
+        one.press_point = Some(self.pointer_event(i, up.0, up.1));
+        f(app.states(), one);
+        true
     }
 
     /// Element `i` opted in to `button` ([`El::pointer_buttons`]); every element takes the
@@ -719,6 +751,10 @@ impl RuntimeCore {
         self.pointer.release_tint(button);
         if button == PointerButton::Middle { self.frame.queue.note_middle_button_up(x, y); }
         if !matches!(button, PointerButton::Primary | PointerButton::Secondary) && self.pointer.autoscroll_release(button) { self.pointer.pos = Some((x, y)); return; }
+        if button == PointerButton::Middle && let Some((modal, outer, down)) = self.pointer.middle_repost.take() {
+            self.frame.queue.push(Action::MiddleRepost { modal, outer, down, up: (x, y) });
+            return;
+        }
         match button {
             PointerButton::Primary => self.pointer_up(app, x, y),
             PointerButton::Secondary => self.secondary_up(app, x, y),

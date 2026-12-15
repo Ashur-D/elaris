@@ -45,6 +45,9 @@ pub(in crate::runtime) enum Action {
     /// A same-frame outside secondary press that dismissed a menu modal on Windows and waits for
     /// the dismissal to commit and rebuild hit-testing before resolving what lies under it.
     SecondaryRepost { modal: String, outer: Option<String>, down: (f32, f32), up: (f32, f32) },
+    /// A middle click outside a modal that dismissed it, resolved on what lies under it once
+    /// the dismissal commits.
+    MiddleRepost { modal: String, outer: Option<String>, down: (f32, f32), up: (f32, f32) },
     Drag(String, Drag, crate::PointerButton),
     /// A held press's drag hearing the pointer again (`Tx::drag_repeat_after`).
     DragRepeat(String, Drag, crate::PointerButton),
@@ -261,6 +264,7 @@ fn handler_name(action: &Action) -> &'static str {
         Action::FocusControl(_) | Action::HoverFocus(_) | Action::Focus(..) | Action::Blur => "a focus change",
         Action::Dismiss(_) | Action::ScrimDismiss(_) => "a modal's dismiss",
         Action::SecondaryRepost { .. } => "a modal's secondary repost",
+        Action::MiddleRepost { .. } => "a modal's middle repost",
         Action::AtBottom(..) => "on_at_bottom",
         Action::FarFromBottom(..) => "on_far_from_bottom",
         Action::VisibleRows(..) => "on_visible_rows",
@@ -623,6 +627,9 @@ impl RuntimeCore {
             Action::SecondaryRepost { modal, outer, down, up } => {
                 self.run_secondary_repost(app, &modal, outer.as_deref(), down, up, one)
             }
+            Action::MiddleRepost { modal, outer, down, up } => {
+                self.run_middle_repost(app, &modal, outer.as_deref(), down, up, one)
+            }
             Action::Drag(path, mut d, button) | Action::DragRepeat(path, mut d, button) => {
                 let gone = (d.phase == Phase::Up && d.cancelled).then(|| self.pointer.take_drag_gone(&path)).flatten();
                 let Some(f) = gone.or_else(|| self.node(&path).and_then(|n| n.handlers.on_drag.clone())) else { return false };
@@ -859,7 +866,7 @@ fn reads_text_layout(action: &Action) -> bool {
             Key::Modifier { .. } => false,
             _ => true,
         },
-        Action::Press(..) | Action::NativePress(..) | Action::NativeValue(..) | Action::DoublePress(..) | Action::MiddlePress(..) | Action::SecondaryPress(..) | Action::SecondaryRepost { .. } | Action::Drag(..) | Action::DragStart(..) => true,
+        Action::Press(..) | Action::NativePress(..) | Action::NativeValue(..) | Action::DoublePress(..) | Action::MiddlePress(..) | Action::SecondaryPress(..) | Action::SecondaryRepost { .. } | Action::MiddleRepost { .. } | Action::Drag(..) | Action::DragStart(..) => true,
         _ => false,
     }
 }
