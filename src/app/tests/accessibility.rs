@@ -10,6 +10,7 @@
 
 use super::*;
 use crate::omnibox;
+use crate::tab::TabSection;
 use elaris_session::internal::InternalPage;
 use elaris_ui::{Env, Runtime};
 use serde_json::Value;
@@ -124,6 +125,24 @@ fn the_find_bar_names_its_controls() {
     runtime.update(|state, tx| state.open_find(tx));
     runtime.frame(1.0);
     assert_named("find bar", &runtime);
+}
+
+#[test]
+fn the_tab_name_field_and_card_are_named() {
+    for section in [TabSection::Regular, TabSection::Favourite] {
+        let mut state = AppState::new(Some("example.com"));
+        let tab = state.browser.open_tab("example.org").unwrap();
+        state.browser.move_tab_to(tab, section, 0).unwrap();
+        let mut runtime = scene(state, (1280.0, 800.0));
+        runtime.update(|state, tx| state.start_tab_rename(tab, tx));
+        runtime.frame(1.0);
+        assert!(
+            runtime
+                .find(&crate::app::tab_rename::rename_key(tab))
+                .is_some()
+        );
+        assert_named(&format!("tab name in {section:?}"), &runtime);
+    }
 }
 
 #[test]

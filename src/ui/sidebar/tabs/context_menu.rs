@@ -1,16 +1,31 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use crate::ui::components::menu::{
-    Menu, MenuItem, Submenu, context_menu as menu_at, layout_presets,
+    Menu, MenuItem, SEARCH_RESULTS, Submenu, context_menu as menu_at, layout_presets,
 };
 use elaris_ui::tok::type_;
-use elaris_ui::{El, Tx, el, row, text_input};
+use elaris_ui::{El, Key, PointerPress, Tx, el, row, text_input};
 
 use crate::app::{self, AppState};
 use crate::browser::folders::{FolderSort, Node};
 use crate::tab::{FolderId, Tab, TabId, TabSection};
 use crate::ui::icons;
 use crate::ui::theme::{self, Theme};
+
+/// Opens the tab menu from a tab keyed `own_key`. The Menu key and Shift+F10 open it from the
+/// focused tab, so the menu takes focus; a click leaves focus be.
+pub(in crate::ui) fn open_tab_menu(
+    state: &mut AppState,
+    tab: TabId,
+    press: PointerPress,
+    own_key: &str,
+    tx: &mut Tx,
+) {
+    state.open_context_menu(Some(tab), press);
+    if tx.focused() == Some(own_key) {
+        tx.focus("sidebar-context-menu-menu", true);
+    }
+}
 
 pub(crate) fn context_menu(
     state: &AppState,
@@ -34,6 +49,7 @@ pub(crate) fn context_menu(
             .browser
             .tab(tab)
             .map_or(TabSection::Regular, Tab::section);
+        menu = menu.focus_return(super::tab_key(state, tab, section));
         let section_action = match section {
             TabSection::Favourite => ("Remove from Favourites", TabSection::Regular),
             TabSection::Pinned | TabSection::Regular => {
@@ -61,7 +77,15 @@ pub(crate) fn context_menu(
                     state.dismiss_context_menu();
                     state.duplicate(tab);
                 },
-            ));
+            ))
+            .item(
+                MenuItem::new("Rename Tab")
+                    .icon(&icons::PENCIL)
+                    .on_select_tx(move |state: &mut AppState, tx: &mut Tx| {
+                        state.dismiss_context_menu();
+                        state.start_tab_rename(tab, tx);
+                    }),
+            );
         if let Some(muted) = state
             .browser
             .tab(tab)
@@ -448,7 +472,14 @@ fn move_search(state: &AppState, theme: &Theme) -> El {
         .no_focus_ring()
         .placeholder("Search folders", theme.text_muted)
         .label("Search folders")
-        .on_edit(|state: &mut AppState| &mut state.folder_move_search);
+        .on_edit(|state: &mut AppState| &mut state.folder_move_search)
+        .on_input_key(|_: &mut AppState, event, tx| {
+            if event.key != Key::Down {
+                return false;
+            }
+            tx.focus(SEARCH_RESULTS, true);
+            true
+        });
     row()
         .h(theme::FIELD_HEIGHT)
         .min_h(theme::FIELD_HEIGHT)
@@ -646,8 +677,9 @@ fn folder_menu(state: &AppState, theme: &Theme, menu: Menu, folder: FolderId) ->
 #[cfg(test)]
 mod tests {
     use elaris_core::settings::TabLayout;
-    use elaris_ui::{Env, PointerPress, Runtime};
+    use elaris_ui::{Env, Key, PointerPress, Runtime};
 
+    use super::MOVE_SEARCH;
     use crate::app::AppState;
 
     fn menu_labels(layout: TabLayout) -> Vec<String> {
@@ -886,5 +918,71 @@ mod tests {
             ["Notes"]
         );
         assert_eq!(rows[0].4.as_deref(), Some("Projects / Elaris"));
+    }
+
+    /// Focuses the menu row labelled `title`, presses `keys` in turn and returns the key of the
+    /// element that has focus after each, with the submenu panel's row-key prefix.
+    fn keyboard_focus(state: AppState, title: &str, keys: &[Key]) -> (Vec<Option<String>>, String) {
+        let mut runtime =
+            Runtime::new(state, crate::ui::view, (1280.0, 800.0), Env::new(true, 1.0));
+        runtime.frame(0.0);
+        let trigger = runtime
+            .elements()
+            .into_iter()
+            .find(|element| element.label.as_deref() == Some(title))
+            .and_then(|element| element.key)
+            .unwrap();
+        let index: usize = trigger.rsplit("item").next().unwrap().parse().unwrap();
+        runtime.update(|_, tx| tx.focus(trigger.clone(), true));
+        runtime.frame(0.05);
+        let mut focused = Vec::new();
+        for (step, key) in keys.iter().cloned().enumerate() {
+            runtime.key(elaris_ui::KeyEvent {
+                key,
+                mods: elaris_ui::Mods::default(),
+            });
+            runtime.frame(0.1 * (step + 1) as f64);
+            focused.push(
+                runtime
+                    .elements()
+                    .into_iter()
+                    .find(|element| element.focused)
+                    .and_then(|element| element.key),
+            );
+        }
+        (focused, format!("sidebar-context-menu-submenu{index}-item"))
+    }
+
+    #[test]
+    fn move_to_opens_from_the_keyboard_on_the_first_folder_it_can_pick() {
+        let mut state = AppState::new(Some("one.example"));
+        let tab = state.browser.active_tab().unwrap().id();
+        state.browser.create_folder(&[tab], "Home").unwrap();
+        state
+            .browser
+            .create_empty_folder(crate::tab::TabSection::Regular, None, "Later");
+        state.open_context_menu(Some(tab), PointerPress { x: 120.0, y: 160.0 });
+        let (focused, rows) = keyboard_focus(state, "Move to Folder", &[Key::Right]);
+        assert_eq!(focused, [Some(format!("{rows}1"))]);
+    }
+
+    #[test]
+    fn down_from_move_search_reaches_the_first_folder_it_can_pick() {
+        use crate::tab::TabSection;
+
+        let mut state = AppState::new(Some("one.example"));
+        let tab = state.browser.active_tab().unwrap().id();
+        state.browser.create_folder(&[tab], "Home").unwrap();
+        for index in 0..10 {
+            state
+                .browser
+                .create_empty_folder(TabSection::Regular, None, &format!("Shelf {index}"));
+        }
+        state.open_context_menu(Some(tab), PointerPress { x: 120.0, y: 160.0 });
+        let (focused, rows) = keyboard_focus(state, "Move to Folder", &[Key::Right, Key::Down]);
+        assert_eq!(
+            focused,
+            [Some(MOVE_SEARCH.to_owned()), Some(format!("{rows}1"))]
+        );
     }
 }

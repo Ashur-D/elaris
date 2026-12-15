@@ -124,6 +124,13 @@ mod tests {
     }
 
     #[test]
+    fn a_succeeded_step_parses() {
+        let prompt = parse(r#"{"step":"succeeded","rp_id":"a.test"}"#).expect("succeeded");
+        assert_eq!(prompt.step, PasskeyStep::Succeeded);
+        assert_eq!(prompt.rp_id, "a.test");
+    }
+
+    #[test]
     fn unknown_steps_are_refused() {
         assert!(parse(r#"{"step":"hologram","rp_id":"a.test"}"#).is_none());
         assert!(parse("not json").is_none());

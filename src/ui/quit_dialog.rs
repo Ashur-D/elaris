@@ -32,8 +32,6 @@ pub(super) fn view(state: &AppState, theme: &Theme, overlays: &mut Vec<El>) {
             col()
                 .w_full()
                 .gap(space::S3)
-                .px(space::S3)
-                .pb(space::S3)
                 .child(
                     text(format!("You have {label} open."))
                         .font(type_::BODY)

@@ -102,7 +102,6 @@ pub(in crate::ui) fn eligible(state: &AppState, id: TabId) -> bool {
 }
 
 pub(in crate::ui) fn attach(tab: El, id: TabId) -> El {
-    use crate::tab::TabSection;
     use crate::ui::components::hover_highlight;
     tab.on_hover_change(move |state: &mut AppState, inside, tx| {
         let changed = state
@@ -110,13 +109,7 @@ pub(in crate::ui) fn attach(tab: El, id: TabId) -> El {
             .tab(id)
             .map(crate::tab::Tab::section)
             .is_some_and(|section| {
-                let key = if state.horizontal_tabs() {
-                    crate::ui::horizontal_tabs::key(id)
-                } else if section == TabSection::Favourite {
-                    format!("favourite-{}", id.raw())
-                } else {
-                    format!("tab-{}", id.raw())
-                };
+                let key = crate::ui::sidebar::tabs::tab_key(state, id, section);
                 hover_highlight::update(state, &key, inside, tx)
             });
         if inside && allowed(state) && eligible(state, id) {

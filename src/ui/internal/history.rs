@@ -112,14 +112,7 @@ pub(super) fn view(cx: &mut PageContext) -> PageLayout {
             ),
         );
     } else if history.page.is_none() || (history.loading && !has_entries) {
-        results = results.child(
-            text("Loading history…")
-                .font(type_::BODY)
-                .color(theme.text_muted)
-                .role("status")
-                .px(theme::PAGE_GROUP_PADDING)
-                .py(SECTION_GAP),
-        );
+        results = results.child(widgets::loading("Loading history…", theme));
     } else if !has_entries {
         results = results.child(if !history.input.text.trim().is_empty() {
             empty(
@@ -615,8 +608,6 @@ fn confirmation(confirm: HistoryConfirm, theme: &Theme, overlays: &mut Vec<El>) 
         .child(
             col()
                 .w_full()
-                .px(SECTION_GAP)
-                .pb(SECTION_GAP)
                 .gap(SECTION_GAP)
                 .child(
                     text(detail)

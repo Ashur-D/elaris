@@ -631,6 +631,15 @@ static bool sleep_and_wake(ElarisLadybird* bridge, EventsByView& events) {
         return false;
     }
 
+    // Reusing the tab ID must neither expose nor consume the ordinary snapshot.
+    ElarisLadybirdView* wrong_session = nullptr;
+    if (!check(elaris_ladybird_test_create_private_view(bridge, id, &wrong_session), "create private wake target"))
+        return false;
+    auto result = elaris_ladybird_restore_discarded(wrong_session);
+    elaris_ladybird_destroy_view(wrong_session);
+    if (result >= 0 || !check(elaris_ladybird_test_reset_private_session(bridge), "reset private wake target"))
+        return false;
+
     tab = {};
     passed =
         check(elaris_ladybird_create_view(bridge, id, &view), "wake view") &&

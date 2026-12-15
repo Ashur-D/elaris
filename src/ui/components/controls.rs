@@ -181,7 +181,8 @@ pub(crate) fn row_button_titled(
         .hover(theme.hover)
         .press(theme.press)
         .press_scale(theme::PRESS_SCALE)
-        .focus_ring(theme::FOCUS_WIDTH, 1.0, theme.focus)
+        // Drawn inside the row, since the sidebar clips the tab list at its edges.
+        .focus_ring(theme::FOCUS_WIDTH, -theme::FOCUS_WIDTH, theme.focus)
         .label(label)
         .children(leading.into())
         .child(title.grow(1.0));

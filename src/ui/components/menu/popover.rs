@@ -142,6 +142,7 @@ impl Popover {
                             stagger
                         })
                         .transition(theme::overlay_row_transition(reduced, side))
+                        .animated_changes()
                         .child(
                             text(title)
                                 .font(type_::TITLE)
@@ -162,6 +163,7 @@ impl Popover {
                             stagger
                         })
                         .transition(theme::overlay_row_transition(reduced, side))
+                        .animated_changes()
                         .child(body),
                 );
             }

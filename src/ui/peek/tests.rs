@@ -189,6 +189,10 @@ fn open_in_tab_expands_into_the_viewport_before_transferring_the_live_page() {
     window.frame(0.016);
     assert!(window.state.browser.peek.is_none());
     assert_eq!(window.state.browser.active_tab().unwrap().id(), id);
+    // The page behind Peek springs back to full size.
+    for _ in 0..60 {
+        window.frame(0.016);
+    }
     let viewport = window
         .elements()
         .into_iter()

@@ -298,8 +298,8 @@ pub(in crate::ui) fn tab_labels(tab: &Tab) -> (&str, &str) {
     } else {
         elaris_core::address::host_for_address(&tab.url)
     };
-    let title = if !tab.title.trim().is_empty() {
-        &tab.title
+    let title = if !tab.display_title().trim().is_empty() {
+        tab.display_title()
     } else if address.is_empty() {
         "Untitled tab"
     } else {

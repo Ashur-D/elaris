@@ -15,7 +15,7 @@ mod bookmarks;
 mod clear_data;
 mod downloads;
 mod history;
-mod layout;
+pub(in crate::ui) mod layout;
 mod new_tab;
 mod privacy_notice;
 mod settings;

@@ -11,6 +11,7 @@
 
 #include <cstdint>
 #include <functional>
+#include <memory>
 #include <optional>
 #include <string>
 
@@ -30,8 +31,14 @@ namespace Elaris {
 //   security_key: {"step","rp_id","action","qr_code":{"size","modules"}|null,"phone"}
 //   pin:          {"step","rp_id","reason","shortest"}
 //   message:      {"step","rp_id","message"}
+//   succeeded:    {"step","rp_id"}, under the id of the step it ends
 // Names are the snake_case form of the engine's enumerators. "modules" has a '1' for each dark module of the QR
 // code's square and a '0' for each light one, row by row.
+//
+// An authenticator that answers dismisses its step a moment before the ceremony succeeds, on the same turn of the
+// event loop. So the engine's dismissal is held until the next turn: a success that comes first ends the step as
+// succeeded, so the host can show that, and otherwise the step goes away as before. A success with no step up (the
+// platform's own prompt answered) shows nothing.
 class PasskeyPrompter {
   public:
     // Shows or replaces the step with this id. An empty document takes the step away.
@@ -76,6 +83,10 @@ class PasskeyPrompter {
     void show(Step, AK::JsonObject payload);
     void publish() const;
     void update_phone_state(WebView::PhonePromptState);
+    // The ceremony gave the site its credential.
+    void succeed();
+    // Publishes the held dismissal, if it is still the one for `id`.
+    void release_held(uint64_t id);
     // The ceremony went on or ended without the user. A message stays for the user to read.
     void dismiss();
     enum class Notify : u8 {
@@ -92,6 +103,14 @@ class PasskeyPrompter {
     std::optional<Step> m_step;
     // What the current step shows, kept so a phone's progress can update it.
     AK::JsonObject m_payload;
+    // A step the engine dismissed, kept until the next turn of the event loop, and what it showed.
+    struct Held {
+        uint64_t id;
+        AK::JsonObject payload;
+    };
+    std::optional<Held> m_held;
+    // Lets a held dismissal's deferred release see whether the prompter is still alive.
+    std::shared_ptr<int> m_lifetime{std::make_shared<int>(0)};
     uint64_t m_next_id{};
 };
 

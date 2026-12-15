@@ -917,7 +917,7 @@ impl Browser {
         }
         let key = |tab: TabId| {
             let tab = self.tab(tab);
-            let title = tab.map_or(String::new(), |tab| tab.title.to_lowercase());
+            let title = tab.map_or(String::new(), |tab| tab.display_title().to_lowercase());
             let url = tab.map_or(String::new(), |tab| tab.url.clone());
             match sort {
                 FolderSort::Site => {

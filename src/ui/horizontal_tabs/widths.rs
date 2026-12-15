@@ -37,7 +37,7 @@ pub(super) fn joined(state: &AppState) -> HashMap<TabId, Joined> {
             for id in item.panes.iter().copied() {
                 let layout = if full_tab(state, section) {
                     Joined::Segment {
-                        folded: fold.folds(id, item.focus),
+                        folded: fold.folds(id, item.focus) && state.renaming_tab != Some(id),
                     }
                 } else {
                     Joined::Capsule
@@ -169,7 +169,7 @@ pub(super) const CAPSULE_INSET: f32 = 2.0;
 pub(super) const CAPSULE_GAP: f32 = 1.0;
 
 /// Whether `section` shows its tabs with titles; the others show only their icons.
-pub(super) fn full_tab(state: &AppState, section: TabSection) -> bool {
+pub(in crate::ui) fn full_tab(state: &AppState, section: TabSection) -> bool {
     section == TabSection::Regular
         || section == TabSection::Pinned && state.settings.horizontal_full_pinned_tabs
 }

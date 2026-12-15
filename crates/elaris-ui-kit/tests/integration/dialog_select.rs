@@ -73,7 +73,7 @@ fn a_fit_dialog_is_as_tall_as_its_content() {
     fn view(fit: &bool, _: &mut Cx<bool>) -> El {
         let k = Kit::neutral(true);
         let mut layer = Vec::new();
-        let buttons = row().key("buttons").w_full().padding(16.0).justify_end().child(elaris_ui::el().size(80.0, 28.0));
+        let buttons = row().key("buttons").w_full().pt(16.0).justify_end().child(elaris_ui::el().size(80.0, 28.0));
         let d = Dialog::new("delete", "Delete session")
             .description("Delete session \"x\"?")
             .width(400.0)
@@ -92,10 +92,10 @@ fn a_fit_dialog_is_as_tall_as_its_content() {
     };
     assert_eq!(rect(false, "delete-dialog")[3], 368.0, "the standard height");
     let (panel, buttons) = (rect(true, "delete-dialog"), rect(true, "buttons"));
-    // 16 + title 20 + 4 + description 20 + 16, then the 60 point button row.
+    // 16 + title 20 + 4 + description 20 + 16, then the button row: 16 + 28 + the body's 16.
     assert_eq!(panel[3], 76.0 + 60.0);
     assert_eq!((panel[0], panel[1]), ((1000.0 - 400.0) / 2.0, (800.0 - panel[3]) / 2.0), "centred in the layer");
-    assert_eq!(buttons[1] + buttons[3], panel[1] + panel[3], "the buttons sit at the bottom edge");
+    assert_eq!(buttons[1] + buttons[3] + 16.0, panel[1] + panel[3], "the buttons sit above the body's bottom padding");
 }
 
 #[test]
@@ -198,7 +198,7 @@ fn a_tall_fit_dialog_stays_inside_the_window_and_scrolls_its_body() {
         let list = col().key("list").w_full().shrink().min_h(0.0).scroll(ScrollSpec { stick_bottom: false }).children(
             (0..*rows).map(|i| el().key(format!("row-{i}")).w_full().h(20.0).child(text(format!("Row {i}")))),
         );
-        let footer = row().key("footer").w_full().padding(16.0).justify_end().child(el().size(80.0, 28.0));
+        let footer = row().key("footer").w_full().pt(16.0).justify_end().child(el().size(80.0, 28.0));
         Dialog::new("d", "Pick an item")
             .description("Scroll to see more.")
             .fit()
@@ -245,10 +245,11 @@ fn a_tall_fit_dialog_stays_inside_the_window_and_scrolls_its_body() {
             "header visible at ({vw}, {vh}): {header:?} in {panel:?}"
         );
         assert!(
-            (footer[1] + footer[3] - (panel[1] + panel[3])).abs() < 0.5 && footer[1] >= header[1] + header[3] - 0.5,
+            (footer[1] + footer[3] + 16.0 - (panel[1] + panel[3])).abs() < 0.5
+                && footer[1] >= header[1] + header[3] - 0.5,
             "footer visible at ({vw}, {vh}): {footer:?} in {panel:?}"
         );
-        let expected_list_h = panel[3] - header[3] - footer[3];
+        let expected_list_h = panel[3] - header[3] - footer[3] - 16.0;
         assert!(
             expected_list_h > 0.0 && (list[3] - expected_list_h).abs() < 0.5,
             "list takes remaining height at ({vw}, {vh}): {list:?} vs expected {expected_list_h}"

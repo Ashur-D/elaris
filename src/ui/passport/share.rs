@@ -67,8 +67,6 @@ pub(super) fn dialog(cx: &mut PageContext, card: &Card, fresh: &[&'static str]) 
             col()
                 .w_full()
                 .items_center()
-                .px(theme::PAGE_SECTION_GAP)
-                .pb(theme::PAGE_SECTION_GAP)
                 .gap(theme::PAGE_SECTION_GAP)
                 .child(big)
                 .child(actions),

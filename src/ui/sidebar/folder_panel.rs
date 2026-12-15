@@ -80,7 +80,10 @@ pub(crate) fn shown(state: &AppState) -> Option<FolderId> {
 
 /// A panel opens beside the docked sidebar, or under a folder's chip in the tab strip.
 fn allowed(state: &AppState) -> bool {
-    hover::allowed(state) && state.renaming_folder.is_none() && state.browser.peek.is_none()
+    hover::allowed(state)
+        && state.renaming_folder.is_none()
+        && state.renaming_tab.is_none()
+        && state.browser.peek.is_none()
 }
 
 /// A folder with tabs in it, which the pointer opens only while it is collapsed.
@@ -634,6 +637,19 @@ mod tests {
         let ([sidebar_x, _, sidebar_w, _], _) = window.runtime.presented("sidebar").unwrap();
         let ([x, ..], _) = window.runtime.presented(PANEL).unwrap();
         assert!(x >= sidebar_x + sidebar_w);
+    }
+
+    #[test]
+    fn a_tab_name_field_keeps_the_folder_panel_closed() {
+        let mut window = window((1000.0, 640.0));
+        let tab = window.tabs[0];
+        window
+            .runtime
+            .update(|state, tx| state.start_tab_rename(tab, tx));
+        hover_header(&mut window);
+        window.runtime.frame(0.5);
+        window.runtime.frame(0.016);
+        assert!(!open(&window.runtime));
     }
 
     #[test]

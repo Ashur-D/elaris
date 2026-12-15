@@ -18,9 +18,8 @@ use crate::ui::toolbar::{self as areas, Bar};
 use elaris_core::settings::{ToolbarArea, ToolbarItem};
 use tab::{divider, section_view};
 use toolbar::{navigation, new_tab_button, overflow_menu};
-use widths::{
-    fixed_width, full_tab, icon_tab_width, joined, joined_chrome, regular_widths, unit_width,
-};
+pub(in crate::ui) use widths::full_tab;
+use widths::{fixed_width, icon_tab_width, joined, joined_chrome, regular_widths, unit_width};
 
 pub(crate) const SCROLL: &str = "horizontal-tabs-scroll";
 

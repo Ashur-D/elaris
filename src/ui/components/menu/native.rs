@@ -214,4 +214,16 @@ mod tests {
         let expected: elaris_ui::Shortcut = "mod+r".parse().unwrap();
         assert_eq!(item.key_equivalent_shortcut(), Some(&expected));
     }
+
+    #[test]
+    fn hint_follows_the_native_title() {
+        let entries = [Entry::Item(Box::new(
+            MenuItem::new("Delete Folder").hint("2 tabs"),
+        ))];
+        let (menu, _) = popup(&entries);
+        let Some(PopupEntry::Item(item)) = menu.entries().first() else {
+            panic!("expected a delete item");
+        };
+        assert_eq!(item.title(), "Delete Folder (2 tabs)");
+    }
 }

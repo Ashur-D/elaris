@@ -8,6 +8,8 @@
 
 #include <AK/JsonValue.h>
 
+#include <LibCore/EventLoop.h>
+
 #include <filesystem>
 #include <iostream>
 #include <string>
@@ -48,6 +50,11 @@ bool contains(std::string const& text, char const* part) {
 }
 
 void ignore_event(void*, ElarisLadybirdEvent const*) {}
+
+// Runs what the prompter left for the next turn of the event loop, such as a held dismissal.
+void next_turn() {
+    Core::EventLoop::current().pump(Core::EventLoop::WaitMode::PollForEvents);
+}
 
 // Runs the checks with an engine application up, which a view needs to exist.
 void run_checks();
@@ -129,6 +136,8 @@ void run_checks() {
     view.on_request_security_key_prompt(WebView::SecurityKeyPromptKind::CreatePasskey, "example.com"_string, {},
                                         [&] { key_cancelled = true; });
     view.on_dismiss_passkey_prompt();
+    check(!published.back().json.empty(), "the engine's dismissal is held until the next turn");
+    next_turn();
     check(!key_cancelled && published.back().json.empty(), "the engine's dismissal is not the user's cancel");
     view.on_request_security_key_prompt(WebView::SecurityKeyPromptKind::SignIn, "example.com"_string, {},
                                         [&] { key_cancelled = true; });
@@ -176,6 +185,43 @@ void run_checks() {
                                    [&](Optional<u32> index) { left = index; });
     view.on_show_passkey_message(WebView::PasskeyMessage::PhoneNotSupported, "example.com"_string);
     check(!left.has_value(), "a replaced question is answered with nothing");
+    prompter.cancel(published.back().id);
+
+    // An authenticator that answers dismisses its step, then the ceremony succeeds on the same turn.
+    view.on_request_security_key_prompt(WebView::SecurityKeyPromptKind::SignIn, "example.com"_string,
+                                        ReadonlyBytes{modules.data(), modules.size()}, [] {});
+    auto key_id = published.back().id;
+    view.on_dismiss_passkey_prompt();
+    view.on_passkey_ceremony_succeeded();
+    check(published.back().id == key_id && contains(published.back().json, "\"step\":\"succeeded\"") &&
+              contains(published.back().json, "\"rp_id\":\"example.com\""),
+          "a success after a dismissal ends that step as succeeded");
+    before = published.size();
+    next_turn();
+    check(published.size() == before, "a succeeded step is not taken away as well");
+
+    // A step still up when the ceremony succeeds ends as succeeded too.
+    view.on_request_passkey_choice(WebView::PasskeyChoiceKind::Account, "example.com"_string, options,
+                                   [](Optional<u32>) {});
+    auto choice_id = published.back().id;
+    check(prompter.choose(choice_id, 0), "the user chooses an account");
+    view.on_passkey_ceremony_succeeded();
+    check(published.back().id == choice_id && contains(published.back().json, "\"step\":\"succeeded\""),
+          "a success with the step up ends it as succeeded");
+
+    // A success with no step up, such as after the platform's own prompt, shows nothing.
+    before = published.size();
+    view.on_passkey_ceremony_succeeded();
+    check(published.size() == before, "a success without a step publishes nothing");
+
+    // A step that comes while a dismissal is held takes its place, and the held one is not taken away after it.
+    view.on_request_security_key_prompt(WebView::SecurityKeyPromptKind::SignIn, "example.com"_string, {}, [] {});
+    view.on_dismiss_passkey_prompt();
+    view.on_request_pin(WebView::PinPromptReason::SecurityKeyRequired, "example.com"_string, [](Optional<String>) {});
+    auto pin_id = published.back().id;
+    next_turn();
+    check(published.back().id == pin_id && !published.back().json.empty(), "a held dismissal yields to the next step");
+    prompter.abandon();
 }
 
 } // namespace

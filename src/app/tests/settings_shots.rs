@@ -60,6 +60,7 @@ fn settings_screenshots() {
                 "gallery",
                 "gallery-hover",
                 "gallery-focus",
+                "gallery-pages",
                 "cheatsheet",
                 "tabs",
                 "confirm",
@@ -82,6 +83,7 @@ fn settings_screenshots() {
                 "split-picker",
                 "split-undo",
                 "folders-split",
+                "tab-name-card",
                 "folders-style",
                 "page-downloads-empty",
                 "page-downloads",
@@ -112,6 +114,7 @@ fn settings_screenshots() {
                     runtime.frame(0.0);
                     runtime.update(|_, tx| match key {
                         "gallery-focus" => tx.focus(crate::ui::gallery::SECONDARY_BUTTON, true),
+                        "gallery-pages" => tx.scroll_into_view("gallery-internal-pages"),
                         _ => tx.focus(crate::ui::gallery::SEARCH, true),
                     });
                 }
@@ -184,7 +187,7 @@ fn fixture(key: &'static str) -> AppState {
         "peek" => "example.com",
         "private" | "transfers" | "horizontal" | "commands" | "folders" | "folders-nested"
         | "folders-unloaded" | "folders-panel" | "folders-search" | "folders-split"
-        | "folders-style" => "elaris://newtab",
+        | "tab-name-card" | "folders-style" => "elaris://newtab",
         _ => "elaris://settings",
     };
     let mut state = AppState::new(Some(route));
@@ -224,9 +227,9 @@ fn fixture(key: &'static str) -> AppState {
         "library-empty"
         | "page-downloads-empty"
         | "page-about"
-        | "page-processes"
         | "page-privacy"
         | "page-unknown" => (),
+        "page-processes" => seed_processes(&mut state),
         "library" => seed_bookmarks(&mut state),
         "visits" => seed_history(&mut state),
         "visits-empty" => {
@@ -404,6 +407,15 @@ fn fixture(key: &'static str) -> AppState {
             state.browser.split = Some(split);
             state.browser.activate_tab(tabs[1]);
         }
+        "tab-name-card" => {
+            // A favourite shows only its icon, so its name field opens in a card under it.
+            let tab = state.browser.open_tab("elaris://history").unwrap();
+            state
+                .browser
+                .move_tab_to(tab, crate::tab::TabSection::Favourite, 0)
+                .unwrap();
+            state.start_tab_rename(tab, &mut elaris_ui::Tx::default());
+        }
         "folders-style" => {
             use crate::tab::TabSection;
             use elaris_session::folder_style::{FolderColor, FolderIcon};
@@ -551,6 +563,40 @@ fn seed_bookmarks(state: &mut AppState) {
             Ok(())
         })
         .unwrap();
+}
+
+/// A browser process, two sites (one shared by two tabs) and a spare, as the engine reports them.
+fn seed_processes(state: &mut AppState) {
+    use elaris_core::processes::{Overview, Process, ProcessTab};
+    let process = |id: u64, kind: &str, site: &str, cpu: f64, mib: u64| Process {
+        id,
+        pid: 4000 + id as i64,
+        kind: kind.into(),
+        private: false,
+        title: None,
+        site: site.into(),
+        owner: None,
+        cpu,
+        memory: mib * 1024 * 1024,
+        spare: false,
+        tabs: Vec::new(),
+        frames: Vec::new(),
+    };
+    let tab = state.browser.active_tab().unwrap().id();
+    let mut mail = process(2, "WebContent", "mail.example.com", 3.2, 412);
+    mail.tabs = vec![ProcessTab {
+        view: tab.raw(),
+        title: "Inbox (3) — Mail".into(),
+    }];
+    let mut spare = process(5, "WebContent", "", 0.0, 38);
+    spare.spare = true;
+    state.task_manager.overview = Some(Overview::new(vec![
+        process(1, "Browser", "", 1.4, 186),
+        process(3, "WebContent", "doc.rust-lang.org", 0.4, 96),
+        process(4, "RequestServer", "", 0.1, 44),
+        mail,
+        spare,
+    ]));
 }
 
 fn seed_history(state: &mut AppState) {

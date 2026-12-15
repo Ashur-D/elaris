@@ -67,8 +67,6 @@ fn build(tab: &Tab, theme: &Theme, scope: Option<&str>, layer: &mut Vec<El>) {
         .w_full()
         .shrink()
         .min_h(0.0)
-        .px(space::S3)
-        .pb(space::S3)
         .gap(space::S3)
         .child(message);
     if prompt {
