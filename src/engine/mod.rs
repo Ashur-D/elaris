@@ -1471,6 +1471,64 @@ mod ownership_tests {
         );
     }
 
+    /// Every answer to something a page asked for goes to the view that asked. A profile that
+    /// knows another's tab cannot answer its passkey ceremony, permission prompt, dialog, picker
+    /// or external-link question, whatever request number it names.
+    #[test]
+    fn prompt_replies_stay_with_the_profile_that_owns_the_view() {
+        let (_dir, first, second, fake) = two_profiles();
+        let (a, b) = (TabId::next(), TabId::next());
+        open(&first, a, false);
+        open(&second, b, false);
+        let replies = |tab| {
+            [
+                ViewCommand::ReplyToPasskey {
+                    request_id: 1,
+                    answer: elaris::engine_api::PasskeyAnswer::Pin("1234".into()),
+                },
+                ViewCommand::ReplyToPasskey {
+                    request_id: 1,
+                    answer: elaris::engine_api::PasskeyAnswer::Choose(0),
+                },
+                ViewCommand::ReplyToPermission {
+                    request_id: 1,
+                    choice: Some(true),
+                },
+                ViewCommand::ReplyToDialog {
+                    request_id: 1,
+                    response: Some("x".into()),
+                },
+                ViewCommand::ReplyToPicker {
+                    request_id: 1,
+                    response: None,
+                },
+                ViewCommand::ReplyToExternalUrl {
+                    request_id: 1,
+                    open: true,
+                },
+            ]
+            .into_iter()
+            .map(move |reply| Command::View(tab, reply))
+        };
+        let own = replies(a).count();
+        for command in replies(a) {
+            second.send(command);
+        }
+        for command in replies(b) {
+            first.send(command);
+        }
+        // Only the two opens got through: nothing answered across profiles.
+        assert_eq!(
+            queued(&fake),
+            [format!("open {}", a.raw()), format!("open {}", b.raw())]
+        );
+        // Positive control: the owner's own replies are admitted.
+        for command in replies(a) {
+            first.send(command);
+        }
+        assert_eq!(queued(&fake).len(), own);
+    }
+
     /// Filter list management writes the engine's one settings object, so only the profile the
     /// engine serves may send it, whichever tab it names.
     #[test]
