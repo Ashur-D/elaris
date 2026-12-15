@@ -110,6 +110,18 @@
  NonnullRefPtr<BrowsingSession> BrowsingSession::create(IsPrivate is_private)
  {
      auto session = adopt_ref(*new BrowsingSession(is_private));
+--- a/Libraries/LibWebView/RequestServerManager.h
++++ b/Libraries/LibWebView/RequestServerManager.h
+@@ -129,7 +129,8 @@
+     void dns_settings_changed();
+ 
+     NonnullRefPtr<Core::Promise<Requests::CacheSizes>> estimate_cache_size_accessed_since(UnixDateTime since);
+-    NonnullRefPtr<Core::Promise<Empty>> clear_cache(UnixDateTime since);
++    // Clears the cache of one session's RequestServers; the engine's own session when none is named.
++    NonnullRefPtr<Core::Promise<Empty>> clear_cache(UnixDateTime since, BrowsingSession* session = nullptr);
+ 
+     bool uses_site_request_servers() const { return m_maximum_site_instances > 0; }
+ 
 --- a/Libraries/LibWebView/RequestServerManager.cpp
 +++ b/Libraries/LibWebView/RequestServerManager.cpp
 @@ -136,6 +136,15 @@
@@ -146,31 +158,95 @@
          m_dormant_site_caches->set(instance.cache_path(), { .last_use = UnixDateTime::now(), .size = instance.m_disk_cache_size });
  }
  
-@@ -530,6 +541,10 @@
+@@ -508,20 +519,24 @@
+     return estimation->promise;
+ }
+ 
+-NonnullRefPtr<Core::Promise<Empty>> RequestServerManager::clear_cache(UnixDateTime since)
++NonnullRefPtr<Core::Promise<Empty>> RequestServerManager::clear_cache(UnixDateTime since, BrowsingSession* session)
+ {
++    auto& target = session ? *session : Application::default_session();
+     struct Clearing : public RefCounted<Clearing> {
+         size_t pending { 0 };
+         NonnullRefPtr<Core::Promise<Empty>> promise { Core::Promise<Empty>::construct() };
+     };
+     auto clearing = adopt_ref(*new Clearing);
+ 
+-    // Dormant sites lose their whole cache if any file was used since the cutoff.
+-    for (auto const& path : dormant_site_cache_paths()) {
+-        if (last_use_of_site_cache(path) >= since)
+-            (void)FileSystem::remove(path, FileSystem::RecursionMode::Allowed);
++    // Dormant caches belong to the engine's own session; another session's caches are never listed there.
++    if (&target == &Application::default_session()) {
++        // Dormant sites lose their whole cache if any file was used since the cutoff.
++        for (auto const& path : dormant_site_cache_paths()) {
++            if (last_use_of_site_cache(path) >= since)
++                (void)FileSystem::remove(path, FileSystem::RecursionMode::Allowed);
++        }
++        m_dormant_site_caches.clear();
+     }
+-    m_dormant_site_caches.clear();
+ 
+     auto settle = [clearing] {
+         if (--clearing->pending == 0)
+@@ -530,6 +545,10 @@
  
      clearing->pending = m_instances.size() + 1;
      for (auto& instance : m_instances) {
-+        if (&instance->session() != &Application::default_session()) {
++        if (&instance->session() != &target) {
 +            settle();
 +            continue;
 +        }
          instance->control_client().clear_cache(since)->when_resolved([settle](Empty) { settle(); }).when_rejected([settle](Error&) { settle(); });
      }
      settle();
+--- a/Libraries/LibWebView/Application.h
++++ b/Libraries/LibWebView/Application.h
+@@ -391,6 +391,8 @@
+         Delete delete_history { Delete::No };
+         Delete delete_download_history { Delete::No };
+         Delete delete_site_data { Delete::No };
++        // The session to clear, or the engine's own when null. Never more than one.
++        RefPtr<BrowsingSession> session;
+     };
+     NonnullRefPtr<Core::Promise<Empty>> clear_browsing_data(ClearBrowsingDataOptions const&);
+ 
 --- a/Libraries/LibWebView/Application.cpp
 +++ b/Libraries/LibWebView/Application.cpp
-@@ -2986,6 +2986,8 @@
+@@ -2979,20 +2979,24 @@
+ {
+     RefPtr<Core::Promise<Empty>> promise;
+     bool did_change_history = false;
++    auto& target = options.session ? *options.session : *m_default_session;
+ 
+     if (options.delete_cached_files == ClearBrowsingDataOptions::Delete::Yes) {
+-        promise = m_request_server_manager->clear_cache(options.since);
++        promise = m_request_server_manager->clear_cache(options.since, &target);
+ 
          // FIXME: Maybe we should forward the "since" parameter to the WebContent process, but the in-memory cache is
          //        transient anyways, so just assuming they were all accessed in the last hour is fine for now.
-         ViewImplementation::for_each_view([](ViewImplementation& view) {
-+            if (&view.session() != &default_session())
+-        ViewImplementation::for_each_view([](ViewImplementation& view) {
++        ViewImplementation::for_each_view([&target](ViewImplementation& view) {
++            if (&view.session() != &target)
 +                return IterationDecision::Continue;
              // FIXME: This should be promoted from a debug request to a proper endpoint.
              view.debug_request("clear-cache"sv);
              return IterationDecision::Continue;
-@@ -3002,23 +3004,8 @@
+         });
+     }
+ 
+-    if (options.delete_history == ClearBrowsingDataOptions::Delete::Yes) {
++    // Crash reports and history belong to the application, not to any one session.
++    if (options.delete_history == ClearBrowsingDataOptions::Delete::Yes && !options.session) {
+         if (auto result = CrashReportStore::the().remove_websites_saved_since(options.since); result.is_error())
+             dbgln("Unable to remove the websites of crash reports: {}", result.error());
+         CrashReportOutbox::the().reports_changed();
+@@ -3000,25 +3004,10 @@
+     }
+ 
      if (options.delete_download_history == ClearBrowsingDataOptions::Delete::Yes)
-         m_file_downloader.remove_inactive_downloads_created_since(options.since);
+-        m_file_downloader.remove_inactive_downloads_created_since(options.since);
++        target.file_downloader().remove_inactive_downloads_created_since(options.since);
  
 -    if (options.delete_site_data == ClearBrowsingDataOptions::Delete::Yes) {
 -        m_default_session->cookie_jar->expire_cookies_accessed_since(options.since);
@@ -190,7 +266,7 @@
 -        }
 -    }
 +    if (options.delete_site_data == ClearBrowsingDataOptions::Delete::Yes)
-+        m_default_session->clear_site_data_since(options.since);
++        target.clear_site_data_since(options.since);
  
      if (did_change_history)
          did_clear_history_since(options.since);

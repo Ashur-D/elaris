@@ -56,6 +56,7 @@
 #include <LibURL/URL.h>
 #include <LibUnicode/DisplayNames.h>
 #include <LibWebCommon/HTML/ColorPickerUpdateState.h>
+#include <LibWebCommon/Loader/ContentBlocking.h>
 #include <LibWebCommon/Loader/DownloadFilename.h>
 #include <LibWebCommon/Page/InputEvent.h>
 #include <LibWebCommon/PixelUnits.h>
@@ -2642,10 +2643,10 @@ extern "C" int32_t elaris_ladybird_create_view(ElarisLadybird* bridge, uint64_t 
     return create_view(bridge, view_id, WebView::Application::default_session(), out_view);
 }
 
-extern "C" int32_t elaris_ladybird_clear_browsing_data(ElarisLadybird* bridge, int64_t since_ms, int32_t flags,
-                                                       uint64_t request_id) {
-    if (!bridge || !s_application || !on_owner_thread(bridge))
-        return fail("clearing browsing data requires the bridge owner thread");
+// Clears the data of one session: the engine's own when `session` is null. Another session's views and files are
+// never touched.
+static int32_t clear_session_data(ElarisLadybird* bridge, WebView::BrowsingSession* session, int64_t since_ms,
+                                  int32_t flags, uint64_t request_id) {
     using Options = WebView::Application::ClearBrowsingDataOptions;
     auto selected = [flags](int32_t flag) { return flags & flag ? Options::Delete::Yes : Options::Delete::No; };
     Options options;
@@ -2654,6 +2655,7 @@ extern "C" int32_t elaris_ladybird_clear_browsing_data(ElarisLadybird* bridge, i
     options.delete_cached_files = selected(ELARIS_LADYBIRD_CLEAR_CACHE);
     options.delete_site_data = selected(ELARIS_LADYBIRD_CLEAR_SITE_DATA);
     options.delete_download_history = selected(ELARIS_LADYBIRD_CLEAR_DOWNLOAD_HISTORY);
+    options.session = RefPtr<WebView::BrowsingSession>(session);
     auto report = [bridge, request_id](bool cleared) {
         if (!bridge->callback)
             return;
@@ -2667,6 +2669,13 @@ extern "C" int32_t elaris_ladybird_clear_browsing_data(ElarisLadybird* bridge, i
         ->when_resolved([report](Empty) { report(true); })
         .when_rejected([report](Error const&) { report(false); });
     return succeed();
+}
+
+extern "C" int32_t elaris_ladybird_clear_browsing_data(ElarisLadybird* bridge, int64_t since_ms, int32_t flags,
+                                                       uint64_t request_id) {
+    if (!bridge || !s_application || !on_owner_thread(bridge))
+        return fail("clearing browsing data requires the bridge owner thread");
+    return clear_session_data(bridge, nullptr, since_ms, flags, request_id);
 }
 
 // The site a process is listed under, as Ladybird's Task Manager names it: pages and request servers are isolated by
@@ -2769,27 +2778,39 @@ static Optional<Web::HTML::AutoplayPolicy> autoplay_policy(Optional<i32> value) 
     }
 }
 
-extern "C" int32_t elaris_ladybird_set_autoplay(ElarisLadybird* bridge, int32_t default_policy, char const* json) {
-    if (!bridge || !s_application || !on_owner_thread(bridge) || !json)
-        return fail("autoplay settings require the bridge owner thread");
+struct ParsedAutoplay {
+    Web::HTML::AutoplayPolicy policy;
+    OrderedHashMap<String, Web::HTML::AutoplayPolicy> sites;
+};
+
+static Optional<ParsedAutoplay> parse_autoplay_settings(int32_t default_policy, char const* json) {
     auto policy = autoplay_policy(default_policy);
     auto rows = JsonValue::from_string(AK::StringView{json, strlen(json)});
     if (!policy.has_value() || rows.is_error() || !rows.value().is_array())
-        return fail("invalid autoplay settings");
+        return {};
     OrderedHashMap<String, Web::HTML::AutoplayPolicy> sites;
     for (auto const& row : rows.value().as_array().values()) {
         if (!row.is_array() || row.as_array().size() != 2 || !row.as_array().at(0).is_string())
-            return fail("invalid autoplay site row");
+            return {};
         auto site_policy = autoplay_policy(row.as_array().at(1).get_i32());
         if (!site_policy.has_value())
-            return fail("invalid autoplay site policy");
+            return {};
         sites.set(row.as_array().at(0).as_string(), *site_policy);
     }
+    return ParsedAutoplay{*policy, AK::move(sites)};
+}
+
+extern "C" int32_t elaris_ladybird_set_autoplay(ElarisLadybird* bridge, int32_t default_policy, char const* json) {
+    if (!bridge || !s_application || !on_owner_thread(bridge) || !json)
+        return fail("autoplay settings require the bridge owner thread");
+    auto parsed = parse_autoplay_settings(default_policy, json);
+    if (!parsed.has_value())
+        return fail("invalid autoplay settings");
     auto& settings = WebView::Application::settings();
     settings.remove_all_autoplay_site_filters();
-    for (auto const& [site, site_policy] : sites)
+    for (auto const& [site, site_policy] : parsed->sites)
         settings.add_autoplay_site_filter(site, site_policy);
-    settings.set_autoplay_policy(*policy);
+    settings.set_autoplay_policy(parsed->policy);
     return succeed();
 }
 
@@ -3290,6 +3311,61 @@ static bool empty_store(std::filesystem::path const& path, char const* query) {
     return empty;
 }
 
+static std::filesystem::path session_data_root(ElarisLadybird* bridge, uint64_t id) {
+    return std::filesystem::path(WebView::Application::profile().paths().data.characters()) /
+           std::filesystem::path(bridge->sessions.at(id)->cache_root().characters()).filename();
+}
+
+// Ends the process in the middle of a write transaction on the session's own database: an open transaction whose
+// pages no longer fit the page cache, so some of them are already in the journal or log, and no commit. Nothing runs
+// after it, which is what a crash or power cut leaves behind. Never returns.
+extern "C" int32_t elaris_ladybird_test_crash_in_session_write(ElarisLadybird* bridge, uint64_t id, int exit_code) {
+    if (!bridge || !on_owner_thread(bridge) || !bridge->sessions.contains(id))
+        return fail("unknown session");
+    auto path = session_data_root(bridge, id) / "Ladybird.db";
+    sqlite3* db{};
+    if (sqlite3_open_v2(path.c_str(), &db, SQLITE_OPEN_READWRITE, nullptr) != SQLITE_OK)
+        return fail("cannot open the session database");
+    sqlite3_busy_timeout(db, 2000);
+    bool started =
+        sqlite3_exec(db, "PRAGMA cache_size=8", nullptr, nullptr, nullptr) == SQLITE_OK &&
+        sqlite3_exec(db, "BEGIN IMMEDIATE", nullptr, nullptr, nullptr) == SQLITE_OK &&
+        sqlite3_exec(db, "CREATE TABLE elaris_crash_probe (value BLOB)", nullptr, nullptr, nullptr) == SQLITE_OK;
+    for (int row = 0; started && row < 4096; ++row)
+        started = sqlite3_exec(db, "INSERT INTO elaris_crash_probe VALUES (zeroblob(4096))", nullptr, nullptr,
+                               nullptr) == SQLITE_OK;
+    if (!started)
+        return fail("cannot start the interrupted write");
+    ::_exit(exit_code);
+}
+
+// Whether the session's database opens, passes SQLite's integrity check and shows nothing of an interrupted write.
+extern "C" int32_t elaris_ladybird_test_session_database_intact(ElarisLadybird* bridge, uint64_t id) {
+    if (!bridge || !on_owner_thread(bridge) || !bridge->sessions.contains(id))
+        return fail("unknown session");
+    auto path = session_data_root(bridge, id) / "Ladybird.db";
+    sqlite3* db{};
+    if (sqlite3_open_v2(path.c_str(), &db, SQLITE_OPEN_READONLY, nullptr) != SQLITE_OK) {
+        sqlite3_close(db);
+        return fail("cannot open the session database");
+    }
+    auto text = [&](char const* query) {
+        sqlite3_stmt* statement{};
+        std::string value = "<error>";
+        if (sqlite3_prepare_v2(db, query, -1, &statement, nullptr) == SQLITE_OK &&
+            sqlite3_step(statement) == SQLITE_ROW) {
+            auto const* column = sqlite3_column_text(statement, 0);
+            value = column ? reinterpret_cast<char const*>(column) : "";
+        }
+        sqlite3_finalize(statement);
+        return value;
+    };
+    bool intact = text("PRAGMA integrity_check") == "ok" &&
+                  text("SELECT count(*) FROM sqlite_master WHERE name = 'elaris_crash_probe'") == "0";
+    sqlite3_close(db);
+    return intact ? succeed() : fail("session database is damaged or kept an interrupted write");
+}
+
 // Pending (1) requires the caller to drop this identity's views and pump. Completion consumes the ID.
 extern "C" int32_t elaris_ladybird_test_clear_session(ElarisLadybird* bridge, uint64_t id, ClearCategory category) {
     namespace fs = std::filesystem;
@@ -3454,6 +3530,64 @@ extern "C" int32_t elaris_ladybird_test_set_session_force_dark(ElarisLadybird* b
             handle->view->set_force_dark_settings(enabled != 0, *overrides);
     }
     return succeed();
+}
+
+// Autoplay for one native session. The settings are the session's own, so no other session or the engine follows them.
+extern "C" int32_t elaris_ladybird_test_set_session_autoplay(ElarisLadybird* bridge, uint64_t id,
+                                                             int32_t default_policy, char const* json) {
+    if (!bridge || !on_owner_thread(bridge) || !json || !bridge->sessions.contains(id))
+        return fail("unknown session");
+    auto settings = parse_autoplay_settings(default_policy, json);
+    if (!settings.has_value())
+        return fail("invalid autoplay settings");
+    auto& session = *bridge->sessions.at(id);
+    session.autoplay_settings = WebView::BrowsingSession::AutoplaySettings{settings->policy, AK::move(settings->sites)};
+    WebView::Application::the().apply_session_policies(session);
+    return succeed();
+}
+
+// Content blocking for one native session: whether it is on and the sites it is off for. The filter lists are the
+// engine's, shared by every session.
+extern "C" int32_t elaris_ladybird_test_set_session_content_blocking(ElarisLadybird* bridge, uint64_t id,
+                                                                     int32_t enabled, char const* json) {
+    if (!bridge || !on_owner_thread(bridge) || !json || !bridge->sessions.contains(id))
+        return fail("unknown session");
+    auto rows = JsonValue::from_string(AK::StringView{json, strlen(json)});
+    if (rows.is_error() || !rows.value().is_array())
+        return fail("invalid content blocking sites");
+    WebView::BrowsingSession::ContentBlockingPolicy policy{enabled != 0, {}};
+    for (auto const& row : rows.value().as_array().values()) {
+        auto host = row.is_string() ? Web::canonical_content_blocking_host(row.as_string()) : Optional<String>{};
+        if (!host.has_value())
+            return fail("invalid content blocking site");
+        policy.disabled_sites.set(host.release_value());
+    }
+    auto& session = *bridge->sessions.at(id);
+    session.content_blocking_policy = AK::move(policy);
+    WebView::Application::the().apply_session_policies(session);
+    return succeed();
+}
+
+// Whether blocking is on for this view's session, and how many sites it is off for, as its pages were last told.
+extern "C" int32_t elaris_ladybird_test_view_content_blocking(ElarisLadybirdView* handle, int32_t* enabled,
+                                                              uint64_t* sites) {
+    if (!handle || !enabled || !sites || !on_owner_thread(handle->bridge))
+        return fail("invalid content blocking probe");
+    auto& session = handle->view->session();
+    *enabled = WebView::Application::the().content_blocking_enabled_for(session);
+    *sites = session.content_blocking_policy.has_value() ? session.content_blocking_policy->disabled_sites.size() : 0;
+    return succeed();
+}
+
+// Clears a native session's data while its views stay open. Other sessions are untouched.
+extern "C" int32_t elaris_ladybird_test_clear_session_data(ElarisLadybird* bridge, uint64_t id, int64_t since_ms,
+                                                           int32_t flags, uint64_t request_id) {
+    if (!bridge || !s_application || !on_owner_thread(bridge) || !bridge->sessions.contains(id))
+        return fail("unknown session");
+    auto& session = *bridge->sessions.at(id);
+    if (session.retired() || bridge->clearing.contains(id))
+        return fail("session is being cleared");
+    return clear_session_data(bridge, &session, since_ms, flags, request_id);
 }
 
 // What this view's session does with a permission prompt for a site: whether its policy blocks the permission, and

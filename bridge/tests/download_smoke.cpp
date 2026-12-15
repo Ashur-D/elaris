@@ -1149,6 +1149,7 @@ static bool click_link(ElarisLadybirdView* link_view) {
 }
 
 static constexpr int interrupted_after_fence = 73;
+static constexpr int interrupted_in_write = 74;
 
 static bool persistent_probe(ElarisLadybird* bridge, Events& events, std::string const& origin, std::string_view phase,
                              std::filesystem::path const& profile) {
@@ -1184,6 +1185,28 @@ static bool persistent_probe(ElarisLadybird* bridge, Events& events, std::string
                    5s) &&
                check(result, "retire session");
     };
+    if (phase == "crashwrite") {
+        // Both identities are open. Die inside a write to A's database, with B live and holding its own.
+        auto two = open(b, 302);
+        if (!two || !elaris_ladybird_test_session_stores(two.get(), 2, false))
+            return false;
+        elaris_ladybird_test_crash_in_session_write(bridge, a, interrupted_in_write);
+        return false; // Only reached when the write could not be started.
+    }
+    if (phase == "recover") {
+        // The next start finds A's interrupted transaction: it must open, keep what was committed, show none of the
+        // rest, and leave B alone.
+        auto one = open(a, 301);
+        auto two = open(b, 302);
+        if (!one || !two || !check(elaris_ladybird_test_session_database_intact(bridge, a), "A database") ||
+            !check(elaris_ladybird_test_session_database_intact(bridge, b), "B database") ||
+            !elaris_ladybird_test_session_stores(one.get(), 1, false) ||
+            !elaris_ladybird_test_session_stores(two.get(), 2, false))
+            return false;
+        one.reset();
+        two.reset();
+        return close_session(a) && close_session(b);
+    }
     if (phase == "permissions") {
         // Bulk settings belong to the ordinary session. Secondary sessions keep their own decisions.
         auto json = "[[\"" + origin + "\",\"geolocation\",1]]";
@@ -1679,13 +1702,16 @@ static bool persistent_probe(ElarisLadybird* bridge, Events& events, std::string
 static bool restart_probe(char** argv, std::string origin) {
     std::string profile = (std::filesystem::canonical(argv[2]) / "sessions").string();
     std::filesystem::create_directories(profile);
-    for (std::string phase :
-         {"permissions", "seed", "read", "interrupt", "resume", "clear", "verify", "replace", "replace-control"}) {
+    for (std::string phase : {"permissions", "seed", "read", "crashwrite", "recover", "interrupt", "resume", "clear",
+                              "verify", "replace", "replace-control"}) {
         char* args[]{argv[0], argv[1], profile.data(), origin.data(), phase.data(), nullptr};
         pid_t pid{};
         int status{};
         if (posix_spawn(&pid, argv[0], nullptr, nullptr, args, environ) || waitpid(pid, &status, 0) != pid ||
-            !WIFEXITED(status) || WEXITSTATUS(status) != (phase == "interrupt" ? interrupted_after_fence : 0)) {
+            !WIFEXITED(status) ||
+            WEXITSTATUS(status) != (phase == "interrupt"    ? interrupted_after_fence
+                                    : phase == "crashwrite" ? interrupted_in_write
+                                                            : 0)) {
             std::cerr << "Persistent session probe failed during " << phase << " status " << status << '\n';
             return false;
         }

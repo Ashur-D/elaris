@@ -720,6 +720,34 @@ impl Ladybird {
         Err("this build cannot open additional profiles".into())
     }
 
+    pub fn set_context_autoplay(
+        &mut self,
+        _key: ContextKey,
+        _default_policy: i32,
+        _sites: &[(String, i32)],
+    ) -> Result<(), String> {
+        Err("this build cannot open additional profiles".into())
+    }
+
+    pub fn set_context_content_blocking(
+        &mut self,
+        _key: ContextKey,
+        _enabled: bool,
+        _disabled_sites: &[String],
+    ) -> Result<(), String> {
+        Err("this build cannot open additional profiles".into())
+    }
+
+    pub fn clear_context_data(
+        &mut self,
+        _key: ContextKey,
+        _since_ms: Option<i64>,
+        _data: crate::ladybird::BrowsingData,
+        _request_id: u64,
+    ) -> Result<(), String> {
+        Err("this build cannot open additional profiles".into())
+    }
+
     pub fn set_context_permission_defaults(
         &mut self,
         _key: ContextKey,

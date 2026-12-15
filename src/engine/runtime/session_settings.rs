@@ -7,6 +7,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use elaris_core::context::ContextKey;
+use elaris_core::permissions::AutoplayPolicy;
 
 use super::Runtime;
 use crate::engine::{SessionCommand, Update};
@@ -21,7 +22,14 @@ pub(super) struct SessionSettings {
     sites: BTreeMap<(String, &'static str), bool>,
     /// Force dark and its host overrides, before they follow the colour scheme.
     force_dark: Option<(bool, Vec<(String, bool)>)>,
+    autoplay: Option<(AutoplayPolicy, Vec<(String, AutoplayPolicy)>)>,
+    content_blocking: Option<bool>,
 }
+
+/// What a session follows until its profile chooses: Elaris's own defaults, never the engine's
+/// own session's settings, which belong to another profile.
+const DEFAULT_AUTOPLAY: AutoplayPolicy = AutoplayPolicy::BlockAudio;
+const DEFAULT_CONTENT_BLOCKING: bool = true;
 
 impl Runtime {
     /// Records a session setting and applies it now if the session is open. A session that is not
@@ -91,10 +99,26 @@ impl Runtime {
                     return self.apply_session_force_dark(key).err().map(Update::Failed);
                 }
             }
+            SessionCommand::Autoplay(default, sites) => {
+                settings.autoplay = Some((default, sites));
+                if open {
+                    return self.apply_session_autoplay(key).err().map(Update::Failed);
+                }
+            }
+            SessionCommand::ContentBlocking(enabled) => {
+                settings.content_blocking = Some(enabled);
+                if open {
+                    return self
+                        .apply_session_content_blocking(key)
+                        .err()
+                        .map(Update::Failed);
+                }
+            }
             SessionCommand::Start(..)
             | SessionCommand::Action(..)
-            | SessionCommand::Directory(_) => {
-                unreachable!("download commands are handled before settings")
+            | SessionCommand::Directory(_)
+            | SessionCommand::ClearBrowsingData(..) => {
+                unreachable!("downloads and clearing are handled before settings")
             }
         }
         None
@@ -102,6 +126,10 @@ impl Runtime {
 
     /// Gives a session that has just opened everything its profile chose for it.
     pub(super) fn apply_session_settings(&mut self, key: ContextKey) -> Result<(), String> {
+        // Autoplay and content blocking always apply, with a default when nothing was chosen, so a
+        // session never inherits the engine's own settings.
+        self.apply_session_autoplay(key)?;
+        self.apply_session_content_blocking(key)?;
         let Some(settings) = self.session_settings.get(&key) else {
             return Ok(());
         };
@@ -115,6 +143,30 @@ impl Runtime {
             self.apply_session_force_dark(key)?;
         }
         Ok(())
+    }
+
+    fn apply_session_autoplay(&mut self, key: ContextKey) -> Result<(), String> {
+        let (default, sites) = self
+            .session_settings
+            .get(&key)
+            .and_then(|settings| settings.autoplay.clone())
+            .unwrap_or((DEFAULT_AUTOPLAY, Vec::new()));
+        let sites: Vec<(String, i32)> = sites
+            .into_iter()
+            .map(|(site, policy)| (site, policy.engine_value()))
+            .collect();
+        self.ladybird
+            .set_context_autoplay(key, default.engine_value(), &sites)
+    }
+
+    fn apply_session_content_blocking(&mut self, key: ContextKey) -> Result<(), String> {
+        let enabled = self
+            .session_settings
+            .get(&key)
+            .and_then(|settings| settings.content_blocking)
+            .unwrap_or(DEFAULT_CONTENT_BLOCKING);
+        self.ladybird
+            .set_context_content_blocking(key, enabled, &[])
     }
 
     fn apply_permission_defaults(&mut self, key: ContextKey) -> Result<(), String> {
