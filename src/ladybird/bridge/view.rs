@@ -164,6 +164,18 @@ impl WebView {
         })
     }
 
+    /// Allows the active permission prompt only while its site is in use. Nothing is saved.
+    pub fn allow_permission_while_visiting(&mut self, request_id: u64) -> Result<(), String> {
+        // SAFETY: The view is live on its owner thread.
+        status_result(unsafe {
+            elaris_ladybird_reply_to_permission(
+                self.raw.as_ptr(),
+                request_id,
+                PERMISSION_ALLOW_WHILE_VISITING,
+            )
+        })
+    }
+
     /// Reads or changes one decision for the committed origin of a private view.
     pub fn private_site_permission(
         &mut self,

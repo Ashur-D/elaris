@@ -90,7 +90,8 @@ typedef enum {
 
 /* Permission event text is the origin and selection is the permission key.
  * Prompt value 1 is a question, 2 is an OS denial notice, and 0 clears the prompt.
- * Saved value 1 is Allow and 2 is Block. */
+ * Saved value 1 is Allow and 2 is Block. Reply choice 0 dismisses, 1 allows, 2 blocks and 3 allows while the
+ * site is in use, which saves nothing. */
 int32_t elaris_ladybird_reply_to_permission(ElarisLadybirdView*, uint64_t request_id, int32_t choice);
 /* Replace the ordinary session's site decisions with rows of [origin, key, choice]. */
 int32_t elaris_ladybird_set_permissions(ElarisLadybird*, char const* json);

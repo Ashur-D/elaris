@@ -168,7 +168,29 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         wait_for_choice_of(&mut browser, &events, &origin, "camera", false)?;
         wait_for_title(&mut browser, &events, "Camera error NotAllowedError")?;
         browser.set_permission(&origin, "camera", None)?;
-        println!("Passed camera block, prompt and denial");
+
+        // Allowing while visiting saves nothing. With no camera the page may still fail afterwards.
+        view.reload()?;
+        let request = wait_for_prompt_of(&mut browser, &events, &origin, "camera")?;
+        view.allow_permission_while_visiting(request.request_id)?;
+        wait_for(
+            &mut browser,
+            &events,
+            "a camera result",
+            |event| match event {
+                Event::PermissionSaved { .. } => {
+                    panic!("Allowing while visiting must not save a decision")
+                }
+                Event::Title(title)
+                    if title == "Camera active" || title.starts_with("Camera error") =>
+                {
+                    Some(())
+                }
+                _ => None,
+            },
+        )?;
+        browser.set_permission(&origin, "camera", None)?;
+        println!("Passed camera block, prompt, denial and allow while visiting");
     }
 
     let external = page.replace("permissions.html", "external.html");

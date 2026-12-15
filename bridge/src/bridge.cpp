@@ -1524,7 +1524,7 @@ extern "C" int32_t elaris_ladybird_set_permissions(ElarisLadybird* bridge, char 
 }
 
 extern "C" int32_t elaris_ladybird_reply_to_permission(ElarisLadybirdView* handle, uint64_t id, int32_t choice) {
-    if (!handle || !on_owner_thread(handle->bridge) || choice < 0 || choice > 2)
+    if (!handle || !on_owner_thread(handle->bridge) || choice < 0 || choice > 3)
         return fail("invalid permission response");
     if (handle->permissions.empty() || handle->permissions.front().id != id)
         return succeed();
@@ -1540,6 +1540,8 @@ extern "C" int32_t elaris_ladybird_reply_to_permission(ElarisLadybirdView* handl
             outcome = Outcome::AllowAlways;
         else if (choice == 2)
             outcome = Outcome::Block;
+        else if (choice == 3)
+            outcome = Outcome::AllowOnce;
     }
     if (request.kind == WebView::PermissionPromptKind::SystemDeniedNotice)
         handle->view->did_show_permission_prompt(request);

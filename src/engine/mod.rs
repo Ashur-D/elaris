@@ -494,6 +494,10 @@ pub(crate) enum ViewCommand {
         request_id: u64,
         choice: Option<bool>,
     },
+    /// Allows a permission only while its site is in use; nothing is saved.
+    AllowPermissionWhileVisiting {
+        request_id: u64,
+    },
     ReplyToDialog {
         request_id: u64,
         response: Option<String>,
@@ -1557,6 +1561,7 @@ mod ownership_tests {
                     request_id: 1,
                     choice: Some(true),
                 },
+                ViewCommand::AllowPermissionWhileVisiting { request_id: 1 },
                 ViewCommand::ReplyToDialog {
                     request_id: 1,
                     response: Some("x".into()),

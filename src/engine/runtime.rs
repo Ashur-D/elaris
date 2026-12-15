@@ -1447,6 +1447,9 @@ fn apply_to_view(view: &mut View, command: ViewCommand, timing: &mut Timing) -> 
         ViewCommand::ReplyToPermission { request_id, choice } => {
             web.reply_to_permission(request_id, choice)
         }
+        ViewCommand::AllowPermissionWhileVisiting { request_id } => {
+            web.allow_permission_while_visiting(request_id)
+        }
         ViewCommand::ReplyToDialog {
             request_id,
             response,
