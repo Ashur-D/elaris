@@ -27,7 +27,7 @@ mod surface;
 use std::rc::Rc;
 
 use elaris_ui::tok::type_;
-use elaris_ui::{Align, El, Icon, PointerPress, Side, Stagger, Vec2, col, el, row, text};
+use elaris_ui::{Align, El, PointerPress, Side, Stagger, Vec2, col, el, row, text};
 use elaris_ui_kit::popover as kit_popover;
 
 use crate::app::AppState;
@@ -92,7 +92,6 @@ pub(crate) const SEARCH_RESULTS: &str = "menu-search-results";
 
 pub(crate) struct Submenu {
     title: String,
-    icon: Option<&'static Icon>,
     entries: Vec<Entry>,
     search: Option<El>,
 }
@@ -101,15 +100,9 @@ impl Submenu {
     pub(crate) fn new(title: impl Into<String>) -> Self {
         Self {
             title: title.into(),
-            icon: None,
             entries: Vec::new(),
             search: None,
         }
-    }
-
-    pub(crate) fn icon(mut self, icon: &'static Icon) -> Self {
-        self.icon = Some(icon);
-        self
     }
 
     pub(crate) fn item(mut self, item: MenuItem) -> Self {
@@ -385,11 +378,9 @@ pub(crate) fn panel(
 ) -> El {
     let (origin, side) = placement;
     let reduced = state.reduced_motion();
-    let reserve_icon = entries.iter().any(|entry| match entry {
-        Entry::Item(item) => item.has_icon(),
-        Entry::Submenu(nested) => nested.icon.is_some(),
-        _ => false,
-    });
+    let reserve_icon = entries
+        .iter()
+        .any(|entry| matches!(entry, Entry::Item(item) if item.has_icon()));
     let items = entries
         .iter()
         .filter(|entry| matches!(entry, Entry::Item(_)))
