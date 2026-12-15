@@ -20,13 +20,13 @@ fn main() {
     println!("cargo::rustc-check-cfg=cfg(elaris_ui, values(\"linux\", \"macos\", \"other\"))");
     println!("cargo:rerun-if-env-changed=CARGO_CFG_TARGET_OS");
     println!("cargo:rerun-if-env-changed=CARGO_FEATURE_LINUX_UI");
-    // The window's interface picks its layout from `elaris_ui`. The `linux-ui` feature forces the Linux layout so
-    // macOS can preview it.
+    // Windows shares the Linux layout and controls. Native frame setup still uses target_os.
+    // The linux-ui feature previews this layout on macOS.
     let ui = if std::env::var_os("CARGO_FEATURE_LINUX_UI").is_some() {
         "linux"
     } else {
         match std::env::var("CARGO_CFG_TARGET_OS").as_deref() {
-            Ok("linux") => "linux",
+            Ok("linux" | "windows") => "linux",
             Ok("macos") => "macos",
             _ => "other",
         }

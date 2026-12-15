@@ -43,7 +43,6 @@ const SELECTED_TEXT: i32 = 14;
 
 pub(super) type EventCallback = unsafe extern "C" fn(*mut c_void, *const RawEvent);
 
-#[cfg(elaris_session_probes)]
 #[derive(Default)]
 pub(super) struct SessionDownloads {
     pub(super) owners: std::collections::HashMap<
@@ -56,7 +55,6 @@ pub(super) struct SessionDownloads {
     >,
 }
 
-#[cfg(elaris_session_probes)]
 impl SessionDownloads {
     fn update(
         &mut self,
@@ -79,7 +77,6 @@ impl SessionDownloads {
 }
 
 pub(super) struct CallbackState {
-    #[cfg(elaris_session_probes)]
     pub(super) downloads: SessionDownloads,
     pub(super) callback: Box<dyn FnMut(u64, Event)>,
     pub(super) panicked: bool,
@@ -310,13 +307,8 @@ pub(super) unsafe extern "C" fn dispatch(context: *mut c_void, raw: *const RawEv
                 // the default profile's history, and only by the identity-less path below.
                 let session = std::num::NonZeroU64::new(raw.request_id)
                     .map(elaris_core::context::NativeSessionId);
-                #[cfg(elaris_session_probes)]
                 if let Some(session) = session {
                     state.downloads.update(session, raw.download_id, status);
-                }
-                #[cfg(not(elaris_session_probes))]
-                if session.is_some() {
-                    return;
                 }
                 let filename = if raw.selection.is_null() {
                     "download".to_owned()
@@ -461,7 +453,6 @@ mod tests {
     use super::{CallbackState, RawEvent, copy_favicon, copy_snapshot, dispatch};
     use std::ffi::c_void;
 
-    #[cfg(elaris_session_probes)]
     #[test]
     fn native_session_leases_scope_equal_download_ids() {
         use super::{DownloadStatus, SessionDownloads};
@@ -537,7 +528,6 @@ mod tests {
                     reply.set(Some((revision, edge_color)));
                 }
             }),
-            #[cfg(elaris_session_probes)]
             downloads: Default::default(),
             panicked: false,
         };
@@ -576,7 +566,6 @@ mod tests {
     fn callback_panics_are_contained_at_the_ffi_boundary() {
         let mut state = CallbackState {
             callback: Box::new(|_, _| panic!("callback regression test")),
-            #[cfg(elaris_session_probes)]
             downloads: Default::default(),
             panicked: false,
         };

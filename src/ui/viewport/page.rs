@@ -336,7 +336,7 @@ fn ui_only_badge(theme: &Theme) -> El {
 /// Shows the page's frames in `pane`: Rune's GPU samples Ladybird's own surface where it can,
 /// and otherwise the engine copies each frame into pixels.
 pub(in crate::ui) fn page_surface(pane: El, surface: &crate::engine::Surface) -> El {
-    #[cfg(any(elaris_ui = "macos", elaris_ui = "linux"))]
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
     let page_surface = surface
         .gpu
         .as_ref()
@@ -347,14 +347,14 @@ pub(in crate::ui) fn page_surface(pane: El, surface: &crate::engine::Surface) ->
                 .inert()
                 .native_surface(gpu.native(), elaris_ui::SurfaceFit::Fill)
         });
-    #[cfg(any(elaris_ui = "macos", elaris_ui = "linux"))]
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
     let page_surface = page_surface.unwrap_or_else(|| {
         el().key("page-pixels-surface")
             .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
             .inert()
             .pixels(&surface.pixels)
     });
-    #[cfg(not(any(elaris_ui = "macos", elaris_ui = "linux")))]
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
     let page_surface = el()
         .key("page-pixels-surface")
         .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))

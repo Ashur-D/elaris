@@ -9,6 +9,7 @@ use elaris_session::internal::{InternalPage, InternalRoute};
 
 /// Rune's per-frame hook: forwards UI changes to the browser and shows what it reported.
 pub(crate) fn poll(state: &mut AppState, clock: f64, tx: &mut Tx) -> bool {
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     if super::super::termination::take_request() {
         // A SIGTERM quits as the Quit command does, so the session is saved first.
         tx.quit();
@@ -185,13 +186,7 @@ pub(crate) fn poll(state: &mut AppState, clock: f64, tx: &mut Tx) -> bool {
     let shared_settings_changed = state.sync_shared_settings();
     let sidebar_widened = crate::ui::widen_sidebar(state, tx);
     let shared_permissions_changed = state.sync_shared_permissions();
-    for (origin, kind, permission) in std::mem::take(&mut polled.permission_choices) {
-        if state.permission_store.state(&origin, kind)
-            == elaris_core::permissions::PermissionState::Ask
-        {
-            state.save_permission_choice(origin, kind, permission);
-        }
-    }
+    state.keep_permission_choices(std::mem::take(&mut polled.permission_choices));
     let guards_changed = crate::ui::permission_prompt::poll(state, clock, tx);
     if polled.downloads_changed
         && let Some(storage) = &state.storage

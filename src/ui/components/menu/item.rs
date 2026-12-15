@@ -169,11 +169,7 @@ impl MenuItem {
             entry = entry.opacity(theme.disabled_opacity);
         }
         let row = owner.clone();
-        let menu = key.to_owned();
         entry = entry.on_hover_change(move |state: &mut AppState, inside, tx| {
-            if inside {
-                super::submenu::close_sibling(state, &menu, tx);
-            }
             highlight::hover_row(state, &row, inside, tx);
         });
 

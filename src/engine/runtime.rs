@@ -71,6 +71,9 @@ pub(super) struct Runtime {
     /// the lease that keeps the profile's storage from deletion while native resources exist. A
     /// session leaves this map only once Ladybird has closed it.
     sessions: HashMap<ContextKey, Arc<ProfileLease>>,
+    /// Sessions whose close started and has not finished. Ladybird refuses new views in one, so a
+    /// context that is needed again finishes its close first and then opens afresh.
+    retiring: std::collections::HashSet<ContextKey>,
     /// What Ladybird's callback raised during the last wait, by view id, handled after it
     /// returns.
     events: Rc<RefCell<Vec<(u64, Event)>>>,
@@ -184,6 +187,7 @@ impl Backend for Runtime {
                 ladybird,
                 bindings: HashMap::new(),
                 sessions: Default::default(),
+                retiring: Default::default(),
                 events,
                 cache_reloads: HashMap::new(),
                 next_cache_clear_request: 2,
@@ -322,14 +326,14 @@ impl Backend for Runtime {
                     result: self.ladybird.content_blocker_lists(),
                 },
             )),
-            Command::SetCustomContentBlockerFilters(filters) => {
+            Command::SetCustomContentBlockerFilters(filters, origin) => {
                 match elaris_core::settings::validate_content_blocker_rules(&filters) {
                     Ok(()) => self
                         .ladybird
                         .set_custom_content_blocker_filters(&filters)
                         .err()
-                        .map(Update::ContentBlockerRulesRejected),
-                    Err(error) => Some(Update::ContentBlockerRulesRejected(error)),
+                        .map(|error| Update::ContentBlockerRulesRejected(error, origin)),
+                    Err(error) => Some(Update::ContentBlockerRulesRejected(error, origin)),
                 }
             }
             Command::ClearBrowsingData(since, data) => self
@@ -754,6 +758,14 @@ impl Runtime {
         if key == ContextKey::DEFAULT {
             return Ok(key);
         }
+        // The bridge refuses too. Asking here keeps a refused build from taking a lease or
+        // touching the profile's directories at all.
+        if !self.ladybird.additional_profiles_admitted() {
+            return Err("this build does not admit additional profiles".into());
+        }
+        if self.retiring.contains(&key) {
+            self.close_session_of(key)?;
+        }
         let open = self.sessions.contains_key(&key);
         let lease = match self.sessions.get(&key) {
             Some(held) => Arc::clone(held),
@@ -804,23 +816,33 @@ impl Runtime {
             .filter(|key| !wanted(*key))
             .collect();
         for key in idle {
-            match self.ladybird.close_context(key) {
-                Ok(()) => {
-                    self.sessions.remove(&key);
-                    // A reopened session numbers its transfers again from the start.
-                    self.native_download_ids
-                        .retain(|(session, _), _| *session != Some(key));
-                    self.native_ids_by_download
-                        .retain(|_, (session, _)| *session != Some(key));
-                }
+            match self.close_session_of(key) {
+                Ok(()) => {}
                 // A download or a late callback still holds it. Not a failure to report.
                 Err(error)
                     if error == "session in use" || error == "session still owns downloads" => {}
                 Err(error) => {
+                    if error == "session still draining" {
+                        self.retiring.insert(key);
+                    }
                     elaris_core::log::warn!("engine", "could not retire a session: {error}");
                 }
             }
         }
+    }
+
+    /// Closes a context's native session and forgets everything kept for it. It stays registered,
+    /// with its lease, if Ladybird cannot close it yet.
+    fn close_session_of(&mut self, key: ContextKey) -> Result<(), String> {
+        self.ladybird.close_context(key)?;
+        self.sessions.remove(&key);
+        self.retiring.remove(&key);
+        // A reopened session numbers its transfers again from the start.
+        self.native_download_ids
+            .retain(|(session, _), _| *session != Some(key));
+        self.native_ids_by_download
+            .retain(|_, (session, _)| *session != Some(key));
+        Ok(())
     }
 
     /// Starts showing `view`'s frames in `surface`, in the GPU's memory where it can.
@@ -1024,7 +1046,16 @@ impl Runtime {
                     } else {
                         PermissionState::Block
                     };
-                    updates.push(Update::PermissionSaved(origin, kind, state));
+                    // A choice from a view that is gone cannot be attributed, so it is dropped
+                    // rather than offered to every window.
+                    if let Some(view) = self.views.get(&TabId::from_raw(id)) {
+                        updates.push(Update::PermissionSaved(
+                            origin,
+                            kind,
+                            state,
+                            view.view.context().key(),
+                        ));
+                    }
                 }
                 continue;
             }
