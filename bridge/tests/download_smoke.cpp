@@ -1294,6 +1294,61 @@ static bool persistent_probe(ElarisLadybird* bridge, Events& events, std::string
             std::cerr << "a session loaded or wrote into a replaced cache root\n";
         return !loaded && untouched && retired;
     }
+    if (phase == "outside-clear") {
+        // A session whose roots belong to another profile, outside the application's own, and named like A's. Its
+        // probes and its clear must look at its own files, never at A's, which hold data this phase must not touch.
+        namespace fs = std::filesystem;
+        auto outside = fs::path(profile).parent_path() / "outside";
+        for (auto directory : {outside, outside / "data", outside / "cache"}) {
+            fs::create_directories(directory);
+            fs::permissions(directory, fs::perms::owner_all, fs::perm_options::replace);
+        }
+        auto data = (outside / "data" / "Identity-1").string();
+        auto cache = (outside / "cache" / "Identity-1").string();
+        uint64_t c{};
+        auto three = [&](std::string_view what, unsigned expected, bool seed) {
+            if (!check(elaris_ladybird_test_open_session_at(bridge, data.c_str(), cache.c_str(), &c), what.data()))
+                return false;
+            char root[512]{};
+            if (!check(elaris_ladybird_test_session_data_root(bridge, c, root, sizeof root), "session data root") ||
+                data != root) {
+                std::cerr << "a session of another profile reports " << root << " as its data root\n";
+                return false;
+            }
+            auto view = open(c, 303);
+            bool stored = view && elaris_ladybird_test_session_stores(view.get(), expected, seed);
+            view.reset();
+            return stored;
+        };
+        if (!three("open outside session", 2, true) ||
+            !check(elaris_ladybird_test_session_database_intact(bridge, c), "outside database"))
+            return false;
+        // Negative control: A's root is not the outside root, though they share a name.
+        char own[512]{};
+        if (!check(elaris_ladybird_test_session_data_root(bridge, a, own, sizeof own), "A data root") ||
+            std::string(own) == data || !std::string(own).starts_with(profile.string()))
+            return false;
+        int result{};
+        if (!pump_until(
+                bridge,
+                [&] {
+                    result = elaris_ladybird_test_clear_session(bridge, c, ClearCategory::SiteData);
+                    return result != 1;
+                },
+                5s) ||
+            !check(result, "clear outside session"))
+            return false;
+        // Cleared where it lives, and A, which shares its name, kept everything.
+        if (!three("reopen outside session", 0, false))
+            return false;
+        auto one = open(a, 301);
+        if (!one || !elaris_ladybird_test_session_stores(one.get(), 1, false)) {
+            std::cerr << "clearing another profile's session changed this one's data\n";
+            return false;
+        }
+        one.reset();
+        return close_session(c) && close_session(a) && close_session(b);
+    }
     if (phase == "proxy" || phase == "tls") {
         auto one = open(a, 301);
         auto two = open(b, 302);
@@ -1702,7 +1757,7 @@ static bool persistent_probe(ElarisLadybird* bridge, Events& events, std::string
 static bool restart_probe(char** argv, std::string origin) {
     std::string profile = (std::filesystem::canonical(argv[2]) / "sessions").string();
     std::filesystem::create_directories(profile);
-    for (std::string phase : {"permissions", "seed", "read", "crashwrite", "recover", "interrupt", "resume", "clear",
+    for (std::string phase : {"permissions", "seed", "outside-clear", "read", "crashwrite", "recover", "interrupt", "resume", "clear",
                               "verify", "replace", "replace-control"}) {
         char* args[]{argv[0], argv[1], profile.data(), origin.data(), phase.data(), nullptr};
         pid_t pid{};
@@ -1819,7 +1874,7 @@ int main(int argc, char** argv) {
         }
         if (std::string_view(argv[4]) == "tls" || std::string_view(argv[4]) == "proxy" ||
             std::string_view(argv[4]) == "replace" || std::string_view(argv[4]) == "replace-control" ||
-            std::string_view(argv[4]) == "permissions") {
+            std::string_view(argv[4]) == "permissions" || std::string_view(argv[4]) == "outside-clear") {
             bool ok = persistent_probe(bridge, events, argv[3], argv[4], argv[2]);
             elaris_ladybird_destroy(bridge);
             return ok ? 0 : 1;
