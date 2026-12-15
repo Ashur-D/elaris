@@ -102,7 +102,7 @@ pub(crate) fn view(
             state.browser.set_viewport([rect[2], rect[3]]);
         });
     let (viewport, layout) = if compact {
-        let strip = compact_toolbar_strip(state, theme, radius);
+        let strip = compact_toolbar_strip(state, theme, radius, split.is_none());
         (viewport.child(strip), layout.h(0.0).grow(1.0).min_h(0.0))
     } else {
         (viewport, layout)
@@ -410,24 +410,29 @@ fn wrapper_key(id: Option<TabId>, side: usize) -> String {
     )
 }
 
-/// The row the compact toolbar sits in, carrying the card's top corners above the square page. Its
-/// fill follows the colour the page paints at its top edge, and the fill's own colour motion
-/// eases each change.
-fn compact_toolbar_strip(state: &AppState, theme: &Theme, radius: f32) -> El {
-    let background = state
-        .browser
-        .active_tab()
-        .filter(|tab| !tab.is_internal())
-        .map_or(theme.internal_page, |tab| {
-            tab.surface.toolbar_background(theme.page)
-        });
+/// The row the compact toolbar sits in, carrying the card's top corners above the page. Its fill
+/// follows the colour the page paints at its top edge, and the fill's own colour motion eases each
+/// change.
+fn compact_toolbar_strip(state: &AppState, theme: &Theme, radius: f32, single_pane: bool) -> El {
+    let web_page = state.browser.active_tab().filter(|tab| !tab.is_internal());
+    let background = web_page.map_or(theme.internal_page, |tab| {
+        tab.surface.toolbar_background(theme.page)
+    });
+    // A web page's native surface can still round its own top corners. Backing them with the
+    // row's colour keeps the toolbar and page one panel. A translucent internal page would show
+    // a dark band through the same backing, so it gets none.
+    let backing = if web_page.is_some() && single_pane {
+        radius
+    } else {
+        0.0
+    };
     el().key("compact-toolbar-background")
         .w_full()
         .h(theme::COMPACT_TOOLBAR_HEIGHT)
         .child(
             el().key("compact-toolbar-fill")
                 .w_full()
-                .h(theme::COMPACT_TOOLBAR_HEIGHT)
+                .h(theme::COMPACT_TOOLBAR_HEIGHT + backing)
                 .absolute(0.0, 0.0)
                 .corners([radius, radius, 0.0, 0.0])
                 .continuous_corners()
