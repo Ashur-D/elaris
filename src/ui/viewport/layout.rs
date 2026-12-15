@@ -101,81 +101,41 @@ pub(crate) fn view(
             state.split_rect = rect;
             state.browser.set_viewport([rect[2], rect[3]]);
         });
-    // One stationary clip owns all four corners. Rounding the moving surface
-    // separately exposes a second antialiased edge against the toolbar.
-    let shared_clip = compact
-        && split.is_none()
-        && !matches!(preview, Some(DropPreview::Side(_)))
-        && state
-            .browser
-            .active_tab()
-            .is_some_and(|tab| !tab.is_internal());
-    let (viewport, layout, panel) = if compact {
-        let background = state
-            .browser
-            .active_tab()
-            .filter(|tab| !tab.is_internal())
-            .map_or(theme.internal_page, |tab| {
-                tab.surface.toolbar_background(theme.page)
-            });
-        let reserved = theme::COMPACT_TOOLBAR_HEIGHT - super::overlay::toolbar_overlap(state);
+    let (viewport, layout) = if compact {
+        let web_page = state.browser.active_tab().filter(|tab| !tab.is_internal());
+        let background = web_page.map_or(theme.internal_page, |tab| {
+            tab.surface.toolbar_background(theme.page)
+        });
+        // Only opaque web pages need backing behind their rounded native corners.
+        // Painting twice over a translucent internal page would leave a dark band.
+        let extension = if web_page.is_some() && split.is_none() {
+            radius
+        } else {
+            0.0
+        };
         let strip = el()
             .key("compact-toolbar-background")
             .w_full()
-            .h(theme::COMPACT_TOOLBAR_HEIGHT);
-        let layout = layout.h(0.0).grow(1.0).min_h(0.0);
-        if shared_clip {
-            let strip = strip.absolute(0.0, 0.0).paint_order(1).inert();
-            let strip = if reserved < theme::COMPACT_TOOLBAR_HEIGHT {
-                #[cfg(target_os = "macos")]
-                let strip = strip
-                    .radius(radius)
-                    .continuous_corners()
-                    .system_material(elaris_ui::SystemMaterial::Toolbar);
-                #[cfg(not(target_os = "macos"))]
-                let strip = strip.backdrop_blur(theme::OMNIBOX_BACKDROP_BLUR);
-                // Native materials clear their own fill to reveal AppKit's blur.
-                strip.child(
-                    el().w_full()
-                        .h_full()
-                        .fill(background.alpha(theme::COMPACT_TOOLBAR_TINT))
-                        .inert(),
-                )
-            } else {
-                strip
-            };
-            let panel = elaris_ui::col()
-                .key("compact-toolbar-fill")
-                .w_full()
-                .h_full()
-                .min_h(0.0)
-                .continuous_corners()
-                .clip_rounded(radius)
-                .fill(background)
-                .pt(reserved)
-                .child(strip);
-            (viewport, layout, Some(panel))
-        } else {
-            let strip = strip.child(
+            .h(theme::COMPACT_TOOLBAR_HEIGHT)
+            .child(
                 el().key("compact-toolbar-fill")
                     .w_full()
-                    .h(theme::COMPACT_TOOLBAR_HEIGHT)
+                    .h(theme::COMPACT_TOOLBAR_HEIGHT + extension)
+                    .absolute(0.0, 0.0)
                     .corners([radius, radius, 0.0, 0.0])
                     .continuous_corners()
                     .fill(background)
                     .inert(),
             );
-            (viewport.child(strip), layout, None)
-        }
+        (viewport.child(strip), layout.h(0.0).grow(1.0).min_h(0.0))
     } else {
-        (viewport, layout, None)
+        (viewport, layout)
     };
     let wrap = |id: Option<TabId>, side: usize, weight: f32, child: El| {
         let internal = id
             .and_then(|id| state.browser.tab(id))
             .is_some_and(crate::tab::Tab::is_internal);
         let themed_background = internal || id.is_none();
-        let radius = if shared_clip { 0.0 } else { radius };
         let pane = el()
             .key(wrapper_key(id, side))
             .w(0.0)
@@ -264,11 +224,7 @@ pub(crate) fn view(
                 .child(preview_pane()),
             _ => layout.child(page),
         };
-        let layout = layout.children(page_preview);
-        return viewport.child(match panel {
-            Some(panel) => panel.child(layout),
-            None => layout,
-        });
+        return viewport.child(layout.children(page_preview));
     };
     let append_preview = (preview_side == Some(panes.len())).then(|| {
         let [_, _, width, height] = state.split_rect;
