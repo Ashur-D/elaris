@@ -874,7 +874,7 @@ fn a_dragged_folder_nests_between_another_folders_tabs() {
 }
 
 #[test]
-fn a_strip_drag_keeps_the_folder_and_stays_inside_its_run() {
+fn a_strip_drag_past_its_folders_run_takes_the_tab_out() {
     let mut tabs = tabs(4);
     let folder = FolderId::next();
     tabs[1].set_folder(Some(folder));
@@ -898,11 +898,11 @@ fn a_strip_drag_keeps_the_folder_and_stays_inside_its_run() {
     );
     state.move_to(&tabs, [700.0, 15.0]);
     let drop = state.end(&tabs, false).1.expect("the tab drops");
-    assert_eq!((drop.target.index, drop.target.folder), (2, Some(folder)));
+    assert_eq!((drop.target.index, drop.target.folder), (3, None));
 }
 
 #[test]
-fn a_strip_drag_reaches_past_a_subfolder_of_its_folder() {
+fn a_strip_drag_past_a_subfolder_and_its_folder_takes_the_tab_out() {
     let mut tabs = tabs(5);
     let folder = FolderId::next();
     let inner = FolderId::next();
@@ -941,8 +941,8 @@ fn a_strip_drag_reaches_past_a_subfolder_of_its_folder() {
     );
     state.move_to(&tabs, [790.0, 15.0]);
     let drop = state.end(&tabs, false).1.expect("the tab drops");
-    // Past the subfolder's tab, still in the folder.
-    assert_eq!((drop.target.index, drop.target.folder), (3, Some(folder)));
+    // Past the last tab, out of both folders.
+    assert_eq!((drop.target.index, drop.target.folder), (4, None));
 }
 
 /// Lays `tabs` out on a strip, one every 110 points, with `lines` as the section's outline.
@@ -1005,9 +1005,9 @@ fn a_strip_drag_inside_a_subfolder_shows_the_edge_it_lands_at() {
         (id(4), Some(folder), 1, false),
     ];
     let mut state = strip(&tabs, &lines);
-    // Between the subfolder's two tabs, a tie, goes before the subfolder.
+    // Between the subfolder's two tabs, into the subfolder.
     let target = strip_drop(&tabs, &mut state, 1, 300.0);
-    assert_eq!((target.index, target.folder), (1, Some(folder)));
+    assert_eq!((target.index, target.folder), (2, Some(inner)));
     // Past the subfolder's run stays there.
     let target = strip_drop(&tabs, &mut state, 1, 420.0);
     assert_eq!((target.index, target.folder), (3, Some(folder)));
@@ -1028,8 +1028,9 @@ fn a_root_strip_drag_inside_a_folder_shows_the_edge_it_lands_at() {
         (id(3), None, 0, false),
     ];
     let mut state = strip(&tabs, &lines);
+    // Between the folder's tabs, into the folder.
     let target = strip_drop(&tabs, &mut state, 3, 200.0);
-    assert_eq!((target.index, target.folder), (1, None));
+    assert_eq!((target.index, target.folder), (2, Some(folder)));
 }
 
 #[test]

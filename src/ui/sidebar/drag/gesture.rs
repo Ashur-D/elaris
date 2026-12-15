@@ -344,11 +344,9 @@ impl TabDragState {
             slot,
         };
         let header = folder.filter(|id| {
-            !self.horizontal
-                && self
-                    .folder_rects
-                    .get(id)
-                    .is_some_and(|rect| contains(*rect, pointer))
+            self.folder_rects
+                .get(id)
+                .is_some_and(|rect| contains(*rect, pointer))
         });
         let header_changed = dragging.header != header;
         if header_changed {
