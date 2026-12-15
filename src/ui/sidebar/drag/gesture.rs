@@ -343,10 +343,14 @@ impl TabDragState {
             folder,
             slot,
         };
+        // The strip draws folders only among its regular tabs, so a pinned folder's rect there
+        // is one the sidebar left behind.
         let header = folder.filter(|id| {
-            self.folder_rects
-                .get(id)
-                .is_some_and(|rect| contains(*rect, pointer))
+            (!self.horizontal || section == TabSection::Regular)
+                && self
+                    .folder_rects
+                    .get(id)
+                    .is_some_and(|rect| contains(*rect, pointer))
         });
         let header_changed = dragging.header != header;
         if header_changed {
