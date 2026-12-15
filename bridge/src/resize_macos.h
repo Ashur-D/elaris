@@ -10,4 +10,4 @@ namespace Elaris {
 uint64_t claim_resize(uint64_t view, int width, int height, std::function<void(uint64_t)> release);
 void resize_frame_held(uint64_t token);
 void resize_committed(uint64_t token);
-}
+} // namespace Elaris

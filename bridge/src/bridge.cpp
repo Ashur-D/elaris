@@ -392,7 +392,9 @@ class ElarisWebView final : public WebView::HeadlessWebView {
     }
 
 #if defined(AK_OS_MACOS)
-    ~ElarisWebView() override { m_resize_link->live = false; }
+    ~ElarisWebView() override {
+        m_resize_link->live = false;
+    }
 
     void resize_hosted_view(u64 id, int width, int height, double scale) {
         auto token = Elaris::claim_resize(id, width, height, [link = m_resize_link, this](uint64_t token) {
@@ -405,8 +407,12 @@ class ElarisWebView final : public WebView::HeadlessWebView {
             await_synchronized_resize_frame(token, {width, height});
     }
 
-    void did_hold_synchronized_resize_frame(u64 token) override { Elaris::resize_frame_held(token); }
-    void did_commit_synchronized_resize(u64 token) override { Elaris::resize_committed(token); }
+    void did_hold_synchronized_resize_frame(u64 token) override {
+        Elaris::resize_frame_held(token);
+    }
+    void did_commit_synchronized_resize(u64 token) override {
+        Elaris::resize_committed(token);
+    }
 #endif
 
     Gfx::IntRect damage() const {
