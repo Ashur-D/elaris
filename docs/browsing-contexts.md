@@ -283,6 +283,22 @@ B opened in 3.74 ms (3.72–3.79) and drained in 21.45 ms (21.32–21.59). At se
 
 For one, shared and separate, the slowest request-to-ready interval per run was 2.42 (2.38–2.89), 5.30 (4.54–5.67) and 29.55 (29.39–29.88) ms respectively. This excludes dispatch and initial connection setup. Launch-to-ready medians were 499, 495 and 579 ms. The additional latency needs profiling before assigning a cause. Median p95 gaps between application draws were 17.60, 16.61 and 16.55 ms. Windows interleave and draw counts vary with occlusion. These are responsiveness samples, without physical display timestamps. Linux PSS support is in the sampler. No Linux desktop results are recorded.
 
+### Final Stage 4 desktop sample
+
+Reproduced after the remediation with `python3 benchmarks/session-desktop.py --runs 3`. The harness now builds a disposable `bench-session` profile (optimised, inheriting dev, because the build script refuses probe builds in the release profile) and opens its second profile through the engine's own path: registry, lease, `bind`, `retire_idle`. Apple Silicon, medians of three runs, three seconds after launch.
+
+| Workload | Processes | RSS MiB | Footprint MiB | First draw ms | Session open ms | Retire ms | After retirement (procs / RSS MiB) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| Fresh idle | 4 | 230.6 | 138.8 | 175.3 | | | |
+| Warm idle | 4 | 223.6 | 135.8 | 158.3 | | | |
+| One | 6 | 387.9 | 233.0 | 186.8 | | | |
+| One plus dormant profile | 6 | 389.6 | 303.9 | 195.9 | 18.0 | 0.0 | 6 / 378.6 |
+| Two sharing | 6 | 392.4 | 364.3 | 184.8 | | | |
+| Two profiles | 9 | 531.2 | 415.0 | 192.4 | 18.4 | 22.4 | 6 / 381.1 |
+| Three containers | 12 | 674.1 | 522.4 | 198.0 | 3.9 (last) | 33.9 | 6 / 386.3 |
+
+An active second session adds about three processes and 140 MiB RSS, and a dormant one adds no processes. Retiring returns the tree to six processes. Session open time is the `bind` call and, for three containers, only the last is recorded. No Linux numbers exist. Footprint varies between runs, so treat it as indicative.
+
 ### Release sequence
 
 Keep the gate closed through review and platform validation. Once engine blockers are resolved, scope configuration, history, bookmarks, downloads, credentials, restore and internal page services to the owning profile. Validate that two concurrent profiles cannot redirect outstanding host operations before exposing any UI.
