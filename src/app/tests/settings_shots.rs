@@ -64,6 +64,7 @@ fn settings_screenshots() {
                 "cheatsheet",
                 "tabs",
                 "confirm",
+                "clear-data",
                 "quit",
                 "peek",
                 "library",
@@ -176,7 +177,7 @@ fn settings_screenshots() {
 fn fixture(key: &'static str) -> AppState {
     let route = match key {
         "library" | "library-empty" => "elaris://bookmarks",
-        "visits" | "visits-empty" | "confirm" => "elaris://history",
+        "visits" | "visits-empty" | "confirm" | "clear-data" => "elaris://history",
         "page-downloads-empty" | "page-downloads" => "elaris://downloads",
         "page-downloads-filtered" => "elaris://downloads?q=report",
         "page-about" => "elaris://about",
@@ -197,6 +198,7 @@ fn fixture(key: &'static str) -> AppState {
         "cheatsheet" => state.shortcut_cheatsheet_open = true,
         "quit" => state.quit_confirmation = true,
         "confirm" => state.history_page.confirming = Some(crate::app::HistoryConfirm::Clear),
+        "clear-data" => state.open_clear_data(),
         "peek" => {
             state.browser.peek = Some(crate::browser::peek::PeekState {
                 page: crate::tab::Tab::new(
