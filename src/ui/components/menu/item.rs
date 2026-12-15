@@ -156,7 +156,8 @@ impl MenuItem {
             .focus_selected(self.checked == Some(true))
             .disabled(disabled)
             .enter_delay(if reduced { 0.0 } else { delay })
-            .transition(theme::overlay_row_transition(reduced, side));
+            .transition(theme::overlay_row_transition(reduced, side))
+            .animated_changes();
         if disabled {
             entry = entry.opacity(theme.disabled_opacity);
         }

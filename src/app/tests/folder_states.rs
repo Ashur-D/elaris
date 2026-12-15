@@ -727,3 +727,32 @@ fn a_right_click_outside_an_open_menu_opens_the_menu_for_what_was_clicked() {
         Some(Some(scene.outside))
     );
 }
+
+#[test]
+fn a_menu_a_right_click_replaces_appears_at_its_new_place_without_sliding() {
+    let (state, scene) = scene(TabSection::Regular, false, Active::Inside);
+    let mut runtime = runtime(state);
+    let menu = "sidebar-context-menu-menu";
+    let right_click = |runtime: &mut Runtime<AppState>, key: &str| {
+        let (x, y) = runtime.find(key).unwrap();
+        runtime.secondary_down(x, y);
+        runtime.secondary_up(x, y);
+        runtime.frame(1.0 / 60.0);
+        let first = runtime.presented(menu).unwrap();
+        let row = runtime.presented("sidebar-context-menu-item1").unwrap().1;
+        settle(runtime);
+        (first, row, runtime.presented(menu).unwrap().0)
+    };
+    let ((_, panel), row, _) = right_click(&mut runtime, &header_key(scene.folder));
+    assert!(
+        row < panel,
+        "a fresh menu's rows still fade in after its panel"
+    );
+    for key in [tab_key(scene.outside), header_key(scene.folder)] {
+        let ((first, _), _, settled) = right_click(&mut runtime, &key);
+        assert_eq!(
+            first, settled,
+            "the menu for {key} starts where and as big as it settles"
+        );
+    }
+}

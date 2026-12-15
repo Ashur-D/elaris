@@ -42,7 +42,12 @@ impl Anchored {
         let (anchor_at, gap) = match self.at {
             Some(([x, y, w, h], gap)) => {
                 let point = format!("{}-point", self.key);
-                layer.push(el().key(point.clone()).absolute(x, y).size(w, h));
+                layer.push(
+                    el().key(point.clone())
+                        .absolute(x, y)
+                        .size(w, h)
+                        .instant_changes(),
+                );
                 (point, gap)
             }
             None => (anchor_key.clone(), theme::MENU_GAP),
@@ -56,6 +61,12 @@ impl Anchored {
         let mut panel = content(origin(self.side, self.align));
         if let Some(escape) = escape {
             panel = escape(panel);
+        }
+        // A right-click elsewhere replaces a pointer menu under the same key, so it would slide
+        // and resize from the old spot; it lands at once, and its rows opt back into their own
+        // entrance with `El::animated_changes`.
+        if pointer {
+            panel = panel.instant_changes();
         }
         layer.push(
             panel
