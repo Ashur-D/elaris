@@ -1410,7 +1410,7 @@ fn split_panes_sit_on_whole_pixels_at_odd_sizes() {
         window.update(|state, _| {
             state
                 .browser
-                .resize_split(state.browser.content_width() * 0.37);
+                .resize_split(0, state.browser.content_width() * 0.37);
         });
         window.frame(1.0);
         let split = window.state.browser.displayed_split().unwrap();

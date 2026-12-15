@@ -153,8 +153,9 @@ Elaris stores:
   `custom_title`; the key is left out otherwise, and Elaris versions without tab names reject a
   session that has one. Favourites and pinned tabs also save the page they
   were pinned on; older sessions pin them where they were. Every completed split saves its pane
-  indices and divider ratio: the current one in `split`, the others in `parked_splits`. The
-  active tab index also identifies the focused pane. Older sessions restore without a split. Tab
+  indices and divider positions within each row. The visible split goes in `split` and the
+  others in `parked_splits`. Older sessions use one ratio to position the first divider in
+  each row and divide the remaining space evenly. The active tab identifies the focused pane. Tab
   folders save as `folders`, parents before their subfolders: each folder's name, whether it is
   collapsed, the indices of the tabs directly inside, its parent's position in the list, its
   section, and its slot among its parent's entries, which places a folder none of whose tabs came
