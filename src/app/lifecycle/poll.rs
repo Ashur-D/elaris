@@ -154,7 +154,9 @@ pub(crate) fn poll(state: &mut AppState, clock: f64, tx: &mut Tx) -> bool {
     state.sync_downloads_filter();
     state.sync_omnibox_tab();
     update_find_selection(state, &polled);
-    let folders_opened = state.open_peeking_folders();
+    let folders_opened = state
+        .browser
+        .set_open_folders_on_peek(state.horizontal_tabs());
     if folders_opened {
         tx.animated();
     }

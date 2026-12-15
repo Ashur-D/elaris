@@ -71,30 +71,6 @@ impl AppState {
         }
     }
 
-    /// Opens each closed regular folder that a tab peeks out of, as a tab shown from inside it
-    /// does. The tab strip never shows a tab outside its closed folder, so there the folder opens
-    /// instead. Says whether any opened.
-    pub(crate) fn open_peeking_folders(&mut self) -> bool {
-        if !self.horizontal_tabs() {
-            return false;
-        }
-        let peeking: Vec<FolderId> = self
-            .browser
-            .folders()
-            .iter()
-            .filter(|folder| {
-                folder.collapsed
-                    && !folder.peeking.is_empty()
-                    && folder.section == TabSection::Regular
-            })
-            .map(|folder| folder.id)
-            .collect();
-        for &folder in &peeking {
-            self.browser.set_folder_collapsed(folder, false);
-        }
-        !peeking.is_empty()
-    }
-
     /// Moves `tab`, with its split, to the end of `folder` in the same section.
     pub(crate) fn move_tab_into_folder(&mut self, tab: TabId, folder: FolderId) {
         let unit = self.folder_unit(tab);

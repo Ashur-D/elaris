@@ -97,6 +97,9 @@ pub(crate) struct Browser {
     pub(super) folders: Vec<folders::Folder>,
     /// The pinned and regular sections' root entries; see [`folders`].
     pub(super) folder_roots: [Vec<folders::Node>; 2],
+    /// A tab coming on screen inside a closed regular folder opens it instead of peeking out,
+    /// as the horizontal tab strip shows no tab outside its closed folder.
+    pub(super) open_folders_on_peek: bool,
     /// The split on screen right after Add Pane, and its rows before, so cancelling the picker
     /// puts back an even grid that Add Pane Below made explicit.
     pub(crate) added_pane: Option<(split::Split, Option<[u8; split::MAX_PANES]>)>,
@@ -166,6 +169,7 @@ impl Default for Browser {
             parked_splits: Vec::new(),
             folders: Vec::new(),
             folder_roots: Default::default(),
+            open_folders_on_peek: false,
             added_pane: None,
             split_view_limit: 2,
             hosted_pages_allowed: cfg!(target_os = "macos"),
