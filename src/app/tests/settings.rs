@@ -72,7 +72,7 @@ fn settings_navigation_shows_one_category_in_narrow_and_wide_windows() {
 }
 
 #[test]
-fn settings_navigation_hover_stays_in_place_while_selection_slides() {
+fn settings_navigation_hover_stays_in_place_while_selection_is_instant() {
     let state = AppState::new(Some("elaris://settings"));
     let mut runtime = elaris_ui::Runtime::new(
         state,
@@ -105,15 +105,10 @@ fn settings_navigation_hover_stays_in_place_while_selection_slides() {
     runtime.frame(0.016);
     assert!(rect(&runtime, "page-nav-hover").is_none());
 
-    // Choosing an item still moves the selected-category indicator.
+    // Choosing an item moves the selected-category indicator immediately.
     runtime.pointer_down(x, y);
     runtime.pointer_up(x, y);
     runtime.frame(0.016);
-    let sliding = rect(&runtime, "page-nav-selection").unwrap()[1];
-    assert!(sliding > first[1] && sliding < setup[1], "{sliding}");
-    for _ in 0..60 {
-        runtime.frame(0.016);
-    }
     assert_eq!(rect(&runtime, "page-nav-selection").unwrap()[1], setup[1]);
 
     // Hover continues to use the row surface after selection changes.
