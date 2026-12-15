@@ -3,7 +3,8 @@
 //! The compact toolbar over the page, in one of two styles. Docked, it has a row of its own
 //! carrying the card's top corners. Floating, the page card owns all four corners and the toolbar
 //! sits on it, shrinking as the page scrolls down and returning when it scrolls up or the pointer
-//! reaches it.
+//! reaches it. Every change lands at once: the page resizes with it, and a spring would resize
+//! the engine's viewport on every frame while the field, its glass and the page drift apart.
 
 use crate::app::AppState;
 use crate::tab::{Tab, TabId};
@@ -140,17 +141,6 @@ pub(super) fn floating_panel(state: &AppState, theme: &Theme, radius: f32, page:
         .child(page)
 }
 
-/// Lets the resize that follows a change to the fold move smoothly, or land at once under
-/// reduced motion.
-fn animate(state: &AppState, tx: &mut Tx) {
-    if state.reduced_motion() {
-        tx.instant();
-    } else {
-        tx.animated();
-        tx.motion(theme::TOOLBAR_FLOAT_MOTION);
-    }
-}
-
 fn active_fold(state: &mut AppState, id: TabId) -> Option<&mut Tab> {
     state.browser.tab_mut(id).filter(|tab| !tab.is_internal())
 }
@@ -165,7 +155,7 @@ pub(in crate::ui) fn scrolled(state: &mut AppState, id: TabId, dy: f32, tx: &mut
             .scrolled(dy, &theme::TOOLBAR_SCROLL, std::time::Instant::now())
     });
     if moved {
-        animate(state, tx);
+        tx.instant();
     }
     moved
 }
@@ -176,7 +166,7 @@ pub(in crate::ui) fn jumped_to_top(state: &mut AppState, id: TabId, tx: &mut Tx)
         let before = tab.toolbar_fold;
         tab.toolbar_fold.reset();
         if tab.toolbar_fold != before {
-            animate(state, tx);
+            tx.instant();
         }
     }
 }
@@ -190,6 +180,6 @@ pub(in crate::ui) fn hovered(state: &mut AppState, hovered: bool, tx: &mut Tx) {
         && tab.toolbar_fold.hovered != hovered
     {
         tab.toolbar_fold.hovered = hovered;
-        animate(state, tx);
+        tx.instant();
     }
 }

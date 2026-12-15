@@ -326,11 +326,9 @@ fn header_content(
         let floating = crate::ui::viewport::floating_toolbar(state);
         let field = crate::ui::omnibox::address_bar(state, cx, theme, reduced, overlays)
             .max_w(crate::ui::viewport::field_width(state));
-        // Floating, the field shrinks and returns on its own spring; hovering it calls it back.
+        // Floating, hovering the field calls it back from a pill.
         let field = if floating {
-            field
-                .token_motion(theme::spatial_motion(reduced, theme::TOOLBAR_FLOAT_MOTION))
-                .on_hover_change(crate::ui::viewport::toolbar_hovered)
+            field.on_hover_change(crate::ui::viewport::toolbar_hovered)
         } else {
             field
         };

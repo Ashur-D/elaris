@@ -1129,8 +1129,6 @@ pub(crate) const ACTIVE_SHADOW_Y: f32 = 0.5;
 pub(crate) const ACTIVE_SHADOW_BLUR: f32 = 1.5;
 /// How the compact toolbar crossfades to the colour of the page beneath it.
 pub(crate) const TOOLBAR_COLOR_MOTION: Spring = motion::CALM;
-/// How the floating compact toolbar and the band above the page resize.
-pub(crate) const TOOLBAR_FLOAT_MOTION: Spring = motion::SETTLE;
 /// How the active tab's highlight moves to the tab pressed.
 pub(crate) const SELECTION_MOTION: Spring = motion::SNAPPY;
 /// Use the same spatial motion policy for both tab layouts, split panes and drag previews.
