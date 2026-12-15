@@ -126,16 +126,13 @@ fn append_entries(entries: &[Entry], menu: &mut PopupMenu, picks: &mut Vec<Optio
                 picks.push(None);
                 Some(row)
             }
-            Entry::Submenu(title, items) => {
+            Entry::Submenu(nested) => {
                 let mut submenu = PopupMenu::new();
-                for item in items {
-                    submenu = submenu.item(item.popup_item(picks.len().to_string()));
-                    picks.push(item.selection());
-                }
+                append_entries(nested.entries(), &mut submenu, picks);
                 if std::mem::take(&mut separator_due) {
                     *menu = std::mem::take(menu).separator();
                 }
-                *menu = std::mem::take(menu).submenu(title.clone(), submenu);
+                *menu = std::mem::take(menu).submenu(nested.title().to_owned(), submenu);
                 after_row = true;
                 continue;
             }
@@ -216,5 +213,17 @@ mod tests {
         };
         let expected: elaris_ui::Shortcut = "mod+r".parse().unwrap();
         assert_eq!(item.key_equivalent_shortcut(), Some(&expected));
+    }
+
+    #[test]
+    fn hint_follows_the_native_title() {
+        let entries = [Entry::Item(Box::new(
+            MenuItem::new("Delete Folder").hint("2 tabs"),
+        ))];
+        let (menu, _) = popup(&entries);
+        let Some(PopupEntry::Item(item)) = menu.entries().first() else {
+            panic!("expected a delete item");
+        };
+        assert_eq!(item.title(), "Delete Folder (2 tabs)");
     }
 }

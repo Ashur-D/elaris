@@ -1883,6 +1883,8 @@ fn restoring_folders_skips_positions_it_cannot_use() {
             parent: None,
             pinned: None,
             slot: None,
+            icon: None,
+            color: None,
         },
         elaris_session::SessionFolder {
             name: "Late".into(),
@@ -1891,6 +1893,8 @@ fn restoring_folders_skips_positions_it_cannot_use() {
             parent: None,
             pinned: None,
             slot: None,
+            icon: None,
+            color: None,
         },
         elaris_session::SessionFolder {
             name: "  ".into(),
@@ -1899,6 +1903,8 @@ fn restoring_folders_skips_positions_it_cannot_use() {
             parent: None,
             pinned: None,
             slot: None,
+            icon: None,
+            color: None,
         },
     ];
     let mut restored = AppState::new(None);

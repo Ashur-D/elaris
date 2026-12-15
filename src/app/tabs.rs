@@ -1036,6 +1036,7 @@ impl super::AppState {
         self.reload_menu = None;
         self.zoom_menu = None;
         self.open_menu_submenu = None;
+        self.folder_move_search = elaris_ui::TextEdit::default();
         self.context_menu = Some((tab, point));
         self.context_folder = None;
     }

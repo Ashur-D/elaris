@@ -1394,6 +1394,37 @@ fn update_preferences_have_independent_defaults_and_round_trip() {
 }
 
 #[test]
+fn asking_before_deleting_a_folder_defaults_on_and_round_trips() {
+    let directory = std::env::temp_dir().join(format!(
+        "elaris-config-folder-delete-{}-{}",
+        std::process::id(),
+        NEXT_TEMP_FILE.fetch_add(1, Ordering::Relaxed)
+    ));
+    let path = directory.join("config.toml");
+    assert!(
+        load_or_create(&path)
+            .unwrap()
+            .settings
+            .confirm_folder_delete
+    );
+    write_change(&path, &SettingsChange::ConfirmFolderDelete(false)).unwrap();
+    assert!(
+        !load_or_create(&path)
+            .unwrap()
+            .settings
+            .confirm_folder_delete
+    );
+    write_change(&path, &SettingsChange::ConfirmFolderDelete(true)).unwrap();
+    assert!(
+        load_or_create(&path)
+            .unwrap()
+            .settings
+            .confirm_folder_delete
+    );
+    fs::remove_dir_all(directory).unwrap();
+}
+
+#[test]
 fn legacy_config_is_only_upgraded_when_saved() {
     let directory = std::env::temp_dir().join(format!(
         "elaris-config-migrate-{}-{}",

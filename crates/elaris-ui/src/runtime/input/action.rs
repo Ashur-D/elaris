@@ -63,8 +63,9 @@ pub(in crate::runtime) enum Action {
     /// innermost first, with the gesture's own axis policy: whether the platform reported its
     /// phases (`runtime/input/gesture.rs`).
     Wheel { gesture: crate::machine::Attempt, chain: Option<Vec<String>>, ev: crate::WheelEvent, phased: bool },
-    /// A non-modal scrim's `El::wheel_dismiss_below` dismissal on an outside wheel.
-    ScrimWheelDismiss(String),
+    /// A non-modal scrim's `on_press` dismissal on an outside wheel (`El::wheel_dismiss_below`)
+    /// or secondary press (`El::secondary_passes_below`).
+    ScrimDismiss(String),
     /// An outside wheel that dismissed a modal (`El::modal_wheel_outside`) or non-modal scrim
     /// (`El::wheel_dismiss_below`) and waits for the dismissal to commit and rebuild hit-testing
     /// before routing to what lies under it.
@@ -258,7 +259,7 @@ fn handler_name(action: &Action) -> &'static str {
     live_only_handler(action).unwrap_or(match action {
         Action::Physical(..) => "on_key",
         Action::FocusControl(_) | Action::HoverFocus(_) | Action::Focus(..) | Action::Blur => "a focus change",
-        Action::Dismiss(_) | Action::ScrimWheelDismiss(_) => "a modal's dismiss",
+        Action::Dismiss(_) | Action::ScrimDismiss(_) => "a modal's dismiss",
         Action::SecondaryRepost { .. } => "a modal's secondary repost",
         Action::AtBottom(..) => "on_at_bottom",
         Action::FarFromBottom(..) => "on_far_from_bottom",
@@ -282,7 +283,7 @@ fn handler_name(action: &Action) -> &'static str {
 #[cfg(debug_assertions)]
 fn stall_path(action: &Action) -> Option<&str> {
     match action {
-        Action::Dismiss(path) | Action::ScrimWheelDismiss(path) | Action::AtBottom(path, _) | Action::FarFromBottom(path, _) | Action::VisibleRows(path, _)
+        Action::Dismiss(path) | Action::ScrimDismiss(path) | Action::AtBottom(path, _) | Action::FarFromBottom(path, _) | Action::VisibleRows(path, _)
         | Action::Layout(path, _) | Action::ScreenLayout(path, _) | Action::Focus(path, ..) | Action::FocusControl(path) => Some(path),
         _ => action_path(action),
     }
@@ -488,7 +489,7 @@ impl RuntimeCore {
                 f(app.states(), one);
                 true
             }
-            Action::ScrimWheelDismiss(path) => {
+            Action::ScrimDismiss(path) => {
                 let Some(f) = self.node(&path).and_then(|n| n.handlers.on_press.clone()) else { return false };
                 f(app.states(), one);
                 true

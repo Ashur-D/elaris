@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! Versioned session snapshots. File permissions and atomic writes belong to the storage worker.
+use crate::folder_style::{FolderColor, FolderIcon};
 use crate::internal::InternalPage;
 use crate::split::{MAX_PANES, Split};
 use crate::tabs::{TabId, TabSection};
@@ -34,7 +35,7 @@ pub struct Session {
     /// Tab folders in sidebar order. Metadata that does not parse is dropped, keeping the tabs.
     #[serde(
         default,
-        deserialize_with = "lenient_folders",
+        deserialize_with = "lenient",
         skip_serializing_if = "Vec::is_empty"
     )]
     pub folders: Vec<SessionFolder>,
@@ -79,11 +80,28 @@ pub struct SessionFolder {
     /// folder's tabs came back to place it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub slot: Option<usize>,
+    /// Unset draws the plain folder. An icon this build does not know reads as unset.
+    #[serde(
+        default,
+        deserialize_with = "lenient",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub icon: Option<FolderIcon>,
+    /// Unset draws the folder in the interface's own colours. Unknown colours read as unset.
+    #[serde(
+        default,
+        deserialize_with = "lenient",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub color: Option<FolderColor>,
 }
 
-fn lenient_folders<'de, D>(deserializer: D) -> Result<Vec<SessionFolder>, D::Error>
+/// Reads a value that does not parse as its default, so a session from another build keeps its
+/// tabs and only loses the folder metadata it cannot read.
+fn lenient<'de, D, T>(deserializer: D) -> Result<T, D::Error>
 where
     D: serde::Deserializer<'de>,
+    T: serde::de::DeserializeOwned + Default,
 {
     let value = serde_json::Value::deserialize(deserializer)?;
     Ok(serde_json::from_value(value).unwrap_or_default())
@@ -540,6 +558,33 @@ mod tests {
     use super::*;
 
     #[test]
+    fn folder_style_reads_unknown_or_missing_values_as_unset_and_keeps_the_folders() {
+        let folders = |styles: &str| {
+            let text = format!(r#"{{"version":5,"tabs":[],"active_tab":0,"folders":[{styles}]}}"#);
+            let windows = decode(text.as_bytes()).unwrap().unwrap();
+            windows[0]
+                .folders
+                .iter()
+                .map(|folder| (folder.icon, folder.color))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            folders(
+                r##"{"name":"A","tabs":[],"icon":"code","color":"teal"},
+                {"name":"B","tabs":[]},
+                {"name":"C","tabs":[],"icon":"rocket","color":"#ff0000"},
+                {"name":"D","tabs":[],"icon":7,"color":null}"##
+            ),
+            [
+                (Some(FolderIcon::Code), Some(FolderColor::Teal)),
+                (None, None),
+                (None, None),
+                (None, None),
+            ]
+        );
+    }
+
+    #[test]
     fn the_default_identity_is_implicit_and_others_round_trip() {
         let mut session = Session::new(Vec::new(), 0);
         session.set_identity(SessionIdentity::DEFAULT);
@@ -562,6 +607,31 @@ mod tests {
             !String::from_utf8(bytes).unwrap().contains("native"),
             "runtime handles are never saved"
         );
+    }
+
+    #[test]
+    fn folder_style_round_trips_and_unset_style_is_not_written() {
+        let mut session = Session::new(Vec::new(), 0);
+        let folder = |icon, color| SessionFolder {
+            name: "F".into(),
+            collapsed: false,
+            tabs: Vec::new(),
+            parent: None,
+            pinned: Some(true),
+            slot: None,
+            icon,
+            color,
+        };
+        session.folders = vec![
+            folder(Some(FolderIcon::Home), Some(FolderColor::Pink)),
+            folder(Some(FolderIcon::Game), None),
+            folder(None, None),
+        ];
+        let bytes = encode(std::slice::from_ref(&session), true).unwrap();
+        let text = String::from_utf8(bytes.clone()).unwrap();
+        assert_eq!(text.matches("\"icon\"").count(), 2);
+        assert_eq!(text.matches("\"color\"").count(), 1);
+        assert_eq!(decode(&bytes).unwrap().unwrap(), [session]);
     }
 
     #[test]

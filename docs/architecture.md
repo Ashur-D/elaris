@@ -159,7 +159,8 @@ Elaris stores:
   folders save as `folders`, parents before their subfolders: each folder's name, whether it is
   collapsed, the indices of the tabs directly inside, its parent's position in the list, its
   section, and its slot among its parent's entries, which places a folder none of whose tabs came
-  back. The key is left out when a window has no folders. Older sessions restore without folders,
+  back. A folder with a chosen icon or colour also saves `icon` and `color`; a value this build does
+  not know restores as the default. The key is left out when a window has no folders. Older sessions restore without folders,
   and sessions from before nested folders restore as top-level folders. Unreadable folder data is dropped while the
   tabs still restore; a parent that is missing, later in the list, too deep or in another section
   puts the folder at the top level, so cyclic data never loses a tab. Elaris versions without folders
@@ -324,9 +325,10 @@ awake tab whose split holds none of them or else the blank page, sleeps them and
 Duplicate Folder copies the subtree as new tab ids at the originals' addresses, titles, icons and
 pinned pages, deferred like restored session tabs, so no page opens and the active tab stays. A
 split whose panes are all inside the folder is copied as a parked split with the same layout. If
-any tab fails to copy, the copies made so far close and nothing changes. Close Folder and Tabs
-(`src/app/folder_close.rs`) asks every page inside through the same unload check as closing tabs,
-and closes nothing if a page stays or the folder's tabs change meanwhile. Once all agree it takes a
+any tab fails to copy, the copies made so far close and nothing changes. Delete Folder
+(`src/app/folder_close.rs`) removes an empty folder at once. For one with tabs it asks first while
+`general.confirm_folder_delete` is on, then asks every page inside through the same unload check
+as closing tabs, and closes nothing if a page stays or the folder's tabs change meanwhile. Once all agree it takes a
 snapshot as Duplicate Folder does, moves off the closing tabs (keeping an outside pane of a mixed
 split on screen), closes them into Reopen Closed Tab and removes the folder. Undo builds the
 snapshot again with new deferred tabs in the folder's old slot, or at the section's end when its
@@ -341,6 +343,13 @@ recent-tab order filtered to the folder's tabs, and its poll, run beside the tab
 after the hover delay and closes it once the target is no longer valid (folder gone, opened or
 empty), a blocking surface appears, or the folder row's rect moves. Picking a tab goes through the
 usual activate path; showing the panel never touches the engine.
+Customize Folder in a folder's context menu opens a picker (`src/ui/folder_style.rs`) beside
+the sidebar, level with the folder's header, with a small arrow at the header's middle. The arrow
+is placed from the picker's laid-out rect, so it follows the picker when it shifts up near the
+bottom of the window. The picker holds an icon grid and a colour row, two radio groups that apply at once, plus Use Default
+Folder to reset both. Icon and colour are independent. The colour tints only the folder's icon, so
+the default folder keeps its open and close motion and the hover wash stays the same. While the
+picker is open the folder search panel stays closed.
 Split View keeps pane membership separate from tab ownership. A window remembers every split, as
 Zen and Arc do: the current one, and parked ones put away when a new split starts or a split tab
 moves off screen. Showing any tab of a parked split brings the whole split back, parking the one it

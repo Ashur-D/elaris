@@ -11,6 +11,7 @@ use elaris_ui_kit::{Kit, PaletteFocus, PaletteSeed};
 
 use elaris_core::appearance::{AccentColor, BackgroundColor, GlassStyle};
 use elaris_core::settings::Settings;
+use elaris_session::folder_style::FolderColor;
 
 /// The hue every neutral leans toward, a cool grey.
 const HUE: f32 = 265.0;
@@ -126,6 +127,30 @@ pub(crate) struct Theme {
 }
 
 impl Theme {
+    /// A folder icon's ink on the sidebar: its chosen colour, or the sidebar's muted icon colour.
+    /// It keeps 3:1 on the window's own colour, under a row's hover and a hovered folder's tint.
+    pub(crate) fn folder_ink(&self, color: Option<FolderColor>) -> Color {
+        let window = self.window.alpha(1.0);
+        let tinted = paint(self.hover.alpha(self.hover.a * 0.75), window);
+        let surfaces = [window, paint(self.hover, window), paint(self.hover, tinted)];
+        color.map_or(self.text_muted, |color| {
+            folder_ink_on(color, self.dark, &surfaces)
+        })
+    }
+
+    /// A folder colour in the Customize Folder picker, at rest, hovered and chosen.
+    pub(crate) fn folder_picker_ink(&self, color: Option<FolderColor>) -> Color {
+        let panel = self.overlay_panel;
+        let surfaces = [
+            panel,
+            paint(self.hover, panel),
+            paint(self.overlay_selected, panel),
+        ];
+        color.map_or(self.text_muted, |color| {
+            folder_ink_on(color, self.dark, &surfaces)
+        })
+    }
+
     /// This theme for someone who asked the system for more contrast: copy that matters less reads
     /// as strongly as body copy, icons and the focus ring take the text colour, and borders and
     /// hairlines are drawn in it rather than a faint tint. Every colour stays a token, so the
@@ -481,6 +506,56 @@ fn accent_values(accent: AccentColor) -> (f32, f32, f32) {
         AccentColor::Green => (0.67, 0.16, 150.0),
         AccentColor::Gray => (0.65, 0.015, HUE),
     }
+}
+
+/// A folder icon's colour. Light and dark share chroma and hue; dark runs lighter so every colour
+/// reads the same against its sidebar.
+fn folder_color(color: FolderColor, dark: bool) -> Color {
+    let (light, dark_lightness, chroma, hue) = match color {
+        FolderColor::Red => (0.58, 0.74, 0.17, 25.0),
+        FolderColor::Orange => (0.62, 0.78, 0.15, 58.0),
+        FolderColor::Yellow => (0.60, 0.86, 0.13, 92.0),
+        FolderColor::Green => (0.58, 0.76, 0.14, 150.0),
+        FolderColor::Teal => (0.58, 0.76, 0.1, 195.0),
+        FolderColor::Blue => (0.58, 0.74, 0.15, 255.0),
+        FolderColor::Purple => (0.58, 0.74, 0.15, 300.0),
+        FolderColor::Pink => (0.6, 0.76, 0.16, 350.0),
+    };
+    oklch(if dark { dark_lightness } else { light }, chroma, hue)
+}
+
+/// `color` at its appearance's lightness, moved away from `surfaces` until it keeps 3:1 on each
+/// of them, as a custom window colour can sit near it.
+fn folder_ink_on(color: FolderColor, dark: bool, surfaces: &[Color]) -> Color {
+    let [start, a, b, _] = folder_color(color, dark).to_oklab();
+    let (chroma, hue) = (a.hypot(b), b.atan2(a).to_degrees());
+    let darken = surfaces.iter().all(|surface| surface.luminance() > 0.18);
+    let mut lightness = start;
+    loop {
+        let ink = oklch(lightness, chroma, hue);
+        let legible = surfaces
+            .iter()
+            .all(|&surface| contrast(ink, surface) >= FOLDER_INK_CONTRAST);
+        if legible || !(0.0..=1.0).contains(&lightness) {
+            return ink;
+        }
+        lightness += if darken { -0.01 } else { 0.01 };
+    }
+}
+
+/// The least a folder's ink contrasts with what it sits on, as WCAG asks of icons.
+const FOLDER_INK_CONTRAST: f32 = 3.0;
+
+/// WCAG's contrast ratio of `foreground` drawn over the opaque `background`.
+fn contrast(foreground: Color, background: Color) -> f32 {
+    let foreground = paint(foreground, background).luminance();
+    let background = background.luminance();
+    (foreground.max(background) + 0.05) / (foreground.min(background) + 0.05)
+}
+
+/// `foreground` drawn source-over on the opaque `background`. Rune colours are linear sRGB.
+fn paint(foreground: Color, background: Color) -> Color {
+    background.mix(foreground.alpha(1.0), foreground.a)
 }
 
 /// The sidebar left of the page: its width at launch, and the range dragging its edge keeps it
@@ -1095,6 +1170,8 @@ pub(crate) const MENU_SEARCH_ROWS: f32 = 10.0;
 pub(crate) const MENU_ROW_PADDING: f32 = space::S2;
 pub(crate) const MENU_ICON: f32 = 14.0;
 pub(crate) const MENU_ICON_GAP: f32 = space::S2;
+/// How far a nested menu row, such as a subfolder, steps in from its parent.
+pub(crate) const MENU_INDENT: f32 = space::S3;
 pub(crate) const MENU_SEPARATOR_GAP: f32 = 3.0;
 pub(crate) const MENU_SHADOW_Y: f32 = 8.0;
 pub(crate) const MENU_SHADOW_BLUR: f32 = 22.0;
@@ -1227,17 +1304,6 @@ mod tests {
         assert_ne!(page_selection_colors(AccentColor::Pink), (light, dark));
     }
 
-    fn contrast(foreground: Color, background: Color) -> f32 {
-        let foreground = paint(foreground, background).luminance();
-        let background = background.luminance();
-        (foreground.max(background) + 0.05) / (foreground.min(background) + 0.05)
-    }
-
-    // Rune colours are linear sRGB. Model source-over against an opaque surface.
-    fn paint(foreground: Color, background: Color) -> Color {
-        background.mix(foreground.alpha(1.0), foreground.a)
-    }
-
     #[test]
     fn sidebar_fills_follow_window_tint() {
         for dark in [false, true] {
@@ -1259,6 +1325,51 @@ mod tests {
             }
             assert_eq!(tinted.text.a, 1.0);
         }
+    }
+
+    #[test]
+    fn folder_colours_stand_out_on_the_sidebar_and_the_picker() {
+        let custom = |hex: &str| {
+            let settings = Settings {
+                background_color: BackgroundColor::from_hex(hex),
+                background_opacity: 100,
+                glass_enabled: false,
+                ..Settings::default()
+            };
+            resolved(&settings, false)
+        };
+        let themes = [false, true]
+            .map(|dark| palette(dark, true, 100, AccentColor::ALL[0]))
+            .into_iter()
+            // Greys around where the interface turns dark, the closest a folder colour gets.
+            .chain(["#b0b0b0", "#a0a0a0", "#909090", "#808080", "#d0a070"].map(custom));
+        for theme in themes {
+            let window = theme.window.alpha(1.0);
+            let tinted = paint(theme.hover.alpha(theme.hover.a * 0.75), window);
+            let panel = theme.overlay_panel;
+            for color in FolderColor::ALL {
+                let sidebar = theme.folder_ink(Some(color));
+                let picker = theme.folder_picker_ink(Some(color));
+                for (ink, surface) in [
+                    (sidebar, window),
+                    (sidebar, paint(theme.hover, window)),
+                    (sidebar, paint(theme.hover, tinted)),
+                    (picker, panel),
+                    (picker, paint(theme.hover, panel)),
+                    (picker, paint(theme.overlay_selected, panel)),
+                ] {
+                    let ratio = contrast(ink, surface);
+                    let dark = theme.dark;
+                    assert!(ratio >= 3.0, "{color:?} (dark={dark}): {ratio:.2} < 3");
+                }
+            }
+        }
+        // The usual sidebar keeps each colour as designed.
+        let light = palette(false, true, 100, AccentColor::ALL[0]);
+        assert_eq!(
+            light.folder_ink(Some(FolderColor::Orange)).hex(),
+            folder_color(FolderColor::Orange, false).hex()
+        );
     }
 
     #[test]

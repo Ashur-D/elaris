@@ -89,6 +89,7 @@ pub(in crate::ui) fn unobstructed(state: &AppState) -> bool {
         && !state.find_open
         && state.tab_switcher.is_none()
         && state.context_menu().is_none()
+        && state.folder_style_picker().is_none()
         && !state.page_menu.open()
         && !state.site_permissions_open
         && !state.downloads_open

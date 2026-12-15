@@ -80,7 +80,57 @@ pub(crate) enum Entry {
     Item(Box<MenuItem>),
     Separator,
     Label(String),
-    Submenu(String, Vec<MenuItem>),
+    Submenu(Box<Submenu>),
+}
+
+/// A row that opens a panel of its own beside the menu, with its own rows and, for a long list,
+/// a field above them that stays put while they scroll.
+/// The rows under a menu's search field. Its Down key focuses this, which lands on the first
+/// row that can be picked.
+pub(crate) const SEARCH_RESULTS: &str = "menu-search-results";
+
+pub(crate) struct Submenu {
+    title: String,
+    entries: Vec<Entry>,
+    search: Option<El>,
+}
+
+impl Submenu {
+    pub(crate) fn new(title: impl Into<String>) -> Self {
+        Self {
+            title: title.into(),
+            entries: Vec::new(),
+            search: None,
+        }
+    }
+
+    pub(crate) fn item(mut self, item: MenuItem) -> Self {
+        self.entries.push(Entry::Item(Box::new(item)));
+        self
+    }
+
+    pub(crate) fn items(self, items: impl IntoIterator<Item = MenuItem>) -> Self {
+        items.into_iter().fold(self, Self::item)
+    }
+
+    pub(crate) fn separator(mut self) -> Self {
+        self.entries.push(Entry::Separator);
+        self
+    }
+
+    /// A field above the rows, such as a search field, that stays put while they scroll.
+    pub(crate) fn search(mut self, field: El) -> Self {
+        self.search = Some(field);
+        self
+    }
+
+    fn title(&self) -> &str {
+        &self.title
+    }
+
+    fn entries(&self) -> &[Entry] {
+        &self.entries
+    }
 }
 
 /// A menu at a window point, such as where a secondary press landed. Clear the point in
@@ -138,12 +188,15 @@ impl Menu {
     }
 
     pub(crate) fn submenu(
-        mut self,
+        self,
         title: impl Into<String>,
         items: impl IntoIterator<Item = MenuItem>,
     ) -> Self {
-        self.entries
-            .push(Entry::Submenu(title.into(), items.into_iter().collect()));
+        self.nested(Submenu::new(title).items(items))
+    }
+
+    pub(crate) fn nested(mut self, submenu: Submenu) -> Self {
+        self.entries.push(Entry::Submenu(Box::new(submenu)));
         self
     }
 
@@ -297,7 +350,7 @@ impl Menu {
             key: self.key.clone(),
             trigger: self.trigger.take(),
             open: self.open,
-            at: self.at,
+            at: self.at.map(|(x, y)| ([x, y, 0.0, 0.0], 0.0)),
             side: self.side,
             align: self.align,
             dismiss: self.dismiss.take(),
@@ -362,12 +415,17 @@ pub(crate) fn panel(
                         .color(theme.text_muted)
                         .a11y_hidden(),
                 ),
-            Entry::Submenu(title, _) => {
-                submenu::trigger_row(key, index, title, reserve_icon, state, theme)
+            Entry::Submenu(nested) => {
+                submenu::trigger_row(key, index, &nested, reserve_icon, state, theme)
             }
         });
     }
-    let rows = kit_popover::fit_scroll(col().key("rows").items_stretch().children(rows));
+    let rows_key = if search.is_some() {
+        SEARCH_RESULTS
+    } else {
+        "rows"
+    };
+    let rows = kit_popover::fit_scroll(col().key(rows_key).items_stretch().children(rows));
     let rows = match search {
         // A searchable list can be long, so it scrolls past a few rows.
         Some(field) => col()

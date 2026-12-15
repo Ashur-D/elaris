@@ -110,6 +110,8 @@ impl super::AppState {
                 parent: folder.parent,
                 pinned: folder.pinned,
                 slot: folder.slot,
+                icon: folder.icon,
+                color: folder.color,
                 tabs: folder
                     .tabs
                     .iter()
@@ -310,6 +312,8 @@ impl super::AppState {
                     slot: siblings
                         .iter()
                         .position(|node| *node == Node::Folder(folder.id)),
+                    icon: folder.icon,
+                    color: folder.color,
                 }
             })
             .collect()

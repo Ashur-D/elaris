@@ -63,6 +63,8 @@ pub(crate) struct FocusSpec {
     pub hover_below: bool,
     /// [`crate::El::wheel_dismiss_below`].
     pub wheel_dismiss: bool,
+    /// [`crate::El::secondary_passes_below`].
+    pub secondary_below: bool,
     /// `on_set_value`: a range control's absolute value from assistive technology.
     pub set_value: Option<SetValueFn>,
     /// `on_step`: a slider's arrow and page keys.
@@ -113,6 +115,7 @@ impl crate::cold::Empty for FocusSpec {
         below: false,
         hover_below: false,
         wheel_dismiss: false,
+        secondary_below: false,
         set_value: None,
         step: None,
         step_limit: None,
@@ -558,6 +561,13 @@ impl El {
     /// callback leaves this layer mounted or opens a new modal, the reposted wheel is dropped.
     pub fn wheel_dismiss_below(mut self, enabled: bool) -> Self {
         self.cold_mut().focus.wheel_dismiss = enabled;
+        self
+    }
+    /// A secondary press on this layer (a non-modal menu's dismiss scrim) runs its
+    /// [`El::on_press`] callback and then goes to what lies under it, so a right-click outside
+    /// an open menu closes it and opens the menu for what was clicked.
+    pub fn secondary_passes_below(mut self) -> Self {
+        self.cold_mut().focus.secondary_below = true;
         self
     }
     /// The control a [`El::modal`] focuses when it opens, as HTML's `autofocus` attribute in a

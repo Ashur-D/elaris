@@ -52,7 +52,11 @@ pub(in crate::ui) fn drag_overlay(
         overlays.push(
             single_drag_visual(
                 &folder.name,
-                icon(&icons::FOLDER, theme::ICON).color(theme.text_muted),
+                icon(
+                    folder.icon.map_or(&icons::FOLDER, icons::folder_icon),
+                    theme::ICON,
+                )
+                .color(theme.folder_ink(folder.color)),
                 false,
                 visual,
                 theme,

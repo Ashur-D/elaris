@@ -72,6 +72,12 @@ const PINNED_NEW_TAB: Entry = Entry::new(
     "An address for another site, typed into a favourite or pinned tab, opens in a new tab.",
 )
 .keywords(&["favourite", "navigate"]);
+const FOLDER_DELETE: Entry = Entry::new(
+    "confirm-folder-delete",
+    "Ask before deleting a folder with tabs",
+    "Delete Folder asks first when the folder holds tabs. An empty folder always goes at once.",
+)
+.keywords(&["folder", "delete", "confirm", "close"]);
 const SIDEBAR_SIDE: Entry = Entry::new(
     "sidebar-position",
     "Sidebar position",
@@ -134,6 +140,7 @@ pub(super) const ENTRIES: &[&Entry] = &[
     &OPEN_TAB_ON_STARTUP,
     &EMPTY_ADDRESS_BAR,
     &NEW_TAB_BUTTON,
+    &FOLDER_DELETE,
     &PINNED_CLOSE,
     &PINNED_RESTORE,
     &PINNED_NEW_TAB,
@@ -228,6 +235,12 @@ fn tabs(cx: &mut PageContext) -> El {
             Some(theme::TAB_REORDER_MOTION),
         ));
     }
+    rows.push(preference(
+        cx,
+        &FOLDER_DELETE,
+        |s| s.settings.confirm_folder_delete,
+        AppState::set_confirm_folder_delete,
+    ));
     section("Tabs", theme, rows)
 }
 

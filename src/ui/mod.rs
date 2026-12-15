@@ -11,6 +11,7 @@ mod feedback;
 mod find;
 pub(crate) mod focus_regions;
 mod folder_close;
+mod folder_style;
 pub(crate) mod form_picker;
 #[cfg(any(test, debug_assertions))]
 pub(crate) mod gallery;
@@ -38,7 +39,7 @@ mod toast;
 pub(crate) mod toolbar;
 mod translate;
 pub(crate) mod updates;
-pub(crate) use sidebar::folder_panel::{poll as poll_folder_panel, search_folder};
+pub(crate) use sidebar::folder_panel::poll as poll_folder_panel;
 pub(crate) use sidebar::hover::{
     dismiss as dismiss_tab_preview, displayed as displayed_tab_preview, poll as poll_tab_preview,
 };
@@ -269,6 +270,7 @@ pub(crate) fn view(state: &AppState, cx: &mut Cx<AppState>) -> El {
     ));
     form_picker::view(state, &theme, &mut overlays, reduced_motion, window_size[1]);
     page_dialog::view(state, &theme, &mut overlays);
+    folder_style::view(state, cx, &theme, &mut overlays);
     folder_close::view(state, &theme, &mut overlays);
     feedback::view(state, &theme, &mut overlays);
     quit_dialog::view(state, &theme, &mut overlays);

@@ -84,6 +84,7 @@ fn settings_screenshots() {
                 "split-undo",
                 "folders-split",
                 "tab-name-card",
+                "folders-style",
                 "page-downloads-empty",
                 "page-downloads",
                 "library-empty",
@@ -193,7 +194,7 @@ fn fixture(key: &'static str) -> AppState {
         "peek" => "example.com",
         "private" | "transfers" | "horizontal" | "commands" | "folders" | "folders-nested"
         | "folders-unloaded" | "folders-panel" | "folders-search" | "folders-split"
-        | "tab-name-card" => "elaris://newtab",
+        | "tab-name-card" | "folders-style" => "elaris://newtab",
         _ => "elaris://settings",
     };
     let mut state = AppState::new(Some(route));
@@ -440,6 +441,39 @@ fn fixture(key: &'static str) -> AppState {
                 .unwrap();
             state.start_tab_rename(tab, &mut elaris_ui::Tx::default());
         }
+        "folders-style" => {
+            use crate::tab::TabSection;
+            use elaris_session::folder_style::{FolderColor, FolderIcon};
+            // Each mix of icon and colour, nested, with the picker open on the coloured folder.
+            let mail = state.browser.open_tab("elaris://history").unwrap();
+            state
+                .browser
+                .move_tab_to(mail, TabSection::Pinned, 0)
+                .unwrap();
+            let pinned = state.browser.create_folder(&[mail], "Inbox").unwrap();
+            state
+                .browser
+                .set_folder_icon(pinned, Some(FolderIcon::Home));
+            let work = [
+                state.browser.open_tab("elaris://bookmarks").unwrap(),
+                state.browser.open_tab("elaris://about").unwrap(),
+            ];
+            let outer = state.browser.create_folder(&work, "Work").unwrap();
+            state.browser.set_folder_icon(outer, Some(FolderIcon::Work));
+            state
+                .browser
+                .set_folder_color(outer, Some(FolderColor::Blue));
+            let dev = state
+                .browser
+                .create_empty_folder(TabSection::Regular, Some(outer), "Dev")
+                .unwrap();
+            state.browser.set_folder_color(dev, Some(FolderColor::Teal));
+            state
+                .browser
+                .create_empty_folder(TabSection::Regular, None, "Later")
+                .unwrap();
+            state.folder_style_picker = Some((dev, elaris_ui::PointerPress { x: 140.0, y: 160.0 }));
+        }
         "split-picker" => {
             let first = state.browser.active_tab().unwrap().id();
             state.browser.open_tab("elaris://bookmarks").unwrap();
@@ -653,8 +687,8 @@ fn seed_history(state: &mut AppState) {
     });
 }
 
-/// Opens the "Research" folder's panel: by resting the pointer on it, or from its menu with a
-/// query typed.
+/// Opens the "Research" folder's panel by resting the pointer on it, then for the search shot
+/// clicks its field and types a query.
 fn open_folder_panel(runtime: &mut elaris_ui::Runtime<AppState>, key: &str) {
     let Some(folder) = runtime
         .state
@@ -666,19 +700,28 @@ fn open_folder_panel(runtime: &mut elaris_ui::Runtime<AppState>, key: &str) {
     else {
         return;
     };
-    if key == "folders-search" {
-        runtime.update(move |state, tx| crate::ui::search_folder(state, folder, tx));
+    let ([x, y, w, h], _) = runtime
+        .presented(&format!("folder-{}", folder.raw()))
+        .unwrap();
+    runtime.pointer_move(x + w / 2.0, y + h / 2.0);
+    settle_folder_panel(runtime);
+    if key == "folders-search"
+        && let Some(([x, y, w, h], _)) = runtime.presented("folder-panel-input")
+    {
+        let (x, y) = (x + w / 2.0, y + h / 2.0);
+        runtime.pointer_move(x, y);
+        runtime.pointer_down(x, y);
+        runtime.pointer_up(x, y);
         runtime.frame(0.016);
         runtime.key(elaris_ui::KeyEvent {
             key: elaris_ui::Key::Text("docs".into()),
             mods: elaris_ui::Mods::default(),
         });
-    } else {
-        let ([x, y, w, h], _) = runtime
-            .presented(&format!("folder-{}", folder.raw()))
-            .unwrap();
-        runtime.pointer_move(x + w / 2.0, y + h / 2.0);
+        settle_folder_panel(runtime);
     }
+}
+
+fn settle_folder_panel(runtime: &mut elaris_ui::Runtime<AppState>) {
     for _ in 0..60 {
         runtime.frame(0.016);
         // Only the panel's poll: the app's would open the new tab's address field.

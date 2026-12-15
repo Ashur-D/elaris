@@ -321,6 +321,9 @@ pub fn write_change(path: &Path, change: &SettingsChange) -> Result<(), String> 
         SettingsChange::PinnedRestoreHome(value) => {
             ("pinned_tabs", "restore_pinned_page", value.to_string())
         }
+        SettingsChange::ConfirmFolderDelete(value) => {
+            ("general", "confirm_folder_delete", value.to_string())
+        }
         SettingsChange::PinnedOtherSitesInNewTab(value) => {
             ("pinned_tabs", "other_sites_in_new_tab", value.to_string())
         }
@@ -422,6 +425,7 @@ pub fn write_change(path: &Path, change: &SettingsChange) -> Result<(), String> 
         || key == "all_titles"
         || key == "restore_pinned_page"
         || key == "other_sites_in_new_tab"
+        || key == "confirm_folder_delete"
     {
         Value::from(value == "true")
     } else if matches!(

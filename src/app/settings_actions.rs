@@ -31,6 +31,13 @@ impl super::AppState {
         }
     }
 
+    pub(crate) fn set_confirm_folder_delete(&mut self, enabled: bool) {
+        if self.settings.confirm_folder_delete != enabled {
+            self.settings.confirm_folder_delete = enabled;
+            self.save_setting(SettingsChange::ConfirmFolderDelete(enabled));
+        }
+    }
+
     #[cfg(any(
         all(target_os = "linux", feature = "linux-updates"),
         all(target_os = "macos", feature = "sparkle")

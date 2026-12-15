@@ -16,6 +16,22 @@ use crate::ui::icons;
 use crate::ui::sidebar::folder_panel;
 use crate::ui::theme::{self, Theme};
 
+/// A folder's chosen icon, or the default folder that plays `playback` when it opens and shuts.
+/// Without `playback` the default stays still, as in a menu row. The caller colours it.
+pub(in crate::ui) fn folder_glyph(
+    folder: &Folder,
+    size: f32,
+    playback: Option<AnimPlayback>,
+) -> El {
+    match (folder.icon, playback) {
+        (Some(choice), _) => icon(icons::folder_icon(choice), size),
+        (None, Some(playback)) => icon(&icons::FOLDER_MOTION, size)
+            .icon_anim_fps(60.0)
+            .icon_playback(playback),
+        (None, None) => icon(&icons::FOLDER, size),
+    }
+}
+
 pub(in crate::ui) fn folder_key(folder: FolderId) -> String {
     format!("folder-{}", folder.raw())
 }
@@ -41,14 +57,16 @@ pub(super) fn folder_header(
         .reversed(!open)
         .snap_on_mount(true)
         .snap_on_reduced_motion(true);
-    let leading = icon(&icons::FOLDER_MOTION, theme::ICON)
+    let leading = folder_glyph(folder, theme::ICON, Some(playback))
         .key(format!("{}-icon", folder_key(id)))
-        .color(theme.text_muted)
-        .icon_anim_fps(60.0)
-        .icon_playback(playback)
+        .color(theme.folder_ink(folder.color))
         .a11y_hidden();
     #[cfg(test)]
-    let leading = leading.test_id(if open { "open" } else { "shut" });
+    let leading = leading.test_id(match folder.icon {
+        Some(choice) => choice.label(),
+        None if open => "open",
+        None => "shut",
+    });
     let title = if renaming {
         name_field(state, id, theme)
     } else {
@@ -66,8 +84,12 @@ pub(super) fn folder_header(
     }
     let header = header
         .expanded(!folder.collapsed)
-        .on_secondary_press(move |state: &mut AppState, press, _| {
+        .on_secondary_press(move |state: &mut AppState, press, tx| {
             state.open_folder_menu(id, press);
+            // The Menu key and Shift+F10 open it from the focused header; a click leaves focus be.
+            if tx.focused() == Some(folder_key(id).as_str()) {
+                tx.focus("sidebar-context-menu-menu", true);
+            }
         })
         .on_layout_tx(move |state: &mut AppState, rect, tx| {
             if state.tab_drag.record_folder_rect(id, rect) {

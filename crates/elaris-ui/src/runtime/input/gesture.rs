@@ -123,8 +123,8 @@ impl RuntimeCore {
                 }
             }
             action::WheelRepostTarget::Scrim { scrim, .. } => {
-                if !self.frame.queue.iter().any(|a| matches!(a, Action::ScrimWheelDismiss(p) if p == scrim)) {
-                    self.frame.queue.push(Action::ScrimWheelDismiss(scrim.clone()));
+                if !self.frame.queue.iter().any(|a| matches!(a, Action::ScrimDismiss(p) if p == scrim)) {
+                    self.frame.queue.push(Action::ScrimDismiss(scrim.clone()));
                 }
             }
         }

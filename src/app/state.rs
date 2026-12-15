@@ -244,6 +244,8 @@ pub(crate) struct AppState {
     /// read from the system the first time it opens.
     pub(crate) font_search: TextEdit,
     pub(crate) installed_fonts: Vec<String>,
+    /// The search text of a long "Move to" folder list in the sidebar menu.
+    pub(crate) folder_move_search: TextEdit,
     /// The window frame setting changed and applies the next time Elaris opens.
     #[cfg(elaris_ui = "linux")]
     pub(crate) restart_notice: bool,
@@ -317,8 +319,12 @@ pub(crate) struct AppState {
     pub(super) context_menu: Option<(Option<TabId>, PointerPress)>,
     /// The folder the open sidebar menu is for.
     pub(super) context_folder: Option<FolderId>,
-    /// The folder Close Folder and Tabs is asking about.
+    /// The folder whose icon and colour picker is open, and where its menu was opened.
+    pub(super) folder_style_picker: Option<(FolderId, PointerPress)>,
+    /// The folder Delete Folder is asking about.
     pub(crate) folder_close_prompt: Option<FolderId>,
+    /// The prompt's Don't Ask Again box is ticked.
+    pub(crate) folder_close_dont_ask: bool,
     /// The Undo toasts for folders that just closed, shown once a `Tx` is at hand.
     pub(crate) folder_closed_toasts: Vec<crate::toast::Toast>,
     /// The folder whose name field is open in the sidebar, editing `folder_name_input`.

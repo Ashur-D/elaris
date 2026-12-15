@@ -8,7 +8,7 @@ use std::time::Duration;
 use elaris_ui::tok::type_;
 use elaris_ui::{Align, El, HasPopup, Key, KeyEvent, Side, Tx, el, icon, row, text};
 
-use super::{Entry, MenuItem, surface};
+use super::{Entry, Submenu, surface};
 use crate::app::AppState;
 use crate::ui::{
     icons,
@@ -36,13 +36,20 @@ pub(super) fn active(
     state: &AppState,
     menu: &str,
     entries: &mut [Entry],
-) -> Option<(usize, Vec<MenuItem>)> {
+) -> Option<(usize, Submenu)> {
     let (open, index) = state.open_menu_submenu.as_ref()?;
     if open != menu {
         return None;
     }
     match entries.get_mut(*index)? {
-        Entry::Submenu(_, items) => Some((*index, std::mem::take(items))),
+        Entry::Submenu(nested) => Some((
+            *index,
+            Submenu {
+                title: nested.title.clone(),
+                entries: std::mem::take(&mut nested.entries),
+                search: nested.search.take(),
+            },
+        )),
         _ => None,
     }
 }
@@ -59,19 +66,21 @@ fn open(state: &mut AppState, menu: &str, index: usize, focus: bool, tx: &mut Tx
         state.open_menu_submenu = Some((menu.to_owned(), index));
         tx.animated();
     }
+    // The panel hands focus to its search field, else its first row that can be picked.
     if focus {
-        tx.focus(row_key(&panel_key(menu, index), 0), true);
+        tx.focus(format!("{}-menu", panel_key(menu, index)), true);
     }
 }
 
 pub(super) fn trigger_row(
     menu: &str,
     index: usize,
-    title: String,
+    nested: &Submenu,
     reserve_icon: bool,
     state: &AppState,
     theme: &Theme,
 ) -> El {
+    let title = nested.title.clone();
     let expanded = is_open(state, menu, index);
     let menu = menu.to_owned();
     let hover = menu.clone();
@@ -136,7 +145,7 @@ pub(super) fn trigger_row(
 pub(super) fn panel(
     menu: &str,
     index: usize,
-    items: Vec<MenuItem>,
+    nested: Submenu,
     state: &AppState,
     theme: &Theme,
 ) -> El {
@@ -146,8 +155,8 @@ pub(super) fn panel(
     let key = panel_key(menu, index);
     let side = Side::Right;
     super::panel(
-        items.into_iter().map(Box::new).map(Entry::Item).collect(),
-        (None, None),
+        nested.entries,
+        (None, nested.search),
         &key,
         theme::MENU_MIN_WIDTH,
         state,

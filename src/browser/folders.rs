@@ -11,6 +11,7 @@
 use std::collections::{HashMap, HashSet};
 
 use elaris_core::permissions::PermissionStore;
+use elaris_session::folder_style::{FolderColor, FolderIcon};
 
 mod snapshot;
 
@@ -43,6 +44,10 @@ pub(crate) struct Folder {
     /// Pinned or regular. A folder dragged to the other section takes its tabs along.
     pub(crate) section: TabSection,
     pub(crate) children: Vec<Node>,
+    /// The user's icon, drawn in place of the plain folder. Moves and copies keep it.
+    pub(crate) icon: Option<FolderIcon>,
+    /// The user's colour token. Moves and copies keep it.
+    pub(crate) color: Option<FolderColor>,
 }
 
 /// A restored folder's section, parent position among the saved folders, new id, and depth.
@@ -83,6 +88,8 @@ pub(crate) struct SavedFolder {
     pub(crate) pinned: Option<bool>,
     pub(crate) slot: Option<usize>,
     pub(crate) tabs: Vec<TabId>,
+    pub(crate) icon: Option<FolderIcon>,
+    pub(crate) color: Option<FolderColor>,
 }
 
 /// `name` trimmed, or the default name when nothing is left.
@@ -192,7 +199,7 @@ impl Browser {
     }
 
     /// `folder` and every folder inside it.
-    fn folders_within(&self, folder: FolderId) -> Vec<FolderId> {
+    pub(crate) fn folders_within(&self, folder: FolderId) -> Vec<FolderId> {
         self.folders
             .iter()
             .map(|inner| inner.id)
@@ -652,6 +659,8 @@ impl Browser {
             peeking: Vec::new(),
             section,
             children: tabs.iter().map(|tab| Node::Tab(*tab)).collect(),
+            icon: None,
+            color: None,
         });
         let container = self.container_mut(section, parent);
         let slot = slot.min(container.len());
@@ -684,6 +693,8 @@ impl Browser {
             peeking: Vec::new(),
             section,
             children: Vec::new(),
+            icon: None,
+            color: None,
         });
         self.container_mut(section, parent).push(Node::Folder(id));
         self.folders_changed();
@@ -705,6 +716,28 @@ impl Browser {
                 self.bump_tabs_revision();
                 self.mark_session_changed();
             }
+        }
+    }
+
+    /// Gives `id` an icon, or with `None` the plain folder back.
+    pub(crate) fn set_folder_icon(&mut self, id: FolderId, icon: Option<FolderIcon>) {
+        if let Some(folder) = self.folder_mut(id)
+            && folder.icon != icon
+        {
+            folder.icon = icon;
+            self.bump_tabs_revision();
+            self.mark_session_changed();
+        }
+    }
+
+    /// Gives `id` a colour, or with `None` the interface's own colours back.
+    pub(crate) fn set_folder_color(&mut self, id: FolderId, color: Option<FolderColor>) {
+        if let Some(folder) = self.folder_mut(id)
+            && folder.color != color
+        {
+            folder.color = color;
+            self.bump_tabs_revision();
+            self.mark_session_changed();
         }
     }
 
@@ -1112,6 +1145,8 @@ impl Browser {
                         peeking: Vec::new(),
                         section,
                         children: Vec::new(),
+                        icon: saved[*index].icon,
+                        color: saved[*index].color,
                     });
                     push_child(
                         &mut folders,
@@ -1146,6 +1181,8 @@ impl Browser {
                 peeking: Vec::new(),
                 section,
                 children: Vec::new(),
+                icon: saved[index].icon,
+                color: saved[index].color,
             });
             let root = root_index(section).unwrap_or_default();
             let container = match parent.and_then(|parent| kept[parent]) {
