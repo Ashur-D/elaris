@@ -14,8 +14,10 @@ use elaris_core::settings::Settings;
 
 /// The hue every neutral leans toward, a cool grey.
 const HUE: f32 = 265.0;
-/// The most a glass window's tint covers, at full blur: the glass stays visible through it.
+/// Maximum tint over macOS glass; the frost material supplies the rest.
 const GLASS_MAX_TINT: f32 = 0.55;
+/// Wayland blur is untinted. Leave some backdrop visible even at maximum tint.
+const WAYLAND_MAX_TINT: f32 = 0.85;
 /// Native internal pages sit just above the window tint while still letting glass show through.
 const INTERNAL_PAGE_OPACITY_BOOST: f32 = 0.08;
 /// The most opaque the selected tab and the address field get over glass, at full blur.
@@ -38,6 +40,9 @@ thread_local! {
     /// Whether the system asks for more contrast. The preference is the user's, not a window's,
     /// so the view records it once per build and every theme derived after reads it.
     static INCREASED_CONTRAST: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// Whether the window's compositor blurs what is behind it (Wayland `ext_background_effect_v1`
+    /// or KDE blur). It can change while running, so the view records it once per build.
+    static COMPOSITOR_BLUR: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 /// Records the system's Increase Contrast (macOS), high contrast (Windows, GNOME) preference for
@@ -46,6 +51,13 @@ pub(crate) fn follow_system_contrast(increased: bool) {
     INCREASED_CONTRAST.set(increased);
 }
 
+/// Records whether the compositor can blur behind the window, for the themes built from now on.
+/// Call it at the top of each window's view.
+pub(crate) fn follow_compositor_blur(supported: bool) {
+    COMPOSITOR_BLUR.set(supported);
+}
+
+#[derive(Clone)]
 pub(crate) struct Theme {
     /// Whether the interface draws dark: the appearance setting, or the window colour's call.
     pub(crate) dark: bool,
@@ -143,6 +155,11 @@ impl Theme {
         kit.c.icon_faint = self.icon;
         kit.c.hover = self.hover;
         kit.c.pressed = self.press;
+        kit.metrics.dialog = Some(elaris_ui_kit::DialogMetrics {
+            radius: radius::LG,
+            padding: DIALOG_INSET,
+            title: Some(DIALOG_TITLE),
+        });
         kit
     }
 }
@@ -176,6 +193,23 @@ pub(crate) fn palette(
 /// lets it.
 pub(crate) fn for_settings(settings: &Settings, system_dark: bool) -> Theme {
     let theme = resolved(settings, system_dark);
+    if INCREASED_CONTRAST.get() {
+        theme.with_increased_contrast()
+    } else {
+        theme
+    }
+}
+
+/// Glass over a web page can have the opposite contrast to the browser window.
+pub(crate) fn toolbar_theme(settings: &Settings, background: Color) -> Theme {
+    let dark = background.to_oklab()[0] < DARK_BELOW_LIGHTNESS;
+    let theme = tinted(
+        dark,
+        window_alpha(settings),
+        glass(settings),
+        Neutral::default(),
+        settings.accent_color,
+    );
     if INCREASED_CONTRAST.get() {
         theme.with_increased_contrast()
     } else {
@@ -220,10 +254,10 @@ fn resolved(settings: &Settings, system_dark: bool) -> Theme {
     theme
 }
 
-/// Whether the interface draws glass. Only macOS has a system material to show through, so Linux
-/// stays opaque whatever the setting says.
+/// Whether the interface draws glass: always on macOS, and on Linux where the compositor blurs
+/// behind the window. Elsewhere the window stays opaque whatever the setting says.
 pub(crate) fn glass(settings: &Settings) -> bool {
-    cfg!(elaris_ui = "macos") && settings.glass_enabled
+    settings.glass_enabled && (cfg!(elaris_ui = "macos") || COMPOSITOR_BLUR.get())
 }
 
 /// Hosts `content` in a native glass surface when `enabled`. Only macOS has one; elsewhere the
@@ -250,13 +284,19 @@ pub(crate) fn window_alpha(settings: &Settings) -> f32 {
         return 1.0;
     }
     let tint = f32::from(settings.tint_opacity.min(100)) / 100.0;
-    tint * GLASS_MAX_TINT
+    if cfg!(elaris_ui = "linux") {
+        // Reduce visual noise sooner on compositors with a light blur, without losing clear glass
+        // at zero. The protocol controls the region, not the blur radius.
+        WAYLAND_MAX_TINT * tint * (2.0 - tint)
+    } else {
+        tint * GLASS_MAX_TINT
+    }
 }
 
 /// Whether a frosted layer thickens Liquid Glass as the tint rises, so the glass blurs more the
-/// more opaque it gets.
+/// more opaque it gets. Compositor blur has one strength, so only macOS layers it.
 pub(crate) fn frosts(settings: &Settings) -> bool {
-    glass(settings) && settings.glass_style == GlassStyle::Liquid
+    cfg!(elaris_ui = "macos") && glass(settings) && settings.glass_style == GlassStyle::Liquid
 }
 
 pub(crate) fn background_color(color: BackgroundColor) -> Color {
@@ -465,8 +505,8 @@ pub(crate) const RUBBER_BAND_REACH: f32 = 44.0;
 /// How the edge springs back once released: quick, with a lively overshoot.
 pub(crate) const SIDEBAR_SETTLE: Spring = Spring::new(0.32, 0.42);
 pub(crate) const SIDEBAR_PADDING: f32 = space::S2 + space::S1 / 2.0;
-/// The docked sidebar's padding on the side facing the page, so the gap between its rows and the
-/// page matches the page's inset from the window's other edges.
+/// The docked sidebar's padding on both sides, so the gap between its rows and the window edge
+/// and the page matches the page's inset.
 pub(crate) const SIDEBAR_PAGE_PADDING: f32 = VIEWPORT_INSET;
 pub(crate) const SIDEBAR_GAP: f32 = space::S2;
 /// Space above and below a sidebar divider, so the divider sits close to the sections it separates.
@@ -482,6 +522,9 @@ pub(crate) const HORIZONTAL_NAV_HEIGHT: f32 = HORIZONTAL_FIELD_HEIGHT;
 pub(crate) const HORIZONTAL_CHROME_HEIGHT: f32 = HORIZONTAL_STRIP_HEIGHT + HORIZONTAL_NAV_HEIGHT;
 /// The address bar's width when compact tabs share its row.
 pub(crate) const COMPACT_ADDRESS_WIDTH: f32 = 320.0;
+pub(crate) const COMPACT_TOOLBAR_WIDTH: f32 = 480.0;
+pub(crate) const COMPACT_FIELD_HEIGHT: f32 = 34.0;
+pub(crate) const COMPACT_TOOLBAR_HEIGHT: f32 = COMPACT_FIELD_HEIGHT + 2.0 * space::S1;
 /// The narrowest a toolbar address bar beside the vertical sidebar's header gets.
 pub(crate) const TOOLBAR_ADDRESS_MIN: f32 = 160.0;
 pub(crate) const HORIZONTAL_TAB_HEIGHT: f32 = ROW_HEIGHT - 8.0;
@@ -699,7 +742,6 @@ pub(crate) const SWIPE_INDICATOR_MIN_OPACITY: f32 = 0.35;
 pub(crate) const SWIPE_INDICATOR_REST_SCALE: f32 = 0.86;
 pub(crate) const SWIPE_INDICATOR_SETTLE: Anim = Anim::new(Curve::tween(0.14, Easing::EASE_OUT));
 
-pub(super) const HIGHLIGHT_MOTION: Spring = Spring::new(0.10, 0.0);
 pub(super) const HOVER_ENTER: Anim = Anim::new(Curve::tween(0.08, Easing::EASE_OUT));
 pub(super) const HOVER_EXIT: Anim = Anim::new(Curve::tween(0.15, Easing::EASE_OUT));
 /// The scale a swapped-out glyph shrinks to (and a swapped-in one grows from).
@@ -757,6 +799,8 @@ pub(crate) const PAGE_GROUP_RADIUS: f32 = radius::MD + space::S1 / 2.0;
 pub(crate) const PAGE_GROUP_PADDING: f32 = space::S3 + space::S1;
 /// Native page column width, and the pane width below which rows stack.
 pub(crate) const PAGE_CONTENT_WIDTH: f32 = 760.0;
+/// The measure of prose pages, narrower than lists so lines stay comfortable to read.
+pub(crate) const PAGE_READING_WIDTH: f32 = 640.0;
 pub(crate) const PAGE_MIN_WIDTH: f32 =
     PAGE_CONTROL_WIDTH + 2.0 * (PAGE_GROUP_PADDING + PAGE_SECTION_GAP);
 pub(crate) const PAGE_COMPACT_BREAKPOINT: f32 = 560.0;
@@ -766,6 +810,9 @@ pub(crate) const CRASH_PAGE_WIDTH: f32 = 420.0;
 /// Space between sections, and the larger space between categories (twice as wide, so each
 /// category reads as one group).
 pub(crate) const PAGE_SECTION_GAP: f32 = space::S6;
+pub(crate) const DIALOG_INSET: f32 = space::S3 + space::S2;
+const DIALOG_TITLE: elaris_ui::TextStyle = elaris_ui::TextStyle::new(17.0, 600.0).lh(20.0);
+
 /// Width of confirmation and notice dialogs on internal pages.
 pub(crate) const PAGE_DIALOG_WIDTH: f32 = 400.0;
 pub(crate) const PAGE_CATEGORY_GAP: f32 = PAGE_SECTION_GAP * 2.0;
@@ -783,7 +830,7 @@ pub(crate) const SETTINGS_SIDEBAR_WIDTH: f32 = 224.0;
 pub(crate) const PAGE_NAV_ROW_HEIGHT: f32 = 32.0;
 pub(crate) const PAGE_NAV_ROW_PADDING: f32 = space::S2;
 pub(crate) const PAGE_NAV_BREAKPOINT: f32 = 760.0;
-/// Inset between the navigation container and the highlights that slide inside it.
+/// Inset between the navigation container and its selected-category highlight.
 pub(crate) const PAGE_NAV_INSET: f32 = space::S1;
 /// Space between navigation items.
 pub(crate) const PAGE_NAV_GAP: f32 = space::S1 / 2.0;
@@ -792,6 +839,12 @@ pub(crate) const SELECTED_BORDER: f32 = 2.0;
 /// Settings search: how long a result's row stays highlighted, and the accent's strength there.
 pub(crate) const SETTINGS_HIGHLIGHT_SECONDS: f64 = 1.6;
 pub(crate) const PAGE_HIGHLIGHT_ALPHA: f32 = 0.16;
+/// Shared press-ripple timing, scale and opacity for interactables that opt into the effect.
+pub(crate) const PRESS_RIPPLE_SECONDS: f64 = 0.42;
+pub(crate) const PRESS_RIPPLE_EXPAND_SECONDS: f64 = 0.28;
+pub(crate) const PRESS_RIPPLE_FADE_START_SECONDS: f64 = 0.12;
+pub(crate) const PRESS_RIPPLE_ALPHA: f32 = 0.12;
+pub(crate) const PRESS_RIPPLE_START_SCALE: f32 = 0.08;
 /// Width shared by field-style controls (selects, segmented controls, sliders) in page rows.
 pub(crate) const PAGE_CONTROL_WIDTH: f32 = 220.0;
 /// Height of the colour area beside the hue and opacity sliders in Appearance.
@@ -910,11 +963,8 @@ pub(crate) const CUSTOMIZE_SWAP: SpringPair =
 pub(crate) const FIND_WIDTH: f32 = 344.0;
 pub(crate) const FIND_HEIGHT: f32 = 44.0;
 pub(crate) const FIND_INSET: f32 = 16.0;
-/// The notice that pages are painted on the CPU: its width and its distance from the page's corner.
-pub(crate) const CPU_NOTICE_WIDTH: f32 = 420.0;
-pub(crate) const CPU_NOTICE_INSET: f32 = 16.0;
 /// How long a website permission prompt ignores clicks, so a page cannot time one under the pointer.
-pub(crate) const PERMISSION_PROMPT_ARM_SECONDS: f64 = 0.6;
+pub(crate) const PERMISSION_PROMPT_ARM_SECONDS: f64 = 0.2;
 /// The passkey prompt's QR code: its side, the modules' quiet border around it, and the colours a
 /// phone's camera needs (dark on light, whatever the theme).
 pub(crate) const PASSKEY_QR_SIDE: f32 = 184.0;
@@ -923,6 +973,40 @@ pub(crate) const PASSKEY_QR_DARK: Color = Color::BLACK;
 pub(crate) const PASSKEY_QR_LIGHT: Color = Color::WHITE;
 /// The security key drawn while the prompt waits for a touch.
 pub(crate) const PASSKEY_TOUCH_ICON: f32 = 32.0;
+/// The passkey sheet centred over the page: its width, corners, inset and the site it names.
+pub(crate) const PASSKEY_SHEET_WIDTH: f32 = 340.0;
+pub(crate) const PASSKEY_SHEET_RADIUS: f32 = 18.0;
+pub(crate) const PASSKEY_SHEET_PADDING: f32 = space::S6;
+/// The gap between the sheet's parts: the site, what the step shows, its words and its controls.
+pub(crate) const PASSKEY_SHEET_GAP: f32 = 16.0;
+pub(crate) const PASSKEY_SITE_FONT: elaris_ui::TextStyle = elaris_ui::TextStyle::new(17.0, 600.0);
+/// How the sheet arrives (scaling up with a little overshoot) and leaves (quicker, no bounce).
+pub(crate) const PASSKEY_SHEET_SCALE: f32 = 0.94;
+pub(crate) const PASSKEY_SHEET_SPRINGS: SpringPair =
+    SpringPair::new(Spring::new(0.46, 0.2), Spring::new(0.22, 0.0));
+/// How the sheet resizes between steps, and how what it shows fades through: what leaves goes
+/// quickly where it was, and what comes waits until it has mostly gone, so the two never overlap.
+pub(crate) const PASSKEY_STAGE_MOTION: Spring = Spring::new(0.42, 0.0);
+pub(crate) const PASSKEY_STAGE_SPRINGS: SpringPair =
+    SpringPair::new(Spring::new(0.36, 0.0), Spring::new(0.12, 0.0));
+pub(crate) const PASSKEY_STAGE_ENTER_DELAY: f32 = 0.09;
+/// How much the QR code shrinks as it gives way to the ring.
+pub(crate) const PASSKEY_STAGE_SCALE: f32 = 0.92;
+/// The ring that turns while a phone works on the request and closes when it succeeds: its
+/// side, stroke, the share of it drawn while it turns, one turn's seconds, and its faint track.
+pub(crate) const PASSKEY_RING_SIDE: f32 = 88.0;
+pub(crate) const PASSKEY_RING_STROKE: f32 = 3.5;
+pub(crate) const PASSKEY_RING_ARC: f32 = 0.26;
+pub(crate) const PASSKEY_RING_PERIOD: f64 = 1.1;
+pub(crate) const PASSKEY_RING_TRACK_ALPHA: f32 = 0.16;
+/// On success the ring closes, the check draws once it has mostly closed, and the sheet stays
+/// that long before it goes.
+pub(crate) const PASSKEY_RING_CLOSE: SpringPair =
+    SpringPair::new(Spring::new(0.55, 0.0), Spring::new(0.18, 0.0));
+pub(crate) const PASSKEY_CHECK_DELAY: f32 = 0.36;
+pub(crate) const PASSKEY_CHECK_DRAW: SpringPair =
+    SpringPair::new(Spring::new(0.38, 0.0), Spring::new(0.18, 0.0));
+pub(crate) const PASSKEY_SUCCESS_SECONDS: f64 = 1.5;
 /// How tall the list of passkeys grows before it scrolls.
 pub(crate) const PASSKEY_LIST_MAX_HEIGHT: f32 = 208.0;
 /// How long the page-zoom chip stays up after a zoom change, in seconds.
@@ -942,11 +1026,12 @@ pub(crate) const FIND_SHADOW_Y: f32 = 3.0;
 pub(crate) const FIND_SHADOW_BLUR: f32 = 12.0;
 pub(crate) const FIND_INPUT_TEXT: elaris_ui::TextStyle = elaris_ui::TextStyle::new(14.0, 400.0);
 
-/// Toasts: compact single-line pills that rise over the window's bottom edge and stack behind one
-/// another.
-pub(crate) const TOAST_WIDTH: f32 = 280.0;
-pub(crate) const TOAST_HEIGHT: f32 = 40.0;
-pub(crate) const TOAST_RADIUS: f32 = TOAST_HEIGHT / 2.0;
+/// Bottom-right notification cards.
+pub(crate) const TOAST_WIDTH: f32 = 200.0;
+pub(crate) const TOAST_WIDE_WIDTH: f32 = 340.0;
+pub(crate) const TOAST_HEIGHT: f32 = 38.0;
+pub(crate) const TOAST_DETAIL_HEIGHT: f32 = 52.0;
+pub(crate) const TOAST_RADIUS: f32 = radius::MD;
 pub(crate) const TOAST_INSET: f32 = 16.0;
 /// The space between toasts when the stack is open, and between a toast's icon and text.
 pub(crate) const TOAST_GAP: f32 = 8.0;
@@ -955,7 +1040,7 @@ pub(crate) const TOAST_PEEK: f32 = 8.0;
 pub(crate) const TOAST_STACK_SHRINK: f32 = 0.05;
 pub(crate) const TOAST_STACK_FADE: f32 = 0.25;
 pub(crate) const TOAST_ICON: f32 = 14.0;
-pub(crate) const TOAST_PAD_X: f32 = 14.0;
+pub(crate) const TOAST_PAD_X: f32 = 12.0;
 pub(crate) const TOAST_SHADOW_Y: f32 = 4.0;
 pub(crate) const TOAST_SHADOW_BLUR: f32 = 14.0;
 
@@ -967,9 +1052,10 @@ pub(crate) const SIDEBAR_PEEK_BLUR: f32 = 48.0;
 pub(crate) const SIDEBAR_PEEK_TINT_ALPHA: f32 = 0.84;
 /// The tint layered over native Liquid Glass to make the floating sidebar easier to read.
 pub(crate) const SIDEBAR_PEEK_GLASS_TINT_ALPHA: f32 = 0.22;
-/// How far a toast starts below its place and how much it shrinks, as it rises in and falls out.
+/// How far a toast starts below its place as it rises in and falls out.
 pub(crate) const TOAST_RISE: f32 = 12.0;
-pub(crate) const TOAST_SCALE: f32 = 0.97;
+/// How far the page behind an open Peek shrinks, so the card reads as the focus.
+pub(crate) const PEEK_BACKGROUND_SCALE: f32 = 0.985;
 /// The springs a toast enters and leaves on: no bounce, so it never overshoots into its neighbours.
 pub(crate) const TOAST_PRESENCE: SpringPair =
     SpringPair::new(Spring::new(0.35, 0.0), Spring::new(0.25, 0.0));
@@ -987,13 +1073,13 @@ pub(crate) const MENU_MIN_WIDTH: f32 = 160.0;
 pub(crate) const MENU_GAP: f32 = 6.0;
 /// Keep point-anchored menus inside Rune's anchored-overlay window margin when choosing a side.
 pub(crate) const MENU_WINDOW_MARGIN: f32 = 8.0;
-pub(crate) const MENU_ROW_HEIGHT: f32 = 28.0;
+pub(crate) const MENU_ROW_HEIGHT: f32 = 23.0;
 /// The rows a menu with a search field shows before it scrolls.
 pub(crate) const MENU_SEARCH_ROWS: f32 = 10.0;
-pub(crate) const MENU_ROW_PADDING: f32 = space::S2 + space::S1 / 2.0;
+pub(crate) const MENU_ROW_PADDING: f32 = space::S2;
 pub(crate) const MENU_ICON: f32 = 14.0;
 pub(crate) const MENU_ICON_GAP: f32 = space::S2;
-pub(crate) const MENU_SEPARATOR_GAP: f32 = space::S1;
+pub(crate) const MENU_SEPARATOR_GAP: f32 = 3.0;
 pub(crate) const MENU_SHADOW_Y: f32 = 8.0;
 pub(crate) const MENU_SHADOW_BLUR: f32 = 22.0;
 /// The scale a menu panel grows from as it opens.
@@ -1275,16 +1361,46 @@ mod tests {
         assert_ne!(normal.control_border, increased.control_border);
     }
 
+    #[cfg(elaris_ui = "linux")]
     #[test]
-    fn only_macos_windows_show_glass_through_the_tint() {
+    fn wayland_tint_softens_the_backdrop_without_an_opaque_maximum() {
+        let mut settings = Settings {
+            glass_enabled: true,
+            tint_opacity: 0,
+            ..Settings::default()
+        };
+        follow_compositor_blur(true);
+        assert_eq!(window_alpha(&settings), 0.0);
+        settings.tint_opacity = Settings::default().tint_opacity;
+        assert!(window_alpha(&settings) > 0.25);
+        settings.tint_opacity = 100;
+        assert!((window_alpha(&settings) - WAYLAND_MAX_TINT).abs() < f32::EPSILON);
+        follow_compositor_blur(false);
+        assert_eq!(window_alpha(&settings), 1.0);
+    }
+
+    #[test]
+    fn glass_shows_through_the_tint_where_the_system_blurs() {
         let settings = Settings {
             glass_enabled: true,
             tint_opacity: 20,
             ..Settings::default()
         };
         let mac = cfg!(elaris_ui = "macos");
-        assert_eq!(glass(&settings), mac);
-        assert_eq!(for_settings(&settings, true).window.a == 1.0, !mac);
+        for blur in [false, true] {
+            follow_compositor_blur(blur);
+            let glass_on = mac || blur;
+            assert_eq!(glass(&settings), glass_on);
+            assert_eq!(for_settings(&settings, true).window.a == 1.0, !glass_on);
+        }
+        follow_compositor_blur(false);
+        let off = Settings {
+            glass_enabled: false,
+            ..settings
+        };
+        follow_compositor_blur(true);
+        assert!(!glass(&off), "the setting still turns glass off");
+        follow_compositor_blur(false);
     }
 
     #[test]

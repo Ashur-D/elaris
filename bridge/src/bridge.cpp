@@ -1,15 +1,36 @@
-#include <cmath>
-#include <limits>
-#include <sys/types.h>
-#ifdef ELARIS_BUILD_SMOKE_TESTS
 #include <LibGamepad/SDLGamepadSource.h>
+#include <LibRequests/RequestControlClient.h>
 #include <LibWebView/GamepadManager.h>
 #include <LibWebView/RequestServerManager.h>
+#include <LibWebView/WebContentClient.h>
+#include <LibWebView/WebContentPage.h>
+
+#include <cmath>
+#include <filesystem>
+#include <limits>
+#include <optional>
+#include <sys/stat.h>
+#include <sys/types.h>
+#include <unistd.h>
+
+#include "session_directory.h"
+
+#ifdef ELARIS_BUILD_SMOKE_TESTS
+#include <LibHTTP/Cookie/ParsedCookie.h>
+#include <LibWebView/CookieJar.h>
+#include <LibWebView/HSTSStore.h>
+
+#include <signal.h>
+#include <sqlite3.h>
 
 #include "../tests/private_session.h"
 #endif
-
 #include <elaris_ladybird.h>
+
+#include "private_downloads.h"
+#if defined(AK_OS_MACOS)
+#include "resize_macos.h"
+#endif
 #if defined(AK_OS_LINUX) && defined(USE_VULKAN_DMABUF_IMAGES)
 #include "presentation_gpu_linux.h"
 #endif
@@ -39,6 +60,7 @@
 #include <LibURL/URL.h>
 #include <LibUnicode/DisplayNames.h>
 #include <LibWebCommon/HTML/ColorPickerUpdateState.h>
+#include <LibWebCommon/Loader/ContentBlocking.h>
 #include <LibWebCommon/Loader/DownloadFilename.h>
 #include <LibWebCommon/Page/InputEvent.h>
 #include <LibWebCommon/PixelUnits.h>
@@ -352,13 +374,14 @@ static void post_to_owner(std::shared_ptr<OwnerLink> const& link, AK::Function<v
 // A headless view whose frames the host reads from CPU memory, as Ladybird's TerminalWebView does.
 class ElarisWebView final : public WebView::HeadlessWebView {
   public:
-    static AK::NonnullOwnPtr<ElarisWebView> create(Core::AnonymousBuffer theme, Web::DevicePixelSize size,
-                                                   WebView::IsPrivate mode, WebView::CanonicalTraversable* popup) {
-        auto view = AK::adopt_own(*new ElarisWebView(AK::move(theme), size, mode));
+    static AK::ErrorOr<AK::NonnullOwnPtr<ElarisWebView>> create(Core::AnonymousBuffer theme, Web::DevicePixelSize size,
+                                                                WebView::BrowsingSession& session,
+                                                                WebView::CanonicalTraversable* popup) {
+        auto view = AK::adopt_own(*new ElarisWebView(AK::move(theme), size, session));
         if (popup)
-            MUST(view->initialize_tab(Web::HTML::VisibilityState::Visible, *popup));
+            TRY(view->initialize_tab(Web::HTML::VisibilityState::Visible, *popup));
         else
-            MUST(view->initialize_tab(Web::HTML::VisibilityState::Visible));
+            TRY(view->initialize_tab(Web::HTML::VisibilityState::Visible));
         view->set_presents_from_cpu_memory(true);
         return view;
     }
@@ -369,6 +392,30 @@ class ElarisWebView final : public WebView::HeadlessWebView {
         m_device_pixel_ratio = device_pixel_ratio;
         reset_viewport_size(size);
     }
+
+#if defined(AK_OS_MACOS)
+    ~ElarisWebView() override {
+        m_resize_link->live = false;
+    }
+
+    void resize_hosted_view(u64 id, int width, int height, double scale) {
+        auto token = Elaris::claim_resize(id, width, height, [link = m_resize_link, this](uint64_t token) {
+            post_to_owner(link, [this, token] { commit_synchronized_resize(token); });
+        });
+        if (token)
+            begin_synchronized_resize(token);
+        set_viewport({width, height}, scale);
+        if (token)
+            await_synchronized_resize_frame(token, {width, height});
+    }
+
+    void did_hold_synchronized_resize_frame(u64 token) override {
+        Elaris::resize_frame_held(token);
+    }
+    void did_commit_synchronized_resize(u64 token) override {
+        Elaris::resize_committed(token);
+    }
+#endif
 
     Gfx::IntRect damage() const {
         return m_damage;
@@ -456,20 +503,34 @@ class ElarisWebView final : public WebView::HeadlessWebView {
         set_owner_view(owner);
     }
 
+    // Force dark for this view's pages, in place of Ladybird's process-wide setting. A private view always has
+    // one; a view of another profile's session has one once its host has chosen.
+    void set_force_dark_settings(bool enabled, AK::HashMap<AK::String, bool> overrides) {
+        m_force_dark_chosen = true;
+        m_force_dark_enabled = enabled;
+        m_force_dark_overrides = AK::move(overrides);
+        page().async_set_force_dark_settings(m_force_dark_enabled, m_force_dark_overrides);
+    }
+
+    bool force_dark_enabled() const {
+        return m_force_dark_enabled;
+    }
+    size_t force_dark_override_count() const {
+        return m_force_dark_overrides.size();
+    }
+
     void set_private_force_dark_settings(bool enabled, AK::HashMap<AK::String, bool> overrides) {
         if (is_private() != WebView::IsPrivate::Yes)
             return;
-        m_private_force_dark_enabled = enabled;
-        m_private_force_dark_overrides = AK::move(overrides);
-        page().async_set_force_dark_settings(m_private_force_dark_enabled, m_private_force_dark_overrides);
+        set_force_dark_settings(enabled, AK::move(overrides));
     }
 
     // A page that starts after the display is set paces its frames to it, as Ladybird's Hub view does.
     void prepare_page_for_navigable(WebView::WebContentPage& page) override {
         HeadlessWebView::prepare_page_for_navigable(page);
         update_compositor_display_metadata(page);
-        if (is_private() == WebView::IsPrivate::Yes)
-            page.async_set_force_dark_settings(m_private_force_dark_enabled, m_private_force_dark_overrides);
+        if (is_private() == WebView::IsPrivate::Yes || m_force_dark_chosen)
+            page.async_set_force_dark_settings(m_force_dark_enabled, m_force_dark_overrides);
     }
 
     void did_request_context_menu(WebView::ContextMenuRequest request) override {
@@ -485,8 +546,12 @@ class ElarisWebView final : public WebView::HeadlessWebView {
     Function<void()> on_discard_requested;
 
   private:
-    bool m_private_force_dark_enabled{};
-    AK::HashMap<AK::String, bool> m_private_force_dark_overrides;
+#if defined(AK_OS_MACOS)
+    std::shared_ptr<OwnerLink> m_resize_link = std::make_shared<OwnerLink>();
+#endif
+    bool m_force_dark_chosen{};
+    bool m_force_dark_enabled{};
+    AK::HashMap<AK::String, bool> m_force_dark_overrides;
 
     void did_change_state() override {
         if (on_navigation_state_change)
@@ -502,8 +567,8 @@ class ElarisWebView final : public WebView::HeadlessWebView {
             on_discard_requested();
     }
 
-    ElarisWebView(Core::AnonymousBuffer theme, Web::DevicePixelSize size, WebView::IsPrivate mode)
-        : HeadlessWebView(AK::move(theme), size, mode) {}
+    ElarisWebView(Core::AnonymousBuffer theme, Web::DevicePixelSize size, WebView::BrowsingSession& session)
+        : HeadlessWebView(AK::move(theme), size, session) {}
 
 #if defined(AK_OS_LINUX)
     void release_backing_store(i32 bitmap_id) override {
@@ -566,18 +631,46 @@ class ElarisWebView final : public WebView::HeadlessWebView {
 class ElarisDownloadObserver;
 
 struct ElarisLadybird {
+    struct PendingClear {
+        std::filesystem::path marker;
+        ClearCategory category;
+        std::set<uint64_t> children{};
+    };
+    std::map<uint64_t, std::unique_ptr<Elaris::SessionRoots>> roots{};
+    std::map<uint64_t, PendingClear> clearing{};
+    std::map<uint64_t, std::set<uint64_t>> closing_children{};
+    std::map<uint64_t, NonnullRefPtr<WebView::BrowsingSession>> sessions{};
+    std::map<uint64_t, std::unique_ptr<ElarisDownloadObserver>> session_downloads{};
+    WeakPtr<WebView::BrowsingSession> private_generation{};
+    std::set<uint64_t> retiring_private_children{};
+    // The partial files of the live private generation, and nothing else.
+    std::unique_ptr<Elaris::PrivateDownloads> private_downloads{};
+    bool resetting_private{};
     ElarisLadybirdEventCallback callback{};
     void* context{};
     std::thread::id owner_thread;
     std::vector<ElarisLadybirdView*> views;
     std::unique_ptr<ElarisDownloadObserver> download_observer;
-    uint64_t next_picker_request{};
+    // A delayed reply must never match a replacement view reusing the host tab ID.
+    uint64_t next_request{};
     bool permissions_initialized{};
     // Elaris's browser defaults. Ladybird only prompts when a site has no decision, so a blocked default
     // turns that prompt into a silent refusal and leaves explicit site exceptions in charge.
     std::set<Web::Permissions::PermissionName> blocked_by_default;
+    // The same defaults for a native session opened for another profile. A session with no entry has no policy
+    // yet, which blocks every prompt rather than letting it through.
+    std::map<uint64_t, std::set<Web::Permissions::PermissionName>> session_blocked;
+    // The one native private session serves a single profile at a time. While that profile's own defaults are set
+    // they replace `blocked_by_default` for private views, and they end with the private generation.
+    std::optional<std::set<Web::Permissions::PermissionName>> private_blocked;
     // Temporary host choices applied only to private views, never to Ladybird's profile settings.
     AK::HashMap<AK::String, bool> private_force_dark_overrides;
+    // Force dark for a native session opened for another profile, which never follows the engine's own setting.
+    struct ForceDark {
+        bool enabled{};
+        AK::HashMap<AK::String, bool> overrides;
+    };
+    std::map<uint64_t, ForceDark> session_force_dark;
     // The view with system focus, which receives application-level error notices.
     ElarisLadybirdView* focused_view{};
 #if defined(AK_OS_MACOS)
@@ -611,7 +704,6 @@ struct ElarisLadybirdView {
     uint64_t id{};
     AK::NonnullOwnPtr<ElarisWebView> view;
     Gfx::IntSize copied_size;
-    uint64_t next_request{};
     uint64_t menu_request{};
     Optional<Web::HTML::PreparedNavigationDescriptor> menu_target;
     std::map<uint64_t, Web::HTML::PreparedNavigationDescriptor> pending_tabs;
@@ -689,6 +781,7 @@ static void emit_discard(ElarisLadybirdView& handle, bool kept) {
 #pragma GCC diagnostic ignored "-Wpedantic"
 #endif
 struct DiscardedTab {
+    WeakPtr<WebView::BrowsingSession> session;
     WebView::SessionHistorySnapshot history;
     u64 state_id{};
     // A load from the address bar that had not committed, which the history doesn't have yet.
@@ -698,6 +791,17 @@ struct DiscardedTab {
 #pragma GCC diagnostic pop
 #endif
 static std::map<uint64_t, DiscardedTab> s_discarded_tabs;
+
+// Ladybird holds the sessionStorage snapshot independently of the session and its views.
+static void forget_retired_tabs() {
+    std::erase_if(s_discarded_tabs, [](auto const& entry) {
+        auto const& tab = entry.second;
+        if (tab.session && !tab.session->retired())
+            return false;
+        WebView::ViewImplementation::forget_state_of_discarded_tab(tab.state_id);
+        return true;
+    });
+}
 
 static AK::OwnPtr<ElarisApplication> s_application;
 static thread_local std::string s_last_error;
@@ -731,10 +835,11 @@ ErrorOr<Core::AnonymousBuffer> load_page_theme() {
 
 class ElarisDownloadObserver final : public WebView::FileDownloaderObserver {
   public:
-    explicit ElarisDownloadObserver(ElarisLadybird& bridge) : m_bridge(bridge) {
+    ElarisDownloadObserver(ElarisLadybird& bridge, WebView::FileDownloader& downloader, uint64_t session_id = 0)
+        : FileDownloaderObserver(downloader), m_bridge(bridge), m_session_id(session_id) {
         // Ladybird restores the resumable downloads a previous run paused; report them so the
         // host lists them, paused, for the user to resume or cancel.
-        for (auto const& download : WebView::Application::the().file_downloader().downloads())
+        for (auto const& download : downloader.downloads())
             emit_download(download);
     }
 
@@ -760,6 +865,7 @@ class ElarisDownloadObserver final : public WebView::FileDownloaderObserver {
         event.selection = filename.characters();
         event.destination = path.characters();
         event.error = error.is_empty() ? nullptr : error.characters();
+        event.request_id = m_session_id;
         event.download_id = download.id;
         event.bytes_downloaded = download.downloaded_size;
         event.has_total_bytes = download.total_size.has_value();
@@ -773,11 +879,21 @@ class ElarisDownloadObserver final : public WebView::FileDownloaderObserver {
     }
 
     ElarisLadybird& m_bridge;
+    uint64_t m_session_id;
 };
 
 static bool download_path_is_available(AK::LexicalPath const& path) {
     if (FileSystem::exists(path.string()))
         return false;
+    if (s_application->host) {
+        for (auto const& entry : s_application->host->sessions) {
+            for (auto const& download : entry.second->file_downloader().downloads()) {
+                if (WebView::FileDownloader::status_is_active(download.status) &&
+                    download.destination.string() == path.string())
+                    return false;
+            }
+        }
+    }
     for (auto const& download : WebView::Application::the().file_downloader().downloads()) {
         if (WebView::FileDownloader::status_is_active(download.status) &&
             download.destination.string() == path.string())
@@ -963,8 +1079,8 @@ static void show_external_url(ElarisLadybirdView& handle, int32_t kind, std::str
                               std::string application, AK::Function<void(bool)> reply) {
     if (auto previous = std::exchange(handle.external_url.reply, {}))
         previous(false);
-    handle.external_url = {++handle.next_request, kind,           AK::move(url), AK::move(origin),
-                           AK::move(application), AK::move(reply)};
+    handle.external_url = {++handle.bridge->next_request, kind,           AK::move(url), AK::move(origin),
+                           AK::move(application),         AK::move(reply)};
     emit_external_url(handle);
 }
 
@@ -1261,7 +1377,7 @@ static WebView::CanonicalDocument const* active_permission_document(ElarisLadybi
 }
 
 static bool permission_still_pending(ElarisLadybirdView const& handle, PendingPermission const& pending) {
-    if (!active_permission_document(handle, pending.document))
+    if (handle.view->session().retired() || !active_permission_document(handle, pending.document))
         return false;
     if (pending.request.kind != WebView::PermissionPromptKind::Question)
         return true;
@@ -1294,6 +1410,17 @@ static void discard_stale_permissions(ElarisLadybird& bridge) {
         if (prompts.empty() || prompts.front().id != first)
             emit_permission_prompt(*handle);
     }
+}
+
+// Whether the owning profile blocks this permission by default in `session`.
+static bool blocked_by_policy(ElarisLadybird const& bridge, WebView::BrowsingSession& session,
+                              Web::Permissions::PermissionName name) {
+    if (&session == &WebView::Application::default_session())
+        return bridge.blocked_by_default.contains(name);
+    if (session.is_private() == WebView::IsPrivate::Yes)
+        return (bridge.private_blocked ? *bridge.private_blocked : bridge.blocked_by_default).contains(name);
+    auto policy = bridge.session_blocked.find(session.id());
+    return policy == bridge.session_blocked.end() || policy->second.contains(name);
 }
 
 static Optional<Web::Permissions::PermissionName> permission_name(AK::StringView key) {
@@ -1394,7 +1521,7 @@ extern "C" int32_t elaris_ladybird_set_permissions(ElarisLadybird* bridge, char 
 }
 
 extern "C" int32_t elaris_ladybird_reply_to_permission(ElarisLadybirdView* handle, uint64_t id, int32_t choice) {
-    if (!handle || !on_owner_thread(handle->bridge) || choice < 0 || choice > 2)
+    if (!handle || !on_owner_thread(handle->bridge) || choice < 0 || choice > 3)
         return fail("invalid permission response");
     if (handle->permissions.empty() || handle->permissions.front().id != id)
         return succeed();
@@ -1410,11 +1537,13 @@ extern "C" int32_t elaris_ladybird_reply_to_permission(ElarisLadybirdView* handl
             outcome = Outcome::AllowAlways;
         else if (choice == 2)
             outcome = Outcome::Block;
+        else if (choice == 3)
+            outcome = Outcome::AllowOnce;
     }
     if (request.kind == WebView::PermissionPromptKind::SystemDeniedNotice)
         handle->view->did_show_permission_prompt(request);
     pending.reply(outcome);
-    if (outcome != Outcome::Cancelled && handle->view->is_private() == WebView::IsPrivate::No &&
+    if (outcome != Outcome::Cancelled && &handle->view->session() == &WebView::Application::default_session() &&
         before != permission_choice(choice) &&
         manager.decision(request.name, request.top_level_origin) == permission_choice(choice))
         emit_permission(*handle, &pending, ELARIS_LADYBIRD_PERMISSION_SAVED, choice);
@@ -1542,7 +1671,8 @@ static void finish_page_dialog(ElarisLadybirdView& handle, bool accepted, Utf16S
 static void show_page_dialog(ElarisLadybirdView& handle, ElarisLadybirdDialogKind kind, std::string message,
                              Utf16String prompt_text = {}, AK::Function<void(bool)> before_unload = {}) {
     finish_page_dialog(handle, false);
-    handle.dialog = {++handle.next_request, kind, AK::move(message), AK::move(prompt_text), AK::move(before_unload)};
+    handle.dialog = {++handle.bridge->next_request, kind, AK::move(message), AK::move(prompt_text),
+                     AK::move(before_unload)};
     if (handle.bridge->callback)
         emit_page_dialog(handle);
     else
@@ -1581,7 +1711,7 @@ static void cancel_form_picker(ElarisLadybirdView& handle, bool notify_page) {
 
 static void show_form_picker(ElarisLadybirdView& handle, FormPicker picker, AK::JsonObject const& payload) {
     handle.picker = picker;
-    handle.picker_id = ++handle.bridge->next_picker_request;
+    handle.picker_id = ++handle.bridge->next_request;
     handle.picker_document = handle.view->traversable().active_document().id();
     if (!handle.bridge->callback) {
         cancel_form_picker(handle, true);
@@ -1802,6 +1932,8 @@ extern "C" void elaris_ladybird_request_gpu_frames(int32_t requested) {
 #endif
 }
 
+static std::filesystem::path private_downloads_root();
+
 extern "C" int32_t elaris_ladybird_create(char const* resource_dir, char const* profile_dir,
                                           ElarisLadybirdEventCallback callback, void* context,
                                           ElarisLadybird** out_bridge) {
@@ -1845,6 +1977,16 @@ extern "C" int32_t elaris_ladybird_create(char const* resource_dir, char const* 
     bool const sandbox_free = (s_dev_options & ELARIS_LADYBIRD_DEV_SANDBOX_OFF) != 0;
     Main::Arguments main_arguments{
         0, nullptr, sandbox_free ? Span<AK::StringView>{sandbox_free_arguments} : Span<AK::StringView>{arguments}};
+#ifdef ELARIS_BUILD_SMOKE_TESTS
+    Vector<AK::StringView> fixture_arguments;
+    if (auto* ca = ::getenv("ELARIS_TEST_CA")) {
+        for (auto arg : main_arguments.strings)
+            fixture_arguments.append(arg);
+        fixture_arguments.append("--certificate"sv);
+        fixture_arguments.append(AK::StringView(ca, std::strlen(ca)));
+        main_arguments.strings = fixture_arguments.span();
+    }
+#endif
     auto application = ElarisApplication::create(main_arguments, helper_directory());
     if (application.is_error()) {
         if (Core::EventLoop::is_running()) {
@@ -1872,10 +2014,13 @@ extern "C" int32_t elaris_ladybird_create(char const* resource_dir, char const* 
         .owner_thread = std::this_thread::get_id(),
         .views = {},
         .download_observer = nullptr,
-        .next_picker_request = 0,
+        .next_request = 0,
         .permissions_initialized = false,
         .blocked_by_default = {},
+        .session_blocked = {},
+        .private_blocked = {},
         .private_force_dark_overrides = {},
+        .session_force_dark = {},
         .focused_view = nullptr,
 #if defined(AK_OS_MACOS)
         .media_link = nullptr,
@@ -1883,6 +2028,8 @@ extern "C" int32_t elaris_ladybird_create(char const* resource_dir, char const* 
 #endif
     };
     s_application->host = *out_bridge;
+    // What an earlier process left behind, found by its unheld lock and never by name or age.
+    (void)Elaris::PrivateDownloads::recover(private_downloads_root());
 #if defined(AK_OS_MACOS)
     auto* bridge = *out_bridge;
     bridge->media_link = std::make_shared<OwnerLink>();
@@ -1891,7 +2038,8 @@ extern "C" int32_t elaris_ladybird_create(char const* resource_dir, char const* 
             post_to_owner(link, [bridge, command] { media_command(*bridge, command); });
         });
 #endif
-    (*out_bridge)->download_observer = std::make_unique<ElarisDownloadObserver>(**out_bridge);
+    (*out_bridge)->download_observer =
+        std::make_unique<ElarisDownloadObserver>(**out_bridge, s_application->file_downloader());
     return succeed();
 }
 
@@ -2000,7 +2148,7 @@ extern "C" int32_t elaris_ladybird_cancel_active_downloads(ElarisLadybird* bridg
     return succeed();
 }
 
-static int32_t create_view(ElarisLadybird* bridge, uint64_t view_id, WebView::IsPrivate mode,
+static int32_t create_view(ElarisLadybird* bridge, uint64_t view_id, WebView::BrowsingSession& session,
                            ElarisLadybirdView** out_view, WebView::CanonicalTraversable* popup = nullptr) {
     if (out_view)
         *out_view = nullptr;
@@ -2008,19 +2156,28 @@ static int32_t create_view(ElarisLadybird* bridge, uint64_t view_id, WebView::Is
         return fail("invalid bridge or output pointer");
     if (!on_owner_thread(bridge))
         return fail("view creation must run on the initialization thread");
+    if (session.retired())
+        return fail("session has retired");
+    if (bridge->clearing.contains(session.id()))
+        return fail("session is clearing");
     auto theme = load_page_theme();
     if (theme.is_error())
         return fail("could not load Ladybird's Default.ini theme");
 
-    auto view = ElarisWebView::create(theme.release_value(), {1024, 768}, mode, popup);
-    auto* handle = new ElarisLadybirdView{bridge, view_id, AK::move(view),   {}, 0,  0,  {},   {},
+    auto result = ElarisWebView::create(theme.release_value(), {1024, 768}, session, popup);
+    if (result.is_error())
+        return fail("could not initialize Ladybird view");
+    auto view = result.release_value();
+    auto* handle = new ElarisLadybirdView{bridge, view_id, AK::move(view),   {}, 0,  {}, {},
                                           {},     {},      FormPicker::None, 0,  {}, {}, false};
     bridge->views.push_back(handle);
-    if (mode == WebView::IsPrivate::Yes) {
+    if (session.is_private() == WebView::IsPrivate::Yes) {
         auto const& content_settings = WebView::Application::settings().content_settings();
         handle->view->set_private_force_dark_settings(content_settings.enable_force_dark,
                                                       bridge->private_force_dark_overrides);
     }
+    if (auto dark = bridge->session_force_dark.find(session.id()); dark != bridge->session_force_dark.end())
+        handle->view->set_force_dark_settings(dark->second.enabled, dark->second.overrides);
     // The callbacks live in the view, which the handle owns, so they never outlive it.
 
     install_form_pickers(*handle);
@@ -2030,7 +2187,8 @@ static int32_t create_view(ElarisLadybird* bridge, uint64_t view_id, WebView::Is
         });
     handle->view->on_request_permission = [handle](auto const& request, auto reply) {
         if (!permission_supported_by_elaris(request.name) || request.is_file || request.top_level_origin.is_opaque() ||
-            !handle->bridge->callback || handle->bridge->blocked_by_default.contains(request.name)) {
+            !handle->bridge->callback || handle->view->session().retired() ||
+            blocked_by_policy(*handle->bridge, handle->view->session(), request.name)) {
             reply(Web::Permissions::PromptOutcome::Cancelled);
             return;
         }
@@ -2044,7 +2202,7 @@ static int32_t create_view(ElarisLadybird* bridge, uint64_t view_id, WebView::Is
         auto generation =
             handle->view->session().permission_manager->decision_generation(request.name, request.top_level_origin);
         handle->permissions.push_back(
-            {++handle->next_request, id, request, generation, AK::move(reply), origin.characters()});
+            {++handle->bridge->next_request, id, request, generation, AK::move(reply), origin.characters()});
         if (handle->permissions.size() == 1)
             emit_permission_prompt(*handle);
     };
@@ -2090,10 +2248,10 @@ static int32_t create_view(ElarisLadybird* bridge, uint64_t view_id, WebView::Is
         if (!handle->id || !handle->bridge->callback)
             return {};
         ElarisLadybirdView* child{};
-        if (create_view(handle->bridge, 0, handle->view->is_private(), &child, &traversable) != 0)
+        if (create_view(handle->bridge, 0, handle->view->session(), &child, &traversable) != 0)
             return {};
         child->popup_source = handle;
-        child->popup_request = ++handle->next_request;
+        child->popup_request = ++handle->bridge->next_request;
         ElarisLadybirdEvent event{};
         event.kind = ELARIS_LADYBIRD_POPUP;
         event.view_id = handle->id;
@@ -2180,8 +2338,11 @@ static int32_t create_view(ElarisLadybird* bridge, uint64_t view_id, WebView::Is
     handle->view->set_reports_session_history(true);
     handle->view->on_discard_requested = [handle] {
         auto& view = *handle->view;
-        if (!std::exchange(handle->discard_requested_by_host, false)) {
+        bool requested = std::exchange(handle->discard_requested_by_host, false);
+        if (!requested || s_discarded_tabs.contains(handle->id)) {
             view.did_decline_discard();
+            if (requested)
+                emit_discard(*handle, false);
             return;
         }
         // Ladybird has the final say, as the tab may have started to do something the user would miss, unless the user
@@ -2191,8 +2352,8 @@ static int32_t create_view(ElarisLadybird* bridge, uint64_t view_id, WebView::Is
             emit_discard(*handle, false);
             return;
         }
-        s_discarded_tabs[handle->id] =
-            DiscardedTab{view.session_history_snapshot(), state_id.value_or(0), view.browser_ui_load_url().copy()};
+        s_discarded_tabs[handle->id] = DiscardedTab{view.session().make_weak_ptr(), view.session_history_snapshot(),
+                                                    state_id.value_or(0), view.browser_ui_load_url().copy()};
         emit_discard(*handle, true);
     };
     handle->view->on_remote_layer = [handle](u64 context_id) {
@@ -2219,6 +2380,12 @@ static int32_t create_view(ElarisLadybird* bridge, uint64_t view_id, WebView::Is
     handle->view->on_web_content_crashed = [handle](auto) {
         set_web_fullscreen(*handle, false);
         handle->passkeys->abandon();
+        handle->pending_tabs.clear();
+        handle->menu_request = 0;
+        handle->menu_target.clear();
+        handle->menu_image_copyable = false;
+        handle->pending_find_requests.clear();
+        handle->source_requested = false;
         cancel_permissions(*handle);
         cancel_external_url(*handle);
         emit(handle, ELARIS_LADYBIRD_PERMISSION_USE, "location", false);
@@ -2259,7 +2426,7 @@ static int32_t create_view(ElarisLadybird* bridge, uint64_t view_id, WebView::Is
         if (!handle->bridge->callback)
             return;
         auto url = to_utf8(navigation.url);
-        auto request = ++handle->next_request;
+        auto request = ++handle->bridge->next_request;
         handle->pending_tabs.emplace(request, AK::move(navigation));
         ElarisLadybirdEvent event{};
         event.kind = activate == Elaris::peek_disposition ? ELARIS_LADYBIRD_PEEK : ELARIS_LADYBIRD_NEW_TAB;
@@ -2280,7 +2447,7 @@ static int32_t create_view(ElarisLadybird* bridge, uint64_t view_id, WebView::Is
         ElarisLadybirdEvent event{};
         event.kind = ELARIS_LADYBIRD_CONTEXT_MENU;
         event.view_id = handle->id;
-        event.request_id = handle->menu_request = ++handle->next_request;
+        event.request_id = handle->menu_request = ++handle->bridge->next_request;
         event.text = url.c_str();
         event.selection = selection.characters();
         event.value = (menu.kind == WebView::ContextMenuKind::Image ? 1 : 0) | (menu.is_editable ? 2 : 0) |
@@ -2420,8 +2587,7 @@ AK::OwnPtr<WebView::PictureInPictureWindow> ElarisApplication::create_picture_in
         return {};
     auto& owner = requesting_page.view();
     ElarisLadybirdView* handle = nullptr;
-    auto mode = owner.is_private() == WebView::IsPrivate::Yes ? WebView::IsPrivate::Yes : WebView::IsPrivate::No;
-    if (create_view(host, 0, mode, &handle, &traversable) != 0 || !handle)
+    if (create_view(host, 0, owner.session(), &handle, &traversable) != 0 || !handle)
         return {};
     handle->picture_in_picture = true;
     handle->view->set_owner(owner);
@@ -2447,10 +2613,10 @@ ElarisApplication::open_blank_new_tab(Web::HTML::ActivateTab, WebView::ViewImple
     auto* handle = *source;
     handle->source_requested = false;
     ElarisLadybirdView* child{};
-    if (create_view(host, 0, handle->view->is_private(), &child) != 0)
+    if (create_view(host, 0, handle->view->session(), &child) != 0)
         return {};
     child->popup_source = handle;
-    child->popup_request = ++handle->next_request;
+    child->popup_request = ++handle->bridge->next_request;
     ElarisLadybirdEvent event{};
     event.kind = ELARIS_LADYBIRD_SOURCE_TAB;
     event.view_id = handle->id;
@@ -2471,7 +2637,10 @@ extern "C" int32_t elaris_ladybird_adopt_popup(ElarisLadybird* bridge, uint64_t 
     if (entry == bridge->views.end())
         return succeed();
     auto* popup = *entry;
-    if (popup->popup_closed) {
+    auto& session = popup->view->session();
+    bool expired = session.retired() || &session != &popup->popup_source->view->session();
+    expired = expired || bridge->clearing.contains(session.id());
+    if (expired || popup->popup_closed) {
         elaris_ladybird_destroy_view(popup);
         return succeed();
     }
@@ -2494,13 +2663,15 @@ extern "C" int32_t elaris_ladybird_adopt_popup(ElarisLadybird* bridge, uint64_t 
 
 extern "C" int32_t elaris_ladybird_create_view(ElarisLadybird* bridge, uint64_t view_id,
                                                ElarisLadybirdView** out_view) {
-    return create_view(bridge, view_id, WebView::IsPrivate::No, out_view);
+    if (!bridge || !on_owner_thread(bridge) || !s_application)
+        return fail("view creation requires a live engine on the owner thread");
+    return create_view(bridge, view_id, WebView::Application::default_session(), out_view);
 }
 
-extern "C" int32_t elaris_ladybird_clear_browsing_data(ElarisLadybird* bridge, int64_t since_ms, int32_t flags,
-                                                       uint64_t request_id) {
-    if (!bridge || !s_application || !on_owner_thread(bridge))
-        return fail("clearing browsing data requires the bridge owner thread");
+// Clears the data of one session: the engine's own when `session` is null. Another session's views and files are
+// never touched.
+static int32_t clear_session_data(ElarisLadybird* bridge, WebView::BrowsingSession* session, int64_t since_ms,
+                                  int32_t flags, uint64_t request_id) {
     using Options = WebView::Application::ClearBrowsingDataOptions;
     auto selected = [flags](int32_t flag) { return flags & flag ? Options::Delete::Yes : Options::Delete::No; };
     Options options;
@@ -2509,6 +2680,7 @@ extern "C" int32_t elaris_ladybird_clear_browsing_data(ElarisLadybird* bridge, i
     options.delete_cached_files = selected(ELARIS_LADYBIRD_CLEAR_CACHE);
     options.delete_site_data = selected(ELARIS_LADYBIRD_CLEAR_SITE_DATA);
     options.delete_download_history = selected(ELARIS_LADYBIRD_CLEAR_DOWNLOAD_HISTORY);
+    options.session = RefPtr<WebView::BrowsingSession>(session);
     auto report = [bridge, request_id](bool cleared) {
         if (!bridge->callback)
             return;
@@ -2522,6 +2694,13 @@ extern "C" int32_t elaris_ladybird_clear_browsing_data(ElarisLadybird* bridge, i
         ->when_resolved([report](Empty) { report(true); })
         .when_rejected([report](Error const&) { report(false); });
     return succeed();
+}
+
+extern "C" int32_t elaris_ladybird_clear_browsing_data(ElarisLadybird* bridge, int64_t since_ms, int32_t flags,
+                                                       uint64_t request_id) {
+    if (!bridge || !s_application || !on_owner_thread(bridge))
+        return fail("clearing browsing data requires the bridge owner thread");
+    return clear_session_data(bridge, nullptr, since_ms, flags, request_id);
 }
 
 // The site a process is listed under, as Ladybird's Task Manager names it: pages and request servers are isolated by
@@ -2624,27 +2803,39 @@ static Optional<Web::HTML::AutoplayPolicy> autoplay_policy(Optional<i32> value) 
     }
 }
 
-extern "C" int32_t elaris_ladybird_set_autoplay(ElarisLadybird* bridge, int32_t default_policy, char const* json) {
-    if (!bridge || !s_application || !on_owner_thread(bridge) || !json)
-        return fail("autoplay settings require the bridge owner thread");
+struct ParsedAutoplay {
+    Web::HTML::AutoplayPolicy policy;
+    OrderedHashMap<String, Web::HTML::AutoplayPolicy> sites;
+};
+
+static Optional<ParsedAutoplay> parse_autoplay_settings(int32_t default_policy, char const* json) {
     auto policy = autoplay_policy(default_policy);
     auto rows = JsonValue::from_string(AK::StringView{json, strlen(json)});
     if (!policy.has_value() || rows.is_error() || !rows.value().is_array())
-        return fail("invalid autoplay settings");
+        return {};
     OrderedHashMap<String, Web::HTML::AutoplayPolicy> sites;
     for (auto const& row : rows.value().as_array().values()) {
         if (!row.is_array() || row.as_array().size() != 2 || !row.as_array().at(0).is_string())
-            return fail("invalid autoplay site row");
+            return {};
         auto site_policy = autoplay_policy(row.as_array().at(1).get_i32());
         if (!site_policy.has_value())
-            return fail("invalid autoplay site policy");
+            return {};
         sites.set(row.as_array().at(0).as_string(), *site_policy);
     }
+    return ParsedAutoplay{*policy, AK::move(sites)};
+}
+
+extern "C" int32_t elaris_ladybird_set_autoplay(ElarisLadybird* bridge, int32_t default_policy, char const* json) {
+    if (!bridge || !s_application || !on_owner_thread(bridge) || !json)
+        return fail("autoplay settings require the bridge owner thread");
+    auto parsed = parse_autoplay_settings(default_policy, json);
+    if (!parsed.has_value())
+        return fail("invalid autoplay settings");
     auto& settings = WebView::Application::settings();
     settings.remove_all_autoplay_site_filters();
-    for (auto const& [site, site_policy] : sites)
+    for (auto const& [site, site_policy] : parsed->sites)
         settings.add_autoplay_site_filter(site, site_policy);
-    settings.set_autoplay_policy(*policy);
+    settings.set_autoplay_policy(parsed->policy);
     return succeed();
 }
 
@@ -2825,9 +3016,66 @@ extern "C" int32_t elaris_ladybird_set_custom_content_blocker_filters(ElarisLady
     return succeed();
 }
 
+static std::set<uint64_t> network_children(WebView::BrowsingSession& session) {
+    std::set<uint64_t> children;
+    // Retiring disconnects IPC before the child necessarily closes its cache files.
+    WebView::Application::process_manager().for_each_process([&](WebView::Process& process) {
+        if (process.type() != WebView::ProcessType::RequestServer)
+            return;
+        auto client = process.client<Requests::RequestControlClient>();
+        WebView::Application::request_server_manager().for_each_instance([&](auto& instance) {
+            if (&instance.session() == &session && &instance.control_client() == client.ptr())
+                children.insert(process.child_id());
+            return IterationDecision::Continue;
+        });
+    });
+    return children;
+}
+
+static bool children_running(std::set<uint64_t> const& children) {
+    bool running = false;
+    WebView::Application::process_manager().for_each_process(
+        [&](WebView::Process& process) { running |= children.contains(process.child_id()); });
+    return running;
+}
+
+static std::filesystem::path private_downloads_root() {
+    return std::filesystem::path(WebView::Application::profile().paths().cache.characters()) / "PrivateDownloads";
+}
+
+// Gives the live private generation a directory for partial downloads, or fails closed.
+static bool open_private_downloads(ElarisLadybird& bridge) {
+    if (bridge.private_downloads)
+        return true;
+    auto downloads = std::make_unique<Elaris::PrivateDownloads>();
+    if (!downloads->create(private_downloads_root()))
+        return false;
+    s_application->file_downloader().set_private_temporary_directory(downloads->path().c_str());
+    bridge.private_downloads = std::move(downloads);
+    return true;
+}
+
+static bool close_private_downloads(ElarisLadybird& bridge) {
+    if (bridge.private_downloads && !bridge.private_downloads->remove(private_downloads_root()))
+        return false;
+    s_application->file_downloader().set_private_temporary_directory({});
+    bridge.private_downloads.reset();
+    return true;
+}
+
 extern "C" int32_t elaris_ladybird_create_private_view(ElarisLadybird* bridge, uint64_t view_id,
                                                        ElarisLadybirdView** out_view) {
-    return create_view(bridge, view_id, WebView::IsPrivate::Yes, out_view);
+    if (!bridge || !on_owner_thread(bridge) || !s_application)
+        return fail("view creation requires a live engine on the owner thread");
+    if (out_view)
+        *out_view = nullptr;
+    if (bridge->resetting_private)
+        return fail("previous private session is still draining");
+    if (!open_private_downloads(*bridge))
+        return fail("cannot create the private download directory");
+    auto session = WebView::Application::session_for_new_view(WebView::IsPrivate::Yes);
+    bridge->private_generation = session->make_weak_ptr();
+    return create_view(bridge, view_id, *session, out_view);
 }
 
 extern "C" int32_t elaris_ladybird_reset_private_session(ElarisLadybird* bridge) {
@@ -2837,9 +3085,323 @@ extern "C" int32_t elaris_ladybird_reset_private_session(ElarisLadybird* bridge)
         if (handle->view->is_private() == WebView::IsPrivate::Yes)
             return fail("close all private views before resetting the session");
     }
-    s_application->reset_private_browsing_session();
-    bridge->private_force_dark_overrides.clear();
+    if (!bridge->resetting_private) {
+        bridge->resetting_private = true;
+        if (auto session = bridge->private_generation.strong_ref())
+            bridge->retiring_private_children = network_children(*session);
+        s_application->reset_private_browsing_session();
+        forget_retired_tabs();
+        bridge->private_force_dark_overrides.clear();
+        bridge->private_blocked.reset();
+        return 1;
+    }
+    if (bridge->private_generation || children_running(bridge->retiring_private_children))
+        return 1;
+    // Every private download was cancelled with the generation. A leftover file keeps the reset open.
+    if (!close_private_downloads(*bridge))
+        return fail("cannot remove the private download directory");
+    bridge->retiring_private_children.clear();
+    bridge->resetting_private = false;
     return succeed();
+}
+
+static std::filesystem::path clear_marker(std::filesystem::path const& root, ClearCategory category) {
+    return root / (category == ClearCategory::SiteData ? "ClearSiteData.pending" : "ClearHttpCache.pending");
+}
+
+// One switch decides whether this library opens any session beyond the default profile's. Every shipped build
+// leaves it off, and nothing at run time can turn it on: only the test library below defines it.
+#ifdef ELARIS_ADMIT_ADDITIONAL_PROFILES
+static constexpr bool additional_profiles_admitted = true;
+#else
+static constexpr bool additional_profiles_admitted = false;
+#endif
+
+extern "C" int32_t elaris_ladybird_additional_profiles_admitted() {
+    return additional_profiles_admitted ? 1 : 0;
+}
+
+static int32_t open_persistent_session(ElarisLadybird* bridge, AK::ByteString const& data, AK::ByteString const& cache,
+                                       uint64_t* id) {
+    if (!additional_profiles_admitted)
+        return fail("this build does not admit additional profiles");
+    for (auto const& item : bridge->sessions) {
+        if (item.second->cache_root() == cache)
+            return fail("session root is already active");
+    }
+    auto roots = std::make_unique<Elaris::SessionRoots>();
+    if (!roots->data.acquire(data.characters()) || !roots->cache.acquire(cache.characters()))
+        return fail("unsafe or busy session root");
+    std::optional<ElarisLadybird::PendingClear> pending;
+    for (auto category : {ClearCategory::SiteData, ClearCategory::HttpCache}) {
+        auto marker = clear_marker(data.characters(), category);
+        struct stat info{};
+        if (!::fstatat(roots->data.fd(), marker.filename().c_str(), &info, AT_SYMLINK_NOFOLLOW)) {
+            if (pending || !S_ISDIR(info.st_mode))
+                return fail("invalid clear marker");
+            pending.emplace(marker, category);
+        } else if (errno != ENOENT)
+            return fail("cannot inspect clear marker");
+    }
+    auto result = WebView::BrowsingSession::create_persistent(data, cache);
+    if (result.is_error() || !roots->valid())
+        return fail("cannot open session stores");
+    auto session = result.release_value();
+    WebView::Application::the().observe_session_permissions(*session);
+    *id = session->id();
+    // Network children reopen the cache by path, so none may start once the roots are replaced.
+    session->storage_guard = [bridge, key = *id] {
+        auto roots = bridge->roots.find(key);
+        return roots != bridge->roots.end() && roots->second->valid();
+    };
+    bridge->roots.emplace(*id, std::move(roots));
+    bridge->sessions.emplace(*id, AK::move(session));
+    // Never the engine's own force-dark setting, which belongs to another profile.
+    bridge->session_force_dark[*id] = {};
+    if (pending)
+        bridge->clearing.emplace(*id, std::move(*pending));
+    bridge->session_downloads.emplace(
+        *id, std::make_unique<ElarisDownloadObserver>(*bridge, bridge->sessions.at(*id)->file_downloader(), *id));
+    return succeed();
+}
+
+// A profile owns its own directories, so the host names both roots. The same trust rules apply:
+// every ancestor must belong to this user, and a root that is busy or replaced is refused.
+extern "C" int32_t elaris_ladybird_open_session_at(ElarisLadybird* bridge, char const* data, char const* cache,
+                                                   uint64_t* id) {
+    if (!bridge || !on_owner_thread(bridge) || !id || !data || !cache || data[0] != '/' || cache[0] != '/')
+        return fail("invalid session request");
+    return open_persistent_session(bridge, AK::ByteString(data), AK::ByteString(cache), id);
+}
+
+extern "C" int32_t elaris_ladybird_session_view(ElarisLadybird* bridge, uint64_t id, uint64_t tab,
+                                                ElarisLadybirdView** out) {
+    if (out)
+        *out = nullptr;
+    if (!bridge || !on_owner_thread(bridge) || !bridge->sessions.contains(id))
+        return fail("unknown session");
+    return create_view(bridge, tab, *bridge->sessions.at(id), out);
+}
+
+extern "C" int32_t elaris_ladybird_cancel_session_download(ElarisLadybird* bridge, uint64_t session_id,
+                                                           uint64_t download_id) {
+    if (!bridge || !on_owner_thread(bridge) || !bridge->sessions.contains(session_id))
+        return fail("unknown download session");
+    auto& session = *bridge->sessions.at(session_id);
+    if (session.retired() || !session.file_downloader().download(download_id).has_value())
+        return fail("unknown download");
+    session.file_downloader().cancel_download(download_id);
+    return succeed();
+}
+
+// The session a host-started download runs in: open, not retired, and not waiting on a clear.
+static WebView::BrowsingSession* active_download_session(ElarisLadybird* bridge, uint64_t id) {
+    if (!bridge || !on_owner_thread(bridge) || !bridge->sessions.contains(id) || bridge->clearing.contains(id))
+        return nullptr;
+    auto& session = *bridge->sessions.at(id);
+    return session.retired() ? nullptr : &session;
+}
+
+static bool http_url(char const* input, URL::URL& out) {
+    if (!input)
+        return false;
+    auto parsed = URL::Parser::basic_parse(AK::StringView(input, std::char_traits<char>::length(input)));
+    if (!parsed.has_value() || !parsed->scheme().is_one_of("http"sv, "https"sv))
+        return false;
+    out = parsed.release_value();
+    return true;
+}
+
+// A transfer in this session's own network state and downloader, so its cookies and its record stay with the
+// session. The host names the directory; an empty one is the platform Downloads directory, never another profile's
+// override.
+extern "C" int32_t elaris_ladybird_session_start_download(ElarisLadybird* bridge, uint64_t session_id,
+                                                          char const* input_url, char const* suggested_filename,
+                                                          char const* directory, uint64_t* out_download_id) {
+    if (out_download_id)
+        *out_download_id = 0;
+    auto* session = active_download_session(bridge, session_id);
+    URL::URL url{};
+    if (!session || !out_download_id || !http_url(input_url, url))
+        return fail("invalid session download request");
+    auto filename = suggested_filename && suggested_filename[0] ? AK::ByteString{suggested_filename} : url.basename();
+    if (filename.is_empty())
+        filename = AK::ByteString{"download"};
+    auto destination =
+        directory && directory[0]
+            ? unique_download_path(AK::ByteString{directory}, Web::sanitize_suggested_download_filename(filename))
+            : WebView::Application::the().WebView::Application::default_path_for_downloaded_file(filename);
+    if (destination.is_error())
+        return fail("could not select a destination for the download");
+    *out_download_id = session->file_downloader().download_file(
+        WebView::IsPrivate::No, url, destination.release_value(), WebView::FileDownloader::MayReplaceDestination::No);
+    return succeed();
+}
+
+extern "C" int32_t elaris_ladybird_session_start_download_to(ElarisLadybird* bridge, uint64_t session_id,
+                                                             char const* input_url, char const* destination,
+                                                             uint64_t* out_download_id) {
+    if (out_download_id)
+        *out_download_id = 0;
+    auto* session = active_download_session(bridge, session_id);
+    URL::URL url{};
+    if (!session || !out_download_id || !destination || !destination[0] || !http_url(input_url, url))
+        return fail("invalid session download request");
+    *out_download_id = session->file_downloader().download_file(
+        WebView::IsPrivate::No, url, AK::LexicalPath{destination}, WebView::FileDownloader::MayReplaceDestination::Yes);
+    return succeed();
+}
+
+extern "C" int32_t elaris_ladybird_pause_session_download(ElarisLadybird* bridge, uint64_t session_id,
+                                                          uint64_t download_id, int32_t pause) {
+    auto* session = active_download_session(bridge, session_id);
+    if (!session || !session->file_downloader().download(download_id).has_value())
+        return fail("unknown download");
+    if (pause)
+        session->file_downloader().pause_download(download_id);
+    else
+        session->file_downloader().resume_download(download_id);
+    return succeed();
+}
+
+extern "C" int32_t elaris_ladybird_close_session(ElarisLadybird* bridge, uint64_t id) {
+    if (!bridge || !on_owner_thread(bridge) || !bridge->sessions.contains(id))
+        return fail("unknown session");
+    if (bridge->clearing.contains(id))
+        return fail("clear pending");
+    for (auto* handle : bridge->views) {
+        if (handle->view->session().id() == id)
+            return fail("session still has views");
+    }
+    auto& session = *bridge->sessions.at(id);
+    if (session.file_downloader().has_active_downloads() || !session.pending_download_fetches.is_empty())
+        return fail("session still owns downloads");
+    if (!session.retired()) {
+        bridge->closing_children.emplace(id, network_children(session));
+        WebView::Application::request_server_manager().retire_session(session);
+        forget_retired_tabs();
+    }
+    // CookieJar and HSTSStore commit pending writes in their destructors.
+    // Let the event loop drain content and worker clients before acknowledging close.
+    auto children = bridge->closing_children.find(id);
+    if (children == bridge->closing_children.end())
+        return fail("missing session retirement state");
+    if (session.ref_count() != 1 || children_running(children->second))
+        return 1;
+    bridge->closing_children.erase(children);
+    bridge->session_downloads.erase(id);
+    bridge->session_blocked.erase(id);
+    bridge->session_force_dark.erase(id);
+    bridge->sessions.erase(id);
+    bridge->roots.erase(id);
+    return succeed();
+}
+
+static bool parse_permission_names(char const* json, std::set<Web::Permissions::PermissionName>& names) {
+    auto data = JsonValue::from_string(AK::StringView{json, strlen(json)});
+    if (data.is_error() || !data.value().is_array())
+        return false;
+    for (auto const& item : data.value().as_array().values()) {
+        if (!item.is_string())
+            return false;
+        auto key = item.as_string().to_byte_string();
+        auto name = permission_name({key.characters(), key.length()});
+        if (!name.has_value())
+            return false;
+        names.insert(*name);
+    }
+    return true;
+}
+
+// The permissions a profile blocks by default, for one native session, or the private session when `id` is 0.
+// A session opened for a profile blocks every prompt until its profile's policy arrives.
+extern "C" int32_t elaris_ladybird_set_session_permission_defaults(ElarisLadybird* bridge, uint64_t id,
+                                                                   char const* json) {
+    if (!bridge || !on_owner_thread(bridge) || !json || (id && !bridge->sessions.contains(id)))
+        return fail("unknown session");
+    std::set<Web::Permissions::PermissionName> names;
+    if (!parse_permission_names(json, names))
+        return fail("invalid permission list");
+    if (id)
+        bridge->session_blocked[id] = AK::move(names);
+    else
+        bridge->private_blocked = AK::move(names);
+    return succeed();
+}
+
+extern "C" int32_t elaris_ladybird_set_session_site_permission(ElarisLadybird* bridge, uint64_t id, char const* site,
+                                                               char const* key, int32_t choice) {
+    if (!bridge || !on_owner_thread(bridge) || !site || !key || choice < 0 || choice > 2 ||
+        !bridge->sessions.contains(id))
+        return fail("invalid site permission");
+    auto name = permission_name(AK::StringView{key, strlen(key)});
+    auto url = URL::Parser::basic_parse(AK::StringView{site, strlen(site)});
+    if (name.has_value() && url.has_value() && (url->scheme() == "http"sv || url->scheme() == "https"sv))
+        bridge->sessions.at(id)->permission_manager->set_decision(*name, url->origin(), permission_choice(choice));
+    return succeed();
+}
+
+// Force dark for one native session: the views it has now and the ones it opens later.
+extern "C" int32_t elaris_ladybird_set_session_force_dark(ElarisLadybird* bridge, uint64_t id, int32_t enabled,
+                                                          char const* json) {
+    if (!bridge || !on_owner_thread(bridge) || !bridge->sessions.contains(id))
+        return fail("unknown session");
+    auto overrides = parse_force_dark_overrides(json);
+    if (!overrides.has_value())
+        return fail("invalid force-dark site overrides");
+    bridge->session_force_dark[id] = {enabled != 0, *overrides};
+    for (auto* handle : bridge->views) {
+        if (handle->view->session().id() == id)
+            handle->view->set_force_dark_settings(enabled != 0, *overrides);
+    }
+    return succeed();
+}
+
+// Autoplay for one native session. The settings are the session's own, so no other session or the engine follows them.
+extern "C" int32_t elaris_ladybird_set_session_autoplay(ElarisLadybird* bridge, uint64_t id, int32_t default_policy,
+                                                        char const* json) {
+    if (!bridge || !on_owner_thread(bridge) || !json || !bridge->sessions.contains(id))
+        return fail("unknown session");
+    auto settings = parse_autoplay_settings(default_policy, json);
+    if (!settings.has_value())
+        return fail("invalid autoplay settings");
+    auto& session = *bridge->sessions.at(id);
+    session.autoplay_settings = WebView::BrowsingSession::AutoplaySettings{settings->policy, AK::move(settings->sites)};
+    WebView::Application::the().apply_session_policies(session);
+    return succeed();
+}
+
+// Content blocking for one native session: whether it is on and the sites it is off for. The filter lists are the
+// engine's, shared by every session.
+extern "C" int32_t elaris_ladybird_set_session_content_blocking(ElarisLadybird* bridge, uint64_t id, int32_t enabled,
+                                                                char const* json) {
+    if (!bridge || !on_owner_thread(bridge) || !json || !bridge->sessions.contains(id))
+        return fail("unknown session");
+    auto rows = JsonValue::from_string(AK::StringView{json, strlen(json)});
+    if (rows.is_error() || !rows.value().is_array())
+        return fail("invalid content blocking sites");
+    WebView::BrowsingSession::ContentBlockingPolicy policy{enabled != 0, {}};
+    for (auto const& row : rows.value().as_array().values()) {
+        auto host = row.is_string() ? Web::canonical_content_blocking_host(row.as_string()) : Optional<String>{};
+        if (!host.has_value())
+            return fail("invalid content blocking site");
+        policy.disabled_sites.set(host.release_value());
+    }
+    auto& session = *bridge->sessions.at(id);
+    session.content_blocking_policy = AK::move(policy);
+    WebView::Application::the().apply_session_policies(session);
+    return succeed();
+}
+
+// Clears a native session's data while its views stay open. Other sessions are untouched.
+extern "C" int32_t elaris_ladybird_clear_session_data(ElarisLadybird* bridge, uint64_t id, int64_t since_ms,
+                                                      int32_t flags, uint64_t request_id) {
+    if (!bridge || !s_application || !on_owner_thread(bridge) || !bridge->sessions.contains(id))
+        return fail("unknown session");
+    auto& session = *bridge->sessions.at(id);
+    if (session.retired() || bridge->clearing.contains(id))
+        return fail("session is being cleared");
+    return clear_session_data(bridge, &session, since_ms, flags, request_id);
 }
 
 #ifdef ELARIS_BUILD_SMOKE_TESTS
@@ -2848,9 +3410,273 @@ extern "C" int32_t elaris_ladybird_test_create_private_view(ElarisLadybird* brid
     return elaris_ladybird_create_private_view(bridge, view_id, out_view);
 }
 
-extern "C" int32_t elaris_ladybird_test_reset_private_session(ElarisLadybird* bridge) {
-    return elaris_ladybird_reset_private_session(bridge);
+extern "C" int32_t elaris_ladybird_test_open_session(ElarisLadybird* bridge, uint64_t key, uint64_t* id) {
+    if (!bridge || !on_owner_thread(bridge) || !id || !key)
+        return fail("invalid session request");
+    auto const& paths = WebView::Application::profile().paths();
+    auto name = AK::ByteString::formatted("Identity-{}", key);
+    auto data = AK::LexicalPath::join(paths.data, name).string();
+    auto cache = AK::LexicalPath::join(paths.cache, name).string();
+    return open_persistent_session(bridge, data, cache, id);
 }
+
+// Exercise the real stores without installing a trusted TLS certificate on the host.
+extern "C" bool elaris_ladybird_test_session_stores(ElarisLadybirdView* handle, unsigned value, bool seed) {
+    if (!handle || !on_owner_thread(handle->bridge) || value > 2 || (seed && !value))
+        return false;
+    auto& session = handle->view->session();
+    if (!handle->bridge->sessions.contains(session.id()) || session.retired())
+        return false;
+    auto url = URL::Parser::basic_parse("https://widget.example/"sv).release_value();
+    auto context = [](StringView top) {
+        return Optional<HTTP::Cookie::PartitionContext>{{Utf16String::from_utf8(top), false}};
+    };
+    auto partition = context("https://first.example"sv);
+    auto other = context("https://second.example"sv);
+    auto& jar = *session.cookie_jar;
+    auto& hsts = *session.hsts_store;
+    auto source = HTTP::Cookie::Source::Http;
+    auto same_site = HTTP::Cookie::SameSiteContext::same_site();
+    if (seed) {
+        HTTP::Cookie::ParsedCookie cookie{
+            .name = "embedded"_string,
+            .value = value == 1 ? "alpha"_string : "beta"_string,
+            .expiry_time_from_max_age_attribute = UnixDateTime::now() + AK::Duration::from_seconds(3600),
+            .path = "/"_string,
+            .secure_attribute_present = true,
+        };
+        jar.set_cookie(url, cookie, source, partition, same_site);
+        hsts.store_policy("widget.example"_string,
+                          {.max_age = AK::Duration::from_seconds(3600), .include_sub_domains = value == 1});
+    }
+    auto expected = !value ? String{} : value == 1 ? "embedded=alpha"_string : "embedded=beta"_string;
+    return jar.get_cookie(url, source, partition, same_site) == expected &&
+           jar.get_cookie(url, source, other, same_site).is_empty() &&
+           hsts.is_known_hsts_host("widget.example"sv) == (value != 0) &&
+           hsts.is_known_hsts_host("child.widget.example"sv) == (value == 1);
+}
+
+extern "C" int32_t elaris_ladybird_test_pause_transfer(ElarisLadybirdView* handle, bool pause, uint64_t* id) {
+    if (!handle || !id || !on_owner_thread(handle->bridge))
+        return fail("invalid transfer probe");
+    auto& session = handle->view->session();
+    if (session.retired() || !handle->bridge->sessions.contains(session.id()) ||
+        handle->bridge->clearing.contains(session.id()))
+        return fail("inactive transfer session");
+    auto& downloader = session.file_downloader();
+    using Status = WebView::FileDownloader::DownloadStatus;
+    for (auto const& item : downloader.downloads()) {
+        if (!item.can_resume || item.status != (pause ? Status::InProgress : Status::Paused))
+            continue;
+        *id = item.id;
+        if (pause)
+            downloader.pause_download(*id);
+        else
+            downloader.resume_download(*id);
+        return succeed();
+    }
+    return fail("no matching resumable transfer");
+}
+
+// Only inspect closed stores. A query error or a surviving row leaves the identity fenced.
+static bool empty_store(std::filesystem::path const& path, char const* query) {
+    sqlite3* db{};
+    int rc = sqlite3_open_v2(path.c_str(), &db, SQLITE_OPEN_READONLY, nullptr);
+    sqlite3_stmt* statement{};
+    bool empty = rc == SQLITE_OK && sqlite3_prepare_v2(db, query, -1, &statement, nullptr) == SQLITE_OK &&
+                 sqlite3_step(statement) == SQLITE_DONE;
+    sqlite3_finalize(statement);
+    sqlite3_close(db);
+    return empty;
+}
+
+// Where the session's own data lives: the root it was opened in, which belongs to its profile and is not the
+// application's. A probe must never look at the default profile's directory in its place.
+static std::filesystem::path session_data_root(ElarisLadybird* bridge, uint64_t id) {
+    return bridge->roots.at(id)->data.path();
+}
+
+extern "C" int32_t elaris_ladybird_test_session_data_root(ElarisLadybird* bridge, uint64_t id, char* out,
+                                                          size_t capacity) {
+    if (!bridge || !on_owner_thread(bridge) || !out || !bridge->sessions.contains(id) || !bridge->roots.contains(id))
+        return fail("unknown session");
+    auto path = session_data_root(bridge, id).string();
+    if (path.size() + 1 > capacity)
+        return fail("path does not fit");
+    std::memcpy(out, path.c_str(), path.size() + 1);
+    return succeed();
+}
+
+// Ends the process in the middle of a write transaction on the session's own database: an open transaction whose
+// pages no longer fit the page cache, so some of them are already in the journal or log, and no commit. Nothing runs
+// after it, which is what a crash or power cut leaves behind. Never returns.
+extern "C" int32_t elaris_ladybird_test_crash_in_session_write(ElarisLadybird* bridge, uint64_t id, int exit_code) {
+    if (!bridge || !on_owner_thread(bridge) || !bridge->sessions.contains(id))
+        return fail("unknown session");
+    auto path = session_data_root(bridge, id) / "Ladybird.db";
+    sqlite3* db{};
+    if (sqlite3_open_v2(path.c_str(), &db, SQLITE_OPEN_READWRITE, nullptr) != SQLITE_OK)
+        return fail("cannot open the session database");
+    sqlite3_busy_timeout(db, 2000);
+    bool started =
+        sqlite3_exec(db, "PRAGMA cache_size=8", nullptr, nullptr, nullptr) == SQLITE_OK &&
+        sqlite3_exec(db, "BEGIN IMMEDIATE", nullptr, nullptr, nullptr) == SQLITE_OK &&
+        sqlite3_exec(db, "CREATE TABLE elaris_crash_probe (value BLOB)", nullptr, nullptr, nullptr) == SQLITE_OK;
+    for (int row = 0; started && row < 4096; ++row)
+        started = sqlite3_exec(db, "INSERT INTO elaris_crash_probe VALUES (zeroblob(4096))", nullptr, nullptr,
+                               nullptr) == SQLITE_OK;
+    if (!started)
+        return fail("cannot start the interrupted write");
+    ::_exit(exit_code);
+}
+
+// Whether the session's database opens, passes SQLite's integrity check and shows nothing of an interrupted write.
+extern "C" int32_t elaris_ladybird_test_session_database_intact(ElarisLadybird* bridge, uint64_t id) {
+    if (!bridge || !on_owner_thread(bridge) || !bridge->sessions.contains(id))
+        return fail("unknown session");
+    auto path = session_data_root(bridge, id) / "Ladybird.db";
+    sqlite3* db{};
+    if (sqlite3_open_v2(path.c_str(), &db, SQLITE_OPEN_READONLY, nullptr) != SQLITE_OK) {
+        sqlite3_close(db);
+        return fail("cannot open the session database");
+    }
+    auto text = [&](char const* query) {
+        sqlite3_stmt* statement{};
+        std::string value = "<error>";
+        if (sqlite3_prepare_v2(db, query, -1, &statement, nullptr) == SQLITE_OK &&
+            sqlite3_step(statement) == SQLITE_ROW) {
+            auto const* column = sqlite3_column_text(statement, 0);
+            value = column ? reinterpret_cast<char const*>(column) : "";
+        }
+        sqlite3_finalize(statement);
+        return value;
+    };
+    bool intact = text("PRAGMA integrity_check") == "ok" &&
+                  text("SELECT count(*) FROM sqlite_master WHERE name = 'elaris_crash_probe'") == "0";
+    sqlite3_close(db);
+    return intact ? succeed() : fail("session database is damaged or kept an interrupted write");
+}
+
+// Pending (1) requires the caller to drop this identity's views and pump. Completion consumes the ID.
+extern "C" int32_t elaris_ladybird_test_clear_session(ElarisLadybird* bridge, uint64_t id, ClearCategory category) {
+    namespace fs = std::filesystem;
+    if (!bridge || !on_owner_thread(bridge) || !bridge->sessions.contains(id))
+        return fail("unknown session");
+    auto& session = *bridge->sessions.at(id);
+    if (category != ClearCategory::HttpCache && category != ClearCategory::SiteData)
+        return fail("unknown clear category");
+    if (session.file_downloader().has_active_downloads() || !session.pending_download_fetches.is_empty())
+        return fail("clear blocked by downloads");
+    auto& roots = *bridge->roots.at(id);
+    if (!bridge->clearing.contains(id)) {
+        auto root = roots.data.path();
+        auto marker = clear_marker(root, category);
+        if (session.retired() || !roots.valid() || ::mkdirat(roots.data.fd(), marker.filename().c_str(), 0700))
+            return fail("cannot fence session");
+        bridge->clearing.emplace(id, ElarisLadybird::PendingClear{marker, category});
+    }
+    auto& pending = bridge->clearing.at(id);
+    if (pending.category != category)
+        return fail("another category is pending");
+    for (auto* handle : bridge->views) {
+        if (handle->view->session().id() == id)
+            return 1;
+    }
+    if (!session.retired()) {
+        pending.children = network_children(session);
+        WebView::Application::request_server_manager().retire_session(session);
+        forget_retired_tabs();
+    }
+    if (children_running(pending.children) || session.ref_count() != 1)
+        return 1;
+    if (!roots.valid())
+        return fail("session root changed during clear");
+    if (category == ClearCategory::SiteData)
+        session.clear_site_data_since(UnixDateTime::from_seconds_since_epoch(0));
+    bridge->session_downloads.erase(id);
+    bridge->sessions.erase(id);
+    auto marker = pending.marker;
+    bridge->clearing.erase(id);
+    auto ownership = bridge->roots.extract(id);
+    if (category == ClearCategory::HttpCache) {
+        if (!roots.data.valid() || !roots.cache.clear_cache())
+            return fail("HTTP cache clear incomplete");
+        if (!roots.valid() || ::unlinkat(roots.data.fd(), marker.filename().c_str(), AT_REMOVEDIR))
+            return fail("cannot commit HTTP cache clear");
+        return succeed();
+    }
+    auto root = marker.parent_path();
+    if (!roots.valid() ||
+        !empty_store(root / "Ladybird.db",
+                     "SELECT 1 FROM Cookies UNION ALL SELECT 1 FROM WebStorage "
+                     "UNION ALL SELECT 1 FROM HSTSPolicies UNION ALL SELECT 1 FROM IndexedDBDatabases "
+                     "UNION ALL SELECT 1 FROM IndexedDBRecords LIMIT 1"))
+        return fail("site database clear incomplete");
+    if (!empty_store(root / "FileSystem/Index.db", "SELECT 1 FROM FileSystemEntries LIMIT 1"))
+        return fail("file system index clear incomplete");
+    std::error_code ec;
+    if (!fs::is_empty(root / "FileSystem/files", ec) || ec)
+        return fail("file system contents clear incomplete");
+    if (!roots.valid() || ::unlinkat(roots.data.fd(), marker.filename().c_str(), AT_REMOVEDIR))
+        return fail("cannot commit site data clear");
+    return succeed();
+}
+
+extern "C" int32_t elaris_ladybird_test_drop_storage_guard(ElarisLadybird* bridge, uint64_t id) {
+    if (!bridge || !on_owner_thread(bridge) || !bridge->sessions.contains(id))
+        return fail("unknown session");
+    bridge->sessions.at(id)->storage_guard = {};
+    return succeed();
+}
+
+// Whether blocking is on for this view's session, and how many sites it is off for, as its pages were last told.
+extern "C" int32_t elaris_ladybird_test_view_content_blocking(ElarisLadybirdView* handle, int32_t* enabled,
+                                                              uint64_t* sites) {
+    if (!handle || !enabled || !sites || !on_owner_thread(handle->bridge))
+        return fail("invalid content blocking probe");
+    auto& session = handle->view->session();
+    *enabled = WebView::Application::the().content_blocking_enabled_for(session);
+    *sites = session.content_blocking_policy.has_value() ? session.content_blocking_policy->disabled_sites.size() : 0;
+    return succeed();
+}
+
+// What this view's session does with a permission prompt for a site: whether its policy blocks the permission, and
+// the site's own decision (0 none, 1 allow, 2 block).
+extern "C" int32_t elaris_ladybird_test_view_permission(ElarisLadybirdView* handle, char const* site, char const* key,
+                                                        int32_t* blocked, int32_t* decision) {
+    if (!handle || !site || !key || !blocked || !decision || !on_owner_thread(handle->bridge))
+        return fail("invalid permission probe");
+    auto name = permission_name(AK::StringView{key, strlen(key)});
+    auto url = URL::Parser::basic_parse(AK::StringView{site, strlen(site)});
+    if (!name.has_value() || !url.has_value())
+        return fail("invalid permission probe");
+    auto& session = handle->view->session();
+    *blocked = blocked_by_policy(*handle->bridge, session, *name);
+    auto found = session.permission_manager->decision(*name, url->origin());
+    *decision = found == WebView::PermissionDecision::Allow ? 1 : found == WebView::PermissionDecision::Block ? 2 : 0;
+    return succeed();
+}
+
+// The force-dark setting this view's pages were last given, as the page sees it.
+extern "C" int32_t elaris_ladybird_test_view_force_dark(ElarisLadybirdView* handle, int32_t* enabled,
+                                                        uint64_t* overrides) {
+    if (!handle || !enabled || !overrides || !on_owner_thread(handle->bridge))
+        return fail("invalid force-dark probe");
+    *enabled = handle->view->force_dark_enabled();
+    *overrides = handle->view->force_dark_override_count();
+    return succeed();
+}
+
+extern "C" int32_t elaris_ladybird_test_reset_private_session(ElarisLadybird* bridge) {
+    auto deadline = MonotonicTime::now() + AK::Duration::from_seconds(5);
+    int32_t result;
+    while ((result = elaris_ladybird_reset_private_session(bridge)) == 1) {
+        if (MonotonicTime::now() >= deadline || elaris_ladybird_wait(bridge, 4000) < 0)
+            return fail("private retirement did not drain");
+    }
+    return result;
+}
+
 extern "C" int32_t elaris_ladybird_test_start_private_download(ElarisLadybirdView* view, char const* url,
                                                                char const* filename) {
     if (!view || !url || !filename || !on_owner_thread(view->bridge) ||
@@ -2865,6 +3691,39 @@ extern "C" int32_t elaris_ladybird_test_start_private_download(ElarisLadybirdVie
     s_application->file_downloader().download_file(WebView::IsPrivate::Yes, *parsed, destination.release_value(),
                                                    WebView::FileDownloader::MayReplaceDestination::No);
     return succeed();
+}
+
+// Only exercise the secondary session's own child. The test supplies neither a PID nor a session ID.
+extern "C" uint64_t elaris_ladybird_test_session_child(ElarisLadybirdView* handle, bool network, bool terminate) {
+    if (!handle || !on_owner_thread(handle->bridge))
+        return 0;
+    auto& session = handle->view->session();
+    if (!handle->bridge->sessions.contains(session.id()) || session.retired())
+        return 0;
+    uint64_t child = 0;
+    WebView::Application::process_manager().for_each_process([&](WebView::Process& process) {
+        if (child || process.pid() <= 1)
+            return;
+        if (!network && process.type() == WebView::ProcessType::WebContent) {
+            auto client = process.client<WebView::WebContentClient>();
+            if (client && &client->session() == &session && client->is_open() &&
+                &handle->view->page().client() == client.ptr())
+                child = process.child_id();
+        } else if (network && process.type() == WebView::ProcessType::RequestServer) {
+            auto client = process.client<Requests::RequestControlClient>();
+            if (!client || !client->is_open())
+                return;
+            WebView::Application::request_server_manager().for_each_instance([&](auto& instance) {
+                if (&instance.session() == &session && instance.site().has_value() &&
+                    &instance.control_client() == client.ptr())
+                    child = process.child_id();
+                return IterationDecision::Continue;
+            });
+        }
+        if (child && terminate && ::kill(process.pid(), SIGKILL) != 0)
+            child = 0;
+    });
+    return child;
 }
 
 extern "C" uint64_t elaris_ladybird_test_private_request_servers(ElarisLadybird* bridge) {
@@ -3146,6 +4005,8 @@ extern "C" int32_t elaris_ladybird_restore_discarded(ElarisLadybirdView* handle)
     auto discarded = s_discarded_tabs.find(handle->id);
     if (discarded == s_discarded_tabs.end())
         return 0;
+    if (discarded->second.session.ptr() != &handle->view->session() || handle->view->session().retired())
+        return fail("discarded tab cannot cross browsing sessions");
     auto tab = AK::move(discarded->second);
     s_discarded_tabs.erase(discarded);
     handle->view->restore_state_of_discarded_tab(tab.state_id);
@@ -3398,7 +4259,11 @@ extern "C" int32_t elaris_ladybird_resize(ElarisLadybirdView* handle, int32_t wi
         return fail("view, positive dimensions and a positive device pixel ratio are required");
     if (!on_owner_thread(handle->bridge))
         return fail("resize must run on the initialization thread");
+#if defined(AK_OS_MACOS)
+    handle->view->resize_hosted_view(handle->id, width, height, device_pixel_ratio);
+#else
     handle->view->set_viewport({width, height}, device_pixel_ratio);
+#endif
     return succeed();
 }
 
@@ -4103,6 +4968,13 @@ extern "C" void elaris_ladybird_destroy(ElarisLadybird* bridge) {
         elaris_ladybird_destroy_view(bridge->views.back());
     while (!s_discarded_tabs.empty())
         elaris_ladybird_forget_discarded(s_discarded_tabs.begin()->first);
+    for (auto const& item : bridge->sessions) {
+        auto& downloader = item.second->file_downloader();
+        downloader.cancel_unresumable_downloads();
+        downloader.pause_active_downloads();
+        WebView::Application::request_server_manager().retire_session(*item.second);
+    }
+    (void)close_private_downloads(*bridge);
     delete bridge;
     s_application = nullptr;
     s_download_directory_override.clear();

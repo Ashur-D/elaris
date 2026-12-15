@@ -9,7 +9,6 @@ use crate::app::AppState;
 use crate::engine::THUMBNAIL_ASPECT;
 use crate::tab::{Tab, TabSection};
 use elaris_core::address::host_for_address;
-use elaris_session::internal::{InternalPage, InternalRoute};
 
 const WIDTH: f32 = 266.0;
 const MIN_WIDTH: f32 = 250.0;
@@ -84,14 +83,7 @@ fn address(tab: &Tab) -> &str {
 }
 
 fn symbol(tab: &Tab, size: f32, theme: &Theme) -> El {
-    let glyph = match tab.internal {
-        Some(InternalRoute::Page(InternalPage::Settings)) => &icons::SYSTEM,
-        Some(InternalRoute::Page(InternalPage::History)) => &icons::HISTORY,
-        Some(InternalRoute::Page(InternalPage::Downloads)) => &icons::DOWNLOAD,
-        Some(InternalRoute::Page(InternalPage::TaskManager)) => &icons::ACTIVITY,
-        Some(InternalRoute::Page(InternalPage::Bookmarks)) => &icons::STAR,
-        _ => &icons::PAGE,
-    };
+    let glyph = crate::ui::internal::page_icon(tab.internal.as_ref());
     tab.favicon.as_ref().map_or_else(
         || icon(glyph, size).color(theme.icon),
         |pixels| el().size(size, size).pixels_fit(pixels, SurfaceFit::Fit),

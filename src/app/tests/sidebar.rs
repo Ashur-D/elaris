@@ -5,6 +5,49 @@ use elaris_core::settings::SidebarSide;
 use elaris_ui::Mods;
 
 #[test]
+fn layout_submenu_stays_open_across_parent_rows_until_the_pointer_turns_away() {
+    use elaris_ui::{Env, PointerPress, Runtime};
+
+    // At the right window edge the submenu opens to the left.
+    for x in [40.0, 920.0] {
+        let mut state = AppState::new(Some("one.example"));
+        state.set_tab_layout(elaris_core::settings::TabLayout::Vertical);
+        state.open_context_menu(None, PointerPress { x, y: 80.0 });
+        let mut window = Runtime::new(state, crate::ui::view, (960.0, 640.0), Env::new(false, 1.0));
+        settle(&mut window);
+        let row = |window: &Runtime<AppState>, label: &str| {
+            window
+                .elements()
+                .into_iter()
+                .find(|item| !item.exiting && item.label.as_deref() == Some(label))
+                .unwrap()
+                .rect
+        };
+        let [left, top, width, height] = row(&window, "Browser Layout");
+        let (x, y) = (left + width / 2.0, top + height / 2.0);
+        window.pointer_move(x, y);
+        settle(&mut window);
+        let [edge, top, width, height] = row(&window, "Compact toolbar");
+        let end = if edge > x {
+            edge + 2.0
+        } else {
+            edge + width - 2.0
+        };
+        for step in 1..=10 {
+            let t = step as f32 / 10.0;
+            window.pointer_move(x + (end - x) * t, y + (top + height / 2.0 - y) * t);
+            window.frame(1.0 / 60.0);
+            assert!(window.state.open_menu_submenu.is_some(), "step {step}");
+        }
+        settle(&mut window);
+        assert!(window.state.open_menu_submenu.is_some());
+        window.pointer_move(x, y + 3.0 * height);
+        settle(&mut window);
+        assert!(window.state.open_menu_submenu.is_none());
+    }
+}
+
+#[test]
 fn favourite_tiles_fill_each_responsive_row() {
     use elaris_ui::{Env, Runtime};
 
@@ -804,6 +847,26 @@ fn floating_sidebar_closes_when_the_pointer_crosses_the_page_and_leaves_before_a
 
     runtime.pointer_move(480.0, 320.0);
     runtime.pointer_leave();
+    settle_peek(&mut runtime, 0.0);
+    settle_peek(&mut runtime, 0.2);
+    assert!(element_rect(&runtime, "sidebar-peek").is_none());
+}
+
+#[test]
+fn a_tab_name_field_keeps_the_floating_sidebar_open_until_it_closes() {
+    let mut state = AppState::new(Some("one.example"));
+    state.sidebar.collapsed = true;
+    let mut runtime = peeking_runtime(state);
+    runtime.update(|state, tx| {
+        let tab = state.browser.active_tab().unwrap().id();
+        state.start_tab_rename(tab, tx);
+    });
+    runtime.pointer_move(480.0, 320.0);
+    settle_peek(&mut runtime, 0.0);
+    settle_peek(&mut runtime, 0.2);
+    assert!(element_rect(&runtime, "sidebar-peek").is_some());
+
+    runtime.update(|state, _| state.cancel_tab_rename());
     settle_peek(&mut runtime, 0.0);
     settle_peek(&mut runtime, 0.2);
     assert!(element_rect(&runtime, "sidebar-peek").is_none());

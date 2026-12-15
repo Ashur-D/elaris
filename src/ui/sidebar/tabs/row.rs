@@ -5,6 +5,7 @@
 use elaris_core::settings::PinnedClose;
 use elaris_ui::{El, Spring, el, row};
 
+use super::context_menu::open_tab_menu;
 use super::drag_handler::tab_drag_handler;
 use super::icon::{dim_if_asleep, tab_icon, with_audio};
 use super::split::{self, TabRowStyle};
@@ -17,6 +18,7 @@ use crate::ui::components::controls::{
 use crate::ui::icons;
 use crate::ui::sidebar::hover;
 use crate::ui::split_tabs::{self, SplitItem};
+use crate::ui::tab_name;
 use crate::ui::theme::{self, Theme};
 
 /// Shows the pressed tab, or toggles it in the selection under Ctrl (Cmd on macOS). Web pages
@@ -74,7 +76,9 @@ pub(in crate::ui) fn end_button(
         .hover(theme.hover)
     }
     // Closing is Cmd+W or the tab's menu; a stop on every row would bury the tab list.
+    // Taking no focus, it would draw its ring whenever the row draws its own.
     .focusable(false)
+    .no_focus_ring()
     .on_press_tx(move |state: &mut AppState, tx| close_pressed(state, id, tx));
     Some(if active {
         close
@@ -140,8 +144,8 @@ pub(super) fn favourite_tile(
         .position_in_set(index + 1, count)
         .on_press_tx(move |state: &mut AppState, tx| activate_pressed(state, id, tx))
         .on_middle_press(move |state: &mut AppState, tx| close_pressed(state, id, tx))
-        .on_secondary_press(move |state: &mut AppState, press, _| {
-            state.open_context_menu(Some(id), press);
+        .on_secondary_press(move |state: &mut AppState, press, tx| {
+            open_tab_menu(state, id, press, &format!("favourite-{}", id.raw()), tx);
         })
         .on_layout_tx(move |state: &mut AppState, rect, tx| {
             let target_ready = state
@@ -250,8 +254,8 @@ pub(super) fn favourite_split_tile(
             )
             .on_press_tx(move |state: &mut AppState, tx| activate_pressed(state, id, tx))
             .on_middle_press(move |state: &mut AppState, tx| close_pressed(state, id, tx))
-            .on_secondary_press(move |state: &mut AppState, press, _| {
-                state.open_context_menu(Some(id), press);
+            .on_secondary_press(move |state: &mut AppState, press, tx| {
+                open_tab_menu(state, id, press, &format!("favourite-{}", id.raw()), tx);
             })
             .on_layout_tx(move |state: &mut AppState, rect, tx| {
                 state
@@ -296,7 +300,12 @@ pub(super) fn tab_row(
         tab_icon(state, tab, active, theme::ICON, theme)
     };
     let leading = with_audio(icon, tab, active, theme);
-    let mut title = current_row_title(label, active, color);
+    let renaming = tab_name::renaming(state, id);
+    let mut title = if renaming {
+        tab_name::field(state, id, theme)
+    } else {
+        current_row_title(label, active, color)
+    };
     if let TabRowStyle::Grouped { folded, .. } = style {
         title = title
             .opacity(if folded { 0.0 } else { 1.0 })
@@ -317,11 +326,13 @@ pub(super) fn tab_row(
         .hover_group()
         .children(end)
         .position_in_set(index + 1, count);
+    if !renaming {
+        row = row.on_press_tx(move |state: &mut AppState, tx| activate_pressed(state, id, tx));
+    }
     row = row
-        .on_press_tx(move |state: &mut AppState, tx| activate_pressed(state, id, tx))
         .on_middle_press(move |state: &mut AppState, tx| close_pressed(state, id, tx))
-        .on_secondary_press(move |state: &mut AppState, press, _| {
-            state.open_context_menu(Some(id), press);
+        .on_secondary_press(move |state: &mut AppState, press, tx| {
+            open_tab_menu(state, id, press, &format!("tab-{}", id.raw()), tx);
         });
     match style {
         TabRowStyle::Standalone if active => row = row.fill(theme.tab_active),
@@ -355,9 +366,11 @@ pub(super) fn tab_row(
     if hidden {
         row = row.opacity(0.0).opacity_motion(elaris_ui::Anim::INSTANT);
     }
-    row = tab_drag_handler(row, id, move |state| {
-        split_tabs::members(state, section, id).unwrap_or_else(|| vec![id])
-    });
+    if !renaming {
+        row = tab_drag_handler(row, id, move |state| {
+            split_tabs::members(state, section, id).unwrap_or_else(|| vec![id])
+        });
+    }
     let row = row.on_layout_tx(move |state: &mut AppState, rect, tx| {
         let target_ready = state.tab_drag.record_tab_rect(section, id, rect);
         if target_ready {

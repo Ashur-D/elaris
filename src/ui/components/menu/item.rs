@@ -109,8 +109,8 @@ impl MenuItem {
         self,
         key: &str,
         index: usize,
-        delay: f32,
-        side: Side,
+        (delay, side): (f32, Side),
+        reserve_icon: bool,
         state: &AppState,
         theme: &Theme,
     ) -> El {
@@ -143,11 +143,7 @@ impl MenuItem {
             entry = entry.opacity(theme.disabled_opacity);
         }
         let row = owner.clone();
-        let menu = key.to_owned();
         entry = entry.on_hover_change(move |state: &mut AppState, inside, tx| {
-            if inside {
-                super::submenu::close_sibling(state, &menu, tx);
-            }
             highlight::hover_row(state, &row, inside, tx);
         });
 
@@ -156,7 +152,7 @@ impl MenuItem {
         } else {
             theme.text
         };
-        if self.has_icon() {
+        if reserve_icon {
             let glyph = match (self.lead, self.icon) {
                 (Some(lead), _) => Some(lead),
                 (None, Some(icon_glyph)) => {

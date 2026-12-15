@@ -5,7 +5,7 @@
 use std::io;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Sender};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex};
 
 use elaris_core::bookmarks::Bookmarks;
 use elaris_core::config::{self, ConfigLoad};
@@ -27,11 +27,12 @@ use super::worker::{Command, ProfileFiles, register_worker, run_worker};
 use elaris_session::Session;
 
 const STORAGE_FLUSH_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
-static PROCESS_STORAGE: OnceLock<Result<Arc<Storage>, String>> = OnceLock::new();
 
 pub(crate) struct Storage {
     session: Mutex<Option<Vec<Session>>>,
-    session_writable: bool,
+    /// Cleared when the saved sessions cannot be used, so the file is never replaced by saves
+    /// that did not come from it.
+    session_writable: AtomicBool,
     startup_data: Arc<Mutex<Option<StartupData>>>,
     startup_data_applied: AtomicBool,
     startup_download_history_clear: Mutex<Option<Option<std::time::SystemTime>>>,
@@ -71,18 +72,12 @@ pub(crate) enum ConfigEvent {
 }
 
 impl Storage {
-    pub(crate) fn open_shared(paths: Paths) -> io::Result<Arc<Self>> {
-        match PROCESS_STORAGE
-            .get_or_init(|| Self::open(paths).map(Arc::new).map_err(|e| e.to_string()))
-        {
-            Ok(storage) => Ok(Arc::clone(storage)),
-            Err(error) => Err(io::Error::other(error.clone())),
-        }
-    }
-
     pub(crate) fn open(paths: Paths) -> io::Result<Self> {
         crate::startup_perf::measure_once("profile_directory_initialization", || {
-            paths.create_directories()
+            paths.create_directories()?;
+            elaris_core::context::adopt_storage(&paths, |path, bytes| {
+                session::create_private_atomic(path, bytes, "layout")
+            })
         })?;
         let config_load = Some(crate::startup_perf::measure_once(
             "configuration_load",
@@ -144,7 +139,7 @@ impl Storage {
         register_worker(commands.clone(), Arc::clone(&metrics), worker);
         Ok(Self {
             session: Mutex::new(session),
-            session_writable,
+            session_writable: AtomicBool::new(session_writable),
             startup_data,
             startup_data_applied: AtomicBool::new(false),
             startup_download_history_clear: Mutex::new(None),
@@ -372,11 +367,17 @@ impl Storage {
             .map_err(|_| "session storage worker has stopped".to_owned())
     }
 
+    /// Keeps the saved sessions exactly as they are. Used when a window refuses one it cannot
+    /// restore, since the next save would otherwise replace it with an empty session.
+    pub(crate) fn hold_session_file(&self) {
+        self.session_writable.store(false, Ordering::Release);
+    }
+
     fn ensure_session_writable(&self) -> Result<(), String> {
-        if self.session_writable {
+        if self.session_writable.load(Ordering::Acquire) {
             Ok(())
         } else {
-            Err("the existing session could not be read and will not be overwritten".to_owned())
+            Err("the existing session could not be used and will not be overwritten".to_owned())
         }
     }
 

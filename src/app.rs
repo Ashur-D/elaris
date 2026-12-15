@@ -7,6 +7,7 @@
 pub(crate) mod linux_updates;
 
 mod construction;
+pub(crate) mod downloads_page;
 mod history;
 mod idle;
 mod linux_frame;
@@ -33,6 +34,7 @@ pub(crate) use history::HistoryConfirm;
 pub(crate) use linux_frame::{LinuxDecorations, LinuxTitlebar};
 pub(crate) use mini::{MiniStart, is_mini_window, open_external_url, open_in_browser};
 use registry::WINDOW_REGISTRY;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(crate) use registry::native_window;
 #[cfg(target_os = "linux")]
 pub(crate) use registry::open_window_count;
@@ -43,14 +45,12 @@ pub(crate) use registry::{
     activate_window, is_private_window, private_window_count, register_window,
     reopen_or_create_window, session_window_count, unregister_window,
 };
-pub(crate) use shared::persist_download_history;
-use shared::{publish_permissions, publish_settings};
 
 #[cfg(target_os = "macos")]
 pub(crate) fn quit_confirmation_enabled() -> bool {
-    shared::quit_confirmation_enabled()
+    crate::profiles::quit_confirmation_enabled()
 }
-pub(crate) use state::{APP_NAME, AppState};
+pub(crate) use state::{APP_NAME, AppState, PressRipple};
 use state::{RECENTLY_CLOSED_LIMIT, RecentlyClosedTab};
 #[cfg(test)]
 use std::path::PathBuf;
@@ -61,9 +61,10 @@ pub(crate) use clear_data::{ClearDataDialog, ClearRange};
 mod content_blocking;
 pub(crate) use content_blocking::Dialog as ContentBlockingDialog;
 mod bookmark_import;
-mod bookmarks;
+pub(crate) mod bookmarks;
 pub(crate) mod cross_window_drag;
 pub(crate) mod detach;
+pub(crate) mod feedback;
 mod find;
 mod folder_close;
 pub(crate) mod folders;
@@ -74,7 +75,7 @@ pub(crate) use memory_saver::freed as memory_saver_freed;
 mod fonts;
 mod mini;
 mod omnibox_actions;
-mod passport;
+pub(crate) mod passport;
 mod performance_inspector;
 mod search_engines;
 mod session;
@@ -82,11 +83,15 @@ mod settings_actions;
 mod settings_search;
 mod site_exceptions;
 mod startup;
+pub(crate) mod tab_rename;
 mod tabs;
 mod task_manager;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(crate) mod termination;
 mod transfer;
 
+#[cfg(all(test, elaris_session_probes))]
+mod profile_harness;
 #[cfg(test)]
 mod tests;
 

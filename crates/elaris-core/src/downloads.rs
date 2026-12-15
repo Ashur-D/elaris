@@ -417,6 +417,32 @@ impl DownloadList {
         started
     }
 
+    /// The downloads whose name or source contains `query` (ignoring case; all of them when it is
+    /// blank), in [`Self::rows`] order. Returns at most `limit` of them, how many are in progress,
+    /// and how many match in all.
+    pub fn search(&self, private: bool, query: &str, limit: usize) -> Search {
+        let query = query.trim().to_lowercase();
+        let matches = |item: &&Download| {
+            query.is_empty()
+                || item.filename.to_lowercase().contains(&query)
+                || item.source_url.to_lowercase().contains(&query)
+        };
+        let visible = self.visible(private).rev().filter(matches);
+        let (active, finished): (Vec<_>, Vec<_>) =
+            visible.partition(|item| item.status.is_active());
+        let total = active.len() + finished.len();
+        Search {
+            active: active.len(),
+            total,
+            rows: active
+                .into_iter()
+                .chain(finished)
+                .take(limit)
+                .cloned()
+                .collect(),
+        }
+    }
+
     /// Panel, shelf and keyboard navigation use the same active-first, newest-first order.
     pub fn rows(&self, private: bool, limit: usize) -> (Vec<Download>, usize) {
         let visible = self.visible(private).rev();
@@ -437,6 +463,17 @@ impl DownloadList {
         );
         (rows, active)
     }
+}
+
+/// What [`DownloadList::search`] found.
+#[derive(Debug, Default)]
+pub struct Search {
+    /// The first matches, active ones first.
+    pub rows: Vec<Download>,
+    /// How many matches are in progress.
+    pub active: usize,
+    /// How many downloads match, including those beyond `rows`.
+    pub total: usize,
 }
 
 /// An invalid request or an operation that cannot be applied to the current download state.
@@ -498,6 +535,31 @@ mod progress_tests {
         download.total_bytes = length;
         download.bytes_downloaded = bytes;
         download
+    }
+
+    #[test]
+    fn search_matches_name_or_source_and_keeps_active_downloads_first() {
+        let mut list = DownloadList::default();
+        for (name, status, private) in [
+            ("Report.PDF", Status::Completed, false),
+            ("photo.png", Status::Downloading, false),
+            ("report-draft.pdf", Status::Downloading, false),
+            ("secret-report.pdf", Status::Completed, true),
+        ] {
+            let mut item = download(None, 0);
+            item.filename = name.into();
+            item.status = status;
+            item.private = private;
+            list.push(item);
+        }
+        let found = list.search(false, " REPORT ", 10);
+        assert_eq!((found.total, found.active), (2, 1));
+        assert_eq!(found.rows[0].filename, "report-draft.pdf");
+        assert_eq!(found.rows[1].filename, "Report.PDF");
+        assert_eq!(list.search(false, "", 1).rows.len(), 1);
+        assert_eq!(list.search(false, "", 1).total, 3);
+        assert_eq!(list.search(false, "example.com/file", 10).total, 3);
+        assert_eq!(list.search(true, "report", 10).total, 1);
     }
 
     #[test]

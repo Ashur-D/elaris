@@ -7,10 +7,12 @@ use crate::app::{self, AppState};
 use crate::tab::Tab;
 use crate::ui::components::controls::icon_button;
 use crate::ui::components::menu::{Menu, MenuItem};
+use crate::ui::sidebar::hover;
 use crate::ui::sidebar::tabs::tab_icon;
-use crate::ui::sidebar::{header, hover};
 use crate::ui::theme::{self, Theme};
-use crate::ui::{bookmarks, downloads, icons, omnibox, viewport};
+use crate::ui::toolbar::{self as areas, Bar};
+use crate::ui::{bookmarks, icons, omnibox, viewport};
+use elaris_core::settings::ToolbarArea;
 use elaris_ui::{Align, Cx, El, Side, row};
 
 pub(super) fn new_tab_button(theme: &Theme) -> El {
@@ -25,7 +27,8 @@ pub(super) fn new_tab_button(theme: &Theme) -> El {
     .on_press_tx(app::new_tab)
 }
 
-/// The toolbar row below the tab strip: navigation, the address bar, and downloads.
+/// The toolbar row below the tab strip: the toolbar's start area, the address bar, and its end
+/// area.
 pub(super) fn navigation(
     state: &AppState,
     cx: &mut Cx<AppState>,
@@ -51,10 +54,19 @@ pub(super) fn navigation_contents(
     overlays: &mut Vec<El>,
     reduced: bool,
 ) -> Vec<El> {
-    let mut contents: Vec<_> = header::navigation(state, theme).collect();
+    let mut contents: Vec<_> =
+        areas::area(state, theme, ToolbarArea::Start, Bar::Horizontal, overlays)
+            .into_iter()
+            .collect();
     contents.push(omnibox::address_bar(state, cx, theme, reduced, overlays));
     contents.extend(bookmarks::expand_button(state, theme));
-    contents.extend(downloads::visible_trigger(state, theme));
+    contents.extend(areas::area(
+        state,
+        theme,
+        ToolbarArea::End,
+        Bar::Horizontal,
+        overlays,
+    ));
     contents
 }
 

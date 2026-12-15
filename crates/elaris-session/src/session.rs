@@ -38,6 +38,27 @@ pub struct Session {
         skip_serializing_if = "Vec::is_empty"
     )]
     pub folders: Vec<SessionFolder>,
+    /// The profile and container the window's tabs belong to, as the registry's raw numbers.
+    /// Left out for the default profile's default container, so sessions from before profiles
+    /// read as that and its files stay readable by older builds. Never a runtime handle.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    identity: Option<SessionIdentity>,
+}
+
+/// Raw registry numbers; both nonzero.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SessionIdentity {
+    pub profile: u64,
+    pub container: u64,
+}
+
+impl SessionIdentity {
+    /// The profile and container every session before profiles belonged to.
+    pub const DEFAULT: Self = Self {
+        profile: 1,
+        container: 1,
+    };
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -96,6 +117,9 @@ pub struct SessionTab {
     /// Favourites and pinned tabs only. Sessions before version 5 pinned them where they were.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pinned_page: Option<PinnedPage>,
+    /// The name the user gave the tab, shown in place of `title`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub custom_title: Option<String>,
 }
 
 /// The page a favourite or pinned tab was pinned on.
@@ -266,7 +290,18 @@ impl Session {
             parked_splits: Vec::new(),
             blank: false,
             folders: Vec::new(),
+            identity: None,
         }
+    }
+
+    /// Records who owns the tabs. The default identity is left implicit.
+    pub fn set_identity(&mut self, identity: SessionIdentity) {
+        self.identity = (identity != SessionIdentity::DEFAULT).then_some(identity);
+    }
+
+    /// Who owns the tabs; a session that never recorded one belongs to the default.
+    pub fn identity(&self) -> SessionIdentity {
+        self.identity.unwrap_or(SessionIdentity::DEFAULT)
     }
 
     pub fn section_at(&self, index: usize) -> TabSection {
@@ -281,6 +316,9 @@ impl Session {
 
     pub fn is_supported(&self) -> bool {
         matches!(self.version, 1..=SESSION_VERSION)
+            && self
+                .identity
+                .is_none_or(|owner| owner.profile != 0 && owner.container != 0)
             && (self.tabs.is_empty() || self.active_tab < self.tabs.len())
             && self
                 .split
@@ -496,6 +534,42 @@ pub fn encode(sessions: &[Session], restore_on_launch: bool) -> io::Result<Vec<u
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_default_identity_is_implicit_and_others_round_trip() {
+        let mut session = Session::new(Vec::new(), 0);
+        session.set_identity(SessionIdentity::DEFAULT);
+        let json = serde_json::to_string(&session).unwrap();
+        assert!(
+            !json.contains("identity"),
+            "default files stay unchanged: {json}"
+        );
+        assert_eq!(session.identity(), SessionIdentity::DEFAULT);
+
+        let other = SessionIdentity {
+            profile: 3,
+            container: 2,
+        };
+        session.set_identity(other);
+        let bytes = encode(&[session], true).unwrap();
+        let loaded = decode(&bytes).unwrap().unwrap();
+        assert_eq!(loaded[0].identity(), other);
+        assert!(
+            !String::from_utf8(bytes).unwrap().contains("native"),
+            "runtime handles are never saved"
+        );
+    }
+
+    #[test]
+    fn zero_identities_are_rejected() {
+        for owner in [
+            r#"{"profile":0,"container":1}"#,
+            r#"{"profile":1,"container":0}"#,
+        ] {
+            let json = format!(r#"{{"version":5,"tabs":[],"active_tab":0,"identity":{owner}}}"#);
+            assert!(decode(json.as_bytes()).is_err(), "{owner}");
+        }
+    }
 
     #[test]
     fn legacy_session_preserves_indices_and_defers_persistent_tabs() {

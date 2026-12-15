@@ -14,6 +14,22 @@ fn runtime(state: AppState, width: f32) -> Runtime<AppState> {
     runtime
 }
 
+#[cfg(elaris_ui = "linux")]
+#[test]
+fn horizontal_controls_follow_the_window_frame() {
+    let mut state = AppState::new(Some("one.example"));
+    state.set_tab_layout(TabLayout::Horizontal);
+    let window = runtime(state, 1200.0);
+    let custom = crate::app::LinuxDecorations::current() == crate::app::LinuxDecorations::Elaris;
+    for key in ["maximize-window", "close-window"] {
+        assert_eq!(window.presented(key).is_some(), custom, "{key}");
+    }
+    assert_eq!(
+        window.presented("minimize-window").is_some(),
+        custom && !cfg!(target_os = "macos")
+    );
+}
+
 #[test]
 fn settings_remains_scrollable_inside_a_multi_pane_grid() {
     let mut state = AppState::new(Some("elaris://settings"));
@@ -148,15 +164,21 @@ fn layout_switch_preserves_split_tabs_and_window_state() {
     let bar = rect(&window, "horizontal-address-bar");
     assert!((0.0..=4.0).contains(&(bar[1] - (tab[1] + tab[3]))));
     assert!(anchor[1] > nav[1] && anchor[1] + anchor[3] < page[1]);
-    assert!(rect(&other, "page-layout")[0] > 0.0);
+    let vertical_page = rect(&other, "page-layout");
+    assert!(vertical_page[0] > 0.0);
     other.update(|state, tx| {
         state.apply_config_load(
-            elaris_core::config::parse("[appearance]\ntab_layout = 'horizontal'").unwrap(),
+            elaris_core::config::parse(
+                "[appearance]\ntab_layout = 'horizontal'\ncompact_tabs = true",
+            )
+            .unwrap(),
             tx,
         );
     });
     other.frame(1.0);
-    assert_eq!(rect(&other, "page-layout")[2], 800.0 - 2.0 * inset);
+    assert!(!other.state.horizontal_tabs());
+    assert!(!other.state.settings.compact_tabs);
+    assert_eq!(rect(&other, "page-layout"), vertical_page);
     assert!(active_url(&other.state).contains("other.example"));
 
     window.update(|state, _| state.set_tab_layout(TabLayout::Vertical));
@@ -549,7 +571,8 @@ fn browser_layout_opens_as_a_side_submenu_on_hover() {
         window.pointer_move(x, y);
         settle(&mut window);
         for preset in &elaris_core::settings::LAYOUT_PRESETS {
-            assert!(
+            assert_eq!(
+                preset.tab_layout == TabLayout::Vertical,
                 rows(&window)
                     .iter()
                     .any(|item| item.label.as_deref() == Some(preset.label))
@@ -557,7 +580,7 @@ fn browser_layout_opens_as_a_side_submenu_on_hover() {
         }
         let item = rows(&window)
             .into_iter()
-            .find(|item| item.label.as_deref() == Some("Classic"))
+            .find(|item| item.label.as_deref() == Some("Compact toolbar"))
             .unwrap();
         let [x, y] = center(item.rect);
         assert!(x < parent[0] || x > parent[0] + parent[2]);
@@ -569,11 +592,11 @@ fn browser_layout_opens_as_a_side_submenu_on_hover() {
             window.pointer_down(x, y);
             window.pointer_up(x, y);
             settle(&mut window);
-            let classic = elaris_core::settings::LAYOUT_PRESETS
+            let compact_toolbar = elaris_core::settings::LAYOUT_PRESETS
                 .iter()
-                .find(|preset| preset.label == "Classic")
+                .find(|preset| preset.label == "Compact toolbar")
                 .unwrap();
-            assert_eq!(window.state.layout_preset(), Some(classic.id));
+            assert_eq!(window.state.layout_preset(), Some(compact_toolbar.id));
             assert!(window.state.context_menu().is_none());
         } else {
             window.update(|state, _| state.dismiss_context_menu());
@@ -1058,9 +1081,10 @@ fn compact_tabs_fold_the_toolbar_into_the_tab_strip() {
 fn an_empty_horizontal_window_keeps_only_the_toolbar_until_a_tab_arrives() {
     let mut state = AppState::new(None);
     state.set_tab_layout(TabLayout::Horizontal);
-    state.settings.open_tab_on_startup = false;
-    state.settings.horizontal_address_bar_full_width = false;
+    state.set_open_tab_on_startup(false);
+    state.set_horizontal_address_bar_full_width(false);
     let mut window = runtime(state, 1000.0);
+    assert!(window.presented("site-controls").is_none());
 
     assert!(window.presented("horizontal-tab-strip").is_none());
     assert!(window.presented("horizontal-navigation").is_some());
@@ -1100,9 +1124,9 @@ fn an_empty_horizontal_window_keeps_only_the_toolbar_until_a_tab_arrives() {
     let empty_chrome = rect(&window, "horizontal-chrome");
     assert!(empty_chrome[3] < theme::HORIZONTAL_CHROME_HEIGHT);
 
-    let mut tab_strip_state = AppState::new(None);
+    let mut tab_strip_state = AppState::new_in(&crate::profiles::ProfileShared::detached(), None);
     tab_strip_state.set_tab_layout(TabLayout::Horizontal);
-    tab_strip_state.settings.open_tab_on_startup = true;
+    tab_strip_state.set_open_tab_on_startup(true);
     let tab_strip_window = runtime(tab_strip_state, 1000.0);
     assert!(tab_strip_window.presented("horizontal-tab-strip").is_some());
     assert_eq!(

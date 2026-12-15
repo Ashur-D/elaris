@@ -783,7 +783,7 @@ fn repeated_page_details_do_not_invalidate_session_or_suggestions() {
         fake.updates
             .send(Update::Tab(
                 id,
-                TabUpdate::Favicon(Some(elaris::ladybird::Favicon {
+                TabUpdate::Favicon(Some(elaris::engine_api::Favicon {
                     width: 1,
                     height: 1,
                     rgba: vec![9; 4],
@@ -868,6 +868,58 @@ fn resetting_a_private_pin_reopens_in_the_private_session() {
 }
 
 #[test]
+fn a_reset_closes_the_old_view_before_its_identity_opens_again() {
+    let (mut browser, fake) = connected();
+    let id = browser.open_tab("pinned.example").unwrap();
+    browser
+        .tab_mut(id)
+        .unwrap()
+        .set_section(crate::tab::TabSection::Pinned);
+    sent(&fake);
+    browser.reset_to_pinned_page(id, false).unwrap();
+    let commands = sent(&fake);
+    let position =
+        |wanted: fn(&Command, TabId) -> bool| commands.iter().position(|c| wanted(c, id));
+    let close = position(|c, id| matches!(c, Command::CloseForReset(tab, _) if *tab == id));
+    let forget = position(|c, id| matches!(c, Command::ForgetSleep(tab) if *tab == id));
+    let open = position(|c, id| matches!(c, Command::Open(tab, ..) if *tab == id));
+    // The engine runs commands in order, so a stale command can only reach the old view.
+    assert!(close < forget && close < open, "{commands:?}");
+}
+
+#[test]
+fn page_events_from_before_a_reset_wait_for_the_matching_barrier() {
+    let (mut browser, fake) = connected();
+    let id = browser.open_tab("pinned.example").unwrap();
+    browser
+        .tab_mut(id)
+        .unwrap()
+        .set_section(crate::tab::TabSection::Pinned);
+    sent(&fake);
+    browser.reset_to_pinned_page(id, false).unwrap();
+    let epoch = sent(&fake)
+        .into_iter()
+        .find_map(|command| match command {
+            Command::CloseForReset(tab, epoch) if tab == id => Some(epoch),
+            _ => None,
+        })
+        .unwrap();
+    let title = |text: &str| Update::Tab(id, TabUpdate::Title(text.into()));
+    for update in [
+        title("Old page"),
+        // A barrier for some other reset does not release this tab.
+        Update::ViewReset(id, epoch + 1),
+        title("Still old"),
+        Update::ViewReset(id, epoch),
+        title("New page"),
+    ] {
+        fake.updates.send(update).unwrap();
+    }
+    browser.poll();
+    assert_eq!(browser.tab(id).unwrap().title, "New page");
+}
+
+#[test]
 fn closing_a_popup_mid_batch_does_not_redirect_its_remaining_events() {
     let (mut browser, fake) = connected();
     let popup = browser.open_tab("popup.example").unwrap();
@@ -883,4 +935,41 @@ fn closing_a_popup_mid_batch_does_not_redirect_its_remaining_events() {
     browser.poll();
     assert!(browser.tab(popup).is_none());
     assert_eq!(browser.tab(next).unwrap().title, "Keep");
+}
+
+#[test]
+#[ignore = "shell dispatch timing probe, run with --nocapture"]
+fn shell_dispatch_timings() {
+    let key = KeyEvent {
+        key: RuneKey::Enter,
+        mods: Mods::default(),
+    };
+    let mut samples = [const { Vec::new() }; 4];
+    for _ in 0..501 {
+        let (mut browser, fake) = connected();
+        let first = browser.open_tab("first.example").unwrap();
+        let mut measure = |index: usize, start: std::time::Instant| {
+            samples[index].push(start.elapsed());
+            std::hint::black_box(sent(&fake));
+        };
+        let start = std::time::Instant::now();
+        let second = browser.open_tab("second.example").unwrap();
+        measure(0, start);
+        let start = std::time::Instant::now();
+        browser.navigate(second, "next.example").unwrap();
+        measure(1, start);
+        let start = std::time::Instant::now();
+        browser.activate_tab(first);
+        measure(2, start);
+        let start = std::time::Instant::now();
+        assert!(browser.key(&key, true, false, None));
+        measure(3, start);
+    }
+    for (name, mut values) in ["open", "navigate", "switch", "key"]
+        .into_iter()
+        .zip(samples)
+    {
+        values.sort_unstable();
+        eprintln!("{name} median {:?} p95 {:?}", values[250], values[475]);
+    }
 }

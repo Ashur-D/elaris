@@ -178,7 +178,7 @@ fn find(runtime: &elaris_ui::Runtime<AppState>, key: &str) -> Option<[f32; 4]> {
 #[test]
 fn the_keyboard_page_records_a_chord_before_it_runs_as_a_shortcut() {
     let mut state = AppState::new(Some("elaris://settings"));
-    state.page_category = Some("settings-keyboard");
+    state.show_settings_category("settings-keyboard");
     let tabs = state.browser.tabs().len();
     let mut runtime = elaris_ui::Runtime::new(
         state,
@@ -217,7 +217,7 @@ fn the_keyboard_page_records_a_chord_before_it_runs_as_a_shortcut() {
 #[test]
 fn the_search_page_lists_custom_engines_with_the_add_form() {
     let mut state = AppState::new(Some("elaris://settings"));
-    state.page_category = Some("settings-search");
+    state.show_settings_category("settings-search");
     state
         .settings
         .add_custom_search_engine("Kagi", "https://kagi.com/?q=%s", "")
@@ -241,7 +241,7 @@ fn the_search_page_lists_custom_engines_with_the_add_form() {
 #[test]
 fn the_search_page_edits_keywords_and_explains_a_refused_one() {
     let mut state = AppState::new(Some("elaris://settings"));
-    state.page_category = Some("settings-search");
+    state.show_settings_category("settings-search");
     let mut runtime = elaris_ui::Runtime::new(
         state,
         crate::ui::view,
@@ -317,7 +317,7 @@ fn conflicting_config_keys_are_reported_on_their_rows() {
     assert!(!on(Shortcut::NewTab));
 
     // The page still draws every row, conflicting ones included.
-    state.page_category = Some("settings-keyboard");
+    state.show_settings_category("settings-keyboard");
     let mut runtime = elaris_ui::Runtime::new(
         state,
         crate::ui::view,

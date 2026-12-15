@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::engine::Update;
-use elaris::ladybird::MouseKind;
+use elaris::engine_api::MouseKind;
 use elaris_ui::{Key as RuneKey, KeyEvent, Mods};
 use std::sync::Arc;
 
@@ -30,8 +30,10 @@ fn only_the_active_tab_is_shown_resized_and_focused() {
 
     // A window resize reaches only the tab on show.
     browser.set_viewport([120.0, 50.0]);
-    browser.poll();
     assert_eq!(sent(&fake), [view(first, resize(120, 50, 1.0))]);
+    browser.set_viewport([120.0, 50.0]);
+    browser.poll();
+    assert!(sent(&fake).is_empty());
 
     // Switching reaches the engine at once, without waiting for the next poll.
     browser.activate_tab(second);

@@ -374,6 +374,7 @@ fn the_memory_a_sleeping_tab_held_counts_as_freed() {
         spare: false,
         tabs: Vec::new(),
         frames: Vec::new(),
+        contexts: Vec::new(),
     };
     process.tabs.push(elaris_core::processes::ProcessTab {
         view: background.raw(),

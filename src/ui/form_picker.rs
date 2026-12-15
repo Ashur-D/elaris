@@ -5,7 +5,7 @@ mod date;
 use std::path::PathBuf;
 
 use crate::ui::components::menu::{MenuItem, context_menu};
-use elaris::ladybird::{FormPicker, SelectRow};
+use elaris::engine_api::{FormPicker, SelectRow};
 use elaris_ui::tok::{radius, space, type_};
 use elaris_ui::{El, FileDialogOptions, TextEdit, Tx, col, el, row, text, text_input};
 use elaris_ui_kit::{Button, ButtonVariant, Dialog};
@@ -222,8 +222,8 @@ pub(super) fn view(
     };
     let mut body = col()
         .w_full()
-        .px(space::S3)
-        .pb(space::S3)
+        .px(theme::DIALOG_INSET)
+        .pb(theme::DIALOG_INSET)
         .gap(space::S3)
         .child(
             text_input(&active.input, type_::BODY)
@@ -385,8 +385,8 @@ fn multiple_files(
         .child(
             col()
                 .w_full()
-                .px(space::S3)
-                .pb(space::S3)
+                .px(theme::DIALOG_INSET)
+                .pb(theme::DIALOG_INSET)
                 .gap(space::S3)
                 .child(files)
                 .child(actions),

@@ -126,10 +126,11 @@ fn transition_card(
     theme: &theme::Theme,
     animation: &PeekAnimation,
 ) -> Option<El> {
-    let (frame, status, opacity, chrome) = match &animation.kind {
-        AnimationKind::Dismiss { frame, status, .. } => (
+    let (frame, status, scale, opacity, chrome) = match &animation.kind {
+        AnimationKind::Dismiss { frame, status } => (
             frame,
             status.as_deref(),
+            1.0 - (1.0 - animation::DISMISS_SCALE) * ease_out(animation.progress),
             1.0 - ease_out(animation.progress),
             1.0,
         ),
@@ -143,6 +144,7 @@ fn transition_card(
                 &peek.page.surface,
                 page_status(&peek.page),
                 1.0,
+                1.0,
                 1.0 - animation.progress,
             )
         }
@@ -150,6 +152,7 @@ fn transition_card(
     let content = el().key(PAGE).w_full().h_full();
     Some(
         panel(animation.id, animation.rect(state), theme, chrome)
+            .scale(scale)
             .opacity(opacity)
             .instant_changes()
             .transition(Transition::none())

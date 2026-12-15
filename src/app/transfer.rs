@@ -7,7 +7,7 @@ use std::cell::RefCell;
 
 use elaris_ui::Tx;
 
-use super::{AppState, WINDOW_REGISTRY, window_sessions};
+use super::{AppState, WINDOW_REGISTRY};
 use crate::browser::{Browser, folders::Node, split::Split};
 use crate::tab::{FolderId, TabId, TabSection};
 use elaris_session::{PinnedPage, Session};
@@ -26,6 +26,8 @@ struct Transfer {
     /// The exact root entry slot the drop named, which an index cannot tell apart beside an
     /// empty folder. None places by `index` alone.
     slot: Option<usize>,
+    /// The profile that owns the source window. Tabs never move to a window of another profile.
+    profile: std::sync::Arc<crate::profiles::ProfileShared>,
     phase: Phase,
 }
 
@@ -187,6 +189,7 @@ impl AppState {
                 section,
                 index,
                 slot,
+                profile: std::sync::Arc::clone(&self.shared),
                 phase: Phase::Requested {
                     runtime: Box::new(self.browser.transfer_buffer()),
                     internal,
@@ -269,6 +272,7 @@ impl AppState {
             transfer.phase = match transfer.phase {
                 Phase::Requested { runtime, internal } if id == transfer.destination => {
                     if !self.workers_started
+                        || !std::sync::Arc::ptr_eq(&transfer.profile, &self.shared)
                         || transfer.tabs.iter().any(|tab| {
                             self.browser
                                 .prepare_transfer(
@@ -385,7 +389,7 @@ impl AppState {
             return Ok(());
         };
         let destination_session = self.session_snapshot();
-        let mut registry = window_sessions::sessions();
+        let mut registry = self.shared.sessions();
         let updated =
             registry.transferred(source, source_session, self.window_id, &destination_session);
         let snapshot = updated.snapshot();
@@ -723,6 +727,7 @@ mod tests {
                 section: TabSection::Regular,
                 index,
                 slot: None,
+                profile: std::sync::Arc::clone(&source.shared),
                 phase: Phase::Requested {
                     runtime: Box::new(source.browser.transfer_buffer()),
                     internal: false,
@@ -759,6 +764,28 @@ mod tests {
         assert_eq!(all_internal(&browser, &[web, missing]), None);
         assert_eq!(all_internal(&browser, &[settings]), Some(true));
         assert_eq!(all_internal(&browser, &[web, settings]), Some(false));
+    }
+
+    #[test]
+    fn tabs_never_move_to_a_window_of_another_profile() {
+        let source = AppState::new_in(
+            &crate::profiles::ProfileShared::detached(),
+            Some("one.example"),
+        );
+        let mut destination = AppState::new_in(
+            &crate::profiles::ProfileShared::detached(),
+            Some("two.example"),
+        );
+        destination.workers_started = true;
+        let tab = source.browser.active_tab().unwrap().id();
+        let destination_tabs = destination.browser.tabs().len();
+        request(&source, &destination, &[tab], 1);
+
+        let tx = &mut Tx::default();
+        assert!(destination.advance_tab_transfer(tx));
+        assert!(!in_progress(), "the handoff is abandoned, not advanced");
+        assert!(source.browser.tab(tab).is_some());
+        assert_eq!(destination.browser.tabs().len(), destination_tabs);
     }
 
     #[test]
@@ -1246,15 +1273,15 @@ mod tests {
         storage.flush_on_close().unwrap();
         let json = std::fs::read_to_string(data.join("session.json")).unwrap();
         assert_eq!(json.matches("one.example").count(), 1);
-        let sessions = window_sessions::sessions();
+        let sessions = source.shared.sessions();
         assert!(sessions.get(source.window_id).is_none());
         assert_eq!(
             sessions.get(destination.window_id),
             Some(&destination.session_snapshot())
         );
         drop(sessions);
-        super::super::remove_window_session(source.window_id, &storage);
-        super::super::remove_window_session(destination.window_id, &storage);
+        super::super::remove_window_session(&source.shared, source.window_id, &storage);
+        super::super::remove_window_session(&destination.shared, destination.window_id, &storage);
         storage.flush_on_close().unwrap();
         drop(source);
         drop(destination);
@@ -1304,7 +1331,7 @@ mod tests {
             .unwrap();
         assert!(!data.join("session.json").exists());
         {
-            let registry = window_sessions::sessions();
+            let registry = destination.shared.sessions();
             assert!(registry.get(source.window_id).is_none());
             assert!(registry.get(destination.window_id).is_none());
         }
@@ -1802,7 +1829,7 @@ mod tests {
             "the folder-only window is saved"
         );
         for id in [source.window_id, destination.window_id] {
-            window_sessions::sessions().remove(id);
+            source.shared.sessions().remove(id);
         }
         drop(reopened);
         std::fs::remove_dir_all(data).unwrap();

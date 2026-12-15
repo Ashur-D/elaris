@@ -57,11 +57,22 @@ impl Browser {
         self.tabs.iter().find(|tab| tab.id() == id)
     }
 
+    /// Gives `id` the name `name`; a blank name gives it back its page's title.
+    pub(crate) fn rename_tab(&mut self, id: TabId, name: &str) {
+        if self
+            .tab_mut(id)
+            .is_some_and(|tab| tab.set_custom_title(Some(name)))
+        {
+            self.bump_tabs_revision();
+            self.mark_session_changed();
+        }
+    }
+
     #[cfg(test)]
     pub(crate) fn restore_favicon(&mut self, id: TabId, width: u32, height: u32, rgba: Vec<u8>) {
         let Some(tab) = self.tab_mut(id) else { return };
         tab.update(crate::engine::TabUpdate::Favicon(Some(
-            elaris::ladybird::Favicon {
+            elaris::engine_api::Favicon {
                 width,
                 height,
                 rgba,
@@ -130,7 +141,7 @@ impl Browser {
     pub(crate) fn internal_tab(&self, page: InternalPage) -> Option<TabId> {
         self.tabs
             .iter()
-            .find(|tab| tab.internal == Some(InternalRoute::Page(page)))
+            .find(|tab| tab.internal.as_ref().and_then(InternalRoute::page) == Some(page))
             .map(Tab::id)
     }
 

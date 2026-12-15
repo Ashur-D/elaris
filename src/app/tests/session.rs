@@ -46,18 +46,21 @@ fn restored_sessions_keep_internal_pages_in_their_tab_positions() {
             SessionTab {
                 url: "https://one.example/".into(),
                 title: "One".into(),
+                custom_title: None,
                 pinned_page: None,
                 favicon: None,
             },
             SessionTab {
                 url: "elaris://settings".into(),
                 title: "Settings".into(),
+                custom_title: None,
                 pinned_page: None,
                 favicon: None,
             },
             SessionTab {
                 url: "https://three.example/".into(),
                 title: "Three".into(),
+                custom_title: None,
                 pinned_page: None,
                 favicon: None,
             },
@@ -110,6 +113,7 @@ fn concurrent_window_churn_keeps_the_final_session_snapshot_complete() {
                     Arc::make_mut(&mut source.tabs).push(Arc::new(SessionTab {
                         url: format!("https://window-{window}-update-{update}.example/"),
                         title: format!("Window {window} update {update}"),
+                        custom_title: None,
                         pinned_page: None,
                         favicon: None,
                     }));
@@ -267,7 +271,9 @@ fn window_with_tabs(storage: &Arc<Storage>, prefix: &str) -> AppState {
 
 /// Drops a window's registry entry without writing, so one test's windows never reach the next.
 fn forget_registered(id: u64) {
-    window_sessions::sessions().remove(id);
+    crate::profiles::ProfileShared::for_test_window()
+        .sessions()
+        .remove(id);
 }
 
 fn restored_urls(paths: &Paths) -> (bool, Vec<String>) {
@@ -288,7 +294,8 @@ fn registry_has(id: u64) -> bool {
 }
 
 fn registered_session_is_empty(id: u64) -> Option<bool> {
-    window_sessions::sessions()
+    crate::profiles::ProfileShared::for_test_window()
+        .sessions()
         .get(id)
         .map(|session| session.tabs.is_empty())
 }
@@ -530,6 +537,7 @@ fn an_automatic_blank_tab_does_not_evict_the_last_closed_window() {
         vec![SessionTab {
             url: String::new(),
             title: String::new(),
+            custom_title: None,
             pinned_page: None,
             favicon: None,
         }],
@@ -577,17 +585,18 @@ fn a_final_window_holding_only_a_blank_tab_is_not_kept() {
         vec![SessionTab {
             url: "about:blank".to_owned(),
             title: String::new(),
+            custom_title: None,
             pinned_page: None,
             favicon: None,
         }],
         0,
     );
-    crate::app::store_window_session(b.window_id, blank, &storage);
+    crate::app::store_window_session(&b.shared, b.window_id, blank, &storage);
     assert!(
         registry_has(b.window_id),
         "with no closed window, a blank window is saved"
     );
-    crate::app::save_closed_final_session(b.window_id, &storage);
+    crate::app::save_closed_final_session(&b.shared, b.window_id, &storage);
     assert!(
         !registry_has(b.window_id),
         "a final window holding only a blank tab is not kept as the last closed window"
@@ -637,7 +646,7 @@ fn polling_a_closed_window_keeps_it_out_of_a_multi_window_session() {
     assert_no_zero_tab_window(&file, &raw);
 
     crate::app::unregister_window(kept.window_id);
-    crate::app::remove_window_session(kept.window_id, &storage);
+    crate::app::remove_window_session(&kept.shared, kept.window_id, &storage);
     drop(kept);
     drop(closed);
     drop(storage);
@@ -997,18 +1006,21 @@ fn session_restoration_keeps_tab_order_and_active_tab() {
             SessionTab {
                 url: "https://one.example/".into(),
                 title: "One".into(),
+                custom_title: None,
                 pinned_page: None,
                 favicon: None,
             },
             SessionTab {
                 url: "https://two.example/".into(),
                 title: "Two".into(),
+                custom_title: None,
                 pinned_page: None,
                 favicon: None,
             },
             SessionTab {
                 url: "https://three.example/".into(),
                 title: "Three".into(),
+                custom_title: None,
                 pinned_page: None,
                 favicon: None,
             },

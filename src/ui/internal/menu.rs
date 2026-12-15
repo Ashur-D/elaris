@@ -10,7 +10,7 @@ use crate::app::{self, AppState};
 use crate::tab::TabId;
 use crate::ui::icons;
 use crate::ui::theme::Theme;
-use elaris_session::internal::{InternalPage, InternalRoute};
+use elaris_session::internal::InternalPage;
 
 use crate::ui::viewport::menu::{KEY, with_header};
 
@@ -54,10 +54,7 @@ pub(crate) fn context_menu(
     let Some(route) = &tab.internal else {
         return;
     };
-    let current = match route {
-        InternalRoute::Page(page) => Some(*page),
-        InternalRoute::NotFound(_) => None,
-    };
+    let current = route.page();
     let mut menu = with_header(
         menu(KEY, el(), Some(point), window_height)
             .native()

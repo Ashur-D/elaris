@@ -5,7 +5,7 @@
 use super::arrange;
 use super::divider::{live_divider, preview_divider};
 use super::overlay::{header_above_page, indicator, labeled_indicator};
-use super::page::{page, page_surface};
+use super::page::page;
 use super::panes::DropPreview;
 use super::picker;
 use crate::app::AppState;
@@ -23,7 +23,8 @@ pub(crate) fn view(
     overlays: &mut Vec<El>,
     reduced_motion: bool,
 ) -> El {
-    let top_padding = if header_above_page(state) {
+    let compact = state.compact_toolbar() && state.browser.fullscreen_tab().is_none();
+    let top_padding = if !compact && header_above_page(state) {
         theme::HEADER_HEIGHT
     } else {
         state.page_inset()
@@ -40,41 +41,53 @@ pub(crate) fn view(
         state.page_inset()
     };
     let radius = if fullscreen { 0.0 } else { state.page_radius() };
-    let viewport = elaris_ui::row()
-        .key("viewport-container")
-        .diagnostic_animation_source(elaris_ui::MotionSource::Viewport)
-        .grow(1.0)
-        // Its size comes from the window, never from the frame inside: otherwise the last
-        // frame holds it open and a narrower window never reaches the page.
-        .min_w(0.0)
-        .min_h(0.0)
-        // With the sidebar hidden, the page sits below the header and in from the left edge too.
-        .pt(if horizontal {
-            crate::ui::bookmarks::horizontal_page_gap(state)
-        } else {
-            top_padding
-        })
-        .pl(if horizontal || state.sidebar.collapsed || right {
-            inset
-        } else {
-            0.0
-        })
-        .pr(if right && !state.sidebar.collapsed {
-            0.0
-        } else {
-            inset
-        })
-        .pb(inset);
+    let viewport = if compact {
+        elaris_ui::col()
+    } else {
+        elaris_ui::row()
+    }
+    .key("viewport-container")
+    .diagnostic_animation_source(elaris_ui::MotionSource::Viewport)
+    .grow(1.0)
+    // Its size comes from the window, never from the frame inside: otherwise the last
+    // frame holds it open and a narrower window never reaches the page.
+    .min_w(0.0)
+    .min_h(0.0)
+    // With the sidebar hidden, the page sits below the header and in from the left edge too.
+    .pt(if horizontal {
+        crate::ui::bookmarks::horizontal_page_gap(state)
+    } else {
+        top_padding
+    })
+    .pl(if horizontal || state.sidebar.collapsed || right {
+        inset
+    } else {
+        0.0
+    })
+    .pr(if right && !state.sidebar.collapsed {
+        0.0
+    } else {
+        inset
+    })
+    .pb(inset);
     let viewport = if horizontal {
         viewport.w_full().h(0.0)
     } else {
         viewport.h_full()
     };
+    if state.toolbar_customize.is_some() && !fullscreen {
+        return viewport.child(crate::ui::toolbar::workbench(state, theme, overlays));
+    }
     let panes = state.browser.visible_tabs();
     let preview = state.split_preview;
     let split = state.browser.displayed_split();
     let layout = elaris_ui::row()
         .key("page-layout")
+        .scale(if state.browser.peek.is_some() {
+            theme::PEEK_BACKGROUND_SCALE
+        } else {
+            1.0
+        })
         .w_full()
         .h_full()
         .min_w(0.0)
@@ -82,12 +95,42 @@ pub(crate) fn view(
             if state.split_rect == rect {
                 tx.live_only();
             } else {
-                // The next poll sends the page its new size; a window resize may bring no other.
+                // Refresh chrome that depends on the measured pane geometry.
                 tx.wake_after(std::time::Duration::ZERO);
             }
             state.split_rect = rect;
             state.browser.set_viewport([rect[2], rect[3]]);
         });
+    let (viewport, layout) = if compact {
+        let web_page = state.browser.active_tab().filter(|tab| !tab.is_internal());
+        let background = web_page.map_or(theme.internal_page, |tab| {
+            tab.surface.toolbar_background(theme.page)
+        });
+        // Only opaque web pages need backing behind their rounded native corners.
+        // Painting twice over a translucent internal page would leave a dark band.
+        let extension = if web_page.is_some() && split.is_none() {
+            radius
+        } else {
+            0.0
+        };
+        let strip = el()
+            .key("compact-toolbar-background")
+            .w_full()
+            .h(theme::COMPACT_TOOLBAR_HEIGHT)
+            .child(
+                el().key("compact-toolbar-fill")
+                    .w_full()
+                    .h(theme::COMPACT_TOOLBAR_HEIGHT + extension)
+                    .absolute(0.0, 0.0)
+                    .corners([radius, radius, 0.0, 0.0])
+                    .continuous_corners()
+                    .fill(background)
+                    .inert(),
+            );
+        (viewport.child(strip), layout.h(0.0).grow(1.0).min_h(0.0))
+    } else {
+        (viewport, layout)
+    };
     let wrap = |id: Option<TabId>, side: usize, weight: f32, child: El| {
         let internal = id
             .and_then(|id| state.browser.tab(id))
@@ -114,8 +157,14 @@ pub(crate) fn view(
             .filter(|tab| !tab.is_internal())
             .map(|tab| &tab.surface);
         let (mut pane, continuous) = pane_content(pane, child, surface, radius, theme);
+        if compact && themed_background && split.is_none() {
+            let corners = [0.0, 0.0, radius, radius];
+            pane = pane.corners(corners).clip_corners(corners);
+        }
         if let Some(tab) = id.and_then(|id| state.browser.tab(id)) {
-            let prompt = crate::ui::page_dialog::pane(state, tab, theme, &wrapper_key(id, side));
+            let key = wrapper_key(id, side);
+            let mut prompt = crate::ui::permission_prompt::passkey_pane(state, tab, theme, &key);
+            prompt.extend(crate::ui::page_dialog::pane(state, tab, theme, &key));
             if !prompt.is_empty() {
                 pane = pane.child(
                     el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
@@ -302,7 +351,7 @@ fn pane_content(
     radius: f32,
     theme: &Theme,
 ) -> (El, bool) {
-    #[cfg(any(elaris_ui = "macos", elaris_ui = "linux"))]
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
     // The surface cuts a hole in the pane, so it waits for the first frame; until then the
     // pane's own fill shows rather than the window behind it.
     if let Some(gpu) = surface
@@ -319,21 +368,38 @@ fn pane_content(
         // A native surface already clips to its own radius. An additional rounded
         // clip multiplies its edge coverage and leaves dark fringes along the cutout.
         return (
-            pane.native_surface(gpu.native(), elaris_ui::SurfaceFit::Fill)
+            anchored_frame(pane.native_surface(gpu.native(), elaris_ui::SurfaceFit::Fill))
                 .child(child.clip_rounded(radius)),
             false,
         );
     }
     let pane = pane.continuous_corners().clip_rounded(radius);
     let content = match surface {
-        #[cfg(any(elaris_ui = "macos", elaris_ui = "linux"))]
+        #[cfg(any(target_os = "macos", target_os = "linux"))]
         Some(surface) if surface.gpu.as_ref().is_some_and(|gpu| !gpu.shows_bitmap()) => {
             pane.child(child)
         }
-        Some(surface) => page_surface(pane, surface).child(child),
+        Some(surface) => {
+            let frame = el()
+                .key("page-pixels-surface")
+                .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+                .inert()
+                .pixels_fit(&surface.pixels, elaris_ui::SurfaceFit::Fill);
+            pane.fill(surface.background_or(theme.page))
+                .child(anchored_frame(frame))
+                .child(child)
+        }
         None => pane.child(child),
     };
     (content, true)
+}
+
+/// Keep the last paint at device scale while Ladybird catches up with the pane.
+/// Peek uses its own scaled surface for the card animation.
+fn anchored_frame(frame: El) -> El {
+    frame
+        .surface_anchor(elaris_ui::Align::Start, elaris_ui::Align::Start)
+        .surface_unscaled(true)
 }
 
 fn add_split_pane_button(state: &AppState, theme: &Theme) -> Option<El> {

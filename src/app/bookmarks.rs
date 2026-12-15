@@ -19,6 +19,8 @@ pub(crate) type SharedBookmarks = Arc<BookmarkList>;
 
 pub(crate) struct BookmarkList {
     bookmarks: Mutex<Bookmarks>,
+    /// Counts changes to this list, so every window of its profile redraws after one.
+    revision: AtomicU64,
     reload_revision: AtomicU64,
     ready: std::sync::atomic::AtomicBool,
     /// Pages fetched this run for their title and icon, by the window that fetched each. Each is
@@ -30,6 +32,7 @@ impl Default for BookmarkList {
     fn default() -> Self {
         Self {
             bookmarks: Mutex::default(),
+            revision: AtomicU64::default(),
             reload_revision: AtomicU64::default(),
             ready: std::sync::atomic::AtomicBool::new(true),
             fetched: Mutex::default(),
@@ -45,10 +48,6 @@ impl BookmarkList {
     }
 }
 
-/// Counts changes to the shared list, so every window redraws after one.
-static REVISION: AtomicU64 = AtomicU64::new(0);
-#[cfg(not(test))]
-static SHARED: std::sync::OnceLock<SharedBookmarks> = std::sync::OnceLock::new();
 const BOOKMARKS_LOADING: &str = "Bookmarks are still loading.";
 
 #[derive(Default)]
@@ -97,6 +96,43 @@ pub(crate) struct Editor {
 pub(crate) struct Page {
     pub(crate) folder: BookmarkId,
     pub(crate) search: TextEdit,
+    list: std::cell::RefCell<RowList>,
+}
+
+/// The bookmarks the page lists, in order, so a row can be built from its index alone. Rebuilt
+/// from the view whenever the folder, search or bookmarks change.
+#[derive(Default)]
+struct RowList {
+    key: Option<(BookmarkId, String, u64)>,
+    ids: Vec<BookmarkId>,
+}
+
+impl Page {
+    /// Brings the list up to date with `folder` and `query` (a search when not blank) over
+    /// `bookmarks`, and returns how many rows it has.
+    pub(crate) fn refresh(
+        &self,
+        bookmarks: &Bookmarks,
+        revision: u64,
+        folder: &Bookmark,
+        query: &str,
+    ) -> usize {
+        let key = (folder.id, query.to_owned(), revision);
+        let mut list = self.list.borrow_mut();
+        if list.key.as_ref() != Some(&key) {
+            list.ids = if query.is_empty() {
+                folder.children().iter().map(|child| child.id).collect()
+            } else {
+                bookmarks.search(query).iter().map(|link| link.id).collect()
+            };
+            list.key = Some(key);
+        }
+        list.ids.len()
+    }
+
+    pub(crate) fn id(&self, index: usize) -> Option<BookmarkId> {
+        self.list.borrow().ids.get(index).copied()
+    }
 }
 
 impl Default for Page {
@@ -104,36 +140,31 @@ impl Default for Page {
         Self {
             folder: BookmarkId::BAR,
             search: TextEdit::default(),
+            list: Default::default(),
         }
     }
 }
 
-/// The process-wide revision of the bookmark list, so caches can key on it.
-pub(crate) fn revision() -> u64 {
-    REVISION.load(Ordering::Relaxed)
+/// A profile's bookmark list, which stays unready until storage has read what was saved.
+pub(crate) fn new_list(has_storage: bool) -> SharedBookmarks {
+    Arc::new(BookmarkList {
+        ready: std::sync::atomic::AtomicBool::new(!has_storage),
+        ..Default::default()
+    })
 }
 
-/// The process's bookmarks, seeded once from what storage read at launch.
-#[cfg(not(test))]
-pub(super) fn shared(storage: Option<&crate::storage::Storage>) -> SharedBookmarks {
-    Arc::clone(SHARED.get_or_init(|| {
-        Arc::new(BookmarkList {
-            ready: std::sync::atomic::AtomicBool::new(storage.is_none()),
-            ..Default::default()
-        })
-    }))
-}
-
-#[cfg(not(test))]
-pub(super) fn apply_startup(bookmarks: Bookmarks) {
-    let list = Arc::clone(SHARED.get_or_init(|| Arc::new(BookmarkList::default())));
-    *list
-        .bookmarks
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner) = bookmarks;
-    list.ready.store(true, Ordering::Release);
-    REVISION.fetch_add(1, Ordering::Release);
-    crate::engine::wake_all_windows();
+impl BookmarkList {
+    /// Fills the list with what storage read at launch.
+    #[cfg_attr(test, allow(dead_code))]
+    pub(crate) fn apply_startup(&self, bookmarks: Bookmarks) {
+        *self
+            .bookmarks
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = bookmarks;
+        self.ready.store(true, Ordering::Release);
+        self.revision.fetch_add(1, Ordering::Release);
+        crate::engine::wake_all_windows();
+    }
 }
 
 pub(super) fn now() -> u64 {
@@ -143,14 +174,13 @@ pub(super) fn now() -> u64 {
 }
 
 impl BookmarksState {
-    #[cfg(test)]
     pub(super) fn shared_list(&self) -> SharedBookmarks {
         Arc::clone(&self.list)
     }
 
     pub(super) fn with_list(list: SharedBookmarks) -> Self {
         Self {
-            seen: REVISION.load(Ordering::Relaxed),
+            seen: list.revision.load(Ordering::Relaxed),
             seen_reload: list.reload_revision.load(Ordering::Relaxed),
             list,
             ..Self::default()
@@ -159,6 +189,11 @@ impl BookmarksState {
 }
 
 impl AppState {
+    /// The revision of this window's profile's bookmarks, so caches can key on it.
+    pub(crate) fn bookmarks_revision(&self) -> u64 {
+        self.bookmarks.list.revision.load(Ordering::Relaxed)
+    }
+
     pub(crate) fn bookmarks(&self) -> MutexGuard<'_, Bookmarks> {
         self.bookmarks
             .list
@@ -185,7 +220,7 @@ impl AppState {
             self.bookmarks.icons.get_mut().clear();
             self.bookmarks.error = None;
         }
-        let revision = REVISION.load(Ordering::Relaxed);
+        let revision = self.bookmarks_revision();
         let changed = std::mem::replace(&mut self.bookmarks.seen, revision) != revision;
         if self.bookmarks_ready() && self.bookmarks.error.as_deref() == Some(BOOKMARKS_LOADING) {
             self.bookmarks.error = None;
@@ -261,7 +296,7 @@ impl AppState {
     }
 
     fn bookmarks_changed(&mut self) {
-        self.bookmarks.seen = REVISION.fetch_add(1, Ordering::Relaxed) + 1;
+        self.bookmarks.seen = self.bookmarks.list.revision.fetch_add(1, Ordering::Relaxed) + 1;
         self.prune_bookmark_icons();
         crate::engine::wake_all_windows();
     }

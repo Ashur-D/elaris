@@ -36,8 +36,8 @@ pub(super) fn view(state: &AppState, theme: &Theme, overlays: &mut Vec<El>) {
         col()
             .w_full()
             .gap(space::S3)
-            .px(space::S3)
-            .pb(space::S3)
+            .px(theme::DIALOG_INSET)
+            .pb(theme::DIALOG_INSET)
             .child(
                 text(format!(
                     "The folder, its subfolders and its {tabs} will close. Undo brings them back."

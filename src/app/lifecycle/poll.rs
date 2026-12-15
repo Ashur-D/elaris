@@ -9,6 +9,7 @@ use elaris_session::internal::{InternalPage, InternalRoute};
 
 /// Rune's per-frame hook: forwards UI changes to the browser and shows what it reported.
 pub(crate) fn poll(state: &mut AppState, clock: f64, tx: &mut Tx) -> bool {
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     if super::super::termination::take_request() {
         // A SIGTERM quits as the Quit command does, so the session is saved first.
         tx.quit();
@@ -17,6 +18,7 @@ pub(crate) fn poll(state: &mut AppState, clock: f64, tx: &mut Tx) -> bool {
     let startup_data_changed = state.poll_startup_data();
     let filter_file_import_changed = state.poll_filter_file_import(tx);
     let bookmark_import_changed = state.poll_bookmark_import(tx);
+    let feedback_changed = state.feedback.poll();
     state.browser.sync_pointer_lock(clock, tx);
     let idle_changed = state.poll_idle(tx) | crate::ui::viewport::poll_handle(state, clock, tx);
     #[cfg(any(
@@ -61,6 +63,12 @@ pub(crate) fn poll(state: &mut AppState, clock: f64, tx: &mut Tx) -> bool {
     state
         .tab_drag
         .forget_closed(state.browser.tabs(), state.browser.folders());
+    if state
+        .renaming_tab
+        .is_some_and(|tab| state.browser.tab(tab).is_none())
+    {
+        state.cancel_tab_rename();
+    }
     let incoming_drag = super::super::cross_window_drag::poll(state, tx);
     let transferred = state.advance_tab_transfer(tx);
     #[cfg(target_os = "macos")]
@@ -83,8 +91,20 @@ pub(crate) fn poll(state: &mut AppState, clock: f64, tx: &mut Tx) -> bool {
     let peek_settled = crate::ui::settle_sidebar_peek(state, clock, tx);
     let site_action_settled = crate::ui::settle_site_action(state, clock);
     let highlight_settled = state.settle_settings_highlight(clock, tx);
+    let press_ripple_advanced = crate::ui::press_ripple::advance(state, clock, tx);
     let zoom_chip_settled = crate::ui::settle_zoom_chip(state, clock);
     let animated_icons_settled = crate::ui::components::animated_icon::settle(state, clock, tx);
+    let cpu_notice = !state.cpu_notice_shown && crate::engine::cpu_fallback();
+    if cpu_notice {
+        state.cpu_notice_shown = true;
+        state.toasts.show(
+            tx,
+            crate::toast::Toast::new("GPU unavailable. Using CPU rendering")
+                .icon(&crate::ui::icons::INFO)
+                .detail("Scrolling and animations may be slower.")
+                .persistent(),
+        );
+    }
     let toast_settled = state.toasts.settle(clock);
     if toast_settled {
         tx.animated();
@@ -151,25 +171,23 @@ pub(crate) fn poll(state: &mut AppState, clock: f64, tx: &mut Tx) -> bool {
     crate::ui::components::menu::present_native(tx, context_menu_open);
     let switcher_changed = crate::ui::tab_switcher::reconcile(state, tx);
     state.sync_find_tab();
+    state.sync_downloads_filter();
     state.sync_omnibox_tab();
     update_find_selection(state, &polled);
     let tab_drag_changed = update_tab_drag(state, clock, tx);
     let configuration_changed = update_configuration(state, &polled, tx);
     let browsing_data_changed = update_browsing_data_size(state, clock, tx);
     let shared_settings_changed = state.sync_shared_settings();
+    let sidebar_widened = crate::ui::widen_sidebar(state, tx);
     let shared_permissions_changed = state.sync_shared_permissions();
-    for (origin, kind, permission) in std::mem::take(&mut polled.permission_choices) {
-        if state.permission_store.state(&origin, kind)
-            == elaris_core::permissions::PermissionState::Ask
-        {
-            state.save_permission_choice(origin, kind, permission);
-        }
-    }
+    state.keep_permission_choices(std::mem::take(&mut polled.permission_choices));
     let guards_changed = crate::ui::permission_prompt::poll(state, clock, tx);
     if polled.downloads_changed
         && let Some(storage) = &state.storage
     {
-        super::super::persist_download_history(storage, &state.browser);
+        state
+            .shared
+            .persist_download_history(storage, &state.browser);
     }
     let accessibility = state.browser.take_accessibility_changes();
     for tree in accessibility.removed {
@@ -202,6 +220,11 @@ pub(crate) fn poll(state: &mut AppState, clock: f64, tx: &mut Tx) -> bool {
         tx.animated();
     }
     let folder_panel_changed = crate::ui::poll_folder_panel(state, clock, tx);
+    let toolbar_changed = state.compact_toolbar()
+        && state
+            .browser
+            .active_tab()
+            .is_some_and(|tab| polled.thumbnails_ready.contains(&tab.id()));
     let preview_changed = folder_panel_changed | crate::ui::poll_tab_preview(state, clock, tx)
         || crate::ui::displayed_tab_preview(state)
             .is_some_and(|id| polled.thumbnails_ready.contains(&id));
@@ -209,6 +232,7 @@ pub(crate) fn poll(state: &mut AppState, clock: f64, tx: &mut Tx) -> bool {
         || startup_data_changed
         || filter_file_import_changed
         || bookmark_import_changed
+        || feedback_changed
         || mini_changed
         || native_preview_changed
         || customize_changed
@@ -219,6 +243,7 @@ pub(crate) fn poll(state: &mut AppState, clock: f64, tx: &mut Tx) -> bool {
         || guards_changed
         || peek_changed
         || shelf_settled
+        || toolbar_changed
         || preview_changed
         || history_changed
         || history_page_changed
@@ -232,15 +257,18 @@ pub(crate) fn poll(state: &mut AppState, clock: f64, tx: &mut Tx) -> bool {
         || peek_settled
         || site_action_settled
         || highlight_settled
+        || press_ripple_advanced
         || zoom_chip_settled
         || zoom_chip_shown
         || animated_icons_settled
+        || cpu_notice
         || toast_settled
         || focus_changed
         || load_released
         || configuration_changed
         || browsing_data_changed
         || shared_settings_changed
+        || sidebar_widened
         || shared_permissions_changed
         || context_menu_changed
         || switcher_changed
@@ -249,10 +277,9 @@ pub(crate) fn poll(state: &mut AppState, clock: f64, tx: &mut Tx) -> bool {
 }
 
 fn update_browsing_data_size(state: &mut AppState, clock: f64, tx: &mut Tx) -> bool {
-    let showing_privacy_settings = state.page_category == Some("settings-privacy")
-        && state.browser.active_tab().is_some_and(|tab| {
-            tab.internal.as_ref() == Some(&InternalRoute::Page(InternalPage::Settings))
-        });
+    let showing_privacy_settings = state.browser.active_tab().is_some_and(|tab| {
+        tab.internal.as_ref().and_then(InternalRoute::page) == Some(InternalPage::Settings)
+    }) && state.settings_category() == "settings-privacy";
     if !tx.window_visible() {
         state.browsing_data_refresh_at = 0.0;
     } else if showing_privacy_settings && clock >= state.browsing_data_refresh_at {
@@ -562,7 +589,7 @@ fn new_window_title(state: &mut AppState) -> Option<String> {
     let title = state
         .browser
         .active_tab()
-        .map_or("", |tab| tab.title.as_str());
+        .map_or("", |tab| tab.display_title());
     (state.window_title.as_deref() != Some(title)).then(|| {
         state.window_title = Some(title.to_owned());
         title.to_owned()

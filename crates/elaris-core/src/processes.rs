@@ -32,6 +32,10 @@ pub struct Process {
     pub tabs: Vec<ProcessTab>,
     #[serde(default)]
     pub frames: Vec<ProcessFrame>,
+    /// The browsing contexts of the tabs this process hosts, which the browser adds to what the
+    /// engine reports, so that who a process works for can be told.
+    #[serde(skip)]
+    pub contexts: Vec<crate::context::BrowsingContextId>,
 }
 
 /// A tab whose page the process hosts.
@@ -387,6 +391,7 @@ mod tests {
             spare: false,
             tabs: Vec::new(),
             frames: Vec::new(),
+            contexts: Vec::new(),
         }
     }
 

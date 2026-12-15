@@ -35,7 +35,7 @@ fn a_page_is_fetched_in_a_hidden_muted_view_that_closes_once_it_reported() {
     for update in [
         TabUpdate::Loading(true),
         TabUpdate::Title("Example".into()),
-        TabUpdate::Favicon(Some(elaris::ladybird::Favicon {
+        TabUpdate::Favicon(Some(elaris::engine_api::Favicon {
             width: 1,
             height: 1,
             rgba: vec![1, 2, 3, 4],
