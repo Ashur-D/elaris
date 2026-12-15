@@ -153,8 +153,9 @@ Elaris stores:
   `custom_title`; the key is left out otherwise, and Elaris versions without tab names reject a
   session that has one. Favourites and pinned tabs also save the page they
   were pinned on; older sessions pin them where they were. Every completed split saves its pane
-  indices and divider ratio: the current one in `split`, the others in `parked_splits`. The
-  active tab index also identifies the focused pane. Older sessions restore without a split. Tab
+  indices and divider positions within each row. The visible split goes in `split` and the
+  others in `parked_splits`. Older sessions use one ratio to position the first divider in
+  each row and divide the remaining space evenly. The active tab identifies the focused pane. Tab
   folders save as `folders`, parents before their subfolders: each folder's name, whether it is
   collapsed, the indices of the tabs directly inside, its parent's position in the list, its
   section, and its slot among its parent's entries, which places a folder none of whose tabs came
@@ -278,7 +279,7 @@ Pinned, then Regular order. Moving a tab only changes its section and position; 
 existing Ladybird view and page state. A tab entering Favourites or Pinned remembers its current
 page as its pinned page. Closing it follows `[pinned_tabs].close`: by default it switches to a
 neighbour and goes back to the pinned page as a fresh, hibernated page with no history. The other
-resets, and the back arrow, load the pinned page at once, even in the background, as Zen does. Each
+resets, and the U-turn, load the pinned page at once, even in the background, as Zen does. Each
 reset or hibernate first asks the page to unload, as closing a tab does, so only a page with unsaved
 changes prompts. Hibernating from the tab menu, the Task Manager or the shortcut works the same way,
 as Firefox and Zen unload a tab: a tab on screen moves away first, and a tab Ladybird would keep
@@ -288,11 +289,14 @@ in a split moves away with the whole split, which stays together. The close shor
 first only when the press would lose something: the setting closes the tab for good, or it resets a
 tab away from its pinned page. The first press shows a toast, and a second press while the toast is
 up goes ahead. With `other_sites_in_new_tab` (on by default), an address on another site opens in a new tab instead
-of replacing the pinned page. A pinned tab away from its pinned page shows a back arrow at its end,
-active or not, which takes it back. Otherwise the end shows a close button, which favourites and
-pinned tabs get only when the setting really closes them. The horizontal strip shows pinned tabs as
+of replacing the pinned page. A pinned tab away from its pinned page (fragments aside, and so is the page the site
+redirects a load of the pinned page to, kept with the pinned page) shows a U-turn at its end, active or not, which only resets it. The action button sits rightmost: a regular tab, or any tab when
+the setting closes, gets a close button. An awake pinned tab gets a "-" that does what the setting
+says, and none when that would do nothing, such as switching away from a tab not on screen or a
+reset alone, which the U-turn already covers. Once the tab hibernates, its button closes it for good
+without waking or resetting it. Favourites never show the U-turn or the "-". The horizontal strip shows pinned tabs as
 icons, or as full tabs with `[appearance].horizontal_full_pinned_tabs`; an icon tab away from its
-pinned page widens to hold the back arrow. Favourites stay icons. A hairline divides the strip's
+pinned page widens to hold the U-turn alone. Favourites stay icons. A hairline divides the strip's
 sections. Elaris UI's sidebar owns the transient drag preview and shared row-to-tile transition, while the browser commits a move only on release or a context-menu action.
 Any tab can carry a name the user gave it (`src/app/tab_rename.rs`). It shows in place of the
 page's title in the sidebar, the strip, the tab switcher and the window title, while history,

@@ -125,7 +125,7 @@ impl AppState {
         let (permission_store, shared_permissions_revision) = shared.permissions(permission_store);
         let (settings, mut configuration_issue) = match config_load.as_ref() {
             Some(Ok(load)) => (
-                load.settings.clone(),
+                Self::visible_settings(load.settings.clone()),
                 (!load.issues.is_empty()).then(|| load.issues.join("\n")),
             ),
             Some(Err(error)) => (Settings::default(), Some(error.clone())),

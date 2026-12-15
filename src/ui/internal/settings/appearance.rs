@@ -13,7 +13,7 @@ use crate::ui::customize::{self, Change};
 use crate::ui::internal::PageContext;
 use crate::ui::theme::{self, Theme};
 use elaris_core::appearance::AccentColor;
-use elaris_core::settings::{LAYOUT_PRESETS, PageStyle};
+use elaris_core::settings::{PageStyle, visible_layouts};
 
 use super::entry::Entry;
 use super::row::{marked, preference, setting, toggle};
@@ -33,14 +33,7 @@ const LAYOUT: Entry = Entry::new(
     "Browser layout",
     "Where the tabs and the address bar sit.",
 )
-.keywords(&[
-    "classic",
-    "dynamic",
-    "compact",
-    "vertical",
-    "horizontal",
-    "preset",
-]);
+.keywords(&["toolbar", "compact", "vertical", "preset"]);
 const PAGE_STYLE: Entry = Entry::new(
     "page-style",
     "Page style",
@@ -152,12 +145,12 @@ fn layout(cx: &mut PageContext) -> El {
     let state = cx.state;
     let theme = cx.theme;
     let current = state.layout_preset();
-    let count = LAYOUT_PRESETS.len();
-    let presets = LAYOUT_PRESETS.iter().enumerate().map(|(index, preset)| {
+    let count = visible_layouts().count();
+    let presets = visible_layouts().enumerate().map(|(index, preset)| {
         let id = preset.id;
         visual::option(
             theme,
-            format!("layout-{}", preset.label.to_lowercase()),
+            format!("layout-{}", preset.label.to_lowercase().replace(' ', "-")),
             preset.label,
             current == Some(id),
             (index, count),

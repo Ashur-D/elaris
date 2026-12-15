@@ -52,6 +52,7 @@ impl Browser {
         if open_view || self.engine.is_none() || tab.engine.pending_load.is_some() {
             tab.engine.pending_load = Some(url);
         } else {
+            tab.note_load(&url);
             self.send(id, ViewCommand::Load(url));
         }
         self.bump_tabs_revision();
