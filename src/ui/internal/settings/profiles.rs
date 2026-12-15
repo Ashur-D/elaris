@@ -59,9 +59,18 @@ fn profiles(cx: &mut PageContext) -> El {
             cx,
             PROFILES.title,
             description(cx, PROFILES.description),
-            actions([name, create]),
+            actions([]),
         ),
     )];
+    rows.push(
+        row()
+            .key("profile-create")
+            .w_full()
+            .gap(space::S2)
+            .center_y()
+            .child(row().grow(1.0).min_w(0.0).child(name))
+            .child(create),
+    );
     if let Some(error) = cx.state.profile_error.clone() {
         rows.push(
             text(error)

@@ -576,18 +576,20 @@ fn body(
             reduced_motion,
             &state.update_outline_trim,
         ))
+        .children(
+            profile_switcher::view(state, theme, overlays).map(|switcher| {
+                elaris_ui::row()
+                    .w_full()
+                    .px(theme::ICON_BUTTON_INSET)
+                    .child(switcher)
+            }),
+        )
         .child(
             elaris_ui::row()
                 .key("sidebar-bottom-controls")
                 .w_full()
                 .px(theme::ICON_BUTTON_INSET)
                 .center_y()
-                .children(
-                    profile_switcher::view(state, theme, overlays).map(|switcher| {
-                        // Left-aligned, with the toolbar's controls kept at the trailing edge.
-                        elaris_ui::row().grow(1.0).min_w(0.0).child(switcher)
-                    }),
-                )
                 .children(
                     super::toolbar::area(
                         state,
