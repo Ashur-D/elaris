@@ -302,8 +302,8 @@ pub(crate) struct AppState {
     pub(crate) toasts: crate::toast::Toasts,
     /// The pinned tab or favourite the close shortcut last asked about, and the toast asking.
     pub(crate) close_prompt: Option<(TabId, u64)>,
-    /// The notice that pages are painted on the CPU was closed, for the rest of this window's life.
-    pub(crate) cpu_notice_dismissed: bool,
+    /// The notice that pages are painted on the CPU has already appeared in this window.
+    pub(crate) cpu_notice_shown: bool,
     pub(crate) navigation_menu: Option<(TabId, PointerPress)>,
     pub(crate) reload_menu: Option<(TabId, PointerPress)>,
     pub(super) context_menu: Option<(Option<TabId>, PointerPress)>,

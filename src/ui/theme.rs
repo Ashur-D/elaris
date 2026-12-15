@@ -935,9 +935,6 @@ pub(crate) const CUSTOMIZE_SWAP: SpringPair =
 pub(crate) const FIND_WIDTH: f32 = 344.0;
 pub(crate) const FIND_HEIGHT: f32 = 44.0;
 pub(crate) const FIND_INSET: f32 = 16.0;
-/// The notice that pages are painted on the CPU: its width and its distance from the page's corner.
-pub(crate) const CPU_NOTICE_WIDTH: f32 = 420.0;
-pub(crate) const CPU_NOTICE_INSET: f32 = 16.0;
 /// How long a website permission prompt ignores clicks, so a page cannot time one under the pointer.
 pub(crate) const PERMISSION_PROMPT_ARM_SECONDS: f64 = 0.6;
 /// The passkey prompt's QR code: its side, the modules' quiet border around it, and the colours a
@@ -1001,11 +998,10 @@ pub(crate) const FIND_SHADOW_Y: f32 = 3.0;
 pub(crate) const FIND_SHADOW_BLUR: f32 = 12.0;
 pub(crate) const FIND_INPUT_TEXT: elaris_ui::TextStyle = elaris_ui::TextStyle::new(14.0, 400.0);
 
-/// Toasts: compact single-line pills that rise over the window's bottom edge and stack behind one
-/// another.
-pub(crate) const TOAST_WIDTH: f32 = 280.0;
-pub(crate) const TOAST_HEIGHT: f32 = 40.0;
-pub(crate) const TOAST_RADIUS: f32 = TOAST_HEIGHT / 2.0;
+/// Bottom-right notification cards.
+pub(crate) const TOAST_WIDTH: f32 = 360.0;
+pub(crate) const TOAST_HEIGHT: f32 = 60.0;
+pub(crate) const TOAST_RADIUS: f32 = radius::MD;
 pub(crate) const TOAST_INSET: f32 = 16.0;
 /// The space between toasts when the stack is open, and between a toast's icon and text.
 pub(crate) const TOAST_GAP: f32 = 8.0;
@@ -1026,9 +1022,8 @@ pub(crate) const SIDEBAR_PEEK_BLUR: f32 = 48.0;
 pub(crate) const SIDEBAR_PEEK_TINT_ALPHA: f32 = 0.84;
 /// The tint layered over native Liquid Glass to make the floating sidebar easier to read.
 pub(crate) const SIDEBAR_PEEK_GLASS_TINT_ALPHA: f32 = 0.22;
-/// How far a toast starts below its place and how much it shrinks, as it rises in and falls out.
+/// How far a toast starts below its place as it rises in and falls out.
 pub(crate) const TOAST_RISE: f32 = 12.0;
-pub(crate) const TOAST_SCALE: f32 = 0.97;
 /// How far the page behind an open Peek shrinks, so the card reads as the focus.
 pub(crate) const PEEK_BACKGROUND_SCALE: f32 = 0.985;
 /// The springs a toast enters and leaves on: no bounce, so it never overshoots into its neighbours.

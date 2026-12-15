@@ -92,6 +92,17 @@ pub(crate) fn poll(state: &mut AppState, clock: f64, tx: &mut Tx) -> bool {
     let press_ripple_advanced = crate::ui::press_ripple::advance(state, clock, tx);
     let zoom_chip_settled = crate::ui::settle_zoom_chip(state, clock);
     let animated_icons_settled = crate::ui::components::animated_icon::settle(state, clock, tx);
+    let cpu_notice = !state.cpu_notice_shown && crate::engine::cpu_fallback();
+    if cpu_notice {
+        state.cpu_notice_shown = true;
+        state.toasts.show(
+            tx,
+            crate::toast::Toast::new("GPU unavailable. Using CPU rendering")
+                .icon(&crate::ui::icons::INFO)
+                .detail("Scrolling and animations may be slower.")
+                .persistent(),
+        );
+    }
     let toast_settled = state.toasts.settle(clock);
     if toast_settled {
         tx.animated();
@@ -247,6 +258,7 @@ pub(crate) fn poll(state: &mut AppState, clock: f64, tx: &mut Tx) -> bool {
         || zoom_chip_settled
         || zoom_chip_shown
         || animated_icons_settled
+        || cpu_notice
         || toast_settled
         || focus_changed
         || load_released
