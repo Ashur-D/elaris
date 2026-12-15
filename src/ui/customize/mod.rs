@@ -122,6 +122,15 @@ pub(crate) fn inner_width() -> f32 {
 /// The rect the popover points at in window points, and the side it opens on.
 pub(crate) fn anchor(state: &AppState, origin: Origin, window: [f32; 2]) -> ([f32; 4], Side) {
     let rect = match origin {
+        Origin::Sidebar if crate::ui::sidebar::floating(state) => {
+            let [x, y, width, height] = state.sidebar.peek_rect;
+            let edge = if state.sidebar_on_right() {
+                x - 1.0
+            } else {
+                x + width
+            };
+            [edge, y, 1.0, height]
+        }
         Origin::Sidebar if state.sidebar_on_right() => {
             [window[0] - state.sidebar.width - 1.0, 0.0, 1.0, window[1]]
         }
@@ -177,7 +186,6 @@ pub(crate) fn view(
     let Some(open) = state.customize else { return };
     let ([ax, ay, aw, ah], side) = anchor(state, open.origin, window);
     let (w, h) = size(open.page);
-    let (w, h) = (w + theme::MENU_INSET * 2.0, h + theme::MENU_INSET * 2.0);
     let gap = theme::CUSTOMIZE_ANCHOR_GAP;
     let (x, y) = match side {
         Side::Right => (ax + aw + gap, ay + ah / 2.0 - h / 2.0),
@@ -806,5 +814,79 @@ mod tests {
         );
         assert_eq!(parse_color_code_live("#"), None);
         assert_eq!(parse_color_code_live("#gg"), None);
+    }
+
+    #[cfg(not(elaris_ui = "macos"))]
+    #[test]
+    fn customize_opens_beside_the_floating_sidebar_and_keeps_it_up() {
+        use elaris_core::settings::SidebarSide;
+        for side in [SidebarSide::Left, SidebarSide::Right] {
+            let mut runtime = Runtime::new(
+                AppState::new(Some("https://one.example/")),
+                crate::ui::view,
+                (1280.0, 800.0),
+                Env::new(false, 1.0),
+            );
+            runtime.update(|state, _| {
+                state.set_sidebar_side(side);
+                state.sidebar.collapsed = true;
+            });
+            runtime.frame(0.0);
+            let edge = if side == SidebarSide::Left {
+                2.0
+            } else {
+                1278.0
+            };
+            runtime.pointer_move(edge, 320.0);
+            runtime.frame(1.0);
+            runtime.frame(1.0);
+            let tab = runtime.state.browser.active_tab().unwrap().id();
+            let [x, y, w, h] = runtime.presented(&format!("tab-{}", tab.raw())).unwrap().0;
+            let (x, y) = (x + w / 2.0, y + h / 2.0);
+            runtime.secondary_down(x, y);
+            runtime.secondary_up(x, y);
+            runtime.frame(0.016);
+            runtime.frame(0.3);
+            let [x, y, w, h] = runtime
+                .elements()
+                .into_iter()
+                .find(|element| {
+                    element.role == "menuitem" && element.label.as_deref() == Some("Customize…")
+                })
+                .expect("Customize in the sidebar menu")
+                .rect;
+            let (x, y) = (x + w / 2.0, y + h / 2.0);
+            runtime.pointer_move(x, y);
+            runtime.pointer_down(x, y);
+            runtime.pointer_up(x, y);
+            runtime.frame(0.016);
+            runtime.frame(0.3);
+
+            // Off the sidebar onto the page, past the hide delay.
+            runtime.pointer_move(640.0, 700.0);
+            for _ in 0..2 {
+                runtime.frame(1.0);
+                runtime
+                    .update_if(|state, tx| crate::ui::settle_sidebar_peek(state, tx.clock(), tx));
+                runtime.frame(0.0);
+                runtime.frame(1.0);
+            }
+            let panel = runtime
+                .presented("sidebar-peek")
+                .expect("floating sidebar")
+                .0;
+            let picker = runtime.presented("customize-menu").expect("Customize").0;
+            let gap = theme::CUSTOMIZE_ANCHOR_GAP;
+            if side == SidebarSide::Left {
+                assert_eq!(picker[0], panel[0] + panel[2] + 1.0 + gap, "{side:?}");
+            } else {
+                assert_eq!(picker[0] + picker[2], panel[0] - 1.0 - gap, "{side:?}");
+            }
+            assert_eq!(
+                picker[1] + picker[3] / 2.0,
+                panel[1] + panel[3] / 2.0,
+                "{side:?}"
+            );
+        }
     }
 }
