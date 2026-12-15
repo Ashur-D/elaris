@@ -45,10 +45,7 @@ mod maximize;
 #[cfg(elaris_ui = "linux")]
 pub(crate) use maximize::MAXIMIZE;
 icon_module!(microphone, MICROPHONE);
-#[cfg(elaris_ui = "linux")]
-mod minimize;
-#[cfg(elaris_ui = "linux")]
-pub(crate) use minimize::MINIMIZE;
+icon_module!(minimize, MINIMIZE);
 icon_module!(more, MORE);
 icon_module!(muted, MUTED);
 icon_module!(notifications, NOTIFICATIONS);
