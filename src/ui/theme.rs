@@ -124,18 +124,16 @@ impl Theme {
         })
     }
 
-    /// A folder's chip in the horizontal tab strip: its fill, the folder's ink, and the name on
-    /// it in black or white, whichever stands out more, as Chrome picks for its tab groups.
+    /// A folder's chip in the horizontal tab strip: its fill, and the ink for the name and icon on
+    /// it. White as on Chrome's tab groups, unless the fill is too light for white to read.
     pub(crate) fn folder_chip(&self, color: Option<FolderColor>) -> (Color, Color) {
         let fill = self.folder_ink(color);
-        let window = self.window.alpha(1.0);
-        let ink = if contrast(Color::BLACK, paint(fill, window))
-            >= contrast(Color::WHITE, paint(fill, window))
-        {
-            Color::BLACK
-        } else {
-            Color::WHITE
-        };
+        let ink =
+            if contrast(Color::WHITE, paint(fill, self.window.alpha(1.0))) >= FOLDER_INK_CONTRAST {
+                Color::WHITE
+            } else {
+                Color::BLACK
+            };
         (fill, ink)
     }
 
