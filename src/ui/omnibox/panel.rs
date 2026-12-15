@@ -63,6 +63,8 @@ pub(crate) fn view(
             state.omnibox.close();
             tx.focus(crate::ui::VIEWPORT, false);
         })
+        // A click outside, on a sidebar tab say, closes the omnibox and still lands.
+        .modal_primary_repost(true)
         .role("dialog")
         .label(match state.omnibox.scope {
             Scope::All => "Search and navigation",

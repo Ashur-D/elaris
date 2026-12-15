@@ -660,7 +660,7 @@ impl RuntimeCore {
         self.dismiss_help();
         let middle = button == PointerButton::Middle;
         // A middle click outside a modal that closes on outside clicks closes it, then goes to
-        // what lies under it once the dismissal commits (`Self::run_middle_repost`).
+        // what lies under it once the dismissal commits (`Self::run_button_repost`).
         let blocked = self.modal_blocking_point(x, y);
         self.pointer.middle_repost = blocked
             .filter(|&i| middle && self.tree.nodes[i].handlers.modal.as_ref().is_some_and(|m| m.outside && m.dismiss.is_some()))
@@ -701,10 +701,11 @@ impl RuntimeCore {
             })
     }
 
-    /// Runs a middle click (`down` -> `up`) that dismissed `modal` on what lay under it: the
-    /// `El::on_middle_press` of the element both ends land on. Runs after the dismissal
-    /// commits, so hit-testing sees the tree without the modal.
-    pub(super) fn run_middle_repost(&mut self, app: &mut dyn AppDriver, modal: &str, outer: Option<&str>, down: (f32, f32), up: (f32, f32), one: &mut Tx) -> bool {
+    /// Runs a middle or primary click (`down` -> `up`) that dismissed `modal` on what lay under
+    /// it: the `El::on_middle_press` or `El::on_press` of the element both ends land on. Runs
+    /// after the dismissal commits, so hit-testing sees the tree without the modal.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn run_button_repost(&mut self, app: &mut dyn AppDriver, button: PointerButton, modal: &str, outer: Option<&str>, down: (f32, f32), up: (f32, f32), one: &mut Tx) -> bool {
         if !self.repost_allowed(modal, outer) { return false; }
         if !self.tree.built {
             self.scene.present();
@@ -712,10 +713,16 @@ impl RuntimeCore {
             self.build();
             self.end_exit_mask();
         }
-        let Some((i, None)) = self.button_target(down.0, down.1, PointerButton::Middle) else { return false };
-        if self.button_target(up.0, up.1, PointerButton::Middle) != Some((i, None)) || self.takes_button(i, PointerButton::Middle) { return false; }
-        let Some(f) = self.tree.nodes[i].handlers.on_middle_press.clone() else { return false };
-        one.button = PointerButton::Middle;
+        let Some((i, None)) = self.button_target(down.0, down.1, button) else { return false };
+        if self.button_target(up.0, up.1, button) != Some((i, None)) { return false; }
+        let handlers = &self.tree.nodes[i].handlers;
+        let f = match button {
+            PointerButton::Primary => handlers.on_press.clone(),
+            _ if self.takes_button(i, button) => None,
+            _ => handlers.on_middle_press.clone(),
+        };
+        let Some(f) = f else { return false };
+        one.button = button;
         one.press_point = Some(self.pointer_event(i, up.0, up.1));
         f(app.states(), one);
         true
@@ -752,7 +759,7 @@ impl RuntimeCore {
         if button == PointerButton::Middle { self.frame.queue.note_middle_button_up(x, y); }
         if !matches!(button, PointerButton::Primary | PointerButton::Secondary) && self.pointer.autoscroll_release(button) { self.pointer.pos = Some((x, y)); return; }
         if button == PointerButton::Middle && let Some((modal, outer, down)) = self.pointer.middle_repost.take() {
-            self.frame.queue.push(Action::MiddleRepost { modal, outer, down, up: (x, y) });
+            self.frame.queue.push(Action::ButtonRepost { button, modal, outer, down, up: (x, y) });
             return;
         }
         match button {

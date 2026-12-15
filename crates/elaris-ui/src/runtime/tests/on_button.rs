@@ -522,3 +522,37 @@ fn middle_press_outside_a_modal_dismisses_it_and_reaches_what_lies_under() {
     rt.frame(0.0);
     assert_eq!((rt.state.open, rt.state.closes, rt.state.hits), (false, 2, 1));
 }
+
+#[test]
+fn primary_press_outside_a_modal_reaches_what_lies_under_only_when_it_opts_in() {
+    #[derive(Default)]
+    struct S { open: bool, repost: bool, closes: u32, hits: u32 }
+    fn view(s: &S, _: &mut Cx<S>) -> El {
+        let mut root = col().w_full().h_full().child(
+            el().key("bg").absolute(0.0, 0.0).size(120.0, 60.0).on_press(|s: &mut S| s.hits += 1),
+        );
+        if s.open {
+            root = root.child(
+                el().key("scrim").absolute(0.0, 0.0).w_full().h_full().child(
+                    el().key("modal").absolute(200.0, 0.0).size(140.0, 120.0)
+                        .modal(true, |s: &mut S| { s.open = false; s.closes += 1; })
+                        .modal_primary_repost(s.repost),
+                ),
+            );
+        }
+        root
+    }
+    let mut rt = Runtime::new(S { open: true, ..S::default() }, view, (400.0, 200.0), Env::new(true, 1.0));
+    rt.frame(0.0);
+    rt.pointer_down(50.0, 30.0);
+    rt.pointer_up(50.0, 30.0);
+    rt.frame(0.0);
+    assert_eq!((rt.state.open, rt.state.closes, rt.state.hits), (false, 1, 0));
+
+    rt.update(|s, tx| { s.open = true; s.repost = true; tx.instant(); });
+    rt.frame(0.0);
+    rt.pointer_down(50.0, 30.0);
+    rt.pointer_up(50.0, 30.0);
+    rt.frame(0.0);
+    assert_eq!((rt.state.open, rt.state.closes, rt.state.hits), (false, 2, 1));
+}
