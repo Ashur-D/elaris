@@ -31,6 +31,7 @@ mod tests;
 use super::{
     Command, FindResult, PrivateForceDarkChange, Surface, TabUpdate, Thumbnail, Update, ViewCommand,
 };
+use crate::engine_api::MouseKind;
 use crate::tab::TabId;
 use elaris_core::perf::{self, Stage};
 
@@ -1519,6 +1520,9 @@ fn apply_to_view(view: &mut View, command: ViewCommand, timing: &mut Timing) -> 
         }
         ViewCommand::Mouse(event) => {
             timing.input();
+            if event.kind == MouseKind::Wheel {
+                view.thumbnail_capture.scrolled();
+            }
             web.mouse_event(event)
         }
         ViewCommand::Pinch(event) => {
