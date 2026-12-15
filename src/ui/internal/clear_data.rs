@@ -36,6 +36,7 @@ pub(super) fn dialog(dialog: ClearDataDialog, theme: &Theme, overlays: &mut Vec<
                 elaris_ui_kit::Switch::new(dialog.selected(kind))
                     .standard()
                     .label(label)
+                    .hide_label()
                     .on_toggle(move |state: &mut AppState| {
                         state.update_clear_data(|dialog| dialog.toggle(kind));
                     })
