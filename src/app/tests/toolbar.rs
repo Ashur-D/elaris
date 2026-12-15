@@ -544,3 +544,38 @@ fn a_button_dragged_from_another_window_is_not_placed() {
     assert_eq!(b.state.settings.toolbar.end, [Back, Forward, Settings]);
     assert_eq!(a.state.settings.toolbar.end, [Back, Forward, Settings]);
 }
+
+#[test]
+fn compact_toolbar_shares_the_page_width_and_keeps_navigation_inside_the_field() {
+    let mut state = AppState::new(Some("https://example.org"));
+    state.set_address_bar(elaris_core::settings::AddressBarPosition::CompactToolbar);
+    let mut window = runtime(state);
+    let [x, y, width, height] = rect(&window, "compact-toolbar-background").unwrap();
+    let page = rect(&window, "page-layout").unwrap();
+    let field = rect(&window, "horizontal-address-bar").unwrap();
+    assert_eq!(page[0], x);
+    assert_eq!(page[1], y + height);
+    assert_eq!(page[2], width);
+    assert!(page[3] > 0.0);
+    assert_eq!(
+        crate::ui::viewport::page_origin(&window.state),
+        [x, page[1]]
+    );
+    assert!(field[1] >= y && field[1] + field[3] <= page[1]);
+    #[cfg(not(elaris_ui = "linux"))]
+    assert!(
+        (field[0] + field[2] / 2.0 - x - width / 2.0).abs() <= 1.0,
+        "{field:?} {page:?}"
+    );
+    for key in ["back", "forward", "reload"] {
+        let [cx, cy] = center(&window, key);
+        assert!(cx > field[0] && cx < field[0] + field[2]);
+        assert!(cy > field[1] && cy < field[1] + field[3]);
+    }
+    let [cx, cy] = center(&window, "omnibox-launcher");
+    window.pointer_down(cx, cy);
+    window.pointer_up(cx, cy);
+    window.frame(0.016);
+    assert!(window.state.omnibox.open);
+    assert_eq!(rect(&window, "horizontal-address-bar").unwrap(), field);
+}

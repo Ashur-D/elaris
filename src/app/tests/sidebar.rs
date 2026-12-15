@@ -27,7 +27,7 @@ fn layout_submenu_stays_open_across_parent_rows_until_the_pointer_turns_away() {
         let (x, y) = (left + width / 2.0, top + height / 2.0);
         window.pointer_move(x, y);
         settle(&mut window);
-        let [edge, top, width, height] = row(&window, "Compact");
+        let [edge, top, width, height] = row(&window, "Compact toolbar");
         let end = if edge > x {
             edge + 2.0
         } else {

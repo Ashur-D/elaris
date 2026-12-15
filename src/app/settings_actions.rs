@@ -44,6 +44,20 @@ impl super::AppState {
         self.save_setting(SettingsChange::AutomaticUpdate { checks, enabled });
     }
 
+    // Keep legacy layouts in the configuration file while they are unavailable in the UI.
+    pub(super) fn visible_settings(mut settings: Settings) -> Settings {
+        settings.tab_layout = TabLayout::Vertical;
+        settings.compact_tabs = false;
+        settings
+    }
+
+    pub(crate) fn compact_toolbar(&self) -> bool {
+        !self.horizontal_tabs()
+            && !self.is_mini()
+            && self.toolbar_customize.is_none()
+            && self.settings.address_bar == AddressBarPosition::CompactToolbar
+    }
+
     pub(crate) fn horizontal_tabs(&self) -> bool {
         self.settings.tab_layout == TabLayout::Horizontal
     }
@@ -63,10 +77,12 @@ impl super::AppState {
             .find(|preset| {
                 self.settings.tab_layout == preset.tab_layout
                     && self.settings.address_bar == preset.address_bar
-                    && self.settings.compact_tabs == preset.compact_tabs
-                    && self.settings.show_tab_strip_when_empty == preset.show_tab_strip_when_empty
-                    && self.settings.horizontal_address_bar_full_width
-                        == preset.horizontal_address_bar_full_width
+                    && (preset.tab_layout == TabLayout::Vertical
+                        || (self.settings.compact_tabs == preset.compact_tabs
+                            && self.settings.show_tab_strip_when_empty
+                                == preset.show_tab_strip_when_empty
+                            && self.settings.horizontal_address_bar_full_width
+                                == preset.horizontal_address_bar_full_width))
             })
             .map(|preset| preset.id)
     }
@@ -75,6 +91,9 @@ impl super::AppState {
         let preset = id.preset();
         self.set_tab_layout(preset.tab_layout);
         self.set_address_bar(preset.address_bar);
+        if preset.tab_layout == TabLayout::Vertical {
+            return;
+        }
         self.set_compact_tabs(preset.compact_tabs);
         self.set_show_tab_strip_when_empty(preset.show_tab_strip_when_empty);
         self.set_horizontal_address_bar_full_width(preset.horizontal_address_bar_full_width);
@@ -85,7 +104,7 @@ impl super::AppState {
     /// sidebar hands its address bar to the toolbar. Mini windows have no address bar.
     pub(crate) fn toolbar_address_bar(&self) -> bool {
         self.horizontal_tabs()
-            || self.settings.address_bar == AddressBarPosition::Toolbar
+            || self.settings.address_bar != AddressBarPosition::Sidebar
             || (self.sidebar.collapsed && !self.is_mini() && self.settings.collapsed_toolbar)
     }
 
@@ -921,8 +940,9 @@ impl super::AppState {
         let page_key = crate::ui::viewport::page_focus_key(&self.browser);
         #[cfg(target_os = "macos")]
         let dock_tag_changed = self.settings.show_dock_tag != load.settings.show_dock_tag;
-        self.prepare_chrome(&load.settings);
-        self.settings = load.settings;
+        let settings = Self::visible_settings(load.settings);
+        self.prepare_chrome(&settings);
+        self.settings = settings;
         #[cfg(target_os = "macos")]
         if dock_tag_changed {
             crate::platform::macos::dock_tag::set_enabled(self.settings.show_dock_tag);

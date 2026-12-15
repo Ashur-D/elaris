@@ -23,7 +23,8 @@ pub(crate) fn view(
     overlays: &mut Vec<El>,
     reduced_motion: bool,
 ) -> El {
-    let top_padding = if header_above_page(state) {
+    let compact = state.compact_toolbar() && state.browser.fullscreen_tab().is_none();
+    let top_padding = if !compact && header_above_page(state) {
         theme::HEADER_HEIGHT
     } else {
         state.page_inset()
@@ -40,31 +41,35 @@ pub(crate) fn view(
         state.page_inset()
     };
     let radius = if fullscreen { 0.0 } else { state.page_radius() };
-    let viewport = elaris_ui::row()
-        .key("viewport-container")
-        .diagnostic_animation_source(elaris_ui::MotionSource::Viewport)
-        .grow(1.0)
-        // Its size comes from the window, never from the frame inside: otherwise the last
-        // frame holds it open and a narrower window never reaches the page.
-        .min_w(0.0)
-        .min_h(0.0)
-        // With the sidebar hidden, the page sits below the header and in from the left edge too.
-        .pt(if horizontal {
-            crate::ui::bookmarks::horizontal_page_gap(state)
-        } else {
-            top_padding
-        })
-        .pl(if horizontal || state.sidebar.collapsed || right {
-            inset
-        } else {
-            0.0
-        })
-        .pr(if right && !state.sidebar.collapsed {
-            0.0
-        } else {
-            inset
-        })
-        .pb(inset);
+    let viewport = if compact {
+        elaris_ui::col()
+    } else {
+        elaris_ui::row()
+    }
+    .key("viewport-container")
+    .diagnostic_animation_source(elaris_ui::MotionSource::Viewport)
+    .grow(1.0)
+    // Its size comes from the window, never from the frame inside: otherwise the last
+    // frame holds it open and a narrower window never reaches the page.
+    .min_w(0.0)
+    .min_h(0.0)
+    // With the sidebar hidden, the page sits below the header and in from the left edge too.
+    .pt(if horizontal {
+        crate::ui::bookmarks::horizontal_page_gap(state)
+    } else {
+        top_padding
+    })
+    .pl(if horizontal || state.sidebar.collapsed || right {
+        inset
+    } else {
+        0.0
+    })
+    .pr(if right && !state.sidebar.collapsed {
+        0.0
+    } else {
+        inset
+    })
+    .pb(inset);
     let viewport = if horizontal {
         viewport.w_full().h(0.0)
     } else {
@@ -96,6 +101,32 @@ pub(crate) fn view(
             state.split_rect = rect;
             state.browser.set_viewport([rect[2], rect[3]]);
         });
+    let (viewport, layout) = if compact {
+        let background = state
+            .browser
+            .active_tab()
+            .filter(|tab| !tab.is_internal())
+            .map_or(theme.internal_page, |tab| {
+                tab.surface.background_or(theme.page)
+            });
+        // Continue the toolbar colour behind the rounded top corners of the page.
+        let strip = el()
+            .key("compact-toolbar-background")
+            .w_full()
+            .h(theme::COMPACT_TOOLBAR_HEIGHT)
+            .child(
+                el().w_full()
+                    .h(theme::COMPACT_TOOLBAR_HEIGHT + radius)
+                    .absolute(0.0, 0.0)
+                    .corners([radius, radius, 0.0, 0.0])
+                    .continuous_corners()
+                    .fill(background)
+                    .inert(),
+            );
+        (viewport.child(strip), layout.h(0.0).grow(1.0).min_h(0.0))
+    } else {
+        (viewport, layout)
+    };
     let wrap = |id: Option<TabId>, side: usize, weight: f32, child: El| {
         let internal = id
             .and_then(|id| state.browser.tab(id))

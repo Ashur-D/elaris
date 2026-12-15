@@ -9,6 +9,7 @@ use crate::app::{self, AppState};
 use crate::omnibox::Suggestion;
 use crate::ui::theme::{self, Theme};
 use crate::ui::{bookmarks, loading_bar, permission_prompt, sidebar, translate, viewport};
+use elaris_core::settings::ToolbarItem;
 use elaris_ui::tok::type_;
 use elaris_ui::{Cx, El, Spring, Transition, col, el, row, text};
 
@@ -40,6 +41,28 @@ pub(in crate::ui) fn address_bar(
         .fill(theme.address_field)
         // The field swaps between its states at once: no springing size, corners or fill.
         .token_motion(Spring::NONE);
+    if state.compact_toolbar() {
+        bar = bar
+            .h(theme::COMPACT_FIELD_HEIGHT)
+            .radius(state.chrome_radius());
+        if !editing {
+            let glass = theme::glass(&state.settings) && !cx.system_reduced_transparency();
+            let bar = launcher(
+                bar.px(theme::NAV_GAP).gap(0.0),
+                state,
+                theme,
+                reduced,
+                overlays,
+            );
+            return theme::native_glass_panel(
+                cx,
+                glass,
+                "horizontal-address-bar",
+                state.chrome_radius(),
+                bar,
+            );
+        }
+    }
     if !editing {
         return launcher(bar, state, theme, reduced, overlays);
     }
@@ -85,64 +108,81 @@ fn launcher(bar: El, state: &AppState, theme: &Theme, reduced: bool, overlays: &
     let label = address
         .map(elaris_core::address::compact_address)
         .unwrap_or("Search or type a URL");
-    let translate = translate::button(state, theme, overlays);
-    let star = bookmarks::star(state, theme, overlays);
-    // Standing in for the sidebar's launcher, the vertical layout's bar keeps its copy button.
-    let copy_link = address
-        .filter(|_| !state.horizontal_tabs())
-        .map(|url| sidebar::copy_link(state, url, theme, reduced));
     let zoom = sidebar::header::zoom_indicator(state, theme, overlays);
     let activity = tab
         .map(|tab| permission_prompt::address_indicators(tab, theme))
         .unwrap_or_default();
-    bar.children(tab.map(|_| sidebar::site_controls(theme, theme::CLOSE_BUTTON).press_scale(1.0)))
+    let launcher = row()
+        .key("omnibox-launcher")
+        .w(0.0)
+        .min_w(0.0)
+        .grow(1.0)
+        .h_full()
+        .center_y()
+        .role("button")
+        .label("Search or type a URL")
+        .help(state.status().or(address).unwrap_or("Search or type a URL"))
+        .focusable(true)
+        .shortcut_hint("cmd+l")
+        // The horizontal toolbar's field opens in place, so it doesn't sink on press.
+        .press_scale(if state.horizontal_tabs() || state.compact_toolbar() {
+            1.0
+        } else {
+            theme::PRESS_SCALE
+        })
+        .on_press_tx(app::open_from_launcher);
+    let title = text(label)
+        .font(type_::BODY)
+        .color(if address.is_some() {
+            theme.text
+        } else {
+            theme.text_muted
+        })
+        .single_line()
+        .truncate();
+    let compact = state.compact_toolbar();
+    let bar = if compact {
+        let nav = |item| sidebar::header::navigation_button(state, theme, item);
+        // Balance the second button on the left so the domain stays centred.
+        bar.child(nav(ToolbarItem::Back))
+            .child(nav(ToolbarItem::Forward))
+            .child(
+                launcher
+                    .center()
+                    .pr(theme::ICON_BUTTON)
+                    .child(title)
+                    .children(activity),
+            )
+            .children(zoom)
+            .child(nav(ToolbarItem::Reload))
+    } else {
+        let translate = translate::button(state, theme, overlays);
+        let star = bookmarks::star(state, theme, overlays);
+        // Standing in for the sidebar's launcher, the vertical layout's bar keeps its copy button.
+        let copy_link = address
+            .filter(|_| !state.horizontal_tabs())
+            .map(|url| sidebar::copy_link(state, url, theme, reduced));
+        bar.children(
+            tab.map(|_| sidebar::site_controls(theme, theme::CLOSE_BUTTON).press_scale(1.0)),
+        )
         .child(
-            row()
-                .key("omnibox-launcher")
-                .w(0.0)
-                .min_w(0.0)
-                .grow(1.0)
-                .h_full()
-                .center_y()
-                .role("button")
-                .label("Search or type a URL")
-                .help(state.status().or(address).unwrap_or("Search or type a URL"))
-                .focusable(true)
-                .shortcut_hint("cmd+l")
-                // The horizontal toolbar's field opens in place, so it doesn't sink on press.
-                .press_scale(if state.horizontal_tabs() {
-                    1.0
-                } else {
-                    theme::PRESS_SCALE
-                })
-                .on_press_tx(app::open_from_launcher)
-                .child(
-                    text(label)
-                        .font(type_::BODY)
-                        .color(if address.is_some() {
-                            theme.text
-                        } else {
-                            theme.text_muted
-                        })
-                        .single_line()
-                        .truncate()
-                        .grow(1.0),
-                )
+            launcher
+                .child(title.grow(1.0))
                 .children(activity)
                 .children(translate)
                 .children(star)
                 .children(copy_link)
                 .children(zoom),
         )
-        .children(tab.and_then(|tab| {
-            loading_bar::loading_bar(
-                "address",
-                tab,
-                theme::HORIZONTAL_FIELD_RADIUS,
-                theme,
-                reduced,
-            )
-        }))
+    };
+    let radius = if compact {
+        state.chrome_radius()
+    } else {
+        theme::HORIZONTAL_FIELD_RADIUS
+    };
+    bar.children(
+        tab.and_then(|tab| loading_bar::loading_bar("address", tab, radius, theme, reduced)),
+    )
 }
 
 /// A press outside the field closes the omnibox.

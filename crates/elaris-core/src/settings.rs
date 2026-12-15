@@ -110,12 +110,13 @@ pub enum LayoutPresetId {
     Classic,
     Dynamic,
     Compact,
+    CompactToolbar,
     Vertical,
 }
 
 /// The single registry for named browser layouts. Consumers should use this to display or apply
 /// presets rather than re-creating their settings in UI code.
-pub const LAYOUT_PRESETS: [LayoutPreset; 4] = [
+pub const LAYOUT_PRESETS: [LayoutPreset; 5] = [
     LayoutPreset {
         id: LayoutPresetId::Classic,
         label: "Classic",
@@ -144,6 +145,15 @@ pub const LAYOUT_PRESETS: [LayoutPreset; 4] = [
         show_tab_strip_when_empty: false,
     },
     LayoutPreset {
+        id: LayoutPresetId::CompactToolbar,
+        label: "Compact toolbar",
+        tab_layout: TabLayout::Vertical,
+        address_bar: AddressBarPosition::CompactToolbar,
+        compact_tabs: false,
+        horizontal_address_bar_full_width: true,
+        show_tab_strip_when_empty: false,
+    },
+    LayoutPreset {
         id: LayoutPresetId::Vertical,
         label: "Vertical",
         tab_layout: TabLayout::Vertical,
@@ -153,6 +163,12 @@ pub const LAYOUT_PRESETS: [LayoutPreset; 4] = [
         show_tab_strip_when_empty: false,
     },
 ];
+
+pub fn visible_layouts() -> impl Iterator<Item = &'static LayoutPreset> {
+    LAYOUT_PRESETS
+        .iter()
+        .filter(|preset| preset.tab_layout == TabLayout::Vertical)
+}
 
 impl LayoutPresetId {
     pub fn preset(self) -> &'static LayoutPreset {
@@ -170,15 +186,17 @@ pub enum AddressBarPosition {
     #[default]
     Sidebar,
     Toolbar,
+    CompactToolbar,
 }
 
 impl AddressBarPosition {
-    pub const ALL: [Self; 2] = [Self::Sidebar, Self::Toolbar];
+    pub const ALL: [Self; 3] = [Self::Sidebar, Self::Toolbar, Self::CompactToolbar];
 
     pub fn label(self) -> &'static str {
         match self {
             Self::Sidebar => "Sidebar",
             Self::Toolbar => "Toolbar",
+            Self::CompactToolbar => "Compact",
         }
     }
 
@@ -186,6 +204,7 @@ impl AddressBarPosition {
         match self {
             Self::Sidebar => "sidebar",
             Self::Toolbar => "toolbar",
+            Self::CompactToolbar => "compact-toolbar",
         }
     }
 }

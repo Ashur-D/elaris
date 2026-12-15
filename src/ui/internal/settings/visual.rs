@@ -119,13 +119,15 @@ pub(super) fn layout_sketch(theme: &Theme, preset: &LayoutPreset, page: PageStyl
                 sidebar = sidebar.child(bar());
             }
             let top = (preset.address_bar == AddressBarPosition::Toolbar).then(toolbar);
-            col().w_full().h(SKETCH_HEIGHT).children(top).child(
-                row()
-                    .w_full()
-                    .grow(1.0)
-                    .child(sidebar)
-                    .child(page_area(theme, page)),
-            )
+            let mut area = page_area(theme, page);
+            if preset.address_bar == AddressBarPosition::CompactToolbar {
+                area = area.child(row().absolute(0.0, INSET).w_full().px(SIDEBAR).child(bar()));
+            }
+            col()
+                .w_full()
+                .h(SKETCH_HEIGHT)
+                .children(top)
+                .child(row().w_full().grow(1.0).child(sidebar).child(area))
         }
         TabLayout::Horizontal => {
             let top = if preset.compact_tabs {
