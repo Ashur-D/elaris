@@ -154,6 +154,23 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         println!("Distinguished browser microphone block from OS microphone denial");
     }
 
+    if std::env::var_os("ELARIS_TEST_CAMERA").is_some_and(|value| value == "1") {
+        let camera = format!("{page}?camera");
+        browser.set_permission(&origin, "camera", Some(false))?;
+        view.load(&camera)?;
+        wait_for_title(&mut browser, &events, "Camera error NotAllowedError")?;
+
+        // Without a camera the request may still fail after the user allows it, so only the prompt is required.
+        browser.set_permission(&origin, "camera", None)?;
+        view.reload()?;
+        let request = wait_for_prompt_of(&mut browser, &events, &origin, "camera")?;
+        view.reply_to_permission(request.request_id, Some(false))?;
+        wait_for_choice_of(&mut browser, &events, &origin, "camera", false)?;
+        wait_for_title(&mut browser, &events, "Camera error NotAllowedError")?;
+        browser.set_permission(&origin, "camera", None)?;
+        println!("Passed camera block, prompt and denial");
+    }
+
     let external = page.replace("permissions.html", "external.html");
     view.resize(800, 600, 1.0)?;
     view.set_focus(true)?;
@@ -321,14 +338,23 @@ fn wait_for_prompt(
     events: &Events,
     origin: &str,
 ) -> TestResult<PermissionPrompt> {
+    wait_for_prompt_of(browser, events, origin, "location")
+}
+
+fn wait_for_prompt_of(
+    browser: &mut Ladybird,
+    events: &Events,
+    origin: &str,
+    key: &str,
+) -> TestResult<PermissionPrompt> {
     wait_for(
         browser,
         events,
-        "a geolocation prompt",
+        &format!("a {key} prompt"),
         |event| match event {
             Event::PermissionPrompt(Some(prompt)) => {
                 assert_eq!(prompt.origin, origin);
-                assert_eq!(prompt.key, "location");
+                assert_eq!(prompt.key, key);
                 assert!(!prompt.os_denied);
                 Some(prompt)
             }
@@ -343,10 +369,20 @@ fn wait_for_choice(
     origin: &str,
     allowed: bool,
 ) -> TestResult<()> {
+    wait_for_choice_of(browser, events, origin, "location", allowed)
+}
+
+fn wait_for_choice_of(
+    browser: &mut Ladybird,
+    events: &Events,
+    origin: &str,
+    permission: &str,
+    allowed: bool,
+) -> TestResult<()> {
     wait_for(
         browser,
         events,
-        "the saved geolocation choice",
+        &format!("the saved {permission} choice"),
         |event| match event {
             Event::PermissionSaved {
                 origin: site,
@@ -354,7 +390,7 @@ fn wait_for_choice(
                 allowed: choice,
             } => {
                 assert_eq!(site, origin);
-                assert_eq!(key, "location");
+                assert_eq!(key, permission);
                 assert_eq!(choice, allowed);
                 Some(())
             }
