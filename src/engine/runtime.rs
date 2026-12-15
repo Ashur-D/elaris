@@ -1277,6 +1277,29 @@ impl Runtime {
     }
 
     fn clear_cache_for_reload(&mut self, tab: TabId) -> Result<(), String> {
+        // Only the cache of the session the tab belongs to may be cleared for it.
+        let context = self
+            .views
+            .get(&tab)
+            .map(|view| view.view.context())
+            .ok_or("tab has no open view")?;
+        let session = match context {
+            BrowsingContextId::Persistent(profile, container) => {
+                Some(ContextKey::Persistent(profile, container))
+                    .filter(|key| *key != ContextKey::DEFAULT)
+            }
+            // A private session holds its cache in memory and shares nothing with persistent
+            // data, so a reload that bypasses the cache is all it needs. Clearing another
+            // session's cache for it would be wrong.
+            BrowsingContextId::Ephemeral(..) => {
+                return self
+                    .views
+                    .get_mut(&tab)
+                    .ok_or("tab has no open view")?
+                    .view
+                    .reload_bypassing_cache();
+            }
+        };
         let request = loop {
             let request = self.next_cache_clear_request;
             self.next_cache_clear_request = self.next_cache_clear_request.wrapping_add(1).max(2);
@@ -1285,14 +1308,15 @@ impl Runtime {
             }
         };
         self.cache_reloads.insert(request, tab);
-        if let Err(error) = self.ladybird.clear_browsing_data(
-            None,
-            elaris::engine_api::BrowsingData {
-                cache: true,
-                ..Default::default()
-            },
-            request,
-        ) {
+        let cache = elaris::engine_api::BrowsingData {
+            cache: true,
+            ..Default::default()
+        };
+        let cleared = match session {
+            Some(key) => self.ladybird.clear_context_data(key, None, cache, request),
+            None => self.ladybird.clear_browsing_data(None, cache, request),
+        };
+        if let Err(error) = cleared {
             self.cache_reloads.remove(&request);
             return Err(error);
         }

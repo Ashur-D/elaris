@@ -340,6 +340,7 @@ mod two_profiles {
         session_downloads(&mut runtime, &engine, &fake, &registry, &base);
         session_settings(&mut runtime, &engine, &fake, &registry);
         session_policies(&mut runtime, &engine, &fake, &registry);
+        session_cache_reload(&mut runtime, &engine, &fake, &registry);
         runtime.close();
     }
 
@@ -710,9 +711,11 @@ mod two_profiles {
         let [hx, hy] = [handle(x), handle(y)];
         let ordinary = engine.owned_by(Owner::DEFAULT);
         // The rules are the engine's, so every session shares one set: no script from loopback.
-        ordinary.send(Command::SetCustomContentBlockerFilters(
-            "||127.0.0.1^$script".into(),
-        ));
+        ordinary
+            .application()
+            .send(Command::SetCustomContentBlockerFilters(
+                "||127.0.0.1^$script".into(),
+            ));
         ordinary.send(Command::SetContentBlocking(true, Vec::new()));
         hx.send(Command::SetContentBlocking(true, Vec::new()));
         hx.send(Command::SetAutoplay(AutoplayPolicy::Block, Vec::new()));
@@ -825,8 +828,262 @@ mod two_profiles {
         for profile in [x, y, z] {
             registry.delete(profile).unwrap();
         }
-        ordinary.send(Command::SetCustomContentBlockerFilters(String::new()));
+        ordinary
+            .application()
+            .send(Command::SetCustomContentBlockerFilters(String::new()));
         assert!(deliver(runtime, fake).is_empty());
+    }
+
+    /// Serves cacheable pages on loopback and records each request, so a test can tell which
+    /// session went back to the network.
+    struct CacheServer {
+        address: std::net::SocketAddr,
+        hits: Arc<std::sync::Mutex<Vec<String>>>,
+        stop: Arc<std::sync::atomic::AtomicBool>,
+        thread: Option<std::thread::JoinHandle<()>>,
+    }
+
+    impl CacheServer {
+        fn start() -> Self {
+            use std::io::{Read, Write};
+            use std::sync::atomic::Ordering;
+            let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+            listener.set_nonblocking(true).unwrap();
+            let address = listener.local_addr().unwrap();
+            let hits = Arc::new(std::sync::Mutex::new(Vec::new()));
+            let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
+            let (seen, done) = (Arc::clone(&hits), Arc::clone(&stop));
+            let thread = std::thread::spawn(move || {
+                while !done.load(Ordering::Acquire) {
+                    let Ok((mut stream, _)) = listener.accept() else {
+                        std::thread::sleep(Duration::from_millis(2));
+                        continue;
+                    };
+                    stream.set_nonblocking(false).unwrap();
+                    stream
+                        .set_read_timeout(Some(Duration::from_secs(2)))
+                        .unwrap();
+                    let mut request = Vec::new();
+                    while !request.ends_with(b"\r\n\r\n") {
+                        let mut bytes = [0; 1024];
+                        match stream.read(&mut bytes) {
+                            Ok(0) | Err(_) => break,
+                            Ok(n) => request.extend_from_slice(&bytes[..n]),
+                        }
+                    }
+                    let request = String::from_utf8_lossy(&request);
+                    let path = request.split_whitespace().nth(1).unwrap_or("").to_owned();
+                    let body = format!("<title>{path}</title>cached");
+                    seen.lock().unwrap().push(path);
+                    let _ = write!(
+                        stream,
+                        "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nCache-Control: max-age=3600\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                        body.len()
+                    );
+                }
+            });
+            Self {
+                address,
+                hits,
+                stop,
+                thread: Some(thread),
+            }
+        }
+
+        fn url(&self, path: &str) -> String {
+            format!("http://{}/{path}", self.address)
+        }
+
+        fn hits(&self, path: &str) -> usize {
+            let path = format!("/{path}");
+            self.hits
+                .lock()
+                .unwrap()
+                .iter()
+                .filter(|hit| **hit == path)
+                .count()
+        }
+    }
+
+    impl Drop for CacheServer {
+        fn drop(&mut self) {
+            self.stop.store(true, std::sync::atomic::Ordering::Release);
+            if let Some(thread) = self.thread.take() {
+                let _ = thread.join();
+            }
+        }
+    }
+
+    /// Runs the engine until `done`, failing the test if it takes too long.
+    fn pump_until(runtime: &mut Runtime, what: &str, mut done: impl FnMut() -> bool) {
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while !done() {
+            assert!(Instant::now() < deadline, "timed out waiting for {what}");
+            runtime
+                .ladybird
+                .wait(Some(Duration::from_millis(10)))
+                .unwrap();
+            runtime.handle_events();
+        }
+    }
+
+    /// Clearing the cache and reloading a tab acts on that tab's own session. Another profile's
+    /// cache, the default session's and the private session's keep what they hold, and their
+    /// views are neither reloaded nor interrupted.
+    fn session_cache_reload(
+        runtime: &mut Runtime,
+        engine: &Engine,
+        fake: &crate::engine::FakeEngine,
+        registry: &ProfileRegistry,
+    ) {
+        let [x, y] = ["Cache X", "Cache Y"].map(|name| registry.create(name).unwrap());
+        let second = ContainerId::from_raw(2).unwrap();
+        let handle = |profile, container| {
+            engine
+                .owned_by(Owner {
+                    profile,
+                    container,
+                    private: false,
+                })
+                .leased_by(Some(Arc::new(registry.acquire(profile).unwrap())))
+        };
+        let (hx, hx2, hy) = (
+            handle(x, ContainerId::DEFAULT),
+            handle(x, second),
+            handle(y, ContainerId::DEFAULT),
+        );
+        let ordinary = engine.owned_by(Owner::DEFAULT);
+        let private = ordinary.in_mode(true);
+        let server = CacheServer::start();
+        let pages = ["x", "x2", "y", "default", "private"];
+        let tabs = pages.map(|_| TabId::next());
+        let [tx, tx2, ty, td, tp] = tabs;
+        open_tab(&hx, tx);
+        open_tab(&hx2, tx2);
+        open_tab(&hy, ty);
+        open_tab(&ordinary, td);
+        private.open(tp, Surface::default(), true, 60.0.into());
+        assert!(deliver(runtime, fake).is_empty());
+        let load = |runtime: &mut Runtime, handle: &Engine, tab, page: &str| {
+            handle.send(Command::View(tab, ViewCommand::Load(server.url(page))));
+            let _ = runtime;
+        };
+        for ((handle, tab), page) in [
+            (&hx, tx),
+            (&hx2, tx2),
+            (&hy, ty),
+            (&ordinary, td),
+            (&private, tp),
+        ]
+        .into_iter()
+        .zip(pages)
+        {
+            handle.send(Command::View(
+                tab,
+                ViewCommand::Resize {
+                    width: 320,
+                    height: 240,
+                    scale: 1.0,
+                },
+            ));
+            load(runtime, handle, tab, page);
+        }
+        assert!(deliver(runtime, fake).is_empty());
+        pump_until(runtime, "every page to load once", || {
+            pages.iter().all(|page| server.hits(page) == 1)
+        });
+        // Settle, so a late duplicate request would be seen.
+        pump_until(runtime, "the caches to settle", {
+            let until = Instant::now() + Duration::from_millis(500);
+            move || Instant::now() >= until
+        });
+        let hits = || pages.map(|page| server.hits(page));
+        assert_eq!(hits(), [1; 5]);
+        let keys = [
+            ContextKey::Persistent(x, ContainerId::DEFAULT),
+            ContextKey::Persistent(x, second),
+            ContextKey::Persistent(y, ContainerId::DEFAULT),
+        ];
+        assert!(keys.iter().all(|key| is_open(runtime, *key)));
+
+        // Each session in turn, by a command only that session's own window can send.
+        for (index, (handle, tab)) in [
+            (&hx, tx),
+            (&hx2, tx2),
+            (&hy, ty),
+            (&ordinary, td),
+            (&private, tp),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let before = hits();
+            handle.send(Command::ClearCacheAndReload(tab));
+            assert!(deliver(runtime, fake).is_empty());
+            pump_until(runtime, "the reload to reach the network", || {
+                server.hits(pages[index]) == before[index] + 1
+            });
+            pump_until(runtime, "late requests", {
+                let until = Instant::now() + Duration::from_millis(500);
+                move || Instant::now() >= until
+            });
+            let mut expected = before;
+            expected[index] += 1;
+            assert_eq!(
+                hits(),
+                expected,
+                "only {} went back to the network",
+                pages[index]
+            );
+            // Every other session's cache still answers a fresh visit without the network.
+            for (other, ((handle, tab), page)) in
+                [(&hx, tx), (&hx2, tx2), (&hy, ty), (&ordinary, td)]
+                    .into_iter()
+                    .zip(pages)
+                    .enumerate()
+                    .filter(|(other, _)| *other != index)
+            {
+                let _ = other;
+                load(runtime, handle, tab, page);
+            }
+            assert!(deliver(runtime, fake).is_empty());
+            pump_until(runtime, "revisits", {
+                let until = Instant::now() + Duration::from_millis(800);
+                move || Instant::now() >= until
+            });
+            assert_eq!(
+                hits(),
+                expected,
+                "clearing {} emptied another session's cache",
+                pages[index]
+            );
+        }
+        // Every view survived, in the context it opened in.
+        for (tab, key) in tabs.iter().zip([
+            BrowsingContextId::Persistent(x, ContainerId::DEFAULT),
+            BrowsingContextId::Persistent(x, second),
+            BrowsingContextId::Persistent(y, ContainerId::DEFAULT),
+            BrowsingContextId::Persistent(ProfileId::DEFAULT, ContainerId::DEFAULT),
+        ]) {
+            assert_eq!(runtime.views[tab].view.context(), key);
+        }
+        assert!(runtime.views[&tp].view.is_private());
+
+        for (handle, tab) in [
+            (&hx, tx),
+            (&hx2, tx2),
+            (&hy, ty),
+            (&ordinary, td),
+            (&private, tp),
+        ] {
+            handle.send(Command::Close(tab));
+        }
+        assert!(deliver(runtime, fake).is_empty());
+        runtime.handle_events();
+        drop((hx, hx2, hy));
+        for profile in [x, y] {
+            registry.delete(profile).unwrap();
+        }
     }
 
     /// Each profile's permissions and force dark live in its own session, outlive its retirement,
