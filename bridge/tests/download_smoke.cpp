@@ -1162,7 +1162,7 @@ static bool persistent_probe(ElarisLadybird* bridge, Events& events, std::string
     using View = std::unique_ptr<ElarisLadybirdView, decltype(&elaris_ladybird_destroy_view)>;
     auto open = [&](uint64_t id, uint64_t tab) {
         ElarisLadybirdView* view{};
-        check(elaris_ladybird_test_session_view(bridge, id, tab, &view), "session view");
+        check(elaris_ladybird_session_view(bridge, id, tab, &view), "session view");
         return View(view, elaris_ladybird_destroy_view);
     };
     auto load = [&](View const& view, uint64_t tab, std::string const& route, std::string_view expected) {
@@ -1179,7 +1179,7 @@ static bool persistent_probe(ElarisLadybird* bridge, Events& events, std::string
         return pump_until(
                    bridge,
                    [&] {
-                       result = elaris_ladybird_test_close_session(bridge, id);
+                       result = elaris_ladybird_close_session(bridge, id);
                        return result != 1;
                    },
                    5s) &&
@@ -1223,10 +1223,9 @@ static bool persistent_probe(ElarisLadybird* bridge, Events& events, std::string
         bool closed = check(elaris_ladybird_load(one.get(), url.c_str()), "unconfigured A") &&
                       pump_until(bridge, [&] { return events.titles[301] == "error:1"; }, 8s) && !events.prompts[301];
         // Each session takes its own profile's defaults. A blocks location, B allows the prompt.
-        closed =
-            closed &&
-            check(elaris_ladybird_test_set_session_permission_defaults(bridge, a, "[\"location\"]"), "A defaults") &&
-            check(elaris_ladybird_test_set_session_permission_defaults(bridge, b, "[]"), "B defaults");
+        closed = closed &&
+                 check(elaris_ladybird_set_session_permission_defaults(bridge, a, "[\"location\"]"), "A defaults") &&
+                 check(elaris_ladybird_set_session_permission_defaults(bridge, b, "[]"), "B defaults");
         events.titles.erase(301);
         bool granted = closed && check(elaris_ladybird_load(ordinary.get(), url.c_str()), "ordinary load") &&
                        pump_until(bridge, [&] { return events.titles[320] == "allowed"; }, 8s) && !events.prompts[320];
@@ -1238,7 +1237,7 @@ static bool persistent_probe(ElarisLadybird* bridge, Events& events, std::string
                             bridge, [&] { return events.titles[301] == "error:1"; }, 8s) &&
                         !events.prompts[301] && events.titles[302] != "allowed";
         // Lift A's block: it prompts again, and B's policy never changed.
-        isolated = isolated && check(elaris_ladybird_test_set_session_permission_defaults(bridge, a, "[]"), "A open");
+        isolated = isolated && check(elaris_ladybird_set_session_permission_defaults(bridge, a, "[]"), "A open");
         events.titles.erase(301);
         isolated = isolated && check(elaris_ladybird_load(one.get(), url.c_str()), "A again") &&
                    pump_until(bridge, [&] { return events.prompts[301]; }, 8s) && events.titles[301] != "allowed";
@@ -1307,7 +1306,7 @@ static bool persistent_probe(ElarisLadybird* bridge, Events& events, std::string
         auto cache = (outside / "cache" / "Identity-1").string();
         uint64_t c{};
         auto three = [&](std::string_view what, unsigned expected, bool seed) {
-            if (!check(elaris_ladybird_test_open_session_at(bridge, data.c_str(), cache.c_str(), &c), what.data()))
+            if (!check(elaris_ladybird_open_session_at(bridge, data.c_str(), cache.c_str(), &c), what.data()))
                 return false;
             char root[512]{};
             if (!check(elaris_ladybird_test_session_data_root(bridge, c, root, sizeof root), "session data root") ||
@@ -1381,7 +1380,7 @@ static bool persistent_probe(ElarisLadybird* bridge, Events& events, std::string
         if (!std::filesystem::create_directory(blocker) || !drain() || result >= 0 ||
             std::string_view(elaris_ladybird_last_error()) !=
                 (site ? "cannot commit site data clear" : "cannot commit HTTP cache clear") ||
-            !reopen() || elaris_ladybird_test_session_view(bridge, a, 307, &rejected) == 0 || rejected ||
+            !reopen() || elaris_ladybird_session_view(bridge, a, 307, &rejected) == 0 || rejected ||
             !std::filesystem::remove(blocker))
             return false;
         return drain() && check(result, "retry clear") && !std::filesystem::exists(marker) && reopen();
@@ -1417,7 +1416,7 @@ static bool persistent_probe(ElarisLadybird* bridge, Events& events, std::string
             // Without a fence the clear refused before changing anything, so no marker may exist.
             bool fenced =
                 failed && (fences ? std::filesystem::exists(marker) &&
-                                        elaris_ladybird_test_session_view(bridge, a, 307, &rejected) != 0 && !rejected
+                                        elaris_ladybird_session_view(bridge, a, 307, &rejected) != 0 && !rejected
                                   : !std::filesystem::exists(marker));
             bool unrelated = fenced && load(two, 302, "idb/beta", "owner:beta");
             unplant();
@@ -1467,7 +1466,7 @@ static bool persistent_probe(ElarisLadybird* bridge, Events& events, std::string
                     elaris_ladybird_test_clear_session(bridge, a, ClearCategory::SiteData) != 1)
                     return false;
             }
-            if (elaris_ladybird_test_session_view(bridge, a, 307, &rejected) == 0 || rejected ||
+            if (elaris_ladybird_session_view(bridge, a, 307, &rejected) == 0 || rejected ||
                 !load(two, 302, "idb/beta", "owner:beta"))
                 return false;
             if (phase == "interrupt")
@@ -1476,7 +1475,7 @@ static bool persistent_probe(ElarisLadybird* bridge, Events& events, std::string
                 return false;
         }
         auto one = open(a, 301);
-        if (!one || !two || elaris_ladybird_test_close_session(bridge, a) == 0)
+        if (!one || !two || elaris_ladybird_close_session(bridge, a) == 0)
             return false;
         bool seed = phase == "seed";
         bool cleared = !seed && phase != "read";
@@ -1516,8 +1515,8 @@ static bool persistent_probe(ElarisLadybird* bridge, Events& events, std::string
                 return false;
             current.reset();
             auto permission_url = origin + "/privacy/permission";
-            if (!check(elaris_ladybird_test_set_session_permission_defaults(bridge, a, "[]"), "A defaults") ||
-                !check(elaris_ladybird_test_set_session_permission_defaults(bridge, b, "[]"), "B defaults") ||
+            if (!check(elaris_ladybird_set_session_permission_defaults(bridge, a, "[]"), "A defaults") ||
+                !check(elaris_ladybird_set_session_permission_defaults(bridge, b, "[]"), "B defaults") ||
                 !check(elaris_ladybird_load(one.get(), permission_url.c_str()), "permission A") ||
                 !check(elaris_ladybird_load(two.get(), permission_url.c_str()), "permission B") ||
                 !pump_until(bridge, [&] { return events.prompts[301] && events.prompts[302]; }, 8s)) {
@@ -1643,8 +1642,8 @@ static bool persistent_probe(ElarisLadybird* bridge, Events& events, std::string
             if (transfer_a.id != transfer_b.id || transfer_a.url != origin + "/slow-attachment" ||
                 transfer_b.url != origin + "/session-attachment" || transfer_a.destination == transfer_b.destination ||
                 elaris_ladybird_test_clear_session(bridge, a, ClearCategory::HttpCache) >= 0 ||
-                elaris_ladybird_test_cancel_session_download(bridge, 0, transfer_a.id) == 0 ||
-                !check(elaris_ladybird_test_cancel_session_download(bridge, a, transfer_a.id), "cancel A") ||
+                elaris_ladybird_cancel_session_download(bridge, 0, transfer_a.id) == 0 ||
+                !check(elaris_ladybird_cancel_session_download(bridge, a, transfer_a.id), "cancel A") ||
                 !pump_until(
                     bridge,
                     [&] {
@@ -1749,8 +1748,7 @@ static bool persistent_probe(ElarisLadybird* bridge, Events& events, std::string
         }
     }
     ElarisLadybirdView* stale{};
-    return close_session(a) && elaris_ladybird_test_session_view(bridge, a, 305, &stale) != 0 && !stale &&
-           close_session(b);
+    return close_session(a) && elaris_ladybird_session_view(bridge, a, 305, &stale) != 0 && !stale && close_session(b);
 }
 
 // The parent keeps the same origin alive while each child starts a fresh engine.
