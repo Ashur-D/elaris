@@ -744,7 +744,7 @@ impl Hosts {
         }
         // Both rectangles are in window device pixels. Only overlapping panels need
         // the parent-pass fallback; a sibling above or beside a page can use AppKit.
-        if rt.surfaces.iter().any(|draw| overlaps_surface(capture.origin_px, capture.size, draw.rect)) {
+        if !rt.is_glass_overlay(key) && rt.surfaces.iter().any(|draw| overlaps_surface(capture.origin_px, capture.size, draw.rect)) {
             return false;
         }
         let device = renderer.device_key();
