@@ -27,6 +27,9 @@
 #include <elaris_ladybird.h>
 
 #include "private_downloads.h"
+#if defined(AK_OS_MACOS)
+#include "resize_macos.h"
+#endif
 #if defined(AK_OS_LINUX) && defined(USE_VULKAN_DMABUF_IMAGES)
 #include "presentation_gpu_linux.h"
 #endif
@@ -389,6 +392,30 @@ class ElarisWebView final : public WebView::HeadlessWebView {
         reset_viewport_size(size);
     }
 
+#if defined(AK_OS_MACOS)
+    ~ElarisWebView() override {
+        m_resize_link->live = false;
+    }
+
+    void resize_hosted_view(u64 id, int width, int height, double scale) {
+        auto token = Elaris::claim_resize(id, width, height, [link = m_resize_link, this](uint64_t token) {
+            post_to_owner(link, [this, token] { commit_synchronized_resize(token); });
+        });
+        if (token)
+            begin_synchronized_resize(token);
+        set_viewport({width, height}, scale);
+        if (token)
+            await_synchronized_resize_frame(token, {width, height});
+    }
+
+    void did_hold_synchronized_resize_frame(u64 token) override {
+        Elaris::resize_frame_held(token);
+    }
+    void did_commit_synchronized_resize(u64 token) override {
+        Elaris::resize_committed(token);
+    }
+#endif
+
     Gfx::IntRect damage() const {
         return m_damage;
     }
@@ -518,6 +545,9 @@ class ElarisWebView final : public WebView::HeadlessWebView {
     Function<void()> on_discard_requested;
 
   private:
+#if defined(AK_OS_MACOS)
+    std::shared_ptr<OwnerLink> m_resize_link = std::make_shared<OwnerLink>();
+#endif
     bool m_force_dark_chosen{};
     bool m_force_dark_enabled{};
     AK::HashMap<AK::String, bool> m_force_dark_overrides;
@@ -3311,6 +3341,61 @@ static bool empty_store(std::filesystem::path const& path, char const* query) {
     return empty;
 }
 
+static std::filesystem::path session_data_root(ElarisLadybird* bridge, uint64_t id) {
+    return std::filesystem::path(WebView::Application::profile().paths().data.characters()) /
+           std::filesystem::path(bridge->sessions.at(id)->cache_root().characters()).filename();
+}
+
+// Ends the process in the middle of a write transaction on the session's own database: an open transaction whose
+// pages no longer fit the page cache, so some of them are already in the journal or log, and no commit. Nothing runs
+// after it, which is what a crash or power cut leaves behind. Never returns.
+extern "C" int32_t elaris_ladybird_test_crash_in_session_write(ElarisLadybird* bridge, uint64_t id, int exit_code) {
+    if (!bridge || !on_owner_thread(bridge) || !bridge->sessions.contains(id))
+        return fail("unknown session");
+    auto path = session_data_root(bridge, id) / "Ladybird.db";
+    sqlite3* db{};
+    if (sqlite3_open_v2(path.c_str(), &db, SQLITE_OPEN_READWRITE, nullptr) != SQLITE_OK)
+        return fail("cannot open the session database");
+    sqlite3_busy_timeout(db, 2000);
+    bool started =
+        sqlite3_exec(db, "PRAGMA cache_size=8", nullptr, nullptr, nullptr) == SQLITE_OK &&
+        sqlite3_exec(db, "BEGIN IMMEDIATE", nullptr, nullptr, nullptr) == SQLITE_OK &&
+        sqlite3_exec(db, "CREATE TABLE elaris_crash_probe (value BLOB)", nullptr, nullptr, nullptr) == SQLITE_OK;
+    for (int row = 0; started && row < 4096; ++row)
+        started = sqlite3_exec(db, "INSERT INTO elaris_crash_probe VALUES (zeroblob(4096))", nullptr, nullptr,
+                               nullptr) == SQLITE_OK;
+    if (!started)
+        return fail("cannot start the interrupted write");
+    ::_exit(exit_code);
+}
+
+// Whether the session's database opens, passes SQLite's integrity check and shows nothing of an interrupted write.
+extern "C" int32_t elaris_ladybird_test_session_database_intact(ElarisLadybird* bridge, uint64_t id) {
+    if (!bridge || !on_owner_thread(bridge) || !bridge->sessions.contains(id))
+        return fail("unknown session");
+    auto path = session_data_root(bridge, id) / "Ladybird.db";
+    sqlite3* db{};
+    if (sqlite3_open_v2(path.c_str(), &db, SQLITE_OPEN_READONLY, nullptr) != SQLITE_OK) {
+        sqlite3_close(db);
+        return fail("cannot open the session database");
+    }
+    auto text = [&](char const* query) {
+        sqlite3_stmt* statement{};
+        std::string value = "<error>";
+        if (sqlite3_prepare_v2(db, query, -1, &statement, nullptr) == SQLITE_OK &&
+            sqlite3_step(statement) == SQLITE_ROW) {
+            auto const* column = sqlite3_column_text(statement, 0);
+            value = column ? reinterpret_cast<char const*>(column) : "";
+        }
+        sqlite3_finalize(statement);
+        return value;
+    };
+    bool intact = text("PRAGMA integrity_check") == "ok" &&
+                  text("SELECT count(*) FROM sqlite_master WHERE name = 'elaris_crash_probe'") == "0";
+    sqlite3_close(db);
+    return intact ? succeed() : fail("session database is damaged or kept an interrupted write");
+}
+
 // Pending (1) requires the caller to drop this identity's views and pump. Completion consumes the ID.
 extern "C" int32_t elaris_ladybird_test_clear_session(ElarisLadybird* bridge, uint64_t id, ClearCategory category) {
     namespace fs = std::filesystem;
@@ -4153,7 +4238,11 @@ extern "C" int32_t elaris_ladybird_resize(ElarisLadybirdView* handle, int32_t wi
         return fail("view, positive dimensions and a positive device pixel ratio are required");
     if (!on_owner_thread(handle->bridge))
         return fail("resize must run on the initialization thread");
+#if defined(AK_OS_MACOS)
+    handle->view->resize_hosted_view(handle->id, width, height, device_pixel_ratio);
+#else
     handle->view->set_viewport({width, height}, device_pixel_ratio);
+#endif
     return succeed();
 }
 

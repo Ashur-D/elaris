@@ -29,6 +29,8 @@ extern "C" int32_t elaris_ladybird_test_set_session_content_blocking(ElarisLadyb
 extern "C" int32_t elaris_ladybird_test_view_content_blocking(ElarisLadybirdView*, int32_t* enabled, uint64_t* sites);
 extern "C" int32_t elaris_ladybird_test_clear_session_data(ElarisLadybird*, uint64_t id, int64_t since_ms,
                                                            int32_t flags, uint64_t request_id);
+extern "C" int32_t elaris_ladybird_test_crash_in_session_write(ElarisLadybird*, uint64_t id, int exit_code);
+extern "C" int32_t elaris_ladybird_test_session_database_intact(ElarisLadybird*, uint64_t id);
 extern "C" int32_t elaris_ladybird_test_view_permission(ElarisLadybirdView*, char const* site, char const* key,
                                                         int32_t* blocked, int32_t* decision);
 extern "C" int32_t elaris_ladybird_test_view_force_dark(ElarisLadybirdView*, int32_t* enabled, uint64_t* overrides);
