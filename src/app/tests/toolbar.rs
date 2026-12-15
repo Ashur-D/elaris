@@ -639,6 +639,8 @@ fn scrolling_moves_the_page_under_the_stationary_compact_toolbar() {
     let page = rect(&window, "page-layout").unwrap();
     let height = crate::ui::theme::COMPACT_TOOLBAR_HEIGHT;
     let backing = rect(&window, "compact-toolbar-fill").unwrap();
+    let toolbar = rect(&window, "compact-toolbar-background").unwrap();
+    assert_eq!(backing[1] + backing[3], page[1] + page[3]);
     for (delta, overlap) in [
         (-height / 2.0, height / 2.0),
         (1.0 - height / 2.0, height - 1.0),
@@ -652,6 +654,21 @@ fn scrolling_moves_the_page_under_the_stationary_compact_toolbar() {
         window.frame(0.016);
         assert_eq!(rect(&window, "horizontal-address-bar").unwrap(), field);
         assert_eq!(rect(&window, "compact-toolbar-fill").unwrap(), backing);
+        assert_eq!(
+            rect(&window, "compact-toolbar-background").unwrap(),
+            toolbar
+        );
+        #[cfg(target_os = "macos")]
+        {
+            let material = window
+                .system_materials()
+                .iter()
+                .find(|draw| draw.material == elaris_ui::SystemMaterial::Toolbar);
+            assert_eq!(
+                material.map(|draw| draw.rect),
+                (overlap > 0.0).then_some(toolbar)
+            );
+        }
         let moved = rect(&window, "page-layout").unwrap();
         assert_eq!(moved[1], page[1] - overlap);
         assert_eq!(moved[3], page[3] + overlap);

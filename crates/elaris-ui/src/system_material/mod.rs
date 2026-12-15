@@ -45,6 +45,8 @@ use elaris_ui_motion::NodeId;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum SystemMaterial {
+    /// A top toolbar that blurs content within the window, with square lower corners.
+    Toolbar,
     /// Liquid Glass (`NSGlassEffectView`, regular style) on macOS 26 and later; the popover
     /// material on earlier macOS.
     Glass,
@@ -257,6 +259,7 @@ pub(crate) fn clamp_max_native_materials(max: usize) -> usize {
 #[cfg_attr(not(any(test, target_os = "macos")), allow(dead_code))]
 pub(crate) fn visual_effect_config(material: SystemMaterial) -> (isize, isize, isize) {
     match material {
+        SystemMaterial::Toolbar => (3, 1, 1), // Titlebar, within window, active.
         SystemMaterial::Sidebar => (7, 0, 0),
         _ => (6, 0, 1),
     }
