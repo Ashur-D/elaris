@@ -178,6 +178,7 @@ pub(crate) fn poll(state: &mut AppState, clock: f64, tx: &mut Tx) -> bool {
     let configuration_changed = update_configuration(state, &polled, tx);
     let browsing_data_changed = update_browsing_data_size(state, clock, tx);
     let shared_settings_changed = state.sync_shared_settings();
+    let profiles_changed = state.sync_profile_directory();
     let sidebar_widened = crate::ui::widen_sidebar(state, tx);
     let shared_permissions_changed = state.sync_shared_permissions();
     state.keep_permission_choices(std::mem::take(&mut polled.permission_choices));
@@ -272,6 +273,7 @@ pub(crate) fn poll(state: &mut AppState, clock: f64, tx: &mut Tx) -> bool {
         || configuration_changed
         || browsing_data_changed
         || shared_settings_changed
+        || profiles_changed
         || sidebar_widened
         || shared_permissions_changed
         || context_menu_changed

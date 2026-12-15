@@ -132,13 +132,29 @@ impl Profiles {
                 "this build does not admit additional profiles",
             ));
         }
-        self.registry.create(name)
+        let created = self.registry.create(name);
+        directory_changed();
+        created
     }
 
     /// Renames a profile. The default one may be renamed like any other.
     #[allow(dead_code)]
     pub(crate) fn rename(&self, id: ProfileId, name: &str) -> io::Result<()> {
-        self.registry.rename(id, name)
+        let renamed = self.registry.rename(id, name);
+        directory_changed();
+        renamed
+    }
+
+    /// Sets a profile's colour and icon. Only this profile's look changes.
+    pub(crate) fn set_appearance(
+        &self,
+        id: ProfileId,
+        color: Option<&str>,
+        icon: Option<&str>,
+    ) -> io::Result<()> {
+        let changed = self.registry.set_appearance(id, color, icon);
+        directory_changed();
+        changed
     }
 
     /// Deletes a profile once no window, session or job holds it. The registry refuses the default
@@ -155,8 +171,23 @@ impl Profiles {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .remove(&id);
-        self.registry.delete(id)
+        let deleted = self.registry.delete(id);
+        directory_changed();
+        deleted
     }
+}
+
+static DIRECTORY_REVISION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+
+/// Changes whenever a profile is made, renamed, restyled or deleted, in any window. Windows keep
+/// the revision they last read and read the directory again when it moves.
+pub(crate) fn directory_revision() -> u64 {
+    DIRECTORY_REVISION.load(std::sync::atomic::Ordering::Acquire)
+}
+
+fn directory_changed() {
+    DIRECTORY_REVISION.fetch_add(1, std::sync::atomic::Ordering::Release);
+    crate::engine::wake_all_windows();
 }
 
 static HOST: OnceLock<Result<Profiles, String>> = OnceLock::new();

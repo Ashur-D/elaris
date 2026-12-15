@@ -12,6 +12,7 @@ pub(crate) mod drag;
 pub(crate) mod folder_panel;
 pub(crate) mod header;
 pub(crate) mod hover;
+mod profile_switcher;
 pub(crate) mod resize;
 pub(super) mod tabs;
 
@@ -581,6 +582,12 @@ fn body(
                 .w_full()
                 .px(theme::ICON_BUTTON_INSET)
                 .center_y()
+                .children(
+                    profile_switcher::view(state, theme, overlays).map(|switcher| {
+                        // Left-aligned, with the toolbar's controls kept at the trailing edge.
+                        elaris_ui::row().grow(1.0).min_w(0.0).child(switcher)
+                    }),
+                )
                 .children(
                     super::toolbar::area(
                         state,

@@ -242,6 +242,10 @@ impl AppState {
             settings_search: TextEdit::default(),
             site_filter: TextEdit::default(),
             profile_name: TextEdit::default(),
+            profile_menu: false,
+            profile_delete_confirm: None,
+            profile_directory: Vec::new(),
+            profile_directory_revision: 0,
             profile_error: None,
             shortcut_filter: TextEdit::default(),
             settings_reset_confirm: false,
@@ -338,6 +342,7 @@ impl AppState {
         {
             seed_window_session(&state.shared, state.window_id, session);
         }
+        super::registry::note_window_profile(state.window_id, state.engine_owner().profile);
         state
     }
 
