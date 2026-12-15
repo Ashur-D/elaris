@@ -68,7 +68,6 @@ pub(crate) fn content<S: 'static>(panel: &Panel, apply: Apply<S>) -> El {
     match page {
         SiteControlsPage::Main => main_page(panel, apply),
         SiteControlsPage::Security => security_page(theme, site, apply),
-        SiteControlsPage::Permission(kind) => permission_page(theme, site, kind, apply),
         SiteControlsPage::Autoplay => autoplay_page(theme, site, apply),
         SiteControlsPage::ForceDark => force_dark_page(theme, site, apply),
         SiteControlsPage::More => more_page(theme, site, apply),
@@ -81,7 +80,6 @@ fn page_key(page: SiteControlsPage) -> &'static str {
     match page {
         SiteControlsPage::Main => "main",
         SiteControlsPage::Security => "security",
-        SiteControlsPage::Permission(_) => "permission",
         SiteControlsPage::Autoplay => "autoplay",
         SiteControlsPage::ForceDark => "force-dark",
         SiteControlsPage::More => "more",
@@ -304,36 +302,6 @@ fn security_page<S: 'static>(
     subpage(theme, presentation, "Security", apply, body)
 }
 
-/// The choices for a permission, in the order they are listed.
-const PERMISSION_CHOICES: [(PermissionState, &str); 3] = [
-    (PermissionState::Ask, "Ask"),
-    (PermissionState::Allow, "Allow"),
-    (PermissionState::Block, "Block"),
-];
-
-fn permission_page<S: 'static>(
-    theme: &Theme,
-    presentation: &SiteControlPresentation,
-    kind: PermissionKind,
-    apply: Apply<S>,
-) -> El {
-    let selected = presentation.permissions[kind.index()].1;
-    let choices = PERMISSION_CHOICES.map(|(permission, label)| {
-        (
-            label.to_owned(),
-            permission == selected,
-            SiteControlEvent::Permission(kind, permission),
-        )
-    });
-    subpage(
-        theme,
-        presentation,
-        kind.label(),
-        apply,
-        choices_list(theme, "site-permission-choice", choices, apply),
-    )
-}
-
 fn autoplay_page<S: 'static>(
     theme: &Theme,
     presentation: &SiteControlPresentation,
@@ -463,7 +431,8 @@ pub(crate) fn height(site: &SiteControlPresentation, page: SiteControlsPage) -> 
         }
         SiteControlsPage::Main => {
             let permissions = if site.permissions_ready {
-                listed_permissions(site).count() as f32 * (design::ROW_HEIGHT + design::ROW_GAP)
+                listed_permissions(site).count() as f32
+                    * (design::PERMISSION_ROW_HEIGHT + design::ROW_GAP)
             } else {
                 design::NOTE_HEIGHT
             };
@@ -489,7 +458,6 @@ pub(crate) fn height(site: &SiteControlPresentation, page: SiteControlsPage) -> 
                 + design::ROW_GAP * 2.0
                 + design::EXPLANATION_HEIGHT,
         ),
-        SiteControlsPage::Permission(_) => subpage(rows(PERMISSION_CHOICES.len())),
         SiteControlsPage::Autoplay => subpage(rows(1 + AutoplayPolicy::ALL.len())),
         SiteControlsPage::ForceDark => subpage(rows(SiteForceDark::ALL.len())),
         SiteControlsPage::More => subpage(rows(more_choices(site).len())),
@@ -688,6 +656,8 @@ pub(crate) fn settle_site_action(state: &mut AppState, clock: f64) -> bool {
     }
 }
 
+/// A permission row: pressing it cycles the site's setting to the next of Default, Allowed and
+/// Blocked.
 fn permission_row<S: 'static>(
     theme: &Theme,
     kind: PermissionKind,
@@ -700,28 +670,65 @@ fn permission_row<S: 'static>(
         PermissionKind::Location => &icons::LOCATION,
         PermissionKind::Notifications => &icons::NOTIFICATIONS,
     };
-    let row = setting_row(
-        theme,
-        format!("site-permission-{}", kind.key()),
-        glyph,
-        kind.label(),
-        permission_label(permission),
-        permission == PermissionState::Allow,
-    )
-    .help("Choose Ask, Allow or Block")
-    .help_side(elaris_ui::Side::Right);
+    let (glyph_color, value_color) = match permission {
+        PermissionState::Ask => (theme.icon, theme.text_muted),
+        PermissionState::Allow => (theme.accent, theme.accent),
+        PermissionState::Block => (theme.danger, theme.danger),
+    };
+    let label = permission_label(permission);
+    let row = row()
+        .key(format!("site-permission-{}", kind.key()))
+        .w_full()
+        .h(design::PERMISSION_ROW_HEIGHT)
+        .px(design::INSET)
+        .gap(design::ICON_GAP)
+        .center_y()
+        .radius(design::INNER_RADIUS)
+        .hover(theme.hover)
+        .press(theme.press)
+        .focus_ring(theme::FOCUS_WIDTH, 1.0, theme.focus)
+        .child(icon(glyph, design::ROW_GLYPH).color(glyph_color))
+        .child(
+            text(kind.label())
+                .font(design::ROW_TITLE)
+                .color(theme.text)
+                .grow(1.0)
+                .min_w(0.0)
+                .single_line()
+                .truncate(),
+        )
+        .child(
+            text(label)
+                .font(design::SUBTITLE)
+                .color(value_color)
+                .single_line(),
+        )
+        .role("button")
+        .label(format!("{}, {label}", kind.label()))
+        .help("Click to cycle Default, Allowed and Blocked")
+        .help_side(elaris_ui::Side::Right)
+        .focusable(true);
     press(
         row,
         apply,
-        SiteControlEvent::Page(SiteControlsPage::Permission(kind)),
+        SiteControlEvent::Permission(kind, next_permission(permission)),
     )
+}
+
+/// The setting after `permission` in the cycle.
+fn next_permission(permission: PermissionState) -> PermissionState {
+    match permission {
+        PermissionState::Ask => PermissionState::Allow,
+        PermissionState::Allow => PermissionState::Block,
+        PermissionState::Block => PermissionState::Ask,
+    }
 }
 
 fn permission_label(permission: PermissionState) -> &'static str {
     match permission {
-        PermissionState::Ask => "Ask",
+        PermissionState::Ask => "Default",
         PermissionState::Allow => "Allowed",
-        PermissionState::Block => "Blocked for this site",
+        PermissionState::Block => "Blocked",
     }
 }
 

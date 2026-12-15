@@ -74,23 +74,23 @@ fn press(runtime: &mut Runtime<AppState>, key: &str) {
 }
 
 #[test]
-fn choosing_a_permission_returns_to_the_main_page() {
+fn pressing_a_permission_cycles_default_allow_block() {
     let mut runtime = open();
-    press(&mut runtime, "site-permission-camera");
-    assert_eq!(
-        runtime.state.site_controls_page,
-        SiteControlsPage::Permission(PermissionKind::Camera)
-    );
-    // Ask, Allow, Block.
-    press(&mut runtime, "site-permission-choice-1");
-    assert_eq!(runtime.state.site_controls_page, SiteControlsPage::Main);
-    assert_eq!(
+    let camera = |runtime: &Runtime<AppState>| {
         runtime
             .state
             .permission_store
-            .state(ORIGIN, PermissionKind::Camera),
-        PermissionState::Allow
-    );
+            .state(ORIGIN, PermissionKind::Camera)
+    };
+    for expected in [
+        PermissionState::Allow,
+        PermissionState::Block,
+        PermissionState::Ask,
+    ] {
+        press(&mut runtime, "site-permission-camera");
+        assert_eq!(runtime.state.site_controls_page, SiteControlsPage::Main);
+        assert_eq!(camera(&runtime), expected);
+    }
 }
 
 #[test]
@@ -170,14 +170,7 @@ fn every_page_is_as_tall_as_the_native_popover_is_told() {
     ];
     for (name, state, pages) in sites {
         let mut runtime = runtime(state);
-        let all = [
-            Main,
-            Security,
-            Permission(PermissionKind::Camera),
-            Autoplay,
-            ForceDark,
-            More,
-        ];
+        let all = [Main, Security, Autoplay, ForceDark, More];
         for page in all.into_iter().take(if pages { all.len() } else { 1 }) {
             runtime.update(move |state, _| state.site_controls_page = page);
             runtime.frame(0.0);

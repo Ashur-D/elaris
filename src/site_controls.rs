@@ -18,8 +18,6 @@ pub(crate) enum SiteControlsPage {
     #[default]
     Main,
     Security,
-    /// The choices for one permission.
-    Permission(PermissionKind),
     Autoplay,
     ForceDark,
     /// The site's less common actions.
