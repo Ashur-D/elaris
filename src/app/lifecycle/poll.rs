@@ -225,6 +225,10 @@ pub(crate) fn poll(state: &mut AppState, clock: f64, tx: &mut Tx) -> bool {
             .browser
             .active_tab()
             .is_some_and(|tab| polled.thumbnails_ready.contains(&tab.id()));
+    if toolbar_changed {
+        // The row takes the colour under it, so a new colour crossfades in.
+        tx.color_motion(crate::ui::theme::TOOLBAR_COLOR_MOTION);
+    }
     let preview_changed = folder_panel_changed | crate::ui::poll_tab_preview(state, clock, tx)
         || crate::ui::displayed_tab_preview(state)
             .is_some_and(|id| polled.thumbnails_ready.contains(&id));
