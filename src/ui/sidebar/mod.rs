@@ -68,6 +68,7 @@ pub(crate) struct SidebarState {
     pub(in crate::ui) split_hover_part: Option<String>,
     /// The pointer is over the sidebar, which reveals the omnibox's buttons.
     pub(in crate::ui) pointer_inside: bool,
+    pub(in crate::ui) compact_bar_hovered: bool,
     /// When the copy-link button stops showing its tick, on the window clock.
     pub(in crate::ui) link_copied_until: Option<f64>,
     /// The copy-link button showed its tick since the buttons appeared, so its chain morphs back;
@@ -97,6 +98,7 @@ impl Default for SidebarState {
             folder_panel: folder_panel::FolderPanel::default(),
             split_hover_part: None,
             pointer_inside: false,
+            compact_bar_hovered: false,
             link_copied_until: None,
             link_tick_shown: false,
         }
@@ -693,32 +695,13 @@ fn search_field(
                 reduced,
             )
         }));
-    // Keep the buttons while site controls or the bookmark editor are open, since their popovers
-    // are anchored to them.
-    let editing_bookmark = state
-        .bookmarks
-        .editor
-        .as_ref()
-        .is_some_and(|editor| editor.origin == BookmarkEditorOrigin::Address);
-    let revealed = state.sidebar.pointer_inside || state.site_permissions_open || editing_bookmark;
-    let launcher = if state.browser.active_tab().is_none() || !revealed {
-        launcher
-    } else {
-        let fade = if reduced {
-            Transition::none()
-        } else {
-            Transition::opacity()
-        };
-        let mut buttons = row()
-            .key("omnibox-buttons")
-            .center_y()
-            .transition(fade)
-            .children(star);
-        if let Some(url) = address {
-            buttons = buttons.child(copy_link(state, url, theme, reduced));
-        }
-        launcher.child(buttons.child(site_controls(theme, theme::ICON_BUTTON)))
-    };
+    let launcher = launcher.children(address_actions(
+        state,
+        theme,
+        reduced,
+        state.sidebar.pointer_inside,
+        star,
+    ));
 
     if hosted_glass {
         let glass = el()
@@ -742,6 +725,44 @@ fn search_field(
     } else {
         launcher
     }
+}
+
+pub(super) fn address_actions(
+    state: &AppState,
+    theme: &Theme,
+    reduced: bool,
+    hovered: bool,
+    star: Option<El>,
+) -> Option<El> {
+    let address = state
+        .browser
+        .active_tab()
+        .and_then(crate::tab::Tab::display_address);
+    // Keep the buttons while site controls or the bookmark editor are open, since their popovers
+    // are anchored to them.
+    let editing_bookmark = state
+        .bookmarks
+        .editor
+        .as_ref()
+        .is_some_and(|editor| editor.origin == BookmarkEditorOrigin::Address);
+    let revealed = hovered || state.site_permissions_open || editing_bookmark;
+    if state.browser.active_tab().is_none() || !revealed {
+        return None;
+    }
+    let fade = if reduced {
+        Transition::none()
+    } else {
+        Transition::opacity()
+    };
+    let mut buttons = row()
+        .key("omnibox-buttons")
+        .center_y()
+        .transition(fade)
+        .children(star);
+    if let Some(url) = address {
+        buttons = buttons.child(copy_link(state, url, theme, reduced));
+    }
+    Some(buttons.child(site_controls(theme, theme::ICON_BUTTON)))
 }
 
 /// Copies the page's address, then morphs its chain into a tick that draws itself on.

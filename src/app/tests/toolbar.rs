@@ -605,3 +605,27 @@ fn compact_toolbar_fill_stops_at_the_translucent_settings_page() {
     let page = rect(&window, "page-layout").unwrap();
     assert_eq!(fill[1] + fill[3], page[1]);
 }
+
+#[test]
+fn compact_toolbar_reveals_address_actions_and_keeps_the_bookmark_anchor() {
+    let mut state = AppState::new(Some("https://example.org"));
+    state.set_address_bar(elaris_core::settings::AddressBarPosition::CompactToolbar);
+    let mut window = runtime(state);
+    assert!(rect(&window, "omnibox-buttons").is_none());
+    let [x, y] = center(&window, "horizontal-address-bar");
+    window.pointer_move(x, y);
+    window.frame(0.5);
+    for key in ["bookmark-star", "copy-link", "site-controls", "reload"] {
+        assert!(rect(&window, key).is_some(), "{key}");
+    }
+    let [x, y] = center(&window, "bookmark-star");
+    window.pointer_move(x, y);
+    window.pointer_down(x, y);
+    window.pointer_up(x, y);
+    window.frame(0.5);
+    assert!(window.state.bookmarks.editor.is_some());
+    assert!(!window.state.omnibox.open);
+    window.pointer_move(x, y + 100.0);
+    window.frame(0.5);
+    assert!(rect(&window, "bookmark-star").is_some());
+}

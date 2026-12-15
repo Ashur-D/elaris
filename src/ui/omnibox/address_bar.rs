@@ -153,20 +153,43 @@ fn launcher(bar: El, state: &AppState, theme: &Theme, reduced: bool, overlays: &
     let compact = state.compact_toolbar();
     let bar = if compact {
         let nav = |item| sidebar::header::navigation_button(state, theme, item);
-        // Balance the second button on the left so the domain stays centred.
-        bar.child(nav(ToolbarItem::Back))
-            .child(nav(ToolbarItem::Forward))
-            .child(
-                launcher
-                    .radius(theme::ICON_BUTTON_RADIUS)
-                    .hover(theme.hover)
-                    .center()
-                    .pr(theme::ICON_BUTTON)
-                    .child(title)
-                    .children(activity),
-            )
-            .children(zoom)
-            .child(nav(ToolbarItem::Reload))
+        let star = bookmarks::star(state, theme, overlays);
+        let actions = sidebar::address_actions(
+            state,
+            theme,
+            reduced,
+            state.sidebar.compact_bar_hovered,
+            star,
+        );
+        let balance = if actions.is_some() {
+            0.0
+        } else {
+            theme::ICON_BUTTON
+        };
+        bar.on_hover_change(|state: &mut AppState, inside, tx| {
+            if state.sidebar.compact_bar_hovered != inside {
+                state.sidebar.compact_bar_hovered = inside;
+                if !inside {
+                    state.sidebar.link_tick_shown = false;
+                }
+                tx.animated();
+            }
+        })
+        .child(nav(ToolbarItem::Back))
+        .child(nav(ToolbarItem::Forward))
+        .child(
+            launcher
+                .radius(theme::ICON_BUTTON_RADIUS)
+                .hover(theme.hover)
+                .center()
+                .pr(balance)
+                .child(title)
+                .children(activity),
+        )
+        .children(translate::button(state, theme, overlays))
+        .children(zoom)
+        .children(actions)
+        .child(nav(ToolbarItem::Reload))
     } else {
         let translate = translate::button(state, theme, overlays);
         let star = bookmarks::star(state, theme, overlays);
