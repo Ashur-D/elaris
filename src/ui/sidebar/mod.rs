@@ -567,6 +567,7 @@ fn body(
     }
     body.child(tabs::view(state, theme, reduced_motion))
         .children(super::downloads::strip(state, theme, reduced_motion))
+        .children(super::feedback::trigger(state, theme))
         .children(super::updates::indicator(
             theme,
             reduced_motion,
@@ -575,8 +576,6 @@ fn body(
         .child(
             elaris_ui::row()
                 .key("sidebar-bottom-controls")
-                .gap(theme::NAV_GAP)
-                .pb(theme::ICON_BUTTON_INSET)
                 .w_full()
                 .px(theme::ICON_BUTTON_INSET)
                 .center_y()
@@ -588,16 +587,8 @@ fn body(
                         super::toolbar::Bar::Vertical,
                         overlays,
                     )
-                    .map(|row| {
-                        let row = if crate::app::feedback::available(state) {
-                            row.grow(1.0).min_w(0.0).w(0.0)
-                        } else {
-                            row
-                        };
-                        super::toolbar::measure(row, ToolbarArea::End)
-                    }),
-                )
-                .children(super::feedback::trigger(state, theme)),
+                    .map(|row| super::toolbar::measure(row, ToolbarArea::End)),
+                ),
         )
 }
 

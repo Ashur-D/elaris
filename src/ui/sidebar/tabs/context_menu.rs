@@ -317,15 +317,25 @@ pub(crate) fn context_menu(
                 state.dismiss_context_menu();
                 app::open_performance_inspector(state, tx);
             },
-        ))
-        .item(
-            MenuItem::new("Settings")
-                .icon(&icons::SETTINGS)
-                .on_select_tx(|state: &mut AppState, tx: &mut Tx| {
+        ));
+    if app::feedback::available(state) {
+        menu = menu.item(
+            MenuItem::new("Send feedback")
+                .icon(&icons::FEEDBACK)
+                .on_select(|state: &mut AppState| {
                     state.dismiss_context_menu();
-                    app::open_settings(state, tx);
+                    app::feedback::open(state);
                 }),
         );
+    }
+    menu = menu.item(
+        MenuItem::new("Settings")
+            .icon(&icons::SETTINGS)
+            .on_select_tx(|state: &mut AppState, tx: &mut Tx| {
+                state.dismiss_context_menu();
+                app::open_settings(state, tx);
+            }),
+    );
     menu.build(state, theme, layer);
 }
 

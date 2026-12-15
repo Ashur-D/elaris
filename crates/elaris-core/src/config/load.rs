@@ -228,6 +228,14 @@ pub fn parse(contents: &str) -> Result<ConfigLoad, String> {
     if let Some(value) = bool_value(&document, "appearance", "sidebar_collapsed", &mut issues) {
         settings.sidebar_collapsed = value;
     }
+    if let Some(value) = bool_value(
+        &document,
+        "appearance",
+        "feedback_bar_dismissed",
+        &mut issues,
+    ) {
+        settings.feedback_bar_dismissed = value;
+    }
     if let Some(value) = string_value(&document, "appearance", "page_style", &mut issues) {
         if let Some(style) = PageStyle::ALL
             .into_iter()

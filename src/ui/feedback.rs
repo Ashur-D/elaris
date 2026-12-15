@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use elaris_ui::tok::{space, type_};
-use elaris_ui::{El, col, row, text};
+use elaris_ui::{El, col, icon, row, text};
 use elaris_ui_kit::{
     Button, ButtonVariant, Checkbox, Dialog, SegmentedControl, TextArea, TextInput,
 };
@@ -14,15 +14,36 @@ use crate::ui::{
 };
 
 pub(super) fn trigger(state: &AppState, theme: &Theme) -> Option<El> {
-    feedback::available(state).then(|| {
-        controls::icon_button(
-            "sidebar-feedback",
-            "Send feedback",
-            &icons::FEEDBACK,
-            theme::ICON_BUTTON,
-            theme,
-        )
-        .on_press(feedback::open)
+    (feedback::available(state) && !state.settings.feedback_bar_dismissed).then(|| {
+        row()
+            .key("sidebar-feedback-bar")
+            .w_full()
+            .center_y()
+            .radius(theme::ROW_RADIUS)
+            .fill(theme.address_field)
+            .child(
+                controls::row_button(
+                    "sidebar-feedback",
+                    icon(&icons::FEEDBACK, theme::ICON).color(theme.icon),
+                    "Send feedback",
+                    theme.text,
+                    theme,
+                )
+                .w(0.0)
+                .min_w(0.0)
+                .grow(1.0)
+                .on_press(feedback::open),
+            )
+            .child(
+                controls::icon_button(
+                    "dismiss-sidebar-feedback",
+                    "Dismiss feedback bar",
+                    &icons::CLOSE,
+                    theme::ICON_BUTTON,
+                    theme,
+                )
+                .on_press(AppState::dismiss_feedback_bar),
+            )
     })
 }
 
