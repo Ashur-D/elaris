@@ -629,3 +629,35 @@ fn compact_toolbar_reveals_address_actions_and_keeps_the_bookmark_anchor() {
     window.frame(0.5);
     assert!(rect(&window, "bookmark-star").is_some());
 }
+
+#[test]
+fn scrolling_moves_the_page_under_the_stationary_compact_toolbar() {
+    let mut state = AppState::new(Some("https://example.org"));
+    state.set_address_bar(elaris_core::settings::AddressBarPosition::CompactToolbar);
+    let mut window = runtime(state);
+    let field = rect(&window, "horizontal-address-bar").unwrap();
+    let page = rect(&window, "page-layout").unwrap();
+    let height = crate::ui::theme::COMPACT_TOOLBAR_HEIGHT;
+    for (delta, overlap) in [
+        (-height / 2.0, height / 2.0),
+        (-height, height),
+        (height, 0.0),
+    ] {
+        window.wheel_event(elaris_ui::WheelEvent::new(0.0, delta).at(
+            page[0] + 20.0,
+            if delta > 0.0 { field[1] + 10.0 } else { 360.0 },
+        ));
+        window.frame(0.016);
+        assert_eq!(rect(&window, "horizontal-address-bar").unwrap(), field);
+        if overlap == height {
+            assert!(rect(&window, "compact-toolbar-fill").is_none());
+        }
+        let moved = rect(&window, "page-layout").unwrap();
+        assert_eq!(moved[1], page[1] - overlap);
+        assert_eq!(moved[3], page[3] + overlap);
+        assert_eq!(
+            crate::ui::viewport::page_origin(&window.state),
+            [moved[0], moved[1]]
+        );
+    }
+}

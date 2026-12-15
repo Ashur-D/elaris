@@ -227,9 +227,21 @@ pub(super) fn page(
         })
         .on_wheel(move |state: &mut AppState, wheel, tx| {
             if let Some(id) = id.filter(|_| !internal) {
-                // Ladybird paints the scroll. Only an existing history swipe can move
-                // or dismiss the arrow here. Starting one happens on the engine reply.
-                if state.browser.swipe().is_none() {
+                // Once the toolbar is fully overlapped, further scrolling stays
+                // entirely in Ladybird unless a history swipe is moving.
+                let mut moved = false;
+                if wheel.dy.abs() > wheel.dx.abs()
+                    && super::overlay::can_scroll_under_toolbar(state)
+                    && let Some(tab) = state.browser.tab_mut(id)
+                {
+                    let next =
+                        (tab.toolbar_overlap - wheel.dy).clamp(0.0, theme::COMPACT_TOOLBAR_HEIGHT);
+                    moved = tab.toolbar_overlap != next;
+                    tab.toolbar_overlap = next;
+                }
+                if moved {
+                    tx.instant();
+                } else if state.browser.swipe().is_none() {
                     tx.live_only();
                 }
                 if state.browser.wheel_page(id, wheel) {

@@ -341,7 +341,11 @@ fn header_content(
             .gap(0.0)
             .pr(trailing)
             .child(draggable(lead.h(theme::HEADER_HEIGHT).self_start()))
-            .child(draggable(bar));
+            .child(if crate::ui::viewport::toolbar_overlap(state) > 0.0 {
+                bar
+            } else {
+                draggable(bar)
+            });
         #[cfg(elaris_ui = "linux")]
         if revealed {
             header = header.children(fading_window_controls(state, theme, cx));

@@ -71,7 +71,7 @@ pub(in crate::ui) fn address_bar(
             } else {
                 elaris_ui::ColorScheme::Light
             };
-            return cx.native_glass_with_scheme(
+            return cx.native_glass_overlay(
                 "horizontal-address-bar",
                 state.chrome_radius().round() as u32,
                 scheme,

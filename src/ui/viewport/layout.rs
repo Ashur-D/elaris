@@ -113,20 +113,21 @@ pub(crate) fn view(
         } else {
             0.0
         };
+        let reserved = theme::COMPACT_TOOLBAR_HEIGHT - super::overlay::toolbar_overlap(state);
         let strip = el()
             .key("compact-toolbar-background")
             .w_full()
-            .h(theme::COMPACT_TOOLBAR_HEIGHT)
-            .child(
+            .h(reserved)
+            .children((reserved > 0.0).then(|| {
                 el().key("compact-toolbar-fill")
                     .w_full()
-                    .h(theme::COMPACT_TOOLBAR_HEIGHT + extension)
+                    .h(reserved + extension)
                     .absolute(0.0, 0.0)
                     .corners([radius, radius, 0.0, 0.0])
                     .continuous_corners()
                     .fill(background)
-                    .inert(),
-            );
+                    .inert()
+            }));
         (viewport.child(strip), layout.h(0.0).grow(1.0).min_h(0.0))
     } else {
         (viewport, layout)

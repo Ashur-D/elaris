@@ -33,6 +33,8 @@ pub(crate) struct Tab {
     pub(crate) load_progress: LoadProgress,
     pub(crate) ime_caret: Option<[i32; 4]>,
     pub(crate) hovered_link: String,
+    /// Distance the page has slid under the compact toolbar, in window points.
+    pub(crate) toolbar_overlap: f32,
     /// Whether the hovered-link bubble has moved to the right to stay clear of the pointer.
     pub(crate) hovered_link_right: bool,
     pub(crate) tooltip: String,
@@ -264,6 +266,7 @@ impl Tab {
             load_progress: LoadProgress::default(),
             ime_caret: None,
             hovered_link: String::new(),
+            toolbar_overlap: 0.0,
             hovered_link_right: false,
             tooltip: String::new(),
             page_cursor: elaris_ui::Cursor::Default,
@@ -561,12 +564,14 @@ impl Tab {
                 return std::mem::replace(&mut self.page_cursor, cursor) != cursor;
             }
             TabUpdate::Navigation(url) => {
+                self.toolbar_overlap = 0.0;
                 self.thumbnail = None;
                 self.clear_page_hover();
                 self.url = url;
                 self.error = None;
             }
             TabUpdate::NavigationCommitted(url) => {
+                self.toolbar_overlap = 0.0;
                 self.thumbnail = None;
                 self.clear_page_hover();
                 self.url.clone_from(&url);
