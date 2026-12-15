@@ -241,6 +241,8 @@ impl AppState {
             shortcut_filter: TextEdit::default(),
             settings_reset_confirm: false,
             settings_highlight: None,
+            settings_nav_ripple: None,
+            settings_nav_ripple_id: 0,
             open_dropdown: None,
             sidebar_preview_shut: false,
             split_preview_shut: false,

@@ -39,6 +39,32 @@ impl super::AppState {
         tx.instant();
     }
 
+    pub(crate) fn ripple_settings_category(
+        &mut self,
+        category: &'static str,
+        x: f32,
+        y: f32,
+        width: f32,
+        height: f32,
+        tx: &mut Tx,
+    ) {
+        let far_x = x.max(width - x);
+        let far_y = y.max(height - y);
+        self.settings_nav_ripple_id = self.settings_nav_ripple_id.wrapping_add(1);
+        self.settings_nav_ripple = Some(super::state::SettingsNavRipple {
+            key: category,
+            x,
+            y,
+            radius: far_x.hypot(far_y),
+            id: self.settings_nav_ripple_id,
+            until: tx.clock() + crate::ui::theme::SETTINGS_NAV_RIPPLE_SECONDS,
+        });
+        tx.wake_after(Duration::from_secs_f64(
+            crate::ui::theme::SETTINGS_NAV_RIPPLE_SECONDS,
+        ));
+        tx.animated();
+    }
+
     /// Shows `category`, scrolls the row keyed `target` into view and highlights it briefly.
     /// The search box clears, so the page replaces the results.
     pub(crate) fn open_setting(&mut self, category: &'static str, target: String, tx: &mut Tx) {
@@ -60,6 +86,20 @@ impl super::AppState {
                 true
             }
             _ => false,
+        }
+    }
+
+    pub(crate) fn settle_settings_nav_ripple(&mut self, clock: f64, tx: &mut Tx) -> bool {
+        if self
+            .settings_nav_ripple
+            .as_ref()
+            .is_some_and(|ripple| clock >= ripple.until)
+        {
+            self.settings_nav_ripple = None;
+            tx.animated();
+            true
+        } else {
+            false
         }
     }
 }

@@ -107,9 +107,21 @@ fn settings_navigation_hover_stays_in_place_while_selection_is_instant() {
 
     // Choosing an item moves the selected-category indicator immediately.
     runtime.pointer_down(x, y);
+    runtime.frame(0.016);
+    assert!(runtime.state.settings_nav_ripple.is_some());
     runtime.pointer_up(x, y);
     runtime.frame(0.016);
     assert_eq!(rect(&runtime, "page-nav-selection").unwrap()[1], setup[1]);
+    let ripple = runtime.state.settings_nav_ripple.as_ref().unwrap();
+    let ripple_key = format!("settings-nav-ripple-{}", ripple.id);
+    let ripple_rect = rect(&runtime, &ripple_key).unwrap();
+    assert!(
+        (ripple_rect[0] + ripple_rect[2] / 2.0 - (setup[0] + ripple.x)).abs() < 0.1,
+        "rect {ripple_rect:?}, setup {setup:?}, point ({}, {})",
+        ripple.x,
+        ripple.y
+    );
+    assert!((ripple_rect[1] + ripple_rect[3] / 2.0 - (setup[1] + ripple.y)).abs() < 0.1);
 
     // Hover continues to use the row surface after selection changes.
     let (x, y) = centre(privacy);
