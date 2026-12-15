@@ -15,6 +15,7 @@ from pathlib import Path
 from . import dependencies, engine, packaging, ui
 from .common import (
     CPP_BUILD_DIR,
+    ENGINE,
     ROOT,
     VCPKG_INSTALLED,
     bridge_files,
@@ -129,7 +130,11 @@ def _run_macos_bundle(
         except FileNotFoundError:
             raise SystemExit(f"elaris: app executable is missing: {direct_command[0]}") from None
     if direct_status:
-        raise SystemExit(direct_status)
+        # The executable's own error (a dyld abort, a panic) is otherwise only in the log.
+        with log_path.open("r", encoding="utf-8", errors="replace") as diagnostics:
+            shutil.copyfileobj(diagnostics, sys.stderr)
+        sys.stderr.flush()
+        raise SystemExit(f"elaris: the app exited with status {direct_status}; its output is in {log_path}")
 
 
 def _target_dir() -> Path:
@@ -145,13 +150,23 @@ def _build_stamp(ui_only: bool, profile: str) -> Path:
     return _target_dir() / profile / f"elaris-{'ui' if ui_only else 'bridge'}-build.stamp"
 
 
+def _build_stamp_text(ui_only: bool, channel: str) -> str:
+    """A bridge build also records the Ladybird revision it linked, so a pin change rebuilds before launch."""
+    if ui_only:
+        return channel
+    revision = subprocess.run(
+        ["git", "-C", str(ENGINE), "rev-parse", "HEAD"], capture_output=True, text=True, check=False
+    ).stdout.strip()
+    return f"{channel}\n{revision}"
+
+
 def _run_artifacts_are_current(ui_only: bool, profile: str = "debug") -> bool:
     """Return whether a previous build's executable and (when enabled) bridge are current."""
     stamp = _build_stamp(ui_only, profile)
     executable = _executable(profile)
     if not (executable.is_file() and stamp.is_file()):
         return False
-    if stamp.read_text() != os.environ.get("ELARIS_CHANNEL", ""):
+    if stamp.read_text() != _build_stamp_text(ui_only, os.environ.get("ELARIS_CHANNEL", "")):
         return False
 
     # Only what the build compiles in. The Python CLI under tools/ is not, and since a CLI-only change never
@@ -244,6 +259,9 @@ def build(args: argparse.Namespace) -> None:
     rust_requested = args.rust or args.ui
     build_rust = rust_requested or not args.ladybird
     build_ladybird = args.ladybird or not rust_requested
+    stamp = _build_stamp(not build_ladybird, _profile(args))
+    # Removed first, so a build that fails or is stopped part way cannot leave artifacts marked as current.
+    stamp.unlink(missing_ok=True)
     if build_ladybird:
         engine.build_for_elaris(args.jobs)
     if not build_rust:
@@ -253,7 +271,7 @@ def build(args: argparse.Namespace) -> None:
         run_step("Elaris browser", "cargo", "build", "--locked", *release, *cargo_jobs, "--features", features)
     else:
         run_step("Elaris interface", "cargo", "build", "--locked", *release, *cargo_jobs)
-    _build_stamp(not build_ladybird, _profile(args)).write_text(os.environ["ELARIS_CHANNEL"])
+    stamp.write_text(_build_stamp_text(not build_ladybird, os.environ["ELARIS_CHANNEL"]))
 
 
 def format_sources(_args: argparse.Namespace) -> None:
@@ -384,7 +402,7 @@ def bundle(args: argparse.Namespace) -> None:
     if executable == _executable("release"):
         stamp = _build_stamp(False, "release")
         stamp.parent.mkdir(parents=True, exist_ok=True)
-        stamp.write_text(channel)
+        stamp.write_text(_build_stamp_text(False, channel))
     if sys.platform == "darwin":
         bundled = packaging.macos_release_bundle(
             executable, packaging.macos_release_channel(args.canary), fresh=fresh_bundle, sparkle=sparkle,

@@ -20,6 +20,7 @@ struct TabCopy {
     title: String,
     favicon: Option<Arc<SessionFavicon>>,
     pinned: Option<PinnedPage>,
+    custom_title: Option<String>,
 }
 
 /// A copy of a folder, taken by [`Browser::snapshot_folder`]. It names the original tabs and
@@ -112,6 +113,7 @@ impl Browser {
                     title: tab.title.clone(),
                     favicon: tab.favicon_data.clone(),
                     pinned: tab.pinned_page().cloned(),
+                    custom_title: tab.custom_title().map(str::to_owned),
                 };
                 (tab.id(), copy)
             })
@@ -166,6 +168,7 @@ impl Browser {
             if let Some(tab) = self.tab_mut(tab) {
                 tab.set_favicon(copy.favicon.clone());
                 tab.set_pinned_page(copy.pinned.clone());
+                tab.set_custom_title(copy.custom_title.as_deref());
             }
             copies.insert(*original, tab);
         }

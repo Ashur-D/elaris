@@ -8,17 +8,24 @@ pub(super) const CANCEL: &str = "Cancel";
 pub(super) const OK: &str = "OK";
 pub(super) const CONTINUE: &str = "Continue";
 
-pub(super) fn action_title(creates_passkey: bool, site: &str) -> String {
+/// The sheet names the site above its title, so titles need not.
+pub(super) fn action_title(creates_passkey: bool) -> &'static str {
     if creates_passkey {
-        format!("Create a passkey for {site}")
+        "Create a passkey"
     } else {
-        format!("Sign in to {site}")
+        "Sign in with a passkey"
     }
 }
 
-pub(super) fn no_passkey_title(site: &str) -> String {
-    format!("No passkey for {site}")
+pub(super) fn succeeded_title(creates_passkey: bool) -> &'static str {
+    if creates_passkey {
+        "Passkey created"
+    } else {
+        "Signed in"
+    }
 }
+
+pub(super) const NO_PASSKEY_TITLE: &str = "No passkey for this site";
 
 pub(super) fn no_passkey_detail() -> &'static str {
     if cfg!(target_os = "macos") {

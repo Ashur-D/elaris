@@ -59,6 +59,7 @@ fn horizontal_session_startup_opens_a_new_tab_without_discarding_restored_tabs()
         vec![SessionTab {
             url: "https://restored.example/".into(),
             title: "Restored".into(),
+            custom_title: None,
             pinned_page: None,
             favicon: None,
         }],
@@ -86,6 +87,7 @@ fn horizontal_startup_can_leave_the_window_without_tabs() {
         vec![SessionTab {
             url: "about:blank".into(),
             title: "New Tab".into(),
+            custom_title: None,
             pinned_page: None,
             favicon: None,
         }],

@@ -1,9 +1,16 @@
 # Compile patched copies of upstream sources without changing the checkout.
+#
+# Each upstream file is staged once, so a later patch to a file that an earlier patch owns goes after `THEN` in that
+# patch's call and is applied, in order, to the same staged copies.
 function(elaris_patch_ladybird name)
     find_program(ELARIS_PATCH patch REQUIRED)
-    set(patch_file "${ELARIS_BRIDGE_DIR}/patches/${name}.patch")
+    cmake_parse_arguments(PARSE_ARGV 1 arg "" "" "THEN")
+    set(patch_files "")
+    foreach(patch IN ITEMS ${name} ${arg_THEN})
+        list(APPEND patch_files "${ELARIS_BRIDGE_DIR}/patches/${patch}.patch")
+    endforeach()
     set(patched_dir "${CMAKE_BINARY_DIR}/elaris-${name}")
-    set(inputs ${ARGN})
+    set(inputs ${arg_UNPARSED_ARGUMENTS})
     foreach(input IN LISTS inputs)
         configure_file("${LADYBIRD_SOURCE_DIR}/${input}" "${patched_dir}/${input}.orig" COPYONLY)
     endforeach()
@@ -12,11 +19,13 @@ function(elaris_patch_ladybird name)
     foreach(input IN LISTS inputs)
         file(COPY_FILE "${patched_dir}/${input}.orig" "${patched_dir}/${input}")
     endforeach()
-    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${patch_file}")
-    execute_process(
-        COMMAND "${ELARIS_PATCH}" --batch --forward -p1 -i "${patch_file}"
-        WORKING_DIRECTORY "${patched_dir}"
-        COMMAND_ERROR_IS_FATAL ANY)
+    foreach(patch_file IN LISTS patch_files)
+        set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${patch_file}")
+        execute_process(
+            COMMAND "${ELARIS_PATCH}" --batch --forward -p1 -i "${patch_file}"
+            WORKING_DIRECTORY "${patched_dir}"
+            COMMAND_ERROR_IS_FATAL ANY)
+    endforeach()
     foreach(input IN LISTS inputs)
         if(input MATCHES "^Services/WebContent/(.*)")
             set(target webcontentservice)

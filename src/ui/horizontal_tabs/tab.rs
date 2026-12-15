@@ -10,16 +10,17 @@ use super::widths::{
 };
 use crate::app::AppState;
 use crate::tab::{Tab, TabId, TabSection};
-use crate::ui::components::controls::{current_row_title, row_button, row_button_titled};
+use crate::ui::components::controls::{current_row_title, row_button_titled, row_title};
 use crate::ui::components::hover_highlight;
 use crate::ui::components::rule::HAIRLINE;
 use crate::ui::sidebar::drag::PreviewItem;
 use crate::ui::sidebar::hover;
 use crate::ui::sidebar::tabs::{
-    activate_pressed, close_pressed, dim_if_asleep, end_button, tab_drag_handler, tab_icon,
-    with_audio,
+    activate_pressed, close_pressed, dim_if_asleep, end_button, open_tab_menu, tab_drag_handler,
+    tab_icon, with_audio,
 };
 use crate::ui::split_tabs::{self, SplitItem, Unit, units};
+use crate::ui::tab_name;
 use crate::ui::theme::{self, Theme};
 use elaris_ui::{El, Spring, Tx, el, row};
 
@@ -224,7 +225,12 @@ fn split_view(
             } else {
                 tab_icon(state, tab, active, theme::ICON, theme)
             };
-            let title = current_row_title(tab.label(), active, color)
+            let title = if tab_name::renaming(state, id) {
+                tab_name::field(state, id, theme)
+            } else {
+                current_row_title(tab.label(), active, color)
+            };
+            let title = title
                 .opacity(if folded { 0.0 } else { 1.0 })
                 .opacity_motion(theme::spatial_motion(
                     state.reduced_motion(),
@@ -290,11 +296,17 @@ pub(super) fn tab_view(state: &AppState, tab: &Tab, theme: &Theme) -> El {
     let label = tab.label();
     let icon = tab_icon(state, tab, active, theme::ICON, theme);
     let mut tile = if full_tab(state, section) {
-        row_button(
+        let color = if active { theme.text } else { theme.text_muted };
+        let title = if tab_name::renaming(state, id) {
+            tab_name::field(state, id, theme)
+        } else {
+            row_title(label, color)
+        };
+        row_button_titled(
             &key(id),
             with_audio(icon, tab, active, theme),
             label,
-            if active { theme.text } else { theme.text_muted },
+            title,
             theme,
         )
         .hover_group()
@@ -371,19 +383,23 @@ fn tab_actions(tile: El, state: &AppState, tab: &Tab, active: bool, members: Vec
     if state.tab_drag.is_hidden(id) {
         tile = tile.opacity(0.0).opacity_motion(elaris_ui::Anim::INSTANT);
     }
-    let tile = tile
+    let renaming = tab_name::renaming(state, id);
+    let mut tile = tile
         .label(tab.label())
         .role("tab")
         .checked(active)
-        .focusable(true)
-        .on_press_tx(move |state: &mut AppState, tx| {
+        .focusable(true);
+    if !renaming {
+        tile = tile.on_press_tx(move |state: &mut AppState, tx| {
             activate_pressed(state, id, tx);
-        })
+        });
+    }
+    let tile = tile
         .on_middle_press(move |state: &mut AppState, tx| {
             close_pressed(state, id, tx);
         })
-        .on_secondary_press(move |state: &mut AppState, press, _| {
-            state.open_context_menu(Some(id), press)
+        .on_secondary_press(move |state: &mut AppState, press, tx| {
+            open_tab_menu(state, id, press, &key(id), tx);
         })
         .on_layout_tx(move |state: &mut AppState, rect, tx| {
             let settled = state.tab_drag.record_tab_rect(section, id, rect);
@@ -395,5 +411,10 @@ fn tab_actions(tile: El, state: &AppState, tab: &Tab, active: bool, members: Vec
                 tx.live_only();
             }
         });
-    hover::attach(tab_drag_handler(tile, id, move |_| members.clone()), id)
+    let tile = if renaming {
+        tile
+    } else {
+        tab_drag_handler(tile, id, move |_| members.clone())
+    };
+    hover::attach(tile, id)
 }

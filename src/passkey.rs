@@ -2,7 +2,7 @@
 
 //! The passkey step a tab is showing, and what the user has typed into it.
 
-use elaris::engine_api::{PasskeyPrompt, PasskeyStep};
+use elaris::engine_api::{PasskeyPrompt, PasskeyStep, SecurityKeyAction};
 use elaris_ui::TextEdit;
 
 /// A step of a site's passkey ceremony that waits for the user.
@@ -13,11 +13,15 @@ pub(crate) struct PasskeyState {
     pub(crate) pin_again: TextEdit,
     /// The user answered this step. Its controls rest until the ceremony goes on or ends.
     pub(crate) answered: bool,
+    /// The ceremony creates a passkey rather than signs in, as its last step said: a success
+    /// step does not say.
+    pub(crate) creates_passkey: bool,
 }
 
 impl PasskeyState {
     fn new(prompt: PasskeyPrompt) -> Self {
         Self {
+            creates_passkey: creates_passkey(&prompt.step).unwrap_or(false),
             prompt,
             pin: TextEdit::default().secure(),
             pin_again: TextEdit::default().secure(),
@@ -26,15 +30,25 @@ impl PasskeyState {
     }
 
     /// Applies what the engine reports: a step replaces the one before it, but an update to the
-    /// same step (a phone's progress) keeps what the user has typed.
+    /// same step (a phone's progress, or its success) keeps what the user has typed. A success
+    /// ends only the step it names, so one for a step no longer shown shows nothing.
     pub(crate) fn apply(state: &mut Option<Self>, prompt: Option<PasskeyPrompt>) {
         *state = match (state.take(), prompt) {
             (Some(mut current), Some(prompt)) if current.prompt.request_id == prompt.request_id => {
+                if let Some(creates) = creates_passkey(&prompt.step) {
+                    current.creates_passkey = creates;
+                }
                 current.prompt = prompt;
                 Some(current)
             }
+            (current, Some(prompt)) if prompt.step == PasskeyStep::Succeeded => current,
             (_, prompt) => prompt.map(Self::new),
         };
+    }
+
+    /// The ceremony succeeded, and the prompt only shows that until it goes.
+    pub(crate) fn succeeded(&self) -> bool {
+        self.prompt.step == PasskeyStep::Succeeded
     }
 
     /// Whether the PIN the user typed can be sent: long enough, and typed twice alike when new.
@@ -55,6 +69,17 @@ impl PasskeyState {
         self.pin = TextEdit::default().secure();
         self.pin_again = TextEdit::default().secure();
         pin
+    }
+}
+
+/// Whether a step is for creating a passkey, when it says.
+fn creates_passkey(step: &PasskeyStep) -> Option<bool> {
+    match step {
+        PasskeyStep::Choice { choice, .. } => Some(choice.creates_passkey()),
+        PasskeyStep::SecurityKey { action, .. } => {
+            Some(*action == SecurityKeyAction::CreatePasskey)
+        }
+        _ => None,
     }
 }
 
@@ -111,6 +136,35 @@ mod tests {
         PasskeyState::apply(&mut state, Some(pin(1, "security_key_required")));
         PasskeyState::apply(&mut state, None);
         assert!(state.is_none());
+    }
+
+    fn succeeded(request_id: u64) -> PasskeyPrompt {
+        prompt(request_id, r#""step":"succeeded""#)
+    }
+
+    #[test]
+    fn a_success_ends_its_own_step_and_remembers_what_it_did() {
+        let mut state = None;
+        PasskeyState::apply(
+            &mut state,
+            Some(prompt(
+                3,
+                r#""step":"security_key","action":"create_passkey","qr_code":null,"phone":null"#,
+            )),
+        );
+        PasskeyState::apply(&mut state, Some(succeeded(3)));
+        let state = state.expect("the step stays to show its success");
+        assert!(state.succeeded() && state.creates_passkey);
+    }
+
+    #[test]
+    fn a_success_for_a_step_not_shown_shows_nothing() {
+        let mut state = None;
+        PasskeyState::apply(&mut state, Some(succeeded(3)));
+        assert!(state.is_none());
+        PasskeyState::apply(&mut state, Some(pin(4, "security_key_required")));
+        PasskeyState::apply(&mut state, Some(succeeded(3)));
+        assert_eq!(state.expect("the shown step").prompt.request_id, 4);
     }
 
     #[test]

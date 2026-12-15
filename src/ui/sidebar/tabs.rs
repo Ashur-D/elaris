@@ -20,6 +20,7 @@ mod sections;
 mod split;
 
 pub(crate) use context_menu::context_menu;
+pub(in crate::ui) use context_menu::open_tab_menu;
 pub(in crate::ui) use drag_handler::tab_drag_handler;
 pub(in crate::ui) use folder::{folder_glyph, folder_key};
 pub(in crate::ui) use icon::{dim_if_asleep, tab_icon, with_audio};
@@ -44,6 +45,21 @@ pub(crate) fn folder_icon_open(
         Some("open") => true,
         Some("shut") => false,
         other => panic!("unknown folder icon state {other:?}"),
+    }
+}
+
+/// The key of the element that shows tab `id` in the current layout and takes its focus.
+pub(in crate::ui) fn tab_key(
+    state: &AppState,
+    id: crate::tab::TabId,
+    section: TabSection,
+) -> String {
+    if state.horizontal_tabs() {
+        crate::ui::horizontal_tabs::key(id)
+    } else if section == TabSection::Favourite {
+        format!("favourite-{}", id.raw())
+    } else {
+        format!("tab-{}", id.raw())
     }
 }
 

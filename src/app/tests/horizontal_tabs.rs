@@ -1058,8 +1058,8 @@ fn compact_tabs_fold_the_toolbar_into_the_tab_strip() {
 fn an_empty_horizontal_window_keeps_only_the_toolbar_until_a_tab_arrives() {
     let mut state = AppState::new(None);
     state.set_tab_layout(TabLayout::Horizontal);
-    state.settings.open_tab_on_startup = false;
-    state.settings.horizontal_address_bar_full_width = false;
+    state.set_open_tab_on_startup(false);
+    state.set_horizontal_address_bar_full_width(false);
     let mut window = runtime(state, 1000.0);
     assert!(window.presented("site-controls").is_none());
 
@@ -1101,9 +1101,9 @@ fn an_empty_horizontal_window_keeps_only_the_toolbar_until_a_tab_arrives() {
     let empty_chrome = rect(&window, "horizontal-chrome");
     assert!(empty_chrome[3] < theme::HORIZONTAL_CHROME_HEIGHT);
 
-    let mut tab_strip_state = AppState::new(None);
+    let mut tab_strip_state = AppState::new_in(&crate::profiles::ProfileShared::detached(), None);
     tab_strip_state.set_tab_layout(TabLayout::Horizontal);
-    tab_strip_state.settings.open_tab_on_startup = true;
+    tab_strip_state.set_open_tab_on_startup(true);
     let tab_strip_window = runtime(tab_strip_state, 1000.0);
     assert!(tab_strip_window.presented("horizontal-tab-strip").is_some());
     assert_eq!(

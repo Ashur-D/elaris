@@ -58,10 +58,7 @@ pub(super) fn view(cx: &mut PageContext) -> PageLayout {
     let toolbar = if cx.compact {
         col().gap(space::S2)
     } else {
-        row()
-            .gap(theme::PAGE_GROUP_PADDING)
-            .center_y()
-            .justify_between()
+        row().gap(theme::PAGE_GROUP_PADDING).center_y()
     }
     .key("bookmarks-header")
     .w_full()
@@ -102,7 +99,10 @@ pub(super) fn view(cx: &mut PageContext) -> PageLayout {
     } else {
         "Search results".to_owned()
     };
-    let count = state.bookmarks.page.refresh(&bookmarks, folder, query);
+    let count = state
+        .bookmarks
+        .page
+        .refresh(&bookmarks, state.bookmarks_revision(), folder, query);
     if count == 0 {
         content = content.child(if !state.bookmarks_ready() {
             widgets::message(

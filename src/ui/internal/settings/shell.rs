@@ -110,33 +110,18 @@ fn content(body: El) -> El {
 /// A page's heading and summary above its sections.
 fn page(cx: &mut PageContext, current: &Category) -> El {
     let theme = cx.theme;
-    let header = page_heading(current.nav.title, current.summary, theme);
+    let header = crate::ui::internal::layout::header(
+        current.nav.icon,
+        current.nav.title,
+        Some(current.summary),
+        theme,
+    );
     col()
         .key(current.nav.key)
         .w_full()
         .gap(theme::PAGE_SECTION_GAP)
         .child(header)
         .children((current.sections)(cx))
-}
-
-fn page_heading(title: &str, summary: &str, theme: &theme::Theme) -> El {
-    col()
-        .w_full()
-        .gap(theme::PAGE_ROW_COPY_GAP)
-        .px(theme::PAGE_GROUP_PADDING)
-        .child(
-            text(title)
-                .font(theme::PAGE_TITLE)
-                .color(theme.text)
-                .wrap()
-                .role("heading"),
-        )
-        .child(
-            text(summary)
-                .font(type_::BODY)
-                .color(theme.text_muted)
-                .wrap(),
-        )
 }
 
 fn search_field(cx: &PageContext) -> El {
@@ -187,7 +172,12 @@ fn results(cx: &PageContext, query: &str) -> El {
         n => format!("{n} matches"),
     };
     hits.truncate(MAX_RESULTS);
-    let heading = page_heading("Search results", &summary, theme);
+    let heading = crate::ui::internal::layout::header(
+        &crate::ui::icons::SEARCH,
+        "Search results",
+        Some(&summary),
+        theme,
+    );
     let list = if hits.is_empty() {
         widgets::message(
             &icons::SEARCH,

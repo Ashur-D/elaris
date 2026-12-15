@@ -43,7 +43,44 @@ const SELECTED_TEXT: i32 = 14;
 
 pub(super) type EventCallback = unsafe extern "C" fn(*mut c_void, *const RawEvent);
 
+#[cfg(elaris_session_probes)]
+#[derive(Default)]
+pub(super) struct SessionDownloads {
+    pub(super) owners: std::collections::HashMap<
+        elaris_core::context::NativeSessionId,
+        std::rc::Weak<elaris_core::context::BrowsingContextId>,
+    >,
+    active: std::collections::HashMap<
+        (elaris_core::context::NativeSessionId, u64),
+        std::rc::Rc<elaris_core::context::BrowsingContextId>,
+    >,
+}
+
+#[cfg(elaris_session_probes)]
+impl SessionDownloads {
+    fn update(
+        &mut self,
+        session: elaris_core::context::NativeSessionId,
+        id: u64,
+        status: DownloadStatus,
+    ) {
+        let Some(owner) = self.owners.get(&session).and_then(std::rc::Weak::upgrade) else {
+            return;
+        };
+        if matches!(
+            status,
+            DownloadStatus::Downloading | DownloadStatus::Pending
+        ) {
+            self.active.insert((session, id), owner);
+        } else {
+            self.active.remove(&(session, id));
+        }
+    }
+}
+
 pub(super) struct CallbackState {
+    #[cfg(elaris_session_probes)]
+    pub(super) downloads: SessionDownloads,
     pub(super) callback: Box<dyn FnMut(u64, Event)>,
     pub(super) panicked: bool,
 }
@@ -269,6 +306,18 @@ pub(super) unsafe extern "C" fn dispatch(context: *mut c_void, raw: *const RawEv
                     5 => DownloadStatus::Failed,
                     _ => return,
                 };
+                // A session's transfers carry its identity. Only the engine's own stream can reach
+                // the default profile's history, and only by the identity-less path below.
+                let session = std::num::NonZeroU64::new(raw.request_id)
+                    .map(elaris_core::context::NativeSessionId);
+                #[cfg(elaris_session_probes)]
+                if let Some(session) = session {
+                    state.downloads.update(session, raw.download_id, status);
+                }
+                #[cfg(not(elaris_session_probes))]
+                if session.is_some() {
+                    return;
+                }
                 let filename = if raw.selection.is_null() {
                     "download".to_owned()
                 } else {
@@ -296,7 +345,7 @@ pub(super) unsafe extern "C" fn dispatch(context: *mut c_void, raw: *const RawEv
                             .into_owned(),
                     )
                 };
-                Event::Download(DownloadUpdate {
+                let update = DownloadUpdate {
                     filename,
                     source_url: text,
                     destination,
@@ -309,7 +358,11 @@ pub(super) unsafe extern "C" fn dispatch(context: *mut c_void, raw: *const RawEv
                     retrying: raw.value & 4 != 0,
                     announced: raw.value & 8 != 0,
                     native_id: raw.download_id,
-                })
+                };
+                match session {
+                    Some(session) => Event::SessionCommand(session, update),
+                    None => Event::Download(update),
+                }
             }
             FIND_RESULT => Event::FindResult {
                 request_id: raw.request_id,
@@ -408,6 +461,39 @@ mod tests {
     use super::{CallbackState, RawEvent, copy_favicon, copy_snapshot, dispatch};
     use std::ffi::c_void;
 
+    #[cfg(elaris_session_probes)]
+    #[test]
+    fn native_session_leases_scope_equal_download_ids() {
+        use super::{DownloadStatus, SessionDownloads};
+        use elaris_core::context::{Contexts, NativeSessionId};
+        use std::rc::Rc;
+        let mut contexts = Contexts::default();
+        let mut downloads = SessionDownloads::default();
+        let [a, b] = [2u64, 3].map(|key| {
+            let id = contexts
+                .open_persistent(
+                    elaris_core::context::BrowsingContextId::Persistent(
+                        elaris_core::context::ProfileId::DEFAULT,
+                        elaris_core::context::ContainerId::from_raw(key).unwrap(),
+                    ),
+                    || Ok(NativeSessionId(key.try_into().unwrap())),
+                )
+                .unwrap();
+            downloads
+                .owners
+                .insert(id, Rc::downgrade(&contexts.persistent_lease(id).unwrap()));
+            downloads.update(id, 1, DownloadStatus::Downloading);
+            id
+        });
+        downloads.update(b, 1, DownloadStatus::Completed);
+        contexts.close_persistent(b, || Ok(())).unwrap();
+        downloads.update(b, 1, DownloadStatus::Downloading);
+        assert_eq!(downloads.active.len(), 1);
+        assert!(contexts.close_persistent(a, || unreachable!()).is_err());
+        downloads.update(a, 1, DownloadStatus::Cancelled);
+        contexts.close_persistent(a, || Ok(())).unwrap();
+    }
+
     fn bitmap_event(pixels: &[u8], width: i32, height: i32, stride: i32) -> RawEvent {
         RawEvent {
             kind: 6,
@@ -451,6 +537,8 @@ mod tests {
                     reply.set(Some((revision, edge_color)));
                 }
             }),
+            #[cfg(elaris_session_probes)]
+            downloads: Default::default(),
             panicked: false,
         };
         let mut event = bitmap_event(&[], 0, 0, 0);
@@ -488,6 +576,8 @@ mod tests {
     fn callback_panics_are_contained_at_the_ffi_boundary() {
         let mut state = CallbackState {
             callback: Box::new(|_, _| panic!("callback regression test")),
+            #[cfg(elaris_session_probes)]
+            downloads: Default::default(),
             panicked: false,
         };
         let event = RawEvent {

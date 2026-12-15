@@ -2,7 +2,6 @@
 
 use elaris_ui::Tx;
 
-use super::bookmarks;
 use super::new_tab;
 use crate::browser::Browser;
 use crate::omnibox::{self, Action, Completion, Scope, Suggestion};
@@ -45,7 +44,7 @@ impl SuggestionCacheKey {
                 .storage
                 .as_ref()
                 .map_or(0, |storage| storage.history().revision()),
-            bookmarks_revision: bookmarks::revision(),
+            bookmarks_revision: state.bookmarks_revision(),
             tabs_revision: state.browser.tabs_revision(),
             sidebar_collapsed: state.sidebar.collapsed,
             search_engine: state.omnibox_engine_name().to_owned(),
@@ -278,7 +277,7 @@ impl super::AppState {
     }
 
     fn bookmark_hints(&self) -> Rc<[omnibox::BookmarkHint]> {
-        let revision = bookmarks::revision();
+        let revision = self.bookmarks_revision();
         if let Some((cached, hints)) = self.bookmark_hint_cache.borrow().as_ref()
             && *cached == revision
         {

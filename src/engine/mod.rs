@@ -14,6 +14,8 @@
 #[cfg(feature = "ladybird-bridge")]
 mod backend;
 mod frames;
+mod owner;
+pub(crate) use owner::Owner;
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 mod gpu;
 #[cfg(feature = "ladybird-bridge")]
@@ -200,7 +202,7 @@ impl PartialEq for QuitCleanupReply {
     }
 }
 
-static PROCESS_ENGINE: OnceLock<Result<Engine, String>> = OnceLock::new();
+static PROCESS_ENGINE: OnceLock<Result<(std::path::PathBuf, Engine), String>> = OnceLock::new();
 
 /// What the browser asks of the engine.
 #[derive(Debug, PartialEq)]
@@ -225,6 +227,14 @@ pub(crate) enum Command {
     View(TabId, ViewCommand),
     /// Destroys the tab's view. Nothing more is reported for it.
     Close(TabId),
+    /// Names the context the next `Open` of this tab creates its view in, and the profile lease
+    /// the engine keeps while it has that session open. Sent first for any owner the engine's own
+    /// sessions do not serve.
+    BindTab(
+        TabId,
+        elaris_core::context::ContextKey,
+        Option<Arc<elaris_core::profiles::ProfileLease>>,
+    ),
     /// Closes the old view and reports a barrier before a reset reuses its tab identity.
     CloseForReset(TabId, u64),
     /// Forgets what a sleeping tab had, as it closed without waking.
@@ -234,6 +244,9 @@ pub(crate) enum Command {
     StartDownload(DownloadId, DownloadRequest),
     /// Applies a browser-owned download action on the engine thread.
     DownloadAction(DownloadId, DownloadAction),
+    /// A download operation in one profile's own native session, which opens on first use and stays
+    /// open, holding the profile's lease, while a transfer of it runs.
+    InSession(SessionScope, SessionCommand),
     /// Whether pages see a dark colour scheme.
     ColorScheme(bool),
     /// The page text selection colour, as `0xAARRGGBB`, on light and dark pages.
@@ -319,6 +332,39 @@ pub(crate) enum PrivatePermissionChange {
 pub(crate) enum PrivateForceDarkChange {
     Read,
     Set(SiteForceDark),
+}
+
+/// The native session of a persistent context a command acts in, with the profile lease that
+/// keeps that profile's storage from deletion while the session exists.
+#[derive(Clone, Debug)]
+pub(crate) struct SessionScope {
+    pub(crate) key: elaris_core::context::ContextKey,
+    pub(crate) lease: Arc<elaris_core::profiles::ProfileLease>,
+}
+
+impl PartialEq for SessionScope {
+    fn eq(&self, other: &Self) -> bool {
+        self.key == other.key
+    }
+}
+
+/// What a command asks of one native session, in place of the engine-wide command that acts on the
+/// engine's own session. A setting is kept by the engine and applied whenever the session opens.
+#[derive(Debug, PartialEq)]
+pub(crate) enum SessionCommand {
+    Start(DownloadId, DownloadRequest),
+    Action(DownloadId, DownloadAction),
+    /// Where this session's later downloads are saved. None is the platform Downloads directory.
+    Directory(Option<std::path::PathBuf>),
+    /// Force dark for this session's pages, with the saved host overrides.
+    ForceDark(bool, Vec<(String, bool)>),
+    /// Whether sites with no decision are blocked from this permission in this session.
+    PermissionDefault(PermissionKind, bool),
+    /// One site's decision for this session.
+    Permission(String, PermissionKind, PermissionState),
+    /// Replaces every site decision of this session.
+    #[cfg_attr(not(feature = "ladybird-bridge"), allow(dead_code))]
+    Permissions(elaris_core::permissions::PermissionStore),
 }
 
 /// An operation applied to a download on the engine thread.
@@ -648,6 +694,10 @@ pub(crate) use elaris_session::find::FindResult;
 #[derive(Clone)]
 pub(crate) struct Engine {
     commands: Sender<Command>,
+    owner: Owner,
+    /// The profile this owner's native session lives in, when it is not the engine's own.
+    lease: Option<Arc<elaris_core::profiles::ProfileLease>>,
+    ownership: Arc<owner::Ownership>,
     updates: Arc<SharedUpdates>,
     wake: Wake,
 }
@@ -660,7 +710,8 @@ pub(crate) struct CommandBatch<'a> {
 
 impl CommandBatch<'_> {
     pub(crate) fn send(&self, command: Command) {
-        if self.engine.commands.send(command).is_ok() {
+        let command = self.engine.scoped(command);
+        if self.engine.admit(&command) && self.engine.commands.send(command).is_ok() {
             self.queued.set(true);
         }
     }
@@ -673,6 +724,7 @@ impl CommandBatch<'_> {
         display: elaris::engine_api::DisplayMetadata,
     ) {
         let revision = surface.preview_source.revision();
+        self.engine.bind(|command| self.send(command), tab);
         self.send(Command::Open(tab, surface, private, display, revision));
     }
 }
@@ -723,15 +775,20 @@ impl Engine {
         profile: std::path::PathBuf,
         download_directory: Option<std::path::PathBuf>,
     ) -> Result<Self, String> {
-        PROCESS_ENGINE
-            .get_or_init(|| Self::start(notify, profile, download_directory))
-            .clone()
+        match PROCESS_ENGINE.get_or_init(|| {
+            Self::start(notify, profile.clone(), download_directory)
+                .map(|engine| (profile.clone(), engine))
+        }) {
+            Ok((owner, engine)) if owner == &profile => Ok(engine.clone()),
+            Ok(_) => Err("engine already bound to another profile directory".into()),
+            Err(error) => Err(error.clone()),
+        }
     }
 
     pub(crate) fn clear_on_quit(data: elaris::engine_api::BrowsingData) -> Result<(), String> {
         #[cfg(feature = "ladybird-bridge")]
         {
-            let engine = PROCESS_ENGINE
+            let (_, engine) = PROCESS_ENGINE
                 .get()
                 .and_then(|engine| engine.as_ref().ok())
                 .ok_or_else(|| "web engine is unavailable".to_owned())?;
@@ -764,16 +821,95 @@ impl Engine {
         display: elaris::engine_api::DisplayMetadata,
     ) {
         let revision = surface.preview_source.revision();
+        self.bind(|command| self.send(command), tab);
         self.send(Command::Open(tab, surface, private, display, revision));
+    }
+
+    /// Names this owner's context before its view opens, unless the engine serves it by default.
+    fn bind(&self, send: impl FnOnce(Command), tab: TabId) {
+        if !self.owner.is_engine_default() {
+            send(Command::BindTab(tab, self.owner.key(), self.lease.clone()));
+        }
+    }
+
+    /// The command as this owner may send it: a setting of the engine's own session becomes one of
+    /// the owner's session, which the engine keeps and applies when that session opens.
+    fn scoped(&self, command: Command) -> Command {
+        let Some(scope) = self.session_scope() else {
+            return command;
+        };
+        let setting = match command {
+            Command::SetForceDark(on, sites) => SessionCommand::ForceDark(on, sites),
+            Command::SetPermissionDefault(kind, blocked) => {
+                SessionCommand::PermissionDefault(kind, blocked)
+            }
+            Command::SetPermission(origin, kind, state) => {
+                SessionCommand::Permission(origin, kind, state)
+            }
+            #[cfg(feature = "ladybird-bridge")]
+            Command::SetPermissions(store) => SessionCommand::Permissions(store),
+            other => return other,
+        };
+        Command::InSession(scope, setting)
     }
 
     /// Queues `command` and wakes the engine for it.
     pub(crate) fn send(&self, command: Command) {
-        if self.commands.send(command).is_ok()
+        let command = self.scoped(command);
+        if self.admit(&command)
+            && self.commands.send(command).is_ok()
             && let Some(wake) = self.wake.get()
         {
             wake();
         }
+    }
+
+    /// The session this owner's downloads run in, when it is not the engine's own.
+    pub(crate) fn session_scope(&self) -> Option<SessionScope> {
+        if self.owner.is_engine_default() || self.owner.private {
+            return None;
+        }
+        Some(SessionScope {
+            key: self.owner.key(),
+            lease: Arc::clone(self.lease.as_ref()?),
+        })
+    }
+
+    /// A handle for the window that `owner` describes. Commands from it reach only that owner's views.
+    pub(crate) fn owned_by(&self, owner: Owner) -> Self {
+        Self {
+            owner,
+            ..self.clone()
+        }
+    }
+
+    /// This handle for an owner whose native session lives in the profile `lease` holds.
+    #[cfg_attr(not(feature = "ladybird-bridge"), allow(dead_code))]
+    pub(crate) fn leased_by(
+        &self,
+        lease: Option<Arc<elaris_core::profiles::ProfileLease>>,
+    ) -> Self {
+        Self {
+            lease,
+            ..self.clone()
+        }
+    }
+
+    /// This handle for a browser that is, or is not, private. The profile stays as it was.
+    pub(crate) fn in_mode(&self, private: bool) -> Self {
+        self.owned_by(Owner {
+            private,
+            ..self.owner
+        })
+    }
+
+    /// Whether this handle's owner may send `command`. A refused command is never queued.
+    fn admit(&self, command: &Command) -> bool {
+        let admitted = self.ownership.admit(self.owner, command);
+        if !admitted {
+            elaris_core::log::warn!("engine", "refused a command for a view of another owner");
+        }
+        admitted
     }
 
     pub(crate) fn batch(&self) -> CommandBatch<'_> {
@@ -966,6 +1102,9 @@ impl Engine {
         let (sender, updates) = std::sync::mpsc::channel();
         let engine = Self {
             commands,
+            owner: Owner::DEFAULT,
+            lease: None,
+            ownership: Arc::default(),
             updates: Arc::new(SharedUpdates {
                 receiver: Mutex::new(updates),
                 pending: Mutex::new(VecDeque::new()),
@@ -1251,5 +1390,190 @@ mod tests {
         let queued: Vec<_> = fake.commands.try_iter().collect();
         assert!(matches!(&queued[0], Command::Open(_, _, _, _, 3)));
         assert_eq!(surface.preview_source.revision(), 4);
+    }
+}
+
+#[cfg(test)]
+mod ownership_tests {
+    use super::*;
+    use elaris_core::context::{ContainerId, ProfileId};
+    use elaris_core::paths::Paths;
+    use elaris_core::profiles::ProfileRegistry;
+
+    /// Two windows of different profiles on one engine, as their own handles would be.
+    fn two_profiles() -> (tempfile::TempDir, Engine, Engine, FakeEngine) {
+        let dir = tempfile::tempdir().unwrap();
+        let registry = ProfileRegistry::open(Paths::for_profile_root(dir.path())).unwrap();
+        let other = registry.create("Other").unwrap();
+        let (engine, fake) = Engine::fake();
+        let first = engine.owned_by(Owner {
+            profile: ProfileId::DEFAULT,
+            container: ContainerId::DEFAULT,
+            private: false,
+        });
+        let second = engine.owned_by(Owner {
+            profile: other,
+            container: ContainerId::DEFAULT,
+            private: false,
+        });
+        (dir, first, second, fake)
+    }
+
+    fn open(engine: &Engine, tab: TabId, private: bool) {
+        engine.open(tab, Surface::default(), private, 60.0.into());
+    }
+
+    fn reload(tab: TabId) -> Command {
+        Command::View(tab, ViewCommand::Reload)
+    }
+
+    fn queued(fake: &FakeEngine) -> Vec<String> {
+        fake.commands
+            .try_iter()
+            // The context a handle names before it opens a view is checked in its own test.
+            .filter(|command| !matches!(command, Command::BindTab(..)))
+            .map(|command| match command {
+                Command::Open(tab, ..) => format!("open {}", tab.raw()),
+                Command::Close(tab) => format!("close {}", tab.raw()),
+                Command::View(tab, _) => format!("view {}", tab.raw()),
+                other => format!("{other:?}"),
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_profile_cannot_command_a_view_of_another() {
+        let (_dir, first, second, fake) = two_profiles();
+        let (a, b) = (TabId::next(), TabId::next());
+        open(&first, a, false);
+        open(&second, b, false);
+        // Interleaved: each profile acts on its own tab and then reaches for the other's.
+        first.send(reload(a));
+        second.send(reload(a));
+        second.send(reload(b));
+        first.send(reload(b));
+        second.send(Command::Close(a));
+        first.send(Command::SetDisplay(vec![a, b], 60.0.into()));
+        first.send(Command::Close(a));
+        second.send(Command::PreflightClose(b));
+        first.send(Command::PreflightClose(b));
+
+        assert_eq!(
+            queued(&fake),
+            [
+                format!("open {}", a.raw()),
+                format!("open {}", b.raw()),
+                format!("view {}", a.raw()),
+                format!("view {}", b.raw()),
+                format!("close {}", a.raw()),
+                format!("PreflightClose(TabId({}))", b.raw()),
+            ]
+        );
+    }
+
+    /// Every answer to something a page asked for goes to the view that asked. A profile that
+    /// knows another's tab cannot answer its passkey ceremony, permission prompt, dialog, picker
+    /// or external-link question, whatever request number it names.
+    #[test]
+    fn prompt_replies_stay_with_the_profile_that_owns_the_view() {
+        let (_dir, first, second, fake) = two_profiles();
+        let (a, b) = (TabId::next(), TabId::next());
+        open(&first, a, false);
+        open(&second, b, false);
+        let replies = |tab| {
+            [
+                ViewCommand::ReplyToPasskey {
+                    request_id: 1,
+                    answer: elaris::engine_api::PasskeyAnswer::Pin("1234".into()),
+                },
+                ViewCommand::ReplyToPasskey {
+                    request_id: 1,
+                    answer: elaris::engine_api::PasskeyAnswer::Choose(0),
+                },
+                ViewCommand::ReplyToPermission {
+                    request_id: 1,
+                    choice: Some(true),
+                },
+                ViewCommand::ReplyToDialog {
+                    request_id: 1,
+                    response: Some("x".into()),
+                },
+                ViewCommand::ReplyToPicker {
+                    request_id: 1,
+                    response: None,
+                },
+                ViewCommand::ReplyToExternalUrl {
+                    request_id: 1,
+                    open: true,
+                },
+            ]
+            .into_iter()
+            .map(move |reply| Command::View(tab, reply))
+        };
+        let own = replies(a).count();
+        for command in replies(a) {
+            second.send(command);
+        }
+        for command in replies(b) {
+            first.send(command);
+        }
+        // Only the two opens got through: nothing answered across profiles.
+        assert_eq!(
+            queued(&fake),
+            [format!("open {}", a.raw()), format!("open {}", b.raw())]
+        );
+        // Positive control: the owner's own replies are admitted.
+        for command in replies(a) {
+            first.send(command);
+        }
+        assert_eq!(queued(&fake).len(), own);
+    }
+
+    #[test]
+    fn only_the_engines_own_profile_changes_engine_wide_state() {
+        let (_dir, first, second, fake) = two_profiles();
+        // Conflicting settings from two profiles: the other profile's never reach the engine, so
+        // they cannot change what the default profile browses with.
+        for engine in [&second, &first, &second] {
+            engine.send(Command::SetForceDark(true, Vec::new()));
+            engine.send(Command::SetContentBlocking(true, Vec::new()));
+            engine.send(Command::SetDownloadDirectory(None));
+            engine.send(Command::SetPermissionDefault(PermissionKind::Camera, true));
+            engine.send(Command::ClearBrowsingData(None, Default::default()));
+        }
+        assert_eq!(queued(&fake).len(), 5);
+    }
+
+    #[test]
+    fn a_view_cannot_open_in_the_wrong_mode_or_take_a_tab_that_exists() {
+        let (_dir, first, second, fake) = two_profiles();
+        let (a, b) = (TabId::next(), TabId::next());
+        // A non-private window cannot open a private view, whichever tab it names.
+        open(&first, a, true);
+        assert!(queued(&fake).is_empty());
+        open(&first, a, false);
+        open(&first, b, false);
+        // A tab another profile already owns cannot be taken by opening it again.
+        open(&second, a, false);
+        open(&second, b, false);
+        assert_eq!(
+            queued(&fake),
+            [format!("open {}", a.raw()), format!("open {}", b.raw())]
+        );
+    }
+
+    #[test]
+    fn a_closed_tab_is_not_claimed_by_another_profile_and_a_reset_keeps_its_owner() {
+        let (_dir, first, second, fake) = two_profiles();
+        let a = TabId::next();
+        open(&first, a, false);
+        first.send(Command::CloseForReset(a, 1));
+        // The reset reuses the identity: only its owner can open it again.
+        open(&second, a, false);
+        open(&first, a, false);
+        first.send(Command::Close(a));
+        // Once closed it has no owner; the engine drops what is left for it.
+        second.send(reload(a));
+        assert_eq!(fake.commands.try_iter().count(), 5);
     }
 }

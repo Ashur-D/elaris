@@ -15,8 +15,10 @@ use elaris_session::folder_style::FolderColor;
 
 /// The hue every neutral leans toward, a cool grey.
 const HUE: f32 = 265.0;
-/// The most a glass window's tint covers, at full blur: the glass stays visible through it.
+/// Maximum tint over macOS glass; the frost material supplies the rest.
 const GLASS_MAX_TINT: f32 = 0.55;
+/// Wayland blur is untinted. Leave some backdrop visible even at maximum tint.
+const WAYLAND_MAX_TINT: f32 = 0.85;
 /// Native internal pages sit just above the window tint while still letting glass show through.
 const INTERNAL_PAGE_OPACITY_BOOST: f32 = 0.08;
 /// The most opaque the selected tab and the address field get over glass, at full blur.
@@ -39,12 +41,21 @@ thread_local! {
     /// Whether the system asks for more contrast. The preference is the user's, not a window's,
     /// so the view records it once per build and every theme derived after reads it.
     static INCREASED_CONTRAST: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// Whether the window's compositor blurs what is behind it (Wayland `ext_background_effect_v1`
+    /// or KDE blur). It can change while running, so the view records it once per build.
+    static COMPOSITOR_BLUR: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 /// Records the system's Increase Contrast (macOS), high contrast (Windows, GNOME) preference for
 /// the themes built from now on. Call it at the top of each window's view.
 pub(crate) fn follow_system_contrast(increased: bool) {
     INCREASED_CONTRAST.set(increased);
+}
+
+/// Records whether the compositor can blur behind the window, for the themes built from now on.
+/// Call it at the top of each window's view.
+pub(crate) fn follow_compositor_blur(supported: bool) {
+    COMPOSITOR_BLUR.set(supported);
 }
 
 #[derive(Clone)]
@@ -246,10 +257,10 @@ fn resolved(settings: &Settings, system_dark: bool) -> Theme {
     theme
 }
 
-/// Whether the interface draws glass. Only macOS has a system material to show through, so Linux
-/// stays opaque whatever the setting says.
+/// Whether the interface draws glass: always on macOS, and on Linux where the compositor blurs
+/// behind the window. Elsewhere the window stays opaque whatever the setting says.
 pub(crate) fn glass(settings: &Settings) -> bool {
-    cfg!(elaris_ui = "macos") && settings.glass_enabled
+    settings.glass_enabled && (cfg!(elaris_ui = "macos") || COMPOSITOR_BLUR.get())
 }
 
 /// Hosts `content` in a native glass surface when `enabled`. Only macOS has one; elsewhere the
@@ -276,13 +287,19 @@ pub(crate) fn window_alpha(settings: &Settings) -> f32 {
         return 1.0;
     }
     let tint = f32::from(settings.tint_opacity.min(100)) / 100.0;
-    tint * GLASS_MAX_TINT
+    if cfg!(elaris_ui = "linux") {
+        // Reduce visual noise sooner on compositors with a light blur, without losing clear glass
+        // at zero. The protocol controls the region, not the blur radius.
+        WAYLAND_MAX_TINT * tint * (2.0 - tint)
+    } else {
+        tint * GLASS_MAX_TINT
+    }
 }
 
 /// Whether a frosted layer thickens Liquid Glass as the tint rises, so the glass blurs more the
-/// more opaque it gets.
+/// more opaque it gets. Compositor blur has one strength, so only macOS layers it.
 pub(crate) fn frosts(settings: &Settings) -> bool {
-    glass(settings) && settings.glass_style == GlassStyle::Liquid
+    cfg!(elaris_ui = "macos") && glass(settings) && settings.glass_style == GlassStyle::Liquid
 }
 
 pub(crate) fn background_color(color: BackgroundColor) -> Color {
@@ -833,6 +850,8 @@ pub(crate) const PAGE_GROUP_RADIUS: f32 = radius::MD + space::S1 / 2.0;
 pub(crate) const PAGE_GROUP_PADDING: f32 = space::S3 + space::S1;
 /// Native page column width, and the pane width below which rows stack.
 pub(crate) const PAGE_CONTENT_WIDTH: f32 = 760.0;
+/// The measure of prose pages, narrower than lists so lines stay comfortable to read.
+pub(crate) const PAGE_READING_WIDTH: f32 = 640.0;
 pub(crate) const PAGE_MIN_WIDTH: f32 =
     PAGE_CONTROL_WIDTH + 2.0 * (PAGE_GROUP_PADDING + PAGE_SECTION_GAP);
 pub(crate) const PAGE_COMPACT_BREAKPOINT: f32 = 560.0;
@@ -999,6 +1018,40 @@ pub(crate) const PASSKEY_QR_DARK: Color = Color::BLACK;
 pub(crate) const PASSKEY_QR_LIGHT: Color = Color::WHITE;
 /// The security key drawn while the prompt waits for a touch.
 pub(crate) const PASSKEY_TOUCH_ICON: f32 = 32.0;
+/// The passkey sheet centred over the page: its width, corners, inset and the site it names.
+pub(crate) const PASSKEY_SHEET_WIDTH: f32 = 340.0;
+pub(crate) const PASSKEY_SHEET_RADIUS: f32 = 18.0;
+pub(crate) const PASSKEY_SHEET_PADDING: f32 = space::S6;
+/// The gap between the sheet's parts: the site, what the step shows, its words and its controls.
+pub(crate) const PASSKEY_SHEET_GAP: f32 = 16.0;
+pub(crate) const PASSKEY_SITE_FONT: elaris_ui::TextStyle = elaris_ui::TextStyle::new(17.0, 600.0);
+/// How the sheet arrives (scaling up with a little overshoot) and leaves (quicker, no bounce).
+pub(crate) const PASSKEY_SHEET_SCALE: f32 = 0.94;
+pub(crate) const PASSKEY_SHEET_SPRINGS: SpringPair =
+    SpringPair::new(Spring::new(0.46, 0.2), Spring::new(0.22, 0.0));
+/// How the sheet resizes between steps, and how what it shows fades through: what leaves goes
+/// quickly where it was, and what comes waits until it has mostly gone, so the two never overlap.
+pub(crate) const PASSKEY_STAGE_MOTION: Spring = Spring::new(0.42, 0.0);
+pub(crate) const PASSKEY_STAGE_SPRINGS: SpringPair =
+    SpringPair::new(Spring::new(0.36, 0.0), Spring::new(0.12, 0.0));
+pub(crate) const PASSKEY_STAGE_ENTER_DELAY: f32 = 0.09;
+/// How much the QR code shrinks as it gives way to the ring.
+pub(crate) const PASSKEY_STAGE_SCALE: f32 = 0.92;
+/// The ring that turns while a phone works on the request and closes when it succeeds: its
+/// side, stroke, the share of it drawn while it turns, one turn's seconds, and its faint track.
+pub(crate) const PASSKEY_RING_SIDE: f32 = 88.0;
+pub(crate) const PASSKEY_RING_STROKE: f32 = 3.5;
+pub(crate) const PASSKEY_RING_ARC: f32 = 0.26;
+pub(crate) const PASSKEY_RING_PERIOD: f64 = 1.1;
+pub(crate) const PASSKEY_RING_TRACK_ALPHA: f32 = 0.16;
+/// On success the ring closes, the check draws once it has mostly closed, and the sheet stays
+/// that long before it goes.
+pub(crate) const PASSKEY_RING_CLOSE: SpringPair =
+    SpringPair::new(Spring::new(0.55, 0.0), Spring::new(0.18, 0.0));
+pub(crate) const PASSKEY_CHECK_DELAY: f32 = 0.36;
+pub(crate) const PASSKEY_CHECK_DRAW: SpringPair =
+    SpringPair::new(Spring::new(0.38, 0.0), Spring::new(0.18, 0.0));
+pub(crate) const PASSKEY_SUCCESS_SECONDS: f64 = 1.5;
 /// How tall the list of passkeys grows before it scrolls.
 pub(crate) const PASSKEY_LIST_MAX_HEIGHT: f32 = 208.0;
 /// How long the page-zoom chip stays up after a zoom change, in seconds.
@@ -1046,6 +1099,8 @@ pub(crate) const SIDEBAR_PEEK_GLASS_TINT_ALPHA: f32 = 0.22;
 /// How far a toast starts below its place and how much it shrinks, as it rises in and falls out.
 pub(crate) const TOAST_RISE: f32 = 12.0;
 pub(crate) const TOAST_SCALE: f32 = 0.97;
+/// How far the page behind an open Peek shrinks, so the card reads as the focus.
+pub(crate) const PEEK_BACKGROUND_SCALE: f32 = 0.985;
 /// The springs a toast enters and leaves on: no bounce, so it never overshoots into its neighbours.
 pub(crate) const TOAST_PRESENCE: SpringPair =
     SpringPair::new(Spring::new(0.35, 0.0), Spring::new(0.25, 0.0));
@@ -1390,16 +1445,46 @@ mod tests {
         assert_ne!(normal.control_border, increased.control_border);
     }
 
+    #[cfg(elaris_ui = "linux")]
     #[test]
-    fn only_macos_windows_show_glass_through_the_tint() {
+    fn wayland_tint_softens_the_backdrop_without_an_opaque_maximum() {
+        let mut settings = Settings {
+            glass_enabled: true,
+            tint_opacity: 0,
+            ..Settings::default()
+        };
+        follow_compositor_blur(true);
+        assert_eq!(window_alpha(&settings), 0.0);
+        settings.tint_opacity = Settings::default().tint_opacity;
+        assert!(window_alpha(&settings) > 0.25);
+        settings.tint_opacity = 100;
+        assert!((window_alpha(&settings) - WAYLAND_MAX_TINT).abs() < f32::EPSILON);
+        follow_compositor_blur(false);
+        assert_eq!(window_alpha(&settings), 1.0);
+    }
+
+    #[test]
+    fn glass_shows_through_the_tint_where_the_system_blurs() {
         let settings = Settings {
             glass_enabled: true,
             tint_opacity: 20,
             ..Settings::default()
         };
         let mac = cfg!(elaris_ui = "macos");
-        assert_eq!(glass(&settings), mac);
-        assert_eq!(for_settings(&settings, true).window.a == 1.0, !mac);
+        for blur in [false, true] {
+            follow_compositor_blur(blur);
+            let glass_on = mac || blur;
+            assert_eq!(glass(&settings), glass_on);
+            assert_eq!(for_settings(&settings, true).window.a == 1.0, !glass_on);
+        }
+        follow_compositor_blur(false);
+        let off = Settings {
+            glass_enabled: false,
+            ..settings
+        };
+        follow_compositor_blur(true);
+        assert!(!glass(&off), "the setting still turns glass off");
+        follow_compositor_blur(false);
     }
 
     #[test]

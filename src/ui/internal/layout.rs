@@ -59,14 +59,7 @@ impl PageLayout {
             .w_full()
             .gap(theme::PAGE_GROUP_PADDING)
             .pt(theme::PAGE_TOP_PADDING)
-            .child(title_row(self.icon, title, theme))
-            .children(self.description.map(|description| {
-                text(description)
-                    .key("internal-page-description")
-                    .font(type_::BODY)
-                    .color(theme.text_muted)
-                    .wrap()
-            }))
+            .child(header(self.icon, title, self.description.as_deref(), theme))
             .children(top)
             .children(self.toolbar);
         let body = col()
@@ -135,6 +128,26 @@ impl PageLayout {
                 ),
             )
     }
+}
+
+/// A page's title with its icon, and the line saying what the page is for.
+pub(in crate::ui) fn header(
+    page_icon: &'static Icon,
+    title: &str,
+    description: Option<&str>,
+    theme: &Theme,
+) -> El {
+    col()
+        .w_full()
+        .gap(theme::PAGE_GROUP_PADDING)
+        .child(title_row(page_icon, title, theme))
+        .children(description.map(|description| {
+            text(description.to_owned())
+                .key("internal-page-description")
+                .font(type_::BODY)
+                .color(theme.text_muted)
+                .wrap()
+        }))
 }
 
 fn title_row(page_icon: &'static Icon, title: &str, theme: &Theme) -> El {

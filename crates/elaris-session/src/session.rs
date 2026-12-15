@@ -110,6 +110,9 @@ pub struct SessionTab {
     /// Favourites and pinned tabs only. Sessions before version 5 pinned them where they were.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pinned_page: Option<PinnedPage>,
+    /// The name the user gave the tab, shown in place of `title`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub custom_title: Option<String>,
 }
 
 /// The page a favourite or pinned tab was pinned on.
