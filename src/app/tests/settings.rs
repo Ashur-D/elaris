@@ -3,7 +3,7 @@
 use super::*;
 use crate::omnibox;
 use elaris_core::address::SearchEngine;
-use elaris_core::settings::{ContentBlockList, DownloadDirectory};
+use elaris_core::settings::{BrowsingDataKind, ContentBlockList, DownloadDirectory};
 use elaris_ui::Mods;
 use std::collections::BTreeSet;
 
@@ -580,4 +580,31 @@ fn escape_closes_the_active_settings_dropdown_once() {
     assert!(crate::ui::components::menu::escape(&mut state));
     assert_eq!(state.open_dropdown, None);
     assert!(!crate::ui::components::menu::escape(&mut state));
+}
+
+#[test]
+fn clear_data_shows_each_option_label_once() {
+    let mut state = AppState::new(Some("elaris://history"));
+    state.open_clear_data();
+    let mut runtime = elaris_ui::Runtime::new(
+        state,
+        crate::ui::view,
+        (1280.0, 800.0),
+        elaris_ui::Env::new(false, 1.0),
+    );
+    runtime.frame(0.0);
+    let elements = runtime.elements();
+    for kind in [
+        BrowsingDataKind::History,
+        BrowsingDataKind::SiteData,
+        BrowsingDataKind::Cache,
+        BrowsingDataKind::DownloadHistory,
+    ] {
+        let label = kind.label();
+        let shown = elements
+            .iter()
+            .filter(|element| !element.exiting && element.text.as_deref() == Some(label))
+            .count();
+        assert_eq!(shown, 1, "{label}");
+    }
 }
