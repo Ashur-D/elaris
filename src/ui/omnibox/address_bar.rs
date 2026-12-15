@@ -50,7 +50,15 @@ pub(in crate::ui) fn address_bar(
         } else {
             (theme::COMPACT_FIELD_HEIGHT, state.chrome_radius())
         };
+        let floating = viewport::floating_toolbar(state);
         let bar = bar.h(height).radius(radius).px(theme::NAV_GAP).gap(0.0);
+        // Floating, the field scales with its contents clipped to it.
+        let bar = if floating {
+            bar.clip_rounded(radius)
+                .token_motion(theme::spatial_motion(reduced, theme::TOOLBAR_FLOAT_MOTION))
+        } else {
+            bar
+        };
         let page_background = state
             .browser
             .active_tab()
@@ -59,7 +67,6 @@ pub(in crate::ui) fn address_bar(
         let page_theme =
             page_background.map(|background| theme::toolbar_theme(&state.settings, background));
         let theme = page_theme.as_ref().unwrap_or(theme);
-        let floating = viewport::floating_toolbar(state);
         #[cfg(target_os = "macos")]
         let blurred = theme::glass(&state.settings) && !cx.system_reduced_transparency();
         #[cfg(not(target_os = "macos"))]
@@ -173,9 +180,20 @@ fn launcher(bar: El, state: &AppState, theme: &Theme, reduced: bool, overlays: &
         .single_line()
         .truncate();
     let compact = state.compact_toolbar();
+    // The two sizes of the compact toolbar swap their contents with a blurred crossfade.
+    let contents = |key: &'static str| {
+        row()
+            .key(key)
+            .w(0.0)
+            .min_w(0.0)
+            .grow(1.0)
+            .h_full()
+            .center_y()
+            .transition(theme::toolbar_content_swap(reduced))
+    };
     let bar = if compact && viewport::toolbar_shrunk(state) {
         // A small pill: the address alone, which hovering the toolbar opens up again.
-        bar.child(launcher.center().child(title.font(type_::LABEL)))
+        bar.child(contents("toolbar-pill").child(launcher.center().child(title.font(type_::LABEL))))
     } else if compact {
         let nav = |item| sidebar::header::navigation_button(state, theme, item);
         let star = bookmarks::star(state, theme, overlays);
@@ -200,19 +218,22 @@ fn launcher(bar: El, state: &AppState, theme: &Theme, reduced: bool, overlays: &
                 tx.animated();
             }
         })
-        .child(nav(ToolbarItem::Back))
-        .child(nav(ToolbarItem::Forward))
         .child(
-            launcher
-                .center()
-                .pr(balance)
-                .child(title)
-                .children(activity),
+            contents("toolbar-full")
+                .child(nav(ToolbarItem::Back))
+                .child(nav(ToolbarItem::Forward))
+                .child(
+                    launcher
+                        .center()
+                        .pr(balance)
+                        .child(title)
+                        .children(activity),
+                )
+                .children(translate::button(state, theme, overlays))
+                .children(zoom)
+                .children(actions)
+                .child(nav(ToolbarItem::Reload)),
         )
-        .children(translate::button(state, theme, overlays))
-        .children(zoom)
-        .children(actions)
-        .child(nav(ToolbarItem::Reload))
     } else {
         let translate = translate::button(state, theme, overlays);
         let star = bookmarks::star(state, theme, overlays);

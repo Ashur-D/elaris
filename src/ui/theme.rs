@@ -1129,6 +1129,19 @@ pub(crate) const ACTIVE_SHADOW_Y: f32 = 0.5;
 pub(crate) const ACTIVE_SHADOW_BLUR: f32 = 1.5;
 /// How the compact toolbar crossfades to the colour of the page beneath it.
 pub(crate) const TOOLBAR_COLOR_MOTION: Spring = motion::CALM;
+/// How the floating compact toolbar scales between its full size and its pill.
+pub(crate) const TOOLBAR_FLOAT_MOTION: Spring = motion::SETTLE;
+/// The blur, in points, the toolbar's contents dissolve into as it changes size.
+pub(crate) const TOOLBAR_SWAP_BLUR: f32 = 3.0;
+/// The toolbar's contents crossfade and blur into those of its other size.
+pub(crate) fn toolbar_content_swap(reduced_motion: bool) -> Transition {
+    if reduced_motion {
+        return Transition::none();
+    }
+    Transition::opacity()
+        .combined(Transition::blur(TOOLBAR_SWAP_BLUR))
+        .springs(SpringPair::new(TOOLBAR_FLOAT_MOTION, TOOLBAR_FLOAT_MOTION))
+}
 /// How the active tab's highlight moves to the tab pressed.
 pub(crate) const SELECTION_MOTION: Spring = motion::SNAPPY;
 /// Use the same spatial motion policy for both tab layouts, split panes and drag previews.
