@@ -1098,7 +1098,7 @@ impl Runtime {
                     });
                     view.thumbnail_capture.completed(sample.is_some());
                     if let Some(pixels) =
-                        sample.and_then(|sample| self.thumbnails.store(tab, sample))
+                        sample.and_then(|sample| self.thumbnails.store(tab, sample, &view.surface))
                     {
                         updates.push(Update::Thumbnail(
                             tab,
@@ -1260,7 +1260,7 @@ impl Runtime {
             let previous_size = perf::enabled().then(|| view.surface.pixels.size());
             match show_frame(view, &mut self.timing, sample) {
                 Ok(Some(sample)) => {
-                    if let Some(pixels) = self.thumbnails.store(tab, sample) {
+                    if let Some(pixels) = self.thumbnails.store(tab, sample, &view.surface) {
                         updates.push(Update::Thumbnail(
                             tab,
                             Thumbnail {

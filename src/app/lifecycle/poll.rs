@@ -220,6 +220,11 @@ pub(crate) fn poll(state: &mut AppState, clock: f64, tx: &mut Tx) -> bool {
         tx.animated();
     }
     let folder_panel_changed = crate::ui::poll_folder_panel(state, clock, tx);
+    let toolbar_changed = state.compact_toolbar()
+        && state
+            .browser
+            .active_tab()
+            .is_some_and(|tab| polled.thumbnails_ready.contains(&tab.id()));
     let preview_changed = folder_panel_changed | crate::ui::poll_tab_preview(state, clock, tx)
         || crate::ui::displayed_tab_preview(state)
             .is_some_and(|id| polled.thumbnails_ready.contains(&id));
@@ -238,6 +243,7 @@ pub(crate) fn poll(state: &mut AppState, clock: f64, tx: &mut Tx) -> bool {
         || guards_changed
         || peek_changed
         || shelf_settled
+        || toolbar_changed
         || preview_changed
         || history_changed
         || history_page_changed

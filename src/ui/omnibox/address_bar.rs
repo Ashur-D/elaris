@@ -50,7 +50,21 @@ pub(in crate::ui) fn address_bar(
             .radius(state.chrome_radius())
             .px(theme::NAV_GAP)
             .gap(0.0);
-        let bar = launcher(bar, state, theme, reduced, overlays);
+        let page_theme = state
+            .browser
+            .active_tab()
+            .filter(|tab| !tab.is_internal())
+            .map(|tab| {
+                theme::toolbar_theme(&state.settings, tab.surface.toolbar_background(theme.page))
+            });
+        let theme = page_theme.as_ref().unwrap_or(theme);
+        let bar = launcher(
+            bar.fill(theme.address_field),
+            state,
+            theme,
+            reduced,
+            overlays,
+        );
         return theme::native_glass_panel(
             cx,
             glass,

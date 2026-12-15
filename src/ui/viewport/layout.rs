@@ -104,7 +104,7 @@ pub(crate) fn view(
     let (viewport, layout) = if compact {
         let web_page = state.browser.active_tab().filter(|tab| !tab.is_internal());
         let background = web_page.map_or(theme.internal_page, |tab| {
-            tab.surface.background_or(theme.page)
+            tab.surface.toolbar_background(theme.page)
         });
         // Only opaque web pages need backing behind their rounded native corners.
         // Painting twice over a translucent internal page would leave a dark band.
