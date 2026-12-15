@@ -575,6 +575,8 @@ fn body(
         .child(
             elaris_ui::row()
                 .key("sidebar-bottom-controls")
+                .gap(theme::NAV_GAP)
+                .pb(theme::ICON_BUTTON_INSET)
                 .w_full()
                 .px(theme::ICON_BUTTON_INSET)
                 .center_y()
