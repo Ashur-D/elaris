@@ -423,7 +423,11 @@ mod tests {
                 state.sidebar.collapsed = true;
             });
             runtime.frame(0.0);
-            let edge = if side == SidebarSide::Left { 2.0 } else { 1278.0 };
+            let edge = if side == SidebarSide::Left {
+                2.0
+            } else {
+                1278.0
+            };
             runtime.pointer_move(edge, 320.0);
             runtime.frame(1.0);
             runtime.frame(1.0);
