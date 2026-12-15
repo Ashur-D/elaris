@@ -594,6 +594,7 @@ impl PointerState {
         if let Some((x, y)) = self.pos { self.pos = Some((x - dx, y - dy)); }
         if let Some(held) = self.press.held_mut() { held.at = (held.at.0 - dx, held.at.1 - dy); }
         if let Secondary::DismissRepost { down, .. } = &mut self.secondary { *down = (down.0 - dx, down.1 - dy); }
+        for (_, _, d) in [&mut self.middle_repost, &mut self.primary_repost].into_iter().flatten() { *d = (d.0 - dx, d.1 - dy); }
         self.hover_dirty = true;
     }
 

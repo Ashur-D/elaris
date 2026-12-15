@@ -218,7 +218,7 @@ pub(in crate::runtime) fn live_only_handler(action: &Action) -> Option<&'static 
         Action::Press(..) | Action::NativePress(..) | Action::ButtonRepost { button: crate::PointerButton::Primary, .. } => "on_press",
         Action::NativeValue(..) => "on_native_value_change",
         Action::DoublePress(..) => "on_double_press",
-        Action::MiddlePress(..) => "on_middle_press",
+        Action::MiddlePress(..) | Action::ButtonRepost { .. } => "on_middle_press",
         Action::AnyPress(..) => "on_any_press",
         Action::Link(..) => "on_link",
         Action::LinkSecondary(..) => "on_link_secondary",

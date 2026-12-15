@@ -662,10 +662,12 @@ impl RuntimeCore {
         // A middle click outside a modal that closes on outside clicks closes it, then goes to
         // what lies under it once the dismissal commits (`Self::run_button_repost`).
         let blocked = self.modal_blocking_point(x, y);
-        self.pointer.middle_repost = blocked
-            .filter(|&i| middle && self.tree.nodes[i].handlers.modal.as_ref().is_some_and(|m| m.outside && m.dismiss.is_some()))
-            .map(|i| (self.tree.nodes[i].path.clone(), self.outer_modal_path(i), (x, y)));
-        if let Some((modal, ..)) = &self.pointer.middle_repost { self.frame.queue.push(Action::Dismiss(modal.clone())); }
+        if middle {
+            self.pointer.middle_repost = blocked
+                .filter(|&i| self.tree.nodes[i].handlers.modal.as_ref().is_some_and(|m| m.outside && m.dismiss.is_some()))
+                .map(|i| (self.tree.nodes[i].path.clone(), self.outer_modal_path(i), (x, y)));
+            if let Some((modal, ..)) = &self.pointer.middle_repost { self.frame.queue.push(Action::Dismiss(modal.clone())); }
+        }
         if blocked.is_some() { return; }
         let Some((i, link)) = self.button_target(x, y, button) else {
             let chain = self.gesture_chain(x, y, |g| g.button.is_some());
