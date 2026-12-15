@@ -1501,7 +1501,11 @@ mod ownership_tests {
         for command in commands(b).into_iter().chain(commands(a)) {
             second.send(command);
         }
-        assert_eq!(queued(&fake).len(), 0, "another profile's own tab is no authority");
+        assert_eq!(
+            queued(&fake).len(),
+            0,
+            "another profile's own tab is no authority"
+        );
         for command in commands(a) {
             first.send(command);
         }
