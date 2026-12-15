@@ -102,7 +102,7 @@ pub(crate) fn view(
             state.browser.set_viewport([rect[2], rect[3]]);
         });
     let (viewport, layout) = if compact {
-        let strip = compact_toolbar_strip(state, theme, radius, split.is_none());
+        let strip = compact_toolbar_strip(state, theme, radius);
         (viewport.child(strip), layout.h(0.0).grow(1.0).min_h(0.0))
     } else {
         (viewport, layout)
@@ -133,7 +133,8 @@ pub(crate) fn view(
             .filter(|tab| !tab.is_internal())
             .map(|tab| &tab.surface);
         let (mut pane, continuous) = pane_content(pane, child, surface, radius, theme);
-        if compact && themed_background && split.is_none() {
+        // The toolbar above carries the card's top corners, so the page itself is square there.
+        if compact && split.is_none() {
             let corners = [0.0, 0.0, radius, radius];
             pane = pane.corners(corners).clip_corners(corners);
         }
@@ -407,27 +408,24 @@ fn wrapper_key(id: Option<TabId>, side: usize) -> String {
     )
 }
 
-/// The row the compact toolbar floats in. Its fill follows the colour the page paints at its top
-/// edge, and the fill's own colour motion eases each change.
-fn compact_toolbar_strip(state: &AppState, theme: &Theme, radius: f32, single_pane: bool) -> El {
-    let web_page = state.browser.active_tab().filter(|tab| !tab.is_internal());
-    let background = web_page.map_or(theme.internal_page, |tab| {
-        tab.surface.toolbar_background(theme.page)
-    });
-    // Only opaque web pages need backing behind their rounded native corners.
-    // Painting twice over a translucent internal page would leave a dark band.
-    let extension = if web_page.is_some() && single_pane {
-        radius
-    } else {
-        0.0
-    };
+/// The row the compact toolbar sits in, carrying the card's top corners above the square page. Its
+/// fill follows the colour the page paints at its top edge, and the fill's own colour motion
+/// eases each change.
+fn compact_toolbar_strip(state: &AppState, theme: &Theme, radius: f32) -> El {
+    let background = state
+        .browser
+        .active_tab()
+        .filter(|tab| !tab.is_internal())
+        .map_or(theme.internal_page, |tab| {
+            tab.surface.toolbar_background(theme.page)
+        });
     el().key("compact-toolbar-background")
         .w_full()
         .h(theme::COMPACT_TOOLBAR_HEIGHT)
         .child(
             el().key("compact-toolbar-fill")
                 .w_full()
-                .h(theme::COMPACT_TOOLBAR_HEIGHT + extension)
+                .h(theme::COMPACT_TOOLBAR_HEIGHT)
                 .absolute(0.0, 0.0)
                 .corners([radius, radius, 0.0, 0.0])
                 .continuous_corners()
