@@ -944,7 +944,7 @@ pub(crate) const FIND_WIDTH: f32 = 344.0;
 pub(crate) const FIND_HEIGHT: f32 = 44.0;
 pub(crate) const FIND_INSET: f32 = 16.0;
 /// How long a website permission prompt ignores clicks, so a page cannot time one under the pointer.
-pub(crate) const PERMISSION_PROMPT_ARM_SECONDS: f64 = 0.6;
+pub(crate) const PERMISSION_PROMPT_ARM_SECONDS: f64 = 0.2;
 /// The passkey prompt's QR code: its side, the modules' quiet border around it, and the colours a
 /// phone's camera needs (dark on light, whatever the theme).
 pub(crate) const PASSKEY_QR_SIDE: f32 = 184.0;
