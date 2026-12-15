@@ -49,34 +49,47 @@ pub(in crate::ui) fn address_bar(
             .radius(state.chrome_radius())
             .px(theme::NAV_GAP)
             .gap(0.0);
-        let page_theme = state
+        let page_background = state
             .browser
             .active_tab()
             .filter(|tab| !tab.is_internal())
-            .map(|tab| {
-                theme::toolbar_theme(&state.settings, tab.surface.toolbar_background(theme.page))
-            });
+            .map(|tab| tab.surface.toolbar_background(theme.page));
+        let page_theme =
+            page_background.map(|background| theme::toolbar_theme(&state.settings, background));
         let theme = page_theme.as_ref().unwrap_or(theme);
+        let floating = viewport::floating_toolbar(state);
+        #[cfg(target_os = "macos")]
+        let blurred = theme::glass(&state.settings) && !cx.system_reduced_transparency();
+        #[cfg(not(target_os = "macos"))]
+        let blurred = false;
+        // Over the page, a field that does not blur it is opaque, so the page cannot show through.
+        let field = match page_background {
+            Some(background) if floating && !blurred => {
+                viewport::opaque_over(theme.address_field, background)
+            }
+            _ => theme.address_field,
+        };
         let bar = launcher(
-            bar.fill(theme.address_field).hover(theme.hover),
+            bar.fill(field).hover(theme.hover),
             state,
             theme,
             reduced,
             overlays,
         );
         #[cfg(target_os = "macos")]
-        if theme::glass(&state.settings) && !cx.system_reduced_transparency() {
+        if blurred {
             let scheme = if theme.dark {
                 elaris_ui::ColorScheme::Dark
             } else {
                 elaris_ui::ColorScheme::Light
             };
-            return cx.native_glass_with_scheme(
-                "horizontal-address-bar",
-                state.chrome_radius().round() as u32,
-                scheme,
-                bar,
-            );
+            let radius = state.chrome_radius().round() as u32;
+            let key = "horizontal-address-bar";
+            return if floating {
+                cx.native_glass_overlay(key, radius, scheme, bar)
+            } else {
+                cx.native_glass_with_scheme(key, radius, scheme, bar)
+            };
         }
         return bar;
     }

@@ -228,8 +228,11 @@ pub(super) fn page(
         .on_wheel(move |state: &mut AppState, wheel, tx| {
             if let Some(id) = id.filter(|_| !internal) {
                 // Ladybird paints the scroll. Only an existing history swipe can move
-                // or dismiss the arrow here. Starting one happens on the engine reply.
-                if state.browser.swipe().is_none() {
+                // or dismiss the arrow here, and a floating toolbar changing shape.
+                // Starting a swipe happens on the engine reply.
+                let folded = wheel.dy.abs() > wheel.dx.abs()
+                    && super::toolbar::scrolled(state, id, wheel.dy, tx);
+                if !folded && state.browser.swipe().is_none() {
                     tx.live_only();
                 }
                 if state.browser.wheel_page(id, wheel) {

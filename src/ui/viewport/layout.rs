@@ -8,6 +8,7 @@ use super::overlay::{header_above_page, indicator, labeled_indicator};
 use super::page::page;
 use super::panes::DropPreview;
 use super::picker;
+use super::toolbar;
 use crate::app::AppState;
 use crate::browser::split;
 use crate::tab::TabId;
@@ -101,9 +102,15 @@ pub(crate) fn view(
             state.split_rect = rect;
             state.browser.set_viewport([rect[2], rect[3]]);
         });
+    let floating = toolbar::floating(state);
     let (viewport, layout) = if compact {
-        let strip = compact_toolbar_strip(state, theme, radius, split.is_none());
-        (viewport.child(strip), layout.h(0.0).grow(1.0).min_h(0.0))
+        let layout = layout.h(0.0).grow(1.0).min_h(0.0);
+        if floating {
+            (viewport, layout)
+        } else {
+            let strip = toolbar::docked_strip(state, theme, radius, split.is_none());
+            (viewport.child(strip), layout)
+        }
     } else {
         (viewport, layout)
     };
@@ -124,7 +131,6 @@ pub(crate) fn view(
             } else {
                 theme.page
             })
-            .radius(radius)
             // A page replaces another at once, as in a tab switch. An animated update, such as
             // the sidebar rows closing, must not fade the old pane out and the new one in.
             .transition(elaris_ui::Transition::none());
@@ -132,12 +138,7 @@ pub(crate) fn view(
             .and_then(|id| state.browser.tab(id))
             .filter(|tab| !tab.is_internal())
             .map(|tab| &tab.surface);
-        // The toolbar above carries the card's top corners, so the page itself is square there.
-        let corners = if compact && split.is_none() {
-            [0.0, 0.0, radius, radius]
-        } else {
-            [radius; 4]
-        };
+        let corners = toolbar::page_corners(state, radius, split.is_none());
         let (mut pane, continuous) =
             pane_content(pane.corners(corners), child, surface, corners, theme);
         if let Some(tab) = id.and_then(|id| state.browser.tab(id)) {
@@ -147,7 +148,7 @@ pub(crate) fn view(
             if !prompt.is_empty() {
                 pane = pane.child(
                     el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-                        .clip_rounded(radius)
+                        .clip_corners(corners)
                         .children(prompt),
                 );
             }
@@ -203,7 +204,12 @@ pub(crate) fn view(
                 .child(preview_pane()),
             _ => layout.child(page),
         };
-        return viewport.child(layout.children(page_preview));
+        let layout = layout.children(page_preview);
+        return viewport.child(if floating {
+            toolbar::floating_panel(state, theme, radius, layout)
+        } else {
+            layout
+        });
     };
     let append_preview = (preview_side == Some(panes.len())).then(|| {
         let [_, _, width, height] = state.split_rect;
@@ -408,35 +414,4 @@ fn wrapper_key(id: Option<TabId>, side: usize) -> String {
         || format!("empty-web-pane-{side}"),
         |id| format!("web-pane-{}", id.raw()),
     )
-}
-
-/// The row the compact toolbar sits in, carrying the card's top corners above the page. Its fill
-/// follows the colour the page paints at its top edge, and the fill's own colour motion eases each
-/// change.
-fn compact_toolbar_strip(state: &AppState, theme: &Theme, radius: f32, single_pane: bool) -> El {
-    let web_page = state.browser.active_tab().filter(|tab| !tab.is_internal());
-    let background = web_page.map_or(theme.internal_page, |tab| {
-        tab.surface.toolbar_background(theme.page)
-    });
-    // A web page's native surface can still round its own top corners. Backing them with the
-    // row's colour keeps the toolbar and page one panel. A translucent internal page would show
-    // a dark band through the same backing, so it gets none.
-    let backing = if web_page.is_some() && single_pane {
-        radius
-    } else {
-        0.0
-    };
-    el().key("compact-toolbar-background")
-        .w_full()
-        .h(theme::COMPACT_TOOLBAR_HEIGHT)
-        .child(
-            el().key("compact-toolbar-fill")
-                .w_full()
-                .h(theme::COMPACT_TOOLBAR_HEIGHT + backing)
-                .absolute(0.0, 0.0)
-                .corners([radius, radius, 0.0, 0.0])
-                .continuous_corners()
-                .fill(background)
-                .inert(),
-        )
 }

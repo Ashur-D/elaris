@@ -323,8 +323,17 @@ fn header_content(
         } else {
             inset
         };
+        let floating = crate::ui::viewport::floating_toolbar(state);
         let field = crate::ui::omnibox::address_bar(state, cx, theme, reduced, overlays)
-            .max_w(theme::COMPACT_TOOLBAR_WIDTH);
+            .max_w(crate::ui::viewport::field_width(state));
+        // Floating, the field shrinks and returns on its own spring; hovering it calls it back.
+        let field = if floating {
+            field
+                .token_motion(theme::spatial_motion(reduced, theme::TOOLBAR_FLOAT_MOTION))
+                .on_hover_change(crate::ui::viewport::toolbar_hovered)
+        } else {
+            field
+        };
         let bar = row()
             .grow(1.0)
             .min_w(0.0)
@@ -341,7 +350,8 @@ fn header_content(
             .gap(0.0)
             .pr(trailing)
             .child(draggable(lead.h(theme::HEADER_HEIGHT).self_start()))
-            .child(draggable(bar));
+            // Floating, the row lies over the page, which keeps every press the field leaves.
+            .child(if floating { bar } else { draggable(bar) });
         #[cfg(elaris_ui = "linux")]
         if revealed {
             header = header.children(fading_window_controls(state, theme, cx));

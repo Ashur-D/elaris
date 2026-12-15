@@ -629,3 +629,88 @@ fn compact_toolbar_reveals_address_actions_and_keeps_the_bookmark_anchor() {
     window.frame(0.5);
     assert!(rect(&window, "bookmark-star").is_some());
 }
+
+fn floating_runtime() -> Runtime<AppState> {
+    let mut state = AppState::new(Some("https://example.org"));
+    state.set_address_bar(elaris_core::settings::AddressBarPosition::CompactToolbar);
+    state.set_compact_toolbar_style(elaris_core::settings::CompactToolbarStyle::Floating);
+    runtime(state)
+}
+
+fn scroll(window: &mut Runtime<AppState>, dy: f32) {
+    let page = rect(window, "page-layout").unwrap();
+    window.wheel_event(
+        elaris_ui::WheelEvent::new(0.0, dy).at(page[0] + 20.0, page[1] + page[3] / 2.0),
+    );
+    window.frame(2.0);
+    window.frame(3.0);
+}
+
+#[test]
+fn floating_toolbar_shrinks_while_scrolling_down_and_returns_on_hover_or_scroll_up() {
+    let mut window = floating_runtime();
+    let width = |window: &Runtime<AppState>| rect(window, "horizontal-address-bar").unwrap()[2];
+    let page = rect(&window, "page-layout").unwrap();
+    let wide = width(&window);
+    let height = crate::ui::theme::COMPACT_TOOLBAR_HEIGHT;
+    let threshold = crate::ui::theme::TOOLBAR_SCROLL_THRESHOLD;
+    assert!(rect(&window, "compact-toolbar-panel").is_some());
+    assert!(rect(&window, "compact-toolbar-fill").is_none());
+
+    // A nudge changes nothing; a real scroll down shrinks the field and lifts the page under it.
+    scroll(&mut window, -threshold / 2.0);
+    assert_eq!(width(&window), wide);
+    scroll(&mut window, -threshold);
+    let shrunk = rect(&window, "page-layout").unwrap();
+    assert_eq!(width(&window), crate::ui::theme::COMPACT_SHRUNK_WIDTH);
+    assert_eq!(shrunk[1], page[1] - height);
+    assert_eq!(shrunk[3], page[3] + height);
+
+    // Scrolling up brings the field back over the page without moving the page again.
+    scroll(&mut window, threshold * 2.0);
+    assert_eq!(width(&window), wide);
+    assert_eq!(rect(&window, "page-layout").unwrap(), shrunk);
+
+    scroll(&mut window, -threshold * 2.0);
+    assert_eq!(width(&window), crate::ui::theme::COMPACT_SHRUNK_WIDTH);
+    let [x, y] = center(&window, "horizontal-address-bar");
+    window.pointer_move(x, y);
+    window.frame(4.0);
+    window.frame(5.0);
+    assert_eq!(width(&window), wide);
+    window.pointer_move(x, y + 300.0);
+    window.frame(6.0);
+    window.frame(7.0);
+    assert_eq!(width(&window), crate::ui::theme::COMPACT_SHRUNK_WIDTH);
+}
+
+#[test]
+fn toolbar_fold_follows_the_scroll_direction_and_resets_at_the_top() {
+    let mut fold = crate::tab::ToolbarFold::default();
+    assert!(fold.reserved && !fold.shrunk);
+    assert!(!fold.scrolled(-10.0, 24.0));
+    assert!(fold.scrolled(-20.0, 24.0));
+    assert!(!fold.reserved && fold.shrunk);
+    assert!(!fold.scrolled(-50.0, 24.0));
+    // The page keeps its place under the toolbar when it returns.
+    assert!(fold.scrolled(30.0, 24.0));
+    assert!(!fold.reserved && !fold.shrunk);
+    fold.hovered = true;
+    fold.reset();
+    assert!(fold.reserved && !fold.shrunk && fold.hovered);
+}
+
+#[test]
+fn docked_toolbar_never_floats_over_the_page() {
+    let mut state = AppState::new(Some("https://example.org"));
+    state.set_address_bar(elaris_core::settings::AddressBarPosition::CompactToolbar);
+    let mut window = runtime(state);
+    let page = rect(&window, "page-layout").unwrap();
+    scroll(
+        &mut window,
+        -crate::ui::theme::TOOLBAR_SCROLL_THRESHOLD * 4.0,
+    );
+    assert_eq!(rect(&window, "page-layout").unwrap(), page);
+    assert!(rect(&window, "compact-toolbar-fill").is_some());
+    assert!(rect(&window, "compact-toolbar-panel").is_none());
+}

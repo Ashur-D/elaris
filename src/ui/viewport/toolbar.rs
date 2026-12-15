@@ -1,0 +1,191 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! The compact toolbar over the page, in one of two styles. Docked, it has a row of its own
+//! carrying the card's top corners. Floating, the page card owns all four corners and the toolbar
+//! sits on it, shrinking as the page scrolls down and returning when it scrolls up or the pointer
+//! reaches it.
+
+use crate::app::AppState;
+use crate::tab::{Tab, TabId};
+use crate::ui::theme::{self, Theme};
+use elaris_core::settings::CompactToolbarStyle;
+use elaris_ui::{El, Tx, col, el};
+
+/// Whether the toolbar floats on the active page. Internal pages, splits and fullscreen keep the
+/// docked row, as a floating toolbar has no single page to sit on.
+pub(in crate::ui) fn floating(state: &AppState) -> bool {
+    state.compact_toolbar()
+        && state.settings.compact_toolbar_style == CompactToolbarStyle::Floating
+        && state.browser.fullscreen_tab().is_none()
+        && state.browser.displayed_split().is_none()
+        && state
+            .browser
+            .active_tab()
+            .is_some_and(|tab| !tab.is_internal())
+}
+
+/// How far down the page starts below the top of its column: the toolbar's row, unless the
+/// toolbar floats over a page that has scrolled.
+pub(in crate::ui) fn reserved_height(state: &AppState) -> f32 {
+    let scrolled_under = floating(state)
+        && state
+            .browser
+            .active_tab()
+            .is_some_and(|tab| !tab.toolbar_fold.reserved);
+    if scrolled_under {
+        0.0
+    } else {
+        theme::COMPACT_TOOLBAR_HEIGHT
+    }
+}
+
+/// The widest the toolbar's field gets: narrow while the page has scrolled down and nothing
+/// has called the toolbar back.
+pub(in crate::ui) fn field_width(state: &AppState) -> f32 {
+    let shrunk = floating(state)
+        && !state.omnibox.open
+        && state
+            .browser
+            .active_tab()
+            .is_some_and(|tab| tab.toolbar_fold.shrunk && !tab.toolbar_fold.hovered);
+    if shrunk {
+        theme::COMPACT_SHRUNK_WIDTH
+    } else {
+        theme::COMPACT_TOOLBAR_WIDTH
+    }
+}
+
+/// The page's corner radii under the toolbar. Floating, the panel around the page rounds them;
+/// docked, the toolbar's row carries the top ones.
+pub(super) fn page_corners(state: &AppState, radius: f32, single_pane: bool) -> [f32; 4] {
+    if floating(state) {
+        [0.0; 4]
+    } else if state.compact_toolbar() && single_pane {
+        [0.0, 0.0, radius, radius]
+    } else {
+        [radius; 4]
+    }
+}
+
+/// `fill` as an opaque colour over `background`, for a field floating where nothing blurs the
+/// page behind it.
+pub(in crate::ui) fn opaque_over(
+    fill: elaris_ui::Color,
+    background: elaris_ui::Color,
+) -> elaris_ui::Color {
+    background.mix(fill.alpha(1.0), fill.a)
+}
+
+fn background(state: &AppState, theme: &Theme) -> elaris_ui::Color {
+    state
+        .browser
+        .active_tab()
+        .filter(|tab| !tab.is_internal())
+        .map_or(theme.internal_page, |tab| {
+            tab.surface.toolbar_background(theme.page)
+        })
+}
+
+/// The row the docked toolbar sits in, carrying the card's top corners above the page. Its fill
+/// follows the colour the page paints at its top edge, and the fill's own colour motion eases each
+/// change.
+pub(super) fn docked_strip(state: &AppState, theme: &Theme, radius: f32, single_pane: bool) -> El {
+    let web_page = state.browser.active_tab().filter(|tab| !tab.is_internal());
+    // A web page's native surface can still round its own top corners. Backing them with the
+    // row's colour keeps the toolbar and page one panel. A translucent internal page would show
+    // a dark band through the same backing, so it gets none.
+    let backing = if web_page.is_some() && single_pane {
+        radius
+    } else {
+        0.0
+    };
+    el().key("compact-toolbar-background")
+        .w_full()
+        .h(theme::COMPACT_TOOLBAR_HEIGHT)
+        .child(
+            el().key("compact-toolbar-fill")
+                .w_full()
+                .h(theme::COMPACT_TOOLBAR_HEIGHT + backing)
+                .absolute(0.0, 0.0)
+                .corners([radius, radius, 0.0, 0.0])
+                .continuous_corners()
+                .fill(background(state, theme))
+                .inert(),
+        )
+}
+
+/// The card a floating toolbar sits on: one clip with all four corners around a band the page
+/// starts below, then the page itself. The band shrinks away once the page scrolls down.
+pub(super) fn floating_panel(state: &AppState, theme: &Theme, radius: f32, page: El) -> El {
+    let background = background(state, theme);
+    col()
+        .key("compact-toolbar-panel")
+        .w_full()
+        .h_full()
+        .min_h(0.0)
+        .continuous_corners()
+        .clip_rounded(radius)
+        .fill(background)
+        .child(
+            el().key("compact-toolbar-band")
+                .w_full()
+                .h(reserved_height(state))
+                .fill(background)
+                .inert(),
+        )
+        .child(page)
+}
+
+/// Lets the resize that follows a change to the fold move smoothly, or land at once under
+/// reduced motion.
+fn animate(state: &AppState, tx: &mut Tx) {
+    if state.reduced_motion() {
+        tx.instant();
+    } else {
+        tx.animated();
+        tx.motion(theme::TOOLBAR_FLOAT_MOTION);
+    }
+}
+
+fn active_fold(state: &mut AppState, id: TabId) -> Option<&mut Tab> {
+    state.browser.tab_mut(id).filter(|tab| !tab.is_internal())
+}
+
+/// Follows a vertical wheel step over tab `id`'s page. Whether it moved the toolbar.
+pub(in crate::ui) fn scrolled(state: &mut AppState, id: TabId, dy: f32, tx: &mut Tx) -> bool {
+    if !floating(state) {
+        return false;
+    }
+    let moved = active_fold(state, id).is_some_and(|tab| {
+        tab.toolbar_fold
+            .scrolled(dy, theme::TOOLBAR_SCROLL_THRESHOLD)
+    });
+    if moved {
+        animate(state, tx);
+    }
+    moved
+}
+
+/// The page jumped to its start, where nothing is under the toolbar.
+pub(in crate::ui) fn jumped_to_top(state: &mut AppState, id: TabId, tx: &mut Tx) {
+    if let Some(tab) = active_fold(state, id) {
+        let before = tab.toolbar_fold;
+        tab.toolbar_fold.reset();
+        if tab.toolbar_fold != before {
+            animate(state, tx);
+        }
+    }
+}
+
+/// The pointer reached or left the toolbar's field.
+pub(in crate::ui) fn hovered(state: &mut AppState, hovered: bool, tx: &mut Tx) {
+    let Some(id) = state.browser.active_tab().map(Tab::id) else {
+        return;
+    };
+    if let Some(tab) = active_fold(state, id)
+        && tab.toolbar_fold.hovered != hovered
+    {
+        tab.toolbar_fold.hovered = hovered;
+        animate(state, tx);
+    }
+}

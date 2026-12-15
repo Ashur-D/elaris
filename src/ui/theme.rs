@@ -529,6 +529,10 @@ pub(crate) const HORIZONTAL_CHROME_HEIGHT: f32 = HORIZONTAL_STRIP_HEIGHT + HORIZ
 pub(crate) const COMPACT_ADDRESS_WIDTH: f32 = 320.0;
 pub(crate) const COMPACT_TOOLBAR_WIDTH: f32 = 480.0;
 pub(crate) const COMPACT_FIELD_HEIGHT: f32 = 34.0;
+/// How wide the floating compact toolbar's field gets once the page has scrolled down.
+pub(crate) const COMPACT_SHRUNK_WIDTH: f32 = 200.0;
+/// How far a scroll must run before the floating toolbar shrinks or returns, in points.
+pub(crate) const TOOLBAR_SCROLL_THRESHOLD: f32 = 24.0;
 pub(crate) const COMPACT_TOOLBAR_HEIGHT: f32 = COMPACT_FIELD_HEIGHT + 2.0 * space::S1;
 /// The narrowest a toolbar address bar beside the vertical sidebar's header gets.
 pub(crate) const TOOLBAR_ADDRESS_MIN: f32 = 160.0;
@@ -1118,6 +1122,8 @@ pub(crate) const ACTIVE_SHADOW_Y: f32 = 0.5;
 pub(crate) const ACTIVE_SHADOW_BLUR: f32 = 1.5;
 /// How the compact toolbar crossfades to the colour of the page beneath it.
 pub(crate) const TOOLBAR_COLOR_MOTION: Spring = motion::CALM;
+/// How the floating compact toolbar and the band above the page resize.
+pub(crate) const TOOLBAR_FLOAT_MOTION: Spring = motion::SETTLE;
 /// How the active tab's highlight moves to the tab pressed.
 pub(crate) const SELECTION_MOTION: Spring = motion::SNAPPY;
 /// Use the same spatial motion policy for both tab layouts, split panes and drag previews.
