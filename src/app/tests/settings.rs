@@ -144,6 +144,9 @@ fn settings_navigation_hover_stays_in_place_while_selection_is_instant() {
     let ripple = runtime.state.settings_nav_ripple.as_ref().unwrap();
     let ripple_key = format!("settings-nav-ripple-{}", ripple.id);
     let ripple_rect = rect(&runtime, &ripple_key).unwrap();
+    let far_x = ripple.x.max(setup[2] - ripple.x);
+    let far_y = ripple.y.max(setup[3] - ripple.y);
+    assert!(ripple.radius >= far_x.hypot(far_y));
     assert!(
         (ripple_rect[0] + ripple_rect[2] / 2.0 - (setup[0] + ripple.x)).abs() < 0.1,
         "rect {ripple_rect:?}, setup {setup:?}, point ({}, {})",
