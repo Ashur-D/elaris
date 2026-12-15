@@ -1059,7 +1059,7 @@ pub(crate) const MENU_SEARCH_ROWS: f32 = 10.0;
 pub(crate) const MENU_ROW_PADDING: f32 = space::S2;
 pub(crate) const MENU_ICON: f32 = 14.0;
 pub(crate) const MENU_ICON_GAP: f32 = space::S2;
-pub(crate) const MENU_SEPARATOR_GAP: f32 = space::S1 / 2.0;
+pub(crate) const MENU_SEPARATOR_GAP: f32 = 3.0;
 pub(crate) const MENU_SHADOW_Y: f32 = 8.0;
 pub(crate) const MENU_SHADOW_BLUR: f32 = 22.0;
 /// The scale a menu panel grows from as it opens.
