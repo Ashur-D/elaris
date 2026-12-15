@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! The toolbar address bar: the launcher that turns into the omnibox editor in place, with its
-//! suggestions hanging from it as one surface.
+//! The compact toolbar launches the floating omnibox. Other toolbars edit in place.
 
 use super::editor::{editor, leading};
 use super::results::results;
@@ -15,7 +14,10 @@ use elaris_ui::{Cx, El, Spring, Transition, col, el, row, text};
 
 /// Whether the toolbar field is currently the omnibox editor.
 pub(in crate::ui) fn editing(state: &AppState) -> bool {
-    state.omnibox.open && state.browser.peek.is_none() && state.tab_switcher.is_none()
+    state.inline_omnibox()
+        && state.omnibox.open
+        && state.browser.peek.is_none()
+        && state.tab_switcher.is_none()
 }
 
 pub(in crate::ui) fn address_bar(
@@ -42,26 +44,20 @@ pub(in crate::ui) fn address_bar(
         // The field swaps between its states at once: no springing size, corners or fill.
         .token_motion(Spring::NONE);
     if state.compact_toolbar() {
-        bar = bar
+        let glass = theme::glass(&state.settings) && !cx.system_reduced_transparency();
+        let bar = bar
             .h(theme::COMPACT_FIELD_HEIGHT)
-            .radius(state.chrome_radius());
-        if !editing {
-            let glass = theme::glass(&state.settings) && !cx.system_reduced_transparency();
-            let bar = launcher(
-                bar.px(theme::NAV_GAP).gap(0.0),
-                state,
-                theme,
-                reduced,
-                overlays,
-            );
-            return theme::native_glass_panel(
-                cx,
-                glass,
-                "horizontal-address-bar",
-                state.chrome_radius(),
-                bar,
-            );
-        }
+            .radius(state.chrome_radius())
+            .px(theme::NAV_GAP)
+            .gap(0.0);
+        let bar = launcher(bar, state, theme, reduced, overlays);
+        return theme::native_glass_panel(
+            cx,
+            glass,
+            "horizontal-address-bar",
+            state.chrome_radius(),
+            bar,
+        );
     }
     if !editing {
         return launcher(bar, state, theme, reduced, overlays);
@@ -125,7 +121,7 @@ fn launcher(bar: El, state: &AppState, theme: &Theme, reduced: bool, overlays: &
         .focusable(true)
         .shortcut_hint("cmd+l")
         // The horizontal toolbar's field opens in place, so it doesn't sink on press.
-        .press_scale(if state.horizontal_tabs() || state.compact_toolbar() {
+        .press_scale(if state.horizontal_tabs() || reduced {
             1.0
         } else {
             theme::PRESS_SCALE
@@ -148,6 +144,8 @@ fn launcher(bar: El, state: &AppState, theme: &Theme, reduced: bool, overlays: &
             .child(nav(ToolbarItem::Forward))
             .child(
                 launcher
+                    .radius(theme::ICON_BUTTON_RADIUS)
+                    .hover(theme.hover)
                     .center()
                     .pr(theme::ICON_BUTTON)
                     .child(title)

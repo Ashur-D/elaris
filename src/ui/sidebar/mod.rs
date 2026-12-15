@@ -139,7 +139,7 @@ pub(crate) fn flip(state: &mut AppState, tx: &mut Tx) {
         tx.animated();
         tx.motion(theme::TAB_REORDER_MOTION);
     }
-    let inline = state.toolbar_address_bar();
+    let inline = state.inline_omnibox();
     let was_collapsed = state.sidebar.collapsed;
     let promoting_peek = was_collapsed && state.sidebar.peeking;
     state.sidebar.promoting_peek = promoting_peek;
@@ -148,7 +148,7 @@ pub(crate) fn flip(state: &mut AppState, tx: &mut Tx) {
     state.sidebar.peek_closing = false;
     state.sidebar.peek_hide_at = None;
     // The address bar moves between the toolbar and the sidebar's overlay, so close it mid-edit.
-    if state.toolbar_address_bar() != inline && state.omnibox.open {
+    if state.inline_omnibox() != inline && state.omnibox.open {
         state.omnibox.close();
         tx.focus(super::viewport::focus_key(&state.browser), false);
     }

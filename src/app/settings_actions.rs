@@ -99,8 +99,12 @@ impl super::AppState {
         self.set_horizontal_address_bar_full_width(preset.horizontal_address_bar_full_width);
     }
 
-    /// Whether the address bar sits inline in a toolbar above the page, rather than opening as
-    /// an overlay from the sidebar. The horizontal layout always has its toolbar, and a hidden
+    /// The compact toolbar stays visible while its editor opens in the floating panel.
+    pub(crate) fn inline_omnibox(&self) -> bool {
+        self.toolbar_address_bar() && !self.compact_toolbar()
+    }
+
+    /// The horizontal layout always has its toolbar, and a hidden
     /// sidebar hands its address bar to the toolbar. Mini windows have no address bar.
     pub(crate) fn toolbar_address_bar(&self) -> bool {
         self.horizontal_tabs()

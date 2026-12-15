@@ -146,6 +146,7 @@ pub(crate) fn submit_omnibox(state: &mut AppState, tx: &mut Tx) {
 /// The sidebar launcher edits the current address.
 pub(crate) fn open_from_launcher(state: &mut AppState, tx: &mut Tx) {
     state.open_omnibox(omnibox::Mode::Current);
+    state.omnibox.from_compact_launcher = state.compact_toolbar();
     tx.focus("omnibox-input", false);
 }
 

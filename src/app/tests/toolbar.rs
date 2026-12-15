@@ -577,6 +577,22 @@ fn compact_toolbar_shares_the_page_width_and_keeps_navigation_inside_the_field()
     window.pointer_up(cx, cy);
     window.frame(0.016);
     assert!(window.state.omnibox.open);
+    assert!(rect(&window, "omnibox-panel").is_some());
+    assert!(rect(&window, "address-suggestions").is_none());
+    let input = rect(&window, "omnibox-input").unwrap();
+    assert!(input[1] > field[1] + field[3]);
+    assert_eq!(rect(&window, "horizontal-address-bar").unwrap(), field);
+    // Typing during the reveal must replace the selected URL immediately.
+    window.key(elaris_ui::KeyEvent {
+        key: elaris_ui::Key::Text("x".into()),
+        mods: Default::default(),
+    });
+    window.frame(0.016);
+    assert_eq!(window.state.omnibox.input.text, "x");
+    window.pointer_down(5.0, 300.0);
+    window.pointer_up(5.0, 300.0);
+    window.frame(0.5);
+    assert!(!window.state.omnibox.open);
     assert_eq!(rect(&window, "horizontal-address-bar").unwrap(), field);
 }
 
