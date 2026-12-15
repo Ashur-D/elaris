@@ -251,7 +251,13 @@ fn vertical(
         .children(tabs);
     let mut page = page.w(0.0).grow(1.0).h_full();
     if address == AddressBarPosition::CompactToolbar {
-        page = page.child(row().absolute(0.0, INSET).w_full().px(SIDEBAR).child(bar(theme)));
+        page = page.child(
+            row()
+                .absolute(0.0, INSET)
+                .w_full()
+                .px(SIDEBAR)
+                .child(bar(theme)),
+        );
     }
     let body = match side {
         SidebarSide::Left => row().child(sidebar).child(page),
