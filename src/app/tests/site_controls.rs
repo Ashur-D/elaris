@@ -118,7 +118,7 @@ fn site_force_dark_cycles_global_on_off() {
     );
 
     press(&mut runtime, "site-controls-overflow");
-    press(&mut runtime, "site-more-action-0");
+    press(&mut runtime, "site-more-action-1");
     assert!(
         !runtime
             .state

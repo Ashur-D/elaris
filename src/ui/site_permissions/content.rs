@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use elaris_ui::tok::type_;
-use elaris_ui::{El, Shape, Transition, Tx, el, icon, row, text};
+use elaris_ui::{El, PopupItem, PopupMenu, Shape, Transition, Tx, el, icon, row, text};
 
 use crate::app::AppState;
 use crate::site_controls::{
@@ -14,6 +14,9 @@ use crate::ui::site_control_style as design;
 use crate::ui::theme::{self, Theme};
 use elaris_core::permissions::{AutoplayPolicy, PermissionKind, PermissionState};
 use elaris_core::settings::SiteForceDark;
+
+/// The overflow button's key, which its menu anchors to.
+const MORE_KEY: &str = "site-controls-overflow";
 
 /// Where the controls send their edits, so the same panel drives the app's state or a native
 /// popover's copy of it.
@@ -188,7 +191,7 @@ fn site_footer<S: 'static>(
         )
         .child(icon(&icons::CHEVRON_RIGHT, 11.0).color(theme.text_muted));
     let more = header_button(
-        "site-controls-overflow",
+        MORE_KEY,
         "More site actions",
         &icons::MORE,
         design::CYCLE_ROW_HEIGHT,
@@ -205,11 +208,10 @@ fn site_footer<S: 'static>(
             apply,
             SiteControlEvent::Page(SiteControlsPage::Security),
         ))
-        .child(press(
-            more,
-            apply,
-            SiteControlEvent::Page(SiteControlsPage::More),
-        ))
+        .child(more.on_press_tx({
+            let site = presentation.clone();
+            move |state: &mut S, tx: &mut Tx| open_more(tx, &site, apply, state)
+        }))
 }
 
 /// An icon button for the panel. The panel also runs in the native popover, whose state is not the
@@ -310,25 +312,74 @@ fn security_page<S: 'static>(
     subpage(theme, presentation, "Security", apply, body)
 }
 
-/// The actions on the more page.
-fn more_choices(site: &SiteControlPresentation) -> Vec<(String, bool, SiteControlEvent)> {
-    let mut actions = Vec::new();
+/// The actions behind the overflow button, in groups the native menu separates.
+fn more_groups(site: &SiteControlPresentation) -> Vec<Vec<(String, bool, SiteControlEvent)>> {
+    let choice = |label: &str, event| (label.to_owned(), false, event);
+    let mut site_actions = Vec::new();
     if !site.private || site.permissions_ready {
         let label = if site.private {
             "Reset private permissions for this site"
         } else {
             "Reset settings for this site"
         };
-        actions.push((label.to_owned(), false, SiteControlEvent::Reset));
+        site_actions.push(choice(label, SiteControlEvent::Reset));
     }
     if site.url.is_some() {
-        actions.push((
-            "Copy page address".to_owned(),
-            false,
-            SiteControlEvent::CopyAddress,
-        ));
+        site_actions.push(choice("Copy page address", SiteControlEvent::CopyAddress));
     }
-    actions
+    vec![
+        vec![choice("Clear Cache", SiteControlEvent::ClearCache)],
+        site_actions,
+        vec![choice(
+            "All Site Settings",
+            SiteControlEvent::Action(SiteControlAction::Settings),
+        )],
+    ]
+}
+
+/// The actions on the more page.
+fn more_choices(site: &SiteControlPresentation) -> Vec<(String, bool, SiteControlEvent)> {
+    more_groups(site).into_iter().flatten().collect()
+}
+
+/// Opens the overflow actions as the platform's menu below the overflow button. Where the
+/// platform has none, it opens the more page.
+fn open_more<S: 'static>(
+    tx: &mut Tx,
+    site: &SiteControlPresentation,
+    apply: Apply<S>,
+    state: &mut S,
+) {
+    if cfg!(test) || !elaris_ui::popup_menu_supported() {
+        apply(state, SiteControlEvent::Page(SiteControlsPage::More), tx);
+        return;
+    }
+    let mut menu = PopupMenu::new();
+    let mut events = Vec::new();
+    for group in more_groups(site)
+        .into_iter()
+        .filter(|group| !group.is_empty())
+    {
+        if !events.is_empty() {
+            menu = menu.separator();
+        }
+        for (label, _, event) in group {
+            menu = menu.item(PopupItem::new(events.len().to_string(), label));
+            events.push(event);
+        }
+    }
+    tx.popup_menu(
+        menu,
+        MORE_KEY,
+        move |state: &mut S, picked: Option<&str>, tx: &mut Tx| {
+            let event = picked
+                .and_then(|id| id.parse::<usize>().ok())
+                .and_then(|index| events.get(index).copied());
+            if let Some(event) = event {
+                apply(state, event, tx);
+            }
+        },
+    );
 }
 
 /// The permissions the main page lists: a private window lists only those it can change.
