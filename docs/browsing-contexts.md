@@ -186,8 +186,13 @@ Verified (probe builds on macOS; the Linux bridge job runs the same tests):
   error rather than using the default session (`engine::runtime::tests::two_profiles`).
 - A session opened for another profile blocks every permission prompt until that profile's
   defaults arrive; each session keeps its own set (`download_smoke`, permissions phase).
-- Engine-wide commands (settings, download directory, permission defaults, data clearing, host
-  downloads) are admitted only from the default profile's default container, so another profile
+- Autoplay, content blocking and browsing data clearing are session commands for any other
+  profile. Autoplay and the blocking switch live on its `BrowsingSession` (`session-policies`
+  patches). Clearing runs against that session only, with its views open: its cookies, storage,
+  IndexedDB, HSTS, file system, HTTP cache and downloads, never another session's or the
+  application's crash reports and history (`persistent-session` patch, `ClearBrowsingDataOptions::session`).
+  Other engine-wide commands (settings, download directory, permission defaults, list management,
+  host downloads) are admitted only from the default profile's default container, so another profile
   cannot change what the default profile browses with
   (`only_the_engines_own_profile_changes_engine_wide_state`).
 
@@ -195,7 +200,7 @@ Blockers before Profiles can be admitted:
 
 | Area | State |
 |---|---|
-| Autoplay, force-dark, content blocking | Process-wide in the pinned engine. A second profile's values are refused, not applied. Needs per-session policy. |
+| Autoplay, force-dark, content blocking | Per session. A profile's commands become its own session's and are applied when it opens, with Elaris's defaults (block audio, blocking on) until it chooses. The filter lists, subscriptions and custom rules stay engine-wide and shared, so another profile's list choice is refused. Verified in `two_profiles` (opposite autoplay and blocking in two live sessions, observed through page behaviour). |
 | Host downloads for another profile | Refused. Needs a session-scoped start path and download ownership table. |
 | Private session | One native session, single owner. A second profile's private window is refused while another profile's private generation lives. |
 | Lifecycle | Sessions open lazily; retirement through the deletion fence is not wired to the runtime yet. |
