@@ -31,8 +31,8 @@ mod tests;
 use super::{
     Command, FindResult, PrivateForceDarkChange, Surface, TabUpdate, Thumbnail, Update, ViewCommand,
 };
-use crate::engine_api::MouseKind;
 use crate::tab::TabId;
+use elaris::engine_api::MouseKind;
 use elaris_core::perf::{self, Stage};
 
 /// How long closing keeps running Ladybird so helper processes see the views close.
