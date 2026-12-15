@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! Category navigation: a column of icon and title beside the page in wide panes, and a row of
-//! icons above it in narrow ones. A highlight slides to the selected category.
+//! icons above it in narrow ones.
 
 use elaris_ui::tok::space;
 use elaris_ui::tok::type_;
@@ -28,12 +28,11 @@ pub(super) fn nav(categories: &[Category], selected: &str, cx: &PageContext) -> 
     } else {
         None
     };
-    let motion = theme::spatial_motion(cx.reduced_motion, theme::HIGHLIGHT_MOTION);
     let vertical = cx.side_nav;
     let height = theme::PAGE_NAV_ROW_HEIGHT + space::S1;
     let pitch = height + theme::PAGE_NAV_GAP;
     let radius = theme::PAGE_GROUP_RADIUS - theme::PAGE_NAV_INSET;
-    // The highlight sits under the rows: in a column it slides by offset, in a row it shares the
+    // The highlight sits under the rows: in a column it uses an offset, in a row it shares the
     // selected item's grid cell.
     let selection = current.map(|index| {
         let base = el()
@@ -47,9 +46,8 @@ pub(super) fn nav(categories: &[Category], selected: &str, cx: &PageContext) -> 
         if vertical {
             base.pin(Some(0.0), Some(0.0), Some(0.0), None)
                 .offset(0.0, index as f32 * pitch)
-                .offset_motion(motion)
         } else {
-            base.grid_cell(index).token_motion(motion)
+            base.grid_cell(index)
         }
     });
     let rows = categories.iter().enumerate().map(|(index, category)| {
@@ -86,11 +84,7 @@ pub(super) fn nav(categories: &[Category], selected: &str, cx: &PageContext) -> 
                 .child(glyph)
                 .child(
                     text(item.title)
-                        .font(if on {
-                            theme::PAGE_ROW_TITLE
-                        } else {
-                            type_::BODY
-                        })
+                        .font(type_::BODY)
                         .color(if on { theme.text } else { theme.text_muted })
                         .single_line()
                         .truncate()

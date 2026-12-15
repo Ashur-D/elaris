@@ -717,7 +717,6 @@ pub(crate) const SWIPE_INDICATOR_MIN_OPACITY: f32 = 0.35;
 pub(crate) const SWIPE_INDICATOR_REST_SCALE: f32 = 0.86;
 pub(crate) const SWIPE_INDICATOR_SETTLE: Anim = Anim::new(Curve::tween(0.14, Easing::EASE_OUT));
 
-pub(super) const HIGHLIGHT_MOTION: Spring = Spring::new(0.10, 0.0);
 pub(super) const HOVER_ENTER: Anim = Anim::new(Curve::tween(0.08, Easing::EASE_OUT));
 pub(super) const HOVER_EXIT: Anim = Anim::new(Curve::tween(0.15, Easing::EASE_OUT));
 /// The scale a swapped-out glyph shrinks to (and a swapped-in one grows from).
