@@ -44,6 +44,20 @@ impl super::AppState {
         self.save_setting(SettingsChange::AutomaticUpdate { checks, enabled });
     }
 
+    // Keep legacy layouts in the configuration file while they are unavailable in the UI.
+    pub(super) fn visible_settings(mut settings: Settings) -> Settings {
+        settings.tab_layout = TabLayout::Vertical;
+        settings.compact_tabs = false;
+        settings
+    }
+
+    pub(crate) fn compact_toolbar(&self) -> bool {
+        !self.horizontal_tabs()
+            && !self.is_mini()
+            && self.toolbar_customize.is_none()
+            && self.settings.address_bar == AddressBarPosition::CompactToolbar
+    }
+
     pub(crate) fn horizontal_tabs(&self) -> bool {
         self.settings.tab_layout == TabLayout::Horizontal
     }
@@ -63,10 +77,12 @@ impl super::AppState {
             .find(|preset| {
                 self.settings.tab_layout == preset.tab_layout
                     && self.settings.address_bar == preset.address_bar
-                    && self.settings.compact_tabs == preset.compact_tabs
-                    && self.settings.show_tab_strip_when_empty == preset.show_tab_strip_when_empty
-                    && self.settings.horizontal_address_bar_full_width
-                        == preset.horizontal_address_bar_full_width
+                    && (preset.tab_layout == TabLayout::Vertical
+                        || (self.settings.compact_tabs == preset.compact_tabs
+                            && self.settings.show_tab_strip_when_empty
+                                == preset.show_tab_strip_when_empty
+                            && self.settings.horizontal_address_bar_full_width
+                                == preset.horizontal_address_bar_full_width))
             })
             .map(|preset| preset.id)
     }
@@ -75,17 +91,24 @@ impl super::AppState {
         let preset = id.preset();
         self.set_tab_layout(preset.tab_layout);
         self.set_address_bar(preset.address_bar);
+        if preset.tab_layout == TabLayout::Vertical {
+            return;
+        }
         self.set_compact_tabs(preset.compact_tabs);
         self.set_show_tab_strip_when_empty(preset.show_tab_strip_when_empty);
         self.set_horizontal_address_bar_full_width(preset.horizontal_address_bar_full_width);
     }
 
-    /// Whether the address bar sits inline in a toolbar above the page, rather than opening as
-    /// an overlay from the sidebar. The horizontal layout always has its toolbar, and a hidden
+    /// The compact toolbar stays visible while its editor opens in the floating panel.
+    pub(crate) fn inline_omnibox(&self) -> bool {
+        self.toolbar_address_bar() && !self.compact_toolbar()
+    }
+
+    /// The horizontal layout always has its toolbar, and a hidden
     /// sidebar hands its address bar to the toolbar. Mini windows have no address bar.
     pub(crate) fn toolbar_address_bar(&self) -> bool {
         self.horizontal_tabs()
-            || self.settings.address_bar == AddressBarPosition::Toolbar
+            || self.settings.address_bar != AddressBarPosition::Sidebar
             || (self.sidebar.collapsed && !self.is_mini() && self.settings.collapsed_toolbar)
     }
 
@@ -231,7 +254,7 @@ impl super::AppState {
         }
     }
 
-    /// Saves the Linux window frame. The open windows keep theirs, so a change that would give a
+    /// Saves the window frame. The open windows keep theirs, so a change that would give a
     /// different frame asks for a restart.
     #[cfg(elaris_ui = "linux")]
     pub(crate) fn set_window_decorations(&mut self, mode: WindowDecorations) {
@@ -248,7 +271,7 @@ impl super::AppState {
     }
 
     /// Draws Linux page frames in Rune's window GPU path instead of a Wayland layer.
-    #[cfg(elaris_ui = "linux")]
+    #[cfg(all(elaris_ui = "linux", not(target_os = "windows")))]
     pub(crate) fn set_rune_compositor(&mut self, enabled: bool) {
         if self.settings.rune_compositor != enabled {
             self.settings.rune_compositor = enabled;
@@ -506,6 +529,11 @@ impl super::AppState {
         self.save_setting(SettingsChange::DownloadDirectory(directory));
     }
 
+    pub(crate) fn dismiss_feedback_bar(&mut self) {
+        self.settings.feedback_bar_dismissed = true;
+        self.save_setting(SettingsChange::FeedbackBarDismissed(true));
+    }
+
     pub(crate) fn set_hide_idle_downloads_button(&mut self, enabled: bool) {
         self.settings.hide_idle_downloads_button = enabled;
         self.save_setting(SettingsChange::HideIdleDownloadsButton(enabled));
@@ -544,7 +572,6 @@ impl super::AppState {
         self.save_setting(SettingsChange::ShowDockTag(enabled));
     }
 
-    #[cfg(not(elaris_ui = "linux"))]
     pub(crate) fn set_glass_enabled(&mut self, enabled: bool) {
         if self.settings.glass_enabled == enabled {
             return;
@@ -562,7 +589,6 @@ impl super::AppState {
         self.save_setting(SettingsChange::GlassStyle(style));
     }
 
-    #[cfg(not(elaris_ui = "linux"))]
     pub(crate) fn set_tint_opacity(&mut self, opacity: u8) {
         let opacity = opacity.min(100);
         if self.settings.tint_opacity == opacity {
@@ -704,7 +730,7 @@ impl super::AppState {
             return;
         };
         self.permission_store.set_autoplay(&origin, policy);
-        super::publish_permissions(&self.permission_store);
+        self.shared.publish_permissions(&self.permission_store);
         self.sync_engine_autoplay();
         if let Some(storage) = &self.storage
             && let Err(error) = storage.save_autoplay(origin, policy)
@@ -815,8 +841,9 @@ impl super::AppState {
                 lists,
             ));
         self.browser
-            .send_engine(crate::engine::Command::SetCustomContentBlockerFilters(
+            .send_application(crate::engine::Command::SetCustomContentBlockerFilters(
                 blocking.custom_filters.clone(),
+                self.engine_owner().key(),
             ));
     }
 
@@ -852,7 +879,7 @@ impl super::AppState {
     }
 
     pub(super) fn save_setting(&mut self, change: SettingsChange) {
-        super::publish_settings(&self.settings);
+        self.shared.publish_settings(&self.settings);
         if let Some(storage) = &self.storage
             && let Err(error) = storage.save_setting(change)
         {
@@ -917,8 +944,9 @@ impl super::AppState {
         let page_key = crate::ui::viewport::page_focus_key(&self.browser);
         #[cfg(target_os = "macos")]
         let dock_tag_changed = self.settings.show_dock_tag != load.settings.show_dock_tag;
-        self.prepare_chrome(&load.settings);
-        self.settings = load.settings;
+        let settings = Self::visible_settings(load.settings);
+        self.prepare_chrome(&settings);
+        self.settings = settings;
         #[cfg(target_os = "macos")]
         if dock_tag_changed {
             crate::platform::macos::dock_tag::set_enabled(self.settings.show_dock_tag);
@@ -928,10 +956,10 @@ impl super::AppState {
         self.browser
             .set_split_view_limit(self.settings.split_view_limit);
         self.keep_page_focus(page_key, tx);
-        super::publish_settings(&self.settings);
+        self.shared.publish_settings(&self.settings);
         self.sync_engine_permissions(&load.permissions);
         self.permission_store = load.permissions;
-        super::publish_permissions(&self.permission_store);
+        self.shared.publish_permissions(&self.permission_store);
         self.sync_engine_autoplay();
         self.sync_engine_content_blocking();
         self.sync_engine_force_dark();
@@ -1042,6 +1070,22 @@ impl super::AppState {
         self.save_permission_choice(origin, kind, permission);
     }
 
+    /// Stores the choices the user asked to keep for sites that had none. A private window keeps
+    /// its choices in its private session and stores nothing.
+    pub(crate) fn keep_permission_choices(
+        &mut self,
+        choices: Vec<(String, PermissionKind, PermissionState)>,
+    ) {
+        if self.browser.private {
+            return;
+        }
+        for (origin, kind, permission) in choices {
+            if self.permission_store.state(&origin, kind) == PermissionState::Ask {
+                self.save_permission_choice(origin, kind, permission);
+            }
+        }
+    }
+
     pub(crate) fn save_permission_choice(
         &mut self,
         origin: String,
@@ -1049,7 +1093,7 @@ impl super::AppState {
         permission: PermissionState,
     ) {
         self.permission_store.set(&origin, kind, permission);
-        super::publish_permissions(&self.permission_store);
+        self.shared.publish_permissions(&self.permission_store);
         if let Some(storage) = &self.storage
             && let Err(error) = storage.save_permission(origin, kind, permission)
         {
@@ -1074,7 +1118,7 @@ impl super::AppState {
     pub(super) fn reset_origin_permissions(&mut self, origin: String) {
         let had_autoplay = self.permission_store.autoplay(&origin).is_some();
         self.permission_store.reset(&origin);
-        super::publish_permissions(&self.permission_store);
+        self.shared.publish_permissions(&self.permission_store);
         if had_autoplay {
             self.sync_engine_autoplay();
             if let Some(storage) = &self.storage

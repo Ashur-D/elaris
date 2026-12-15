@@ -7,6 +7,8 @@ mod accessibility;
 #[cfg(feature = "ladybird-bridge")]
 mod bridge;
 mod passkey;
+#[cfg(all(feature = "ladybird-bridge", target_os = "macos"))]
+pub use bridge::schedule_resize;
 #[cfg(feature = "ladybird-bridge")]
 pub use bridge::{
     Ladybird, Waker, WebView, gpu_frames_supported, request_gpu_frames, set_presentation_device,
@@ -133,6 +135,11 @@ pub enum Event {
     },
     /// A copied download snapshot raised by Ladybird's application-level downloader.
     Download(elaris_core::downloads::Update),
+    /// A transfer of a native session other than the engine's own, which owns its identifiers.
+    SessionCommand(
+        elaris_core::context::NativeSessionId,
+        elaris_core::downloads::Update,
+    ),
 }
 
 /// The frame a view displays, in device pixels. [`WebView::copy_frame`] returns its pixels as

@@ -29,12 +29,22 @@ const KEY_RELEASE: i32 = 2;
 
 /// One page view. It keeps its application alive and, like it, stays on the initializing thread.
 pub struct WebView {
+    pub(super) id: u64,
+    pub(super) context: Rc<elaris_core::context::BrowsingContextId>,
     pub(super) raw: NonNull<RawView>,
     /// Keeps the bridge alive until after this view is destroyed.
     pub(super) _owner: Rc<Owner>,
 }
 
 impl WebView {
+    /// Which context this view belongs to.
+    pub fn context(&self) -> elaris_core::context::BrowsingContextId {
+        *self.context
+    }
+
+    pub fn is_private(&self) -> bool {
+        self.context.kind() == elaris_core::context::SessionKind::Private
+    }
     pub fn set_display_metadata(&self, display: DisplayMetadata) -> Result<(), String> {
         // SAFETY: The view is live and owned by this thread.
         status_result(unsafe {
@@ -150,6 +160,18 @@ impl WebView {
                 self.raw.as_ptr(),
                 request_id,
                 permission_choice(choice),
+            )
+        })
+    }
+
+    /// Allows the active permission prompt only while its site is in use. Nothing is saved.
+    pub fn allow_permission_while_visiting(&mut self, request_id: u64) -> Result<(), String> {
+        // SAFETY: The view is live on its owner thread.
+        status_result(unsafe {
+            elaris_ladybird_reply_to_permission(
+                self.raw.as_ptr(),
+                request_id,
+                PERMISSION_ALLOW_WHILE_VISITING,
             )
         })
     }

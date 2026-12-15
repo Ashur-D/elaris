@@ -85,11 +85,30 @@ section navigation and a keyed scroll region. Use `widgets::section`, `widgets::
 `widgets::message` (empty/error states) and `widgets::search_field` for content; colours and sizes
 come from `ui::theme` tokens, never literals.
 
+## Choosing a frame
+
+`page()` registers each page with one of two frames:
+
+- `Frame::Standard(render)` returns a `PageLayout`; the framework adds the title row, description,
+  toolbar, section navigation and scroll region. Use it for lists and documents (History,
+  Bookmarks, Downloads, Task Manager, About, Privacy).
+- `Frame::Custom(render)` returns an `El` and owns its whole layout. Use it when the page is not a
+  title-plus-content page: New Tab (a launch surface) and Settings (its own master-detail shell).
+
+`Custom` is a supported choice, not an escape from the framework. A custom page is still routed
+through `internal_pages!`, gets its title and icon from the registry, is reachable only from trusted
+surfaces, and receives the same `PageContext` (theme, kit, compact flag, overlays). It can reuse the
+shared parts: `layout::header`, `widgets::section`, `widgets::group`, `widgets::message`,
+`widgets::loading` and the `ui::theme` tokens. The gallery's "Internal pages" section shows them.
+
 ## Large lists
 
-History pages through the database. Downloads lists a hundred rows at a time with “Show more”, and
-searches in the download list without cloning non-matches. Elaris UI also offers `virtual_rows`
-for lists that must be fully scrollable.
+Downloads and Bookmarks are virtualised with `virtual_rows`: only the rows in the viewport are
+built, so opening and scrolling cost the same at 5,000 entries as at 50 (see
+`docs/benchmarks/internal-pages.md`). Both cache their row ids by filter and revision and keep
+stable row keys, so selection and scroll position survive a rebuild. Rows outside the window do not
+exist for Tab order or assistive technology; keep the focused row inside the window when moving.
+History pages through the database instead, because its source is a cursor, not a list in memory.
 
 ## Verifying
 

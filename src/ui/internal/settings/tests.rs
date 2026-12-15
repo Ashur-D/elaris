@@ -189,14 +189,19 @@ fn the_layout_selector_applies_a_preset_and_marks_a_custom_arrangement() {
         runtime.state.layout_preset(),
         Some(LayoutPresetId::Vertical)
     );
-    click(&mut runtime, "layout-compact");
-    assert_eq!(runtime.state.layout_preset(), Some(LayoutPresetId::Compact));
-    assert!(runtime.state.settings.compact_tabs);
+    assert!(rect(&runtime, "layout-compact").is_none());
+    assert!(rect(&runtime, "layout-classic").is_none());
+    click(&mut runtime, "layout-compact-toolbar");
+    assert_eq!(
+        runtime.state.layout_preset(),
+        Some(LayoutPresetId::CompactToolbar)
+    );
+    assert!(runtime.state.compact_toolbar());
 
     // A hand-made combination matches no preset, so none is marked.
-    runtime.update(|state: &mut AppState, _| state.settings.compact_tabs = false);
-    runtime
-        .update(|state: &mut AppState, _| state.settings.horizontal_address_bar_full_width = false);
+    runtime.update(|state: &mut AppState, _| {
+        state.set_address_bar(elaris_core::settings::AddressBarPosition::Toolbar)
+    });
     for _ in 0..5 {
         runtime.frame(0.016);
     }

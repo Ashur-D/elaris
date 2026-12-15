@@ -67,7 +67,9 @@ pub(crate) fn page_origin(state: &AppState) -> [f32; 2] {
     } else {
         state.sidebar.width
     };
-    let top = if header_above_page(state) {
+    let top = if state.compact_toolbar() {
+        inset + theme::COMPACT_TOOLBAR_HEIGHT
+    } else if header_above_page(state) {
         theme::HEADER_HEIGHT
     } else {
         inset

@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::engine::{DownloadAction, Update};
+use elaris_core::context::{ContextKey, ProfileId};
 use elaris_core::downloads::{self, Request as DownloadRequest, Status as DownloadStatus};
 
 #[test]
@@ -14,6 +15,7 @@ fn download_directory_updates_are_engine_commands_and_report_without_failing_the
     fake.updates
         .send(Update::DownloadDirectoryFailed(
             "directory is read-only".into(),
+            ContextKey::DEFAULT,
         ))
         .unwrap();
     let polled = browser.poll();
@@ -53,7 +55,7 @@ fn downloads_are_queued_with_a_stable_id_and_can_be_cancelled() {
         .expect("pending download can be cancelled");
     assert_eq!(
         fake.commands.recv().expect("cancel command is queued"),
-        Command::DownloadAction(id, DownloadAction::Cancel)
+        Command::DownloadAction(id, DownloadAction::Cancel, false)
     );
 }
 
@@ -219,10 +221,10 @@ fn pause_resume_open_and_remove_follow_each_downloads_state() {
     assert_eq!(
         sent(&fake),
         [
-            Command::DownloadAction(running, DownloadAction::Pause),
-            Command::DownloadAction(paused, DownloadAction::Resume),
-            Command::DownloadAction(paused, DownloadAction::Cancel),
-            Command::DownloadAction(done, DownloadAction::Open("/tmp/big.iso".into())),
+            Command::DownloadAction(running, DownloadAction::Pause, false),
+            Command::DownloadAction(paused, DownloadAction::Resume, false),
+            Command::DownloadAction(paused, DownloadAction::Cancel, false),
+            Command::DownloadAction(done, DownloadAction::Open("/tmp/big.iso".into()), false),
         ]
     );
 
@@ -391,6 +393,11 @@ fn download_announcements_follow_window_privacy_in_either_poll_order() {
                         announced: true,
                         native_id: 1,
                     },
+                    if is_private {
+                        ContextKey::Private(ProfileId::DEFAULT)
+                    } else {
+                        ContextKey::DEFAULT
+                    },
                 ))
                 .unwrap();
         }
@@ -431,6 +438,7 @@ fn a_closed_private_session_leaves_nothing_for_the_next_private_window() {
                     announced: status == DownloadStatus::Downloading,
                     native_id: 1,
                 },
+                ContextKey::Private(ProfileId::DEFAULT),
             ))
             .unwrap();
     }
@@ -472,6 +480,7 @@ fn a_private_download_that_finishes_before_its_window_polls_still_appears() {
                     announced: status == DownloadStatus::Downloading,
                     native_id: 1,
                 },
+                ContextKey::Private(ProfileId::DEFAULT),
             ))
             .unwrap();
     }
@@ -509,6 +518,7 @@ fn a_private_download_that_finished_after_its_window_closed_stays_gone() {
                     announced: status == DownloadStatus::Downloading,
                     native_id: 1,
                 },
+                ContextKey::Private(ProfileId::DEFAULT),
             ))
             .unwrap();
     }
@@ -552,6 +562,7 @@ fn private_progress_reported_after_its_session_closed_stays_gone() {
                 announced,
                 native_id: 1,
             },
+            ContextKey::Private(ProfileId::DEFAULT),
         )
     };
     fake.updates

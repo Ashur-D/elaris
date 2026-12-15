@@ -5,9 +5,9 @@
 
 mod bookmarks;
 pub(crate) mod components;
-mod cpu_notice;
 pub(crate) mod customize;
 mod downloads;
+mod feedback;
 mod find;
 pub(crate) mod focus_regions;
 mod folder_close;
@@ -26,10 +26,12 @@ pub(crate) mod passport;
 pub(crate) mod peek;
 pub(crate) mod performance_inspector;
 pub(crate) mod permission_prompt;
+pub(crate) mod press_ripple;
 mod prompt_card;
 mod quit_dialog;
 mod shortcuts_panel;
 mod sidebar;
+mod tab_name;
 mod tab_preview;
 mod toast;
 pub(crate) mod toolbar;
@@ -89,6 +91,7 @@ pub(crate) fn view(state: &AppState, cx: &mut Cx<AppState>) -> El {
     #[cfg(elaris_ui = "macos")]
     crate::platform::macos::menu::refresh(state);
     state.system_reduced_motion.set(cx.system_reduced_motion());
+    theme::follow_compositor_blur(cx.window_backdrop_supported(elaris_ui::WindowBackdrop::Blur));
     // `./elaris run --ui --gallery`: the component sheet in place of the browser, for UI work.
     #[cfg(debug_assertions)]
     if gallery::requested() {
@@ -193,7 +196,7 @@ pub(crate) fn view(state: &AppState, cx: &mut Cx<AppState>) -> El {
         sidebar::tabs::drag_overlay(state, &theme, &mut overlays, reduced_motion);
     }
     if state.browser.peek.is_some() {
-        window = window.child(peek::backdrop());
+        window = window.child(peek::backdrop(&theme));
     }
     window = window.child(peek::layer(state, &theme, reduced_motion));
     if state.browser.peek.is_none() && state.tab_switcher.is_none() {
@@ -201,7 +204,7 @@ pub(crate) fn view(state: &AppState, cx: &mut Cx<AppState>) -> El {
         {
             overlays.push(find);
         }
-        if !state.toolbar_address_bar()
+        if !state.inline_omnibox()
             && let Some(overlay) = omnibox::view(
                 state,
                 cx,
@@ -236,6 +239,7 @@ pub(crate) fn view(state: &AppState, cx: &mut Cx<AppState>) -> El {
     ));
     viewport::menu::view(state, &theme, &mut overlays, window_size[1]);
     sidebar::tabs::context_menu(state, &theme, &mut overlays, window_size[1]);
+    overlays.extend(tab_name::card(state, cx, &theme));
     #[cfg(elaris_ui = "macos")]
     customize::screen_anchor(state, &mut overlays, window_size);
     #[cfg(not(elaris_ui = "macos"))]
@@ -255,12 +259,6 @@ pub(crate) fn view(state: &AppState, cx: &mut Cx<AppState>) -> El {
     overlays.extend(toast::view(state, &theme, window_size[0], reduced_motion));
     #[cfg(not(elaris_ui = "macos"))]
     site_permissions::view(state, &theme, &mut overlays, reduced_motion);
-    overlays.extend(cpu_notice::view(
-        state,
-        &theme,
-        viewport::page_origin(state),
-        window_size[0],
-    ));
     overlays.extend(permission_prompt::view(
         state,
         &theme,
@@ -269,6 +267,7 @@ pub(crate) fn view(state: &AppState, cx: &mut Cx<AppState>) -> El {
     form_picker::view(state, &theme, &mut overlays, reduced_motion, window_size[1]);
     page_dialog::view(state, &theme, &mut overlays);
     folder_close::view(state, &theme, &mut overlays);
+    feedback::view(state, &theme, &mut overlays);
     quit_dialog::view(state, &theme, &mut overlays);
     let (hover_enter, hover_exit) = if reduced_motion {
         (elaris_ui::Anim::INSTANT, elaris_ui::Anim::INSTANT)
@@ -288,9 +287,15 @@ fn window_surface(state: &AppState, theme: &theme::Theme, vertical: bool, scale:
     let mut window = if vertical { col() } else { row() }
         .key("window")
         .w_full()
-        .h_full()
-        .fill(theme.window);
+        .h_full();
     let glass_enabled = theme::glass(&state.settings);
+    // macOS glass replaces the fill, while compositor blur keeps it as a tint. The "window-tint"
+    // layer already tints the glass, so only the fallback fill stays here.
+    window = window.fill(if glass_enabled && !cfg!(elaris_ui = "macos") {
+        elaris_ui::Color::TRANSPARENT
+    } else {
+        theme.window
+    });
     if glass_enabled {
         window = window.system_material(glass_material(state.settings.glass_style));
     }

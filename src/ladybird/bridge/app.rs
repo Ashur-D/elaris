@@ -12,6 +12,7 @@ use super::callback::{CallbackState, dispatch};
 use super::ffi::*;
 use super::view::WebView;
 use crate::ladybird::{DisplayMetadata, Event};
+use elaris_core::context::{ContextKey, Contexts, ProfileId, SessionKind};
 
 // The bridge's development and test switches, matching `ELARIS_LADYBIRD_DEV_*` in `elaris_ladybird.h`.
 const DEV_SANDBOX_OFF: u32 = 1;
@@ -46,6 +47,23 @@ pub(super) struct Owner {
 }
 
 impl Owner {
+    fn retire_private(&self) -> Result<(), String> {
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        loop {
+            // SAFETY: The owner and its callback state remain alive on the engine thread.
+            let status = unsafe { elaris_ladybird_reset_private_session(self.raw.as_ptr()) };
+            self.check_callback()?;
+            if status != 1 {
+                return status_result(status);
+            }
+            if std::time::Instant::now() >= deadline {
+                return Err("previous private session is still draining".into());
+            }
+            self.pump()?;
+            std::thread::sleep(Duration::from_millis(4));
+        }
+    }
+
     fn pump(&self) -> Result<(), String> {
         // SAFETY: `Owner` is reachable only through non-Send `Rc`s on the initializing thread.
         status_result(unsafe { elaris_ladybird_pump(self.raw.as_ptr()) })?;
@@ -73,6 +91,7 @@ impl Drop for Owner {
 /// Owns the Ladybird application. It is neither `Send` nor `Sync` because all bridge
 /// operations and callbacks must stay on the initializing thread.
 pub struct Ladybird {
+    contexts: Contexts,
     owner: Rc<Owner>,
 }
 
@@ -96,6 +115,22 @@ pub fn set_presentation_device(device: u64, modifiers: &[u64]) {
     unsafe { elaris_ladybird_set_presentation_device(device, modifiers.as_ptr(), modifiers.len()) };
 }
 
+/// The directories of a persistent context, chosen by the host from the profile that owns it.
+pub use elaris_core::profiles::NativeRoots as ContextRoots;
+
+/// Ladybird's Rust libraries chain panic hooks they allocate with Ladybird's allocator. The test
+/// harness drops the hook chain when it finishes, with the system allocator, which aborts the
+/// process on glibc after every test has passed. The browser never drops its hooks, so only test
+/// builds, which is what the native tests use, keep the chain alive for the rest of the process.
+/// The engine lives in the library, so a test binary cannot tell it apart by `cfg(test)`.
+#[cfg(debug_assertions)]
+fn outlive_native_panic_hook() {
+    static WRAPPING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _serial = WRAPPING.lock().unwrap_or_else(|e| e.into_inner());
+    let native = std::mem::ManuallyDrop::new(std::panic::take_hook());
+    std::panic::set_hook(Box::new(move |info| (*native)(info)));
+}
+
 impl Ladybird {
     /// Starts Ladybird. `callback` receives every view's events with the id the view was
     /// created with, synchronously while [`Self::wait`] or [`Self::pump`] runs.
@@ -108,6 +143,7 @@ impl Ladybird {
         let profile_dir = path_cstring(profile_dir)?;
         let state = NonNull::from(Box::leak(Box::new(CallbackState {
             callback: Box::new(callback),
+            downloads: Default::default(),
             panicked: false,
         })));
         let mut raw = std::ptr::null_mut();
@@ -130,7 +166,10 @@ impl Ladybird {
             drop(unsafe { Box::from_raw(state.as_ptr()) });
             return Err(last_error());
         };
+        #[cfg(debug_assertions)]
+        outlive_native_panic_hook();
         Ok(Self {
+            contexts: Contexts::default(),
             owner: Rc::new(Owner {
                 raw,
                 callback: state,
@@ -138,20 +177,31 @@ impl Ladybird {
         })
     }
 
-    /// A new view, whose events carry `id`.
+    /// A new view, whose events carry `id`, in the default profile's default session.
     pub fn create_view(&mut self, id: u64, display_refresh_rate: f64) -> Result<WebView, String> {
-        self.create_view_in(id, display_refresh_rate, false)
+        self.create_view_in(id, display_refresh_rate, ContextKey::DEFAULT)
     }
 
-    /// Creates a view in the ordinary session, or in the shared private session when `private`.
+    /// Acquires the requested context before allocating a native view. A context that is not
+    /// open, or that this build cannot open, is an error and never another context's session.
     pub fn create_view_in(
         &mut self,
         id: u64,
         display: impl Into<DisplayMetadata>,
-        private: bool,
+        key: ContextKey,
     ) -> Result<WebView, String> {
+        let (profile, kind) = match key {
+            ContextKey::DEFAULT => (ProfileId::DEFAULT, SessionKind::Regular),
+            ContextKey::Persistent(profile, container) => {
+                return self.persistent_view(id, display.into(), profile, container);
+            }
+            ContextKey::Private(profile) => (profile, SessionKind::Private),
+        };
         let mut raw = std::ptr::null_mut();
-        let create = if private {
+        let context = self
+            .contexts
+            .acquire(profile, kind, || self.owner.retire_private())?;
+        let create = if kind == SessionKind::Private {
             elaris_ladybird_create_private_view
         } else {
             elaris_ladybird_create_view
@@ -161,6 +211,8 @@ impl Ladybird {
         status_result(status)?;
         let raw = NonNull::new(raw).ok_or_else(|| "Ladybird returned a null view".to_owned())?;
         let view = WebView {
+            id,
+            context,
             raw,
             _owner: Rc::clone(&self.owner),
         };
@@ -171,20 +223,32 @@ impl Ladybird {
     /// Takes ownership of a popup opened by `source` and gives it the host's view id.
     pub fn adopt_popup(
         &mut self,
-        source: u64,
+        source: &WebView,
         request_id: u64,
         id: u64,
         display: impl Into<DisplayMetadata>,
     ) -> Result<Option<WebView>, String> {
+        if !Rc::ptr_eq(&self.owner, &source._owner) {
+            return Err("popup belongs to another engine".into());
+        }
+        let context = Rc::clone(&source.context);
         let mut raw = std::ptr::null_mut();
         // SAFETY: The bridge is live on this thread and the output pointer is writable.
         status_result(unsafe {
-            elaris_ladybird_adopt_popup(self.owner.raw.as_ptr(), source, request_id, id, &mut raw)
+            elaris_ladybird_adopt_popup(
+                self.owner.raw.as_ptr(),
+                source.id,
+                request_id,
+                id,
+                &mut raw,
+            )
         })?;
         let Some(raw) = NonNull::new(raw) else {
             return Ok(None);
         };
         let view = WebView {
+            id,
+            context,
             raw,
             _owner: Rc::clone(&self.owner),
         };
@@ -383,8 +447,7 @@ impl Ladybird {
 
     /// Discards the private session once no private view remains, so the next one starts empty.
     pub fn reset_private_session(&mut self) -> Result<(), String> {
-        // SAFETY: The bridge is live on its owner thread.
-        status_result(unsafe { elaris_ladybird_reset_private_session(self.owner.raw.as_ptr()) })
+        self.contexts.end_private(|| self.owner.retire_private())
     }
 
     pub fn pump(&mut self) -> Result<(), String> {
@@ -587,3 +650,7 @@ fn path_cstring(path: &Path) -> Result<CString, String> {
     CString::new(path.to_string_lossy().as_bytes())
         .map_err(|_| "path contains an interior NUL byte".to_owned())
 }
+
+#[cfg(elaris_session_probes)]
+mod session_probes;
+mod sessions;

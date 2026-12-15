@@ -90,7 +90,8 @@ typedef enum {
 
 /* Permission event text is the origin and selection is the permission key.
  * Prompt value 1 is a question, 2 is an OS denial notice, and 0 clears the prompt.
- * Saved value 1 is Allow and 2 is Block. */
+ * Saved value 1 is Allow and 2 is Block. Reply choice 0 dismisses, 1 allows, 2 blocks and 3 allows while the
+ * site is in use, which saves nothing. */
 int32_t elaris_ladybird_reply_to_permission(ElarisLadybirdView*, uint64_t request_id, int32_t choice);
 /* Replace the ordinary session's site decisions with rows of [origin, key, choice]. */
 int32_t elaris_ladybird_set_permissions(ElarisLadybird*, char const* json);
@@ -366,6 +367,38 @@ int32_t elaris_ladybird_suspend_downloads(ElarisLadybird* bridge);
 int32_t elaris_ladybird_create_view(ElarisLadybird* bridge, uint64_t view_id, ElarisLadybirdView** out_view);
 /* Creates a view in the shared private session. Its cookies, storage and cache never reach disk. */
 int32_t elaris_ladybird_create_private_view(ElarisLadybird*, uint64_t view_id, ElarisLadybirdView** out_view);
+/* 1 when this library may open sessions beyond the default profile's, otherwise 0. It is fixed when the library is
+ * built: shipped builds answer 0, and while it is 0 elaris_ladybird_open_session_at fails and none of the session calls
+ * below has a session to act on. */
+int32_t elaris_ladybird_additional_profiles_admitted(void);
+/* Opens a native session in the data and cache roots a profile owns, both absolute. The roots must belong to this user
+ * and not be in use; a busy or replaced one is refused. Returns the session's number in id. */
+int32_t elaris_ladybird_open_session_at(ElarisLadybird*, char const* data, char const* cache, uint64_t* id);
+/* Creates a view in a native session, with the host's view_id on every event it raises. */
+int32_t elaris_ladybird_session_view(ElarisLadybird*, uint64_t id, uint64_t view_id, ElarisLadybirdView** out_view);
+/* Closes a session once no view or transfer uses it. Returns 1 while its helpers are still stopping; call again after
+ * pumping. */
+int32_t elaris_ladybird_close_session(ElarisLadybird*, uint64_t id);
+/* What a session does with prompts, by JSON: the permissions it blocks, a site's decision, force dark, autoplay and
+ * content blocking. A session blocks every prompt until its profile's policy arrives. */
+int32_t elaris_ladybird_set_session_permission_defaults(ElarisLadybird*, uint64_t id, char const* json);
+int32_t elaris_ladybird_set_session_site_permission(ElarisLadybird*, uint64_t id, char const* site, char const* key,
+                                                    int32_t choice);
+int32_t elaris_ladybird_set_session_force_dark(ElarisLadybird*, uint64_t id, int32_t enabled, char const* json);
+int32_t elaris_ladybird_set_session_autoplay(ElarisLadybird*, uint64_t id, int32_t default_policy, char const* json);
+int32_t elaris_ladybird_set_session_content_blocking(ElarisLadybird*, uint64_t id, int32_t enabled, char const* json);
+/* Clears a session's data while its views stay open; other sessions are untouched. */
+int32_t elaris_ladybird_clear_session_data(ElarisLadybird*, uint64_t id, int64_t since_ms, int32_t flags,
+                                           uint64_t request_id);
+/* Transfers in a session's own network context. They never reach another session's history or directory. */
+int32_t elaris_ladybird_session_start_download(ElarisLadybird*, uint64_t session_id, char const* url,
+                                               char const* suggested_filename, char const* directory,
+                                               uint64_t* download_id);
+int32_t elaris_ladybird_session_start_download_to(ElarisLadybird*, uint64_t session_id, char const* url,
+                                                  char const* destination, uint64_t* download_id);
+int32_t elaris_ladybird_pause_session_download(ElarisLadybird*, uint64_t session_id, uint64_t download_id,
+                                               int32_t pause);
+int32_t elaris_ladybird_cancel_session_download(ElarisLadybird*, uint64_t session_id, uint64_t download_id);
 enum {
     ELARIS_LADYBIRD_CLEAR_CACHE = 1,
     ELARIS_LADYBIRD_CLEAR_SITE_DATA = 2,
@@ -404,7 +437,7 @@ int32_t elaris_ladybird_remove_content_blocker_list(ElarisLadybird*, char const*
 int32_t elaris_ladybird_import_content_blocker_list(ElarisLadybird*, char const* name, char const* contents);
 /* Replaces the custom adblock rules applied to every page. */
 int32_t elaris_ladybird_set_custom_content_blocker_filters(ElarisLadybird*, char const* filters);
-/* Starts a fresh private session. Fails while any private view is open. */
+/* Retire the private session after closing its views. Pump and retry on 1. Only 0 admits a new generation. */
 int32_t elaris_ladybird_reset_private_session(ElarisLadybird*);
 /* Sets the maximum frame rate reported to pages and used by Ladybird's compositor. */
 int32_t elaris_ladybird_set_display_refresh_rate(ElarisLadybirdView* view, double refresh_rate);
@@ -424,6 +457,10 @@ int32_t elaris_ladybird_traverse_history(ElarisLadybirdView* view, int32_t delta
 /* Whether the view is on screen. Hidden views stop painting and pages see document.hidden. */
 int32_t elaris_ladybird_set_visible(ElarisLadybirdView* view, int32_t visible);
 /* Sets the viewport in device pixels and the device pixel ratio (display scale) it is laid out at. */
+#ifdef __APPLE__
+// Main thread only, before dispatching a visible remote layer's resize to the owner.
+void elaris_ladybird_schedule_resize(uint64_t view, int32_t width, int32_t height, double hz);
+#endif
 int32_t elaris_ladybird_resize(ElarisLadybirdView* view, int32_t width, int32_t height, double device_pixel_ratio);
 /* Describes the frame on display, or returns ELARIS_LADYBIRD_NO_FRAME. */
 int32_t elaris_ladybird_frame(ElarisLadybirdView* view, ElarisLadybirdFrame* out_frame);

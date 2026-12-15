@@ -14,6 +14,8 @@ pub(super) const RETAINED_HIDDEN_FRAMES: usize = 2;
 const FALLBACK_MAX_SIDE: u32 = 160;
 const THUMBNAIL_INTERVAL: Duration = Duration::from_secs(10);
 const THUMBNAIL_RETRY_INTERVAL: Duration = Duration::from_secs(1);
+/// How often scrolling resamples the page edge that the compact toolbar takes its colour from.
+const SCROLL_SAMPLE_INTERVAL: Duration = Duration::from_millis(200);
 
 /// Capture attempts stay on the engine thread; missing replies retry without blocking frames.
 #[derive(Default)]
@@ -21,6 +23,7 @@ pub(super) struct ThumbnailCapture {
     last_attempt: Option<Instant>,
     received: bool,
     settle_requested: bool,
+    scrolled: bool,
 }
 
 impl ThumbnailCapture {
@@ -28,7 +31,13 @@ impl ThumbnailCapture {
         *self = Self::default();
     }
 
+    /// The page moved, so what sits under the toolbar may have changed colour.
+    pub(super) fn scrolled(&mut self) {
+        self.scrolled = true;
+    }
+
     fn requested(&mut self) {
+        self.scrolled = false;
         self.settle_requested |= self.received && self.last_attempt.is_some();
         self.last_attempt = Some(Instant::now());
         self.received = false;
@@ -39,7 +48,9 @@ impl ThumbnailCapture {
     }
 
     fn due(&self, visible: bool) -> bool {
-        let interval = if self.received && self.settle_requested {
+        let interval = if self.scrolled {
+            SCROLL_SAMPLE_INTERVAL
+        } else if self.received && self.settle_requested {
             THUMBNAIL_INTERVAL
         } else {
             THUMBNAIL_RETRY_INTERVAL
@@ -384,6 +395,21 @@ mod tests {
         assert!(!capture.due(true));
         capture.last_attempt = Some(Instant::now() - THUMBNAIL_RETRY_INTERVAL);
         assert!(capture.due(true));
+    }
+
+    #[test]
+    fn scrolling_resamples_the_page_edge_sooner_than_the_idle_interval() {
+        use super::{SCROLL_SAMPLE_INTERVAL, ThumbnailCapture};
+        use std::time::Instant;
+        let mut capture = ThumbnailCapture::default();
+        capture.requested();
+        capture.completed(true);
+        capture.scrolled();
+        assert!(!capture.due(true));
+        capture.last_attempt = Some(Instant::now() - SCROLL_SAMPLE_INTERVAL);
+        assert!(capture.due(true));
+        capture.requested();
+        assert!(!capture.due(true));
     }
 
     #[test]

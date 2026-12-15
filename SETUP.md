@@ -35,6 +35,10 @@ Use `--build` instead of `--run` to prepare and build without opening a window, 
 ./elaris run https://example.com
 ```
 
+### Windows UI preview
+
+Windows support is experimental and UI-only. With Rust and the MSVC build tools installed, run `cargo run --locked` from the repository root. Move the pointer to the top edge to reveal the custom toolbar. To restore the native Windows title bar, choose Settings → Advanced → Window frame → System and restart. Debug builds keep settings and profiles under `%LOCALAPPDATA%\Elaris\development`. Set `ELARIS_DATA_DIR` to an absolute path to use a different directory.
+
 ### Updating an existing checkout
 
 `git pull` moves the pinned Ladybird revision but not the files in `vendor/ladybird`, so a plain pull leaves the engine behind the Elaris code and the bridge can fail to compile. After pulling, bring the submodule to the pin:

@@ -90,5 +90,62 @@ pub fn migrate_sqlite(connection: &mut Connection, steps: &[&str]) -> rusqlite::
     transaction.commit()
 }
 
+/// Adopt unversioned files in place. Publish only a complete record, never
+/// replace another writer's metadata, and validate the winner after a race.
+pub fn adopt_initial_layout(
+    root: &std::path::Path,
+    create: impl FnOnce(&std::path::Path, &[u8]) -> std::io::Result<()>,
+) -> std::io::Result<()> {
+    use std::{fs, io, io::Read};
+    const V1: &[u8] = b"version = 1\nprofile = 1\ncontainer = 1\nspace = 1\n";
+    let path = root.join("browsing-layout.toml");
+    let metadata = match path.symlink_metadata() {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            match create(&path, V1) {
+                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
+                result => result?,
+            }
+            path.symlink_metadata()?
+        }
+        result => result?,
+    };
+    let invalid = || {
+        io::Error::new(
+            io::ErrorKind::InvalidData,
+            "Invalid or unsupported browsing-layout.toml. Restore the original file or open this profile with the version that created it.",
+        )
+    };
+    let mut options = fs::File::options();
+    options.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+    }
+    let mut file = options.open(&path)?;
+    let matches = |current: &fs::Metadata| {
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::MetadataExt;
+            if current.nlink() != 1
+                || current.dev() != metadata.dev()
+                || current.ino() != metadata.ino()
+            {
+                return false;
+            }
+        }
+        current.is_file() && current.len() == V1.len() as u64
+    };
+    if !matches(&metadata) || !matches(&file.metadata()?) {
+        return Err(invalid());
+    }
+    let mut bytes = [0; V1.len()];
+    file.read_exact(&mut bytes)?;
+    if bytes != V1 || !matches(&path.symlink_metadata()?) {
+        return Err(invalid());
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests;

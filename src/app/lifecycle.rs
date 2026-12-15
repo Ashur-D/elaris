@@ -48,6 +48,7 @@ pub(crate) fn start_workers(state: &mut AppState, waker: elaris_ui::Waker) {
     }
     state.images = elaris_ui::ImageCache::new(waker.clone());
     state.filter_file_import.set_waker(waker.clone());
+    state.feedback.set_waker(waker.clone());
     state.custom_filter_validation.set_waker(waker.clone());
     // Rune's real-time replays call both the headless setup and the native ready hook.
     if std::mem::replace(&mut state.workers_started, true) {
@@ -81,6 +82,11 @@ fn start_engine(state: &mut AppState) {
         state.engine_download_directory(),
     ) {
         Ok(engine) => {
+            // The window's views belong to its profile and browsing mode, whichever others share
+            // the engine.
+            let owner = state.engine_owner();
+            let lease = state._profile.as_ref().map(|profile| profile.lease());
+            let engine = engine.owned_by(owner).leased_by(lease);
             engine.send(crate::engine::Command::SetPermissions(
                 state.permission_store.clone(),
             ));
@@ -90,7 +96,9 @@ fn start_engine(state: &mut AppState) {
                 }
             }
             if let Some(tab) = state.browser.active_tab().map(|tab| tab.id()) {
-                engine.send(crate::engine::Command::GetContentBlockerLists(tab));
+                engine
+                    .application()
+                    .send(crate::engine::Command::GetContentBlockerLists(tab));
             }
             state.browser.connect(engine);
             crate::startup_perf::mark_once("browser_connected_to_engine");
@@ -138,6 +146,7 @@ pub(crate) fn submit_omnibox(state: &mut AppState, tx: &mut Tx) {
 /// The sidebar launcher edits the current address.
 pub(crate) fn open_from_launcher(state: &mut AppState, tx: &mut Tx) {
     state.open_omnibox(omnibox::Mode::Current);
+    state.omnibox.from_compact_launcher = state.compact_toolbar();
     tx.focus("omnibox-input", false);
 }
 
@@ -395,9 +404,9 @@ pub(crate) fn window_closed(state: &mut AppState, _: &mut Tx) {
         && let Some(storage) = &state.storage
     {
         if others_remain {
-            super::remove_window_session(state.window_id, storage);
+            super::remove_window_session(&state.shared, state.window_id, storage);
         } else {
-            super::save_closed_final_session(state.window_id, storage);
+            super::save_closed_final_session(&state.shared, state.window_id, storage);
         }
     }
     state.window_was_closed = true;

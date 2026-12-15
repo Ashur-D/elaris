@@ -33,6 +33,7 @@ RUNTIME_TARGETS = (
     "Compositor",
     "SystemProbe",
     "AudioServer",
+    "CameraServer",
     "MediaServer",
     "VideoDecoderServer",
     "WebRTCClient",
