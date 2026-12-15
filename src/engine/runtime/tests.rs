@@ -1204,8 +1204,8 @@ mod two_profiles {
     }
 
     /// The Task Manager is the application's: it lists every process with the contexts it works
-    /// for, ends one only by the pair it listed, and a renderer that is ended and recovered stays
-    /// in its tab's own session.
+    /// for, ends one only by the pair it listed, and the profile's next tab after its renderer is
+    /// ended opens in the profile's own session.
     fn session_processes(
         runtime: &mut Runtime,
         engine: &Engine,
@@ -1327,6 +1327,22 @@ mod two_profiles {
             }
         }
         assert_eq!(hosting(&processes, td).id, d.id);
+        // A page loaded before the replacement renderer exists is lost, so wait for it.
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while !list(runtime)
+            .iter()
+            .any(|p| p.id != x.id && p.tabs.iter().any(|t| t.view == tx.raw()))
+        {
+            assert!(
+                Instant::now() < deadline,
+                "timed out waiting for a replacement renderer"
+            );
+            runtime
+                .ladybird
+                .wait(Some(Duration::from_millis(10)))
+                .unwrap();
+            runtime.handle_events();
+        }
         assert_eq!(
             runtime.views[&tx].view.context(),
             BrowsingContextId::Persistent(profile, ContainerId::DEFAULT)
@@ -1337,11 +1353,26 @@ mod two_profiles {
             .application()
             .send(Command::EndProcess(tx, x.id, x.pid));
         assert!(deliver(runtime, fake).is_empty());
-        handle
-            .application()
-            .send(Command::View(tx, ViewCommand::Load(server.url("px2"))));
+        // The tab shows Ladybird's crash page and waits for the user. Closing it and opening
+        // another tab of the profile lands in the same session, with the storage the first tab
+        // wrote, and the other profile's value still absent.
+        handle.send(Command::Close(tx));
         assert!(deliver(runtime, fake).is_empty());
-        pump_until(runtime, "the tab to load again", || server.hits("px2") == 1);
+        runtime.handle_events();
+        let tx = TabId::next();
+        open_tab(&handle, tx);
+        assert!(deliver(runtime, fake).is_empty());
+        handle.send(Command::View(
+            tx,
+            ViewCommand::Resize {
+                width: 320,
+                height: 240,
+                scale: 1.0,
+            },
+        ));
+        handle.send(Command::View(tx, ViewCommand::Load(server.url("px2"))));
+        assert!(deliver(runtime, fake).is_empty());
+        pump_until(runtime, "the new tab to load", || server.hits("px2") == 1);
         assert!(runtime.views[&tx].view.session_stores(1, false));
         assert!(!runtime.views[&tx].view.session_stores(2, false));
         x = hosting(&list(runtime), tx);
