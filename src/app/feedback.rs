@@ -13,10 +13,18 @@ const ISSUE_PREFIX: &str = "https://github.com/elarisbrowser/elaris/issues/";
 pub(crate) const VERSION: &str = env!("ELARIS_BUILD_VERSION");
 pub(crate) const OS: &str = std::env::consts::OS;
 
+fn supports_feedback(channel: &str) -> bool {
+    matches!(channel, "alpha" | "beta")
+}
+
+fn can_send(channel: &str, debug_build: bool) -> bool {
+    !debug_build && supports_feedback(channel)
+}
+
 pub(crate) fn available(state: &AppState) -> bool {
     !state.mini
         && !state.browser.private
-        && (env!("ELARIS_CHANNEL") == "beta"
+        && (supports_feedback(env!("ELARIS_CHANNEL"))
             || (cfg!(debug_assertions) && std::env::var_os("ELARIS_FEEDBACK_PREVIEW").is_some()))
 }
 
@@ -116,7 +124,7 @@ const SEND_FAILED: &str =
     "Couldn’t confirm submission. Check GitHub for your report before trying again.";
 
 fn send(report: &Report) -> Result<String, &'static str> {
-    if env!("ELARIS_CHANNEL") != "beta" {
+    if !can_send(env!("ELARIS_CHANNEL"), cfg!(debug_assertions)) {
         return Err("Feedback preview does not send reports.");
     }
     let body = serde_json::to_vec(report).map_err(|_| SEND_FAILED)?;
@@ -175,6 +183,18 @@ fn issue_url(url: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_alpha_and_beta_release_builds_can_send() {
+        for channel in ["alpha", "beta"] {
+            assert!(can_send(channel, false));
+            assert!(!can_send(channel, true));
+        }
+        for channel in ["stable", "dev", "canary", ""] {
+            assert!(!can_send(channel, false));
+            assert!(!can_send(channel, true));
+        }
+    }
 
     #[test]
     fn only_exact_issue_links_are_accepted() {

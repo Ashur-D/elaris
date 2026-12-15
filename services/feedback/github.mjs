@@ -34,7 +34,7 @@ export function issueContent(report) {
   const description = report.description.split(/\r?\n/).map(line => "    " + line).join("\n");
   return {
     title: `[${report.kind === "bug" ? "Bug" : "Feedback"}] ${report.title.replaceAll("@", "＠")}`,
-    body: `Submitted from the Elaris beta feedback form.\n\nElaris: ${report.version}\nOS: ${report.os}\n\n${description}`,
+    body: `Submitted from Elaris.\n\nElaris: ${report.version}\nOS: ${report.os}\n\n${description}`,
   };
 }
 

@@ -1,41 +1,69 @@
-# In-app beta feedback relay
+# In-app feedback for alpha and beta
 
-The desktop beta posts to `https://feedback.elarisbrowser.com/v1/report` only when
-someone confirms that the report will be public and presses **Create public
-issue**. The form includes the category, title, description, Elaris version and
-OS. No browsing URL, logs, cookies, profile ID or attachments are collected.
-Drafts are in memory. Private windows do not show the form. A non-beta debug
-build can show it with `ELARIS_FEEDBACK_PREVIEW=1`; it will not publish.
+Alpha and beta share one relay. Testers open **Send feedback** in the sidebar
+or **Settings → About**. The form asks before posting a **public GitHub issue**,
+even for private alpha testers. It sends the category, title, description,
+Elaris version and OS, but no URLs, logs, cookies, profile IDs or attachments.
+Drafts stay in memory. Private windows have no form. Debug builds only preview
+the form; use `ELARIS_FEEDBACK_PREVIEW=1` to show it in other debug channels.
 
-## Stage and deploy
+## 1. Create the GitHub App
 
-1. Create a private GitHub App owned by the Elaris organisation. Give it
-   **Issues: read and write** and install it only for `elarisbrowser/elaris`.
-   No webhook is needed. Copy the numeric App ID, installation ID and repository
-   ID, and generate a private key. Keep the key out of Git and the app binary.
-2. From this directory, run `node --test worker.test.mjs`. Log into the
-   organisation's Cloudflare account with Wrangler. Deploy this Worker disabled
-   first and add the `feedback.elarisbrowser.com` custom domain. The config
-   disables workers.dev and preview URLs.
-3. Set `GITHUB_APP_ID`, `GITHUB_INSTALLATION_ID`, `GITHUB_REPOSITORY_ID`,
-   `GITHUB_APP_PRIVATE_KEY` (the entire PEM), and a separate random
-   `FEEDBACK_RATE_KEY` as Worker secrets with `wrangler secret put NAME`.
-   Do not pass secrets in command arguments or paste them in chats.
-4. Test success and rate limiting with mocked issue creation. A live smoke
-   creates a real public issue: use an explicitly approved test report, verify
-   it comes from the app, and close it after testing. Set `FEEDBACK_ENABLED=1`
-   only when approved to accept submissions. Unset it to stop submissions
-   without shipping a new app.
-5. In the signed beta, verify keyboard navigation, cancel, failure preserving
-   input, and success returning the exact issue link. Test on macOS and Linux.
-   Before launch, verify the repo permits public issue creation and testers know
-   the public report appears under the app's identity.
+In the Elaris organisation's **Settings → Developer settings → GitHub Apps**,
+create a private app named **Elaris Feedback**. Set its homepage to
+`https://www.elarisbrowser.com`, turn off webhooks and grant repository
+**Issues: Read and write**. Choose **Only on this account**, then install it
+on **only** `elarisbrowser/elaris`.
 
-The Worker limits requests to three per source per UTC hour and 40 per UTC day
-across the repository; it stores only keyed source digests in the daily bucket,
-cleared on rollover. It does not log request bodies. The recipient repository is
-hard-coded and installation tokens are limited to that repository and Issues
-write. GitHub receives the description as literal text. Do not add request-body
-logging or automatic retries; a timed-out submission may already have created
-an issue. If abuse exhausts the cap, disable the endpoint and add a real
-anti-abuse challenge before raising the cap.
+- Copy the numeric **App ID** from the app settings.
+- Open the app's installation settings and copy the final number in its URL.
+  That is the **Installation ID**.
+- Get the **Repository ID** with `gh api repos/elarisbrowser/elaris --jq .id`.
+- Generate a private key. Keep the downloaded PEM outside the checkout.
+
+## 2. Deploy the disabled Worker
+
+From the Elaris checkout containing this change, using Node.js and access to
+the Cloudflare account that manages `elarisbrowser.com`:
+
+```sh
+cd services/feedback
+node --test worker.test.mjs
+npx wrangler login
+npx wrangler deploy --domain feedback.elarisbrowser.com
+```
+
+Leave `FEEDBACK_ENABLED` unset. In the same directory, add the credentials
+as Cloudflare Worker secrets, not GitHub Actions secrets. Update the PEM path
+in the fourth command to the actual file.
+
+```sh
+npx wrangler secret put GITHUB_APP_ID
+npx wrangler secret put GITHUB_INSTALLATION_ID
+npx wrangler secret put GITHUB_REPOSITORY_ID
+npx wrangler secret put GITHUB_APP_PRIVATE_KEY < "$HOME/Downloads/your-app.private-key.pem"
+openssl rand -hex 32 | npx wrangler secret put FEEDBACK_RATE_KEY
+```
+
+`curl -i -X POST https://feedback.elarisbrowser.com/v1/report` should return
+HTTP 503 with `{"error":"unavailable"}` while disabled. Do not put the key in
+Git, shell arguments, the app binary or chat.
+
+## 3. Enable and test
+
+In **Cloudflare → Workers & Pages → elaris-feedback → Settings → Variables
+and Secrets**, add a text variable named `FEEDBACK_ENABLED` with value `1`
+and deploy. Test with a new signed alpha or beta build containing the change.
+Submit one clearly labelled test report, open the returned GitHub issue link,
+verify that the GitHub App posted it, then close the issue. Also check keyboard
+navigation, cancellation and the hidden button in private windows on macOS
+and Linux.
+
+Remove `FEEDBACK_ENABLED` and deploy to pause submissions without rebuilding
+the browser. A timeout can occur after GitHub has created an issue; check
+GitHub before retrying.
+
+The endpoint is public. It allows three reports per source per UTC hour and
+40 per UTC day total. It keeps keyed source digests for rate limiting and does
+not log request bodies. If the public limit is routinely exhausted, pause
+submissions and add an abuse challenge before increasing it.

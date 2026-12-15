@@ -43,6 +43,18 @@ test("publishes only approved report fields and returns the issue link", async (
   assert.equal(response.headers.get("Cache-Control"), "no-store");
 });
 
+test("accepts alpha and beta reports with the same public-issue flow", async () => {
+  for (const version of ["0.1.0-alpha.7", "0.1.0-beta.1"]) {
+    const response = await handle(request({ ...report, version }), environment(), async (_env, value) => {
+      const ticket = issueContent(value);
+      assert.ok(ticket.body.includes(`Elaris: ${version}`));
+      assert.ok(ticket.body.startsWith("Submitted from Elaris."));
+      return expected;
+    });
+    assert.equal(response.status, 201);
+  }
+});
+
 test("refuses missing consent, extra metadata and oversized bodies before GitHub", async () => {
   const submit = () => assert.fail("should not publish");
   for (const invalid of [
