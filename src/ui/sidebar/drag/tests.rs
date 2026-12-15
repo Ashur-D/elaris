@@ -879,26 +879,54 @@ fn a_strip_drag_past_its_folders_run_takes_the_tab_out() {
     let folder = FolderId::next();
     tabs[1].set_folder(Some(folder));
     tabs[2].set_folder(Some(folder));
+    let id = |index: usize| LineKind::Tab(tabs[index].id());
+    let lines = [
+        (id(0), None, 0, false),
+        (LineKind::Header(folder), None, 0, false),
+        (id(1), Some(folder), 1, false),
+        (id(2), Some(folder), 1, false),
+        (id(3), None, 0, false),
+    ];
+    let mut state = strip(&tabs, &lines);
+    // Past the last tab, out of the folder.
+    let target = strip_drop(&tabs, &mut state, 1, 700.0);
+    assert_eq!((target.index, target.folder), (3, None));
+    // Between the folder's two tabs, into it.
+    let target = strip_drop(&tabs, &mut state, 3, 215.0);
+    assert_eq!((target.index, target.folder), (2, Some(folder)));
+}
+
+#[test]
+fn a_strip_drag_over_pinned_tabs_ignores_their_folders_headers() {
+    let mut tabs = tabs(4);
+    let folder = FolderId::next();
+    for tab in &mut tabs[..3] {
+        tab.set_section(TabSection::Pinned);
+        tab.set_folder(Some(folder));
+    }
     let mut state = TabDragState::default();
     state.set_horizontal_viewport([0.0, 0.0, 800.0, 30.0]);
-    state.set_section_rect(TabSection::Regular, [0.0, 0.0, 800.0, 30.0]);
+    state.set_section_rect(TabSection::Pinned, [0.0, 0.0, 330.0, 30.0]);
+    state.set_section_rect(TabSection::Regular, [340.0, 0.0, 460.0, 30.0]);
     for (index, tab) in tabs.iter().enumerate() {
         state.record_tab_rect(
-            TabSection::Regular,
+            tab.section(),
             tab.id(),
             [index as f32 * 110.0, 0.0, 100.0, 30.0],
         );
     }
+    // The sidebar's header for the pinned folder, left from before the layout switched.
+    state.record_folder_rect(folder, [200.0, 0.0, 130.0, 30.0]);
     state.press(
-        tabs[1].id(),
+        tabs[0].id(),
         &tabs,
-        [150.0, 15.0],
-        [40.0, 15.0],
+        [50.0, 15.0],
+        [50.0, 15.0],
         [100.0, 30.0],
     );
-    state.move_to(&tabs, [700.0, 15.0]);
-    let drop = state.end(&tabs, false).1.expect("the tab drops");
-    assert_eq!((drop.target.index, drop.target.folder), (3, None));
+    state.move_to(&tabs, [260.0, 15.0]);
+    assert!(state.is_dragging());
+    assert_eq!(state.drop_header(), None);
 }
 
 #[test]
