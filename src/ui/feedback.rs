@@ -15,35 +15,27 @@ use crate::ui::{
 
 pub(super) fn trigger(state: &AppState, theme: &Theme) -> Option<El> {
     (feedback::available(state) && !state.settings.feedback_bar_dismissed).then(|| {
-        row()
-            .key("sidebar-feedback-bar")
-            .w_full()
-            .center_y()
-            .radius(theme::ROW_RADIUS)
-            .fill(theme.address_field)
-            .child(
-                controls::row_button(
-                    "sidebar-feedback",
-                    icon(&icons::FEEDBACK, theme::ICON).color(theme.icon),
-                    "Send feedback",
-                    theme.text,
-                    theme,
-                )
-                .w(0.0)
-                .min_w(0.0)
-                .grow(1.0)
-                .on_press(feedback::open),
+        controls::row_button(
+            "sidebar-feedback",
+            icon(&icons::FEEDBACK, theme::ICON).color(theme.icon),
+            "Send feedback",
+            theme.text,
+            theme,
+        )
+        .pr(theme::ROW_PADDING)
+        .fill(theme.address_field)
+        .on_press(feedback::open)
+        .child(
+            controls::compact_icon_button_style(
+                "dismiss-sidebar-feedback",
+                "Dismiss feedback bar",
+                &icons::CLOSE,
+                theme::HORIZONTAL_CLOSE_BUTTON,
+                theme::HORIZONTAL_CLOSE_ICON,
+                theme,
             )
-            .child(
-                controls::icon_button(
-                    "dismiss-sidebar-feedback",
-                    "Dismiss feedback bar",
-                    &icons::CLOSE,
-                    theme::ICON_BUTTON,
-                    theme,
-                )
-                .on_press(AppState::dismiss_feedback_bar),
-            )
+            .on_press(AppState::dismiss_feedback_bar),
+        )
     })
 }
 
