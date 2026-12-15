@@ -246,8 +246,6 @@ impl AppState {
             press_ripples: Vec::new(),
             press_ripple_id: 0,
             open_dropdown: None,
-            sidebar_preview_shut: false,
-            split_preview_shut: false,
             #[cfg(elaris_ui = "linux")]
             restart_notice: false,
             quit_confirmation: false,

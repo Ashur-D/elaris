@@ -1,4 +1,5 @@
-//! Appearance: the browser layout and page style, colour, the window's material, font and motion.
+//! Appearance: the page style, colour, the window's material, font and motion. Where the tabs and
+//! the address bar sit is in Tabs & sidebar.
 
 use elaris_ui::tok::space;
 use elaris_ui::tok::type_;
@@ -13,7 +14,7 @@ use crate::ui::customize::{self, Change};
 use crate::ui::internal::PageContext;
 use crate::ui::theme::{self, Theme};
 use elaris_core::appearance::AccentColor;
-use elaris_core::settings::{PageStyle, visible_layouts};
+use elaris_core::settings::PageStyle;
 
 use super::entry::Entry;
 use super::row::{marked, preference, setting, toggle};
@@ -28,12 +29,6 @@ const SLIDER_TRACK: f32 = 4.0;
 const SLIDER_KNOB: f32 = 16.0;
 const SLIDER_TRAVEL: f32 = theme::PAGE_CONTROL_WIDTH - SLIDER_KNOB;
 
-const LAYOUT: Entry = Entry::new(
-    "browser-layout",
-    "Browser layout",
-    "Where the tabs and the address bar sit.",
-)
-.keywords(&["toolbar", "compact", "vertical", "preset"]);
 const PAGE_STYLE: Entry = Entry::new(
     "page-style",
     "Page style",
@@ -114,7 +109,6 @@ fn grain_on(state: &AppState) -> bool {
 }
 
 pub(super) const ENTRIES: &[&Entry] = &[
-    &LAYOUT,
     &PAGE_STYLE,
     &FORCE_DARK,
     &ACCENT,
@@ -131,7 +125,7 @@ pub(super) const ENTRIES: &[&Entry] = &[
 
 pub(super) fn sections(cx: &mut PageContext) -> Vec<El> {
     vec![
-        layout(cx),
+        page(cx),
         colours(cx),
         window_colour(cx),
         material(cx),
@@ -140,28 +134,10 @@ pub(super) fn sections(cx: &mut PageContext) -> Vec<El> {
     ]
 }
 
-/// The browser's arrangement and page style, each drawn as a miniature window.
-fn layout(cx: &mut PageContext) -> El {
+/// How the page sits in the window, drawn as miniature windows.
+fn page(cx: &mut PageContext) -> El {
     let state = cx.state;
     let theme = cx.theme;
-    let current = state.layout_preset();
-    let count = visible_layouts().count();
-    let presets = visible_layouts().enumerate().map(|(index, preset)| {
-        let id = preset.id;
-        visual::option(
-            theme,
-            format!("layout-{}", preset.label.to_lowercase().replace(' ', "-")),
-            preset.label,
-            current == Some(id),
-            (index, count),
-            visual::layout_sketch(theme, preset, state.settings.page_style),
-        )
-        .on_press_tx(move |state: &mut AppState, tx| {
-            state.set_layout_preset(id);
-            tx.animated();
-            tx.motion(theme::SIDEBAR_TOGGLE);
-        })
-    });
     let styles = PageStyle::ALL.iter().enumerate().map(|(index, &style)| {
         visual::option(
             theme,
@@ -176,49 +152,11 @@ fn layout(cx: &mut PageContext) -> El {
             tx.animated();
         })
     });
-    let titled = |entry: &Entry, note: Option<&str>, options: El| {
-        let mut copy = col()
-            .w_full()
-            .gap(theme::PAGE_ROW_COPY_GAP)
-            .child(row_title(entry.title, theme))
-            .child(
-                text(entry.description)
-                    .font(type_::BODY)
-                    .color(theme.text_muted)
-                    .wrap(),
-            );
-        if let Some(note) = note {
-            copy = copy.child(text(note).font(type_::BODY).color(theme.text_muted).wrap());
-        }
-        marked(
-            cx,
-            entry.key(),
-            col()
-                .w_full()
-                .gap(theme::PAGE_ROW_PADDING)
-                .child(copy)
-                .child(options),
-        )
-    };
-    // A layout assembled by hand in Tabs & sidebar matches no preset, and none is marked.
-    let custom = current
-        .is_none()
-        .then_some("Custom: set up in Tabs & sidebar.");
+    let styles = visual::group("page-style-options", "Page style", styles);
     section(
-        "Layout",
+        "Page",
         theme,
-        [
-            titled(
-                &LAYOUT,
-                custom,
-                visual::group("layout-options", "Browser layout", presets),
-            ),
-            titled(
-                &PAGE_STYLE,
-                None,
-                visual::group("page-style-options", "Page style", styles),
-            ),
-        ],
+        [visual::setting(cx, &PAGE_STYLE, None, styles)],
     )
 }
 
