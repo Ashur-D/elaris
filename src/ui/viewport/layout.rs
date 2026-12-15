@@ -23,7 +23,8 @@ pub(crate) fn view(
     overlays: &mut Vec<El>,
     reduced_motion: bool,
 ) -> El {
-    let top_padding = if header_above_page(state) {
+    let compact = state.compact_toolbar() && state.browser.fullscreen_tab().is_none();
+    let top_padding = if !compact && header_above_page(state) {
         theme::HEADER_HEIGHT
     } else {
         state.page_inset()
@@ -40,31 +41,35 @@ pub(crate) fn view(
         state.page_inset()
     };
     let radius = if fullscreen { 0.0 } else { state.page_radius() };
-    let viewport = elaris_ui::row()
-        .key("viewport-container")
-        .diagnostic_animation_source(elaris_ui::MotionSource::Viewport)
-        .grow(1.0)
-        // Its size comes from the window, never from the frame inside: otherwise the last
-        // frame holds it open and a narrower window never reaches the page.
-        .min_w(0.0)
-        .min_h(0.0)
-        // With the sidebar hidden, the page sits below the header and in from the left edge too.
-        .pt(if horizontal {
-            crate::ui::bookmarks::horizontal_page_gap(state)
-        } else {
-            top_padding
-        })
-        .pl(if horizontal || state.sidebar.collapsed || right {
-            inset
-        } else {
-            0.0
-        })
-        .pr(if right && !state.sidebar.collapsed {
-            0.0
-        } else {
-            inset
-        })
-        .pb(inset);
+    let viewport = if compact {
+        elaris_ui::col()
+    } else {
+        elaris_ui::row()
+    }
+    .key("viewport-container")
+    .diagnostic_animation_source(elaris_ui::MotionSource::Viewport)
+    .grow(1.0)
+    // Its size comes from the window, never from the frame inside: otherwise the last
+    // frame holds it open and a narrower window never reaches the page.
+    .min_w(0.0)
+    .min_h(0.0)
+    // With the sidebar hidden, the page sits below the header and in from the left edge too.
+    .pt(if horizontal {
+        crate::ui::bookmarks::horizontal_page_gap(state)
+    } else {
+        top_padding
+    })
+    .pl(if horizontal || state.sidebar.collapsed || right {
+        inset
+    } else {
+        0.0
+    })
+    .pr(if right && !state.sidebar.collapsed {
+        0.0
+    } else {
+        inset
+    })
+    .pb(inset);
     let viewport = if horizontal {
         viewport.w_full().h(0.0)
     } else {
@@ -96,11 +101,81 @@ pub(crate) fn view(
             state.split_rect = rect;
             state.browser.set_viewport([rect[2], rect[3]]);
         });
+    // One stationary clip owns all four corners. Rounding the moving surface
+    // separately exposes a second antialiased edge against the toolbar.
+    let shared_clip = compact
+        && split.is_none()
+        && !matches!(preview, Some(DropPreview::Side(_)))
+        && state
+            .browser
+            .active_tab()
+            .is_some_and(|tab| !tab.is_internal());
+    let (viewport, layout, panel) = if compact {
+        let background = state
+            .browser
+            .active_tab()
+            .filter(|tab| !tab.is_internal())
+            .map_or(theme.internal_page, |tab| {
+                tab.surface.toolbar_background(theme.page)
+            });
+        let reserved = theme::COMPACT_TOOLBAR_HEIGHT - super::overlay::toolbar_overlap(state);
+        let strip = el()
+            .key("compact-toolbar-background")
+            .w_full()
+            .h(theme::COMPACT_TOOLBAR_HEIGHT);
+        let layout = layout.h(0.0).grow(1.0).min_h(0.0);
+        if shared_clip {
+            let strip = strip.absolute(0.0, 0.0).paint_order(1).inert();
+            let strip = if reserved < theme::COMPACT_TOOLBAR_HEIGHT {
+                #[cfg(target_os = "macos")]
+                let strip = strip
+                    .radius(radius)
+                    .continuous_corners()
+                    .system_material(elaris_ui::SystemMaterial::Toolbar);
+                #[cfg(not(target_os = "macos"))]
+                let strip = strip.backdrop_blur(theme::OMNIBOX_BACKDROP_BLUR);
+                // Native materials clear their own fill to reveal AppKit's blur.
+                strip.child(
+                    el().w_full()
+                        .h_full()
+                        .fill(background.alpha(theme::COMPACT_TOOLBAR_TINT))
+                        .inert(),
+                )
+            } else {
+                strip
+            };
+            let panel = elaris_ui::col()
+                .key("compact-toolbar-fill")
+                .w_full()
+                .h_full()
+                .min_h(0.0)
+                .continuous_corners()
+                .clip_rounded(radius)
+                .fill(background)
+                .pt(reserved)
+                .child(strip);
+            (viewport, layout, Some(panel))
+        } else {
+            let strip = strip.child(
+                el().key("compact-toolbar-fill")
+                    .w_full()
+                    .h(theme::COMPACT_TOOLBAR_HEIGHT)
+                    .corners([radius, radius, 0.0, 0.0])
+                    .continuous_corners()
+                    .fill(background)
+                    .inert(),
+            );
+            (viewport.child(strip), layout, None)
+        }
+    } else {
+        (viewport, layout, None)
+    };
     let wrap = |id: Option<TabId>, side: usize, weight: f32, child: El| {
         let internal = id
             .and_then(|id| state.browser.tab(id))
             .is_some_and(crate::tab::Tab::is_internal);
         let themed_background = internal || id.is_none();
+        let radius = if shared_clip { 0.0 } else { radius };
         let pane = el()
             .key(wrapper_key(id, side))
             .w(0.0)
@@ -122,6 +197,10 @@ pub(crate) fn view(
             .filter(|tab| !tab.is_internal())
             .map(|tab| &tab.surface);
         let (mut pane, continuous) = pane_content(pane, child, surface, radius, theme);
+        if compact && themed_background && split.is_none() {
+            let corners = [0.0, 0.0, radius, radius];
+            pane = pane.corners(corners).clip_corners(corners);
+        }
         if let Some(tab) = id.and_then(|id| state.browser.tab(id)) {
             let key = wrapper_key(id, side);
             let mut prompt = crate::ui::permission_prompt::passkey_pane(state, tab, theme, &key);
@@ -185,7 +264,11 @@ pub(crate) fn view(
                 .child(preview_pane()),
             _ => layout.child(page),
         };
-        return viewport.child(layout.children(page_preview));
+        let layout = layout.children(page_preview);
+        return viewport.child(match panel {
+            Some(panel) => panel.child(layout),
+            None => layout,
+        });
     };
     let append_preview = (preview_side == Some(panes.len())).then(|| {
         let [_, _, width, height] = state.split_rect;
@@ -313,7 +396,7 @@ fn pane_content(
     radius: f32,
     theme: &Theme,
 ) -> (El, bool) {
-    #[cfg(any(elaris_ui = "macos", elaris_ui = "linux"))]
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
     // The surface cuts a hole in the pane, so it waits for the first frame; until then the
     // pane's own fill shows rather than the window behind it.
     if let Some(gpu) = surface
@@ -337,7 +420,7 @@ fn pane_content(
     }
     let pane = pane.continuous_corners().clip_rounded(radius);
     let content = match surface {
-        #[cfg(any(elaris_ui = "macos", elaris_ui = "linux"))]
+        #[cfg(any(target_os = "macos", target_os = "linux"))]
         Some(surface) if surface.gpu.as_ref().is_some_and(|gpu| !gpu.shows_bitmap()) => {
             pane.child(child)
         }

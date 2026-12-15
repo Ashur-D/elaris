@@ -12,7 +12,7 @@ use crate::ui::components::menu::Dropdown;
 use crate::ui::internal::PageContext;
 use crate::ui::theme;
 use elaris_core::settings::{
-    AddressBarPosition, LAYOUT_PRESETS, NewTabPosition, PinnedClose, SidebarSide,
+    AddressBarPosition, NewTabPosition, PinnedClose, SidebarSide, visible_layouts,
 };
 
 use super::entry::Entry;
@@ -24,20 +24,7 @@ const LAYOUT: Entry = Entry::new(
     "Browser layout",
     "Where the tabs and the address bar sit.",
 )
-.keywords(&[
-    "classic",
-    "dynamic",
-    "compact",
-    "vertical",
-    "horizontal",
-    "preset",
-    "tab layout",
-    "tab bar",
-    "tab strip",
-    "single row",
-    "compact tabs",
-    "empty window",
-]);
+.keywords(&["toolbar", "compact", "vertical", "preset"]);
 const HORIZONTAL_PINNED: Entry = Entry::new(
     "horizontal-pinned-tabs",
     "Pinned tabs",
@@ -93,9 +80,9 @@ const SIDEBAR_SIDE: Entry = Entry::new(
 const ADDRESS_BAR: Entry = Entry::new(
     "address-bar",
     "Address bar",
-    "Choose whether the address bar sits in the sidebar or in a toolbar above the page.",
+    "Place the address bar in the sidebar, above the page, or in a compact toolbar inside the page.",
 )
-.keywords(&["omnibox", "url", "toolbar", "sidebar"])
+.keywords(&["omnibox", "url", "compact", "toolbar", "sidebar"])
 .when(vertical);
 const HIDDEN_SIDEBAR: Entry = Entry::new(
     "hidden-sidebar",
@@ -154,8 +141,7 @@ fn tabs(cx: &mut PageContext) -> El {
     let state = cx.state;
     let theme = cx.theme;
     let settings = &state.settings;
-    let presets = LAYOUT_PRESETS
-        .iter()
+    let presets = visible_layouts()
         .map(|preset| {
             let sketch =
                 visual::layout_sketch(theme, preset, settings.sidebar_side, settings.page_style);

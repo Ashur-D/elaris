@@ -59,7 +59,7 @@ fn address_bar_and_compact_tabs_default_and_round_trip() {
     assert!(!defaults.open_tab_on_startup);
     assert!(defaults.horizontal_address_bar_full_width);
     assert!(!defaults.horizontal_full_pinned_tabs);
-    for position in [AddressBarPosition::Toolbar, AddressBarPosition::Sidebar] {
+    for position in AddressBarPosition::ALL {
         write_change(&path, &SettingsChange::AddressBar(position)).unwrap();
         let settings = parse(&fs::read_to_string(&path).unwrap()).unwrap().settings;
         assert_eq!(settings.address_bar, position);
@@ -483,11 +483,14 @@ fn sidebar_width_and_collapsed_round_trip() {
     let defaults = parse("").unwrap().settings;
     assert_eq!(defaults.sidebar_width, None);
     assert!(!defaults.sidebar_collapsed);
+    assert!(!defaults.feedback_bar_dismissed);
     write_change(&path, &SettingsChange::SidebarWidth(312)).unwrap();
     write_change(&path, &SettingsChange::SidebarCollapsed(true)).unwrap();
+    write_change(&path, &SettingsChange::FeedbackBarDismissed(true)).unwrap();
     let settings = parse(&fs::read_to_string(&path).unwrap()).unwrap().settings;
     assert_eq!(settings.sidebar_width, Some(312));
     assert!(settings.sidebar_collapsed);
+    assert!(settings.feedback_bar_dismissed);
     let invalid = parse("[appearance]\nsidebar_width = -4").unwrap();
     assert_eq!(invalid.settings.sidebar_width, None);
     assert_eq!(invalid.issues.len(), 1);

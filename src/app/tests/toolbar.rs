@@ -544,3 +544,137 @@ fn a_button_dragged_from_another_window_is_not_placed() {
     assert_eq!(b.state.settings.toolbar.end, [Back, Forward, Settings]);
     assert_eq!(a.state.settings.toolbar.end, [Back, Forward, Settings]);
 }
+
+#[test]
+fn compact_toolbar_shares_the_page_width_and_keeps_navigation_inside_the_field() {
+    let mut state = AppState::new(Some("https://example.org"));
+    state.set_address_bar(elaris_core::settings::AddressBarPosition::CompactToolbar);
+    let mut window = runtime(state);
+    let [x, y, width, height] = rect(&window, "compact-toolbar-background").unwrap();
+    let page = rect(&window, "page-layout").unwrap();
+    let field = rect(&window, "horizontal-address-bar").unwrap();
+    assert_eq!(page[0], x);
+    assert_eq!(page[1], y + height);
+    assert_eq!(page[2], width);
+    assert!(page[3] > 0.0);
+    assert_eq!(
+        crate::ui::viewport::page_origin(&window.state),
+        [x, page[1]]
+    );
+    assert!(field[1] >= y && field[1] + field[3] <= page[1]);
+    #[cfg(not(elaris_ui = "linux"))]
+    assert!(
+        (field[0] + field[2] / 2.0 - x - width / 2.0).abs() <= 1.0,
+        "{field:?} {page:?}"
+    );
+    for key in ["back", "forward", "reload"] {
+        let [cx, cy] = center(&window, key);
+        assert!(cx > field[0] && cx < field[0] + field[2]);
+        assert!(cy > field[1] && cy < field[1] + field[3]);
+    }
+    let [cx, cy] = center(&window, "omnibox-launcher");
+    window.pointer_down(cx, cy);
+    window.pointer_up(cx, cy);
+    window.frame(0.016);
+    assert!(window.state.omnibox.open);
+    assert!(rect(&window, "omnibox-panel").is_some());
+    assert!(rect(&window, "address-suggestions").is_none());
+    let input = rect(&window, "omnibox-input").unwrap();
+    assert!(input[1] > field[1] + field[3]);
+    assert_eq!(rect(&window, "horizontal-address-bar").unwrap(), field);
+    // Typing during the reveal must replace the selected URL immediately.
+    window.key(elaris_ui::KeyEvent {
+        key: elaris_ui::Key::Text("x".into()),
+        mods: Default::default(),
+    });
+    window.frame(0.016);
+    assert_eq!(window.state.omnibox.input.text, "x");
+    window.pointer_down(5.0, 300.0);
+    window.pointer_up(5.0, 300.0);
+    window.frame(0.5);
+    assert!(!window.state.omnibox.open);
+    assert_eq!(rect(&window, "horizontal-address-bar").unwrap(), field);
+}
+
+#[test]
+fn compact_toolbar_fill_stops_at_the_translucent_settings_page() {
+    let mut state = AppState::new(Some("elaris://settings"));
+    state.set_address_bar(elaris_core::settings::AddressBarPosition::CompactToolbar);
+    let window = runtime(state);
+    let fill = rect(&window, "compact-toolbar-fill").unwrap();
+    let page = rect(&window, "page-layout").unwrap();
+    assert_eq!(fill[1] + fill[3], page[1]);
+}
+
+#[test]
+fn compact_toolbar_reveals_address_actions_and_keeps_the_bookmark_anchor() {
+    let mut state = AppState::new(Some("https://example.org"));
+    state.set_address_bar(elaris_core::settings::AddressBarPosition::CompactToolbar);
+    let mut window = runtime(state);
+    assert!(rect(&window, "omnibox-buttons").is_none());
+    let [x, y] = center(&window, "horizontal-address-bar");
+    window.pointer_move(x, y);
+    window.frame(0.5);
+    for key in ["bookmark-star", "copy-link", "site-controls", "reload"] {
+        assert!(rect(&window, key).is_some(), "{key}");
+    }
+    let [x, y] = center(&window, "bookmark-star");
+    window.pointer_move(x, y);
+    window.pointer_down(x, y);
+    window.pointer_up(x, y);
+    window.frame(0.5);
+    assert!(window.state.bookmarks.editor.is_some());
+    assert!(!window.state.omnibox.open);
+    window.pointer_move(x, y + 100.0);
+    window.frame(0.5);
+    assert!(rect(&window, "bookmark-star").is_some());
+}
+
+#[test]
+fn scrolling_moves_the_page_under_the_stationary_compact_toolbar() {
+    let mut state = AppState::new(Some("https://example.org"));
+    state.set_address_bar(elaris_core::settings::AddressBarPosition::CompactToolbar);
+    let mut window = runtime(state);
+    let field = rect(&window, "horizontal-address-bar").unwrap();
+    let page = rect(&window, "page-layout").unwrap();
+    let height = crate::ui::theme::COMPACT_TOOLBAR_HEIGHT;
+    let backing = rect(&window, "compact-toolbar-fill").unwrap();
+    let toolbar = rect(&window, "compact-toolbar-background").unwrap();
+    assert_eq!(backing[1] + backing[3], page[1] + page[3]);
+    for (delta, overlap) in [
+        (-height / 2.0, height / 2.0),
+        (1.0 - height / 2.0, height - 1.0),
+        (-height, height),
+        (height, 0.0),
+    ] {
+        window.wheel_event(elaris_ui::WheelEvent::new(0.0, delta).at(
+            page[0] + 20.0,
+            if delta > 0.0 { field[1] + 10.0 } else { 360.0 },
+        ));
+        window.frame(0.016);
+        assert_eq!(rect(&window, "horizontal-address-bar").unwrap(), field);
+        assert_eq!(rect(&window, "compact-toolbar-fill").unwrap(), backing);
+        assert_eq!(
+            rect(&window, "compact-toolbar-background").unwrap(),
+            toolbar
+        );
+        #[cfg(target_os = "macos")]
+        {
+            let material = window
+                .system_materials()
+                .iter()
+                .find(|draw| draw.material == elaris_ui::SystemMaterial::Toolbar);
+            assert_eq!(
+                material.map(|draw| draw.rect),
+                (overlap > 0.0).then_some(toolbar)
+            );
+        }
+        let moved = rect(&window, "page-layout").unwrap();
+        assert_eq!(moved[1], page[1] - overlap);
+        assert_eq!(moved[3], page[3] + overlap);
+        assert_eq!(
+            crate::ui::viewport::page_origin(&window.state),
+            [moved[0], moved[1]]
+        );
+    }
+}

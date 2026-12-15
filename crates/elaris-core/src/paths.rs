@@ -21,28 +21,44 @@ pub struct Paths {
     pub config_file: PathBuf,
 }
 
+fn home_directory() -> Option<PathBuf> {
+    #[cfg(windows)]
+    return std::env::home_dir();
+    #[cfg(not(windows))]
+    std::env::var_os("HOME").map(PathBuf::from)
+}
+
 impl Paths {
     pub fn resolve() -> io::Result<Self> {
-        let home = std::env::var_os("HOME").map(PathBuf::from);
-        let xdg_data_home = std::env::var_os("XDG_DATA_HOME").map(PathBuf::from);
-        let xdg_config_home = std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from);
+        let home = home_directory();
+        #[cfg(windows)]
+        let (platform, data_home, config_home) = (
+            Platform::Windows,
+            std::env::var_os("LOCALAPPDATA").map(PathBuf::from),
+            None::<PathBuf>,
+        );
+        #[cfg(not(windows))]
+        let (platform, data_home, config_home) = (
+            if cfg!(target_os = "macos") {
+                Platform::MacOs
+            } else {
+                Platform::Linux
+            },
+            std::env::var_os("XDG_DATA_HOME").map(PathBuf::from),
+            std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from),
+        );
         let data_dir = std::env::var_os("ELARIS_DATA_DIR")
             .filter(|path| !path.is_empty())
             .map(PathBuf::from);
         let explicit_profile_dir = std::env::var_os("ELARIS_LADYBIRD_PROFILE_DIR")
             .filter(|path| !path.is_empty())
             .map(PathBuf::from);
-        #[cfg(target_os = "macos")]
-        let platform = Platform::MacOs;
-        #[cfg(not(target_os = "macos"))]
-        let platform = Platform::Linux;
-
         Self::resolve_with(
             platform,
             data_dir.as_deref(),
             home.as_deref(),
-            xdg_data_home.as_deref(),
-            xdg_config_home.as_deref(),
+            data_home.as_deref(),
+            config_home.as_deref(),
             explicit_profile_dir.as_deref(),
             cfg!(debug_assertions),
         )
@@ -52,8 +68,8 @@ impl Paths {
         platform: Platform,
         data_dir: Option<&Path>,
         home: Option<&Path>,
-        xdg_data_home: Option<&Path>,
-        xdg_config_home: Option<&Path>,
+        data_home: Option<&Path>,
+        config_home: Option<&Path>,
         explicit_profile_dir: Option<&Path>,
         development: bool,
     ) -> io::Result<Self> {
@@ -66,7 +82,7 @@ impl Paths {
             }
             data_dir.to_path_buf()
         } else {
-            application_dir(platform, home, xdg_data_home, development).ok_or_else(|| {
+            application_dir(platform, home, data_home, development).ok_or_else(|| {
                 io::Error::new(
                     io::ErrorKind::NotFound,
                     "cannot locate Elaris data directory",
@@ -74,10 +90,10 @@ impl Paths {
             })?
         };
         let profile_dir = profile_directory(&application_dir, explicit_profile_dir);
-        let config_dir = if data_dir.is_some() {
+        let config_dir = if data_dir.is_some() || matches!(platform, Platform::Windows) {
             application_dir.clone()
         } else {
-            config_directory(platform, home, xdg_config_home, development).ok_or_else(|| {
+            config_directory(platform, home, config_home, development).ok_or_else(|| {
                 io::Error::new(
                     io::ErrorKind::NotFound,
                     "cannot locate Elaris configuration directory",
@@ -122,7 +138,7 @@ impl Paths {
 
 /// A path for a message. The home directory shows as `~`, so logs and errors do not carry the user's name.
 pub fn display_path(path: &Path) -> String {
-    redact_home(path, std::env::var_os("HOME").map(PathBuf::from).as_deref())
+    redact_home(path, home_directory().as_deref())
 }
 
 fn redact_home(path: &Path, home: Option<&Path>) -> String {
@@ -165,9 +181,7 @@ mod redaction_tests {
 }
 
 pub fn default_download_directory() -> PathBuf {
-    let home = std::env::var_os("HOME")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| std::env::current_dir().unwrap_or_default());
+    let home = home_directory().unwrap_or_else(|| std::env::current_dir().unwrap_or_default());
     #[cfg(target_os = "linux")]
     if let Some(path) = xdg_download_directory(
         &home,
@@ -248,17 +262,18 @@ pub fn profile_directory(application_dir: &Path, explicit: Option<&Path>) -> Pat
 }
 
 #[derive(Clone, Copy)]
-/// The platform whose conventions pick the directories. Both are always available, so the path rules are tested
+/// The platform whose conventions pick the directories. All are always available, so the path rules are tested
 /// on every host.
 pub enum Platform {
     MacOs,
     Linux,
+    Windows,
 }
 
 pub fn application_dir(
     platform: Platform,
     home: Option<&Path>,
-    xdg_data_home: Option<&Path>,
+    data_home: Option<&Path>,
     development: bool,
 ) -> Option<PathBuf> {
     let variant = |root: PathBuf| {
@@ -270,8 +285,15 @@ pub fn application_dir(
     };
     match platform {
         Platform::MacOs => Some(variant(home?.join("Library/Application Support/Elaris"))),
+        Platform::Windows => {
+            let local = data_home
+                .filter(|path| path.is_absolute())
+                .map(Path::to_path_buf)
+                .or_else(|| home.map(|home| home.join("AppData/Local")))?;
+            Some(variant(local.join("Elaris")))
+        }
         Platform::Linux => {
-            let data_home = xdg_data_home
+            let data_home = data_home
                 .filter(|path| path.is_absolute())
                 .map(Path::to_path_buf)
                 .or_else(|| home.map(|home| home.join(".local/share")))?;
@@ -291,12 +313,13 @@ pub fn application_dir(
 pub fn config_directory(
     platform: Platform,
     home: Option<&Path>,
-    _xdg_config_home: Option<&Path>,
+    config_home: Option<&Path>,
     development: bool,
 ) -> Option<PathBuf> {
     let root = match platform {
         Platform::MacOs => home?.join("Library/Application Support/Elaris"),
-        Platform::Linux => _xdg_config_home
+        Platform::Windows => return application_dir(platform, home, config_home, development),
+        Platform::Linux => config_home
             .filter(|path| path.is_absolute())
             .map(Path::to_path_buf)
             .or_else(|| home.map(|home| home.join(".config")))?
@@ -307,6 +330,64 @@ pub fn config_directory(
     } else {
         root
     })
+}
+
+/// Makes sure `path` is a directory only this user can enter, deciding everything on one open
+/// directory rather than on the path, which could be replaced between a check and a change: what
+/// is inspected is what is changed, and a symlink is never followed to change its target.
+///
+/// With `allow_symlink`, a symlink to a directory is accepted when that directory is already
+/// private to this user, and refused otherwise.
+#[cfg(unix)]
+pub(crate) fn restrict_directory(path: &Path, allow_symlink: bool) -> io::Result<()> {
+    use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+
+    let open = |follow: bool| {
+        let flags = libc::O_DIRECTORY | if follow { 0 } else { libc::O_NOFOLLOW };
+        fs::OpenOptions::new()
+            .read(true)
+            .custom_flags(flags)
+            .open(path)
+    };
+    let not_a_directory = || {
+        io::Error::new(
+            io::ErrorKind::NotADirectory,
+            "browser data path is not a directory",
+        )
+    };
+    match open(false) {
+        Ok(directory) => {
+            if directory.metadata()?.permissions().mode() & 0o077 != 0 {
+                directory.set_permissions(fs::Permissions::from_mode(0o700))?;
+            }
+            Ok(())
+        }
+        // Where the final component is a symlink, `O_NOFOLLOW` fails with `ELOOP`, or with
+        // `ENOTDIR` beside `O_DIRECTORY`, depending on the system.
+        Err(error)
+            if allow_symlink
+                && matches!(error.raw_os_error(), Some(libc::ELOOP | libc::ENOTDIR)) =>
+        {
+            let target = open(true).map_err(|error| {
+                if error.raw_os_error() == Some(libc::ENOTDIR) {
+                    not_a_directory()
+                } else {
+                    error
+                }
+            })?;
+            if target.metadata()?.permissions().mode() & 0o077 != 0 {
+                return Err(io::Error::new(
+                    io::ErrorKind::PermissionDenied,
+                    "symlinked browser data directory is accessible by other users",
+                ));
+            }
+            Ok(())
+        }
+        Err(error) if matches!(error.raw_os_error(), Some(libc::ENOTDIR | libc::ELOOP)) => {
+            Err(not_a_directory())
+        }
+        Err(error) => Err(error),
+    }
 }
 
 pub(crate) fn create_private_dir(path: &Path) -> io::Result<()> {
@@ -320,25 +401,9 @@ pub(crate) fn create_private_dir(path: &Path) -> io::Result<()> {
     builder.create(path)?;
     #[cfg(unix)]
     {
-        use std::os::unix::fs::PermissionsExt;
-
-        let link_metadata = fs::symlink_metadata(path)?;
-        let metadata = fs::metadata(path)?;
-        if !metadata.is_dir() {
-            return Err(io::Error::new(
-                io::ErrorKind::NotADirectory,
-                "browser data path is not a directory",
-            ));
-        }
-        if metadata.permissions().mode() & 0o077 != 0 {
-            if link_metadata.file_type().is_symlink() {
-                return Err(io::Error::new(
-                    io::ErrorKind::PermissionDenied,
-                    "symlinked browser data directory is accessible by other users",
-                ));
-            }
-            fs::set_permissions(path, fs::Permissions::from_mode(0o700))?;
-        }
+        // A symlinked data directory is the user's own arrangement: it is accepted when its target
+        // is already private, and never changed.
+        restrict_directory(path, true)?;
     }
     Ok(())
 }
@@ -350,6 +415,28 @@ mod resolution_tests {
     use std::sync::atomic::{AtomicU64, Ordering};
 
     use super::*;
+
+    #[test]
+    fn windows_keeps_settings_with_local_profile_data() {
+        let local = std::env::temp_dir();
+        let paths = Paths::resolve_with(
+            Platform::Windows,
+            None,
+            None,
+            Some(&local),
+            None,
+            None,
+            true,
+        )
+        .unwrap();
+        let root = local.join("Elaris/development");
+        assert_eq!(paths.config_file, root.join("config.toml"));
+        assert_eq!(paths.profile_dir, root.join("profile"));
+        assert_eq!(
+            application_dir(Platform::Windows, Some(&local), None, false),
+            Some(local.join("AppData/Local/Elaris"))
+        );
+    }
 
     static NEXT_TEMP: AtomicU64 = AtomicU64::new(1);
 
@@ -495,6 +582,48 @@ mod resolution_tests {
                 "{path:?} must not be readable by other users"
             );
         }
+    }
+
+    /// The check and the change are made on one open directory, so a path that is a symlink when
+    /// the change is made is never followed, whatever it was a moment before.
+    #[cfg(unix)]
+    #[test]
+    fn restricting_a_directory_never_changes_what_a_symlink_points_at() {
+        use std::os::unix::fs::{PermissionsExt, symlink};
+
+        let temp = TempDir::new();
+        let mode = |path: &Path| fs::metadata(path).unwrap().permissions().mode() & 0o777;
+        let victim = temp.0.join("victim");
+        fs::create_dir(&victim).unwrap();
+        fs::set_permissions(&victim, fs::Permissions::from_mode(0o755)).unwrap();
+        let link = temp.0.join("link");
+        symlink(&victim, &link).unwrap();
+        // Negative controls: a real directory is tightened, and a file is not a directory.
+        let real = temp.0.join("real");
+        fs::create_dir(&real).unwrap();
+        fs::set_permissions(&real, fs::Permissions::from_mode(0o755)).unwrap();
+        restrict_directory(&real, false).unwrap();
+        assert_eq!(mode(&real), 0o700);
+        let file = temp.0.join("file");
+        fs::write(&file, b"x").unwrap();
+        for allow in [false, true] {
+            assert_eq!(
+                restrict_directory(&file, allow).unwrap_err().kind(),
+                io::ErrorKind::NotADirectory
+            );
+        }
+        // The symlink is refused, or accepted only for a target that is already private, and in
+        // no case is the target's mode changed.
+        assert!(restrict_directory(&link, false).is_err());
+        assert_eq!(
+            restrict_directory(&link, true).unwrap_err().kind(),
+            io::ErrorKind::PermissionDenied
+        );
+        assert_eq!(mode(&victim), 0o755);
+        fs::set_permissions(&victim, fs::Permissions::from_mode(0o700)).unwrap();
+        restrict_directory(&link, true).unwrap();
+        assert!(restrict_directory(&link, false).is_err());
+        assert_eq!(mode(&victim), 0o700);
     }
 
     #[cfg(unix)]

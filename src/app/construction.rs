@@ -125,7 +125,7 @@ impl AppState {
         let (permission_store, shared_permissions_revision) = shared.permissions(permission_store);
         let (settings, mut configuration_issue) = match config_load.as_ref() {
             Some(Ok(load)) => (
-                load.settings.clone(),
+                Self::visible_settings(load.settings.clone()),
                 (!load.issues.is_empty()).then(|| load.issues.join("\n")),
             ),
             Some(Err(error)) => (Settings::default(), Some(error.clone())),
@@ -198,6 +198,7 @@ impl AppState {
             address_error: None,
             browser: Browser::default(),
             downloads_open: false,
+            feedback: Default::default(),
             shortcut_cheatsheet_open: false,
             shortcut_cheatsheet_selected: 0,
             downloads_shelf: Default::default(),
@@ -215,6 +216,7 @@ impl AppState {
             copying_image: None,
             form_picker: None,
             system_reduced_motion: Default::default(),
+            system_reduced_transparency: Default::default(),
             sidebar,
             hover_highlight: None,
             animated_icon_hover: None,
@@ -241,6 +243,8 @@ impl AppState {
             shortcut_filter: TextEdit::default(),
             settings_reset_confirm: false,
             settings_highlight: None,
+            press_ripples: Vec::new(),
+            press_ripple_id: 0,
             open_dropdown: None,
             #[cfg(elaris_ui = "linux")]
             restart_notice: false,
@@ -292,7 +296,7 @@ impl AppState {
             zoom_chip: None,
             toasts: Default::default(),
             close_prompt: None,
-            cpu_notice_dismissed: false,
+            cpu_notice_shown: false,
             navigation_menu: None,
             reload_menu: None,
             context_menu: None,

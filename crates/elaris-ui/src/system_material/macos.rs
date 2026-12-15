@@ -503,7 +503,13 @@ pub(super) fn make_view(material: SystemMaterial, host: &AnyObject) -> Option<Sl
             let _: () = msg_send![&*view, setBlendingMode: blending];
             let _: () = msg_send![&*view, setState: state];
             let layer: *mut AnyObject = msg_send![&*view, layer];
-            if let Some(layer) = layer.as_ref() { let _: () = msg_send![layer, setMasksToBounds: true]; }
+            if let Some(layer) = layer.as_ref() {
+                let _: () = msg_send![layer, setMasksToBounds: true];
+                if material == SystemMaterial::Toolbar {
+                    // AppKit's unflipped layer uses max Y for the two top corners.
+                    let _: () = msg_send![layer, setMaskedCorners: 0b1100usize];
+                }
+            }
         }
         // Built visible at zero alpha: AppKit skips a hidden glass view's backdrop layers until
         // its first visible frame, which then shows unrefracted.

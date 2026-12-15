@@ -326,6 +326,9 @@ pub fn write_change(path: &Path, change: &SettingsChange) -> Result<(), String> 
         }
         SettingsChange::BookmarksBar(value) => ("appearance", "bookmarks_bar", value.to_string()),
         SettingsChange::SidebarWidth(value) => ("appearance", "sidebar_width", value.to_string()),
+        SettingsChange::FeedbackBarDismissed(value) => {
+            ("appearance", "feedback_bar_dismissed", value.to_string())
+        }
         SettingsChange::SidebarCollapsed(value) => {
             ("appearance", "sidebar_collapsed", value.to_string())
         }
@@ -401,6 +404,7 @@ pub fn write_change(path: &Path, change: &SettingsChange) -> Result<(), String> 
         || key == "force_dark"
         || key == "bookmarks_bar"
         || key == "sidebar_collapsed"
+        || key == "feedback_bar_dismissed"
         || key == "compact_tabs"
         || key == "collapsed_toolbar"
         || key == "hide_idle_button"

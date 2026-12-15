@@ -444,6 +444,9 @@ pub(super) fn last_error() -> String {
     }
 }
 
+/// The reply that allows a permission only while the site is in use.
+pub(super) const PERMISSION_ALLOW_WHILE_VISITING: i32 = 3;
+
 pub(super) fn permission_choice(choice: Option<bool>) -> i32 {
     match choice {
         None => 0,

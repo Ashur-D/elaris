@@ -224,7 +224,7 @@ impl Browser {
         };
         engine.send(match engine.session_scope() {
             Some(scope) => Command::InSession(scope, SessionCommand::Action(id, action)),
-            None => Command::DownloadAction(id, action),
+            None => Command::DownloadAction(id, action, self.private),
         });
         Ok(())
     }

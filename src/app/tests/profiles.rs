@@ -215,3 +215,34 @@ fn a_refused_session_file_survives_every_later_save() {
     storage.flush_on_close().unwrap();
     assert_eq!(std::fs::read(&paths.session_file).unwrap(), saved);
 }
+
+#[test]
+fn a_private_window_stores_no_permission_choice() {
+    use elaris_core::permissions::{PermissionKind, PermissionState};
+    let choice = || {
+        vec![(
+            "https://site.example".to_owned(),
+            PermissionKind::Camera,
+            PermissionState::Allow,
+        )]
+    };
+    let shared = ProfileShared::detached();
+    let mut ordinary = AppState::new_in(&shared, None);
+    let mut private = AppState::new_in(&shared, None);
+    private.make_private();
+    private.keep_permission_choices(choice());
+    assert_eq!(
+        private
+            .permission_store
+            .state("https://site.example", PermissionKind::Camera),
+        PermissionState::Ask
+    );
+    // Negative control: the same choice in an ordinary window is kept.
+    ordinary.keep_permission_choices(choice());
+    assert_eq!(
+        ordinary
+            .permission_store
+            .state("https://site.example", PermissionKind::Camera),
+        PermissionState::Allow
+    );
+}

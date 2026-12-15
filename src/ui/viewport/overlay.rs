@@ -52,6 +52,28 @@ pub(super) fn header_above_page(state: &AppState) -> bool {
     }
 }
 
+/// Keep the first row accessible until the user scrolls. A split has a shared
+/// toolbar, so scrolling one pane must never move the other panes.
+pub(super) fn can_scroll_under_toolbar(state: &AppState) -> bool {
+    state.compact_toolbar()
+        && state.settings.glass_enabled
+        && !state.system_reduced_transparency.get()
+        && !state.reduced_motion()
+        && state.browser.fullscreen_tab().is_none()
+        && state.browser.displayed_split().is_none()
+}
+
+pub(in crate::ui) fn toolbar_overlap(state: &AppState) -> f32 {
+    if !can_scroll_under_toolbar(state) {
+        return 0.0;
+    }
+    state
+        .browser
+        .active_tab()
+        .filter(|tab| !tab.is_internal())
+        .map_or(0.0, |tab| tab.toolbar_overlap)
+}
+
 /// The webpage's top-left origin in the window, used to anchor its native find overlay.
 pub(crate) fn page_origin(state: &AppState) -> [f32; 2] {
     if state.browser.fullscreen_tab().is_some() {
@@ -67,7 +89,9 @@ pub(crate) fn page_origin(state: &AppState) -> [f32; 2] {
     } else {
         state.sidebar.width
     };
-    let top = if header_above_page(state) {
+    let top = if state.compact_toolbar() {
+        inset + theme::COMPACT_TOOLBAR_HEIGHT - toolbar_overlap(state)
+    } else if header_above_page(state) {
         theme::HEADER_HEIGHT
     } else {
         inset

@@ -185,17 +185,23 @@ fn an_unmatched_query_says_so_and_escape_clears_the_search() {
 
 #[test]
 fn the_layout_selector_applies_a_preset_and_marks_a_custom_arrangement() {
-    let mut runtime = runtime(settings_state("settings-layout"));
+    // Tall enough that the address bar row is on screen.
+    let mut runtime = runtime_sized(settings_state("settings-layout"), (1280.0, 2400.0));
     assert_eq!(
         runtime.state.layout_preset(),
         Some(LayoutPresetId::Vertical)
     );
-    click(&mut runtime, "browser-layout-compact");
-    assert_eq!(runtime.state.layout_preset(), Some(LayoutPresetId::Compact));
-    assert!(runtime.state.settings.compact_tabs);
+    assert!(rect(&runtime, "browser-layout-compact").is_none());
+    assert!(rect(&runtime, "browser-layout-classic").is_none());
+    click(&mut runtime, "browser-layout-compact-toolbar");
+    assert_eq!(
+        runtime.state.layout_preset(),
+        Some(LayoutPresetId::CompactToolbar)
+    );
+    assert!(runtime.state.compact_toolbar());
 
     // A hand-made combination matches no preset, so none is marked.
-    click(&mut runtime, "empty-window-address-bar-full-width");
+    click(&mut runtime, "address-bar-toolbar");
     assert_eq!(runtime.state.layout_preset(), None);
     assert!(rect(&runtime, "setting-browser-layout").is_some());
 }

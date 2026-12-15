@@ -17,7 +17,7 @@ use crate::ui::viewport;
 
 /// The card grows from the link into its settled size.
 const OPEN_START_SCALE: f32 = 0.20;
-const DISMISS_SCALE: f32 = 0.96;
+pub(super) const DISMISS_SCALE: f32 = 0.96;
 const OPEN_MOTION: Spring = Spring::new(0.32, 0.0);
 const OPEN_SETTLE: f32 = 0.45;
 const DISMISS_TIME: f64 = 0.20;
@@ -62,7 +62,6 @@ pub(super) enum AnimationKind {
     Dismiss {
         frame: Surface,
         status: Option<String>,
-        target: [f32; 4],
     },
     Promote(Destination),
 }
@@ -80,11 +79,11 @@ impl PeekAnimation {
 
     pub(super) fn rect(&self, state: &AppState) -> [f32; 4] {
         let [_, _, width, height] = state.split_rect;
-        let (target, t) = match self.kind {
-            AnimationKind::Dismiss { target, .. } => (target, ease_out(self.progress)),
+        let target = match self.kind {
+            AnimationKind::Dismiss { .. } => return self.from,
             AnimationKind::Promote(destination) => {
                 let viewport = [0.0, theme::VIEWPORT_INSET, width, height];
-                let bounds = match destination {
+                match destination {
                     Destination::Tab => viewport,
                     // With no split on screen, the page opens one on the right.
                     Destination::Split => state.browser.peek_split_pane().map_or_else(
@@ -94,10 +93,10 @@ impl PeekAnimation {
                         },
                         |(split, index)| split.pane_rect(viewport, index),
                     ),
-                };
-                (bounds, ease_out(self.progress))
+                }
             }
         };
+        let t = ease_out(self.progress);
         std::array::from_fn(|i| self.from[i] + (target[i] - self.from[i]) * t)
     }
 }
@@ -241,17 +240,12 @@ pub(crate) fn dismiss(state: &mut AppState, tx: &mut Tx) -> bool {
             .animation
             .as_ref()
             .map_or_else(|| pose.drawn_rect(), |animation| animation.rect(state));
-        let [x, y] = peek.origin;
-        let [_, _, width, height] = pose.rect;
-        let [w, h] = [width * DISMISS_SCALE, height * DISMISS_SCALE];
-        let target = [x - w / 2.0, y + theme::VIEWPORT_INSET - h / 2.0, w, h];
         PeekAnimation::new(
             peek.page.id(),
             from,
             AnimationKind::Dismiss {
                 frame: peek.page.surface.clone(),
                 status: page_status(&peek.page).map(str::to_owned),
-                target,
             },
         )
     });

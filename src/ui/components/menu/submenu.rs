@@ -3,6 +3,8 @@
 //! Cascading submenus for the in-window context menu. The submenu lives beside the parent
 //! panel in the overlay layer so the parent's scrolling viewport cannot clip it.
 
+use std::time::Duration;
+
 use elaris_ui::tok::type_;
 use elaris_ui::{Align, El, HasPopup, Key, KeyEvent, Side, Tx, el, icon, row, text};
 
@@ -12,6 +14,8 @@ use crate::ui::{
     icons,
     theme::{self, Theme},
 };
+
+const SWITCH_DELAY: Duration = Duration::from_millis(50);
 
 fn row_key(menu: &str, index: usize) -> String {
     format!("{menu}-item{index}")
@@ -43,12 +47,8 @@ pub(super) fn active(
     }
 }
 
-pub(super) fn close_sibling(state: &mut AppState, menu: &str, tx: &mut Tx) {
-    if state
-        .open_menu_submenu
-        .as_ref()
-        .is_some_and(|(open, _)| open == menu)
-    {
+fn leave(state: &mut AppState, menu: &str, index: usize, destination: &str, tx: &mut Tx) {
+    if is_open(state, menu, index) && !tx.is_hovered(destination) {
         state.open_menu_submenu = None;
         tx.animated();
     }
@@ -68,6 +68,7 @@ pub(super) fn trigger_row(
     menu: &str,
     index: usize,
     title: String,
+    reserve_icon: bool,
     state: &AppState,
     theme: &Theme,
 ) -> El {
@@ -75,7 +76,13 @@ pub(super) fn trigger_row(
     let menu = menu.to_owned();
     let hover = menu.clone();
     let press = menu.clone();
-    row()
+    let target = format!("{}-menu", panel_key(&menu, index));
+    // Crossing another trigger on the way to the open panel shouldn't switch menus.
+    let mut trigger = row().hover_safe_corridor(target.clone());
+    if !expanded && state.open_menu_submenu.is_some() {
+        trigger = trigger.hover_delays(SWITCH_DELAY, Duration::ZERO);
+    }
+    trigger
         .key(row_key(&menu, index))
         .role("menuitem")
         .label(title.clone())
@@ -95,6 +102,7 @@ pub(super) fn trigger_row(
         .hover(theme.hover)
         .focus_highlight(theme.hover)
         .focusable(true)
+        .children(reserve_icon.then(|| el().w(theme::MENU_ICON).a11y_hidden()))
         .child(
             text(title)
                 .font(type_::BODY)
@@ -111,6 +119,8 @@ pub(super) fn trigger_row(
         .on_hover_change(move |state: &mut AppState, inside, tx| {
             if inside {
                 open(state, &hover, index, false, tx);
+            } else {
+                leave(state, &hover, index, &target, tx);
             }
         })
         .on_press_tx(move |state: &mut AppState, tx| open(state, &press, index, true, tx))
@@ -132,6 +142,7 @@ pub(super) fn panel(
 ) -> El {
     let anchor = row_key(menu, index);
     let return_to = anchor.clone();
+    let hover = menu.to_owned();
     let key = panel_key(menu, index);
     let side = Side::Right;
     super::panel(
@@ -143,7 +154,13 @@ pub(super) fn panel(
         theme,
         (surface::origin(side, Align::Start), side),
     )
-    .anchored_fit(anchor, side, Align::Start, 0.0)
+    .anchored_fit(anchor.clone(), side, Align::Start, 0.0)
+    .hover_safe_corridor(anchor.clone())
+    .on_hover_change(move |state: &mut AppState, inside, tx| {
+        if !inside {
+            leave(state, &hover, index, &anchor, tx);
+        }
+    })
     .on_key(move |state: &mut AppState, event: &KeyEvent, tx| {
         if !matches!(event.key, Key::Left | Key::Escape) {
             return false;
