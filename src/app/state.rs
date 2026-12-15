@@ -77,7 +77,10 @@ pub(crate) struct SettingsNavRipple {
     pub(crate) x: f32,
     pub(crate) y: f32,
     pub(crate) radius: f32,
+    pub(crate) scale: f32,
+    pub(crate) opacity: f32,
     pub(crate) id: u64,
+    pub(crate) started: f64,
     pub(crate) until: f64,
 }
 

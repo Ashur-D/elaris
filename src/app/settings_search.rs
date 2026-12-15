@@ -48,6 +48,7 @@ impl super::AppState {
         height: f32,
         tx: &mut Tx,
     ) {
+        let started = tx.clock();
         let far_x = x.max(width - x);
         let far_y = y.max(height - y);
         self.settings_nav_ripple_id = self.settings_nav_ripple_id.wrapping_add(1);
@@ -58,12 +59,13 @@ impl super::AppState {
             radius: far_x
                 .hypot(far_y)
                 .min(crate::ui::theme::SETTINGS_NAV_RIPPLE_MAX_RADIUS),
+            scale: crate::ui::theme::SETTINGS_NAV_RIPPLE_START_SCALE,
+            opacity: 1.0,
             id: self.settings_nav_ripple_id,
-            until: tx.clock() + crate::ui::theme::SETTINGS_NAV_RIPPLE_SECONDS,
+            started,
+            until: started + crate::ui::theme::SETTINGS_NAV_RIPPLE_SECONDS,
         });
-        tx.wake_after(Duration::from_secs_f64(
-            crate::ui::theme::SETTINGS_NAV_RIPPLE_SECONDS,
-        ));
+        tx.wake_after(Duration::from_millis(16));
         tx.animated();
     }
 
@@ -91,17 +93,29 @@ impl super::AppState {
         }
     }
 
-    pub(crate) fn settle_settings_nav_ripple(&mut self, clock: f64, tx: &mut Tx) -> bool {
-        if self
-            .settings_nav_ripple
-            .as_ref()
-            .is_some_and(|ripple| clock >= ripple.until)
-        {
+    pub(crate) fn advance_settings_nav_ripple(&mut self, clock: f64, tx: &mut Tx) -> bool {
+        let Some(ripple) = self.settings_nav_ripple.as_mut() else {
+            return false;
+        };
+        if clock >= ripple.until {
             self.settings_nav_ripple = None;
             tx.animated();
             true
         } else {
-            false
+            let age = (clock - ripple.started).max(0.0);
+            let expand =
+                (age / crate::ui::theme::SETTINGS_NAV_RIPPLE_EXPAND_SECONDS).clamp(0.0, 1.0) as f32;
+            let fade = ((age - crate::ui::theme::SETTINGS_NAV_RIPPLE_FADE_START_SECONDS)
+                / (crate::ui::theme::SETTINGS_NAV_RIPPLE_SECONDS
+                    - crate::ui::theme::SETTINGS_NAV_RIPPLE_FADE_START_SECONDS))
+                .clamp(0.0, 1.0) as f32;
+            ripple.scale = crate::ui::theme::SETTINGS_NAV_RIPPLE_START_SCALE
+                + (1.0 - crate::ui::theme::SETTINGS_NAV_RIPPLE_START_SCALE)
+                    * (1.0 - (1.0 - expand).powi(3));
+            ripple.opacity = 1.0 - fade;
+            tx.wake_after(Duration::from_millis(16));
+            tx.animated();
+            true
         }
     }
 }

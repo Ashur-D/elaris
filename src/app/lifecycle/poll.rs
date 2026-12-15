@@ -89,7 +89,7 @@ pub(crate) fn poll(state: &mut AppState, clock: f64, tx: &mut Tx) -> bool {
     let peek_settled = crate::ui::settle_sidebar_peek(state, clock, tx);
     let site_action_settled = crate::ui::settle_site_action(state, clock);
     let highlight_settled = state.settle_settings_highlight(clock, tx);
-    let nav_ripple_settled = state.settle_settings_nav_ripple(clock, tx);
+    let nav_ripple_settled = state.advance_settings_nav_ripple(clock, tx);
     let zoom_chip_settled = crate::ui::settle_zoom_chip(state, clock);
     let animated_icons_settled = crate::ui::components::animated_icon::settle(state, clock, tx);
     let toast_settled = state.toasts.settle(clock);

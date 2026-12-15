@@ -5,7 +5,7 @@
 
 use elaris_ui::tok::space;
 use elaris_ui::tok::type_;
-use elaris_ui::{Color, El, Icon, PointerButton, Transition, col, el, icon, row, text};
+use elaris_ui::{Anim, Color, El, Icon, PointerButton, col, el, icon, row, text};
 
 use crate::app::AppState;
 use crate::ui::internal::PageContext;
@@ -105,13 +105,13 @@ pub(super) fn nav(categories: &[Category], selected: &str, cx: &PageContext) -> 
                         .absolute(ripple.x - ripple.radius, ripple.y - ripple.radius)
                         .size(diameter, diameter)
                         .radius(ripple.radius)
+                        .scale(ripple.scale)
+                        .scale_motion(Anim::INSTANT)
+                        .opacity(ripple.opacity)
+                        .opacity_motion(Anim::INSTANT)
                         .fill(theme.accent.alpha(theme::SETTINGS_NAV_RIPPLE_ALPHA))
                         .inert()
-                        .a11y_hidden()
-                        .transition(Transition::asymmetric(
-                            Transition::scale(0.0).combined(Transition::opacity()),
-                            Transition::opacity(),
-                        )),
+                        .a11y_hidden(),
                 );
             }
             entry = entry

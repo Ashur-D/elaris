@@ -111,6 +111,17 @@ fn settings_navigation_hover_stays_in_place_while_selection_is_instant() {
     runtime.pointer_down(x, y);
     runtime.frame(0.016);
     assert!(runtime.state.settings_nav_ripple.is_some());
+    let ripple_started = runtime.state.settings_nav_ripple.as_ref().unwrap().started;
+    let initial_scale = runtime.state.settings_nav_ripple.as_ref().unwrap().scale;
+    runtime.update(|state, tx| {
+        state.advance_settings_nav_ripple(
+            ripple_started + crate::ui::theme::SETTINGS_NAV_RIPPLE_FADE_START_SECONDS + 0.1,
+            tx,
+        );
+    });
+    let ripple = runtime.state.settings_nav_ripple.as_ref().unwrap();
+    assert!(ripple.scale > initial_scale, "ripple radius expands");
+    assert!(ripple.opacity < 1.0, "ripple fades as it expands");
     assert_eq!(
         rect(&runtime, "settings-advanced-nav-icon").unwrap(),
         setup_icon
