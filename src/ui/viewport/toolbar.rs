@@ -39,16 +39,20 @@ pub(in crate::ui) fn reserved_height(state: &AppState) -> f32 {
     }
 }
 
-/// The widest the toolbar's field gets: narrow while the page has scrolled down and nothing
-/// has called the toolbar back.
-pub(in crate::ui) fn field_width(state: &AppState) -> f32 {
-    let shrunk = floating(state)
+/// Whether the floating toolbar is a small pill with only the address: the page has scrolled
+/// down and nothing has called the toolbar back.
+pub(in crate::ui) fn shrunk(state: &AppState) -> bool {
+    floating(state)
         && !state.omnibox.open
         && state
             .browser
             .active_tab()
-            .is_some_and(|tab| tab.toolbar_fold.shrunk && !tab.toolbar_fold.hovered);
-    if shrunk {
+            .is_some_and(|tab| tab.toolbar_fold.shrunk && !tab.toolbar_fold.hovered)
+}
+
+/// The widest the toolbar's field gets.
+pub(in crate::ui) fn field_width(state: &AppState) -> f32 {
+    if shrunk(state) {
         theme::COMPACT_SHRUNK_WIDTH
     } else {
         theme::COMPACT_TOOLBAR_WIDTH

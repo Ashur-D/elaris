@@ -171,7 +171,10 @@ fn launcher(bar: El, state: &AppState, theme: &Theme, reduced: bool, overlays: &
         .single_line()
         .truncate();
     let compact = state.compact_toolbar();
-    let bar = if compact {
+    let bar = if compact && viewport::toolbar_shrunk(state) {
+        // A small pill: the address alone, which hovering the toolbar opens up again.
+        bar.child(launcher.center().child(title))
+    } else if compact {
         let nav = |item| sidebar::header::navigation_button(state, theme, item);
         let star = bookmarks::star(state, theme, overlays);
         let actions = sidebar::address_actions(

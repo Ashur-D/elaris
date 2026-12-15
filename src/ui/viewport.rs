@@ -27,4 +27,5 @@ pub(crate) use panes::{DropPreview, drop_preview, focus_key, over_page, page_foc
 pub(crate) use picker::PICKER;
 pub(super) use toolbar::{
     field_width, floating as floating_toolbar, hovered as toolbar_hovered, opaque_over,
+    shrunk as toolbar_shrunk,
 };
