@@ -579,3 +579,13 @@ fn compact_toolbar_shares_the_page_width_and_keeps_navigation_inside_the_field()
     assert!(window.state.omnibox.open);
     assert_eq!(rect(&window, "horizontal-address-bar").unwrap(), field);
 }
+
+#[test]
+fn compact_toolbar_fill_stops_at_the_translucent_settings_page() {
+    let mut state = AppState::new(Some("elaris://settings"));
+    state.set_address_bar(elaris_core::settings::AddressBarPosition::CompactToolbar);
+    let window = runtime(state);
+    let fill = rect(&window, "compact-toolbar-fill").unwrap();
+    let page = rect(&window, "page-layout").unwrap();
+    assert_eq!(fill[1] + fill[3], page[1]);
+}

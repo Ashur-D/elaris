@@ -102,21 +102,25 @@ pub(crate) fn view(
             state.browser.set_viewport([rect[2], rect[3]]);
         });
     let (viewport, layout) = if compact {
-        let background = state
-            .browser
-            .active_tab()
-            .filter(|tab| !tab.is_internal())
-            .map_or(theme.internal_page, |tab| {
-                tab.surface.background_or(theme.page)
-            });
-        // Continue the toolbar colour behind the rounded top corners of the page.
+        let web_page = state.browser.active_tab().filter(|tab| !tab.is_internal());
+        let background = web_page.map_or(theme.internal_page, |tab| {
+            tab.surface.background_or(theme.page)
+        });
+        // Only opaque web pages need backing behind their rounded native corners.
+        // Painting twice over a translucent internal page would leave a dark band.
+        let extension = if web_page.is_some() && split.is_none() {
+            radius
+        } else {
+            0.0
+        };
         let strip = el()
             .key("compact-toolbar-background")
             .w_full()
             .h(theme::COMPACT_TOOLBAR_HEIGHT)
             .child(
-                el().w_full()
-                    .h(theme::COMPACT_TOOLBAR_HEIGHT + radius)
+                el().key("compact-toolbar-fill")
+                    .w_full()
+                    .h(theme::COMPACT_TOOLBAR_HEIGHT + extension)
                     .absolute(0.0, 0.0)
                     .corners([radius, radius, 0.0, 0.0])
                     .continuous_corners()
@@ -153,6 +157,10 @@ pub(crate) fn view(
             .filter(|tab| !tab.is_internal())
             .map(|tab| &tab.surface);
         let (mut pane, continuous) = pane_content(pane, child, surface, radius, theme);
+        if compact && themed_background && split.is_none() {
+            let corners = [0.0, 0.0, radius, radius];
+            pane = pane.corners(corners).clip_corners(corners);
+        }
         if let Some(tab) = id.and_then(|id| state.browser.tab(id)) {
             let key = wrapper_key(id, side);
             let mut prompt = crate::ui::permission_prompt::passkey_pane(state, tab, theme, &key);
