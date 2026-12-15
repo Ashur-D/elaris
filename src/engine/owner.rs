@@ -81,7 +81,7 @@ impl Command {
     fn scope(&self) -> Scope {
         match self {
             Self::ColorScheme(_) | Self::SelectionColors { .. } => Scope::Appearance,
-            Self::SetCustomContentBlockerFilters(_)
+            Self::SetCustomContentBlockerFilters(..)
             | Self::AddContentBlockerSubscription { .. }
             | Self::ImportContentBlockerList { .. }
             | Self::RemoveContentBlockerList { .. }
@@ -239,6 +239,9 @@ impl Ownership {
                     application
                         && !owner.private
                         && command.tab().is_none_or(|tab| registry.owns(owner, &tab))
+                        // A ruleset's rejection goes back to the window that sent it, so it
+                        // cannot name another.
+                        && !matches!(command, Command::SetCustomContentBlockerFilters(_, key) if *key != owner.key())
                 }
                 Scope::DefaultSession => owner.default_session(),
                 // The default profile starts and acts on its own transfers, and a private window

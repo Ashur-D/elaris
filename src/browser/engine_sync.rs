@@ -198,7 +198,7 @@ impl Browser {
                         self.bump_tabs_revision();
                     }
                 }
-                Update::PermissionSaved(origin, kind, state) => {
+                Update::PermissionSaved(origin, kind, state, _) => {
                     polled.permission_choices.push((origin, kind, state));
                     polled.changed = true;
                 }
@@ -321,7 +321,7 @@ impl Browser {
                     polled.content_blocker_lists.push(update);
                     polled.changed = true;
                 }
-                Update::ContentBlockerRulesRejected(error) => {
+                Update::ContentBlockerRulesRejected(error, _) => {
                     polled.content_blocker_rules_errors.push(error);
                     polled.changed = true;
                 }

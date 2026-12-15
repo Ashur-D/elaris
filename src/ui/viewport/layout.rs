@@ -313,7 +313,7 @@ fn pane_content(
     radius: f32,
     theme: &Theme,
 ) -> (El, bool) {
-    #[cfg(any(elaris_ui = "macos", elaris_ui = "linux"))]
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
     // The surface cuts a hole in the pane, so it waits for the first frame; until then the
     // pane's own fill shows rather than the window behind it.
     if let Some(gpu) = surface
@@ -337,7 +337,7 @@ fn pane_content(
     }
     let pane = pane.continuous_corners().clip_rounded(radius);
     let content = match surface {
-        #[cfg(any(elaris_ui = "macos", elaris_ui = "linux"))]
+        #[cfg(any(target_os = "macos", target_os = "linux"))]
         Some(surface) if surface.gpu.as_ref().is_some_and(|gpu| !gpu.shows_bitmap()) => {
             pane.child(child)
         }
