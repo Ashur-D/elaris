@@ -71,6 +71,9 @@ pub(super) struct Runtime {
     /// the lease that keeps the profile's storage from deletion while native resources exist. A
     /// session leaves this map only once Ladybird has closed it.
     sessions: HashMap<ContextKey, Arc<ProfileLease>>,
+    /// Sessions whose close started and has not finished. Ladybird refuses new views in one, so a
+    /// context that is needed again finishes its close first and then opens afresh.
+    retiring: std::collections::HashSet<ContextKey>,
     /// What Ladybird's callback raised during the last wait, by view id, handled after it
     /// returns.
     events: Rc<RefCell<Vec<(u64, Event)>>>,
@@ -184,6 +187,7 @@ impl Backend for Runtime {
                 ladybird,
                 bindings: HashMap::new(),
                 sessions: Default::default(),
+                retiring: Default::default(),
                 events,
                 cache_reloads: HashMap::new(),
                 next_cache_clear_request: 2,
@@ -754,6 +758,9 @@ impl Runtime {
         if key == ContextKey::DEFAULT {
             return Ok(key);
         }
+        if self.retiring.contains(&key) {
+            self.close_session_of(key)?;
+        }
         let open = self.sessions.contains_key(&key);
         let lease = match self.sessions.get(&key) {
             Some(held) => Arc::clone(held),
@@ -804,23 +811,33 @@ impl Runtime {
             .filter(|key| !wanted(*key))
             .collect();
         for key in idle {
-            match self.ladybird.close_context(key) {
-                Ok(()) => {
-                    self.sessions.remove(&key);
-                    // A reopened session numbers its transfers again from the start.
-                    self.native_download_ids
-                        .retain(|(session, _), _| *session != Some(key));
-                    self.native_ids_by_download
-                        .retain(|_, (session, _)| *session != Some(key));
-                }
+            match self.close_session_of(key) {
+                Ok(()) => {}
                 // A download or a late callback still holds it. Not a failure to report.
                 Err(error)
                     if error == "session in use" || error == "session still owns downloads" => {}
                 Err(error) => {
+                    if error == "session still draining" {
+                        self.retiring.insert(key);
+                    }
                     elaris_core::log::warn!("engine", "could not retire a session: {error}");
                 }
             }
         }
+    }
+
+    /// Closes a context's native session and forgets everything kept for it. It stays registered,
+    /// with its lease, if Ladybird cannot close it yet.
+    fn close_session_of(&mut self, key: ContextKey) -> Result<(), String> {
+        self.ladybird.close_context(key)?;
+        self.sessions.remove(&key);
+        self.retiring.remove(&key);
+        // A reopened session numbers its transfers again from the start.
+        self.native_download_ids
+            .retain(|(session, _), _| *session != Some(key));
+        self.native_ids_by_download
+            .retain(|_, (session, _)| *session != Some(key));
+        Ok(())
     }
 
     /// Starts showing `view`'s frames in `surface`, in the GPU's memory where it can.
