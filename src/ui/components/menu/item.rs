@@ -24,6 +24,8 @@ pub(crate) struct MenuItem {
     shortcut: Option<String>,
     /// The same binding as an AppKit key equivalent on native context menus.
     key_equivalent: Option<elaris_ui::Shortcut>,
+    /// Muted text in the shortcut's place, such as a count. Native menus put it after the label.
+    hint: Option<String>,
     /// Extra space before the icon slot, for a row nested under the row above.
     indent: f32,
     select: Option<Select>,
@@ -39,6 +41,7 @@ impl MenuItem {
             disabled: false,
             shortcut: None,
             key_equivalent: None,
+            hint: None,
             indent: 0.0,
             select: None,
         }
@@ -54,7 +57,7 @@ impl MenuItem {
 
     /// Muted text at the trailing edge, in the shortcut's place, such as a count.
     pub(crate) fn hint(mut self, hint: impl Into<String>) -> Self {
-        self.shortcut = Some(hint.into());
+        self.hint = Some(hint.into());
         self
     }
 
@@ -104,7 +107,11 @@ impl MenuItem {
     pub(super) fn popup_item(&self, id: String) -> PopupItem {
         // Platform menus draw no indent, so a nested row leads with spaces instead.
         let levels = (self.indent / theme::MENU_INDENT).round() as usize;
-        let item = PopupItem::new(id, format!("{}{}", "   ".repeat(levels), self.label))
+        let mut title = format!("{}{}", "   ".repeat(levels), self.label);
+        if let Some(hint) = &self.hint {
+            title = format!("{title} ({hint})");
+        }
+        let item = PopupItem::new(id, title)
             .enabled(!self.disabled)
             .checked(self.checked == Some(true));
         match self.key_equivalent.clone() {
@@ -198,7 +205,7 @@ impl MenuItem {
                 .single_line()
                 .a11y_hidden(),
         );
-        if let Some(keys) = self.shortcut {
+        if let Some(keys) = self.shortcut.or(self.hint) {
             entry = entry
                 .child(el().grow(1.0).min_w(theme::MENU_SHORTCUT_GAP))
                 .child(
