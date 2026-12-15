@@ -106,28 +106,28 @@ pub(crate) fn view(
         let background = web_page.map_or(theme.internal_page, |tab| {
             tab.surface.toolbar_background(theme.page)
         });
-        // Only opaque web pages need backing behind their rounded native corners.
-        // Painting twice over a translucent internal page would leave a dark band.
-        let extension = if web_page.is_some() && split.is_none() {
-            radius
+        // Only the spacer shrinks. A shrinking fill would clamp its corner radius
+        // to half its height just before the page reaches the top.
+        let fill_height = if web_page.is_some() && split.is_none() {
+            theme::COMPACT_TOOLBAR_HEIGHT + radius
         } else {
-            0.0
+            theme::COMPACT_TOOLBAR_HEIGHT
         };
         let reserved = theme::COMPACT_TOOLBAR_HEIGHT - super::overlay::toolbar_overlap(state);
         let strip = el()
             .key("compact-toolbar-background")
             .w_full()
             .h(reserved)
-            .children((reserved > 0.0).then(|| {
+            .child(
                 el().key("compact-toolbar-fill")
                     .w_full()
-                    .h(reserved + extension)
+                    .h(fill_height)
                     .absolute(0.0, 0.0)
                     .corners([radius, radius, 0.0, 0.0])
                     .continuous_corners()
                     .fill(background)
-                    .inert()
-            }));
+                    .inert(),
+            );
         (viewport.child(strip), layout.h(0.0).grow(1.0).min_h(0.0))
     } else {
         (viewport, layout)

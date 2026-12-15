@@ -638,8 +638,10 @@ fn scrolling_moves_the_page_under_the_stationary_compact_toolbar() {
     let field = rect(&window, "horizontal-address-bar").unwrap();
     let page = rect(&window, "page-layout").unwrap();
     let height = crate::ui::theme::COMPACT_TOOLBAR_HEIGHT;
+    let backing = rect(&window, "compact-toolbar-fill").unwrap();
     for (delta, overlap) in [
         (-height / 2.0, height / 2.0),
+        (1.0 - height / 2.0, height - 1.0),
         (-height, height),
         (height, 0.0),
     ] {
@@ -649,9 +651,7 @@ fn scrolling_moves_the_page_under_the_stationary_compact_toolbar() {
         ));
         window.frame(0.016);
         assert_eq!(rect(&window, "horizontal-address-bar").unwrap(), field);
-        if overlap == height {
-            assert!(rect(&window, "compact-toolbar-fill").is_none());
-        }
+        assert_eq!(rect(&window, "compact-toolbar-fill").unwrap(), backing);
         let moved = rect(&window, "page-layout").unwrap();
         assert_eq!(moved[1], page[1] - overlap);
         assert_eq!(moved[3], page[3] + overlap);
