@@ -42,7 +42,6 @@ pub(super) fn active(
             *index,
             Submenu {
                 title: nested.title.clone(),
-                icon: nested.icon,
                 entries: std::mem::take(&mut nested.entries),
                 search: nested.search.take(),
             },
@@ -106,15 +105,7 @@ pub(super) fn trigger_row(
         .hover(theme.hover)
         .focus_highlight(theme.hover)
         .focusable(true)
-        .children(match nested.icon {
-            Some(glyph) => Some(
-                el().size(theme::MENU_ICON, theme::MENU_ICON)
-                    .center()
-                    .a11y_hidden()
-                    .child(icon(glyph, theme::MENU_ICON).color(theme.icon)),
-            ),
-            None => reserve_icon.then(|| el().w(theme::MENU_ICON).a11y_hidden()),
-        })
+        .children(reserve_icon.then(|| el().w(theme::MENU_ICON).a11y_hidden()))
         .child(
             text(title)
                 .font(type_::BODY)
