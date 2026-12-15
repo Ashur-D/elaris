@@ -330,7 +330,12 @@ fn header_content(
         let field = if floating {
             field
                 .token_motion(theme::spatial_motion(reduced, theme::TOOLBAR_FLOAT_MOTION))
-                .on_hover_change(crate::ui::viewport::toolbar_hovered)
+                .on_pointer_move_local(|state: &mut AppState, _, tx| {
+                    crate::ui::viewport::toolbar_hovered(state, true, tx);
+                })
+                .on_hover_change(|state: &mut AppState, inside, tx| {
+                    crate::ui::viewport::toolbar_hovered(state, inside, tx);
+                })
         } else {
             field
         };

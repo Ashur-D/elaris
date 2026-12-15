@@ -183,15 +183,21 @@ pub(in crate::ui) fn jumped_to_top(state: &mut AppState, id: TabId, tx: &mut Tx)
     }
 }
 
-/// The pointer reached or left the toolbar's field.
-pub(in crate::ui) fn hovered(state: &mut AppState, hovered: bool, tx: &mut Tx) {
+/// The pointer reached or left the toolbar's field. Whether that changed the toolbar.
+///
+/// A hover change is queued, so a commit it causes lands at once. The field and the page also
+/// report the pointer moving over them, which is input and animates.
+pub(in crate::ui) fn hovered(state: &mut AppState, hovered: bool, tx: &mut Tx) -> bool {
     let Some(id) = state.browser.active_tab().map(Tab::id) else {
-        return;
+        return false;
     };
-    if let Some(tab) = active_fold(state, id)
-        && tab.toolbar_fold.hovered != hovered
-    {
+    let changed = active_fold(state, id).is_some_and(|tab| {
+        let moved = tab.toolbar_fold.hovered != hovered;
         tab.toolbar_fold.hovered = hovered;
-        tx.instant();
+        moved
+    });
+    if changed {
+        animate(state, tx);
     }
+    changed
 }

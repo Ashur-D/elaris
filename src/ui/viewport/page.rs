@@ -211,6 +211,8 @@ pub(super) fn page(
                     tab.dodge_hovered_link([pointer.x, pointer.y], [pointer.w, pointer.h])
                 });
             }
+            // The pointer over the page has left the floating toolbar.
+            changed |= super::toolbar::hovered(state, false, tx);
             if !changed {
                 tx.live_only();
             }

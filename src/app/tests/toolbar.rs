@@ -733,3 +733,23 @@ fn docked_toolbar_never_floats_over_the_page() {
     assert!(rect(&window, "compact-toolbar-fill").is_some());
     assert!(rect(&window, "compact-toolbar-panel").is_none());
 }
+
+#[test]
+fn hovering_the_pill_scales_it_up_instead_of_snapping() {
+    let mut window = floating_runtime();
+    let rules = &crate::ui::theme::TOOLBAR_SCROLL;
+    scroll(&mut window, -rules.shrink_after * 2.0);
+    let width =
+        |window: &Runtime<AppState>| window.presented("horizontal-address-bar").unwrap().0[2];
+    let [x, y] = center(&window, "horizontal-address-bar");
+    window.pointer_move(x, y);
+    window.frame(0.04);
+    let midway = width(&window);
+    assert!(
+        midway > crate::ui::theme::COMPACT_PILL_WIDTH
+            && midway < crate::ui::theme::COMPACT_TOOLBAR_WIDTH,
+        "{midway}"
+    );
+    window.frame(2.0);
+    assert_eq!(width(&window), crate::ui::theme::COMPACT_TOOLBAR_WIDTH);
+}
