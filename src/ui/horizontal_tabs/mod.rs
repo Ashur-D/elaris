@@ -266,7 +266,9 @@ pub(super) fn view(
         })
         .collect();
     // Tabs in closed folders show only as their folder's chip.
-    let hidden = folders::hidden_tabs(state);
+    let outline = state.folder_outline(TabSection::Regular);
+    let hidden = folders::hidden_tabs(&outline);
+    let strip_entries = folders::strip(state, &outline);
     let none = std::collections::HashSet::new();
     let count = |section| {
         state
@@ -288,7 +290,7 @@ pub(super) fn view(
     };
     let regular_spacing = regular.saturating_sub(1) as f32 * theme::TAB_GAP
         + joined_chrome(state, TabSection::Regular, &hidden)
-        + folders::chips_width(state);
+        + folders::chips_width(state, &strip_entries);
     let dividers = sections
         .windows(2)
         .filter(|pair| !pair[0].1.is_empty() && !pair[1].1.is_empty())
@@ -339,7 +341,6 @@ pub(super) fn view(
         &hidden,
         viewport_width - reserve - compact_width - min_regular,
     );
-    let strip_entries = folders::strip(state);
     let width_of = |section, items: &[PreviewItem]| {
         if section == TabSection::Regular {
             return folders::strip_width(state, &strip_entries, &widths)

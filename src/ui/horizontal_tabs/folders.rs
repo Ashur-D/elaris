@@ -1,45 +1,42 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! Folders among the strip's regular tabs, drawn as Chrome draws tab groups. A folder is a chip
-//! in its colour with its icon and name, with a line in that colour under its tabs while it is open; a closed folder is
-//! the chip alone. A subfolder is its own chip inside its parent's run, and the line under its
-//! tabs takes its colour.
+//! in its colour with its icon and name, with a line in that colour under its tabs while it is
+//! open; a closed folder is the chip alone. A subfolder is its own chip inside its parent's run,
+//! and the line under its tabs takes its colour.
 //!
 //! Every chip and tab sits in its own holder, all side by side in one row, so a dragged tab keeps
 //! its place in the tree as it moves into or out of a folder.
 
 use std::collections::{HashMap, HashSet};
 
-use elaris_ui::tok::type_;
 use elaris_ui::{El, TextStyle, Tx, el, row, text};
 
 use super::widths::{label_width, unit_width};
 use crate::app::AppState;
-use crate::browser::folders::{Folder, LineKind};
+use crate::browser::folders::{Folder, Line, LineKind};
 use crate::tab::{FolderId, TabId, TabSection};
 use crate::ui::components::controls::keyboard_reachable;
 use crate::ui::components::hover_highlight;
 use crate::ui::sidebar::drag::{PreviewItem, PreviewRow, RowKind};
 use crate::ui::sidebar::folder_panel;
-use crate::ui::sidebar::tabs::{folder_drag_handler, folder_glyph, folder_key, name_field};
-use crate::ui::split_tabs::{Unit, members, units};
+use crate::ui::sidebar::tabs::{
+    folder_drag_handler, folder_glyph, folder_key, line_key, name_field,
+};
+use crate::ui::split_tabs::{Unit, units};
 use crate::ui::theme::{self, Theme};
 
 const CHIP_HEIGHT: f32 = 20.0;
 const CHIP_RADIUS: f32 = 6.0;
 /// Chrome pads the name by 6 on each side; Helium widens the chip by 8 in all.
 const CHIP_PADDING: f32 = 10.0;
-/// The room on each side of a chip, inside its holder.
-const CHIP_MARGIN: f32 = 2.0;
 const CHIP_ICON: f32 = 12.0;
 const CHIP_ICON_GAP: f32 = 4.0;
 const CHIP_TYPE: TextStyle = TextStyle::new(12.5, 600.0);
-/// The chip's width while its name is edited.
-const RENAME_WIDTH: f32 = 140.0;
 const LINE_HEIGHT: f32 = 2.0;
-/// How far a run's line starts inside its chip, and stops short of its last tab, so it never
-/// sticks out past the active tab.
-const LINE_START: f32 = 4.0;
+/// The room between a tab's bottom and the line under it.
+const LINE_GAP: f32 = 1.0;
+/// How far a run's line stops short of its last tab, so it never sticks out past the active tab.
 const LINE_END: f32 = 2.0;
 
 /// One thing the strip shows among its regular tabs.
@@ -56,6 +53,8 @@ pub(super) struct StripLine {
     pub(super) key: String,
     /// The open folders it sits in, outermost first. An open folder's chip sits in its own.
     folders: Vec<FolderId>,
+    /// Draws its part of the folder line: its run of open folders shows a tab.
+    lined: bool,
 }
 
 /// The regular tabs as the strip lays them out: chips and units in order.
@@ -65,10 +64,9 @@ pub(super) struct Strip {
 }
 
 /// The regular tabs hidden in closed folders, which take no room in the strip.
-pub(super) fn hidden_tabs(state: &AppState) -> HashSet<TabId> {
-    state
-        .folder_outline(TabSection::Regular)
-        .into_iter()
+pub(super) fn hidden_tabs(outline: &[Line]) -> HashSet<TabId> {
+    outline
+        .iter()
         .filter_map(|line| match line.kind {
             LineKind::Tab(id) if line.hidden => Some(id),
             _ => None,
@@ -76,12 +74,10 @@ pub(super) fn hidden_tabs(state: &AppState) -> HashSet<TabId> {
         .collect()
 }
 
-/// The strip's regular tabs and folders, with the drag's slots in place.
-pub(super) fn strip(state: &AppState) -> Strip {
-    let rows = state.tab_drag.preview_rows(
-        TabSection::Regular,
-        &state.folder_outline(TabSection::Regular),
-    );
+/// The strip's regular tabs and folders from the regular `outline`, with the drag's slots in
+/// place.
+pub(super) fn strip(state: &AppState, outline: &[Line]) -> Strip {
+    let rows = state.tab_drag.preview_rows(TabSection::Regular, outline);
     build(state, &rows)
 }
 
@@ -115,7 +111,6 @@ fn build(state: &AppState, rows: &[PreviewRow]) -> Strip {
         }
     }
     let dragged_folder = state.tab_drag.dragged_folder();
-    let line_tab = |id: TabId| members(state, TabSection::Regular, id).map_or(id, |panes| panes[0]);
     // The folders the current row sits in, with their depths and whether each is open.
     let mut stack: Vec<(FolderId, usize, bool)> = Vec::new();
     let mut lines = Vec::new();
@@ -126,33 +121,19 @@ fn build(state: &AppState, rows: &[PreviewRow]) -> Strip {
         {
             stack.pop();
         }
-        let (entry, key) = match row.kind {
+        let entry = match row.kind {
             RowKind::Header(folder) => {
                 let open = state
                     .browser
                     .folder(folder)
                     .is_some_and(|folder| !folder.collapsed);
                 stack.push((folder, row.depth, open));
-                (Entry::Chip(folder), strip_folder_key(folder))
+                Entry::Chip(folder)
             }
-            RowKind::Item(item) => {
-                let Some(&unit) = unit_at.get(&item) else {
-                    continue;
-                };
-                let key = match (item, dragged_folder) {
-                    (PreviewItem::DropSlot(_, false), _) => "strip-drop-line".to_owned(),
-                    (PreviewItem::SourceSlot(_) | PreviewItem::DropSlot(..), Some(folder)) => {
-                        strip_folder_key(folder)
-                    }
-                    (
-                        PreviewItem::Tab(id)
-                        | PreviewItem::SourceSlot(id)
-                        | PreviewItem::DropSlot(id, true),
-                        _,
-                    ) => format!("strip-line-{}", line_tab(id).raw()),
-                };
-                (Entry::Unit(unit), key)
-            }
+            RowKind::Item(item) => match unit_at.get(&item) {
+                Some(&unit) => Entry::Unit(unit),
+                None => continue,
+            },
         };
         let folders = stack
             .iter()
@@ -161,47 +142,80 @@ fn build(state: &AppState, rows: &[PreviewRow]) -> Strip {
             .collect();
         lines.push(StripLine {
             entry,
-            key,
+            key: line_key(
+                state,
+                TabSection::Regular,
+                row.kind,
+                dragged_folder,
+                "strip-",
+            ),
             folders,
+            lined: false,
         });
     }
-    Strip { units, lines }
+    let mut strip = Strip { units, lines };
+    // A run is the entries under one outermost open folder; it draws a line once it shows a tab.
+    let mut start = 0;
+    while start < strip.lines.len() {
+        let outer = strip.lines[start].folders.first().copied();
+        let end = strip.lines[start..]
+            .iter()
+            .position(|line| line.folders.first().copied() != outer)
+            .map_or(strip.lines.len(), |length| start + length);
+        let lined = outer.is_some()
+            && strip.lines[start..end].iter().any(|line| {
+                matches!(line.entry, Entry::Unit(_))
+                    && strip_folder(state, &strip, line.entry).is_none()
+            });
+        for line in &mut strip.lines[start..end] {
+            line.lined = lined;
+        }
+        start = end;
+    }
+    strip
 }
 
-fn strip_folder_key(folder: FolderId) -> String {
-    format!("strip-folder-{}", folder.raw())
-}
-
-/// The width a folder's chip takes with its margins: as wide as it last drew, else about its
-/// name's width.
-fn chip_room(state: &AppState, folder: FolderId) -> f32 {
-    let chip = if state.renaming_folder == Some(folder) {
-        RENAME_WIDTH
-    } else {
-        elaris_ui::memo::layout_size(&folder_key(folder))
-            .map(|[width, _]| width)
-            .unwrap_or_else(|| {
-                let name = state
-                    .browser
-                    .folder(folder)
-                    .map_or("", |folder| folder.name.as_str());
-                CHIP_ICON + CHIP_ICON_GAP + label_width(name) + 2.0 * CHIP_PADDING
-            })
-    };
-    chip + 2.0 * CHIP_MARGIN
-}
-
-/// The width of one entry of `strip`, a dragged folder's slot as wide as its chip.
-fn entry_width(state: &AppState, strip: &Strip, entry: Entry, widths: &HashMap<TabId, f32>) -> f32 {
+/// The folder `entry` shows as a chip: its own, or the dragged folder's for the drag's slots.
+fn strip_folder(state: &AppState, strip: &Strip, entry: Entry) -> Option<FolderId> {
     match entry {
-        Entry::Chip(folder) => chip_room(state, folder),
-        Entry::Unit(unit) => match (&strip.units[unit], state.tab_drag.dragged_folder()) {
-            (
-                Unit::Item(PreviewItem::SourceSlot(_) | PreviewItem::DropSlot(_, true)),
-                Some(folder),
-            ) => chip_room(state, folder),
-            (unit, _) => unit_width(state, TabSection::Regular, unit, widths),
+        Entry::Chip(folder) => Some(folder),
+        Entry::Unit(unit) => match strip.units[unit] {
+            Unit::Item(PreviewItem::SourceSlot(_) | PreviewItem::DropSlot(_, true)) => {
+                state.tab_drag.dragged_folder()
+            }
+            _ => None,
         },
+    }
+}
+
+/// The width a folder's chip takes: as wide as its holder last drew, else about its name's
+/// width. Renaming keeps the chip that wide.
+fn chip_width(state: &AppState, folder: FolderId) -> f32 {
+    let key = line_key(
+        state,
+        TabSection::Regular,
+        RowKind::Header(folder),
+        None,
+        "strip-",
+    );
+    elaris_ui::memo::layout_size(&key)
+        .map(|[width, _]| width)
+        .unwrap_or_else(|| {
+            let name = state
+                .browser
+                .folder(folder)
+                .map_or("", |folder| folder.name.as_str());
+            CHIP_ICON + CHIP_ICON_GAP + label_width(name) + 2.0 * CHIP_PADDING
+        })
+}
+
+fn entry_width(state: &AppState, strip: &Strip, entry: Entry, widths: &HashMap<TabId, f32>) -> f32 {
+    match (strip_folder(state, strip, entry), entry) {
+        (Some(folder), _) => chip_width(state, folder),
+        (None, Entry::Unit(unit)) => {
+            unit_width(state, TabSection::Regular, &strip.units[unit], widths)
+        }
+        (None, Entry::Chip(_)) => 0.0,
     }
 }
 
@@ -215,17 +229,13 @@ pub(super) fn strip_width(state: &AppState, strip: &Strip, widths: &HashMap<TabI
     entries + strip.lines.len().saturating_sub(1) as f32 * theme::TAB_GAP
 }
 
-/// The room every shown chip takes, each with the gap after it.
-pub(super) fn chips_width(state: &AppState) -> f32 {
-    state
-        .folder_outline(TabSection::Regular)
+/// The room every chip of `strip` takes, each with the gap after it.
+pub(super) fn chips_width(state: &AppState, strip: &Strip) -> f32 {
+    strip
+        .lines
         .iter()
-        .filter_map(|line| match line.kind {
-            LineKind::Header(folder) if !line.hidden => {
-                Some(chip_room(state, folder) + theme::TAB_GAP)
-            }
-            _ => None,
-        })
+        .filter(|line| strip_folder(state, strip, line.entry).is_some())
+        .map(|line| entry_width(state, strip, line.entry, &HashMap::new()) + theme::TAB_GAP)
         .sum()
 }
 
@@ -245,26 +255,16 @@ pub(super) fn holder(
         .h(theme::HORIZONTAL_TAB_HEIGHT)
         .center_y()
         .child(element);
-    if let Some(&folder) = line.folders.last() {
+    if let Some(&folder) = line.folders.last().filter(|_| line.lined) {
         let color = state.browser.folder(folder).and_then(|folder| folder.color);
-        let previous = index
-            .checked_sub(1)
-            .map(|at| &strip.lines[at])
-            .is_some_and(|previous| previous.folders.first() == line.folders.first());
         let next = strip
             .lines
             .get(index + 1)
             .is_some_and(|next| next.folders.first() == line.folders.first());
-        let start = if previous {
-            0.0
-        } else {
-            CHIP_MARGIN + LINE_START
-        };
         let end = if next { -theme::TAB_GAP } else { LINE_END };
-        let below = (theme::HORIZONTAL_STRIP_HEIGHT - theme::HORIZONTAL_TAB_HEIGHT) / 2.0;
         holder = holder.child(
             el().key(format!("{}-folder-line", line.key))
-                .pin(Some(start), None, Some(end), Some(-below))
+                .pin(Some(0.0), None, Some(end), Some(-(LINE_GAP + LINE_HEIGHT)))
                 .h(LINE_HEIGHT)
                 .fill(theme.folder_chip(color).0)
                 .inert()
@@ -274,15 +274,16 @@ pub(super) fn holder(
     holder
 }
 
-/// A folder's chip: its icon and name on its colour. Pressing it or Enter opens or closes the folder, the
-/// secondary press or the Menu key opens the folder menu, and dragging it moves the whole folder.
+/// A folder's chip: its icon and name on its colour. Pressing it or Enter opens or closes the
+/// folder, the secondary press or the Menu key opens the folder menu, and dragging it moves the
+/// whole folder.
 pub(super) fn chip(state: &AppState, folder: &Folder, theme: &Theme) -> El {
     let id = folder.id;
     let renaming = state.renaming_folder == Some(id);
     let (fill, ink) = theme.folder_chip(folder.color);
     let name = if renaming {
         name_field(state, id, theme)
-            .font(type_::LABEL)
+            .font(CHIP_TYPE)
             .color(ink)
             .caret(ink, theme.selection)
     } else {
@@ -291,7 +292,6 @@ pub(super) fn chip(state: &AppState, folder: &Folder, theme: &Theme) -> El {
     let mut chip = keyboard_reachable(row())
         .key(folder_key(id))
         .h(CHIP_HEIGHT)
-        .mx(CHIP_MARGIN)
         .px(CHIP_PADDING)
         .center_y()
         .radius(CHIP_RADIUS)
@@ -309,7 +309,7 @@ pub(super) fn chip(state: &AppState, folder: &Folder, theme: &Theme) -> El {
         )
         .child(name);
     if renaming {
-        chip = chip.w(RENAME_WIDTH);
+        chip = chip.w(chip_width(state, id));
     } else {
         chip = chip.press_scale(theme::PRESS_SCALE);
     }
@@ -344,17 +344,15 @@ pub(super) fn chip(state: &AppState, folder: &Folder, theme: &Theme) -> El {
     )
 }
 
-/// Where a dragged folder will land, keeping the chip's key so the drag goes on.
+/// Where a dragged folder will land, drawn as the strip's other drop slots and keeping the
+/// chip's key so the drag goes on.
 pub(super) fn folder_slot(state: &AppState, folder: FolderId, target: bool, theme: &Theme) -> El {
-    let width = (chip_room(state, folder) - 2.0 * CHIP_MARGIN).max(0.0);
     let slot = el()
         .key(folder_key(folder))
-        .size(width, CHIP_HEIGHT)
-        .mx(CHIP_MARGIN)
-        .radius(CHIP_RADIUS)
-        .continuous_corners();
+        .size(chip_width(state, folder), theme::HORIZONTAL_TAB_HEIGHT)
+        .radius(theme::HORIZONTAL_TAB_RADIUS);
     let slot = if target {
-        slot.fill(theme.tab_drop_indicator).opacity(0.28)
+        slot.fill(theme.tab_drop_indicator).opacity(0.38)
     } else {
         slot
     };

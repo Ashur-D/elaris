@@ -200,19 +200,23 @@ fn folder_indent_step(deepest: usize, width: f32) -> f32 {
 /// keeps its line while it turns into its drag slot, so the held press keeps its place in the
 /// tree. A slot for something from the other section is the section's own, as its source keeps
 /// the held line. A split shown whole keys its line by its first pane, whichever pane is pressed.
-fn line_key(
+/// `prefix` keeps another list's lines apart from the sidebar's.
+pub(in crate::ui) fn line_key(
     state: &AppState,
     section: TabSection,
     kind: RowKind,
     dragged_folder: Option<FolderId>,
+    prefix: &str,
 ) -> String {
     let line_tab =
         |id: TabId| crate::ui::split_tabs::members(state, section, id).map_or(id, |panes| panes[0]);
     match (kind, dragged_folder) {
-        (RowKind::Item(PreviewItem::DropSlot(_, false)), _) => format!("{section:?}-drop-line"),
+        (RowKind::Item(PreviewItem::DropSlot(_, false)), _) => {
+            format!("{prefix}{section:?}-drop-line")
+        }
         (RowKind::Header(folder), _)
         | (RowKind::Item(PreviewItem::SourceSlot(_) | PreviewItem::DropSlot(..)), Some(folder)) => {
-            format!("folder-line-{}", folder.raw())
+            format!("{prefix}folder-line-{}", folder.raw())
         }
         (
             RowKind::Item(
@@ -221,7 +225,7 @@ fn line_key(
                 | PreviewItem::DropSlot(id, true),
             ),
             _,
-        ) => format!("tab-line-{}", line_tab(id).raw()),
+        ) => format!("{prefix}tab-line-{}", line_tab(id).raw()),
     }
 }
 
@@ -411,7 +415,7 @@ pub(super) fn section_rows(
         } else {
             element
         };
-        let key = line_key(state, section, line.kind, dragged_folder);
+        let key = line_key(state, section, line.kind, dragged_folder, "");
         let gap = if index == 0 { 0.0 } else { theme::TAB_GAP };
         let next_depth = visible.peek().map(|next| next.depth);
         // Each folder the row sits in paints its part of that folder's block under the row: from
