@@ -96,7 +96,14 @@ impl Runtime {
                 .download_action(Some(key), id, action)
                 .err()
                 .map(|error| Update::DownloadActionFailed(id, error)),
+            SessionCommand::ClearBrowsingData(since, data) => self
+                .bind(key, Some(scope.lease))
+                .and_then(|_| self.ladybird.clear_context_data(key, since, data, 0))
+                .err()
+                .map(Update::Failed),
             setting @ (SessionCommand::ForceDark(..)
+            | SessionCommand::Autoplay(..)
+            | SessionCommand::ContentBlocking(_)
             | SessionCommand::PermissionDefault(..)
             | SessionCommand::Permission(..)
             | SessionCommand::Permissions(_)) => self.change_session_setting(key, setting),

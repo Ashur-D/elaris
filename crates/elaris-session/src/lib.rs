@@ -13,7 +13,7 @@ mod session;
 mod windows;
 
 pub use session::{
-    PinnedPage, Restore, Session, SessionFavicon, SessionFolder, SessionSplit, SessionTab, decode,
-    encode,
+    PinnedPage, Restore, Session, SessionFavicon, SessionFolder, SessionIdentity, SessionSplit,
+    SessionTab, decode, encode,
 };
 pub use windows::WindowSessions;

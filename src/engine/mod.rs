@@ -358,6 +358,16 @@ pub(crate) enum SessionCommand {
     Directory(Option<std::path::PathBuf>),
     /// Force dark for this session's pages, with the saved host overrides.
     ForceDark(bool, Vec<(String, bool)>),
+    /// This session's autoplay default and site exceptions.
+    Autoplay(
+        elaris_core::permissions::AutoplayPolicy,
+        Vec<(String, elaris_core::permissions::AutoplayPolicy)>,
+    ),
+    /// Whether the content blocker applies in this session. The filter lists stay the engine's and
+    /// are shared, so only this switch is the session's own.
+    ContentBlocking(bool),
+    /// Clears this session's data, and no other's. Opens the session if it is not open.
+    ClearBrowsingData(Option<i64>, elaris::engine_api::BrowsingData),
     /// Whether sites with no decision are blocked from this permission in this session.
     PermissionDefault(PermissionKind, bool),
     /// One site's decision for this session.
@@ -840,6 +850,11 @@ impl Engine {
         };
         let setting = match command {
             Command::SetForceDark(on, sites) => SessionCommand::ForceDark(on, sites),
+            Command::SetAutoplay(default, sites) => SessionCommand::Autoplay(default, sites),
+            Command::SetContentBlocking(enabled, _) => SessionCommand::ContentBlocking(enabled),
+            Command::ClearBrowsingData(since, data) => {
+                SessionCommand::ClearBrowsingData(since, data)
+            }
             Command::SetPermissionDefault(kind, blocked) => {
                 SessionCommand::PermissionDefault(kind, blocked)
             }

@@ -3,7 +3,9 @@
 use crate::browser::folders::{Node, SavedFolder};
 use crate::browser::split::Split;
 use crate::tab::{TabId, TabSection};
-use elaris_session::{PinnedPage, Restore, Session, SessionFolder, SessionSplit, SessionTab};
+use elaris_session::{
+    PinnedPage, Restore, Session, SessionFolder, SessionIdentity, SessionSplit, SessionTab,
+};
 
 use std::sync::Arc;
 
@@ -14,7 +16,36 @@ impl super::AppState {
         });
     }
 
+    /// The profile and container this window's tabs belong to.
+    pub(super) fn session_identity(&self) -> SessionIdentity {
+        let owner = self.engine_owner();
+        SessionIdentity {
+            profile: owner.profile.raw(),
+            container: owner.container.raw(),
+        }
+    }
+
+    /// Whether a saved session names this window's own profile and container. One that names
+    /// any other, including an identity that was deleted, is never restored here: opening its
+    /// tabs would browse them with this identity's cookies and storage.
+    pub(super) fn owns_session(&self, session: &Session) -> bool {
+        let owned = session.identity() == self.session_identity();
+        if !owned {
+            elaris_core::log::warn!(
+                "storage",
+                "refusing to restore a session saved for another profile or container"
+            );
+            if let Some(storage) = &self.storage {
+                storage.hold_session_file();
+            }
+        }
+        owned
+    }
+
     fn restore_session_inner(&mut self, session: &Session) {
+        if !self.owns_session(session) {
+            return;
+        }
         let skip_blank = self.horizontal_tabs() && !self.settings.open_tab_on_startup;
         let restored = session
             .restore_tabs(Restore::All { skip_blank }, |tab, deferred, section| {
@@ -48,6 +79,9 @@ impl super::AppState {
     }
 
     fn restore_persistent_tabs_inner(&mut self, session: &Session) {
+        if !self.owns_session(session) {
+            return;
+        }
         let restored = session.restore_tabs(Restore::Persistent, |tab, deferred, section| {
             self.restore_tab(tab, deferred, section)
         });
@@ -143,7 +177,7 @@ impl super::AppState {
 
     /// Whether this window must not write its session. A closed window keeps polling while its
     /// host is hidden, but its views are gone and its saved session is already final.
-    fn session_persistence_blocked(&self) -> bool {
+    pub(super) fn session_persistence_blocked(&self) -> bool {
         self.browser.private
             || self.mini
             || self.pending_detach
@@ -244,6 +278,7 @@ impl super::AppState {
             .filter_map(save_split)
             .collect();
         session.folders = self.saved_folders(tab_index);
+        session.set_identity(self.session_identity());
         session
     }
 

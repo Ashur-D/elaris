@@ -7,6 +7,8 @@ mod accessibility;
 #[cfg(feature = "ladybird-bridge")]
 mod bridge;
 mod passkey;
+#[cfg(all(feature = "ladybird-bridge", target_os = "macos"))]
+pub use bridge::schedule_resize;
 #[cfg(feature = "ladybird-bridge")]
 pub use bridge::{
     Ladybird, Waker, WebView, gpu_frames_supported, request_gpu_frames, set_presentation_device,

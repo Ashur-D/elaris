@@ -33,6 +33,30 @@ unsafe extern "C" {
         enabled: i32,
         json: *const std::ffi::c_char,
     ) -> i32;
+    fn elaris_ladybird_test_set_session_autoplay(
+        bridge: *mut RawBridge,
+        session: u64,
+        default_policy: i32,
+        json: *const std::ffi::c_char,
+    ) -> i32;
+    fn elaris_ladybird_test_set_session_content_blocking(
+        bridge: *mut RawBridge,
+        session: u64,
+        enabled: i32,
+        json: *const std::ffi::c_char,
+    ) -> i32;
+    fn elaris_ladybird_test_clear_session_data(
+        bridge: *mut RawBridge,
+        session: u64,
+        since_ms: i64,
+        flags: i32,
+        request_id: u64,
+    ) -> i32;
+    fn elaris_ladybird_test_view_content_blocking(
+        view: *mut RawView,
+        enabled: *mut i32,
+        sites: *mut u64,
+    ) -> i32;
     fn elaris_ladybird_test_set_session_permission_defaults(
         bridge: *mut RawBridge,
         session: u64,
@@ -216,6 +240,74 @@ impl Ladybird {
                 session,
                 i32::from(enabled),
                 json.as_ptr(),
+            )
+        })
+    }
+
+    /// Autoplay for one session's pages. Policies are 0 allow, 1 block audio, 2 block all.
+    pub fn set_context_autoplay(
+        &mut self,
+        key: ContextKey,
+        default_policy: i32,
+        sites: &[(String, i32)],
+    ) -> Result<(), String> {
+        let session = self.native_of(key)?.0.get();
+        let json = serde_json::to_string(sites).map_err(|error| error.to_string())?;
+        let json = CString::new(json).map_err(|error| error.to_string())?;
+        // SAFETY: Owner thread, live bridge and a borrowed string.
+        status_result(unsafe {
+            elaris_ladybird_test_set_session_autoplay(
+                self.owner.raw.as_ptr(),
+                session,
+                default_policy,
+                json.as_ptr(),
+            )
+        })
+    }
+
+    /// Whether content blocking is on for one session, and the sites it is off for. The filter
+    /// lists are the engine's and shared.
+    pub fn set_context_content_blocking(
+        &mut self,
+        key: ContextKey,
+        enabled: bool,
+        disabled_sites: &[String],
+    ) -> Result<(), String> {
+        let session = self.native_of(key)?.0.get();
+        let json = serde_json::to_string(disabled_sites).map_err(|error| error.to_string())?;
+        let json = CString::new(json).map_err(|error| error.to_string())?;
+        // SAFETY: Owner thread, live bridge and a borrowed string.
+        status_result(unsafe {
+            elaris_ladybird_test_set_session_content_blocking(
+                self.owner.raw.as_ptr(),
+                session,
+                i32::from(enabled),
+                json.as_ptr(),
+            )
+        })
+    }
+
+    /// Clears one session's data while its views stay open. The result arrives as the usual
+    /// browsing data event under `request_id`.
+    pub fn clear_context_data(
+        &mut self,
+        key: ContextKey,
+        since_ms: Option<i64>,
+        data: crate::ladybird::BrowsingData,
+        request_id: u64,
+    ) -> Result<(), String> {
+        let session = self.native_of(key)?.0.get();
+        let flags = i32::from(data.cache)
+            | i32::from(data.site_data) << 1
+            | i32::from(data.download_history) << 2;
+        // SAFETY: Owner thread and live bridge.
+        status_result(unsafe {
+            elaris_ladybird_test_clear_session_data(
+                self.owner.raw.as_ptr(),
+                session,
+                since_ms.unwrap_or(-1),
+                flags,
+                request_id,
             )
         })
     }
@@ -619,6 +711,16 @@ impl WebView {
                 _ => None,
             },
         ))
+    }
+
+    /// Whether content blocking is on for this view's session, and how many sites it is off for.
+    pub fn session_content_blocking(&self) -> Result<(bool, u64), String> {
+        let (mut enabled, mut sites) = (0, 0);
+        // SAFETY: The view is live on this thread and belongs to a probe-built bridge.
+        status_result(unsafe {
+            elaris_ladybird_test_view_content_blocking(self.raw.as_ptr(), &mut enabled, &mut sites)
+        })?;
+        Ok((enabled != 0, sites))
     }
 
     /// The force-dark setting this view's pages were given, and how many host overrides came with it.
