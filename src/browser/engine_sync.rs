@@ -375,14 +375,14 @@ impl Browser {
     pub(crate) fn request_processes(&self, tab: TabId) -> bool {
         self.engine
             .as_ref()
-            .map(|engine| engine.send(Command::Processes(tab)))
+            .map(|engine| engine.application().send(Command::Processes(tab)))
             .is_some()
     }
 
     /// Ends the engine process with Ladybird's child ID `id`, for the Task Manager in `tab`.
-    pub(crate) fn end_process(&self, tab: TabId, id: u64) {
+    pub(crate) fn end_process(&self, tab: TabId, id: u64, pid: i64) {
         if let Some(engine) = &self.engine {
-            engine.send(Command::EndProcess(tab, id));
+            engine.application().send(Command::EndProcess(tab, id, pid));
         }
     }
 

@@ -813,7 +813,7 @@ impl super::AppState {
                 lists,
             ));
         self.browser
-            .send_engine(crate::engine::Command::SetCustomContentBlockerFilters(
+            .send_application(crate::engine::Command::SetCustomContentBlockerFilters(
                 blocking.custom_filters.clone(),
             ));
     }

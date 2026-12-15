@@ -95,7 +95,9 @@ fn start_engine(state: &mut AppState) {
                 }
             }
             if let Some(tab) = state.browser.active_tab().map(|tab| tab.id()) {
-                engine.send(crate::engine::Command::GetContentBlockerLists(tab));
+                engine
+                    .application()
+                    .send(crate::engine::Command::GetContentBlockerLists(tab));
             }
             state.browser.connect(engine);
             crate::startup_perf::mark_once("browser_connected_to_engine");

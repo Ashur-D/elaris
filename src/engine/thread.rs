@@ -119,6 +119,7 @@ pub(super) fn start<B: Backend>(
         owner: super::Owner::DEFAULT,
         lease: None,
         ownership: Default::default(),
+        application: false,
         updates,
         wake,
     })

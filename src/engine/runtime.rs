@@ -446,10 +446,17 @@ impl Backend for Runtime {
                     TabUpdate::PrivateSiteForceDark(origin, choice),
                 ))
             }
-            Command::Processes(tab) => Some(Update::Processes(tab, self.ladybird.processes())),
-            Command::EndProcess(tab, id) => self
-                .ladybird
-                .end_process(id)
+            Command::Processes(tab) => {
+                let processes = self.ladybird.processes().map(|mut processes| {
+                    for process in &mut processes {
+                        process.contexts = self.contexts_of(process);
+                    }
+                    processes
+                });
+                Some(Update::Processes(tab, processes))
+            }
+            Command::EndProcess(tab, id, pid) => self
+                .end_process(id, pid)
                 .err()
                 .map(|error| Update::EndProcessFailed(tab, error)),
             Command::SetDownloadDirectory(path) => {
@@ -1273,6 +1280,38 @@ impl Runtime {
                 .checked_duration_since(Instant::now())
                 .ok_or_else(|| "Ladybird did not confirm the cleanup in time".to_owned())?;
             self.ladybird.wait(Some(left))?;
+        }
+    }
+
+    /// The browsing contexts of the tabs a process hosts, without repeats.
+    fn contexts_of(&self, process: &elaris_core::processes::Process) -> Vec<BrowsingContextId> {
+        let mut contexts = Vec::new();
+        for tab in process.tabs.iter().filter(|tab| tab.view != 0) {
+            if let Some(view) = self.views.get(&TabId::from_raw(tab.view)) {
+                let context = view.view.context();
+                if !contexts.contains(&context) {
+                    contexts.push(context);
+                }
+            }
+        }
+        contexts
+    }
+
+    /// Ends the process the Task Manager listed under this child ID and process ID. A pair that
+    /// no longer names a live process, such as one a replacement has since taken over, ends
+    /// nothing: the child ID is never reused, and the process ID has to agree with it.
+    fn end_process(&mut self, id: u64, pid: i64) -> Result<(), String> {
+        let processes = self.ladybird.processes()?;
+        match processes.iter().find(|process| process.id == id) {
+            // Already gone, which is what was asked for.
+            None => Ok(()),
+            Some(process) if process.pid != pid => {
+                Err("the process was replaced since it was listed".to_owned())
+            }
+            Some(process) if !process.can_end() => {
+                Err("the browser's own process cannot be ended".to_owned())
+            }
+            Some(_) => self.ladybird.end_process(id),
         }
     }
 
