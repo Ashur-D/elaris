@@ -2,6 +2,7 @@
 
 //! Two-row browser chrome using the shared browser, tab actions and drag gesture.
 
+mod folders;
 mod tab;
 mod toolbar;
 mod widths;
@@ -264,12 +265,15 @@ pub(super) fn view(
                 || *section == TabSection::Favourite && !state.browser.private
         })
         .collect();
+    // Tabs in closed folders show only as their folder's chip.
+    let hidden = folders::hidden_tabs(state);
+    let none = std::collections::HashSet::new();
     let count = |section| {
         state
             .browser
             .tabs()
             .iter()
-            .filter(|tab| tab.section() == section)
+            .filter(|tab| tab.section() == section && !hidden.contains(&tab.id()))
             .count()
     };
     let regular = count(TabSection::Regular);
@@ -277,12 +281,14 @@ pub(super) fn view(
     // Full pinned tabs size like regular tabs, each followed by a gap. A joined split in a full
     // section takes its own chrome in place of the gaps between its panes.
     let pinned_spacing = if state.settings.horizontal_full_pinned_tabs {
-        count(TabSection::Pinned) as f32 * theme::TAB_GAP + joined_chrome(state, TabSection::Pinned)
+        count(TabSection::Pinned) as f32 * theme::TAB_GAP
+            + joined_chrome(state, TabSection::Pinned, &none)
     } else {
         0.0
     };
     let regular_spacing = regular.saturating_sub(1) as f32 * theme::TAB_GAP
-        + joined_chrome(state, TabSection::Regular);
+        + joined_chrome(state, TabSection::Regular, &hidden)
+        + folders::chips_width(state);
     let dividers = sections
         .windows(2)
         .filter(|pair| !pair[0].1.is_empty() && !pair[1].1.is_empty())
@@ -301,7 +307,7 @@ pub(super) fn view(
                 .filter(|tab| tab.section() == *section)
                 .map(|tab| icon_tab_width(state, tab, *section) + theme::TAB_GAP)
                 .sum::<f32>();
-            (tabs + joined_chrome(state, *section)).max(theme::HORIZONTAL_EMPTY_SECTION)
+            (tabs + joined_chrome(state, *section, &none)).max(theme::HORIZONTAL_EMPTY_SECTION)
         })
         .sum::<f32>()
         + divider_width;
@@ -311,7 +317,9 @@ pub(super) fn view(
             .browser
             .tabs()
             .iter()
-            .filter(|tab| tab.section() == section && full_tab(state, section))
+            .filter(|tab| {
+                tab.section() == section && full_tab(state, section) && !hidden.contains(&tab.id())
+            })
             .map(|tab| fixed_width(joined.get(&tab.id()), tab).unwrap_or(theme::HORIZONTAL_TAB_MIN))
             .sum::<f32>()
     };
@@ -328,9 +336,15 @@ pub(super) fn view(
     let widths = regular_widths(
         state,
         &joined,
+        &hidden,
         viewport_width - reserve - compact_width - min_regular,
     );
+    let strip_entries = folders::strip(state);
     let width_of = |section, items: &[PreviewItem]| {
+        if section == TabSection::Regular {
+            return folders::strip_width(state, &strip_entries, &widths)
+                .max(theme::HORIZONTAL_EMPTY_SECTION);
+        }
         let units = crate::ui::split_tabs::units(state, section, items);
         let tabs = units
             .iter()
@@ -347,7 +361,7 @@ pub(super) fn view(
         .browser
         .tabs()
         .iter()
-        .filter(|tab| full_tab(state, tab.section()))
+        .filter(|tab| full_tab(state, tab.section()) && !hidden.contains(&tab.id()))
         .map(|tab| widths[&tab.id()])
         .sum::<f32>()
         + regular_spacing
@@ -370,7 +384,15 @@ pub(super) fn view(
         if index > 0 && !items.is_empty() && !sections[index - 1].1.is_empty() {
             content = content.child(divider(*section, theme));
         }
-        content = content.child(section_view(state, *section, items, &widths, motion, theme));
+        content = content.child(section_view(
+            state,
+            *section,
+            items,
+            &strip_entries,
+            &widths,
+            motion,
+            theme,
+        ));
     }
     strip = strip
         .children(toolbar)

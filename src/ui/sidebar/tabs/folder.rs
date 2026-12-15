@@ -112,7 +112,7 @@ pub(super) fn folder_header(
 }
 
 /// The folder name field. Return or leaving it saves the name; Escape keeps the old one.
-fn name_field(state: &AppState, folder: FolderId, theme: &Theme) -> El {
+pub(in crate::ui) fn name_field(state: &AppState, folder: FolderId, theme: &Theme) -> El {
     text_input(&state.folder_name_input, type_::BODY)
         .key(rename_key(folder))
         .single_line()

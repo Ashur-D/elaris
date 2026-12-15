@@ -2,7 +2,7 @@
 
 //! How wide each tab in the strip is, from its title and the room left.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use super::key;
 use crate::app::AppState;
@@ -66,9 +66,11 @@ pub(super) fn fixed_width(joined: Option<&Joined>, tab: &Tab) -> Option<f32> {
     matches!(joined?, Joined::Segment { folded: true }).then(|| split_tabs::folded_width(tab))
 }
 
+/// Each tab's width. Tabs `hidden` in closed folders take no share of the `spare` room.
 pub(super) fn regular_widths(
     state: &AppState,
     joined: &HashMap<TabId, Joined>,
+    hidden: &HashSet<TabId>,
     spare: f32,
 ) -> HashMap<TabId, f32> {
     let tabs = state.browser.tabs();
@@ -89,7 +91,10 @@ pub(super) fn regular_widths(
         };
         preferred.insert(id, width);
         widths.insert(id, width);
-        if full_tab(state, tab.section()) && fixed_width(joined.get(&id), tab).is_none() {
+        if full_tab(state, tab.section())
+            && fixed_width(joined.get(&id), tab).is_none()
+            && !hidden.contains(&id)
+        {
             extra += width - theme::HORIZONTAL_TAB_MIN;
         }
     }
@@ -110,10 +115,11 @@ pub(super) fn regular_widths(
     widths
 }
 
-pub(super) fn preferred_width(title: &str) -> f32 {
+/// About how wide `title` draws on one line, up to its first 32 characters. The real text is
+/// shaped and truncated when drawn.
+pub(super) fn label_width(title: &str) -> f32 {
     use elaris_ui::tok::space;
-    // Approximate the single-line label in points. Rune truncates the actual shaped text.
-    let label = title
+    title
         .chars()
         .take(32)
         .map(|ch| match ch {
@@ -122,7 +128,11 @@ pub(super) fn preferred_width(title: &str) -> f32 {
             ch if ch.is_ascii() => space::S2,
             _ => theme::ICON,
         })
-        .sum::<f32>();
+        .sum::<f32>()
+}
+
+pub(super) fn preferred_width(title: &str) -> f32 {
+    let label = label_width(title);
     let chrome = theme::ICON
         + theme::HORIZONTAL_CLOSE_BUTTON
         + 1.5 * theme::ROW_PADDING
@@ -141,12 +151,14 @@ pub(super) fn split_chrome(state: &AppState, section: TabSection, panes: usize) 
 }
 
 /// What the joined splits in `section` add to their panes' widths: each draws as one item, with
-/// its own inset and pane gaps where separate tabs would take a strip gap between each pane.
-pub(super) fn joined_chrome(state: &AppState, section: TabSection) -> f32 {
+/// its own inset and pane gaps where separate tabs would take a strip gap between each pane. A
+/// split `hidden` in a closed folder adds nothing; its panes share one folder.
+pub(super) fn joined_chrome(state: &AppState, section: TabSection, hidden: &HashSet<TabId>) -> f32 {
     state
         .browser
         .splits()
         .filter_map(|split| split_tabs::members(state, section, split.tabs().next()?))
+        .filter(|panes| !hidden.contains(&panes[0]))
         .map(|panes| {
             split_chrome(state, section, panes.len()) - (panes.len() - 1) as f32 * theme::TAB_GAP
         })
