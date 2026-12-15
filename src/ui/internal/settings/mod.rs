@@ -24,17 +24,14 @@ mod row;
 mod search;
 mod shell;
 mod sites;
-mod sketch;
 mod versions;
 mod visual;
 
 #[cfg(test)]
 mod tests;
 
-use elaris_ui::tok::{radius, space, type_};
-use elaris_ui::{El, GrowthSpec, Transition, col, row, text};
+use elaris_ui::{El, col, row, text};
 
-use crate::app::AppState;
 use crate::ui::icons;
 use crate::ui::theme::{self, Theme};
 
@@ -248,84 +245,6 @@ fn settings_group(theme: &Theme) -> El {
     widgets::group(theme)
         .fill(theme.overlay_panel)
         .border(1.0, theme.separator)
-}
-
-/// A [`section`] whose card opens with a live `preview`, which the Preview button beside its
-/// title folds shut and open. `shut` is the fold; `toggle` flips it. A shut preview isn't built.
-fn previewed_section(
-    title: &str,
-    theme: &Theme,
-    shut: bool,
-    toggle: fn(&mut AppState),
-    preview: impl FnOnce() -> El,
-    rows: impl IntoIterator<Item = El>,
-) -> El {
-    let chevron = elaris_ui::icon(&icons::CHEVRON_DOWN, 12.0)
-        .color(theme.icon)
-        .rotate(if shut {
-            -std::f32::consts::FRAC_PI_2
-        } else {
-            0.0
-        })
-        .rotate_motion(theme::TAB_PRESENCE_MOTION);
-    let button = row()
-        .key(format!("settings-preview-toggle-{title}"))
-        .h(23.0)
-        // Overhangs the title's line so the heading keeps its height.
-        .my(-2.0)
-        .px(space::S2)
-        .gap(space::S1)
-        .center_y()
-        .radius(radius::SM)
-        .hover(theme.hover)
-        .press(theme.press)
-        .focus_ring(theme::FOCUS_WIDTH, 1.0, theme.focus)
-        .focusable(true)
-        .role("button")
-        .label(format!("{title} preview"))
-        .expanded(!shut)
-        .on_press_tx(move |state: &mut AppState, tx| {
-            toggle(state);
-            tx.animated();
-        })
-        .child(
-            text("Preview")
-                .font(type_::LABEL)
-                .color(theme.text_muted)
-                .a11y_hidden(),
-        )
-        .child(chevron);
-    let preview = (!shut).then(|| {
-        col()
-            .key(format!("settings-preview-{title}"))
-            .w_full()
-            .fold_glide(theme::TAB_PRESENCE_MOTION)
-            .transition(Transition::opacity())
-            .child(
-                col()
-                    .w_full()
-                    .padding(theme::PAGE_GROUP_PADDING)
-                    .child(preview()),
-            )
-            .child(widgets::separator(theme))
-    });
-    section_content(
-        title,
-        theme,
-        Some(button),
-        // The preview folds on the group's growth while the rows below snap, as in any
-        // other settings group. Each is keyed, so neither takes the other's place.
-        settings_group(theme)
-            .growth(GrowthSpec::default())
-            .children(preview)
-            .child(
-                col()
-                    .key(format!("settings-rows-{title}"))
-                    .w_full()
-                    .instant_changes()
-                    .children(widgets::padded_rows(theme, rows)),
-            ),
-    )
 }
 
 /// Settings groups resize immediately when their contents change.
