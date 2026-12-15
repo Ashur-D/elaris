@@ -69,7 +69,7 @@ pub(crate) struct Profiles {
 }
 
 impl Profiles {
-    fn open(default_paths: Paths) -> io::Result<Self> {
+    pub(crate) fn open(default_paths: Paths) -> io::Result<Self> {
         // The registry lives in the data directory, so that has to be private first.
         default_paths.create_directories()?;
         Ok(Self {

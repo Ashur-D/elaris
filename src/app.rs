@@ -87,6 +87,8 @@ mod task_manager;
 pub(crate) mod termination;
 mod transfer;
 
+#[cfg(all(test, elaris_session_probes))]
+mod profile_harness;
 #[cfg(test)]
 mod tests;
 
