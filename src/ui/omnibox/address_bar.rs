@@ -44,7 +44,6 @@ pub(in crate::ui) fn address_bar(
         // The field swaps between its states at once: no springing size, corners or fill.
         .token_motion(Spring::NONE);
     if state.compact_toolbar() {
-        let glass = theme::glass(&state.settings) && !cx.system_reduced_transparency();
         let bar = bar
             .h(theme::COMPACT_FIELD_HEIGHT)
             .radius(state.chrome_radius())
@@ -59,19 +58,27 @@ pub(in crate::ui) fn address_bar(
             });
         let theme = page_theme.as_ref().unwrap_or(theme);
         let bar = launcher(
-            bar.fill(theme.address_field),
+            bar.fill(theme.address_field).hover(theme.hover),
             state,
             theme,
             reduced,
             overlays,
         );
-        return theme::native_glass_panel(
-            cx,
-            glass,
-            "horizontal-address-bar",
-            state.chrome_radius(),
-            bar,
-        );
+        #[cfg(target_os = "macos")]
+        if theme::glass(&state.settings) && !cx.system_reduced_transparency() {
+            let scheme = if theme.dark {
+                elaris_ui::ColorScheme::Dark
+            } else {
+                elaris_ui::ColorScheme::Light
+            };
+            return cx.native_glass_with_scheme(
+                "horizontal-address-bar",
+                state.chrome_radius().round() as u32,
+                scheme,
+                bar,
+            );
+        }
+        return bar;
     }
     if !editing {
         return launcher(bar, state, theme, reduced, overlays);
@@ -179,8 +186,6 @@ fn launcher(bar: El, state: &AppState, theme: &Theme, reduced: bool, overlays: &
         .child(nav(ToolbarItem::Forward))
         .child(
             launcher
-                .radius(theme::ICON_BUTTON_RADIUS)
-                .hover(theme.hover)
                 .center()
                 .pr(balance)
                 .child(title)

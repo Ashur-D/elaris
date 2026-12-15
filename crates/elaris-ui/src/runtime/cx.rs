@@ -23,7 +23,7 @@ pub(crate) struct ViewDefaults {
     /// [`Cx::foreground`].
     pub(crate) foreground: Option<Color>,
     #[cfg(target_os = "macos")]
-    pub(crate) native_glass: Vec<(&'static str, u32)>,
+    pub(crate) native_glass: Vec<(&'static str, u32, crate::ColorScheme)>,
     #[cfg(target_os = "macos")]
     pub(crate) native_glass_groups: Vec<(String, f32)>,
     pub(crate) native_views: Vec<crate::native_view::Declaration>,
@@ -649,8 +649,14 @@ impl<S: 'static> Cx<S> {
     /// AppKit glass supplies the panel appearance. A backdrop blur authored on the root runs
     /// in the parent drawable, not in the isolated capture. If hosting fails, the regular
     /// parent pass keeps the authored fallback styles.
-    pub fn native_glass(&mut self, key: &'static str, radius: u32, mut content: El) -> El {
-        self.core.defaults.native_glass.push((key, radius));
+    pub fn native_glass(&mut self, key: &'static str, radius: u32, content: El) -> El {
+        self.native_glass_with_scheme(key, radius, crate::ColorScheme::System, content)
+    }
+
+    /// Like [`Self::native_glass`], with a local appearance for glass over a contrasting
+    /// background. System inherits the enclosing view's appearance.
+    pub fn native_glass_with_scheme(&mut self, key: &'static str, radius: u32, scheme: crate::ColorScheme, mut content: El) -> El {
+        self.core.defaults.native_glass.push((key, radius, scheme));
         content.vis.cold_mut().native_glass_root = true;
         content.key(key)
     }

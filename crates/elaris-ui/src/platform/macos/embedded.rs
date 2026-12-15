@@ -398,7 +398,7 @@ struct Embedded {
     layer: Retained<AnyObject>,
     device: crate::compose::DeviceKey,
     srgb: bool,
-    geometry: Option<(NSRect, f64, u32, usize)>,
+    geometry: Option<(NSRect, f64, u32, usize, crate::ColorScheme)>,
     group: Option<String>,
     pending: Option<(wgpu::SurfaceTexture, crate::runtime::SubtreeCapture)>,
     /// Drawn this frame; presented by [`Hosts::present_drawn`] inside the window's transaction.
@@ -545,7 +545,7 @@ impl Hosts {
         let declarations = rt.native_glass().to_vec();
         let mut ready = Vec::with_capacity(declarations.len());
         let mut seen = HashSet::with_capacity(declarations.len());
-        for (order, (key, radius)) in declarations.into_iter().enumerate() {
+        for (order, (key, radius, scheme)) in declarations.into_iter().enumerate() {
             if !seen.insert(key) { continue; }
             let Some(node) = rt.native_glass_node(key) else { continue };
             let group = rt.native_glass_group_for_node(node).and_then(|(group_key, _)| {
@@ -553,7 +553,7 @@ impl Hosts {
                     .get(group_key)
                     .map(|host| (group_key.to_owned(), Retained::clone(&host.content)))
             });
-            if self.prepare_draw(key, radius, order, group, window, gpu, renderer, rt) {
+            if self.prepare_draw(key, radius, scheme, order, group, window, gpu, renderer, rt) {
                 ready.push((key, node));
             }
         }
@@ -729,6 +729,7 @@ impl Hosts {
         &mut self,
         key: &'static str,
         radius: u32,
+        scheme: crate::ColorScheme,
         order: usize,
         group: Option<(String, Retained<AnyObject>)>,
         window: &winit::window::Window,
@@ -783,7 +784,10 @@ impl Hosts {
             None => (parent.bounds(), parent.isFlipped()),
         };
         let frame = frame_in_parent(bounds, flipped, capture.origin_px, capture.size, scale);
-        let geometry = (frame, scale, radius, order);
+        let geometry = (frame, scale, radius, order, scheme);
+        if host.geometry.map_or(crate::ColorScheme::System, |previous| previous.4) != scheme {
+            super::appearance::set_object_appearance(&host.container, scheme);
+        }
         if host.geometry != Some(geometry) {
             // SAFETY: the host owns these live AppKit objects on the main thread.
             unsafe {
