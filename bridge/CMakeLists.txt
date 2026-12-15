@@ -85,6 +85,7 @@ function(elaris_add_ladybird_bridge)
         endif()
         if(APPLE)
             set(objc_sources
+                "${ELARIS_BRIDGE_DIR}/src/resize_macos.mm"
                 "${ELARIS_BRIDGE_DIR}/src/notification_backend_macos.mm"
                 "${ELARIS_BRIDGE_DIR}/src/external_url_handler_macos.mm"
                 "${ELARIS_BRIDGE_DIR}/src/spell_checker_macos.mm"
@@ -149,6 +150,16 @@ function(elaris_add_ladybird_bridge)
     elaris_add_bridge(elaris_ladybird)
 
     if(ELARIS_BUILD_SMOKE_TESTS)
+        if(APPLE)
+            add_executable(elaris_resize_test
+                "${ELARIS_BRIDGE_DIR}/tests/resize_macos.mm"
+                "${ELARIS_BRIDGE_DIR}/src/resize_macos.mm")
+            target_include_directories(elaris_resize_test PRIVATE "${ELARIS_BRIDGE_DIR}/include")
+            target_link_libraries(elaris_resize_test PRIVATE "-framework Foundation" "-framework QuartzCore")
+            set_target_properties(elaris_resize_test PROPERTIES OBJCXX_STANDARD 20)
+            add_test(NAME elaris_resize_test COMMAND elaris_resize_test)
+            set_tests_properties(elaris_resize_test PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 5)
+        endif()
         add_executable(elaris_snapshot_test "${ELARIS_BRIDGE_DIR}/tests/snapshot.cpp")
         target_compile_features(elaris_snapshot_test PRIVATE cxx_std_20)
         add_test(NAME elaris_snapshot_test COMMAND elaris_snapshot_test)

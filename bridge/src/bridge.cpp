@@ -27,6 +27,9 @@
 #include <elaris_ladybird.h>
 
 #include "private_downloads.h"
+#if defined(AK_OS_MACOS)
+#include "resize_macos.h"
+#endif
 #if defined(AK_OS_LINUX) && defined(USE_VULKAN_DMABUF_IMAGES)
 #include "presentation_gpu_linux.h"
 #endif
@@ -388,6 +391,24 @@ class ElarisWebView final : public WebView::HeadlessWebView {
         reset_viewport_size(size);
     }
 
+#if defined(AK_OS_MACOS)
+    ~ElarisWebView() override { m_resize_link->live = false; }
+
+    void resize_hosted_view(u64 id, int width, int height, double scale) {
+        auto token = Elaris::claim_resize(id, width, height, [link = m_resize_link, this](uint64_t token) {
+            post_to_owner(link, [this, token] { commit_synchronized_resize(token); });
+        });
+        if (token)
+            begin_synchronized_resize(token);
+        set_viewport({width, height}, scale);
+        if (token)
+            await_synchronized_resize_frame(token, {width, height});
+    }
+
+    void did_hold_synchronized_resize_frame(u64 token) override { Elaris::resize_frame_held(token); }
+    void did_commit_synchronized_resize(u64 token) override { Elaris::resize_committed(token); }
+#endif
+
     Gfx::IntRect damage() const {
         return m_damage;
     }
@@ -517,6 +538,9 @@ class ElarisWebView final : public WebView::HeadlessWebView {
     Function<void()> on_discard_requested;
 
   private:
+#if defined(AK_OS_MACOS)
+    std::shared_ptr<OwnerLink> m_resize_link = std::make_shared<OwnerLink>();
+#endif
     bool m_force_dark_chosen{};
     bool m_force_dark_enabled{};
     AK::HashMap<AK::String, bool> m_force_dark_overrides;
@@ -4074,7 +4098,11 @@ extern "C" int32_t elaris_ladybird_resize(ElarisLadybirdView* handle, int32_t wi
         return fail("view, positive dimensions and a positive device pixel ratio are required");
     if (!on_owner_thread(handle->bridge))
         return fail("resize must run on the initialization thread");
+#if defined(AK_OS_MACOS)
+    handle->view->resize_hosted_view(handle->id, width, height, device_pixel_ratio);
+#else
     handle->view->set_viewport({width, height}, device_pixel_ratio);
+#endif
     return succeed();
 }
 
