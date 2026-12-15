@@ -543,6 +543,7 @@ class ElarisWebView final : public WebView::HeadlessWebView {
         // A replaced backing store is free once the host read the frame it held. A frame the host never drew is
         // covered by the next one it read.
         auto frame_serial = frame_serial_of_store(bitmap_id);
+        m_store_serials.erase(bitmap_id);
         if (m_gpu_frames && bitmap_id >= 0 && frame_serial > m_read_serial)
             m_held_stores.push_back({bitmap_id, frame_serial});
         else
