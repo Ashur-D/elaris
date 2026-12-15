@@ -15,7 +15,7 @@ fn view(s: &App, _: &mut Cx<App>) -> El {
         .open(s.open)
         .close_button(s.shown)
         .on_close(|s: &mut App| s.open = false)
-        .child(col().w(200.0).h(40.0))
+        .child(col().key("content").w(200.0).h(40.0))
         .build(&k, &mut layer);
     crate::root(col().w_full().h_full(), layer)
 }
@@ -36,4 +36,14 @@ fn close_button_false_leaves_out_the_x_and_escape_still_closes() {
     rt.key(KeyEvent { key: Key::Escape, mods: Mods::default() });
     rt.frame(1.0);
     assert!(!rt.state.open, "Escape still requests dismissal");
+}
+
+#[test]
+fn the_body_starts_at_the_title_left_edge() {
+    let mut rt = Runtime::new(App { open: true, shown: true }, view, (400.0, 300.0), Env::new(true, 1.0));
+    rt.frame(1.0);
+    let elements = rt.elements();
+    let title = elements.iter().find(|e| e.role == "text").unwrap().rect[0];
+    let body = elements.iter().find(|e| e.key.as_deref() == Some("content")).unwrap().rect[0];
+    assert_eq!(title, body);
 }

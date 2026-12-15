@@ -69,8 +69,6 @@ pub(super) fn dialog(dialog: ClearDataDialog, theme: &Theme, overlays: &mut Vec<
         .child(
             col()
                 .w_full()
-                .px(theme::PAGE_SECTION_GAP)
-                .pb(theme::PAGE_SECTION_GAP)
                 .gap(theme::PAGE_ROW_GAP)
                 .child(range)
                 .child(option(BrowsingDataKind::History))

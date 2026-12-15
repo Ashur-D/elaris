@@ -615,8 +615,6 @@ fn confirmation(confirm: HistoryConfirm, theme: &Theme, overlays: &mut Vec<El>) 
         .child(
             col()
                 .w_full()
-                .px(SECTION_GAP)
-                .pb(SECTION_GAP)
                 .gap(SECTION_GAP)
                 .child(
                     text(detail)

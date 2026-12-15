@@ -15,7 +15,8 @@ use super::*;
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct DialogMetrics {
     pub radius: f32,
-    /// Padding on every side of the header. The 16 point viewport margin around the panel stays.
+    /// Padding on every side of the header and on the body's sides and bottom, so the title and
+    /// body share one left edge. The 16 point viewport margin around the panel stays.
     pub padding: f32,
     /// Override for the title text style. `None` keeps the built-in styles (15/20 with a
     /// description, `k.ty.ui_medium` on a 16 line without).
@@ -23,7 +24,7 @@ pub struct DialogMetrics {
 }
 
 impl DialogMetrics {
-    /// The built-in dialog: `k.radius.md` corners, 16 point header padding, and the built-in
+    /// The built-in dialog: `k.radius.md` corners, 16 point header and body padding, and the built-in
     /// title styles (`title: None`).
     pub fn kit(k: &Kit) -> DialogMetrics {
         DialogMetrics { radius: k.radius.md, padding: 16.0, title: None }

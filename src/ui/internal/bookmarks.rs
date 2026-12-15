@@ -439,7 +439,7 @@ fn edit_dialog(state: &AppState, theme: &Theme, overlays: &mut Vec<El>) {
         .open(true)
         .fit()
         .on_close(|state: &mut AppState| state.close_bookmark_editor())
-        .child(col().px(space::S3).pb(space::S3).child(body))
+        .child(body)
         .build(&kit, overlays);
     overlays.extend(body_layer);
 }

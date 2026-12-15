@@ -220,28 +220,23 @@ pub(super) fn view(
         },
         _ => return,
     };
-    let mut body = col()
-        .w_full()
-        .px(space::S3)
-        .pb(space::S3)
-        .gap(space::S3)
-        .child(
-            text_input(&active.input, type_::BODY)
-                .key("page-picker-value")
-                .label(title)
-                .placeholder(placeholder, theme.text_muted)
-                .color(theme.text)
-                .caret(theme.text, theme.selection)
-                .single_line()
-                .autofocus()
-                .on_edit(|state: &mut AppState| {
-                    &mut state
-                        .form_picker
-                        .as_mut()
-                        .expect("picker input is mounted only for an active picker")
-                        .input
-                }),
-        );
+    let mut body = col().w_full().gap(space::S3).child(
+        text_input(&active.input, type_::BODY)
+            .key("page-picker-value")
+            .label(title)
+            .placeholder(placeholder, theme.text_muted)
+            .color(theme.text)
+            .caret(theme.text, theme.selection)
+            .single_line()
+            .autofocus()
+            .on_edit(|state: &mut AppState| {
+                &mut state
+                    .form_picker
+                    .as_mut()
+                    .expect("picker input is mounted only for an active picker")
+                    .input
+            }),
+    );
     match &active.picker {
         FormPicker::Color { .. } => {
             body = body.child(color_palette(&active.input.text, theme));
@@ -382,15 +377,7 @@ fn multiple_files(
         .width(360.0)
         .click_outside(false)
         .on_close(cancel)
-        .child(
-            col()
-                .w_full()
-                .px(space::S3)
-                .pb(space::S3)
-                .gap(space::S3)
-                .child(files)
-                .child(actions),
-        )
+        .child(col().w_full().gap(space::S3).child(files).child(actions))
         .build(&kit, overlays);
 }
 
