@@ -237,6 +237,7 @@ impl Browser {
         self.folders.push(Folder {
             id,
             children,
+            peeking: Vec::new(),
             ..source
         });
         id

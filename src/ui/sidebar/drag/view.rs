@@ -103,10 +103,14 @@ impl TabDragState {
                     lines = outline::prune(&lines, &pressed.members, pressed.folder);
                 }
                 let target = dragging
-                    .target
+                    .shown
                     .filter(|target| dragging.valid && target.section == section);
                 match target {
                     _ if self.outside => None,
+                    // Keep the held row in place while the header alone marks the drop.
+                    Some(target) if dragging.header.is_some() => {
+                        same.then_some((target, PreviewItem::SourceSlot(pressed.tab)))
+                    }
                     Some(target) => Some((target, PreviewItem::DropSlot(pressed.tab, same))),
                     None if same => Some((pressed.source, PreviewItem::SourceSlot(pressed.tab))),
                     None => None,

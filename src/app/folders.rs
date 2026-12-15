@@ -64,7 +64,7 @@ impl AppState {
         self.folder_name_input = TextEdit::default();
     }
 
-    /// Shows or hides `folder`'s tabs. Its tab or split on screen stays visible either way.
+    /// Shows or hides `folder`'s tabs, the one on screen included.
     pub(crate) fn toggle_folder(&mut self, folder: FolderId) {
         if let Some(collapsed) = self.browser.folder(folder).map(|found| found.collapsed) {
             self.browser.set_folder_collapsed(folder, !collapsed);
@@ -266,20 +266,14 @@ impl AppState {
         self.browser.set_folder_collapsed(folder, true);
     }
 
-    /// `section`'s folder outline. Collapsed folders still show the active tab, the split it
-    /// shows in and every pane on screen, with the headers above them.
+    /// `section`'s folder outline.
     pub(crate) fn folder_outline(&self, section: TabSection) -> Vec<Line> {
-        let mut shown = self
-            .browser
-            .active_tab()
-            .map(|active| self.folder_unit(active.id()))
-            .unwrap_or_default();
-        shown.extend(self.browser.visible_tabs().into_iter().flatten());
-        self.browser.outline(section, &shown)
+        self.browser.outline(section)
     }
 
     /// Gives the tab drag the current folder outlines, which drops land in.
     pub(crate) fn sync_folder_outline(&mut self) {
+        self.tab_drag.set_collapsed_folders(self.browser.folders());
         for section in [TabSection::Pinned, TabSection::Regular] {
             let lines = self.folder_outline(section);
             self.tab_drag.set_outline(section, lines);

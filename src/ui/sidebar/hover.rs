@@ -77,8 +77,12 @@ impl Hover {
 }
 
 pub(in crate::ui) fn allowed(state: &AppState) -> bool {
+    (state.horizontal_tabs() || !state.sidebar.collapsed) && unobstructed(state)
+}
+
+/// The window has focus and no drag, menu or other surface is in the way.
+pub(in crate::ui) fn unobstructed(state: &AppState) -> bool {
     state.browser.window_focused()
-        && (state.horizontal_tabs() || !state.sidebar.collapsed)
         && !state.tab_drag.is_dragging()
         && state.split_preview.is_none()
         && !state.omnibox.open

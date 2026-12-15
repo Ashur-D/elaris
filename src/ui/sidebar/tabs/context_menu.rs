@@ -617,7 +617,7 @@ mod tests {
     }
 
     #[test]
-    fn a_folder_offers_duplicate_and_copying_links_only_when_it_has_some() {
+    fn a_folder_offers_collapsing_and_duplicating_always_and_copying_links_only_with_tabs() {
         let folder_labels = |empty: bool| {
             let mut state = AppState::new(Some("one.example"));
             let tab = state.browser.active_tab().unwrap().id();
@@ -636,11 +636,13 @@ mod tests {
             "Duplicate Folder",
             "Copy All Links",
             "Copy All Links as Markdown",
+            "Collapse Folder",
         ] {
             assert!(full.iter().any(|item| item == label), "{label} in {full:?}");
         }
         let empty = folder_labels(true);
         assert!(empty.iter().any(|item| item == "Duplicate Folder"));
+        assert!(empty.iter().any(|item| item == "Collapse Folder"));
         assert!(!empty.iter().any(|item| item.starts_with("Copy All Links")));
     }
 }

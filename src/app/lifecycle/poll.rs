@@ -449,6 +449,18 @@ fn update_tab_drag(state: &mut AppState, clock: f64, tx: &mut Tx) -> bool {
             }
             crate::ui::TabDragMoveResult::NoChange => {}
         }
+        if let Some(folder) = state.tab_drag.folder_to_open(clock, tx)
+            && state
+                .browser
+                .folder(folder)
+                .is_some_and(|folder| folder.collapsed && !folder.children.is_empty())
+        {
+            state.browser.set_folder_collapsed(folder, false);
+            state.sync_folder_outline();
+            state.tab_drag.refresh_target(state.browser.tabs());
+            tx.animated();
+            changed = true;
+        }
         if let Some(y) = state.tab_drag.scroll_target(clock) {
             if state.horizontal_tabs() {
                 tx.scroll_to_instant(crate::ui::horizontal_tabs::SCROLL, y, 0.0);

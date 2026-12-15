@@ -16,8 +16,8 @@ use crate::ui::components::rule::HAIRLINE;
 use crate::ui::sidebar::drag::PreviewItem;
 use crate::ui::sidebar::hover;
 use crate::ui::sidebar::tabs::{
-    activate_pressed, close_pressed, dim_if_asleep, end_button, open_tab_menu, tab_drag_handler,
-    tab_icon, with_audio,
+    activate_pressed, close_pressed, dim_if_asleep, end_button, open_tab_menu, pinned_back,
+    tab_drag_handler, tab_icon, with_audio,
 };
 use crate::ui::split_tabs::{self, SplitItem, Unit, units};
 use crate::ui::tab_name;
@@ -312,9 +312,14 @@ pub(super) fn tab_view(state: &AppState, tab: &Tab, theme: &Theme) -> El {
         .hover_group()
         .children(end_button(state, tab, section, active, true, theme))
     } else if icon_tab_widens(state, tab, section)
-        && let Some(button) = end_button(state, tab, section, true, true, theme)
+        && let Some(button) = if section == TabSection::Pinned && tab.left_pinned_page() {
+            Some(pinned_back(tab, theme))
+        } else {
+            end_button(state, tab, section, true, true, theme)
+        }
     {
-        // The icon keeps the spot it has at rest, and the button follows it.
+        // The icon keeps the spot it has at rest, and the button follows it. An away tab has
+        // room for its back arrow alone.
         row()
             .key(key(id))
             .center_y()

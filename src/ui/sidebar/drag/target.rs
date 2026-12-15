@@ -21,7 +21,7 @@ use super::types::TabDropTarget;
 pub(super) struct Placement {
     /// Only places at the root, as for a tab from another window.
     pub(super) top_level: bool,
-    /// The folder dragged whole, which stays in its section and within the depth limit.
+    /// The folder dragged whole, which stays within the depth limit.
     pub(super) folder: Option<FolderId>,
     /// The folder the tabs stay in on the strip, which shows no folders.
     pub(super) keep: Option<FolderId>,
@@ -247,10 +247,11 @@ impl TabDragState {
     }
 
     /// The drop in a sidebar list, read from the section's folder outline without the dragged
-    /// rows. The middle of a header adds to the end of that folder, empty or not. A gap lands
-    /// in the deepest folder holding the rows on both sides, where a header above counts as
-    /// inside its folder, so the gap under an open header leads into it and the gap under a
-    /// folder's last row leads out. Rows hidden in collapsed folders take no drops but count.
+    /// rows. The middle of a header drops into that folder: at the top when it shows rows inside,
+    /// else at the end. A gap lands in the deepest folder holding the rows on both sides, where a
+    /// header above counts as inside its folder, so the gap under an open header leads into it
+    /// and the gap under a folder's last row leads out. Rows hidden in collapsed folders take no
+    /// drops but count.
     fn list_target(
         &self,
         tabs: &[Tab],
@@ -262,9 +263,14 @@ impl TabDragState {
     ) -> Landing {
         let full = self.outline(section, tabs);
         let lines = outline::prune(&full, dragged, placement.folder);
-        let height = placement
-            .folder
-            .map_or(0, |folder| outline::height(&full, folder));
+        // A folder from the other section counts the levels it spans there.
+        let height = placement.folder.map_or(0, |folder| {
+            [TabSection::Pinned, TabSection::Regular]
+                .into_iter()
+                .map(|from| self.outline(from, tabs))
+                .find(|lines| outline::header(lines, folder).is_some())
+                .map_or(1, |lines| outline::height(&lines, folder))
+        });
         let fits = |container: Option<FolderId>| {
             outline::inner_depth(&lines, container) + height <= MAX_FOLDER_DEPTH
         };
@@ -292,10 +298,25 @@ impl TabDragState {
             if let LineKind::Header(folder) = lines[*at].kind
                 && !placement.top_level
                 && fits(Some(folder))
-                && pointer[1] >= rect[1] + rect[3] / 4.0
-                && pointer[1] <= rect[1] + rect[3] * 3.0 / 4.0
+                && contains(*rect, pointer)
+                && pointer[1] >= rect[1] + rect[3] * 0.2
             {
-                return landing(Some(folder), outline::entries(&lines, Some(folder)).len());
+                // The lower edge of a closed or empty folder drops past its entire subtree,
+                // even if a tab is peeking out.
+                if pointer[1] > rect[1] + rect[3] * 0.8
+                    && (self.collapsed.contains(&folder) || !outline::shows_inside(&lines, folder))
+                {
+                    let parent = lines[*at].parent;
+                    return landing(parent, outline::slot_after(&lines, parent, *at));
+                }
+                // An open folder takes it at the top, where the slot shows right under the
+                // header; one that shows nothing inside takes it at the end.
+                let slot = if outline::shows_inside(&lines, folder) {
+                    0
+                } else {
+                    outline::entries(&lines, Some(folder)).len()
+                };
+                return landing(Some(folder), slot);
             }
             if rect_before_pointer(*rect, pointer, moving_down, moving_up) {
                 boundary += 1;

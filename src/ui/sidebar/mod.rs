@@ -369,6 +369,9 @@ pub(crate) fn peek(
         })
         .on_hover_change(|state: &mut AppState, inside, tx| {
             state.sidebar.peek_inside = inside;
+            if !inside {
+                state.sidebar.link_tick_shown = false;
+            }
             if inside {
                 if state.sidebar.peek_closing {
                     state.sidebar.peeking = true;
@@ -459,6 +462,15 @@ pub(in crate::ui) fn floating(state: &AppState) -> bool {
     state.sidebar.collapsed && state.sidebar.peeking
 }
 
+/// The pointer is on the sidebar, docked or floating, which reveals the address field's buttons.
+fn pointer_on_sidebar(state: &AppState) -> bool {
+    if state.sidebar.collapsed {
+        state.sidebar.peeking && state.sidebar.peek_inside
+    } else {
+        state.sidebar.pointer_inside
+    }
+}
+
 /// Whether `point` in the window lands on the floating sidebar, so the page under it takes no drop.
 pub(in crate::ui) fn covers(state: &AppState, point: [f32; 2]) -> bool {
     let [x, y, width, height] = state.sidebar.peek_rect;
@@ -472,6 +484,8 @@ pub(in crate::ui) fn covers(state: &AppState, point: [f32; 2]) -> bool {
 /// Something the floating sidebar opened, or a tab dragged from it, keeps it over the page.
 fn peek_held(state: &AppState) -> bool {
     state.tab_drag.is_dragging()
+        || folder_panel::shown(state).is_some()
+        || state.renaming_folder.is_some()
         || state.context_menu().is_some()
         || state.sidebar.overflow_menu_open
         || state.downloads_open
@@ -708,7 +722,7 @@ fn search_field(
         state,
         theme,
         reduced,
-        state.sidebar.pointer_inside,
+        pointer_on_sidebar(state),
         star,
     ));
 

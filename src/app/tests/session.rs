@@ -665,7 +665,7 @@ fn split_session_restores_placement_ratio_and_focused_tab() {
         .unwrap();
     state.browser.place_split(second, 0);
     state.browser.set_viewport([1008.0, 600.0]);
-    state.browser.resize_split(625.0);
+    state.browser.resize_split(0, 625.0);
     state.activate(first);
 
     let json = serde_json::to_string(&state.session_snapshot()).unwrap();
@@ -677,7 +677,7 @@ fn split_session_restores_placement_ratio_and_focused_tab() {
     let right = restored.browser.tab(split.panes[1].unwrap()).unwrap();
     assert_eq!(left.url, "https://two.example");
     assert_eq!(right.url, "https://one.example");
-    assert_eq!(split.ratio, 0.625);
+    assert_eq!(split.dividers[0], 0.625);
     assert_eq!(restored.browser.focused_side(), 1);
     assert_eq!(restored.session_snapshot(), session);
 }
@@ -1204,7 +1204,7 @@ fn an_open_add_pane_picker_keeps_the_split_in_the_session() {
 }
 
 #[test]
-fn resizing_a_split_grid_marks_the_session_changed() {
+fn dragging_the_second_divider_resizes_only_the_last_two_panes() {
     use elaris_ui::{Env, Runtime};
 
     let mut state = AppState::new(Some("one.example"));
@@ -1215,22 +1215,42 @@ fn resizing_a_split_grid_marks_the_session_changed() {
     state.browser.place_split(one, 0);
     state.browser.place_split(two, 1);
     state.browser.place_split(three, 2);
+    assert!(
+        state
+            .browser
+            .move_pane(2, 1, crate::browser::split::PaneDrop::After)
+    );
     let mut runtime = Runtime::new(state, crate::ui::view, (960.0, 640.0), Env::new(false, 1.0));
     runtime.frame(0.0);
+    runtime.frame(1.0 / 60.0);
+    let widths = |runtime: &Runtime<AppState>| {
+        [one, two, three].map(|id| {
+            runtime
+                .elements()
+                .into_iter()
+                .find(|element| element.key.as_deref() == Some(&format!("web-pane-{}", id.raw())))
+                .unwrap()
+                .rect[2]
+        })
+    };
+    let before = widths(&runtime);
     let [x, y, w, h] = runtime
         .elements()
         .into_iter()
-        .find(|element| element.key.as_deref() == Some("split-grid-divider-0"))
+        .find(|element| element.key.as_deref() == Some("split-grid-divider-1"))
         .unwrap()
         .rect;
     let [x, y] = [x + w / 2.0, y + h / 2.0];
     let revision = runtime.state.browser.session_revision();
     runtime.pointer_down(x, y);
     runtime.pointer_move(x + 60.0, y);
-    runtime.frame(1.0 / 60.0);
-    runtime.pointer_up(x + 60.0, y);
     runtime.frame(2.0 / 60.0);
-    assert_ne!(runtime.state.browser.split.unwrap().ratio, 0.5);
+    runtime.pointer_up(x + 60.0, y);
+    runtime.frame(3.0 / 60.0);
+    let after = widths(&runtime);
+    assert_eq!(before[0], after[0]);
+    assert!((after[1] - before[1] - 60.0).abs() <= 1.0);
+    assert!((before[2] - after[2] - 60.0).abs() <= 1.0);
     assert_ne!(runtime.state.browser.session_revision(), revision);
 }
 
@@ -1761,6 +1781,23 @@ fn folder_state() -> (AppState, Vec<crate::tab::TabId>) {
     state.browser.set_folder_collapsed(pinned, true);
     state.browser.create_folder(&tabs[3..5], "Work").unwrap();
     (state, tabs)
+}
+
+#[test]
+fn a_restored_tab_on_screen_peeks_out_of_its_closed_folder() {
+    let (mut state, tabs) = folder_state();
+    state.browser.activate_tab(tabs[0]);
+    let mut restored = AppState::new(None);
+    restored.restore_session(&state.session_snapshot());
+    let active = restored.browser.active_tab().unwrap().id();
+    let hidden: Vec<bool> = restored
+        .folder_outline(TabSection::Pinned)
+        .into_iter()
+        .filter(|line| matches!(line.kind, crate::browser::folders::LineKind::Tab(_)))
+        .map(|line| line.hidden)
+        .collect();
+    assert_eq!(restored.browser.tabs()[0].id(), active);
+    assert_eq!(hidden, [false, true]);
 }
 
 fn folder_names(state: &AppState) -> Vec<(String, bool, Vec<usize>)> {

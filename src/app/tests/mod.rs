@@ -33,6 +33,8 @@ mod customize;
 mod file_drop;
 mod find;
 mod folder_close;
+mod folder_motion;
+mod folder_states;
 mod folders;
 mod history;
 mod horizontal_split_drag;

@@ -633,6 +633,10 @@ fn pinned_tabs_can_show_as_full_tabs_while_favourites_stay_icons() {
     assert_eq!(width(&window, favourite), theme::HORIZONTAL_COMPACT_TAB);
     assert_eq!(width(&window, pinned), theme::HORIZONTAL_AWAY_TAB);
     assert!(has(&window, format!("pinned-back-{}", pinned.raw())));
+    assert!(
+        !has(&window, format!("close-{}", pinned.raw())),
+        "an away icon tab has room for its back arrow alone"
+    );
     assert!(has(&window, "horizontal-divider-pinned".into()));
 
     window.update(|state, _| state.set_horizontal_full_pinned_tabs(true));
@@ -643,9 +647,11 @@ fn pinned_tabs_can_show_as_full_tabs_while_favourites_stay_icons() {
     assert!(pinned_x < rect(&window, &horizontal_tabs::key(regular))[0]);
     assert!(has(&window, format!("pinned-back-{}", pinned.raw())));
     assert!(
-        !has(&window, format!("close-{}", pinned.raw())),
-        "closing a pinned tab resets it, so it has no close button"
+        has(&window, format!("close-{}", pinned.raw())),
+        "a full pinned tab away from its page keeps its unload button"
     );
+    let back = rect(&window, &format!("pinned-back-{}", pinned.raw()));
+    assert!(back[0] < rect(&window, &format!("close-{}", pinned.raw()))[0]);
 }
 
 #[test]
@@ -1404,7 +1410,7 @@ fn split_panes_sit_on_whole_pixels_at_odd_sizes() {
         window.update(|state, _| {
             state
                 .browser
-                .resize_split(state.browser.content_width() * 0.37);
+                .resize_split(0, state.browser.content_width() * 0.37);
         });
         window.frame(1.0);
         let split = window.state.browser.displayed_split().unwrap();

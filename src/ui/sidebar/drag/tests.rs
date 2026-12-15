@@ -775,8 +775,11 @@ fn drop_last_at(tabs: &[Tab], state: &mut TabDragState, from_y: f32, y: f32) -> 
 }
 
 #[test]
-fn the_middle_of_a_folder_header_adds_to_the_folders_end() {
+fn the_middle_of_a_folder_header_adds_to_an_open_folders_top_and_a_shut_ones_end() {
     let (tabs, folder, mut state) = folder_list(false);
+    let drop = drop_last_at(&tabs, &mut state, 307.0, 155.0);
+    assert_eq!((drop.target.index, drop.target.folder), (1, Some(folder)));
+    let (tabs, folder, mut state) = folder_list(true);
     let drop = drop_last_at(&tabs, &mut state, 307.0, 155.0);
     assert_eq!((drop.target.index, drop.target.folder), (3, Some(folder)));
 }
@@ -844,7 +847,21 @@ fn a_dragged_folder_nests_between_another_folders_tabs() {
     );
     // The pointer crosses the middle of O's header and stops between O's tabs.
     state.move_to(&tabs, [20.0, 269.0]);
+    assert_eq!(state.drop_header(), Some(other));
+    let section = TabSection::Regular;
+    let rows = state.preview_rows(section, &state.outline(section, &tabs));
+    assert!(
+        !rows
+            .iter()
+            .any(|row| matches!(row.kind, RowKind::Item(PreviewItem::DropSlot(..))))
+    );
     assert!(state.move_to(&tabs, [20.0, 326.0]) != MoveResult::Cancelled);
+    assert_eq!(state.drop_header(), None);
+    let rows = state.preview_rows(section, &state.outline(section, &tabs));
+    assert!(
+        rows.iter()
+            .any(|row| matches!(row.kind, RowKind::Item(PreviewItem::DropSlot(..))))
+    );
     assert_eq!(state.dragged_folder(), Some(folder));
     let drop = state.end(&tabs, false).1.expect("the folder drops");
     assert_eq!(drop.folder, Some(folder));
@@ -1013,4 +1030,44 @@ fn a_root_strip_drag_inside_a_folder_shows_the_edge_it_lands_at() {
     let mut state = strip(&tabs, &lines);
     let target = strip_drop(&tabs, &mut state, 3, 200.0);
     assert_eq!((target.index, target.folder), (1, None));
+}
+
+#[test]
+fn the_folder_a_drag_would_drop_into_is_known_until_it_drops() {
+    let (tabs, folder, mut state) = folder_list(true);
+    state.press(
+        tabs[4].id(),
+        &tabs,
+        [20.0, 231.0],
+        [10.0, 17.0],
+        [200.0, 34.0],
+    );
+    state.move_to(&tabs, [20.0, 180.0]);
+    assert_eq!(state.drop_folder(), None);
+    state.move_to(&tabs, [20.0, 155.0]);
+    assert_eq!(state.drop_folder(), Some(folder));
+    state.end(&tabs, false);
+    assert_eq!(state.drop_folder(), None);
+}
+
+#[test]
+fn only_the_inside_zone_highlights_the_header() {
+    let (tabs, folder, mut state) = folder_list(false);
+    state.press(
+        tabs[4].id(),
+        &tabs,
+        [20.0, 307.0],
+        [10.0, 17.0],
+        [200.0, 34.0],
+    );
+    for (y, expected) in [
+        (144.0, None),
+        (145.0, Some(folder)),
+        (170.0, Some(folder)),
+        (212.0, None),
+    ] {
+        state.move_to(&tabs, [20.0, y]);
+        assert_eq!(state.drop_header(), expected, "at {y}");
+    }
+    assert_eq!(state.drop_folder(), Some(folder));
 }

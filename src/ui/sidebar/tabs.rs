@@ -27,8 +27,26 @@ pub(in crate::ui) use icon::{dim_if_asleep, tab_icon, with_audio};
 pub(in crate::ui) use overlay::drag_overlay;
 #[cfg(target_os = "macos")]
 pub(crate) use overlay::floating_drag_preview;
-pub(in crate::ui) use row::{activate_pressed, close_pressed, end_button};
+pub(in crate::ui) use row::{activate_pressed, close_pressed, end_button, pinned_back};
 use sections::{divider, favourites, new_tab_button, section_rows, shows_pin_spot};
+
+#[cfg(test)]
+pub(crate) fn folder_icon_open(
+    runtime: &elaris_ui::Runtime<AppState>,
+    folder: crate::tab::FolderId,
+) -> bool {
+    let key = format!("{}-icon", folder_key(folder));
+    let elements = runtime.elements();
+    let mut icons = elements.iter().filter(|el| el.key.as_ref() == Some(&key));
+    let icon = icons.next().expect("folder icon");
+    assert!(icons.next().is_none());
+    assert_eq!(icon.opacity, 1.0);
+    match icon.test_id.as_deref() {
+        Some("open") => true,
+        Some("shut") => false,
+        other => panic!("unknown folder icon state {other:?}"),
+    }
+}
 
 /// The key of the element that shows tab `id` in the current layout and takes its focus.
 pub(in crate::ui) fn tab_key(
@@ -68,6 +86,7 @@ pub(super) fn view(state: &AppState, theme: &Theme, reduced_motion: bool) -> El 
         .is_some();
     let reorder_motion = theme::spatial_motion(reduced_motion, theme::TAB_REORDER_MOTION);
     let new_tab_position = state.settings.new_tab_position;
+    let fold = theme::spatial_motion(reduced_motion, theme::TAB_FOLD_MOTION);
     let mut scroll_content = col()
         .key("tabs-scroll-content")
         .w_full()
@@ -84,7 +103,7 @@ pub(super) fn view(state: &AppState, theme: &Theme, reduced_motion: bool) -> El 
     // Pinned tabs sit above the divider that clears the regular tabs below it.
     if has_pinned || pin_spot {
         scroll_content = scroll_content.child(
-            section_rows(state, TabSection::Pinned, active, theme, reduced_motion).arrives_whole(),
+            section_rows(state, TabSection::Pinned, active, theme, reduced_motion).fold_glide(fold),
         );
     }
     if pinned_divider {
@@ -95,7 +114,7 @@ pub(super) fn view(state: &AppState, theme: &Theme, reduced_motion: bool) -> El 
         scroll_content = scroll_content.child(new_tab_button(theme).arrives_whole());
     }
     scroll_content = scroll_content.child(
-        section_rows(state, TabSection::Regular, active, theme, reduced_motion).arrives_whole(),
+        section_rows(state, TabSection::Regular, active, theme, reduced_motion).fold_glide(fold),
     );
     if new_tab_position == NewTabPosition::Bottom {
         scroll_content = scroll_content.child(new_tab_button(theme).arrives_whole());

@@ -35,9 +35,12 @@ pub(crate) enum Node {
 pub(crate) struct Folder {
     pub(crate) id: FolderId,
     pub(crate) name: String,
-    /// Collapsed folders show only their header, and the tab or split on screen.
+    /// Collapsed folders show only their header and their peeking tabs.
     pub(crate) collapsed: bool,
-    /// Pinned or regular; a folder never changes section.
+    /// The tabs inside that stay in view while the folder is collapsed: those that came on
+    /// screen after it closed. Closing or opening the folder clears it.
+    pub(crate) peeking: Vec<TabId>,
+    /// Pinned or regular. A folder dragged to the other section takes its tabs along.
     pub(crate) section: TabSection,
     pub(crate) children: Vec<Node>,
 }
@@ -52,7 +55,7 @@ pub(crate) struct Line {
     /// The folder holding the row, or `None` at the root.
     pub(crate) parent: Option<FolderId>,
     pub(crate) depth: usize,
-    /// Inside a collapsed folder, and neither a shown tab nor a header on the way to one.
+    /// Inside a collapsed folder, and neither a peeking tab nor a header on the way to one.
     pub(crate) hidden: bool,
 }
 
@@ -188,6 +191,15 @@ impl Browser {
         folder == ancestor || self.folder_ancestors(folder).contains(&ancestor)
     }
 
+    /// `folder` and every folder inside it.
+    fn folders_within(&self, folder: FolderId) -> Vec<FolderId> {
+        self.folders
+            .iter()
+            .map(|inner| inner.id)
+            .filter(|inner| self.folder_within(*inner, folder))
+            .collect()
+    }
+
     /// The tabs inside `folder` at any depth, in order.
     pub(crate) fn folder_tabs(&self, folder: FolderId) -> impl Iterator<Item = &Tab> {
         self.tabs.iter().filter(move |tab| {
@@ -217,25 +229,27 @@ impl Browser {
         folders
     }
 
-    /// `section`'s tree as sidebar rows, in flat tab order. Collapsed folders hide what they hold,
-    /// except the `shown` tabs and the headers above them, so the tab on screen stays reachable.
-    pub(crate) fn outline(&self, section: TabSection, shown: &[TabId]) -> Vec<Line> {
+    /// `section`'s tree as sidebar rows, in flat tab order. A collapsed folder hides what it
+    /// holds except its peeking tabs, with the headers on the way to them. A tab inside nested
+    /// collapsed folders shows only when each of them lets it peek.
+    pub(crate) fn outline(&self, section: TabSection) -> Vec<Line> {
         fn walk(
             browser: &Browser,
             nodes: &[Node],
             parent: Option<FolderId>,
             depth: usize,
-            tucked: bool,
-            shown: &[TabId],
+            peeking: Option<&[TabId]>,
             lines: &mut Vec<Line>,
         ) {
             for node in nodes {
+                let hidden = peeking
+                    .is_some_and(|tabs| !tabs.iter().any(|tab| browser.node_holds(*node, *tab)));
                 match *node {
                     Node::Tab(id) => lines.push(Line {
                         kind: LineKind::Tab(id),
                         parent,
                         depth,
-                        hidden: tucked && !shown.contains(&id),
+                        hidden,
                     }),
                     Node::Folder(id) => {
                         let Some(folder) = browser.folder(id) else {
@@ -245,35 +259,73 @@ impl Browser {
                             kind: LineKind::Header(id),
                             parent,
                             depth,
-                            hidden: tucked
-                                && !shown.iter().any(|tab| browser.node_holds(*node, *tab)),
+                            hidden,
                         });
-                        let children = &folder.children;
-                        let tucked = tucked || folder.collapsed;
-                        walk(browser, children, Some(id), depth + 1, tucked, shown, lines);
+                        let narrowed: Vec<TabId>;
+                        let inner = if folder.collapsed {
+                            narrowed = folder
+                                .peeking
+                                .iter()
+                                .copied()
+                                .filter(|tab| peeking.is_none_or(|tabs| tabs.contains(tab)))
+                                .collect();
+                            Some(narrowed.as_slice())
+                        } else {
+                            peeking
+                        };
+                        walk(browser, &folder.children, Some(id), depth + 1, inner, lines);
                     }
                 }
             }
         }
         let mut lines = Vec::new();
-        walk(
-            self,
-            self.section_root(section),
-            None,
-            0,
-            false,
-            shown,
-            &mut lines,
-        );
+        walk(self, self.section_root(section), None, 0, None, &mut lines);
         lines
     }
 
-    /// Whether `folder` may move into `parent` (the root when `None`): never into itself or a
-    /// folder inside it, nor past [`MAX_FOLDER_DEPTH`].
+    /// Lets `tab`, and the tabs split with it, peek out of every collapsed folder around them,
+    /// as a tab that comes on screen inside a closed folder does.
+    pub(crate) fn peek_out(&mut self, tab: TabId) {
+        for tab in self.split_members(tab) {
+            self.peek_tab_out(tab);
+        }
+    }
+
+    /// Lets only `tab` peek out of every collapsed folder around it, leaving its split alone.
+    fn peek_tab_out(&mut self, tab: TabId) {
+        let mut at = self.tab(tab).and_then(Tab::folder);
+        while let Some(id) = at {
+            at = self.parent_of(Node::Folder(id));
+            if let Some(folder) = self.folder_mut(id)
+                && folder.collapsed
+                && !folder.peeking.contains(&tab)
+            {
+                folder.peeking.push(tab);
+            }
+        }
+    }
+
+    /// Whether `folder` may move into `parent` (the root when `None`) in its own section.
     pub(crate) fn can_move_folder_into(&self, folder: FolderId, parent: Option<FolderId>) -> bool {
-        let Some(section) = self.folder_section(folder) else {
+        self.folder_section(folder)
+            .is_some_and(|section| self.can_move_folder_to(folder, section, parent))
+    }
+
+    /// Whether `folder` may move into `parent`, or `section`'s root when `None`: pinned or
+    /// regular, never into itself or a folder inside it, nor past [`MAX_FOLDER_DEPTH`]. A private
+    /// window keeps folders in its regular tabs.
+    pub(crate) fn can_move_folder_to(
+        &self,
+        folder: FolderId,
+        section: TabSection,
+        parent: Option<FolderId>,
+    ) -> bool {
+        if self.folder(folder).is_none()
+            || !TREE_SECTIONS.contains(&section)
+            || (self.private && section != TabSection::Regular)
+        {
             return false;
-        };
+        }
         let Some(parent) = parent else {
             return true;
         };
@@ -364,10 +416,34 @@ impl Browser {
         }
     }
 
+    /// Rebuilds the tree after a move. A tab on screen that moved into a collapsed folder peeks
+    /// out of it, so the move never hides the page in view.
     fn folders_changed(&mut self) {
+        let on_screen: Vec<(TabId, Option<FolderId>)> = self
+            .visible_tabs()
+            .into_iter()
+            .flatten()
+            .map(|tab| (tab, self.tab(tab).and_then(Tab::folder)))
+            .collect();
         self.relayout();
+        for (tab, was) in on_screen {
+            if self.tab(tab).and_then(Tab::folder) != was {
+                self.peek_tab_out(tab);
+            }
+        }
         self.bump_tabs_revision();
         self.mark_session_changed();
+    }
+
+    /// `folder` and the folders around it, nearest first.
+    fn chain(&self, folder: Option<FolderId>) -> Vec<FolderId> {
+        let mut folders = Vec::new();
+        let mut at = folder;
+        while let Some(id) = at {
+            folders.push(id);
+            at = self.parent_of(Node::Folder(id));
+        }
+        folders
     }
 
     /// Moves a tab to `index` among `section`'s other tabs, in `folder`, without touching its
@@ -455,26 +531,73 @@ impl Browser {
         Ok(())
     }
 
-    /// Moves `folder` whole to entry `slot` of `parent` (the root when `None`), counted without
-    /// it; a slot past the end appends. Refuses cycles, a move past [`MAX_FOLDER_DEPTH`], and
-    /// another section's folder.
+    /// Moves `folder` whole to entry `slot` of `parent` (the root when `None`) in its own
+    /// section, counted without it; a slot past the end appends.
     pub(crate) fn move_folder(
         &mut self,
         folder: FolderId,
         parent: Option<FolderId>,
         slot: usize,
     ) -> bool {
-        let Some(section) = self.folder_section(folder) else {
-            return false;
-        };
-        if !self.can_move_folder_into(folder, parent) {
+        self.folder_section(folder)
+            .is_some_and(|section| self.move_folder_to(folder, section, parent, slot))
+    }
+
+    /// [`Self::move_folder`] into `section`, which may be the other one. Every folder and tab
+    /// inside moves with it, and tabs entering Pinned are pinned on their current page, as a
+    /// single tab is. Refuses what [`Self::can_move_folder_to`] refuses.
+    pub(crate) fn move_folder_to(
+        &mut self,
+        folder: FolderId,
+        section: TabSection,
+        parent: Option<FolderId>,
+        slot: usize,
+    ) -> bool {
+        if !self.can_move_folder_to(folder, section, parent) {
             return false;
         }
+        if self.folder_section(folder) != Some(section) {
+            let within = self.folders_within(folder);
+            for inner in &mut self.folders {
+                if within.contains(&inner.id) {
+                    inner.section = section;
+                }
+            }
+            for tab in &mut self.tabs {
+                if tab.folder().is_some_and(|inner| within.contains(&inner)) {
+                    tab.set_section(section);
+                }
+            }
+        }
+        let was = self.chain(self.parent_of(Node::Folder(folder)));
         self.detach(Node::Folder(folder));
         let container = self.container_mut(section, parent);
         let slot = slot.min(container.len());
         container.insert(slot, Node::Folder(folder));
         self.folders_changed();
+        // A tab on screen inside peeks out of each collapsed folder the move put around it.
+        let gained: Vec<FolderId> = self
+            .chain(parent)
+            .into_iter()
+            .filter(|id| !was.contains(id))
+            .collect();
+        let on_screen: Vec<TabId> = self
+            .visible_tabs()
+            .into_iter()
+            .flatten()
+            .filter(|tab| self.node_holds(Node::Folder(folder), *tab))
+            .collect();
+        for id in gained {
+            if let Some(outer) = self.folder_mut(id)
+                && outer.collapsed
+            {
+                for tab in &on_screen {
+                    if !outer.peeking.contains(tab) {
+                        outer.peeking.push(*tab);
+                    }
+                }
+            }
+        }
         true
     }
 
@@ -526,6 +649,7 @@ impl Browser {
             id,
             name: folder_name(name),
             collapsed: false,
+            peeking: Vec::new(),
             section,
             children: tabs.iter().map(|tab| Node::Tab(*tab)).collect(),
         });
@@ -557,6 +681,7 @@ impl Browser {
             id,
             name: folder_name(name),
             collapsed: false,
+            peeking: Vec::new(),
             section,
             children: Vec::new(),
         });
@@ -583,11 +708,24 @@ impl Browser {
         }
     }
 
+    /// Opens or closes `id`. A change, or closing a folder already closed, stops every tab
+    /// inside it from peeking, so closing a folder hides even the tab on screen.
     pub(crate) fn set_folder_collapsed(&mut self, id: FolderId, collapsed: bool) {
-        if let Some(folder) = self.folder_mut(id)
-            && folder.collapsed != collapsed
-        {
-            folder.collapsed = collapsed;
+        let Some(folder) = self.folder_mut(id) else {
+            return;
+        };
+        let changed = folder.collapsed != collapsed;
+        if !changed && !collapsed {
+            return;
+        }
+        folder.collapsed = collapsed;
+        let within = self.folders_within(id);
+        for folder in &mut self.folders {
+            if within.contains(&folder.id) {
+                folder.peeking.clear();
+            }
+        }
+        if changed {
             self.bump_tabs_revision();
             self.mark_session_changed();
         }
@@ -772,6 +910,16 @@ impl Browser {
             );
         }
         self.folders = kept_folders;
+        // A tab peeks only from the folders around it, so one that left or closed stops.
+        for at in 0..self.folders.len() {
+            let id = self.folders[at].id;
+            let peeking = std::mem::take(&mut self.folders[at].peeking);
+            let kept = peeking
+                .into_iter()
+                .filter(|tab| self.node_holds(Node::Folder(id), *tab))
+                .collect();
+            self.folders[at].peeking = kept;
+        }
 
         let order: Vec<(TabId, TabSection)> = self
             .tabs
@@ -961,6 +1109,7 @@ impl Browser {
                         id,
                         name: folder_name(&saved[*index].name),
                         collapsed: saved[*index].collapsed,
+                        peeking: Vec::new(),
                         section,
                         children: Vec::new(),
                     });
@@ -994,6 +1143,7 @@ impl Browser {
                 id,
                 name: folder_name(&saved[index].name),
                 collapsed: saved[index].collapsed,
+                peeking: Vec::new(),
                 section,
                 children: Vec::new(),
             });
@@ -1377,7 +1527,7 @@ mod tests {
         assert_eq!(browser.splits().count(), splits + 1);
         assert_eq!(browser.split_members(copies[0]), [copies[1], copies[0]]);
         let copied = browser.splits().last().unwrap();
-        assert_eq!(copied.ratio, 0.3);
+        assert_eq!(copied.dividers[0], 0.3);
         assert_eq!(browser.split_members(copies[2]), [copies[2]]);
         assert_eq!(browser.active_tab().map(Tab::id), Some(c));
         assert_eq!(browser.split_members(c), [c, d]);
@@ -1396,7 +1546,7 @@ mod tests {
             Split {
                 panes,
                 pane_count: members.len() + 1,
-                ratio: 0.4,
+                dividers: std::array::from_fn(|i| if i == 0 { 0.4 } else { 0.0 }),
                 rows: None,
             }
         };
@@ -1411,7 +1561,7 @@ mod tests {
         assert_eq!(browser.parked_splits.len(), parked + 1);
         let copied = browser.parked_splits.last().unwrap();
         assert_eq!(copied.panes(), [Some(copies[1]), Some(copies[2])]);
-        assert_eq!(copied.ratio, 0.4);
+        assert_eq!(copied.dividers[0], 0.4);
         assert_eq!(browser.split_members(copies[0]), [copies[0]]);
         assert!(
             browser

@@ -96,8 +96,12 @@ pub struct SessionSplit {
     pub right: usize,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub additional: Vec<usize>,
-    /// Left pane share in ten-thousandths. The active tab may be outside this group.
-    pub ratio: u16,
+    /// Older sessions stored one ratio for all rows.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ratio: Option<u16>,
+    /// Row boundaries in ten-thousandths, indexed by the pane on their left.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub dividers: Vec<u16>,
     /// How many panes each row holds, once arranged by hand; empty for an even grid.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub rows: Vec<usize>,
@@ -126,6 +130,10 @@ pub struct PinnedPage {
     pub title: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub favicon: Option<std::sync::Arc<SessionFavicon>>,
+    /// Where loading `url` last ended up when the site sent it elsewhere, as a home page sent to
+    /// `/questions`. That address still counts as the pinned page.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub landing: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -346,6 +354,12 @@ impl SessionSplit {
         for (pane, index) in panes.iter_mut().zip(indices) {
             *pane = restored.get(index).copied().flatten();
         }
+        let mut split = self.layout()?;
+        split.panes = panes;
+        split.compacted(None)
+    }
+
+    fn layout(&self) -> Option<Split> {
         let rows = (!self.rows.is_empty()).then(|| {
             let mut rows = [0; MAX_PANES];
             let lengths = self.rows.iter().enumerate();
@@ -355,13 +369,29 @@ impl SessionSplit {
             }
             rows
         });
-        Split {
-            panes,
+        let mut split = Split {
+            panes: [None; MAX_PANES],
             pane_count: (self.additional.len() + 2).min(MAX_PANES),
-            ratio: f32::from(self.ratio) / 10_000.0,
+            dividers: [0.0; MAX_PANES],
             rows,
+        };
+        if let Some(ratio) = self.ratio {
+            if ratio > 10_000 || !self.dividers.is_empty() {
+                return None;
+            }
+            split.apply_ratio(f32::from(ratio) / 10_000.0);
+        } else if !self.dividers.is_empty() {
+            if self.dividers.len() != split.pane_count {
+                return None;
+            }
+            for (divider, saved) in split.dividers.iter_mut().zip(&self.dividers) {
+                *divider = f32::from(*saved) / 10_000.0;
+            }
+            if !split.valid_dividers() {
+                return None;
+            }
         }
-        .compacted(None)
+        Some(split)
     }
 
     pub fn capture(split: &Split, index: impl Fn(TabId) -> Option<usize>) -> Option<Self> {
@@ -369,17 +399,27 @@ impl SessionSplit {
         let left = indices.next()?;
         let right = indices.next()?;
         let additional: Vec<_> = indices.collect();
-        // Saved splits hold no empty panes, so their rows only count the tabs.
-        let rows = split
-            .compacted(None)
-            .filter(|split| split.rows.is_some() && split.pane_count == additional.len() + 2)
-            .map(|split| split.row_ranges().iter().map(|range| range.len()).collect())
-            .unwrap_or_default();
+        let split = split.compacted(None)?;
+        let complete = split.pane_count == additional.len() + 2;
+        let rows = if complete && split.rows.is_some() {
+            split.row_ranges().iter().map(|range| range.len()).collect()
+        } else {
+            Vec::new()
+        };
+        let dividers = if complete && !split.is_even() {
+            split.dividers[..split.pane_count]
+                .iter()
+                .map(|share| (share * 10_000.0).round() as u16)
+                .collect()
+        } else {
+            Vec::new()
+        };
         Some(Self {
             left,
             right,
             additional,
-            ratio: (split.ratio * 10_000.0).round() as u16,
+            ratio: None,
+            dividers,
             rows,
         })
     }
@@ -388,7 +428,6 @@ impl SessionSplit {
         self.left < tabs
             && self.right < tabs
             && self.left != self.right
-            && self.ratio <= 10_000
             && self.additional.iter().all(|index| *index < tabs)
             && !self.additional.contains(&self.left)
             && !self.additional.contains(&self.right)
@@ -399,6 +438,7 @@ impl SessionSplit {
                         .iter()
                         .try_fold(0usize, |sum, row| sum.checked_add(*row))
                         == Some(self.additional.len() + 2)))
+            && self.layout().is_some()
     }
 }
 
@@ -567,7 +607,41 @@ mod tests {
             SessionSplit::capture(&split, |id| ids.iter().position(|&tab| tab == id)).unwrap();
         let restored = saved.restore(&[Some(ids[0]), None, Some(ids[2])]).unwrap();
         assert_eq!(restored.tabs().collect::<Vec<_>>(), [ids[0], ids[2]]);
-        assert_eq!(restored.ratio, split.ratio);
+        assert!(restored.is_even());
+    }
+
+    #[test]
+    fn old_split_ratio_restores_the_first_pane_and_shares_the_rest() {
+        let saved: SessionSplit = serde_json::from_str(
+            r#"{"left":0,"right":1,"additional":[2],"rows":[3],"ratio":6000}"#,
+        )
+        .unwrap();
+        assert!(saved.is_valid(3));
+        let split = saved
+            .restore(&[1, 2, 3].map(|n| Some(TabId::from_raw(n))))
+            .unwrap();
+        assert_eq!(
+            [0, 1, 2].map(|i| split.pane_rect([0.0, 0.0, 916.0, 400.0], i)[2]),
+            [390.0, 255.0, 255.0]
+        );
+    }
+
+    #[test]
+    fn split_boundaries_round_trip_and_cannot_cross() {
+        let ids = [1, 2, 3].map(TabId::from_raw);
+        let mut split = Split::of(&ids, 0.5).unwrap();
+        split.rows = Some([0; MAX_PANES]);
+        split.resize(1016.0, 0, 300.0);
+        split.resize(1016.0, 1, 750.0);
+        let saved =
+            SessionSplit::capture(&split, |id| ids.iter().position(|tab| *tab == id)).unwrap();
+        let mut saved: SessionSplit =
+            serde_json::from_str(&serde_json::to_string(&saved).unwrap()).unwrap();
+        assert!(saved.is_valid(3));
+        assert!(saved.restore(&ids.map(Some)) == Some(split));
+        saved.dividers.swap(0, 1);
+        assert!(!saved.is_valid(3));
+        assert!(saved.restore(&ids.map(Some)).is_none());
     }
 
     #[test]
@@ -577,7 +651,8 @@ mod tests {
             left: 0,
             right: 1,
             additional: Vec::new(),
-            ratio: 5_000,
+            ratio: Some(5_000),
+            dividers: Vec::new(),
             rows: vec![usize::MAX, 3],
         };
         assert!(!split.is_valid(2));

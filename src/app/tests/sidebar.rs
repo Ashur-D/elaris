@@ -2206,3 +2206,243 @@ fn a_split_in_a_folder_folds_by_the_room_its_indented_row_has() {
     }
     assert!(folded_widths > 0);
 }
+
+#[test]
+fn a_pinned_row_unloads_first_then_closes_for_good_and_goes_back_only_when_away() {
+    let mut state = AppState::new(Some("https://home.example/"));
+    let pinned = state.browser.active_tab().unwrap().id();
+    let favourite = state.browser.open_tab("https://mail.example/").unwrap();
+    let regular = state.browser.open_tab("https://regular.example/").unwrap();
+    state
+        .browser
+        .move_tab_to(pinned, TabSection::Pinned, 0)
+        .unwrap();
+    state
+        .browser
+        .move_tab_to(favourite, TabSection::Favourite, 0)
+        .unwrap();
+    state.activate(pinned);
+    let mut runtime = elaris_ui::Runtime::new(
+        state,
+        crate::ui::view,
+        (960.0, 640.0),
+        elaris_ui::Env::new(false, 1.0),
+    );
+    settle(&mut runtime);
+    let close = format!("close-{}", pinned.raw());
+    let back = format!("pinned-back-{}", pinned.raw());
+    let label = |runtime: &elaris_ui::Runtime<AppState>, key: &str| {
+        runtime
+            .elements()
+            .into_iter()
+            .find(|element| element.key.as_deref() == Some(key))
+            .and_then(|element| element.label)
+    };
+    let go = |runtime: &mut elaris_ui::Runtime<AppState>, url: &'static str| {
+        runtime.update(move |state, _| state.browser.tab_mut(pinned).unwrap().url = url.into());
+        settle(runtime);
+    };
+
+    // On its pinned page, a fragment included: a "-" and no back arrow.
+    go(&mut runtime, "https://home.example/#inbox");
+    assert_eq!(label(&runtime, &close).as_deref(), Some("Hibernate tab"));
+    assert!(element_rect(&runtime, &back).is_none());
+
+    // Away, the "-" still unloads by the setting, and the back arrow sits left of it.
+    go(&mut runtime, "https://www.google.com/search?q=astra");
+    runtime.update(move |state, _| {
+        state.browser.tab_mut(favourite).unwrap().url = "https://login.example/".into();
+    });
+    settle(&mut runtime);
+    assert_eq!(
+        label(&runtime, &close).as_deref(),
+        Some("Reset and hibernate tab")
+    );
+    let [back_x, ..] = element_rect(&runtime, &back).unwrap();
+    assert!(back_x < element_rect(&runtime, &close).unwrap()[0]);
+    assert!(
+        element_rect(&runtime, &format!("pinned-back-{}", favourite.raw())).is_none(),
+        "favourites never show a back arrow"
+    );
+    click(&mut runtime, &close);
+    let tab = runtime
+        .state
+        .browser
+        .tab(pinned)
+        .expect("the - never closes");
+    assert!(tab.asleep && !tab.left_pinned_page());
+    assert_ne!(runtime.state.browser.active_tab().unwrap().id(), pinned);
+
+    // Hibernated, the button closes it for good, wherever it is, without resetting it first.
+    assert_eq!(label(&runtime, &close).as_deref(), Some("Close tab"));
+    go(&mut runtime, "https://www.google.com/search?q=astra");
+    assert!(element_rect(&runtime, &back).is_some());
+    assert_eq!(label(&runtime, &close).as_deref(), Some("Close tab"));
+    click(&mut runtime, &close);
+    assert!(
+        runtime.state.browser.tab(pinned).is_none(),
+        "closed for good"
+    );
+    assert_eq!(
+        runtime.state.recently_closed.last().unwrap().url,
+        "https://www.google.com/search?q=astra"
+    );
+    assert!(runtime.state.browser.tab(regular).is_some());
+}
+
+#[test]
+fn a_pinned_row_shows_a_dash_only_when_its_close_setting_does_something() {
+    use elaris_core::settings::PinnedClose;
+
+    let mut state = AppState::new(Some("https://home.example/"));
+    let pinned = state.browser.active_tab().unwrap().id();
+    let regular = state.browser.open_tab("https://regular.example/").unwrap();
+    state
+        .browser
+        .move_tab_to(pinned, TabSection::Pinned, 0)
+        .unwrap();
+    let mut runtime = elaris_ui::Runtime::new(
+        state,
+        crate::ui::view,
+        (960.0, 640.0),
+        elaris_ui::Env::new(false, 1.0),
+    );
+    let close = format!("close-{}", pinned.raw());
+    let back = format!("pinned-back-{}", pinned.raw());
+    // The close button's label and whether the back arrow shows, by setting, shown tab and URL.
+    let mut view = |behaviour, shown, url: &'static str| {
+        runtime.update(move |state, _| {
+            state.settings.pinned_close = behaviour;
+            state.browser.tab_mut(pinned).unwrap().url = url.into();
+            state.activate(if shown { pinned } else { regular });
+        });
+        settle(&mut runtime);
+        let label = runtime
+            .elements()
+            .into_iter()
+            .find(|element| element.key.as_deref() == Some(close.as_str()))
+            .and_then(|element| element.label);
+        (label, element_rect(&runtime, &back).is_some())
+    };
+    let home = "https://home.example/";
+    let away = "https://away.example/";
+    let some = |label: &str| Some(label.to_owned());
+
+    assert_eq!(
+        view(PinnedClose::SleepSwitch, false, home),
+        (some("Hibernate tab"), false)
+    );
+    assert_eq!(
+        view(PinnedClose::SleepSwitch, false, away),
+        (some("Hibernate tab"), true)
+    );
+    assert_eq!(
+        view(PinnedClose::ResetSwitch, true, home),
+        (some("Switch away"), false)
+    );
+    assert_eq!(
+        view(PinnedClose::ResetSwitch, true, away),
+        (some("Reset and switch away"), true)
+    );
+    assert_eq!(view(PinnedClose::ResetSwitch, false, away), (None, true));
+    assert_eq!(
+        view(PinnedClose::Switch, true, away),
+        (some("Switch away"), true)
+    );
+    assert_eq!(view(PinnedClose::Switch, false, home), (None, false));
+    assert_eq!(view(PinnedClose::Reset, true, home), (None, false));
+    assert_eq!(view(PinnedClose::Reset, true, away), (None, true));
+    assert_eq!(
+        view(PinnedClose::Close, true, home),
+        (some("Close tab"), false)
+    );
+    assert_eq!(
+        view(PinnedClose::Close, true, away),
+        (some("Close tab"), true)
+    );
+}
+
+fn press_center(runtime: &mut elaris_ui::Runtime<AppState>, key: &str) {
+    let [x, y, w, h] = element_rect(runtime, key).unwrap_or_else(|| panic!("{key} shows"));
+    let (x, y) = (x + w / 2.0, y + h / 2.0);
+    runtime.pointer_move(x, y);
+    runtime.frame(0.0);
+    runtime.pointer_down(x, y);
+    runtime.frame(0.0);
+    runtime.pointer_up(x, y);
+    runtime.frame(1.0 / 60.0);
+    runtime.frame(0.5);
+}
+
+#[test]
+fn a_floating_sidebar_reveals_and_runs_its_address_buttons() {
+    // A hidden toolbar floats the address with the sidebar; a kept one holds it in the toolbar.
+    for kept_toolbar in [false, true] {
+        for side in [SidebarSide::Left, SidebarSide::Right] {
+            for button in ["bookmark-star", "copy-link", "site-controls"] {
+                let mut state = AppState::new(Some("https://one.example/"));
+                state.settings.sidebar_side = side;
+                state.settings.collapsed_toolbar = kept_toolbar;
+                state.settings.reduce_motion = true;
+                state.sidebar.collapsed = true;
+                assert_eq!(state.toolbar_address_bar(), kept_toolbar);
+                assert_eq!(state.toolbar_hidden(), !kept_toolbar);
+                let mut runtime = peeking_runtime(state);
+                let case = format!("{button} kept_toolbar={kept_toolbar} {side:?}");
+                assert!(element_rect(&runtime, "sidebar-peek").is_some(), "{case}");
+                for key in ["bookmark-star", "copy-link", "site-controls"] {
+                    assert!(element_rect(&runtime, key).is_some(), "{key}: {case}");
+                }
+
+                press_center(&mut runtime, button);
+                let state = &runtime.state;
+                match button {
+                    "bookmark-star" => assert!(state.bookmarks.editor.is_some(), "{case}"),
+                    "copy-link" => assert_eq!(
+                        state
+                            .toasts
+                            .shown
+                            .last()
+                            .map(|shown| shown.toast.message.as_str()),
+                        Some("Copied address"),
+                        "{case}"
+                    ),
+                    _ => assert!(state.site_permissions_open, "{case}"),
+                }
+                assert!(element_rect(&runtime, button).is_some(), "{case}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_floating_sidebar_hides_its_address_buttons_once_the_pointer_leaves() {
+    let mut state = AppState::new(Some("https://one.example/"));
+    state.settings.collapsed_toolbar = false;
+    state.settings.reduce_motion = true;
+    state.sidebar.collapsed = true;
+    let mut runtime = peeking_runtime(state);
+    assert!(element_rect(&runtime, "copy-link").is_some());
+
+    // Still floating during its keep delay, but no longer under the pointer.
+    runtime.pointer_move(800.0, 320.0);
+    runtime.frame(0.05);
+    assert!(element_rect(&runtime, "sidebar-peek").is_some());
+    assert!(element_rect(&runtime, "copy-link").is_none());
+}
+
+#[test]
+fn site_controls_keep_a_floating_sidebars_buttons_for_their_popover() {
+    let mut state = AppState::new(Some("https://one.example/"));
+    state.settings.collapsed_toolbar = false;
+    state.settings.reduce_motion = true;
+    state.sidebar.collapsed = true;
+    let mut runtime = peeking_runtime(state);
+    press_center(&mut runtime, "site-controls");
+    assert!(runtime.state.site_permissions_open);
+
+    runtime.pointer_move(800.0, 320.0);
+    settle_peek(&mut runtime, 1.0);
+    assert!(element_rect(&runtime, "sidebar-peek").is_some());
+    assert!(element_rect(&runtime, "site-controls").is_some());
+}
