@@ -15,7 +15,6 @@ use crate::storage;
 use crate::ui::SidebarState;
 #[cfg(test)]
 use elaris_core::config::ConfigLoad;
-#[cfg(not(test))]
 use elaris_core::context::ProfileId;
 use elaris_core::permissions::PermissionStore;
 use elaris_core::settings::{Settings, StartupMode};
@@ -40,18 +39,19 @@ impl AppState {
         shared: &Arc<crate::profiles::ProfileShared>,
         start: Option<&str>,
     ) -> Self {
-        Self::build_inner(start, true, Some(Arc::clone(shared)))
+        Self::build_inner(start, true, ProfileId::DEFAULT, Some(Arc::clone(shared)))
     }
 
     pub(super) fn build(start: Option<&str>, restore: bool) -> Self {
         crate::startup_perf::measure_once("application_state_construction", || {
-            Self::build_inner(start, restore, None)
+            Self::build_inner(start, restore, ProfileId::DEFAULT, None)
         })
     }
 
     fn build_inner(
         start: Option<&str>,
         restore: bool,
+        #[cfg_attr(test, allow(unused_variables))] profile_id: ProfileId,
         #[cfg_attr(not(test), allow(unused_variables))] provided: Option<
             Arc<crate::profiles::ProfileShared>,
         >,
@@ -70,11 +70,12 @@ impl AppState {
         let (storage, _profile_dir, config_file, config_load, sessions, _storage_error, profile) =
             match crate::startup_perf::measure_once("profile_path_resolution", resolve_paths) {
                 Ok(paths) => {
+                    // The engine is one per process and starts in the default profile's directory,
+                    // whichever profile this window belongs to.
                     let profile_dir = Some(paths.profile_dir.clone());
-                    let config_file = Some(paths.config_file.clone());
                     match crate::startup_perf::measure_once("storage_initialization", || {
                         crate::profiles::host(paths)
-                            .and_then(|profiles| profiles.services(ProfileId::DEFAULT))
+                            .and_then(|profiles| profiles.services(profile_id))
                     }) {
                         Ok(services) => {
                             let storage = Arc::clone(services.storage());
@@ -84,6 +85,7 @@ impl AppState {
                                 Vec::new()
                             };
                             let config_load = storage.take_config_load();
+                            let config_file = Some(services.paths().config_file.clone());
                             (
                                 Some(storage),
                                 profile_dir,
@@ -240,6 +242,12 @@ impl AppState {
             tab_drag: crate::ui::TabDragState::default(),
             settings_search: TextEdit::default(),
             site_filter: TextEdit::default(),
+            profile_name: TextEdit::default(),
+            profile_menu: false,
+            profile_delete_confirm: None,
+            profile_directory: Vec::new(),
+            profile_directory_revision: 0,
+            profile_error: None,
             shortcut_filter: TextEdit::default(),
             settings_reset_confirm: false,
             settings_highlight: None,
@@ -335,7 +343,32 @@ impl AppState {
         {
             seed_window_session(&state.shared, state.window_id, session);
         }
+        super::registry::note_window_profile(state.window_id, state.engine_owner().profile);
         state
+    }
+
+    /// A new window of `profile`, started like any other: its own storage, settings and saved
+    /// tabs. A profile other than the default is refused in a build that does not admit one, and
+    /// a missing, deleted or fenced profile is an error that never falls back to another.
+    pub(crate) fn new_window_for_profile(profile: ProfileId) -> Result<Self, String> {
+        if profile != ProfileId::DEFAULT && !crate::admission::additional_profiles() {
+            return Err("this build does not admit additional profiles".into());
+        }
+        let mut state = crate::startup_perf::measure_once("application_state_construction", || {
+            Self::build_inner(None, false, profile, None)
+        });
+        if state._profile.as_ref().map(|services| services.id()) != Some(profile) {
+            #[cfg(feature = "ladybird-bridge")]
+            if let Some(error) = state.storage_error.take() {
+                return Err(error);
+            }
+            return Err("the profile could not be opened".into());
+        }
+        state
+            .open_tab_in_front(InternalPage::NewTab.address())
+            .map_err(|error| error.to_string())?;
+        state.open_omnibox(omnibox::Mode::New);
+        Ok(state)
     }
 
     pub(crate) fn new_window() -> Self {

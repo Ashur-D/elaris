@@ -94,10 +94,17 @@ fn settings_screenshots() {
                 "page-processes",
                 "page-privacy",
                 "page-unknown",
+                "profiles",
+                "profiles-menu",
+                "profiles-delete",
             ]) {
                 if only.as_deref().is_some_and(|only| !key.contains(only)) {
                     continue;
                 }
+                // The profile controls exist only in a build that admits profiles.
+                let _admitted = key
+                    .starts_with("profiles")
+                    .then(|| crate::admission::set_for_test(true));
                 let state = fixture(key);
                 let mut runtime = elaris_ui::Runtime::new(
                     state,
@@ -194,6 +201,24 @@ fn fixture(key: &'static str) -> AppState {
     // Glass over an empty offscreen target only greys the window.
     state.settings.glass_enabled = false;
     match key {
+        "profiles" | "profiles-menu" | "profiles-delete" => {
+            state.show_settings_category("settings-general");
+            let dir = tempfile::tempdir().unwrap();
+            let registry = elaris_core::profiles::ProfileRegistry::open(
+                elaris_core::paths::Paths::for_profile_root(dir.path()),
+            )
+            .unwrap();
+            let work = registry.create("Work").unwrap();
+            registry.create("Personal").unwrap();
+            registry
+                .set_appearance(work, Some("green"), Some("star"))
+                .unwrap();
+            state.profile_directory = registry.list().unwrap();
+            state.profile_menu = key == "profiles-menu";
+            if key == "profiles-delete" {
+                state.ask_delete_profile(work);
+            }
+        }
         "gallery" => state.settings_search.insert("tabs"),
         "cheatsheet" => state.shortcut_cheatsheet_open = true,
         "quit" => state.quit_confirmation = true,

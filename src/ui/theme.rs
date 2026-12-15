@@ -68,8 +68,11 @@ pub(crate) struct Theme {
     pub(crate) page: Color,
     /// Background for Elaris pages, slightly more opaque than the window tint.
     pub(crate) internal_page: Color,
-    /// Soft surface behind cohesive settings groups.
+    /// Soft surface behind cohesive settings groups. It thins with the window tint so glass
+    /// reads through it.
     pub(crate) settings_surface: Color,
+    /// The settings sidebar and cards, raised above `settings_surface` and as translucent.
+    pub(crate) settings_panel: Color,
     /// Hairlines between rows inside a grouped surface.
     pub(crate) separator: Color,
     pub(crate) text: Color,
@@ -377,7 +380,8 @@ fn tinted(dark: bool, alpha: f32, glass: bool, tint: Neutral, accent_choice: Acc
             page: neutral(0.232, 0.005),
             internal_page: neutral(0.232, 0.005)
                 .alpha((alpha + INTERNAL_PAGE_OPACITY_BOOST).min(1.0)),
-            settings_surface: neutral(0.255, 0.006),
+            settings_surface: neutral(0.255, 0.006).alpha(chrome_alpha),
+            settings_panel: neutral(0.255, 0.006).alpha(chrome_alpha),
             separator: oklcha(1.0, 0.0, 0.0, 0.07),
             text: ink(0.955, 0.003),
             text_muted: ink(0.81, 0.008),
@@ -420,7 +424,8 @@ fn tinted(dark: bool, alpha: f32, glass: bool, tint: Neutral, accent_choice: Acc
             page: oklch(1.0, 0.0, 0.0),
             internal_page: oklch(1.0, 0.0, 0.0)
                 .alpha((alpha + INTERNAL_PAGE_OPACITY_BOOST).min(1.0)),
-            settings_surface: neutral(0.971, 0.005),
+            settings_surface: neutral(0.971, 0.005).alpha(chrome_alpha),
+            settings_panel: neutral(0.995, 0.002).alpha(chrome_alpha),
             separator: neutral(0.2, 0.02).alpha(0.08),
             text: ink(0.2, 0.008),
             text_muted: ink(0.38, 0.016),
@@ -599,6 +604,17 @@ pub(crate) const HORIZONTAL_CHROME_HEIGHT: f32 = HORIZONTAL_STRIP_HEIGHT + HORIZ
 pub(crate) const COMPACT_ADDRESS_WIDTH: f32 = 320.0;
 pub(crate) const COMPACT_TOOLBAR_WIDTH: f32 = 480.0;
 pub(crate) const COMPACT_FIELD_HEIGHT: f32 = 34.0;
+/// The floating compact toolbar once the page has scrolled down: a small pill with the address,
+/// pinned `COMPACT_PILL_TOP` below the top of the page.
+pub(crate) const COMPACT_PILL_WIDTH: f32 = 148.0;
+pub(crate) const COMPACT_PILL_HEIGHT: f32 = 22.0;
+pub(crate) const COMPACT_PILL_TOP: f32 = 6.0;
+/// When scrolling folds the floating toolbar.
+pub(crate) const TOOLBAR_SCROLL: crate::tab::ToolbarScroll = crate::tab::ToolbarScroll {
+    shrink_after: 24.0,
+    return_after: 96.0,
+    hold: std::time::Duration::from_millis(400),
+};
 pub(crate) const COMPACT_TOOLBAR_HEIGHT: f32 = COMPACT_FIELD_HEIGHT + 2.0 * space::S1;
 /// The narrowest a toolbar address bar beside the vertical sidebar's header gets.
 pub(crate) const TOOLBAR_ADDRESS_MIN: f32 = 160.0;
@@ -1187,6 +1203,21 @@ pub(crate) const FOLDER_INDENT_SHARE: f32 = 0.3;
 /// The raised look of the active tab.
 pub(crate) const ACTIVE_SHADOW_Y: f32 = 0.5;
 pub(crate) const ACTIVE_SHADOW_BLUR: f32 = 1.5;
+/// How the compact toolbar crossfades to the colour of the page beneath it.
+pub(crate) const TOOLBAR_COLOR_MOTION: Spring = motion::CALM;
+/// How the floating compact toolbar scales between its full size and its pill.
+pub(crate) const TOOLBAR_FLOAT_MOTION: Spring = motion::SETTLE;
+/// The blur, in points, the toolbar's contents dissolve into as it changes size.
+pub(crate) const TOOLBAR_SWAP_BLUR: f32 = 3.0;
+/// The toolbar's contents crossfade and blur into those of its other size.
+pub(crate) fn toolbar_content_swap(reduced_motion: bool) -> Transition {
+    if reduced_motion {
+        return Transition::none();
+    }
+    Transition::opacity()
+        .combined(Transition::blur(TOOLBAR_SWAP_BLUR))
+        .springs(SpringPair::new(TOOLBAR_FLOAT_MOTION, TOOLBAR_FLOAT_MOTION))
+}
 /// How the active tab's highlight moves to the tab pressed.
 pub(crate) const SELECTION_MOTION: Spring = motion::SNAPPY;
 /// Use the same spatial motion policy for both tab layouts, split panes and drag previews.

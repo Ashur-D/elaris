@@ -44,39 +44,61 @@ pub(in crate::ui) fn address_bar(
         // The field swaps between its states at once: no springing size, corners or fill.
         .token_motion(Spring::NONE);
     if state.compact_toolbar() {
-        let bar = bar
-            .h(theme::COMPACT_FIELD_HEIGHT)
-            .radius(state.chrome_radius())
-            .px(theme::NAV_GAP)
-            .gap(0.0);
-        let page_theme = state
+        // Shrunk, the field is a small, fully rounded pill.
+        let (height, radius) = if viewport::toolbar_shrunk(state) {
+            (theme::COMPACT_PILL_HEIGHT, theme::COMPACT_PILL_HEIGHT / 2.0)
+        } else {
+            (theme::COMPACT_FIELD_HEIGHT, state.chrome_radius())
+        };
+        let floating = viewport::floating_toolbar(state);
+        let bar = bar.h(height).radius(radius).px(theme::NAV_GAP).gap(0.0);
+        // Floating, the field scales with its contents clipped to it.
+        let bar = if floating {
+            bar.clip_rounded(radius)
+                .token_motion(theme::spatial_motion(reduced, theme::TOOLBAR_FLOAT_MOTION))
+        } else {
+            bar
+        };
+        let page_background = state
             .browser
             .active_tab()
             .filter(|tab| !tab.is_internal())
-            .map(|tab| {
-                theme::toolbar_theme(&state.settings, tab.surface.toolbar_background(theme.page))
-            });
+            .map(|tab| tab.surface.toolbar_background(theme.page));
+        let page_theme =
+            page_background.map(|background| theme::toolbar_theme(&state.settings, background));
         let theme = page_theme.as_ref().unwrap_or(theme);
+        #[cfg(target_os = "macos")]
+        let blurred = theme::glass(&state.settings) && !cx.system_reduced_transparency();
+        #[cfg(not(target_os = "macos"))]
+        let blurred = false;
+        // Over the page, a field that does not blur it is opaque, so the page cannot show through.
+        let field = match page_background {
+            Some(background) if floating && !blurred => {
+                viewport::opaque_over(theme.address_field, background)
+            }
+            _ => theme.address_field,
+        };
         let bar = launcher(
-            bar.fill(theme.address_field).hover(theme.hover),
+            bar.fill(field).hover(theme.hover),
             state,
             theme,
             reduced,
             overlays,
         );
         #[cfg(target_os = "macos")]
-        if theme::glass(&state.settings) && !cx.system_reduced_transparency() {
+        if blurred {
             let scheme = if theme.dark {
                 elaris_ui::ColorScheme::Dark
             } else {
                 elaris_ui::ColorScheme::Light
             };
-            return cx.native_glass_with_scheme(
-                "horizontal-address-bar",
-                state.chrome_radius().round() as u32,
-                scheme,
-                bar,
-            );
+            let radius = radius.round() as u32;
+            let key = "horizontal-address-bar";
+            return if floating {
+                cx.native_glass_overlay(key, radius, scheme, bar)
+            } else {
+                cx.native_glass_with_scheme(key, radius, scheme, bar)
+            };
         }
         return bar;
     }
@@ -158,7 +180,21 @@ fn launcher(bar: El, state: &AppState, theme: &Theme, reduced: bool, overlays: &
         .single_line()
         .truncate();
     let compact = state.compact_toolbar();
-    let bar = if compact {
+    // The two sizes of the compact toolbar swap their contents with a blurred crossfade.
+    let contents = |key: &'static str| {
+        row()
+            .key(key)
+            .w(0.0)
+            .min_w(0.0)
+            .grow(1.0)
+            .h_full()
+            .center_y()
+            .transition(theme::toolbar_content_swap(reduced))
+    };
+    let bar = if compact && viewport::toolbar_shrunk(state) {
+        // A small pill: the address alone, which hovering the toolbar opens up again.
+        bar.child(contents("toolbar-pill").child(launcher.center().child(title.font(type_::LABEL))))
+    } else if compact {
         let nav = |item| sidebar::header::navigation_button(state, theme, item);
         let star = bookmarks::star(state, theme, overlays);
         let actions = sidebar::address_actions(
@@ -182,19 +218,22 @@ fn launcher(bar: El, state: &AppState, theme: &Theme, reduced: bool, overlays: &
                 tx.animated();
             }
         })
-        .child(nav(ToolbarItem::Back))
-        .child(nav(ToolbarItem::Forward))
         .child(
-            launcher
-                .center()
-                .pr(balance)
-                .child(title)
-                .children(activity),
+            contents("toolbar-full")
+                .child(nav(ToolbarItem::Back))
+                .child(nav(ToolbarItem::Forward))
+                .child(
+                    launcher
+                        .center()
+                        .pr(balance)
+                        .child(title)
+                        .children(activity),
+                )
+                .children(translate::button(state, theme, overlays))
+                .children(zoom)
+                .children(actions)
+                .child(nav(ToolbarItem::Reload)),
         )
-        .children(translate::button(state, theme, overlays))
-        .children(zoom)
-        .children(actions)
-        .child(nav(ToolbarItem::Reload))
     } else {
         let translate = translate::button(state, theme, overlays);
         let star = bookmarks::star(state, theme, overlays);
@@ -215,7 +254,9 @@ fn launcher(bar: El, state: &AppState, theme: &Theme, reduced: bool, overlays: &
                 .children(zoom),
         )
     };
-    let radius = if compact {
+    let radius = if compact && viewport::toolbar_shrunk(state) {
+        theme::COMPACT_PILL_HEIGHT / 2.0
+    } else if compact {
         state.chrome_radius()
     } else {
         theme::HORIZONTAL_FIELD_RADIUS

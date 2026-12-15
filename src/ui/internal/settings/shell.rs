@@ -37,7 +37,7 @@ pub(super) fn shell(cx: &mut PageContext, current: &'static Category) -> El {
     if cx.side_nav {
         let sidebar = col()
             .key("settings-sidebar")
-            .fill(cx.theme.overlay_panel)
+            .fill(cx.theme.settings_panel)
             .w(theme::SETTINGS_SIDEBAR_WIDTH)
             .h_full()
             .min_h(0.0)
