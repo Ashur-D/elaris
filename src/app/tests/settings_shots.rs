@@ -68,6 +68,7 @@ fn settings_screenshots() {
                 "quit",
                 "peek",
                 "extension-popup",
+                "extension-install",
                 "library",
                 "visits",
                 "transfers",
@@ -211,7 +212,7 @@ fn fixture(key: &'static str) -> AppState {
         "page-processes" => "elaris://processes",
         "page-privacy" => "elaris://privacy",
         "page-unknown" => "elaris://nothing-here",
-        "peek" | "extension-popup" => "example.com",
+        "peek" | "extension-popup" | "extension-install" => "example.com",
         "private" | "transfers" | "horizontal" | "commands" | "commands-inline" | "folders"
         | "folders-nested" | "folders-unloaded" | "folders-panel" | "folders-search"
         | "folders-split" | "tab-name-card" | "folders-style" | "spaces" | "spaces-new"
@@ -262,6 +263,15 @@ fn fixture(key: &'static str) -> AppState {
         "gallery" => state.settings_search.insert("tabs"),
         "cheatsheet" => state.shortcut_cheatsheet_open = true,
         "quit" => state.quit_confirmation = true,
+        "extension-install" => {
+            let id = state.browser.active_tab().expect("a tab").id();
+            state.browser.page_mut(id).expect("the tab").extension_prompt =
+                Some(elaris::ladybird::ExtensionPrompt {
+                    token: 1,
+                    kind: elaris::ladybird::ExtensionPromptKind::Install,
+                    message: "Add \u{201c}uBlock Origin\u{201d}?\nVersion 1.77.4\n\nIt can:\n\nWebsites\n\u{2022} Read and change every website you visit, including what you type\n\u{2022} Read and change your local files and other pages\n\nBrowser and data\n\u{2022} See, block, and change what websites load\n\u{2022} Look up the addresses of websites\n\u{2022} See your open tabs\n\u{2022} See the pages you visit\n\u{2022} Change your privacy settings\n\nOther\n\u{2022} Add menu items\n\u{2022} Schedule tasks\n\u{2022} Save its own data\n\u{2022} Save unlimited data\n\nLadybird can\u{2019}t verify this extension. Add it only if you trust its source.".into(),
+                });
+        }
         "confirm" => state.history_page.confirming = Some(crate::app::HistoryConfirm::Clear),
         "clear-data" => state.open_clear_data(),
         "peek" => {
