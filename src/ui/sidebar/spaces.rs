@@ -260,22 +260,64 @@ pub(crate) fn edge(state: &AppState, theme: &Theme) -> Vec<El> {
         theme::SPACE_EDGE_SPRING
     };
     let ink = theme.text;
+    let ring = theme::SPACE_EDGE_RING;
+    let radius = size / 2.0;
+    // A layer over the whole disc. Each fades or turns on its own spring, so the disc changes
+    // state by growing into it rather than by switching.
+    let layer = || {
+        el().absolute(0.0, 0.0)
+            .size(size, size)
+            .radius(radius)
+            .inert()
+    };
+    // The pull is the ring: a faint track with an arc that sweeps clockwise from the top as the
+    // fingers pull, and is complete the moment the pull is.
+    let sweep = (fill < 1.0 && fill > 0.0).then(|| {
+        layer()
+            .key("space-edge-sweep")
+            .conic_gradient(
+                [0.5, 0.5],
+                0.0,
+                [
+                    (0.0, ink),
+                    (fill, ink),
+                    (fill + 0.002, ink.alpha(0.0)),
+                    (1.0, ink.alpha(0.0)),
+                ],
+            )
+            .cutout_circle([radius, radius], radius - ring, radius - ring)
+    });
     // Once the ring is full the disc turns solid, as a button ready to be let go of.
-    let (disc_fill, glyph, ring) = if full {
-        (ink, theme.window, ink)
-    } else {
-        (theme.hover, ink, ink.alpha(fill))
+    let solid = layer()
+        .key("space-edge-solid")
+        .fill(ink)
+        .opacity(if full { 1.0 } else { 0.0 })
+        .opacity_motion(motion)
+        .scale(if full {
+            1.0
+        } else {
+            theme::SPACE_EDGE_SOLID_FROM
+        })
+        .scale_motion(motion);
+    let glyph = |color, shown: bool| {
+        layer()
+            .center()
+            .opacity(if shown { 1.0 } else { 0.0 })
+            .opacity_motion(motion)
+            .child(icon(&crate::ui::icons::PLUS, theme::SPACE_EDGE_GLYPH).color(color))
     };
     let mut disc = el()
         .key("space-edge-disc")
         .size(size, size)
-        .radius(size / 2.0)
-        .fill(disc_fill)
-        .border(theme::SPACE_EDGE_RING, ring)
-        .center()
+        .radius(radius)
+        .fill(theme.hover)
+        .border(ring, ink.alpha(theme::SPACE_EDGE_TRACK_ALPHA))
         .opacity((shown / 0.2).clamp(0.0, 1.0))
         .opacity_motion(motion)
-        .child(icon(&crate::ui::icons::PLUS, theme::SPACE_EDGE_GLYPH).color(glyph));
+        .children(sweep)
+        .child(solid)
+        .child(glyph(ink, !full).key("space-edge-glyph"))
+        .child(glyph(theme.window, full).key("space-edge-glyph-ready"));
     if full {
         disc = disc.shadow(
             theme::SPACE_EDGE_SHADOW_Y,

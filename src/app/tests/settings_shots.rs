@@ -114,6 +114,7 @@ fn settings_screenshots() {
                 "spaces-delete",
                 "spaces-swipe",
                 "spaces-pull",
+                "spaces-pull-part",
             ]) {
                 if only.as_deref().is_some_and(|only| !key.contains(only)) {
                     continue;
@@ -222,7 +223,9 @@ fn fixture(key: &'static str) -> AppState {
         "private" | "transfers" | "horizontal" | "commands" | "commands-inline" | "folders"
         | "folders-nested" | "folders-unloaded" | "folders-panel" | "folders-search"
         | "folders-split" | "tab-name-card" | "folders-style" | "spaces" | "spaces-new"
-        | "spaces-edit" | "spaces-delete" | "spaces-swipe" | "spaces-pull" => "elaris://newtab",
+        | "spaces-edit" | "spaces-delete" | "spaces-swipe" | "spaces-pull" | "spaces-pull-part" => {
+            "elaris://newtab"
+        }
         _ => "elaris://settings",
     };
     // Running the whole suite must show the same layout and data as --only. The horizontal
@@ -364,7 +367,7 @@ fn fixture(key: &'static str) -> AppState {
             state.browser.place_split(second, 1);
         }
         "spaces" | "spaces-new" | "spaces-edit" | "spaces-delete" | "spaces-swipe"
-        | "spaces-pull" => {
+        | "spaces-pull" | "spaces-pull-part" => {
             let home = state.browser.spaces().first();
             let work = state
                 .browser
@@ -394,9 +397,10 @@ fn fixture(key: &'static str) -> AppState {
                     state.ask_delete_space();
                 }
                 "spaces-swipe" => state.spaces_ui.set_position_for_capture(0.45),
-                "spaces-pull" => {
+                "spaces-pull" | "spaces-pull-part" => {
                     state.browser.focus_space(reading);
-                    state.spaces_ui.set_position_for_capture(0.09);
+                    let pull = if key == "spaces-pull" { 0.09 } else { 0.05 };
+                    state.spaces_ui.set_position_for_capture(pull);
                 }
                 _ => {}
             }

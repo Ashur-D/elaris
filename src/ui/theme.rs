@@ -1334,6 +1334,10 @@ pub(crate) const SPACE_EDGE_DISC: f32 = 30.0;
 pub(crate) const SPACE_EDGE_REST_GAP: f32 = 12.0;
 pub(crate) const SPACE_EDGE_START_PAST: f32 = 5.0;
 pub(crate) const SPACE_EDGE_RING: f32 = 2.5;
+/// How faint the ring's track is before the pull fills it.
+pub(crate) const SPACE_EDGE_TRACK_ALPHA: f32 = 0.22;
+/// The solid disc grows from this scale as the ring completes.
+pub(crate) const SPACE_EDGE_SOLID_FROM: f32 = 0.55;
 pub(crate) const SPACE_EDGE_GLYPH: f32 = 12.0;
 /// The disc grows to this as the ring fills and it turns over.
 pub(crate) const SPACE_EDGE_POP: f32 = 1.14;
