@@ -388,9 +388,8 @@ bool extension_lifecycle(ElarisLadybird*& bridge, Events& events, char const* pa
     elaris_ladybird_destroy_view(popup);
     if (!extension_frame_is_transparent(bridge, tab))
         return false;
-    auto removed =
-        check(elaris_ladybird_extension(tab, ELARIS_EXTENSION_REMOVE, events.serial), "remove extension") &&
-        !events.serial;
+    auto removed = check(elaris_ladybird_extension(tab, ELARIS_EXTENSION_REMOVE, events.serial), "remove extension") &&
+                   !events.serial;
     elaris_ladybird_destroy_view(tab);
     return removed;
 }
