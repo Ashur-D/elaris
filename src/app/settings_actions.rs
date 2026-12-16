@@ -19,7 +19,7 @@ use elaris_core::settings::WindowDecorations;
 use elaris_core::settings::{
     AddressBarPosition, CompactToolbarStyle, ContentBlockList, DownloadDirectory, LAYOUT_PRESETS,
     LayoutPresetId, NewTabPosition, PageStyle, PinnedClose, Settings, SettingsChange, SidebarSide,
-    SiteForceDark, StartupMode, TabLayout, Toolbar, ToolbarItem, ToolbarSlot,
+    SiteForceDark, StartupMode, TabLayout, Toolbar,
 };
 use elaris_session::internal::InternalPage;
 
@@ -351,20 +351,10 @@ impl super::AppState {
         tx.animated();
     }
 
-    /// Moves a toolbar button from the place it left, if any, to a place counted before the
-    /// move, or takes it off the toolbar for `None`, and saves the toolbar.
-    pub(crate) fn place_toolbar_item(
-        &mut self,
-        item: ToolbarItem,
-        from: Option<ToolbarSlot>,
-        to: Option<ToolbarSlot>,
-    ) {
+    pub(crate) fn edit_toolbar(&mut self, edit: impl FnOnce(&mut Toolbar)) {
         // Another window may have moved buttons since this one last polled.
         self.sync_shared_settings();
-        match to {
-            Some(to) => self.settings.toolbar.place(item, from, to),
-            None => self.settings.toolbar.remove(item, from),
-        }
+        edit(&mut self.settings.toolbar);
         self.save_setting(SettingsChange::Toolbar(self.settings.toolbar.clone()));
     }
 

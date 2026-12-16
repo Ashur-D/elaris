@@ -138,6 +138,29 @@ fn two_spacers_center_the_buttons_between_them() {
 }
 
 #[test]
+fn dropping_on_the_middle_of_a_spacer_centers_a_button() {
+    use ToolbarItem::*;
+    let mut window = runtime(AppState::new(Some("one.example")));
+    window.update(|state, tx| {
+        state.settings.toolbar.end = vec![Downloads, Bookmarks, Spacer, Settings];
+        state.open_toolbar_customize(tx);
+    });
+    window.frame(1.0);
+    let tile = center(&window, "toolbar-tile-history");
+    let gap = center(&window, "toolbar-spacer-end-2");
+    drag(&mut window, tile, gap);
+    assert_eq!(
+        window.state.settings.toolbar.end,
+        [Downloads, Bookmarks, Spacer, History, Spacer, Settings]
+    );
+    window.update(|state, tx| state.close_toolbar_customize(tx));
+    window.frame(1.0);
+    let row = center(&window, "toolbar-end")[0];
+    let button = center(&window, "toolbar-history")[0];
+    assert!((row - button).abs() < 0.5, "{row} != {button}");
+}
+
+#[test]
 fn a_customized_spacer_fills_the_gap_it_makes() {
     let mut runtime = runtime(AppState::new(Some("one.example")));
     runtime.update(|state, tx| {
