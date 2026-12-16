@@ -1,12 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use super::{
-    profile_look,
+    look_picker, profile_look,
     theme::{self, Theme},
 };
 use crate::app::AppState;
 use elaris_core::{
-    appearance::AccentColor,
     context::ProfileId,
     profiles::{ProfileInfo, ProfileState},
 };
@@ -199,95 +198,17 @@ pub(super) fn view(state: &AppState, theme: &Theme, overlays: &mut Vec<El>) {
 }
 
 fn look_pickers(state: &AppState, theme: &Theme, profile: &ProfileInfo) -> El {
-    let id = profile.id;
     let look = profile_look::look_of(profile);
-
-    let mut colours = row()
-        .key(format!("profile-{}-colours", id.raw()))
-        .focus_group()
-        .directional_focus()
-        .role("radiogroup")
-        .label(format!("{} colour", profile.name))
-        .gap(space::S2)
-        .center_y();
-    for (index, accent) in AccentColor::ALL.into_iter().enumerate() {
-        let chosen = look.accent == accent;
-        let mut swatch = el()
-            .key(format!(
-                "profile-{}-colour-{}",
-                id.raw(),
-                accent.config_key()
-            ))
-            .focusable(true)
-            .role("radio")
-            .label(accent.label())
-            .help(accent.label())
-            .checked(chosen)
-            .focus_selected(chosen)
-            .position_in_set(index + 1, AccentColor::ALL.len())
-            .size(theme::ICON_BUTTON, theme::ICON_BUTTON)
-            .radius(theme::ICON_BUTTON / 2.0)
-            .center()
-            .focus_ring(theme::FOCUS_WIDTH, 1.0, theme.focus)
-            .hover(theme.hover)
-            .press(theme.press)
-            .on_press(move |state: &mut AppState| {
-                state.profile_color = Some(accent.config_key().into());
-            })
-            .child(
-                el().key(format!("selected-{chosen}"))
-                    .transition(theme::glyph_morph(state.reduced_motion()))
-                    .animated_changes()
-                    .size(theme::ICON, theme::ICON)
-                    .radius(theme::ICON / 2.0)
-                    .fill(theme::accent_color(accent))
-                    .a11y_hidden(),
-            );
-        if chosen {
-            swatch = swatch.border(2.0, theme::accent_color(accent));
-        }
-        colours = colours.child(swatch);
-    }
-    let mut icons = row()
-        .key(format!("profile-{}-icons", id.raw()))
-        .focus_group()
-        .directional_focus()
-        .role("radiogroup")
-        .label(format!("{} icon", profile.name))
-        .gap(space::S2)
-        .center_y();
-    for (index, (token, label, glyph)) in profile_look::ICONS.into_iter().enumerate() {
-        let chosen = std::ptr::eq(look.icon, glyph);
-        let mut choice = el()
-            .key(format!("profile-{}-icon-{token}", id.raw()))
-            .focusable(true)
-            .role("radio")
-            .label(label)
-            .help(label)
-            .checked(chosen)
-            .focus_selected(chosen)
-            .position_in_set(index + 1, profile_look::ICONS.len())
-            .size(theme::ICON_BUTTON, theme::ICON_BUTTON)
-            .radius(theme::ICON_BUTTON_RADIUS)
-            .center()
-            .focus_ring(theme::FOCUS_WIDTH, 1.0, theme.focus)
-            .hover(theme.hover)
-            .press(theme.press)
-            .on_press(move |state: &mut AppState| {
-                state.profile_icon = Some(token.into());
-            })
-            .child(
-                icon(glyph, theme::ICON)
-                    .key(format!("selected-{chosen}"))
-                    .transition(theme::glyph_morph(state.reduced_motion()))
-                    .animated_changes()
-                    .color(if chosen { theme.text } else { theme.icon })
-                    .a11y_hidden(),
-            );
-        if chosen {
-            choice = choice.fill(theme.press);
-        }
-        icons = icons.child(choice);
-    }
-    col().w_full().gap(space::S2).child(colours).child(icons)
+    look_picker::pickers(
+        look_picker::Subject {
+            prefix: &format!("profile-{}", profile.id.raw()),
+            label: &profile.name,
+            accent: look.accent,
+            icon: Some(look.icon),
+        },
+        theme,
+        state.reduced_motion(),
+        |state, token| state.profile_color = Some(token.into()),
+        |state, token| state.profile_icon = Some(token.into()),
+    )
 }

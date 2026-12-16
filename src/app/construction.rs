@@ -242,6 +242,7 @@ impl AppState {
             tab_drag: crate::ui::TabDragState::default(),
             settings_search: TextEdit::default(),
             site_filter: TextEdit::default(),
+            spaces_ui: Default::default(),
             profile_editor: false,
             profile_picker_open: false,
             profile_target: None,

@@ -218,6 +218,7 @@ pub(crate) struct AppState {
     pub(crate) settings_search: TextEdit,
     /// The host filter above Settings' list of saved site settings.
     pub(crate) site_filter: TextEdit,
+    pub(crate) spaces_ui: super::space_actions::SpaceUi,
     pub(crate) profile_editor: bool,
     pub(crate) profile_picker_open: bool,
     pub(crate) profile_target: Option<elaris_core::context::ProfileId>,

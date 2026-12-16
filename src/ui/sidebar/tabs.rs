@@ -174,6 +174,6 @@ pub(super) fn view(state: &AppState, theme: &Theme, reduced_motion: bool) -> El 
             ))
             .gap(theme::SIDEBAR_GAP);
     }
-    sidebar_tabs = sidebar_tabs.child(scroll);
+    sidebar_tabs = sidebar_tabs.child(super::spaces::pager(state, scroll));
     sidebar_tabs.diagnostic_animation_source(MotionSource::Tabs)
 }

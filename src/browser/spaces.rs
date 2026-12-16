@@ -8,7 +8,7 @@
 //! active space's tabs plus the favourites, which every space shares. The active space's folder
 //! roots live in `folder_roots`; the others park until their space comes on screen.
 
-use elaris_session::spaces::{Space, SpaceId, Spaces};
+use elaris_session::spaces::{SpaceId, Spaces};
 
 use super::Browser;
 use super::folders::Node;
@@ -130,13 +130,6 @@ impl Browser {
             None => self.show_no_tab(),
         }
         true
-    }
-
-    /// Puts the space `offset` places from the active one on screen, if there is one.
-    pub(crate) fn focus_space_beside(&mut self, offset: isize) -> bool {
-        self.spaces
-            .neighbour(self.active_space, offset)
-            .is_some_and(|id| self.focus_space(id))
     }
 
     /// Makes sure `tab`'s space is on screen, as showing it needs.
@@ -302,11 +295,6 @@ impl Browser {
         self.parked_roots
             .get(&space)
             .map_or(&[], |roots| &roots[index])
-    }
-
-    /// The spaces in switcher order, for drawing.
-    pub(crate) fn space_list(&self) -> &[Space] {
-        self.spaces.all()
     }
 }
 

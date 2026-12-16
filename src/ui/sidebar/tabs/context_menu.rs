@@ -150,6 +150,9 @@ pub(crate) fn context_menu(
             ));
         }
         menu = profile_submenu(state, menu);
+        if section != TabSection::Favourite {
+            menu = space_submenu(state, menu, tab);
+        }
         // Only the vertical sidebar draws folders.
         if section != TabSection::Favourite && !state.horizontal_tabs() {
             menu = folder_items(state, theme, menu, tab, section);
@@ -531,6 +534,29 @@ fn profile_submenu(state: &AppState, mut menu: Menu) -> Menu {
         );
     }
     menu
+}
+
+/// "Move to Space", listing every space with the tab's own checked, for a window with more than
+/// one.
+fn space_submenu(state: &AppState, menu: Menu, tab: TabId) -> Menu {
+    let spaces = state.browser.spaces();
+    if !state.has_spaces() || spaces.len() < 2 {
+        return menu;
+    }
+    let current = state.browser.tab(tab).map(Tab::space);
+    let mut list = Submenu::new("Move to Space");
+    for space in spaces.all() {
+        let id = space.id;
+        list = list.item(
+            MenuItem::new(space.name.clone())
+                .checked(Some(id) == current)
+                .on_select_tx(move |state: &mut AppState, tx: &mut Tx| {
+                    state.dismiss_context_menu();
+                    state.move_tab_to_space(tab, id, tx);
+                }),
+        );
+    }
+    menu.nested(list)
 }
 
 /// Adds an empty folder to a section's root from the sidebar's empty space.

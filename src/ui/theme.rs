@@ -1291,6 +1291,28 @@ pub(crate) const HORIZONTAL_VIEWPORT_RADIUS: f32 = radius::MD + space::S1 / 2.0;
 #[cfg(not(feature = "ladybird-bridge"))]
 pub(crate) const VIEWPORT_BADGE_INSET: f32 = space::S3;
 
+/// Spaces: the dock under the tab list, the wash of a space's colour behind it, and the motion
+/// of switching.
+pub(crate) const SPACE_BADGE: f32 = 22.0;
+pub(crate) const SPACE_DOCK_HEIGHT: f32 = ICON_BUTTON;
+pub(crate) const SPACE_DOCK_GAP: f32 = space::S1;
+/// How much of its colour a space washes the sidebar with, and how far a space's tabs travel as
+/// they arrive from the side they were swiped toward.
+pub(crate) const SPACE_WASH_ALPHA: f32 = 0.1;
+pub(crate) const SPACE_ARRIVE_OFFSET: f32 = 48.0;
+/// The ring around the space on screen, and the fill under its badge.
+pub(crate) const SPACE_RING_WIDTH: f32 = 1.5;
+/// A swipe that ends settles on a space with this spring: critically damped, as Arc's is.
+pub(crate) const SPACE_SETTLE: Spring = Spring::new(0.2, 0.0);
+/// How a space's tabs fade as a swipe pulls them aside, at a full page.
+pub(crate) const SPACE_SWIPE_MIN_OPACITY: f32 = 0.25;
+/// The space editor popover: its width and the space around its contents.
+pub(crate) const SPACE_EDITOR_WIDTH: f32 = 308.0;
+pub(crate) const SPACE_EDITOR_PADDING: f32 = space::S3;
+pub(crate) const SPACE_EDITOR_RADIUS: f32 = radius::LG;
+pub(crate) const SPACE_EDITOR_GAP: f32 = space::S3;
+pub(crate) const SPACE_EDITOR_ANCHOR_GAP: f32 = space::S2;
+
 #[cfg(test)]
 mod tests {
     use super::*;

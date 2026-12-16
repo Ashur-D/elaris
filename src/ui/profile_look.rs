@@ -30,7 +30,7 @@ const BADGE: f32 = 20.0;
 const BADGE_GLYPH: f32 = 12.0;
 const OPEN_DOT: f32 = 6.0;
 /// How much of its colour a badge's disc keeps, so the glyph reads on it in both appearances.
-const DISC_ALPHA: f32 = 0.22;
+pub(super) const DISC_ALPHA: f32 = 0.22;
 
 /// What a profile is shown as.
 #[derive(Clone, Copy)]
@@ -40,18 +40,27 @@ pub(crate) struct Look {
 }
 
 pub(crate) fn look_of(profile: &ProfileInfo) -> Look {
-    let default = usize::try_from(profile.id.raw().saturating_sub(1)).unwrap_or(0);
+    let ordinal = usize::try_from(profile.id.raw().saturating_sub(1)).unwrap_or(0);
+    let look = resolve(profile.color.as_deref(), profile.icon.as_deref(), ordinal);
     Look {
-        accent: profile
-            .color
-            .as_deref()
+        icon: look.icon.unwrap_or(ICONS[0].2),
+        accent: look.accent,
+    }
+}
+
+/// A saved colour and icon token resolved: an unknown or unset colour is the palette's
+/// `ordinal`th, and an unknown or unset icon is `None`, for the caller's own default.
+pub(crate) struct Resolved {
+    pub(crate) accent: AccentColor,
+    pub(crate) icon: Option<&'static Icon>,
+}
+
+pub(crate) fn resolve(color: Option<&str>, icon: Option<&str>, ordinal: usize) -> Resolved {
+    Resolved {
+        accent: color
             .and_then(AccentColor::from_config_key)
-            .unwrap_or(AccentColor::ALL[default % AccentColor::ALL.len()]),
-        icon: profile
-            .icon
-            .as_deref()
-            .and_then(icon_for)
-            .unwrap_or(ICONS[0].2),
+            .unwrap_or(AccentColor::ALL[ordinal % AccentColor::ALL.len()]),
+        icon: icon.and_then(icon_for),
     }
 }
 

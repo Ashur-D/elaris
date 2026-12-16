@@ -19,6 +19,7 @@ pub(crate) mod horizontal_tabs;
 pub(crate) mod icons;
 pub(crate) mod internal;
 mod loading_bar;
+mod look_picker;
 mod mini;
 mod omnibox;
 mod page_dialog;
@@ -34,6 +35,8 @@ mod prompt_card;
 mod quit_dialog;
 mod shortcuts_panel;
 mod sidebar;
+mod space_editor;
+pub(crate) mod space_look;
 mod tab_name;
 mod tab_preview;
 mod toast;
@@ -274,6 +277,7 @@ pub(crate) fn view(state: &AppState, cx: &mut Cx<AppState>) -> El {
     folder_style::view(state, cx, &theme, &mut overlays);
     folder_close::view(state, &theme, &mut overlays);
     profile_editor::view(state, &theme, &mut overlays);
+    space_editor::view(state, cx, &theme, &mut overlays);
     feedback::view(state, &theme, &mut overlays);
     quit_dialog::view(state, &theme, &mut overlays);
     let (hover_enter, hover_exit) = if reduced_motion {

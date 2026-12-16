@@ -102,6 +102,11 @@ fn settings_screenshots() {
                 "profiles-new",
                 "profiles-menu",
                 "profiles-delete",
+                "spaces",
+                "spaces-new",
+                "spaces-edit",
+                "spaces-delete",
+                "spaces-swipe",
             ]) {
                 if only.as_deref().is_some_and(|only| !key.contains(only)) {
                     continue;
@@ -199,7 +204,8 @@ fn fixture(key: &'static str) -> AppState {
         "peek" => "example.com",
         "private" | "transfers" | "horizontal" | "commands" | "folders" | "folders-nested"
         | "folders-unloaded" | "folders-panel" | "folders-search" | "folders-split"
-        | "tab-name-card" | "folders-style" => "elaris://newtab",
+        | "tab-name-card" | "folders-style" | "spaces" | "spaces-new" | "spaces-edit"
+        | "spaces-delete" | "spaces-swipe" => "elaris://newtab",
         _ => "elaris://settings",
     };
     let mut state = AppState::new(Some(route));
@@ -305,6 +311,37 @@ fn fixture(key: &'static str) -> AppState {
             let second = state.browser.open_tab("elaris://bookmarks").unwrap();
             state.browser.place_split(first, 0);
             state.browser.place_split(second, 1);
+        }
+        "spaces" | "spaces-new" | "spaces-edit" | "spaces-delete" | "spaces-swipe" => {
+            let home = state.browser.spaces().first();
+            let work = state
+                .browser
+                .create_space("Work", Some("blue".into()), Some("folder".into()))
+                .unwrap();
+            let reading = state
+                .browser
+                .create_space("Reading", Some("green".into()), None)
+                .unwrap();
+            state.browser.open_tab("elaris://history").unwrap();
+            state.browser.focus_space(work);
+            for route in ["elaris://bookmarks", "elaris://downloads", "elaris://about"] {
+                state.browser.open_tab(route).unwrap();
+            }
+            state.browser.focus_space(reading);
+            state.browser.open_tab("elaris://settings").unwrap();
+            state.browser.focus_space(work);
+            let tx = &mut elaris_ui::Tx::default();
+            match key {
+                "spaces-new" => state.open_space_editor(None, tx),
+                "spaces-edit" => state.open_space_editor(Some(work), tx),
+                "spaces-delete" => {
+                    state.open_space_editor(Some(work), tx);
+                    state.ask_delete_space();
+                }
+                "spaces-swipe" => state.spaces_ui.set_position_for_capture(0.45),
+                _ => {}
+            }
+            let _ = home;
         }
         "folders" => {
             use crate::tab::TabSection;

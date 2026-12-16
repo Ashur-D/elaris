@@ -13,6 +13,7 @@ pub(crate) mod folder_panel;
 pub(crate) mod header;
 pub(crate) mod hover;
 pub(crate) mod resize;
+pub(crate) mod spaces;
 pub(super) mod tabs;
 
 #[cfg(elaris_ui = "macos")]
@@ -561,7 +562,12 @@ fn body(
         .pl(leading_padding(state))
         .pr(trailing_padding(state))
         .pb(theme::VIEWPORT_INSET)
-        .gap(theme::SIDEBAR_GAP);
+        .gap(theme::SIDEBAR_GAP)
+        .on_wheel({
+            let width = state.sidebar.width;
+            move |state: &mut AppState, wheel, tx| state.space_swipe(&wheel, width, tx)
+        });
+    body = body.children(spaces::wash(state));
     if !state.toolbar_address_bar() {
         body = body.child(search_launcher(
             state,
@@ -584,6 +590,7 @@ fn body(
     }
     body.child(tabs::view(state, theme, reduced_motion))
         .children(super::downloads::strip(state, theme, reduced_motion))
+        .children(spaces::dock(state, theme))
         .children(super::feedback::trigger(state, theme))
         .children(super::updates::indicator(
             theme,
