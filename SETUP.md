@@ -19,6 +19,15 @@ git clone https://github.com/elarisbrowser/elaris.git
 cd elaris
 ```
 
+**Not sure where to start?** For tabs, the sidebar, settings or the component gallery, start with the interface. For real websites, navigation or engine changes, use the full browser.
+
+Preview either route before installing anything. The preview shows what setup would do on this host, including system packages and possible repository changes. It does not ask for sudo, install Rust, fetch Ladybird or start a build. Remove `--dry-run` to apply it.
+
+```sh
+./elaris setup --ui --run --dry-run
+./elaris setup --run --dry-run
+```
+
 | I want to… | Command |
 | --- | --- |
 | Build and launch the interface without the web engine | `./elaris setup --ui --run` |
@@ -26,7 +35,7 @@ cd elaris
 | Prepare the interface dependencies without building | `./elaris setup --ui` |
 | Prepare the full dependencies without building | `./elaris setup` |
 
-The interface route installs the Rust toolchain and any needed UI system packages, without checking out or compiling Ladybird. The full route also installs the engine prerequisites and initializes the pinned Ladybird submodule. On supported Linux distros, native package installation uses apt, dnf, pacman, or zypper. Local development doesn't need an Apple account, signing credentials, or a notarization run.
+The interface route installs the Rust toolchain and any needed UI system packages, without checking out or compiling Ladybird. The full route also installs the engine prerequisites and initializes the pinned Ladybird submodule. On supported Linux distros, native package installation uses apt, dnf, pacman, or zypper. UI setup skips the package manager if the compiler, desktop libraries and Rust bootstrap prerequisites are already present. Local development doesn't need an Apple account, signing credentials, or a notarization run.
 
 Use `--build` instead of `--run` to prepare and build without opening a window, for example `./elaris setup --ui --build` or `./elaris setup --build`. The first full build downloads dependencies and can take a while. Both routes need internet access for first-time setup. Subsequent launches:
 
@@ -34,6 +43,13 @@ Use `--build` instead of `--run` to prepare and build without opening a window, 
 ./elaris run --ui
 ./elaris run https://example.com
 ```
+
+### If setup stops
+
+- Run `./elaris doctor --ui` for the interface or `./elaris doctor` for the full browser. Fix **FAIL** items first. Warnings such as missing hot reload tools do not block a normal build.
+- On macOS, check the selected developer directory with `xcode-select -p`. For the full browser, select full Xcode rather than Command Line Tools: `sudo xcode-select --switch /Applications/Xcode.app/Contents/Developer` if Xcode is installed there.
+- On Linux, the interface needs both `xkbcommon` and `wayland-client` discoverable via `pkg-config`. Rerun `./elaris setup --ui` to install missing packages, or check `PKG_CONFIG_PATH` for a custom installation. For a full build blocked by an old Qt, use [Docker](#linux-in-docker).
+- No Rust yet? You can still run `./elaris check --list` and `./elaris check --only ui-source` from a fresh clone.
 
 ### Windows UI preview
 
