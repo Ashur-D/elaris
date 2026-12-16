@@ -140,7 +140,7 @@ pub(crate) fn dispatch_with_repeat(
         Shortcut::NewTab => app::new_tab(state, tx),
         Shortcut::OpenFile => open_file(tx),
         Shortcut::ReopenClosedTab => {
-            if state.reopen_recently_closed(0).is_some() {
+            if state.reopen_last_close(tx) {
                 tx.focus(ui::viewport::focus_key(&state.browser), false);
             }
         }

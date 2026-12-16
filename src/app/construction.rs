@@ -326,6 +326,7 @@ impl AppState {
             renaming_tab: None,
             tab_name_input: TextEdit::default(),
             tab_name_start: String::new(),
+            closed_layouts: Vec::new(),
             recently_closed: Vec::new(),
             closed_overflow: std::rc::Weak::new(),
             next_closed_order: 0,

@@ -66,7 +66,10 @@ up, and Delete Folder, which shows how many tabs it will close. An empty folder 
 One with tabs first asks in a dialog naming the folder and how many tabs and subfolders it holds,
 with a Don't ask again box. Settings > Tabs > Ask before deleting a folder with tabs turns the
 dialog back on. Delete then closes the folder, its subfolders and its tabs, and shows a toast
-whose Undo brings the whole folder back in its place, minus any tab already brought back with Reopen Closed Tab. Both Move to
+whose Undo brings the whole folder back in its place. Reopen Closed Tab (Cmd/Ctrl+Shift+T)
+also restores a folder, Close Other Tabs or Clear Tabs as one action in its original Space.
+Reopening a split pane puts it back next to its existing partners unless they moved or the
+layout changed. This history stays in the window and never goes into a saved session. Both Move to
 menus list the section's folders as an indented tree, each with its own icon and colour, under Top
 Level for a nested folder. Where it is now shows ticked and can't be picked, and a folder is never
 offered itself or anything inside it. Past ten folders a search field filters the list, and each

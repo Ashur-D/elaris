@@ -67,6 +67,7 @@ mod split_marker;
 mod split_view;
 mod startup;
 mod tab_rename;
+mod tab_rescue;
 mod tabs;
 mod task_manager;
 mod toolbar;

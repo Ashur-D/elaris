@@ -184,6 +184,7 @@ impl Browser {
         let id = self.build_folder_tree(snapshot, snapshot.root, &copies);
         let parent = snapshot.parent.filter(|parent| {
             self.folder_section(*parent) == Some(section)
+                && self.folder_space(*parent) == self.active_space()
                 && self.folder_depth(*parent) + snapshot.height(snapshot.root) <= MAX_FOLDER_DEPTH
         });
         let container = self.container_mut(section, parent);

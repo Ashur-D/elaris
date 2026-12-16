@@ -653,7 +653,7 @@ impl super::AppState {
                 return false;
             }
         };
-        self.close_approved(close.targets, close.started);
+        self.close_with_layout(close.targets, close.started);
         if let Some(keep) = keep {
             // Splits of the tabs left open, such as pinned ones, are put away rather than ended.
             self.browser.park_split();
@@ -682,7 +682,7 @@ impl super::AppState {
         let mut remembered = Vec::with_capacity(targets.len());
         for tab in targets.into_iter().rev() {
             if let Some(tab_state) = self.browser.tab(tab) {
-                let entry = RecentlyClosedTab::from_tab(tab_state);
+                let entry = RecentlyClosedTab::from_tab(tab_state, &self.browser);
                 self.remember_closed(entry.clone());
                 remembered.push((tab, entry));
                 self.browser.close_tab(tab);
@@ -771,30 +771,6 @@ impl super::AppState {
             }
             None => self.closing_tabs.push(close),
         }
-    }
-
-    /// Reopens a recently closed tab and returns its new identity.
-    pub(crate) fn reopen_recently_closed(&mut self, index: usize) -> Option<TabId> {
-        let closed = self.recently_closed.get(index)?.clone();
-        let tab = self
-            .browser
-            .restore_tab_in_section(&closed.url, &closed.title, false, closed.section)
-            .ok()?;
-        if let Some(reopened) = self.browser.tab_mut(tab) {
-            if closed.pinned_page.is_some() {
-                reopened.set_pinned_page(closed.pinned_page);
-            }
-            reopened.set_custom_title(closed.custom_title.as_deref());
-        }
-        if let Some(folder) = closed.folder
-            && self.browser.folder_section(folder) == Some(closed.section)
-        {
-            self.browser.move_into_folder(&[tab], folder);
-        }
-        self.recently_closed.remove(index).reopened.set(true);
-        self.omnibox.close();
-        self.activate(tab);
-        Some(tab)
     }
 
     pub(crate) fn duplicate(&mut self, tab: TabId) {

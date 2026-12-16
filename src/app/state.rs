@@ -40,6 +40,9 @@ pub(crate) struct RecentlyClosedTab {
     pub(super) custom_title: Option<String>,
     /// Reopening puts the tab back in this folder when it is still open in the same section.
     pub(super) folder: Option<FolderId>,
+    pub(super) space: elaris_session::spaces::SpaceId,
+    /// Position among siblings, counting folders (even empty ones).
+    pub(super) slot: usize,
     /// Set once this entry is reopened. Clones share it, so a folder's Undo can tell which of
     /// its tabs came back already and which entry in the list is its own.
     pub(super) reopened: Rc<Cell<bool>>,
@@ -53,8 +56,29 @@ pub(crate) struct RecentlyClosedTab {
 pub(super) type ClosedOverflow = Rc<RefCell<Vec<RecentlyClosedTab>>>;
 
 impl RecentlyClosedTab {
-    pub(super) fn from_tab(tab: &Tab) -> Self {
+    pub(super) fn from_tab(tab: &Tab, browser: &Browser) -> Self {
+        use crate::browser::folders::Node;
+        let space = if tab.section() == TabSection::Favourite {
+            browser.active_space()
+        } else {
+            tab.space()
+        };
+        let slot = if tab.section() == TabSection::Favourite {
+            browser.index_in_section(tab.id())
+        } else {
+            tab.folder()
+                .and_then(|id| browser.folder(id))
+                .map_or_else(
+                    || browser.space_root(tab.section(), space),
+                    |folder| &folder.children[..],
+                )
+                .iter()
+                .position(|node| *node == Node::Tab(tab.id()))
+        }
+        .unwrap_or(usize::MAX);
         Self {
+            space,
+            slot,
             url: tab.url.clone(),
             title: tab.title.clone(),
             section: tab.section(),
@@ -343,6 +367,8 @@ pub(crate) struct AppState {
     pub(crate) renaming_tab: Option<TabId>,
     pub(crate) tab_name_input: TextEdit,
     pub(crate) tab_name_start: String,
+    /// Window-local layout metadata, never part of a saved session.
+    pub(super) closed_layouts: Vec<super::tab_rescue::ClosedLayout>,
     pub(super) recently_closed: Vec<RecentlyClosedTab>,
     pub(super) closed_overflow: std::rc::Weak<RefCell<Vec<RecentlyClosedTab>>>,
     /// The order the next entry in `recently_closed` gets.

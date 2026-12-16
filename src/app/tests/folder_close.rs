@@ -71,6 +71,8 @@ fn remember(state: &mut AppState, url: &str) {
         pinned_page: None,
         custom_title: None,
         folder: None,
+        space: state.browser.active_space(),
+        slot: 0,
         reopened: Default::default(),
         order: 0,
     });
@@ -861,4 +863,34 @@ fn undo_trims_a_split_across_subfolders_without_moving_its_tabs() {
     );
     assert_eq!(urls(&state, f2), ["https://c.example/"]);
     assert!(state.browser.splits().all(|split| split.pane_count <= 2));
+}
+
+#[test]
+fn keyboard_reopens_a_folder_once_in_its_original_space() {
+    let (mut state, tabs, outer, _) = three_pane_split_in_nested_folder();
+    let space = state.browser.active_space();
+    let work = state.browser.create_space("Work", None, None).unwrap();
+    let before = urls(&state, outer);
+    confirm_close(&mut state, outer);
+    state.switch_space(work, &mut Tx::default());
+    state.browser.open_tab("other.test").unwrap();
+
+    crate::shortcuts::dispatch(
+        &mut state,
+        crate::shortcuts::Shortcut::ReopenClosedTab,
+        &mut Tx::default(),
+    );
+    assert_eq!(state.browser.active_space(), space);
+    let copy = folder_named(&state, "Outer").unwrap();
+    assert_eq!(urls(&state, copy), before);
+    assert_eq!(state.browser.split.unwrap().row_ranges(), [0..2, 2..3]);
+    assert_eq!(state.browser.active_tab().unwrap().url, before[1]);
+    assert_eq!(state.browser.space_tab_count(work), 1);
+    assert!(state.browser.tab(tabs[2]).is_none());
+    assert!(state.recently_closed().is_empty());
+
+    // The earlier toast, if still visible, must not build another folder.
+    undo(&mut state);
+    assert_eq!(state.browser.folders().len(), 2);
+    assert_eq!(state.browser.tabs().len(), 5);
 }

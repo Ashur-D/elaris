@@ -88,6 +88,7 @@ pub(crate) mod space_actions;
 pub(crate) mod space_swipe;
 mod startup;
 pub(crate) mod tab_rename;
+mod tab_rescue;
 mod tabs;
 mod task_manager;
 #[cfg(any(target_os = "linux", target_os = "macos"))]

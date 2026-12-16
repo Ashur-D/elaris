@@ -13,7 +13,41 @@ pub(crate) struct SplitUndo {
     active: Option<TabId>,
 }
 
+impl SplitUndo {
+    /// Replace identities of tabs recreated by Reopen Closed Tab. Earlier closes
+    /// may still name them as survivors of an earlier, larger split.
+    pub(crate) fn rebind(&mut self, copies: &std::collections::HashMap<TabId, TabId>) {
+        for split in std::iter::once(&mut self.before).chain(&mut self.after) {
+            for id in split.panes.iter_mut().flatten() {
+                if let Some(&copy) = copies.get(id) {
+                    *id = copy;
+                }
+            }
+        }
+        if let Some(active) = &mut self.active
+            && let Some(&copy) = copies.get(active)
+        {
+            *active = copy;
+        }
+    }
+}
+
 impl Browser {
+    /// Restore these as parked splits first. The command activates the chosen
+    /// pane only after every tab and every valid split is back in place.
+    pub(crate) fn closed_split_undo(&self, before: Split) -> SplitUndo {
+        let after = self
+            .splits()
+            .find(|s| before.tabs().any(|tab| s.contains(tab)))
+            .copied();
+        SplitUndo {
+            before,
+            after,
+            current: false,
+            active: None,
+        }
+    }
+
     /// Sets the Maximum panes limit and trims every split down to it.
     pub(crate) fn set_split_view_limit(&mut self, limit: usize) {
         if self.split_view_limit != limit {

@@ -338,7 +338,11 @@ snapshot as Duplicate Folder does, moves off the closing tabs (keeping an outsid
 split on screen), closes them into Reopen Closed Tab and removes the folder. Undo builds the
 snapshot again with new deferred tabs in the folder's old slot, or at the section's end when its
 parent is gone or too deep, forgets those reopen entries and gives back the ones they pushed out.
-A tab Reopen Closed Tab already brought back is left where it is and not built again; reopen
+The window keeps up to ten close layouts, keyed by the first individual entry of each close.
+The keyboard shortcut and folder toast share one snapshot. Reopening a pane rebinds old IDs
+to new ones in earlier layouts, then checks the surviving split still matches, including Space
+membership, before restoring its rows and dividers. No closed layouts are serialized.
+A tab already brought back is left where it is and not built again; reopen
 entries share a flag that marks this, and Undo matches its own entries by that flag, not by value.
 Two folder closes approved in one poll each get their own toast. It shows the copy of the active tab only while the screen still shows what the close left. Copy
 All Links skips tabs

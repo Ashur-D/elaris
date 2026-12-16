@@ -22,6 +22,14 @@ use crate::tab::{FolderId, Tab, TabId};
 use crate::toast::Toast;
 use crate::ui::icons;
 
+/// Shared by the transient Undo toast and the window's close history.
+pub(super) struct ClosedFolder {
+    snapshot: FolderSnapshot,
+    pub(super) remembered: Vec<(TabId, RecentlyClosedTab)>,
+    shown: Option<TabId>,
+    restored: std::cell::Cell<bool>,
+}
+
 impl AppState {
     /// The tabs Delete Folder closes: every tab inside `folder`, in sidebar order.
     pub(crate) fn folder_close_targets(&self, folder: FolderId) -> Vec<TabId> {
@@ -141,10 +149,17 @@ impl AppState {
                 snapshot.name()
             ),
         };
+        let closed = Rc::new(ClosedFolder {
+            snapshot,
+            remembered,
+            shown,
+            restored: Default::default(),
+        });
+        self.remember_layout(super::tab_rescue::ClosedLayout::Folder(Rc::clone(&closed)));
         let toast = Toast::new(message).icon(&icons::FOLDER).action(
             "Undo",
             move |state: &mut AppState, tx: &mut Tx| {
-                state.undo_folder_close(&snapshot, &remembered, &overflow, shown, tx);
+                state.undo_folder_close(&closed, &overflow, false, tx);
             },
         );
         self.folder_closed_toasts.push(toast);
@@ -154,15 +169,26 @@ impl AppState {
     /// entries reopened so they cannot come back twice. Entries folder closes pushed out that
     /// nothing has reopened since take back their places, newest first.
     /// A tab already reopened stays where it is and is not built again. The tab that was active
-    /// comes back on screen only while the window still shows what the close left it on.
+    /// comes back on screen for the shortcut; a toast won't steal focus after moving on.
     pub(super) fn undo_folder_close(
         &mut self,
-        snapshot: &FolderSnapshot,
-        remembered: &[(TabId, RecentlyClosedTab)],
+        closed: &ClosedFolder,
         overflow: &ClosedOverflow,
-        shown: Option<TabId>,
+        via_shortcut: bool,
         tx: &mut Tx,
-    ) {
+    ) -> bool {
+        let ClosedFolder {
+            snapshot,
+            remembered,
+            shown,
+            restored,
+        } = closed;
+        let Some((_, first)) = remembered.first() else {
+            return false;
+        };
+        if restored.get() || !self.enter_reopen_space(first.space, tx) {
+            return false;
+        }
         let reopened: Vec<TabId> = remembered
             .iter()
             .filter(|(_, entry)| entry.reopened.get())
@@ -174,8 +200,11 @@ impl AppState {
                 tx,
                 format!("Couldn\u{2019}t reopen \u{201c}{}\u{201d}", snapshot.name()),
             );
-            return;
+            return false;
         };
+        restored.set(true);
+        self.closed_layouts.retain(|layout| !matches!(layout, super::tab_rescue::ClosedLayout::Folder(other) if std::ptr::eq(other.as_ref(), closed)));
+        self.rebind_closed_tabs(&copies);
         // A tab that could not be built keeps its reopen entry.
         for (_, entry) in remembered
             .iter()
@@ -194,7 +223,7 @@ impl AppState {
         self.recently_closed = entries;
         // Activating would drop the copy into an open split picker.
         if let Some(active) = snapshot.active().and_then(|active| copies.get(&active))
-            && self.browser.active_tab().map(Tab::id) == shown
+            && (via_shortcut || self.browser.active_tab().map(Tab::id) == *shown)
             && !self.has_split_picker()
         {
             self.omnibox.close();
@@ -218,5 +247,6 @@ impl AppState {
             ),
         }
         tx.animated();
+        true
     }
 }
