@@ -83,6 +83,7 @@ or upstream split a file we edited, the patch stops mid-way. Resolve it, `git am
 | 2026-12-12 | `dbf5f7a08` | fix(edit): keep IME preedit cursors on UTF-8 boundaries (ime preedit cursor normalization only) | `2c92fe604` |
 | 2026-12-12 | `29b16bfc5` | perf(ui): avoid allocating tooltip targets on pointer probes (borrowed tooltip target probes only) | `a4094a15e` |
 | 2026-12-11 | `bf4d06412` | fix(ui): snap layout when interface zoom changes | `849d65644` |
+| 2026-12-16 | `5accbbc23` | perf(images): pack idle atlas shelves in 64-row units (idle sizing only) | `f1f72f5a6` |
 
 ## Working on it
 
