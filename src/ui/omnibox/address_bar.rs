@@ -68,7 +68,10 @@ pub(in crate::ui) fn address_bar(
             page_background.map(|background| theme::toolbar_theme(&state.settings, background));
         let theme = page_theme.as_ref().unwrap_or(theme);
         #[cfg(target_os = "macos")]
-        let blurred = theme::glass(&state.settings) && !cx.system_reduced_transparency();
+        // The shrunk pill is drawn in the window: hosted in native glass, its label is cut off.
+        let blurred = theme::glass(&state.settings)
+            && !cx.system_reduced_transparency()
+            && !viewport::toolbar_shrunk(state);
         #[cfg(not(target_os = "macos"))]
         let blurred = false;
         // Over the page, a field that does not blur it is opaque, so the page cannot show through.
