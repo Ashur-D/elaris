@@ -283,6 +283,8 @@ fn fixture(key: &'static str) -> AppState {
                     name: "Example extension".into(),
                     preferred: [320.0, 280.0],
                     bounds: None,
+                    ready: true,
+                    reveal_at: None,
                 }),
                 page,
                 source: state.browser.active_tab().unwrap().id(),

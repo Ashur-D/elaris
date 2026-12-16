@@ -422,8 +422,27 @@ fn update_peek(state: &mut AppState, previous: Option<TabId>, clock: f64, tx: &m
         tx.focus_when_shown(crate::ui::peek::PAGE, false);
         tx.animated();
     }
+    if let Some(popup) = state
+        .browser
+        .peek
+        .as_mut()
+        .and_then(|peek| peek.extension.as_mut())
+        .filter(|popup| !popup.ready)
+    {
+        let at = *popup
+            .reveal_at
+            .get_or_insert(clock + EXTENSION_REVEAL_DELAY);
+        if clock >= at {
+            popup.ready = true;
+        } else {
+            tx.wake_after(std::time::Duration::from_secs_f64(at - clock));
+        }
+    }
     crate::ui::peek::advance(state, clock, tx)
 }
+
+/// How long an extension popup waits for its page's size before it opens at a default.
+const EXTENSION_REVEAL_DELAY: f64 = 0.4;
 
 fn close_site_controls_after_navigation(state: &mut AppState, polled: &crate::browser::Polled) {
     if state.site_permissions_open

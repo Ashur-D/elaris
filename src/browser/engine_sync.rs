@@ -248,6 +248,7 @@ impl Browser {
                         .and_then(|p| p.extension.as_mut())
                     {
                         popup.preferred = size.map(|n| n as f32);
+                        popup.ready = true;
                         polled.changed = true;
                     }
                 }
@@ -437,7 +438,7 @@ impl Browser {
         let peek_id = self.peek.as_ref().map(|peek| peek.page.id());
         let popup_size = self
             .extension_popup()
-            .map(|popup| popup.bounds.map_or(popup.preferred, |[_, _, w, h]| [w, h]));
+            .map(|popup| popup.size(window.viewport));
         let hosted_pages_allowed = self.hosted_pages_allowed;
         // Release the old focus before granting it to a different view.
         for tab in self

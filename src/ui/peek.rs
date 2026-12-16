@@ -16,6 +16,7 @@ use crate::engine::Surface;
 use crate::tab::{Tab, TabId};
 
 use super::components::controls;
+use super::components::frosted::Frosted;
 use super::{icons, theme};
 
 use animation::{AnimationKind, PeekAnimation, ease_out, opening_pose, promote};
@@ -225,18 +226,28 @@ pub(super) fn with_layer(
         if let Some(popup) = &peek.extension {
             return window
                 .child(input::backdrop(theme).fill(elaris_ui::Color::TRANSPARENT))
-                .child(extension_panel(&peek.page, popup, theme));
+                .children(
+                    popup
+                        .ready
+                        .then(|| extension_panel(state, &peek.page, popup, theme)),
+                );
         }
         window = window.child(input::backdrop(theme));
     }
     window.child(layer(state, theme, reduced))
 }
 
-fn extension_panel(page: &Tab, popup: &peek::ExtensionPopup, theme: &theme::Theme) -> El {
+fn extension_panel(
+    state: &AppState,
+    page: &Tab,
+    popup: &peek::ExtensionPopup,
+    theme: &theme::Theme,
+) -> El {
     use super::site_control_style as design;
     use elaris_ui::{Align, Side};
     let id = page.id();
-    let [width, height] = design::extension_popup_size(popup.preferred);
+    let [_, _, room_w, room_h] = state.split_rect;
+    let [width, height] = popup.size([room_w, room_h]);
     let content = input::webpage(id)
         .label(popup.name.clone())
         .on_screen_layout(move |state: &mut AppState, rect| {
@@ -244,7 +255,22 @@ fn extension_panel(page: &Tab, popup: &peek::ExtensionPopup, theme: &theme::Them
         });
     let content = super::viewport::page_surface(content, &page.surface);
     let content = super::viewport::page_hover(content, page, theme);
+    // The page sits in a card, concentric with the glass frame around it.
+    let card = el()
+        .transition(elaris_ui::Transition::none())
+        .token_motion(elaris_ui::Spring::NONE)
+        .w(width)
+        .h(height)
+        .fill(theme.page)
+        .radius(design::INNER_RADIUS)
+        .continuous_corners()
+        .clip_rounded(design::INNER_RADIUS)
+        .child(content);
+    // The engine follows this rect, and a page asks for its height at the width it has, so the
+    // panel must jump to each size rather than animate through widths the page never asked for.
     el().key("extension-popover")
+        .transition(elaris_ui::Transition::none())
+        .token_motion(elaris_ui::Spring::NONE)
         .role("dialog")
         .label(popup.name.clone())
         .anchored_fit(
@@ -253,9 +279,15 @@ fn extension_panel(page: &Tab, popup: &peek::ExtensionPopup, theme: &theme::Them
             Align::Center,
             design::SECTION_GAP,
         )
-        .size(width, height)
-        .fill(theme.page)
+        .padding(design::PADDING)
+        .fill(theme.overlay_panel)
+        .liquid_glass(
+            theme::glass(&state.settings),
+            theme.overlay_glass,
+            theme::OMNIBOX_BACKDROP_BLUR,
+        )
         .radius(design::OUTER_RADIUS)
+        .continuous_corners()
         .clip_rounded(design::OUTER_RADIUS)
         .border(1.0, theme.overlay_border)
         .shadow(
@@ -263,7 +295,7 @@ fn extension_panel(page: &Tab, popup: &peek::ExtensionPopup, theme: &theme::Them
             theme::OMNIBOX_SHADOW_BLUR,
             theme.overlay_shadow,
         )
-        .child(content)
+        .child(card)
 }
 
 /// Keep the card and its detached controls inside the content region.

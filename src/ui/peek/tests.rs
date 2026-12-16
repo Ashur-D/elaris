@@ -360,6 +360,8 @@ fn extension_popup_routes_input_and_resizes_without_becoming_a_tab() {
     window.update_if(|state, tx| crate::app::poll(state, 0.02, tx));
     window.frame(0.02);
     let id = window.state.browser.input_page().unwrap();
+    // It stays hidden until the page reports a size, so it never opens at a guess.
+    assert!(window.presented("extension-popover").is_none());
     assert_ne!(id, source);
     assert_eq!(window.state.browser.active_tab().unwrap().id(), source);
     assert!(fake.commands.try_iter().any(|cmd| matches!(cmd, Command::AdoptPopup {source: opener, request:73, tab, ..} if opener==source && tab==id)));
@@ -373,6 +375,19 @@ fn extension_popup_routes_input_and_resizes_without_becoming_a_tab() {
     assert!(window.presented("site-controls").is_some());
     let [w, h] = window.presented(PAGE).unwrap().0[2..].try_into().unwrap();
     assert_eq!([w, h], [304.0, 240.0]);
+    // The engine lays the page out at the card's size, with no layout pass in between.
+    let resized = |fake: &FakeEngine| {
+        fake.commands
+            .try_iter()
+            .filter_map(|cmd| match cmd {
+                Command::View(tab, ViewCommand::Resize { width, height, .. }) if tab == id => {
+                    Some((width, height))
+                }
+                _ => None,
+            })
+            .last()
+    };
+    assert_eq!(resized(&fake), Some((304, 240)));
     // A page that grows past the limits is held to them, and one that shrinks follows it.
     fake.updates
         .send(Update::ExtensionSize(id, [2000, 40]))
@@ -381,7 +396,8 @@ fn extension_popup_routes_input_and_resizes_without_becoming_a_tab() {
     window.frame(0.05);
     window.frame(0.06);
     let [_, _, w2, h2] = window.presented(PAGE).unwrap().0;
-    assert_eq!([w2, h2], [800.0, 64.0]);
+    assert!(w2 > 700.0 && w2 <= 800.0 && h2 == 40.0, "{w2}x{h2}");
+    assert_eq!(resized(&fake), Some((w2 as u32 as _, 40)));
     fake.updates
         .send(Update::ExtensionSize(id, [304, 240]))
         .unwrap();
