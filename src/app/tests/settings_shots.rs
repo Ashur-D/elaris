@@ -96,6 +96,10 @@ fn settings_screenshots() {
                 "page-privacy",
                 "page-unknown",
                 "profiles",
+                "profiles-actions",
+                "profiles-error",
+                "profiles-edit",
+                "profiles-new",
                 "profiles-menu",
                 "profiles-delete",
             ]) {
@@ -113,6 +117,10 @@ fn settings_screenshots() {
                     size,
                     elaris_ui::Env::new(dark, scale),
                 );
+                if key.starts_with("profiles") {
+                    runtime.frame(0.0);
+                    runtime.update(|_, tx| tx.scroll_into_view("profile-2"));
+                }
                 if key.starts_with("gallery") {
                     runtime.set_system_reduced_motion(true);
                     runtime.frame(0.0);
@@ -198,7 +206,8 @@ fn fixture(key: &'static str) -> AppState {
     // Glass over an empty offscreen target only greys the window.
     state.settings.glass_enabled = false;
     match key {
-        "profiles" | "profiles-menu" | "profiles-delete" => {
+        "profiles" | "profiles-actions" | "profiles-error" | "profiles-edit" | "profiles-new"
+        | "profiles-menu" | "profiles-delete" => {
             state.show_settings_category("settings-general");
             let dir = tempfile::tempdir().unwrap();
             let registry = elaris_core::profiles::ProfileRegistry::open(
@@ -211,6 +220,22 @@ fn fixture(key: &'static str) -> AppState {
                 .set_appearance(work, Some("green"), Some("star"))
                 .unwrap();
             state.profile_directory = registry.list().unwrap();
+            if key == "profiles-actions" {
+                state.profile_actions_menu = Some(work);
+            }
+            if key == "profiles-error" {
+                state.edit_profile("profile-create", None);
+                state.save_profile();
+            }
+            if key == "profiles-new" {
+                state.edit_profile("profile-switcher", None);
+            }
+            if key == "profiles-edit" {
+                state.edit_profile(
+                    format!("profile-actions-{}", state.profile_directory[1].id.raw()),
+                    Some(state.profile_directory[1].clone()),
+                );
+            }
             state.profile_menu = key == "profiles-menu";
             if key == "profiles-delete" {
                 state.ask_delete_profile(work);
