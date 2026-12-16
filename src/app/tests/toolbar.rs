@@ -690,7 +690,6 @@ fn floating_toolbar_shrinks_while_scrolling_down_and_returns_on_hover_or_scroll_
     assert_eq!(width(&window), crate::ui::theme::COMPACT_PILL_WIDTH);
     let pill = rect(&window, "horizontal-address-bar").unwrap();
     assert_eq!(pill[3], crate::ui::theme::COMPACT_PILL_HEIGHT);
-    assert_eq!(pill[1], shrunk[1] + crate::ui::theme::COMPACT_PILL_TOP);
     assert_eq!(shrunk, page);
 
     // A wavering scroll right after a change holds the toolbar still.
@@ -766,8 +765,18 @@ fn hovering_the_pill_scales_it_up_instead_of_snapping() {
     let width =
         |window: &Runtime<AppState>| window.presented("horizontal-address-bar").unwrap().0[2];
     let [x, y] = center(&window, "horizontal-address-bar");
+    let address_center = |window: &Runtime<AppState>| {
+        let [x, y, w, h] = window.presented("compact-address").unwrap().0;
+        [x + w / 2.0, y + h / 2.0]
+    };
+    let [cx, cy] = address_center(&window);
+    let assert_anchored = |window: &Runtime<AppState>| {
+        let [x, y] = address_center(window);
+        assert!((x - cx).abs() < 0.1 && (y - cy).abs() < 0.1, "{x}, {y}");
+    };
     window.pointer_move(x, y);
     window.frame(0.04);
+    assert_anchored(&window);
     let midway = width(&window);
     assert!(
         midway > crate::ui::theme::COMPACT_PILL_WIDTH
@@ -775,5 +784,6 @@ fn hovering_the_pill_scales_it_up_instead_of_snapping() {
         "{midway}"
     );
     window.frame(2.0);
+    assert_anchored(&window);
     assert_eq!(width(&window), crate::ui::theme::COMPACT_TOOLBAR_WIDTH);
 }

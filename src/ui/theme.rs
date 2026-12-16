@@ -617,11 +617,9 @@ pub(crate) const HORIZONTAL_CHROME_HEIGHT: f32 = HORIZONTAL_STRIP_HEIGHT + HORIZ
 pub(crate) const COMPACT_ADDRESS_WIDTH: f32 = 320.0;
 pub(crate) const COMPACT_TOOLBAR_WIDTH: f32 = 480.0;
 pub(crate) const COMPACT_FIELD_HEIGHT: f32 = 34.0;
-/// The floating compact toolbar once the page has scrolled down: a small pill with the address,
-/// pinned `COMPACT_PILL_TOP` below the top of the page.
+/// The floating compact toolbar once the page has scrolled down: a small pill with the address.
 pub(crate) const COMPACT_PILL_WIDTH: f32 = 148.0;
 pub(crate) const COMPACT_PILL_HEIGHT: f32 = 22.0;
-pub(crate) const COMPACT_PILL_TOP: f32 = 6.0;
 /// When scrolling folds the floating toolbar.
 pub(crate) const TOOLBAR_SCROLL: crate::tab::ToolbarScroll = crate::tab::ToolbarScroll {
     shrink_after: 24.0,
