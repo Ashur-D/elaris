@@ -317,3 +317,40 @@ fn a_lift_in_the_same_frame_as_the_last_moves_still_settles() {
     // Neither frame has landed: it is still on its way.
     assert!(start > 30.0 && next > 6.5, "snapped: {start} then {next}");
 }
+
+#[test]
+fn the_creator_keeps_its_window_tint_as_the_card_lands_in_the_dock() {
+    for reduced in [false, true] {
+        let mut window = window();
+        window.set_system_reduced_motion(reduced);
+        window.update(|state, tx| state.open_space_editor(None, tx));
+        let draft = window.state.spaces_ui.editor.as_mut().unwrap();
+        draft.name = elaris_ui::TextEdit::new("Reading");
+        draft.icon = Some("star".into());
+        let id = window.state.browser.spaces().next_id().unwrap();
+        let tint = format!("space-tint-{}", id.raw());
+        let mark = format!("space-mark-{}", id.raw());
+        window.frame(1.0);
+        let (bounds, opacity) = window.presented(&tint).unwrap();
+        assert_eq!(bounds, [0.0, 0.0, 1080.0, 720.0]);
+        assert!(opacity > 0.99);
+        let start = window.presented("space-creator-card-1").unwrap().0;
+        window.update(|state, tx| state.save_space_editor(tx));
+        assert_eq!(window.state.browser.active_space(), id);
+        let mut path = Vec::new();
+        for _ in 0..60 {
+            window.frame(0.016);
+            let (rect, opacity) = window.presented(&tint).unwrap();
+            assert_eq!(rect, bounds);
+            assert!(opacity > 0.99);
+            path.push(window.presented(&mark).unwrap().0[1]);
+        }
+        let end = *path.last().unwrap();
+        if reduced {
+            assert!((path[0] - end).abs() < 0.5, "{path:?}");
+        } else {
+            assert!(path[0] < (start[1] + end) / 2.0, "{path:?}");
+            assert!(path.windows(2).all(|p| p[1] >= p[0] - 0.5), "{path:?}");
+        }
+    }
+}

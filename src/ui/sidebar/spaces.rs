@@ -156,10 +156,17 @@ fn mark(space: &Space, ordinal: usize, dot: bool, lit: f32, motion: Spring) -> E
         }
     };
     mark.key(format!("space-mark-{}", space.id.raw()))
+        .matched(creation_match(space.id))
+        .matched_motion(theme::SPACE_CREATOR_LAND)
         .opacity(opacity)
         .opacity_motion(motion)
         .inert()
         .a11y_hidden()
+}
+
+/// The creator's front card becomes the new mark in the dock.
+pub(crate) fn creation_match(id: SpaceId) -> String {
+    format!("space-creation-{}", id.raw())
 }
 
 /// One layer of tint per coloured space across the whole window, each as opaque as the space is
@@ -178,27 +185,48 @@ pub(crate) fn tint(state: &AppState) -> Vec<El> {
     } else {
         theme::SPACE_SETTLE
     };
+    // Preview in the same full-window layer, keeping its identity through creation.
+    let draft = state
+        .spaces_ui
+        .editor
+        .as_ref()
+        .filter(|editor| editor.target.is_none())
+        .and_then(|editor| {
+            Some((
+                spaces.next_id()?,
+                space_look::tint_color(editor.color.as_deref())?,
+            ))
+        });
     spaces
         .all()
         .iter()
         .enumerate()
         .filter_map(|(at, space)| {
-            let color = space_look::tint(space)?;
-            let near = (1.0 - (at as f32 - shown).abs()).max(0.0);
-            Some(
-                el().key(format!("space-tint-{}", space.id.raw()))
-                    .absolute(0.0, 0.0)
-                    .w_full()
-                    .h_full()
-                    .gradient(
-                        color.alpha(theme::SPACE_TINT_TOP),
-                        color.alpha(theme::SPACE_TINT_BOTTOM),
-                    )
-                    .opacity(near)
-                    .opacity_motion(motion)
-                    .inert()
-                    .a11y_hidden(),
-            )
+            let near = if draft.is_some() {
+                0.0
+            } else {
+                (1.0 - (at as f32 - shown).abs()).max(0.0)
+            };
+            Some((
+                space.id,
+                space_look::tint_color(space.color.as_deref())?,
+                near,
+            ))
+        })
+        .chain(draft.map(|(id, color)| (id, color, 1.0)))
+        .map(|(id, color, opacity)| {
+            el().key(format!("space-tint-{}", id.raw()))
+                .absolute(0.0, 0.0)
+                .w_full()
+                .h_full()
+                .gradient(
+                    color.alpha(theme::SPACE_TINT_TOP),
+                    color.alpha(theme::SPACE_TINT_BOTTOM),
+                )
+                .opacity(opacity)
+                .opacity_motion(motion)
+                .inert()
+                .a11y_hidden()
         })
         .collect()
 }

@@ -30,7 +30,7 @@ pub(super) fn view(state: &AppState, theme: &Theme, overlays: &mut Vec<El>) -> O
     let spaces = state.browser.spaces();
     let name = editor.name.text.trim();
     let preview = Space {
-        id: Default::default(),
+        id: spaces.next_id()?,
         name: if name.is_empty() {
             "New Space".into()
         } else {
@@ -41,6 +41,7 @@ pub(super) fn view(state: &AppState, theme: &Theme, overlays: &mut Vec<El>) -> O
         search_engine: None,
     };
     let look = space_look::look_of(&preview, spaces.len());
+    let accent = theme::accent_color(look.accent);
     let ready = !name.is_empty();
     // What a row inside a card has: the sidebar less the page's and the card's padding.
     let room = state.sidebar.width
@@ -67,14 +68,14 @@ pub(super) fn view(state: &AppState, theme: &Theme, overlays: &mut Vec<El>) -> O
         .focusable(true)
         .size(theme::SPACE_CREATOR_BADGE, theme::SPACE_CREATOR_BADGE)
         .radius(theme::SPACE_CREATOR_ROW_RADIUS)
-        .border(theme::SPACE_CREATOR_DASH_WIDTH, theme.text_muted)
-        .border_dash(theme::SPACE_CREATOR_DASH, theme::SPACE_CREATOR_DASH_GAP)
+        .fill(accent.alpha(theme::SPACE_TINT_TOP))
+        .border(1.0, accent.alpha(theme::SPACE_DIM_OPACITY))
         .center()
         .focus_ring(theme::FOCUS_WIDTH, 1.0, theme.focus)
         .hover(theme.hover)
         .press(theme.press)
         .on_press(AppState::toggle_space_look)
-        .child(icon(look.icon.unwrap_or(&icons::PLUS), theme::ICON).color(theme.text_muted));
+        .child(icon(look.icon.unwrap_or(&icons::PLUS), theme::ICON).color(theme.text));
     let name_row = row()
         .w_full()
         .center_y()
@@ -92,8 +93,8 @@ pub(super) fn view(state: &AppState, theme: &Theme, overlays: &mut Vec<El>) -> O
             .gap(space::S2)
             .child(icon(&icons::PERSON, theme::ICON).color(theme.text_muted))
             .child(title("Profile", theme))
-            .child(chip(profile, theme))
             .child(el().grow(1.0))
+            .child(chip(profile, theme))
             .child(info(
                 "Spaces in a window share its profile's cookies and sign-ins. \
                      Make another profile to keep sites apart.",
@@ -106,7 +107,7 @@ pub(super) fn view(state: &AppState, theme: &Theme, overlays: &mut Vec<El>) -> O
         let header = row()
             .key("space-creator-theme")
             .role("button")
-            .label("Choose a Theme")
+            .label("Theme")
             .focusable(true)
             .w_full()
             .h(theme::SPACE_CREATOR_ROW_HEIGHT)
@@ -115,7 +116,7 @@ pub(super) fn view(state: &AppState, theme: &Theme, overlays: &mut Vec<El>) -> O
             .focus_ring(theme::FOCUS_WIDTH, 1.0, theme.focus)
             .on_press(AppState::toggle_space_look)
             .child(icon(&icons::PALETTE, theme::ICON).color(theme::accent_color(look.accent)))
-            .child(title("Choose a Theme", theme))
+            .child(title("Theme", theme))
             .child(el().grow(1.0))
             .child(
                 icon(
@@ -162,7 +163,7 @@ pub(super) fn view(state: &AppState, theme: &Theme, overlays: &mut Vec<El>) -> O
                 .center_y()
                 .gap(space::S2)
                 .child(icon(&icons::SEARCH, theme::ICON).color(theme.text_muted))
-                .child(title("Search Engine", theme))
+                .child(title("Search engine", theme))
                 .child(el().grow(1.0))
                 .child(info(
                     "Searches typed in the address bar while this space is open use this engine.",
@@ -184,14 +185,14 @@ pub(super) fn view(state: &AppState, theme: &Theme, overlays: &mut Vec<El>) -> O
         .key("space-cancel")
         .w_full();
 
-    let mut page = col()
+    let page = col()
         .key(KEY)
         .role("dialog")
         .label("Create a Space")
         .absolute(0.0, 0.0)
         .w_full()
         .h_full()
-        .px(theme::SPACE_CREATOR_PADDING)
+        .px(theme::SPACE_CREATOR_PADDING - space::S1)
         .pt(theme::HEADER_HEIGHT + theme::SPACE_CREATOR_PADDING)
         // The sidebar's bottom row stays below it, with the dock still in reach.
         .pb(theme::ICON_BUTTON + 2.0 * theme::SIDEBAR_FOOT_PADDING + theme::SPACE_CREATOR_GAP)
@@ -200,17 +201,16 @@ pub(super) fn view(state: &AppState, theme: &Theme, overlays: &mut Vec<El>) -> O
         .transition(if reduced {
             Transition::opacity()
         } else {
-            Transition::offset(theme::SPACE_CREATOR_ARRIVAL, 0.0).combined(Transition::opacity())
+            Transition::asymmetric(
+                Transition::offset(theme::SPACE_CREATOR_ARRIVAL, 0.0)
+                    .combined(Transition::opacity()),
+                Transition::opacity(),
+            )
         });
-    if let Some(tint) = space_look::tint(&preview) {
-        page = page.gradient(
-            tint.alpha(theme::SPACE_TINT_TOP * theme::SPACE_CREATOR_TINT),
-            tint.alpha(theme::SPACE_TINT_BOTTOM * theme::SPACE_CREATOR_TINT),
-        );
-    }
     // On a short window the sections scroll, with the buttons kept in reach below them.
     let sections = col()
         .key("space-creator-sections")
+        .px(space::S1)
         .w_full()
         .grow(1.0)
         .min_h(0.0)
@@ -218,7 +218,7 @@ pub(super) fn view(state: &AppState, theme: &Theme, overlays: &mut Vec<El>) -> O
         .scroll(elaris_ui::ScrollSpec {
             stick_bottom: false,
         })
-        .child(cards(theme))
+        .child(cards(theme, preview.id, &look))
         .child(
             text("Create a Space")
                 .role("heading")
@@ -227,23 +227,22 @@ pub(super) fn view(state: &AppState, theme: &Theme, overlays: &mut Vec<El>) -> O
                 .align(Align::Center)
                 .w_full(),
         )
-        .child(
-            text("Separate your tabs for life, work, projects, and more.")
-                .font(type_::BODY)
-                .color(theme.text_muted)
-                .align(Align::Center)
-                .wrap()
-                .w_full(),
-        )
         .child(name_row)
-        .child(profile_row)
         .child(theme_row)
-        .child(engine_row);
-    Some(page.child(sections).child(create).child(cancel))
+        .child(engine_row)
+        .child(profile_row);
+    let actions = col()
+        .w_full()
+        .px(space::S1)
+        .gap(space::S1)
+        .child(create)
+        .child(cancel);
+    Some(page.child(sections).child(actions))
 }
 
 /// Three cards fanned out, as the page's emblem.
-fn cards(theme: &Theme) -> El {
+fn cards(theme: &Theme, id: elaris_session::spaces::SpaceId, look: &space_look::Look) -> El {
+    let accent = theme::accent_color(look.accent);
     let card = |at: usize, glyph: &'static elaris_ui::Icon| {
         let lift = if at == 1 {
             -theme::SPACE_CREATOR_LIFT
@@ -258,7 +257,11 @@ fn cards(theme: &Theme) -> El {
             )
             .size(theme::SPACE_CREATOR_CARD_W, theme::SPACE_CREATOR_CARD_H)
             .radius(theme::SPACE_CREATOR_CARD_RADIUS)
-            .fill(theme.text)
+            .fill(if at == 1 {
+                theme.text.mix(accent, theme::SPACE_TINT_TOP)
+            } else {
+                theme.text
+            })
             .shadow(
                 theme::SPACE_EDGE_SHADOW_Y,
                 theme::SPACE_EDGE_SHADOW_BLUR,
@@ -277,7 +280,10 @@ fn cards(theme: &Theme) -> El {
             .a11y_hidden()
             .child(card(0, &icons::FOLDER))
             .child(card(2, &icons::STAR))
-            .child(card(1, &icons::PERSON)),
+            .child(
+                card(1, look.icon.unwrap_or(&icons::PERSON))
+                    .matched(super::sidebar::spaces::creation_match(id)),
+            ),
     )
 }
 
@@ -340,7 +346,14 @@ fn chip(label: &str, theme: &Theme) -> El {
         .gap(space::S1)
         .radius(theme::SPACE_CREATOR_CHIP_HEIGHT / 2.0)
         .fill(theme.press)
-        .child(text(label.to_owned()).font(type_::LABEL).color(theme.text))
+        .shrink()
+        .min_w(0.0)
+        .child(
+            text(label.to_owned())
+                .font(type_::LABEL)
+                .color(theme.text)
+                .truncate(),
+        )
 }
 
 /// A small "i" whose help explains the setting beside it.
