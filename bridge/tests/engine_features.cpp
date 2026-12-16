@@ -39,6 +39,7 @@ struct Events {
     bool popup_sized{};
     bool expanded{};
     bool isolated_event{};
+    int peeks{};
 };
 
 void on_event(void* context, ElarisLadybirdEvent const* event) {
@@ -62,6 +63,8 @@ void on_event(void* context, ElarisLadybirdEvent const* event) {
         events.expanded = true;
     if (event->kind == ELARIS_LADYBIRD_DOWNLOAD)
         events.downloaded = true;
+    if (event->kind == ELARIS_LADYBIRD_PEEK)
+        ++events.peeks;
     if (event->kind != ELARIS_LADYBIRD_TITLE)
         return;
     events.title = event->text ? event->text : "";
@@ -288,6 +291,67 @@ bool extension_frame_is_transparent(ElarisLadybird* bridge, ElarisLadybirdView* 
     return true;
 }
 
+// A Shift-click on a link opens it in Peek, and only there: the page the link is on stays where it is. A plain click
+// follows the link, which shows the page notices that.
+bool shift_click_peeks_without_following(ElarisLadybird* bridge, Events& events, ElarisLadybirdView* tab) {
+    std::string const page =
+        "data:text/html,<title>start</title><body style=\"margin:0\"><a href=\"%23next\" style=\"display:block;"
+        "width:100px;height:100px\">link</a><script>addEventListener('hashchange',()=>document.title='followed')"
+        "</script>";
+    auto settle = [&](char const* title) {
+        auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(15);
+        while (events.title != title && std::chrono::steady_clock::now() < deadline) {
+            if (!check(elaris_ladybird_pump(bridge), "pump"))
+                return false;
+            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        }
+        return events.title == title;
+    };
+    auto click = [&](int32_t modifiers) {
+        ElarisLadybirdMouseEvent press{};
+        press.type = ELARIS_LADYBIRD_MOUSE_DOWN;
+        press.x = 20;
+        press.y = 20;
+        press.button = ELARIS_LADYBIRD_BUTTON_PRIMARY;
+        press.buttons = ELARIS_LADYBIRD_BUTTON_PRIMARY;
+        press.modifiers = modifiers;
+        press.click_count = 1;
+        auto release = press;
+        release.type = ELARIS_LADYBIRD_MOUSE_UP;
+        release.buttons = 0;
+        return check(elaris_ladybird_mouse_event(tab, &press), "press") &&
+               check(elaris_ladybird_mouse_event(tab, &release), "release");
+    };
+    auto pump_for = [&](std::chrono::milliseconds duration) {
+        auto end = std::chrono::steady_clock::now() + duration;
+        while (std::chrono::steady_clock::now() < end) {
+            if (!check(elaris_ladybird_pump(bridge), "pump"))
+                return false;
+            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        }
+        return true;
+    };
+    events.peeks = 0;
+    if (!check(elaris_ladybird_resize(tab, 200, 200, 1.0), "resize") ||
+        !check(elaris_ladybird_load(tab, page.c_str()), "load link page") || !settle("start") ||
+        !pump_for(std::chrono::milliseconds(300)) || !click(ELARIS_LADYBIRD_MOD_SHIFT) ||
+        !pump_for(std::chrono::seconds(2)))
+        return false;
+    if (events.peeks != 1) {
+        std::cerr << "a Shift-click did not open Peek exactly once: " << events.peeks << '\n';
+        return false;
+    }
+    if (events.title != "start") {
+        std::cerr << "a Shift-click on a link also followed it in the page it is on\n";
+        return false;
+    }
+    if (!click(0) || !settle("followed")) {
+        std::cerr << "a plain click did not follow the link\n";
+        return false;
+    }
+    return true;
+}
+
 bool extension_lifecycle(ElarisLadybird*& bridge, Events& events, char const* package, char const* resources,
                          std::string const& profile) {
     auto wait = [&](bool const& condition, char const* step) {
@@ -386,7 +450,7 @@ bool extension_lifecycle(ElarisLadybird*& bridge, Events& events, char const* pa
         !check(elaris_ladybird_mouse_event(popup, &release), "release") || !wait(events.expanded, "resize after click"))
         return false;
     elaris_ladybird_destroy_view(popup);
-    if (!extension_frame_is_transparent(bridge, tab))
+    if (!extension_frame_is_transparent(bridge, tab) || !shift_click_peeks_without_following(bridge, events, tab))
         return false;
     auto removed = check(elaris_ladybird_extension(tab, ELARIS_EXTENSION_REMOVE, events.serial), "remove extension") &&
                    !events.serial;
