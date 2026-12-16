@@ -69,8 +69,8 @@ pub(crate) struct BookmarksState {
     pub(crate) page: Page,
     /// Why the last change could not be made.
     pub(crate) error: Option<String>,
-    /// Icons as the interface draws them, by bookmark, with the hash of the pixels they show.
-    icons: std::cell::RefCell<std::collections::HashMap<BookmarkId, (u64, elaris_ui::Pixels)>>,
+    /// Each window owns its image handles, not copies of the bookmark pixels.
+    icons: std::cell::RefCell<std::collections::HashMap<BookmarkId, elaris_ui::Pixels>>,
 }
 
 /// Where to render the bookmark editor, independent of the active page.
@@ -236,7 +236,11 @@ impl AppState {
             return;
         }
         let bookmarks = self.bookmarks();
-        let live: std::collections::HashSet<_> = bookmarks.links().map(|link| link.id).collect();
+        let live: std::collections::HashSet<_> = bookmarks
+            .links()
+            .filter(|link| link.favicon.is_some())
+            .map(|link| link.id)
+            .collect();
         self.bookmarks
             .icons
             .borrow_mut()
@@ -511,20 +515,21 @@ impl AppState {
 
     /// A bookmark's icon as the interface draws it, made once per icon.
     pub(crate) fn bookmark_icon(&self, bookmark: &Bookmark) -> Option<elaris_ui::Pixels> {
-        use std::hash::{Hash, Hasher};
         let favicon = bookmark.favicon.as_ref()?;
-        let mut hasher = std::collections::hash_map::DefaultHasher::new();
-        favicon.rgba.hash(&mut hasher);
-        let hash = hasher.finish();
         let mut icons = self.bookmarks.icons.borrow_mut();
-        if let Some((cached, pixels)) = icons.get(&bookmark.id)
-            && *cached == hash
+        // A title edit shares the same immutable pixels. A new icon gets a new
+        // allocation, so cache hits need not hash the whole buffer on every draw.
+        if let Some(pixels) = icons.get(&bookmark.id)
+            && pixels.with_rgba(|w, h, bytes| {
+                (w, h) == (favicon.width, favicon.height)
+                    && std::ptr::eq(bytes, favicon.rgba.as_ref())
+            }) == Some(true)
         {
             return Some(pixels.clone());
         }
-        let pixels = elaris_ui::Pixels::new();
-        pixels.set(favicon.width, favicon.height, favicon.rgba.clone());
-        icons.insert(bookmark.id, (hash, pixels.clone()));
+        let pixels =
+            elaris_ui::Pixels::from_shared(favicon.width, favicon.height, favicon.rgba.clone());
+        icons.insert(bookmark.id, pixels.clone());
         Some(pixels)
     }
 
@@ -786,6 +791,48 @@ pub(crate) fn open_bookmarks(state: &mut AppState, tx: &mut Tx) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn windows_and_edits_share_pixels_until_the_bookmark_address_changes() {
+        let mut state = AppState::new(None);
+        let mut other = AppState::new(None);
+        other.bookmarks = BookmarksState::with_list(state.bookmarks.shared_list());
+        let url = "https://first.example/";
+        let icon = Favicon::new(2, 1, &[1, 2, 3, 255, 4, 5, 6, 240]).unwrap();
+        let id = state
+            .change_bookmarks(|bookmarks| {
+                let id = bookmarks.add_link(BookmarkId::BAR, "First", url, 0)?;
+                bookmarks.fill_details(url, None, Some(&icon));
+                Ok(id)
+            })
+            .unwrap();
+        let draw = |window: &AppState| {
+            let bookmarks = window.bookmarks();
+            let pixels = window.bookmark_icon(bookmarks.get(id).unwrap()).unwrap();
+            pixels
+                .with_rgba(|w, h, bytes| {
+                    assert_eq!((w, h), (2, 1));
+                    assert!(std::ptr::eq(bytes, icon.rgba.as_ref()));
+                })
+                .unwrap();
+            pixels.signature()
+        };
+        let first = draw(&state);
+        let second = draw(&other);
+        state
+            .change_bookmarks(|b| b.edit(id, "Renamed", None))
+            .unwrap();
+        other.poll_bookmarks();
+        assert_eq!(draw(&state), first);
+        assert_eq!(draw(&other), second);
+        state
+            .change_bookmarks(|b| b.edit(id, "New page", Some("https://other.example/")))
+            .unwrap();
+        other.poll_bookmarks();
+        for window in [&state, &other] {
+            assert!(!window.bookmarks.icons.borrow().contains_key(&id));
+        }
+    }
 
     #[test]
     fn deleting_a_folder_prunes_descendant_icons_in_every_window() {
