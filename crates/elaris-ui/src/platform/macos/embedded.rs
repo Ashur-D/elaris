@@ -788,11 +788,21 @@ impl Hosts {
         if host.geometry.map_or(crate::ColorScheme::System, |previous| previous.4) != scheme {
             super::appearance::set_object_appearance(&host.container, scheme);
         }
+        // Held until the new drawable is configured, so neither the frame change nor the resize
+        // that follows tweens: the glass jumps with its content instead of animating around it.
+        let _guard = NoActions::begin();
         if host.geometry != Some(geometry) {
             // SAFETY: the host owns these live AppKit objects on the main thread.
             unsafe {
-                let _guard = NoActions::begin();
                 let _: () = msg_send![&*host.container, setFrame: frame];
+                // The glass view and its content are sized to the container by hand: left to
+                // autoresizing, they trail a frame change and clip the content against stale bounds.
+                let bounds: NSRect = msg_send![&*host.container, bounds];
+                let views: Retained<objc2_foundation::NSArray<AnyObject>> = msg_send![&*host.container, subviews];
+                if let Some(effect) = views.firstObject() {
+                    let _: () = msg_send![&*effect, setFrame: bounds];
+                    let _: () = msg_send![&*host.content, setFrame: bounds];
+                }
                 let _: () = msg_send![&*host.layer, setContentsScale: scale];
                 let backing: Retained<AnyObject> = msg_send![&*host.container, layer];
                 let _: () = msg_send![&*backing, setZPosition: 2.0 + order as f64];
