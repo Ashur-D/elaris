@@ -48,6 +48,7 @@ struct View {
     preview_revision: u64,
     preview_committed: bool,
     thumbnail_capture: ThumbnailCapture,
+    timing: Timing,
     /// The newest GPU frame serial the bridge was told the host renderer finished using.
     #[cfg(any(target_os = "macos", target_os = "linux"))]
     released_serial: u64,
@@ -91,7 +92,6 @@ pub(super) struct Runtime {
     /// What each profile chose for its own session, applied whenever that session opens.
     session_settings: HashMap<ContextKey, session_settings::SessionSettings>,
     downloads: HashMap<DownloadId, Download>,
-    timing: Timing,
     thumbnails: thumbnails::Cache,
     // Oldest hidden view first. Absent when the experiment is disabled.
     hidden_order: Option<Vec<TabId>>,
@@ -197,7 +197,6 @@ impl Backend for Runtime {
                 download_dirs: HashMap::new(),
                 session_settings: HashMap::new(),
                 downloads: HashMap::new(),
-                timing: Timing::default(),
                 thumbnails: thumbnails::Cache::default(),
                 hidden_order: eviction_enabled(
                     elaris_core::dev::var("ELARIS_EVICT_HIDDEN_FRAMES").as_deref(),
@@ -641,7 +640,7 @@ impl Runtime {
                 }
                 let was_visible = view.visible;
                 let sleep = matches!(command, ViewCommand::Sleep { .. });
-                let result = apply_to_view(view, command, &mut self.timing);
+                let result = apply_to_view(view, command);
                 if sleep && let Err(error) = &result {
                     // Ladybird won't answer a request it failed, so the browser stops waiting.
                     elaris_core::log::warn!("engine", "could not put a tab to sleep: {error}");
@@ -664,9 +663,7 @@ impl Runtime {
                     // Even an idle page has a displayed Ladybird frame. Restore it without
                     // waiting for a new paint.
                     if view.visible && view.showing_fallback {
-                        let _ = perf::time(Stage::RestoreFrame, || {
-                            show_frame(view, &mut self.timing, false)
-                        });
+                        let _ = perf::time(Stage::RestoreFrame, || show_frame(view, false));
                     }
                 }
                 (tab, result)
@@ -880,6 +877,7 @@ impl Runtime {
                 preview_revision,
                 preview_committed: false,
                 thumbnail_capture: ThumbnailCapture::default(),
+                timing: Timing::default(),
                 #[cfg(any(target_os = "macos", target_os = "linux"))]
                 released_serial: 0,
                 #[cfg(any(target_os = "macos", target_os = "linux"))]
@@ -935,7 +933,7 @@ impl Runtime {
             if std::mem::take(&mut view.gpu_waiting) {
                 #[cfg(target_os = "linux")]
                 view.gate.replay_current_frame();
-                if let Err(error) = show_frame(view, &mut self.timing, false) {
+                if let Err(error) = show_frame(view, false) {
                     updates.push(Update::Tab(tab, TabUpdate::Error(error)));
                 }
             }
@@ -1254,7 +1252,7 @@ impl Runtime {
                 && !view.showing_fallback
                 && view.surface.pixels.size() == (0, 0);
             let previous_size = perf::enabled().then(|| view.surface.pixels.size());
-            match show_frame(view, &mut self.timing, sample) {
+            match show_frame(view, sample) {
                 Ok(Some(sample)) => {
                     if let Some(pixels) = self.thumbnails.store(tab, sample, &view.surface) {
                         updates.push(Update::Thumbnail(
@@ -1428,7 +1426,7 @@ impl Runtime {
     }
 }
 
-fn apply_to_view(view: &mut View, command: ViewCommand, timing: &mut Timing) -> Result<(), String> {
+fn apply_to_view(view: &mut View, command: ViewCommand) -> Result<(), String> {
     if command.invalidates_preview() {
         // Count the applied requests, rather than reading the UI's counter, which can
         // already include commands still in flight.
@@ -1510,18 +1508,18 @@ fn apply_to_view(view: &mut View, command: ViewCommand, timing: &mut Timing) -> 
             scale,
         } => {
             view.gate.laid_out_at(scale);
-            timing.resized((width as u32, height as u32));
+            view.timing.resized((width as u32, height as u32));
             web.resize(width, height, scale)
         }
         ViewCommand::Mouse(event) => {
-            timing.input();
+            view.timing.input();
             if event.kind == MouseKind::Wheel {
                 view.thumbnail_capture.scrolled();
             }
             web.mouse_event(event)
         }
         ViewCommand::Pinch(event) => {
-            timing.input();
+            view.timing.input();
             web.pinch_event(event)
         }
         ViewCommand::AnswerPointerLock(granted) => web.answer_pointer_lock(granted),
@@ -1532,11 +1530,11 @@ fn apply_to_view(view: &mut View, command: ViewCommand, timing: &mut Timing) -> 
             modifiers,
             paths,
         } => {
-            timing.input();
+            view.timing.input();
             web.file_drag_event(stage, point, modifiers, &paths)
         }
         ViewCommand::Key(event) => {
-            timing.input();
+            view.timing.input();
             web.key_event(event)
         }
         ViewCommand::ReplyToPicker {
@@ -1585,7 +1583,7 @@ fn apply_to_view(view: &mut View, command: ViewCommand, timing: &mut Timing) -> 
                 // Re-present the current frame immediately; a static page may not paint again
                 // soon enough to make the renderer switch visible.
                 view.gate.replay_current_frame();
-                let _ = show_frame(view, timing, false)?;
+                let _ = show_frame(view, false)?;
                 Ok(())
             }
             #[cfg(not(any(target_os = "macos", target_os = "linux")))]

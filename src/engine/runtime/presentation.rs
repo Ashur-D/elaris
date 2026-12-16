@@ -115,17 +115,13 @@ fn frame_fallback(width: u32, height: u32, rgba: &[u8]) -> (u32, u32, Vec<u8>) {
 }
 
 /// Shows the view's newest frame in its surface if the gate lets it through.
-pub(super) fn show_frame(
-    view: &mut View,
-    timing: &mut Timing,
-    sample: bool,
-) -> Result<Option<Sample>, String> {
+pub(super) fn show_frame(view: &mut View, sample: bool) -> Result<Option<Sample>, String> {
     if view.showing_fallback && !view.visible {
         return Ok(None);
     }
     #[cfg(any(target_os = "macos", target_os = "linux"))]
     if view.surface.gpu.is_some() {
-        return show_gpu_frame(view, timing, sample);
+        return show_gpu_frame(view, sample);
     }
     let Some(frame) = view.view.frame()? else {
         return Ok(None);
@@ -141,12 +137,11 @@ pub(super) fn show_frame(
             return Ok(None);
         }
     };
-    show_bitmap(view, timing, sample, &frame, skipped)
+    show_bitmap(view, sample, &frame, skipped)
 }
 
 fn show_bitmap(
     view: &mut View,
-    timing: &mut Timing,
     sample: bool,
     frame: &elaris::ladybird::Frame,
     skipped: u64,
@@ -162,7 +157,7 @@ fn show_bitmap(
         None
     };
     view.surface.count_frame();
-    timing.shown(frame.width, frame.height, skipped);
+    view.timing.shown(frame.width, frame.height, skipped);
     view.gate.shown(frame.serial);
     view.showing_fallback = false;
     perf::time(Stage::Set, || {
@@ -175,15 +170,11 @@ fn show_bitmap(
 /// dmabuf itself, in the tab's own Wayland subsurface or drawn by Rune. On Linux, Ladybird can
 /// also return a bitmap when it cannot share a dmabuf.
 #[cfg(any(target_os = "macos", target_os = "linux"))]
-fn show_gpu_frame(
-    view: &mut View,
-    timing: &mut Timing,
-    sample: bool,
-) -> Result<Option<Sample>, String> {
+fn show_gpu_frame(view: &mut View, sample: bool) -> Result<Option<Sample>, String> {
     // A macOS remote layer shows the Compositor's frames itself.
     #[cfg(target_os = "macos")]
     if view.hosted {
-        show_hosted_frame(view, timing, sample)?;
+        show_hosted_frame(view, sample)?;
         return Ok(None);
     }
     if view.gpu_waiting {
@@ -208,7 +199,7 @@ fn show_gpu_frame(
         GpuPoll::Frame(frame) => frame,
         #[cfg(target_os = "linux")]
         GpuPoll::Bitmap => {
-            let sample = show_bitmap(view, timing, sample, &cpu, skipped)?;
+            let sample = show_bitmap(view, sample, &cpu, skipped)?;
             if let Some(gpu) = &view.surface.gpu {
                 if !view.bitmap_requested && !gpu.shows_bitmap() {
                     elaris_core::log::warn!(
@@ -269,7 +260,7 @@ fn show_gpu_frame(
     #[cfg(target_os = "linux")]
     gpu.set_bitmap(false);
     view.surface.count_frame();
-    timing.shown(width, height, skipped);
+    view.timing.shown(width, height, skipped);
     view.gate.shown(serial);
     view.showing_fallback = false;
     Ok(thumbnail)
@@ -303,13 +294,13 @@ fn thumbnail_of(
 /// window has nothing to draw. Its thumbnail follows the shared capture schedule and comes as
 /// a snapshot (`Event::Snapshot`), since the frame is in no memory the engine can read.
 #[cfg(target_os = "macos")]
-fn show_hosted_frame(view: &mut View, timing: &mut Timing, sample: bool) -> Result<(), String> {
+fn show_hosted_frame(view: &mut View, sample: bool) -> Result<(), String> {
     if let Some(frame) = view.view.frame()? {
         // The first frame is what the window waits for before it cuts the layer's hole.
         if view.surface.frames() == 0 {
             view.surface.count_frame();
         }
-        timing.shown(frame.width, frame.height, 0);
+        view.timing.shown(frame.width, frame.height, 0);
     }
     if sample && wants_thumbnail(view) {
         view.thumbnail_capture.requested();
@@ -325,7 +316,8 @@ fn wants_thumbnail(view: &View) -> bool {
 }
 
 /// Development timing (`ELARIS_PERF`): the last frame shown, the oldest input not yet on screen,
-/// and the newest size not yet on screen.
+/// and the newest size not yet on screen. Each view owns its timing so another view cannot
+/// consume its pending samples.
 #[derive(Default)]
 pub(super) struct Timing {
     last_frame: Option<Instant>,
@@ -350,19 +342,27 @@ impl Timing {
         if !perf::enabled() {
             return;
         }
-        let now = Instant::now();
         perf::count(Count::Shown, 1);
         perf::count(Count::Skipped, skipped);
+        self.record_frame((width, height), Instant::now(), perf::record);
+    }
+
+    fn record_frame(
+        &mut self,
+        size: (u32, u32),
+        now: Instant,
+        mut record: impl FnMut(Stage, Duration),
+    ) {
         if let Some(last) = self.last_frame.replace(now) {
-            perf::record(Stage::FrameInterval, now - last);
+            record(Stage::FrameInterval, now - last);
         }
         if let Some(input) = self.pending_input.take() {
-            perf::record(Stage::InputToFrame, now - input);
+            record(Stage::InputToFrame, now - input);
         }
-        if let Some((size, since)) = self.pending_resize
-            && size == (width, height)
+        if let Some((pending, since)) = self.pending_resize
+            && pending == size
         {
-            perf::record(Stage::ResizeToFrame, now - since);
+            record(Stage::ResizeToFrame, now - since);
             self.pending_resize = None;
         }
     }
@@ -377,6 +377,36 @@ pub(super) fn eviction_enabled(setting: Option<&OsStr>) -> bool {
 mod tests {
     use super::eviction_enabled;
     use std::ffi::OsStr;
+
+    #[test]
+    fn a_frame_only_answers_its_own_views_pending_samples() {
+        use super::{Duration, Instant, Stage, Timing};
+
+        let start = Instant::now();
+        let size = (800, 600);
+        let mut first = Timing {
+            last_frame: Some(start),
+            pending_input: Some(start),
+            pending_resize: Some((size, start)),
+        };
+        let mut second = Timing::default();
+        second.record_frame(size, start + Duration::from_millis(5), |stage, _| {
+            panic!("another view recorded {stage:?}")
+        });
+        let mut samples = Vec::new();
+        let elapsed = Duration::from_millis(16);
+        first.record_frame(size, start + elapsed, |stage, time| {
+            samples.push((stage, time))
+        });
+        assert_eq!(
+            samples,
+            [
+                (Stage::FrameInterval, elapsed),
+                (Stage::InputToFrame, elapsed),
+                (Stage::ResizeToFrame, elapsed),
+            ],
+        );
+    }
 
     #[test]
     fn visible_previews_are_resampled_even_after_an_empty_or_dropped_reply() {
