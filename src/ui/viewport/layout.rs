@@ -80,6 +80,9 @@ pub(crate) fn view(
     let split = state.browser.displayed_split();
     let layout = elaris_ui::row()
         .key("page-layout")
+        // Switching to an internal page reparents the layout. A fading parent
+        // would keep the outgoing pane alive even with its own transition disabled.
+        .transition(elaris_ui::Transition::none())
         .scale(if state.browser.peek.is_some() {
             theme::PEEK_BACKGROUND_SCALE
         } else {

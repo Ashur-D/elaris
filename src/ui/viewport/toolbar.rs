@@ -129,6 +129,7 @@ pub(super) fn floating_panel(state: &AppState, theme: &Theme, radius: f32, page:
     let background = background(state, theme);
     col()
         .key("compact-toolbar-panel")
+        .transition(elaris_ui::Transition::none())
         .w_full()
         .h_full()
         .min_h(0.0)
