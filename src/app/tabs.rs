@@ -141,8 +141,7 @@ impl super::AppState {
     pub(crate) fn splittable_selection(&self) -> Option<Vec<TabId>> {
         let tabs: Vec<_> = self
             .browser
-            .tabs()
-            .iter()
+            .space_tabs()
             .map(Tab::id)
             .filter(|id| self.tab_selected(*id))
             .collect();

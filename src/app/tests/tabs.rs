@@ -175,6 +175,22 @@ fn bulk_close_waits_for_every_page_and_cancels_without_removing_tabs() {
 }
 
 #[test]
+fn split_selection_excludes_tabs_moved_to_another_space() {
+    let mut state = AppState::new(Some("one.example"));
+    let first = state.browser.active_tab().unwrap().id();
+    let second = state.browser.open_tab("two.example").unwrap();
+    let work = state.browser.create_space("Work", None, None).unwrap();
+    state.tab_selection = vec![first, second];
+    assert_eq!(state.splittable_selection(), Some(vec![first, second]));
+
+    assert!(state.browser.move_tab_to_space(second, work));
+    assert_eq!(state.splittable_selection(), None);
+    state.split_selected_tabs();
+    assert!(state.browser.displayed_split().is_none());
+    assert_eq!(state.browser.active_tab().map(Tab::id), Some(first));
+}
+
+#[test]
 fn ctrl_clicked_tabs_split_from_the_context_menu() {
     use elaris_ui::PhysicalInput;
 
