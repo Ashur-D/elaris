@@ -180,23 +180,24 @@ fn launcher(bar: El, state: &AppState, theme: &Theme, reduced: bool, overlays: &
         .single_line()
         .truncate();
     let compact = state.compact_toolbar();
-    // The two sizes of the compact toolbar swap their contents with a blurred crossfade.
-    let contents = |key: &'static str| {
-        row()
-            .key(key)
-            .w(0.0)
-            .min_w(0.0)
-            .grow(1.0)
-            .h_full()
-            .center_y()
-            .transition(theme::toolbar_content_swap(reduced))
+    // Keep one label and one font as the glass resizes. Only the buttons come and go.
+    let compact_launcher = |launcher: El, title: El| {
+        launcher
+            .center()
+            .child(title.key("compact-address").font(type_::LABEL).min_w(0.0))
     };
     let bar = if compact && viewport::toolbar_shrunk(state) {
-        // A small pill: the address alone, which hovering the toolbar opens up again.
-        bar.child(contents("toolbar-pill").child(launcher.center().child(title.font(type_::LABEL))))
+        bar.child(compact_launcher(launcher, title))
     } else if compact {
+        let controls = |key: &'static str| {
+            row()
+                .key(key)
+                .center_y()
+                .transition(theme::toolbar_content_swap(reduced))
+        };
         let nav = |item| sidebar::header::navigation_button(state, theme, item);
         let star = bookmarks::star(state, theme, overlays);
+        let optional_buttons = u8::from(star.is_some()) + u8::from(address.is_some());
         let actions = sidebar::address_actions(
             state,
             theme,
@@ -204,10 +205,12 @@ fn launcher(bar: El, state: &AppState, theme: &Theme, reduced: bool, overlays: &
             state.sidebar.compact_bar_hovered,
             star,
         );
-        let balance = if actions.is_some() {
-            0.0
+        // Back and forward balance reload and site controls. Reserve the difference
+        // on the opposite side so revealing the bookmark and copy buttons keeps the URL centred.
+        let (left, right) = if actions.is_some() {
+            (f32::from(optional_buttons) * theme::ICON_BUTTON, 0.0)
         } else {
-            theme::ICON_BUTTON
+            (0.0, theme::ICON_BUTTON)
         };
         bar.on_hover_change(|state: &mut AppState, inside, tx| {
             if state.sidebar.compact_bar_hovered != inside {
@@ -219,16 +222,18 @@ fn launcher(bar: El, state: &AppState, theme: &Theme, reduced: bool, overlays: &
             }
         })
         .child(
-            contents("toolbar-full")
+            controls("toolbar-navigation")
                 .child(nav(ToolbarItem::Back))
-                .child(nav(ToolbarItem::Forward))
-                .child(
-                    launcher
-                        .center()
-                        .pr(balance)
-                        .child(title)
-                        .children(activity),
-                )
+                .child(nav(ToolbarItem::Forward)),
+        )
+        .child(
+            compact_launcher(launcher, title)
+                .pl(left)
+                .pr(right)
+                .children(activity),
+        )
+        .child(
+            controls("toolbar-actions")
                 .children(translate::button(state, theme, overlays))
                 .children(zoom)
                 .children(actions)
