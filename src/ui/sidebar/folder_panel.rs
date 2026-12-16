@@ -891,11 +891,13 @@ mod tests {
 
     #[test]
     fn the_panel_stays_inside_a_short_window() {
-        let mut window = window((720.0, 260.0));
+        // Short, but with room for the space dock under the tabs.
+        let height = 260.0 + theme::SPACE_DOCK_HEIGHT;
+        let mut window = window((720.0, height));
         hover_open(&mut window);
         let ([x, y, w, h], _) = window.runtime.presented(PANEL).unwrap();
         assert!(x >= EDGE && x + w <= 720.0 - EDGE);
-        assert!(y >= EDGE && y + h <= 260.0 - EDGE + 0.5, "{y} {h}");
+        assert!(y >= EDGE && y + h <= height - EDGE + 0.5, "{y} {h}");
     }
 
     /// Opens the panel by resting the pointer on the folder's header, coming from the page.

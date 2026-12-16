@@ -42,6 +42,9 @@ pub enum Shortcut {
     /// The tab at this position, from zero.
     SelectTab(usize),
     SelectLastTab,
+    /// Show the space before or after the one on screen.
+    PreviousSpace,
+    NextSpace,
     ToggleSidebar,
     OpenSettings,
     OpenHistory,
@@ -129,6 +132,14 @@ const DEFAULTS: &[Binding] = &[
     bind(Shortcut::PreviousTab, '[', true),
     bind(Shortcut::NextTab, ']', true),
     bind(Shortcut::SelectLastTab, '9', false),
+    Binding {
+        shortcut: Shortcut::PreviousSpace,
+        chord: Chord::new(',', false, true),
+    },
+    Binding {
+        shortcut: Shortcut::NextSpace,
+        chord: Chord::new('.', false, true),
+    },
     bind(Shortcut::ToggleSidebar, 's', false),
     bind(Shortcut::OpenHistory, HISTORY_KEY, false),
     bind(Shortcut::OpenDownloads, 'j', DOWNLOADS_SHIFT),
@@ -214,6 +225,8 @@ const GROUPS: &[(&str, &[(Shortcut, &str)])] = &[
             (Shortcut::PreviousTab, "Previous tab"),
             (Shortcut::NextTab, "Next tab"),
             (Shortcut::SelectLastTab, "Last tab"),
+            (Shortcut::PreviousSpace, "Previous space"),
+            (Shortcut::NextSpace, "Next space"),
             (Shortcut::ToggleSidebar, "Show or hide the sidebar"),
         ],
     ),
@@ -308,6 +321,8 @@ const NAMES: &[(Shortcut, &str)] = &[
     (Shortcut::PreviousTab, "previous_tab"),
     (Shortcut::NextTab, "next_tab"),
     (Shortcut::SelectLastTab, "select_last_tab"),
+    (Shortcut::PreviousSpace, "previous_space"),
+    (Shortcut::NextSpace, "next_space"),
     (Shortcut::ToggleSidebar, "toggle_sidebar"),
     (Shortcut::OpenSettings, "open_settings"),
     (Shortcut::OpenHistory, "open_history"),

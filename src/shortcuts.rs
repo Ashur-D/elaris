@@ -264,6 +264,8 @@ pub(crate) fn dispatch_with_repeat(
         Shortcut::FocusPreviousPane => state.focus_pane(-1, tx),
         Shortcut::MovePaneRight => state.move_active_pane(1, tx),
         Shortcut::MovePaneLeft => state.move_active_pane(-1, tx),
+        Shortcut::PreviousSpace => state.switch_space_beside(-1, tx),
+        Shortcut::NextSpace => state.switch_space_beside(1, tx),
         Shortcut::PreviousTab
         | Shortcut::NextTab
         | Shortcut::SelectTab(_)
