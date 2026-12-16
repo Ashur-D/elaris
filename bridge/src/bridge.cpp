@@ -74,6 +74,11 @@
 #include <LibWebView/CanonicalDocument.h>
 #include <LibWebView/CanonicalTraversable.h>
 #include <LibWebView/ContextMenuRequest.h>
+#include <LibWebView/Extension.h>
+#include <LibWebView/ExtensionActions.h>
+#include <LibWebView/ExtensionPopup.h>
+#include <LibWebView/ExtensionRegistry.h>
+#include <LibWebView/ExtensionToolbarIcons.h>
 #include <LibWebView/FileDownloader.h>
 #include <LibWebView/HeadlessWebView.h>
 #include <LibWebView/PageBackingStores.h>
@@ -228,6 +233,18 @@ class ElarisApplication final : public WebView::Application {
 
   public:
     ElarisLadybird* host{};
+    void extensions_did_change() override;
+    void choose_extension_to_install() override;
+    void show_extension_install_prompt(WebView::ExtensionInstallPrompt const&) override;
+    void show_extension_permission_prompt(WebView::ExtensionPermissionPrompt const&) override;
+    void close_extension_permission_prompt(u64) override;
+    void show_extension_notice(String const&, String const&) override;
+    AK::OwnPtr<WebView::ExtensionPopup> create_extension_popup(WebView::ViewImplementation&, String) override;
+    WebView::ExtensionToolbarIcons extension_icons{[this] { extensions_did_change(); }};
+    ElarisLadybirdView* extension_target(bool manager = false);
+    void prompt_extension(ElarisExtensionPrompt kind, u64 request, String const& message);
+    void send_extensions(ElarisLadybirdView&);
+
     explicit ElarisApplication(Optional<AK::ByteString> helper_directory = {})
         : WebView::Application(AK::move(helper_directory)) {
 #if defined(AK_OS_MACOS)
@@ -376,8 +393,13 @@ class ElarisWebView final : public WebView::HeadlessWebView {
   public:
     static AK::ErrorOr<AK::NonnullOwnPtr<ElarisWebView>> create(Core::AnonymousBuffer theme, Web::DevicePixelSize size,
                                                                 WebView::BrowsingSession& session,
-                                                                WebView::CanonicalTraversable* popup) {
+                                                                WebView::CanonicalTraversable* popup,
+                                                                WebView::ViewImplementation* owner) {
         auto view = AK::adopt_own(*new ElarisWebView(AK::move(theme), size, session));
+        if (owner) {
+            view->m_is_extension_popup = true;
+            view->set_owner_view(*owner);
+        }
         if (popup)
             TRY(view->initialize_tab(Web::HTML::VisibilityState::Visible, *popup));
         else
@@ -727,6 +749,10 @@ struct ElarisLadybirdView {
     // ViewImplementation reports find callbacks in the order its page IPC handles requests.
     std::deque<uint64_t> pending_find_requests{};
     PendingPageDialog dialog{};
+    ElarisExtensionPrompt extension_prompt{};
+    uint64_t extension_request{};
+    uint64_t extension_token{};
+    Optional<u64> extension_owner{};
     FormPicker picker{FormPicker::None};
     uint64_t picker_id{};
     uint64_t select_request_id{};
@@ -1604,14 +1630,15 @@ static std::vector<uint8_t> straight_rgba(Gfx::Bitmap const& bitmap, SnapshotCro
 
 // Raises an event carrying `bitmap`'s pixels, or none when it has none.
 static void emit_bitmap(ElarisLadybirdView const* view, ElarisLadybirdEventKind kind, Gfx::Bitmap const* bitmap,
-                        uint64_t request = 0) {
+                        uint64_t request = 0, char const* label = "", int value = 0) {
     if (!view->bridge->callback)
         return;
     ElarisLadybirdEvent event{};
     event.kind = kind;
     event.view_id = view->id;
     event.request_id = request;
-    event.text = "";
+    event.text = label;
+    event.value = value;
     std::vector<uint8_t> rgba;
     auto width = bitmap ? bitmap->width() : 0;
     auto height = bitmap ? bitmap->height() : 0;
@@ -2174,7 +2201,8 @@ extern "C" int32_t elaris_ladybird_cancel_active_downloads(ElarisLadybird* bridg
 }
 
 static int32_t create_view(ElarisLadybird* bridge, uint64_t view_id, WebView::BrowsingSession& session,
-                           ElarisLadybirdView** out_view, WebView::CanonicalTraversable* popup = nullptr) {
+                           ElarisLadybirdView** out_view, WebView::CanonicalTraversable* popup = nullptr,
+                           WebView::ViewImplementation* owner = nullptr) {
     if (out_view)
         *out_view = nullptr;
     if (!bridge || !out_view || !s_application)
@@ -2189,12 +2217,13 @@ static int32_t create_view(ElarisLadybird* bridge, uint64_t view_id, WebView::Br
     if (theme.is_error())
         return fail("could not load Ladybird's Default.ini theme");
 
-    auto result = ElarisWebView::create(theme.release_value(), {1024, 768}, session, popup);
+    auto result = ElarisWebView::create(theme.release_value(), {1024, 768}, session, popup, owner);
     if (result.is_error())
         return fail("could not initialize Ladybird view");
     auto view = result.release_value();
     auto* handle = new ElarisLadybirdView{.bridge = bridge, .id = view_id, .view = AK::move(view)};
     bridge->views.push_back(handle);
+    s_application->send_extensions(*handle);
     if (session.is_private() == WebView::IsPrivate::Yes) {
         auto const& content_settings = WebView::Application::settings().content_settings();
         handle->view->set_private_force_dark_settings(content_settings.enable_force_dark,
@@ -2628,6 +2657,8 @@ ElarisApplication::create_picture_in_picture_window(WebView::WebContentPage&, We
 }
 #endif
 
+#include "extensions.inc"
+
 Optional<WebView::ViewImplementation&> ElarisApplication::open_blank_new_tab(Web::HTML::ActivateTab,
                                                                              WebView::ViewImplementation const* related,
                                                                              MayBePrivate may_be_private) const {
@@ -2635,7 +2666,8 @@ Optional<WebView::ViewImplementation&> ElarisApplication::open_blank_new_tab(Web
         (may_be_private == MayBePrivate::No && related->is_private() == WebView::IsPrivate::Yes))
         return {};
     auto source = std::find_if(host->views.begin(), host->views.end(), [&](auto const* candidate) {
-        return candidate->view.ptr() == related && candidate->source_requested;
+        return candidate->view.ptr() == related &&
+               (candidate->source_requested || (may_be_private == MayBePrivate::No && extension_session(*candidate)));
     });
     if (source == host->views.end() || !(*source)->id)
         return {};
@@ -2675,6 +2707,7 @@ extern "C" int32_t elaris_ladybird_adopt_popup(ElarisLadybird* bridge, uint64_t 
     }
     popup->popup_source = nullptr;
     popup->id = id;
+    s_application->send_extensions(*popup);
     auto& view = *popup->view;
     emit(popup, ELARIS_LADYBIRD_NAVIGATION_COMMITTED, to_utf8(view.url()));
     emit(popup, ELARIS_LADYBIRD_TITLE, to_utf8(view.title()));
@@ -4936,6 +4969,11 @@ extern "C" void elaris_ladybird_destroy_view(ElarisLadybirdView* handle) {
         fail("view destruction must run on the initialization thread");
         return;
     }
+    if (handle->extension_owner.has_value())
+        s_application->close_extension_popup(*handle->extension_owner);
+    s_application->close_extension_popup(handle->view->view_id());
+    if (handle->extension_prompt)
+        elaris_ladybird_extension(handle, ELARIS_EXTENSION_DISMISS, handle->extension_token, nullptr);
     // The host has already committed to removing this view. Keep its page alive just long
     // enough to run Ladybird's close path without raising a dialog for a removed tab.
     handle->passkeys->abandon();
@@ -4989,6 +5027,7 @@ extern "C" void elaris_ladybird_destroy(ElarisLadybird* bridge) {
         WebView::Application::request_server_manager().retire_session(*item.second);
     }
     (void)close_private_downloads(*bridge);
+    s_application->host = nullptr;
     delete bridge;
     s_application = nullptr;
     s_download_directory_override.clear();

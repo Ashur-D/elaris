@@ -17,12 +17,17 @@ Elaris leaves the spare WebContent process off to reduce idle memory. Set
 
 ## Ladybird 2026.51.0
 
-The embedded browser uses an empty, in-memory extension registry. Ladybird's headless mode does
-not own the profile, but by default it still reads and loads installed extensions. The
-`embedded-extensions-off` patch skips that startup path without reading, importing or deleting
-extension data. Keep it until the host can scope extensions to one profile across its Spaces,
-exclude private sessions, and present installation and permission prompts. The engine-features
-test seeds only disabled metadata, never an executable package.
+The default profile owns Ladybird's installed extensions. Its ordinary Spaces share the engine's
+default session and registry. Private windows and additional persistent sessions (including other
+profiles) have no extension host. Ladybird has a single application-wide registry, so do not
+enable it in another session without giving that session its own registry and storage.
+
+The build-tree `extension-registry` patch selects profile ownership in manual mode. The
+`extension-sessions` and `extension-resources` patches restrict the manager, content scripts,
+tab and navigation events, network observation and package access to the owning session.
+The host presents Ladybird's install and permission text as plain text. Toolbar actions use
+load serials so a stale menu cannot remove a reloaded package. The engine-features test packs
+a local extension, installs it, restarts, checks isolation, opens its popup and removes it.
 
 This release handles closing and dismissing colour pickers upstream. The form-picker smoke test
 still covers cancelling, reopening and choosing a colour.

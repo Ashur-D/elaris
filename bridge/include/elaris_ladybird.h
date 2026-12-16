@@ -40,7 +40,7 @@ typedef enum {
     ELARIS_LADYBIRD_PERMISSION_SAVED = 25,
     ELARIS_LADYBIRD_PERMISSION_USE = 26, /* Permission key in text, visible flag in value. */
     ELARIS_LADYBIRD_WEB_FULLSCREEN = 27, /* Whether the page entered element fullscreen. */
-    ELARIS_LADYBIRD_POPUP = 28,          /* Pending popup handle in request_id, activation in value. */
+    ELARIS_LADYBIRD_POPUP = 28,          /* request_id holds the popup. 0 background, 1 active, 2 extension. */
     ELARIS_LADYBIRD_POPUP_CLOSED = 29,
     /* URL in text, initiator origin in destination, application in selection. Value 1 asks to open the
      * link, 2 reports that it cannot be opened, and 0 clears the notice. */
@@ -86,7 +86,30 @@ typedef enum {
     /* The page asked to lock the pointer (value 1), or its lock ended (value 0). Answer a request with
      * elaris_ladybird_answer_pointer_lock. */
     ELARIS_LADYBIRD_POINTER_LOCK = 44,
+    /* A reset (request_id 0), then one name and RGBA icon per extension load serial. */
+    ELARIS_LADYBIRD_EXTENSION = 45,
+    /* Prompt kind in value, plain text in text, reply token in request_id. */
+    ELARIS_LADYBIRD_EXTENSION_PROMPT = 46,
 } ElarisLadybirdEventKind;
+
+typedef enum {
+    ELARIS_EXTENSION_CLICK = 1,
+    ELARIS_EXTENSION_REMOVE = 2,
+    ELARIS_EXTENSION_FILE = 3,
+    ELARIS_EXTENSION_ACCEPT = 4,
+    ELARIS_EXTENSION_DISMISS = 5,
+} ElarisExtensionAction;
+
+typedef enum {
+    ELARIS_EXTENSION_CLOSED = 0,
+    ELARIS_EXTENSION_PICKER = 1,
+    ELARIS_EXTENSION_INSTALL = 2,
+    ELARIS_EXTENSION_PERMISSION = 3,
+    ELARIS_EXTENSION_NOTICE = 4,
+} ElarisExtensionPrompt;
+
+/* A click or removal names a load serial. File and prompt replies name the prompt token. */
+int32_t elaris_ladybird_extension(ElarisLadybirdView*, int32_t action, uint64_t token, char const* path);
 
 /* Permission event text is the origin and selection is the permission key.
  * Prompt value 1 is a question, 2 is an OS denial notice, and 0 clears the prompt.

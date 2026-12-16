@@ -21,7 +21,7 @@
 - [Multiple windows](multi-window.md) and [live tab transfers](live-tab-transfer.md): ownership, restoration, and platform limits.
 - [Elaris UI](ElarisUI.md): the in-repo UI framework, its Rune provenance and upstream patch adoption.
 - [Simpler Elaris UI API plan](elaris-ui-api-plan.md): a component-first application API with automatic theming and semantics.
-- [Archived WebExtensions research](archive/webextensions/README.md): historical compatibility notes for future Ladybird native integration.
+- [WebExtensions](adr/0003-webextensions-on-ladybird.md) and [archived compatibility research](archive/webextensions/README.md).
 - [Architecture decisions](adr/): why major structural choices were made.
 - [Benchmarks](../benchmarks/README.md), [webview performance](performance/webview.md), and [memory audit](performance/memory-audit.md): methods, results, and limits.
 

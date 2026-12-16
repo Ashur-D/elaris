@@ -1,0 +1,31 @@
+--- a/Libraries/LibWebView/WebContentPage.cpp
++++ b/Libraries/LibWebView/WebContentPage.cpp
+@@ -1877,7 +1877,7 @@
+ {
+     auto extension = Application::extension_registry().extension_for_url(url);
+     // FIXME: Let extensions run in private sessions once the user can allow them to.
+-    if (!extension || !HTTP::is_method(method) || client().is_private() == IsPrivate::Yes) {
++    if (!extension || !HTTP::is_method(method) || &client().session() != &Application::default_session()) {
+         async_handle_extension_resource_return(request_id, {}, {});
+         return;
+     }
+@@ -4385,7 +4385,7 @@
+ {
+     using Scope = ExtensionNavigationAccess::Scope;
+     // FIXME: Let extensions run in private sessions once the user can allow them to.
+-    if (requesting_client.is_private() == IsPrivate::Yes)
++    if (&requesting_client.session() != &Application::default_session())
+         return { Scope::None, {}, {}, {}, {} };
+     if (started_in_browser_ui == StartedInBrowserUI::Yes)
+         return { Scope::EveryExtension, {}, {}, {}, {} };
+--- a/Libraries/LibWebView/WebWorkerClient.cpp
++++ b/Libraries/LibWebView/WebWorkerClient.cpp
+@@ -277,7 +277,7 @@
+ 
+     auto extension = Application::extension_registry().extension_for_url(url);
+     // FIXME: Let extensions run in private sessions once the user can allow them to.
+-    if (!extension || !HTTP::is_method(method) || is_private() == IsPrivate::Yes) {
++    if (!extension || !HTTP::is_method(method) || session().ptr() != &Application::default_session()) {
+         async_handle_extension_resource_return(request_id, {}, {});
+         return;
+     }
