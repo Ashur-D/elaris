@@ -440,8 +440,9 @@ impl GpuSurface {
         }
         if bitmap {
             self.set_hosted(false);
+        } else {
+            super::wake_all_windows();
         }
-        super::wake_all_windows();
     }
 
     #[cfg(all(target_os = "linux", feature = "ladybird-bridge"))]
@@ -607,14 +608,14 @@ impl GpuSurface {
             && !linux.refused.swap(true, Ordering::AcqRel)
         {
             self.set_hosted(false);
-            super::wake_all_windows();
             return true;
         }
         false
     }
 
     /// Shows the frames in the tab's own subsurface, or goes back to handing them to Rune. Rune
-    /// shows whichever the window draws next. Engine thread only.
+    /// shows whichever the window draws next. Always wakes all windows, even if already
+    /// unhosted, so they see changes to bitmap or refusal state. Engine thread only.
     #[cfg(target_os = "linux")]
     #[cfg_attr(not(feature = "ladybird-bridge"), allow(dead_code))]
     pub(super) fn set_hosted(&self, hosted: bool) {
