@@ -126,7 +126,7 @@ Pass `--jobs N` to `setup --build`, `setup --run`, `build`, `run`, or a `linux-*
 For an isolated full-browser test, keep Elaris's data and Ladybird's profile in the same temporary directory. The explicit profile override protects the test even if your shell already points Ladybird elsewhere:
 
 ```sh
-data_dir="$(mktemp -d)"
+data_dir="$(cd "$(mktemp -d)" && pwd -P)"
 ELARIS_DATA_DIR="$data_dir" \
 ELARIS_LADYBIRD_PROFILE_DIR="$data_dir/profile" \
 ./elaris run https://example.com

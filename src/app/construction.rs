@@ -347,12 +347,11 @@ impl AppState {
         state
     }
 
-    /// A new window of `profile`, started like any other: its own storage, settings and saved
-    /// tabs. A
-    /// missing, deleted or fenced profile is an error that never falls back to another.
+    /// Restore the profile on first use. A missing, deleted or fenced profile never falls
+    /// back to another profile's storage.
     pub(crate) fn new_window_for_profile(profile: ProfileId) -> Result<Self, String> {
         let mut state = crate::startup_perf::measure_once("application_state_construction", || {
-            Self::build_inner(None, false, profile, None)
+            Self::build_inner(None, super::open_windows_of(profile) == 0, profile, None)
         });
         if state._profile.as_ref().map(|services| services.id()) != Some(profile) {
             #[cfg(feature = "ladybird-bridge")]
@@ -361,10 +360,12 @@ impl AppState {
             }
             return Err("the profile could not be opened".into());
         }
-        state
-            .open_tab_in_front(InternalPage::NewTab.address())
-            .map_err(|error| error.to_string())?;
-        state.open_omnibox(omnibox::Mode::New);
+        if state.browser.active_tab().is_none() {
+            state
+                .open_tab_in_front(InternalPage::NewTab.address())
+                .map_err(|error| error.to_string())?;
+            state.open_omnibox(omnibox::Mode::New);
+        }
         Ok(state)
     }
 
@@ -443,16 +444,21 @@ impl AppState {
         mark_private_window(self.window_id);
     }
 
-    pub(crate) fn new_window_from_session(session: Session) -> Self {
-        let mut state = Self::build(None, false);
-        state.omnibox.close();
-        if !state.owns_session(&session) {
-            return state;
+    /// An additional restored window inherits its owner from the window that read the
+    /// session file. Never use a saved identity to choose storage.
+    pub(crate) fn new_window_from_session(&self, session: Session) -> Option<Self> {
+        if !self.owns_session(&session) {
+            return None;
         }
+        let mut state = Self::build_inner(None, false, self.window_profile(), None);
+        if state.window_profile() != self.window_profile() || !state.owns_session(&session) {
+            return None;
+        }
+        state.omnibox.close();
         state.restore_session(&session);
         state.last_saved_session = Some(session.clone());
         seed_window_session(&state.shared, state.window_id, session);
-        state
+        Some(state)
     }
 
     pub(crate) fn take_restored_windows(&mut self) -> Vec<Session> {

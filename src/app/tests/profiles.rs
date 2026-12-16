@@ -157,9 +157,10 @@ fn a_session_restores_only_into_the_identity_that_saved_it() {
         assert!(window.browser.tabs().is_empty(), "{other:?}");
         window.restore_persistent_tabs(&session_of(other));
         assert!(window.browser.tabs().is_empty(), "{other:?}");
-        let window = AppState::new_window_from_session(session_of(other));
-        assert!(window.browser.tabs().is_empty(), "{other:?}");
-        assert!(window.last_saved_session.is_none(), "{other:?}");
+        assert!(
+            window.new_window_from_session(session_of(other)).is_none(),
+            "{other:?}"
+        );
     }
 }
 

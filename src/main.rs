@@ -240,7 +240,9 @@ fn start_window_workers(handle: elaris_ui::AppHandle<app::AppState>) {
         #[cfg(target_os = "macos")]
         menu::register_window(state.window_id, menu_handle);
         for session in restored {
-            open_browser_window_with_session(session);
+            if let Some(window) = state.new_window_from_session(session) {
+                queue_browser_window(window, None);
+            }
         }
     });
 }
@@ -276,10 +278,6 @@ pub(crate) fn open_private_browser_window_with_url(url: String) {
 /// Queues a compact window for a link from another app or a page's popup.
 pub(crate) fn open_mini_window(start: app::MiniStart) {
     queue_browser_window(app::AppState::new_mini_window(start), None);
-}
-
-fn open_browser_window_with_session(session: elaris_session::Session) {
-    queue_browser_window(app::AppState::new_window_from_session(session), None);
 }
 
 fn queue_browser_window(
