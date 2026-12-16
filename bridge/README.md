@@ -25,6 +25,10 @@ enable it in another session without giving that session its own registry and st
 The build-tree `extension-registry` patch selects profile ownership in manual mode. The
 `extension-sessions` and `extension-resources` patches restrict the manager, content scripts,
 tab and navigation events, network observation and package access to the owning session.
+The `extension-resources` patch also stops a navigation from asking a source page that lost its process, such as a
+password manager's frame in a tab that just closed, whether it hosts an extension.
+The extensions page is native (`elaris://extensions`) and drives the registry through
+`elaris_ladybird_manage_extensions`; installs are only raised by that call.
 The host presents Ladybird's install and permission text as plain text. Toolbar actions use
 load serials so a stale menu cannot remove a reloaded package. The engine-features test packs
 a local extension, installs it, restarts, checks isolation, opens its popup and removes it.

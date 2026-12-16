@@ -18,6 +18,21 @@
          return { Scope::None, {}, {}, {}, {} };
      if (started_in_browser_ui == StartedInBrowserUI::Yes)
          return { Scope::EveryExtension, {}, {}, {}, {} };
+@@ -4395,8 +4395,12 @@
+     if (held_extension_uuid.has_value())
+         return { Scope::OneExtension, *held_extension_uuid, move(requester), {}, {} };
+     if (source.has_value()) {
+-        if (auto extension = source->page->client().hosted_extension())
+-            return { Scope::OneExtension, extension->uuid(), move(requester), {}, {} };
++        // NB: The page that started the navigation may have lost its process, as when its tab closed, which leaves it
++        //     no connection to ask. It hosts no extension then.
++        if (auto* source_client = source->page->routed_connection()) {
++            if (auto extension = source_client->hosted_extension())
++                return { Scope::OneExtension, extension->uuid(), move(requester), {}, {} };
++        }
+     }
+     return { Scope::WebAccessibleResources, {}, move(requester), {}, {} };
+ }
 @@ -4483,7 +4483,15 @@
      auto ongoing_navigation = navigable->navigation_with_id(navigation_id);
      auto* checking = ongoing_navigation ? ongoing_navigation->state.get_pointer<CanonicalNavigation::CheckingIfUnloadingIsCanceled>() : nullptr;
