@@ -230,6 +230,8 @@ impl Browser {
         {
             return false;
         }
+        // Removing the active pane may already have selected its replacement.
+        self.remove_from_split(id);
         let was_shown = self.selection.active() == Some(id);
         if was_shown {
             self.reset_input();
@@ -237,7 +239,6 @@ impl Browser {
         let neighbour = was_shown
             .then(|| self.neighbour_outside_split(id, |tab| tab.in_space(self.active_space)))
             .flatten();
-        self.remove_from_split(id);
         let at = self.tabs.iter().position(|tab| tab.id() == id).unwrap_or(0);
         let mut tab = self.tabs.remove(at);
         tab.set_space(space);

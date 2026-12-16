@@ -98,6 +98,23 @@ fn moving_a_tab_to_another_space_leaves_its_old_one() {
 }
 
 #[test]
+fn moving_the_active_split_pane_keeps_the_other_pane_on_screen() {
+    let (mut browser, work) = two_spaces();
+    let a = browser.open_tab("https://a.example/").unwrap();
+    let b = browser.open_tab("https://b.example/").unwrap();
+    browser.begin_split(a, 0);
+    browser.place_split(b, 1);
+    assert_eq!(browser.active_tab().map(Tab::id), Some(b));
+
+    assert!(browser.move_tab_to_space(b, work));
+    assert_eq!(browser.active_tab().map(Tab::id), Some(a));
+    assert!(browser.displayed_split().is_none());
+    assert_eq!(urls(&browser), ["https://a.example/"]);
+    browser.focus_space(work);
+    assert_eq!(urls(&browser), ["https://b.example/"]);
+}
+
+#[test]
 fn deleting_a_space_moves_its_tabs_to_a_neighbour() {
     let (mut browser, work) = two_spaces();
     browser.open_tab("https://home.example/").unwrap();
