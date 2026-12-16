@@ -182,16 +182,19 @@ impl SiteControlPresentation {
             autoplay_default: state.settings.autoplay,
             force_dark,
             extensions: state
-                .browser
-                .active_tab()
-                .filter(|_| state.engine_owner().key() == elaris_core::context::ContextKey::DEFAULT)
-                .and_then(|tab| {
-                    // Internal pages have no Ladybird view to supply actions.
-                    if tab.is_internal() && state.browser.engine_ready() {
-                        Some(Vec::new())
-                    } else {
-                        tab.extensions.clone()
-                    }
+                .engine_owner()
+                .key()
+                .eq(&elaris_core::context::ContextKey::DEFAULT)
+                .then(|| state.extension_source_tab())
+                .flatten()
+                .and_then(|tab| tab.extensions.clone())
+                .or_else(|| {
+                    // Nothing supplies actions, but the manager is still there to add one.
+                    let internal = state
+                        .browser
+                        .active_tab()
+                        .is_some_and(|tab| tab.is_internal());
+                    (internal && state.browser.engine_ready()).then(Vec::new)
                 }),
             tab: state.browser.active_tab().map(|tab| tab.id()),
             url,
@@ -205,6 +208,19 @@ impl SiteControlPresentation {
 }
 
 impl AppState {
+    /// The tab whose extension buttons the site controls show: the active tab, or on a native
+    /// page, which has no web view of its own, the first website tab that has them.
+    pub(crate) fn extension_source_tab(&self) -> Option<&crate::tab::Tab> {
+        let active = self.browser.active_tab()?;
+        if !active.is_internal() {
+            return Some(active);
+        }
+        self.browser
+            .tabs()
+            .iter()
+            .find(|tab| !tab.is_internal() && tab.extensions.is_some())
+    }
+
     /// Applies an edit from the site controls. `site` is the page they showed, so a private
     /// site's permissions aren't changed on whichever tab became active since.
     pub(crate) fn apply_site_control(
@@ -228,7 +244,7 @@ impl AppState {
                 if !site.matches_active_site(self) || site.extensions.is_none() {
                     return;
                 }
-                let Some(tab) = self.browser.active_tab() else {
+                let Some(tab) = self.extension_source_tab() else {
                     return;
                 };
                 let Some(button) = tab.extensions.iter().flatten().find(|b| b.serial == serial)
@@ -242,9 +258,10 @@ impl AppState {
                 } else {
                     return;
                 };
+                let id = tab.id();
                 self.site_permissions_open = false;
                 self.browser
-                    .send(tab.id(), crate::engine::ViewCommand::Extension(command));
+                    .send(id, crate::engine::ViewCommand::Extension(command));
             }
             SiteControlEvent::Close => self.site_permissions_open = false,
             SiteControlEvent::Permission(kind, permission) if current => {

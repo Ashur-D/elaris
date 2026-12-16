@@ -462,6 +462,16 @@ fn extensions_wrap_and_open_the_manager_only_in_the_owning_session() {
 }
 
 #[test]
+fn a_native_page_shows_the_extensions_of_a_website_tab() {
+    let mut state = extension_site(2);
+    let page = state.browser.open_tab("elaris://extensions").unwrap();
+    state.browser.activate_tab(page);
+    let site = SiteControlPresentation::from_state(&state);
+    assert_eq!(site.extensions.as_ref().map(Vec::len), Some(2));
+    assert_eq!(site.tab, Some(page));
+}
+
+#[test]
 fn extension_menu_keeps_the_selected_load_when_buttons_change() {
     let mut panel = runtime(extension_site(2));
     panel.state.site_permissions_open = true;
