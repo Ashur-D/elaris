@@ -644,6 +644,33 @@ fn floating_runtime() -> Runtime<AppState> {
 }
 
 #[test]
+fn floating_toolbar_reveals_address_actions_without_moving_the_page() {
+    for reduced in [false, true] {
+        let mut window = floating_runtime();
+        window.set_system_reduced_motion(reduced);
+        window.frame(1.0);
+        let page = rect(&window, "page-layout").unwrap();
+        assert!(rect(&window, "omnibox-buttons").is_none());
+
+        let [x, y] = center(&window, "horizontal-address-bar");
+        window.pointer_move(x, y);
+        window.frame(1.0);
+        for key in ["bookmark-star", "copy-link", "site-controls"] {
+            assert!(
+                rect(&window, key).is_some(),
+                "{key}, reduced motion: {reduced}"
+            );
+        }
+        assert_eq!(rect(&window, "page-layout").unwrap(), page);
+
+        window.pointer_move(x, y + 200.0);
+        window.frame(1.0);
+        assert!(rect(&window, "omnibox-buttons").is_none());
+        assert_eq!(rect(&window, "page-layout").unwrap(), page);
+    }
+}
+
+#[test]
 fn switching_between_vertical_and_floating_keeps_the_page_visible_at_full_size() {
     use elaris_core::settings::LayoutPresetId;
     let mut window = floating_runtime();

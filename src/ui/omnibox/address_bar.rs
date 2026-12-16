@@ -84,7 +84,26 @@ pub(in crate::ui) fn address_bar(
             theme,
             reduced,
             overlays,
-        );
+        )
+        .on_hover_change(move |state: &mut AppState, inside, tx| {
+            if state.sidebar.compact_bar_hovered != inside {
+                state.sidebar.compact_bar_hovered = inside;
+                if !inside {
+                    state.sidebar.link_tick_shown = false;
+                }
+                tx.animated();
+            }
+            if floating {
+                viewport::toolbar_hovered(state, inside, tx);
+            }
+        });
+        let bar = if floating {
+            bar.on_pointer_move_local(|state: &mut AppState, _, tx| {
+                viewport::toolbar_hovered(state, true, tx);
+            })
+        } else {
+            bar
+        };
         #[cfg(target_os = "macos")]
         if blurred {
             let scheme = if theme.dark {
@@ -212,16 +231,7 @@ fn launcher(bar: El, state: &AppState, theme: &Theme, reduced: bool, overlays: &
         } else {
             (0.0, theme::ICON_BUTTON)
         };
-        bar.on_hover_change(|state: &mut AppState, inside, tx| {
-            if state.sidebar.compact_bar_hovered != inside {
-                state.sidebar.compact_bar_hovered = inside;
-                if !inside {
-                    state.sidebar.link_tick_shown = false;
-                }
-                tx.animated();
-            }
-        })
-        .child(
+        bar.child(
             controls("toolbar-navigation")
                 .child(nav(ToolbarItem::Back))
                 .child(nav(ToolbarItem::Forward)),
