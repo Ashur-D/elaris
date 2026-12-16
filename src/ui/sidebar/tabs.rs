@@ -49,6 +49,67 @@ pub(crate) fn folder_icon_open(
     }
 }
 
+/// The tab list of `space` as it will look once a swipe brings it in: the same rows, without
+/// their buttons, drawn beside the page the swipe is carrying away. Folders show flat, which the
+/// real list replaces when the swipe lands.
+pub(super) fn ghost_page(
+    state: &AppState,
+    theme: &Theme,
+    space: elaris_session::spaces::SpaceId,
+) -> El {
+    use crate::ui::components::controls::{current_row_title, row_button_titled};
+    let tabs = |section| {
+        state
+            .browser
+            .tabs()
+            .iter()
+            .filter(move |tab| tab.space() == space && tab.section() == section)
+    };
+    let row_of = |tab: &Tab| {
+        let label = tab.label();
+        let leading = tab_icon(state, tab, false, theme::ICON, theme);
+        row_button_titled(
+            &format!("ghost-{}", tab.id().raw()),
+            leading,
+            label,
+            current_row_title(label, false, theme.text_muted),
+            theme,
+        )
+        .inert()
+        .a11y_hidden()
+    };
+    let pinned: Vec<_> = tabs(TabSection::Pinned).map(row_of).collect();
+    let regular: Vec<_> = tabs(TabSection::Regular).map(row_of).collect();
+    let mut page = col()
+        .key("space-ghost")
+        .w_full()
+        .h_full()
+        .gap(theme::TAB_GAP)
+        .inert()
+        .a11y_hidden();
+    let new_tab = state.settings.new_tab_position;
+    let has_favourites = tabs(TabSection::Favourite).next().is_some();
+    // The real list opens with this divider when nothing is above its tabs.
+    if pinned.is_empty() && !has_favourites && !regular.is_empty() {
+        page = page.child(divider("ghost-regular-divider", true, theme));
+    }
+    if !pinned.is_empty() {
+        page = page.children(pinned).child(divider(
+            "ghost-pinned-divider",
+            !regular.is_empty(),
+            theme,
+        ));
+    }
+    if new_tab == NewTabPosition::Top {
+        page = page.child(new_tab_button(theme));
+    }
+    page = page.children(regular);
+    if new_tab == NewTabPosition::Bottom {
+        page = page.child(new_tab_button(theme));
+    }
+    page
+}
+
 /// The key of the element that shows tab `id` in the current layout and takes its focus.
 pub(in crate::ui) fn tab_key(
     state: &AppState,
@@ -174,6 +235,6 @@ pub(super) fn view(state: &AppState, theme: &Theme, reduced_motion: bool) -> El 
             ))
             .gap(theme::SIDEBAR_GAP);
     }
-    sidebar_tabs = sidebar_tabs.child(super::spaces::pager(state, scroll));
+    sidebar_tabs = sidebar_tabs.child(super::spaces::pager(state, theme, scroll));
     sidebar_tabs.diagnostic_animation_source(MotionSource::Tabs)
 }

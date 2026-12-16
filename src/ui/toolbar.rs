@@ -12,7 +12,7 @@ use elaris_ui_kit::{Button, ButtonVariant};
 use crate::app::{self, AppState};
 use crate::ui::components::controls;
 use crate::ui::icons;
-use crate::ui::sidebar::header;
+use crate::ui::sidebar::{header, spaces};
 use crate::ui::theme::{self, Theme};
 use elaris_core::settings::{ToolbarArea, ToolbarItem, ToolbarSlot};
 
@@ -66,7 +66,14 @@ const GROUPS: [(&str, &[ToolbarItem]); 4] = [
         ],
     ),
     ("Tools", &[ToolbarItem::Downloads, ToolbarItem::Settings]),
-    ("Layout", &[ToolbarItem::SidebarToggle, ToolbarItem::Spacer]),
+    (
+        "Layout",
+        &[
+            ToolbarItem::SidebarToggle,
+            ToolbarItem::Spaces,
+            ToolbarItem::Spacer,
+        ],
+    ),
 ];
 
 const TILE: f32 = 88.0;
@@ -170,16 +177,19 @@ fn arrange(
     let (Bar::Vertical, Some(&first), Some(&last)) = (bar, spacers.first(), spacers.last()) else {
         return row.children(parts);
     };
+    // The two ends take the same room, so what lies between them is centred.
+    let balance = (first != last).then(|| (first + 1).max(parts.len() - last));
     // Each end holds one spacer.
     let spacer_room = theme::ICON_BUTTON - spacer;
     let end = |name: &str, children: Vec<El>, at: usize| {
+        let count = balance.unwrap_or(children.len());
         let end = elaris_ui::row()
             .key(format!("toolbar-{}-{name}", area.config_key()))
             .h(theme::ICON_BUTTON)
             .gap(theme::NAV_GAP)
             .center_y()
             .grow(1.0)
-            .min_w(buttons_width(children.len()) - spacer_room)
+            .min_w(buttons_width(count) - spacer_room)
             .children(children);
         if customizing {
             takes_drops(end, area, bar, move |_| at)
@@ -206,6 +216,7 @@ fn shown(state: &AppState, items: &[ToolbarItem], bar: Bar) -> Vec<(usize, Toolb
         .enumerate()
         .filter(|&(_, item)| match item {
             ToolbarItem::SidebarToggle => bar == Bar::Vertical,
+            ToolbarItem::Spaces => bar == Bar::Vertical && state.has_spaces(),
             ToolbarItem::Back | ToolbarItem::Forward | ToolbarItem::Reload => {
                 !state.compact_toolbar()
             }
@@ -224,6 +235,30 @@ fn shown(state: &AppState, items: &[ToolbarItem], bar: Bar) -> Vec<(usize, Toolb
         }
     }
     shown
+}
+
+/// The room the dock of spaces has in the sidebar's bottom row: what the row's two ends and the
+/// gaps beside them leave, which the ends keep equal so the dock sits in the middle.
+pub(in crate::ui) fn dock_room(state: &AppState) -> f32 {
+    let items: Vec<_> = shown(
+        state,
+        state.settings.toolbar.area(ToolbarArea::End),
+        Bar::Vertical,
+    )
+    .into_iter()
+    .map(|(_, item)| item)
+    .collect();
+    let spacer = |item: &ToolbarItem| *item == ToolbarItem::Spacer;
+    let side = match (
+        items.iter().position(spacer),
+        items.iter().rposition(spacer),
+    ) {
+        (Some(first), Some(last)) if first != last => {
+            buttons_width((first + 1).max(items.len() - last)) - (theme::ICON_BUTTON - SPACER)
+        }
+        _ => 0.0,
+    };
+    (state.sidebar.width - 2.0 * (theme::ICON_BUTTON_INSET + side + theme::NAV_GAP)).max(0.0)
 }
 
 /// The width of `count` buttons side by side.
@@ -389,6 +424,7 @@ fn button(
         ToolbarItem::Settings => {
             plain("sidebar-settings", &icons::SETTINGS).on_press_tx(app::open_settings)
         }
+        ToolbarItem::Spaces => spaces::dock(state, theme).unwrap_or_else(el),
         ToolbarItem::Spacer => {
             let spacer = el().key(key(item, area, index));
             match bar {
@@ -419,6 +455,7 @@ fn glyph(item: ToolbarItem) -> Option<&'static Icon> {
         ToolbarItem::Bookmarks => &icons::STAR,
         ToolbarItem::History => &icons::HISTORY,
         ToolbarItem::Settings => &icons::SETTINGS,
+        ToolbarItem::Spaces => &icons::SPACES,
         ToolbarItem::Spacer => return None,
     })
 }

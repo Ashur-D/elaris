@@ -32,10 +32,10 @@ pub(crate) fn look_of(space: &Space, ordinal: usize) -> Look {
     }
 }
 
-/// The colour a space washes the sidebar with, if it was given one.
-pub(crate) fn wash(space: &Space) -> Option<Color> {
+/// The colour a space tints the window with, if it was given one.
+pub(crate) fn tint(space: &Space) -> Option<Color> {
     let accent = AccentColor::from_config_key(space.color.as_deref()?)?;
-    Some(theme::accent_color(accent).alpha(theme::SPACE_WASH_ALPHA))
+    Some(theme::accent_color(accent))
 }
 
 /// The space's first letter, uppercased, for a space with no icon.

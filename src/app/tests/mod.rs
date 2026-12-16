@@ -60,6 +60,7 @@ mod settings_shots;
 mod shot_diff;
 mod sidebar;
 mod site_controls;
+mod space_swipe;
 mod split_drag_card;
 mod split_marker;
 mod split_view;

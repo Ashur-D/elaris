@@ -1291,23 +1291,30 @@ pub(crate) const HORIZONTAL_VIEWPORT_RADIUS: f32 = radius::MD + space::S1 / 2.0;
 #[cfg(not(feature = "ladybird-bridge"))]
 pub(crate) const VIEWPORT_BADGE_INSET: f32 = space::S3;
 
-/// Spaces: the dock under the tab list, the wash of a space's colour behind it, and the motion
-/// of switching.
-pub(crate) const SPACE_BADGE: f32 = 22.0;
-pub(crate) const SPACE_DOCK_HEIGHT: f32 = ICON_BUTTON;
-pub(crate) const SPACE_DOCK_GAP: f32 = space::S1;
-/// How much of its colour a space washes the sidebar with, and how far a space's tabs travel as
-/// they arrive from the side they were swiped toward.
-pub(crate) const SPACE_WASH_ALPHA: f32 = 0.1;
-pub(crate) const SPACE_ARRIVE_OFFSET: f32 = 48.0;
-/// The ring around the space on screen, and the fill under its badge.
-pub(crate) const SPACE_RING_WIDTH: f32 = 1.5;
+/// Spaces: the dock of space icons, the tint a space gives the window, and the motion of
+/// switching.
+///
+/// A dock cell is at most `SPACE_CELL_MAX` wide. Once the even share falls under
+/// `SPACE_CELL_OPEN` the open space keeps that width and the others shrink, drawn as
+/// `SPACE_DOT_SQUEEZED` dots, as Arc's dock does.
+pub(crate) const SPACE_CELL_MAX: f32 = 34.0;
+pub(crate) const SPACE_CELL_OPEN: f32 = 22.0;
+/// The mark a space with no icon draws, and the one every space but the open one draws in a
+/// squeezed dock.
+pub(crate) const SPACE_DOT: f32 = 8.0;
+pub(crate) const SPACE_DOT_SQUEEZED: f32 = 4.0;
+pub(crate) const SPACE_ICON: f32 = 13.0;
+/// How faint the mark of a space that is not on screen is drawn.
+pub(crate) const SPACE_DIM_OPACITY: f32 = 0.45;
+/// The tint of a space's colour at the top and the foot of the window.
+pub(crate) const SPACE_TINT_TOP: f32 = 0.22;
+pub(crate) const SPACE_TINT_BOTTOM: f32 = 0.06;
 /// A swipe that ends settles on a space with this spring: critically damped, as Arc's is.
 pub(crate) const SPACE_SETTLE: Spring = Spring::new(0.2, 0.0);
-/// How a space's tabs fade as a swipe pulls them aside, at a full page.
-pub(crate) const SPACE_SWIPE_MIN_OPACITY: f32 = 0.25;
+/// The ring around the badge the editor shows.
+pub(crate) const SPACE_RING_WIDTH: f32 = 1.5;
 /// The space editor popover: its width and the space around its contents.
-pub(crate) const SPACE_EDITOR_WIDTH: f32 = 308.0;
+pub(crate) const SPACE_EDITOR_WIDTH: f32 = 340.0;
 pub(crate) const SPACE_EDITOR_PADDING: f32 = space::S3;
 pub(crate) const SPACE_EDITOR_RADIUS: f32 = radius::LG;
 pub(crate) const SPACE_EDITOR_GAP: f32 = space::S3;

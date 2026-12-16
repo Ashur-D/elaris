@@ -335,6 +335,7 @@ fn window_surface(state: &AppState, theme: &theme::Theme, vertical: bool, scale:
                 .opacity(if glass_enabled { 1.0 } else { 0.0 })
                 .fill(theme.window),
         )
+        .children(sidebar::spaces::tint(state))
         .child(components::grain::layer(
             state.settings.grain_enabled,
             state.settings.grain,

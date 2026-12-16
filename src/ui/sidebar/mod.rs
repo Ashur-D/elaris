@@ -567,7 +567,6 @@ fn body(
             let width = state.sidebar.width;
             move |state: &mut AppState, wheel, tx| state.space_swipe(&wheel, width, tx)
         });
-    body = body.children(spaces::wash(state));
     if !state.toolbar_address_bar() {
         body = body.child(search_launcher(
             state,
@@ -590,7 +589,6 @@ fn body(
     }
     body.child(tabs::view(state, theme, reduced_motion))
         .children(super::downloads::strip(state, theme, reduced_motion))
-        .children(spaces::dock(state, theme))
         .children(super::feedback::trigger(state, theme))
         .children(super::updates::indicator(
             theme,

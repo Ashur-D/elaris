@@ -891,8 +891,7 @@ mod tests {
 
     #[test]
     fn the_panel_stays_inside_a_short_window() {
-        // Short, but with room for the space dock under the tabs.
-        let height = 260.0 + theme::SPACE_DOCK_HEIGHT;
+        let height = 260.0;
         let mut window = window((720.0, height));
         hover_open(&mut window);
         let ([x, y, w, h], _) = window.runtime.presented(PANEL).unwrap();

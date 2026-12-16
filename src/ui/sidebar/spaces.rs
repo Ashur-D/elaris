@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! Spaces in the sidebar: the dock of space badges under the tab list, the wash of the space's
-//! colour behind it, and the pager that carries the tab list aside as a swipe pulls it and brings
-//! the next space's tabs in from the side it lies on.
+//! Spaces in the sidebar: the dock of space icons, which sits in the bottom toolbar row where
+//! Customize Toolbar can move it, and the pager that carries the tab list aside as a swipe pulls
+//! it and brings the next space's tabs in beside it.
 
-use elaris_session::spaces::SpaceId;
-use elaris_ui::{Anim, El, Transition, col, el, icon, row};
+use elaris_session::spaces::{Space, SpaceId};
+use elaris_ui::{Anim, El, Spring, Transition, col, el, icon, row};
 
 use crate::app::AppState;
 use crate::ui::space_look;
@@ -19,49 +19,105 @@ pub(crate) fn tab_key(id: SpaceId) -> String {
     format!("space-tab-{}", id.raw())
 }
 
-/// The row of space badges, with a button that makes another. Absent where spaces are.
-pub(super) fn dock(state: &AppState, theme: &Theme) -> Option<El> {
+/// How wide each of `count` cells is in `room`, the one at `open` being the space on screen.
+/// Every cell shares the room evenly, in half points and up to `SPACE_CELL_MAX`; below
+/// `SPACE_CELL_OPEN` the open one keeps that width and the others split the rest.
+pub(crate) fn cell_widths(count: usize, open: usize, room: f32) -> Vec<f32> {
+    if count == 0 {
+        return Vec::new();
+    }
+    let room = room.max(0.0);
+    let even = ((room / count as f32 * 2.0).floor() / 2.0).min(theme::SPACE_CELL_MAX);
+    if count == 1 || even >= theme::SPACE_CELL_OPEN {
+        return vec![even; count];
+    }
+    let rest = ((room - theme::SPACE_CELL_OPEN) / (count - 1) as f32 * 2.0).floor() / 2.0;
+    let rest = rest.max(theme::SPACE_DOT_SQUEEZED);
+    (0..count)
+        .map(|at| {
+            if at == open {
+                theme::SPACE_CELL_OPEN
+            } else {
+                rest
+            }
+        })
+        .collect()
+}
+
+/// How lit the cell of the space at `at` is: fully for the one on screen, and trading places with
+/// the one a swipe is pulling in as the fingers move.
+/// Past either end there is no neighbour, so the open cell stays lit.
+fn ink(at: usize, open: usize, count: usize, position: f32) -> f32 {
+    let toward = if position < 0.0 {
+        open.checked_sub(1)
+    } else {
+        Some(open + 1).filter(|next| *next < count)
+    };
+    let pulled = toward.map_or(0.0, |_| position.abs().min(1.0));
+    if at == open {
+        1.0 - pulled
+    } else if Some(at) == toward {
+        pulled
+    } else {
+        0.0
+    }
+}
+
+/// The row of space icons with a button that makes another. Absent where spaces are.
+pub(crate) fn dock(state: &AppState, theme: &Theme) -> Option<El> {
     if !state.has_spaces() {
         return None;
     }
     let spaces = state.browser.spaces();
     let reduced = state.reduced_motion();
-    let active = state.browser.active_space();
-    // Each badge takes an equal share of the row up to a button's width, so a crowded dock
-    // shrinks its badges rather than overflowing the sidebar.
-    let inner = state.sidebar.width - 2.0 * theme::ICON_BUTTON_INSET;
-    let cell = ((inner - theme::ICON_BUTTON) / spaces.len() as f32)
-        .clamp(theme::SPACE_BADGE / 2.0, theme::ICON_BUTTON);
-    let badge = cell.min(theme::SPACE_BADGE);
+    let open = spaces.index_of(state.browser.active_space()).unwrap_or(0);
+    let ui = &state.spaces_ui;
+    // The dock keeps the middle of the bottom row, and a crowded one squeezes instead of
+    // crowding the buttons beside it.
+    let room = crate::ui::toolbar::dock_room(state) - theme::ICON_BUTTON;
+    let widths = cell_widths(spaces.len(), open, room);
+    let squeezed = widths.first().is_some_and(|first| {
+        widths.len() > 1
+            && widths
+                .iter()
+                .any(|width| (width - first).abs() > f32::EPSILON)
+    });
+    let motion = if ui.swiping() || reduced {
+        Spring::NONE
+    } else {
+        theme::SPACE_SETTLE
+    };
     let mut dock = row()
         .key(DOCK)
         .role("radiogroup")
         .label("Spaces")
         .focus_group()
         .directional_focus()
-        .w_full()
-        .h(theme::SPACE_DOCK_HEIGHT)
-        .px(theme::ICON_BUTTON_INSET)
-        .gap(theme::SPACE_DOCK_GAP)
+        .h(theme::ICON_BUTTON)
         .center_y();
-    for (ordinal, entry) in spaces.all().iter().enumerate() {
+    for (at, (entry, width)) in spaces.all().iter().zip(widths).enumerate() {
         let id = entry.id;
-        let current = id == active;
+        let lit = ink(at, open, spaces.len(), ui.position);
         dock = dock.child(
             el().key(tab_key(id))
                 .role("radio")
                 .label(entry.name.clone())
                 .help(entry.name.clone())
-                .checked(current)
-                .focus_selected(current)
-                .position_in_set(ordinal + 1, spaces.len())
+                .checked(at == open)
+                .focus_selected(at == open)
+                .position_in_set(at + 1, spaces.len())
                 .focusable(true)
-                .w(cell)
+                .w(width)
                 .h(theme::ICON_BUTTON)
                 .radius(theme::ICON_BUTTON_RADIUS)
                 .center()
                 .focus_ring(theme::FOCUS_WIDTH, 1.0, theme.focus)
-                .hover(theme.hover)
+                // A squeezed dock shows dots, which a fill would only crowd.
+                .hover(if squeezed {
+                    elaris_ui::Color::TRANSPARENT
+                } else {
+                    theme.hover
+                })
                 .press(theme.press)
                 .on_press_tx(move |state: &mut AppState, tx| state.switch_space(id, tx))
                 .on_double_press_tx(move |state: &mut AppState, tx| {
@@ -70,7 +126,7 @@ pub(super) fn dock(state: &AppState, theme: &Theme) -> Option<El> {
                 .on_secondary_press(move |state: &mut AppState, _, tx| {
                     state.open_space_editor(Some(id), tx);
                 })
-                .child(space_look::badge(entry, ordinal, current, reduced, badge)),
+                .child(mark(entry, at, squeezed && at != open, lit, motion)),
         );
     }
     Some(
@@ -92,45 +148,82 @@ pub(super) fn dock(state: &AppState, theme: &Theme) -> Option<El> {
     )
 }
 
-/// A soft wash of the space's own colour over the sidebar, which crossfades as the space changes.
-pub(super) fn wash(state: &AppState) -> Option<El> {
-    if !state.has_spaces() {
-        return None;
-    }
-    let space = state.browser.spaces().get(state.browser.active_space())?;
-    let color = space_look::wash(space)?;
-    Some(
-        el().key(format!("space-wash-{}", space.id.raw()))
-            .absolute(0.0, 0.0)
-            .w_full()
-            .h_full()
-            .fill(color)
-            .inert()
-            .a11y_hidden()
-            .transition(if state.reduced_motion() {
-                Transition::none()
+/// What a cell draws: the space's icon, or a dot when it has none or the dock is squeezed, in its
+/// own colour and dimmed until it is the one on screen.
+fn mark(space: &Space, ordinal: usize, dot: bool, lit: f32, motion: Spring) -> El {
+    let look = space_look::look_of(space, ordinal);
+    let color = theme::accent_color(look.accent);
+    let opacity = theme::SPACE_DIM_OPACITY + (1.0 - theme::SPACE_DIM_OPACITY) * lit;
+    let mark = match look.icon {
+        Some(glyph) if !dot => icon(glyph, theme::SPACE_ICON).color(color),
+        _ => {
+            let size = if dot {
+                theme::SPACE_DOT_SQUEEZED
             } else {
-                Transition::opacity().springs(spring_pair())
-            }),
-    )
+                theme::SPACE_DOT
+            };
+            el().size(size, size).radius(size / 2.0).fill(color)
+        }
+    };
+    mark.key(format!("space-mark-{}", space.id.raw()))
+        .opacity(opacity)
+        .opacity_motion(motion)
+        .inert()
+        .a11y_hidden()
 }
 
-fn spring_pair() -> elaris_ui::SpringPair {
-    elaris_ui::SpringPair::new(theme::SPACE_SETTLE, theme::SPACE_SETTLE)
+/// One layer of tint per coloured space across the whole window, each as opaque as the space is
+/// near the one on screen, so a swipe crossfades the window's colour with the fingers and a
+/// switch with a spring. Layers stay mounted, and fade, rather than appearing.
+pub(crate) fn tint(state: &AppState) -> Vec<El> {
+    if !state.has_spaces() {
+        return Vec::new();
+    }
+    let spaces = state.browser.spaces();
+    let ui = &state.spaces_ui;
+    let reduced = state.reduced_motion();
+    let shown = spaces.index_of(state.browser.active_space()).unwrap_or(0) as f32 + ui.position;
+    let motion = if ui.swiping() || reduced {
+        Spring::NONE
+    } else {
+        theme::SPACE_SETTLE
+    };
+    spaces
+        .all()
+        .iter()
+        .enumerate()
+        .filter_map(|(at, space)| {
+            let color = space_look::tint(space)?;
+            let near = (1.0 - (at as f32 - shown).abs()).max(0.0);
+            Some(
+                el().key(format!("space-tint-{}", space.id.raw()))
+                    .absolute(0.0, 0.0)
+                    .w_full()
+                    .h_full()
+                    .gradient(
+                        color.alpha(theme::SPACE_TINT_TOP),
+                        color.alpha(theme::SPACE_TINT_BOTTOM),
+                    )
+                    .opacity(near)
+                    .opacity_motion(motion)
+                    .inert()
+                    .a11y_hidden(),
+            )
+        })
+        .collect()
 }
 
-/// Wraps the pinned and regular tab lists so a swipe carries them aside, and so a switched-to
-/// space's tabs arrive from the side it lies on while the old ones fade out.
-pub(super) fn pager(state: &AppState, content: El) -> El {
+/// Wraps the tab list so a swipe carries it aside with the next space's tabs beside it, and so a
+/// switched-to space's tabs arrive from the side it lies on.
+pub(super) fn pager(state: &AppState, theme: &Theme, content: El) -> El {
     if !state.has_spaces() {
         return content;
     }
     let reduced = state.reduced_motion();
     let ui = &state.spaces_ui;
     let width = state.sidebar.width;
-    let min = theme::SPACE_SWIPE_MIN_OPACITY;
-    let arrive = ui.arrival as f32 * theme::SPACE_ARRIVE_OFFSET;
-    col()
+    let spring = elaris_ui::SpringPair::new(theme::SPACE_SETTLE, theme::SPACE_SETTLE);
+    let mut page = col()
         .key(format!(
             "space-pages-{}",
             state.browser.active_space().raw()
@@ -144,16 +237,71 @@ pub(super) fn pager(state: &AppState, content: El) -> El {
         } else {
             Anim::from(theme::SPACE_SETTLE)
         })
-        .opacity(1.0 - (1.0 - min) * ui.position.abs().min(1.0))
         .transition(if reduced {
             Transition::none()
         } else {
             Transition::asymmetric(
-                Transition::offset(arrive, 0.0)
+                Transition::offset(ui.arrival, 0.0)
                     .combined(Transition::opacity())
-                    .springs(spring_pair()),
-                Transition::opacity().springs(spring_pair()),
+                    .springs(spring),
+                Transition::offset(-ui.arrival.signum() * width / 2.0, 0.0)
+                    .combined(Transition::opacity())
+                    .springs(spring),
             )
         })
-        .child(content)
+        .child(content);
+    if let Some(neighbour) = state.neighbour_space(ui.ghost) {
+        page = page.child(
+            super::tabs::ghost_page(state, theme, neighbour).absolute(ui.ghost as f32 * width, 0.0),
+        );
+    }
+    page
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_roomy_dock_gives_every_cell_a_full_share() {
+        assert_eq!(cell_widths(4, 0, 217.0), vec![34.0; 4]);
+    }
+
+    #[test]
+    fn a_dock_that_just_fits_shares_the_room_evenly() {
+        assert_eq!(cell_widths(6, 0, 150.0), vec![25.0; 6]);
+    }
+
+    #[test]
+    fn a_crowded_dock_keeps_the_open_cell_and_squeezes_the_rest() {
+        let widths = cell_widths(12, 3, 217.0);
+        assert_eq!(widths[3], theme::SPACE_CELL_OPEN);
+        assert_eq!(widths[0], 17.5);
+        assert!(widths.iter().sum::<f32>() <= 217.0);
+    }
+
+    #[test]
+    fn no_cell_shrinks_under_a_dot() {
+        assert!(
+            cell_widths(16, 0, 20.0)
+                .iter()
+                .skip(1)
+                .all(|w| *w >= theme::SPACE_DOT_SQUEEZED)
+        );
+    }
+
+    #[test]
+    fn a_swipe_trades_light_between_the_open_cell_and_the_one_pulled_in() {
+        assert_eq!(ink(1, 1, 3, 0.0), 1.0);
+        assert_eq!(ink(2, 1, 3, 0.25), 0.25);
+        assert_eq!(ink(1, 1, 3, 0.25), 0.75);
+        assert_eq!(ink(0, 1, 3, -0.5), 0.5);
+        assert_eq!(ink(0, 1, 3, 0.5), 0.0);
+    }
+
+    #[test]
+    fn past_either_end_the_open_cell_stays_lit() {
+        assert_eq!(ink(0, 0, 3, -0.4), 1.0);
+        assert_eq!(ink(2, 2, 3, 0.4), 1.0);
+    }
 }

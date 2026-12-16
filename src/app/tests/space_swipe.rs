@@ -1,0 +1,126 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! A two-finger swipe across the sidebar pages between spaces, through the real window.
+
+use elaris_ui::{Env, GesturePhase, Runtime, WheelEvent};
+
+use super::*;
+
+/// A window with two spaces, the first on screen, laid out.
+fn window() -> Runtime<AppState> {
+    let mut state = AppState::new(Some("elaris://newtab"));
+    state.settings.glass_enabled = false;
+    let second = state.browser.create_space("Work", None, None).unwrap();
+    // Enough tabs for the list to scroll, which is when it contends for the gesture.
+    for _ in 0..40 {
+        state.browser.open_tab("elaris://history").unwrap();
+    }
+    state.browser.focus_space(state.browser.spaces().first());
+    let _ = second;
+    let mut window = Runtime::new(state, crate::ui::view, (1080.0, 720.0), Env::default());
+    for index in 0..10 {
+        window.frame(f64::from(index) * 0.016);
+    }
+    window
+}
+
+fn pad(dx: f32, dy: f32, phase: GesturePhase) -> WheelEvent {
+    WheelEvent::new(dx, dy)
+        .phase(phase)
+        .precise(true)
+        .at(100.0, 300.0)
+}
+
+/// Feeds a gesture of `deltas` over the tab list, one frame apart, without lifting.
+fn drag(window: &mut Runtime<AppState>, deltas: &[(f32, f32)]) {
+    for (index, &(dx, dy)) in deltas.iter().enumerate() {
+        let phase = if index == 0 {
+            GesturePhase::Began
+        } else {
+            GesturePhase::Moved
+        };
+        window.wheel_event(pad(dx, dy, phase));
+        window.frame(1.0 + index as f64 * 0.016);
+    }
+}
+
+#[test]
+fn a_sideways_swipe_over_the_tab_list_follows_the_fingers() {
+    let mut window = window();
+    // Small first deltas, as a real trackpad begins, then a steady pull left.
+    drag(
+        &mut window,
+        &[
+            (-1.0, 0.0),
+            (-2.0, 0.0),
+            (-6.0, 0.0),
+            (-20.0, 0.0),
+            (-20.0, 0.0),
+        ],
+    );
+    assert!(
+        window.state.spaces_ui.position > 0.0,
+        "position {}",
+        window.state.spaces_ui.position
+    );
+}
+
+#[test]
+fn a_swipe_released_past_half_a_page_switches_space() {
+    let mut window = window();
+    let first = window.state.browser.active_space();
+    drag(
+        &mut window,
+        &[(-4.0, 0.0), (-60.0, 0.0), (-60.0, 0.0), (-60.0, 0.0)],
+    );
+    window.wheel_event(pad(0.0, 0.0, GesturePhase::Ended));
+    for index in 0..30 {
+        window.frame(2.0 + f64::from(index) * 0.016);
+    }
+    assert_ne!(window.state.browser.active_space(), first);
+    assert_eq!(window.state.spaces_ui.position, 0.0);
+}
+
+#[test]
+fn a_vertical_gesture_still_scrolls_the_tab_list() {
+    let mut window = window();
+    drag(&mut window, &[(0.0, -3.0), (0.0, -10.0), (0.0, -10.0)]);
+    assert_eq!(window.state.spaces_ui.position, 0.0);
+}
+
+#[test]
+fn a_swipe_that_starts_a_little_vertical_still_pages() {
+    let mut window = window();
+    // Fingers rarely land square: the first deltas lean down before the pull sideways takes over.
+    drag(
+        &mut window,
+        &[
+            (-0.5, 1.0),
+            (-1.0, 1.5),
+            (-8.0, 1.0),
+            (-20.0, 1.0),
+            (-20.0, 0.5),
+        ],
+    );
+    assert!(
+        window.state.spaces_ui.position > 0.0,
+        "position {}",
+        window.state.spaces_ui.position
+    );
+}
+
+#[test]
+fn the_tab_list_moves_on_screen_with_the_swipe() {
+    let mut window = window();
+    let key = format!("space-pages-{}", window.state.browser.active_space().raw());
+    let ([before, ..], _) = window.presented(&key).expect("the tab list's page");
+    drag(
+        &mut window,
+        &[(-1.0, 0.0), (-8.0, 0.0), (-40.0, 0.0), (-40.0, 0.0)],
+    );
+    for index in 0..5 {
+        window.frame(3.0 + f64::from(index) * 0.016);
+    }
+    let ([after, ..], _) = window.presented(&key).expect("the tab list's page");
+    assert!(after < before - 1.0, "{before} -> {after}");
+}

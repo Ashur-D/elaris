@@ -33,9 +33,13 @@ pub(crate) struct SpaceUi {
     pub(crate) position: f32,
     /// The swipe passed the point where releasing commits, which has given its haptic.
     armed: bool,
-    /// Which way the last switch went, for the tabs arriving from that side: positive from the
-    /// right.
-    pub(crate) arrival: isize,
+    /// How far right of its place the next space's tabs start, for them to arrive from the side
+    /// they lie on: what a swipe left of the page, or the whole width after a click.
+    pub(crate) arrival: f32,
+    /// The side of the page the last swipe pulled a neighbour in from, `1` for the next space
+    /// and `-1` for the previous, or `0` before any. The neighbour stays drawn, out of sight,
+    /// while the page settles.
+    pub(crate) ghost: isize,
 }
 
 impl SpaceUi {
@@ -47,6 +51,7 @@ impl SpaceUi {
     #[cfg(test)]
     pub(crate) fn set_position_for_capture(&mut self, position: f32) {
         self.position = position;
+        self.ghost = position.signum() as isize;
     }
 }
 
@@ -58,6 +63,12 @@ impl AppState {
 
     /// Puts `id` on screen and gives the page focus, arriving from the side it lies on.
     pub(crate) fn switch_space(&mut self, id: SpaceId, tx: &mut Tx) {
+        self.switch_space_from(id, 1.0, tx);
+    }
+
+    /// Puts `id` on screen, its tabs arriving from the side they lie on with `remaining` of the
+    /// sidebar's width still to cross, which a swipe let go partway has less of.
+    fn switch_space_from(&mut self, id: SpaceId, remaining: f32, tx: &mut Tx) {
         let spaces = self.browser.spaces();
         let direction = match (
             spaces.index_of(self.browser.active_space()),
@@ -69,7 +80,8 @@ impl AppState {
         if !self.browser.focus_space(id) {
             return;
         }
-        self.spaces_ui.arrival = direction;
+        self.spaces_ui.arrival = direction as f32 * remaining * self.sidebar.width;
+        self.spaces_ui.ghost = 0;
         self.spaces_ui.position = 0.0;
         self.spaces_ui.armed = false;
         self.close_space_editor();
@@ -80,13 +92,20 @@ impl AppState {
 
     /// Puts the space `offset` places from the one on screen on screen, if there is one.
     pub(crate) fn switch_space_beside(&mut self, offset: isize, tx: &mut Tx) {
-        if let Some(id) = self
-            .browser
-            .spaces()
-            .neighbour(self.browser.active_space(), offset)
-        {
+        if let Some(id) = self.neighbour_space(offset) {
             self.switch_space(id, tx);
         }
+    }
+
+    /// The space `offset` places from the one on screen, if there is one.
+    pub(crate) fn neighbour_space(&self, offset: isize) -> Option<SpaceId> {
+        (offset != 0)
+            .then(|| {
+                self.browser
+                    .spaces()
+                    .neighbour(self.browser.active_space(), offset)
+            })
+            .flatten()
     }
 
     /// Handles a wheel over the sidebar: a sideways trackpad swipe pages between spaces. Whether
@@ -108,10 +127,16 @@ impl AppState {
                     haptics::play(Haptic::Snap);
                 }
                 self.spaces_ui.position = position;
+                self.spaces_ui.ghost = if position == 0.0 {
+                    self.spaces_ui.ghost
+                } else {
+                    position.signum() as isize
+                };
                 tx.instant();
                 true
             }
             Step::End(outcome) => {
+                let remaining = 1.0 - self.spaces_ui.position.abs().min(1.0);
                 self.spaces_ui.position = 0.0;
                 self.spaces_ui.armed = false;
                 match outcome {
@@ -119,7 +144,11 @@ impl AppState {
                         tx.animated();
                         tx.motion(theme::SPACE_SETTLE);
                     }
-                    Outcome::Switch(offset) => self.switch_space_beside(offset, tx),
+                    Outcome::Switch(offset) => {
+                        if let Some(id) = self.neighbour_space(offset) {
+                            self.switch_space_from(id, remaining, tx);
+                        }
+                    }
                 }
                 true
             }
@@ -214,7 +243,7 @@ impl AppState {
         };
         self.close_space_editor();
         if self.browser.delete_space(target).is_some() {
-            self.spaces_ui.arrival = 0;
+            self.spaces_ui.arrival = 0.0;
             tx.animated();
             tx.motion(theme::SPACE_SETTLE);
             tx.focus(crate::ui::viewport::focus_key(&self.browser), false);

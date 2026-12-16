@@ -222,12 +222,14 @@ pub enum ToolbarItem {
     Bookmarks,
     History,
     Settings,
+    /// The dock of spaces, which switches between them and makes another.
+    Spaces,
     /// Empty room between groups of buttons. A row holds as many as it has room for.
     Spacer,
 }
 
 impl ToolbarItem {
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 11] = [
         Self::SidebarToggle,
         Self::Back,
         Self::Forward,
@@ -237,6 +239,7 @@ impl ToolbarItem {
         Self::Bookmarks,
         Self::History,
         Self::Settings,
+        Self::Spaces,
         Self::Spacer,
     ];
 
@@ -251,6 +254,7 @@ impl ToolbarItem {
             Self::Bookmarks => "Bookmarks",
             Self::History => "History",
             Self::Settings => "Settings",
+            Self::Spaces => "Spaces",
             Self::Spacer => "Spacer",
         }
     }
@@ -266,6 +270,7 @@ impl ToolbarItem {
             Self::Bookmarks => "bookmarks",
             Self::History => "history",
             Self::Settings => "settings",
+            Self::Spaces => "spaces",
             Self::Spacer => "spacer",
         }
     }
@@ -321,6 +326,8 @@ impl Default for Toolbar {
             end: vec![
                 ToolbarItem::Downloads,
                 ToolbarItem::Bookmarks,
+                ToolbarItem::Spacer,
+                ToolbarItem::Spaces,
                 ToolbarItem::Spacer,
                 ToolbarItem::Settings,
             ],
