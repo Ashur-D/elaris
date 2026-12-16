@@ -22,6 +22,7 @@
 #include <string>
 #include <thread>
 #include <utility>
+#include <vector>
 
 #include "dev_options.h"
 
@@ -235,6 +236,55 @@ bool custom_content_blocker_filters_apply(ElarisLadybird* bridge) {
     return true;
 }
 
+// An extension's frame is an overlay, so it stays transparent over a page of another color scheme. Ladybird gives a
+// frame of a different scheme than the element that embeds it an opaque backdrop, which painted a white box behind a
+// password manager's prompt on a dark site.
+bool extension_frame_is_transparent(ElarisLadybird* bridge, ElarisLadybirdView* tab) {
+    auto extension = WebView::Application::extension_registry().find_by_id("toolbar@example.com"sv);
+    if (!extension) {
+        std::cerr << "the fixture extension is not loaded\n";
+        return false;
+    }
+    auto frame_url = URL::Parser::basic_parse(extension->base_url().serialize()).value().complete_url("frame.html"sv);
+    std::string page = "data:text/html,<html style=\"color-scheme:dark;background:rgb(0,128,255)\"><body style=\"margin:0\">"
+                       "<iframe src=\"" + std::string(frame_url->serialize().to_byte_string().characters()) +
+                       "\" style=\"position:fixed;left:0;top:0;width:100px;height:100px;border:0\"></iframe>";
+    if (!check(elaris_ladybird_resize(tab, 200, 200, 1.0), "resize") || !check(elaris_ladybird_load(tab, page.c_str()), "load page"))
+        return false;
+    auto pixel = [&](int x, int y, uint8_t* rgb) {
+        ElarisLadybirdFrame frame{};
+        if (elaris_ladybird_frame(tab, &frame) != 0 || frame.width != 200 || frame.height != 200 ||
+            frame.format != ELARIS_LADYBIRD_PIXEL_FORMAT_RGBA8)
+            return false;
+        std::vector<uint8_t> rgba(static_cast<size_t>(frame.stride) * frame.height);
+        if (elaris_ladybird_copy_frame(tab, rgba.data(), rgba.size()) != 0)
+            return false;
+        std::memcpy(rgb, &rgba[(static_cast<size_t>(y) * frame.width + x) * 4], 3);
+        return true;
+    };
+    // The frame has painted once its marker shows, and the page around it once its blue does.
+    auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(15);
+    uint8_t marker[3]{}, outside[3]{}, inside[3]{};
+    while (std::chrono::steady_clock::now() < deadline) {
+        if (!check(elaris_ladybird_pump(bridge), "pump"))
+            return false;
+        if (pixel(5, 5, marker) && pixel(150, 150, outside) && marker[0] == 255 && marker[1] == 0 && outside[2] == 255 &&
+            pixel(50, 50, inside))
+            break;
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    if (marker[0] != 255 || outside[2] != 255) {
+        std::cerr << "the extension frame never painted\n";
+        return false;
+    }
+    if (inside[0] != 0 || inside[1] != 128 || inside[2] != 255) {
+        std::cerr << "the extension frame hides the page behind an opaque backdrop: " << int(inside[0]) << ','
+                  << int(inside[1]) << ',' << int(inside[2]) << '\n';
+        return false;
+    }
+    return true;
+}
+
 bool extension_lifecycle(ElarisLadybird*& bridge, Events& events, char const* package, char const* resources,
                          std::string const& profile) {
     auto wait = [&](bool const& condition, char const* step) {
@@ -316,6 +366,8 @@ bool extension_lifecycle(ElarisLadybird*& bridge, Events& events, char const* pa
         !check(elaris_ladybird_mouse_event(popup, &release), "release") || !wait(events.expanded, "resize after click"))
         return false;
     elaris_ladybird_destroy_view(popup);
+    if (!extension_frame_is_transparent(bridge, tab))
+        return false;
     auto removed =
         check(elaris_ladybird_extension(tab, ELARIS_EXTENSION_REMOVE, events.serial, nullptr), "remove extension") &&
         !events.serial;

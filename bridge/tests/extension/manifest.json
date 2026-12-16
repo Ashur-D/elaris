@@ -2,6 +2,23 @@
   "manifest_version": 3,
   "name": "Elaris fixture",
   "version": "1",
-  "browser_specific_settings": { "gecko": { "id": "toolbar@example.com" } },
-  "action": { "default_popup": "popup.html", "default_icon": "icon.png" }
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "toolbar@example.com"
+    }
+  },
+  "action": {
+    "default_popup": "popup.html",
+    "default_icon": "icon.png"
+  },
+  "web_accessible_resources": [
+    {
+      "resources": [
+        "frame.html"
+      ],
+      "matches": [
+        "<all_urls>"
+      ]
+    }
+  ]
 }

@@ -23,6 +23,8 @@ function(elaris_add_ladybird_bridge)
         Libraries/LibWebView/ExtensionWebNavigation.cpp
         Libraries/LibWebView/ExtensionWebRequests.cpp
         Libraries/LibWebView/WebUI/ExtensionsUI.cpp)
+    # A frame of an extension stays transparent over a page of another color scheme, as its prompts and icons expect.
+    elaris_patch_ladybird(extension-frame-canvas Libraries/LibWeb/Painting/PaintingRustBridge.cpp)
     elaris_patch_ladybird(file-picker-document Libraries/LibWeb/Page/Page.cpp)
     elaris_patch_ladybird(external-url-host
         Libraries/LibWebView/ViewImplementation.cpp
@@ -292,7 +294,7 @@ function(elaris_add_ladybird_bridge)
         endif()
         set(extension_fixture "${CMAKE_BINARY_DIR}/elaris-fixture.xpi")
         add_custom_command(TARGET elaris_ladybird_engine_features POST_BUILD
-            COMMAND "${CMAKE_COMMAND}" -E tar cf "${extension_fixture}" --format=zip manifest.json popup.html popup.js icon.png
+            COMMAND "${CMAKE_COMMAND}" -E tar cf "${extension_fixture}" --format=zip manifest.json popup.html popup.js frame.html icon.png
             WORKING_DIRECTORY "${ELARIS_BRIDGE_DIR}/tests/extension")
         add_test(NAME elaris_ladybird_engine_features
             COMMAND elaris_ladybird_engine_features

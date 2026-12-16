@@ -28,6 +28,9 @@ tab and navigation events, network observation and package access to the owning 
 The host presents Ladybird's install and permission text as plain text. Toolbar actions use
 load serials so a stale menu cannot remove a reloaded package. The engine-features test packs
 a local extension, installs it, restarts, checks isolation, opens its popup and removes it.
+The `extension-frame-canvas` patch keeps the frames of an extension transparent over a page of another
+color scheme: without it Ladybird paints an opaque backdrop behind the overlays a password manager injects.
+Drop it once upstream stops giving those frames one.
 
 This release handles closing and dismissing colour pickers upstream. The form-picker smoke test
 still covers cancelling, reopening and choosing a colour.
