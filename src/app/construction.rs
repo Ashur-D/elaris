@@ -260,6 +260,7 @@ impl AppState {
             press_ripples: Vec::new(),
             press_ripple_id: 0,
             open_dropdown: None,
+            dropdown_generation: 0,
             #[cfg(elaris_ui = "linux")]
             restart_notice: false,
             quit_confirmation: false,

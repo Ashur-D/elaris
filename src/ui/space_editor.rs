@@ -154,6 +154,7 @@ pub(super) fn view(state: &AppState, theme: &Theme, overlays: &mut Vec<El>) {
                     state,
                     theme,
                     theme::PAGE_DIALOG_WIDTH - 2.0 * theme::DIALOG_INSET,
+                    super::components::menu::native_menus(),
                     &mut menus,
                 )),
         );
@@ -268,13 +269,7 @@ pub(super) fn view(state: &AppState, theme: &Theme, overlays: &mut Vec<El>) {
             .h_full()
             .center()
             .padding(space::S3)
-            .modal(false, |state: &mut AppState| {
-                if state.open_dropdown == Some(super::space_creator::ENGINE_PICKER) {
-                    state.open_dropdown = None;
-                } else {
-                    state.close_space_editor();
-                }
-            })
+            .modal(false, AppState::dismiss_space_editor)
             .child(
                 el().key("space-editor-dismiss")
                     .absolute(0.0, 0.0)

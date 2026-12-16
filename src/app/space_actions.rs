@@ -227,6 +227,8 @@ impl AppState {
         }
     }
 
+    pub(crate) const SPACE_SEARCH_ENGINE_PICKER: &str = "space-search-engine";
+
     /// Opens the editor to create a space, or to edit `target`.
     pub(crate) fn open_space_editor(&mut self, target: Option<SpaceId>, tx: &mut Tx) {
         if !self.has_spaces() {
@@ -248,6 +250,7 @@ impl AppState {
                     .into(),
             ),
         };
+        self.close_space_editor();
         self.spaces_ui.editor = Some(SpaceEditor {
             target: existing.as_ref().map(|space| space.id),
             name: TextEdit::new(existing.as_ref().map_or("", |space| space.name.as_str())),
@@ -277,7 +280,20 @@ impl AppState {
     }
 
     pub(crate) fn close_space_editor(&mut self) {
+        self.open_dropdown
+            .take_if(|key| *key == Self::SPACE_SEARCH_ENGINE_PICKER);
         self.spaces_ui.editor = None;
+    }
+
+    pub(crate) fn dismiss_space_editor(&mut self) {
+        // Escape on the trigger still reaches the editor, not the sibling menu panel.
+        if self
+            .open_dropdown
+            .take_if(|key| *key == Self::SPACE_SEARCH_ENGINE_PICKER)
+            .is_none()
+        {
+            self.close_space_editor();
+        }
     }
 
     /// Creates the space, or saves the edit, and closes the editor. A new space comes on
