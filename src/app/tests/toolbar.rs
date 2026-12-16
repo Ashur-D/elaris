@@ -644,6 +644,26 @@ fn floating_runtime() -> Runtime<AppState> {
 }
 
 #[test]
+fn floating_toolbar_keeps_the_page_still_across_empty_spaces() {
+    let mut window = floating_runtime();
+    window.frame(1.0);
+    let page = window.presented("page-layout").unwrap().0;
+    let first = window.state.browser.active_space();
+    let empty = window
+        .state
+        .browser
+        .create_space("Empty", None, None)
+        .unwrap();
+    for space in [empty, first] {
+        window.update(|state, tx| state.switch_space(space, tx));
+        for _ in 0..40 {
+            window.frame(0.016);
+            assert_eq!(window.presented("page-layout").unwrap().0, page);
+        }
+    }
+}
+
+#[test]
 fn floating_toolbar_reveals_address_actions_without_moving_the_page() {
     for reduced in [false, true] {
         let mut window = floating_runtime();

@@ -200,7 +200,7 @@ pub(crate) fn view(
             _ => layout.child(page),
         };
         let layout = layout.children(page_preview);
-        return viewport.child(if floating && !toolbar::overlays_web_page(state) {
+        return viewport.child(if floating && !toolbar::overlays_pane(state) {
             toolbar::floating_panel(state, theme, radius, layout)
         } else {
             layout

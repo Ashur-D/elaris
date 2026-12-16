@@ -12,30 +12,24 @@ use elaris_core::settings::CompactToolbarStyle;
 use elaris_ui::{El, Spring, Tx, col, el};
 
 /// Whether the toolbar floats on the active page. Internal pages always float it, as their
-/// translucent surface has no top edge for a docked row to carry; a web page does when the
+/// translucent surface has no top edge for a docked row to carry; web pages and empty spaces do when the
 /// setting says so. Splits and fullscreen keep the docked row, as they have no single page to
 /// float on.
 pub(in crate::ui) fn floating(state: &AppState) -> bool {
     state.compact_toolbar()
         && state.browser.fullscreen_tab().is_none()
         && state.browser.displayed_split().is_none()
-        && state.browser.active_tab().is_some_and(|tab| {
-            tab.is_internal()
-                || state.settings.compact_toolbar_style == CompactToolbarStyle::Floating
-        })
+        && (state.settings.compact_toolbar_style == CompactToolbarStyle::Floating
+            || state.browser.active_tab().is_some_and(Tab::is_internal))
 }
 
-/// Web pages keep their native surface in place throughout the floating animation.
-pub(super) fn overlays_web_page(state: &AppState) -> bool {
-    floating(state)
-        && state
-            .browser
-            .active_tab()
-            .is_some_and(|tab| !tab.is_internal())
+/// Keep the same full-height pane when switching between a web page and an empty space.
+pub(super) fn overlays_pane(state: &AppState) -> bool {
+    floating(state) && !state.browser.active_tab().is_some_and(Tab::is_internal)
 }
 
 pub(super) fn reserved_height(state: &AppState) -> f32 {
-    if overlays_web_page(state) {
+    if overlays_pane(state) {
         0.0
     } else {
         theme::COMPACT_TOOLBAR_HEIGHT
@@ -65,7 +59,7 @@ pub(in crate::ui) fn field_width(state: &AppState) -> f32 {
 /// The page's corner radii under the toolbar. Internal pages use the surrounding panel;
 /// docked, the toolbar's row carries the top ones.
 pub(super) fn page_corners(state: &AppState, radius: f32, single_pane: bool) -> [f32; 4] {
-    if overlays_web_page(state) {
+    if overlays_pane(state) {
         [radius; 4]
     } else if floating(state) {
         [0.0; 4]
