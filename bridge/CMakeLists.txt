@@ -15,7 +15,7 @@ function(elaris_add_ladybird_bridge)
         Libraries/LibWebView/WorkerAgentManager.cpp
         Libraries/LibWebView/WorkerAgentManager.h
         Libraries/LibWebView/WebWorkerClient.cpp
-        THEN passkey-ceremony-succeeded session-broadcast view-session-header download-session session-policies-network extension-resources)
+        THEN passkey-ceremony-succeeded session-broadcast view-session-header download-session session-policies-network extension-resources extension-sandboxed-resources)
     # Only the default session owns the profile's extension registry.
     elaris_patch_ladybird(extension-sessions
         Libraries/LibWebView/ExtensionContentScripts.cpp
@@ -294,7 +294,7 @@ function(elaris_add_ladybird_bridge)
         endif()
         set(extension_fixture "${CMAKE_BINARY_DIR}/elaris-fixture.xpi")
         add_custom_command(TARGET elaris_ladybird_engine_features POST_BUILD
-            COMMAND "${CMAKE_COMMAND}" -E tar cf "${extension_fixture}" --format=zip manifest.json popup.html popup.js frame.html frame.js icon.png
+            COMMAND "${CMAKE_COMMAND}" -E tar cf "${extension_fixture}" --format=zip manifest.json popup.html popup.js frame.html frame.js inner.html inner.js icon.png
             WORKING_DIRECTORY "${ELARIS_BRIDGE_DIR}/tests/extension")
         add_test(NAME elaris_ladybird_engine_features
             COMMAND elaris_ladybird_engine_features

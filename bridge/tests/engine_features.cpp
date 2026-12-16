@@ -264,17 +264,22 @@ bool extension_frame_is_transparent(ElarisLadybird* bridge, ElarisLadybirdView* 
     };
     // The frame has painted once its marker shows, and the page around it once its blue does.
     auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(15);
-    uint8_t marker[3]{}, outside[3]{}, inside[3]{};
+    uint8_t marker[3]{}, nested[3]{}, outside[3]{}, inside[3]{};
     while (std::chrono::steady_clock::now() < deadline) {
         if (!check(elaris_ladybird_pump(bridge), "pump"))
             return false;
-        if (pixel(5, 5, marker) && pixel(150, 150, outside) && marker[0] == 255 && marker[1] == 0 && outside[2] == 255 &&
-            pixel(50, 50, inside))
+        if (pixel(5, 5, marker) && pixel(25, 5, nested) && pixel(150, 150, outside) && marker[0] == 255 && marker[1] == 0 &&
+            nested[0] == 0 && nested[1] == 255 && nested[2] == 0 && outside[2] == 255 && pixel(50, 50, inside))
             break;
         std::this_thread::sleep_for(std::chrono::milliseconds(5));
     }
     if (marker[0] != 255 || outside[2] != 255) {
         std::cerr << "the extension frame never painted\n";
+        return false;
+    }
+    // The sandboxed frame inside it has an opaque origin, yet loads its script from the same extension.
+    if (nested[0] != 0 || nested[1] != 255 || nested[2] != 0) {
+        std::cerr << "the sandboxed extension frame could not load its own script\n";
         return false;
     }
     if (inside[0] != 0 || inside[1] != 128 || inside[2] != 255) {

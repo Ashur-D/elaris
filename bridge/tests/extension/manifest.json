@@ -14,7 +14,8 @@
   "web_accessible_resources": [
     {
       "resources": [
-        "frame.html"
+        "frame.html",
+        "inner.html"
       ],
       "matches": [
         "<all_urls>"
