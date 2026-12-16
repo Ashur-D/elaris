@@ -138,14 +138,17 @@ impl Profiles {
         renamed
     }
 
-    /// Sets a profile's colour and icon. Only this profile's look changes.
-    pub(crate) fn set_appearance(
+    pub(crate) fn save_details(
         &self,
-        id: ProfileId,
+        id: Option<ProfileId>,
+        name: &str,
         color: Option<&str>,
         icon: Option<&str>,
     ) -> io::Result<()> {
-        let changed = self.registry.set_appearance(id, color, icon);
+        let changed = match id {
+            Some(id) => self.registry.update_details(id, Some(name), color, icon),
+            None => self.registry.create_styled(name, color, icon).map(|_| ()),
+        };
         directory_changed();
         changed
     }

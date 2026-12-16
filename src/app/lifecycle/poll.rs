@@ -602,11 +602,7 @@ fn apply_page_updates(state: &mut AppState, polled: &mut crate::browser::Polled,
         tx.wake_after(std::time::Duration::ZERO);
     }
     if let Some(title) = new_window_title(state) {
-        tx.set_title(if title.is_empty() {
-            APP_NAME.to_owned()
-        } else {
-            title
-        });
+        tx.set_title(title);
     }
 }
 
@@ -616,10 +612,28 @@ fn new_window_title(state: &mut AppState) -> Option<String> {
         .browser
         .active_tab()
         .map_or("", |tab| tab.display_title());
-    (state.window_title.as_deref() != Some(title)).then(|| {
-        state.window_title = Some(title.to_owned());
-        title.to_owned()
-    })
+    let title = if title.is_empty() { APP_NAME } else { title };
+    let profile = state
+        .window_profile_info()
+        .map(|profile| profile.name.as_str());
+    let separator = match (profile, state.browser.private) {
+        (None, _) => "",
+        (_, true) => " — Private · ",
+        _ => " — ",
+    };
+    let name = profile.unwrap_or_default();
+    if state
+        .window_title
+        .as_deref()
+        .and_then(|old| old.strip_prefix(title))
+        .and_then(|rest| rest.strip_prefix(separator))
+        == Some(name)
+    {
+        return None;
+    }
+    let title = format!("{title}{separator}{name}");
+    state.window_title = Some(title.clone());
+    Some(title)
 }
 
 #[cfg(test)]

@@ -484,15 +484,20 @@ fn two_profiles() -> (tempfile::TempDir, Vec<elaris_core::profiles::ProfileInfo>
 }
 
 #[test]
-fn each_profile_gets_its_choices_and_deleting_asks_first() {
+fn opening_the_editor_reveals_only_the_selected_profiles_choices() {
     let (_dir, listed) = two_profiles();
     let other = listed[1].id.raw();
     let mut state = settings_state("settings-general");
     state.profile_directory = listed;
+    state.edit_profile(
+        format!("profile-actions-{}", state.profile_directory[1].id.raw()),
+        Some(state.profile_directory[1].clone()),
+    );
     let open = keys(&runtime(state));
     assert!(open.contains(&format!("profile-{other}")));
     assert!(open.contains(&format!("profile-{other}-colour-green")));
     assert!(open.contains(&format!("profile-{other}-icon-star")));
+    assert!(!open.contains(&"profile-1-icon-star".to_owned()));
     assert!(
         !open.contains(&"profile-delete-confirm".to_owned()),
         "nothing is asked until Delete is pressed"
@@ -514,4 +519,77 @@ fn deleting_a_profile_says_what_is_removed_and_the_switcher_names_every_profile(
         shown.contains(&format!("profile-badge-{}", other.raw())),
         "the open menu lists the other profile with its badge"
     );
+}
+
+#[test]
+#[ignore = "binds the process-wide profile host, run alone"]
+fn profile_editor_round_trip() {
+    let dir = tempfile::tempdir().unwrap();
+    let host =
+        crate::profiles::host(elaris_core::paths::Paths::for_profile_root(dir.path())).unwrap();
+    for dark in [false, true] {
+        let mut state = settings_state("settings-general");
+        state.sync_profile_directory();
+        let mut ui = Runtime::new(state, crate::ui::view, (1280.0, 860.0), Env::new(dark, 1.0));
+        for _ in 0..30 {
+            ui.frame(0.016);
+        }
+        if dark {
+            click(&mut ui, "profile-switcher");
+            for key in [elaris_ui::Key::Down, elaris_ui::Key::Enter] {
+                ui.key(elaris_ui::KeyEvent {
+                    key,
+                    mods: Default::default(),
+                });
+                ui.frame(0.016);
+            }
+            for _ in 0..12 {
+                ui.frame(0.016);
+            }
+        } else {
+            click(&mut ui, "profile-create");
+        }
+        click(&mut ui, "profile-save");
+        assert!(
+            ui.state.profile_error.is_some(),
+            "dark={dark}, anchor={:?}",
+            ui.state.profile_editor
+        );
+        click(&mut ui, "profile-name");
+        ui.paste("Work");
+        click(&mut ui, "profile-1-colour-green");
+        click(&mut ui, "profile-1-icon-star");
+        click(&mut ui, "profile-save");
+        let work = host.list().unwrap().pop().unwrap();
+        assert_eq!(work.name, "Work");
+        assert_eq!(work.icon.as_deref(), Some("star"));
+        assert_eq!(work.color.as_deref(), Some("green"));
+        let id = work.id.raw();
+        let actions = format!("profile-actions-{id}");
+        click(&mut ui, &actions);
+        click(&mut ui, &format!("{actions}-menu-item0"));
+        assert_eq!(ui.state.profile_name.text, "Work");
+        ui.key(elaris_ui::KeyEvent {
+            key: elaris_ui::Key::Command('a'),
+            mods: elaris_ui::Mods {
+                cmd: true,
+                ctrl: !cfg!(target_os = "macos"),
+                ..Default::default()
+            },
+        });
+        ui.frame(0.016);
+        ui.paste("Studio");
+        ui.frame(0.016);
+        assert_eq!(ui.state.profile_name.text, "Studio");
+        click(&mut ui, &format!("profile-{id}-icon-camera"));
+        click(&mut ui, "profile-save");
+        let edited = host.list().unwrap().pop().unwrap();
+        assert_eq!(edited.name, "Studio");
+        assert_eq!(edited.icon.as_deref(), Some("camera"));
+        click(&mut ui, &actions);
+        click(&mut ui, &format!("{actions}-menu-item2"));
+        assert_eq!(host.list().unwrap().len(), 2);
+        click(&mut ui, "profile-delete");
+        assert_eq!(host.list().unwrap().len(), 1);
+    }
 }

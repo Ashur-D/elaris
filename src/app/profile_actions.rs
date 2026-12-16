@@ -27,6 +27,15 @@ impl AppState {
             return false;
         };
         let changed = listed != self.profile_directory;
+        if changed {
+            let present = |id| listed.iter().any(|profile| profile.id == id);
+            self.profile_actions_menu = self.profile_actions_menu.filter(|id| present(*id));
+            self.profile_delete_confirm = self.profile_delete_confirm.filter(|id| present(*id));
+            if self.profile_editor.is_some() && self.profile_target.is_some_and(|id| !present(id)) {
+                self.close_profile_editor();
+                self.profile_error = Some("This profile was removed in another window.".into());
+            }
+        }
         self.profile_directory = listed;
         changed
     }
@@ -54,67 +63,65 @@ impl AppState {
         }
     }
 
-    /// The stored colour of `id`, so changing its icon keeps it.
-    pub(crate) fn profile_color_token(&self, id: ProfileId) -> Option<String> {
-        self.profile_directory
-            .iter()
-            .find(|profile| profile.id == id)
-            .and_then(|profile| profile.color.clone())
-    }
-
-    /// The stored icon of `id`, so changing its colour keeps it.
-    pub(crate) fn profile_icon_token(&self, id: ProfileId) -> Option<String> {
-        self.profile_directory
-            .iter()
-            .find(|profile| profile.id == id)
-            .and_then(|profile| profile.icon.clone())
-    }
-
-    /// Sets the colour and icon `id` is shown with, in every window.
-    pub(crate) fn set_profile_look(
-        &mut self,
-        id: ProfileId,
-        color: Option<&str>,
-        icon: Option<&str>,
-    ) {
-        let result = profiles::opened()
-            .ok_or_else(|| "profiles are not open".to_owned())
-            .and_then(|host| {
-                host.set_appearance(id, color, icon)
-                    .map_err(|error| error.to_string())
-            });
-        self.finish_profile_operation(result, false);
-        self.sync_profile_directory();
-    }
-
     /// The profile this window belongs to for life.
     pub(crate) fn window_profile(&self) -> ProfileId {
         self.engine_owner().profile
     }
 
-    /// Makes a profile named by the profile name field, then clears the field.
-    pub(crate) fn create_profile(&mut self) {
-        let name = self.profile_name.text.trim().to_owned();
-        let result = profiles::opened()
-            .ok_or_else(|| "profiles are not open".to_owned())
-            .and_then(|host| host.create(&name).map_err(|error| error.to_string()));
-        self.finish_profile_operation(result.map(|_| ()), true);
-        self.sync_profile_directory();
+    pub(crate) fn edit_profile(&mut self, anchor: impl Into<String>, profile: Option<ProfileInfo>) {
+        self.profile_menu = false;
+        self.profile_actions_menu = None;
+        self.profile_delete_confirm = None;
+        self.profile_error = None;
+        self.profile_target = profile.as_ref().map(|p| p.id);
+        self.profile_name = elaris_ui::TextEdit::new(profile.as_ref().map_or("", |p| &p.name));
+        self.profile_color = profile.as_ref().and_then(|p| p.color.clone());
+        self.profile_icon = profile.and_then(|p| p.icon);
+        if self.profile_target.is_none() {
+            let palette = elaris_core::appearance::AccentColor::ALL;
+            self.profile_color = Some(
+                palette[self.profile_directory.len() % palette.len()]
+                    .config_key()
+                    .into(),
+            );
+        }
+        self.profile_editor = Some(anchor.into());
     }
 
-    /// Renames `id` to the profile name field's text.
-    pub(crate) fn rename_profile(&mut self, id: ProfileId) {
-        let name = self.profile_name.text.trim().to_owned();
+    pub(crate) fn close_profile_editor(&mut self) {
+        self.profile_editor = None;
+        self.profile_error = None;
+        self.profile_name.clear();
+    }
+
+    pub(crate) fn save_profile(&mut self) {
+        let name = self.profile_name.text.trim();
+        if name.is_empty() {
+            self.profile_error = Some("Enter a profile name.".into());
+            return;
+        }
         let result = profiles::opened()
-            .ok_or_else(|| "profiles are not open".to_owned())
-            .and_then(|host| host.rename(id, &name).map_err(|error| error.to_string()));
-        self.finish_profile_operation(result, true);
+            .ok_or_else(|| "Profiles are unavailable.".to_owned())
+            .and_then(|host| {
+                host.save_details(
+                    self.profile_target,
+                    name,
+                    self.profile_color.as_deref(),
+                    self.profile_icon.as_deref(),
+                )
+                .map_err(|error| error.to_string())
+            });
+        if result.is_ok() {
+            self.close_profile_editor();
+        }
+        self.profile_error = result.err();
         self.sync_profile_directory();
     }
 
     /// Asks to delete `id`: the settings page then says what goes and waits for confirmation.
     pub(crate) fn ask_delete_profile(&mut self, id: ProfileId) {
         self.profile_error = None;
+        self.profile_actions_menu = None;
         self.profile_delete_confirm = Some(id);
     }
 
@@ -128,25 +135,13 @@ impl AppState {
         let result = profiles::opened()
             .ok_or_else(|| "profiles are not open".to_owned())
             .and_then(|host| host.delete(id).map_err(|error| error.to_string()));
-        self.finish_profile_operation(result, false);
+        self.profile_error = result.err();
         self.sync_profile_directory();
     }
 
     /// Opens a window of `id`, whose settings, history and website data are its own.
     pub(crate) fn open_profile_window(&mut self, id: ProfileId) {
         let result = crate::open_browser_window_for_profile(id);
-        self.finish_profile_operation(result, false);
-    }
-
-    fn finish_profile_operation(&mut self, result: Result<(), String>, clear_name: bool) {
-        match result {
-            Ok(()) => {
-                self.profile_error = None;
-                if clear_name {
-                    self.profile_name.clear();
-                }
-            }
-            Err(error) => self.profile_error = Some(error),
-        }
+        self.profile_error = result.err();
     }
 }

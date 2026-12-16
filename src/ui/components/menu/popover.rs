@@ -60,6 +60,11 @@ impl Popover {
         self
     }
 
+    pub(crate) fn focus_return(mut self, key: impl Into<String>) -> Self {
+        self.return_to = Some(key.into());
+        self
+    }
+
     pub(crate) fn title(mut self, title: impl Into<String>) -> Self {
         self.title = Some(title.into());
         self

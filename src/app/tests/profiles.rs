@@ -252,7 +252,7 @@ fn a_private_window_stores_no_permission_choice() {
 fn a_profile_operation_reports_why_it_failed_and_the_next_one_clears_it() {
     let mut state = AppState::new_in(&ProfileShared::detached(), None);
     state.profile_name.text = "Work".into();
-    state.create_profile();
+    state.save_profile();
     assert!(
         state.profile_error.is_some(),
         "no profiles are open in a test"

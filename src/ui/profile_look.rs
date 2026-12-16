@@ -65,24 +65,44 @@ fn icon_for(token: &str) -> Option<&'static Icon> {
 /// A round badge of the profile's glyph on a tint of its colour. `open` adds a small dot for a
 /// profile that has a window open. Hidden from assistive technology: the name beside it, or the
 /// row's own label, carries the meaning.
-pub(crate) fn badge(profile: &ProfileInfo, open: bool, theme: &Theme) -> El {
+pub(crate) fn badge(profile: &ProfileInfo, open: bool, theme: &Theme, reduced: bool) -> El {
+    disc(profile, open, theme, reduced, BADGE)
+}
+
+pub(super) fn disc(
+    profile: &ProfileInfo,
+    open: bool,
+    theme: &Theme,
+    reduced: bool,
+    size: f32,
+) -> El {
     let look = look_of(profile);
     let color = theme::accent_color(look.accent);
     let mut badge = el()
         .key(format!("profile-badge-{}", profile.id.raw()))
-        .size(BADGE, BADGE)
-        .radius(BADGE / 2.0)
+        .size(size, size)
+        .radius(size / 2.0)
         .fill(Color {
             a: DISC_ALPHA,
             ..color
         })
         .center()
         .a11y_hidden()
-        .child(icon(look.icon, BADGE_GLYPH).color(color));
+        .child(
+            icon(look.icon, size * BADGE_GLYPH / BADGE)
+                .key(format!(
+                    "glyph-{}-{}",
+                    profile.icon.as_deref().unwrap_or("person"),
+                    look.accent.config_key()
+                ))
+                .transition(theme::glyph_morph(reduced))
+                .animated_changes()
+                .color(color),
+        );
     if open {
         badge = badge.child(
             el().key("profile-open-dot")
-                .absolute(BADGE - OPEN_DOT, BADGE - OPEN_DOT)
+                .absolute(size - OPEN_DOT, size - OPEN_DOT)
                 .size(OPEN_DOT, OPEN_DOT)
                 .radius(OPEN_DOT / 2.0)
                 .fill(color)

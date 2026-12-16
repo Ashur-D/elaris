@@ -196,3 +196,31 @@ fn deleting_a_profile_waits_for_its_open_window_and_leaves_the_others_untouched(
         "another profile keeps its data"
     );
 }
+
+#[test]
+fn profile_details_are_saved_together_and_survive_restart() {
+    let dir = tempfile::tempdir().unwrap();
+    let profiles = host_in(dir.path());
+    profiles
+        .save_details(None, " Work ", Some("green"), Some("star"))
+        .unwrap();
+    let work = profiles.list().unwrap().pop().unwrap();
+    assert_eq!(work.name, "Work");
+    assert_eq!(work.color.as_deref(), Some("green"));
+    assert_eq!(work.icon.as_deref(), Some("star"));
+    assert!(
+        profiles
+            .save_details(Some(work.id), " ", Some("blue"), Some("camera"))
+            .is_err()
+    );
+    assert_eq!(profiles.list().unwrap().last(), Some(&work));
+    profiles
+        .save_details(Some(work.id), "Studio", Some("blue"), Some("camera"))
+        .unwrap();
+    drop(profiles);
+    let saved = host_in(dir.path()).list().unwrap().pop().unwrap();
+    assert_eq!(saved.id, work.id);
+    assert_eq!(saved.name, "Studio");
+    assert_eq!(saved.color.as_deref(), Some("blue"));
+    assert_eq!(saved.icon.as_deref(), Some("camera"));
+}

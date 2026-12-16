@@ -244,6 +244,10 @@ pub(crate) fn text_field(
             enter
         },
     );
+    field_frame(theme, field)
+}
+
+pub(crate) fn field_frame(theme: &Theme, field: El) -> El {
     row()
         .w_full()
         .min_w(0.0)

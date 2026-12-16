@@ -228,7 +228,20 @@ impl ProfileRegistry {
     /// Allocates a profile and its storage root. A crash before the final step leaves a
     /// `Creating` record that recovery removes.
     pub fn create(&self, name: &str) -> io::Result<ProfileId> {
+        self.create_styled(name, None, None)
+    }
+
+    /// Store the badge with the initial record, before publishing the profile.
+    pub fn create_styled(
+        &self,
+        name: &str,
+        color: Option<&str>,
+        icon: Option<&str>,
+    ) -> io::Result<ProfileId> {
         valid_name(name)?;
+        for token in [color, icon].into_iter().flatten() {
+            valid_token(token)?;
+        }
         let guard = self.lock()?;
         let mut document = self.load()?;
         let raw = document.next_id;
@@ -245,8 +258,8 @@ impl ProfileRegistry {
             name: name.trim().to_owned(),
             state: ProfileState::Creating,
             owner: Some(owner),
-            color: None,
-            icon: None,
+            color: color.map(str::to_owned),
+            icon: icon.map(str::to_owned),
         });
         self.save(&document)?;
         // Held until the profile is complete, so recovery in another process leaves it alone.
@@ -311,6 +324,20 @@ impl ProfileRegistry {
         color: Option<&str>,
         icon: Option<&str>,
     ) -> io::Result<()> {
+        self.update_details(id, None, color, icon)
+    }
+
+    /// Save the name and badge in one registry write.
+    pub fn update_details(
+        &self,
+        id: ProfileId,
+        name: Option<&str>,
+        color: Option<&str>,
+        icon: Option<&str>,
+    ) -> io::Result<()> {
+        if let Some(name) = name {
+            valid_name(name)?;
+        }
         for token in [color, icon].into_iter().flatten() {
             valid_token(token)?;
         }
@@ -322,6 +349,9 @@ impl ProfileRegistry {
             .iter_mut()
             .find(|record| record.id == id.raw())
         {
+            if let Some(name) = name {
+                record.name = name.trim().to_owned();
+            }
             record.color = color.map(str::to_owned);
             record.icon = icon.map(str::to_owned);
         }

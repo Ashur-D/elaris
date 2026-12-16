@@ -488,6 +488,8 @@ fn peek_held(state: &AppState) -> bool {
         || state.context_menu().is_some()
         || state.folder_style_picker().is_some()
         || state.customize.is_some()
+        || state.profile_editor.as_deref() == Some("profile-switcher")
+        || state.profile_menu
         || state.sidebar.overflow_menu_open
         || state.downloads_open
         || state.omnibox.open

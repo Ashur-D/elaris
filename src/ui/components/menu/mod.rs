@@ -507,6 +507,12 @@ pub(crate) fn escape(state: &mut AppState) -> bool {
         }
     } else if state.bookmarks.editor.is_some() {
         state.close_bookmark_editor();
+    } else if state.profile_editor.is_some() {
+        state.close_profile_editor();
+    } else if state.profile_menu {
+        state.profile_menu = false;
+    } else if state.profile_actions_menu.is_some() {
+        state.profile_actions_menu = None;
     } else if state.sidebar.overflow_menu_open {
         state.sidebar.overflow_menu_open = false;
     } else if state.downloads_open {
