@@ -174,13 +174,53 @@ fn choosing_a_result_opens_its_page_highlights_the_row_and_the_highlight_ends() 
 }
 
 #[test]
-fn an_unmatched_query_says_so_and_escape_clears_the_search() {
-    let mut runtime = runtime(settings_state("settings-general"));
-    runtime.update(|state: &mut AppState, _| state.settings_search.text = "qqqqzz".to_owned());
-    for _ in 0..5 {
-        runtime.frame(0.016);
+fn clearing_an_empty_result_returns_to_the_page_and_refocuses_search() {
+    for width in [640.0, 1280.0] {
+        let mut state = settings_state("settings-privacy");
+        state.settings_search.text = "qqqqzz".into();
+        state.shortcut_filter.text = "tab".into();
+        let mut ui = runtime_sized(state, (width, 860.0));
+        assert!(rect(&ui, "settings-search-empty").is_some());
+        click(&mut ui, "settings-empty-clear");
+        assert!(ui.state.settings_search.text.is_empty());
+        assert_eq!(ui.state.shortcut_filter.text, "tab");
+        assert!(rect(&ui, "settings-privacy").is_some());
+        assert!(ui.elements().iter().any(|element| {
+            element.key.as_deref() == Some(super::shell::SEARCH_FIELD) && element.focused
+        }));
     }
-    assert!(rect(&runtime, "settings-search-empty").is_some());
+}
+
+#[test]
+fn clearing_a_category_filter_leaves_the_other_filters_alone() {
+    let mut state = settings_state(KEYBOARD_CATEGORY);
+    state.site_filter.text = "example.com".into();
+    state.shortcut_filter.text = "zzzz-no-match".into();
+    let mut ui = runtime(state);
+    click(&mut ui, "shortcut-filter-clear");
+    assert!(ui.state.shortcut_filter.text.is_empty());
+    assert_eq!(ui.state.site_filter.text, "example.com");
+    click(&mut ui, "settings-sites-nav");
+    click(&mut ui, "site-filter-clear");
+    assert!(ui.state.site_filter.text.is_empty());
+    assert!(ui.state.settings_search.text.is_empty());
+}
+
+#[test]
+fn custom_engine_fields_reflow_without_losing_the_address_column() {
+    for (width, stacked) in [(640.0, true), (1280.0, false)] {
+        let ui = runtime_sized(settings_state("settings-search"), (width, 1800.0));
+        let [x, y, w, _] = rect(&ui, "search-engine-name").unwrap();
+        let [kx, ky, kw, _] = rect(&ui, "search-engine-keyword").unwrap();
+        let [ax, ay, aw, _] = rect(&ui, "search-engine-url").unwrap();
+        assert!(ay > ky && (ax - x).abs() < 1.0);
+        if stacked {
+            assert!(ky > y && (kx - x).abs() < 1.0 && (kw - aw).abs() < 1.0);
+        } else {
+            assert!((ky - y).abs() < 1.0 && kx > x + w && (kw - w).abs() < 1.0);
+            assert!((kx + kw - ax - aw).abs() < 1.0);
+        }
+    }
 }
 
 #[test]

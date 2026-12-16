@@ -21,10 +21,12 @@ mod memory;
 mod nav;
 mod privacy;
 mod profiles;
+mod results;
 mod row;
 mod search;
 mod shell;
 mod sites;
+mod style;
 mod versions;
 mod visual;
 
@@ -64,9 +66,10 @@ static CATEGORIES: &[Category] = &[
         nav: NavItem {
             key: "settings-general",
             title: "General",
+            group: Some("Browser"),
             icon: &icons::SETTINGS,
         },
-        summary: "Startup, default browser and downloads.",
+        summary: "Startup, downloads and profiles.",
         entries: general::ENTRIES,
         sections: general::sections,
     },
@@ -74,6 +77,7 @@ static CATEGORIES: &[Category] = &[
         nav: NavItem {
             key: "settings-appearance",
             title: "Appearance",
+            group: None,
             icon: &icons::PALETTE,
         },
         summary: "How the window looks.",
@@ -84,9 +88,10 @@ static CATEGORIES: &[Category] = &[
         nav: NavItem {
             key: "settings-search",
             title: "Search",
+            group: None,
             icon: &icons::SEARCH,
         },
-        summary: "The address bar's search engines and their keywords.",
+        summary: "Choose a search engine and set up keyword shortcuts.",
         entries: engines::ENTRIES,
         sections: engines::sections,
     },
@@ -94,9 +99,10 @@ static CATEGORIES: &[Category] = &[
         nav: NavItem {
             key: "settings-bookmarks",
             title: "Bookmarks",
+            group: None,
             icon: &icons::STAR,
         },
-        summary: "Bring bookmarks in from another browser, or take them with you.",
+        summary: "Import bookmarks from a browser or file, or export a copy.",
         entries: bookmarks::ENTRIES,
         sections: bookmarks::sections,
     },
@@ -104,9 +110,10 @@ static CATEGORIES: &[Category] = &[
         nav: NavItem {
             key: "settings-layout",
             title: "Tabs & sidebar",
+            group: None,
             icon: &icons::SIDEBAR,
         },
-        summary: "Where tabs and the address bar sit, and how pinned tabs behave.",
+        summary: "Arrange your tabs, sidebar and address bar.",
         entries: layout::ENTRIES,
         sections: layout::sections,
     },
@@ -114,9 +121,10 @@ static CATEGORIES: &[Category] = &[
         nav: NavItem {
             key: "settings-sites",
             title: "Site settings",
+            group: Some("Websites & performance"),
             icon: &icons::SITE_CONTROLS,
         },
-        summary: "How pages load, and what individual sites may do.",
+        summary: "Set page defaults and manage permissions for saved sites.",
         entries: sites::ENTRIES,
         sections: sites::sections,
     },
@@ -124,9 +132,10 @@ static CATEGORIES: &[Category] = &[
         nav: NavItem {
             key: "settings-privacy",
             title: "Privacy & security",
+            group: None,
             icon: &icons::LOCK,
         },
-        summary: "Content blocking, browsing data and what is cleared when Elaris quits.",
+        summary: "Block unwanted content and choose what to clear on quit.",
         entries: privacy::ENTRIES,
         sections: privacy::sections,
     },
@@ -134,9 +143,10 @@ static CATEGORIES: &[Category] = &[
         nav: NavItem {
             key: "settings-performance",
             title: "Performance",
+            group: None,
             icon: &icons::ACTIVITY,
         },
-        summary: "Memory Saver hibernates tabs you aren't using.",
+        summary: "Manage when inactive tabs go to sleep.",
         entries: memory::ENTRIES,
         sections: memory::sections,
     },
@@ -144,9 +154,10 @@ static CATEGORIES: &[Category] = &[
         nav: NavItem {
             key: KEYBOARD_CATEGORY,
             title: "Keyboard shortcuts",
+            group: Some("Tools & support"),
             icon: &icons::KEYBOARD,
         },
-        summary: "Rebind any action. Changes are saved to config.toml.",
+        summary: "Customize keyboard shortcuts. Changes are saved to config.toml.",
         entries: keyboard::ENTRIES,
         sections: keyboard::sections,
     },
@@ -154,6 +165,7 @@ static CATEGORIES: &[Category] = &[
         nav: NavItem {
             key: "settings-advanced",
             title: "Advanced",
+            group: None,
             icon: &icons::SYSTEM,
         },
         summary: "Platform options and the configuration file.",
@@ -164,6 +176,7 @@ static CATEGORIES: &[Category] = &[
         nav: NavItem {
             key: ABOUT_CATEGORY,
             title: "About",
+            group: None,
             icon: &icons::INFO,
         },
         summary: "Version, updates and acknowledgements.",
@@ -212,6 +225,7 @@ pub(super) fn view(cx: &mut PageContext) -> El {
         .iter()
         .find(|category| category.nav.key == cx.state.settings_category())
         .unwrap_or(&CATEGORIES[0]);
+    style::configure_controls(cx);
     shell::shell(cx, current)
 }
 
@@ -227,6 +241,7 @@ fn section_content(title: &str, theme: &Theme, action: Option<El>, content: El) 
         .center_y()
         .child(
             text(title)
+                .px(theme::PAGE_GROUP_PADDING)
                 .font(theme::PAGE_SECTION_TITLE)
                 .color(theme.text)
                 .role("heading")
@@ -243,7 +258,9 @@ fn section_content(title: &str, theme: &Theme, action: Option<El>, content: El) 
 }
 
 fn settings_group(theme: &Theme) -> El {
-    widgets::group(theme)
+    widgets::surface(theme)
+        .radius(style::CARD_RADIUS)
+        .clip_rounded(style::CARD_RADIUS)
         .fill(theme.settings_panel)
         .border(1.0, theme.separator)
 }

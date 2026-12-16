@@ -45,8 +45,8 @@ const DOWNLOADS: Entry = Entry::new(
 
 const HIDE_IDLE_DOWNLOADS: Entry = Entry::new(
     "hide-idle-downloads",
-    "Hide idle Downloads button",
-    "Show the button only while the list includes a download from this session.",
+    "Hide the Downloads button when idle",
+    "Show it only when the list includes a download from this session.",
 )
 .keywords(&["toolbar", "sidebar", "history", "hide", "downloads"]);
 pub(super) const ENTRIES: &[&Entry] = &[
