@@ -9,6 +9,7 @@ pub(crate) mod controls;
 pub(crate) mod frosted;
 pub(crate) mod grain;
 pub(crate) mod hover_highlight;
+pub(super) mod identity;
 pub(crate) mod keycap;
 pub(crate) mod menu;
 pub(crate) mod rule;

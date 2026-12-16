@@ -6,14 +6,14 @@ use elaris_ui::tok::{space, type_};
 use elaris_ui::{El, ScrollSpec, col, el, row, text};
 use elaris_ui_kit::{Button, ButtonVariant};
 
-use super::components::{controls, widgets};
-use super::theme::{self, Theme};
-use super::{look_picker, space_look};
+use super::fields;
 use crate::app::AppState;
+use crate::ui::components::{controls, widgets};
+use crate::ui::theme::{self, Theme};
 
 const KEY: &str = "space-editor";
 
-pub(super) fn view(state: &AppState, theme: &Theme, overlays: &mut Vec<El>) {
+pub(in crate::ui) fn view(state: &AppState, theme: &Theme, overlays: &mut Vec<El>) {
     let Some(editor) = &state.spaces_ui.editor else {
         return;
     };
@@ -24,42 +24,21 @@ pub(super) fn view(state: &AppState, theme: &Theme, overlays: &mut Vec<El>) {
         return;
     };
     let kit = theme.kit(theme.overlay_panel);
-    let name = editor.name.text.trim();
     let ordinal = spaces.index_of(space.id).unwrap_or(0);
-    let preview = elaris_session::spaces::Space {
-        id: space.id,
-        name: if name.is_empty() {
-            "New Space".into()
-        } else {
-            name.into()
-        },
-        color: editor.color.clone(),
-        icon: editor.icon.clone(),
-        search_engine: None,
-    };
+    let preview = fields::preview(editor, space.id);
     let field = widgets::field_frame(
         theme,
-        widgets::search_editor(theme, &editor.name, "space-name", "Space name", |state| {
-            &mut state
-                .spaces_ui
-                .editor
-                .as_mut()
-                .expect("the field is only built while the editor is open")
-                .name
-        })
-        .on_input_change(|state: &mut AppState, _| {
+        fields::name(theme, editor).on_input_change(|state: &mut AppState, _| {
             if let Some(editor) = state.spaces_ui.editor.as_mut() {
                 editor.error = None;
             }
-        })
-        .on_submit(|state: &mut AppState, tx| state.save_space_editor(tx))
-        .autofocus(),
+        }),
     );
     let hero = row()
         .w_full()
         .center_y()
         .gap(space::S3)
-        .child(space_look::badge(
+        .child(super::badge(
             &preview,
             ordinal,
             true,
@@ -67,28 +46,8 @@ pub(super) fn view(state: &AppState, theme: &Theme, overlays: &mut Vec<El>) {
             theme::ICON_BUTTON * 1.5,
         ))
         .child(col().grow(1.0).min_w(0.0).child(field));
-    let look = space_look::look_of(&preview, ordinal);
-    let pickers = look_picker::pickers(
-        look_picker::Subject {
-            prefix: "space-look",
-            label: &preview.name,
-            accent: look.accent,
-            icon: look.icon,
-            room: None,
-        },
-        theme,
-        reduced,
-        |state, token| {
-            if let Some(editor) = state.spaces_ui.editor.as_mut() {
-                editor.color = Some(token.into());
-            }
-        },
-        |state, token| {
-            if let Some(editor) = state.spaces_ui.editor.as_mut() {
-                editor.icon = Some(token.into());
-            }
-        },
-    );
+    let look = super::look_of(&preview, ordinal);
+    let pickers = fields::appearance(&preview.name, &look, theme, reduced, None);
     let mut heading = row().w_full().center_y().gap(space::S1).child(
         text("Edit space")
             .role("heading")
@@ -104,7 +63,7 @@ pub(super) fn view(state: &AppState, theme: &Theme, overlays: &mut Vec<El>) {
                     space.id,
                     ordinal > 0,
                     -1,
-                    &super::icons::BACK,
+                    &crate::ui::icons::BACK,
                     "Move earlier",
                 ))
                 .child(mover(
@@ -112,7 +71,7 @@ pub(super) fn view(state: &AppState, theme: &Theme, overlays: &mut Vec<El>) {
                     space.id,
                     ordinal + 1 < spaces.len(),
                     1,
-                    &super::icons::FORWARD,
+                    &crate::ui::icons::FORWARD,
                     "Move later",
                 ));
         }
@@ -150,11 +109,11 @@ pub(super) fn view(state: &AppState, theme: &Theme, overlays: &mut Vec<El>) {
                         .font(type_::LABEL)
                         .color(theme.text_muted),
                 )
-                .child(super::space_creator::engine_picker(
+                .child(fields::engine_picker(
                     state,
                     theme,
                     theme::PAGE_DIALOG_WIDTH - 2.0 * theme::DIALOG_INSET,
-                    super::components::menu::native_menus(),
+                    crate::ui::components::menu::native_menus(),
                     &mut menus,
                 )),
         );

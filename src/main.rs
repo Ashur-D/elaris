@@ -282,7 +282,7 @@ pub(crate) fn open_mini_window(start: app::MiniStart) {
 
 fn queue_browser_window(
     state: app::AppState,
-    placement: Option<app::detach::Placement>,
+    placement: Option<platform::desktop_drag::Placement>,
 ) -> (elaris_ui::WindowHandle, elaris_ui::AppHandle<app::AppState>) {
     let key = format!("elaris-window-{}", state.window_id);
     let window_id = state.window_id;

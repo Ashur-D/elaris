@@ -218,7 +218,7 @@ pub(crate) fn view(
         })
         // While it peeks, the floating panel holds the body.
         .children(surface)
-        .children(super::space_creator::view(state, theme, overlays));
+        .children(super::spaces::creator(state, theme, overlays));
     let sidebar = if collapsed {
         sidebar.a11y_hidden()
     } else {

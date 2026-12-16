@@ -7,6 +7,7 @@
 | Add filters or check supported rule syntax | [Content blocking](content-blocking.md) |
 | Build or run from source | [Development setup](../SETUP.md) |
 | Contribute a change | [Contributing](../CONTRIBUTING.md) |
+| Review project policies | [Code of conduct](../.github/CODE_OF_CONDUCT.md), [trademarks](TRADEMARKS.md) |
 | Build or test the native engine | [Ladybird bridge](../bridge/README.md) |
 | Package or publish a release | [Release procedure](release.md), [macOS signing](macos-signing.md), [update publication setup](update-publication.md) |
 | Check public beta gates | [Public beta readiness](public-beta-readiness.md) |
@@ -27,6 +28,7 @@
 
 ## Historical notes
 
+- [Completed animation plans](archive/animation/README.md).
 - [Ladybird embedding research](ladybird-embedding.md): initial design and investigation, not the current build guide.
 - [Quality audit](quality-audit.md): earlier findings and verification results.
 - [0.1.0-alpha.2](release-notes/0.1.0-alpha.2.md), [0.1.0-alpha.1](release-notes/0.1.0-alpha.1.md): release-specific notes. See [Install Elaris](install.md) for current package instructions.

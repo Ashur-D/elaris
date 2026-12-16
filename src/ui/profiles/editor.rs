@@ -1,11 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use super::components::controls;
-use super::{
-    look_picker, profile_look,
-    theme::{self, Theme},
-};
 use crate::app::AppState;
+use crate::ui::components::{controls, identity};
+use crate::ui::theme::{self, Theme};
 use elaris_core::{
     context::ProfileId,
     profiles::{ProfileInfo, ProfileState},
@@ -15,7 +12,7 @@ use elaris_ui::{
     tok::{space, type_},
 };
 
-pub(super) fn view(state: &AppState, theme: &Theme, overlays: &mut Vec<El>) {
+pub(in crate::ui) fn view(state: &AppState, theme: &Theme, overlays: &mut Vec<El>) {
     if !state.profile_editor {
         return;
     }
@@ -33,7 +30,7 @@ pub(super) fn view(state: &AppState, theme: &Theme, overlays: &mut Vec<El>) {
         color: state.profile_color.clone(),
         icon: state.profile_icon.clone(),
     };
-    let field = super::components::widgets::search_editor(
+    let field = crate::ui::components::widgets::search_editor(
         theme,
         &state.profile_name,
         "profile-name",
@@ -43,7 +40,7 @@ pub(super) fn view(state: &AppState, theme: &Theme, overlays: &mut Vec<El>) {
     .on_input_change(|state: &mut AppState, _| state.profile_error = None)
     .on_submit(|state: &mut AppState, _| state.save_profile())
     .autofocus();
-    let field = super::components::widgets::field_frame(theme, field);
+    let field = crate::ui::components::widgets::field_frame(theme, field);
     let title = if creating {
         "Create a new profile"
     } else {
@@ -64,7 +61,7 @@ pub(super) fn view(state: &AppState, theme: &Theme, overlays: &mut Vec<El>) {
         .hover(theme.hover)
         .press(theme.press)
         .on_press(|state: &mut AppState| state.profile_picker_open = !state.profile_picker_open)
-        .child(profile_look::disc(
+        .child(super::disc(
             &preview,
             false,
             theme,
@@ -78,7 +75,7 @@ pub(super) fn view(state: &AppState, theme: &Theme, overlays: &mut Vec<El>) {
                 .fill(theme.accent)
                 .border(2.0, theme.overlay_panel)
                 .center()
-                .child(icon(&super::icons::PLUS, space::S3).color(kit.c.text_inverse))
+                .child(icon(&crate::ui::icons::PLUS, space::S3).color(kit.c.text_inverse))
                 .a11y_hidden(),
         );
     let mut hero = row().w_full().center_y().gap(space::S3).child(badge);
@@ -194,9 +191,9 @@ pub(super) fn view(state: &AppState, theme: &Theme, overlays: &mut Vec<El>) {
 }
 
 fn look_pickers(state: &AppState, theme: &Theme, profile: &ProfileInfo) -> El {
-    let look = profile_look::look_of(profile);
-    look_picker::pickers(
-        look_picker::Subject {
+    let look = super::look_of(profile);
+    identity::pickers(
+        identity::Subject {
             prefix: &format!("profile-{}", profile.id.raw()),
             label: &profile.name,
             accent: look.accent,

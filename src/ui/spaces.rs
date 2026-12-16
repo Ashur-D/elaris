@@ -8,9 +8,16 @@
 use elaris_core::appearance::AccentColor;
 use elaris_session::spaces::Space;
 use elaris_ui::tok::type_;
-use elaris_ui::{Color, El, Icon, el, icon, text};
+use elaris_ui::{Color, El, el, icon, text};
 
-use super::profile_look::{self, DISC_ALPHA};
+mod creator;
+mod editor;
+mod fields;
+
+pub(super) use creator::view as creator;
+pub(super) use editor::view as editor;
+
+use super::components::identity::{DISC_ALPHA, Resolved, resolve};
 use super::theme;
 
 /// How much stronger the badge of the space on screen is tinted than the others.
@@ -18,22 +25,13 @@ const ACTIVE_DISC_ALPHA: f32 = 0.38;
 /// The glyph's share of the badge.
 const GLYPH_SHARE: f32 = 0.58;
 
-pub(crate) struct Look {
-    pub(crate) accent: AccentColor,
-    pub(crate) icon: Option<&'static Icon>,
-}
-
 /// `ordinal` is the space's place in the window's list, which picks its default colour.
-pub(crate) fn look_of(space: &Space, ordinal: usize) -> Look {
-    let resolved = profile_look::resolve(space.color.as_deref(), space.icon.as_deref(), ordinal);
-    Look {
-        accent: resolved.accent,
-        icon: resolved.icon,
-    }
+pub(super) fn look_of(space: &Space, ordinal: usize) -> Resolved {
+    resolve(space.color.as_deref(), space.icon.as_deref(), ordinal)
 }
 
 /// The colour a space tints the window with, if it was given one.
-pub(crate) fn tint_color(color: Option<&str>) -> Option<Color> {
+pub(super) fn tint_color(color: Option<&str>) -> Option<Color> {
     let accent = AccentColor::from_config_key(color?)?;
     Some(theme::accent_color(accent))
 }
@@ -50,7 +48,7 @@ fn initial(space: &Space) -> String {
 
 /// A round badge `size` wide. The space on screen is ringed and tinted more. Hidden from
 /// assistive technology: the button or field around it carries the name.
-pub(crate) fn badge(space: &Space, ordinal: usize, active: bool, reduced: bool, size: f32) -> El {
+fn badge(space: &Space, ordinal: usize, active: bool, reduced: bool, size: f32) -> El {
     let look = look_of(space, ordinal);
     let color = theme::accent_color(look.accent);
     let tint = if active {

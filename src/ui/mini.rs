@@ -33,7 +33,7 @@ pub(super) fn view(state: &AppState, cx: &mut Cx<AppState>) -> El {
         .layout_size("window")
         .unwrap_or([super::WINDOW_MIN_SIZE.0, super::WINDOW_MIN_SIZE.1]);
     let mut window =
-        super::window_surface(state, &theme, cfg!(elaris_ui = "linux"), cx.env().scale);
+        super::window::surface(state, &theme, cfg!(elaris_ui = "linux"), cx.env().scale);
     if fullscreen {
         window = window.child(page);
     } else if cfg!(elaris_ui = "linux") {

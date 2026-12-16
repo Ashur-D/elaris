@@ -16,7 +16,7 @@ use crate::ui::components::{
     menu::{Menu, MenuItem},
 };
 use crate::ui::internal::PageContext;
-use crate::ui::{icons, profile_look, theme};
+use crate::ui::{icons, profiles, theme};
 
 use super::entry::Entry;
 use super::section;
@@ -122,7 +122,7 @@ fn profile_row(cx: &mut PageContext, profile: &ProfileInfo) -> El {
         .w_full()
         .center_y()
         .gap(space::S2)
-        .child(profile_look::badge(
+        .child(profiles::badge(
             profile,
             opened && !current,
             cx.theme,

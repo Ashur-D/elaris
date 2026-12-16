@@ -8,7 +8,7 @@ use elaris_session::spaces::{Space, SpaceId};
 use elaris_ui::{Anim, El, Spring, col, el, icon, row};
 
 use crate::app::AppState;
-use crate::ui::space_look;
+use crate::ui::spaces;
 use crate::ui::theme::{self, Theme};
 
 /// The key of the dock, which the editor popover opens above when it creates a space.
@@ -141,7 +141,7 @@ pub(crate) fn dock(state: &AppState, theme: &Theme) -> Option<El> {
 /// What a cell draws: the space's icon, or a dot when it has none or the dock is squeezed, in its
 /// own colour and dimmed until it is the one on screen.
 fn mark(space: &Space, ordinal: usize, dot: bool, lit: f32, motion: Spring) -> El {
-    let look = space_look::look_of(space, ordinal);
+    let look = spaces::look_of(space, ordinal);
     let color = theme::accent_color(look.accent);
     let opacity = theme::SPACE_DIM_OPACITY + (1.0 - theme::SPACE_DIM_OPACITY) * lit;
     let mark = match look.icon {
@@ -194,7 +194,7 @@ pub(crate) fn tint(state: &AppState) -> Vec<El> {
         .and_then(|editor| {
             Some((
                 spaces.next_id()?,
-                space_look::tint_color(editor.color.as_deref())?,
+                spaces::tint_color(editor.color.as_deref())?,
             ))
         });
     spaces
@@ -207,11 +207,7 @@ pub(crate) fn tint(state: &AppState) -> Vec<El> {
             } else {
                 (1.0 - (at as f32 - shown).abs()).max(0.0)
             };
-            Some((
-                space.id,
-                space_look::tint_color(space.color.as_deref())?,
-                near,
-            ))
+            Some((space.id, spaces::tint_color(space.color.as_deref())?, near))
         })
         .chain(draft.map(|(id, color)| (id, color, 1.0)))
         .map(|(id, color, opacity)| {

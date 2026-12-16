@@ -54,7 +54,7 @@ If you find Elaris useful, you can support its development through [GitHub Spons
 
 ## License
 
-Elaris is licensed under [GPL-3.0-only](LICENSE). Contributions are welcome under the same license. See [TRADEMARKS.md](TRADEMARKS.md) for branding guidance.
+Elaris is licensed under [GPL-3.0-only](LICENSE). Contributions are welcome under the same license. See [Trademarks](docs/TRADEMARKS.md) for branding guidance.
 
 ## Star History
 
