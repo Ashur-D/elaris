@@ -359,10 +359,24 @@ fn header_content(
             .child(draggable(lead.h(theme::HEADER_HEIGHT).self_start()))
             // Floating, the row lies over the page, which keeps every press the field leaves.
             .child(if floating { bar } else { draggable(bar) });
-        // The window controls come down with the titlebar's own reveal, not with the toolbar.
         #[cfg(elaris_ui = "linux")]
-        if revealed && state.titlebar.is_visible() {
-            header = header.children(fading_window_controls(state, theme, cx));
+        {
+            let controls = fading_window_controls(state, theme, cx);
+            if !controls.is_empty() {
+                // Keep the field still when the titlebar reveals its window controls.
+                let width = controls.len() as f32 * theme::ICON_BUTTON;
+                let slot = row()
+                    .key("compact-window-controls")
+                    .w(width)
+                    .min_w(width)
+                    .gap(0.0)
+                    .center_y();
+                header = header.child(if revealed && state.titlebar.is_visible() {
+                    slot.children(controls)
+                } else {
+                    slot
+                });
+            }
         }
         return header;
     }
