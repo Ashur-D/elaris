@@ -132,6 +132,12 @@ impl Spaces {
         self.list.len() < MAX_SPACES
     }
 
+    /// Identity a draft will keep when it joins this list.
+    pub fn next_id(&self) -> Option<SpaceId> {
+        self.can_create()
+            .then(|| SpaceId(self.list.iter().map(|space| space.id.0).max().unwrap_or(0) + 1))
+    }
+
     /// Adds a space after the others. A blank name takes the next default one. `None` at the
     /// limit.
     pub fn create(
@@ -140,10 +146,7 @@ impl Spaces {
         color: Option<String>,
         icon: Option<String>,
     ) -> Option<SpaceId> {
-        if !self.can_create() {
-            return None;
-        }
-        let id = SpaceId(self.list.iter().map(|space| space.id.0).max().unwrap_or(0) + 1);
+        let id = self.next_id()?;
         let mut name = clean(name);
         if name.is_empty() {
             name = default_name(self.list.len() + 1);

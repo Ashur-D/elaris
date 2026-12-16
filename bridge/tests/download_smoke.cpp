@@ -368,7 +368,8 @@ worker.onmessage = e => document.title = "network:" + e.data;
                 body = R"HTML(<script>
 const headers = location.hash === "#explicit" ? {Authorization:"Basic YTph"} : {};
 fetch(location.pathname.endsWith("-challenge") ? "/privacy/challenge" : "/privacy/auth-token", {headers})
-    .then(r=>r.text()).then(t=>document.title="auth:"+t, e=>document.title="auth:"+e.name);
+    .then(async r=>r.status+":"+await r.text())
+    .then(t=>document.title="auth:"+t, e=>document.title="auth:"+e.name);
 </script>)HTML";
             if (path == "/privacy/connection")
                 body = R"HTML(<script>
@@ -1540,9 +1541,10 @@ static bool persistent_probe(ElarisLadybird* bridge, Events& events, std::string
                 !load(two, 302, "private", "empty:private:private") || !load(one, 301, "idb/alpha", "owner:empty") ||
                 !load(two, 302, "idb/beta", "owner:empty"))
                 return false;
-            if (!load(one, 301, "auth#explicit", "auth:alpha") || !load(two, 302, "auth", "auth:anonymous") ||
-                !load(two, 302, "auth-challenge", "auth:AbortError") || !load(one, 301, "connection", "socket:1:1") ||
-                !load(two, 302, "connection", "socket:2:2") || !load(one, 301, "service", "absent"))
+            if (!load(one, 301, "auth#explicit", "auth:200:alpha") || !load(two, 302, "auth", "auth:200:anonymous") ||
+                !load(two, 302, "auth-challenge", "auth:401:anonymous") ||
+                !load(one, 301, "connection", "socket:1:1") || !load(two, 302, "connection", "socket:2:2") ||
+                !load(one, 301, "service", "absent"))
                 return false;
             if (!check(elaris_ladybird_resize(one.get(), 640, 480, 1), "size opener") ||
                 !load(one, 301, "popup", "Open popup") ||

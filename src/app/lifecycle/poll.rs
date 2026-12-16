@@ -242,7 +242,9 @@ pub(crate) fn poll(state: &mut AppState, clock: f64, tx: &mut Tx) -> bool {
     let preview_changed = folder_panel_changed | crate::ui::poll_tab_preview(state, clock, tx)
         || crate::ui::displayed_tab_preview(state)
             .is_some_and(|id| polled.thumbnails_ready.contains(&id));
+    let swipe_interrupted = std::mem::take(&mut state.spaces_ui.settle_pending);
     let changed = deactivated_drag
+        || swipe_interrupted
         || startup_data_changed
         || filter_file_import_changed
         || bookmark_import_changed

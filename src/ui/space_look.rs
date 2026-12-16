@@ -33,8 +33,8 @@ pub(crate) fn look_of(space: &Space, ordinal: usize) -> Look {
 }
 
 /// The colour a space tints the window with, if it was given one.
-pub(crate) fn tint(space: &Space) -> Option<Color> {
-    let accent = AccentColor::from_config_key(space.color.as_deref()?)?;
+pub(crate) fn tint_color(color: Option<&str>) -> Option<Color> {
+    let accent = AccentColor::from_config_key(color?)?;
     Some(theme::accent_color(accent))
 }
 

@@ -4258,6 +4258,8 @@ extern "C" int32_t elaris_ladybird_set_visible(ElarisLadybirdView* handle, int32
         return fail("visibility must change on the initialization thread");
     handle->view->set_system_visibility_state(visible ? Web::HTML::VisibilityState::Visible
                                                       : Web::HTML::VisibilityState::Hidden);
+    // HeadlessWebView assumes it is the only tab in its window. A background Elaris tab must not stay current.
+    handle->view->set_current_tab_of_window(visible != 0);
     // Shown while its pages saved their history for a sleep, the tab stays awake. Ladybird drops the request without
     // a word then, so answer it here.
     if (visible && std::exchange(handle->discard_requested_by_host, false))

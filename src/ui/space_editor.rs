@@ -1,23 +1,19 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! The popover that creates a space or edits one: its badge and name, colour and icon, and, for
-//! an existing space, deleting it. It opens above the dock on Liquid Glass where the system has
-//! it, and on a frosted panel elsewhere.
+//! Edit an existing space in a window-centered dialog.
 
 use elaris_ui::tok::{space, type_};
-use elaris_ui::{Align, Cx, El, Side, col, el, row, text};
+use elaris_ui::{El, ScrollSpec, col, el, row, text};
 use elaris_ui_kit::{Button, ButtonVariant};
 
-use super::components::frosted::Frosted;
-use super::components::{controls, surface, widgets};
-use super::sidebar::spaces::{self, DOCK};
+use super::components::{controls, widgets};
 use super::theme::{self, Theme};
 use super::{look_picker, space_look};
 use crate::app::AppState;
 
 const KEY: &str = "space-editor";
 
-pub(super) fn view(state: &AppState, cx: &mut Cx<AppState>, theme: &Theme, overlays: &mut Vec<El>) {
+pub(super) fn view(state: &AppState, theme: &Theme, overlays: &mut Vec<El>) {
     let Some(editor) = &state.spaces_ui.editor else {
         return;
     };
@@ -96,9 +92,10 @@ pub(super) fn view(state: &AppState, cx: &mut Cx<AppState>, theme: &Theme, overl
     let mut heading = row().w_full().center_y().gap(space::S1).child(
         text("Edit space")
             .role("heading")
-            .font(type_::TITLE)
-            .color(theme.text_muted),
+            .font(theme::DIALOG_TITLE)
+            .color(theme.text),
     );
+    heading = heading.child(el().grow(1.0));
     if !editor.confirm_delete {
         if spaces.len() > 1 {
             heading = heading
@@ -120,7 +117,7 @@ pub(super) fn view(state: &AppState, cx: &mut Cx<AppState>, theme: &Theme, overl
                 ));
         }
         if spaces.can_create() {
-            heading = heading.child(el().grow(1.0)).child(
+            heading = heading.child(
                 Button::new("New Space…")
                     .variant(ButtonVariant::Ghost)
                     .on_press_tx(|state: &mut AppState, tx| {
@@ -132,22 +129,35 @@ pub(super) fn view(state: &AppState, cx: &mut Cx<AppState>, theme: &Theme, overl
             );
         }
     }
-    let glass = theme::glass(&state.settings) && !cx.system_reduced_transparency();
-    let platform_popup = cfg!(elaris_ui = "macos") && glass && elaris_ui::popup_menu_supported();
-    let mut picker_overlays = Vec::new();
+    // Keep the dropdown and its dismissal layer inside the modal's focus scope.
+    let mut menus = Vec::new();
     let mut body = col()
         .w_full()
-        .gap(theme::SPACE_EDITOR_GAP)
-        .child(heading)
+        .shrink()
+        .min_h(0.0)
+        .scroll(ScrollSpec::default())
+        .px(theme::DIALOG_INSET)
+        .py(space::S1)
+        .gap(space::S3)
         .child(hero)
         .child(pickers)
-        .child(super::space_creator::engine_picker(
-            state,
-            theme,
-            theme::SPACE_EDITOR_WIDTH - 2.0 * theme::SPACE_EDITOR_PADDING,
-            platform_popup,
-            &mut picker_overlays,
-        ));
+        .child(
+            col()
+                .w_full()
+                .gap(space::S1)
+                .child(
+                    text("Search engine")
+                        .font(type_::LABEL)
+                        .color(theme.text_muted),
+                )
+                .child(super::space_creator::engine_picker(
+                    state,
+                    theme,
+                    theme::PAGE_DIALOG_WIDTH - 2.0 * theme::DIALOG_INSET,
+                    super::components::menu::native_menus(),
+                    &mut menus,
+                )),
+        );
     if let Some(error) = &editor.error {
         body = body.child(
             text(error.clone())
@@ -224,55 +234,55 @@ pub(super) fn view(state: &AppState, cx: &mut Cx<AppState>, theme: &Theme, overl
                     .key("space-save"),
             )
     };
-    let anchor = spaces::tab_key(space.id);
-    let panel = surface::popover(
-        widgets::block_pointer(col()),
-        theme::SPACE_EDITOR_RADIUS,
-        theme.overlay_panel,
-        theme,
-    )
-    .key(KEY)
-    .role("dialog")
-    .label("Edit space")
-    .w(theme::SPACE_EDITOR_WIDTH)
-    .padding(theme::SPACE_EDITOR_PADDING)
-    .gap(theme::SPACE_EDITOR_GAP)
-    .liquid_glass(glass, theme.overlay_glass, theme::OMNIBOX_BACKDROP_BLUR)
-    .transition(theme::overlay_reveal(reduced))
-    .token_motion(if reduced {
-        elaris_ui::Spring::NONE
-    } else {
-        theme::OMNIBOX_MOTION
-    })
-    .on_escape(|state: &mut AppState, _| state.dismiss_space_editor())
-    .child(body)
-    .child(actions);
-    let panel = theme::native_glass_panel(
-        cx,
-        glass && picker_overlays.is_empty(),
-        "space-editor-glass",
-        theme::SPACE_EDITOR_RADIUS,
-        panel,
-    );
+    let panel = widgets::block_pointer(col())
+        .key(KEY)
+        .w_full()
+        .max_w(theme::PAGE_DIALOG_WIDTH)
+        .shrink()
+        .min_h(0.0)
+        .radius(elaris_ui::tok::radius::LG)
+        .continuous_corners()
+        .border(1.0, theme.overlay_border)
+        .fill(theme.overlay_panel)
+        .token_motion(kit.motion.overlay)
+        .transition(theme::overlay_reveal(reduced))
+        .child(
+            heading
+                .px(theme::DIALOG_INSET)
+                .pt(theme::DIALOG_INSET)
+                .pb(space::S3),
+        )
+        .child(body)
+        .child(
+            actions
+                .px(theme::DIALOG_INSET)
+                .pt(space::S3)
+                .pb(theme::DIALOG_INSET),
+        );
     overlays.push(
-        el().key("space-editor-dismiss")
+        col()
+            .key("space-editor-layer")
+            .role("dialog")
+            .label("Edit space")
             .absolute(0.0, 0.0)
             .w_full()
             .h_full()
-            .on_press(AppState::close_space_editor),
+            .center()
+            .padding(space::S3)
+            .modal(false, AppState::dismiss_space_editor)
+            .child(
+                el().key("space-editor-dismiss")
+                    .absolute(0.0, 0.0)
+                    .w_full()
+                    .h_full()
+                    .fill(kit.c.scrim)
+                    .token_motion(kit.motion.overlay)
+                    .a11y_hidden()
+                    .on_press(AppState::close_space_editor),
+            )
+            .child(kit.elevate(panel, &kit.elevation.overlay))
+            .children(menus),
     );
-    overlays.push(panel.anchored_fit(
-        if cx.window_layout(&anchor).is_some() {
-            anchor
-        } else {
-            DOCK.to_owned()
-        },
-        Side::Top,
-        Align::Center,
-        theme::SPACE_EDITOR_ANCHOR_GAP,
-    ));
-    // A child drawn into the same window must cover both its owner and the owner's dismiss area.
-    overlays.extend(picker_overlays);
 }
 
 /// A button that moves a space one place earlier or later in the dock, dim at either end.

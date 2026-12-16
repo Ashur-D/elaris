@@ -270,6 +270,8 @@ fn editing_a_space_keeps_the_actions_inside_the_panel() {
         window.frame(0.016);
     }
     let ([left, top, width, height], _) = window.presented("space-editor").unwrap();
+    assert!((left + width / 2.0 - 540.0).abs() < 0.5);
+    assert!((top + height / 2.0 - 360.0).abs() < 0.5);
     for key in [
         "space-new",
         "space-move--1",
@@ -319,6 +321,69 @@ fn a_lift_in_the_same_frame_as_the_last_moves_still_settles() {
 }
 
 #[test]
+fn the_creator_keeps_its_window_tint_as_the_card_lands_in_the_dock() {
+    for reduced in [false, true] {
+        let mut window = window();
+        window.set_system_reduced_motion(reduced);
+        window.update(|state, tx| state.open_space_editor(None, tx));
+        let draft = window.state.spaces_ui.editor.as_mut().unwrap();
+        draft.name = elaris_ui::TextEdit::new("Reading");
+        draft.icon = Some("star".into());
+        let id = window.state.browser.spaces().next_id().unwrap();
+        let tint = format!("space-tint-{}", id.raw());
+        let mark = format!("space-mark-{}", id.raw());
+        window.frame(1.0);
+        let (bounds, opacity) = window.presented(&tint).unwrap();
+        assert_eq!(bounds, [0.0, 0.0, 1080.0, 720.0]);
+        assert!(opacity > 0.99);
+        let start = window.presented("space-creator-card-1").unwrap().0;
+        window.update(|state, tx| state.save_space_editor(tx));
+        assert_eq!(window.state.browser.active_space(), id);
+        let mut path = Vec::new();
+        for _ in 0..60 {
+            window.frame(0.016);
+            let (rect, opacity) = window.presented(&tint).unwrap();
+            assert_eq!(rect, bounds);
+            assert!(opacity > 0.99);
+            path.push(window.presented(&mark).unwrap().0[1]);
+        }
+        let end = *path.last().unwrap();
+        if reduced {
+            assert!((path[0] - end).abs() < 0.5, "{path:?}");
+        } else {
+            assert!(path[0] < (start[1] + end) / 2.0, "{path:?}");
+            assert!(path.windows(2).all(|p| p[1] >= p[0] - 0.5), "{path:?}");
+        }
+    }
+}
+
+#[test]
+fn space_modal_dismisses_the_dropdown_before_the_editor() {
+    let mut window = window();
+    let first = window.state.browser.active_space();
+    window.update(|state, tx| state.open_space_editor(Some(first), tx));
+    window.frame(1.0);
+    let ([x, y, w, h], _) = window.presented("space-search-engine-field").unwrap();
+    window.pointer_move(x + w / 2.0, y + h / 2.0);
+    window.pointer_down(x + w / 2.0, y + h / 2.0);
+    window.pointer_up(x + w / 2.0, y + h / 2.0);
+    window.frame(1.0);
+    assert_eq!(window.state.open_dropdown, Some("space-search-engine"));
+    window.key(elaris_ui::KeyEvent {
+        key: elaris_ui::Key::Escape,
+        mods: Default::default(),
+    });
+    window.frame(1.0);
+    assert!(window.state.open_dropdown.is_none());
+    assert!(window.state.spaces_ui.editor.is_some());
+    window.pointer_move(20.0, 100.0);
+    window.pointer_down(20.0, 100.0);
+    window.pointer_up(20.0, 100.0);
+    window.frame(1.0);
+    assert!(window.state.spaces_ui.editor.is_none());
+}
+
+#[test]
 fn the_space_engine_dropdown_sits_above_its_editor_and_dismisses_first() {
     let mut window = window();
     let first = window.state.browser.active_space();
@@ -350,7 +415,7 @@ fn the_space_engine_dropdown_sits_above_its_editor_and_dismisses_first() {
             let (x, y) = (x + w / 2.0, y + h / 2.0);
             (x > left && x < left + width && y > top && y < top + height).then_some((key, (x, y)))
         })
-        .expect("a menu choice overlaps the owning popover");
+        .expect("a menu choice overlaps the owning dialog");
     let (x, y) = overlapping_choice.1;
     assert_eq!(
         window

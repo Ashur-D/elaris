@@ -1342,14 +1342,14 @@ pub(crate) const SPACE_EDGE_SPRING: Spring = Spring::new(0.4, 0.2);
 pub(crate) const SPACE_SETTLE: Spring = Spring::new(0.2, 0.0);
 /// The ring around the badge the editor shows.
 pub(crate) const SPACE_RING_WIDTH: f32 = 1.5;
-/// The space editor popover: its width and the space around its contents.
 /// The page that makes a space: its padding, the gaps between sections, its title, the cards
-/// fanned across its top, the rows' shape and how strongly it takes the chosen colour.
+/// fanned across its top and the rows' shape.
 pub(crate) const SPACE_CREATOR_PADDING: f32 = space::S3 + space::S1;
 pub(crate) const SPACE_CREATOR_GAP: f32 = space::S3;
 pub(crate) const SPACE_CREATOR_TITLE: elaris_ui::TextStyle = elaris_ui::TextStyle::new(18.0, 700.0);
 pub(crate) const SPACE_CREATOR_ARRIVAL: f32 = 40.0;
-pub(crate) const SPACE_CREATOR_TINT: f32 = 1.6;
+/// A long flight to the dock should stop at the mark without overshooting the window.
+pub(crate) const SPACE_CREATOR_LAND: Spring = Spring::new(0.4, 0.0);
 pub(crate) const SPACE_CREATOR_CARD_W: f32 = 52.0;
 pub(crate) const SPACE_CREATOR_CARD_H: f32 = 64.0;
 pub(crate) const SPACE_CREATOR_CARD_STEP: f32 = 38.0;
@@ -1363,14 +1363,6 @@ pub(crate) const SPACE_CREATOR_ROW_PADDING: f32 = space::S3;
 pub(crate) const SPACE_CREATOR_ROW_RADIUS: f32 = radius::MD;
 pub(crate) const SPACE_CREATOR_CHIP_HEIGHT: f32 = 24.0;
 pub(crate) const SPACE_CREATOR_BADGE: f32 = 34.0;
-pub(crate) const SPACE_CREATOR_DASH_WIDTH: f32 = 1.0;
-pub(crate) const SPACE_CREATOR_DASH: f32 = 4.0;
-pub(crate) const SPACE_CREATOR_DASH_GAP: f32 = 3.0;
-pub(crate) const SPACE_EDITOR_WIDTH: f32 = 340.0;
-pub(crate) const SPACE_EDITOR_PADDING: f32 = space::S3;
-pub(crate) const SPACE_EDITOR_RADIUS: f32 = radius::LG;
-pub(crate) const SPACE_EDITOR_GAP: f32 = space::S3;
-pub(crate) const SPACE_EDITOR_ANCHOR_GAP: f32 = space::S2;
 
 #[cfg(test)]
 mod tests {
