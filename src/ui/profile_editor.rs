@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+use super::components::controls;
 use super::{
     look_picker, profile_look,
     theme::{self, Theme},
@@ -13,7 +14,6 @@ use elaris_ui::{
     El, col, el, icon, row, text,
     tok::{space, type_},
 };
-use elaris_ui_kit::{Button, ButtonVariant};
 
 pub(super) fn view(state: &AppState, theme: &Theme, overlays: &mut Vec<El>) {
     if !state.profile_editor {
@@ -145,18 +145,12 @@ pub(super) fn view(state: &AppState, theme: &Theme, overlays: &mut Vec<El>) {
         .justify_end()
         .gap(space::S2)
         .child(
-            Button::new("Cancel")
-                .variant(ButtonVariant::Neutral)
-                .shortcut("Esc")
-                .show_shortcut()
+            controls::editor_cancel()
                 .on_press(AppState::close_profile_editor)
                 .build(&kit),
         )
         .child(
-            Button::new(if creating { "Create" } else { "Save" })
-                .variant(ButtonVariant::Submit)
-                .shortcut("↵")
-                .show_shortcut()
+            controls::editor_submit(if creating { "Create" } else { "Save" })
                 .on_press(AppState::save_profile)
                 .build(&kit)
                 .key("profile-save"),

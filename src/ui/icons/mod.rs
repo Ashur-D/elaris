@@ -21,6 +21,7 @@ icon_module!(camera, CAMERA);
 icon_module!(chevron_down, CHEVRON_DOWN);
 icon_module!(chevron_right, CHEVRON_RIGHT);
 icon_module!(chevron_up, CHEVRON_UP);
+icon_module!(check, CHECK);
 icon_module!(close, CLOSE);
 icon_module!(contrast, CONTRAST);
 icon_module!(copy, COPY);

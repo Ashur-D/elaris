@@ -9,7 +9,7 @@ use elaris_ui::{Align, Cx, El, Side, col, el, row, text};
 use elaris_ui_kit::{Button, ButtonVariant};
 
 use super::components::frosted::Frosted;
-use super::components::{surface, widgets};
+use super::components::{controls, surface, widgets};
 use super::sidebar::spaces::{self, DOCK};
 use super::theme::{self, Theme};
 use super::{look_picker, space_look};
@@ -117,10 +117,14 @@ pub(super) fn view(state: &AppState, cx: &mut Cx<AppState>, theme: &Theme, overl
                 .wrap(),
         );
     }
-    let cancel = Button::new("Cancel")
-        .variant(ButtonVariant::Neutral)
-        .on_press(AppState::close_space_editor)
-        .build(&kit);
+    // The edit row also holds Delete and both move buttons.
+    let cancel = if existing.is_some() {
+        Button::new("Cancel").variant(ButtonVariant::Neutral)
+    } else {
+        controls::editor_cancel()
+    }
+    .on_press(AppState::close_space_editor)
+    .build(&kit);
     let actions = match existing {
         Some(space) if editor.confirm_delete => {
             let moved = state.browser.space_tab_count(space.id);
@@ -286,10 +290,7 @@ fn editor_header(theme: &Theme, kit: &elaris_ui_kit::Kit, can_create: bool) -> E
 }
 
 fn save_button(kit: &elaris_ui_kit::Kit, label: &'static str) -> El {
-    Button::new(label)
-        .variant(ButtonVariant::Submit)
-        .shortcut("\u{21b5}")
-        .show_shortcut()
+    controls::editor_submit(label)
         .on_press_tx(AppState::save_space_editor)
         .build(kit)
         .key("space-save")
