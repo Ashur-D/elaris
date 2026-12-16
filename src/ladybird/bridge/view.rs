@@ -306,21 +306,13 @@ impl WebView {
 
     pub fn extension(&mut self, command: crate::ladybird::ExtensionCommand) -> Result<(), String> {
         use crate::ladybird::ExtensionCommand::*;
-        let (action, token, path) = match command {
-            Click(serial) => (1, serial, None),
-            Remove(serial) => (2, serial, None),
-            File(token, path) => (3, token, Some(super::app::path_cstring(&path)?)),
-            Answer(token, accepted) => (if accepted { 4 } else { 5 }, token, None),
+        let (action, token) = match command {
+            Click(serial) => (1, serial),
+            Remove(serial) => (2, serial),
+            Answer(token, accepted) => (if accepted { 4 } else { 5 }, token),
         };
-        // SAFETY: The view is live on its owner thread and the path outlives this call.
-        status_result(unsafe {
-            elaris_ladybird_extension(
-                self.raw.as_ptr(),
-                action,
-                token,
-                path.as_ref().map_or(std::ptr::null(), |path| path.as_ptr()),
-            )
-        })
+        // SAFETY: The view is live on its owner thread.
+        status_result(unsafe { elaris_ladybird_extension(self.raw.as_ptr(), action, token) })
     }
 
     pub fn reload(&mut self) -> Result<(), String> {

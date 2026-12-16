@@ -220,9 +220,7 @@ impl AppState {
             SiteControlEvent::ManageExtensions => {
                 if site.extensions.is_some() && site.matches_active_site(self) {
                     self.site_permissions_open = false;
-                    if self.open_tab_in_front("about:extensions").is_err() {
-                        self.toasts.show(tx, "Could not open extensions");
-                    }
+                    crate::app::open_extensions(self, tx);
                 }
             }
             SiteControlEvent::OpenExtension(serial) | SiteControlEvent::RemoveExtension(serial) => {

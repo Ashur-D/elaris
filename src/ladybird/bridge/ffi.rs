@@ -177,12 +177,7 @@ unsafe extern "C" {
         request: u64,
     ) -> i32;
     pub(super) fn elaris_ladybird_traverse_to_step(view: *mut RawView, step: i32) -> i32;
-    pub(super) fn elaris_ladybird_extension(
-        view: *mut RawView,
-        action: i32,
-        token: u64,
-        path: *const c_char,
-    ) -> i32;
+    pub(super) fn elaris_ladybird_extension(view: *mut RawView, action: i32, token: u64) -> i32;
     pub(super) fn elaris_ladybird_reload(view: *mut RawView) -> i32;
     pub(super) fn elaris_ladybird_reload_bypassing_cache(view: *mut RawView) -> i32;
     pub(super) fn elaris_ladybird_view_source(view: *mut RawView) -> i32;
@@ -318,6 +313,13 @@ unsafe extern "C" {
         out_json: *mut *mut c_char,
     ) -> i32;
     pub(super) fn elaris_ladybird_end_process(bridge: *mut RawBridge, child_id: u64) -> i32;
+    pub(super) fn elaris_ladybird_manage_extensions(
+        bridge: *mut RawBridge,
+        action: i32,
+        argument: *const c_char,
+        request: u64,
+        out_json: *mut *mut c_char,
+    ) -> i32;
     pub(super) fn elaris_ladybird_free_string(string: *mut c_char);
     pub(super) fn elaris_ladybird_clear_browsing_data(
         bridge: *mut RawBridge,

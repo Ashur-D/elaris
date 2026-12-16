@@ -449,8 +449,10 @@ fn extensions_wrap_and_open_the_manager_only_in_the_owning_session() {
     );
     press(&mut panel, "site-extensions-add");
     assert_eq!(
-        panel.state.browser.active_tab().unwrap().url,
-        "about:extensions"
+        panel.state.browser.active_tab().unwrap().internal,
+        Some(elaris_session::internal::InternalRoute::Page(
+            elaris_session::internal::InternalPage::Extensions
+        ))
     );
 
     let mut private = extension_site(1);

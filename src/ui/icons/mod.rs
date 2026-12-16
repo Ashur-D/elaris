@@ -33,6 +33,7 @@ icon_module!(feedback, FEEDBACK);
 icon_module!(folder_style, folder_icon);
 icon_module!(forward, FORWARD);
 icon_module!(gear, SETTINGS);
+icon_module!(extension, EXTENSION);
 icon_module!(grip, GRIP);
 icon_module!(history, HISTORY);
 icon_module!(info, INFO);

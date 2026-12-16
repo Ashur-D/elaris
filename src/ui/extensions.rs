@@ -7,45 +7,8 @@ use elaris_ui::{El, ScrollSpec, col, row, text};
 use elaris_ui_kit::{Button, ButtonVariant, Dialog};
 
 use crate::app::AppState;
-use crate::engine::ViewCommand;
 use crate::tab::TabId;
 use crate::ui::theme::{self, Theme};
-
-pub(crate) fn pick_file(state: &mut AppState, tx: &mut elaris_ui::Tx) {
-    use elaris::ladybird::{ExtensionCommand, ExtensionPromptKind};
-    let Some(tab) = state.browser.active_tab() else {
-        return;
-    };
-    let Some(prompt) = tab
-        .extension_prompt
-        .as_ref()
-        .filter(|p| p.kind == ExtensionPromptKind::File)
-    else {
-        return;
-    };
-    let token = prompt.token;
-    let id = tab.id();
-    if let Some(tab) = state.browser.tab_mut(id) {
-        tab.extension_prompt = None;
-    }
-    let options = elaris_ui::FileDialogOptions {
-        title: "Install Extension".into(),
-        ..Default::default()
-    }
-    .filter("Extension", &["xpi", "zip"]);
-    tx.open_file(options, move |state: &mut AppState, result, tx| {
-        let command = match result {
-            Ok(Some(path)) => ExtensionCommand::File(token, path),
-            other => {
-                if let Err(error) = other {
-                    state.toasts.show(tx, error.to_string());
-                }
-                ExtensionCommand::Answer(token, false)
-            }
-        };
-        state.browser.send(id, ViewCommand::Extension(command));
-    });
-}
 
 pub(super) fn dialog(
     id: TabId,
@@ -54,31 +17,15 @@ pub(super) fn dialog(
     scope: Option<&str>,
     layer: &mut Vec<El>,
 ) {
-    use elaris::ladybird::{ExtensionCommand, ExtensionPromptKind};
+    use elaris::ladybird::ExtensionPromptKind;
     let (title, action) = match prompt.kind {
-        ExtensionPromptKind::File => return,
         ExtensionPromptKind::Install => ("Install extension?", "Install"),
         ExtensionPromptKind::Permission => ("Extension permissions", "Allow"),
         ExtensionPromptKind::Notice => ("Extensions", "OK"),
     };
     let token = prompt.token;
     let respond = move |accepted| {
-        move |state: &mut AppState| {
-            let Some(tab) = state.browser.page_mut(id) else {
-                return;
-            };
-            if tab
-                .extension_prompt
-                .as_ref()
-                .is_some_and(|p| p.token == token)
-            {
-                tab.extension_prompt = None;
-                state.browser.send(
-                    id,
-                    ViewCommand::Extension(ExtensionCommand::Answer(token, accepted)),
-                );
-            }
-        }
+        move |state: &mut AppState| state.answer_extension_prompt(id, token, accepted)
     };
     let kit = theme.kit(theme.overlay_panel);
     let mut actions = row().w_full().justify_end().gap(space::S2);

@@ -297,6 +297,7 @@ impl AppState {
             history_page: HistoryPage::default(),
             downloads_page: Default::default(),
             task_manager: Default::default(),
+            extensions_page: Default::default(),
             memory_saver: Default::default(),
             window_active: None,
             search_engine_form: Default::default(),

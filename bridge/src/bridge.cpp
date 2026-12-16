@@ -234,14 +234,22 @@ class ElarisApplication final : public WebView::Application {
   public:
     ElarisLadybird* host{};
     void extensions_did_change() override;
-    void choose_extension_to_install() override;
     void show_extension_install_prompt(WebView::ExtensionInstallPrompt const&) override;
     void show_extension_permission_prompt(WebView::ExtensionPermissionPrompt const&) override;
     void close_extension_permission_prompt(u64) override;
     void show_extension_notice(String const&, String const&) override;
     AK::OwnPtr<WebView::ExtensionPopup> create_extension_popup(WebView::ViewImplementation&, String) override;
     WebView::ExtensionToolbarIcons extension_icons{[this] { extensions_did_change(); }};
-    ElarisLadybirdView* extension_target(bool manager = false);
+    ElarisLadybirdView* extension_target();
+    // What the extensions page is told of a call it made: an install to answer, or a notice. Set only while that
+    // call runs, as the prompts it raises come before it returns.
+    struct ManagerPrompt {
+        bool install{};
+        u64 request{};
+        String message;
+        bool active{};
+    };
+    ManagerPrompt* manager_prompt{};
     void prompt_extension(ElarisExtensionPrompt kind, u64 request, String const& message);
     void send_extensions(ElarisLadybirdView&);
 
@@ -4980,7 +4988,7 @@ extern "C" void elaris_ladybird_destroy_view(ElarisLadybirdView* handle) {
         s_application->close_extension_popup(*handle->extension_owner);
     s_application->close_extension_popup(handle->view->view_id());
     if (handle->extension_prompt)
-        elaris_ladybird_extension(handle, ELARIS_EXTENSION_DISMISS, handle->extension_token, nullptr);
+        elaris_ladybird_extension(handle, ELARIS_EXTENSION_DISMISS, handle->extension_token);
     // The host has already committed to removing this view. Keep its page alive just long
     // enough to run Ladybird's close path without raising a dialog for a removed tab.
     handle->passkeys->abandon();

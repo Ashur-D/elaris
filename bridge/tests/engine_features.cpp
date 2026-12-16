@@ -32,14 +32,12 @@ struct Events {
     std::string title;
     bool saw_viewer_title = false;
     bool downloaded = false;
-    uint64_t prompt{};
     uint64_t serial{};
     uint64_t popup{};
     bool icon{};
     bool popup_loaded{};
     bool popup_sized{};
     bool expanded{};
-    bool manager{};
     bool isolated_event{};
 };
 
@@ -49,9 +47,7 @@ void on_event(void* context, ElarisLadybirdEvent const* event) {
         (event->kind == ELARIS_LADYBIRD_EXTENSION || event->kind == ELARIS_LADYBIRD_EXTENSION_PROMPT))
         events.isolated_event = true;
     if (event->kind == ELARIS_LADYBIRD_EXTENSION_PROMPT) {
-        if (event->value == ELARIS_EXTENSION_INSTALL || event->value == ELARIS_EXTENSION_PICKER)
-            events.prompt = event->request_id;
-        else if (event->value == ELARIS_EXTENSION_NOTICE)
+        if (event->value == ELARIS_EXTENSION_NOTICE)
             std::cerr << event->text << '\n';
     }
     if (event->kind == ELARIS_LADYBIRD_EXTENSION && event->view_id == 2) {
@@ -62,8 +58,6 @@ void on_event(void* context, ElarisLadybirdEvent const* event) {
         events.popup = event->request_id;
     if (event->kind == ELARIS_LADYBIRD_EXTENSION_SIZE && event->view_id == 3)
         events.popup_sized = event->value >= 240 && event->request_id >= 128;
-    if (event->kind == ELARIS_LADYBIRD_NAVIGATION_COMMITTED && event->view_id == 2)
-        events.manager = std::string(event->text) == "about:extensions";
     if (event->kind == ELARIS_LADYBIRD_EXTENSION_SIZE && event->view_id == 3 && event->request_id == 240)
         events.expanded = true;
     if (event->kind == ELARIS_LADYBIRD_DOWNLOAD)
@@ -308,23 +302,40 @@ bool extension_lifecycle(ElarisLadybird*& bridge, Events& events, char const* pa
         return condition;
     };
     ElarisLadybirdView* tab{};
-    if (!check(elaris_ladybird_create_view(bridge, 2, &tab), "create manager") ||
-        !check(elaris_ladybird_load(tab, "about:extensions"), "open manager") ||
-        !wait(events.manager, "extensions page"))
+    if (!check(elaris_ladybird_create_view(bridge, 2, &tab), "create tab"))
         return false;
-    auto& app = WebView::Application::the();
-    auto install = [&](ElarisExtensionAction answer) {
-        events.prompt = 0;
-        app.choose_extension_to_install();
-        auto picker = std::exchange(events.prompt, 0);
-        if (!picker ||
-            !check(elaris_ladybird_extension(tab, ELARIS_EXTENSION_FILE, picker, package), "select package") ||
-            !events.prompt)
-            return false;
-        return check(elaris_ladybird_extension(tab, answer, events.prompt, nullptr), "answer install");
+    // The extensions page installs through one call that answers with the list and what the user is asked.
+    auto manage = [&](ElarisExtensionManagement action, char const* argument, uint64_t request) {
+        char* text{};
+        if (!check(elaris_ladybird_manage_extensions(bridge, action, argument, request, &text), "manage extensions"))
+            return std::string{};
+        std::string json = text;
+        elaris_ladybird_free_string(text);
+        return json;
     };
-    if (!install(ELARIS_EXTENSION_DISMISS) || events.serial || !install(ELARIS_EXTENSION_ACCEPT) ||
+    auto request_of = [](std::string const& json) -> uint64_t {
+        auto prompt = json.find("\"kind\":\"install\"");
+        auto request = json.find("\"request\":", prompt);
+        return prompt == std::string::npos || request == std::string::npos ? 0 : std::stoull(json.substr(request + 10));
+    };
+    auto install = [&](ElarisExtensionManagement answer) {
+        auto asked = request_of(manage(ELARIS_EXTENSION_INSTALL, package, 0));
+        if (!asked)
+            return false;
+        auto done = manage(answer, nullptr, asked);
+        // An answered install is not asked again.
+        return !done.empty() && done.find("\"prompt\"") == std::string::npos;
+    };
+    if (!install(ELARIS_EXTENSION_ANSWER_DECLINE) || events.serial || !install(ELARIS_EXTENSION_ANSWER_ACCEPT) ||
         !wait(events.icon, "toolbar icon"))
+        return false;
+    // An install that nobody answers is declined, so the web can't install one, and a bad package is a notice.
+    auto missing = manage(ELARIS_EXTENSION_INSTALL, "/nonexistent/extension.xpi", 0);
+    if (missing.find("\"kind\":\"notice\"") == std::string::npos || request_of(missing))
+        return false;
+    // The list names the extension with what it may do, and a disabled one still lists, to enable again.
+    auto listed = manage(ELARIS_EXTENSION_LIST, nullptr, 0);
+    if (listed.find("\"enabled\":true") == std::string::npos || listed.find("\"permissions\"") == std::string::npos)
         return false;
     elaris_ladybird_destroy_view(tab);
     elaris_ladybird_destroy(bridge);
@@ -348,14 +359,14 @@ bool extension_lifecycle(ElarisLadybird*& bridge, Events& events, char const* pa
                                                (root / "Identity-cache").c_str(), &session),
                "other session") ||
         !check(elaris_ladybird_session_view(bridge, session, 5, &other), "other tab") || events.isolated_event ||
-        elaris_ladybird_extension(private_tab, ELARIS_EXTENSION_CLICK, events.serial, nullptr) == 0 ||
-        elaris_ladybird_extension(other, ELARIS_EXTENSION_REMOVE, events.serial, nullptr) == 0)
+        elaris_ladybird_extension(private_tab, ELARIS_EXTENSION_CLICK, events.serial) == 0 ||
+        elaris_ladybird_extension(other, ELARIS_EXTENSION_REMOVE, events.serial) == 0)
         return false;
     elaris_ladybird_destroy_view(private_tab);
     elaris_ladybird_destroy_view(other);
 
     ElarisLadybirdView* popup{};
-    if (!check(elaris_ladybird_extension(tab, ELARIS_EXTENSION_CLICK, events.serial, nullptr), "click extension") ||
+    if (!check(elaris_ladybird_extension(tab, ELARIS_EXTENSION_CLICK, events.serial), "click extension") ||
         !events.popup ||
         !check(elaris_ladybird_adopt_popup(bridge, 2, events.popup, 3, &popup), "adopt extension popup") || !popup ||
         !wait(events.popup_loaded, "popup page") || !wait(events.popup_sized, "popup size"))
@@ -378,7 +389,7 @@ bool extension_lifecycle(ElarisLadybird*& bridge, Events& events, char const* pa
     if (!extension_frame_is_transparent(bridge, tab))
         return false;
     auto removed =
-        check(elaris_ladybird_extension(tab, ELARIS_EXTENSION_REMOVE, events.serial, nullptr), "remove extension") &&
+        check(elaris_ladybird_extension(tab, ELARIS_EXTENSION_REMOVE, events.serial), "remove extension") &&
         !events.serial;
     elaris_ladybird_destroy_view(tab);
     return removed;

@@ -23,7 +23,7 @@ pub struct ExtensionButton {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ExtensionPromptKind {
-    File,
+    /// An install to accept or decline, which only the extensions page raises.
     Install,
     Permission,
     Notice,
@@ -36,12 +36,93 @@ pub struct ExtensionPrompt {
     pub message: String,
 }
 
+/// What a tab's extension button is asked to do.
 #[derive(Debug, PartialEq)]
 pub enum ExtensionCommand {
     Click(u64),
     Remove(u64),
-    File(u64, std::path::PathBuf),
     Answer(u64, bool),
+}
+
+/// An extension the user installed, as the extensions page lists it.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize)]
+pub struct InstalledExtension {
+    pub id: String,
+    pub name: String,
+    pub version: String,
+    pub enabled: bool,
+    /// Running now, which an enabled extension may not be yet, or any longer if it failed to start.
+    pub loaded: bool,
+    /// A new version waits for the next start.
+    #[serde(default)]
+    pub update_pending: bool,
+    /// Removed, and gone at the next start if it could not be deleted now.
+    #[serde(default)]
+    pub removal_pending: bool,
+    #[serde(default)]
+    pub has_options: bool,
+    /// What it may do, in the engine's words. None when its package could not be read.
+    #[serde(default)]
+    pub permissions: Option<Vec<ExtensionPermissions>>,
+}
+
+/// One heading of what an extension may do, with a line for each thing.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize)]
+pub struct ExtensionPermissions {
+    pub heading: String,
+    pub lines: Vec<String>,
+}
+
+/// What the extensions page asks the engine to do with the installed extensions.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ExtensionManagement {
+    /// Only list them.
+    List,
+    SetEnabled(String, bool),
+    Remove(String),
+    /// Open the extension's options page in a tab.
+    Options(String),
+    /// Read the package at this path, which the engine answers with an install to accept.
+    Install(std::path::PathBuf),
+    /// Accept or decline the install with this request.
+    Answer(u64, bool),
+}
+
+/// The installed extensions after a [`ExtensionManagement`], and what the user is asked.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize)]
+pub struct ExtensionList {
+    pub extensions: Vec<InstalledExtension>,
+    #[serde(default)]
+    pub prompt: Option<ManagedPrompt>,
+}
+
+/// An install to answer, or what went wrong, which an extension action raised.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize)]
+pub struct ManagedPrompt {
+    pub kind: ManagedPromptKind,
+    pub request: u64,
+    pub message: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ManagedPromptKind {
+    Install,
+    Notice,
+}
+
+impl ManagedPrompt {
+    /// The prompt as a tab shows it.
+    pub fn into_prompt(self) -> ExtensionPrompt {
+        ExtensionPrompt {
+            token: self.request,
+            kind: match self.kind {
+                ManagedPromptKind::Install => ExtensionPromptKind::Install,
+                ManagedPromptKind::Notice => ExtensionPromptKind::Notice,
+            },
+            message: self.message,
+        }
+    }
 }
 
 /// What a view raised, delivered with the id it was created with.

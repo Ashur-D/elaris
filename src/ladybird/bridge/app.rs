@@ -433,6 +433,43 @@ impl Ladybird {
         elaris_core::processes::parse(&text)
     }
 
+    /// Does `action` to the installed extensions and lists them after, with what the user is asked.
+    pub fn manage_extensions(
+        &mut self,
+        action: crate::ladybird::ExtensionManagement,
+    ) -> Result<crate::ladybird::ExtensionList, String> {
+        use crate::ladybird::ExtensionManagement::*;
+        let (action, argument, request) = match action {
+            List => (0, None, 0),
+            SetEnabled(id, enabled) => (if enabled { 1 } else { 2 }, Some(string_cstring(&id)?), 0),
+            Remove(id) => (3, Some(string_cstring(&id)?), 0),
+            Options(id) => (4, Some(string_cstring(&id)?), 0),
+            Install(path) => (5, Some(path_cstring(&path)?), 0),
+            Answer(request, accepted) => (if accepted { 6 } else { 7 }, None, request),
+        };
+        let mut json = std::ptr::null_mut();
+        // SAFETY: The bridge is live on its owner thread, the argument outlives the call, and the
+        // bridge writes an owned string on success.
+        status_result(unsafe {
+            elaris_ladybird_manage_extensions(
+                self.owner.raw.as_ptr(),
+                action,
+                argument
+                    .as_ref()
+                    .map_or(std::ptr::null(), |text| text.as_ptr()),
+                request,
+                &mut json,
+            )
+        })?;
+        // SAFETY: The bridge returned a NUL-terminated string that stays valid until it is freed below.
+        let text = unsafe { std::ffi::CStr::from_ptr(json) }
+            .to_string_lossy()
+            .into_owned();
+        // SAFETY: The string came from the bridge, which frees it, and is not used after.
+        unsafe { elaris_ladybird_free_string(json) };
+        serde_json::from_str(&text).map_err(|error| format!("unreadable extension list: {error}"))
+    }
+
     /// Ends the process with Ladybird's child ID `id`. One that is already gone counts as ended.
     pub fn end_process(&mut self, id: u64) -> Result<(), String> {
         // SAFETY: The bridge is live on its owner thread.
@@ -644,6 +681,10 @@ impl Drop for Waker {
         // SAFETY: The waker is uniquely owned by this wrapper.
         unsafe { elaris_ladybird_destroy_waker(self.raw.as_ptr()) };
     }
+}
+
+fn string_cstring(text: &str) -> Result<CString, String> {
+    CString::new(text).map_err(|_| "text contains an interior NUL byte".to_owned())
 }
 
 pub(super) fn path_cstring(path: &Path) -> Result<CString, String> {

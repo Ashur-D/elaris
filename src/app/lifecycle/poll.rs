@@ -149,7 +149,6 @@ pub(crate) fn poll(state: &mut AppState, clock: f64, tx: &mut Tx) -> bool {
     }
     let mini_changed = super::super::mini::poll(state, tx);
     open_popups(state, &mut polled);
-    crate::ui::extensions::pick_file(state, tx);
     for &tab in &polled.background_tabs {
         state
             .toasts
@@ -216,6 +215,7 @@ pub(crate) fn poll(state: &mut AppState, clock: f64, tx: &mut Tx) -> bool {
     }
     state.note_tab_memory(&polled);
     let task_manager_changed = state.poll_task_manager(&mut polled, tx);
+    let extensions_changed = state.poll_extensions(&mut polled);
     state.poll_memory_saver(tx);
     let bookmarks_changed = state.poll_bookmarks() | state.poll_bookmark_details(&polled, tx);
     let passport_changed = state.poll_passport(clock, tx);
@@ -265,6 +265,7 @@ pub(crate) fn poll(state: &mut AppState, clock: f64, tx: &mut Tx) -> bool {
         || history_changed
         || history_page_changed
         || task_manager_changed
+        || extensions_changed
         || bookmarks_changed
         || passport_changed
         || fonts_changed

@@ -96,6 +96,9 @@ fn settings_screenshots() {
                 "page-downloads-filtered",
                 "page-about",
                 "page-processes",
+                "page-extensions",
+                "page-extensions-empty",
+                "page-extensions-install",
                 "page-privacy",
                 "page-unknown",
                 "profiles",
@@ -210,6 +213,9 @@ fn fixture(key: &'static str) -> AppState {
         "page-downloads-filtered" => "elaris://downloads?q=report",
         "page-about" => "elaris://about",
         "page-processes" => "elaris://processes",
+        "page-extensions" | "page-extensions-empty" | "page-extensions-install" => {
+            "elaris://extensions"
+        }
         "page-privacy" => "elaris://privacy",
         "page-unknown" => "elaris://nothing-here",
         "peek" | "extension-popup" | "extension-install" => "example.com",
@@ -323,6 +329,8 @@ fn fixture(key: &'static str) -> AppState {
         | "page-privacy"
         | "page-unknown" => (),
         "page-processes" => seed_processes(&mut state),
+        "page-extensions" | "page-extensions-install" => seed_extensions(&mut state, key),
+        "page-extensions-empty" => state.extensions_page.list = Some(Vec::new()),
         "library" => seed_bookmarks(&mut state),
         "visits" => seed_history(&mut state),
         "visits-empty" => {
@@ -702,6 +710,62 @@ fn seed_bookmarks(state: &mut AppState) {
 }
 
 /// A browser process, two sites (one shared by two tabs) and a spare, as the engine reports them.
+fn seed_extensions(state: &mut AppState, key: &str) {
+    use elaris::ladybird::{ExtensionPermissions, ExtensionPrompt, ExtensionPromptKind};
+    let extension = |id: &str, name: &str, version: &str| elaris::ladybird::InstalledExtension {
+        id: id.into(),
+        name: name.into(),
+        version: version.into(),
+        enabled: true,
+        loaded: true,
+        update_pending: false,
+        removal_pending: false,
+        has_options: true,
+        permissions: Some(vec![
+            ExtensionPermissions {
+                heading: "Websites".into(),
+                lines: vec!["Read and change every website you visit".into()],
+            },
+            ExtensionPermissions {
+                heading: "Browser and data".into(),
+                lines: vec!["See your open tabs".into(), "Save its own data".into()],
+            },
+        ]),
+    };
+    let mut disabled = extension("notes@example.com", "Page Notes", "0.9.2");
+    disabled.enabled = false;
+    disabled.loaded = false;
+    let mut stuck = extension(
+        "theme@example.com",
+        "Dark Reader With A Very Long Name That Keeps Going",
+        "4.9.118",
+    );
+    stuck.update_pending = true;
+    stuck.has_options = false;
+    stuck.permissions = None;
+    state.extensions_page.list = Some(vec![
+        extension(
+            "bitwarden@example.com",
+            "Bitwarden Password Manager",
+            "2026.11.1",
+        ),
+        disabled,
+        stuck,
+    ]);
+    state
+        .extensions_page
+        .expanded
+        .insert("bitwarden@example.com".into());
+    if key == "page-extensions-install" {
+        let id = state.browser.active_tab().expect("a tab").id();
+        state.browser.page_mut(id).expect("the tab").extension_prompt = Some(ExtensionPrompt {
+            token: 1,
+            kind: ExtensionPromptKind::Install,
+            message: "Add \u{201c}Page Notes\u{201d}?\nVersion 0.9.2\n\nIt can:\n\nWebsites\n\u{2022} Read and change every website you visit\n\nOther\n\u{2022} Save its own data\n\nLadybird can\u{2019}t verify this extension. Add it only if you trust its source.".into(),
+        });
+    }
+}
+
 fn seed_processes(state: &mut AppState) {
     use elaris_core::processes::{Overview, Process, ProcessTab};
     let process = |id: u64, kind: &str, site: &str, cpu: f64, mib: u64| Process {

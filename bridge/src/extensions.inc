@@ -47,13 +47,10 @@ void ElarisApplication::extensions_did_change() {
         send_extensions(*handle);
 }
 
-ElarisLadybirdView* ElarisApplication::extension_target(bool manager) {
+ElarisLadybirdView* ElarisApplication::extension_target() {
     if (!host)
         return nullptr;
-    auto eligible = [manager](auto* handle) {
-        return handle && handle->id && extension_session(*handle) &&
-               (!manager || to_utf8(handle->view->url()) == "about:extensions");
-    };
+    auto eligible = [](auto* handle) { return handle && handle->id && extension_session(*handle); };
     if (eligible(host->focused_view))
         return host->focused_view;
     for (auto* handle : host->views)
@@ -62,11 +59,11 @@ ElarisLadybirdView* ElarisApplication::extension_target(bool manager) {
     return nullptr;
 }
 
+// Permission requests and notices belong to the page the user is on. An install is answered only by the extensions
+// page, through elaris_ladybird_manage_extensions(), so a page of the web can never raise one.
 void ElarisApplication::prompt_extension(ElarisExtensionPrompt kind, u64 request, String const& message) {
-    auto* handle = extension_target(kind == ELARIS_EXTENSION_PICKER || kind == ELARIS_EXTENSION_INSTALL);
+    auto* handle = extension_target();
     if (!handle || handle->extension_prompt) {
-        if (kind == ELARIS_EXTENSION_INSTALL)
-            answer_extension_install(request, false);
         if (kind == ELARIS_EXTENSION_PERMISSION)
             answer_extension_permission_prompt(request, false);
         return;
@@ -86,10 +83,6 @@ static void append_permissions(StringBuilder& text, Vector<WebView::ExtensionPer
     }
 }
 
-void ElarisApplication::choose_extension_to_install() {
-    prompt_extension(ELARIS_EXTENSION_PICKER, 0, {});
-}
-
 void ElarisApplication::show_extension_install_prompt(WebView::ExtensionInstallPrompt const& prompt) {
     StringBuilder text;
     text.appendff("{}\n{}\n\n{}", prompt.title, prompt.version_line, prompt.intro);
@@ -98,7 +91,11 @@ void ElarisApplication::show_extension_install_prompt(WebView::ExtensionInstallP
         text.appendff("\n\n{}", *prompt.kept_intro);
     append_permissions(text, prompt.kept_groups);
     text.appendff("\n\n{}", prompt.notice);
-    prompt_extension(ELARIS_EXTENSION_INSTALL, prompt.request_id, text.to_string_without_validation());
+    if (!manager_prompt) {
+        answer_extension_install(prompt.request_id, false);
+        return;
+    }
+    *manager_prompt = {true, prompt.request_id, text.to_string_without_validation(), true};
 }
 
 void ElarisApplication::show_extension_permission_prompt(WebView::ExtensionPermissionPrompt const& prompt) {
@@ -120,7 +117,14 @@ void ElarisApplication::close_extension_permission_prompt(u64 request) {
 }
 
 void ElarisApplication::show_extension_notice(String const& title, String const& text) {
-    prompt_extension(ELARIS_EXTENSION_NOTICE, 0, MUST(String::formatted("{}\n\n{}", title, text)));
+    auto message = MUST(String::formatted("{}\n\n{}", title, text));
+    if (!manager_prompt) {
+        prompt_extension(ELARIS_EXTENSION_NOTICE, 0, message);
+        return;
+    }
+    // The first thing that went wrong is the cause of what follows it.
+    if (!manager_prompt->active)
+        *manager_prompt = {false, 0, message, true};
 }
 
 class ElarisExtensionPopup final : public WebView::ExtensionPopup {
@@ -167,8 +171,7 @@ AK::OwnPtr<WebView::ExtensionPopup> ElarisApplication::create_extension_popup(We
     return {};
 }
 
-extern "C" int32_t elaris_ladybird_extension(ElarisLadybirdView* handle, int32_t action, uint64_t token,
-                                             char const* path) {
+extern "C" int32_t elaris_ladybird_extension(ElarisLadybirdView* handle, int32_t action, uint64_t token) {
     if (!handle || !on_owner_thread(handle->bridge) || !extension_session(*handle))
         return fail("invalid extension session");
     auto& app = *s_application;
@@ -195,12 +198,106 @@ extern "C" int32_t elaris_ladybird_extension(ElarisLadybirdView* handle, int32_t
         return succeed();
     auto kind = std::exchange(handle->extension_prompt, ELARIS_EXTENSION_CLOSED);
     auto request = handle->extension_request;
-    if (kind == ELARIS_EXTENSION_PICKER && action == ELARIS_EXTENSION_FILE && path &&
-        to_utf8(handle->view->url()) == "about:extensions")
-        app.begin_extension_install(StringView(path, strlen(path)));
-    else if (kind == ELARIS_EXTENSION_INSTALL)
-        app.answer_extension_install(request, action == ELARIS_EXTENSION_ACCEPT);
-    else if (kind == ELARIS_EXTENSION_PERMISSION)
+    if (kind == ELARIS_EXTENSION_PERMISSION)
         app.answer_extension_permission_prompt(request, action == ELARIS_EXTENSION_ACCEPT);
     return succeed();
+}
+
+static RefPtr<WebView::Extension> extension_with_options_page(StringView id) {
+    for (auto const& extension : WebView::Application::extension_registry().extensions())
+        if (extension->is_loaded() && extension->id() == id && extension->options_url().has_value())
+            return extension;
+    return {};
+}
+
+static AK::JsonArray installed_extensions_json() {
+    AK::JsonArray extensions;
+    auto& registry = WebView::Application::extension_registry();
+    for (auto const& extension : registry.installed()) {
+        AK::JsonObject object;
+        object.set("id"sv, extension.id);
+        object.set("name"sv, extension.name);
+        object.set("version"sv, extension.version);
+        object.set("enabled"sv, extension.enabled);
+        object.set("loaded"sv, extension.is_loaded);
+        object.set("update_pending"sv, extension.is_update_pending);
+        object.set("removal_pending"sv, extension.removed || extension.is_removal_pending);
+        object.set("has_options"sv, extension_with_options_page(extension.id) != nullptr);
+        // The page shows what the extension may do as the engine words it. An extension whose package can't be read
+        // lists none, and the page says so.
+        if (auto groups = registry.installed_permissions(extension.id); groups.is_error()) {
+            warnln("Could not read the permissions of the extension {}: {}", extension.id, groups.error());
+        } else {
+            AK::JsonArray permissions;
+            for (auto const& group : groups.value()) {
+                AK::JsonObject entry;
+                entry.set("heading"sv, group.heading);
+                AK::JsonArray lines;
+                for (auto const& line : group.lines)
+                    lines.must_append(line);
+                entry.set("lines"sv, AK::move(lines));
+                permissions.must_append(AK::move(entry));
+            }
+            object.set("permissions"sv, AK::move(permissions));
+        }
+        extensions.must_append(AK::move(object));
+    }
+    return extensions;
+}
+
+extern "C" int32_t elaris_ladybird_manage_extensions(ElarisLadybird* bridge, int32_t action, char const* argument,
+                                                     uint64_t request, char** out_json) {
+    if (!bridge || !s_application || !on_owner_thread(bridge) || !out_json)
+        return fail("managing extensions requires the bridge owner thread");
+    auto& app = *s_application;
+    StringView target = argument ? StringView(argument, strlen(argument)) : StringView{};
+    ElarisApplication::ManagerPrompt prompt;
+    app.manager_prompt = &prompt;
+    switch (action) {
+    case ELARIS_EXTENSION_LIST:
+        break;
+    case ELARIS_EXTENSION_ENABLE:
+    case ELARIS_EXTENSION_DISABLE:
+        app.set_installed_extension_enabled(target, action == ELARIS_EXTENSION_ENABLE);
+        break;
+    case ELARIS_EXTENSION_UNINSTALL:
+        app.remove_installed_extension(target);
+        break;
+    case ELARIS_EXTENSION_OPTIONS: {
+        auto extension = extension_with_options_page(target);
+        // The tab for the options page opens from a page of the same session, as an extension's own call does.
+        auto* opener = app.extension_target();
+        if (!extension || !opener) {
+            app.show_extension_notice(extension ? extension->name() : "Extension"_string,
+                                      extension ? "Open a website, then try again."_string
+                                                : "This extension has no options page."_string);
+            break;
+        }
+        if (auto result = WebView::ExtensionActions::open_options_page(*opener->view, extension->id()); result.is_error())
+            app.show_extension_notice(extension->name(), result.error());
+        break;
+    }
+    case ELARIS_EXTENSION_INSTALL:
+        app.begin_extension_install(target);
+        break;
+    case ELARIS_EXTENSION_ANSWER_ACCEPT:
+    case ELARIS_EXTENSION_ANSWER_DECLINE:
+        app.answer_extension_install(request, action == ELARIS_EXTENSION_ANSWER_ACCEPT);
+        break;
+    default:
+        app.manager_prompt = nullptr;
+        return fail("unknown extension action");
+    }
+    app.manager_prompt = nullptr;
+    AK::JsonObject result;
+    result.set("extensions"sv, installed_extensions_json());
+    if (prompt.active) {
+        AK::JsonObject entry;
+        entry.set("kind"sv, prompt.install ? "install"sv : "notice"sv);
+        entry.set("request"sv, prompt.request);
+        entry.set("message"sv, prompt.message);
+        result.set("prompt"sv, AK::move(entry));
+    }
+    *out_json = strdup(result.serialized().to_byte_string().characters());
+    return *out_json ? succeed() : fail("out of memory");
 }

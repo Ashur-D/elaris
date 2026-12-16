@@ -323,6 +323,9 @@ pub(crate) enum Command {
     /// Ends the engine process with this Ladybird child ID and operating-system process ID, for
     /// the Task Manager in this tab. One whose pair no longer names a live process is left alone.
     EndProcess(TabId, u64, i64),
+    /// Does this to the installed extensions for the extensions page in this tab, which the
+    /// engine answers with the list as it then is.
+    Extensions(TabId, elaris::ladybird::ExtensionManagement),
     /// Closes every view and stops the engine.
     Shutdown,
 }
@@ -615,6 +618,8 @@ pub(crate) enum Update {
     Processes(TabId, Result<Vec<elaris_core::processes::Process>, String>),
     /// A process the Task Manager in this tab asked to end could not be ended.
     EndProcessFailed(TabId, String),
+    /// The installed extensions, for the extensions page in this tab.
+    Extensions(TabId, Result<elaris::ladybird::ExtensionList, String>),
     /// The engine could not start or stopped; no tab will hear from it again.
     Failed(String),
 }
@@ -930,6 +935,11 @@ impl Engine {
         }
     }
 
+    /// Whether this handle's window may manage the installed extensions.
+    pub(crate) fn manages_extensions(&self) -> bool {
+        self.owner.default_session()
+    }
+
     /// A handle for the window that `owner` describes. Commands from it reach only that owner's views.
     pub(crate) fn owned_by(&self, owner: Owner) -> Self {
         Self {
@@ -1195,7 +1205,8 @@ pub(crate) fn update_tab(update: &Update) -> Option<TabId> {
         | Update::CloseDecision(id, _)
         | Update::FormPicker(id, _)
         | Update::Processes(id, _)
-        | Update::EndProcessFailed(id, _) => Some(*id),
+        | Update::EndProcessFailed(id, _)
+        | Update::Extensions(id, _) => Some(*id),
         Update::ContentBlockerLists(update) => Some(update.tab),
         _ => None,
     }
@@ -2119,6 +2130,34 @@ mod ownership_tests {
             }
         }
         assert_eq!(queued(&fake).len(), 6);
+    }
+
+    /// Installing and removing extensions changes the default profile, so only the application's
+    /// own interface in that profile's ordinary window may, for a tab it owns.
+    #[test]
+    fn extension_commands_need_the_application_in_the_default_profiles_ordinary_window() {
+        let (_dir, first, second, fake) = two_profiles();
+        let private = first.in_mode(true);
+        let (a, b, p) = (TabId::next(), TabId::next(), TabId::next());
+        open(&first, a, false);
+        open(&second, b, false);
+        open(&private, p, true);
+        let _ = queued(&fake);
+        let list = |tab| Command::Extensions(tab, elaris::ladybird::ExtensionManagement::List);
+        for (handle, tab) in [(&first, a), (&second, b), (&private, p)] {
+            handle.send(list(tab));
+        }
+        assert!(queued(&fake).is_empty(), "no ordinary handle may");
+        // Another window's tab is not the sender's own.
+        first.application().send(list(b));
+        assert!(queued(&fake).is_empty());
+        // A private window, and a profile with its own session, hold the authority and still
+        // have no extensions to manage.
+        private.application().send(list(p));
+        second.application().send(list(b));
+        assert!(queued(&fake).is_empty());
+        first.application().send(list(a));
+        assert_eq!(queued(&fake).len(), 1);
     }
 
     #[test]

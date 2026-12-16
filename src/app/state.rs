@@ -7,6 +7,7 @@ use super::LinuxTitlebar;
 use super::MiniStart;
 use super::clear_data;
 use super::downloads_page::DownloadsPage;
+use super::extensions::ExtensionsPage;
 use super::history::HistoryPage;
 use super::omnibox_actions::SuggestionCacheKey;
 use super::tabs;
@@ -297,6 +298,7 @@ pub(crate) struct AppState {
     pub(crate) history_page: HistoryPage,
     pub(crate) downloads_page: DownloadsPage,
     pub(crate) task_manager: TaskManagerPage,
+    pub(crate) extensions_page: ExtensionsPage,
     pub(crate) memory_saver: super::memory_saver::MemorySaverState,
     /// Whether this window was last visible and active for page rendering.
     pub(super) window_active: Option<bool>,

@@ -461,6 +461,10 @@ impl Backend for Runtime {
                 });
                 Some(Update::Processes(tab, processes))
             }
+            Command::Extensions(tab, action) => Some(Update::Extensions(
+                tab,
+                self.ladybird.manage_extensions(action),
+            )),
             Command::EndProcess(tab, id, pid) => self
                 .end_process(id, pid)
                 .err()
@@ -706,6 +710,7 @@ impl Runtime {
             | Command::PrivateSitePermissions(..)
             | Command::PrivateSiteForceDark(..)
             | Command::Processes(_)
+            | Command::Extensions(..)
             | Command::EndProcess(..) => {
                 return None;
             }

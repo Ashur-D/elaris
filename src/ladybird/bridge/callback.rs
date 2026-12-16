@@ -399,8 +399,6 @@ fn extension_event(raw: &RawEvent, text: String) -> Option<Event> {
     }
     let kind = match raw.value {
         0 => return Some(Event::ExtensionPrompt(None)),
-        1 => ExtensionPromptKind::File,
-        2 => ExtensionPromptKind::Install,
         3 => ExtensionPromptKind::Permission,
         4 => ExtensionPromptKind::Notice,
         _ => return None,

@@ -66,6 +66,9 @@ enum Scope {
     /// Reads or ends engine processes for the Task Manager, or stops the engine. Needs the
     /// application's authority; a private window may hold it, since nothing here is stored.
     Diagnostic,
+    /// The extensions the default profile installed. Needs the application's authority and the
+    /// default profile's ordinary window, since no other session has extensions.
+    Extensions,
     /// A setting, permission or data of the default profile's own session. Only that profile's
     /// ordinary windows may change it.
     DefaultSession,
@@ -89,6 +92,7 @@ impl Command {
             #[cfg(feature = "ladybird-bridge")]
             Self::ClearOnQuit(..) => Scope::Application,
             Self::Processes(_) | Self::EndProcess(..) | Self::Shutdown => Scope::Diagnostic,
+            Self::Extensions(..) => Scope::Extensions,
             Self::StartDownload(..) | Self::DownloadAction(..) => Scope::Transfer,
             Self::SetDownloadDirectory(_)
             | Self::SetAutoplay(..)
@@ -117,6 +121,7 @@ impl Command {
             | Self::PrivateSiteForceDark(tab, ..)
             | Self::Processes(tab)
             | Self::EndProcess(tab, ..)
+            | Self::Extensions(tab, _)
             | Self::AddContentBlockerSubscription { tab, .. }
             | Self::ImportContentBlockerList { tab, .. }
             | Self::RemoveContentBlockerList { tab, .. } => Some(*tab),
@@ -242,6 +247,11 @@ impl Ownership {
                         // A ruleset's rejection goes back to the window that sent it, so it
                         // cannot name another.
                         && !matches!(command, Command::SetCustomContentBlockerFilters(_, key) if *key != owner.key())
+                }
+                Scope::Extensions => {
+                    application
+                        && owner.default_session()
+                        && command.tab().is_none_or(|tab| registry.owns(owner, &tab))
                 }
                 Scope::DefaultSession => owner.default_session(),
                 // The default profile starts and acts on its own transfers, and a private window
