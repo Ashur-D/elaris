@@ -83,7 +83,7 @@ pub(crate) struct SpaceSwipe {
     axis: Axis,
     /// Travel in points in the fingers' direction, positive rightward.
     travel: f32,
-    /// Recent `(when, dx)`, for the release's velocity.
+    /// Recent `(when, travel)`, for the release's velocity.
     samples: VecDeque<(Instant, f32)>,
     /// A released swipe's momentum is still arriving.
     coasting: bool,
@@ -116,16 +116,6 @@ impl SpaceSwipe {
 
     /// Handles one wheel event over a sidebar `width` points wide, with `before` and `after`
     /// whether a space lies on either side.
-    pub(crate) fn wheel(
-        &mut self,
-        event: &WheelEvent,
-        width: f32,
-        before: bool,
-        after: bool,
-    ) -> Step {
-        self.wheel_at(event, Instant::now(), width, before, after)
-    }
-
     pub(crate) fn wheel_at(
         &mut self,
         event: &WheelEvent,
@@ -172,7 +162,7 @@ impl SpaceSwipe {
             Axis::Horizontal => {
                 if event.dx != 0.0 {
                     self.travel += event.dx;
-                    self.samples.push_back((now, event.dx));
+                    self.samples.push_back((now, self.travel));
                 }
                 while self
                     .samples
@@ -245,7 +235,7 @@ impl SpaceSwipe {
 
     /// Pages per second toward the next space over the last moments of the swipe.
     fn velocity(&self, width: f32) -> f32 {
-        let (Some((first, _)), Some((last, _))) = (self.samples.front(), self.samples.back())
+        let (Some((first, start)), Some((last, end))) = (self.samples.front(), self.samples.back())
         else {
             return 0.0;
         };
@@ -253,7 +243,8 @@ impl SpaceSwipe {
         if span <= f32::EPSILON {
             return 0.0;
         }
-        let travel: f32 = self.samples.iter().map(|(_, dx)| dx).sum();
+        // The first event's delta happened before the measured interval.
+        let travel = end - start;
         -travel * TRACKING / width / span
     }
 
@@ -425,9 +416,20 @@ mod tests {
     }
 
     #[test]
+    fn a_short_swipe_slowing_after_lock_does_not_flick() {
+        for sign in [-1.0, 1.0] {
+            let mut machine = SpaceSwipe::default();
+            // Only 3 points fall within the measured 10 ms: 0.58 pages/s, below a flick.
+            swipe(&mut machine, &[sign * 8.0, sign * 3.0], true, true);
+            let end = lift(&mut machine, Duration::from_millis(20), true, true);
+            assert_eq!(end, Step::End(Outcome::Stay));
+        }
+    }
+
+    #[test]
     fn a_fast_flick_commits_however_short() {
         let mut machine = SpaceSwipe::default();
-        // 40 points in 10 ms steps is 20 / 260 pages over 30 ms: about 2.5 pages a second.
+        // 30 points between the first and last sample: 15 / 260 pages over 30 ms.
         swipe(&mut machine, &[-10.0, -10.0, -10.0, -10.0], true, true);
         let end = lift(&mut machine, Duration::from_millis(40), true, true);
         assert_eq!(end, Step::End(Outcome::Switch(1)));

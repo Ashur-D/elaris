@@ -305,6 +305,7 @@ pub(crate) fn on_window_focus(state: &mut AppState, focused: bool, tx: &mut Tx) 
     state.browser.set_window_focus(focused);
     state.poll_idle(tx);
     if !focused {
+        state.spaces_ui.cancel_swipe();
         crate::ui::dismiss_tab_preview(state);
         crate::ui::tab_switcher::finish(state, None, tx);
     }
