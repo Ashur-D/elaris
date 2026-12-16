@@ -924,11 +924,8 @@ fn cubic_roots_boundary_and_near_duplicate_cases() {
 #[test]
 fn dilate_full_inter_charset_matches_reference_bit_for_bit() {
     let font = FontRef::from_index(INTER, 0).unwrap();
-    let mut glyphs: Vec<u16> = font
-        .charmap()
-        .mappings()
-        .filter_map(|(_, gid)| u16::try_from(gid.to_u32()).ok())
-        .collect();
+    let mut glyphs: Vec<u16> =
+        font.charmap().mappings().filter_map(|(_, gid)| u16::try_from(gid.to_u32()).ok()).collect();
     glyphs.sort_unstable();
     glyphs.dedup();
     assert!(glyphs.len() > 500, "expected full Inter charset, got {} glyphs", glyphs.len());
