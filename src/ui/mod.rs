@@ -208,36 +208,11 @@ pub(crate) fn view(state: &AppState, cx: &mut Cx<AppState>) -> El {
         window = window.child(peek::backdrop(&theme));
     }
     window = window.child(peek::layer(state, &theme, reduced_motion));
-    if state.browser.peek.is_none() && state.tab_switcher.is_none() {
-        if let Some(find) = find::view(state, &theme, reduced_motion, viewport::page_origin(state))
-        {
-            overlays.push(find);
-        }
-        if !state.inline_omnibox()
-            && let Some(overlay) = omnibox::view(
-                state,
-                cx,
-                &theme,
-                cx.layout_size("window")
-                    .map_or(WINDOW_MIN_SIZE.1, |size| size[1]),
-                reduced_motion,
-            )
-        {
-            window = window.child(overlay);
-        } else if let Some(overlay) =
-            shortcuts_panel::view(state, &theme, window_size[1], reduced_motion)
-        {
-            window = window.child(overlay);
-        } else if let Some(overlay) = downloads::view(
-            state,
-            cx,
-            &theme,
-            cx.layout_size("window")
-                .map_or(WINDOW_MIN_SIZE.1, |size| size[1]),
-            reduced_motion,
-        ) {
-            window = window.child(overlay);
-        }
+    let show_panels = state.browser.peek.is_none() && state.tab_switcher.is_none();
+    if show_panels
+        && let Some(find) = find::view(state, &theme, reduced_motion, viewport::page_origin(state))
+    {
+        overlays.push(find);
     }
     overlays.extend(tab_preview::view(state, cx, &theme, reduced_motion));
     overlays.extend(sidebar::folder_panel::view(
@@ -281,6 +256,25 @@ pub(crate) fn view(state: &AppState, cx: &mut Cx<AppState>) -> El {
     space_editor::view(state, cx, &theme, &mut overlays);
     feedback::view(state, &theme, &mut overlays);
     quit_dialog::view(state, &theme, &mut overlays);
+    // These panels are the last children of the base window. AppKit draws hosted glass
+    // above the entire Metal layer, so a menu, prompt or other kit overlay must win.
+    if show_panels {
+        let frontmost = overlays.is_empty();
+        if !state.inline_omnibox()
+            && let Some(overlay) =
+                omnibox::view(state, cx, &theme, height, reduced_motion, frontmost)
+        {
+            window = window.child(overlay);
+        } else if let Some(overlay) =
+            shortcuts_panel::view(state, &theme, window_size[1], reduced_motion)
+        {
+            window = window.child(overlay);
+        } else if let Some(overlay) =
+            downloads::view(state, cx, &theme, height, reduced_motion, frontmost)
+        {
+            window = window.child(overlay);
+        }
+    }
     let (hover_enter, hover_exit) = if reduced_motion {
         (elaris_ui::Anim::INSTANT, elaris_ui::Anim::INSTANT)
     } else {

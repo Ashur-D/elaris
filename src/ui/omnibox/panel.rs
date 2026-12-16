@@ -17,6 +17,7 @@ pub(crate) fn view(
     theme: &Theme,
     height: f32,
     reduced_motion: bool,
+    frontmost: bool,
 ) -> Option<El> {
     if !state.omnibox.open {
         return None;
@@ -54,7 +55,8 @@ pub(crate) fn view(
     let results_limit = available - theme::OMNIBOX_INPUT_HEIGHT - 2.0 * theme::OMNIBOX_PADDING;
     let results = results(state, &suggestions, theme, results_limit);
 
-    let native_glass = cfg!(elaris_ui = "macos")
+    let native_glass = frontmost
+        && cfg!(elaris_ui = "macos")
         && theme::glass(&state.settings)
         && !cx.system_reduced_transparency();
     let panel = surface_with_glass(state, theme, "omnibox-panel", reduced_motion, native_glass)
@@ -82,7 +84,7 @@ pub(crate) fn view(
     } else {
         panel
     };
-    let panel = theme::native_glass_panel(
+    let panel = host_modal(
         cx,
         native_glass,
         "omnibox-panel",
@@ -94,6 +96,28 @@ pub(crate) fn view(
     } else {
         scrim("omnibox-scrim", theme, panel)
     })
+}
+
+/// Only for a topmost panel over the page. Other glass must still reject overlaps.
+pub(in crate::ui) fn host_modal(
+    cx: &mut Cx<AppState>,
+    enabled: bool,
+    key: &'static str,
+    radius: f32,
+    panel: El,
+) -> El {
+    #[cfg(target_os = "macos")]
+    if enabled {
+        return cx.native_glass_overlay(
+            key,
+            radius.round() as u32,
+            elaris_ui::ColorScheme::System,
+            panel,
+        );
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = (cx, enabled, key, radius);
+    panel
 }
 
 /// The floating glass panel the omnibox draws, shared by other window-wide panels such as
@@ -183,8 +207,7 @@ fn scrim_with_vertical_alignment(
         .absolute(0.0, 0.0)
         .w_full()
         .h_full()
-        // The macOS glass mirror is a separate window, so the native window cannot clip its
-        // dimmer at the corners. Keep the overlay inside the same rounded window frame.
+        // Keep the parent-pass dimmer inside the rounded window frame.
         .radius(theme::WINDOW_RADIUS)
         .continuous_corners()
         .clip_rounded(theme::WINDOW_RADIUS)

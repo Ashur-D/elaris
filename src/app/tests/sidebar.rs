@@ -1297,6 +1297,41 @@ fn sidebar_address_uses_native_glass_unless_transparency_is_reduced() {
     }));
 }
 
+#[test]
+fn glass_panels_yield_to_a_higher_dialog_and_recover_after_dismissal() {
+    for key in ["omnibox-panel", "downloads-panel"] {
+        let mut state = AppState::new(Some("one.example"));
+        state.settings.glass_enabled = true;
+        if key == "downloads-panel" {
+            state.downloads_open = true;
+        } else {
+            state.open_omnibox(crate::omnibox::Mode::New);
+        }
+        let mut runtime = elaris_ui::Runtime::new(
+            state,
+            crate::ui::view,
+            (960.0, 640.0),
+            elaris_ui::Env::new(false, 1.0),
+        );
+        runtime.set_system_reduced_transparency(false);
+        for (frame, covered) in [false, true, false].into_iter().enumerate() {
+            runtime.update(|state, _| state.quit_confirmation = covered);
+            runtime.frame(frame as f64);
+            let panel = element_rect(&runtime, key).expect("mounted panel");
+            assert!(panel[2] > 0.0 && panel[3] > 0.0, "{key} must stay mounted");
+            let glass = runtime.system_materials().iter().any(|material| {
+                material.material == elaris_ui::SystemMaterial::Glass
+                    && (material.rect[2] - panel[2]).abs() < 0.5
+            });
+            assert_eq!(
+                glass,
+                cfg!(target_os = "macos") && !covered,
+                "{key} on frame {frame}"
+            );
+        }
+    }
+}
+
 #[cfg(target_os = "macos")]
 #[test]
 fn downloads_reduced_scrim_still_dismisses_and_respects_reduced_transparency() {
