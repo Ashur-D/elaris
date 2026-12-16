@@ -17,6 +17,7 @@ use super::{look_picker, space_look};
 use crate::app::AppState;
 use elaris_session::spaces::Space;
 
+pub(super) const ENGINE_PICKER: &str = "space-search-engine";
 const KEY: &str = "space-creator";
 
 /// The page over the sidebar, while a space is being made.
@@ -314,7 +315,7 @@ pub(super) fn engine_picker(
             settings.search_engine_label(engine).to_owned(),
         )
     }));
-    Dropdown::new("space-search-engine", "Search engine")
+    Dropdown::new(ENGINE_PICKER, "Search engine")
         .width(width)
         .options(options)
         .current(current)
