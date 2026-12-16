@@ -274,3 +274,23 @@ fn creating_a_space_from_the_page_keeps_its_name_and_engine() {
     assert_eq!(made.search_engine.as_deref(), Some("brave"));
     assert!(window.state.spaces_ui.editor.is_none());
 }
+
+/// A trackpad sends events faster than frames: the last moves and the lift can land in one frame,
+/// and the release must still settle on its spring rather than snap.
+#[test]
+fn a_lift_in_the_same_frame_as_the_last_moves_still_settles() {
+    let mut window = window();
+    let first = window.state.browser.active_space();
+    let second = window.state.browser.spaces().neighbour(first, 1).unwrap();
+    drag(&mut window, &[(-4.0, 0.0), (-90.0, 0.0), (-90.0, 0.0)]);
+    std::thread::sleep(std::time::Duration::from_millis(100));
+    window.wheel_event(pad(-30.0, 0.0, GesturePhase::Moved));
+    window.wheel_event(pad(-30.0, 0.0, GesturePhase::Moved));
+    window.wheel_event(pad(0.0, 0.0, GesturePhase::Ended));
+    window.frame(0.016);
+    let start = page_x(&window, second).unwrap();
+    window.frame(0.016);
+    let next = page_x(&window, second).unwrap();
+    // Neither frame has landed: it is still on its way.
+    assert!(start > 30.0 && next > 6.5, "snapped: {start} then {next}");
+}

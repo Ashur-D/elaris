@@ -170,7 +170,8 @@ impl AppState {
                 } else {
                     position.signum() as isize
                 };
-                tx.instant();
+                // No `tx.instant()`: it would win a frame that also holds the lift, and snap it.
+                // The strip follows the fingers on its own instant `offset_motion`.
                 true
             }
             Step::End(outcome) => {
