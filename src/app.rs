@@ -84,7 +84,7 @@ mod settings_actions;
 mod settings_search;
 mod site_exceptions;
 pub(crate) mod space_actions;
-mod space_swipe;
+pub(crate) mod space_swipe;
 mod startup;
 pub(crate) mod tab_rename;
 mod tabs;

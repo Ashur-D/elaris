@@ -1298,6 +1298,10 @@ pub(crate) const VIEWPORT_BADGE_INSET: f32 = space::S3;
 /// `SPACE_CELL_OPEN` the open space keeps that width and the others shrink, drawn as
 /// `SPACE_DOT_SQUEEZED` dots, as Arc's dock does.
 pub(crate) const SPACE_CELL_MAX: f32 = 34.0;
+/// The room above and below the sidebar's bottom row of buttons, which the dock shares.
+pub(crate) const SIDEBAR_FOOT_PADDING: f32 = space::S1;
+/// How faint the button that makes a space is until it is pointed at.
+pub(crate) const SPACE_NEW_OPACITY: f32 = 0.55;
 pub(crate) const SPACE_CELL_OPEN: f32 = 22.0;
 /// The mark a space with no icon draws, and the one every space but the open one draws in a
 /// squeezed dock.
@@ -1309,6 +1313,17 @@ pub(crate) const SPACE_DIM_OPACITY: f32 = 0.45;
 /// The tint of a space's colour at the top and the foot of the window.
 pub(crate) const SPACE_TINT_TOP: f32 = 0.22;
 pub(crate) const SPACE_TINT_BOTTOM: f32 = 0.06;
+/// The feedback past the last space (Arc's `NewSpaceSwipe`): a strip at the sidebar's edge that
+/// clips a disc, which rides a spring that swings a little past and settles.
+pub(crate) const SPACE_EDGE_STRIP: f32 = 82.0;
+pub(crate) const SPACE_EDGE_DISC: f32 = 30.0;
+pub(crate) const SPACE_EDGE_REST_GAP: f32 = 12.0;
+pub(crate) const SPACE_EDGE_START_PAST: f32 = 5.0;
+pub(crate) const SPACE_EDGE_RING: f32 = 2.5;
+pub(crate) const SPACE_EDGE_GLYPH: f32 = 12.0;
+/// The disc grows to this as the ring fills and it turns over.
+pub(crate) const SPACE_EDGE_POP: f32 = 1.14;
+pub(crate) const SPACE_EDGE_SPRING: Spring = Spring::new(0.4, 0.2);
 /// A swipe that ends settles on a space with this spring: critically damped, as Arc's is.
 pub(crate) const SPACE_SETTLE: Spring = Spring::new(0.2, 0.0);
 /// The ring around the badge the editor shows.

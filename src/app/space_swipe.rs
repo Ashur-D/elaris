@@ -29,6 +29,23 @@ const VELOCITY_WINDOW: Duration = Duration::from_millis(80);
 const BAND_STIFFNESS: f32 = 0.55;
 const BAND_REACH: f32 = 0.5;
 
+/// Past the last space, Arc offers a new one (`NewSpaceSwipe`): the tab list overscrolls on a
+/// band softer than the space swipe's own, and the feedback at the edge is fully out at
+/// `NEW_SHOW` points of it and its ring full at `NEW_FILL`. A lift makes a space if the ring had
+/// been full for `NEW_HOLD`.
+pub(crate) const NEW_SHOW: f32 = 15.0;
+pub(crate) const NEW_FILL: f32 = 22.5;
+const NEW_HOLD: Duration = Duration::from_millis(100);
+
+/// How far the tab list overscrolls, in points, for `travel` points of fingers past the last
+/// space on a `page` wide sidebar: Arc's band, `page(1 - 1 / (0.15 (travel / 2) / page + 1))`.
+pub(crate) fn overscroll(travel: f32, page: f32) -> f32 {
+    if travel <= 0.0 || page <= 0.0 {
+        return 0.0;
+    }
+    page * (1.0 - 1.0 / (0.15 * (travel / 2.0) / page + 1.0))
+}
+
 /// What a release does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Outcome {
@@ -36,6 +53,8 @@ pub(crate) enum Outcome {
     Stay,
     /// To the space this many places on: `-1` is the one before.
     Switch(isize),
+    /// Past the last space with the ring full: a space is made.
+    NewSpace,
 }
 
 /// What the sidebar does with one wheel event.
@@ -68,6 +87,8 @@ pub(crate) struct SpaceSwipe {
     samples: VecDeque<(Instant, f32)>,
     /// A released swipe's momentum is still arriving.
     coasting: bool,
+    /// Since when the pull past the last space has had its ring full, if it has.
+    full_since: Option<Instant>,
 }
 
 impl Default for SpaceSwipe {
@@ -77,6 +98,7 @@ impl Default for SpaceSwipe {
             travel: 0.0,
             samples: VecDeque::new(),
             coasting: false,
+            full_since: None,
         }
     }
 }
@@ -159,8 +181,20 @@ impl SpaceSwipe {
                 {
                     self.samples.pop_front();
                 }
+                // The ring fills as the overscroll passes `NEW_FILL`, and starts over if it
+                // falls back.
+                let pulled = if after {
+                    0.0
+                } else {
+                    overscroll(-self.travel, width)
+                };
+                if pulled >= NEW_FILL {
+                    self.full_since.get_or_insert(now);
+                } else {
+                    self.full_since = None;
+                }
                 if event.phase == GesturePhase::Ended {
-                    let outcome = self.release(width, before, after);
+                    let outcome = self.release(now, width, before, after);
                     self.axis = Axis::Idle;
                     self.coasting = true;
                     return Step::End(outcome);
@@ -181,6 +215,9 @@ impl SpaceSwipe {
     /// The pages toward the next space the content is drawn at, with the first and last space
     /// resisting.
     fn position(&self, width: f32, before: bool, after: bool) -> f32 {
+        if !after && self.travel < 0.0 {
+            return overscroll(-self.travel, width) / width;
+        }
         let pages = (-self.travel * TRACKING / width).clamp(-1.0, 1.0);
         let resisted = |blocked: bool, pages: f32| {
             if blocked {
@@ -210,7 +247,13 @@ impl SpaceSwipe {
         -travel * TRACKING / width / span
     }
 
-    fn release(&self, width: f32, before: bool, after: bool) -> Outcome {
+    fn release(&self, now: Instant, width: f32, before: bool, after: bool) -> Outcome {
+        if self
+            .full_since
+            .is_some_and(|since| now.duration_since(since) > NEW_HOLD)
+        {
+            return Outcome::NewSpace;
+        }
         let pages = (-self.travel * TRACKING / width).clamp(-1.0, 1.0);
         let velocity = self.velocity(width);
         let step = if velocity.abs() > FLICK_VELOCITY {
@@ -453,5 +496,62 @@ mod tests {
         );
         assert_eq!(step, Step::Pass);
         assert!(!machine.active());
+    }
+
+    /// Pulls `moves` sideways at `step` apart, lifts `hold` after the last, and returns the lift.
+    fn pull_past_last(moves: &[f32], step: Duration, hold: Duration) -> Step {
+        let mut machine = SpaceSwipe::default();
+        let start = Instant::now();
+        let mut at = start;
+        for (index, dx) in moves.iter().enumerate() {
+            let phase = if index == 0 {
+                GesturePhase::Began
+            } else {
+                GesturePhase::Moved
+            };
+            machine.wheel_at(&pad(*dx, 0.0, phase), at, WIDTH, true, false);
+            at += step;
+        }
+        machine.wheel_at(
+            &pad(0.0, 0.0, GesturePhase::Ended),
+            at + hold,
+            WIDTH,
+            true,
+            false,
+        )
+    }
+
+    #[test]
+    fn a_long_pull_past_the_last_space_that_is_held_makes_a_space() {
+        let moves = [-40.0; 12];
+        let step = Duration::from_millis(10);
+        let lift = pull_past_last(&moves, step, Duration::from_millis(150));
+        assert_eq!(lift, Step::End(Outcome::NewSpace));
+    }
+
+    #[test]
+    fn a_pull_lifted_the_moment_the_ring_fills_makes_nothing() {
+        let moves = [-40.0; 12];
+        let step = Duration::from_millis(10);
+        let lift = pull_past_last(&moves, step, Duration::ZERO);
+        assert_eq!(lift, Step::End(Outcome::Stay));
+    }
+
+    #[test]
+    fn a_short_pull_past_the_last_space_makes_nothing() {
+        let lift = pull_past_last(
+            &[-40.0; 3],
+            Duration::from_millis(10),
+            Duration::from_secs(1),
+        );
+        assert_eq!(lift, Step::End(Outcome::Stay));
+    }
+
+    #[test]
+    fn overscroll_follows_arcs_band() {
+        assert_eq!(overscroll(0.0, WIDTH), 0.0);
+        // 330 points of fingers in a 254 point sidebar fill the ring.
+        assert!((overscroll(330.0, 254.0) - NEW_FILL).abs() < 1.0);
+        assert!(overscroll(10_000.0, WIDTH) < WIDTH);
     }
 }

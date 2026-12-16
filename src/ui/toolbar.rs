@@ -258,7 +258,10 @@ pub(in crate::ui) fn dock_room(state: &AppState) -> f32 {
         }
         _ => 0.0,
     };
-    (state.sidebar.width - 2.0 * (theme::ICON_BUTTON_INSET + side + theme::NAV_GAP)).max(0.0)
+    let padding =
+        crate::ui::sidebar::leading_padding(state) + crate::ui::sidebar::trailing_padding(state);
+    (state.sidebar.width - padding - 2.0 * (theme::ICON_BUTTON_INSET + side + theme::NAV_GAP))
+        .max(0.0)
 }
 
 /// The width of `count` buttons side by side.

@@ -47,6 +47,16 @@ impl SpaceUi {
         self.swipe.active()
     }
 
+    /// How far the tab list is pulled past the last space, in points, for a sidebar `width`
+    /// wide: what the new-space feedback at the edge follows.
+    pub(crate) fn pulled_past_last(&self, at_last: bool, width: f32) -> f32 {
+        if at_last && self.position > 0.0 {
+            self.position * width
+        } else {
+            0.0
+        }
+    }
+
     /// Draws the tab list as if a swipe were this far along, for screenshots.
     #[cfg(test)]
     pub(crate) fn set_position_for_capture(&mut self, position: f32) {
@@ -111,13 +121,27 @@ impl AppState {
     /// Handles a wheel over the sidebar: a sideways trackpad swipe pages between spaces. Whether
     /// the sidebar took the event.
     pub(crate) fn space_swipe(&mut self, wheel: &WheelEvent, width: f32, tx: &mut Tx) -> bool {
-        if !self.has_spaces() || self.browser.spaces().len() < 2 {
+        if !self.has_spaces() {
             return false;
         }
         let spaces = self.browser.spaces();
         let at = spaces.index_of(self.browser.active_space()).unwrap_or(0);
         let (before, after) = (at > 0, at + 1 < spaces.len());
-        match self.spaces_ui.swipe.wheel(wheel, width, before, after) {
+        let step = self.spaces_ui.swipe.wheel(wheel, width, before, after);
+        // ELARIS_LOG=ui=trace shows every delta the sidebar is offered and what it made of it.
+        elaris_core::log::trace!(
+            "ui",
+            "space swipe {:?} {:?} dx {:.1} dy {:.1} precise {} notch {} touch {} momentum {} -> {step:?}",
+            wheel.phase,
+            wheel.mods,
+            wheel.dx,
+            wheel.dy,
+            wheel.precise,
+            wheel.notch,
+            wheel.touch,
+            wheel.momentum,
+        );
+        match step {
             Step::Pass => false,
             Step::Swallow => true,
             Step::Track { position } => {
@@ -143,6 +167,11 @@ impl AppState {
                     Outcome::Stay => {
                         tx.animated();
                         tx.motion(theme::SPACE_SETTLE);
+                    }
+                    Outcome::NewSpace => {
+                        tx.animated();
+                        tx.motion(theme::SPACE_SETTLE);
+                        self.open_space_editor(None, tx);
                     }
                     Outcome::Switch(offset) => {
                         if let Some(id) = self.neighbour_space(offset) {

@@ -143,7 +143,11 @@ pub(crate) fn dock(state: &AppState, theme: &Theme) -> Option<El> {
                 .hover(theme.hover)
                 .press(theme.press)
                 .on_press_tx(|state: &mut AppState, tx| state.open_space_editor(None, tx))
-                .child(icon(&crate::ui::icons::PLUS, theme::ICON).color(theme.icon)),
+                .child(
+                    icon(&crate::ui::icons::PLUS, theme::ICON)
+                        .color(theme.icon)
+                        .opacity(theme::SPACE_NEW_OPACITY),
+                ),
         ),
     )
 }
@@ -211,6 +215,60 @@ pub(crate) fn tint(state: &AppState) -> Vec<El> {
             )
         })
         .collect()
+}
+
+/// The feedback at the sidebar's edge while the tab list is pulled past the last space: a disc
+/// that slides in with a ring that fills, and turns over once a lift would make a space. Arc's
+/// `NewSpaceSwipe`, the disc on a spring that swings a little past.
+pub(crate) fn edge(state: &AppState, theme: &Theme) -> Option<El> {
+    use crate::app::space_swipe::{NEW_FILL, NEW_SHOW};
+    if !state.has_spaces() {
+        return None;
+    }
+    let spaces = state.browser.spaces();
+    let at_last = spaces
+        .index_of(state.browser.active_space())
+        .is_some_and(|at| at + 1 == spaces.len());
+    let pulled = state
+        .spaces_ui
+        .pulled_past_last(at_last, state.sidebar.width);
+    let shown = (pulled / NEW_SHOW).clamp(0.0, 1.0);
+    let fill = (pulled / NEW_FILL).clamp(0.0, 1.0);
+    let full = fill >= 1.0;
+    let reduced = state.reduced_motion();
+    let strip = theme::SPACE_EDGE_STRIP;
+    let start = strip + theme::SPACE_EDGE_START_PAST;
+    let rest = strip - theme::SPACE_EDGE_REST_GAP - theme::SPACE_EDGE_DISC;
+    let size = theme::SPACE_EDGE_DISC * if full { theme::SPACE_EDGE_POP } else { 1.0 };
+    let motion = if reduced {
+        Spring::NONE
+    } else {
+        theme::SPACE_EDGE_SPRING
+    };
+    let ink = theme.text;
+    let disc = el()
+        .key("space-edge-disc")
+        .size(size, size)
+        .radius(size / 2.0)
+        .fill(theme.hover)
+        .border(theme::SPACE_EDGE_RING, ink.alpha(fill))
+        .center()
+        .opacity((shown / 0.2).clamp(0.0, 1.0))
+        .opacity_motion(motion)
+        .child(icon(&crate::ui::icons::PLUS, theme::SPACE_EDGE_GLYPH).color(ink));
+    Some(
+        row()
+            .key("space-edge")
+            .absolute(state.sidebar.width - strip, 0.0)
+            .w(strip)
+            .h_full()
+            .center_y()
+            .offset(start + shown * (rest - start), 0.0)
+            .offset_motion(Anim::from(motion))
+            .inert()
+            .a11y_hidden()
+            .child(disc),
+    )
 }
 
 /// Wraps the tab list so a swipe carries it aside with the next space's tabs beside it, and so a

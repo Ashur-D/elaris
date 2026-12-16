@@ -567,6 +567,7 @@ fn body(
             let width = state.sidebar.width;
             move |state: &mut AppState, wheel, tx| state.space_swipe(&wheel, width, tx)
         });
+    body = body.children(spaces::edge(state, theme));
     if !state.toolbar_address_bar() {
         body = body.child(search_launcher(
             state,
@@ -600,6 +601,7 @@ fn body(
                 .key("sidebar-bottom-controls")
                 .w_full()
                 .px(theme::ICON_BUTTON_INSET)
+                .py(theme::SIDEBAR_FOOT_PADDING)
                 .center_y()
                 .children(
                     super::toolbar::area(

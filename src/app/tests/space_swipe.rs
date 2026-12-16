@@ -124,3 +124,20 @@ fn the_tab_list_moves_on_screen_with_the_swipe() {
     let ([after, ..], _) = window.presented(&key).expect("the tab list's page");
     assert!(after < before - 1.0, "{before} -> {after}");
 }
+
+#[test]
+fn the_bottom_row_fits_inside_the_sidebar_with_the_dock_centred() {
+    let window = window();
+    let ([row_x, _, row_w, _], _) = window
+        .presented("sidebar-bottom-controls")
+        .expect("the bottom row");
+    let width = row_x + row_w;
+    let ([x, _, w, _], _) = window
+        .presented("sidebar-settings")
+        .expect("settings button");
+    let ([dock_x, _, dock_w, _], _) = window.presented("space-dock").expect("the dock");
+    assert!(x + w <= width, "settings ends at {} of {width}", x + w);
+    // The dock sits in the middle of the row, give or take the buttons' uneven sides.
+    let off = (dock_x + dock_w / 2.0 - (row_x + row_w / 2.0)).abs();
+    assert!(off < 8.0, "the dock is {off} points off centre");
+}
