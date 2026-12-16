@@ -68,11 +68,11 @@ pub(super) fn view(state: &AppState, theme: &Theme, reduced_motion: bool) -> El 
     let active = state.browser.active_tab().map(Tab::id);
     let favourite_items = state
         .tab_drag
-        .preview_items(state.browser.tabs(), TabSection::Favourite);
+        .preview_items(state.browser.shown_tabs(), TabSection::Favourite);
     let has_favourites = !favourite_items.is_empty();
     let has_pinned = !state
         .tab_drag
-        .preview_items(state.browser.tabs(), TabSection::Pinned)
+        .preview_items(state.browser.shown_tabs(), TabSection::Pinned)
         .is_empty()
         || !state.browser.section_root(TabSection::Pinned).is_empty();
     let private = state.browser.private;

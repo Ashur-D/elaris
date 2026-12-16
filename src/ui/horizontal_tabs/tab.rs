@@ -69,7 +69,7 @@ pub(super) fn section_view(
             if section == TabSection::Regular
                 && !state
                     .browser
-                    .tabs()
+                    .shown_tabs()
                     .iter()
                     .any(|tab| tab.section() == TabSection::Pinned)
             {

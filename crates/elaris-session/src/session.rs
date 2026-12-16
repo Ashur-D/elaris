@@ -106,6 +106,9 @@ pub struct SessionFolder {
     /// folder's tabs came back to place it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub slot: Option<usize>,
+    /// The space it sits in. Unset in the first space, and in sessions from before spaces.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub space: Option<SpaceId>,
     /// Unset draws the plain folder. An icon this build does not know reads as unset.
     #[serde(
         default,
@@ -739,6 +742,7 @@ mod tests {
             parent: None,
             pinned: Some(true),
             slot: None,
+            space: None,
             icon,
             color,
         };

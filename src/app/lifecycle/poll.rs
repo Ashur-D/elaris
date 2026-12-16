@@ -58,11 +58,13 @@ pub(crate) fn poll(state: &mut AppState, clock: f64, tx: &mut Tx) -> bool {
     let deactivated_drag = false;
     // Before a released drag from another window picks its target.
     if state.browser.section_root(TabSection::Pinned).is_empty() {
-        state.tab_drag.forget_empty_pinned(state.browser.tabs());
+        state
+            .tab_drag
+            .forget_empty_pinned(state.browser.shown_tabs());
     }
     state
         .tab_drag
-        .forget_closed(state.browser.tabs(), state.browser.folders());
+        .forget_closed(state.browser.shown_tabs(), state.browser.folders());
     if state
         .renaming_tab
         .is_some_and(|tab| state.browser.tab(tab).is_none())
@@ -445,7 +447,7 @@ fn update_find_selection(state: &mut AppState, polled: &crate::browser::Polled) 
 fn update_tab_drag(state: &mut AppState, clock: f64, tx: &mut Tx) -> bool {
     let mut changed = state.tab_drag.cancel_missing_settle(&state.browser);
     if state.tab_drag.is_dragging() {
-        match state.tab_drag.refresh_target(state.browser.tabs()) {
+        match state.tab_drag.refresh_target(state.browser.shown_tabs()) {
             crate::ui::TabDragMoveResult::PreviewChanged => {
                 tx.animated();
                 tx.motion(crate::ui::TAB_REORDER_MOTION);
@@ -465,7 +467,7 @@ fn update_tab_drag(state: &mut AppState, clock: f64, tx: &mut Tx) -> bool {
         {
             state.browser.set_folder_collapsed(folder, false);
             state.sync_folder_outline();
-            state.tab_drag.refresh_target(state.browser.tabs());
+            state.tab_drag.refresh_target(state.browser.shown_tabs());
             tx.animated();
             changed = true;
         }

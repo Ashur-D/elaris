@@ -812,7 +812,11 @@ impl super::AppState {
             .browser
             .tabs()
             .iter()
-            .filter(|other| other.id() != tab && other.section() == TabSection::Regular)
+            .filter(|other| {
+                other.id() != tab
+                    && other.section() == TabSection::Regular
+                    && other.space() == self.browser.active_space()
+            })
             .map(Tab::id)
             .collect();
         self.begin_close(targets, CloseAction::Tabs { keep: Some(tab) });

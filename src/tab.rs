@@ -8,6 +8,7 @@ use elaris_core::permissions::{PermissionKind, PermissionState, PermissionStore}
 use elaris_core::settings::SiteForceDark;
 pub(crate) use elaris_session::find::FindState;
 use elaris_session::internal::InternalRoute;
+use elaris_session::spaces::SpaceId;
 pub(crate) use elaris_session::tabs::{FolderId, TabId, TabSection};
 use elaris_ui::Pixels;
 use std::sync::OnceLock;
@@ -78,6 +79,8 @@ impl ToolbarFold {
 pub(crate) struct Tab {
     id: TabId,
     section: TabSection,
+    /// The space a pinned or regular tab belongs to. Favourites belong to every space.
+    space: SpaceId,
     /// The window folder holding the tab. [`crate::browser::Browser`] keeps each folder's tabs
     /// one unbroken run of pinned or regular tabs.
     folder: Option<FolderId>,
@@ -320,6 +323,7 @@ impl Tab {
         Self {
             id,
             section: TabSection::Regular,
+            space: SpaceId::FIRST,
             folder: None,
             pinned_page: None,
             awaiting_pinned_landing: false,
@@ -385,6 +389,19 @@ impl Tab {
 
     pub(crate) fn section(&self) -> TabSection {
         self.section
+    }
+
+    pub(crate) fn space(&self) -> SpaceId {
+        self.space
+    }
+
+    pub(crate) fn set_space(&mut self, space: SpaceId) {
+        self.space = space;
+    }
+
+    /// Whether the tab shows while `space` is on screen: favourites always do.
+    pub(crate) fn in_space(&self, space: SpaceId) -> bool {
+        self.section == TabSection::Favourite || self.space == space
     }
 
     pub(crate) fn folder(&self) -> Option<FolderId> {

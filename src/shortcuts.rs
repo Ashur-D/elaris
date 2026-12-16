@@ -301,13 +301,12 @@ pub(crate) fn open_file(tx: &mut Tx) {
 
 /// The tab a tab-selecting shortcut picks.
 fn target(browser: &Browser, shortcut: Shortcut) -> Option<TabId> {
-    let tabs = browser.tabs();
     let active = || browser.active_tab().map(Tab::id);
     match shortcut {
         Shortcut::PreviousTab => browser.tab_beside(active()?, -1),
         Shortcut::NextTab => browser.tab_beside(active()?, 1),
-        Shortcut::SelectTab(index) => tabs.get(index).map(Tab::id),
-        Shortcut::SelectLastTab => tabs.last().map(Tab::id),
+        Shortcut::SelectTab(index) => browser.space_tabs().nth(index).map(Tab::id),
+        Shortcut::SelectLastTab => browser.space_tabs().last().map(Tab::id),
         _ => None,
     }
 }

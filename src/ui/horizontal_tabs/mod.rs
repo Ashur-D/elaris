@@ -24,7 +24,7 @@ use widths::{fixed_width, icon_tab_width, joined, joined_chrome, regular_widths,
 pub(crate) const SCROLL: &str = "horizontal-tabs-scroll";
 
 pub(crate) fn tab_bar_visible(state: &AppState) -> bool {
-    !state.browser.tabs().is_empty()
+    !state.browser.shown_tabs().is_empty()
         || state.settings.open_tab_on_startup
         || state.settings.show_tab_strip_when_empty
 }
@@ -255,7 +255,9 @@ pub(super) fn view(
         .map(|section| {
             (
                 section,
-                state.tab_drag.preview_items(state.browser.tabs(), section),
+                state
+                    .tab_drag
+                    .preview_items(state.browser.shown_tabs(), section),
             )
         })
         .filter(|(section, items)| {
@@ -272,7 +274,7 @@ pub(super) fn view(
     let count = |section| {
         state
             .browser
-            .tabs()
+            .shown_tabs()
             .iter()
             .filter(|tab| tab.section() == section && !hidden.contains(&tab.id()))
             .count()
@@ -306,7 +308,7 @@ pub(super) fn view(
         .map(|(section, _)| {
             let tabs = state
                 .browser
-                .tabs()
+                .shown_tabs()
                 .iter()
                 .filter(|tab| tab.section() == *section)
                 .map(|tab| icon_tab_width(state, tab, *section) + theme::TAB_GAP)
@@ -319,7 +321,7 @@ pub(super) fn view(
     let min_width = |section| {
         state
             .browser
-            .tabs()
+            .shown_tabs()
             .iter()
             .filter(|tab| {
                 tab.section() == section && full_tab(state, section) && !hidden.contains(&tab.id())
@@ -362,7 +364,7 @@ pub(super) fn view(
     };
     let regular_width = state
         .browser
-        .tabs()
+        .shown_tabs()
         .iter()
         .filter(|tab| full_tab(state, tab.section()) && !hidden.contains(&tab.id()))
         .map(|tab| widths[&tab.id()])

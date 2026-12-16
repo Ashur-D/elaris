@@ -7,10 +7,11 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
-use super::{folders, input_routing, peek, split};
+use super::{folders, input_routing, peek, spaces::SpaceMemory, split};
 use crate::engine::Engine;
 use crate::tab::{Tab, TabId};
 use elaris_core::downloads::DownloadList;
+use elaris_session::spaces::{SpaceId, Spaces};
 
 /// What one poll found.
 #[derive(Default)]
@@ -97,6 +98,14 @@ pub(crate) struct Browser {
     pub(super) folders: Vec<folders::Folder>,
     /// The pinned and regular sections' root entries; see [`folders`].
     pub(super) folder_roots: [Vec<folders::Node>; 2],
+    /// The window's spaces. Private windows keep only the default one.
+    pub(super) spaces: Spaces,
+    /// The space on screen. `folder_roots` and the sidebar's tabs are this space's.
+    pub(super) active_space: SpaceId,
+    /// The roots of every other space, which swap with `folder_roots` when one comes on screen.
+    pub(super) parked_roots: std::collections::HashMap<SpaceId, [Vec<folders::Node>; 2]>,
+    /// What each space remembers while another is on screen.
+    pub(super) space_memory: std::collections::HashMap<SpaceId, SpaceMemory>,
     /// A tab coming on screen inside a closed regular folder opens it instead of peeking out,
     /// as the horizontal tab strip shows no tab outside its closed folder.
     pub(super) open_folders_on_peek: bool,
@@ -168,6 +177,10 @@ impl Default for Browser {
             parked_splits: Vec::new(),
             folders: Vec::new(),
             folder_roots: Default::default(),
+            spaces: Spaces::default(),
+            active_space: SpaceId::FIRST,
+            parked_roots: Default::default(),
+            space_memory: Default::default(),
             open_folders_on_peek: false,
             added_pane: None,
             split_view_limit: 2,

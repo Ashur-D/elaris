@@ -63,7 +63,7 @@ pub(crate) fn units(state: &AppState, section: TabSection, items: &[PreviewItem]
     }
     let tabs: HashMap<_, _> = state
         .browser
-        .tabs()
+        .shown_tabs()
         .iter()
         .map(|tab| (tab.id(), tab))
         .collect();
@@ -331,7 +331,7 @@ mod tests {
     #[test]
     fn no_splits_keep_every_preview_item_in_order() {
         let mut state = AppState::new(Some("https://first.example/"));
-        let first = state.browser.tabs()[0].id();
+        let first = state.browser.shown_tabs()[0].id();
         let second = state.browser.open_tab("second.example").unwrap();
         let items = [
             PreviewItem::DropSlot(second, true),
@@ -357,7 +357,7 @@ mod tests {
     #[test]
     fn grouped_units_keep_preview_order_and_leave_drag_slots_separate() {
         let mut state = AppState::new(Some("https://first.example/"));
-        let first = state.browser.tabs()[0].id();
+        let first = state.browser.shown_tabs()[0].id();
         let second = state.browser.open_tab("second.example").unwrap();
         let third = state.browser.open_tab("third.example").unwrap();
         state.browser.begin_split(first, 0);

@@ -35,7 +35,8 @@ impl Browser {
     ) -> Option<TabId> {
         let index = self.tabs.iter().position(|tab| tab.id() == id)?;
         let group = self.split_members(id);
-        let fits = |tab: &Tab| !group.contains(&tab.id()) && wanted(tab);
+        let active = self.active_space;
+        let fits = |tab: &Tab| !group.contains(&tab.id()) && tab.in_space(active) && wanted(tab);
         self.tabs[index + 1..]
             .iter()
             .find(|tab| fits(tab))
@@ -63,7 +64,7 @@ impl Browser {
     }
 
     pub(crate) fn recent_tabs(&self) -> Vec<TabId> {
-        self.selection.ordered(self.tabs.iter().map(Tab::id))
+        self.selection.ordered(self.space_tabs().map(Tab::id))
     }
 
     /// Shows the tab in the viewport and gives it the page's input.
@@ -71,6 +72,7 @@ impl Browser {
         if self.tab(id).is_none() {
             return;
         }
+        self.reveal_space_of(id);
         let picking = self
             .split
             .is_some_and(|split| split.panes().contains(&None));

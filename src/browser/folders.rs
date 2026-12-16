@@ -12,6 +12,7 @@ use std::collections::{HashMap, HashSet};
 
 use elaris_core::permissions::PermissionStore;
 use elaris_session::folder_style::{FolderColor, FolderIcon};
+use elaris_session::spaces::SpaceId;
 
 mod snapshot;
 
@@ -90,6 +91,8 @@ pub(crate) struct SavedFolder {
     pub(crate) tabs: Vec<TabId>,
     pub(crate) icon: Option<FolderIcon>,
     pub(crate) color: Option<FolderColor>,
+    /// The space it was saved in, which its tabs overrule.
+    pub(crate) space: Option<SpaceId>,
 }
 
 /// `name` trimmed, or the default name when nothing is left.
@@ -514,8 +517,12 @@ impl Browser {
         }
         let folder = folder.filter(|folder| self.folder_section(*folder) == Some(section));
         self.detach(Node::Tab(id));
+        let space = self.active_space;
         if let Some(tab) = self.tab_mut(id) {
             tab.set_section(section);
+            if section != TabSection::Favourite {
+                tab.set_space(space);
+            }
         }
         if section == TabSection::Favourite {
             let source = self.tabs.iter().position(|tab| tab.id() == id).unwrap_or(0);
@@ -562,8 +569,10 @@ impl Browser {
         }
         for tab in tabs {
             self.detach(Node::Tab(*tab));
+            let space = self.active_space;
             if let Some(tab) = self.tab_mut(*tab) {
                 tab.set_section(section);
+                tab.set_space(space);
             }
         }
         let container = self.container_mut(section, parent);
@@ -947,30 +956,47 @@ impl Browser {
     /// the root just past where its flat neighbour before it sits, so new tabs keep their place
     /// and no tab is lost.
     pub(crate) fn relayout(&mut self) {
-        let live: HashMap<TabId, TabSection> = self
-            .tabs
-            .iter()
-            .map(|tab| (tab.id(), tab.section()))
-            .collect();
+        let first = self.spaces.first();
+        for tab in &mut self.tabs {
+            if !self.spaces.contains(tab.space()) {
+                tab.set_space(first);
+            }
+        }
+        // Every space's roots are rebuilt together, so one that lost or gained a tab is
+        // brought up to date wherever it is parked.
+        let active = self.active_space;
+        let mut roots = std::mem::take(&mut self.parked_roots);
+        roots.insert(active, std::mem::take(&mut self.folder_roots));
+        let space_ids: Vec<SpaceId> = self.spaces.all().iter().map(|space| space.id).collect();
         let mut pool: HashMap<FolderId, Folder> = std::mem::take(&mut self.folders)
             .into_iter()
             .map(|folder| (folder.id, folder))
             .collect();
         let mut kept_folders = Vec::new();
         let mut tracked = HashSet::new();
-        for section in TREE_SECTIONS {
-            let index = root_index(section).unwrap_or_default();
-            let root = std::mem::take(&mut self.folder_roots[index]);
-            self.folder_roots[index] = clean(
-                root,
-                section,
-                1,
-                &live,
-                &mut pool,
-                &mut tracked,
-                &mut kept_folders,
-            );
+        for space in &space_ids {
+            let live: HashMap<TabId, TabSection> = self
+                .tabs
+                .iter()
+                .filter(|tab| tab.section() != TabSection::Favourite && tab.space() == *space)
+                .map(|tab| (tab.id(), tab.section()))
+                .collect();
+            let space_roots = roots.entry(*space).or_default();
+            for section in TREE_SECTIONS {
+                let index = root_index(section).unwrap_or_default();
+                let root = std::mem::take(&mut space_roots[index]);
+                space_roots[index] = clean(
+                    root,
+                    section,
+                    1,
+                    &live,
+                    &mut pool,
+                    &mut tracked,
+                    &mut kept_folders,
+                );
+            }
         }
+        roots.retain(|space, _| space_ids.contains(space));
         self.folders = kept_folders;
         // A tab peeks only from the folders around it, so one that left or closed stops.
         for at in 0..self.folders.len() {
@@ -983,12 +1009,12 @@ impl Browser {
             self.folders[at].peeking = kept;
         }
 
-        let order: Vec<(TabId, TabSection)> = self
+        let order: Vec<(TabId, TabSection, SpaceId)> = self
             .tabs
             .iter()
-            .map(|tab| (tab.id(), tab.section()))
+            .map(|tab| (tab.id(), tab.section(), tab.space()))
             .collect();
-        for (position, (id, section)) in order.iter().enumerate() {
+        for (position, (id, section, space)) in order.iter().enumerate() {
             let Some(root) = root_index(*section) else {
                 continue;
             };
@@ -998,16 +1024,19 @@ impl Browser {
             let previous = order[..position]
                 .iter()
                 .rev()
-                .find(|(other, other_section)| other_section == section && tracked.contains(other))
-                .map(|(other, _)| *other);
+                .find(|(other, other_section, other_space)| {
+                    other_section == section && other_space == space && tracked.contains(other)
+                })
+                .map(|(other, _, _)| *other);
+            let space_roots = roots.entry(*space).or_default();
             let at = previous
                 .and_then(|previous| {
-                    self.folder_roots[root]
+                    space_roots[root]
                         .iter()
                         .position(|node| self.node_holds(*node, previous))
                 })
                 .map_or(0, |at| at + 1);
-            self.folder_roots[root].insert(at, Node::Tab(*id));
+            space_roots[root].insert(at, Node::Tab(*id));
             tracked.insert(*id);
         }
 
@@ -1017,18 +1046,27 @@ impl Browser {
             .collect();
         let mut flat: Vec<Tab> = order
             .iter()
-            .filter(|(_, section)| *section == TabSection::Favourite)
-            .filter_map(|(id, _)| tabs.remove(id))
+            .filter(|(_, section, _)| *section == TabSection::Favourite)
+            .filter_map(|(id, _, _)| tabs.remove(id))
             .map(|mut tab| {
                 tab.set_folder(None);
                 tab
             })
             .collect();
-        for section in TREE_SECTIONS {
-            let root = &self.folder_roots[root_index(section).unwrap_or_default()];
-            self.flatten(root, None, &mut tabs, &mut flat);
+        // The active space comes first, then the others in switcher order.
+        let ranked = std::iter::once(&active).chain(space_ids.iter().filter(|id| **id != active));
+        for space in ranked {
+            let Some(space_roots) = roots.get(space) else {
+                continue;
+            };
+            for section in TREE_SECTIONS {
+                let index = root_index(section).unwrap_or_default();
+                self.flatten(&space_roots[index], None, &mut tabs, &mut flat);
+            }
         }
         self.tabs = flat;
+        self.folder_roots = roots.remove(&active).unwrap_or_default();
+        self.parked_roots = roots;
     }
 
     /// [`Self::relayout`] for a window with no folders: the roots are just the flat list, so
@@ -1038,10 +1076,17 @@ impl Browser {
         for root in &mut self.folder_roots {
             root.clear();
         }
+        self.parked_roots.clear();
         for tab in &self.tabs {
-            if let Some(root) = root_index(tab.section()) {
-                self.folder_roots[root].push(Node::Tab(tab.id()));
-            }
+            let Some(root) = root_index(tab.section()) else {
+                continue;
+            };
+            let roots = if tab.space() == self.active_space {
+                &mut self.folder_roots
+            } else {
+                self.parked_roots.entry(tab.space()).or_default()
+            };
+            roots[root].push(Node::Tab(tab.id()));
         }
     }
 
@@ -1098,6 +1143,22 @@ impl Browser {
                 }
             }
         }
+        // A folder sits in the space its tabs do, else the one it was saved in, else the first.
+        let first = self.spaces.first();
+        let folder_space: Vec<SpaceId> = saved
+            .iter()
+            .enumerate()
+            .map(|(index, folder)| {
+                folder
+                    .tabs
+                    .iter()
+                    .find(|tab| owner.get(tab) == Some(&index))
+                    .and_then(|tab| self.tab(*tab))
+                    .map(Tab::space)
+                    .or_else(|| folder.space.filter(|space| self.spaces.contains(*space)))
+                    .unwrap_or(first)
+            })
+            .collect();
         // `None` for a saved folder that is dropped.
         let mut kept: Vec<Option<Kept>> = Vec::new();
         for (index, folder) in saved.iter().enumerate() {
@@ -1120,8 +1181,10 @@ impl Browser {
                     .parent
                     .filter(|parent| *parent < index)
                     .and_then(|parent| kept[parent].map(|kept| (parent, kept)))
-                    .filter(|(_, (parent_section, _, _, depth))| {
-                        *parent_section == section && *depth < MAX_FOLDER_DEPTH
+                    .filter(|(parent, (parent_section, _, _, depth))| {
+                        *parent_section == section
+                            && *depth < MAX_FOLDER_DEPTH
+                            && folder_space[*parent] == folder_space[index]
                     });
                 let depth = parent.map_or(1, |(_, (_, _, _, depth))| depth + 1);
                 (
@@ -1143,17 +1206,27 @@ impl Browser {
         };
 
         let mut folders: Vec<Folder> = Vec::new();
-        let mut roots: [Vec<Node>; 2] = Default::default();
+        let mut all_roots: HashMap<SpaceId, [Vec<Node>; 2]> = HashMap::new();
         let mut opened = vec![false; saved.len()];
-        for section in TREE_SECTIONS {
+        let space_ids: Vec<SpaceId> = self.spaces.all().iter().map(|space| space.id).collect();
+        for (space, section) in space_ids
+            .iter()
+            .flat_map(|space| TREE_SECTIONS.map(|section| (*space, section)))
+        {
             let root = root_index(section).unwrap_or_default();
+            let roots = all_roots.entry(space).or_default();
             let mut stack: Vec<usize> = Vec::new();
-            let section_tabs: Vec<TabId> = self.section_tabs(section).map(Tab::id).collect();
+            let section_tabs: Vec<TabId> = self
+                .tabs
+                .iter()
+                .filter(|tab| tab.section() == section && tab.space() == space)
+                .map(Tab::id)
+                .collect();
             for tab in section_tabs {
-                let target = owner
-                    .get(&tab)
-                    .copied()
-                    .filter(|index| matches!(kept[*index], Some((kept, ..)) if kept == section));
+                let target = owner.get(&tab).copied().filter(|index| {
+                    folder_space[*index] == space
+                        && matches!(kept[*index], Some((kept, ..)) if kept == section)
+                });
                 let wanted = target.map(path).unwrap_or_default();
                 let common = stack
                     .iter()
@@ -1222,7 +1295,7 @@ impl Browser {
                         .expect("a parent comes first")
                         .children
                 }
-                None => &mut roots[root],
+                None => &mut all_roots.entry(folder_space[index]).or_default()[root],
             };
             let slot = saved[index]
                 .slot
@@ -1231,7 +1304,8 @@ impl Browser {
             container.insert(slot, Node::Folder(id));
         }
         self.folders = folders;
-        self.folder_roots = roots;
+        self.folder_roots = all_roots.remove(&self.active_space).unwrap_or_default();
+        self.parked_roots = all_roots;
         self.relayout();
         self.bump_tabs_revision();
     }

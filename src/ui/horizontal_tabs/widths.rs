@@ -73,7 +73,7 @@ pub(super) fn regular_widths(
     hidden: &HashSet<TabId>,
     spare: f32,
 ) -> HashMap<TabId, f32> {
-    let tabs = state.browser.tabs();
+    let tabs = state.browser.shown_tabs();
     let mut preferred = state.sidebar.preferred_tab_widths.borrow_mut();
     let freeze = state.tab_drag.has_preview();
     let mut widths = HashMap::with_capacity(tabs.len());

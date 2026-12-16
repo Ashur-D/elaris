@@ -554,7 +554,7 @@ mod tests {
         assert!(
             destination
                 .tab_drag
-                .preview_items(destination.browser.tabs(), target.section)
+                .preview_items(destination.browser.shown_tabs(), target.section)
                 .is_empty()
         );
         assert!(source.browser.tab(tab).is_some());

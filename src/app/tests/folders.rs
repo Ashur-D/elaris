@@ -623,6 +623,7 @@ fn cyclic_or_dangling_folder_parents_restore_at_the_root_without_losing_tabs() {
         parent,
         pinned: Some(false),
         slot: None,
+        space: None,
         icon: None,
         color: None,
     };

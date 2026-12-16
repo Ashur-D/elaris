@@ -241,7 +241,9 @@ pub(super) fn section_rows(
         TabSection::Pinned => ("pinned-rows", "pinned-section", "Pinned tabs"),
         TabSection::Regular | TabSection::Favourite => ("regular-rows", "regular-section", "Tabs"),
     };
-    let items = state.tab_drag.preview_items(state.browser.tabs(), section);
+    let items = state
+        .tab_drag
+        .preview_items(state.browser.shown_tabs(), section);
     let motion = theme::spatial_motion(reduced_motion, theme::TAB_REORDER_MOTION);
     let fold = theme::spatial_motion(reduced_motion, theme::TAB_FOLD_MOTION);
     let mut rows = col()

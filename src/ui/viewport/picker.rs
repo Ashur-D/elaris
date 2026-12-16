@@ -23,8 +23,7 @@ fn candidates(state: &AppState) -> Vec<&Tab> {
     let visible = state.browser.visible_tabs();
     state
         .browser
-        .tabs()
-        .iter()
+        .space_tabs()
         .filter(|tab| !visible.contains(&Some(tab.id())))
         .collect()
 }

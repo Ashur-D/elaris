@@ -99,7 +99,7 @@ pub(super) fn overflow_menu(
         let active = state.browser.active_tab().map(Tab::id);
         // The folders the last listed tab sat in, outermost first.
         let mut path: Vec<FolderId> = Vec::new();
-        for tab in state.browser.tabs() {
+        for tab in state.browser.shown_tabs() {
             let id = tab.id();
             if cx
                 .window_layout(&key(id))
