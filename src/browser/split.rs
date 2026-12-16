@@ -496,7 +496,7 @@ impl Browser {
     }
 
     /// Puts back the split `undo` saved, unless its tabs moved on since: one closed, joined
-    /// another split, or the split changed again, or it no longer fits the Maximum panes limit.
+    /// another split, left this space, or the split changed or no longer fits the pane limit.
     /// A split shown now stays shown. True when it did.
     pub(crate) fn undo_split_change(&mut self, undo: SplitUndo) -> bool {
         let SplitUndo {
@@ -505,8 +505,10 @@ impl Browser {
             current,
             active,
         } = undo;
-        if before.tabs().any(|tab| self.tab(tab).is_none())
-            || before.panes().len() > self.split_view_limit.min(MAX_PANES)
+        if before.tabs().any(|id| {
+            self.tab(id)
+                .is_none_or(|tab| !tab.in_space(self.active_space))
+        }) || before.panes().len() > self.split_view_limit.min(MAX_PANES)
         {
             return false;
         }
@@ -820,6 +822,24 @@ mod tests {
         browser.split_view_limit = 2;
         assert!(!browser.undo_split_change(undo));
         assert!(browser.split == Split::of(&[b, c], 0.5));
+    }
+
+    #[test]
+    fn undo_does_not_pull_a_pane_from_another_space() {
+        let mut browser = Browser::default();
+        let work = browser.create_space("Work", None, None).unwrap();
+        let a = browser.open_tab("a.example").unwrap();
+        let b = browser.open_tab("b.example").unwrap();
+        browser.split = Split::of(&[a, b], 0.5);
+        browser.activate_tab(a);
+        let undo = browser
+            .split_change(a, |browser| browser.exit_split_of(a))
+            .unwrap();
+
+        assert!(browser.move_tab_to_space(b, work));
+        assert!(!browser.undo_split_change(undo));
+        assert!(browser.split.is_none());
+        assert_eq!(browser.active_tab().map(|tab| tab.id()), Some(a));
     }
 
     #[test]
