@@ -18,6 +18,22 @@
          return { Scope::None, {}, {}, {}, {} };
      if (started_in_browser_ui == StartedInBrowserUI::Yes)
          return { Scope::EveryExtension, {}, {}, {}, {} };
+@@ -4483,7 +4483,15 @@
+     auto ongoing_navigation = navigable->navigation_with_id(navigation_id);
+     auto* checking = ongoing_navigation ? ongoing_navigation->state.get_pointer<CanonicalNavigation::CheckingIfUnloadingIsCanceled>() : nullptr;
+     if (!checking || ongoing_navigation->worker() != this)
++        return;
++
++    // NB: The process that hosts this page may have gone while the unload check ran, and a page without a connection
++    //     cannot create navigation params, so the navigation is canceled as when the check does not continue.
++    if (!m_client) {
++        ongoing_navigation->page = nullptr;
++        navigable->did_cancel_navigation(move(navigation_id));
+         return;
++    }
+ 
+     // https://html.spec.whatwg.org/multipage/browsing-the-web.html#navigate
+     // 25.2. If unloadPromptCanceled is not "continue", or navigable's ongoing navigation is no longer navigationId:
 --- a/Libraries/LibWebView/WebWorkerClient.cpp
 +++ b/Libraries/LibWebView/WebWorkerClient.cpp
 @@ -277,7 +277,7 @@
