@@ -21,6 +21,7 @@ pub(crate) enum SiteControlsPage {
     Security,
     /// The site's less common actions.
     More,
+    Extension(u64),
 }
 
 /// One edit from the site controls.
@@ -36,6 +37,9 @@ pub(crate) enum SiteControlEvent {
     CopyAddress,
     /// Empties the browser's cache.
     ClearCache,
+    ManageExtensions,
+    OpenExtension(u64),
+    RemoveExtension(u64),
     Close,
 }
 
@@ -49,6 +53,9 @@ impl SiteControlEvent {
             | Self::ForceDark(_)
             | Self::Reset
             | Self::CopyAddress
+            | Self::ManageExtensions
+            | Self::OpenExtension(_)
+            | Self::RemoveExtension(_)
             | Self::ClearCache
             | Self::Close => SiteControlsPage::Main,
             Self::Action(_) => current,
@@ -95,6 +102,7 @@ impl SiteControlAction {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct SiteControlPresentation {
     pub(crate) tab: Option<TabId>,
+    pub(crate) extensions: Option<Vec<std::sync::Arc<elaris::ladybird::ExtensionButton>>>,
     pub(crate) url: Option<String>,
     pub(crate) origin: Option<String>,
     /// The committed page loaded over HTTPS. Ladybird's RequestServer fails any load whose
@@ -173,6 +181,18 @@ impl SiteControlPresentation {
             autoplay,
             autoplay_default: state.settings.autoplay,
             force_dark,
+            extensions: state
+                .browser
+                .active_tab()
+                .filter(|_| state.engine_owner().key() == elaris_core::context::ContextKey::DEFAULT)
+                .and_then(|tab| {
+                    // Internal pages have no Ladybird view to supply actions.
+                    if tab.is_internal() && state.browser.engine_ready() {
+                        Some(Vec::new())
+                    } else {
+                        tab.extensions.clone()
+                    }
+                }),
             tab: state.browser.active_tab().map(|tab| tab.id()),
             url,
             origin,
@@ -197,6 +217,37 @@ impl AppState {
         let current = !site.private || site.matches_active_site(self);
         match event {
             SiteControlEvent::Page(_) => {}
+            SiteControlEvent::ManageExtensions => {
+                if site.extensions.is_some() && site.matches_active_site(self) {
+                    self.site_permissions_open = false;
+                    if self.open_tab_in_front("about:extensions").is_err() {
+                        self.toasts.show(tx, "Could not open extensions");
+                    }
+                }
+            }
+            SiteControlEvent::OpenExtension(serial) | SiteControlEvent::RemoveExtension(serial) => {
+                use elaris::ladybird::ExtensionCommand;
+                if !site.matches_active_site(self) || site.extensions.is_none() {
+                    return;
+                }
+                let Some(tab) = self.browser.active_tab() else {
+                    return;
+                };
+                let Some(button) = tab.extensions.iter().flatten().find(|b| b.serial == serial)
+                else {
+                    return;
+                };
+                let command = if matches!(event, SiteControlEvent::RemoveExtension(_)) {
+                    ExtensionCommand::Remove(serial)
+                } else if button.enabled {
+                    ExtensionCommand::Click(serial)
+                } else {
+                    return;
+                };
+                self.site_permissions_open = false;
+                self.browser
+                    .send(tab.id(), crate::engine::ViewCommand::Extension(command));
+            }
             SiteControlEvent::Close => self.site_permissions_open = false,
             SiteControlEvent::Permission(kind, permission) if current => {
                 self.set_site_permission(kind, permission);

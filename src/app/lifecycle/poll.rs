@@ -149,6 +149,7 @@ pub(crate) fn poll(state: &mut AppState, clock: f64, tx: &mut Tx) -> bool {
     }
     let mini_changed = super::super::mini::poll(state, tx);
     open_popups(state, &mut polled);
+    crate::ui::extensions::pick_file(state, tx);
     for &tab in &polled.background_tabs {
         state
             .toasts

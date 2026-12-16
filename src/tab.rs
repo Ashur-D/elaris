@@ -138,6 +138,8 @@ pub(crate) struct Tab {
     pub(crate) permissions_in_use: [bool; PermissionKind::ALL.len()],
     pub(crate) awaiting_close: bool,
     pub(crate) favicon: Option<Pixels>,
+    pub(crate) extensions: Option<Vec<std::sync::Arc<elaris::ladybird::ExtensionButton>>>,
+    pub(crate) extension_prompt: Option<elaris::ladybird::ExtensionPrompt>,
     greyscale_favicon: OnceLock<Pixels>,
     pub(crate) favicon_data: Option<std::sync::Arc<elaris_session::SessionFavicon>>,
     pub(crate) error: Option<String>,
@@ -359,6 +361,8 @@ impl Tab {
             permissions_in_use: [false; PermissionKind::ALL.len()],
             awaiting_close: false,
             favicon: None,
+            extensions: None,
+            extension_prompt: None,
             greyscale_favicon: OnceLock::new(),
             favicon_data: None,
             error: None,
@@ -709,6 +713,13 @@ impl Tab {
                 self.loading = loading;
                 return changed;
             }
+            TabUpdate::Extension(None) => self.extensions = Some(Vec::new()),
+            TabUpdate::Extension(Some(button)) => {
+                if let Some(buttons) = &mut self.extensions {
+                    buttons.push(std::sync::Arc::new(button));
+                }
+            }
+            TabUpdate::ExtensionPrompt(prompt) => self.extension_prompt = prompt,
             TabUpdate::Favicon(favicon) => {
                 let progress = self.load_progress;
                 self.load_progress.reach(LoadProgress::DECORATED);

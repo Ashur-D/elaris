@@ -29,6 +29,10 @@ pub(super) fn pane(state: &AppState, tab: &Tab, theme: &Theme, pane: &str) -> Ve
 }
 
 fn build(tab: &Tab, theme: &Theme, scope: Option<&str>, layer: &mut Vec<El>) {
+    if let Some(prompt) = &tab.extension_prompt {
+        super::extensions::dialog(tab.id(), prompt, theme, scope, layer);
+        return;
+    }
     let Some(dialog) = tab.page_dialog.as_ref() else {
         return;
     };

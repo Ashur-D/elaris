@@ -237,6 +237,11 @@ impl Browser {
                         }
                     }
                 }
+                Update::ExtensionPopup(source, request) => {
+                    if self.page(source).is_some_and(|tab| !tab.is_internal()) {
+                        polled.popups.push((source, request, true));
+                    }
+                }
                 Update::SourceTab(source, request) => {
                     if self.page(source).is_some() {
                         self.insert_popup(source, request, true);

@@ -13,9 +13,42 @@ pub use bridge::schedule_resize;
 pub use bridge::{
     Ladybird, Waker, WebView, gpu_frames_supported, request_gpu_frames, set_presentation_device,
 };
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ExtensionButton {
+    pub serial: u64,
+    pub name: String,
+    pub enabled: bool,
+    pub icon: Option<Favicon>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ExtensionPromptKind {
+    File,
+    Install,
+    Permission,
+    Notice,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ExtensionPrompt {
+    pub token: u64,
+    pub kind: ExtensionPromptKind,
+    pub message: String,
+}
+
+#[derive(Debug, PartialEq)]
+pub enum ExtensionCommand {
+    Click(u64),
+    Remove(u64),
+    File(u64, std::path::PathBuf),
+    Answer(u64, bool),
+}
+
 /// What a view raised, delivered with the id it was created with.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Event {
+    Extension(Option<ExtensionButton>),
+    ExtensionPrompt(Option<ExtensionPrompt>),
     Navigation(String),
     /// The active top-level document committed this URL, or a history traversal completed.
     NavigationCommitted(String),
@@ -85,6 +118,9 @@ pub enum Event {
     Popup {
         request: u64,
         activate: bool,
+    },
+    ExtensionPopup {
+        request: u64,
     },
     PopupClosed,
     /// The tab holding the page's source, pending until the host adopts it as a popup.

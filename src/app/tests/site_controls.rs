@@ -417,3 +417,80 @@ fn site_control_screenshots() {
         }
     }
 }
+
+fn extension_site(count: u64) -> AppState {
+    let mut state = AppState::new(Some(ORIGIN));
+    let id = state.browser.active_tab().unwrap().id();
+    let tab = state.browser.tab_mut(id).unwrap();
+    tab.update(TabUpdate::Extension(None));
+    for serial in 1..=count {
+        tab.update(TabUpdate::Extension(Some(
+            elaris::ladybird::ExtensionButton {
+                serial,
+                name: format!("Example {serial}"),
+                enabled: true,
+                icon: None,
+            },
+        )));
+    }
+    state
+}
+
+#[test]
+fn extensions_wrap_and_open_the_manager_only_in_the_owning_session() {
+    let mut panel = runtime(extension_site(5));
+    let rect = |key| panel.presented(key).unwrap().0;
+    assert!(rect("site-extensions-add")[1] > rect("extension-5")[1]);
+    let site = SiteControlPresentation::from_state(&panel.state);
+    assert_eq!(
+        rect("measured")[3],
+        crate::ui::site_permissions::size(&site, SiteControlsPage::Main).1
+            - 2.0 * crate::ui::site_control_style::PADDING
+    );
+    press(&mut panel, "site-extensions-add");
+    assert_eq!(
+        panel.state.browser.active_tab().unwrap().url,
+        "about:extensions"
+    );
+
+    let mut private = extension_site(1);
+    private.browser.private = true;
+    assert!(runtime(private).presented("site-extensions-add").is_none());
+    assert!(open().presented("site-extensions-add").is_none());
+}
+
+#[test]
+fn extension_menu_keeps_the_selected_load_when_buttons_change() {
+    let mut panel = runtime(extension_site(2));
+    panel.state.site_permissions_open = true;
+    let [x, y, w, h] = panel.presented("extension-2").unwrap().0;
+    panel.secondary_down(x + w / 2.0, y + h / 2.0);
+    panel.secondary_up(x + w / 2.0, y + h / 2.0);
+    panel.frame(1.0);
+    assert_eq!(
+        panel.state.site_controls_page,
+        SiteControlsPage::Extension(2)
+    );
+    let id = panel.state.browser.active_tab().unwrap().id();
+    panel
+        .state
+        .browser
+        .tab_mut(id)
+        .unwrap()
+        .update(TabUpdate::Extension(None));
+    press(&mut panel, "extension-menu-0");
+    assert!(panel.state.site_permissions_open);
+    assert_eq!(panel.state.site_controls_page, SiteControlsPage::Main);
+}
+
+#[test]
+fn moving_a_tab_between_spaces_keeps_its_extension_actions() {
+    let mut state = extension_site(1);
+    let tab = state.browser.active_tab().unwrap().id();
+    let work = state.browser.create_space("Work", None, None).unwrap();
+    assert!(state.browser.move_tab_to_space(tab, work));
+    state.browser.focus_space(work);
+    state.browser.activate_tab(tab);
+    let panel = runtime(state);
+    assert!(panel.presented("extension-1").is_some());
+}

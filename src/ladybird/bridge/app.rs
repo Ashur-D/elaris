@@ -646,7 +646,7 @@ impl Drop for Waker {
     }
 }
 
-fn path_cstring(path: &Path) -> Result<CString, String> {
+pub(super) fn path_cstring(path: &Path) -> Result<CString, String> {
     CString::new(path.to_string_lossy().as_bytes())
         .map_err(|_| "path contains an interior NUL byte".to_owned())
 }

@@ -139,6 +139,10 @@ pub(super) unsafe extern "C" fn dispatch(context: *mut c_void, raw: *const RawEv
             }),
             9 => Event::Clipboard(text),
             10 => Event::ImeCaret((raw.value != 0).then_some(raw.caret)),
+            45 | 46 => match extension_event(raw, text) {
+                Some(event) => event,
+                None => return,
+            },
             44 => Event::PointerLock(raw.value != 0),
             11 => Event::NavigationCommitted(text),
             15 => Event::Peek {
@@ -268,6 +272,9 @@ pub(super) unsafe extern "C" fn dispatch(context: *mut c_void, raw: *const RawEv
                 request: raw.request_id,
             },
             42 => Event::ContextImage(copy_bitmap(raw, None)),
+            28 if raw.value == 2 => Event::ExtensionPopup {
+                request: raw.request_id,
+            },
             28 => Event::Popup {
                 request: raw.request_id,
                 activate: raw.value != 0,
@@ -371,6 +378,33 @@ pub(super) unsafe extern "C" fn dispatch(context: *mut c_void, raw: *const RawEv
         (state.callback)(raw.view_id, event);
     }));
     state.panicked |= result.is_err();
+}
+
+fn extension_event(raw: &RawEvent, text: String) -> Option<Event> {
+    use crate::ladybird::{ExtensionButton, ExtensionPrompt, ExtensionPromptKind};
+    if raw.kind == 45 {
+        return Some(Event::Extension((raw.request_id != 0).then(|| {
+            ExtensionButton {
+                serial: raw.request_id,
+                name: text,
+                enabled: raw.value != 0,
+                icon: copy_bitmap(raw, Some(256)),
+            }
+        })));
+    }
+    let kind = match raw.value {
+        0 => return Some(Event::ExtensionPrompt(None)),
+        1 => ExtensionPromptKind::File,
+        2 => ExtensionPromptKind::Install,
+        3 => ExtensionPromptKind::Permission,
+        4 => ExtensionPromptKind::Notice,
+        _ => return None,
+    };
+    Some(Event::ExtensionPrompt(Some(ExtensionPrompt {
+        token: raw.request_id,
+        kind,
+        message: text,
+    })))
 }
 
 fn copy_favicon(raw: &RawEvent) -> Option<Favicon> {

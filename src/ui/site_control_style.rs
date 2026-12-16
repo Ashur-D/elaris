@@ -16,6 +16,11 @@ pub(crate) const INNER_RADIUS: f32 = OUTER_RADIUS - PADDING;
 /// Where every icon and line of text starts inside the padded panel, so they share one edge.
 pub(crate) const INSET: f32 = space::S2;
 pub(crate) const ACTION_HEIGHT: f32 = 36.0;
+pub(crate) const EXTENSION_COLUMNS: usize = 5;
+pub(crate) const EXTENSION_HEIGHT: f32 = OVERFLOW_SIZE;
+pub(crate) const EXTENSION_WIDTH: f32 =
+    (WIDTH - 2.0 * PADDING - (EXTENSION_COLUMNS - 1) as f32 * ACTION_GAP)
+        / EXTENSION_COLUMNS as f32;
 pub(crate) const ACTION_GAP: f32 = space::S1 + space::S1 / 2.0;
 pub(crate) const HEADER_HEIGHT: f32 = 44.0;
 pub(crate) const FOOTER_HEIGHT: f32 = 44.0;

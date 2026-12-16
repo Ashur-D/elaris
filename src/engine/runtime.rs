@@ -1121,6 +1121,10 @@ impl Runtime {
                     updates.push(Update::SourceTab(tab, request));
                     continue;
                 }
+                Event::ExtensionPopup { request } => {
+                    updates.push(Update::ExtensionPopup(tab, request));
+                    continue;
+                }
                 Event::PopupClosed => {
                     updates.push(Update::PopupClosed(tab));
                     continue;
@@ -1196,6 +1200,8 @@ impl Runtime {
                     }
                     TabUpdate::Loading(loading)
                 }
+                Event::Extension(button) => TabUpdate::Extension(button),
+                Event::ExtensionPrompt(prompt) => TabUpdate::ExtensionPrompt(prompt),
                 Event::Favicon(favicon) => TabUpdate::Favicon(favicon),
                 Event::FindResult {
                     request_id,
@@ -1492,6 +1498,7 @@ fn apply_to_view(view: &mut View, command: ViewCommand) -> Result<(), String> {
         ViewCommand::Translate { language, download } => web.translate(&language, download),
         ViewCommand::Edit(edit) => web.edit(&edit),
         ViewCommand::Load(url) => web.load(&url),
+        ViewCommand::Extension(command) => web.extension(command),
         ViewCommand::Reload => web.reload(),
         ViewCommand::ReloadBypassingCache => web.reload_bypassing_cache(),
         ViewCommand::ViewSource => web.view_source(),

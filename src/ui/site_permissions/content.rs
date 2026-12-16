@@ -63,6 +63,22 @@ pub(crate) fn content<S: 'static>(panel: &Panel, apply: Apply<S>) -> El {
     match page {
         SiteControlsPage::Main => main_page(panel, apply),
         SiteControlsPage::Security => security_page(theme, site, apply),
+        SiteControlsPage::Extension(serial) => subpage(
+            theme,
+            site,
+            "Extension",
+            apply,
+            choices_list(
+                theme,
+                "extension-menu",
+                vec![(
+                    "Remove Extension".into(),
+                    false,
+                    SiteControlEvent::RemoveExtension(serial),
+                )],
+                apply,
+            ),
+        ),
         SiteControlsPage::More => more_page(theme, site, apply),
     }
     .key(format!("site-controls-page-{}", page_key(page)))
@@ -74,12 +90,17 @@ fn page_key(page: SiteControlsPage) -> &'static str {
         SiteControlsPage::Main => "main",
         SiteControlsPage::Security => "security",
         SiteControlsPage::More => "more",
+        SiteControlsPage::Extension(_) => "extension",
     }
 }
 
 fn main_page<S: 'static>(panel: &Panel, apply: Apply<S>) -> El {
     let Panel { site, theme, .. } = *panel;
     let main = col().w_full().gap(0.0).child(action_tiles(panel, apply));
+    let main = match &site.extensions {
+        Some(buttons) => main.child(extensions(theme, buttons, apply)),
+        None => main,
+    };
     if site.origin.is_none() {
         let message = if site.url.is_some() {
             "Elaris pages do not use website permissions."
@@ -110,16 +131,16 @@ fn main_page<S: 'static>(panel: &Panel, apply: Apply<S>) -> El {
     } else {
         "Settings"
     };
-    main.child(section_title(heading, theme))
+    main.child(section_title("site-controls-heading", heading, theme))
         .child(permissions)
         .child(page_preferences.mt(design::SECTION_GAP / 2.0))
         .child(separator(theme).my(design::SECTION_GAP / 2.0))
         .child(site_footer(theme, site, apply))
 }
 
-fn section_title(title: &'static str, theme: &Theme) -> El {
+fn section_title(key: &'static str, title: &'static str, theme: &Theme) -> El {
     row()
-        .key("site-controls-heading")
+        .key(key)
         .h(design::CAPTION_HEIGHT)
         .px(design::INSET / 2.0)
         .mt(design::SECTION_GAP / 2.0)
@@ -394,11 +415,18 @@ pub(crate) fn height(site: &SiteControlPresentation, page: SiteControlsPage) -> 
     let rows = |count: usize, row_height: f32| {
         count as f32 * row_height + count.saturating_sub(1) as f32 * design::ROW_GAP
     };
+    let extensions = site.extensions.as_ref().map_or(0.0, |buttons| {
+        let rows = (buttons.len() + 1).div_ceil(design::EXTENSION_COLUMNS);
+        design::SECTION_GAP / 2.0
+            + design::CAPTION_HEIGHT
+            + rows as f32 * design::EXTENSION_HEIGHT
+            + (rows - 1) as f32 * design::ACTION_GAP
+    });
     let rule = HAIRLINE + design::SECTION_GAP;
     let subpage = |body: f32| design::HEADER_HEIGHT + rule + body;
     match page {
         SiteControlsPage::Main if site.origin.is_none() => {
-            design::ACTION_HEIGHT + design::SECTION_GAP + design::NOTE_HEIGHT
+            design::ACTION_HEIGHT + extensions + design::SECTION_GAP + design::NOTE_HEIGHT
         }
         SiteControlsPage::Main => {
             let permissions = if site.permissions_ready {
@@ -408,6 +436,7 @@ pub(crate) fn height(site: &SiteControlPresentation, page: SiteControlsPage) -> 
             };
             let preferences = rows(if site.private { 1 } else { 2 }, design::CYCLE_ROW_HEIGHT);
             design::ACTION_HEIGHT
+                + extensions
                 + design::SECTION_GAP / 2.0
                 + design::CAPTION_HEIGHT
                 + permissions
@@ -422,6 +451,7 @@ pub(crate) fn height(site: &SiteControlPresentation, page: SiteControlsPage) -> 
                 + design::ROW_GAP * 2.0
                 + design::EXPLANATION_HEIGHT,
         ),
+        SiteControlsPage::Extension(_) => subpage(design::ROW_HEIGHT),
         SiteControlsPage::More => subpage(rows(more_choices(site).len(), design::ROW_HEIGHT)),
     }
 }
@@ -763,4 +793,83 @@ fn force_dark_row<S: 'static>(
 
 fn separator(theme: &Theme) -> El {
     hairline(theme.overlay_border).key("site-controls-separator")
+}
+
+fn extensions<S: 'static>(
+    theme: &Theme,
+    buttons: &[std::sync::Arc<elaris::ladybird::ExtensionButton>],
+    apply: Apply<S>,
+) -> El {
+    let tile = |label: &str| {
+        el().size(design::EXTENSION_WIDTH, design::EXTENSION_HEIGHT)
+            .center()
+            .radius(design::INNER_RADIUS)
+            .fill(theme.hover)
+            .hover(theme.press)
+            .press(theme.press)
+            .focus_ring(theme::FOCUS_WIDTH, 1.0, theme.focus)
+            .label(label)
+            .help(label)
+            .role("button")
+            .focusable(true)
+    };
+    let mut section = col().w_full().gap(0.0).child(section_title(
+        "site-extensions-heading",
+        "Extensions",
+        theme,
+    ));
+    let mut tiles = row().gap(design::ACTION_GAP);
+    for (index, button) in buttons.iter().enumerate() {
+        let serial = button.serial;
+        let key = format!("extension-{serial}");
+        let glyph = match &button.icon {
+            Some(icon) => el()
+                .size(design::ACTION_GLYPH, design::ACTION_GLYPH)
+                .pixels(&elaris_ui::Pixels::from_rgba(
+                    icon.width,
+                    icon.height,
+                    icon.rgba.clone(),
+                )),
+            None => text(button.name.chars().next().unwrap_or('?').to_string())
+                .font(design::TITLE)
+                .color(theme.text),
+        };
+        let item = tile(&button.name)
+            .key(key.clone())
+            .child(glyph)
+            .on_secondary_press(move |state: &mut S, _, tx| {
+                if cfg!(test) || !elaris_ui::popup_menu_supported() {
+                    apply(
+                        state,
+                        SiteControlEvent::Page(SiteControlsPage::Extension(serial)),
+                        tx,
+                    );
+                    return;
+                }
+                let menu = PopupMenu::new().item(PopupItem::new("remove", "Remove Extension"));
+                tx.popup_menu(menu, key.clone(), move |state: &mut S, picked, tx| {
+                    if picked == Some("remove") {
+                        apply(state, SiteControlEvent::RemoveExtension(serial), tx);
+                    }
+                });
+            });
+        tiles = tiles.child(if button.enabled {
+            press(item, apply, SiteControlEvent::OpenExtension(serial))
+        } else {
+            item.opacity(theme.disabled_opacity)
+        });
+        if (index + 1).is_multiple_of(design::EXTENSION_COLUMNS) {
+            section = section.child(tiles);
+            tiles = row().gap(design::ACTION_GAP).mt(design::ACTION_GAP);
+        }
+    }
+    section.child(
+        tiles.child(press(
+            tile("Manage extensions")
+                .key("site-extensions-add")
+                .child(icon(&icons::PLUS, design::ROW_GLYPH).color(theme.text)),
+            apply,
+            SiteControlEvent::ManageExtensions,
+        )),
+    )
 }
