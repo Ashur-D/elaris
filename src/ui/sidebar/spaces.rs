@@ -13,7 +13,6 @@ use crate::ui::theme::{self, Theme};
 
 /// The key of the dock, which the editor popover opens above when it creates a space.
 pub(crate) const DOCK: &str = "space-dock";
-pub(crate) const NEW: &str = "space-new";
 
 pub(crate) fn tab_key(id: SpaceId) -> String {
     format!("space-tab-{}", id.raw())
@@ -74,7 +73,7 @@ pub(crate) fn dock(state: &AppState, theme: &Theme) -> Option<El> {
     let ui = &state.spaces_ui;
     // The dock keeps the middle of the bottom row, and a crowded one squeezes instead of
     // crowding the buttons beside it.
-    let room = crate::ui::toolbar::dock_room(state) - theme::ICON_BUTTON;
+    let room = crate::ui::toolbar::dock_room(state);
     let widths = cell_widths(spaces.len(), open, room);
     let squeezed = widths.first().is_some_and(|first| {
         widths.len() > 1
@@ -129,27 +128,7 @@ pub(crate) fn dock(state: &AppState, theme: &Theme) -> Option<El> {
                 .child(mark(entry, at, squeezed && at != open, lit, motion)),
         );
     }
-    Some(
-        dock.child(
-            el().key(NEW)
-                .role("button")
-                .label("New space")
-                .help("New space")
-                .focusable(true)
-                .size(theme::ICON_BUTTON, theme::ICON_BUTTON)
-                .radius(theme::ICON_BUTTON_RADIUS)
-                .center()
-                .focus_ring(theme::FOCUS_WIDTH, 1.0, theme.focus)
-                .hover(theme.hover)
-                .press(theme.press)
-                .on_press_tx(|state: &mut AppState, tx| state.open_space_editor(None, tx))
-                .child(
-                    icon(&crate::ui::icons::PLUS, theme::ICON)
-                        .color(theme.icon)
-                        .opacity(theme::SPACE_NEW_OPACITY),
-                ),
-        ),
-    )
+    Some(dock)
 }
 
 /// What a cell draws: the space's icon, or a dot when it has none or the dock is squeezed, in its
@@ -220,10 +199,10 @@ pub(crate) fn tint(state: &AppState) -> Vec<El> {
 /// The feedback at the sidebar's edge while the tab list is pulled past the last space: a disc
 /// that slides in with a ring that fills, and turns over once a lift would make a space. Arc's
 /// `NewSpaceSwipe`, the disc on a spring that swings a little past.
-pub(crate) fn edge(state: &AppState, theme: &Theme) -> Option<El> {
+pub(crate) fn edge(state: &AppState, theme: &Theme) -> Vec<El> {
     use crate::app::space_swipe::{NEW_FILL, NEW_SHOW};
     if !state.has_spaces() {
-        return None;
+        return Vec::new();
     }
     let spaces = state.browser.spaces();
     let at_last = spaces
@@ -246,17 +225,50 @@ pub(crate) fn edge(state: &AppState, theme: &Theme) -> Option<El> {
         theme::SPACE_EDGE_SPRING
     };
     let ink = theme.text;
-    let disc = el()
+    // Once the ring is full the disc turns solid, as a button ready to be let go of.
+    let (disc_fill, glyph, ring) = if full {
+        (ink, theme.window, ink)
+    } else {
+        (theme.hover, ink, ink.alpha(fill))
+    };
+    let mut disc = el()
         .key("space-edge-disc")
         .size(size, size)
         .radius(size / 2.0)
-        .fill(theme.hover)
-        .border(theme::SPACE_EDGE_RING, ink.alpha(fill))
+        .fill(disc_fill)
+        .border(theme::SPACE_EDGE_RING, ring)
         .center()
         .opacity((shown / 0.2).clamp(0.0, 1.0))
         .opacity_motion(motion)
-        .child(icon(&crate::ui::icons::PLUS, theme::SPACE_EDGE_GLYPH).color(ink));
-    Some(
+        .child(icon(&crate::ui::icons::PLUS, theme::SPACE_EDGE_GLYPH).color(glyph));
+    if full {
+        disc = disc.shadow(
+            theme::SPACE_EDGE_SHADOW_Y,
+            theme::SPACE_EDGE_SHADOW_BLUR,
+            theme.overlay_shadow,
+        );
+    }
+    // The edge swells toward the fingers: a soft light that leans out of the sidebar's border,
+    // brightest where the disc is and stronger once the ring is full.
+    let glow = el()
+        .key("space-edge-glow")
+        .absolute(state.sidebar.width - theme::SPACE_GLOW_WIDTH, 0.0)
+        .w(theme::SPACE_GLOW_WIDTH)
+        .h_full()
+        .radial_gradient(
+            [1.0, 0.5],
+            [theme::SPACE_GLOW_WIDTH, theme::SPACE_GLOW_HEIGHT],
+            [
+                (0.0, ink.alpha(theme::SPACE_GLOW_ALPHA)),
+                (1.0, ink.alpha(0.0)),
+            ],
+        )
+        .opacity(shown * (theme::SPACE_GLOW_FLOOR + (1.0 - theme::SPACE_GLOW_FLOOR) * fill))
+        .opacity_motion(motion)
+        .inert()
+        .a11y_hidden();
+    vec![
+        glow,
         row()
             .key("space-edge")
             .absolute(state.sidebar.width - strip, 0.0)
@@ -268,7 +280,16 @@ pub(crate) fn edge(state: &AppState, theme: &Theme) -> Option<El> {
             .inert()
             .a11y_hidden()
             .child(disc),
-    )
+    ]
+}
+
+/// The spring spaces settle and fade on, or none under reduced motion.
+pub(crate) fn settle(state: &AppState) -> Spring {
+    if state.reduced_motion() {
+        Spring::NONE
+    } else {
+        theme::SPACE_SETTLE
+    }
 }
 
 /// The tab lists of the spaces as one strip, a page wide each, which a swipe slides along and a

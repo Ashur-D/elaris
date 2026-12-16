@@ -1300,8 +1300,6 @@ pub(crate) const VIEWPORT_BADGE_INSET: f32 = space::S3;
 pub(crate) const SPACE_CELL_MAX: f32 = 34.0;
 /// The room above and below the sidebar's bottom row of buttons, which the dock shares.
 pub(crate) const SIDEBAR_FOOT_PADDING: f32 = space::S1;
-/// How faint the button that makes a space is until it is pointed at.
-pub(crate) const SPACE_NEW_OPACITY: f32 = 0.55;
 pub(crate) const SPACE_CELL_OPEN: f32 = 22.0;
 /// The mark a space with no icon draws, and the one every space but the open one draws in a
 /// squeezed dock.
@@ -1315,6 +1313,16 @@ pub(crate) const SPACE_TINT_TOP: f32 = 0.22;
 pub(crate) const SPACE_TINT_BOTTOM: f32 = 0.06;
 /// The feedback past the last space (Arc's `NewSpaceSwipe`): a strip at the sidebar's edge that
 /// clips a disc, which rides a spring that swings a little past and settles.
+/// The glow at the sidebar's edge while pulling to make a space: how far it reaches into the
+/// sidebar and up and down the edge, its peak light, and the share of that it has before the
+/// ring is full.
+pub(crate) const SPACE_GLOW_WIDTH: f32 = 90.0;
+pub(crate) const SPACE_GLOW_HEIGHT: f32 = 260.0;
+pub(crate) const SPACE_GLOW_ALPHA: f32 = 0.22;
+pub(crate) const SPACE_GLOW_FLOOR: f32 = 0.5;
+/// The shadow under the solid disc once the ring is full.
+pub(crate) const SPACE_EDGE_SHADOW_Y: f32 = 2.0;
+pub(crate) const SPACE_EDGE_SHADOW_BLUR: f32 = 8.0;
 pub(crate) const SPACE_EDGE_STRIP: f32 = 82.0;
 pub(crate) const SPACE_EDGE_DISC: f32 = 30.0;
 pub(crate) const SPACE_EDGE_REST_GAP: f32 = 12.0;
@@ -1329,6 +1337,29 @@ pub(crate) const SPACE_SETTLE: Spring = Spring::new(0.2, 0.0);
 /// The ring around the badge the editor shows.
 pub(crate) const SPACE_RING_WIDTH: f32 = 1.5;
 /// The space editor popover: its width and the space around its contents.
+/// The page that makes a space: its padding, the gaps between sections, its title, the cards
+/// fanned across its top, the rows' shape and how strongly it takes the chosen colour.
+pub(crate) const SPACE_CREATOR_PADDING: f32 = space::S3 + space::S1;
+pub(crate) const SPACE_CREATOR_GAP: f32 = space::S3;
+pub(crate) const SPACE_CREATOR_TITLE: elaris_ui::TextStyle = elaris_ui::TextStyle::new(18.0, 700.0);
+pub(crate) const SPACE_CREATOR_ARRIVAL: f32 = 40.0;
+pub(crate) const SPACE_CREATOR_TINT: f32 = 1.6;
+pub(crate) const SPACE_CREATOR_CARD_W: f32 = 52.0;
+pub(crate) const SPACE_CREATOR_CARD_H: f32 = 64.0;
+pub(crate) const SPACE_CREATOR_CARD_STEP: f32 = 38.0;
+pub(crate) const SPACE_CREATOR_CARD_RADIUS: f32 = 10.0;
+pub(crate) const SPACE_CREATOR_CARD_GLYPH: f32 = 22.0;
+pub(crate) const SPACE_CREATOR_LIFT: f32 = 8.0;
+/// How far the outer cards turn, in radians.
+pub(crate) const SPACE_CREATOR_FAN: f32 = 0.14;
+pub(crate) const SPACE_CREATOR_ROW_HEIGHT: f32 = 34.0;
+pub(crate) const SPACE_CREATOR_ROW_PADDING: f32 = space::S3;
+pub(crate) const SPACE_CREATOR_ROW_RADIUS: f32 = radius::MD;
+pub(crate) const SPACE_CREATOR_CHIP_HEIGHT: f32 = 24.0;
+pub(crate) const SPACE_CREATOR_BADGE: f32 = 34.0;
+pub(crate) const SPACE_CREATOR_DASH_WIDTH: f32 = 1.0;
+pub(crate) const SPACE_CREATOR_DASH: f32 = 4.0;
+pub(crate) const SPACE_CREATOR_DASH_GAP: f32 = 3.0;
 pub(crate) const SPACE_EDITOR_WIDTH: f32 = 340.0;
 pub(crate) const SPACE_EDITOR_PADDING: f32 = space::S3;
 pub(crate) const SPACE_EDITOR_RADIUS: f32 = radius::LG;

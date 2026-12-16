@@ -240,3 +240,37 @@ fn a_dock_click_slides_both_pages_together() {
     assert!(seen[0] > home + 20.0, "it began at once: {}", seen[0]);
     assert!((seen[39] - home).abs() < 0.5, "it ended at {}", seen[39]);
 }
+
+#[test]
+fn a_space_searches_with_the_engine_it_chose() {
+    use elaris_core::address::SearchEngine;
+    let mut window = window();
+    let first = window.state.browser.active_space();
+    let second = window.state.browser.spaces().neighbour(first, 1).unwrap();
+    let default = window.state.settings.search_engine;
+    assert_eq!(window.state.default_search_engine(), default);
+    window
+        .state
+        .browser
+        .set_space_search_engine(second, Some(SearchEngine::Brave.config_key(&[]).to_owned()));
+    // Only the space that chose it searches with it.
+    assert_eq!(window.state.default_search_engine(), default);
+    window.update(|state, tx| state.switch_space(second, tx));
+    assert_eq!(window.state.default_search_engine(), SearchEngine::Brave);
+    window.update(|state, tx| state.switch_space(first, tx));
+    assert_eq!(window.state.default_search_engine(), default);
+}
+
+#[test]
+fn creating_a_space_from_the_page_keeps_its_name_and_engine() {
+    let mut window = window();
+    window.update(|state, tx| state.open_space_editor(None, tx));
+    window.state.spaces_ui.editor.as_mut().unwrap().name = elaris_ui::TextEdit::new("Reading");
+    window.state.spaces_ui.editor.as_mut().unwrap().engine = Some("brave".into());
+    window.update(|state, tx| state.save_space_editor(tx));
+    let spaces = window.state.browser.spaces();
+    let made = spaces.get(window.state.browser.active_space()).unwrap();
+    assert_eq!(made.name, "Reading");
+    assert_eq!(made.search_engine.as_deref(), Some("brave"));
+    assert!(window.state.spaces_ui.editor.is_none());
+}

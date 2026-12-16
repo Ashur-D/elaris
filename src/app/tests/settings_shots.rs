@@ -334,7 +334,10 @@ fn fixture(key: &'static str) -> AppState {
             state.browser.focus_space(work);
             let tx = &mut elaris_ui::Tx::default();
             match key {
-                "spaces-new" => state.open_space_editor(None, tx),
+                "spaces-new" => {
+                    state.open_space_editor(None, tx);
+                    state.toggle_space_look();
+                }
                 "spaces-edit" => state.open_space_editor(Some(work), tx),
                 "spaces-delete" => {
                     state.open_space_editor(Some(work), tx);
