@@ -36,6 +36,9 @@ jobs:
 
   check:
     name: Check (${{ matrix.os }})
+    env:
+      # Tests inherit dev. Keep backtrace locations without generating full debug information.
+      CARGO_PROFILE_DEV_DEBUG: "line-tables-only"
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
