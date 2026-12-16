@@ -780,8 +780,8 @@ int main(int argc, char** argv) {
             events.loading_started == 0 || events.loading_finished == 0 || events.frames == 0 || events.favicons == 0 ||
             events.favicon_width <= 0 || events.favicon_height <= 0 || events.last_title != "Elaris Bridge Smoke") {
             std::cerr << "view " << view_id << " smoke callbacks: navigation=" << events.navigation
-                      << " committed=" << events.committed_navigation << " titles=" << events.title
-                      << " last_title='" << events.last_title << "' started=" << events.loading_started
+                      << " committed=" << events.committed_navigation << " titles=" << events.title << " last_title='"
+                      << events.last_title << "' started=" << events.loading_started
                       << " finished=" << events.loading_finished << " frames=" << events.frames
                       << " favicons=" << events.favicons << " size=" << events.favicon_width << 'x'
                       << events.favicon_height << " load_errors=" << events.load_errors << '\n';
