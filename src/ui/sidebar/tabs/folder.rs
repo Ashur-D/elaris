@@ -11,7 +11,7 @@ use crate::app::AppState;
 use crate::app::folders::rename_key;
 use crate::browser::folders::Folder;
 use crate::tab::FolderId;
-use crate::ui::components::controls::{row_button_titled, row_title};
+use crate::ui::components::controls::{current_row_title, row_button_titled};
 use crate::ui::icons;
 use crate::ui::sidebar::folder_panel;
 use crate::ui::theme::{self, Theme};
@@ -70,7 +70,7 @@ pub(super) fn folder_header(
     let title = if renaming {
         name_field(state, id, theme)
     } else {
-        row_title(&folder.name, theme.text_muted)
+        current_row_title(&folder.name, open, theme.text_muted)
     };
     let mut header = row_button_titled(&folder_key(id), leading, &folder.name, title, theme)
         .press(Color::TRANSPARENT)

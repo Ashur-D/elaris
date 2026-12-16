@@ -4,12 +4,12 @@
 //! an existing space, deleting it. It opens above the dock on Liquid Glass where the system has
 //! it, and on a frosted panel elsewhere.
 
-use elaris_ui::tok::{radius, space, type_};
+use elaris_ui::tok::{space, type_};
 use elaris_ui::{Align, Cx, El, Side, col, el, row, text};
 use elaris_ui_kit::{Button, ButtonVariant};
 
 use super::components::frosted::Frosted;
-use super::components::widgets;
+use super::components::{surface, widgets};
 use super::sidebar::spaces::{self, DOCK};
 use super::theme::{self, Theme};
 use super::{look_picker, space_look};
@@ -24,8 +24,7 @@ pub(super) fn view(state: &AppState, cx: &mut Cx<AppState>, theme: &Theme, overl
     let reduced = state.reduced_motion();
     let spaces = state.browser.spaces();
     let existing = editor.target.and_then(|id| spaces.get(id));
-    let creating = existing.is_none();
-    if creating {
+    if existing.is_none() {
         // A new space has a page of its own, over the sidebar.
         return;
     }
@@ -100,12 +99,7 @@ pub(super) fn view(state: &AppState, cx: &mut Cx<AppState>, theme: &Theme, overl
     let mut body = col()
         .w_full()
         .gap(theme::SPACE_EDITOR_GAP)
-        .child(
-            text(if creating { "New space" } else { "Edit space" })
-                .role("heading")
-                .font(type_::TITLE)
-                .color(theme.text_muted),
-        )
+        .child(editor_header(theme, &kit, !editor.confirm_delete))
         .child(hero)
         .child(pickers)
         .child(super::space_creator::engine_picker(
@@ -181,16 +175,6 @@ pub(super) fn view(state: &AppState, cx: &mut Cx<AppState>, theme: &Theme, overl
                         .key("space-delete"),
                 );
             }
-            actions = actions.child(
-                Button::new("New Space…")
-                    .variant(ButtonVariant::Ghost)
-                    .on_press_tx(|state: &mut AppState, tx| {
-                        state.close_space_editor();
-                        state.open_space_editor(None, tx);
-                    })
-                    .build(&kit)
-                    .key("space-new"),
-            );
             let at = spaces.index_of(space.id).unwrap_or(0);
             actions = actions
                 .child(mover(
@@ -225,38 +209,39 @@ pub(super) fn view(state: &AppState, cx: &mut Cx<AppState>, theme: &Theme, overl
         .target
         .map_or_else(|| DOCK.to_owned(), spaces::tab_key);
     let native_glass = theme::glass(&state.settings) && !cx.system_reduced_transparency();
-    let panel = widgets::block_pointer(col())
-        .key(KEY)
-        .role("dialog")
-        .label(if creating { "New space" } else { "Edit space" })
-        .w(theme::SPACE_EDITOR_WIDTH)
-        .padding(theme::SPACE_EDITOR_PADDING)
-        .gap(theme::SPACE_EDITOR_GAP)
-        .radius(theme::SPACE_EDITOR_RADIUS)
-        .continuous_corners()
-        .fill(theme.overlay_panel)
-        .border(1.0, theme.overlay_border)
-        .shadow(
-            theme::MENU_SHADOW_Y,
-            theme::MENU_SHADOW_BLUR,
-            theme.overlay_shadow,
-        )
-        .liquid_glass(
-            native_glass,
-            theme.overlay_glass,
-            theme::OMNIBOX_BACKDROP_BLUR,
-        )
-        .transition(theme::overlay_reveal(reduced))
-        .token_motion(if reduced {
-            elaris_ui::Spring::NONE
-        } else {
-            theme::OMNIBOX_MOTION
-        })
-        .on_escape(|state: &mut AppState, _| state.close_space_editor())
-        .child(body)
-        .child(actions);
-    let panel =
-        theme::native_glass_panel(cx, native_glass, "space-editor-glass", radius::LG, panel);
+    let panel = surface::popover(
+        widgets::block_pointer(col()),
+        theme::SPACE_EDITOR_RADIUS,
+        theme.overlay_panel,
+        theme,
+    )
+    .key(KEY)
+    .role("dialog")
+    .label("Edit space")
+    .w(theme::SPACE_EDITOR_WIDTH)
+    .padding(theme::SPACE_EDITOR_PADDING)
+    .gap(theme::SPACE_EDITOR_GAP)
+    .liquid_glass(
+        native_glass,
+        theme.overlay_glass,
+        theme::OMNIBOX_BACKDROP_BLUR,
+    )
+    .transition(theme::overlay_reveal(reduced))
+    .token_motion(if reduced {
+        elaris_ui::Spring::NONE
+    } else {
+        theme::OMNIBOX_MOTION
+    })
+    .on_escape(|state: &mut AppState, _| state.close_space_editor())
+    .child(body)
+    .child(actions);
+    let panel = theme::native_glass_panel(
+        cx,
+        native_glass,
+        "space-editor-glass",
+        theme::SPACE_EDITOR_RADIUS,
+        panel,
+    );
     overlays.push(
         el().key("space-editor-dismiss")
             .absolute(0.0, 0.0)
@@ -274,6 +259,30 @@ pub(super) fn view(state: &AppState, cx: &mut Cx<AppState>, theme: &Theme, overl
         Align::Center,
         theme::SPACE_EDITOR_ANCHOR_GAP,
     ));
+}
+
+/// Keep creation separate from the existing space’s controls. A single row containing
+/// New, Delete, two movers, Cancel and Save would overflow the popover.
+fn editor_header(theme: &Theme, kit: &elaris_ui_kit::Kit, can_create: bool) -> El {
+    let heading = row().w_full().center_y().child(
+        text("Edit space")
+            .role("heading")
+            .font(type_::TITLE)
+            .color(theme.text_muted),
+    );
+    if !can_create {
+        return heading;
+    }
+    heading.child(el().grow(1.0)).child(
+        Button::new("New Space…")
+            .variant(ButtonVariant::Ghost)
+            .on_press_tx(|state: &mut AppState, tx| {
+                state.close_space_editor();
+                state.open_space_editor(None, tx);
+            })
+            .build(kit)
+            .key("space-new"),
+    )
 }
 
 fn save_button(kit: &elaris_ui_kit::Kit, label: &'static str) -> El {

@@ -262,6 +262,22 @@ fn a_space_searches_with_the_engine_it_chose() {
 }
 
 #[test]
+fn editing_a_space_keeps_the_actions_inside_the_panel() {
+    let mut window = window();
+    let first = window.state.browser.active_space();
+    window.update(|state, tx| state.open_space_editor(Some(first), tx));
+    for _ in 0..30 {
+        window.frame(0.016);
+    }
+    let ([left, top, width, height], _) = window.presented("space-editor").unwrap();
+    for key in ["space-new", "space-delete", "space-save"] {
+        let ([x, y, w, h], _) = window.presented(key).unwrap();
+        assert!(x >= left && x + w <= left + width, "{key} outside panel");
+        assert!(y >= top && y + h <= top + height, "{key} outside panel");
+    }
+}
+
+#[test]
 fn creating_a_space_from_the_page_keeps_its_name_and_engine() {
     let mut window = window();
     window.update(|state, tx| state.open_space_editor(None, tx));

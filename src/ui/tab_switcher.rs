@@ -2,8 +2,7 @@
 
 use elaris_ui::tok::{radius, space, type_};
 use elaris_ui::{
-    Cx, El, Key, KeyEvent, PhysicalInput, ScrollSpec, Spring, Transition, Tx, col, el, icon, row,
-    text,
+    Cx, El, Key, KeyEvent, PhysicalInput, ScrollSpec, Spring, Transition, Tx, col, el, icon, text,
 };
 
 use crate::app::AppState;
@@ -209,7 +208,6 @@ pub(crate) fn view(
 
     let native_glass = theme::glass(&state.settings) && !cx.system_reduced_transparency();
     let panel = tab_panel(PANEL, theme)
-        .shadow(8.0, 26.0, theme.overlay_shadow)
         .liquid_glass(
             native_glass,
             theme.overlay_glass,
@@ -263,25 +261,16 @@ pub(crate) fn view(
 }
 
 pub(in crate::ui) fn tab_panel(key: &str, theme: &Theme) -> El {
-    col()
+    crate::ui::components::surface::popover(col(), radius::LG, theme.overlay_panel, theme)
         .key(key)
         .w_full()
         .max_w(WIDTH)
         .padding(space::S2)
-        .radius(radius::LG)
-        .continuous_corners()
-        .fill(theme.overlay_panel)
-        .border(1.0, theme.overlay_border)
 }
 
 fn entry(tab: &Tab, selected: bool, theme: &Theme) -> El {
     let id = tab.id();
     let entry = tab_entry(entry_key(id), tab, selected, theme);
-    let entry = if selected {
-        entry.fill(theme.overlay_selected)
-    } else {
-        entry
-    };
     entry
         .on_pointer_move_local(move |state: &mut AppState, _, tx| {
             if let Some(switcher) = &mut state.tab_switcher
@@ -325,7 +314,7 @@ pub(in crate::ui) fn tab_entry(key: String, tab: &Tab, selected: bool, theme: &T
     let symbol = tab_symbol(tab, 18.0, theme);
     let mut labels = col().min_w(0.0).grow(1.0).child(
         text(title)
-            .font(type_::BODY)
+            .font(theme::row_type(selected))
             .color(theme.text)
             .single_line()
             .truncate(),
@@ -339,14 +328,12 @@ pub(in crate::ui) fn tab_entry(key: String, tab: &Tab, selected: bool, theme: &T
                 .truncate(),
         );
     }
-    row()
+    crate::ui::components::controls::result_row(theme, selected, radius::MD)
         .key(key)
-        .w_full()
         .h(ROW)
         .min_h(ROW)
         .px(space::S3)
         .gap(space::S3)
-        .center_y()
         .role("option")
         .label(if selected {
             format!("{title}, selected")
@@ -354,7 +341,6 @@ pub(in crate::ui) fn tab_entry(key: String, tab: &Tab, selected: bool, theme: &T
             title.to_owned()
         })
         .preserve_focus_on_press(true)
-        .hover(theme.hover)
         .child(symbol)
         .child(labels)
 }

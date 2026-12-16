@@ -73,6 +73,7 @@ fn settings_screenshots() {
                 "private",
                 "horizontal",
                 "commands",
+                "commands-inline",
                 "split",
                 "folders",
                 "folders-nested",
@@ -192,6 +193,13 @@ fn settings_screenshots() {
     assert!(changes.is_empty(), "changed screenshots: {changes:?}");
 }
 
+#[test]
+fn screenshot_fixtures_keep_their_own_layout() {
+    assert!(fixture("horizontal").horizontal_tabs());
+    assert!(!fixture("spaces-edit").horizontal_tabs());
+    assert!(!fixture("folders").horizontal_tabs());
+}
+
 fn fixture(key: &'static str) -> AppState {
     let route = match key {
         "library" | "library-empty" => "elaris://bookmarks",
@@ -203,13 +211,15 @@ fn fixture(key: &'static str) -> AppState {
         "page-privacy" => "elaris://privacy",
         "page-unknown" => "elaris://nothing-here",
         "peek" => "example.com",
-        "private" | "transfers" | "horizontal" | "commands" | "folders" | "folders-nested"
-        | "folders-unloaded" | "folders-panel" | "folders-search" | "folders-split"
-        | "tab-name-card" | "folders-style" | "spaces" | "spaces-new" | "spaces-edit"
-        | "spaces-delete" | "spaces-swipe" | "spaces-pull" => "elaris://newtab",
+        "private" | "transfers" | "horizontal" | "commands" | "commands-inline" | "folders"
+        | "folders-nested" | "folders-unloaded" | "folders-panel" | "folders-search"
+        | "folders-split" | "tab-name-card" | "folders-style" | "spaces" | "spaces-new"
+        | "spaces-edit" | "spaces-delete" | "spaces-swipe" | "spaces-pull" => "elaris://newtab",
         _ => "elaris://settings",
     };
-    let mut state = AppState::new(Some(route));
+    // Running the whole suite must show the same layout and data as --only. The horizontal
+    // fixture and seeded bookmarks otherwise leak into later captures on this thread.
+    let mut state = AppState::new_in(&crate::profiles::ProfileShared::detached(), Some(route));
     // Glass over an empty offscreen target only greys the window.
     state.settings.glass_enabled = false;
     match key {
@@ -298,10 +308,14 @@ fn fixture(key: &'static str) -> AppState {
         }
         "transfers" => state.downloads_open = true,
         "private" => state.browser.private = true,
-        "commands" => {
+        "commands" | "commands-inline" => {
+            if key == "commands-inline" {
+                state.set_tab_layout(elaris_core::settings::TabLayout::Horizontal);
+            }
             state.open_omnibox(crate::omnibox::Mode::New);
             state.omnibox.input.insert(">");
             state.omnibox_edited();
+            state.omnibox.selection_moved = true;
         }
         "horizontal" => {
             state.set_tab_layout(elaris_core::settings::TabLayout::Horizontal);

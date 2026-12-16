@@ -10,6 +10,7 @@ use crate::app::AppState;
 use crate::ui::components::widgets;
 use crate::ui::icons;
 use crate::ui::internal::PageContext;
+use crate::ui::internal::layout::header;
 use crate::ui::theme;
 
 use super::entry::Category;
@@ -114,59 +115,18 @@ fn content(body: El) -> El {
 /// A page's heading and summary above its sections.
 fn page(cx: &mut PageContext, current: &Category) -> El {
     let theme = cx.theme;
-    let header = page_heading(current.nav.icon, current.nav.title, current.summary, theme);
+    let header = header(
+        current.nav.icon,
+        current.nav.title,
+        Some(current.summary),
+        theme,
+    );
     col()
         .key(current.nav.key)
         .w_full()
         .gap(theme::PAGE_SECTION_GAP)
         .child(header)
         .children((current.sections)(cx))
-}
-
-fn page_heading(
-    glyph: &'static elaris_ui::Icon,
-    title: &str,
-    summary: &str,
-    theme: &theme::Theme,
-) -> El {
-    let size = theme::PAGE_HEADER_ICON + theme::PAGE_GROUP_PADDING;
-    row()
-        .w_full()
-        .center_y()
-        .gap(theme::PAGE_GROUP_PADDING)
-        .child(
-            row()
-                .size(size, size)
-                .center()
-                .radius(theme::PAGE_GROUP_RADIUS)
-                .continuous_corners()
-                .fill(theme.accent.alpha(theme::PAGE_HIGHLIGHT_ALPHA))
-                .child(
-                    icon(glyph, theme::PAGE_HEADER_ICON)
-                        .color(theme.accent)
-                        .a11y_hidden(),
-                ),
-        )
-        .child(
-            col()
-                .grow(1.0)
-                .min_w(0.0)
-                .gap(theme::PAGE_ROW_COPY_GAP)
-                .child(
-                    text(title)
-                        .font(theme::PAGE_TITLE)
-                        .color(theme.text)
-                        .wrap()
-                        .role("heading"),
-                )
-                .child(
-                    text(summary)
-                        .key("internal-page-description")
-                        .font(type_::BODY)
-                        .color(theme.text_muted)
-                        .wrap(),
-                ),
-        )
 }
 
 fn search_field(cx: &PageContext) -> El {
@@ -217,7 +177,7 @@ fn results(cx: &PageContext, query: &str) -> El {
         n => format!("{n} matches"),
     };
     hits.truncate(MAX_RESULTS);
-    let heading = page_heading(&crate::ui::icons::SEARCH, "Search results", &summary, theme);
+    let heading = header(&icons::SEARCH, "Search results", Some(&summary), theme);
     let list = if hits.is_empty() {
         widgets::message(
             &icons::SEARCH,

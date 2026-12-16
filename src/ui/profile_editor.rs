@@ -95,7 +95,7 @@ pub(super) fn view(state: &AppState, theme: &Theme, overlays: &mut Vec<El>) {
     let mut body = col()
         .w_full()
         .gap(theme::DIALOG_INSET)
-        .padding(space::S6)
+        .padding(theme::DIALOG_INSET)
         .shrink()
         .min_h(0.0)
         .scroll(elaris_ui::ScrollSpec::default())
@@ -170,6 +170,8 @@ pub(super) fn view(state: &AppState, theme: &Theme, overlays: &mut Vec<El>) {
         .shrink()
         .min_h(0.0)
         .radius(elaris_ui::tok::radius::LG)
+        .continuous_corners()
+        .border(1.0, theme.overlay_border)
         .fill(theme.overlay_panel)
         .token_motion(kit.motion.overlay)
         .child(body.child(intro).child(form).child(actions));

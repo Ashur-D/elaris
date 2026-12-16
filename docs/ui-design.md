@@ -16,6 +16,18 @@ motion when revealing overlays or toolbars. The two theme tests use the [WCAG 2.
 criteria](https://www.w3.org/TR/WCAG22/#contrast-minimum) as a baseline. They model linear
 source-over on stable backgrounds and include the surfaces Elaris UI Kit derives.
 
+## Chrome hierarchy
+
+- Use `components::surface::current_tab` on the active tab, or `split_tab` on the **outer**
+  group. Keep inner panes flat and inactive favourites on the same well as the address field.
+- Use `components::surface::popover` for floating utility panels. The caller still owns focus,
+  anchoring, material choice and the opaque fallback.
+- Use `controls::result_row` for a keyboard-selectable result and `theme::row_type` for its
+  title. Command categories appear on the highlighted row and stay in every accessible name.
+  The omnibox reveals the panel as one unit; filtering should not stagger the hit targets.
+- Use `internal::layout::header` for a native page or a Settings category. The title and
+  optional description wrap beside one accent tile.
+
 ## Tab layout
 
 Settings → Tabs & sidebar → Tab layout switches the chrome for all windows. The preference is stored
@@ -289,8 +301,12 @@ To add a component, write a function in `src/ui/gallery.rs` that returns a `sect
 ./elaris shots --out target/shots/before     # capture a baseline
 # ...change the UI...
 ./elaris shots --baseline target/shots/before  # capture again and compare
+./elaris shots --only commands                # centred and inline command bars
 ./elaris shots --gallery --scale 1.25          # one surface, at a fractional scale
 ```
+
+Each fixture gets a fresh test profile. A horizontal layout or seeded library must not leak into
+later shots. Compare the same fixtures, window sizes and scale on both branches.
 
 Comparison is per pixel with a tolerance of 2 levels per channel, so a different GPU's anti-aliasing is not a regression (`--tolerance 0` demands an exact match). Each mismatch is reported with how many pixels moved and writes `<name>.diff.png` beside the capture, with changed pixels in red. A capture whose size differs from its baseline is an error rather than a pass. Add a surface by giving `fixture` and the key list in `src/app/tests/settings_shots.rs` a new case. See also the [capture guide](refinement/README.md).
 

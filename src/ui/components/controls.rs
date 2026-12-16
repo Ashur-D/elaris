@@ -12,17 +12,20 @@ use crate::ui::theme::{self, Theme};
 
 /// Shared selection and pointer feedback for keyboard-driven result lists.
 pub(crate) fn result_row(theme: &Theme, selected: bool, radius: f32) -> El {
-    row()
+    let entry = row()
         .w_full()
         .center_y()
         .radius(radius)
         .continuous_corners()
-        .fill(if selected {
-            theme.overlay_selected
-        } else {
-            Color::TRANSPARENT
-        })
-        .hover(theme.hover)
+        .hover(theme.hover);
+    if selected {
+        // Define the edge rather than deepening the fill under muted text and keycaps.
+        entry
+            .fill(theme.overlay_selected)
+            .border(1.0, theme.overlay_border)
+    } else {
+        entry
+    }
 }
 
 /// A square button showing `glyph`, labelled for assistive technology and its tooltip.
@@ -152,12 +155,7 @@ pub(crate) fn row_title(label: &str, color: Color) -> El {
 /// A [`row_title`] for a row that may be the current one. The current row's title is heavier, so
 /// the row stands out without relying on its colour or fill alone.
 pub(crate) fn current_row_title(label: &str, current: bool, color: Color) -> El {
-    let title = row_title(label, color);
-    if current {
-        title.font(type_::TITLE)
-    } else {
-        title
-    }
+    row_title(label, color).font(theme::row_type(current))
 }
 
 /// A [`row_button`] showing `title` for its label, such as the label with a note under it.

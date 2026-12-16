@@ -8,6 +8,7 @@ use super::{icons, theme::Theme};
 use crate::app::AppState;
 use crate::engine::THUMBNAIL_ASPECT;
 use crate::tab::{Tab, TabSection};
+use crate::ui::components::surface;
 use elaris_core::address::host_for_address;
 
 const WIDTH: f32 = 266.0;
@@ -169,14 +170,10 @@ pub(super) fn view(
             .transition(Transition::none())
             .a11y_hidden()
             .child(
-                el().key("tab-preview")
+                surface::popover(el(), state.chrome_radius(), theme.overlay_panel, theme)
+                    .key("tab-preview")
                     .absolute(x, y)
                     .w(width)
-                    .radius(state.chrome_radius())
-                    .continuous_corners()
-                    .fill(theme.overlay_panel)
-                    .border(1.0, theme.overlay_border)
-                    .shadow(8.0, 24.0, theme.overlay_shadow)
                     .opacity(if fading { 0.0 } else { 1.0 })
                     .opacity_motion(if reduced {
                         Anim::INSTANT

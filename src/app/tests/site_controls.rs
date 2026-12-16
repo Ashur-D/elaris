@@ -30,11 +30,12 @@ fn panel(state: &AppState, _: &mut Cx<AppState>) -> El {
         },
     );
     // Sized by its content, as the popover's root is.
-    elaris_ui::row()
-        .w_full()
-        .h_full()
-        .items_start()
-        .child(elaris_ui::col().key("measured").w(300.0).child(page))
+    elaris_ui::row().w_full().h_full().items_start().child(
+        elaris_ui::col()
+            .key("measured")
+            .w(crate::ui::site_control_style::WIDTH - 2.0 * crate::ui::site_control_style::PADDING)
+            .child(page),
+    )
 }
 
 fn open() -> Runtime<AppState> {
@@ -145,6 +146,94 @@ fn the_security_and_more_pages_lead_back_and_close() {
 }
 
 #[test]
+fn panel_uses_icon_only_actions_with_accessible_names_and_keeps_the_origin_readable() {
+    let origin = "https://www.example.com:8443";
+    let mut runtime = open();
+    runtime.update(move |state, _| {
+        let tab = state.browser.active_tab().unwrap().id();
+        state
+            .browser
+            .tab_mut(tab)
+            .unwrap()
+            .update(TabUpdate::NavigationCommitted(format!(
+                "{origin}/page?not-in-origin"
+            )));
+    });
+    runtime.frame(1.0);
+    let elements = runtime.elements();
+    for (index, action) in crate::site_controls::SiteControlAction::ALL
+        .into_iter()
+        .enumerate()
+    {
+        let key = format!("site-action-{index}");
+        let button = elements
+            .iter()
+            .find(|element| element.key.as_deref() == Some(&key))
+            .unwrap();
+        assert_eq!(button.label.as_deref(), Some(action.label()));
+        assert_eq!(button.help.as_deref(), Some(action.label()));
+        assert!(button.focusable && button.role == "button");
+        assert!(button.rect[2] >= 44.0 && button.rect[3] >= 32.0);
+        let subtree = format!("{}/", button.path);
+        assert!(
+            !elements
+                .iter()
+                .any(|element| element.path.starts_with(&subtree) && element.text.is_some())
+        );
+    }
+    for key in [
+        "site-security-chip",
+        "site-permission-camera",
+        "site-controls-overflow",
+    ] {
+        assert!(
+            elements.iter().any(|element| {
+                element.key.as_deref() == Some(key) && element.focusable && element.role == "button"
+            }),
+            "{key} is not keyboard reachable"
+        );
+    }
+    let connection = elements
+        .iter()
+        .find(|element| element.key.as_deref() == Some("site-security-chip"))
+        .unwrap();
+    assert_eq!(connection.help.as_deref(), Some(origin));
+    assert_eq!(
+        connection.label.as_deref(),
+        Some("https://www.example.com:8443, Connection is secure")
+    );
+    assert!(elements.iter().any(|element| {
+        element.text.as_deref() == Some("www.example.com:8443") && !element.text_cut
+    }));
+
+    press(&mut runtime, "site-security-chip");
+    assert!(
+        runtime
+            .elements()
+            .iter()
+            .any(|element| { element.text.as_deref() == Some(origin) && !element.text_cut })
+    );
+}
+
+#[test]
+fn the_icon_only_copy_action_can_be_activated_from_the_keyboard() {
+    let mut runtime = open();
+    let copy = crate::site_controls::SiteControlAction::CopyUrl;
+    runtime.update(move |_, tx| tx.focus(format!("site-action-{}", copy as usize), true));
+    runtime.frame(0.0);
+    // Like an AppKit button, the focused tile activates with Space.
+    runtime.key(elaris_ui::KeyEvent {
+        key: elaris_ui::Key::Text(" ".into()),
+        mods: elaris_ui::Mods::default(),
+    });
+    runtime.frame(0.016);
+    assert_eq!(
+        runtime.state.site_action_done.map(|(action, _)| action),
+        Some(copy)
+    );
+}
+
+#[test]
 fn every_page_is_as_tall_as_the_native_popover_is_told() {
     use crate::site_controls::SiteControlsPage::*;
     let mut private = AppState::new(Some(ORIGIN));
@@ -158,6 +247,12 @@ fn every_page_is_as_tall_as_the_native_popover_is_told() {
     ];
     for (name, state, pages) in sites {
         let mut runtime = runtime(state);
+        let initial = SiteControlPresentation::from_state(&runtime.state);
+        if initial.origin.is_none() {
+            assert!(runtime.presented("site-control-actions").is_some());
+            assert!(runtime.presented("site-controls-heading").is_none());
+            assert!(runtime.presented("site-security-chip").is_none());
+        }
         let all = [Main, Security, More];
         for page in all.into_iter().take(if pages { all.len() } else { 1 }) {
             runtime.update(move |state, _| state.site_controls_page = page);
@@ -242,6 +337,83 @@ fn site_controls_fit_below_the_button_in_each_address_bar() {
             let mut state = AppState::new(Some(ORIGIN));
             state.set_layout_preset(preset);
             check(state, size);
+        }
+    }
+}
+
+#[cfg(not(elaris_ui = "macos"))]
+#[test]
+#[ignore = "renders the Linux popover to $ELARIS_SITE_CONTROL_SHOTS"]
+fn site_control_screenshots() {
+    use elaris_ui::render::{Gpu, Offscreen, Renderer, write_png};
+
+    let dir = std::path::PathBuf::from(
+        std::env::var_os("ELARIS_SITE_CONTROL_SHOTS").expect("set ELARIS_SITE_CONTROL_SHOTS"),
+    );
+    std::fs::create_dir_all(&dir).unwrap();
+    let gpu = Gpu::headless();
+    let size = (760.0, 560.0);
+    let (width, height) = (size.0 as u32, size.1 as u32);
+    for dark in [false, true] {
+        for (case, url, page) in [
+            (
+                "site",
+                "https://www.example.org:8443/work",
+                SiteControlsPage::Main,
+            ),
+            (
+                "security",
+                "http://dev.example.org:8080/test",
+                SiteControlsPage::Security,
+            ),
+            ("private", "https://example.com", SiteControlsPage::Main),
+            ("internal", "elaris://newtab", SiteControlsPage::Main),
+        ] {
+            let mut state =
+                AppState::new_in(&crate::profiles::ProfileShared::detached(), Some(url));
+            state.settings.glass_enabled = false;
+            state.browser.private = case == "private";
+            let id = state.browser.active_tab().unwrap().id();
+            let tab = state.browser.tab_mut(id).unwrap();
+            tab.update(TabUpdate::NavigationCommitted(url.into()));
+            if state.browser.private {
+                state.browser.tab_mut(id).unwrap().private_site_permissions =
+                    Some(PermissionKind::ALL.map(|_| PermissionState::Ask));
+            } else if let Some(origin) = elaris_core::permissions::PermissionStore::origin(url) {
+                state
+                    .permission_store
+                    .set(&origin, PermissionKind::Camera, PermissionState::Allow);
+                state.permission_store.set(
+                    &origin,
+                    PermissionKind::Notifications,
+                    PermissionState::Block,
+                );
+            }
+            let mut window = Runtime::new(state, crate::ui::view, size, Env::new(dark, 1.0));
+            window.set_system_reduced_motion(true);
+            window.frame(0.0);
+            window.frame(1.0);
+            let ([x, y, w, h], _) = window.presented("omnibox-launcher").unwrap();
+            window.pointer_move(x + w / 2.0, y + h / 2.0);
+            window.frame(0.016);
+            window.frame(0.016);
+            press(&mut window, "site-controls");
+            window.update(move |state, _| state.site_controls_page = page);
+            window.frame(0.016);
+            window.frame(1.0);
+            assert!(
+                window.presented("site-controls-popover").is_some(),
+                "{case}"
+            );
+
+            let mut renderer = Renderer::new(&gpu.device, elaris_ui::render::OFFSCREEN_FORMAT);
+            let target = Offscreen::new(&gpu.device, width, height);
+            renderer.render_runtime_to_offscreen(&gpu.device, &gpu.queue, &target, &mut window);
+            let output = dir.join(format!(
+                "{case}-{}.png",
+                if dark { "dark" } else { "light" }
+            ));
+            write_png(&output, width, height, &target.read(&gpu.device)).unwrap();
         }
     }
 }

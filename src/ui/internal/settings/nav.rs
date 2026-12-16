@@ -4,7 +4,6 @@
 //! icons above it in narrow ones.
 
 use elaris_ui::tok::space;
-use elaris_ui::tok::type_;
 use elaris_ui::{Color, El, Icon, col, el, icon, row, text};
 
 use crate::app::AppState;
@@ -62,6 +61,7 @@ pub(super) fn nav(categories: &[Category], selected: &str, cx: &PageContext) -> 
             .gap(space::S2 + space::S1 / 2.0)
             .center_y()
             .radius(radius)
+            .continuous_corners()
             .motion(elaris_ui::Spring::NONE)
             .role("button")
             .label(item.title)
@@ -88,7 +88,9 @@ pub(super) fn nav(categories: &[Category], selected: &str, cx: &PageContext) -> 
                 .child(
                     text(item.title)
                         .key(format!("{key}-nav-title"))
-                        .font(type_::BODY)
+                        .font(theme::row_type(on))
+                        .grow(1.0)
+                        .min_w(0.0)
                         .color(if on { theme.text } else { theme.text_muted })
                         .single_line()
                         .truncate()

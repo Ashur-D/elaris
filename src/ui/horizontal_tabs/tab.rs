@@ -11,9 +11,10 @@ use super::widths::{
 };
 use crate::app::AppState;
 use crate::tab::{Tab, TabId, TabSection};
-use crate::ui::components::controls::{current_row_title, row_button_titled, row_title};
+use crate::ui::components::controls::{current_row_title, row_button_titled};
 use crate::ui::components::hover_highlight;
 use crate::ui::components::rule::HAIRLINE;
+use crate::ui::components::surface;
 use crate::ui::sidebar::drag::PreviewItem;
 use crate::ui::sidebar::hover;
 use crate::ui::sidebar::tabs::{
@@ -217,7 +218,7 @@ fn split_view(
     } else {
         theme::SPLIT_INSET
     };
-    let mut group = row()
+    let group = row()
         .key(item.key())
         .h(theme::HORIZONTAL_TAB_HEIGHT)
         .px(inset)
@@ -229,12 +230,8 @@ fn split_view(
         .center_y()
         .radius(theme::HORIZONTAL_TAB_RADIUS)
         .continuous_corners()
-        .fill(if item.shown {
-            theme.tab_active
-        } else {
-            theme.address_field
-        })
         .on_layout_tx(record);
+    let mut group = surface::split_tab(group, item.shown, theme);
     if item.panes.iter().all(|id| state.tab_drag.is_hidden(*id)) {
         group = group.opacity(0.0).opacity_motion(elaris_ui::Anim::INSTANT);
     }
@@ -344,7 +341,7 @@ pub(super) fn tab_view(state: &AppState, tab: &Tab, theme: &Theme) -> El {
         let title = if tab_name::renaming(state, id) {
             tab_name::field(state, id, theme)
         } else {
-            row_title(label, color)
+            current_row_title(label, active, color)
         };
         row_button_titled(
             &key(id),
@@ -390,7 +387,7 @@ pub(super) fn tab_view(state: &AppState, tab: &Tab, theme: &Theme) -> El {
         tab,
     );
     if active {
-        tile = tile.fill(theme.tab_active);
+        tile = surface::current_tab(tile, theme);
     } else if state.tab_selected(id) {
         tile = tile.fill(theme.tab_drag);
     } else if section == TabSection::Favourite {

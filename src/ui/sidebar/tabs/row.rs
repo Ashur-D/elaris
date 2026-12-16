@@ -15,6 +15,7 @@ use crate::ui::components::controls::{
     compact_icon_button_style, current_row_title, icon_button_style, keyboard_reachable,
     row_button_titled,
 };
+use crate::ui::components::surface;
 use crate::ui::icons;
 use crate::ui::sidebar::hover;
 use crate::ui::split_tabs::{self, SplitItem};
@@ -217,7 +218,7 @@ pub(super) fn favourite_tile(
         });
     tile = tab_drag_handler(tile, id, move |_| vec![id]);
     if active {
-        tile = tile.fill(theme.tab_active);
+        tile = surface::current_tab(tile, theme);
     } else if state.tab_selected(id) {
         tile = tile.fill(theme.tab_drag);
     } else {
@@ -247,7 +248,7 @@ pub(super) fn favourite_split_tile(
     theme: &Theme,
 ) -> El {
     let panes = item.panes.clone();
-    let mut tile = row()
+    let tile = row()
         .key(item.key())
         .w(width)
         .h(theme::FAVOURITE_TILE_HEIGHT)
@@ -257,11 +258,6 @@ pub(super) fn favourite_split_tile(
         .continuous_corners()
         .motion(motion)
         .position_in_set(index + 1, count)
-        .fill(if item.shown {
-            theme.tab_active
-        } else {
-            theme.address_field
-        })
         .on_layout_tx(move |state: &mut AppState, rect, tx| {
             if state
                 .tab_drag
@@ -274,13 +270,7 @@ pub(super) fn favourite_split_tile(
                 tx.live_only();
             }
         });
-    if item.shown {
-        tile = tile.shadow(
-            theme::ACTIVE_SHADOW_Y,
-            theme::ACTIVE_SHADOW_BLUR,
-            theme.tab_active_shadow,
-        );
-    }
+    let mut tile = surface::split_tab(tile, item.shown, theme);
     if item.panes.iter().all(|id| state.tab_drag.is_hidden(*id)) {
         tile = tile.opacity(0.0).opacity_motion(elaris_ui::Anim::INSTANT);
     }
@@ -391,7 +381,7 @@ pub(super) fn tab_row(
             open_tab_menu(state, id, press, &format!("tab-{}", id.raw()), tx);
         });
     match style {
-        TabRowStyle::Standalone if active => row = row.fill(theme.tab_active),
+        TabRowStyle::Standalone if active => row = surface::current_tab(row, theme),
         TabRowStyle::Standalone if state.tab_drag.is_hidden(id) || state.tab_selected(id) => {
             row = row.fill(theme.tab_drag);
         }
@@ -407,13 +397,6 @@ pub(super) fn tab_row(
             });
         }
         TabRowStyle::Standalone | TabRowStyle::Grouped { .. } => {}
-    }
-    if active && matches!(style, TabRowStyle::Standalone) {
-        row = row.shadow(
-            theme::ACTIVE_SHADOW_Y,
-            theme::ACTIVE_SHADOW_BLUR,
-            theme.tab_active_shadow,
-        );
     }
     if matches!(style, TabRowStyle::Standalone) && split::marked(state, id) {
         row = row.child(split::marker(id, active, false, theme));

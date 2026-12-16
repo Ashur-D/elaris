@@ -407,7 +407,7 @@ fn tinted(dark: bool, alpha: f32, glass: bool, tint: Neutral, accent_choice: Acc
             build_badge_edge: oklch(1.0, 0.0, 0.0).alpha(0.5),
             #[cfg(not(elaris_ui = "linux"))]
             window_control: oklcha(1.0, 0.0, 0.0, 0.16),
-            address_field: neutral(0.24, 0.006).alpha(field_alpha),
+            address_field: neutral(0.262, 0.006).alpha(field_alpha),
             control_border: neutral(0.56, 0.015),
             focus: accent,
             danger: oklch(0.72, 0.16, 25.0),
@@ -451,7 +451,7 @@ fn tinted(dark: bool, alpha: f32, glass: bool, tint: Neutral, accent_choice: Acc
             build_badge_edge: oklch(1.0, 0.0, 0.0).alpha(0.5),
             #[cfg(not(elaris_ui = "linux"))]
             window_control: neutral(0.2, 0.02).alpha(0.16),
-            address_field: neutral(0.985, 0.004).alpha(field_alpha),
+            address_field: neutral(0.929, 0.006).alpha(field_alpha),
             control_border: neutral(0.55, 0.015),
             focus: accent,
             danger: oklch(0.55, 0.2, 27.0),
@@ -989,7 +989,7 @@ pub(crate) const OMNIBOX_INPUT_TEXT: elaris_ui::TextStyle = elaris_ui::TextStyle
 pub(crate) const OMNIBOX_BORDER_WIDTH: f32 = 1.0;
 /// The ring around the toolbar field while it is being edited with no suggestions below.
 pub(crate) const OMNIBOX_FOCUS_BORDER_WIDTH: f32 = 2.0;
-pub(crate) const OMNIBOX_SHADOW_Y: f32 = 16.0;
+pub(crate) const OMNIBOX_SHADOW_Y: f32 = 10.0;
 pub(crate) const OMNIBOX_SHADOW_BLUR: f32 = 22.0;
 /// How strongly the omnibox frosts the interface behind it where there's no Liquid Glass, and
 /// how much of its tint shows over that.
@@ -1001,10 +1001,10 @@ pub(crate) const OMNIBOX_SEARCH_BUTTON_PADDING: f32 = 6.0;
 pub(crate) const OMNIBOX_SEARCH_BUTTON_GAP: f32 = 4.0;
 /// A long search engine name is cut off here, leaving room for the query.
 pub(crate) const OMNIBOX_CHIP_TEXT_MAX: f32 = 160.0;
-const OVERLAY_ROW_OFFSET: f32 = 4.0;
+const OVERLAY_ROW_OFFSET: f32 = 2.0;
 /// Keep the last row responsive even for long menus and download lists.
-pub(crate) const OVERLAY_ROW_STAGGER: f32 = 0.01;
-pub(crate) const OVERLAY_ROW_MAX_DELAY: f32 = 0.05;
+pub(crate) const OVERLAY_ROW_STAGGER: f32 = 0.004;
+pub(crate) const OVERLAY_ROW_MAX_DELAY: f32 = 0.02;
 
 pub(crate) fn overlay_row_delay(index: usize, reduced: bool) -> f32 {
     if reduced {
@@ -1188,7 +1188,7 @@ pub(crate) const MENU_SEPARATOR_GAP: f32 = 3.0;
 pub(crate) const MENU_SHADOW_Y: f32 = 8.0;
 pub(crate) const MENU_SHADOW_BLUR: f32 = 22.0;
 /// The scale a menu panel grows from as it opens.
-pub(crate) const MENU_SCALE_FROM: f32 = 0.97;
+pub(crate) const MENU_SCALE_FROM: f32 = 0.985;
 /// The page menu's header: the page's mark in a rounded tile beside its title and host, above a
 /// row of navigation buttons.
 pub(crate) const MENU_HEADER_TILE: f32 = 32.0;
@@ -1202,6 +1202,12 @@ pub(crate) const MENU_NAV_GAP: f32 = space::S1;
 /// Concentric with the body card, which is concentric with the panel.
 pub(crate) const MENU_NAV_RADIUS: f32 = MENU_ITEM_RADIUS - MENU_INSET;
 
+/// Emphasise the current item without changing text size or row height.
+pub(crate) fn row_type(current: bool) -> elaris_ui::TextStyle {
+    use elaris_ui::tok::type_;
+    if current { type_::TITLE } else { type_::BODY }
+}
+
 /// Rows in the tab list, and the new-tab and appearance buttons that share their shape.
 pub(crate) const ROW_HEIGHT: f32 = 34.0;
 pub(crate) const ROW_RADIUS: f32 = radius::MD;
@@ -1213,7 +1219,7 @@ pub(crate) const FOLDER_INDENT: f32 = 24.0;
 /// The most of a list's width that folder indents take together.
 pub(crate) const FOLDER_INDENT_SHARE: f32 = 0.3;
 /// The raised look of the active tab.
-pub(crate) const ACTIVE_SHADOW_Y: f32 = 0.5;
+pub(crate) const ACTIVE_SHADOW_Y: f32 = 1.0;
 pub(crate) const ACTIVE_SHADOW_BLUR: f32 = 1.5;
 /// How the compact toolbar crossfades to the colour of the page beneath it.
 pub(crate) const TOOLBAR_COLOR_MOTION: Spring = motion::CALM;
@@ -1492,6 +1498,24 @@ mod tests {
                         }
                     }
                 }
+            }
+        }
+    }
+
+    #[test]
+    fn address_and_favourite_wells_sit_below_the_current_tab() {
+        for dark in [false, true] {
+            for accent in AccentColor::ALL {
+                let t = palette(dark, false, 100, accent);
+                let well = t.address_field.luminance();
+                let window = t.window.luminance();
+                let active = t.tab_active.luminance();
+                assert!(well < active);
+                assert_eq!(
+                    well > window,
+                    dark,
+                    "only dark wells are lighter than the rail"
+                );
             }
         }
     }

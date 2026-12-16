@@ -111,7 +111,14 @@ pub(crate) fn dock(state: &AppState, theme: &Theme) -> Option<El> {
                 .radius(theme::ICON_BUTTON_RADIUS)
                 .center()
                 .focus_ring(theme::FOCUS_WIDTH, 1.0, theme.focus)
+                .continuous_corners()
+                // Keep the active space legible even when two spaces use the same accent.
                 // A squeezed dock shows dots, which a fill would only crowd.
+                .fill(if squeezed || spaces.len() == 1 {
+                    elaris_ui::Color::TRANSPARENT
+                } else {
+                    theme.address_field.alpha(theme.address_field.a * lit)
+                })
                 .hover(if squeezed {
                     elaris_ui::Color::TRANSPARENT
                 } else {

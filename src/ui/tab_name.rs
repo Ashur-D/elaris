@@ -9,6 +9,7 @@ use elaris_ui::{Cx, El, Key, row, text_input};
 use crate::app::AppState;
 use crate::app::tab_rename::rename_key;
 use crate::tab::{Tab, TabId, TabSection};
+use crate::ui::components::surface;
 use crate::ui::components::widgets::block_pointer;
 use crate::ui::theme::{self, Theme};
 
@@ -82,18 +83,13 @@ pub(super) fn card(state: &AppState, cx: &mut Cx<AppState>, theme: &Theme) -> Op
     let height = theme::ROW_HEIGHT + 2.0 * space::S1;
     let y = card_y(anchor, window[1], height);
     Some(block_pointer(
-        row()
+        surface::popover(row(), radius::LG, theme.overlay_panel, theme)
             .key("tab-name-card")
             .absolute(x, y)
             .w(width)
             .h(height)
             .px(space::S3)
             .center_y()
-            .radius(radius::LG)
-            .continuous_corners()
-            .fill(theme.overlay_panel)
-            .border(1.0, theme.overlay_border)
-            .shadow(8.0, 24.0, theme.overlay_shadow)
             .role("dialog")
             .label("Rename tab")
             .child(field(state, id, theme)),

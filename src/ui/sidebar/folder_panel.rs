@@ -4,7 +4,7 @@
 //! after the tab preview's delay, without taking focus; clicking its field focuses it. It lists the folder's tabs, the most recently used first, and picking
 //! one shows it while the folder stays closed. Listing a tab never wakes it.
 
-use elaris_ui::tok::{radius, space, type_};
+use elaris_ui::tok::{space, type_};
 use elaris_ui::{
     Cx, El, Key, KeyEvent, ScrollSpec, SelectionStyle, TextEdit, Transition, Tx, col, icon, row,
     text, text_input,
@@ -434,12 +434,7 @@ pub(in crate::ui) fn view(
         };
         let id = *id;
         let selected = panel.selected == Some(id);
-        let entry = tab_entry(entry_key(id), tab, selected, theme).radius(radius::MD);
-        let entry = if selected {
-            entry.fill(theme.overlay_selected)
-        } else {
-            entry
-        };
+        let entry = tab_entry(entry_key(id), tab, selected, theme);
         items = items.child(
             dim_if_asleep(entry, tab)
                 .on_pointer_move_local(move |state: &mut AppState, _, tx| {
@@ -473,7 +468,6 @@ pub(in crate::ui) fn view(
         .w(width)
         .gap(space::S2)
         .radius(state.chrome_radius())
-        .shadow(8.0, 24.0, theme.overlay_shadow)
         .role("dialog")
         .label(label)
         // Keeps a press on the padding from reaching the page behind the panel.

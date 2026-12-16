@@ -114,22 +114,13 @@ pub(crate) fn surface(
     theme: &Theme,
     content: El,
 ) -> El {
-    block_pointer(col())
+    crate::ui::components::surface::popover(block_pointer(col()), theme::MENU_RADIUS, fill, theme)
         .key(format!("{key}-menu"))
         .role(role)
         .focus_group()
         .min_w(min_width)
         .items_stretch()
         .padding(theme::MENU_INSET)
-        .radius(theme::MENU_RADIUS)
-        .continuous_corners()
-        .fill(fill)
-        .border(1.0, theme.overlay_border)
-        .shadow(
-            theme::MENU_SHADOW_Y,
-            theme::MENU_SHADOW_BLUR,
-            theme.overlay_shadow,
-        )
         .transition(reveal)
         .child(content)
 }
