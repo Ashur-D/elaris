@@ -33,6 +33,19 @@ static FIRST_UI_FRAME_DRAWN: AtomicBool = AtomicBool::new(false);
 
 fn main() {
     startup_perf::start();
+    // Direct development launches bypass macOS bundle handoff. Keep independent
+    // data directories available for side-by-side runs.
+    #[cfg(all(target_os = "macos", debug_assertions, feature = "ladybird-bridge"))]
+    if let Ok(paths) = elaris_core::paths::Paths::resolve() {
+        use std::hash::{DefaultHasher, Hash, Hasher};
+
+        let mut key = DefaultHasher::new();
+        paths.application_dir.hash(&mut key);
+        paths.profile_dir.hash(&mut key);
+        if !elaris_ui::single_instance(&format!("elaris-dev-{:x}", key.finish())) {
+            return;
+        }
+    }
     // AppState opens this argument in the main window. Dispatching it again as an
     // external link would load and composite the same page in a second window.
     if let Some(page) = elaris_ui::extra_args().first() {
