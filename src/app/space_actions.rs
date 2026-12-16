@@ -33,6 +33,8 @@ pub(crate) struct SpaceEditor {
 pub(crate) struct SpaceUi {
     pub(crate) editor: Option<SpaceEditor>,
     swipe: SpaceSwipe,
+    /// A gesture replaced a swipe but bubbled to list scrolling, so it needs a commit.
+    pub(super) settle_pending: bool,
     /// Pages the tab list is drawn shifted toward the next space while a swipe is under way.
     pub(crate) position: f32,
     /// The swipe passed the point where releasing commits, which has given its haptic.
@@ -50,6 +52,18 @@ pub(crate) struct SpaceUi {
 impl SpaceUi {
     pub(crate) fn swiping(&self) -> bool {
         self.swipe.active()
+    }
+
+    fn reset_tracking(&mut self) {
+        self.position = 0.0;
+        self.armed = false;
+        self.filled = false;
+    }
+
+    /// Focus loss can drop the lift event. Never commit a cancelled gesture.
+    pub(super) fn cancel_swipe(&mut self) {
+        self.swipe = SpaceSwipe::default();
+        self.reset_tracking();
     }
 
     /// How far the tab list is pulled past the last space, in points, for a sidebar `width`
@@ -98,8 +112,9 @@ impl AppState {
         }
         self.spaces_ui.trail = Some(left).filter(|left| *left != id);
         self.spaces_ui.ghost = 0;
-        self.spaces_ui.position = 0.0;
-        self.spaces_ui.armed = false;
+        if self.spaces_ui.swiping() {
+            self.spaces_ui.cancel_swipe();
+        }
         self.close_space_editor();
         tx.animated();
         tx.motion(theme::SPACE_SETTLE);
@@ -133,7 +148,23 @@ impl AppState {
         let spaces = self.browser.spaces();
         let at = spaces.index_of(self.browser.active_space()).unwrap_or(0);
         let (before, after) = (at > 0, at + 1 < spaces.len());
-        let step = self.spaces_ui.swipe.wheel(wheel, width, before, after);
+        let was_swiping = self.spaces_ui.swiping();
+        // Input can queue for a frame. Measure the fingers, not the callbacks draining it.
+        let at_event = tx.input_time().unwrap_or_else(std::time::Instant::now);
+        let step = self
+            .spaces_ui
+            .swipe
+            .wheel_at(wheel, at_event, width, before, after);
+        // A new gesture can replace a swipe without the previous lift reaching us.
+        if was_swiping && !self.spaces_ui.swiping() {
+            self.spaces_ui.reset_tracking();
+            if step == Step::Pass {
+                // A declined wheel does not rebuild the view. Let the list scroll and
+                // have the same frame's poll settle the displaced strip.
+                self.spaces_ui.settle_pending = true;
+                tx.request_poll();
+            }
+        }
         // ELARIS_LOG=ui=trace shows every delta the sidebar is offered and what it made of it.
         elaris_core::log::trace!(
             "ui",
@@ -175,9 +206,6 @@ impl AppState {
                 true
             }
             Step::End(outcome) => {
-                self.spaces_ui.position = 0.0;
-                self.spaces_ui.armed = false;
-                self.spaces_ui.filled = false;
                 match outcome {
                     Outcome::Stay => {
                         tx.animated();
@@ -348,5 +376,70 @@ impl AppState {
             tx.animated();
             tx.motion(theme::TAB_REORDER_MOTION);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use elaris_ui::{Env, GesturePhase, Runtime};
+
+    fn begin(dx: f32, dy: f32) -> WheelEvent {
+        WheelEvent::new(dx, dy)
+            .at(100.0, 300.0)
+            .precise(true)
+            .phase(GesturePhase::Began)
+    }
+
+    fn interrupted_swipe(interrupt: fn(&mut Runtime<AppState>)) {
+        for reduced in [false, true] {
+            let mut state = AppState::new(Some("elaris://history"));
+            state.settings.glass_enabled = false;
+            let first = state.browser.active_space();
+            state.browser.create_space("Work", None, None).unwrap();
+            state.browser.focus_space(first);
+            let mut window = Runtime::new(state, crate::ui::view, (1080.0, 720.0), Env::default());
+            window.poll = Some(crate::app::poll);
+            window.set_system_reduced_motion(reduced);
+            let key = format!("space-page-{}", first.raw());
+            for _ in 0..10 {
+                window.frame(0.016);
+            }
+            let ([home, ..], _) = window.presented(&key).unwrap();
+            window.wheel_event(begin(-80.0, 0.0));
+            window.frame(0.016);
+            let ([shifted, ..], _) = window.presented(&key).unwrap();
+            assert!(
+                shifted < home - 30.0,
+                "shifted {shifted}, home {home}, position {}",
+                window.state.spaces_ui.position
+            );
+            interrupt(&mut window);
+            window.frame(0.016);
+            if !reduced {
+                window.frame(1.0);
+            }
+            assert!(!window.state.spaces_ui.swiping());
+            assert_eq!(window.state.spaces_ui.position, 0.0);
+            assert!(!window.state.spaces_ui.settle_pending);
+            let ([resting, ..], _) = window.presented(&key).unwrap();
+            assert!(
+                (resting - home).abs() < 0.5,
+                "resting {resting}, home {home}"
+            );
+            assert_eq!(window.state.browser.active_space(), first);
+        }
+    }
+
+    #[test]
+    fn interrupted_swipe_on_focus_loss_settles_without_switching() {
+        interrupted_swipe(|window| {
+            window.update(|state, tx| crate::app::on_window_focus(state, false, tx));
+        });
+    }
+
+    #[test]
+    fn interrupted_swipe_on_new_vertical_gesture_returns_to_rest() {
+        interrupted_swipe(|window| window.wheel_event(begin(0.0, 12.0)));
     }
 }
