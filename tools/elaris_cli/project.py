@@ -115,7 +115,14 @@ def _run_macos_bundle(
         with log_path.open("r", encoding="utf-8", errors="replace") as diagnostics:
             shutil.copyfileobj(diagnostics, sys.stderr)
         sys.stderr.flush()
-    ui.muted("Launch Services could not open the development bundle; starting its executable directly.")
+    ui.muted("Launch Services could not open the release bundle; starting its executable directly.")
+    _run_bundle_executable(direct_command, log_path=log_path, cwd=cwd, verbose=verbose)
+
+
+def _run_bundle_executable(
+    direct_command: tuple[str, ...], *, log_path: Path, cwd: Path, verbose: bool
+) -> None:
+    log_path.parent.mkdir(parents=True, exist_ok=True)
     if verbose:
         _run_with_live_log(
             *direct_command, log_path=log_path, cwd=cwd, capture_child_output=True
@@ -455,6 +462,12 @@ def launch(args: argparse.Namespace) -> None:
             executable = packaging.macos_app_bundle(_executable(profile), "ElarisDev")
         extra = [*([args.url] if args.url else []), *args.rune_args]
         log = ROOT / "build" / "elaris-run.log"
+        direct = (str(executable), *extra)
+        if not release:
+            # Elaris UI forwards repeat launches over its socket. Launch the rebuilt
+            # binary directly so development runs don't depend on Launch Services.
+            _run_bundle_executable(direct, log_path=log, cwd=ROOT, verbose=args.verbose)
+            return
         environment = [
             item
             for name, value in sorted(os.environ.items())
@@ -466,7 +479,6 @@ def launch(args: argparse.Namespace) -> None:
             "--stdout", str(log), "--stderr", str(log),
             *(["--args", *extra] if extra else []),
         )
-        direct = (str(executable), *extra)
         _run_macos_bundle(launch_services, direct, log_path=log, cwd=ROOT, verbose=args.verbose)
         return
     if not args.linux_ui:
