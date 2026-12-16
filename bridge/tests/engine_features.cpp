@@ -246,10 +246,13 @@ bool extension_frame_is_transparent(ElarisLadybird* bridge, ElarisLadybirdView* 
         return false;
     }
     auto frame_url = URL::Parser::basic_parse(extension->base_url().serialize()).value().complete_url("frame.html"sv);
-    std::string page = "data:text/html,<html style=\"color-scheme:dark;background:rgb(0,128,255)\"><body style=\"margin:0\">"
-                       "<iframe src=\"" + std::string(frame_url->serialize().to_byte_string().characters()) +
-                       "\" style=\"position:fixed;left:0;top:0;width:100px;height:100px;border:0\"></iframe>";
-    if (!check(elaris_ladybird_resize(tab, 200, 200, 1.0), "resize") || !check(elaris_ladybird_load(tab, page.c_str()), "load page"))
+    std::string page =
+        "data:text/html,<html style=\"color-scheme:dark;background:rgb(0,128,255)\"><body style=\"margin:0\">"
+        "<iframe src=\"" +
+        std::string(frame_url->serialize().to_byte_string().characters()) +
+        "\" style=\"position:fixed;left:0;top:0;width:100px;height:100px;border:0\"></iframe>";
+    if (!check(elaris_ladybird_resize(tab, 200, 200, 1.0), "resize") ||
+        !check(elaris_ladybird_load(tab, page.c_str()), "load page"))
         return false;
     auto pixel = [&](int x, int y, uint8_t* rgb) {
         ElarisLadybirdFrame frame{};
@@ -268,8 +271,9 @@ bool extension_frame_is_transparent(ElarisLadybird* bridge, ElarisLadybirdView* 
     while (std::chrono::steady_clock::now() < deadline) {
         if (!check(elaris_ladybird_pump(bridge), "pump"))
             return false;
-        if (pixel(5, 5, marker) && pixel(25, 5, nested) && pixel(150, 150, outside) && marker[0] == 255 && marker[1] == 0 &&
-            nested[0] == 0 && nested[1] == 255 && nested[2] == 0 && outside[2] == 255 && pixel(50, 50, inside))
+        if (pixel(5, 5, marker) && pixel(25, 5, nested) && pixel(150, 150, outside) && marker[0] == 255 &&
+            marker[1] == 0 && nested[0] == 0 && nested[1] == 255 && nested[2] == 0 && outside[2] == 255 &&
+            pixel(50, 50, inside))
             break;
         std::this_thread::sleep_for(std::chrono::milliseconds(5));
     }
