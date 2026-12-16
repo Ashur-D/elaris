@@ -1,0 +1,16 @@
+--- a/Libraries/LibWebView/Application.cpp
++++ b/Libraries/LibWebView/Application.cpp
+@@ -861,7 +861,12 @@
+     initialize_page_options();
+     // NB: A browser that does not coordinate with the others of its profile, as a headless one, may run next to the one
+     //     that owns the profile.
+-    initialize_extensions(coordinate_browser_process ? ProfileOwnership::Owner : ProfileOwnership::NotOwner);
++    if (m_browser_options.headless_mode == HeadlessMode::Manual) {
++        // Elaris has no profile-scoped extension host yet. NotOwner alone would still read and run installed packages.
++        m_extension_registry = make<ExtensionRegistry>(Optional<ByteString> {}, "en-US"sv);
++    } else {
++        initialize_extensions(coordinate_browser_process ? ProfileOwnership::Owner : ProfileOwnership::NotOwner);
++    }
+ 
+     return {};
+ }

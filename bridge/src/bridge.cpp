@@ -240,8 +240,8 @@ class ElarisApplication final : public WebView::Application {
         WebView::Application::download_content_blocker_list_if_needed(AK::Badge<ElarisApplication>{}, identifier);
     }
     // Ladybird opens a page's highlighted source in a blank tab. Elaris adopts it like a popup.
-    Optional<WebView::ViewImplementation&> open_blank_new_tab(Web::HTML::ActivateTab,
-                                                              WebView::ViewImplementation const*) const override;
+    Optional<WebView::ViewImplementation&>
+    open_blank_new_tab(Web::HTML::ActivateTab, WebView::ViewImplementation const*, MayBePrivate) const override;
 
     // The host process is Elaris, not a Ladybird browser, so its own crashes are never captured or reported.
     bool captures_browser_crashes() const override {
@@ -493,6 +493,7 @@ class ElarisWebView final : public WebView::HeadlessWebView {
     // Called when whether the view can go back or forward changes.
     AK::Function<void()> on_navigation_state_change;
     AK::Function<void(WebView::ContextMenuRequest)> on_menu;
+    AK::Function<void(ByteString const&)> on_copy;
     AK::Function<void(Web::HTML::PreparedNavigationDescriptor, Web::HTML::ActivateTab)> on_open_tab;
     // Called on the owner thread each time the view presents a frame.
     AK::Function<void()> on_presented;
@@ -531,6 +532,21 @@ class ElarisWebView final : public WebView::HeadlessWebView {
         update_compositor_display_metadata(page);
         if (is_private() == WebView::IsPrivate::Yes || m_force_dark_chosen)
             page.async_set_force_dark_settings(m_force_dark_enabled, m_force_dark_overrides);
+    }
+
+    // Forward only plain text from the focused page's Copy or Cut command to the host.
+    // Other clipboard writes stay in Ladybird's in-memory clipboard as before.
+    void insert_clipboard_item(Web::Clipboard::SystemClipboardItem item) override {
+        if (on_copy && is_running_clipboard_command_on(focused_navigable_host())) {
+            for (auto const& representation : item.system_clipboard_representations) {
+                if (representation.name != "text/plain"sv)
+                    continue;
+                if (auto const* text = representation.data.get_pointer<ByteString>(); text && !text->is_empty())
+                    on_copy(*text);
+                break;
+            }
+        }
+        HeadlessWebView::insert_clipboard_item(AK::move(item));
     }
 
     void did_request_context_menu(WebView::ContextMenuRequest request) override {
@@ -713,6 +729,7 @@ struct ElarisLadybirdView {
     PendingPageDialog dialog;
     FormPicker picker{FormPicker::None};
     uint64_t picker_id{};
+    uint64_t select_request_id{};
     Optional<Web::HTML::CrossProcessId> picker_document;
     std::vector<uint32_t> picker_options;
     bool picker_allows_multiple{};
@@ -1684,6 +1701,8 @@ static void cancel_form_picker(ElarisLadybirdView& handle, bool notify_page) {
     auto picker = handle.picker;
     handle.picker = FormPicker::None;
     handle.picker_id = 0;
+    auto select_request_id = handle.select_request_id;
+    handle.select_request_id = 0;
     handle.picker_document.clear();
     handle.picker_options.clear();
     handle.picker_allows_multiple = false;
@@ -1703,7 +1722,7 @@ static void cancel_form_picker(ElarisLadybirdView& handle, bool notify_page) {
             handle.view->date_picker_closed({});
             break;
         case FormPicker::Select:
-            handle.view->select_dropdown_closed({});
+            handle.view->select_dropdown_closed(select_request_id, {});
             break;
         }
     }
@@ -1767,10 +1786,15 @@ static void install_form_pickers(ElarisLadybirdView& handle) {
         payload.set("maximum"sv, maximum.to_utf8());
         show_form_picker(handle, FormPicker::Date, payload);
     };
-    handle.view->on_request_select_dropdown = [&handle](auto position, auto minimum_width, auto items) {
+    handle.view->on_close_select_dropdown = [&handle] {
         if (handle.picker == FormPicker::Select)
-            return;
-        cancel_form_picker(handle, true);
+            cancel_form_picker(handle, false);
+    };
+    handle.view->on_request_select_dropdown = [&handle](u64 request_id, auto position, auto minimum_width, float,
+                                                        auto items) {
+        // An updated menu supersedes the earlier UI but must not dismiss the new request.
+        cancel_form_picker(handle, handle.picker != FormPicker::Select);
+        handle.select_request_id = request_id;
         AK::JsonArray rows;
         auto append_option = [&](auto const& option) {
             AK::JsonObject row;
@@ -2437,6 +2461,9 @@ static int32_t create_view(ElarisLadybird* bridge, uint64_t view_id, WebView::Br
         event.value = activate == Web::HTML::ActivateTab::Yes;
         handle->bridge->callback(handle->bridge->context, &event);
     };
+    handle->view->on_copy = [handle](ByteString const& selection) {
+        emit(handle, ELARIS_LADYBIRD_CLIPBOARD, {selection.characters(), selection.length()});
+    };
     handle->view->on_menu = [handle](WebView::ContextMenuRequest menu) {
         if (!handle->bridge->callback)
             return;
@@ -2602,9 +2629,11 @@ ElarisApplication::create_picture_in_picture_window(WebView::WebContentPage&, We
 }
 #endif
 
-Optional<WebView::ViewImplementation&>
-ElarisApplication::open_blank_new_tab(Web::HTML::ActivateTab, WebView::ViewImplementation const* related) const {
-    if (!host || !host->callback || !related)
+Optional<WebView::ViewImplementation&> ElarisApplication::open_blank_new_tab(Web::HTML::ActivateTab,
+                                                                             WebView::ViewImplementation const* related,
+                                                                             MayBePrivate may_be_private) const {
+    if (!host || !host->callback || !related ||
+        (may_be_private == MayBePrivate::No && related->is_private() == WebView::IsPrivate::Yes))
         return {};
     auto source = std::find_if(host->views.begin(), host->views.end(), [&](auto const* candidate) {
         return candidate->view.ptr() == related && candidate->source_requested;
@@ -3934,7 +3963,7 @@ extern "C" int32_t elaris_ladybird_reply_to_picker(ElarisLadybirdView* handle, u
         if (option.has_value() && std::find(handle->picker_options.begin(), handle->picker_options.end(), *option) ==
                                       handle->picker_options.end())
             return fail("invalid select option");
-        handle->view->select_dropdown_closed(option);
+        handle->view->select_dropdown_closed(handle->select_request_id, option);
         break;
     }
     }
@@ -4112,14 +4141,11 @@ extern "C" int32_t elaris_ladybird_edit(ElarisLadybirdView* handle, ElarisEdit c
     auto& view = *handle->view;
     switch (command) {
     case ELARIS_EDIT_COPY:
-    case ELARIS_EDIT_CUT: {
-        auto promise = command == ELARIS_EDIT_COPY ? view.selected_text() : view.cut_selected_text();
-        promise->when_resolved([weak = view.make_weak_ptr(), handle](ByteString const& selection) {
-            if (weak && !selection.is_empty())
-                emit(handle, ELARIS_LADYBIRD_CLIPBOARD, {selection.characters(), selection.length()});
-        });
+        view.copy_selection();
         break;
-    }
+    case ELARIS_EDIT_CUT:
+        view.cut_selection();
+        break;
     case ELARIS_EDIT_SELECT_ALL:
         view.select_all();
         break;

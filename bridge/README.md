@@ -15,6 +15,18 @@ Ladybird's libraries are declared. Patches are applied in the build tree, not to
 Elaris leaves the spare WebContent process off to reduce idle memory. Set
 `ELARIS_PREWARM_WEB_CONTENT=1` to keep one ready for faster new tabs in development.
 
+## Ladybird 2026.51.0
+
+The embedded browser uses an empty, in-memory extension registry. Ladybird's headless mode does
+not own the profile, but by default it still reads and loads installed extensions. The
+`embedded-extensions-off` patch skips that startup path without reading, importing or deleting
+extension data. Keep it until the host can scope extensions to one profile across its Spaces,
+exclude private sessions, and present installation and permission prompts. The engine-features
+test seeds only disabled metadata, never an executable package.
+
+This release handles closing and dismissing colour pickers upstream. The form-picker smoke test
+still covers cancelling, reopening and choosing a colour.
+
 ## Focused local C++ checks
 
 On macOS, after Ladybird's vcpkg dependencies have been installed and built for the host architecture:

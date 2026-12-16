@@ -11,11 +11,13 @@
 #include <LibWebCommon/Loader/SiteCompatibility.h>
 #include <LibWebCommon/Loader/UserAgent.h>
 #include <LibWebView/Application.h>
+#include <LibWebView/ExtensionRegistry.h>
 #include <LibWebView/Settings.h>
 
 #include <chrono>
 #include <cstring>
 #include <filesystem>
+#include <fstream>
 #include <iostream>
 #include <string>
 #include <thread>
@@ -213,11 +215,23 @@ int main(int argc, char** argv) {
     Events events;
     ElarisLadybird* bridge = nullptr;
     auto profile_dir = std::filesystem::absolute(argv[2]).string();
+    // Metadata only, with no package or code to execute. An embedded registry must not consult this profile.
+    auto extension_dir = std::filesystem::path(profile_dir) / "data" / "Extensions";
+    std::filesystem::create_directories(extension_dir);
+    std::ofstream metadata(extension_dir / "InstalledExtensions.json");
+    metadata << R"({"extensions":[{"id":"fixture@example.com","enabled":false,)"
+                R"("uuid":"c4ccfc3f-bc74-45d1-94b8-37410ef506c3"}]})";
+    metadata.close();
+    if (!metadata)
+        return 1;
     if (!check(elaris_ladybird_create(argv[1], profile_dir.c_str(), on_event, &events, &bridge), "initialize"))
         return 1;
 
     auto pdf_url = "file://" + std::filesystem::absolute(argv[3]).string();
-    bool passed = site_compatibility_loads() && pdf_opens_in_viewer(bridge, events, pdf_url) &&
+    bool empty_registry = WebView::Application::extension_registry().installed().is_empty();
+    if (!empty_registry)
+        std::cerr << "the embedded engine read installed extension metadata\n";
+    bool passed = empty_registry && site_compatibility_loads() && pdf_opens_in_viewer(bridge, events, pdf_url) &&
                   content_blocker_settings_apply(bridge) && custom_content_blocker_filters_apply(bridge);
     elaris_ladybird_destroy(bridge);
     std::filesystem::remove_all(profile_dir);
