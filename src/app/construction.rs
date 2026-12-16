@@ -450,6 +450,26 @@ impl AppState {
         mark_private_window(self.window_id);
     }
 
+    /// A detached tab must land in an empty window of its own profile and privacy mode.
+    pub(super) fn new_window_for_detach(&self) -> Option<Self> {
+        let mut state = Self::build_inner(
+            None,
+            false,
+            self.window_profile(),
+            Some(Arc::clone(&self.shared)),
+        );
+        if !Arc::ptr_eq(&self.shared, &state.shared) {
+            super::unregister_window(state.window_id);
+            return None;
+        }
+        state.discard_startup_tab();
+        state.omnibox.close();
+        if self.browser.private {
+            state.make_private();
+        }
+        Some(state)
+    }
+
     /// An additional restored window inherits its owner from the window that read the
     /// session file. Never use a saved identity to choose storage.
     pub(crate) fn new_window_from_session(&self, session: Session) -> Option<Self> {

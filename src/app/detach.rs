@@ -38,12 +38,9 @@ pub(crate) fn release(source: &AppState, tab: TabId, grouped: bool) -> bool {
     let Some(placement) = placement(source.window_id) else {
         return false;
     };
-    let mut destination = AppState::new_window();
-    destination.discard_startup_tab();
-    if source.browser.private {
-        destination.make_private();
-    }
-    destination.omnibox.close();
+    let Some(mut destination) = source.new_window_for_detach() else {
+        return false;
+    };
     destination.pending_detach = true;
     let id = destination.window_id;
     let (window, app) = crate::queue_browser_window(destination, Some(placement));

@@ -929,11 +929,12 @@ mod tests {
     }
 
     #[test]
-    fn detaching_a_split_row_opens_a_window_holding_that_split() {
-        let mut source = AppState::new(Some("keep.example"));
-        // Built as `detach::release` builds it: empty, without the startup New Tab.
-        let mut destination = AppState::new_window();
-        destination.discard_startup_tab();
+    fn detaching_a_split_row_keeps_the_source_profile_and_split() {
+        let mut source = AppState::new_in(
+            &crate::profiles::ProfileShared::detached(),
+            Some("keep.example"),
+        );
+        let mut destination = source.new_window_for_detach().unwrap();
         destination.workers_started = true;
         destination.browser.split_view_limit = 3;
         let [a, b, c] = three_pane_split(&mut source.browser);
