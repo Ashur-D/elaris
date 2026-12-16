@@ -571,8 +571,12 @@ impl Tab {
             TabUpdate::ImeCaret(rect) => {
                 return std::mem::replace(&mut self.ime_caret, rect) != rect;
             }
-            TabUpdate::WebFullscreen(active) => self.web_fullscreen = active,
-            TabUpdate::PlayingAudio(playing) => self.playing_audio = playing,
+            TabUpdate::WebFullscreen(active) => {
+                return std::mem::replace(&mut self.web_fullscreen, active) != active;
+            }
+            TabUpdate::PlayingAudio(playing) => {
+                return std::mem::replace(&mut self.playing_audio, playing) != playing;
+            }
             TabUpdate::Translation(translation) => self.translation = translation,
             // The browser takes these before they reach a tab.
             TabUpdate::Slept { .. } => return false,
@@ -618,7 +622,8 @@ impl Tab {
                 self.accessibility_events.push(event);
             }
             TabUpdate::PermissionUse(kind, visible) => {
-                self.permissions_in_use[kind.index()] = visible
+                return std::mem::replace(&mut self.permissions_in_use[kind.index()], visible)
+                    != visible;
             }
             TabUpdate::PageDialog(dialog) => {
                 self.page_dialog = dialog.map(|request| {
@@ -634,10 +639,15 @@ impl Tab {
                 self.hovered_link = url;
             }
             TabUpdate::Tooltip(text) => {
-                self.tooltip = text
-                    .chars()
-                    .map(|ch| if ch.is_control() { ' ' } else { ch })
-                    .collect();
+                let text = if text.chars().any(char::is_control) {
+                    text.replace(char::is_control, " ")
+                } else {
+                    text
+                };
+                if self.tooltip == text {
+                    return false;
+                }
+                self.tooltip = text;
             }
             TabUpdate::Cursor(name) => {
                 use elaris_ui::Cursor;
@@ -689,12 +699,15 @@ impl Tab {
                 self.title = title;
             }
             TabUpdate::Loading(loading) => {
+                let progress = self.load_progress;
                 if loading && !self.loading {
                     self.load_progress.start();
                 } else if !loading {
                     self.load_progress.finish();
                 }
+                let changed = self.loading != loading || self.load_progress != progress;
                 self.loading = loading;
+                return changed;
             }
             TabUpdate::Favicon(favicon) => {
                 let progress = self.load_progress;
@@ -717,6 +730,9 @@ impl Tab {
                 self.navigation_items = items;
             }
             TabUpdate::History { back, forward } => {
+                if self.web_history == (back, forward) {
+                    return false;
+                }
                 self.web_history = (back, forward);
                 self.sync_history();
             }
@@ -1052,6 +1068,27 @@ mod tests {
         assert!(tab.translation.offered && !tab.translation.translated);
         assert_eq!(tab.translation.items[0].label, "Translate to English");
         assert!(tab.translation.items[1].download);
+    }
+
+    #[test]
+    fn repeated_page_state_does_not_rebuild_the_window() {
+        let mut tab = tab("https://example.com/");
+        for flag in [true, false] {
+            let updates: [fn(bool) -> TabUpdate; 4] = [
+                TabUpdate::WebFullscreen,
+                TabUpdate::PlayingAudio,
+                TabUpdate::Loading,
+                |visible| TabUpdate::PermissionUse(PermissionKind::Camera, visible),
+            ];
+            for update in updates {
+                assert!(tab.update(update(flag)));
+                assert!(!tab.update(update(flag)));
+            }
+        }
+        assert!(tab.update(TabUpdate::Tooltip("Hello\nworld".into())));
+        assert_eq!(tab.tooltip, "Hello world");
+        assert!(!tab.update(TabUpdate::Tooltip("Hello\tworld".into())));
+        assert!(tab.update(TabUpdate::Tooltip(String::new())));
     }
 
     #[test]

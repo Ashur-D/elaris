@@ -98,11 +98,11 @@ pub(in crate::ui) fn area(
             .into_iter()
             .map(|(index, item)| (item, button(state, theme, item, area, bar, index, layer)))
             .collect();
-        let shown: Vec<_> = parts.iter().map(|&(item, _)| item).collect();
-        let spacer = spacer_width(&shown, reserved, &[SPACER]);
+        let size = RowSize::measure(parts.iter().map(|&(item, _)| item));
+        let spacer = size.spacer_width(reserved, &[SPACER]);
         return (!parts.is_empty()).then(|| arrange(area, bar, parts, false, spacer));
     };
-    let spacer = customize_spacer(items, reserved);
+    let spacer = RowSize::measure(items.iter().copied()).customize_spacer(reserved);
     let drop = customizing.drop;
     let dragging = customizing.dragging.map(|(dragged, _)| dragged);
     let last = items.len();
@@ -206,15 +206,17 @@ fn arrange(
     }
 }
 
-/// What `bar` draws of `items` outside Customize Toolbar, each with its index. The idle setting
-/// can hide Downloads. A horizontal toolbar has no sidebar to toggle, and no spacer at either end
-/// or beside another.
-fn shown(state: &AppState, items: &[ToolbarItem], bar: Bar) -> Vec<(usize, ToolbarItem)> {
-    let mut shown: Vec<_> = items
+/// Buttons the current layout and settings leave visible, at their original indices.
+fn visible_items<'a>(
+    state: &'a AppState,
+    items: &'a [ToolbarItem],
+    bar: Bar,
+) -> impl Iterator<Item = (usize, ToolbarItem)> + 'a {
+    items
         .iter()
         .copied()
         .enumerate()
-        .filter(|&(_, item)| match item {
+        .filter(move |&(_, item)| match item {
             ToolbarItem::SidebarToggle => bar == Bar::Vertical,
             ToolbarItem::Spaces => bar == Bar::Vertical && state.has_spaces(),
             ToolbarItem::Back | ToolbarItem::Forward | ToolbarItem::Reload => {
@@ -223,7 +225,11 @@ fn shown(state: &AppState, items: &[ToolbarItem], bar: Bar) -> Vec<(usize, Toolb
             ToolbarItem::Downloads => crate::ui::downloads::trigger_visible(state),
             _ => true,
         })
-        .collect();
+}
+
+/// A horizontal toolbar also has no spacer at either end or beside another.
+fn shown(state: &AppState, items: &[ToolbarItem], bar: Bar) -> Vec<(usize, ToolbarItem)> {
+    let mut shown: Vec<_> = visible_items(state, items, bar).collect();
     if bar == Bar::Horizontal {
         let spacer = |&(_, item): &(usize, ToolbarItem)| item == ToolbarItem::Spacer;
         shown.dedup_by(|a, b| spacer(a) && spacer(b));
@@ -269,41 +275,51 @@ fn buttons_width(count: usize) -> f32 {
     (count as f32 * (theme::ICON_BUTTON + theme::NAV_GAP) - theme::NAV_GAP).max(0.0)
 }
 
-/// The narrowest a sidebar row of `items` gets with each spacer at least `spacer` wide.
-fn row_width(items: &[ToolbarItem], spacer: f32) -> f32 {
-    let spacers = items
-        .iter()
-        .filter(|&&item| item == ToolbarItem::Spacer)
-        .count();
-    buttons_width(items.len()) - spacers as f32 * (theme::ICON_BUTTON - spacer)
+/// Sidebar width is checked on every poll. Count visible items without allocating a row.
+#[derive(Default)]
+struct RowSize {
+    items: usize,
+    spacers: usize,
 }
 
-/// How wide each spacer in a sidebar row of `items` is at least: the first of `widths` that lets
-/// the row fit the widest sidebar beside `reserved`, or nothing, so a row with more spacers than
-/// room, from the config or a horizontal toolbar, keeps every button in view. A row outside the
-/// sidebar always fits.
-fn spacer_width(items: &[ToolbarItem], reserved: Option<f32>, widths: &[f32]) -> f32 {
-    let fits = |spacer| {
-        reserved
-            .is_none_or(|reserved| reserved + row_width(items, spacer) <= theme::SIDEBAR_MAX_WIDTH)
-    };
-    widths
-        .iter()
-        .copied()
-        .find(|&spacer| fits(spacer))
-        .unwrap_or(0.0)
+impl RowSize {
+    fn measure(items: impl Iterator<Item = ToolbarItem>) -> Self {
+        let mut size = Self::default();
+        for item in items {
+            size.items += 1;
+            size.spacers += usize::from(item == ToolbarItem::Spacer);
+        }
+        size
+    }
+
+    fn width(&self, spacer: f32) -> f32 {
+        buttons_width(self.items) - self.spacers as f32 * (theme::ICON_BUTTON - spacer)
+    }
+
+    /// Use the first spacer width that fits the widest sidebar, or zero for crowded rows.
+    fn spacer_width(&self, reserved: Option<f32>, widths: &[f32]) -> f32 {
+        widths
+            .iter()
+            .copied()
+            .find(|&spacer| {
+                reserved.is_none_or(|reserved| {
+                    reserved + self.width(spacer) <= theme::SIDEBAR_MAX_WIDTH
+                })
+            })
+            .unwrap_or(0.0)
+    }
+
+    /// While customizing, a spacer is a button wide to grab where it fits.
+    fn customize_spacer(&self, reserved: Option<f32>) -> f32 {
+        self.spacer_width(reserved, &[theme::ICON_BUTTON, SPACER])
+    }
 }
 
-/// How wide each spacer in a sidebar row of `items` is at least in Customize Toolbar: a button's
-/// width to grab where the row has room for it.
-fn customize_spacer(items: &[ToolbarItem], reserved: Option<f32>) -> f32 {
-    spacer_width(items, reserved, &[theme::ICON_BUTTON, SPACER])
-}
-
-/// The narrowest a sidebar row of `items` gets in Customize Toolbar, where every item shows and an
-/// empty row keeps a slot to drop into.
+/// A row being customized keeps a drop slot even when empty.
 fn customize_width(items: &[ToolbarItem], reserved: Option<f32>) -> f32 {
-    row_width(items, customize_spacer(items, reserved)).max(theme::ICON_BUTTON)
+    let size = RowSize::measure(items.iter().copied());
+    size.width(size.customize_spacer(reserved))
+        .max(theme::ICON_BUTTON)
 }
 
 /// The width an area takes in a horizontal toolbar, each button with the gap after it, for rows
@@ -354,11 +370,10 @@ pub(crate) fn sidebar_min_width(state: &AppState) -> f32 {
             let width = if state.toolbar_customize.is_some() {
                 customize_width(items, Some(reserved))
             } else {
-                let shown: Vec<_> = shown(state, items, Bar::Vertical)
-                    .into_iter()
-                    .map(|(_, item)| item)
-                    .collect();
-                row_width(&shown, spacer_width(&shown, Some(reserved), &[SPACER]))
+                let size = RowSize::measure(
+                    visible_items(state, items, Bar::Vertical).map(|(_, item)| item),
+                );
+                size.width(size.spacer_width(Some(reserved), &[SPACER]))
             };
             Some(reserved + width)
         })
