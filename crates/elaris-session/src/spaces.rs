@@ -40,6 +40,10 @@ pub struct Space {
     pub color: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub icon: Option<String>,
+    /// The search provider this space searches with, by its settings key. Unset follows the
+    /// browser's default.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub search_engine: Option<String>,
 }
 
 /// A window's spaces in the order the switcher shows them. Never empty.
@@ -56,6 +60,7 @@ impl Default for Spaces {
                 name: default_name(1),
                 color: None,
                 icon: None,
+                search_engine: None,
             }],
         }
     }
@@ -148,6 +153,7 @@ impl Spaces {
             name,
             color,
             icon,
+            search_engine: None,
         });
         Some(id)
     }
@@ -170,6 +176,18 @@ impl Spaces {
             Some(space) if space.color != color || space.icon != icon => {
                 space.color = color;
                 space.icon = icon;
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// Sets the provider `id` searches with, or none to follow the browser's. Whether anything
+    /// changed.
+    pub fn set_search_engine(&mut self, id: SpaceId, engine: Option<String>) -> bool {
+        match self.list.iter_mut().find(|space| space.id == id) {
+            Some(space) if space.search_engine != engine => {
+                space.search_engine = engine;
                 true
             }
             _ => false,
@@ -302,6 +320,7 @@ mod tests {
             name: name.into(),
             color: None,
             icon: None,
+            search_engine: None,
         };
         let spaces = Spaces::from_saved([saved(0, "zero"), saved(2, " "), saved(2, "dup")]);
         assert_eq!(spaces.len(), 1);

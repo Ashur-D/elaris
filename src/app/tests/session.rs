@@ -2066,3 +2066,19 @@ fn a_session_without_spaces_restores_into_the_first() {
     assert_eq!(restored.browser.spaces().len(), 1);
     assert_eq!(restored.browser.shown_tabs().len(), 1);
 }
+
+#[test]
+fn a_spaces_search_engine_survives_a_restart() {
+    let mut state = AppState::new(Some("home.example"));
+    let id = state.browser.create_space("Reading", None, None).unwrap();
+    state
+        .browser
+        .set_space_search_engine(id, Some("brave".into()));
+    let session = state.session_snapshot();
+
+    let mut restored = AppState::new(None);
+    restored.settings.open_tab_on_startup = false;
+    restored.restore_session(&session);
+    let space = restored.browser.spaces().get(id).unwrap();
+    assert_eq!(space.search_engine.as_deref(), Some("brave"));
+}

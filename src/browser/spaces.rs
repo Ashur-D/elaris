@@ -174,6 +174,12 @@ impl Browser {
         }
     }
 
+    pub(crate) fn set_space_search_engine(&mut self, id: SpaceId, engine: Option<String>) {
+        if self.spaces.set_search_engine(id, engine) {
+            self.mark_session_changed();
+        }
+    }
+
     pub(crate) fn move_space(&mut self, id: SpaceId, index: usize) {
         if self.spaces.move_to(id, index) {
             self.relayout();

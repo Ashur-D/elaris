@@ -68,6 +68,8 @@ pub struct SessionSpace {
     pub color: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub icon: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub search_engine: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub tabs: Vec<usize>,
 }
@@ -370,6 +372,7 @@ impl Session {
                 name: space.name.clone(),
                 color: space.color.clone(),
                 icon: space.icon.clone(),
+                search_engine: space.search_engine.clone(),
                 tabs: (0..self.tabs.len())
                     .filter(|&index| tab_space(index) == Some(space.id))
                     .collect(),
@@ -386,6 +389,7 @@ impl Session {
             name: space.name.clone(),
             color: space.color.clone(),
             icon: space.icon.clone(),
+            search_engine: space.search_engine.clone(),
         }))
     }
 
