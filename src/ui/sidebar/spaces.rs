@@ -5,7 +5,7 @@
 //! it and brings the next space's tabs in beside it.
 
 use elaris_session::spaces::{Space, SpaceId};
-use elaris_ui::{Anim, El, Spring, Transition, col, el, icon, row};
+use elaris_ui::{Anim, El, Spring, col, el, icon, row};
 
 use crate::app::AppState;
 use crate::ui::space_look;
@@ -271,49 +271,51 @@ pub(crate) fn edge(state: &AppState, theme: &Theme) -> Option<El> {
     )
 }
 
-/// Wraps the tab list so a swipe carries it aside with the next space's tabs beside it, and so a
-/// switched-to space's tabs arrive from the side it lies on.
+/// The tab lists of the spaces as one strip, a page wide each, which a swipe slides along and a
+/// switch settles onto the new space: the page being left stays beside it until it is out of
+/// sight, so the two move as one surface instead of one replacing the other.
 pub(super) fn pager(state: &AppState, theme: &Theme, content: El) -> El {
     if !state.has_spaces() {
         return content;
     }
-    let reduced = state.reduced_motion();
     let ui = &state.spaces_ui;
     let width = state.sidebar.width;
-    let spring = elaris_ui::SpringPair::new(theme::SPACE_SETTLE, theme::SPACE_SETTLE);
-    let mut page = col()
-        .key(format!(
-            "space-pages-{}",
-            state.browser.active_space().raw()
-        ))
+    let spaces = state.browser.spaces();
+    let active = state.browser.active_space();
+    let place = |id| spaces.index_of(id).unwrap_or(0) as f32 * width;
+    let page = |id: elaris_session::spaces::SpaceId, body: El| {
+        col()
+            .key(format!("space-page-{}", id.raw()))
+            .absolute(place(id), 0.0)
+            .w(width)
+            .h_full()
+            .child(body)
+    };
+    let mut strip = col()
+        .key("space-pages")
         .w_full()
         .grow(1.0)
         .min_h(0.0)
-        .offset(-ui.position * width, 0.0)
-        .offset_motion(if ui.swiping() || reduced {
+        .offset(-(place(active) + ui.position * width), 0.0)
+        .offset_motion(if ui.swiping() || state.reduced_motion() {
             Anim::INSTANT
         } else {
             Anim::from(theme::SPACE_SETTLE)
         })
-        .transition(if reduced {
-            Transition::none()
-        } else {
-            Transition::asymmetric(
-                Transition::offset(ui.arrival, 0.0)
-                    .combined(Transition::opacity())
-                    .springs(spring),
-                Transition::offset(-ui.arrival.signum() * width / 2.0, 0.0)
-                    .combined(Transition::opacity())
-                    .springs(spring),
-            )
-        })
-        .child(content);
-    if let Some(neighbour) = state.neighbour_space(ui.ghost) {
-        page = page.child(
-            super::tabs::ghost_page(state, theme, neighbour).absolute(ui.ghost as f32 * width, 0.0),
-        );
+        .child(page(active, content));
+    let mut beside = vec![];
+    for id in [state.neighbour_space(ui.ghost), ui.trail]
+        .into_iter()
+        .flatten()
+    {
+        if id != active && !beside.contains(&id) {
+            beside.push(id);
+        }
     }
-    page
+    for id in beside {
+        strip = strip.child(page(id, super::tabs::ghost_page(state, theme, id)));
+    }
+    strip
 }
 
 #[cfg(test)]

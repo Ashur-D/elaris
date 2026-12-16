@@ -4,6 +4,8 @@
 
 use elaris_ui::{Env, GesturePhase, Runtime, WheelEvent};
 
+use elaris_session::spaces::SpaceId;
+
 use super::*;
 
 /// A window with two spaces, the first on screen, laid out.
@@ -18,8 +20,8 @@ fn window() -> Runtime<AppState> {
     state.browser.focus_space(state.browser.spaces().first());
     let _ = second;
     let mut window = Runtime::new(state, crate::ui::view, (1080.0, 720.0), Env::default());
-    for index in 0..10 {
-        window.frame(f64::from(index) * 0.016);
+    for _ in 0..10 {
+        window.frame(0.016);
     }
     window
 }
@@ -40,7 +42,7 @@ fn drag(window: &mut Runtime<AppState>, deltas: &[(f32, f32)]) {
             GesturePhase::Moved
         };
         window.wheel_event(pad(dx, dy, phase));
-        window.frame(1.0 + index as f64 * 0.016);
+        window.frame(0.016);
     }
 }
 
@@ -74,8 +76,8 @@ fn a_swipe_released_past_half_a_page_switches_space() {
         &[(-4.0, 0.0), (-60.0, 0.0), (-60.0, 0.0), (-60.0, 0.0)],
     );
     window.wheel_event(pad(0.0, 0.0, GesturePhase::Ended));
-    for index in 0..30 {
-        window.frame(2.0 + f64::from(index) * 0.016);
+    for _ in 0..30 {
+        window.frame(0.016);
     }
     assert_ne!(window.state.browser.active_space(), first);
     assert_eq!(window.state.spaces_ui.position, 0.0);
@@ -112,14 +114,14 @@ fn a_swipe_that_starts_a_little_vertical_still_pages() {
 #[test]
 fn the_tab_list_moves_on_screen_with_the_swipe() {
     let mut window = window();
-    let key = format!("space-pages-{}", window.state.browser.active_space().raw());
+    let key = format!("space-page-{}", window.state.browser.active_space().raw());
     let ([before, ..], _) = window.presented(&key).expect("the tab list's page");
     drag(
         &mut window,
         &[(-1.0, 0.0), (-8.0, 0.0), (-40.0, 0.0), (-40.0, 0.0)],
     );
-    for index in 0..5 {
-        window.frame(3.0 + f64::from(index) * 0.016);
+    for _ in 0..5 {
+        window.frame(0.016);
     }
     let ([after, ..], _) = window.presented(&key).expect("the tab list's page");
     assert!(after < before - 1.0, "{before} -> {after}");
@@ -140,4 +142,97 @@ fn the_bottom_row_fits_inside_the_sidebar_with_the_dock_centred() {
     // The dock sits in the middle of the row, give or take the buttons' uneven sides.
     let off = (dock_x + dock_w / 2.0 - (row_x + row_w / 2.0)).abs();
     assert!(off < 8.0, "the dock is {off} points off centre");
+}
+
+/// Where space `id`'s page is drawn, in points from the sidebar's left edge.
+fn page_x(window: &Runtime<AppState>, id: SpaceId) -> Option<f32> {
+    window
+        .presented(&format!("space-page-{}", id.raw()))
+        .map(|(rect, _)| rect[0])
+}
+
+/// Letting go past half a page carries on from where the fingers were: the pages never jump,
+/// and the new one comes to rest in place.
+#[test]
+fn a_release_carries_on_from_where_the_swipe_let_go() {
+    let mut window = window();
+    let first = window.state.browser.active_space();
+    let second = window.state.browser.spaces().neighbour(first, 1).unwrap();
+    let home = page_x(&window, first).unwrap();
+    drag(
+        &mut window,
+        &[(-4.0, 0.0), (-90.0, 0.0), (-90.0, 0.0), (-80.0, 0.0)],
+    );
+    let held = page_x(&window, second).expect("the next page is drawn while swiping");
+    std::thread::sleep(std::time::Duration::from_millis(100));
+    window.wheel_event(pad(0.0, 0.0, GesturePhase::Ended));
+    let mut previous = held;
+    let mut rest = None;
+    for index in 0..60 {
+        window.frame(0.016);
+        let x = page_x(&window, second).expect("the new page stays drawn");
+        assert!(
+            (x - previous).abs() < 60.0,
+            "frame {index}: the page jumped from {previous} to {x}"
+        );
+        assert!(
+            x <= previous + 0.5,
+            "frame {index}: it went back, {previous} -> {x}"
+        );
+        previous = x;
+        if (x - home).abs() < 0.5 {
+            rest = Some(index);
+            break;
+        }
+    }
+    assert_eq!(window.state.browser.active_space(), second);
+    assert!(rest.is_some(), "it never came to rest, at {previous}");
+    // The page it left is beside it, and does not vanish while it leaves.
+    assert!(page_x(&window, first).is_some());
+}
+
+/// Letting go before half a page settles back without switching, as one motion.
+#[test]
+fn a_release_short_of_half_a_page_settles_back() {
+    let mut window = window();
+    let first = window.state.browser.active_space();
+    let home = page_x(&window, first).unwrap();
+    drag(&mut window, &[(-4.0, 0.0), (-30.0, 0.0), (-20.0, 0.0)]);
+    std::thread::sleep(std::time::Duration::from_millis(100));
+    window.wheel_event(pad(0.0, 0.0, GesturePhase::Ended));
+    let mut previous = page_x(&window, first).unwrap();
+    for index in 0..60 {
+        window.frame(0.016);
+        let x = page_x(&window, first).unwrap();
+        assert!(x >= previous - 0.5, "frame {index}: {previous} -> {x}");
+        previous = x;
+    }
+    assert!((previous - home).abs() < 0.5, "it rests at {previous}");
+    assert_eq!(window.state.browser.active_space(), first);
+}
+
+/// A dock click slides the old page out and the new one in, in one motion, never a jump.
+#[test]
+fn a_dock_click_slides_both_pages_together() {
+    let mut window = window();
+    let first = window.state.browser.active_space();
+    let second = window.state.browser.spaces().neighbour(first, 1).unwrap();
+    let home = page_x(&window, first).unwrap();
+    window.update(|state, tx| state.switch_space(second, tx));
+    let gap = |window: &Runtime<AppState>| {
+        page_x(window, second).unwrap() - page_x(window, first).unwrap()
+    };
+    let mut seen = vec![];
+    for _ in 0..40 {
+        window.frame(0.016);
+        seen.push(page_x(&window, second).unwrap());
+        // The pages stay a page apart: they move as one surface.
+        assert!((gap(&window) - window.state.sidebar.width).abs() < 0.5);
+    }
+    assert!(
+        seen.windows(2).all(|pair| pair[1] <= pair[0] + 0.01),
+        "{seen:?}"
+    );
+    assert!(seen[0] > home + 20.0, "it began at once: {}", seen[0]);
+    assert!((seen[39] - home).abs() < 0.5, "it ended at {}", seen[39]);
 }

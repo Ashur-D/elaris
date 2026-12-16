@@ -203,7 +203,17 @@ impl SpaceSwipe {
                     position: self.position(width, before, after),
                 }
             }
-            Axis::Vertical | Axis::Undecided { .. } | Axis::Idle => {
+            // Until the gesture shows its direction the sidebar holds it, for the runtime hands a
+            // declined gesture to scrolling for good and never asks again. The few points held
+            // are what a vertical scroll gives up.
+            Axis::Undecided { .. } => {
+                if event.phase == GesturePhase::Ended {
+                    self.axis = Axis::Idle;
+                    return Step::Pass;
+                }
+                Step::Swallow
+            }
+            Axis::Vertical | Axis::Idle => {
                 if event.phase == GesturePhase::Ended {
                     self.axis = Axis::Idle;
                 }
@@ -324,7 +334,7 @@ mod tests {
     }
 
     #[test]
-    fn a_sideways_gesture_locks_after_a_few_points_and_replays_them() {
+    fn a_sideways_gesture_is_held_until_it_locks_and_then_replays_what_it_held() {
         let mut machine = SpaceSwipe::default();
         let first = machine.wheel_at(
             &pad(-4.0, 0.0, GesturePhase::Began),
@@ -333,7 +343,8 @@ mod tests {
             true,
             true,
         );
-        assert_eq!(first, Step::Pass);
+        // Held, not passed: a declined gesture would go to scrolling for good.
+        assert_eq!(first, Step::Swallow);
         let second = machine.wheel_at(
             &pad(-4.0, 0.0, GesturePhase::Moved),
             Instant::now(),

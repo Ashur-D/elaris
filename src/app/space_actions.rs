@@ -33,9 +33,8 @@ pub(crate) struct SpaceUi {
     pub(crate) position: f32,
     /// The swipe passed the point where releasing commits, which has given its haptic.
     armed: bool,
-    /// How far right of its place the next space's tabs start, for them to arrive from the side
-    /// they lie on: what a swipe left of the page, or the whole width after a click.
-    pub(crate) arrival: f32,
+    /// The space just left, drawn beside the new one while the strip settles onto it.
+    pub(crate) trail: Option<SpaceId>,
     /// The side of the page the last swipe pulled a neighbour in from, `1` for the next space
     /// and `-1` for the previous, or `0` before any. The neighbour stays drawn, out of sight,
     /// while the page settles.
@@ -73,24 +72,17 @@ impl AppState {
 
     /// Puts `id` on screen and gives the page focus, arriving from the side it lies on.
     pub(crate) fn switch_space(&mut self, id: SpaceId, tx: &mut Tx) {
-        self.switch_space_from(id, 1.0, tx);
+        self.switch_space_from(id, tx);
     }
 
-    /// Puts `id` on screen, its tabs arriving from the side they lie on with `remaining` of the
-    /// sidebar's width still to cross, which a swipe let go partway has less of.
-    fn switch_space_from(&mut self, id: SpaceId, remaining: f32, tx: &mut Tx) {
-        let spaces = self.browser.spaces();
-        let direction = match (
-            spaces.index_of(self.browser.active_space()),
-            spaces.index_of(id),
-        ) {
-            (Some(from), Some(to)) => (to as isize - from as isize).signum(),
-            _ => 0,
-        };
+    /// Puts `id` on screen. The strip of pages was drawn shifted by `position` and is now centred
+    /// on `id`, so it carries on from where the swipe let go and the old page leaves beside it.
+    fn switch_space_from(&mut self, id: SpaceId, tx: &mut Tx) {
+        let left = self.browser.active_space();
         if !self.browser.focus_space(id) {
             return;
         }
-        self.spaces_ui.arrival = direction as f32 * remaining * self.sidebar.width;
+        self.spaces_ui.trail = Some(left).filter(|left| *left != id);
         self.spaces_ui.ghost = 0;
         self.spaces_ui.position = 0.0;
         self.spaces_ui.armed = false;
@@ -160,7 +152,6 @@ impl AppState {
                 true
             }
             Step::End(outcome) => {
-                let remaining = 1.0 - self.spaces_ui.position.abs().min(1.0);
                 self.spaces_ui.position = 0.0;
                 self.spaces_ui.armed = false;
                 match outcome {
@@ -175,7 +166,7 @@ impl AppState {
                     }
                     Outcome::Switch(offset) => {
                         if let Some(id) = self.neighbour_space(offset) {
-                            self.switch_space_from(id, remaining, tx);
+                            self.switch_space_from(id, tx);
                         }
                     }
                 }
@@ -272,7 +263,7 @@ impl AppState {
         };
         self.close_space_editor();
         if self.browser.delete_space(target).is_some() {
-            self.spaces_ui.arrival = 0.0;
+            self.spaces_ui.trail = None;
             tx.animated();
             tx.motion(theme::SPACE_SETTLE);
             tx.focus(crate::ui::viewport::focus_key(&self.browser), false);
