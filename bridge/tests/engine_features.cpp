@@ -313,8 +313,7 @@ bool extension_lifecycle(ElarisLadybird*& bridge, Events& events, char const* pa
     release.buttons = 0;
     if (!check(elaris_ladybird_set_focus(popup, 1), "focus popup") ||
         !check(elaris_ladybird_mouse_event(popup, &press), "press") ||
-        !check(elaris_ladybird_mouse_event(popup, &release), "release") ||
-        !wait(events.expanded, "resize after click"))
+        !check(elaris_ladybird_mouse_event(popup, &release), "release") || !wait(events.expanded, "resize after click"))
         return false;
     elaris_ladybird_destroy_view(popup);
     auto removed =
