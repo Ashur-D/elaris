@@ -31,6 +31,9 @@ a local extension, installs it, restarts, checks isolation, opens its popup and 
 The `extension-frame-canvas` patch keeps the frames of an extension transparent over a page of another
 color scheme: without it Ladybird paints an opaque backdrop behind the overlays a password manager injects.
 Drop it once upstream stops giving those frames one.
+The `extension-sandboxed-resources` patch lets a sandboxed page that the Hub made from a file of an extension load
+the other files of that extension. Bitwarden's inline menu frames are sandboxed (opaque origin) and load their own
+scripts and styles, which Ladybird refused. Drop it once upstream lets such a page load its extension's files.
 
 This release handles closing and dismissing colour pickers upstream. The form-picker smoke test
 still covers cancelling, reopening and choosing a colour.
