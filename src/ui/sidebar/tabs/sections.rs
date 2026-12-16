@@ -246,6 +246,8 @@ pub(super) fn section_rows(
         .preview_items(state.browser.shown_tabs(), section);
     let motion = theme::spatial_motion(reduced_motion, theme::TAB_REORDER_MOTION);
     let fold = theme::spatial_motion(reduced_motion, theme::TAB_FOLD_MOTION);
+    let section_holder = col().key(section_key).w_full();
+    // Measure the actual rows for drops, not the spacing the holder folds with.
     let mut rows = col()
         .key(rows_key)
         .folds_from_bottom()
@@ -254,20 +256,17 @@ pub(super) fn section_rows(
         .focus_group()
         .w_full()
         .motion(motion)
+        .on_layout_tx(move |state: &mut AppState, rect, tx| {
+            state.tab_drag.set_section_rect(section, rect);
+            tx.live_only();
+        })
         .growth(GrowthSpec {
             spring: theme::spatial_motion(reduced_motion, theme::TAB_PRESENCE_MOTION),
             edge: theme::TAB_PRESENCE_EDGE,
         });
     if section == TabSection::Pinned && shows_pin_spot(state) {
         let targeted = !items.is_empty();
-        return col()
-            .key(section_key)
-            .w_full()
-            .on_layout_tx(move |state: &mut AppState, rect, tx| {
-                state.tab_drag.set_section_rect(section, rect);
-                tx.live_only();
-            })
-            .child(rows.child(pin_spot(targeted, motion, theme).arrives_whole()));
+        return section_holder.child(rows.child(pin_spot(targeted, motion, theme).arrives_whole()));
     }
     let tabs: std::collections::HashMap<_, _> = state
         .browser
@@ -462,12 +461,5 @@ pub(super) fn section_rows(
         index += 1;
         rows = rows.child(holder);
     }
-    col()
-        .key(section_key)
-        .w_full()
-        .on_layout_tx(move |state: &mut AppState, rect, tx| {
-            state.tab_drag.set_section_rect(section, rect);
-            tx.live_only();
-        })
-        .child(rows)
+    section_holder.child(rows)
 }

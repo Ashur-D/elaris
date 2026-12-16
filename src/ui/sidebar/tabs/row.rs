@@ -32,11 +32,19 @@ pub(in crate::ui) fn activate_pressed(state: &mut AppState, id: TabId, tx: &mut 
     state.press_tab(id, tx);
 }
 
-/// Closes the tab. The commit is instant, as a pressed tab's is: the neighbour that takes over
-/// would otherwise wait for its pane's entrance, and its page would show black meanwhile.
+/// The viewport already replaces its pane without a transition. Let a removed
+/// sidebar row fold as it does when the engine approves the close asynchronously.
+fn close_motion(state: &AppState, id: TabId, tx: &mut elaris_ui::Tx) {
+    if state.horizontal_tabs() || state.browser.tab(id).is_some() {
+        tx.instant();
+    } else {
+        tx.animated();
+    }
+}
+
 pub(in crate::ui) fn close_pressed(state: &mut AppState, id: TabId, tx: &mut elaris_ui::Tx) {
-    tx.instant();
     state.close(id);
+    close_motion(state, id, tx);
 }
 
 /// The buttons at the end of a tab in `section`, shown on hover or when the tab is active. A
@@ -76,8 +84,8 @@ pub(in crate::ui) fn end_button(
         .no_focus_ring()
         .on_press_tx(move |state: &mut AppState, tx| {
             if action == EndAction::CloseNow {
-                tx.instant();
                 state.close_now(id);
+                close_motion(state, id, tx);
             } else {
                 close_pressed(state, id, tx);
             }
