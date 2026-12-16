@@ -386,6 +386,58 @@ fn favourite_morph_keeps_the_dragged_favicon_moving_inside_the_tile() {
     assert!(element_rect(&runtime, &format!("favourite-{}", tab.raw())).is_some());
 }
 #[test]
+fn a_tab_dropped_in_a_later_space_stays_in_the_sidebar_as_it_settles() {
+    use elaris_ui::{Env, Runtime};
+
+    for side in [SidebarSide::Left, SidebarSide::Right] {
+        let mut state = AppState::new(Some("one.example"));
+        state.settings.sidebar_side = side;
+        let work = state.browser.create_space("Work", None, None).unwrap();
+        state.browser.focus_space(work);
+        let first = state.browser.open_tab("two.example").unwrap();
+        let second = state.browser.open_tab("three.example").unwrap();
+        let third = state.browser.open_tab("four.example").unwrap();
+        let mut window = Runtime::new(state, crate::ui::view, (960.0, 640.0), Env::new(false, 1.0));
+        settle(&mut window);
+        let row = |id: TabId| window.presented(&format!("tab-{}", id.raw())).unwrap().0;
+        let [left, top, _, height] = row(second);
+        let [_, bottom, _, _] = row(third);
+        let x = left + 24.0;
+        let y = top + height / 2.0;
+        let drop_y = bottom + height / 2.0 + 5.0;
+
+        window.pointer_move(x, y);
+        window.pointer_down(x, y);
+        window.frame(0.0);
+        window.pointer_move(x, drop_y);
+        window.frame(1.0 / 60.0);
+        assert!(window.state.tab_drag.is_dragging());
+        window.pointer_up(x, drop_y);
+        let mut saw_card = false;
+        for _ in 0..60 {
+            window.frame(1.0 / 60.0);
+            if let Some(([card_x, ..], _)) = window.presented("tab-drag-visual") {
+                saw_card = true;
+                assert!(
+                    (card_x - left).abs() < 1.0,
+                    "{side:?} card moved from {left} to {card_x}"
+                );
+            }
+        }
+        assert_eq!(
+            window
+                .state
+                .browser
+                .space_tabs()
+                .map(Tab::id)
+                .collect::<Vec<_>>(),
+            [first, third, second]
+        );
+        assert!(saw_card && window.state.tab_drag.visual().is_none());
+    }
+}
+
+#[test]
 fn dragging_a_background_tab_reorders_live_without_activating_it() {
     use elaris_ui::{Env, Runtime};
 

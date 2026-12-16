@@ -342,7 +342,11 @@ pub(super) fn pager(state: &AppState, theme: &Theme, content: El) -> El {
     let page = |id: elaris_session::spaces::SpaceId, body: El| {
         col()
             .key(format!("space-page-{}", id.raw()))
-            .absolute(place(id), 0.0)
+            // Layout callbacks anchor previews and drop targets in window coordinates.
+            // Offset pages in paint, like the strip, so their offsets cancel at rest.
+            .absolute(0.0, 0.0)
+            .offset(place(id), 0.0)
+            .offset_motion(Anim::INSTANT)
             .w_full()
             .h_full()
             .child(body)

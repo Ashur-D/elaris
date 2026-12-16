@@ -287,6 +287,38 @@ mod tests {
     }
 
     #[test]
+    fn preview_hugs_the_sidebar_in_a_later_space_on_either_side() {
+        use elaris_core::settings::SidebarSide;
+
+        for side in [SidebarSide::Left, SidebarSide::Right] {
+            let mut state = AppState::new(Some("one.example"));
+            state.settings.sidebar_side = side;
+            let work = state.browser.create_space("Work", None, None).unwrap();
+            state.browser.focus_space(work);
+            state.browser.open_tab("elaris://extensions").unwrap();
+            let tab = state.browser.open_tab("two.example").unwrap();
+            let mut runtime =
+                Runtime::new(state, super::super::view, (1200.0, 640.0), Env::default());
+            runtime.poll = Some(crate::app::poll);
+            runtime.set_system_reduced_motion(true);
+            runtime.frame(0.0);
+            hover(&mut runtime, tab, "tab", 0.01);
+            runtime.frame(0.42);
+            let ([x, _, w, _], _) = preview(&runtime).unwrap();
+            let ([left, _, width, _], _) = runtime.presented("sidebar").unwrap();
+            let ([row_x, ..], _) = runtime.presented(&format!("tab-{}", tab.raw())).unwrap();
+            let gap = match side {
+                SidebarSide::Left => x - (left + width),
+                SidebarSide::Right => row_x - (x + w),
+            };
+            assert!(
+                (gap - GAP).abs() < 0.5,
+                "{side:?}: unexpected preview gap {gap}"
+            );
+        }
+    }
+
+    #[test]
     fn horizontal_preview_anchors_below_a_tab_and_honours_reduced_motion() {
         let (mut runtime, [_, second, _]) = runtime(true);
         runtime.update(|state, _| {
