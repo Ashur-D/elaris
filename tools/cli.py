@@ -80,6 +80,7 @@ def main() -> None:
     args = parser().parse_args()
     ui.configure(no_color=args.no_color, verbose=args.verbose)
     try:
+        clean.maybe_auto_clean(args.command)
         args.handler(args)
     except KeyboardInterrupt:
         ui.muted("Interrupted", stream=sys.stderr)
