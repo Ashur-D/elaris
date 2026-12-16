@@ -25,15 +25,17 @@ pub(in crate::ui) fn floating(state: &AppState) -> bool {
         })
 }
 
-/// How far down the page starts below the top of its column: the toolbar's row, unless the
-/// toolbar floats over a page that has scrolled.
-pub(in crate::ui) fn reserved_height(state: &AppState) -> f32 {
-    let scrolled_under = floating(state)
+/// Web pages keep their native surface in place throughout the floating animation.
+pub(super) fn overlays_web_page(state: &AppState) -> bool {
+    floating(state)
         && state
             .browser
             .active_tab()
-            .is_some_and(|tab| !tab.toolbar_fold.reserved);
-    if scrolled_under {
+            .is_some_and(|tab| !tab.is_internal())
+}
+
+pub(super) fn reserved_height(state: &AppState) -> f32 {
+    if overlays_web_page(state) {
         0.0
     } else {
         theme::COMPACT_TOOLBAR_HEIGHT
@@ -60,10 +62,12 @@ pub(in crate::ui) fn field_width(state: &AppState) -> f32 {
     }
 }
 
-/// The page's corner radii under the toolbar. Floating, the panel around the page rounds them;
+/// The page's corner radii under the toolbar. Internal pages use the surrounding panel;
 /// docked, the toolbar's row carries the top ones.
 pub(super) fn page_corners(state: &AppState, radius: f32, single_pane: bool) -> [f32; 4] {
-    if floating(state) {
+    if overlays_web_page(state) {
+        [radius; 4]
+    } else if floating(state) {
         [0.0; 4]
     } else if state.compact_toolbar() && single_pane {
         [0.0, 0.0, radius, radius]
@@ -120,7 +124,7 @@ pub(super) fn docked_strip(state: &AppState, theme: &Theme, radius: f32, single_
 }
 
 /// The card a floating toolbar sits on: one clip with all four corners around a band the page
-/// starts below, then the page itself. The band shrinks away once the page scrolls down.
+/// starts below, then the page itself. Only internal pages need this panel.
 pub(super) fn floating_panel(state: &AppState, theme: &Theme, radius: f32, page: El) -> El {
     let background = background(state, theme);
     col()
@@ -143,8 +147,7 @@ pub(super) fn floating_panel(state: &AppState, theme: &Theme, radius: f32, page:
 }
 
 /// Scales the toolbar to its new size on its own spring, or at once under reduced motion. The
-/// page and its band take the change at once: a spring would resize the engine's viewport on
-/// every frame.
+/// page stays in place beneath it.
 fn animate(state: &AppState, tx: &mut Tx) {
     if state.reduced_motion() {
         tx.instant();

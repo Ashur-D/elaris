@@ -643,6 +643,26 @@ fn floating_runtime() -> Runtime<AppState> {
     runtime(state)
 }
 
+#[test]
+fn switching_between_vertical_and_floating_keeps_the_page_visible_at_full_size() {
+    use elaris_core::settings::LayoutPresetId;
+    let mut window = floating_runtime();
+    let key = format!(
+        "web-pane-{}",
+        window.state.browser.active_tab().unwrap().id().raw()
+    );
+    let page = rect(&window, &key).unwrap();
+    for preset in [LayoutPresetId::Vertical, LayoutPresetId::CompactToolbar] {
+        window.update(|state, tx| {
+            state.set_layout_preset(preset);
+            tx.instant();
+        });
+        window.frame(0.016);
+        assert_eq!(window.presented(&key), Some((page, 1.0)));
+        assert_eq!(window.state.split_rect, page);
+    }
+}
+
 fn scroll(window: &mut Runtime<AppState>, dy: f32) {
     let page = rect(window, "page-layout").unwrap();
     window.wheel_event(
@@ -658,12 +678,11 @@ fn floating_toolbar_shrinks_while_scrolling_down_and_returns_on_hover_or_scroll_
     let width = |window: &Runtime<AppState>| rect(window, "horizontal-address-bar").unwrap()[2];
     let page = rect(&window, "page-layout").unwrap();
     let wide = width(&window);
-    let height = crate::ui::theme::COMPACT_TOOLBAR_HEIGHT;
     let rules = &crate::ui::theme::TOOLBAR_SCROLL;
-    assert!(rect(&window, "compact-toolbar-panel").is_some());
+    assert!(rect(&window, "compact-toolbar-panel").is_none());
     assert!(rect(&window, "compact-toolbar-fill").is_none());
 
-    // A nudge changes nothing; a real scroll down shrinks the field and lifts the page under it.
+    // A nudge changes nothing; a real scroll down shrinks the field without resizing the page.
     scroll(&mut window, -rules.shrink_after / 2.0);
     assert_eq!(width(&window), wide);
     scroll(&mut window, -rules.shrink_after);
@@ -672,8 +691,7 @@ fn floating_toolbar_shrinks_while_scrolling_down_and_returns_on_hover_or_scroll_
     let pill = rect(&window, "horizontal-address-bar").unwrap();
     assert_eq!(pill[3], crate::ui::theme::COMPACT_PILL_HEIGHT);
     assert_eq!(pill[1], shrunk[1] + crate::ui::theme::COMPACT_PILL_TOP);
-    assert_eq!(shrunk[1], page[1] - height);
-    assert_eq!(shrunk[3], page[3] + height);
+    assert_eq!(shrunk, page);
 
     // A wavering scroll right after a change holds the toolbar still.
     scroll(&mut window, rules.return_after * 2.0);
@@ -705,10 +723,10 @@ fn toolbar_fold_follows_the_scroll_direction_holds_and_resets_at_the_top() {
     let start = Instant::now();
     let later = start + rules.hold;
     let mut fold = crate::tab::ToolbarFold::default();
-    assert!(fold.reserved && !fold.shrunk);
+    assert!(!fold.shrunk);
     assert!(!fold.scrolled(-rules.shrink_after / 2.0, rules, start));
     assert!(fold.scrolled(-rules.shrink_after, rules, start));
-    assert!(!fold.reserved && fold.shrunk);
+    assert!(fold.shrunk);
     // A bounce straight after the change, or a short way back, leaves it shrunk.
     assert!(!fold.scrolled(
         rules.return_after * 2.0,
@@ -719,10 +737,10 @@ fn toolbar_fold_follows_the_scroll_direction_holds_and_resets_at_the_top() {
     assert!(!fold.scrolled(rules.return_after / 2.0, rules, later));
     // The page keeps its place under the toolbar when it returns.
     assert!(fold.scrolled(rules.return_after, rules, later));
-    assert!(!fold.reserved && !fold.shrunk);
+    assert!(!fold.shrunk);
     fold.hovered = true;
     fold.reset();
-    assert!(fold.reserved && !fold.shrunk && fold.hovered);
+    assert!(!fold.shrunk && fold.hovered);
 }
 
 #[test]

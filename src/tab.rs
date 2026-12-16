@@ -23,28 +23,14 @@ pub(crate) struct ToolbarScroll {
 
 /// How the floating compact toolbar follows a tab's scrolling: it shrinks as the page scrolls
 /// down, and comes back when the page scrolls up or the pointer reaches it.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(crate) struct ToolbarFold {
-    /// The page still starts below the toolbar, because it has not scrolled down yet.
-    pub(crate) reserved: bool,
     pub(crate) shrunk: bool,
     pub(crate) hovered: bool,
     /// Net scrolling since the direction last changed, in points; positive moves content down.
     run: f32,
     /// When scrolling last shrank or returned the toolbar.
     changed: Option<std::time::Instant>,
-}
-
-impl Default for ToolbarFold {
-    fn default() -> Self {
-        Self {
-            reserved: true,
-            shrunk: false,
-            hovered: false,
-            run: 0.0,
-            changed: None,
-        }
-    }
 }
 
 impl ToolbarFold {
@@ -69,7 +55,6 @@ impl ToolbarFold {
             return false;
         }
         if self.run <= -rules.shrink_after && !self.shrunk {
-            self.reserved = false;
             self.shrunk = true;
         } else if self.run >= rules.return_after && self.shrunk {
             self.shrunk = false;

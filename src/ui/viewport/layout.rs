@@ -42,35 +42,31 @@ pub(crate) fn view(
         state.page_inset()
     };
     let radius = if fullscreen { 0.0 } else { state.page_radius() };
-    let viewport = if compact {
-        elaris_ui::col()
-    } else {
-        elaris_ui::row()
-    }
-    .key("viewport-container")
-    .diagnostic_animation_source(elaris_ui::MotionSource::Viewport)
-    .grow(1.0)
-    // Its size comes from the window, never from the frame inside: otherwise the last
-    // frame holds it open and a narrower window never reaches the page.
-    .min_w(0.0)
-    .min_h(0.0)
-    // With the sidebar hidden, the page sits below the header and in from the left edge too.
-    .pt(if horizontal {
-        crate::ui::bookmarks::horizontal_page_gap(state)
-    } else {
-        top_padding
-    })
-    .pl(if horizontal || state.sidebar.collapsed || right {
-        inset
-    } else {
-        0.0
-    })
-    .pr(if right && !state.sidebar.collapsed {
-        0.0
-    } else {
-        inset
-    })
-    .pb(inset);
+    let viewport = elaris_ui::col()
+        .key("viewport-container")
+        .diagnostic_animation_source(elaris_ui::MotionSource::Viewport)
+        .grow(1.0)
+        // Its size comes from the window, never from the frame inside: otherwise the last
+        // frame holds it open and a narrower window never reaches the page.
+        .min_w(0.0)
+        .min_h(0.0)
+        // With the sidebar hidden, the page sits below the header and in from the left edge too.
+        .pt(if horizontal {
+            crate::ui::bookmarks::horizontal_page_gap(state)
+        } else {
+            top_padding
+        })
+        .pl(if horizontal || state.sidebar.collapsed || right {
+            inset
+        } else {
+            0.0
+        })
+        .pr(if right && !state.sidebar.collapsed {
+            0.0
+        } else {
+            inset
+        })
+        .pb(inset);
     let viewport = if horizontal {
         viewport.w_full().h(0.0)
     } else {
@@ -103,16 +99,12 @@ pub(crate) fn view(
             state.browser.set_viewport([rect[2], rect[3]]);
         });
     let floating = toolbar::floating(state);
-    let (viewport, layout) = if compact {
-        let layout = layout.h(0.0).grow(1.0).min_h(0.0);
-        if floating {
-            (viewport, layout)
-        } else {
-            let strip = toolbar::docked_strip(state, theme, radius, split.is_none());
-            (viewport.child(strip), layout)
-        }
+    // Keep the same parent and sizing rules when switching toolbar modes.
+    let layout = layout.h(0.0).grow(1.0).min_h(0.0);
+    let viewport = if compact && !floating {
+        viewport.child(toolbar::docked_strip(state, theme, radius, split.is_none()))
     } else {
-        (viewport, layout)
+        viewport
     };
     let wrap = |id: Option<TabId>, side: usize, weight: f32, child: El| {
         let internal = id
@@ -205,7 +197,7 @@ pub(crate) fn view(
             _ => layout.child(page),
         };
         let layout = layout.children(page_preview);
-        return viewport.child(if floating {
+        return viewport.child(if floating && !toolbar::overlays_web_page(state) {
             toolbar::floating_panel(state, theme, radius, layout)
         } else {
             layout

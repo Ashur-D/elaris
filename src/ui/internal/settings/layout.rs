@@ -180,7 +180,7 @@ fn tabs(cx: &mut PageContext) -> El {
         current,
         presets,
         AppState::set_layout_preset,
-        Some(theme::SIDEBAR_TOGGLE),
+        None,
     )];
     if horizontal(state) {
         rows.extend([
@@ -307,7 +307,7 @@ fn sidebar(cx: &mut PageContext) -> El {
                 })
                 .into(),
             AppState::set_address_bar,
-            Some(theme::SIDEBAR_TOGGLE),
+            None,
         ));
         if hidden_sidebar_choice(state) {
             rows.push(visual::pictures(
@@ -340,8 +340,7 @@ fn sidebar(cx: &mut PageContext) -> El {
         .label("Compact toolbar")
         .on_pick(|state: &mut AppState, index, tx| {
             state.set_compact_toolbar_style(CompactToolbarStyle::ALL[index]);
-            tx.animated();
-            tx.motion(theme::SIDEBAR_TOGGLE);
+            tx.instant();
         })
         .build(&cx.kit);
         rows.push(setting(cx, &COMPACT_TOOLBAR_STYLE, style));
