@@ -347,9 +347,8 @@ jobs:
           # Exact engine archives contain runtime outputs, not CMake or CTest state.
           if ! grep -qx 'Native engine: reused exact output' build/release-engine-info.txt 2>/dev/null; then
             cmake --build build/cpp-ladybird --parallel 2 --target \
-              elaris_ladybird_smoke elaris_ladybird_engine_features elaris_ladybird_download_smoke \
-              elaris_ladybird_admission_smoke
-            ctest --test-dir build/cpp-ladybird --output-on-failure --no-tests=error -R '^elaris_ladybird_(admission(_closed|_exports_[a-z_]+)?|smoke|engine_features|download_smoke)$'
+              elaris_ladybird_smoke elaris_ladybird_engine_features elaris_ladybird_download_smoke
+            ctest --test-dir build/cpp-ladybird --output-on-failure --no-tests=error -R '^elaris_ladybird_(admission|smoke|engine_features|download_smoke)$'
           fi
 
       - name: Smoke test the packaged browser

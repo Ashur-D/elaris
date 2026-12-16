@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-mod admission;
 mod app;
 mod browser;
 mod engine;

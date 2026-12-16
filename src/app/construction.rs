@@ -348,12 +348,9 @@ impl AppState {
     }
 
     /// A new window of `profile`, started like any other: its own storage, settings and saved
-    /// tabs. A profile other than the default is refused in a build that does not admit one, and
-    /// a missing, deleted or fenced profile is an error that never falls back to another.
+    /// tabs. A
+    /// missing, deleted or fenced profile is an error that never falls back to another.
     pub(crate) fn new_window_for_profile(profile: ProfileId) -> Result<Self, String> {
-        if profile != ProfileId::DEFAULT && !crate::admission::additional_profiles() {
-            return Err("this build does not admit additional profiles".into());
-        }
         let mut state = crate::startup_perf::measure_once("application_state_construction", || {
             Self::build_inner(None, false, profile, None)
         });

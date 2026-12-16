@@ -2,8 +2,7 @@
 
 //! Creating, renaming, deleting and opening windows of profiles, from Settings.
 //!
-//! Every operation goes through the process's profiles, which refuse what this build does not
-//! admit. The interface hides these controls in such a build, but hiding is not what stops them.
+//! Every operation goes through the process's profiles.
 
 use elaris_core::context::ProfileId;
 use elaris_core::profiles::ProfileInfo;

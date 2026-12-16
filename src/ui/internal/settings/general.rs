@@ -74,7 +74,7 @@ pub(super) fn sections(cx: &mut PageContext) -> Vec<El> {
         ],
     );
     let mut sections = vec![browser, downloads(cx)];
-    sections.extend(super::profiles::section_if_available(cx));
+    sections.push(super::profiles::profiles(cx));
     sections
 }
 

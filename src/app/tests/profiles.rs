@@ -248,23 +248,6 @@ fn a_private_window_stores_no_permission_choice() {
 }
 
 #[test]
-fn a_build_that_does_not_admit_profiles_opens_no_window_of_another() {
-    let dir = tempfile::tempdir().unwrap();
-    let registry = elaris_core::profiles::ProfileRegistry::open(
-        elaris_core::paths::Paths::for_profile_root(dir.path()),
-    )
-    .unwrap();
-    let other = registry.create("Other").unwrap();
-    let _closed = crate::admission::set_for_test(false);
-    let error = AppState::new_window_for_profile(other).err().unwrap();
-    assert_eq!(error, "this build does not admit additional profiles");
-    assert!(
-        crate::open_browser_window_for_profile(other).is_err(),
-        "the host path refuses too"
-    );
-}
-
-#[test]
 fn a_profile_operation_reports_why_it_failed_and_the_next_one_clears_it() {
     let mut state = AppState::new_in(&ProfileShared::detached(), None);
     state.profile_name.text = "Work".into();

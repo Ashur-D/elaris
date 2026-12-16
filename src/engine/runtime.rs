@@ -180,7 +180,6 @@ impl Backend for Runtime {
         let mut ladybird = Ladybird::new(resources.as_deref(), &profile, move |view, event| {
             sink.borrow_mut().push((view, event));
         })?;
-        crate::admission::record(ladybird.additional_profiles_admitted());
         let download_directory_error =
             configure_download_directory(&mut ladybird, download_directory.as_deref()).err();
         Ok((
@@ -759,11 +758,6 @@ impl Runtime {
         };
         if key == ContextKey::DEFAULT {
             return Ok(key);
-        }
-        // The bridge refuses too. Asking here keeps a refused build from taking a lease or
-        // touching the profile's directories at all.
-        if !self.ladybird.additional_profiles_admitted() {
-            return Err("this build does not admit additional profiles".into());
         }
         if self.retiring.contains(&key) {
             self.close_session_of(key)?;

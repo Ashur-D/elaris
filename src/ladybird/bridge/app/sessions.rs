@@ -1,14 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! Native sessions for the contexts a profile owns. Opening one beyond the default profile's is
-//! refused by the bridge itself unless the library was built with its admission switch, which no
-//! shipped build sets.
+//! Native sessions for the contexts a profile owns.
 use super::*;
 use elaris_core::context::{BrowsingContextId, ContainerId, NativeSessionId};
 use std::time::Instant;
 
 unsafe extern "C" {
-    fn elaris_ladybird_additional_profiles_admitted() -> i32;
     fn elaris_ladybird_open_session_at(
         bridge: *mut RawBridge,
         data: *const std::ffi::c_char,
@@ -88,21 +85,11 @@ unsafe extern "C" {
 }
 
 impl Ladybird {
-    /// Whether this build admits contexts beyond the default profile's. The bridge answers, so no
-    /// setting of the host can differ from what the library enforces.
-    pub fn additional_profiles_admitted(&self) -> bool {
-        // SAFETY: A pure query with no arguments.
-        unsafe { elaris_ladybird_additional_profiles_admitted() != 0 }
-    }
-
     /// Opens the native session of a persistent context in the roots its profile owns.
     pub fn open_context(&mut self, key: ContextKey, roots: &ContextRoots) -> Result<(), String> {
         let ContextKey::Persistent(profile, container) = key else {
             return Err("only persistent contexts have roots".into());
         };
-        if !self.additional_profiles_admitted() {
-            return Err("this build does not admit additional profiles".into());
-        }
         let id = BrowsingContextId::Persistent(profile, container);
         let (data, cache) = (path_cstring(&roots.data)?, path_cstring(&roots.cache)?);
         let session = self.contexts.open_persistent(id, || {

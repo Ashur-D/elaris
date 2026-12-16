@@ -15,9 +15,6 @@ use crate::app::AppState;
 use crate::ui::theme::{self, Theme};
 
 pub(super) fn view(state: &AppState, theme: &Theme, overlays: &mut Vec<El>) -> Option<El> {
-    if !crate::admission::additional_profiles() {
-        return None;
-    }
     let own = state.window_profile_info()?;
     let open = state.profile_menu;
     let trigger = keyboard_reachable(row())

@@ -102,10 +102,6 @@ fn settings_screenshots() {
                 if only.as_deref().is_some_and(|only| !key.contains(only)) {
                     continue;
                 }
-                // The profile controls exist only in a build that admits profiles.
-                let _admitted = key
-                    .starts_with("profiles")
-                    .then(|| crate::admission::set_for_test(true));
                 let state = fixture(key);
                 let mut runtime = elaris_ui::Runtime::new(
                     state,

@@ -122,16 +122,9 @@ impl Profiles {
         self.registry.list()
     }
 
-    /// Makes a profile. Refused outright in a build that does not admit one, so no interface can
-    /// create what the engine would then refuse to open.
+    /// Makes a profile.
     #[allow(dead_code)]
     pub(crate) fn create(&self, name: &str) -> io::Result<ProfileId> {
-        if !crate::admission::additional_profiles() {
-            return Err(io::Error::new(
-                io::ErrorKind::PermissionDenied,
-                "this build does not admit additional profiles",
-            ));
-        }
         let created = self.registry.create(name);
         directory_changed();
         created

@@ -76,20 +76,9 @@ fn a_fenced_or_unknown_profile_never_opens() {
 }
 
 #[test]
-fn a_build_that_does_not_admit_profiles_creates_none() {
-    let dir = tempfile::tempdir().unwrap();
-    let profiles = host_in(dir.path());
-    let _closed = crate::admission::set_for_test(false);
-    let error = profiles.create("Other").unwrap_err();
-    assert_eq!(error.kind(), io::ErrorKind::PermissionDenied);
-    assert_eq!(profiles.list().unwrap().len(), 1, "only the default exists");
-}
-
-#[test]
 fn profiles_are_created_renamed_and_deleted_while_another_stays_live() {
     let dir = tempfile::tempdir().unwrap();
     let profiles = host_in(dir.path());
-    let _open = crate::admission::set_for_test(true);
     let work = profiles.create("Work").unwrap();
     let home = profiles.create("Home").unwrap();
     profiles.rename(work, "Office").unwrap();
@@ -123,7 +112,6 @@ fn visit(services: &ProfileServices, url: &str) {
 #[test]
 fn history_and_saved_tabs_belong_to_the_profile_that_made_them_across_a_restart() {
     let dir = tempfile::tempdir().unwrap();
-    let _open = crate::admission::set_for_test(true);
     let work_url = "https://work.example/";
     let home_url = "https://home.example/";
     let (work, home) = {
@@ -181,7 +169,6 @@ fn history_and_saved_tabs_belong_to_the_profile_that_made_them_across_a_restart(
 #[test]
 fn deleting_a_profile_waits_for_its_open_window_and_leaves_the_others_untouched() {
     let dir = tempfile::tempdir().unwrap();
-    let _open = crate::admission::set_for_test(true);
     let profiles = host_in(dir.path());
     let work = profiles.create("Work").unwrap();
     let home = profiles.create("Home").unwrap();

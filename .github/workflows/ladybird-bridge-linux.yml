@@ -181,8 +181,8 @@ jobs:
           LIBGL_ALWAYS_SOFTWARE: '1'
         run: |
           runuser -u elaris-builder -- cmake --build build/cpp-ladybird --parallel 4 --target \
-            elaris_ladybird_smoke elaris_ladybird_download_smoke elaris_ladybird_admission_smoke
-          runuser -u elaris-builder -- xvfb-run --auto-servernum --error-file=/tmp/elaris-xvfb.log ctest --test-dir build/cpp-ladybird --output-on-failure --timeout 120 --no-tests=error -R '^elaris_ladybird_(admission(_closed|_exports_[a-z_]+)?|smoke|session_tls|download_smoke)$'
+            elaris_ladybird_smoke elaris_ladybird_download_smoke
+          runuser -u elaris-builder -- xvfb-run --auto-servernum --error-file=/tmp/elaris-xvfb.log ctest --test-dir build/cpp-ladybird --output-on-failure --timeout 120 --no-tests=error -R '^elaris_ladybird_(admission|smoke|session_tls|download_smoke)$'
 
       - name: Check C++ smoke test left no Ladybird helpers
         timeout-minutes: 2
@@ -236,13 +236,6 @@ jobs:
           LIBGL_ALWAYS_SOFTWARE: '1'
         run: xvfb-run --auto-servernum cargo test --locked --bin elaris --features ladybird-bridge -- two_profiles --include-ignored
 
-      - name: Test the shipped library refuses a second profile
-        timeout-minutes: 10
-        env:
-          ELARIS_LADYBIRD_LIB_DIR: ${{ github.workspace }}/build/cpp-ladybird/lib
-          LD_LIBRARY_PATH: ${{ github.workspace }}/build/cpp-ladybird/lib:${{ github.workspace }}/vendor/ladybird/Build/release/vcpkg_installed/x64-linux-dynamic/lib
-          LIBGL_ALWAYS_SOFTWARE: '1'
-        run: xvfb-run --auto-servernum cargo test --locked --bin elaris --features ladybird-bridge -- production_admission --include-ignored
 
       - name: Link and run Rust FFI smoke example
         timeout-minutes: 10

@@ -3110,22 +3110,8 @@ static std::filesystem::path clear_marker(std::filesystem::path const& root, Cle
     return root / (category == ClearCategory::SiteData ? "ClearSiteData.pending" : "ClearHttpCache.pending");
 }
 
-// One switch decides whether this library opens any session beyond the default profile's. Every shipped build
-// leaves it off, and nothing at run time can turn it on: only the test library below defines it.
-#ifdef ELARIS_ADMIT_ADDITIONAL_PROFILES
-static constexpr bool additional_profiles_admitted = true;
-#else
-static constexpr bool additional_profiles_admitted = false;
-#endif
-
-extern "C" int32_t elaris_ladybird_additional_profiles_admitted() {
-    return additional_profiles_admitted ? 1 : 0;
-}
-
 static int32_t open_persistent_session(ElarisLadybird* bridge, AK::ByteString const& data, AK::ByteString const& cache,
                                        uint64_t* id) {
-    if (!additional_profiles_admitted)
-        return fail("this build does not admit additional profiles");
     for (auto const& item : bridge->sessions) {
         if (item.second->cache_root() == cache)
             return fail("session root is already active");

@@ -367,10 +367,6 @@ int32_t elaris_ladybird_suspend_downloads(ElarisLadybird* bridge);
 int32_t elaris_ladybird_create_view(ElarisLadybird* bridge, uint64_t view_id, ElarisLadybirdView** out_view);
 /* Creates a view in the shared private session. Its cookies, storage and cache never reach disk. */
 int32_t elaris_ladybird_create_private_view(ElarisLadybird*, uint64_t view_id, ElarisLadybirdView** out_view);
-/* 1 when this library may open sessions beyond the default profile's, otherwise 0. It is fixed when the library is
- * built: shipped builds answer 0, and while it is 0 elaris_ladybird_open_session_at fails and none of the session calls
- * below has a session to act on. */
-int32_t elaris_ladybird_additional_profiles_admitted(void);
 /* Opens a native session in the data and cache roots a profile owns, both absolute. The roots must belong to this user
  * and not be in use; a busy or replaced one is refused. Returns the session's number in id. */
 int32_t elaris_ladybird_open_session_at(ElarisLadybird*, char const* data, char const* cache, uint64_t* id);

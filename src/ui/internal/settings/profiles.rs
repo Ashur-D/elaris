@@ -26,19 +26,9 @@ pub(super) static PROFILES: Entry = Entry::new(
     "Profiles",
     "Separate history, bookmarks, downloads, settings and website data. Passkeys and system credentials are shared by every profile.",
 )
-.keywords(&["accounts", "people", "users", "switch", "work", "personal"])
-.when(available);
+.keywords(&["accounts", "people", "users", "switch", "work", "personal"]);
 
-/// Whether this build admits profiles beyond the default one.
-pub(super) fn available(_: &AppState) -> bool {
-    crate::admission::additional_profiles()
-}
-
-pub(super) fn section_if_available(cx: &mut PageContext) -> Option<El> {
-    available(cx.state).then(|| profiles(cx))
-}
-
-fn profiles(cx: &mut PageContext) -> El {
+pub(super) fn profiles(cx: &mut PageContext) -> El {
     let name = text_field(
         cx.theme,
         &cx.state.profile_name,
