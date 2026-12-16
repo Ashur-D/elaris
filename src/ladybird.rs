@@ -121,6 +121,11 @@ pub enum Event {
     },
     ExtensionPopup {
         request: u64,
+        name: String,
+    },
+    ExtensionSize {
+        width: u32,
+        height: u32,
     },
     PopupClosed,
     /// The tab holding the page's source, pending until the host adopts it as a popup.

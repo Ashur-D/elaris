@@ -580,7 +580,8 @@ pub(crate) enum Update {
     Popup(TabId, u64, bool),
     /// The pending tab holding this tab's page source.
     SourceTab(TabId, u64),
-    ExtensionPopup(TabId, u64),
+    ExtensionPopup(TabId, u64, String),
+    ExtensionSize(TabId, [u32; 2]),
     PopupClosed(TabId),
     /// Where the screenshot this tab asked for was saved, or why it could not be.
     Screenshot(TabId, Result<std::path::PathBuf, String>),
@@ -1182,7 +1183,8 @@ pub(crate) fn update_tab(update: &Update) -> Option<TabId> {
         | Update::NewTab(id, _, _, _)
         | Update::Popup(id, _, _)
         | Update::SourceTab(id, _)
-        | Update::ExtensionPopup(id, _)
+        | Update::ExtensionPopup(id, _, _)
+        | Update::ExtensionSize(id, _)
         | Update::PopupClosed(id)
         | Update::Screenshot(id, _)
         | Update::ContextImage(id, _)

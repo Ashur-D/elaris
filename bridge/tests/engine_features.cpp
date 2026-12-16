@@ -36,6 +36,8 @@ struct Events {
     uint64_t popup{};
     bool icon{};
     bool popup_loaded{};
+    bool popup_sized{};
+    bool expanded{};
     bool manager{};
     bool isolated_event{};
 };
@@ -55,10 +57,14 @@ void on_event(void* context, ElarisLadybirdEvent const* event) {
         events.serial = event->request_id;
         events.icon = event->favicon_rgba != nullptr;
     }
-    if (event->kind == ELARIS_LADYBIRD_POPUP)
+    if (event->kind == ELARIS_LADYBIRD_POPUP && event->value == 2 && std::string(event->text) == "Elaris fixture")
         events.popup = event->request_id;
+    if (event->kind == ELARIS_LADYBIRD_EXTENSION_SIZE && event->view_id == 3)
+        events.popup_sized = event->value >= 240 && event->request_id >= 128;
     if (event->kind == ELARIS_LADYBIRD_NAVIGATION_COMMITTED && event->view_id == 2)
         events.manager = std::string(event->text) == "about:extensions";
+    if (event->kind == ELARIS_LADYBIRD_EXTENSION_SIZE && event->view_id == 3 && event->request_id == 240)
+        events.expanded = true;
     if (event->kind == ELARIS_LADYBIRD_DOWNLOAD)
         events.downloaded = true;
     if (event->kind != ELARIS_LADYBIRD_TITLE)
@@ -293,7 +299,22 @@ bool extension_lifecycle(ElarisLadybird*& bridge, Events& events, char const* pa
     if (!check(elaris_ladybird_extension(tab, ELARIS_EXTENSION_CLICK, events.serial, nullptr), "click extension") ||
         !events.popup ||
         !check(elaris_ladybird_adopt_popup(bridge, 2, events.popup, 3, &popup), "adopt extension popup") || !popup ||
-        !wait(events.popup_loaded, "popup page"))
+        !wait(events.popup_loaded, "popup page") || !wait(events.popup_sized, "popup size"))
+        return false;
+    ElarisLadybirdMouseEvent press{};
+    press.type = ELARIS_LADYBIRD_MOUSE_DOWN;
+    press.x = 20;
+    press.y = 10;
+    press.button = ELARIS_LADYBIRD_BUTTON_PRIMARY;
+    press.buttons = ELARIS_LADYBIRD_BUTTON_PRIMARY;
+    press.click_count = 1;
+    auto release = press;
+    release.type = ELARIS_LADYBIRD_MOUSE_UP;
+    release.buttons = 0;
+    if (!check(elaris_ladybird_set_focus(popup, 1), "focus popup") ||
+        !check(elaris_ladybird_mouse_event(popup, &press), "press") ||
+        !check(elaris_ladybird_mouse_event(popup, &release), "release") ||
+        !wait(events.expanded, "resize after click"))
         return false;
     elaris_ladybird_destroy_view(popup);
     auto removed =

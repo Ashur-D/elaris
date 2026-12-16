@@ -272,7 +272,12 @@ pub(super) unsafe extern "C" fn dispatch(context: *mut c_void, raw: *const RawEv
                 request: raw.request_id,
             },
             42 => Event::ContextImage(copy_bitmap(raw, None)),
+            47 => Event::ExtensionSize {
+                width: u32::try_from(raw.value).unwrap_or_default(),
+                height: u32::try_from(raw.request_id).unwrap_or_default(),
+            },
             28 if raw.value == 2 => Event::ExtensionPopup {
+                name: text,
                 request: raw.request_id,
             },
             28 => Event::Popup {

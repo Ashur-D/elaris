@@ -20,7 +20,6 @@ use super::{icons, theme};
 
 use animation::{AnimationKind, PeekAnimation, ease_out, opening_pose, promote};
 pub(crate) use animation::{Presentation, advance, dismiss};
-pub(super) use input::backdrop;
 
 pub(crate) const PAGE: &str = "peek-page";
 const ACTION_SPACING: f32 = 4.0;
@@ -73,6 +72,10 @@ fn card(state: &AppState, theme: &theme::Theme, reduced: bool, peek: &peek::Peek
 
 pub(super) fn page_point(state: &AppState, point: [f32; 2], reduced: bool) -> Option<[f32; 2]> {
     let peek = state.browser.peek.as_ref()?;
+    if let Some(popup) = &peek.extension {
+        let [x, y, _, _] = popup.bounds?;
+        return Some([x + point[0], y + point[1]]);
+    }
     let pose = opening_pose(
         state.split_rect,
         peek.origin,
@@ -210,6 +213,57 @@ fn actions(state: &AppState, theme: &theme::Theme, opacity: f32) -> El {
             )
             .on_press_tx(|state: &mut AppState, tx| promote(state, tx, Destination::Split)),
         )
+}
+
+pub(super) fn with_layer(
+    mut window: El,
+    state: &AppState,
+    theme: &theme::Theme,
+    reduced: bool,
+) -> El {
+    if let Some(peek) = &state.browser.peek {
+        if let Some(popup) = &peek.extension {
+            return window
+                .child(input::backdrop(theme).fill(elaris_ui::Color::TRANSPARENT))
+                .child(extension_panel(&peek.page, popup, theme));
+        }
+        window = window.child(input::backdrop(theme));
+    }
+    window.child(layer(state, theme, reduced))
+}
+
+fn extension_panel(page: &Tab, popup: &peek::ExtensionPopup, theme: &theme::Theme) -> El {
+    use super::site_control_style as design;
+    use elaris_ui::{Align, Side};
+    let id = page.id();
+    let [width, height] = design::extension_popup_size(popup.preferred);
+    let content = input::webpage(id)
+        .label(popup.name.clone())
+        .on_screen_layout(move |state: &mut AppState, rect| {
+            state.browser.layout_extension_popup(id, rect)
+        });
+    let content = super::viewport::page_surface(content, &page.surface);
+    let content = super::viewport::page_hover(content, page, theme);
+    el().key("extension-popover")
+        .role("dialog")
+        .label(popup.name.clone())
+        .anchored_fit(
+            "site-controls",
+            Side::Bottom,
+            Align::Center,
+            design::SECTION_GAP,
+        )
+        .size(width, height)
+        .fill(theme.page)
+        .radius(design::OUTER_RADIUS)
+        .clip_rounded(design::OUTER_RADIUS)
+        .border(1.0, theme.overlay_border)
+        .shadow(
+            theme::OMNIBOX_SHADOW_Y,
+            theme::OMNIBOX_SHADOW_BLUR,
+            theme.overlay_shadow,
+        )
+        .child(content)
 }
 
 /// Keep the card and its detached controls inside the content region.

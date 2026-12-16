@@ -138,8 +138,10 @@ class ElarisExtensionPopup final : public WebView::ExtensionPopup {
     WebView::ViewImplementation& view() override {
         return *m_child.view;
     }
-    // The mini window owns the viewport and reports its actual size.
-    void did_resize(Gfx::IntSize) override {}
+    void did_resize(Gfx::IntSize size) override {
+        if (m_child.id)
+            emit(&m_child, ELARIS_LADYBIRD_EXTENSION_SIZE, {}, size.width(), size.height());
+    }
 
   private:
     ElarisLadybirdView& m_child;
@@ -157,7 +159,9 @@ AK::OwnPtr<WebView::ExtensionPopup> ElarisApplication::create_extension_popup(We
             return {};
         child->popup_source = handle;
         child->popup_request = ++host->next_request;
-        emit(handle, ELARIS_LADYBIRD_POPUP, {}, 2, child->popup_request);
+        auto extension = extension_registry().find_by_id(id);
+        emit(handle, ELARIS_LADYBIRD_POPUP, extension ? extension->name().to_byte_string().characters() : "", 2,
+             child->popup_request);
         return AK::make<ElarisExtensionPopup>(*child, owner.view_id(), AK::move(id));
     }
     return {};

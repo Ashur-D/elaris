@@ -83,11 +83,13 @@ pub(crate) fn view(
         // Switching to an internal page reparents the layout. A fading parent
         // would keep the outgoing pane alive even with its own transition disabled.
         .transition(elaris_ui::Transition::none())
-        .scale(if state.browser.peek.is_some() {
-            theme::PEEK_BACKGROUND_SCALE
-        } else {
-            1.0
-        })
+        .scale(
+            if state.browser.peek.is_some() && state.browser.extension_popup().is_none() {
+                theme::PEEK_BACKGROUND_SCALE
+            } else {
+                1.0
+            },
+        )
         .w_full()
         .h_full()
         .min_w(0.0)

@@ -90,6 +90,8 @@ typedef enum {
     ELARIS_LADYBIRD_EXTENSION = 45,
     /* Prompt kind in value, plain text in text, reply token in request_id. */
     ELARIS_LADYBIRD_EXTENSION_PROMPT = 46,
+    /* Preferred popup size in CSS pixels. Width in value, height in request_id. */
+    ELARIS_LADYBIRD_EXTENSION_SIZE = 47,
 } ElarisLadybirdEventKind;
 
 typedef enum {

@@ -21,6 +21,15 @@ pub(crate) const EXTENSION_HEIGHT: f32 = OVERFLOW_SIZE;
 pub(crate) const EXTENSION_WIDTH: f32 =
     (WIDTH - 2.0 * PADDING - (EXTENSION_COLUMNS - 1) as f32 * ACTION_GAP)
         / EXTENSION_COLUMNS as f32;
+/// An extension popup is as large as its page asks, within these CSS-pixel bounds.
+pub(crate) const EXTENSION_POPUP_MIN: [f32; 2] = [160.0, 64.0];
+pub(crate) const EXTENSION_POPUP_MAX: [f32; 2] = [800.0, 600.0];
+pub(crate) fn extension_popup_size([width, height]: [f32; 2]) -> [f32; 2] {
+    [
+        width.clamp(EXTENSION_POPUP_MIN[0], EXTENSION_POPUP_MAX[0]),
+        height.clamp(EXTENSION_POPUP_MIN[1], EXTENSION_POPUP_MAX[1]),
+    ]
+}
 pub(crate) const ACTION_GAP: f32 = space::S1 + space::S1 / 2.0;
 pub(crate) const HEADER_HEIGHT: f32 = 44.0;
 pub(crate) const FOOTER_HEIGHT: f32 = 44.0;

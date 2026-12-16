@@ -1121,8 +1121,12 @@ impl Runtime {
                     updates.push(Update::SourceTab(tab, request));
                     continue;
                 }
-                Event::ExtensionPopup { request } => {
-                    updates.push(Update::ExtensionPopup(tab, request));
+                Event::ExtensionSize { width, height } => {
+                    updates.push(Update::ExtensionSize(tab, [width, height]));
+                    continue;
+                }
+                Event::ExtensionPopup { request, name } => {
+                    updates.push(Update::ExtensionPopup(tab, request, name));
                     continue;
                 }
                 Event::PopupClosed => {

@@ -292,7 +292,7 @@ function(elaris_add_ladybird_bridge)
         endif()
         set(extension_fixture "${CMAKE_BINARY_DIR}/elaris-fixture.xpi")
         add_custom_command(TARGET elaris_ladybird_engine_features POST_BUILD
-            COMMAND "${CMAKE_COMMAND}" -E tar cf "${extension_fixture}" --format=zip manifest.json popup.html icon.png
+            COMMAND "${CMAKE_COMMAND}" -E tar cf "${extension_fixture}" --format=zip manifest.json popup.html popup.js icon.png
             WORKING_DIRECTORY "${ELARIS_BRIDGE_DIR}/tests/extension")
         add_test(NAME elaris_ladybird_engine_features
             COMMAND elaris_ladybird_engine_features

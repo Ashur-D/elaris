@@ -50,10 +50,7 @@ pub(super) fn view(state: &AppState, cx: &mut Cx<AppState>) -> El {
         // The header floats over the native titlebar band, where the page leaves room for it.
         window = window.child(page).child(toolbar(state, &theme, cx));
     }
-    if state.browser.peek.is_some() {
-        window = window.child(peek::backdrop(&theme));
-    }
-    window = window.child(peek::layer(state, &theme, reduced_motion));
+    window = peek::with_layer(window, state, &theme, reduced_motion);
     viewport::menu::view(state, &theme, &mut overlays, window_size[1]);
     header::history_menu(state, &theme, &mut overlays, window_size[1]);
     header::reload_menu(state, &theme, &mut overlays, window_size[1]);

@@ -412,7 +412,11 @@ fn update_peek(state: &mut AppState, previous: Option<TabId>, clock: f64, tx: &m
         .as_ref()
         .is_some_and(|peek| Some(peek.page.id()) != previous)
     {
-        state.peek_presentation.open(clock);
+        if state.browser.extension_popup().is_some() {
+            state.peek_presentation = Default::default();
+        } else {
+            state.peek_presentation.open(clock);
+        }
         state.dismiss_page_menu();
         crate::ui::dismiss_tab_preview(state);
         tx.focus_when_shown(crate::ui::peek::PAGE, false);

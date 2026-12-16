@@ -451,6 +451,7 @@ mod tests {
         let mut state = AppState::new(Some("example.com"));
         let active = state.browser.active_tab().unwrap().id();
         state.browser.peek = Some(PeekState {
+            extension: None,
             page: Tab::new(TabId::next(), "https://example.org/".into()),
             source: active,
             origin: [0.0, 0.0],

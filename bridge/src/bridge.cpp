@@ -2708,6 +2708,13 @@ extern "C" int32_t elaris_ladybird_adopt_popup(ElarisLadybird* bridge, uint64_t 
     popup->popup_source = nullptr;
     popup->id = id;
     s_application->send_extensions(*popup);
+    if (popup->extension_owner.has_value()) {
+        if (auto* panel = s_application->extension_popup_of_tab(*popup->extension_owner)) {
+            auto size = panel->size();
+            if (size != WebView::ExtensionPopup::minimum_size)
+                emit(popup, ELARIS_LADYBIRD_EXTENSION_SIZE, {}, size.width(), size.height());
+        }
+    }
     auto& view = *popup->view;
     emit(popup, ELARIS_LADYBIRD_NAVIGATION_COMMITTED, to_utf8(view.url()));
     emit(popup, ELARIS_LADYBIRD_TITLE, to_utf8(view.title()));

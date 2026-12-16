@@ -67,6 +67,7 @@ fn settings_screenshots() {
                 "clear-data",
                 "quit",
                 "peek",
+                "extension-popup",
                 "library",
                 "visits",
                 "transfers",
@@ -210,7 +211,7 @@ fn fixture(key: &'static str) -> AppState {
         "page-processes" => "elaris://processes",
         "page-privacy" => "elaris://privacy",
         "page-unknown" => "elaris://nothing-here",
-        "peek" => "example.com",
+        "peek" | "extension-popup" => "example.com",
         "private" | "transfers" | "horizontal" | "commands" | "commands-inline" | "folders"
         | "folders-nested" | "folders-unloaded" | "folders-panel" | "folders-search"
         | "folders-split" | "tab-name-card" | "folders-style" | "spaces" | "spaces-new"
@@ -265,12 +266,27 @@ fn fixture(key: &'static str) -> AppState {
         "clear-data" => state.open_clear_data(),
         "peek" => {
             state.browser.peek = Some(crate::browser::peek::PeekState {
+                extension: None,
                 page: crate::tab::Tab::new(
                     crate::tab::TabId::next(),
                     "https://preview.example/".into(),
                 ),
                 source: state.browser.active_tab().unwrap().id(),
                 origin: [120., 100.],
+            })
+        }
+        "extension-popup" => {
+            let mut page = crate::tab::Tab::new(crate::tab::TabId::next(), "about:blank".into());
+            page.zoom_override = Some(100);
+            state.browser.peek = Some(crate::browser::peek::PeekState {
+                extension: Some(crate::browser::peek::ExtensionPopup {
+                    name: "Example extension".into(),
+                    preferred: [320.0, 280.0],
+                    bounds: None,
+                }),
+                page,
+                source: state.browser.active_tab().unwrap().id(),
+                origin: [0.0; 2],
             })
         }
         "tabs" => {

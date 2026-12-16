@@ -237,9 +237,18 @@ impl Browser {
                         }
                     }
                 }
-                Update::ExtensionPopup(source, request) => {
-                    if self.page(source).is_some_and(|tab| !tab.is_internal()) {
-                        polled.popups.push((source, request, true));
+                Update::ExtensionPopup(source, request, name) => {
+                    polled.changed |= self.open_extension_popup(source, request, name);
+                }
+                Update::ExtensionSize(id, size) => {
+                    if let Some(popup) = self
+                        .peek
+                        .as_mut()
+                        .filter(|p| p.page.id() == id)
+                        .and_then(|p| p.extension.as_mut())
+                    {
+                        popup.preferred = size.map(|n| n as f32);
+                        polled.changed = true;
                     }
                 }
                 Update::SourceTab(source, request) => {
@@ -253,7 +262,11 @@ impl Browser {
                     polled.changed = true;
                 }
                 Update::PopupClosed(id) => {
-                    self.close_tab(id);
+                    if self.peek.as_ref().is_some_and(|p| p.page.id() == id) {
+                        self.dismiss_peek();
+                    } else {
+                        self.close_tab(id);
+                    }
                     polled.changed = true;
                 }
                 Update::NewTab(source, url, request, activate) => {
@@ -422,6 +435,9 @@ impl Browser {
         let selected = self.selection.active();
         let input_page = self.input_page();
         let peek_id = self.peek.as_ref().map(|peek| peek.page.id());
+        let popup_size = self
+            .extension_popup()
+            .map(|popup| popup.bounds.map_or(popup.preferred, |[_, _, w, h]| [w, h]));
         let hosted_pages_allowed = self.hosted_pages_allowed;
         // Release the old focus before granting it to a different view.
         for tab in self
@@ -483,7 +499,7 @@ impl Browser {
             // Hidden tabs keep their last layout, unless they have yet to load their first page.
             if on_screen || (applied.pending_load.is_some() && !applied.deferred_load) {
                 let size = if is_peek {
-                    peek::geometry(window.viewport).page_size()
+                    popup_size.unwrap_or_else(|| peek::geometry(window.viewport).page_size())
                 } else {
                     side.zip(split).map_or(window.viewport, |(side, split)| {
                         let [width, height] = window.viewport;

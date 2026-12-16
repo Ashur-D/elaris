@@ -779,7 +779,10 @@ pub(super) fn address_actions(
         .editor
         .as_ref()
         .is_some_and(|editor| editor.origin == BookmarkEditorOrigin::Address);
-    let revealed = hovered || state.site_permissions_open || editing_bookmark;
+    let revealed = hovered
+        || state.site_permissions_open
+        || editing_bookmark
+        || state.browser.extension_popup().is_some();
     if state.browser.active_tab().is_none() || !revealed {
         return None;
     }
