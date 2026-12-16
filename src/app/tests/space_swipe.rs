@@ -169,6 +169,10 @@ fn a_release_carries_on_from_where_the_swipe_let_go() {
     let mut previous = held;
     let mut rest = None;
     for index in 0..60 {
+        // The trackpad keeps sending the fingers' momentum after the lift.
+        if index < 20 {
+            window.wheel_event(pad(-6.0, 0.0, GesturePhase::Moved).momentum(true));
+        }
         window.frame(0.016);
         let x = page_x(&window, second).expect("the new page stays drawn");
         assert!(

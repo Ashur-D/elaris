@@ -287,7 +287,7 @@ pub(super) fn pager(state: &AppState, theme: &Theme, content: El) -> El {
         col()
             .key(format!("space-page-{}", id.raw()))
             .absolute(place(id), 0.0)
-            .w(width)
+            .w_full()
             .h_full()
             .child(body)
     };
