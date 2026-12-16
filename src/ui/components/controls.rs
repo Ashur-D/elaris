@@ -3,12 +3,35 @@
 //! The interface's shared control shapes: square icon buttons, and full-width rows that tabs and
 //! sidebar buttons share.
 
-use elaris_ui::tok::type_;
+use elaris_ui::tok::{space, type_};
 use elaris_ui::{Color, El, Icon, Transition, el, icon, row, text};
+use elaris_ui_kit::{Button, ButtonVariant};
 
 use super::hover_highlight;
 use crate::ui::icons;
 use crate::ui::theme::{self, Theme};
+
+pub(crate) fn editor_cancel() -> Button {
+    editor_action("Cancel", &icons::CLOSE)
+        .variant(ButtonVariant::Neutral)
+        .shortcut("Esc")
+}
+
+pub(crate) fn editor_submit(label: &'static str) -> Button {
+    editor_action(label, &icons::CHECK)
+        .variant(ButtonVariant::Submit)
+        .shortcut("Enter")
+}
+
+fn editor_action(label: &'static str, glyph: &'static Icon) -> Button {
+    Button::new(label).label_with(move |font, ink| {
+        row()
+            .center_y()
+            .gap(space::S1)
+            .child(text(label).font(font).color(ink))
+            .child(icon(glyph, theme::ICON).color(ink))
+    })
+}
 
 /// Shared selection and pointer feedback for keyboard-driven result lists.
 pub(crate) fn result_row(theme: &Theme, selected: bool, radius: f32) -> El {

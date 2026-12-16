@@ -9,7 +9,7 @@ use elaris_ui::{Align, Cx, El, Side, col, el, row, text};
 use elaris_ui_kit::{Button, ButtonVariant};
 
 use super::components::frosted::Frosted;
-use super::components::{surface, widgets};
+use super::components::{controls, surface, widgets};
 use super::sidebar::spaces::{self, DOCK};
 use super::theme::{self, Theme};
 use super::{look_picker, space_look};
@@ -23,18 +23,15 @@ pub(super) fn view(state: &AppState, cx: &mut Cx<AppState>, theme: &Theme, overl
     };
     let reduced = state.reduced_motion();
     let spaces = state.browser.spaces();
-    let existing = editor.target.and_then(|id| spaces.get(id));
-    if existing.is_none() {
-        // A new space has a page of its own, over the sidebar.
+    // New spaces use the dedicated sidebar page.
+    let Some(space) = editor.target.and_then(|id| spaces.get(id)) else {
         return;
-    }
+    };
     let kit = theme.kit(theme.overlay_panel);
     let name = editor.name.text.trim();
-    let ordinal = existing
-        .and_then(|space| spaces.index_of(space.id))
-        .unwrap_or(spaces.len());
+    let ordinal = spaces.index_of(space.id).unwrap_or(0);
     let preview = elaris_session::spaces::Space {
-        id: editor.target.unwrap_or_default(),
+        id: space.id,
         name: if name.is_empty() {
             "New Space".into()
         } else {
@@ -96,13 +93,52 @@ pub(super) fn view(state: &AppState, cx: &mut Cx<AppState>, theme: &Theme, overl
             }
         },
     );
+    let mut heading = row().w_full().center_y().gap(space::S1).child(
+        text("Edit space")
+            .role("heading")
+            .font(type_::TITLE)
+            .color(theme.text_muted),
+    );
+    if !editor.confirm_delete {
+        if spaces.len() > 1 {
+            heading = heading
+                .child(mover(
+                    theme,
+                    space.id,
+                    ordinal > 0,
+                    -1,
+                    &super::icons::BACK,
+                    "Move earlier",
+                ))
+                .child(mover(
+                    theme,
+                    space.id,
+                    ordinal + 1 < spaces.len(),
+                    1,
+                    &super::icons::FORWARD,
+                    "Move later",
+                ));
+        }
+        if spaces.can_create() {
+            heading = heading.child(el().grow(1.0)).child(
+                Button::new("New Space…")
+                    .variant(ButtonVariant::Ghost)
+                    .on_press_tx(|state: &mut AppState, tx| {
+                        state.close_space_editor();
+                        state.open_space_editor(None, tx);
+                    })
+                    .build(&kit)
+                    .key("space-new"),
+            );
+        }
+    }
     let glass = theme::glass(&state.settings) && !cx.system_reduced_transparency();
     let platform_popup = cfg!(elaris_ui = "macos") && glass && elaris_ui::popup_menu_supported();
     let mut picker_overlays = Vec::new();
     let mut body = col()
         .w_full()
         .gap(theme::SPACE_EDITOR_GAP)
-        .child(editor_header(theme, &kit, !editor.confirm_delete))
+        .child(heading)
         .child(hero)
         .child(pickers)
         .child(super::space_creator::engine_picker(
@@ -121,97 +157,74 @@ pub(super) fn view(state: &AppState, cx: &mut Cx<AppState>, theme: &Theme, overl
                 .wrap(),
         );
     }
-    let cancel = Button::new("Cancel")
-        .variant(ButtonVariant::Neutral)
-        .on_press(AppState::close_space_editor)
-        .build(&kit);
-    let actions = match existing {
-        Some(space) if editor.confirm_delete => {
-            let moved = state.browser.space_tab_count(space.id);
-            let heir = spaces
-                .neighbour(space.id, -1)
-                .or_else(|| spaces.neighbour(space.id, 1))
-                .and_then(|id| spaces.get(id))
-                .map_or("another space", |space| space.name.as_str());
-            body = body.child(
-                text(match moved {
-                    0 => format!("Delete \u{201c}{}\u{201d}?", space.name),
-                    1 => format!(
-                        "Delete \u{201c}{}\u{201d}? Its tab moves to \u{201c}{heir}\u{201d}.",
-                        space.name
-                    ),
-                    n => format!(
-                        "Delete \u{201c}{}\u{201d}? Its {n} tabs move to \u{201c}{heir}\u{201d}.",
-                        space.name
-                    ),
-                })
-                .font(type_::BODY)
-                .color(theme.text)
-                .wrap()
-                .w_full(),
-            );
-            row()
-                .w_full()
-                .justify_end()
-                .gap(space::S2)
-                .child(
-                    Button::new("Keep")
-                        .variant(ButtonVariant::Neutral)
-                        .on_press(AppState::cancel_delete_space)
-                        .build(&kit),
-                )
-                .child(
-                    Button::new("Delete")
-                        .variant(ButtonVariant::Danger)
-                        .on_press_tx(AppState::delete_space_confirmed)
-                        .build(&kit)
-                        .key("space-delete-confirm"),
-                )
-        }
-        Some(space) => {
-            let mut actions = row().w_full().center_y().gap(space::S2);
-            if spaces.len() > 1 {
-                actions = actions.child(
-                    Button::new("Delete")
-                        .variant(ButtonVariant::Ghost)
-                        .on_press(AppState::ask_delete_space)
-                        .build(&kit)
-                        .key("space-delete"),
-                );
-            }
-            let at = spaces.index_of(space.id).unwrap_or(0);
-            actions = actions
-                .child(mover(
-                    theme,
-                    space.id,
-                    at > 0,
-                    -1,
-                    &super::icons::BACK,
-                    "Move earlier",
-                ))
-                .child(mover(
-                    theme,
-                    space.id,
-                    at + 1 < spaces.len(),
-                    1,
-                    &super::icons::FORWARD,
-                    "Move later",
-                ));
-            actions
-                .child(el().grow(1.0))
-                .child(cancel)
-                .child(save_button(&kit, "Save"))
-        }
-        None => row()
+    let actions = if editor.confirm_delete {
+        let moved = state.browser.space_tab_count(space.id);
+        let heir = spaces
+            .neighbour(space.id, -1)
+            .or_else(|| spaces.neighbour(space.id, 1))
+            .and_then(|id| spaces.get(id))
+            .map_or("another space", |space| space.name.as_str());
+        body = body.child(
+            text(match moved {
+                0 => format!("Delete \u{201c}{}\u{201d}?", space.name),
+                1 => format!(
+                    "Delete \u{201c}{}\u{201d}? Its tab moves to \u{201c}{heir}\u{201d}.",
+                    space.name
+                ),
+                n => format!(
+                    "Delete \u{201c}{}\u{201d}? Its {n} tabs move to \u{201c}{heir}\u{201d}.",
+                    space.name
+                ),
+            })
+            .font(type_::BODY)
+            .color(theme.text)
+            .wrap()
+            .w_full(),
+        );
+        row()
             .w_full()
             .justify_end()
             .gap(space::S2)
-            .child(cancel)
-            .child(save_button(&kit, "Create")),
+            .child(
+                Button::new("Keep")
+                    .variant(ButtonVariant::Neutral)
+                    .on_press(AppState::cancel_delete_space)
+                    .build(&kit),
+            )
+            .child(
+                Button::new("Delete")
+                    .variant(ButtonVariant::Danger)
+                    .on_press_tx(AppState::delete_space_confirmed)
+                    .build(&kit)
+                    .key("space-delete-confirm"),
+            )
+    } else {
+        let mut actions = row().w_full().center_y().gap(space::S2);
+        if spaces.len() > 1 {
+            actions = actions.child(
+                Button::new("Delete")
+                    .variant(ButtonVariant::Ghost)
+                    .on_press(AppState::ask_delete_space)
+                    .build(&kit)
+                    .key("space-delete"),
+            );
+        }
+        actions
+            .child(el().grow(1.0))
+            .child(
+                controls::editor_cancel()
+                    .on_press(AppState::close_space_editor)
+                    .build(&kit)
+                    .key("space-cancel"),
+            )
+            .child(
+                controls::editor_submit("Save")
+                    .on_press_tx(AppState::save_space_editor)
+                    .build(&kit)
+                    .key("space-save"),
+            )
     };
-    let anchor = editor
-        .target
-        .map_or_else(|| DOCK.to_owned(), spaces::tab_key);
+    let anchor = spaces::tab_key(space.id);
     let panel = surface::popover(
         widgets::block_pointer(col()),
         theme::SPACE_EDITOR_RADIUS,
@@ -262,40 +275,6 @@ pub(super) fn view(state: &AppState, cx: &mut Cx<AppState>, theme: &Theme, overl
     overlays.extend(picker_overlays);
 }
 
-/// Keep creation separate from the existing space’s controls. A single row containing
-/// New, Delete, two movers, Cancel and Save would overflow the popover.
-fn editor_header(theme: &Theme, kit: &elaris_ui_kit::Kit, can_create: bool) -> El {
-    let heading = row().w_full().center_y().child(
-        text("Edit space")
-            .role("heading")
-            .font(type_::TITLE)
-            .color(theme.text_muted),
-    );
-    if !can_create {
-        return heading;
-    }
-    heading.child(el().grow(1.0)).child(
-        Button::new("New Space…")
-            .variant(ButtonVariant::Ghost)
-            .on_press_tx(|state: &mut AppState, tx| {
-                state.close_space_editor();
-                state.open_space_editor(None, tx);
-            })
-            .build(kit)
-            .key("space-new"),
-    )
-}
-
-fn save_button(kit: &elaris_ui_kit::Kit, label: &'static str) -> El {
-    Button::new(label)
-        .variant(ButtonVariant::Submit)
-        .shortcut("\u{21b5}")
-        .show_shortcut()
-        .on_press_tx(AppState::save_space_editor)
-        .build(kit)
-        .key("space-save")
-}
-
 /// A button that moves a space one place earlier or later in the dock, dim at either end.
 fn mover(
     theme: &Theme,
@@ -309,7 +288,8 @@ fn mover(
         .role("button")
         .label(label)
         .help(label)
-        .focusable(true)
+        .focusable(possible)
+        .disabled(!possible)
         .size(theme::ICON_BUTTON, theme::ICON_BUTTON)
         .radius(theme::ICON_BUTTON_RADIUS)
         .center()
