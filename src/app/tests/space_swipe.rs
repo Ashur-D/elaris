@@ -270,7 +270,14 @@ fn editing_a_space_keeps_the_actions_inside_the_panel() {
         window.frame(0.016);
     }
     let ([left, top, width, height], _) = window.presented("space-editor").unwrap();
-    for key in ["space-new", "space-delete", "space-save"] {
+    for key in [
+        "space-new",
+        "space-move--1",
+        "space-move-1",
+        "space-delete",
+        "space-cancel",
+        "space-save",
+    ] {
         let ([x, y, w, h], _) = window.presented(key).unwrap();
         assert!(x >= left && x + w <= left + width, "{key} outside panel");
         assert!(y >= top && y + h <= top + height, "{key} outside panel");

@@ -7,10 +7,10 @@
 use elaris_core::address::SearchEngine;
 use elaris_ui::tok::{space, type_};
 use elaris_ui::{Align, El, Transition, col, el, icon, row, text};
-use elaris_ui_kit::{Button, ButtonVariant};
+use elaris_ui_kit::ButtonVariant;
 
 use super::components::menu::Dropdown;
-use super::components::widgets;
+use super::components::{controls, widgets};
 use super::icons;
 use super::theme::{self, Theme};
 use super::{look_picker, space_look};
@@ -171,14 +171,13 @@ pub(super) fn view(state: &AppState, theme: &Theme, overlays: &mut Vec<El>) -> O
         )
         .child(engine_picker(state, theme, room, overlays));
 
-    let create = Button::new("Create Space")
-        .variant(ButtonVariant::Submit)
+    let create = controls::editor_submit("Create Space")
         .on_press_tx(AppState::save_space_editor)
         .build(&theme.kit(theme.window))
         .key("space-save")
         .w_full()
         .opacity(if ready { 1.0 } else { theme.disabled_opacity });
-    let cancel = Button::new("Cancel")
+    let cancel = controls::editor_cancel()
         .variant(ButtonVariant::Ghost)
         .on_press(AppState::close_space_editor)
         .build(&theme.kit(theme.window))
