@@ -720,18 +720,18 @@ struct ElarisLadybirdView {
     ElarisLadybird* bridge{};
     uint64_t id{};
     AK::NonnullOwnPtr<ElarisWebView> view;
-    Gfx::IntSize copied_size;
+    Gfx::IntSize copied_size{};
     uint64_t menu_request{};
-    Optional<Web::HTML::PreparedNavigationDescriptor> menu_target;
-    std::map<uint64_t, Web::HTML::PreparedNavigationDescriptor> pending_tabs;
+    Optional<Web::HTML::PreparedNavigationDescriptor> menu_target{};
+    std::map<uint64_t, Web::HTML::PreparedNavigationDescriptor> pending_tabs{};
     // ViewImplementation reports find callbacks in the order its page IPC handles requests.
-    std::deque<uint64_t> pending_find_requests;
-    PendingPageDialog dialog;
+    std::deque<uint64_t> pending_find_requests{};
+    PendingPageDialog dialog{};
     FormPicker picker{FormPicker::None};
     uint64_t picker_id{};
     uint64_t select_request_id{};
-    Optional<Web::HTML::CrossProcessId> picker_document;
-    std::vector<uint32_t> picker_options;
+    Optional<Web::HTML::CrossProcessId> picker_document{};
+    std::vector<uint32_t> picker_options{};
     bool picker_allows_multiple{};
     bool menu_image_copyable{};
     double page_zoom{1.0};
@@ -2193,8 +2193,7 @@ static int32_t create_view(ElarisLadybird* bridge, uint64_t view_id, WebView::Br
     if (result.is_error())
         return fail("could not initialize Ladybird view");
     auto view = result.release_value();
-    auto* handle = new ElarisLadybirdView{bridge, view_id, AK::move(view),   {}, 0,  {}, {},
-                                          {},     {},      FormPicker::None, 0,  {}, {}, false};
+    auto* handle = new ElarisLadybirdView{.bridge = bridge, .id = view_id, .view = AK::move(view)};
     bridge->views.push_back(handle);
     if (session.is_private() == WebView::IsPrivate::Yes) {
         auto const& content_settings = WebView::Application::settings().content_settings();
