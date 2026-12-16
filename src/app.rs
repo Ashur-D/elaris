@@ -43,7 +43,7 @@ pub(crate) use registry::{
 };
 pub(crate) use registry::{
     activate_window, focus_window_of, is_private_window, open_windows_of, private_window_count,
-    register_window, reopen_or_create_window, session_window_count, unregister_window,
+    register_window, reopen_or_create_window, unregister_window,
 };
 
 #[cfg(target_os = "macos")]

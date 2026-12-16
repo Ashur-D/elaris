@@ -378,7 +378,6 @@ pub(crate) fn window_closed(state: &mut AppState, _: &mut Tx) {
     #[cfg(target_os = "macos")]
     crate::platform::macos::drag_overlay::hide(state.window_id);
     super::detach::closing(state);
-    let others_remain = super::session_window_count() > 1;
     super::cross_window_drag::clear(state.window_id);
     state.closing_tab_transfer();
     #[cfg(all(target_os = "linux", feature = "linux-updates"))]
@@ -403,7 +402,7 @@ pub(crate) fn window_closed(state: &mut AppState, _: &mut Tx) {
         && !state.browser.private
         && let Some(storage) = &state.storage
     {
-        if others_remain {
+        if state.profile_has_windows(state.window_profile()) {
             super::remove_window_session(&state.shared, state.window_id, storage);
         } else {
             super::save_closed_final_session(&state.shared, state.window_id, storage);
