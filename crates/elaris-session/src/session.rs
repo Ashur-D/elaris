@@ -3,6 +3,7 @@
 //! Versioned session snapshots. File permissions and atomic writes belong to the storage worker.
 use crate::folder_style::{FolderColor, FolderIcon};
 use crate::internal::InternalPage;
+use crate::spaces::{Space, SpaceId, Spaces};
 use crate::split::{MAX_PANES, Split};
 use crate::tabs::{TabId, TabSection};
 use serde::{Deserialize, Serialize};
@@ -10,6 +11,9 @@ use std::io;
 use std::sync::Arc;
 
 const SESSION_VERSION: u8 = 5;
+/// Sessions that record spaces, which older builds cannot read, carry this version.
+const SPACES_VERSION: u8 = 6;
+const MAX_VERSION: u8 = SPACES_VERSION;
 const COLLECTION_FORMAT: u8 = 1;
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -44,6 +48,28 @@ pub struct Session {
     /// read as that and its files stay readable by older builds. Never a runtime handle.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     identity: Option<SessionIdentity>,
+    /// The window's spaces in switcher order. Left out while the window has only the default
+    /// one, so such sessions stay readable by older builds.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub spaces: Vec<SessionSpace>,
+    /// The space on screen, by id. Unset means the first.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub active_space: Option<SpaceId>,
+}
+
+/// A space and the tabs in it, as positions in the session's tabs. Favourites belong to no
+/// space, and a tab listed nowhere belongs to the first.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SessionSpace {
+    pub id: SpaceId,
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tabs: Vec<usize>,
 }
 
 /// Raw registry numbers; both nonzero.
@@ -313,7 +339,61 @@ impl Session {
             blank: false,
             folders: Vec::new(),
             identity: None,
+            spaces: Vec::new(),
+            active_space: None,
         }
+    }
+
+    /// Records the window's spaces, `tab_space` naming each tab's by position. A window with
+    /// only an unadorned default space records nothing.
+    pub fn set_spaces(
+        &mut self,
+        spaces: &Spaces,
+        active: SpaceId,
+        tab_space: impl Fn(usize) -> Option<SpaceId>,
+    ) {
+        let plain = spaces.len() == 1 && spaces.all()[0] == Spaces::default().all()[0];
+        if plain {
+            self.spaces.clear();
+            self.active_space = None;
+            self.version = SESSION_VERSION;
+            return;
+        }
+        self.spaces = spaces
+            .all()
+            .iter()
+            .map(|space| SessionSpace {
+                id: space.id,
+                name: space.name.clone(),
+                color: space.color.clone(),
+                icon: space.icon.clone(),
+                tabs: (0..self.tabs.len())
+                    .filter(|&index| tab_space(index) == Some(space.id))
+                    .collect(),
+            })
+            .collect();
+        self.active_space = (active != spaces.first()).then_some(active);
+        self.version = SPACES_VERSION;
+    }
+
+    /// The saved spaces, repaired, or the default one for a session from before spaces.
+    pub fn saved_spaces(&self) -> Spaces {
+        Spaces::from_saved(self.spaces.iter().map(|space| Space {
+            id: space.id,
+            name: space.name.clone(),
+            color: space.color.clone(),
+            icon: space.icon.clone(),
+        }))
+    }
+
+    /// The space the saved tab at `index` belongs to in `spaces`: the first when none lists it.
+    pub fn space_of(&self, index: usize, spaces: &Spaces) -> SpaceId {
+        self.spaces
+            .iter()
+            .find(|space| space.tabs.contains(&index))
+            .map(|space| space.id)
+            .filter(|id| spaces.contains(*id))
+            .unwrap_or_else(|| spaces.first())
     }
 
     /// Records who owns the tabs. The default identity is left implicit.
@@ -337,7 +417,11 @@ impl Session {
     }
 
     pub fn is_supported(&self) -> bool {
-        matches!(self.version, 1..=SESSION_VERSION)
+        matches!(self.version, 1..=MAX_VERSION)
+            && self
+                .spaces
+                .iter()
+                .all(|space| space.tabs.iter().all(|index| *index < self.tabs.len()))
             && self
                 .identity
                 .is_none_or(|owner| owner.profile != 0 && owner.container != 0)
@@ -556,6 +640,42 @@ pub fn encode(sessions: &[Session], restore_on_launch: bool) -> io::Result<Vec<u
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn spaces_round_trip_and_old_sessions_read_as_the_first() {
+        let tab = |url: &str| SessionTab {
+            url: url.into(),
+            title: String::new(),
+            favicon: None,
+            pinned_page: None,
+            custom_title: None,
+        };
+        let mut spaces = Spaces::default();
+        let work = spaces.create("Work", Some("blue".into()), None).unwrap();
+        let mut session = Session::new(vec![tab("a"), tab("b")], 0);
+        session.set_spaces(&spaces, work, |index| {
+            Some(if index == 1 { work } else { spaces.first() })
+        });
+        let bytes = encode(&[session], true).unwrap();
+        let loaded = decode(&bytes).unwrap().unwrap().remove(0);
+        let saved = loaded.saved_spaces();
+        assert_eq!(saved, spaces);
+        assert_eq!(loaded.active_space, Some(work));
+        assert_eq!(loaded.space_of(1, &saved), work);
+        assert_eq!(loaded.space_of(0, &saved), saved.first());
+
+        let legacy = Session::new(vec![tab("a")], 0);
+        assert!(legacy.spaces.is_empty());
+        assert_eq!(legacy.saved_spaces(), Spaces::default());
+        assert_eq!(legacy.space_of(0, &saved), saved.first());
+    }
+
+    #[test]
+    fn a_session_naming_a_tab_out_of_range_is_unsupported() {
+        let json =
+            r#"{"version":6,"tabs":[],"active_tab":0,"spaces":[{"id":1,"name":"A","tabs":[3]}]}"#;
+        assert!(decode(json.as_bytes()).is_err());
+    }
 
     #[test]
     fn folder_style_reads_unknown_or_missing_values_as_unset_and_keeps_the_folders() {

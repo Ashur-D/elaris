@@ -6,6 +6,7 @@
 pub mod find;
 pub mod folder_style;
 pub mod internal;
+pub mod spaces;
 pub mod split;
 pub mod tabs;
 
@@ -13,7 +14,7 @@ mod session;
 mod windows;
 
 pub use session::{
-    PinnedPage, Restore, Session, SessionFavicon, SessionFolder, SessionIdentity, SessionSplit,
-    SessionTab, decode, encode,
+    PinnedPage, Restore, Session, SessionFavicon, SessionFolder, SessionIdentity, SessionSpace,
+    SessionSplit, SessionTab, decode, encode,
 };
 pub use windows::WindowSessions;
