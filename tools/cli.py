@@ -14,6 +14,8 @@ if sys.version_info < (3, 9):
 
 EXAMPLES = """\
 examples:
+  ./elaris setup --dry-run     preview full setup without changing your system
+  ./elaris doctor --ui         check interface prerequisites
   ./elaris setup --ui --run    set up and open the interface without Ladybird
   ./elaris setup --run         set up, build, and launch the full browser
   ./elaris run example.com     build if needed, then open a page
@@ -80,7 +82,8 @@ def main() -> None:
     args = parser().parse_args()
     ui.configure(no_color=args.no_color, verbose=args.verbose)
     try:
-        clean.maybe_auto_clean(args.command)
+        if args.command != "check" or not (args.list or args.only):
+            clean.maybe_auto_clean(args.command)
         args.handler(args)
     except KeyboardInterrupt:
         ui.muted("Interrupted", stream=sys.stderr)

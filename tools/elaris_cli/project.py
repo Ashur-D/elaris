@@ -12,7 +12,7 @@ import tempfile
 import time
 from pathlib import Path
 
-from . import dependencies, engine, packaging, ui
+from . import dependencies, engine, packaging, setup_plan, ui
 from .common import (
     CPP_BUILD_DIR,
     ENGINE,
@@ -195,6 +195,9 @@ def _run_artifacts_are_current(ui_only: bool, profile: str = "debug") -> bool:
 
 
 def setup(args: argparse.Namespace) -> None:
+    if args.dry_run:
+        setup_plan.show(args)
+        return
     if args.ui:
         if not args.skip_system_deps:
             dependencies.install_ui_system_dependencies()
@@ -636,11 +639,15 @@ UI_FEATURES = "elaris-ui/test-gpu-counters,elaris-ui-gpu/test-gpu-counters,elari
 
 def workspace_members() -> tuple:
     """Names of every workspace package, from Cargo itself so a new crate needs no list edit."""
-    output = subprocess.run(
+    if not command_path("cargo"):
+        raise SystemExit("elaris: Cargo not found. Run ./elaris setup --ui first.")
+    result = subprocess.run(
         ("cargo", "metadata", "--locked", "--no-deps", "--format-version", "1"),
-        cwd=ROOT, capture_output=True, text=True, check=True,
-    ).stdout
-    return tuple(sorted(package["name"] for package in json.loads(output)["packages"]))
+        cwd=ROOT, capture_output=True, text=True, check=False,
+    )
+    if result.returncode:
+        raise SystemExit(f"elaris: cargo metadata failed: {result.stderr.strip() or 'run ./elaris doctor --ui'}")
+    return tuple(sorted(package["name"] for package in json.loads(result.stdout)["packages"]))
 
 
 def package_flags(names) -> tuple:
@@ -651,12 +658,11 @@ def _tool(name: str) -> str:
     return str(ROOT / "tools" / name)
 
 
-def check_steps(*, ci: bool) -> list:
+def check_steps(*, ci: bool, members: tuple) -> list:
     """Every check as (key, title, command, tier). Tier "fast" steps need no compilation of dependencies.
 
     These run on the repository's pinned Rust toolchain, the one CI installs, so a local pass means a CI pass.
     """
-    members = workspace_members()
     ui_packages = [name for name in members if name.startswith("elaris-ui") or name == "procwatch"]
     # Metal runs the framework's GPU tests and doctests on macOS; elsewhere only the library tests run.
     framework_tests = (
@@ -690,7 +696,10 @@ def check_steps(*, ci: bool) -> list:
 
 
 def check(args: argparse.Namespace) -> None:
-    steps = check_steps(ci=args.ci)
+    # Listing checks and running Python-only steps must work before installing Rust.
+    python_only = args.only and set(args.only) <= {"tools-tests", "ui-source"}
+    needs_packages = not args.list and not python_only
+    steps = check_steps(ci=args.ci, members=workspace_members() if needs_packages else ())
     if args.list:
         ui.table([(key, f"{title} ({tier})", None) for key, title, _, tier in steps], label_role="accent")
         return
@@ -724,6 +733,9 @@ def register_commands(commands) -> None:
         subcommand = commands.add_parser(name, help=help_text)
         subcommand.set_defaults(handler=handler)
         if handler is setup:
+            subcommand.add_argument(
+                "--dry-run", action="store_true", help="Preview setup without installing, downloading or building"
+            )
             subcommand.add_argument("--ui", action="store_true", help="Prepare only the interface, without Ladybird")
             next_action = subcommand.add_mutually_exclusive_group()
             next_action.add_argument("--build", action="store_true", help="Build after setup without opening a window")
