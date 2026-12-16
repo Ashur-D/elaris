@@ -273,6 +273,7 @@ pub(crate) fn view(state: &AppState, cx: &mut Cx<AppState>) -> El {
     page_dialog::view(state, &theme, &mut overlays);
     folder_style::view(state, cx, &theme, &mut overlays);
     folder_close::view(state, &theme, &mut overlays);
+    profile_editor::view(state, &theme, &mut overlays);
     feedback::view(state, &theme, &mut overlays);
     quit_dialog::view(state, &theme, &mut overlays);
     let (hover_enter, hover_exit) = if reduced_motion {

@@ -16,17 +16,9 @@ use elaris_ui::{
 };
 use elaris_ui_kit::{Button, ButtonVariant};
 
-pub(super) fn attach(
-    state: &AppState,
-    theme: &Theme,
-    overlays: &mut Vec<El>,
-    anchor: &str,
-    trigger: El,
-) -> El {
-    use super::components::menu::Popover;
-    use elaris_ui::{Align, Side};
-    if state.profile_editor.as_deref() != Some(anchor) {
-        return trigger;
+pub(super) fn view(state: &AppState, theme: &Theme, overlays: &mut Vec<El>) {
+    if !state.profile_editor {
+        return;
     }
     let kit = theme.kit(theme.overlay_panel);
     let creating = state.profile_target.is_none();
@@ -53,77 +45,157 @@ pub(super) fn attach(
     .on_submit(|state: &mut AppState, _| state.save_profile())
     .autofocus();
     let field = super::components::widgets::field_frame(theme, field);
-    let body = col()
-        .w((theme::ICON_BUTTON + space::S2) * profile_look::ICONS.len() as f32 - space::S2)
-        .gap(space::S3)
-        .py(space::S2)
+    let title = if creating {
+        "Create a new profile"
+    } else {
+        "Edit profile"
+    };
+    let size = theme::ICON_BUTTON * 2.0;
+    let mark = theme::ICON_BUTTON - space::S2;
+    let badge = el()
+        .key("profile-badge-picker")
+        .role("button")
+        .label("Change profile badge")
+        .help("Change colour and icon")
+        .expanded(state.profile_picker_open)
+        .size(size, size)
+        .radius(size / 2.0)
+        .focusable(true)
+        .focus_ring(theme::FOCUS_WIDTH, space::S1, theme.focus)
+        .hover(theme.hover)
+        .press(theme.press)
+        .on_press(|state: &mut AppState| state.profile_picker_open = !state.profile_picker_open)
+        .child(profile_look::disc(
+            &preview,
+            false,
+            theme,
+            state.reduced_motion(),
+            size,
+        ))
         .child(
-            row()
-                .w_full()
-                .center_y()
-                .gap(space::S3)
-                .child(profile_look::disc(
-                    &preview,
-                    false,
-                    theme,
+            el().absolute(size - mark + space::S1, size - mark + space::S1)
+                .size(mark, mark)
+                .radius(mark / 2.0)
+                .fill(theme.accent)
+                .border(2.0, theme.overlay_panel)
+                .center()
+                .child(icon(&super::icons::PLUS, space::S3).color(kit.c.text_inverse))
+                .a11y_hidden(),
+        );
+    let mut hero = row().w_full().center_y().gap(space::S3).child(badge);
+    if !name.is_empty() {
+        hero = hero.child(
+            text(name.to_owned())
+                .single_line()
+                .truncate()
+                .min_w(0.0)
+                .font(type_::TITLE)
+                .color(theme.text_muted),
+        );
+    }
+    let mut body = col()
+        .w_full()
+        .gap(theme::DIALOG_INSET)
+        .padding(space::S6)
+        .shrink()
+        .min_h(0.0)
+        .scroll(elaris_ui::ScrollSpec::default())
+        .child(hero);
+    if state.profile_picker_open {
+        body = body.child(
+            look_pickers(state, theme, &preview)
+                .key("profile-picker")
+                .transition(theme::overlay_row_transition(
                     state.reduced_motion(),
-                    theme::ICON_BUTTON * 1.5,
+                    elaris_ui::Side::Bottom,
                 ))
-                .child(
-                    text(preview.name.clone())
-                        .font(type_::TITLE)
-                        .color(theme.text)
-                        .single_line()
-                        .truncate()
-                        .min_w(0.0),
-                ),
-        )
-        .child(field)
-        .children(state.profile_error.as_ref().map(|e| {
-            text(e.clone())
+                .animated_changes(),
+        );
+    }
+    let mut intro = col().w_full().gap(space::S3).child(
+        text(title)
+            .role("heading")
+            .font(theme::DIALOG_TITLE)
+            .color(theme.text),
+    );
+    if creating {
+        intro = intro.child(text("Keep work and personal browsing separate. Each profile has its own history, bookmarks, cookies and settings.").font(type_::BODY).color(theme.text_muted).wrap().w_full());
+    }
+    let mut form = col()
+        .w_full()
+        .gap(space::S2)
+        .child(text("Profile name").font(type_::TITLE).color(theme.text))
+        .child(field);
+    if let Some(error) = &state.profile_error {
+        form = form.child(
+            text(error.clone())
                 .role("alert")
                 .font(type_::LABEL)
                 .color(theme.danger)
-                .wrap()
-        }))
-        .child(look_pickers(state, theme, &preview))
-        .child(
-            row()
-                .w_full()
-                .justify_end()
-                .gap(space::S2)
-                .child(
-                    Button::new("Cancel")
-                        .variant(ButtonVariant::GhostMuted)
-                        .on_press(AppState::close_profile_editor)
-                        .build(&kit),
-                )
-                .child(
-                    Button::new(if creating { "Create" } else { "Save" })
-                        .variant(ButtonVariant::Submit)
-                        .on_press(AppState::save_profile)
-                        .build(&kit)
-                        .key("profile-save"),
-                ),
+                .wrap(),
         );
-    let align = if anchor == "profile-switcher" && !state.sidebar_on_right() {
-        Align::Start
-    } else {
-        Align::End
-    };
-    Popover::new("profile-editor")
-        .trigger(trigger)
-        .focus_return(anchor)
-        .placement(Side::Top, align)
-        .title(if creating {
-            "New Profile"
-        } else {
-            "Edit Profile"
-        })
-        .open(true)
-        .on_close_anywhere(AppState::close_profile_editor)
-        .child(body)
-        .build(state, theme, overlays)
+    } else if creating {
+        form = form.child(
+            text("Profiles stay on this device.")
+                .font(type_::LABEL)
+                .color(theme.text_muted),
+        );
+    }
+    let actions = row()
+        .w_full()
+        .justify_end()
+        .gap(space::S2)
+        .child(
+            Button::new("Cancel")
+                .variant(ButtonVariant::Neutral)
+                .shortcut("Esc")
+                .show_shortcut()
+                .on_press(AppState::close_profile_editor)
+                .build(&kit),
+        )
+        .child(
+            Button::new(if creating { "Create" } else { "Save" })
+                .variant(ButtonVariant::Submit)
+                .shortcut("↵")
+                .show_shortcut()
+                .on_press(AppState::save_profile)
+                .build(&kit)
+                .key("profile-save"),
+        );
+    let panel = col()
+        .key("profile-editor")
+        .role("dialog")
+        .label(title)
+        .w_full()
+        .max_w(theme::PAGE_DIALOG_WIDTH)
+        .shrink()
+        .min_h(0.0)
+        .radius(elaris_ui::tok::radius::LG)
+        .fill(theme.overlay_panel)
+        .token_motion(kit.motion.overlay)
+        .child(body.child(intro).child(form).child(actions));
+    overlays.push(
+        el().key("profile-scrim")
+            .absolute(0.0, 0.0)
+            .w_full()
+            .h_full()
+            .fill(kit.c.scrim)
+            .token_motion(kit.motion.overlay)
+            .a11y_hidden(),
+    );
+    overlays.push(
+        col()
+            .key("profile-layer")
+            .absolute(0.0, 0.0)
+            .w_full()
+            .h_full()
+            .padding(space::S3)
+            .center()
+            .child(
+                kit.elevate(panel, &kit.elevation.overlay)
+                    .modal(false, AppState::close_profile_editor),
+            ),
+    );
 }
 
 fn look_pickers(state: &AppState, theme: &Theme, profile: &ProfileInfo) -> El {

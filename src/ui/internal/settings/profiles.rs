@@ -31,19 +31,9 @@ pub(super) static PROFILES: Entry = Entry::new(
 pub(super) fn profiles(cx: &mut PageContext) -> El {
     let create = Button::new("New Profile")
         .icon(&icons::PLUS)
-        .on_press_tx(|state: &mut AppState, tx| {
-            state.edit_profile("profile-create", None);
-            tx.focus_when_shown("profile-name", false);
-        })
+        .on_press(|state: &mut AppState| state.edit_profile(None))
         .build(&cx.kit)
         .key("profile-create");
-    let create = crate::ui::profile_editor::attach(
-        cx.state,
-        cx.theme,
-        cx.overlays,
-        "profile-create",
-        create,
-    );
     let mut rows = vec![super::row::marked(
         cx,
         PROFILES.key(),
@@ -61,7 +51,7 @@ pub(super) fn profiles(cx: &mut PageContext) -> El {
             )
             .child(create),
     )];
-    if cx.state.profile_editor.is_none()
+    if !cx.state.profile_editor
         && let Some(error) = &cx.state.profile_error
     {
         rows.push(
@@ -97,21 +87,17 @@ fn profile_row(cx: &mut PageContext, profile: &ProfileInfo) -> El {
     });
     let mut menu = Menu::new(format!("{key}-menu"))
         .trigger(trigger)
-        .focus_return(key.clone())
+        .focus_return(key)
         .placement(elaris_ui::Side::Bottom, elaris_ui::Align::End)
         .open(cx.state.profile_actions_menu == Some(id))
         .on_close(|state: &mut AppState| state.profile_actions_menu = None)
-        .item(
-            MenuItem::new("Edit Profile…")
-                .disabled(!active)
-                .on_select_tx(move |state: &mut AppState, tx| {
-                    if let Some(profile) = state.profile_list().iter().find(|p| p.id == id).cloned()
-                    {
-                        state.edit_profile(format!("profile-actions-{}", id.raw()), Some(profile));
-                        tx.focus_when_shown("profile-name", false);
-                    }
-                }),
-        );
+        .item(MenuItem::new("Edit Profile…").disabled(!active).on_select(
+            move |state: &mut AppState| {
+                if let Some(profile) = state.profile_list().iter().find(|p| p.id == id).cloned() {
+                    state.edit_profile(Some(profile));
+                }
+            },
+        ));
     if id != ProfileId::DEFAULT && !current {
         menu = menu
             .separator()
@@ -123,7 +109,6 @@ fn profile_row(cx: &mut PageContext, profile: &ProfileInfo) -> El {
             ));
     }
     let menu = menu.build(cx.state, cx.theme, cx.overlays);
-    let menu = crate::ui::profile_editor::attach(cx.state, cx.theme, cx.overlays, &key, menu);
     let status = if !active {
         Some("Not ready")
     } else if current {

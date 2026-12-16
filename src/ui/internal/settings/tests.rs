@@ -489,10 +489,7 @@ fn opening_the_editor_reveals_only_the_selected_profiles_choices() {
     let other = listed[1].id.raw();
     let mut state = settings_state("settings-general");
     state.profile_directory = listed;
-    state.edit_profile(
-        format!("profile-actions-{}", state.profile_directory[1].id.raw()),
-        Some(state.profile_directory[1].clone()),
-    );
+    state.edit_profile(Some(state.profile_directory[1].clone()));
     let open = keys(&runtime(state));
     assert!(open.contains(&format!("profile-{other}")));
     assert!(open.contains(&format!("profile-{other}-colour-green")));
@@ -505,20 +502,22 @@ fn opening_the_editor_reveals_only_the_selected_profiles_choices() {
 }
 
 #[test]
-fn deleting_a_profile_says_what_is_removed_and_the_switcher_names_every_profile() {
+fn profile_switching_is_in_the_sidebar_context_menu() {
     let (_dir, listed) = two_profiles();
-    let other = listed[1].id;
     let mut state = settings_state("settings-general");
     state.profile_directory = listed;
-    state.ask_delete_profile(other);
-    state.profile_menu = true;
-    let shown = keys(&runtime(state));
-    assert!(shown.contains(&"profile-delete-confirm".to_owned()));
-    assert!(shown.contains(&"profile-switcher".to_owned()));
-    assert!(
-        shown.contains(&format!("profile-badge-{}", other.raw())),
-        "the open menu lists the other profile with its badge"
-    );
+    state.open_context_menu(None, elaris_ui::PointerPress { x: 32.0, y: 120.0 });
+    state.open_menu_submenu = Some(("sidebar-context-menu".into(), 1));
+    let ui = runtime(state);
+    assert!(!keys(&ui).contains(&"profile-switcher".to_owned()));
+    for title in ["Switch Profile", "Default", "Work", "New Profile…"] {
+        assert!(
+            ui.elements()
+                .iter()
+                .any(|e| e.label.as_deref() == Some(title)),
+            "{title}"
+        );
+    }
 }
 
 #[test]
@@ -535,17 +534,14 @@ fn profile_editor_round_trip() {
             ui.frame(0.016);
         }
         if dark {
-            click(&mut ui, "profile-switcher");
-            for key in [elaris_ui::Key::Down, elaris_ui::Key::Enter] {
-                ui.key(elaris_ui::KeyEvent {
-                    key,
-                    mods: Default::default(),
-                });
+            ui.update(|state, _| {
+                state.open_context_menu(None, elaris_ui::PointerPress { x: 32.0, y: 120.0 });
+                state.open_menu_submenu = Some(("sidebar-context-menu".into(), 1));
+            });
+            for _ in 0..30 {
                 ui.frame(0.016);
             }
-            for _ in 0..12 {
-                ui.frame(0.016);
-            }
+            click(&mut ui, "sidebar-context-menu-submenu1-item2");
         } else {
             click(&mut ui, "profile-create");
         }
@@ -557,6 +553,7 @@ fn profile_editor_round_trip() {
         );
         click(&mut ui, "profile-name");
         ui.paste("Work");
+        click(&mut ui, "profile-badge-picker");
         click(&mut ui, "profile-1-colour-green");
         click(&mut ui, "profile-1-icon-star");
         click(&mut ui, "profile-save");

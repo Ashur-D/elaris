@@ -149,6 +149,7 @@ pub(crate) fn context_menu(
                 },
             ));
         }
+        menu = profile_submenu(state, menu);
         // Only the vertical sidebar draws folders.
         if section != TabSection::Favourite && !state.horizontal_tabs() {
             menu = folder_items(state, theme, menu, tab, section);
@@ -250,6 +251,7 @@ pub(crate) fn context_menu(
                 app::new_tab(state, tx);
             },
         ));
+        menu = profile_submenu(state, menu);
         // Only the vertical sidebar draws folders.
         if !state.horizontal_tabs() {
             menu = new_folder_items(state, menu);
@@ -498,6 +500,35 @@ fn folder_items(
                 tx.motion(theme::TAB_REORDER_MOTION);
             },
         ));
+    }
+    menu
+}
+
+fn profile_submenu(state: &AppState, mut menu: Menu) -> Menu {
+    if let Some(current) = state.window_profile_info() {
+        let mut profiles = Submenu::new("Switch Profile");
+        for profile in state.profile_list() {
+            let id = profile.id;
+            profiles = profiles.item(
+                MenuItem::new(profile.name.clone())
+                    .checked(id == current.id)
+                    .disabled(profile.state != elaris_core::profiles::ProfileState::Active)
+                    .on_select(move |state: &mut AppState| {
+                        state.dismiss_context_menu();
+                        state.switch_to_profile(id);
+                    }),
+            );
+        }
+        menu = menu.nested(
+            profiles
+                .separator()
+                .item(
+                    MenuItem::new("New Profile…").on_select(|state: &mut AppState| {
+                        state.dismiss_context_menu();
+                        state.edit_profile(None);
+                    }),
+                ),
+        );
     }
     menu
 }

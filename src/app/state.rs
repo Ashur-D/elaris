@@ -218,14 +218,13 @@ pub(crate) struct AppState {
     pub(crate) settings_search: TextEdit,
     /// The host filter above Settings' list of saved site settings.
     pub(crate) site_filter: TextEdit,
-    /// Key of the control anchoring the open editor. A new draft has no target ID.
-    pub(crate) profile_editor: Option<String>,
+    pub(crate) profile_editor: bool,
+    pub(crate) profile_picker_open: bool,
     pub(crate) profile_target: Option<elaris_core::context::ProfileId>,
     pub(crate) profile_color: Option<String>,
     pub(crate) profile_icon: Option<String>,
     pub(crate) profile_actions_menu: Option<elaris_core::context::ProfileId>,
     pub(crate) profile_name: TextEdit,
-    pub(crate) profile_menu: bool,
     /// The profile whose deletion the settings page is asking to confirm.
     pub(crate) profile_delete_confirm: Option<elaris_core::context::ProfileId>,
     /// The profiles as last read, for the switcher and the window's own identity. Reading them is

@@ -224,19 +224,19 @@ fn fixture(key: &'static str) -> AppState {
                 state.profile_actions_menu = Some(work);
             }
             if key == "profiles-error" {
-                state.edit_profile("profile-create", None);
+                state.edit_profile(None);
                 state.save_profile();
             }
             if key == "profiles-new" {
-                state.edit_profile("profile-switcher", None);
+                state.edit_profile(None);
             }
             if key == "profiles-edit" {
-                state.edit_profile(
-                    format!("profile-actions-{}", state.profile_directory[1].id.raw()),
-                    Some(state.profile_directory[1].clone()),
-                );
+                state.edit_profile(Some(state.profile_directory[1].clone()));
             }
-            state.profile_menu = key == "profiles-menu";
+            if key == "profiles-menu" {
+                state.open_context_menu(None, elaris_ui::PointerPress { x: 32.0, y: 120.0 });
+                state.open_menu_submenu = Some(("sidebar-context-menu".into(), 1));
+            }
             if key == "profiles-delete" {
                 state.ask_delete_profile(work);
             }

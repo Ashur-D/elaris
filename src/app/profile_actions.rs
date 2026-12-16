@@ -31,7 +31,7 @@ impl AppState {
             let present = |id| listed.iter().any(|profile| profile.id == id);
             self.profile_actions_menu = self.profile_actions_menu.filter(|id| present(*id));
             self.profile_delete_confirm = self.profile_delete_confirm.filter(|id| present(*id));
-            if self.profile_editor.is_some() && self.profile_target.is_some_and(|id| !present(id)) {
+            if self.profile_editor && self.profile_target.is_some_and(|id| !present(id)) {
                 self.close_profile_editor();
                 self.profile_error = Some("This profile was removed in another window.".into());
             }
@@ -68,8 +68,8 @@ impl AppState {
         self.engine_owner().profile
     }
 
-    pub(crate) fn edit_profile(&mut self, anchor: impl Into<String>, profile: Option<ProfileInfo>) {
-        self.profile_menu = false;
+    pub(crate) fn edit_profile(&mut self, profile: Option<ProfileInfo>) {
+        self.profile_picker_open = profile.is_some();
         self.profile_actions_menu = None;
         self.profile_delete_confirm = None;
         self.profile_error = None;
@@ -85,11 +85,11 @@ impl AppState {
                     .into(),
             );
         }
-        self.profile_editor = Some(anchor.into());
+        self.profile_editor = true;
     }
 
     pub(crate) fn close_profile_editor(&mut self) {
-        self.profile_editor = None;
+        self.profile_editor = false;
         self.profile_error = None;
         self.profile_name.clear();
     }
