@@ -45,6 +45,12 @@ impl<T: Clone + PartialEq + 'static> Dropdown<T> {
         self
     }
 
+    /// How wide the closed control is, where a page's usual width does not fit.
+    pub(crate) fn width(mut self, width: f32) -> Self {
+        self.width = width;
+        self
+    }
+
     pub(crate) fn current(mut self, current: T) -> Self {
         self.current = Some(current);
         self

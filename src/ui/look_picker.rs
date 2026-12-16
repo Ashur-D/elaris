@@ -21,6 +21,8 @@ pub(crate) struct Subject<'a> {
     pub(crate) label: &'a str,
     pub(crate) accent: AccentColor,
     pub(crate) icon: Option<&'static Icon>,
+    /// The room the rows have, when it is less than they would take: the choices shrink to fit.
+    pub(crate) room: Option<f32>,
 }
 
 /// Both rows of choices for `subject`.
@@ -36,7 +38,17 @@ pub(crate) fn pickers(
         label,
         accent,
         icon: chosen_icon,
+        room,
     } = subject;
+    // Each row is as wide as its choices and the gaps between them.
+    let fit = |count: usize| {
+        let wanted = theme::ICON_BUTTON;
+        room.map_or(wanted, |room| {
+            wanted.min((room - space::S2 * (count - 1) as f32) / count as f32)
+        })
+    };
+    let swatch = fit(AccentColor::ALL.len());
+    let cell = fit(profile_look::ICONS.len());
     let mut colours = row()
         .key(format!("{prefix}-colours"))
         .focus_group()
@@ -56,8 +68,8 @@ pub(crate) fn pickers(
             .checked(chosen)
             .focus_selected(chosen)
             .position_in_set(index + 1, AccentColor::ALL.len())
-            .size(theme::ICON_BUTTON, theme::ICON_BUTTON)
-            .radius(theme::ICON_BUTTON / 2.0)
+            .size(swatch, swatch)
+            .radius(swatch / 2.0)
             .center()
             .focus_ring(theme::FOCUS_WIDTH, 1.0, theme.focus)
             .hover(theme.hover)
@@ -96,8 +108,8 @@ pub(crate) fn pickers(
             .checked(chosen)
             .focus_selected(chosen)
             .position_in_set(index + 1, profile_look::ICONS.len())
-            .size(theme::ICON_BUTTON, theme::ICON_BUTTON)
-            .radius(theme::ICON_BUTTON_RADIUS)
+            .size(cell, cell)
+            .radius(theme::ICON_BUTTON_RADIUS.min(cell / 2.0))
             .center()
             .focus_ring(theme::FOCUS_WIDTH, 1.0, theme.focus)
             .hover(theme.hover)

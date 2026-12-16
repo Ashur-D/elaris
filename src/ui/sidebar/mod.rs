@@ -217,7 +217,8 @@ pub(crate) fn view(
             }
         })
         // While it peeks, the floating panel holds the body.
-        .children(surface);
+        .children(surface)
+        .children(super::space_creator::view(state, theme, overlays));
     let sidebar = if collapsed {
         sidebar.a11y_hidden()
     } else {
@@ -568,15 +569,26 @@ fn body(
             move |state: &mut AppState, wheel, tx| state.space_swipe(&wheel, width, tx)
         });
     body = body.children(spaces::edge(state, theme));
+    // The page that makes a space takes the sidebar over: what is under it fades out rather than
+    // showing through, which on glass it would.
+    let making = state.making_space();
+    let fade = |el: El| {
+        if !making {
+            return el;
+        }
+        el.opacity(0.0)
+            .opacity_motion(spaces::settle(state))
+            .inert()
+    };
     if !state.toolbar_address_bar() {
-        body = body.child(search_launcher(
+        body = body.child(fade(search_launcher(
             state,
             theme,
             reduced_motion,
             native_address_glass,
             native_glass_cx,
             overlays,
-        ));
+        )));
     }
     if let Some(status) = state.status() {
         body = body.child(
@@ -588,7 +600,7 @@ fn body(
                 .truncate(),
         );
     }
-    body.child(tabs::view(state, theme, reduced_motion))
+    body.child(fade(tabs::view(state, theme, reduced_motion)))
         .children(super::downloads::strip(state, theme, reduced_motion))
         .children(super::feedback::trigger(state, theme))
         .children(super::updates::indicator(

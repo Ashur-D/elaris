@@ -25,6 +25,10 @@ pub(super) fn view(state: &AppState, cx: &mut Cx<AppState>, theme: &Theme, overl
     let spaces = state.browser.spaces();
     let existing = editor.target.and_then(|id| spaces.get(id));
     let creating = existing.is_none();
+    if creating {
+        // A new space has a page of its own, over the sidebar.
+        return;
+    }
     let kit = theme.kit(theme.overlay_panel);
     let name = editor.name.text.trim();
     let ordinal = existing
@@ -39,6 +43,7 @@ pub(super) fn view(state: &AppState, cx: &mut Cx<AppState>, theme: &Theme, overl
         },
         color: editor.color.clone(),
         icon: editor.icon.clone(),
+        search_engine: None,
     };
     let field = widgets::field_frame(
         theme,
@@ -77,6 +82,7 @@ pub(super) fn view(state: &AppState, cx: &mut Cx<AppState>, theme: &Theme, overl
             label: &preview.name,
             accent: look.accent,
             icon: look.icon,
+            room: None,
         },
         theme,
         reduced,
@@ -101,7 +107,13 @@ pub(super) fn view(state: &AppState, cx: &mut Cx<AppState>, theme: &Theme, overl
                 .color(theme.text_muted),
         )
         .child(hero)
-        .child(pickers);
+        .child(pickers)
+        .child(super::space_creator::engine_picker(
+            state,
+            theme,
+            theme::SPACE_EDITOR_WIDTH - 2.0 * theme::SPACE_EDITOR_PADDING,
+            overlays,
+        ));
     if let Some(error) = &editor.error {
         body = body.child(
             text(error.clone())
@@ -169,6 +181,16 @@ pub(super) fn view(state: &AppState, cx: &mut Cx<AppState>, theme: &Theme, overl
                         .key("space-delete"),
                 );
             }
+            actions = actions.child(
+                Button::new("New Space…")
+                    .variant(ButtonVariant::Ghost)
+                    .on_press_tx(|state: &mut AppState, tx| {
+                        state.close_space_editor();
+                        state.open_space_editor(None, tx);
+                    })
+                    .build(&kit)
+                    .key("space-new"),
+            );
             let at = spaces.index_of(space.id).unwrap_or(0);
             actions = actions
                 .child(mover(
@@ -199,10 +221,9 @@ pub(super) fn view(state: &AppState, cx: &mut Cx<AppState>, theme: &Theme, overl
             .child(cancel)
             .child(save_button(&kit, "Create")),
     };
-    let anchor = match editor.target {
-        Some(id) => spaces::tab_key(id),
-        None => spaces::NEW.to_owned(),
-    };
+    let anchor = editor
+        .target
+        .map_or_else(|| DOCK.to_owned(), spaces::tab_key);
     let native_glass = theme::glass(&state.settings) && !cx.system_reduced_transparency();
     let panel = widgets::block_pointer(col())
         .key(KEY)

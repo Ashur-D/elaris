@@ -205,6 +205,7 @@ fn look_pickers(state: &AppState, theme: &Theme, profile: &ProfileInfo) -> El {
             label: &profile.name,
             accent: look.accent,
             icon: Some(look.icon),
+            room: None,
         },
         theme,
         state.reduced_motion(),

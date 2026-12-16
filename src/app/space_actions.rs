@@ -19,6 +19,10 @@ pub(crate) struct SpaceEditor {
     pub(crate) name: TextEdit,
     pub(crate) color: Option<String>,
     pub(crate) icon: Option<String>,
+    /// The provider the space searches with, by key, or `None` to follow the browser's.
+    pub(crate) engine: Option<String>,
+    /// The colour and icon choices are showing.
+    pub(crate) look_open: bool,
     /// Delete was pressed and awaits its confirmation.
     pub(crate) confirm_delete: bool,
     pub(crate) error: Option<String>,
@@ -33,6 +37,8 @@ pub(crate) struct SpaceUi {
     pub(crate) position: f32,
     /// The swipe passed the point where releasing commits, which has given its haptic.
     armed: bool,
+    /// The ring at the edge is full, which has given its haptic.
+    filled: bool,
     /// The space just left, drawn beside the new one while the strip settles onto it.
     pub(crate) trail: Option<SpaceId>,
     /// The side of the page the last swipe pulled a neighbour in from, `1` for the next space
@@ -65,6 +71,14 @@ impl SpaceUi {
 }
 
 impl AppState {
+    /// Whether the page that makes a space is open.
+    pub(crate) fn making_space(&self) -> bool {
+        self.spaces_ui
+            .editor
+            .as_ref()
+            .is_some_and(|editor| editor.target.is_none())
+    }
+
     /// Whether this window offers spaces: private windows keep none.
     pub(crate) fn has_spaces(&self) -> bool {
         !self.browser.private && !self.is_mini()
@@ -143,6 +157,14 @@ impl AppState {
                     haptics::play(Haptic::Snap);
                 }
                 self.spaces_ui.position = position;
+                // The ring filling is a threshold of its own, which the fingers feel.
+                let at_last = at + 1 == spaces.len();
+                let filled = self.spaces_ui.pulled_past_last(at_last, width)
+                    >= crate::app::space_swipe::NEW_FILL;
+                if filled && !self.spaces_ui.filled {
+                    haptics::play(Haptic::Tap);
+                }
+                self.spaces_ui.filled = filled;
                 self.spaces_ui.ghost = if position == 0.0 {
                     self.spaces_ui.ghost
                 } else {
@@ -154,6 +176,7 @@ impl AppState {
             Step::End(outcome) => {
                 self.spaces_ui.position = 0.0;
                 self.spaces_ui.armed = false;
+                self.spaces_ui.filled = false;
                 match outcome {
                     Outcome::Stay => {
                         tx.animated();
@@ -200,10 +223,28 @@ impl AppState {
             target: existing.as_ref().map(|space| space.id),
             name: TextEdit::new(existing.as_ref().map_or("", |space| space.name.as_str())),
             color,
+            engine: existing
+                .as_ref()
+                .and_then(|space| space.search_engine.clone()),
             icon: existing.and_then(|space| space.icon),
+            look_open: false,
             confirm_delete: false,
             error: None,
         });
+    }
+
+    /// Shows or hides the colour and icon choices in the editor.
+    pub(crate) fn toggle_space_look(&mut self) {
+        if let Some(editor) = self.spaces_ui.editor.as_mut() {
+            editor.look_open = !editor.look_open;
+        }
+    }
+
+    /// Picks the provider the space being made or edited searches with.
+    pub(crate) fn pick_space_engine(&mut self, engine: Option<String>) {
+        if let Some(editor) = self.spaces_ui.editor.as_mut() {
+            editor.engine = engine;
+        }
     }
 
     pub(crate) fn close_space_editor(&mut self) {
@@ -221,15 +262,24 @@ impl AppState {
             editor.error = Some("Enter a space name.".into());
             return;
         }
-        let (target, color, icon) = (editor.target, editor.color.clone(), editor.icon.clone());
+        let (target, color, icon, engine) = (
+            editor.target,
+            editor.color.clone(),
+            editor.icon.clone(),
+            editor.engine.clone(),
+        );
         match target {
             Some(id) => {
                 self.browser.rename_space(id, &name);
                 self.browser.set_space_look(id, color, icon);
+                self.browser.set_space_search_engine(id, engine);
                 self.close_space_editor();
             }
             None => match self.browser.create_space(&name, color, icon) {
-                Some(id) => self.switch_space(id, tx),
+                Some(id) => {
+                    self.browser.set_space_search_engine(id, engine);
+                    self.switch_space(id, tx);
+                }
                 None => {
                     if let Some(editor) = self.spaces_ui.editor.as_mut() {
                         editor.error = Some(format!("A window holds up to {MAX_SPACES} spaces."));

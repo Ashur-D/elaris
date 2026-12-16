@@ -35,6 +35,7 @@ mod prompt_card;
 mod quit_dialog;
 mod shortcuts_panel;
 mod sidebar;
+mod space_creator;
 mod space_editor;
 pub(crate) mod space_look;
 mod tab_name;
