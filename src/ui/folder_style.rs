@@ -27,11 +27,15 @@ const MENU: &str = "folder-style-menu";
 /// Opens the picker on `folder` with keyboard focus on the folder's current icon.
 pub(in crate::ui) fn open(state: &mut AppState, folder: FolderId, tx: &mut Tx) {
     state.customize_folder(folder);
+    #[cfg(elaris_ui = "macos")]
+    if crate::platform::macos::folder_style::claim(state.window_id) {
+        return;
+    }
     let current = state.browser.folder(folder).and_then(|found| found.icon);
     tx.focus(icon_key(current.map_or("Folder", FolderIcon::label)), false);
 }
 
-fn icon_key(label: &str) -> String {
+pub(crate) fn icon_key(label: &str) -> String {
     format!("folder-style-icon-{}", label.to_lowercase())
 }
 
@@ -42,70 +46,6 @@ pub(super) fn view(state: &AppState, cx: &mut Cx<AppState>, theme: &Theme, overl
     let Some(found) = state.browser.folder(folder) else {
         return;
     };
-    let ink = theme.folder_picker_ink(found.color);
-    let choices = std::iter::once(None).chain(FolderIcon::ALL.map(Some));
-    let cells: Vec<El> = choices
-        .map(|choice| {
-            let glyph = choice.map_or(&icons::FOLDER, icons::folder_icon);
-            let label = choice.map_or("Folder", FolderIcon::label);
-            icon_cell(
-                folder,
-                choice,
-                glyph,
-                label,
-                found.icon == choice,
-                ink,
-                theme,
-            )
-        })
-        .collect();
-    let mut grid = col().gap(space::S1);
-    let mut cells = cells.into_iter().peekable();
-    while cells.peek().is_some() {
-        grid = grid.child(row().gap(space::S1).children(cells.by_ref().take(COLUMNS)));
-    }
-    let swatches = std::iter::once(None)
-        .chain(FolderColor::ALL.map(Some))
-        .map(|choice| swatch(folder, choice, found.color == choice, theme));
-    let reset = row()
-        .key("folder-style-reset")
-        .h(theme::MENU_ROW_HEIGHT)
-        .px(theme::MENU_ROW_PADDING)
-        .center_y()
-        .radius(theme::MENU_ITEM_RADIUS)
-        .continuous_corners()
-        .hover(theme.hover)
-        .press(theme.press)
-        .focus_highlight(theme.overlay_selected)
-        .focusable(true)
-        .press_on_return()
-        .role("button")
-        .label("Use Default Folder")
-        .on_press(move |state: &mut AppState| {
-            state.browser.set_folder_icon(folder, None);
-            state.browser.set_folder_color(folder, None);
-        })
-        .child(
-            text("Use Default Folder")
-                .font(type_::BODY)
-                .color(theme.text),
-        );
-    let body = col()
-        .gap(space::S1)
-        .child(heading("Icon", theme))
-        .child(grid.role("radiogroup").label("Icon").focus_group())
-        .child(separator(theme))
-        .child(heading("Colour", theme))
-        .child(
-            row()
-                .gap(space::S1)
-                .role("radiogroup")
-                .label("Colour")
-                .focus_group()
-                .children(swatches),
-        )
-        .child(separator(theme))
-        .child(reset);
     let return_to = crate::ui::sidebar::tabs::folder_key(folder);
     let header = cx.window_layout(&return_to);
     // A collapsed sidebar's docked rect is a zero-width strip at the window's edge; while it
@@ -116,6 +56,37 @@ pub(super) fn view(state: &AppState, cx: &mut Cx<AppState>, theme: &Theme, overl
         "sidebar"
     });
     let on_right = state.sidebar_on_right();
+    #[cfg(elaris_ui = "macos")]
+    if crate::platform::macos::folder_style::installed() {
+        use elaris_ui::PopoverEdge;
+        let (rect, edge) = match (header, sidebar) {
+            (Some(chip), _) if state.horizontal_tabs() => (chip, PopoverEdge::Bottom),
+            (Some(header), Some(sidebar)) => {
+                let x = if on_right {
+                    sidebar[0]
+                } else {
+                    sidebar[0] + sidebar[2]
+                };
+                (
+                    [x, header[1], 1.0, header[3]],
+                    if on_right {
+                        PopoverEdge::Left
+                    } else {
+                        PopoverEdge::Right
+                    },
+                )
+            }
+            _ => ([point.x, point.y, 1.0, 1.0], PopoverEdge::Bottom),
+        };
+        overlays.push(crate::platform::macos::folder_style::anchor(rect, edge));
+        return;
+    }
+    let body = panel(
+        found.icon,
+        found.color,
+        theme,
+        move |state: &mut AppState, change| change.apply(state, folder),
+    );
     let popover = Popover::new("folder-style")
         .label(format!("Customize \u{201c}{}\u{201d}", found.name))
         .open(true)
@@ -205,8 +176,101 @@ fn arrow(header: [f32; 4], panel: [f32; 4], theme: &Theme) -> Option<El> {
     )
 }
 
-fn icon_cell(
-    folder: FolderId,
+#[derive(Clone, Copy)]
+pub(crate) enum Change {
+    Icon(Option<FolderIcon>),
+    Color(Option<FolderColor>),
+    Reset,
+}
+
+impl Change {
+    pub(crate) fn apply(self, state: &mut AppState, folder: FolderId) {
+        match self {
+            Self::Icon(icon) => state.browser.set_folder_icon(folder, icon),
+            Self::Color(color) => state.browser.set_folder_color(folder, color),
+            Self::Reset => {
+                state.browser.set_folder_icon(folder, None);
+                state.browser.set_folder_color(folder, None);
+            }
+        }
+    }
+}
+
+#[cfg(elaris_ui = "macos")]
+pub(crate) fn size() -> (f32, f32) {
+    let padding = 2.0 * space::S3;
+    let width = COLUMNS as f32 * (CELL + space::S1) - space::S1;
+    let height = 3.0 * theme::MENU_ROW_HEIGHT
+        + 2.0 * CELL
+        + SWATCH
+        + 7.0 * space::S1
+        + 2.0 * (1.0 + 2.0 * theme::MENU_SEPARATOR_GAP);
+    (width + padding, height + padding)
+}
+
+pub(crate) fn panel<S: 'static>(
+    selected: Option<FolderIcon>,
+    color: Option<FolderColor>,
+    theme: &Theme,
+    edit: impl Fn(&mut S, Change) + Copy + 'static,
+) -> El {
+    let ink = theme.folder_picker_ink(color);
+    let choices = std::iter::once(None).chain(FolderIcon::ALL.map(Some));
+    let cells: Vec<El> = choices
+        .map(|choice| {
+            let glyph = choice.map_or(&icons::FOLDER, icons::folder_icon);
+            let label = choice.map_or("Folder", FolderIcon::label);
+            icon_cell(edit, choice, glyph, label, selected == choice, ink, theme)
+        })
+        .collect();
+    let mut grid = col().gap(space::S1);
+    let mut cells = cells.into_iter().peekable();
+    while cells.peek().is_some() {
+        grid = grid.child(row().gap(space::S1).children(cells.by_ref().take(COLUMNS)));
+    }
+    let swatches = std::iter::once(None)
+        .chain(FolderColor::ALL.map(Some))
+        .map(|choice| swatch(edit, choice, color == choice, theme));
+    let reset = row()
+        .key("folder-style-reset")
+        .h(theme::MENU_ROW_HEIGHT)
+        .px(theme::MENU_ROW_PADDING)
+        .center_y()
+        .radius(theme::MENU_ITEM_RADIUS)
+        .continuous_corners()
+        .hover(theme.hover)
+        .press(theme.press)
+        .focus_highlight(theme.overlay_selected)
+        .focusable(true)
+        .press_on_return()
+        .role("button")
+        .label("Use Default Folder")
+        .on_press(move |state| edit(state, Change::Reset))
+        .child(
+            text("Use Default Folder")
+                .font(type_::BODY)
+                .color(theme.text),
+        );
+    col()
+        .gap(space::S1)
+        .child(heading("Icon", theme))
+        .child(grid.role("radiogroup").label("Icon").focus_group())
+        .child(separator(theme))
+        .child(heading("Colour", theme))
+        .child(
+            row()
+                .gap(space::S1)
+                .role("radiogroup")
+                .label("Colour")
+                .focus_group()
+                .children(swatches),
+        )
+        .child(separator(theme))
+        .child(reset)
+}
+
+fn icon_cell<S: 'static>(
+    edit: impl Fn(&mut S, Change) + 'static,
     choice: Option<FolderIcon>,
     glyph: &'static Icon,
     label: &'static str,
@@ -231,7 +295,7 @@ fn icon_cell(
         .help(label)
         .checked(chosen)
         .cursor(Cursor::Pointer)
-        .on_press(move |state: &mut AppState| state.browser.set_folder_icon(folder, choice))
+        .on_press(move |state| edit(state, Change::Icon(choice)))
         .child(icon(glyph, theme::ICON).color(if chosen { ink } else { theme.icon }));
     if chosen {
         cell.fill(theme.overlay_selected).border(1.0, theme.accent)
@@ -240,7 +304,12 @@ fn icon_cell(
     }
 }
 
-fn swatch(folder: FolderId, choice: Option<FolderColor>, chosen: bool, theme: &Theme) -> El {
+fn swatch<S: 'static>(
+    edit: impl Fn(&mut S, Change) + 'static,
+    choice: Option<FolderColor>,
+    chosen: bool,
+    theme: &Theme,
+) -> El {
     let label = choice.map_or("Default", FolderColor::label);
     el().key(format!("folder-style-colour-{}", label.to_lowercase()))
         .size(SWATCH, SWATCH)
@@ -257,7 +326,7 @@ fn swatch(folder: FolderId, choice: Option<FolderColor>, chosen: bool, theme: &T
         .help(label)
         .checked(chosen)
         .cursor(Cursor::Pointer)
-        .on_press(move |state: &mut AppState| state.browser.set_folder_color(folder, choice))
+        .on_press(move |state| edit(state, Change::Color(choice)))
         .children(chosen.then(|| {
             canvas(
                 elaris_ui::Shape::new()

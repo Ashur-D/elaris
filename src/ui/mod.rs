@@ -11,7 +11,7 @@ mod feedback;
 mod find;
 pub(crate) mod focus_regions;
 mod folder_close;
-mod folder_style;
+pub(crate) mod folder_style;
 pub(crate) mod form_picker;
 #[cfg(any(test, debug_assertions))]
 pub(crate) mod gallery;

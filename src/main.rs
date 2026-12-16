@@ -66,6 +66,7 @@ fn main() {
         #[cfg(elaris_ui = "macos")]
         {
             platform::macos::customize::install(&mut app);
+            platform::macos::folder_style::install(&mut app);
             platform::macos::site_controls::install(&mut app);
         }
         app

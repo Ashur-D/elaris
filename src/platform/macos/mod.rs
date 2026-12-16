@@ -7,6 +7,8 @@ pub(crate) mod customize;
 pub(crate) mod default_browser;
 pub(crate) mod dock_tag;
 pub(crate) mod drag_overlay;
+#[cfg(elaris_ui = "macos")]
+pub(crate) mod folder_style;
 pub(crate) mod haptics;
 pub(crate) mod menu;
 #[cfg(elaris_ui = "macos")]
