@@ -245,6 +245,8 @@ pub(crate) struct AppState {
     pub(crate) press_ripple_id: u64,
     /// Stable key of the one expanded dropdown in this window.
     pub(crate) open_dropdown: Option<&'static str>,
+    /// A deferred platform result belongs to one opening, not just a widget's stable key.
+    pub(super) dropdown_generation: u64,
     /// The interface font picker search text, and the installed families it lists,
     /// read from the system the first time it opens.
     pub(crate) font_search: TextEdit,
@@ -351,6 +353,20 @@ pub(crate) struct AppState {
 impl AppState {
     pub(crate) fn reduced_motion(&self) -> bool {
         self.settings.reduce_motion || self.system_reduced_motion.get()
+    }
+
+    pub(crate) fn open_keyed_dropdown(&mut self, key: &'static str) -> u64 {
+        self.dropdown_generation = self.dropdown_generation.wrapping_add(1);
+        self.open_dropdown = Some(key);
+        self.dropdown_generation
+    }
+
+    pub(crate) fn finish_keyed_dropdown(&mut self, key: &'static str, generation: u64) -> bool {
+        self.dropdown_generation == generation
+            && self
+                .open_dropdown
+                .take_if(|current| *current == key)
+                .is_some()
     }
 }
 

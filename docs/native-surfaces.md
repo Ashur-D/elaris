@@ -94,6 +94,12 @@ axis-aligned subtrees in back-to-front Elaris paint order. Their rectangular bou
 native draw. Ancestor clipping and interleaving with GPU siblings are outside this API.
 Use disjoint rectangles where pointer targets or fallback content could overlap. The wrapper
 passes hit testing through so Elaris still determines hover, scroll, focus and accessibility.
+For a simple picker inside a glass-hosted panel, use an anchored `Tx::popup_menu` on
+macOS, like Edit Space's search engine. AppKit tracks that menu above the native glass
+without removing the parent effect. A picker drawn by Elaris goes after the parent and
+its dismissal area in the overlay list. If no platform menu is available on a native
+glass host, use the parent-pass fallback while that higher Elaris menu is open.
+
 The backend uses AppKit's `contentView` for the Metal child. A future `NSHostingView` could use
 the same parent attachment and geometry while supplying its own content view and responder
 routing. It would need separate rules for native hit-testing and accessibility ownership.

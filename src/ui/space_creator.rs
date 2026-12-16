@@ -169,7 +169,7 @@ pub(super) fn view(state: &AppState, theme: &Theme, overlays: &mut Vec<El>) -> O
                     theme,
                 )),
         )
-        .child(engine_picker(state, theme, room, overlays));
+        .child(engine_picker(state, theme, room, false, overlays));
 
     let create = Button::new("Create Space")
         .variant(ButtonVariant::Submit)
@@ -197,7 +197,7 @@ pub(super) fn view(state: &AppState, theme: &Theme, overlays: &mut Vec<El>) -> O
         // The sidebar's bottom row stays below it, with the dock still in reach.
         .pb(theme::ICON_BUTTON + 2.0 * theme::SIDEBAR_FOOT_PADDING + theme::SPACE_CREATOR_GAP)
         .gap(theme::SPACE_CREATOR_GAP)
-        .on_escape(|state: &mut AppState, _| state.close_space_editor())
+        .on_escape(|state: &mut AppState, _| state.dismiss_space_editor())
         .transition(if reduced {
             Transition::opacity()
         } else {
@@ -287,6 +287,7 @@ pub(super) fn engine_picker(
     state: &AppState,
     theme: &Theme,
     width: f32,
+    platform_popup: bool,
     overlays: &mut Vec<El>,
 ) -> El {
     let settings = &state.settings;
@@ -309,12 +310,16 @@ pub(super) fn engine_picker(
             settings.search_engine_label(engine).to_owned(),
         )
     }));
-    Dropdown::new("space-search-engine", "Search engine")
+    let picker = Dropdown::new(AppState::SPACE_SEARCH_ENGINE_PICKER, "Search engine")
         .width(width)
         .options(options)
         .current(current)
-        .on_choose(AppState::pick_space_engine)
-        .build(state, theme, overlays)
+        .on_choose(AppState::pick_space_engine);
+    if platform_popup {
+        picker.build_platform_popup(state, theme)
+    } else {
+        picker.build(state, theme, overlays)
+    }
 }
 
 /// A rounded well that groups one setting's controls.
@@ -350,4 +355,93 @@ fn info(help: &'static str, theme: &Theme) -> El {
         .label(help)
         .help(help)
         .child(icon(&icons::INFO, theme::ICON).color(theme.text_muted))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use elaris_ui::{Cx, Env, PopupEntry, Runtime};
+
+    fn platform_picker(state: &AppState, _: &mut Cx<AppState>) -> El {
+        if state.spaces_ui.editor.is_none() {
+            return el();
+        }
+        engine_picker(
+            state,
+            &theme::for_settings(&state.settings, false),
+            250.0,
+            true,
+            &mut Vec::new(),
+        )
+    }
+
+    #[test]
+    fn the_platform_engine_picker_queues_at_the_field_and_ignores_results_after_close() {
+        let state = AppState::new(Some("elaris://newtab"));
+        let mut window = Runtime::new(state, platform_picker, (400.0, 300.0), Env::default());
+        let first = window.state.browser.active_space();
+        window.update(|state, tx| state.open_space_editor(Some(first), tx));
+        window.frame(0.0);
+        let open = |window: &mut Runtime<AppState>| {
+            let (x, y) = window.find("space-search-engine-field").unwrap();
+            window.pointer_down(x, y);
+            window.pointer_up(x, y);
+            window.frame(0.016);
+            let menu = window
+                .popup_menu()
+                .expect("AppKit receives a platform popup request");
+            assert!(matches!(&menu.entries()[0], PopupEntry::Item(item) if item.is_checked()));
+            assert_eq!(
+                window.state.open_dropdown,
+                Some(AppState::SPACE_SEARCH_ENGINE_PICKER)
+            );
+            assert!(window.presented("space-search-engine-menu").is_none());
+        };
+        open(&mut window);
+        window.resolve_popup(None).unwrap();
+        window.frame(0.016);
+        assert!(window.state.open_dropdown.is_none());
+        assert!(window.state.spaces_ui.editor.is_some());
+
+        open(&mut window);
+        window.resolve_popup(Some("1")).unwrap();
+        window.frame(0.016);
+        assert!(
+            window
+                .state
+                .spaces_ui
+                .editor
+                .as_ref()
+                .unwrap()
+                .engine
+                .is_some()
+        );
+
+        // Restore the default to open once more, then replace the editor before the host replies.
+        window.update(|state, _| state.pick_space_engine(None));
+        window.frame(0.016);
+        open(&mut window);
+        window.update(|state, tx| {
+            state.close_space_editor();
+            state.open_space_editor(Some(first), tx);
+            // New owner, same stable key, before the first platform answer is processed.
+            state.open_keyed_dropdown(AppState::SPACE_SEARCH_ENGINE_PICKER);
+        });
+        window.resolve_popup(Some("1")).unwrap();
+        window.frame(0.016);
+        assert!(
+            window
+                .state
+                .spaces_ui
+                .editor
+                .as_ref()
+                .unwrap()
+                .engine
+                .is_none()
+        );
+        assert_eq!(
+            window.state.open_dropdown,
+            Some(AppState::SPACE_SEARCH_ENGINE_PICKER)
+        );
+    }
 }

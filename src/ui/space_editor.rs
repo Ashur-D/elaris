@@ -96,6 +96,9 @@ pub(super) fn view(state: &AppState, cx: &mut Cx<AppState>, theme: &Theme, overl
             }
         },
     );
+    let glass = theme::glass(&state.settings) && !cx.system_reduced_transparency();
+    let platform_popup = cfg!(elaris_ui = "macos") && glass && elaris_ui::popup_menu_supported();
+    let mut picker_overlays = Vec::new();
     let mut body = col()
         .w_full()
         .gap(theme::SPACE_EDITOR_GAP)
@@ -106,7 +109,8 @@ pub(super) fn view(state: &AppState, cx: &mut Cx<AppState>, theme: &Theme, overl
             state,
             theme,
             theme::SPACE_EDITOR_WIDTH - 2.0 * theme::SPACE_EDITOR_PADDING,
-            overlays,
+            platform_popup,
+            &mut picker_overlays,
         ));
     if let Some(error) = &editor.error {
         body = body.child(
@@ -208,7 +212,6 @@ pub(super) fn view(state: &AppState, cx: &mut Cx<AppState>, theme: &Theme, overl
     let anchor = editor
         .target
         .map_or_else(|| DOCK.to_owned(), spaces::tab_key);
-    let native_glass = theme::glass(&state.settings) && !cx.system_reduced_transparency();
     let panel = surface::popover(
         widgets::block_pointer(col()),
         theme::SPACE_EDITOR_RADIUS,
@@ -221,23 +224,19 @@ pub(super) fn view(state: &AppState, cx: &mut Cx<AppState>, theme: &Theme, overl
     .w(theme::SPACE_EDITOR_WIDTH)
     .padding(theme::SPACE_EDITOR_PADDING)
     .gap(theme::SPACE_EDITOR_GAP)
-    .liquid_glass(
-        native_glass,
-        theme.overlay_glass,
-        theme::OMNIBOX_BACKDROP_BLUR,
-    )
+    .liquid_glass(glass, theme.overlay_glass, theme::OMNIBOX_BACKDROP_BLUR)
     .transition(theme::overlay_reveal(reduced))
     .token_motion(if reduced {
         elaris_ui::Spring::NONE
     } else {
         theme::OMNIBOX_MOTION
     })
-    .on_escape(|state: &mut AppState, _| state.close_space_editor())
+    .on_escape(|state: &mut AppState, _| state.dismiss_space_editor())
     .child(body)
     .child(actions);
     let panel = theme::native_glass_panel(
         cx,
-        native_glass,
+        glass && picker_overlays.is_empty(),
         "space-editor-glass",
         theme::SPACE_EDITOR_RADIUS,
         panel,
@@ -259,6 +258,8 @@ pub(super) fn view(state: &AppState, cx: &mut Cx<AppState>, theme: &Theme, overl
         Align::Center,
         theme::SPACE_EDITOR_ANCHOR_GAP,
     ));
+    // A child drawn into the same window must cover both its owner and the owner's dismiss area.
+    overlays.extend(picker_overlays);
 }
 
 /// Keep creation separate from the existing space’s controls. A single row containing
