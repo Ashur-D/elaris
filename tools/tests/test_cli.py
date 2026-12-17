@@ -121,6 +121,7 @@ class MacBundleLaunchTests(unittest.TestCase):
             executable = root / "ElarisDev.app/Contents/MacOS/elaris"
             with patch.object(project, "ROOT", root), patch.object(sys, "platform", "darwin"), \
                 patch.object(project, "sync_workspace_lockfile"), \
+                patch.object(project, "_development_engine", return_value=(None, True)), \
                 patch.object(project, "_run_artifacts_are_current", return_value=True), \
                 patch.object(project, "bridge_lib_dir", return_value=directory), \
                 patch.object(project.packaging, "macos_app_bundle", return_value=executable), \

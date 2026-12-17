@@ -33,6 +33,12 @@ def show(args: argparse.Namespace) -> None:
     command = ["./elaris", "setup"]
     if args.ui:
         command.append("--ui")
+    if args.run and not args.ui:
+        ui.info("Reuse a current local Ladybird, or try a matching build less than seven days old via authenticated gh.")
+        if getattr(args, "build_ladybird", False):
+            command.append("--build-ladybird")
+        else:
+            ui.info("If none is available, ask before building Ladybird from source.")
     if args.skip_system_deps:
         command.append("--skip-system-deps")
         ui.info("Skip package installation; still verify the system prerequisites.")
