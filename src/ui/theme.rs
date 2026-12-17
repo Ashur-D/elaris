@@ -1265,7 +1265,8 @@ pub(crate) const SPACE_CELL_OPEN: f32 = 22.0;
 /// squeezed dock.
 pub(crate) const SPACE_DOT: f32 = 8.0;
 pub(crate) const SPACE_DOT_SQUEEZED: f32 = 4.0;
-pub(crate) const SPACE_ICON: f32 = 13.0;
+/// A space's icon, the size of the other toolbar buttons' glyphs.
+pub(crate) const SPACE_ICON: f32 = ICON;
 /// How faint the mark of a space that is not on screen is drawn.
 pub(crate) const SPACE_DIM_OPACITY: f32 = 0.45;
 /// The tint of a space's colour at the top and the foot of the window.
