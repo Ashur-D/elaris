@@ -180,7 +180,7 @@ def engine_status(_args: argparse.Namespace) -> None:
 
 
 def register_commands(commands) -> None:
-    engine = commands.add_parser("engine", help="Ladybird engine commands")
+    engine = commands.add_parser("engine", help="Build or inspect the Ladybird engine")
     subcommands = engine.add_subparsers(dest="engine_command", required=True)
     for name, handler, help_text in (
         ("build", engine_build, "Build Ladybird and its Elaris bridge"),

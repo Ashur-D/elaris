@@ -722,13 +722,13 @@ def check(args: argparse.Namespace) -> None:
 
 def register_commands(commands) -> None:
     for name, handler, help_text in (
-        ("setup", setup, "Prepare the UI or full browser; optionally build and launch it"),
+        ("setup", setup, "Install prerequisites, then optionally build and launch"),
         ("format", format_sources, "Format Elaris Rust and C++ source files"),
-        ("build", build, "Build Ladybird, its Elaris bridge, and the browser"),
-        ("run", launch, "Build if needed and launch Elaris with Ladybird"),
-        ("bundle", bundle, "Build an optimised Elaris and package it with its icon"),
+        ("build", build, "Build Ladybird, the bridge and the browser"),
+        ("run", launch, "Build if needed and open Elaris (add a URL to load a page)"),
+        ("bundle", bundle, "Build an optimised, packaged app"),
         ("hot", hot_reload, "Run the guarded UI hot-reload workflow"),
-        ("check", check, "Run formatting, Clippy, and tests"),
+        ("check", check, "Run formatting, Clippy and tests (--fast to skip the slow ones)"),
     ):
         subcommand = commands.add_parser(name, help=help_text)
         subcommand.set_defaults(handler=handler)

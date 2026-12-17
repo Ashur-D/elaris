@@ -185,8 +185,8 @@ def tidy_sources(sources: list[Path]) -> None:
 def register_commands(commands) -> None:
     for name, handler, help_text in (
         ("cpp-format", cpp_format, "Check formatting of Elaris-owned C++ files"),
-        ("cpp-configure", cpp_configure, "Configure the bridge and export its compilation database"),
-        ("cpp-tidy", cpp_tidy, "Run clang-tidy using the generated bridge compilation database"),
+        ("cpp-configure", cpp_configure, "Configure the bridge and export its compile database"),
+        ("cpp-tidy", cpp_tidy, "Run clang-tidy on the bridge"),
     ):
         subcommand = commands.add_parser(name, help=help_text)
         subcommand.set_defaults(handler=handler)

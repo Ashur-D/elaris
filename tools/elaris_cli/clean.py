@@ -112,7 +112,7 @@ def maybe_auto_clean(command: str, *, roll: Optional[float] = None, root: Path =
 
 def register_commands(commands) -> None:
     subcommand = commands.add_parser(
-        "clean", help="Remove build and target folders (all of them unless --rust or --ladybird is given)"
+        "clean", help="Remove build and target folders (--rust or --ladybird for one)"
     )
     subcommand.add_argument("--rust", action="store_true", help="Remove Cargo's target folder")
     subcommand.add_argument(

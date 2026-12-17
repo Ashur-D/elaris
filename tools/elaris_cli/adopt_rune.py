@@ -144,7 +144,7 @@ def adopt(args: argparse.Namespace) -> None:
 
 
 def register_commands(commands) -> None:
-    command = commands.add_parser("adopt-rune", help="Port upstream Rune commits into Elaris UI, keeping authorship")
+    command = commands.add_parser("adopt-rune", help="Port upstream Rune commits, keeping authorship")
     command.add_argument("commits", nargs="+", metavar="COMMIT", help="Upstream commit to port (full or abbreviated SHA)")
     command.add_argument("--repo", default=RUNE_URL, help="Rune repository URL or path (default: upstream)")
     command.add_argument("--check", action="store_true", help="Only report whether each patch applies; commit nothing")
