@@ -69,13 +69,16 @@ impl Browser {
         id: TabId,
         route: InternalRoute,
     ) -> Result<(), Error> {
-        let tab = self.tab_mut(id).ok_or(Error::NoSuchTab(id))?;
-        if tab.is_internal() {
-            tab.push_route(route);
-            self.bump_tabs_revision();
+        let tab = self.tab(id).ok_or(Error::NoSuchTab(id))?;
+        if !tab.is_internal() {
+            self.replace_with_internal(id, route, None);
             return Ok(());
         }
-        self.replace_with_internal(id, route, None);
+        self.decline_pending_install(tab);
+        let tab = self.tab_mut(id).ok_or(Error::NoSuchTab(id))?;
+        tab.extension_prompt = None;
+        tab.push_route(route);
+        self.bump_tabs_revision();
         Ok(())
     }
 

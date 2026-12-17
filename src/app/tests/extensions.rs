@@ -193,6 +193,25 @@ fn navigating_to_the_web_declines_the_install() {
 }
 
 #[test]
+fn opening_another_internal_page_declines_the_install() {
+    let mut page = pending_install();
+    page.runtime.update(|state, _| {
+        let settings = elaris_session::internal::InternalRoute::parse("elaris://settings").unwrap();
+        state.browser.navigate_internal(page.tab, settings).unwrap();
+    });
+    assert_eq!(page.sent(), [ExtensionManagement::Answer(7, false)]);
+    assert!(
+        page.runtime
+            .state
+            .browser
+            .tab(page.tab)
+            .unwrap()
+            .extension_prompt
+            .is_none()
+    );
+}
+
+#[test]
 fn closing_the_tab_or_window_declines_the_install() {
     for window in [false, true] {
         let mut page = pending_install();
