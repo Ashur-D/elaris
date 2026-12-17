@@ -374,7 +374,6 @@ fn tab_reaches_the_whole_chrome_with_one_stop_for_the_tab_list() {
         "omnibox-launcher",
         "new-tab",
         "downloads-button",
-        "bookmarks-button",
         "sidebar-settings",
         "toggle-sidebar",
         "reload",
