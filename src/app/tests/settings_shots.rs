@@ -114,6 +114,9 @@ fn settings_screenshots() {
                 "spaces-swipe",
                 "spaces-pull",
                 "spaces-pull-part",
+                "spaces-themed",
+                "spaces-themed-swipe",
+                "spaces-themed-edit",
             ]) {
                 if only.as_deref().is_some_and(|only| !key.contains(only)) {
                     continue;
@@ -212,12 +215,28 @@ fn fixture(key: &'static str) -> AppState {
         "page-privacy" => "elaris://privacy",
         "page-unknown" => "elaris://nothing-here",
         "peek" | "extension-popup" | "extension-install" => "example.com",
-        "private" | "transfers" | "commands" | "commands-inline" | "folders" | "folders-nested"
-        | "folders-unloaded" | "folders-panel" | "folders-search" | "folders-split"
-        | "tab-name-card" | "folders-style" | "spaces" | "spaces-new" | "spaces-edit"
-        | "spaces-delete" | "spaces-swipe" | "spaces-pull" | "spaces-pull-part" => {
-            "elaris://newtab"
-        }
+        "private"
+        | "transfers"
+        | "commands"
+        | "commands-inline"
+        | "folders"
+        | "folders-nested"
+        | "folders-unloaded"
+        | "folders-panel"
+        | "folders-search"
+        | "folders-split"
+        | "tab-name-card"
+        | "folders-style"
+        | "spaces"
+        | "spaces-new"
+        | "spaces-edit"
+        | "spaces-delete"
+        | "spaces-swipe"
+        | "spaces-pull"
+        | "spaces-pull-part"
+        | "spaces-themed"
+        | "spaces-themed-swipe"
+        | "spaces-themed-edit" => "elaris://newtab",
         _ => "elaris://settings",
     };
     // Running the whole suite must show the same layout and data as --only. Seeded
@@ -354,8 +373,16 @@ fn fixture(key: &'static str) -> AppState {
             state.browser.place_split(first, 0);
             state.browser.place_split(second, 1);
         }
-        "spaces" | "spaces-new" | "spaces-edit" | "spaces-delete" | "spaces-swipe"
-        | "spaces-pull" | "spaces-pull-part" => {
+        "spaces"
+        | "spaces-new"
+        | "spaces-edit"
+        | "spaces-delete"
+        | "spaces-swipe"
+        | "spaces-pull"
+        | "spaces-pull-part"
+        | "spaces-themed"
+        | "spaces-themed-swipe"
+        | "spaces-themed-edit" => {
             let home = state.browser.spaces().first();
             let work = state
                 .browser
@@ -374,7 +401,14 @@ fn fixture(key: &'static str) -> AppState {
             state.browser.open_tab("elaris://settings").unwrap();
             state.browser.focus_space(work);
             let tx = &mut elaris_ui::Tx::default();
+            if key.starts_with("spaces-themed") {
+                // Three spaces, three looks: one light, one dark gradient, one on the default.
+                state.browser.set_space_theme(work, Some("aurora".into()));
+                state.browser.set_space_theme(reading, Some("paper".into()));
+            }
             match key {
+                "spaces-themed-swipe" => state.spaces_ui.set_position_for_capture(0.45),
+                "spaces-themed-edit" => state.open_space_editor(Some(work), tx),
                 "spaces-new" => {
                     state.open_space_editor(None, tx);
                     state.toggle_space_look();

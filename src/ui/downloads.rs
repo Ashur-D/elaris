@@ -108,7 +108,7 @@ pub(crate) fn view(
     let list_limit = (available - theme::DOWNLOADS_HEADER_HEIGHT - 2.0 * theme::OMNIBOX_PADDING)
         .min(theme::DOWNLOADS_MAX_HEIGHT);
     let native_glass = (!cfg!(target_os = "macos") || frontmost)
-        && theme::glass(&state.settings)
+        && theme::glass(&state.look())
         && !cx.system_reduced_transparency();
     let panel =
         super::omnibox::surface_with_glass(state, theme, "downloads-panel", reduced, native_glass)

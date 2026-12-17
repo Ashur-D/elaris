@@ -14,4 +14,5 @@ pub(crate) mod keycap;
 pub(crate) mod menu;
 pub(crate) mod rule;
 pub(crate) mod surface;
+pub(crate) mod theme_tile;
 pub(crate) mod widgets;

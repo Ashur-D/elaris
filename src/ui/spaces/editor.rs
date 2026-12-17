@@ -104,6 +104,13 @@ pub(in crate::ui) fn view(state: &AppState, theme: &Theme, overlays: &mut Vec<El
             col()
                 .w_full()
                 .gap(space::S1)
+                .child(text("Theme").font(type_::LABEL).color(theme.text_muted))
+                .child(fields::theme_picker(state, theme)),
+        )
+        .child(
+            col()
+                .w_full()
+                .gap(space::S1)
                 .child(
                     text("Search engine")
                         .font(type_::LABEL)

@@ -7,6 +7,8 @@ Invalid entries are reported on the Settings
 page and skipped; the rest of the file still applies.
 See [profile migrations](profile-migrations.md) for how Elaris handles older or newer config files.
 
+Looks and per-space colours live in `theme.toml`; see [Themes](themes.md).
+
 ## Clear browsing data on quit
 
 Under **Settings → Privacy & security → Clear on quit**, select the categories Elaris

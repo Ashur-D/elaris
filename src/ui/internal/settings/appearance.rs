@@ -6,6 +6,7 @@
 mod background;
 #[cfg(test)]
 mod tests;
+mod themes;
 
 use elaris_ui::tok::type_;
 use elaris_ui::{Drag, El, Key, Phase, col, el, row, text, text_input};
@@ -40,6 +41,20 @@ const FORCE_DARK: Entry = Entry::new(
     "Darken web pages that don\u{2019}t provide a dark theme of their own.",
 )
 .keywords(&["night", "dark", "theme", "invert"]);
+const THEME: Entry = Entry::new(
+    "theme",
+    "Theme",
+    "A ready-made look for the window. A space can choose its own in its editor.",
+)
+.keywords(&[
+    "preset", "colour", "color", "gradient", "dark", "light", "midnight", "nord", "aurora", "arc",
+]);
+const THEME_FILE: Entry = Entry::new(
+    "theme-file",
+    "Theme file",
+    "Write your own themes in theme.toml, then reload.",
+)
+.keywords(&["toml", "custom", "edit", "reload", "preset"]);
 const ACCENT: Entry = Entry::new(
     "accent-colour",
     "Accent colour",
@@ -118,6 +133,8 @@ fn grain_on(state: &AppState) -> bool {
 }
 
 pub(super) const ENTRIES: &[&Entry] = &[
+    &THEME,
+    &THEME_FILE,
     &WINDOW_COLOUR,
     &ACCENT,
     &GLASS,
@@ -134,6 +151,7 @@ pub(super) const ENTRIES: &[&Entry] = &[
 
 pub(super) fn sections(cx: &mut PageContext) -> Vec<El> {
     vec![
+        themes::section(cx),
         background::section(cx),
         material(cx),
         page(cx),

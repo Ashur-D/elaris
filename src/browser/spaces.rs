@@ -180,6 +180,12 @@ impl Browser {
         }
     }
 
+    pub(crate) fn set_space_theme(&mut self, id: SpaceId, theme: Option<String>) {
+        if self.spaces.set_theme(id, theme) {
+            self.mark_session_changed();
+        }
+    }
+
     pub(crate) fn move_space(&mut self, id: SpaceId, index: usize) {
         if self.spaces.move_to(id, index) {
             self.relayout();

@@ -11,6 +11,7 @@ use elaris_ui_kit::{Kit, PaletteFocus, PaletteSeed};
 
 use elaris_core::appearance::{AccentColor, BackgroundColor, GlassStyle};
 use elaris_core::settings::Settings;
+use elaris_core::theme::{Accent, Look, Mode, Rgba};
 use elaris_session::folder_style::FolderColor;
 
 /// The hue every neutral leans toward, a cool grey.
@@ -64,6 +65,8 @@ pub(crate) struct Theme {
     pub(crate) dark: bool,
     /// The window behind the sidebar and around the page.
     pub(crate) window: Color,
+    /// Where the window fades to, top to bottom, when the theme has a gradient.
+    pub(crate) window_to: Option<Color>,
     /// The page's container, seen before a page draws.
     pub(crate) page: Color,
     /// Background for Elaris pages, slightly more opaque than the window tint.
@@ -166,6 +169,41 @@ impl Theme {
         self
     }
 
+    /// Pins the colours a theme names, over what its seeds derived.
+    fn pin(&mut self, pinned: &std::collections::BTreeMap<String, Rgba>) {
+        for (name, rgba) in pinned {
+            if let Some(slot) = self.token_mut(name) {
+                *slot = color_of(*rgba);
+            }
+        }
+    }
+
+    /// The colour token a theme file calls `name`; the names are `elaris_core::theme::TOKENS`.
+    fn token_mut(&mut self, name: &str) -> Option<&mut Color> {
+        Some(match name {
+            "window" => &mut self.window,
+            "page" => &mut self.page,
+            "text" => &mut self.text,
+            "text_muted" => &mut self.text_muted,
+            "icon" => &mut self.icon,
+            "accent" => &mut self.accent,
+            "separator" => &mut self.separator,
+            "address_field" => &mut self.address_field,
+            "control_border" => &mut self.control_border,
+            "focus" => &mut self.focus,
+            "danger" => &mut self.danger,
+            "selection" => &mut self.selection,
+            "hover" => &mut self.hover,
+            "press" => &mut self.press,
+            "tab_active" => &mut self.tab_active,
+            "tab_drag" => &mut self.tab_drag,
+            "overlay_panel" => &mut self.overlay_panel,
+            "overlay_border" => &mut self.overlay_border,
+            "overlay_selected" => &mut self.overlay_selected,
+            _ => return None,
+        })
+    }
+
     pub(crate) fn kit(&self, surface: Color) -> Kit {
         let mut kit = Kit::from_palette_focus(
             PaletteSeed {
@@ -210,17 +248,23 @@ pub(crate) fn palette(
         alpha,
         glass_enabled,
         Neutral::default(),
-        accent_choice,
+        Accent::Named(accent_choice),
     )
 }
 
-/// The theme the interface draws with. Without a colour of the user's own it follows the system.
-/// With one, the window takes the colour as strongly as
+/// The theme the interface draws with in the window's default theme. Without a colour of the
+/// user's own it follows the system. With one, the window takes the colour as strongly as
 /// `background_opacity` says, the interface turns dark or light with the result, and its
 /// neutrals lean toward the colour's hue. Either way the glass shows through as `tint_opacity`
-/// lets it.
+/// lets it. Callers that know the space on screen use [`for_look`] with its own look.
 pub(crate) fn for_settings(settings: &Settings, system_dark: bool) -> Theme {
-    let theme = resolved(settings, system_dark);
+    for_look(&settings.look(None), system_dark)
+}
+
+/// The theme for a resolved [`Look`]: the settings and the chosen theme laid together.
+pub(crate) fn for_look(look: &Look, system_dark: bool) -> Theme {
+    let mut theme = resolved(look, system_dark);
+    theme.pin(&look.overrides);
     if INCREASED_CONTRAST.get() {
         theme.with_increased_contrast()
     } else {
@@ -229,15 +273,16 @@ pub(crate) fn for_settings(settings: &Settings, system_dark: bool) -> Theme {
 }
 
 /// Glass over a web page can have the opposite contrast to the browser window.
-pub(crate) fn toolbar_theme(settings: &Settings, background: Color) -> Theme {
+pub(crate) fn toolbar_theme(look: &Look, background: Color) -> Theme {
     let dark = background.to_oklab()[0] < DARK_BELOW_LIGHTNESS;
-    let theme = tinted(
+    let mut theme = tinted(
         dark,
-        window_alpha(settings),
-        glass(settings),
+        window_alpha(look),
+        glass(look),
         Neutral::default(),
-        settings.accent_color,
+        look.accent,
     );
+    theme.pin(&look.overrides);
     if INCREASED_CONTRAST.get() {
         theme.with_increased_contrast()
     } else {
@@ -245,47 +290,55 @@ pub(crate) fn toolbar_theme(settings: &Settings, background: Color) -> Theme {
     }
 }
 
-fn resolved(settings: &Settings, system_dark: bool) -> Theme {
-    let appearance_dark = system_dark;
-    let alpha = window_alpha(settings);
-    let Some(picked) = settings.background_color else {
+fn resolved(look: &Look, system_dark: bool) -> Theme {
+    let forced = match look.mode {
+        Mode::Auto => None,
+        Mode::Light => Some(false),
+        Mode::Dark => Some(true),
+    };
+    let alpha = window_alpha(look);
+    let Some(picked) = look.background else {
         return tinted(
-            appearance_dark,
+            forced.unwrap_or(system_dark),
             alpha,
-            glass(settings),
+            glass(look),
             Neutral::default(),
-            settings.accent_color,
+            look.accent,
         );
     };
-    let strength = f32::from(settings.background_opacity.min(100)) / 100.0;
+    let strength = f32::from(look.background_opacity.min(100)) / 100.0;
     let base = tinted(
-        appearance_dark,
+        forced.unwrap_or(system_dark),
         1.0,
         false,
         Neutral::default(),
-        settings.accent_color,
+        look.accent,
     );
     let window = base.window.mix(background_color(picked), strength);
+    let window_to = look
+        .gradient_to
+        .map(|to| base.window.mix(background_color(to), strength));
     let [lightness, a, b, _] = window.to_oklab();
     let neutral = Neutral {
         hue: b.atan2(a).to_degrees().rem_euclid(360.0),
         chroma: (a.hypot(b) * COLOR_NEUTRAL_CHROMA).min(COLOR_NEUTRAL_CHROMA_MAX),
     };
     let mut theme = tinted(
-        lightness < DARK_BELOW_LIGHTNESS,
+        forced.unwrap_or(lightness < DARK_BELOW_LIGHTNESS),
         alpha,
-        glass(settings),
+        glass(look),
         neutral,
-        settings.accent_color,
+        look.accent,
     );
     theme.window = window.alpha(alpha);
+    theme.window_to = window_to.map(|to| to.alpha(alpha));
     theme
 }
 
 /// Whether the interface draws glass: always on macOS, and on Linux where the compositor blurs
 /// behind the window. Elsewhere the window stays opaque whatever the setting says.
-pub(crate) fn glass(settings: &Settings) -> bool {
-    settings.glass_enabled && (cfg!(elaris_ui = "macos") || COMPOSITOR_BLUR.get())
+pub(crate) fn glass(look: &Look) -> bool {
+    look.glass_enabled && (cfg!(elaris_ui = "macos") || COMPOSITOR_BLUR.get())
 }
 
 /// Hosts `content` in a native glass surface when `enabled`. Only macOS has one; elsewhere the
@@ -307,11 +360,11 @@ pub(crate) fn native_glass_panel(
 }
 
 /// How much of the window's tint covers the glass behind it.
-pub(crate) fn window_alpha(settings: &Settings) -> f32 {
-    if !glass(settings) {
+pub(crate) fn window_alpha(look: &Look) -> f32 {
+    if !glass(look) {
         return 1.0;
     }
-    let tint = f32::from(settings.tint_opacity.min(100)) / 100.0;
+    let tint = f32::from(look.tint_opacity.min(100)) / 100.0;
     if cfg!(elaris_ui = "linux") {
         // Reduce visual noise sooner on compositors with a light blur, without losing clear glass
         // at zero. The protocol controls the region, not the blur radius.
@@ -323,8 +376,8 @@ pub(crate) fn window_alpha(settings: &Settings) -> f32 {
 
 /// Whether a frosted layer thickens Liquid Glass as the tint rises, so the glass blurs more the
 /// more opaque it gets. Compositor blur has one strength, so only macOS layers it.
-pub(crate) fn frosts(settings: &Settings) -> bool {
-    cfg!(elaris_ui = "macos") && glass(settings) && settings.glass_style == GlassStyle::Liquid
+pub(crate) fn frosts(look: &Look) -> bool {
+    cfg!(elaris_ui = "macos") && glass(look) && look.glass_style == GlassStyle::Liquid
 }
 
 pub(crate) fn background_color(color: BackgroundColor) -> Color {
@@ -348,12 +401,12 @@ impl Default for Neutral {
     }
 }
 
-fn tinted(dark: bool, alpha: f32, glass: bool, tint: Neutral, accent_choice: AccentColor) -> Theme {
+fn tinted(dark: bool, alpha: f32, glass: bool, tint: Neutral, accent_choice: Accent) -> Theme {
     let neutral = |lightness: f32, chroma: f32| oklch(lightness, chroma + tint.chroma, tint.hue);
     // Copy keeps nearly neutral, so it reads the same over any colour.
     let ink =
         |lightness: f32, chroma: f32| oklch(lightness, chroma + tint.chroma * INK_TINT, tint.hue);
-    let accent_swatch = accent_color(accent_choice);
+    let accent_swatch = accent_of(accent_choice);
     let accent = accent_focus_color(accent_choice, dark);
     let selection = if dark {
         accent_swatch.mix(Color::BLACK, 0.58)
@@ -376,6 +429,7 @@ fn tinted(dark: bool, alpha: f32, glass: bool, tint: Neutral, accent_choice: Acc
     if dark {
         Theme {
             dark,
+            window_to: None,
             window: neutral(0.185, 0.004).alpha(alpha),
             page: neutral(0.232, 0.005),
             internal_page: neutral(0.232, 0.005)
@@ -420,6 +474,7 @@ fn tinted(dark: bool, alpha: f32, glass: bool, tint: Neutral, accent_choice: Acc
     } else {
         Theme {
             dark,
+            window_to: None,
             window: neutral(0.956, 0.007).alpha(alpha),
             page: oklch(1.0, 0.0, 0.0),
             internal_page: oklch(1.0, 0.0, 0.0)
@@ -477,8 +532,8 @@ const PAGE_SELECTION_LIGHT_MIX: f32 = 0.7;
 const PAGE_SELECTION_DARK_ALPHA: f32 = 0.6;
 
 /// The page text selection colours for this accent, as `0xAARRGGBB` for light and dark pages.
-pub(crate) fn page_selection_colors(accent: AccentColor) -> (u32, u32) {
-    let swatch = accent_color(accent);
+pub(crate) fn page_selection_colors(accent: Accent) -> (u32, u32) {
+    let swatch = accent_of(accent);
     let argb = |color: Color| {
         let channel = |value: f32| (value.clamp(0.0, 1.0) * 255.0).round() as u32;
         channel(color.a) << 24 | channel(color.r) << 16 | channel(color.g) << 8 | channel(color.b)
@@ -491,9 +546,31 @@ pub(crate) fn page_selection_colors(accent: AccentColor) -> (u32, u32) {
     (argb(light), argb(dark))
 }
 
-fn accent_focus_color(accent: AccentColor, dark: bool) -> Color {
+/// The swatch of a named or custom accent.
+pub(crate) fn accent_of(accent: Accent) -> Color {
+    match accent {
+        Accent::Named(named) => accent_color(named),
+        Accent::Custom(rgba) => color_of(rgba),
+    }
+}
+
+pub(crate) fn color_of(rgba: Rgba) -> Color {
+    let [r, g, b, a] = rgba.to_unit();
+    Color { r, g, b, a }
+}
+
+fn accent_focus_color(accent: Accent, dark: bool) -> Color {
     let lightness = if dark { 0.72 } else { 0.55 };
-    let (_, chroma, hue) = accent_values(accent);
+    let (chroma, hue) = match accent {
+        Accent::Named(named) => {
+            let (_, chroma, hue) = accent_values(named);
+            (chroma, hue)
+        }
+        Accent::Custom(rgba) => {
+            let [_, a, b, _] = color_of(rgba).to_oklab();
+            (a.hypot(b), b.atan2(a).to_degrees().rem_euclid(360.0))
+        }
+    };
     oklch(lightness, chroma, hue)
 }
 
@@ -1270,6 +1347,8 @@ pub(crate) const SPACE_ICON: f32 = ICON;
 /// How faint the mark of a space that is not on screen is drawn.
 pub(crate) const SPACE_DIM_OPACITY: f32 = 0.45;
 /// The tint of a space's colour at the top and the foot of the window.
+/// The height of a theme tile's preview.
+pub(crate) const THEME_TILE_HEIGHT: f32 = 56.0;
 pub(crate) const SPACE_TINT_TOP: f32 = 0.22;
 pub(crate) const SPACE_TINT_BOTTOM: f32 = 0.06;
 /// The feedback past the last space (Arc's `NewSpaceSwipe`): a strip at the sidebar's edge that
@@ -1333,7 +1412,7 @@ mod tests {
 
     #[test]
     fn page_selection_follows_the_accent() {
-        let (light, dark) = page_selection_colors(AccentColor::Blue);
+        let (light, dark) = page_selection_colors(Accent::Named(AccentColor::Blue));
         // Opaque on light pages, for Ladybird to make translucent; translucent on dark ones.
         assert_eq!(light >> 24, 0xff);
         assert_eq!(
@@ -1342,7 +1421,10 @@ mod tests {
         );
         // Light enough that dark text stays readable through it.
         assert!(light & 0xff > 0xc0, "{light:#010x}");
-        assert_ne!(page_selection_colors(AccentColor::Pink), (light, dark));
+        assert_ne!(
+            page_selection_colors(Accent::Named(AccentColor::Pink)),
+            (light, dark)
+        );
     }
 
     #[test]
@@ -1377,7 +1459,7 @@ mod tests {
                 glass_enabled: false,
                 ..Settings::default()
             };
-            resolved(&settings, false)
+            resolved(&settings.look(None), false)
         };
         let themes = [false, true]
             .map(|dark| palette(dark, true, 100, AccentColor::ALL[0]))
@@ -1466,6 +1548,114 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// A theme's own look with glass off, so the window is opaque to measure against.
+    fn solid(spec: &elaris_core::theme::ThemeSpec, system_dark: bool) -> Theme {
+        let mut look = Look::new(&Settings::default(), spec);
+        look.glass_enabled = false;
+        for_look(&look, system_dark)
+    }
+
+    #[test]
+    fn every_preset_keeps_chrome_readable_in_either_system_appearance() {
+        for (id, spec) in elaris_core::theme::presets::all() {
+            for system_dark in [false, true] {
+                let t = solid(spec, system_dark);
+                assert_eq!(t.window.a, 1.0);
+                for (role, base) in [
+                    ("window", t.window),
+                    ("active tab", t.tab_active),
+                    ("address field", t.address_field),
+                ] {
+                    let base = paint(base, t.window);
+                    for treatment in [Color::TRANSPARENT, t.hover, t.press] {
+                        let background = paint(treatment, base);
+                        for (name, foreground, minimum) in [
+                            ("text", t.text, 4.5),
+                            ("muted text", t.text_muted, 4.5),
+                            ("icon", t.icon, 3.0),
+                            ("focus", t.focus, 3.0),
+                        ] {
+                            let ratio = contrast(foreground, background);
+                            assert!(
+                                ratio >= minimum,
+                                "{id} {role} {name} (system dark {system_dark}): {ratio:.2}"
+                            );
+                        }
+                    }
+                }
+                if let Some(to) = t.window_to {
+                    for name_and_color in [("text", t.text), ("muted", t.text_muted)] {
+                        assert!(contrast(name_and_color.1, to) >= 4.5, "{id} gradient end");
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_theme_decides_light_or_dark_whatever_the_system_says() {
+        use elaris_core::theme::Mode;
+        for (id, spec) in elaris_core::theme::presets::all() {
+            for system_dark in [false, true] {
+                let want = match spec.mode {
+                    Some(Mode::Dark) => Some(true),
+                    Some(Mode::Light) => Some(false),
+                    _ => None,
+                };
+                assert_eq!(
+                    want.unwrap_or(system_dark),
+                    solid(spec, system_dark).dark,
+                    "{id}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_custom_accent_and_pinned_colours_reach_the_theme_and_contrast_still_wins() {
+        use elaris_core::theme::{Accent, Rgba, ThemeSpec};
+        let mut spec = ThemeSpec {
+            accent: Some(Accent::Custom(Rgba::rgb(0x12, 0xab, 0x56))),
+            ..ThemeSpec::default()
+        };
+        spec.overrides
+            .insert("text_muted".into(), Rgba::rgb(0x10, 0x10, 0x10));
+        spec.overrides
+            .insert("tab_active".into(), Rgba::parse("#ff000080").unwrap());
+        let t = solid(&spec, true);
+        assert_eq!(t.text_muted, color_of(Rgba::rgb(0x10, 0x10, 0x10)));
+        assert!((t.tab_active.a - 0.5).abs() < 0.01);
+        assert!(t.accent.to_oklab()[1].hypot(t.accent.to_oklab()[2]) > 0.05);
+        assert_ne!(
+            t.accent,
+            solid(&ThemeSpec::default(), true).accent,
+            "the custom accent replaces the blue"
+        );
+        // Increase Contrast beats a pinned colour: muted copy takes the text colour.
+        follow_system_contrast(true);
+        let strong = solid(&spec, true);
+        follow_system_contrast(false);
+        assert_eq!(strong.text_muted, strong.text.alpha(1.0));
+    }
+
+    #[test]
+    fn a_gradient_theme_fades_the_window_and_a_plain_one_does_not() {
+        let presets = elaris_core::theme::presets::all();
+        let spec = |id: &str| {
+            presets
+                .iter()
+                .find(|(known, _)| *known == id)
+                .unwrap()
+                .1
+                .clone()
+        };
+        let aurora = solid(&spec("aurora"), true);
+        let to = aurora.window_to.expect("aurora fades");
+        assert_ne!(to, aurora.window);
+        assert!(solid(&spec("graphite"), true).window_to.is_none());
+        assert!(solid(&spec("elaris"), true).window_to.is_none());
     }
 
     #[test]
@@ -1574,13 +1764,13 @@ mod tests {
             ..Settings::default()
         };
         follow_compositor_blur(true);
-        assert_eq!(window_alpha(&settings), 0.0);
+        assert_eq!(window_alpha(&settings.look(None)), 0.0);
         settings.tint_opacity = Settings::default().tint_opacity;
-        assert!(window_alpha(&settings) > 0.25);
+        assert!(window_alpha(&settings.look(None)) > 0.25);
         settings.tint_opacity = 100;
-        assert!((window_alpha(&settings) - WAYLAND_MAX_TINT).abs() < f32::EPSILON);
+        assert!((window_alpha(&settings.look(None)) - WAYLAND_MAX_TINT).abs() < f32::EPSILON);
         follow_compositor_blur(false);
-        assert_eq!(window_alpha(&settings), 1.0);
+        assert_eq!(window_alpha(&settings.look(None)), 1.0);
     }
 
     #[test]
@@ -1594,7 +1784,7 @@ mod tests {
         for blur in [false, true] {
             follow_compositor_blur(blur);
             let glass_on = mac || blur;
-            assert_eq!(glass(&settings), glass_on);
+            assert_eq!(glass(&settings.look(None)), glass_on);
             assert_eq!(for_settings(&settings, true).window.a == 1.0, !glass_on);
         }
         follow_compositor_blur(false);
@@ -1603,7 +1793,7 @@ mod tests {
             ..settings
         };
         follow_compositor_blur(true);
-        assert!(!glass(&off), "the setting still turns glass off");
+        assert!(!glass(&off.look(None)), "the setting still turns glass off");
         follow_compositor_blur(false);
     }
 

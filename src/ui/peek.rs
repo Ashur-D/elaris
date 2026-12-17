@@ -282,7 +282,7 @@ fn extension_panel(
         .padding(design::PADDING)
         .fill(theme.overlay_panel)
         .liquid_glass(
-            theme::glass(&state.settings),
+            theme::glass(&state.look()),
             theme.overlay_glass,
             theme::OMNIBOX_BACKDROP_BLUR,
         )

@@ -146,7 +146,7 @@ fn update(state: &AppState, tx: &mut Tx) {
                 let preview = Preview {
                     appearance: DragAppearance::of(&state.browser, state.tab_drag.card_members()),
                     visual,
-                    settings: state.settings.clone(),
+                    settings: state.settings_in_view(),
                 };
                 overlay
                     .handle

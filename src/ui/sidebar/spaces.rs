@@ -227,6 +227,58 @@ pub(crate) fn tint(state: &AppState) -> Vec<El> {
         .collect()
 }
 
+/// The window's colour in every space, one full-window layer each, as opaque as the space is
+/// near the one on screen, so a swipe crossfades the backdrop with the fingers and a switch
+/// settles with a spring. Empty when no space looks different from another, and the window
+/// draws one layer of its own.
+pub(crate) fn backdrop(state: &AppState, system_dark: bool) -> Vec<El> {
+    if !state.has_spaces() {
+        return Vec::new();
+    }
+    let spaces = state.browser.spaces();
+    let themes = &state.settings.themes;
+    let identity = |space: &Space| {
+        space
+            .theme
+            .as_deref()
+            .filter(|id| themes.contains(id))
+            .unwrap_or_else(|| themes.default_id())
+            .to_owned()
+    };
+    let first = spaces.all().first().map(identity);
+    if spaces
+        .all()
+        .iter()
+        .all(|space| Some(identity(space)) == first)
+    {
+        return Vec::new();
+    }
+    let ui = &state.spaces_ui;
+    let shown = spaces.index_of(state.browser.active_space()).unwrap_or(0) as f32 + ui.position;
+    let motion = if ui.swiping() || state.reduced_motion() {
+        Spring::NONE
+    } else {
+        theme::SPACE_SETTLE
+    };
+    spaces
+        .all()
+        .iter()
+        .enumerate()
+        .map(|(at, space)| {
+            let near = (1.0 - (at as f32 - shown).abs()).max(0.0);
+            let look = state.settings.look(space.theme.as_deref());
+            let theme = theme::for_look(&look, system_dark);
+            crate::ui::window::tint_layer(
+                format!("space-backdrop-{}", space.id.raw()),
+                &theme,
+                true,
+            )
+            .opacity(near)
+            .opacity_motion(motion)
+        })
+        .collect()
+}
+
 /// Pulling past the last space completes the ring. A tinted center signals that releasing
 /// will create a space, keeping the ring and plus anchored as the threshold is crossed.
 pub(crate) fn edge(state: &AppState, theme: &Theme) -> Vec<El> {
