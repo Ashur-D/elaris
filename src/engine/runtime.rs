@@ -1464,6 +1464,7 @@ fn apply_to_view(view: &mut View, command: ViewCommand) -> Result<(), String> {
         ViewCommand::PeekContext(request) => web.peek_context_target(request),
         ViewCommand::CopyContextImage(request) => web.copy_context_image(request),
         ViewCommand::MediaAction(action) => web.media_action(action),
+        ViewCommand::ExtensionMenuItem(item) => web.click_extension_menu_item(item),
         ViewCommand::SetMuted(muted) => web.set_muted(muted),
         ViewCommand::Find { query, request_id } => web.find(&query, request_id),
         ViewCommand::FindNext { request_id } => web.find_next(request_id),

@@ -9,6 +9,8 @@ use elaris_ui::FileDialogOptions;
 use elaris_ui::tok::type_;
 use elaris_ui::{El, Icon, PointerPress, Tx, col, el, icon, row, text};
 
+mod extensions;
+
 use crate::{
     app::AppState,
     engine::ViewCommand,
@@ -492,6 +494,7 @@ pub(crate) fn view(state: &AppState, theme: &Theme, layer: &mut Vec<El>, window_
             s.browser.send(id, ViewCommand::Edit(Edit::SelectAll))
         }));
     }
+    menu = extensions::add(menu, id, &info.extensions, native_menus());
     menu.build(state, theme, layer);
 }
 

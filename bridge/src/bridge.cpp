@@ -76,6 +76,7 @@
 #include <LibWebView/ContextMenuRequest.h>
 #include <LibWebView/Extension.h>
 #include <LibWebView/ExtensionActions.h>
+#include <LibWebView/ExtensionMenus.h>
 #include <LibWebView/ExtensionPopup.h>
 #include <LibWebView/ExtensionRegistry.h>
 #include <LibWebView/ExtensionToolbarIcons.h>
@@ -2508,7 +2509,32 @@ static int32_t create_view(ElarisLadybird* bridge, uint64_t view_id, WebView::Br
         handle->menu_image_copyable = menu.kind == WebView::ContextMenuKind::Image && menu.image_can_be_copied;
         auto url = handle->menu_target.has_value() ? to_utf8(handle->menu_target->url) : std::string{};
         auto selection = menu.selected_text.value_or(String{}).to_byte_string();
+        ByteString extension_menus;
+        if (!menu.extension_menus.is_empty()) {
+            AK::JsonArray extensions;
+            for (auto const& extension : menu.extension_menus) {
+                AK::JsonArray items;
+                for (auto const& item : extension.items) {
+                    AK::JsonObject object;
+                    object.set("id"sv, item.id);
+                    if (item.parent_id.has_value())
+                        object.set("parent"sv, *item.parent_id);
+                    object.set("type"sv, item.type);
+                    object.set("title"sv, item.title);
+                    object.set("enabled"sv, item.enabled);
+                    object.set("checked"sv, item.checked);
+                    MUST(items.append(move(object)));
+                }
+                AK::JsonObject object;
+                object.set("id"sv, extension.extension_id);
+                object.set("name"sv, extension.extension_name);
+                object.set("items"sv, move(items));
+                MUST(extensions.append(move(object)));
+            }
+            extension_menus = extensions.serialized().to_byte_string();
+        }
         ElarisLadybirdEvent event{};
+        event.extension_menus = extension_menus.is_empty() ? nullptr : extension_menus.characters();
         event.kind = ELARIS_LADYBIRD_CONTEXT_MENU;
         event.view_id = handle->id;
         event.request_id = handle->menu_request = ++handle->bridge->next_request;
@@ -3893,6 +3919,14 @@ extern "C" int32_t elaris_ladybird_copy_context_image(ElarisLadybirdView* handle
     if (handle->menu_request != request || !handle->menu_image_copyable)
         return fail("the context menu's image is no longer available");
     handle->view->copy_context_menu_image();
+    return succeed();
+}
+
+extern "C" int32_t elaris_ladybird_click_extension_menu_item(ElarisLadybirdView* handle, uint64_t item_id,
+                                                             uint32_t modifiers) {
+    if (!handle || !on_owner_thread(handle->bridge))
+        return fail("invalid input view");
+    WebView::ExtensionMenus::click(*handle->view, item_id, modifiers);
     return succeed();
 }
 

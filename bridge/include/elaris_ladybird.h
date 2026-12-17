@@ -211,6 +211,9 @@ typedef struct {
     int32_t has_total_match_count;
     int32_t width;
     int32_t height;
+    /* CONTEXT_MENU: what extensions add to the menu, as JSON [{"id","name","items":[{"id","parent","type","title",
+     * "enabled","checked"}]}], each item after its parent. Null when there is none. */
+    const char* extension_menus;
 } ElarisLadybirdEvent;
 
 typedef void (*ElarisLadybirdEventCallback)(void* context, const ElarisLadybirdEvent* event);
@@ -579,6 +582,9 @@ int32_t elaris_ladybird_peek_context_target(ElarisLadybirdView*, uint64_t reques
 /* Raises ELARIS_LADYBIRD_CONTEXT_IMAGE with the image the context menu `request` was opened on. A menu
  * whose CONTEXT_MENU value has bit 128 set has one. */
 int32_t elaris_ladybird_copy_context_image(ElarisLadybirdView*, uint64_t request);
+/* Clicks the extension item `item_id` of the last context menu of the view, with `modifiers` as the bits of
+ * Web::UIEvents::KeyModifier. */
+int32_t elaris_ladybird_click_extension_menu_item(ElarisLadybirdView*, uint64_t item_id, uint32_t modifiers);
 /* Applies a media context menu action to the media the menu was opened on. */
 typedef enum {
     ELARIS_LADYBIRD_MEDIA_TOGGLE_PLAY = 1,
