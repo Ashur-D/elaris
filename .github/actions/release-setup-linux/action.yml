@@ -20,8 +20,21 @@ runs:
         archive="$(mktemp)"
         source_dir="$(mktemp -d)"
         trap 'rm -f "${archive}"; rm -rf "${source_dir}"' EXIT
-        curl -fsSL https://ftp.gnu.org/gnu/make/make-4.4.1.tar.gz -o "${archive}"
-        echo "dd16fb1d67bfab79a72f5e8390735c49e3e8e70b4945a15ab1f81ddb78658fb3  ${archive}" | sha256sum --check
+        make_archive=make-4.4.1.tar.gz
+        make_sha256=dd16fb1d67bfab79a72f5e8390735c49e3e8e70b4945a15ab1f81ddb78658fb3
+        downloaded=false
+        for mirror in https://mirrors.kernel.org/gnu/make https://mirrors.ibiblio.org/gnu/make https://ftp.gnu.org/gnu/make; do
+          if curl -fsSL --proto '=https' --proto-redir '=https' --connect-timeout 10 --max-time 45 \
+              "${mirror}/${make_archive}" -o "${archive}" &&
+            printf '%s  %s\n' "${make_sha256}" "${archive}" | sha256sum --check; then
+            downloaded=true
+            break
+          fi
+        done
+        if [[ "${downloaded}" != true ]]; then
+          echo 'Could not download a verified GNU Make 4.4.1 archive' >&2
+          exit 1
+        fi
         tar -xzf "${archive}" -C "${source_dir}" --strip-components=1
         cd "${source_dir}"
         ./configure --prefix=/usr/local
