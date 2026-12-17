@@ -240,7 +240,14 @@ class ElarisApplication final : public WebView::Application {
     void show_extension_notice(String const&, String const&) override;
     AK::OwnPtr<WebView::ExtensionPopup> create_extension_popup(WebView::ViewImplementation&, String) override;
     WebView::ExtensionToolbarIcons extension_icons{[this] { extensions_did_change(); }};
-    ElarisLadybirdView* extension_target();
+    ElarisLadybirdView* extension_target() const;
+    struct PendingExtensionPrompt {
+        ElarisExtensionPrompt kind;
+        u64 request;
+        String message;
+    };
+    std::deque<PendingExtensionPrompt> extension_prompts;
+    void show_next_extension_prompt();
     // What the extensions page is told of a call it made: an install to answer, or a notice. Set only while that
     // call runs, as the prompts it raises come before it returns.
     struct ManagerPrompt {
@@ -720,6 +727,7 @@ struct ElarisLadybird {
     std::map<uint64_t, ForceDark> session_force_dark;
     // The view with system focus, which receives application-level error notices.
     ElarisLadybirdView* focused_view{};
+    ElarisLadybirdView* last_active_extension_view{};
 #if defined(AK_OS_MACOS)
     // Media keys and Now Playing. Commands reach the owner thread only while `media_link` is live.
     std::shared_ptr<OwnerLink> media_link;
@@ -2232,6 +2240,7 @@ static int32_t create_view(ElarisLadybird* bridge, uint64_t view_id, WebView::Br
     auto* handle = new ElarisLadybirdView{.bridge = bridge, .id = view_id, .view = AK::move(view)};
     bridge->views.push_back(handle);
     s_application->send_extensions(*handle);
+    handle->view->on_activate_tab_and_window = [handle] { emit(handle, ELARIS_LADYBIRD_ACTIVATE); };
     if (session.is_private() == WebView::IsPrivate::Yes) {
         auto const& content_settings = WebView::Application::settings().content_settings();
         handle->view->set_private_force_dark_settings(content_settings.enable_force_dark,
@@ -2670,6 +2679,10 @@ ElarisApplication::create_picture_in_picture_window(WebView::WebContentPage&, We
 Optional<WebView::ViewImplementation&> ElarisApplication::open_blank_new_tab(Web::HTML::ActivateTab,
                                                                              WebView::ViewImplementation const* related,
                                                                              MayBePrivate may_be_private) const {
+    if (!related && may_be_private == MayBePrivate::No) {
+        if (auto* target = extension_target())
+            related = target->view.ptr();
+    }
     if (!host || !host->callback || !related ||
         (may_be_private == MayBePrivate::No && related->is_private() == WebView::IsPrivate::Yes))
         return {};
@@ -4308,6 +4321,8 @@ extern "C" int32_t elaris_ladybird_set_visible(ElarisLadybirdView* handle, int32
                                                       : Web::HTML::VisibilityState::Hidden);
     // HeadlessWebView assumes it is the only tab in its window. A background Elaris tab must not stay current.
     handle->view->set_current_tab_of_window(visible != 0);
+    if (visible && extension_eligible(handle))
+        handle->bridge->last_active_extension_view = handle;
     // Shown while its pages saved their history for a sleep, the tab stays awake. Ladybird drops the request without
     // a word then, so answer it here.
     if (visible && std::exchange(handle->discard_requested_by_host, false))
@@ -4882,9 +4897,11 @@ extern "C" int32_t elaris_ladybird_set_focus(ElarisLadybirdView* handle, int32_t
     if (!on_owner_thread(handle->bridge))
         return fail("focus must change on the initialization thread");
     handle->view->set_has_system_focus(focused != 0);
-    if (focused)
+    if (focused) {
         handle->bridge->focused_view = handle;
-    else if (handle->bridge->focused_view == handle)
+        if (extension_eligible(handle))
+            handle->bridge->last_active_extension_view = handle;
+    } else if (handle->bridge->focused_view == handle)
         handle->bridge->focused_view = nullptr;
     return succeed();
 }
@@ -4987,8 +5004,7 @@ extern "C" void elaris_ladybird_destroy_view(ElarisLadybirdView* handle) {
     if (handle->extension_owner.has_value())
         s_application->close_extension_popup(*handle->extension_owner);
     s_application->close_extension_popup(handle->view->view_id());
-    if (handle->extension_prompt)
-        elaris_ladybird_extension(handle, ELARIS_EXTENSION_DISMISS, handle->extension_token);
+
     // The host has already committed to removing this view. Keep its page alive just long
     // enough to run Ladybird's close path without raising a dialog for a removed tab.
     handle->passkeys->abandon();
@@ -5008,6 +5024,11 @@ extern "C" void elaris_ladybird_destroy_view(ElarisLadybirdView* handle) {
         elaris_ladybird_destroy_view(child);
     auto close = handle->popup_closed ? AK::Function<void()>{} : handle->view->prepare_for_close_without_prompting();
     views.erase(std::remove(views.begin(), views.end(), handle), views.end());
+    if (handle->bridge->last_active_extension_view == handle)
+        handle->bridge->last_active_extension_view = nullptr;
+    if (handle->extension_prompt == ELARIS_EXTENSION_PERMISSION)
+        s_application->answer_extension_permission_prompt(handle->extension_request, false);
+    s_application->show_next_extension_prompt();
     update_now_playing(*handle->bridge);
     delete handle;
     if (close)

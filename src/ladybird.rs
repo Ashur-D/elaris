@@ -208,6 +208,7 @@ pub enum Event {
         width: u32,
         height: u32,
     },
+    Activate,
     PopupClosed,
     /// The tab holding the page's source, pending until the host adopts it as a popup.
     SourceTab {

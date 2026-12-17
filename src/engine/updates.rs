@@ -28,6 +28,7 @@ pub(crate) enum Update {
     SourceTab(TabId, u64),
     ExtensionPopup(TabId, u64, String),
     ExtensionSize(TabId, [u32; 2]),
+    Activate(TabId),
     PopupClosed(TabId),
     /// Where the screenshot this tab asked for was saved, or why it could not be.
     Screenshot(TabId, Result<std::path::PathBuf, String>),
@@ -236,6 +237,7 @@ pub(crate) fn update_tab(update: &Update) -> Option<TabId> {
         | Update::SourceTab(id, _)
         | Update::ExtensionPopup(id, _, _)
         | Update::ExtensionSize(id, _)
+        | Update::Activate(id)
         | Update::PopupClosed(id)
         | Update::Screenshot(id, _)
         | Update::ContextImage(id, _)

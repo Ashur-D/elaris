@@ -1134,6 +1134,10 @@ impl Runtime {
                     updates.push(Update::ExtensionPopup(tab, request, name));
                     continue;
                 }
+                Event::Activate => {
+                    updates.push(Update::Activate(tab));
+                    continue;
+                }
                 Event::PopupClosed => {
                     updates.push(Update::PopupClosed(tab));
                     continue;

@@ -5,8 +5,12 @@ static bool extension_session(ElarisLadybirdView const& handle) {
     return &handle.view->session() == &WebView::Application::default_session();
 }
 
+static bool extension_eligible(ElarisLadybirdView const* handle) {
+    return handle && handle->id && extension_session(*handle) && !handle->view->is_extension_popup();
+}
+
 void ElarisApplication::send_extensions(ElarisLadybirdView& handle) {
-    if (!handle.id || !extension_session(handle) || handle.view->is_extension_popup())
+    if (!extension_eligible(&handle))
         return;
     emit(&handle, ELARIS_LADYBIRD_EXTENSION);
     for (auto const& extension : extension_registry().extensions()) {
@@ -47,14 +51,15 @@ void ElarisApplication::extensions_did_change() {
         send_extensions(*handle);
 }
 
-ElarisLadybirdView* ElarisApplication::extension_target() {
+ElarisLadybirdView* ElarisApplication::extension_target() const {
     if (!host)
         return nullptr;
-    auto eligible = [](auto* handle) { return handle && handle->id && extension_session(*handle); };
-    if (eligible(host->focused_view))
+    if (extension_eligible(host->focused_view))
         return host->focused_view;
+    if (extension_eligible(host->last_active_extension_view))
+        return host->last_active_extension_view;
     for (auto* handle : host->views)
-        if (eligible(handle))
+        if (extension_eligible(handle))
             return handle;
     return nullptr;
 }
@@ -62,17 +67,29 @@ ElarisLadybirdView* ElarisApplication::extension_target() {
 // Permission requests and notices belong to the page the user is on. An install is answered only by the extensions
 // page, through elaris_ladybird_manage_extensions(), so a page of the web can never raise one.
 void ElarisApplication::prompt_extension(ElarisExtensionPrompt kind, u64 request, String const& message) {
-    auto* handle = extension_target();
-    if (!handle || handle->extension_prompt) {
-        if (kind == ELARIS_EXTENSION_PERMISSION)
-            answer_extension_permission_prompt(request, false);
+    extension_prompts.push_back({kind, request, message});
+    show_next_extension_prompt();
+}
+
+void ElarisApplication::show_next_extension_prompt() {
+    while (!extension_prompts.empty()) {
+        auto* handle = extension_target();
+        if (handle && handle->extension_prompt)
+            return;
+        auto prompt = AK::move(extension_prompts.front());
+        extension_prompts.pop_front();
+        if (!handle) {
+            if (prompt.kind == ELARIS_EXTENSION_PERMISSION)
+                answer_extension_permission_prompt(prompt.request, false);
+            continue;
+        }
+        handle->extension_prompt = prompt.kind;
+        handle->extension_request = prompt.request;
+        handle->extension_token = ++host->next_request;
+        emit(handle, ELARIS_LADYBIRD_EXTENSION_PROMPT, prompt.message.to_byte_string().characters(), prompt.kind,
+             handle->extension_token);
         return;
     }
-    handle->extension_prompt = kind;
-    handle->extension_request = request;
-    handle->extension_token = ++host->next_request;
-    emit(handle, ELARIS_LADYBIRD_EXTENSION_PROMPT, message.to_byte_string().characters(), kind,
-         handle->extension_token);
 }
 
 static void append_permissions(StringBuilder& text, Vector<WebView::ExtensionPermissionGroup> const& groups) {
@@ -106,12 +123,17 @@ void ElarisApplication::show_extension_permission_prompt(WebView::ExtensionPermi
 }
 
 void ElarisApplication::close_extension_permission_prompt(u64 request) {
+    std::erase_if(extension_prompts, [request](auto const& prompt) {
+        return prompt.kind == ELARIS_EXTENSION_PERMISSION && prompt.request == request;
+    });
     if (!host)
         return;
     for (auto* handle : host->views) {
         if (handle->extension_prompt == ELARIS_EXTENSION_PERMISSION && handle->extension_request == request) {
             handle->extension_prompt = ELARIS_EXTENSION_CLOSED;
             emit(handle, ELARIS_LADYBIRD_EXTENSION_PROMPT, {}, 0, handle->extension_token);
+            show_next_extension_prompt();
+            return;
         }
     }
 }
@@ -184,6 +206,8 @@ extern "C" int32_t elaris_ladybird_extension(ElarisLadybirdView* handle, int32_t
                 app.remove_installed_extension(id);
                 return succeed();
             }
+            if (extension_eligible(handle))
+                handle->bridge->last_active_extension_view = handle;
             auto& tab = *handle->view;
             auto result = extension->action_state(tab.view_id()).has_value()
                               ? WebView::ExtensionActions::click(tab, id)
@@ -200,6 +224,7 @@ extern "C" int32_t elaris_ladybird_extension(ElarisLadybirdView* handle, int32_t
     auto request = handle->extension_request;
     if (kind == ELARIS_EXTENSION_PERMISSION)
         app.answer_extension_permission_prompt(request, action == ELARIS_EXTENSION_ACCEPT);
+    app.show_next_extension_prompt();
     return succeed();
 }
 
@@ -273,7 +298,8 @@ extern "C" int32_t elaris_ladybird_manage_extensions(ElarisLadybird* bridge, int
                                                 : "This extension has no options page."_string);
             break;
         }
-        if (auto result = WebView::ExtensionActions::open_options_page(*opener->view, extension->id()); result.is_error())
+        if (auto result = WebView::ExtensionActions::open_options_page(*opener->view, extension->id());
+            result.is_error())
             app.show_extension_notice(extension->name(), result.error());
         break;
     }

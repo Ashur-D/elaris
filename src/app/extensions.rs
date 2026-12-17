@@ -149,10 +149,9 @@ impl AppState {
                 tab,
                 crate::engine::ViewCommand::Extension(ExtensionCommand::Answer(token, accepted)),
             );
-        } else if prompt.kind == ExtensionPromptKind::Install
-            && self.extensions_page.active == Some(tab)
-        {
-            self.send_extension_action(ExtensionManagement::Answer(token, accepted));
+        } else if prompt.kind == ExtensionPromptKind::Install && self.extensions_manageable() {
+            self.browser
+                .manage_extensions(tab, ExtensionManagement::Answer(token, accepted));
         }
     }
 }

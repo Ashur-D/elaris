@@ -26,6 +26,9 @@ impl Browser {
             ));
         }
         let url = url_for_address(address).map_err(Error::Address)?;
+        if let Some(tab) = self.tab(id) {
+            self.decline_pending_install(tab);
+        }
         self.invalidate_find(id);
         let setup = self.view_setup();
         let tab = self
@@ -35,6 +38,7 @@ impl Browser {
             .ok_or(Error::NoSuchTab(id))?;
         let open_view = tab.is_internal();
         if open_view {
+            tab.extension_prompt = None;
             tab.internal = None;
             tab.leave_for_web();
             tab.title.clear();
@@ -127,6 +131,7 @@ impl Browser {
             self.mark_session_changed();
             return Ok(());
         }
+        self.decline_pending_install(tab);
         let engine = self.engine.clone();
         let setup = self.view_setup();
         let tab = self.tab_mut(id).ok_or(Error::NoSuchTab(id))?;
