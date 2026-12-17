@@ -149,7 +149,6 @@ pub(crate) fn context_menu(
                 },
             ));
         }
-        menu = profile_submenu(state, menu);
         if section != TabSection::Favourite {
             menu = space_submenu(state, menu, tab);
         }
@@ -176,62 +175,9 @@ pub(crate) fn context_menu(
                         }),
                 );
         }
-        if state
-            .splittable_selection()
-            .is_some_and(|tabs| tabs.contains(&tab))
-        {
-            menu = menu.item(MenuItem::new("Split Tabs").on_select_tx(
-                |state: &mut AppState, tx| {
-                    state.dismiss_context_menu();
-                    state.split_selected_tabs();
-                    tx.focus(crate::ui::viewport::focus_key(&state.browser), false);
-                    tx.animated();
-                    tx.motion(theme::TAB_REORDER_MOTION);
-                },
-            ));
-        }
-        for (side, label) in ["Split Left", "Split Right"].into_iter().enumerate() {
-            menu = menu.item(
-                MenuItem::new(label).on_select_tx(move |state: &mut AppState, tx| {
-                    state.dismiss_context_menu();
-                    state.dismiss_find();
-                    if state.split_to_side(tab, side == 0) {
-                        tx.focus(crate::ui::viewport::PICKER, false);
-                    } else {
-                        tx.focus(crate::ui::viewport::focus_key(&state.browser), false);
-                    }
-                    tx.animated();
-                    tx.motion(theme::TAB_REORDER_MOTION);
-                }),
-            );
-        }
-        if state.browser.splits().any(|split| split.contains(tab)) {
-            menu = menu
-                .item(
-                    MenuItem::new("Swap Panes").on_select_tx(move |state: &mut AppState, tx| {
-                        state.dismiss_context_menu();
-                        state.browser.swap_split_of(tab);
-                        tx.focus(crate::ui::viewport::focus_key(&state.browser), false);
-                        tx.animated();
-                    }),
-                )
-                .item(
-                    MenuItem::new("Remove Pane").on_select_tx(move |state: &mut AppState, tx| {
-                        state.dismiss_context_menu();
-                        state.remove_split_pane(tab, tx);
-                        tx.focus(crate::ui::viewport::focus_key(&state.browser), false);
-                        tx.animated();
-                    }),
-                )
-                .item(MenuItem::new("Exit Split View").on_select_tx(
-                    move |state: &mut AppState, tx| {
-                        state.dismiss_context_menu();
-                        state.exit_split_of(tab, tx);
-                        tx.focus(crate::ui::viewport::focus_key(&state.browser), false);
-                        tx.animated();
-                    },
-                ));
-        }
+        // `split_items` always adds the Split View submenu, so the separator before Close Tab
+        // never doubles against an earlier separator in any tab or window mode.
+        menu = split_items(state, menu, tab);
         menu = menu
             .separator()
             .item(
@@ -255,58 +201,120 @@ pub(crate) fn context_menu(
         ));
         menu = profile_submenu(state, menu);
         menu = new_folder_items(state, menu);
-    }
-    menu = sidebar_side_item(state, menu.separator())
-        .item(
-            MenuItem::new("Open File…").on_select_tx(|state: &mut AppState, tx: &mut Tx| {
-                state.dismiss_context_menu();
-                crate::shortcuts::open_file(tx);
-            }),
-        )
-        .separator();
-    menu = layout_presets(state, menu, |state| state.dismiss_context_menu())
-        .separator()
-        .item(
-            MenuItem::new("Customize…").on_select_tx(move |state: &mut AppState, tx: &mut Tx| {
-                state.dismiss_context_menu();
-                state.open_customize();
-                tx.animated();
-            }),
-        )
-        .item(MenuItem::new("Customize Toolbar…").on_select_tx(
+        menu = sidebar_side_item(state, menu.separator())
+            .item(
+                MenuItem::new("Open File…").on_select_tx(|state: &mut AppState, tx: &mut Tx| {
+                    state.dismiss_context_menu();
+                    crate::shortcuts::open_file(tx);
+                }),
+            )
+            .separator();
+        menu = layout_presets(state, menu, |state| state.dismiss_context_menu())
+            .separator()
+            .item(
+                MenuItem::new("Customize…").on_select_tx(|state: &mut AppState, tx: &mut Tx| {
+                    state.dismiss_context_menu();
+                    state.open_customize();
+                    tx.animated();
+                }),
+            )
+            .item(MenuItem::new("Customize Toolbar…").on_select_tx(
+                |state: &mut AppState, tx: &mut Tx| {
+                    state.dismiss_context_menu();
+                    state.open_toolbar_customize(tx);
+                },
+            ))
+            .separator()
+            .item(MenuItem::new("Task Manager").on_select_tx(
+                |state: &mut AppState, tx: &mut Tx| {
+                    state.dismiss_context_menu();
+                    app::open_task_manager(state, tx);
+                },
+            ))
+            .item(MenuItem::new("Performance Inspector").on_select_tx(
+                |state: &mut AppState, tx: &mut Tx| {
+                    state.dismiss_context_menu();
+                    app::open_performance_inspector(state, tx);
+                },
+            ));
+        if app::feedback::available(state) {
+            menu = menu.item(
+                MenuItem::new("Send feedback").on_select(|state: &mut AppState| {
+                    state.dismiss_context_menu();
+                    app::feedback::open(state);
+                }),
+            );
+        }
+        menu = menu.item(MenuItem::new("Settings").on_select_tx(
             |state: &mut AppState, tx: &mut Tx| {
                 state.dismiss_context_menu();
-                state.open_toolbar_customize(tx);
-            },
-        ))
-        .separator()
-        .item(
-            MenuItem::new("Task Manager").on_select_tx(|state: &mut AppState, tx: &mut Tx| {
-                state.dismiss_context_menu();
-                app::open_task_manager(state, tx);
-            }),
-        )
-        .item(MenuItem::new("Performance Inspector").on_select_tx(
-            |state: &mut AppState, tx: &mut Tx| {
-                state.dismiss_context_menu();
-                app::open_performance_inspector(state, tx);
+                app::open_settings(state, tx);
             },
         ));
-    if app::feedback::available(state) {
+    }
+    menu.build(state, theme, layer);
+}
+
+fn split_items(state: &AppState, mut menu: Menu, tab: TabId) -> Menu {
+    if state
+        .splittable_selection()
+        .is_some_and(|tabs| tabs.contains(&tab))
+    {
         menu = menu.item(
-            MenuItem::new("Send feedback").on_select(|state: &mut AppState| {
+            MenuItem::new("Split Tabs").on_select_tx(|state: &mut AppState, tx| {
                 state.dismiss_context_menu();
-                app::feedback::open(state);
+                state.split_selected_tabs();
+                tx.focus(crate::ui::viewport::focus_key(&state.browser), false);
+                tx.animated();
+                tx.motion(theme::TAB_REORDER_MOTION);
             }),
         );
     }
-    menu = menu.item(MenuItem::new("Settings").on_select_tx(
-        |state: &mut AppState, tx: &mut Tx| {
-            state.dismiss_context_menu();
-            app::open_settings(state, tx);
-        },
-    ));
-    menu.build(state, theme, layer);
+    let mut sub = Submenu::new("Split View");
+    for (side, label) in ["Split Left", "Split Right"].into_iter().enumerate() {
+        sub = sub.item(
+            MenuItem::new(label).on_select_tx(move |state: &mut AppState, tx| {
+                state.dismiss_context_menu();
+                state.dismiss_find();
+                if state.split_to_side(tab, side == 0) {
+                    tx.focus(crate::ui::viewport::PICKER, false);
+                } else {
+                    tx.focus(crate::ui::viewport::focus_key(&state.browser), false);
+                }
+                tx.animated();
+                tx.motion(theme::TAB_REORDER_MOTION);
+            }),
+        );
+    }
+    if state.browser.splits().any(|split| split.contains(tab)) {
+        sub = sub
+            .separator()
+            .item(
+                MenuItem::new("Swap Panes").on_select_tx(move |state: &mut AppState, tx| {
+                    state.dismiss_context_menu();
+                    state.browser.swap_split_of(tab);
+                    tx.focus(crate::ui::viewport::focus_key(&state.browser), false);
+                    tx.animated();
+                }),
+            )
+            .item(
+                MenuItem::new("Remove Pane").on_select_tx(move |state: &mut AppState, tx| {
+                    state.dismiss_context_menu();
+                    state.remove_split_pane(tab, tx);
+                    tx.focus(crate::ui::viewport::focus_key(&state.browser), false);
+                    tx.animated();
+                }),
+            )
+            .item(MenuItem::new("Exit Split View").on_select_tx(
+                move |state: &mut AppState, tx| {
+                    state.dismiss_context_menu();
+                    state.exit_split_of(tab, tx);
+                    tx.focus(crate::ui::viewport::focus_key(&state.browser), false);
+                    tx.animated();
+                },
+            ));
+    }
+    menu.nested(sub)
 }
 
 /// Moves the sidebar between the window's edges without a trip to Settings.
@@ -727,6 +735,42 @@ mod tests {
         let labels = menu_labels();
         assert!(labels.iter().any(|label| label == "New Folder with Tab"));
         assert!(labels.iter().any(|label| label == "Close Tab"));
+    }
+
+    #[test]
+    fn tab_menu_omits_window_chrome_actions_kept_on_empty_sidebar() {
+        let tab_labels = menu_labels();
+        assert!(tab_labels.iter().any(|label| label == "Close Tab"));
+        assert!(tab_labels.iter().any(|label| label == "Split View"));
+        for chrome_item in [
+            "Switch Profile",
+            "Browser Layout",
+            "Customize…",
+            "Customize Toolbar…",
+            "Task Manager",
+            "Settings",
+        ] {
+            assert!(
+                !tab_labels.iter().any(|label| label == chrome_item),
+                "tab context menu should not show {chrome_item}"
+            );
+        }
+
+        let mut state = AppState::new(Some("one.example"));
+        state.open_context_menu(None, PointerPress { x: 120.0, y: 160.0 });
+        let sidebar_labels = rendered_labels(state);
+        for chrome_item in [
+            "Browser Layout",
+            "Customize…",
+            "Customize Toolbar…",
+            "Task Manager",
+            "Settings",
+        ] {
+            assert!(
+                sidebar_labels.iter().any(|label| label == chrome_item),
+                "empty sidebar menu should show {chrome_item}"
+            );
+        }
     }
 
     fn folder_labels(empty: bool) -> Vec<String> {
