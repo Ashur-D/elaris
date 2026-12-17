@@ -460,7 +460,7 @@ fn button(
         }
         ToolbarItem::NewTab => plain("toolbar-new-tab", &icons::PLUS)
             .shortcut_hint("cmd+t")
-            .on_press_tx(app::new_tab),
+            .on_press_tx(app::open_new_tab_omnibox),
         ToolbarItem::Downloads => crate::ui::downloads::trigger(state, theme),
         ToolbarItem::Bookmarks => {
             // The sidebar's bottom row opens its menu upward; every other row sits at the top.
