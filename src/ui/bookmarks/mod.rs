@@ -68,7 +68,7 @@ mod tests {
 
     fn with_sidebar_bookmarks(runtime: &mut Runtime<AppState>) {
         runtime.update(|state, _| {
-            state.settings.toolbar.end.insert(0, ToolbarItem::Bookmarks);
+            state.settings.toolbar.end.insert(1, ToolbarItem::Bookmarks);
         });
         runtime.frame(0.01);
     }

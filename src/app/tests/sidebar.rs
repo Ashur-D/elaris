@@ -2584,11 +2584,11 @@ fn clicking_another_tab_while_the_omnibox_is_open_switches_to_it_and_closes_the_
     settle(&mut window);
     click(&mut window, "new-tab");
     assert_eq!(window.state.browser.tabs().len(), 2);
-    assert_eq!(window.state.browser.active_tab().unwrap().id(), second);
+    assert_eq!(window.state.browser.active_tab().unwrap().id(), first);
     assert!(element_rect(&window, "omnibox-panel").is_some());
 
-    click(&mut window, &format!("tab-{}", first.raw()));
-    assert_eq!(window.state.browser.active_tab().unwrap().id(), first);
+    click(&mut window, &format!("tab-{}", second.raw()));
+    assert_eq!(window.state.browser.active_tab().unwrap().id(), second);
     assert!(element_rect(&window, "omnibox-panel").is_none());
 }
 
