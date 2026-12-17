@@ -91,12 +91,14 @@ pub(super) fn ghost_page(
     let has_favourites = tabs(TabSection::Favourite).next().is_some();
     // The real list opens with this divider when nothing is above its tabs.
     if pinned.is_empty() && !has_favourites && !regular.is_empty() {
-        page = page.child(divider("ghost-regular-divider", true, theme));
+        page = page.child(divider("ghost-regular-divider", true, false, true, theme));
     }
     if !pinned.is_empty() {
         page = page.children(pinned).child(divider(
             "ghost-pinned-divider",
             !regular.is_empty(),
+            false,
+            true,
             theme,
         ));
     }
@@ -166,10 +168,17 @@ pub(super) fn view(
     let block = |key: &'static str, item: El| col().key(key).w_full().child(item).fold_glide(fold);
     // There is only one divider above regular tabs. Keep it when the last pin
     // closes instead of growing a second divider while the first one leaves.
+    let clear_revealed = super::pointer_on_sidebar(state);
     let section_divider = || {
         block(
             "tabs-divider",
-            divider("tabs-divider-content", has_regular_tabs, theme),
+            divider(
+                "tabs-divider-content",
+                has_regular_tabs,
+                clear_revealed,
+                reduced_motion,
+                theme,
+            ),
         )
         .pb(theme::TAB_GAP)
     };
@@ -247,6 +256,8 @@ pub(super) fn view(
             .child(divider(
                 "favourites-divider",
                 has_regular_tabs && !pinned_divider,
+                clear_revealed,
+                reduced_motion,
                 theme,
             ))
             .gap(theme::SIDEBAR_GAP);

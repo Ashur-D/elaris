@@ -130,25 +130,48 @@ pub(super) fn favourites(
 
 /// A hairline between sidebar sections, from the rows' icon column to their trailing icon. Its
 /// vertical spacing comes from `SIDEBAR_DIVIDER_PADDING` alone.
-/// With `clear`, the hairline ends in a button that closes every regular tab.
-pub(super) fn divider(key: &'static str, clear: bool, theme: &Theme) -> El {
-    row()
+/// With `has_clear`, the hairline reserves space for a trailing Clear button that reveals when
+/// `revealed` is true (pointer hovering the sidebar), without shifting the rows below.
+pub(super) fn divider(
+    key: &'static str,
+    has_clear: bool,
+    revealed: bool,
+    reduced: bool,
+    theme: &Theme,
+) -> El {
+    let mut line = row()
         .key(key)
         .w_full()
         .px(theme::ROW_PADDING)
         .py(theme::SIDEBAR_DIVIDER_PADDING)
         .gap(theme::ROW_GAP)
         .center_y()
-        .child(hairline(theme.overlay_border).grow(1.0))
-        .children(clear.then(|| clear_button(theme)))
+        .child(
+            hairline(theme.overlay_border)
+                .key(format!("{key}-line"))
+                .grow(1.0),
+        );
+    if has_clear {
+        line = line
+            .min_h(theme::SIDEBAR_CLEAR_HEIGHT + 2.0 * theme::SIDEBAR_DIVIDER_PADDING)
+            .animate_layout()
+            .children(revealed.then(|| clear_button(theme, reduced)));
+    }
+    line
 }
 
 /// The divider's trailing button that closes every regular tab, leaving favourites open.
-fn clear_button(theme: &Theme) -> El {
+fn clear_button(theme: &Theme, reduced: bool) -> El {
     row()
         .key("clear-tabs")
+        .h(theme::SIDEBAR_CLEAR_HEIGHT)
         .gap(theme::SIDEBAR_CLEAR_GAP)
         .center_y()
+        .transition(if reduced {
+            Transition::none()
+        } else {
+            Transition::opacity().hold_layout()
+        })
         .press_scale(theme::PRESS_SCALE)
         .focus_ring(theme::FOCUS_WIDTH, 1.0, theme.focus)
         .label("Clear tabs")
@@ -462,4 +485,220 @@ pub(super) fn section_rows(
         rows = rows.child(holder);
     }
     section_holder.child(rows)
+}
+
+#[cfg(test)]
+mod tests {
+    use elaris_ui::tok::type_;
+    use elaris_ui::{Env, Runtime};
+
+    use crate::app::AppState;
+    use crate::tab::TabSection;
+    use crate::ui::theme;
+
+    fn element_rect(runtime: &Runtime<AppState>, key: &str) -> Option<[f32; 4]> {
+        runtime
+            .elements()
+            .into_iter()
+            .find(|el| !el.exiting && el.key.as_deref() == Some(key))
+            .map(|el| el.rect)
+    }
+
+    #[test]
+    fn clear_button_shows_only_on_sidebar_hover_without_shifting_layout() {
+        let natural_height = type_::LABEL.line_px().max(theme::SIDEBAR_CLEAR_ICON);
+        assert!(
+            (theme::SIDEBAR_CLEAR_HEIGHT - natural_height).abs() < 0.05,
+            "SIDEBAR_CLEAR_HEIGHT ({}) should match natural clear button height ({})",
+            theme::SIDEBAR_CLEAR_HEIGHT,
+            natural_height
+        );
+
+        let mut state = AppState::new(Some("https://one.example"));
+        let second = state.browser.open_tab("https://two.example").unwrap();
+        let mut runtime = Runtime::new(
+            state,
+            crate::ui::view,
+            (1080.0, 720.0),
+            Env::new(false, 1.0),
+        );
+        runtime.frame(0.0);
+        runtime.frame(1.0);
+
+        let expected_divider_h = natural_height + 2.0 * theme::SIDEBAR_DIVIDER_PADDING;
+        let divider_before =
+            element_rect(&runtime, "tabs-divider-content").expect("divider rendered");
+        assert!(
+            (divider_before[3] - expected_divider_h).abs() < 0.1,
+            "resting divider height ({}) should match clearable height ({})",
+            divider_before[3],
+            expected_divider_h
+        );
+
+        let tab_key = format!("tab-{}", second.raw());
+        let before_tab = element_rect(&runtime, &tab_key).expect("regular tab rendered");
+        assert!(
+            element_rect(&runtime, "clear-tabs").is_none(),
+            "clear button should stay hidden while pointer is outside the sidebar"
+        );
+
+        let sidebar = element_rect(&runtime, "sidebar").expect("sidebar rendered");
+        runtime.pointer_move(sidebar[0] + 24.0, sidebar[1] + 120.0);
+        for _ in 0..20 {
+            runtime.frame(1.0 / 60.0);
+        }
+
+        assert!(
+            element_rect(&runtime, "clear-tabs").is_some(),
+            "clear button should appear when hovering the sidebar"
+        );
+        let hovered_tab = element_rect(&runtime, &tab_key).expect("regular tab rendered");
+        assert!(
+            (hovered_tab[1] - before_tab[1]).abs() < 0.05,
+            "revealing Clear should not shift tabs vertically ({} -> {})",
+            before_tab[1],
+            hovered_tab[1]
+        );
+
+        // On unhover, hold_layout keeps the hairline from crossing the fading Clear button.
+        runtime.pointer_move(sidebar[0] + sidebar[2] + 80.0, sidebar[1] + 120.0);
+        let mut saw_exiting = false;
+        for f in 0..40 {
+            runtime.frame(1.0 / 60.0);
+            if let Some((clear, _)) = runtime.presented("clear-tabs") {
+                saw_exiting = true;
+                let (line, _) = runtime
+                    .presented("tabs-divider-content-line")
+                    .expect("divider hairline presented");
+                assert!(
+                    line[0] + line[2] <= clear[0] + 0.5,
+                    "frame {f}: hairline ({line:?}) overlapped exiting clear button ({clear:?})"
+                );
+            } else {
+                break;
+            }
+        }
+        assert!(saw_exiting, "clear button should fade out on unhover");
+        assert!(
+            runtime.presented("clear-tabs").is_none(),
+            "clear button should unmount once exit settles"
+        );
+    }
+
+    #[test]
+    fn clicking_clear_button_on_hover_clears_regular_tabs() {
+        let mut state = AppState::new(Some("https://fav.example"));
+        let fav = state.browser.active_tab().unwrap().id();
+        let regular = state.browser.open_tab("https://regular.example").unwrap();
+        state
+            .browser
+            .move_tab_to(fav, TabSection::Favourite, 0)
+            .unwrap();
+        let mut runtime = Runtime::new(
+            state,
+            crate::ui::view,
+            (1080.0, 720.0),
+            Env::new(false, 1.0),
+        );
+        runtime.frame(0.0);
+        runtime.frame(1.0);
+
+        let sidebar = element_rect(&runtime, "sidebar").expect("sidebar rendered");
+        runtime.pointer_move(sidebar[0] + 24.0, sidebar[1] + 120.0);
+        for _ in 0..20 {
+            runtime.frame(1.0 / 60.0);
+        }
+
+        let clear = element_rect(&runtime, "clear-tabs").expect("clear button visible on hover");
+        runtime.pointer_down(clear[0] + clear[2] / 2.0, clear[1] + clear[3] / 2.0);
+        runtime.pointer_up(clear[0] + clear[2] / 2.0, clear[1] + clear[3] / 2.0);
+        for _ in 0..20 {
+            runtime.frame(1.0 / 60.0);
+        }
+
+        assert!(runtime.state.browser.tab(fav).is_some());
+        assert!(runtime.state.browser.tab(regular).is_none());
+    }
+
+    #[test]
+    fn favourites_and_pinned_dividers_reveal_clear_only_on_hover() {
+        for section in [TabSection::Favourite, TabSection::Pinned] {
+            let mut state = AppState::new(Some("https://first.example"));
+            let first = state.browser.active_tab().unwrap().id();
+            let regular = state.browser.open_tab("https://regular.example").unwrap();
+            state.browser.move_tab_to(first, section, 0).unwrap();
+            let mut runtime = Runtime::new(
+                state,
+                crate::ui::view,
+                (1080.0, 720.0),
+                Env::new(false, 1.0),
+            );
+            runtime.frame(0.0);
+            runtime.frame(1.0);
+
+            let tab_key = format!("tab-{}", regular.raw());
+            let before_tab = element_rect(&runtime, &tab_key).expect("regular tab rendered");
+            assert!(
+                element_rect(&runtime, "clear-tabs").is_none(),
+                "{section:?}: clear button should stay hidden before hover"
+            );
+
+            let sidebar = element_rect(&runtime, "sidebar").expect("sidebar rendered");
+            runtime.pointer_move(sidebar[0] + 24.0, sidebar[1] + 120.0);
+            for _ in 0..20 {
+                runtime.frame(1.0 / 60.0);
+            }
+
+            assert!(
+                element_rect(&runtime, "clear-tabs").is_some(),
+                "{section:?}: clear button should appear on sidebar hover"
+            );
+            let hovered_tab = element_rect(&runtime, &tab_key).expect("regular tab rendered");
+            assert!(
+                (hovered_tab[1] - before_tab[1]).abs() < 0.05,
+                "{section:?}: revealing Clear should not shift tabs vertically"
+            );
+        }
+    }
+
+    #[test]
+    fn floating_sidebar_and_reduced_motion_toggle_clear_button_immediately() {
+        let mut state = AppState::new(Some("https://one.example"));
+        state.settings.reduce_motion = true;
+        state.sidebar.collapsed = true;
+        let mut runtime = Runtime::new(
+            state,
+            crate::ui::view,
+            (1080.0, 720.0),
+            Env::new(false, 1.0),
+        );
+        runtime.frame(0.0);
+        runtime.frame(1.0);
+
+        // Reveal the floating sidebar from the left edge and enter it.
+        runtime.pointer_move(1.0, 240.0);
+        runtime.frame(0.2);
+        runtime.pointer_move(60.0, 240.0);
+        runtime.frame(0.05);
+        assert!(
+            element_rect(&runtime, "sidebar-peek").is_some(),
+            "floating sidebar should be peeking"
+        );
+        assert!(
+            element_rect(&runtime, "clear-tabs").is_some(),
+            "clear button should appear while pointer is inside floating sidebar"
+        );
+
+        // Leaving while still in the keep delay hides Clear immediately under reduced motion.
+        runtime.pointer_move(800.0, 240.0);
+        runtime.frame(0.05);
+        assert!(
+            element_rect(&runtime, "sidebar-peek").is_some(),
+            "floating sidebar should remain visible during keep delay"
+        );
+        assert!(
+            runtime.presented("clear-tabs").is_none(),
+            "clear button should hide immediately under reduced motion once pointer leaves"
+        );
+    }
 }

@@ -594,6 +594,9 @@ pub(crate) const SIDEBAR_DIVIDER_PADDING: f32 = space::S1;
 /// The "Clear" button at the end of the regular tabs' divider.
 pub(crate) const SIDEBAR_CLEAR_GAP: f32 = space::S1;
 pub(crate) const SIDEBAR_CLEAR_ICON: f32 = 12.0;
+/// Stable height reserved for a clearable divider so revealing "Clear" never shifts the tab list.
+/// Matches `type_::LABEL.line_px()` (12.0 * 1.25 = 15.0), which is taller than `SIDEBAR_CLEAR_ICON`.
+pub(crate) const SIDEBAR_CLEAR_HEIGHT: f32 = 15.0;
 pub(crate) const TOOLBAR_FIELD_HEIGHT: f32 = FIELD_HEIGHT - 8.0;
 pub(crate) const COMPACT_TOOLBAR_WIDTH: f32 = 480.0;
 pub(crate) const COMPACT_FIELD_HEIGHT: f32 = 34.0;

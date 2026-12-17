@@ -452,8 +452,8 @@ pub(in crate::ui) fn floating(state: &AppState) -> bool {
     state.sidebar.collapsed && state.sidebar.peeking
 }
 
-/// The pointer is on the sidebar, docked or floating, which reveals the address field's buttons.
-fn pointer_on_sidebar(state: &AppState) -> bool {
+/// The pointer is on the sidebar, docked or floating, which reveals hover-only sidebar controls.
+pub(in crate::ui::sidebar) fn pointer_on_sidebar(state: &AppState) -> bool {
     if state.sidebar.collapsed {
         state.sidebar.peeking && state.sidebar.peek_inside
     } else {
