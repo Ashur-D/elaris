@@ -428,6 +428,7 @@ pub use popup_menu::FieldMenuContext;
 pub use popup_menu::FieldMenuRequest;
 pub use popup_menu::PopupAnchor;
 pub use popup_menu::PopupEntry;
+pub use popup_menu::PopupImage;
 pub use popup_menu::PopupItem;
 pub use popup_menu::PopupMenu;
 pub use popup_menu::PopupMenuError;

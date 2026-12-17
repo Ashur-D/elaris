@@ -5,7 +5,7 @@
 use std::rc::Rc;
 
 use elaris_ui::tok::type_;
-use elaris_ui::{El, Icon, PopupItem, Side, Tx, el, icon, row, text};
+use elaris_ui::{El, Icon, PopupImage, PopupItem, Side, Tx, el, icon, row, text};
 
 use super::highlight;
 use crate::app::AppState;
@@ -29,6 +29,18 @@ pub(crate) struct MenuItem {
     /// Extra space before the icon slot, for a row nested under the row above.
     indent: f32,
     select: Option<Select>,
+    /// A picture before the label, which a platform menu draws itself.
+    picture: Option<PopupImage>,
+}
+
+/// `image` as a mark that fills a row's icon slot.
+pub(super) fn picture_el(image: &PopupImage) -> El {
+    el().size(theme::MENU_ICON, theme::MENU_ICON)
+        .pixels(&elaris_ui::Pixels::from_rgba(
+            image.width(),
+            image.height(),
+            image.rgba().to_vec(),
+        ))
 }
 
 impl MenuItem {
@@ -44,7 +56,14 @@ impl MenuItem {
             hint: None,
             indent: 0.0,
             select: None,
+            picture: None,
         }
+    }
+
+    /// A picture before the label, such as an extension's mark.
+    pub(crate) fn picture(mut self, picture: Option<PopupImage>) -> Self {
+        self.picture = picture;
+        self
     }
 
     /// The keys that do the same, shown at the trailing edge.
@@ -111,9 +130,12 @@ impl MenuItem {
         if let Some(hint) = &self.hint {
             title = format!("{title} ({hint})");
         }
-        let item = PopupItem::new(id, title)
+        let mut item = PopupItem::new(id, title)
             .enabled(!self.disabled)
             .checked(self.checked == Some(true));
+        if let Some(picture) = &self.picture {
+            item = item.image(picture.clone());
+        }
         match self.key_equivalent.clone() {
             Some(shortcut) => item.key_equivalent(shortcut),
             None => item,
@@ -126,7 +148,7 @@ impl MenuItem {
     }
 
     pub(super) fn has_icon(&self) -> bool {
-        self.icon.is_some() || self.lead.is_some()
+        self.icon.is_some() || self.lead.is_some() || self.picture.is_some()
     }
 
     pub(super) fn build(
@@ -179,12 +201,13 @@ impl MenuItem {
             theme.text
         };
         if reserve_icon {
-            let glyph = match (self.lead, self.icon) {
-                (Some(lead), _) => Some(lead),
-                (None, Some(icon_glyph)) => {
+            let glyph = match (self.lead, self.icon, &self.picture) {
+                (Some(lead), ..) => Some(lead),
+                (None, Some(icon_glyph), _) => {
                     Some(icon(icon_glyph, theme::MENU_ICON).color(theme.icon))
                 }
-                (None, None) => None,
+                (None, None, Some(picture)) => Some(picture_el(picture)),
+                (None, None, None) => None,
             };
             entry = entry.child(
                 el().key(format!("{key}-{index}-slot"))

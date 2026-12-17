@@ -48,6 +48,7 @@ pub(super) fn active(
                 title: nested.title.clone(),
                 entries: std::mem::take(&mut nested.entries),
                 search: nested.search.take(),
+                picture: nested.picture.clone(),
             },
         )),
         _ => None,
@@ -111,7 +112,13 @@ pub(super) fn trigger_row(
         .hover(theme.hover)
         .focus_highlight(theme.hover)
         .focusable(true)
-        .children(reserve_icon.then(|| el().w(theme::MENU_ICON).a11y_hidden()))
+        .children(reserve_icon.then(|| {
+            nested
+                .picture
+                .as_ref()
+                .map_or_else(|| el().w(theme::MENU_ICON), super::item::picture_el)
+                .a11y_hidden()
+        }))
         .child(
             text(title)
                 .font(type_::BODY)

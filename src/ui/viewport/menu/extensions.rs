@@ -5,7 +5,11 @@
 //! browsers do: an extension with one top-level item shows it in the menu itself, and one with
 //! more shows them in a submenu of its name.
 
+use std::sync::Arc;
+
 use elaris::engine_api::{ExtensionMenu, ExtensionMenuItem, ExtensionMenuItemKind};
+use elaris::ladybird::ExtensionButton;
+use elaris_ui::PopupImage;
 
 use super::item;
 use crate::engine::ViewCommand;
@@ -19,24 +23,43 @@ enum Node {
     Submenu(String, Vec<Node>),
 }
 
-/// Adds every extension's items to the end of `menu`. `nested` says whether the menu can show a
-/// submenu inside a submenu, as a platform menu can and the window's cannot.
-pub(super) fn add(mut menu: Menu, tab: TabId, extensions: &[ExtensionMenu], nested: bool) -> Menu {
+/// The extension's mark, which is the one its toolbar button shows: the engine names an extension
+/// the same way in both.
+fn mark(buttons: &[Arc<ExtensionButton>], name: &str) -> Option<PopupImage> {
+    let icon = buttons
+        .iter()
+        .find(|button| button.name == name)?
+        .icon
+        .as_ref()?;
+    PopupImage::new(icon.width, icon.height, icon.rgba.as_slice())
+}
+
+/// Adds every extension's items to the end of `menu`, each with its extension's mark from
+/// `buttons`. `nested` says whether the menu can show a submenu inside a submenu, as a platform
+/// menu can and the window's cannot.
+pub(super) fn add(
+    mut menu: Menu,
+    tab: TabId,
+    extensions: &[ExtensionMenu],
+    buttons: &[Arc<ExtensionButton>],
+    nested: bool,
+) -> Menu {
     for extension in extensions {
+        let mark = mark(buttons, &extension.name);
         let mut nodes = tree(tab, &extension.items, None);
         if nodes.is_empty() {
             continue;
         }
         menu = menu.separator();
         if nodes.len() > 1 {
-            menu = menu.nested(submenu(extension.name.clone(), nodes, nested, 0));
+            menu = menu.nested(submenu(extension.name.clone(), nodes, nested, 0).picture(mark));
             continue;
         }
         match nodes.remove(0) {
-            Node::Item(row) => menu = menu.item(*row),
+            Node::Item(row) => menu = menu.item(row.picture(mark)),
             Node::Separator => {}
             Node::Submenu(title, children) => {
-                menu = menu.nested(submenu(title, children, nested, 0));
+                menu = menu.nested(submenu(title, children, nested, 0).picture(mark));
             }
         }
     }
@@ -108,6 +131,27 @@ mod tests {
             enabled: true,
             checked: false,
         }
+    }
+
+    #[test]
+    fn an_extension_takes_the_mark_of_its_toolbar_button_by_name() {
+        let button = |name: &str, icon| {
+            Arc::new(ExtensionButton {
+                serial: 1,
+                name: name.to_owned(),
+                enabled: true,
+                icon,
+            })
+        };
+        let icon = elaris::engine_api::Favicon {
+            width: 1,
+            height: 1,
+            rgba: vec![1, 2, 3, 255],
+        };
+        let buttons = [button("Other", None), button("Bitwarden", Some(icon))];
+        assert!(mark(&buttons, "Bitwarden").is_some());
+        assert!(mark(&buttons, "Other").is_none());
+        assert!(mark(&buttons, "Missing").is_none());
     }
 
     #[test]

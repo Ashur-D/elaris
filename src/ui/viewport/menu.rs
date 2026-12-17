@@ -494,7 +494,13 @@ pub(crate) fn view(state: &AppState, theme: &Theme, layer: &mut Vec<El>, window_
             s.browser.send(id, ViewCommand::Edit(Edit::SelectAll))
         }));
     }
-    menu = extensions::add(menu, id, &info.extensions, native_menus());
+    menu = extensions::add(
+        menu,
+        id,
+        &info.extensions,
+        tab.extensions.as_deref().unwrap_or_default(),
+        native_menus(),
+    );
     menu.build(state, theme, layer);
 }
 

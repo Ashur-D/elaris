@@ -96,4 +96,22 @@ fn normal_and_unwinding_sessions_clear_targets_and_resolve_once_on_main(mtm: Mai
 crate::testing::register_main_thread_tests! {
     cancelled_session_still_clears_menu_and_submenu_targets => cancelled_session_still_clears_menu_and_submenu_targets_on_main,
     normal_and_unwinding_sessions_clear_targets_and_resolve_once => normal_and_unwinding_sessions_clear_targets_and_resolve_once_on_main,
+    a_row_and_a_submenu_row_show_their_picture => a_row_and_a_submenu_row_show_their_picture_on_main,
+}
+
+#[test]
+fn a_row_and_a_submenu_row_show_their_picture() { crate::testing::on_main(); }
+
+/// The picture reaches AppKit as a 16-point image on the row and on the row that opens a submenu.
+fn a_row_and_a_submenu_row_show_their_picture_on_main(mtm: MainThreadMarker) {
+    let image = crate::PopupImage::new(2, 2, vec![255u8; 16]).unwrap();
+    let spec = PopupMenu::new()
+        .item(PopupItem::new("block", "Block").image(image.clone()))
+        .item(PopupItem::new("plain", "Plain"))
+        .submenu("Fill", PopupMenu::new().icon(image).item(PopupItem::new("work", "Work")));
+    let owned = make_owned(mtm, &spec);
+    let size = |index| owned.menu.itemAtIndex(index).and_then(|item| item.image()).map(|image| image.size());
+    assert_eq!(size(0).map(|s| (s.width, s.height)), Some((16.0, 16.0)));
+    assert!(size(1).is_none());
+    assert_eq!(size(2).map(|s| (s.width, s.height)), Some((16.0, 16.0)));
 }

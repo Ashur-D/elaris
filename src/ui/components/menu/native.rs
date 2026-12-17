@@ -128,6 +128,9 @@ fn append_entries(entries: &[Entry], menu: &mut PopupMenu, picks: &mut Vec<Optio
             }
             Entry::Submenu(nested) => {
                 let mut submenu = PopupMenu::new();
+                if let Some(picture) = nested.picture.clone() {
+                    submenu = submenu.icon(picture);
+                }
                 append_entries(nested.entries(), &mut submenu, picks);
                 if std::mem::take(&mut separator_due) {
                     *menu = std::mem::take(menu).separator();
@@ -159,6 +162,32 @@ mod tests {
 
     fn item(label: &str) -> Entry {
         Entry::Item(Box::new(MenuItem::new(label).on_select(|_| {})))
+    }
+
+    #[test]
+    fn a_picture_reaches_the_native_row_and_the_submenu_that_opens_from_it() {
+        let mark = elaris_ui::PopupImage::new(1, 1, vec![9, 8, 7, 255]).unwrap();
+        let entries = [
+            Entry::Item(Box::new(MenuItem::new("Block").picture(Some(mark.clone())))),
+            Entry::Submenu(Box::new(
+                crate::ui::components::menu::Submenu::new("Fill")
+                    .picture(Some(mark.clone()))
+                    .item(MenuItem::new("Work")),
+            )),
+        ];
+        let (menu, _) = popup(&entries);
+        let PopupEntry::Item(row) = &menu.entries()[0] else {
+            panic!("a row")
+        };
+        assert_eq!(row.image_of(), Some(&mark));
+        let PopupEntry::Submenu { menu: sub, .. } = &menu.entries()[1] else {
+            panic!("a submenu")
+        };
+        assert_eq!(sub.icon_of(), Some(&mark));
+        let PopupEntry::Item(inner) = &sub.entries()[0] else {
+            panic!("a row")
+        };
+        assert_eq!(inner.image_of(), None);
     }
 
     #[test]

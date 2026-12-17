@@ -12,10 +12,10 @@ use block2::{Block, RcBlock};
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel, rc::Retained,
     runtime::{AnyClass, AnyObject}};
 use objc2_app_kit::{NSMenu, NSMenuItem};
-use objc2_foundation::{NSObject, NSPoint, NSString};
+use objc2_foundation::{NSObject, NSPoint, NSSize, NSString};
 use winit::window::Window;
 
-use super::{PopupEntry, PopupMenu, Session, Show};
+use super::{PopupEntry, PopupImage, PopupMenu, Session, Show};
 use crate::runtime::Waker;
 
 pub(super) const SUPPORTED: bool = true;
@@ -155,6 +155,7 @@ fn build(mtm: MainThreadMarker, menu: &PopupMenu, target: &Target, tag: &mut isi
                     ns_item.setState(if item.checked { 1 } else { 0 });
                     crate::native_menu::set_key_equivalent(&ns_item, item.key_equivalent.as_ref());
                     if let Some(symbol) = &item.symbol { set_symbol(&ns_item, symbol); }
+                    if let Some(image) = &item.image { set_image(&ns_item, image); }
                     if positioned == Some(item.id.as_str()) { *found = Some(ns_item.clone()); }
                     ns_menu.addItem(&ns_item);
                 }
@@ -167,12 +168,43 @@ fn build(mtm: MainThreadMarker, menu: &PopupMenu, target: &Target, tag: &mut isi
                     ns_item.setTitle(&title);
                     ns_item.setSubmenu(Some(&submenu));
                     ns_item.setEnabled(*enabled);
+                    if let Some(image) = &menu.icon { set_image(&ns_item, image); }
                     ns_menu.addItem(&ns_item);
                 }
             }
         }
     }
     ns_menu
+}
+
+/// The side of a menu row's image in points, as AppKit draws a symbol there.
+const IMAGE_POINTS: f64 = 16.0;
+
+/// A picture before the row's title, drawn `IMAGE_POINTS` square at the screen's density.
+fn set_image(item: &NSMenuItem, image: &PopupImage) {
+    let (Some(rep_class), Some(image_class)) = (AnyClass::get(c"NSBitmapImageRep"), AnyClass::get(c"NSImage")) else { return };
+    let (width, height) = (image.width() as isize, image.height() as isize);
+    let rgba = image.rgba();
+    // SAFETY: these are AppKit's documented initializers. The representation owns the buffer it
+    // allocates (null planes), so the copy below stays inside `width * height * 4` bytes, which
+    // `PopupImage::new` checked `rgba` to have. `setImage:` retains the image.
+    unsafe {
+        let rep: Option<Retained<AnyObject>> = msg_send![msg_send![rep_class, alloc],
+            initWithBitmapDataPlanes: std::ptr::null_mut::<*mut u8>(),
+            pixelsWide: width, pixelsHigh: height, bitsPerSample: 8isize, samplesPerPixel: 4isize,
+            hasAlpha: true, isPlanar: false,
+            colorSpaceName: &*NSString::from_str("NSDeviceRGBColorSpace"),
+            // NSBitmapFormatAlphaNonpremultiplied: the pixels are straight alpha.
+            bitmapFormat: 2usize, bytesPerRow: width * 4, bitsPerPixel: 32isize];
+        let Some(rep) = rep else { return };
+        let data: *mut u8 = msg_send![&*rep, bitmapData];
+        if data.is_null() { return; }
+        std::ptr::copy_nonoverlapping(rgba.as_ptr(), data, rgba.len());
+        let size = NSSize::new(IMAGE_POINTS, IMAGE_POINTS);
+        let ns_image: Retained<AnyObject> = msg_send![msg_send![image_class, alloc], initWithSize: size];
+        let _: () = msg_send![&*ns_image, addRepresentation: &*rep];
+        let _: () = msg_send![item, setImage: &*ns_image];
+    }
 }
 
 /// An SF Symbol image, on macOS 11 and later.
