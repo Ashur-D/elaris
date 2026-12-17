@@ -78,51 +78,12 @@ pub struct PopupItem {
     pub(crate) checked: bool,
     pub(crate) key_equivalent: Option<Shortcut>,
     pub(crate) symbol: Option<String>,
-    pub(crate) image: Option<PopupImage>,
-}
-
-/// A small picture shown before a menu row's title, as RGBA8 pixels with straight alpha.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct PopupImage {
-    pub(crate) width: u32,
-    pub(crate) height: u32,
-    pub(crate) rgba: Arc<[u8]>,
-}
-
-impl PopupImage {
-    /// The most pixels on a side: a menu row shows a mark, not a photograph.
-    pub const MAX: u32 = 256;
-
-    /// The image of `width` by `height` pixels in `rgba` rows from the top, or `None` when it is
-    /// empty, larger than [`PopupImage::MAX`] or has the wrong number of bytes.
-    ///
-    /// ```
-    /// # use elaris_ui::PopupImage;
-    /// assert!(PopupImage::new(1, 1, vec![0, 0, 0, 255]).is_some());
-    /// assert!(PopupImage::new(1, 1, vec![0, 0, 0]).is_none());
-    /// assert!(PopupImage::new(0, 0, vec![]).is_none());
-    /// ```
-    pub fn new(width: u32, height: u32, rgba: impl Into<Arc<[u8]>>) -> Option<Self> {
-        let rgba = rgba.into();
-        let valid = width > 0
-            && height > 0
-            && width <= Self::MAX
-            && height <= Self::MAX
-            && rgba.len() == width as usize * height as usize * 4;
-        valid.then_some(Self { width, height, rgba })
-    }
-    pub fn width(&self) -> u32 { self.width }
-    pub fn height(&self) -> u32 { self.height }
-    pub fn rgba(&self) -> &[u8] { &self.rgba }
 }
 
 impl PopupItem {
     pub fn new(id: impl Into<String>, title: impl Into<String>) -> Self {
-        Self { id: id.into(), title: title.into(), enabled: true, checked: false, key_equivalent: None, symbol: None, image: None }
+        Self { id: id.into(), title: title.into(), enabled: true, checked: false, key_equivalent: None, symbol: None }
     }
-    /// A picture shown before the title on macOS, such as an extension's mark. Other platforms
-    /// show none.
-    pub fn image(mut self, image: PopupImage) -> Self { self.image = Some(image); self }
     pub fn enabled(mut self, enabled: bool) -> Self { self.enabled = enabled; self }
     /// A checkmark beside the title, as a picker shows its current value.
     pub fn checked(mut self, checked: bool) -> Self { self.checked = checked; self }
@@ -134,8 +95,6 @@ impl PopupItem {
 
     pub fn id(&self) -> &str { &self.id }
     pub fn title(&self) -> &str { &self.title }
-    /// The picture set with [`PopupItem::image`], if any.
-    pub fn image_of(&self) -> Option<&PopupImage> { self.image.as_ref() }
     pub fn is_enabled(&self) -> bool { self.enabled }
     pub fn is_checked(&self) -> bool { self.checked }
 
@@ -195,8 +154,6 @@ pub enum PopupEntry {
 /// submenus.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct PopupMenu {
-    /// Shown before the title of the row that opens this menu as a submenu.
-    pub(crate) icon: Option<PopupImage>,
     pub(crate) entries: Vec<PopupEntry>,
     pub(crate) selected: Option<String>,
     pub(crate) style: Option<PopupMenuStyle>,
@@ -223,10 +180,6 @@ impl PopupMenu {
         self
     }
     pub fn separator(mut self) -> Self { self.entries.push(PopupEntry::Separator); self }
-    /// A picture shown before the title of the row that opens this menu as a submenu, on macOS.
-    pub fn icon(mut self, icon: PopupImage) -> Self { self.icon = Some(icon); self }
-    /// The picture set with [`PopupMenu::icon`], if any.
-    pub fn icon_of(&self) -> Option<&PopupImage> { self.icon.as_ref() }
     pub fn submenu(mut self, title: impl Into<String>, menu: PopupMenu) -> Self {
         self.entries.push(PopupEntry::Submenu { title: title.into(), menu, enabled: true });
         self

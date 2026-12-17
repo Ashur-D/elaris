@@ -94,8 +94,6 @@ pub(crate) struct Submenu {
     title: String,
     entries: Vec<Entry>,
     search: Option<El>,
-    /// A picture before the title, which a platform menu draws itself.
-    picture: Option<elaris_ui::PopupImage>,
 }
 
 impl Submenu {
@@ -104,14 +102,7 @@ impl Submenu {
             title: title.into(),
             entries: Vec::new(),
             search: None,
-            picture: None,
         }
-    }
-
-    /// A picture before the title, such as an extension's mark.
-    pub(crate) fn picture(mut self, picture: Option<elaris_ui::PopupImage>) -> Self {
-        self.picture = picture;
-        self
     }
 
     pub(crate) fn item(mut self, item: MenuItem) -> Self {
