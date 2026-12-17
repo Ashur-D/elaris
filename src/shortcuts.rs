@@ -304,10 +304,9 @@ fn target(browser: &Browser, shortcut: Shortcut) -> Option<TabId> {
 }
 
 /// Cmd+T shows the omnibox for a new tab, or hides it again, without making a tab: the tab is
-/// created when an address is committed. A window with no tabs keeps its omnibox, which is the
-/// only way to open one.
+/// created when an address is committed.
 fn toggle_new_tab_omnibox(state: &mut AppState, tx: &mut Tx) {
-    if state.omnibox.open && !state.browser.tabs().is_empty() {
+    if state.omnibox.open {
         state.omnibox.close();
         tx.focus(ui::viewport::focus_key(&state.browser), false);
     } else {
@@ -396,21 +395,53 @@ mod tests {
     }
 
     #[test]
-    fn new_tab_shortcut_keeps_the_omnibox_of_a_window_without_tabs() {
+    fn new_tab_shortcut_toggles_the_omnibox_of_a_window_without_tabs() {
         let mut state = AppState::new(None);
         assert!(state.browser.tabs().is_empty());
 
+        for _ in 0..2 {
+            dispatch(&mut state, Shortcut::NewTab, &mut Tx::default());
+            assert!(state.omnibox.open);
+            dispatch(&mut state, Shortcut::NewTab, &mut Tx::default());
+            assert!(!state.omnibox.open);
+        }
         dispatch(&mut state, Shortcut::NewTab, &mut Tx::default());
-        assert!(state.omnibox.open);
-        dispatch(&mut state, Shortcut::NewTab, &mut Tx::default());
-        assert!(state.omnibox.open);
-
         state
             .omnibox
             .input
             .replace_text("https://example.org/".to_owned());
         state.submit_omnibox();
         assert_eq!(state.browser.tabs().len(), 1);
+    }
+
+    #[test]
+    fn cmd_t_toggles_the_omnibox_off_and_on_while_its_field_has_focus() {
+        use elaris_ui::{Env, Runtime};
+
+        let mut state = AppState::new(Some("example.com"));
+        state.open_omnibox(crate::omnibox::Mode::New);
+        let mut runtime = Runtime::new(
+            state,
+            crate::ui::view,
+            (1280.0, 800.0),
+            Env::new(false, 1.0),
+        );
+        runtime.on_key = Some(crate::shortcuts::on_key);
+        runtime.update(|_, tx| tx.focus("omnibox-input", false));
+        runtime.frame(0.0);
+        let cmd_t = KeyEvent {
+            key: Key::Command('t'),
+            mods: Mods {
+                cmd: true,
+                ..Mods::default()
+            },
+        };
+        for expected in [false, true, false] {
+            runtime.key(cmd_t.clone());
+            runtime.frame(0.1);
+            assert_eq!(runtime.state.omnibox.open, expected);
+            assert_eq!(runtime.state.browser.tabs().len(), 1);
+        }
     }
 
     #[test]
