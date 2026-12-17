@@ -112,6 +112,7 @@ impl AppState {
 
     /// The settings as the space on screen sees them: its theme stands in for the default one,
     /// for surfaces that theme themselves from a copy of the settings, such as native popovers.
+    #[cfg(target_os = "macos")]
     pub(crate) fn settings_in_view(&self) -> elaris_core::settings::Settings {
         let mut settings = self.settings.clone();
         let id = self.theme_of_space(self.browser.active_space());
