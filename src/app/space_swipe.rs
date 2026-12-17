@@ -250,11 +250,14 @@ impl SpaceSwipe {
         -travel * TRACKING / width / span
     }
 
+    /// Shared by the release decision and the visual and tactile ready cue.
+    pub(super) fn hold_remaining(&self, now: Instant) -> Option<Duration> {
+        self.full_since
+            .map(|since| NEW_HOLD.saturating_sub(now.saturating_duration_since(since)))
+    }
+
     fn release(&self, now: Instant, width: f32, before: bool, after: bool) -> Outcome {
-        if self
-            .full_since
-            .is_some_and(|since| now.duration_since(since) > NEW_HOLD)
-        {
+        if self.hold_remaining(now) == Some(Duration::ZERO) {
             return Outcome::NewSpace;
         }
         let pages = (-self.travel * TRACKING / width).clamp(-1.0, 1.0);

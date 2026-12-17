@@ -227,71 +227,39 @@ pub(crate) fn tint(state: &AppState) -> Vec<El> {
         .collect()
 }
 
-/// The edge follows the resisted displacement directly. Only the release springs back.
-pub(crate) fn edge(state: &AppState, theme: &Theme) -> Option<El> {
-    use crate::app::space_swipe::NEW_FILL;
-    use elaris_ui::{ElementShader, ShaderSpec, Transition, Vec2};
-
-    if !state.has_spaces() {
-        return None;
+/// Sample both sides of the seam so the actual page follows the sidebar's contour.
+/// The extra render pass exists only while pulling or settling.
+pub(crate) fn bend(window: El, state: &AppState, theme: &Theme) -> El {
+    use elaris_ui::{ElementShader, ShaderSpec};
+    let edge = &state.spaces_ui.edge;
+    if edge.pull <= 0.0
+        || !state.has_spaces()
+        || (state.sidebar.collapsed && !state.sidebar.peeking)
+    {
+        return window;
     }
-    let spaces = state.browser.spaces();
-    let at_last = spaces
-        .index_of(state.browser.active_space())
-        .is_some_and(|at| at + 1 == spaces.len());
-    let pull = state
-        .spaces_ui
-        .pulled_past_last(at_last, state.sidebar.width);
-    if pull <= 0.0 {
-        return None;
-    }
-
     static SPEC: std::sync::LazyLock<ShaderSpec> =
         std::sync::LazyLock::new(|| ShaderSpec::new(include_str!("edge_glow.wgsl")));
-    let width = theme::SPACE_GLOW_WIDTH;
-    let height = theme::SPACE_GLOW_HEIGHT;
-    let progress = pull / NEW_FILL;
-    let shader = ElementShader::new(&*SPEC)
-        .uniform_vec4([
-            progress,
-            pull / width,
-            f32::from(theme.dark),
-            theme::SPACE_GLOW_ALPHA,
-        ])
-        .uniform_color(theme.accent);
-    let exit = if state.reduced_motion() {
-        Transition::none()
+    let inset = if state.sidebar.peeking && state.toolbar_hidden() {
+        state.page_inset()
     } else {
-        Transition::scale_anchor(theme::SPACE_GLOW_RETRACT, Vec2::new(1.0, 0.5))
+        0.0
     };
-    Some(
-        row()
-            .key("space-edge")
-            .absolute(state.sidebar.width - width, 0.0)
-            .w(width)
-            .h_full()
-            .center_y()
-            .inert()
-            .a11y_hidden()
-            .transition(Transition::asymmetric(Transition::none(), exit))
-            .child(
-                el().size(width, height)
-                    // Software rendering keeps the soft edge even without the shader.
-                    .radial_gradient(
-                        [1.0, 0.5],
-                        [width, height / 2.0],
-                        [
-                            (
-                                0.0,
-                                theme
-                                    .text
-                                    .alpha(theme::SPACE_GLOW_ALPHA * progress.min(1.0)),
-                            ),
-                            (1.0, theme.text.alpha(0.0)),
-                        ],
-                    )
-                    .shader(shader),
-            ),
+    window.shader(
+        ElementShader::new(&*SPEC)
+            .uniform_vec4([
+                state.sidebar.width + inset,
+                edge.pull,
+                edge.drop,
+                if state.sidebar_on_right() { -1.0 } else { 1.0 },
+            ])
+            .uniform_vec4([
+                theme::SPACE_BEND_REACH,
+                theme::SPACE_DROP_RADIUS,
+                theme::HEADER_HEIGHT,
+                crate::app::space_swipe::NEW_FILL,
+            ])
+            .uniform_color(theme.accent),
     )
 }
 

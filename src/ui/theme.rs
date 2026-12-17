@@ -1271,11 +1271,10 @@ pub(crate) const SPACE_DIM_OPACITY: f32 = 0.45;
 /// The tint of a space's colour at the top and the foot of the window.
 pub(crate) const SPACE_TINT_TOP: f32 = 0.22;
 pub(crate) const SPACE_TINT_BOTTOM: f32 = 0.06;
-/// Bounds and soft light of the stretched sidebar edge.
-pub(crate) const SPACE_GLOW_WIDTH: f32 = 96.0;
-pub(crate) const SPACE_GLOW_HEIGHT: f32 = 480.0;
-pub(crate) const SPACE_GLOW_RETRACT: f32 = 0.12;
-pub(crate) const SPACE_GLOW_ALPHA: f32 = 0.32;
+/// Extent of the elastic seam and the drop released by a held pull.
+pub(crate) const SPACE_BEND_REACH: f32 = 190.0;
+pub(crate) const SPACE_DROP_RADIUS: f32 = 10.0;
+pub(crate) const SPACE_DROP_POP: Spring = Spring::new(0.28, 0.24);
 /// The shadow under the space creator cards.
 pub(crate) const SPACE_EDGE_SHADOW_Y: f32 = 2.0;
 pub(crate) const SPACE_EDGE_SHADOW_BLUR: f32 = 8.0;
