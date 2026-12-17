@@ -556,6 +556,7 @@ fn body(
             let width = state.sidebar.width;
             move |state: &mut AppState, wheel, tx| state.space_swipe(&wheel, width, tx)
         });
+    body = body.children(spaces::edge(state, theme));
     // The page that makes a space takes the sidebar over: what is under it fades out rather than
     // showing through, which on glass it would.
     let making = state.making_space();

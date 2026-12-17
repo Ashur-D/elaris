@@ -5,8 +5,7 @@
 
 use elaris_core::appearance::AccentColor;
 use elaris_session::spaces::{MAX_SPACES, SpaceId};
-use elaris_ui::{Animated, TextEdit, Tx, WheelEvent};
-use std::time::{Duration, Instant};
+use elaris_ui::{TextEdit, Tx, WheelEvent};
 
 use super::AppState;
 use super::space_swipe::{Outcome, SpaceSwipe, Step};
@@ -40,60 +39,14 @@ pub(crate) struct SpaceUi {
     pub(crate) position: f32,
     /// The swipe passed the point where releasing commits, which has given its haptic.
     armed: bool,
-    /// Number of resistance marks already crossed on this pull.
-    pull_mark: usize,
-    pub(crate) edge: SpaceEdge,
+    /// The ring at the edge is full, which has given its haptic.
+    filled: bool,
     /// The space just left, drawn beside the new one while the strip settles onto it.
     pub(crate) trail: Option<SpaceId>,
     /// The side of the page the last swipe pulled a neighbour in from, `1` for the next space
     /// and `-1` for the previous, or `0` before any. The neighbour stays drawn, out of sight,
     /// while the page settles.
     pub(crate) ghost: isize,
-}
-
-/// Pull is measured in points. The drop separates only once a lift will commit.
-#[derive(Default)]
-pub(crate) struct SpaceEdge {
-    pub(crate) pull: f32,
-    pub(crate) drop: f32,
-    ready: bool,
-    pop: Option<Animated<f32>>,
-    recoil: Option<Animated<f32>>,
-}
-
-impl SpaceEdge {
-    fn release(&mut self, now: f64, reduced: bool) {
-        if reduced || self.pull <= 0.0 {
-            *self = Self::default();
-            return;
-        }
-        let mut recoil = Animated::new(self.pull);
-        recoil.animate_to(0.0, theme::SPACE_SETTLE, now);
-        self.recoil = Some(recoil);
-        self.pop = None;
-        self.ready = false;
-    }
-
-    fn advance(&mut self, now: f64, reduced: bool) -> bool {
-        if let Some(recoil) = &self.recoil {
-            if reduced || recoil.is_settled(now) {
-                *self = Self::default();
-            } else {
-                self.pull = recoil.sample(now);
-            }
-            return true;
-        }
-        if let Some(pop) = &self.pop {
-            if reduced || pop.is_settled(now) {
-                self.drop = pop.target();
-                self.pop = None;
-            } else {
-                self.drop = pop.sample(now);
-            }
-            return true;
-        }
-        false
-    }
 }
 
 impl SpaceUi {
@@ -104,62 +57,23 @@ impl SpaceUi {
     fn reset_tracking(&mut self) {
         self.position = 0.0;
         self.armed = false;
-        self.pull_mark = 0;
-    }
-
-    /// Closer ticks as tension builds. Skip intermediate ticks on a fast pull and
-    /// require a deliberate retreat before the same mark can fire again.
-    fn pull_feedback(&mut self, pull: f32) -> Option<Haptic> {
-        const MARKS: [f32; 3] = [0.34, 0.62, 0.84];
-        const RESET_GAP: f32 = 0.09;
-        let progress = pull / super::space_swipe::NEW_FILL;
-        let crossed = MARKS.partition_point(|&mark| progress >= mark);
-        if crossed > self.pull_mark {
-            self.pull_mark = crossed;
-            return Some(Haptic::Tick);
-        }
-        while self.pull_mark > 0 && progress < MARKS[self.pull_mark - 1] - RESET_GAP {
-            self.pull_mark -= 1;
-        }
-        None
+        self.filled = false;
     }
 
     /// Focus loss can drop the lift event. Never commit a cancelled gesture.
     pub(super) fn cancel_swipe(&mut self) {
-        self.edge = SpaceEdge::default();
         self.swipe = SpaceSwipe::default();
         self.reset_tracking();
     }
 
-    /// Wake even if the fingers stop moving during the hold.
-    pub(super) fn poll_edge(
-        &mut self,
-        now: Instant,
-        clock: f64,
-        reduced: bool,
-        tx: &mut Tx,
-    ) -> bool {
-        if self.swiping() {
-            let remaining = self.swipe.hold_remaining(now);
-            if let Some(delay) = remaining.filter(|d| !d.is_zero()) {
-                tx.wake_after(delay);
-            }
-            let ready = remaining == Some(Duration::ZERO);
-            if self.edge.ready != ready {
-                self.edge.ready = ready;
-                if ready {
-                    haptics::play(Haptic::Tap);
-                }
-                let mut pop = Animated::new(self.edge.drop);
-                pop.animate_to(f32::from(ready), theme::SPACE_DROP_POP, clock);
-                self.edge.pop = Some(pop);
-            }
+    /// How far the tab list is pulled past the last space, in points, for a sidebar `width`
+    /// wide: what the new-space feedback at the edge follows.
+    pub(crate) fn pulled_past_last(&self, at_last: bool, width: f32) -> f32 {
+        if at_last && self.position > 0.0 {
+            self.position * width
+        } else {
+            0.0
         }
-        let changed = self.edge.advance(clock, reduced);
-        if self.edge.recoil.is_some() || self.edge.pop.is_some() {
-            tx.wake_after(Duration::ZERO);
-        }
-        changed
     }
 
     /// Draws the tab list as if a swipe were this far along, for screenshots.
@@ -243,12 +157,6 @@ impl AppState {
             .wheel_at(wheel, at_event, width, before, after);
         // A new gesture can replace a swipe without the previous lift reaching us.
         if was_swiping && !self.spaces_ui.swiping() {
-            self.spaces_ui
-                .edge
-                .release(tx.clock(), self.reduced_motion());
-            if self.spaces_ui.edge.recoil.is_some() {
-                tx.wake_after(Duration::ZERO);
-            }
             self.spaces_ui.reset_tracking();
             if step == Step::Pass {
                 // A declined wheel does not rebuild the view. Let the list scroll and
@@ -280,20 +188,14 @@ impl AppState {
                     haptics::play(Haptic::Snap);
                 }
                 self.spaces_ui.position = position;
-                let pull = if after {
-                    0.0
-                } else {
-                    position.max(0.0) * width
-                };
-                if self.spaces_ui.edge.recoil.is_some() || pull == 0.0 {
-                    self.spaces_ui.edge = SpaceEdge::default();
+                // The ring filling is a threshold of its own, which the fingers feel.
+                let at_last = at + 1 == spaces.len();
+                let filled = self.spaces_ui.pulled_past_last(at_last, width)
+                    >= crate::app::space_swipe::NEW_FILL;
+                if filled && !self.spaces_ui.filled {
+                    haptics::play(Haptic::Tap);
                 }
-                self.spaces_ui.edge.pull = pull;
-                self.spaces_ui
-                    .poll_edge(at_event, tx.clock(), self.reduced_motion(), tx);
-                if let Some(feedback) = self.spaces_ui.pull_feedback(pull) {
-                    haptics::play(feedback);
-                }
+                self.spaces_ui.filled = filled;
                 self.spaces_ui.ghost = if position == 0.0 {
                     self.spaces_ui.ghost
                 } else {
@@ -497,80 +399,6 @@ impl AppState {
 mod tests {
     use super::*;
     use elaris_ui::{Env, GesturePhase, Runtime};
-
-    #[test]
-    fn pull_ticks_resist_jitter_and_leave_confirmation_to_the_hold() {
-        let mut ui = SpaceUi::default();
-        let mut pull = |fraction| ui.pull_feedback(fraction * crate::app::space_swipe::NEW_FILL);
-        for mark in [0.35, 0.63, 0.85] {
-            assert_eq!(pull(mark), Some(Haptic::Tick));
-            assert_eq!(pull(mark - 0.04), None);
-            assert_eq!(pull(mark), None);
-        }
-        assert_eq!(pull(1.0), None);
-        assert_eq!(pull(0.99), None);
-        assert_eq!(pull(1.1), None);
-        assert_eq!(pull(0.0), None);
-        assert_eq!(pull(1.2), Some(Haptic::Tick));
-        ui.reset_tracking();
-        assert_eq!(ui.pull_feedback(10.0), Some(Haptic::Tick));
-    }
-
-    #[test]
-    fn held_edge_pops_without_another_wheel_event_and_release_opens_the_creator() {
-        for reduced in [false, true] {
-            let mut state = AppState::new(Some("elaris://history"));
-            let mut tx = Tx::default();
-            let start = Instant::now() - Duration::from_secs(2);
-            let ui = &mut state.spaces_ui;
-            let Step::Track { position } =
-                ui.swipe
-                    .wheel_at(&begin(-400.0, 0.0), start, 260.0, false, false)
-            else {
-                panic!("expected a pull");
-            };
-            ui.edge.pull = position * 260.0;
-            let held = start + Duration::from_millis(100);
-            ui.poll_edge(held - Duration::from_millis(1), 0.099, reduced, &mut tx);
-            assert!(!ui.edge.ready);
-            assert_eq!(ui.edge.drop, 0.0);
-            ui.poll_edge(held, 0.1, reduced, &mut tx);
-            assert!(ui.edge.ready);
-            if reduced {
-                assert_eq!(ui.edge.drop, 1.0);
-            }
-            ui.poll_edge(held + Duration::from_secs(1), 1.1, reduced, &mut tx);
-            assert_eq!(ui.edge.drop, 1.0);
-            let end = begin(0.0, 0.0).phase(GesturePhase::Ended);
-            assert!(state.space_swipe(&end, 260.0, &mut tx));
-            assert!(state.making_space());
-            state.spaces_ui.edge.advance(2.1, reduced);
-            assert_eq!(state.spaces_ui.edge.pull, 0.0);
-            assert_eq!(state.spaces_ui.edge.drop, 0.0);
-        }
-    }
-
-    #[test]
-    fn backing_off_the_edge_cancels_the_drop_and_creation() {
-        let mut ui = SpaceUi::default();
-        let start = Instant::now();
-        ui.swipe
-            .wheel_at(&begin(-400.0, 0.0), start, 260.0, false, false);
-        let held = start + Duration::from_millis(150);
-        let mut tx = Tx::default();
-        ui.poll_edge(held, 0.15, true, &mut tx);
-        assert!(ui.edge.ready);
-        let retreat = begin(180.0, 0.0).phase(GesturePhase::Moved);
-        ui.swipe.wheel_at(&retreat, held, 260.0, false, false);
-        ui.poll_edge(held, 0.16, true, &mut tx);
-        assert!(!ui.edge.ready);
-        assert_eq!(ui.edge.drop, 0.0);
-        let end = begin(0.0, 0.0).phase(GesturePhase::Ended);
-        assert_eq!(
-            ui.swipe.wheel_at(&end, held, 260.0, false, false),
-            Step::End(Outcome::Stay)
-        );
-    }
 
     fn begin(dx: f32, dy: f32) -> WheelEvent {
         WheelEvent::new(dx, dy)

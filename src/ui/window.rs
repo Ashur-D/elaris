@@ -156,7 +156,6 @@ fn layout(
     // Once per frame: the docked and the floating sidebar both draw the tab list while it closes.
     if !fullscreen {
         sidebar::tabs::drag_overlay(state, theme, overlays, reduced_motion);
-        window = sidebar::spaces::bend(window, state, theme);
     }
     peek::with_layer(window, state, theme, reduced_motion)
 }

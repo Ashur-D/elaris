@@ -389,8 +389,6 @@ fn fixture(key: &'static str) -> AppState {
                     state.browser.focus_space(reading);
                     let pull = if key == "spaces-pull" { 0.09 } else { 0.05 };
                     state.spaces_ui.set_position_for_capture(pull);
-                    state.spaces_ui.edge.pull = pull * state.sidebar.width;
-                    state.spaces_ui.edge.drop = f32::from(key == "spaces-pull");
                 }
                 _ => {}
             }
