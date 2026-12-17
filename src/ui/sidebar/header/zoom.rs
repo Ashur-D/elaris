@@ -2,7 +2,7 @@
 
 //! The page-zoom chip and the compact stepper popover that changes it.
 
-use elaris_ui::tok::{space, type_};
+use elaris_ui::tok::{radius, space, type_};
 use elaris_ui::{
     Align, Color, El, Icon, LiveRegion, Side, Transition, Tx, col, el, icon, row, text,
 };
@@ -41,7 +41,8 @@ pub(in crate::ui) fn zoom_indicator(
         .filter(|tab| !tab.is_internal())?;
     let id = tab.id();
     let flashing = state.zoom_chip.is_some_and(|(shown, _)| shown == id);
-    if !flashing && state.zoom_menu != Some(id) && tab.zoom_override.is_none() {
+    let open = state.zoom_menu == Some(id);
+    if !flashing && !open && tab.zoom_override.is_none() {
         return None;
     }
     let zoom = state.browser.page_zoom(tab);
@@ -50,25 +51,32 @@ pub(in crate::ui) fn zoom_indicator(
     let reduced = state.reduced_motion();
     let trigger = keyboard_reachable(el())
         .key("zoom-indicator")
-        .w(theme::ZOOM_CHIP_WIDTH)
-        .min_w(theme::ZOOM_CHIP_WIDTH)
-        .h(theme::ICON_BUTTON)
+        .h(theme::COMPACT_PILL_HEIGHT)
+        .px(space::S1 + 2.0)
         .transition(if reduced {
             Transition::opacity()
         } else {
             Transition::scale(0.96).combined(Transition::opacity())
         })
         .center()
-        .radius(theme::ICON_BUTTON_RADIUS)
-        .hover(theme.hover)
+        .radius(radius::SM)
+        .continuous_corners()
+        .border(1.0, theme.overlay_border)
+        .fill(if open { theme.press } else { theme.hover })
+        .hover(theme.press)
         .press(theme.press)
+        .press_scale(if reduced { 1.0 } else { theme::PRESS_SCALE })
         .focus_ring(theme::FOCUS_WIDTH, 1.0, theme.focus)
         .label(format!("Page zoom {caption}"))
         .help("Page zoom")
         .child(
             text(caption.clone())
-                .font(type_::BODY)
-                .color(theme.text)
+                .font(type_::LABEL.features("'tnum' 1"))
+                .color(if open || flashing {
+                    theme.text
+                } else {
+                    theme.text_muted
+                })
                 .single_line(),
         )
         .on_press_tx(move |state: &mut AppState, tx: &mut Tx| {
@@ -100,7 +108,7 @@ pub(in crate::ui) fn zoom_indicator(
         .child(
             el().key("page-zoom-value")
                 .grow(1.0)
-                .min_w(theme::ZOOM_CHIP_WIDTH)
+                .min_w(theme::ZOOM_VALUE_MIN_WIDTH)
                 .h(theme::ICON_BUTTON)
                 .center()
                 .child(
@@ -177,7 +185,7 @@ pub(in crate::ui) fn zoom_indicator(
         .trigger(trigger)
         .label("Page zoom")
         .placement(Side::Bottom, Align::End)
-        .open(state.zoom_menu == Some(id))
+        .open(open)
         .on_close_anywhere(|state: &mut AppState| state.zoom_menu = None)
         .child(body);
     Some(popover.build(state, theme, overlays))
@@ -434,48 +442,58 @@ mod tests {
         state.settings.sidebar_width = Some(crate::ui::theme::SIDEBAR_MIN_WIDTH as u16);
         state.sidebar = crate::ui::SidebarState::remembered(&state.settings);
         let id = state.browser.active_tab().unwrap().id();
-        state.change_page_zoom(id, 10);
+        state.change_page_zoom(id, 400);
         let mut runtime =
             Runtime::new(state, crate::ui::view, (960.0, 640.0), Env::new(false, 1.0));
         runtime.frame(0.0);
         runtime.frame(1.0);
 
-        // Hover the sidebar so bookmark, copy-link, and site-controls buttons appear beside zoom.
-        let launcher = runtime
-            .elements()
-            .into_iter()
-            .find(|el| !el.exiting && el.key.as_deref() == Some("omnibox-launcher"))
-            .expect("omnibox launcher is rendered")
-            .rect;
-        runtime.pointer_move(launcher[0] + 12.0, launcher[1] + launcher[3] / 2.0);
+        let [x, y, w, h] = runtime.presented("omnibox-launcher").unwrap().0;
+        let idle = runtime.presented("zoom-indicator").unwrap().0;
+        runtime.pointer_move(x + 12.0, y + h / 2.0);
         for _ in 0..20 {
             runtime.frame(1.0 / 60.0);
         }
 
-        let buttons = runtime
-            .elements()
-            .into_iter()
-            .find(|el| !el.exiting && el.key.as_deref() == Some("omnibox-buttons"))
-            .expect("hovered omnibox buttons should render")
-            .rect;
-        let chip = runtime
-            .elements()
-            .into_iter()
-            .find(|el| !el.exiting && el.key.as_deref() == Some("zoom-indicator"))
-            .expect("zoom chip stays rendered")
-            .rect;
-        assert!(
-            (chip[2] - crate::ui::theme::ZOOM_CHIP_WIDTH).abs() < 0.05,
-            "zoom chip should keep full width, got {}",
-            chip[2]
-        );
-        assert!(
-            chip[0] >= launcher[0] && chip[0] + chip[2] <= launcher[0] + launcher[2] + 0.05,
-            "zoom chip {chip:?} should stay inside launcher {launcher:?}"
-        );
-        assert!(
-            chip[0] + chip[2] <= buttons[0] + 0.5 || buttons[0] + buttons[2] <= chip[0] + 0.5,
-            "zoom chip {chip:?} should not overlap hovered actions {buttons:?}"
-        );
+        let buttons = runtime.presented("omnibox-buttons").unwrap().0;
+        let [cx, cy, cw, ch] = runtime.presented("zoom-indicator").unwrap().0;
+        assert_eq!(cw, idle[2]);
+        assert_eq!(ch, 22.0);
+        assert!(cx > x && cx + cw < x + w && cy > y && cy + ch < y + h);
+        assert!(cx + cw < buttons[0]);
+    }
+
+    #[test]
+    fn zoom_chip_fits_the_toolbar_and_keeps_the_compact_address_centered() {
+        use elaris_core::settings::AddressBarPosition::{CompactToolbar, Toolbar};
+
+        for position in [CompactToolbar, Toolbar] {
+            let mut state = AppState::new(Some("https://example.org"));
+            state.set_address_bar(position);
+            let id = state.browser.active_tab().unwrap().id();
+            state.change_page_zoom(id, 10);
+            let mut runtime =
+                Runtime::new(state, crate::ui::view, (960.0, 640.0), Env::new(false, 1.0));
+            runtime.frame(0.0);
+            runtime.frame(1.0);
+
+            let [x, y, w, h] = runtime.presented("toolbar-address-bar").unwrap().0;
+            let [cx, cy, cw, ch] = runtime.presented("zoom-indicator").unwrap().0;
+            if position == CompactToolbar {
+                assert!(cx + cw < runtime.presented("reload").unwrap().0[0]);
+                let centered = |runtime: &Runtime<AppState>| {
+                    let [ax, _, aw, _] = runtime.presented("compact-address").unwrap().0;
+                    assert!((ax + aw / 2.0 - (x + w / 2.0)).abs() <= 0.5);
+                };
+                centered(&runtime);
+                runtime.pointer_move(x + w / 2.0, y + h / 2.0);
+                runtime.frame(1.0);
+                assert!(runtime.presented("omnibox-buttons").is_some());
+                centered(&runtime);
+            }
+            assert_eq!(ch, 22.0);
+            assert_eq!(cy - y, (h - ch) / 2.0);
+            assert!(cy > y && cy + ch < y + h);
+        }
     }
 }
