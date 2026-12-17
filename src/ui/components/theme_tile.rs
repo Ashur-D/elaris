@@ -82,11 +82,7 @@ pub(crate) fn tile(tile: Tile, settings: &Settings, theme: &Theme) -> El {
     el().key(key)
         .role("radio")
         .label(name)
-        .help(if description.is_empty() {
-            name.to_owned()
-        } else {
-            format!("{name} · {description}")
-        })
+        .description(description)
         .checked(selected)
         .position_in_set(index + 1, count)
         .focusable(true)

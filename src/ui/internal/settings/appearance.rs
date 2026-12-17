@@ -44,7 +44,7 @@ const FORCE_DARK: Entry = Entry::new(
 const THEME: Entry = Entry::new(
     "theme",
     "Theme",
-    "A ready-made look for the window. A space can choose its own in its editor.",
+    "Pick a look, or choose Custom to mix your own. Spaces can have their own.",
 )
 .keywords(&[
     "preset", "colour", "color", "gradient", "dark", "light", "midnight", "nord", "aurora", "arc",
@@ -60,23 +60,21 @@ const ACCENT: Entry = Entry::new(
     "Accent colour",
     "Used for selection, focus rings and controls.",
 )
-.keywords(&["color", "highlight", "blue", "theme"]);
-const WINDOW_COLOUR: Entry = Entry::new(
-    "window-colour",
-    "Window colour",
-    "Choose a preset or mix your own colour.",
-)
-.keywords(&[
-    "background",
-    "color",
-    "tint",
-    "hex",
-    "rgb",
-    "palette",
-    "preset",
-    "opacity",
-    "customize",
-]);
+.keywords(&["color", "highlight", "blue", "theme"])
+.when(custom_theme);
+const WINDOW_COLOUR: Entry = Entry::new("window-colour", "Window colour", "Mix your own colour.")
+    .keywords(&[
+        "background",
+        "color",
+        "tint",
+        "hex",
+        "rgb",
+        "palette",
+        "preset",
+        "opacity",
+        "customize",
+    ])
+    .when(custom_theme);
 const GLASS: Entry = Entry::new(
     "glass",
     "Glass",
@@ -124,6 +122,12 @@ const REDUCE_MOTION: Entry = Entry::new(
 )
 .keywords(&["animation", "transitions", "accessibility"]);
 
+/// Whether the look is the user's own, which the colour pickers edit. Any other theme decides
+/// its own colours.
+fn custom_theme(state: &AppState) -> bool {
+    state.settings.themes.effective(None).is_blank()
+}
+
 fn glass_on(state: &AppState) -> bool {
     state.settings.glass_enabled
 }
@@ -150,13 +154,7 @@ pub(super) const ENTRIES: &[&Entry] = &[
 ];
 
 pub(super) fn sections(cx: &mut PageContext) -> Vec<El> {
-    vec![
-        themes::section(cx),
-        background::section(cx),
-        material(cx),
-        page(cx),
-        interface(cx),
-    ]
+    vec![themes::section(cx), material(cx), page(cx), interface(cx)]
 }
 
 /// How the page sits in the window, drawn as miniature windows.

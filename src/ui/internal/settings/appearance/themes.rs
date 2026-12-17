@@ -12,7 +12,6 @@ use super::super::row::{marked, setting};
 use super::{THEME, THEME_FILE};
 use crate::app::AppState;
 use crate::ui::components::theme_tile::{self, Tile};
-use crate::ui::components::widgets::row_title;
 use crate::ui::internal::PageContext;
 use crate::ui::theme;
 
@@ -57,7 +56,6 @@ pub(super) fn section(cx: &PageContext) -> El {
     let chooser = col()
         .w_full()
         .gap(theme::PAGE_ROW_PADDING)
-        .child(row_title(THEME.title, cx.theme))
         .child(
             elaris_ui::text(THEME.description)
                 .font(elaris_ui::tok::type_::BODY)
@@ -75,18 +73,17 @@ pub(super) fn section(cx: &PageContext) -> El {
         .on_press(|state: &mut AppState| state.reload_configuration())
         .build(&cx.kit)
         .key("theme-file-reload");
-    super::section(
-        "Themes",
-        cx.theme,
-        [
-            marked(cx, THEME.key(), chooser),
-            setting(
-                cx,
-                &THEME_FILE,
-                row().gap(space::S2).child(open).child(reload),
-            ),
-        ],
-    )
+    // Your own colours are the Custom theme, so the pickers appear with it and nowhere else.
+    let mut rows = vec![marked(cx, THEME.key(), chooser)];
+    if super::custom_theme(cx.state) {
+        rows.extend(super::background::rows(cx));
+    }
+    rows.push(setting(
+        cx,
+        &THEME_FILE,
+        row().gap(space::S2).child(open).child(reload),
+    ));
+    super::section("Theme", cx.theme, rows)
 }
 
 fn tile(
