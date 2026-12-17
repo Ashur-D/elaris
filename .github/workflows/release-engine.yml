@@ -35,7 +35,6 @@ jobs:
       artifact-id: ${{ steps.upload.outputs.artifact-id }}
       sha256: ${{ steps.archive.outputs.sha256 }}
     env:
-      TARGET: ${{ inputs.target }}
       ELARIS_LINUX_ARCH: ${{ inputs.target == 'linux-x86_64' && 'x86_64' || 'aarch64' }}
       ELARIS_BASELINE_CPU: "1"
       ELARIS_JOBS: ${{ inputs.target == 'macos-arm64' && '2' || '4' }}
@@ -44,8 +43,10 @@ jobs:
       CCACHE_MAXSIZE: 2G
     steps:
       - name: Verify native target
+        env:
+          ELARIS_ENGINE_TARGET: ${{ inputs.target }}
         run: |
-          case "$TARGET" in
+          case "$ELARIS_ENGINE_TARGET" in
             macos-arm64) test "$(uname -sm)" = "Darwin arm64"; echo "CARGO_BUILD_JOBS=2" >> "$GITHUB_ENV" ;;
             linux-x86_64|linux-aarch64) test "$(uname -sm)" = "Linux $ELARIS_LINUX_ARCH" ;;
             *) exit 1 ;;
