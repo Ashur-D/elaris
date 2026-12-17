@@ -278,7 +278,7 @@ fn every_page_is_as_tall_as_the_native_popover_is_told() {
 #[cfg(not(elaris_ui = "macos"))]
 #[test]
 fn site_controls_fit_below_the_button_in_each_address_bar() {
-    use elaris_core::settings::{AddressBarPosition, LayoutPresetId, SidebarSide};
+    use elaris_core::settings::{AddressBarPosition, LAYOUT_PRESETS, LayoutPresetId, SidebarSide};
 
     let check = |mut state: AppState, (width, height)| {
         commit_navigation(&mut state);
@@ -329,13 +329,9 @@ fn site_controls_fit_below_the_button_in_each_address_bar() {
                 check(state, size);
             }
         }
-        for preset in [
-            LayoutPresetId::Classic,
-            LayoutPresetId::Dynamic,
-            LayoutPresetId::Compact,
-        ] {
+        for preset in LAYOUT_PRESETS {
             let mut state = AppState::new(Some(ORIGIN));
-            state.set_layout_preset(preset);
+            state.set_layout_preset(preset.id);
             check(state, size);
         }
     }
