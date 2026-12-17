@@ -721,7 +721,6 @@ impl GpuSurface {
             dmabuf.modifier,
             dmabuf.format,
         );
-        let mut refused = false;
         if linux.hosted.load(Ordering::Acquire)
             && let Some(page) = Self::page(&linux)
         {
@@ -753,6 +752,7 @@ impl GpuSurface {
                     }
                     return Ok(Shown::Subsurface);
                 }
+                // Wayland may accept a tiled layout that Rune cannot import.
                 super::wayland::Presented::Pending if attached || dmabuf.modifier != 0 => {
                     return Ok(Shown::Waiting);
                 }
@@ -761,26 +761,11 @@ impl GpuSurface {
                 super::wayland::Presented::Pending => waiting = true,
                 // Rune shows this frame and those after it.
                 super::wayland::Presented::Failed => {
-                    refused = true;
                     linux.refused.store(true, Ordering::Release);
                     self.set_hosted(false);
                 }
             }
         }
-        if dmabuf.modifier != 0 {
-            let reason = if refused {
-                "Wayland refused"
-            } else {
-                "the page is not hosted on Wayland for"
-            };
-            elaris_core::log::warn!(
-                "engine",
-                "switching to bitmap frames because {reason} a dmabuf with modifier {:#x}",
-                dmabuf.modifier
-            );
-            return Ok(Shown::NeedsBitmap);
-        }
-        // Rune imports the frame's rectangle; Wayland imports the allocation and crops it.
         let key = (key, [width, height]);
         let buffer = {
             let mut buffers = linux
@@ -800,14 +785,15 @@ impl GpuSurface {
                         modifier: dmabuf.modifier,
                     };
                     // If Rune cannot import the buffer, request bitmap frames.
-                    let Ok(buffer) = DmabufBuffer::new(plane, [width, height], dmabuf.format)
-                        .inspect_err(|error| {
-                            elaris_core::log::warn!(
-                                "engine",
-                                "Rune cannot import a GPU frame: {error}"
-                            )
-                        })
-                    else {
+                    let Ok(buffer) = DmabufBuffer::new_cropped(
+                        plane,
+                        dmabuf.size,
+                        dmabuf.format,
+                        [width, height],
+                    )
+                    .inspect_err(|error| {
+                        elaris_core::log::warn!("engine", "Rune cannot import a GPU frame: {error}")
+                    }) else {
                         return Ok(Shown::NeedsBitmap);
                     };
                     let buffer = Arc::new(buffer);
@@ -884,6 +870,36 @@ mod view_frames_tests {
 #[cfg(all(test, target_os = "linux"))]
 mod completion_tests {
     use super::Completion;
+
+    #[test]
+    fn unhosted_tiled_frames_use_rune_and_validate_the_crop() {
+        let gpu = super::GpuSurface::new();
+        let file = tempfile::tempfile().unwrap();
+        file.set_len(4096).unwrap();
+        let frame = |width, serial| super::GpuFrame {
+            dmabuf: elaris::ladybird::DmabufPlane {
+                fd: file.try_clone().unwrap().into(),
+                offset: 0,
+                stride: 128,
+                format: u32::from_le_bytes(*b"AR24"),
+                modifier: 1,
+                size: [32, 32],
+            },
+            bitmap_id: 1,
+            width,
+            height: 16,
+            scale: 1.0,
+            serial,
+        };
+        assert!(matches!(
+            gpu.show_dmabuf(frame(16, 1)),
+            Ok(super::Shown::Rune)
+        ));
+        assert!(matches!(
+            gpu.show_dmabuf(frame(33, 2)),
+            Ok(super::Shown::NeedsBitmap)
+        ));
+    }
 
     #[cfg(not(feature = "ladybird-bridge"))]
     #[test]
