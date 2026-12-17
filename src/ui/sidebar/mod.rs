@@ -588,7 +588,7 @@ fn body(
                 .truncate(),
         );
     }
-    body.child(fade(tabs::view(state, theme, reduced_motion)))
+    body.child(fade(tabs::view(state, theme, reduced_motion, overlays)))
         .children(super::downloads::strip(state, theme, reduced_motion))
         .children(super::feedback::trigger(state, theme))
         .children(super::updates::indicator(

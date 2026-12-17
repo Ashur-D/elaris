@@ -2602,3 +2602,31 @@ fn clicking_another_tab_while_the_omnibox_is_open_switches_to_it_and_closes_the_
     assert_eq!(window.state.browser.active_tab().unwrap().id(), first);
     assert!(element_rect(&window, "omnibox-panel").is_none());
 }
+
+#[test]
+fn space_heading_opens_actions_and_can_be_hidden() {
+    let mut state = AppState::new(Some("one.example"));
+    let work = state.browser.create_space("Work", None, None).unwrap();
+    state.browser.focus_space(work);
+    let mut window = elaris_ui::Runtime::new(
+        state,
+        crate::ui::view,
+        (960.0, 640.0),
+        elaris_ui::Env::default(),
+    );
+    settle(&mut window);
+    let key = format!("space-heading-{}", work.raw());
+    assert!(element_rect(&window, &key).is_some());
+    click(&mut window, "space-actions");
+    assert!(
+        window
+            .elements()
+            .iter()
+            .any(|item| item.label.as_deref() == Some("Edit Space…"))
+    );
+    window.update(|state, _| state.set_show_space_name(false));
+    settle(&mut window);
+    assert!(!window.state.spaces_ui.menu_open);
+    assert!(element_rect(&window, &key).is_none());
+    assert!(element_rect(&window, "space-actions").is_none());
+}

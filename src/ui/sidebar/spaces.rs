@@ -402,6 +402,98 @@ pub(super) fn pager(state: &AppState, theme: &Theme, content: El) -> El {
     strip
 }
 
+/// Swipe previews carry the destination name without a second interactive menu.
+pub(super) fn heading(
+    state: &AppState,
+    theme: &Theme,
+    id: SpaceId,
+    overlays: Option<&mut Vec<El>>,
+) -> Option<El> {
+    use crate::ui::components::{
+        controls,
+        menu::{Menu, MenuItem},
+    };
+    use crate::ui::icons;
+    use elaris_ui::{text, tok::type_};
+    if !state.has_spaces() || !state.settings.show_space_name {
+        return None;
+    }
+    let space = state.browser.spaces().get(id)?;
+    let heading = row()
+        .key(format!("space-heading-{}", id.raw()))
+        .w_full()
+        .h(theme::ICON_BUTTON)
+        .pl(theme::ROW_PADDING)
+        .center_y()
+        .hover_group()
+        .child(
+            text(space.name.clone())
+                .font(type_::TITLE)
+                .color(theme.text_muted)
+                .single_line()
+                .grow(1.0)
+                .min_w(0.0),
+        );
+    let Some(layer) = overlays else {
+        return Some(heading);
+    };
+    let open = state.spaces_ui.menu_open;
+    let mut trigger = controls::icon_button(
+        "space-actions",
+        "Space options",
+        &icons::MORE,
+        theme::ICON_BUTTON,
+        theme,
+    )
+    .on_press_tx(|state: &mut AppState, tx| {
+        state.spaces_ui.menu_open = !state.spaces_ui.menu_open;
+        if state.spaces_ui.menu_open {
+            tx.focus_when_shown("space-actions-menu-item0", true);
+        }
+    });
+    if !open {
+        trigger = trigger.group_opacity(0.0, 1.0);
+    }
+    let menu = Menu::new("space-actions-menu")
+        .trigger(trigger)
+        .focus_return("space-actions")
+        .placement(elaris_ui::Side::Right, elaris_ui::Align::Start)
+        .open(open)
+        .on_close(|state: &mut AppState| state.spaces_ui.menu_open = false)
+        .item(
+            MenuItem::new("Edit Space…").on_select_tx(move |state: &mut AppState, tx| {
+                state.spaces_ui.menu_open = false;
+                state.open_space_editor(Some(id), tx);
+            }),
+        )
+        .separator()
+        .item(
+            MenuItem::new("New Folder").on_select_tx(|state: &mut AppState, tx| {
+                state.spaces_ui.menu_open = false;
+                state.new_empty_folder(crate::tab::TabSection::Regular, None, tx);
+            }),
+        )
+        .item(
+            MenuItem::new("New Space…")
+                .disabled(!state.browser.spaces().can_create())
+                .on_select_tx(|state: &mut AppState, tx| {
+                    state.spaces_ui.menu_open = false;
+                    state.open_space_editor(None, tx);
+                }),
+        )
+        .separator()
+        .item(
+            MenuItem::new("Delete Space…")
+                .disabled(state.browser.spaces().len() == 1)
+                .on_select_tx(move |state: &mut AppState, tx| {
+                    state.spaces_ui.menu_open = false;
+                    state.open_space_editor(Some(id), tx);
+                    state.ask_delete_space();
+                }),
+        );
+    Some(heading.child(menu.build(state, theme, layer)))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

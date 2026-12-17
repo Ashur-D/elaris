@@ -56,6 +56,11 @@ const FOLDER_DELETE: Entry = Entry::new(
     "Delete Folder asks first when the folder holds tabs. An empty folder always goes at once.",
 )
 .keywords(&["folder", "delete", "confirm", "close"]);
+const SPACE_NAME: Entry = Entry::new(
+    "show-space-name",
+    "Show current space name",
+    "Show the space name and its menu above the sidebar tabs.",
+);
 const SIDEBAR_SIDE: Entry = Entry::new(
     "sidebar-position",
     "Sidebar position",
@@ -111,6 +116,7 @@ pub(super) const ENTRIES: &[&Entry] = &[
     &PINNED_RESTORE,
     &PINNED_NEW_TAB,
     &SIDEBAR_SIDE,
+    &SPACE_NAME,
     &ADDRESS_BAR,
     &HIDDEN_SIDEBAR,
     &COMPACT_TOOLBAR_STYLE,
@@ -220,6 +226,12 @@ fn sidebar(cx: &mut PageContext) -> El {
         AppState::set_sidebar_side,
         Some(theme::SIDEBAR_TOGGLE),
     )];
+    rows.push(preference(
+        cx,
+        &SPACE_NAME,
+        |s| s.settings.show_space_name,
+        AppState::set_show_space_name,
+    ));
     rows.push(visual::pictures(
         cx,
         &ADDRESS_BAR,

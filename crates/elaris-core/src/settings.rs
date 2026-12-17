@@ -715,6 +715,7 @@ pub struct Settings {
     pub confirm_quit: bool,
     /// Deleting a folder that holds tabs asks first.
     pub confirm_folder_delete: bool,
+    pub show_space_name: bool,
     pub automatic_update_checks: bool,
     pub automatic_update_downloads: bool,
     pub clear_on_quit: BTreeSet<BrowsingDataKind>,
@@ -792,6 +793,7 @@ impl Default for Settings {
         Self {
             confirm_quit: true,
             confirm_folder_delete: true,
+            show_space_name: true,
             automatic_update_checks: true,
             automatic_update_downloads: true,
             clear_on_quit: BTreeSet::new(),
@@ -1085,6 +1087,7 @@ impl Settings {
 pub enum SettingsChange {
     ConfirmQuit(bool),
     ConfirmFolderDelete(bool),
+    ShowSpaceName(bool),
     AutomaticUpdate {
         checks: bool,
         enabled: bool,

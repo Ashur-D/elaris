@@ -37,6 +37,13 @@ impl super::AppState {
             self.save_setting(SettingsChange::ConfirmFolderDelete(enabled));
         }
     }
+    pub(crate) fn set_show_space_name(&mut self, enabled: bool) {
+        if self.settings.show_space_name != enabled {
+            self.spaces_ui.menu_open = false;
+            self.settings.show_space_name = enabled;
+            self.save_setting(SettingsChange::ShowSpaceName(enabled));
+        }
+    }
 
     #[cfg(any(
         all(target_os = "linux", feature = "linux-updates"),

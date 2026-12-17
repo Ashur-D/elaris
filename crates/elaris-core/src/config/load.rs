@@ -69,6 +69,9 @@ pub fn parse(contents: &str) -> Result<ConfigLoad, String> {
     if let Some(value) = bool_value(&document, "general", "confirm_folder_delete", &mut issues) {
         settings.confirm_folder_delete = value;
     }
+    if let Some(value) = bool_value(&document, "appearance", "show_space_name", &mut issues) {
+        settings.show_space_name = value;
+    }
     if let Some(value) = string_value(&document, "appearance", "address_bar", &mut issues) {
         if let Some(position) = AddressBarPosition::ALL
             .into_iter()

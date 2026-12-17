@@ -84,6 +84,9 @@ pub(super) fn ghost_page(
         .gap(theme::TAB_GAP)
         .inert()
         .a11y_hidden();
+    if let Some(header) = super::spaces::heading(state, theme, space, None) {
+        page = page.child(header);
+    }
     let new_tab = state.settings.new_tab_position;
     let has_favourites = tabs(TabSection::Favourite).next().is_some();
     // The real list opens with this divider when nothing is above its tabs.
@@ -116,7 +119,12 @@ pub(in crate::ui) fn tab_key(id: crate::tab::TabId, section: TabSection) -> Stri
     }
 }
 
-pub(super) fn view(state: &AppState, theme: &Theme, reduced_motion: bool) -> El {
+pub(super) fn view(
+    state: &AppState,
+    theme: &Theme,
+    reduced_motion: bool,
+    overlays: &mut Vec<El>,
+) -> El {
     let active = state.browser.active_tab().map(Tab::id);
     let favourite_items = state
         .tab_drag
@@ -148,6 +156,11 @@ pub(super) fn view(state: &AppState, theme: &Theme, reduced_motion: bool) -> El 
             edge: theme::TAB_PRESENCE_EDGE,
         })
         .motion(reorder_motion);
+    if let Some(header) =
+        super::spaces::heading(state, theme, state.browser.active_space(), Some(overlays))
+    {
+        scroll_content = scroll_content.child(header);
+    }
     // Grow each section with its spacing. A stack gap would survive the fold and
     // snap shut only once the departing row disappeared.
     let block = |key: &'static str, item: El| col().key(key).w_full().child(item).fold_glide(fold);

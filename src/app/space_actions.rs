@@ -31,6 +31,7 @@ pub(crate) struct SpaceEditor {
 /// What the window keeps about spaces besides the spaces themselves.
 #[derive(Default)]
 pub(crate) struct SpaceUi {
+    pub(crate) menu_open: bool,
     pub(crate) editor: Option<SpaceEditor>,
     swipe: SpaceSwipe,
     /// A gesture replaced a swipe but bubbled to list scrolling, so it needs a commit.
@@ -110,6 +111,7 @@ impl AppState {
         if !self.browser.focus_space(id) {
             return;
         }
+        self.spaces_ui.menu_open = false;
         self.spaces_ui.trail = Some(left).filter(|left| *left != id);
         self.spaces_ui.ghost = 0;
         if self.spaces_ui.swiping() {
