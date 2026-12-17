@@ -32,15 +32,8 @@ pub(crate) fn view(
     };
     let fullscreen = state.browser.fullscreen_tab().is_some();
     let top_padding = if fullscreen { 0.0 } else { top_padding };
-    let horizontal = state.horizontal_tabs();
     let right = state.sidebar_on_right();
-    let inset = if fullscreen {
-        0.0
-    } else if horizontal {
-        state.page_inset().min(theme::HORIZONTAL_VIEWPORT_INSET)
-    } else {
-        state.page_inset()
-    };
+    let inset = if fullscreen { 0.0 } else { state.page_inset() };
     let radius = if fullscreen { 0.0 } else { state.page_radius() };
     let viewport = elaris_ui::col()
         .key("viewport-container")
@@ -51,12 +44,8 @@ pub(crate) fn view(
         .min_w(0.0)
         .min_h(0.0)
         // With the sidebar hidden, the page sits below the header and in from the left edge too.
-        .pt(if horizontal {
-            crate::ui::bookmarks::horizontal_page_gap(state)
-        } else {
-            top_padding
-        })
-        .pl(if horizontal || state.sidebar.collapsed || right {
+        .pt(top_padding)
+        .pl(if state.sidebar.collapsed || right {
             inset
         } else {
             0.0
@@ -66,12 +55,8 @@ pub(crate) fn view(
         } else {
             inset
         })
-        .pb(inset);
-    let viewport = if horizontal {
-        viewport.w_full().h(0.0)
-    } else {
-        viewport.h_full()
-    };
+        .pb(inset)
+        .h_full();
     if state.toolbar_customize.is_some() && !fullscreen {
         return viewport.child(crate::ui::toolbar::workbench(state, theme, overlays));
     }
@@ -150,8 +135,7 @@ pub(crate) fn view(
                 );
             }
         }
-        if !horizontal
-            && split.is_some()
+        if split.is_some()
             && id.is_some()
             && id == state.browser.active_tab().map(crate::tab::Tab::id)
         {

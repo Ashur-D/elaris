@@ -110,8 +110,7 @@ See the [architecture review, captures and measurements](refinement/README.md).
 | `src/engine/commands.rs` and `src/engine/updates.rs` | Typed requests, events and bounded retention; the engine handle still enforces ownership. |
 | `src/platform/` | Operating-system integration. Shared facades (default browser, trackpad) select the implementation in `macos/` or `linux/`. |
 | `src/engine/` | The engine thread and everything it owns (see below). |
-| `src/ui/sidebar/drag.rs` and `drag/` | Shared tab drag state transitions, axis-specific drop geometry and behavior tests. |
-| `src/ui/horizontal_tabs/` | Horizontal tab strip, overflow scrolling and navigation toolbar. |
+| `src/ui/sidebar/drag.rs` and `drag/` | Tab drag state transitions, drop geometry and behavior tests. |
 | `src/ui/sidebar/tabs.rs` and `tabs/` | Tab section rendering and sidebar tab context actions. |
 | `src/ui/components/` | Shared controls: icon buttons and rows, menus and popovers, the hover highlight, animated icons, the hairline rule, page building blocks and the grain texture. |
 | `src/ui/icons/` | One module per interface icon, plus the search providers' brand marks. |
@@ -299,10 +298,7 @@ redirects a load of the pinned page to, kept with the pinned page) shows a U-tur
 the setting closes, gets a close button. An awake pinned tab gets a "-" that does what the setting
 says, and none when that would do nothing, such as switching away from a tab not on screen or a
 reset alone, which the U-turn already covers. Once the tab hibernates, its button closes it for good
-without waking or resetting it. Favourites never show the U-turn or the "-". The horizontal strip shows pinned tabs as
-icons, or as full tabs with `[appearance].horizontal_full_pinned_tabs`; an icon tab away from its
-pinned page widens to hold the U-turn alone. Favourites stay icons. A hairline divides the strip's
-sections. Elaris UI's sidebar owns the transient drag preview and shared row-to-tile transition, while the browser commits a move only on release or a context-menu action.
+without waking or resetting it. Favourites never show the U-turn or the "-". Elaris UI's sidebar owns the transient drag preview and shared row-to-tile transition, while the browser commits a move only on release or a context-menu action.
 Any tab can carry a name the user gave it (`src/app/tab_rename.rs`). It shows in place of the
 page's title in the sidebar, the strip, the tab switcher and the window title, while history,
 bookmarks and the session keep the page's own title. The name stays through navigation, reset,

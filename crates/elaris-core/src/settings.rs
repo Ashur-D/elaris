@@ -68,107 +68,34 @@ impl StartupMode {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum TabLayout {
-    #[default]
-    Vertical,
-    Horizontal,
-}
-
-impl TabLayout {
-    pub const ALL: [Self; 2] = [Self::Vertical, Self::Horizontal];
-
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::Vertical => "Vertical",
-            Self::Horizontal => "Horizontal",
-        }
-    }
-
-    pub fn config_key(self) -> &'static str {
-        match self {
-            Self::Vertical => "vertical",
-            Self::Horizontal => "horizontal",
-        }
-    }
-}
-
 /// A named arrangement of the browser chrome, available from the browser's context menus.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct LayoutPreset {
     pub id: LayoutPresetId,
     pub label: &'static str,
-    pub tab_layout: TabLayout,
     pub address_bar: AddressBarPosition,
-    pub compact_tabs: bool,
-    pub horizontal_address_bar_full_width: bool,
-    pub show_tab_strip_when_empty: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LayoutPresetId {
-    Classic,
-    Dynamic,
-    Compact,
     CompactToolbar,
     Vertical,
 }
 
 /// The single registry for named browser layouts. Consumers should use this to display or apply
 /// presets rather than re-creating their settings in UI code.
-pub const LAYOUT_PRESETS: [LayoutPreset; 5] = [
-    LayoutPreset {
-        id: LayoutPresetId::Classic,
-        label: "Classic",
-        tab_layout: TabLayout::Horizontal,
-        address_bar: AddressBarPosition::Toolbar,
-        compact_tabs: false,
-        horizontal_address_bar_full_width: true,
-        show_tab_strip_when_empty: true,
-    },
-    LayoutPreset {
-        id: LayoutPresetId::Dynamic,
-        label: "Dynamic",
-        tab_layout: TabLayout::Horizontal,
-        address_bar: AddressBarPosition::Toolbar,
-        compact_tabs: false,
-        horizontal_address_bar_full_width: true,
-        show_tab_strip_when_empty: false,
-    },
-    LayoutPreset {
-        id: LayoutPresetId::Compact,
-        label: "Compact",
-        tab_layout: TabLayout::Horizontal,
-        address_bar: AddressBarPosition::Toolbar,
-        compact_tabs: true,
-        horizontal_address_bar_full_width: false,
-        show_tab_strip_when_empty: false,
-    },
+pub const LAYOUT_PRESETS: [LayoutPreset; 2] = [
     LayoutPreset {
         id: LayoutPresetId::CompactToolbar,
         label: "Compact toolbar",
-        tab_layout: TabLayout::Vertical,
         address_bar: AddressBarPosition::CompactToolbar,
-        compact_tabs: false,
-        horizontal_address_bar_full_width: true,
-        show_tab_strip_when_empty: false,
     },
     LayoutPreset {
         id: LayoutPresetId::Vertical,
         label: "Vertical",
-        tab_layout: TabLayout::Vertical,
         address_bar: AddressBarPosition::Sidebar,
-        compact_tabs: false,
-        horizontal_address_bar_full_width: true,
-        show_tab_strip_when_empty: false,
     },
 ];
-
-pub fn visible_layouts() -> impl Iterator<Item = &'static LayoutPreset> {
-    LAYOUT_PRESETS
-        .iter()
-        .filter(|preset| preset.tab_layout == TabLayout::Vertical)
-}
 
 impl LayoutPresetId {
     pub fn preset(self) -> &'static LayoutPreset {
@@ -179,8 +106,7 @@ impl LayoutPresetId {
     }
 }
 
-/// Where the vertical layout puts the address bar: atop the sidebar, or in a toolbar above the
-/// page. The horizontal layout always uses its toolbar.
+/// Where the address bar sits: atop the sidebar, or in a toolbar above the page.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum AddressBarPosition {
     #[default]
@@ -285,8 +211,7 @@ impl ToolbarItem {
     }
 }
 
-/// Where toolbar buttons sit. With vertical tabs: the row atop the sidebar, and the row below its
-/// tabs. With horizontal tabs: before the address bar, and after it.
+/// Where toolbar buttons sit: the row atop the sidebar, and the row below its tabs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ToolbarArea {
     Start,
@@ -800,23 +725,12 @@ pub struct Settings {
     pub autoplay: crate::permissions::AutoplayPolicy,
     /// Darkens pages that don't provide a dark theme of their own.
     pub force_dark: bool,
-    pub tab_layout: TabLayout,
     pub address_bar: AddressBarPosition,
-    /// The horizontal layout puts its tabs, navigation and address bar in a single row.
-    pub compact_tabs: bool,
     /// The interface's font family: a CSS family list naming installed or bundled fonts.
     pub font: String,
     /// A hidden vertical sidebar leaves a toolbar above the page. Off, with the address bar in the
     /// sidebar, the page fills the window and the sidebar floats in with the address bar.
     pub collapsed_toolbar: bool,
-    /// Opens a blank tab when a horizontal window starts without an explicit page.
-    pub open_tab_on_startup: bool,
-    /// Keeps the horizontal tab row visible when no tabs are open.
-    pub show_tab_strip_when_empty: bool,
-    /// Lets the horizontal layout's address field use the full width in an empty window.
-    pub horizontal_address_bar_full_width: bool,
-    /// The horizontal layout shows pinned tabs as full tabs with titles instead of icons.
-    pub horizontal_full_pinned_tabs: bool,
     pub sidebar_side: SidebarSide,
     pub new_tab_position: NewTabPosition,
     pub page_style: PageStyle,
@@ -827,8 +741,6 @@ pub struct Settings {
     pub pinned_restore_home: bool,
     /// An address typed into a pinned or favourite tab opens in a new tab when it is on another site.
     pub pinned_other_sites_in_new_tab: bool,
-    /// The horizontal layout shows its bookmarks bar, when it holds bookmarks.
-    pub bookmarks_bar: bool,
     pub toolbar: Toolbar,
     /// The vertical sidebar's width in points, as last dragged; none keeps the built-in width.
     pub sidebar_width: Option<u16>,
@@ -888,15 +800,9 @@ impl Default for Settings {
             site_force_dark: BTreeMap::new(),
             autoplay: crate::permissions::AutoplayPolicy::Allow,
             force_dark: false,
-            tab_layout: TabLayout::default(),
             address_bar: AddressBarPosition::default(),
-            compact_tabs: false,
             font: DEFAULT_FONT.to_owned(),
             collapsed_toolbar: true,
-            open_tab_on_startup: false,
-            show_tab_strip_when_empty: false,
-            horizontal_address_bar_full_width: true,
-            horizontal_full_pinned_tabs: false,
             sidebar_side: SidebarSide::default(),
             new_tab_position: NewTabPosition::default(),
             page_style: PageStyle::default(),
@@ -904,7 +810,6 @@ impl Default for Settings {
             pinned_close: PinnedClose::default(),
             pinned_restore_home: false,
             pinned_other_sites_in_new_tab: true,
-            bookmarks_bar: true,
             toolbar: Toolbar::default(),
             sidebar_width: None,
             sidebar_collapsed: false,
@@ -1188,15 +1093,9 @@ pub enum SettingsChange {
     PageZoom(u16),
     SiteZoom(String, Option<u16>),
     Autoplay(crate::permissions::AutoplayPolicy),
-    TabLayout(TabLayout),
     AddressBar(AddressBarPosition),
-    CompactTabs(bool),
     Font(String),
     CollapsedToolbar(bool),
-    OpenTabOnStartup(bool),
-    ShowTabStripWhenEmpty(bool),
-    HorizontalAddressBarFullWidth(bool),
-    HorizontalFullPinnedTabs(bool),
     SidebarSide(SidebarSide),
     NewTabPosition(NewTabPosition),
     PageStyle(PageStyle),
@@ -1204,7 +1103,6 @@ pub enum SettingsChange {
     PinnedClose(PinnedClose),
     PinnedRestoreHome(bool),
     PinnedOtherSitesInNewTab(bool),
-    BookmarksBar(bool),
     Toolbar(Toolbar),
     SidebarWidth(u16),
     SidebarCollapsed(bool),

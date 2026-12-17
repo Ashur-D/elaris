@@ -64,8 +64,6 @@ pub(crate) struct BookmarksState {
     pub(crate) sidebar_menu: bool,
     /// The bookmark whose More menu is open on the bookmarks page.
     pub(crate) row_menu: Option<BookmarkId>,
-    /// A bookmark bar item's context menu and the point where it was opened.
-    pub(crate) bar_menu: Option<(Option<BookmarkId>, elaris_ui::PointerPress)>,
     pub(crate) page: Page,
     /// Why the last change could not be made.
     pub(crate) error: Option<String>,
@@ -77,7 +75,6 @@ pub(crate) struct BookmarksState {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum BookmarkEditorOrigin {
     Address,
-    Bar,
     Page,
 }
 
@@ -215,7 +212,6 @@ impl AppState {
             self.bookmarks.open_folders.clear();
             self.bookmarks.sidebar_menu = false;
             self.bookmarks.row_menu = None;
-            self.bookmarks.bar_menu = None;
             self.bookmarks.page.folder = BookmarkId::BAR;
             self.bookmarks.icons.get_mut().clear();
             self.bookmarks.error = None;
@@ -473,13 +469,13 @@ impl AppState {
         }
     }
 
-    /// The addresses of links on show in the bar, the sidebar's menu or the bookmarks page that
+    /// The addresses of links on show in the sidebar's menu or the bookmarks page that
     /// still lack a title or icon.
     fn bookmarks_on_show(&self) -> Vec<String> {
         let bookmarks = self.bookmarks();
         let mut shown: Vec<&Bookmark> = Vec::new();
         let menu_open = self.bookmarks.sidebar_menu || !self.bookmarks.open_folders.is_empty();
-        if (self.horizontal_tabs() && !bookmarks.bar().is_empty()) || menu_open {
+        if menu_open {
             shown.extend(bookmarks.bar());
         }
         if let Some(folder) = self
@@ -648,17 +644,6 @@ impl AppState {
 
     pub(crate) fn close_bookmark_editor(&mut self) {
         self.bookmarks.editor = None;
-    }
-
-    pub(super) fn close_bar_bookmark_editor(&mut self) {
-        if self
-            .bookmarks
-            .editor
-            .as_ref()
-            .is_some_and(|editor| editor.origin == BookmarkEditorOrigin::Bar)
-        {
-            self.close_bookmark_editor();
-        }
     }
 
     #[cfg(test)]

@@ -123,7 +123,7 @@ pub(super) fn marked(state: &AppState, id: TabId) -> bool {
 /// A short bar along a favourite tile's foot, or down a tab row's leading edge, that marks a tab
 /// shown in the split.
 pub(super) fn marker(id: TabId, active: bool, tile: bool, theme: &Theme) -> El {
-    let bar = theme::HORIZONTAL_SPLIT_MARKER_HEIGHT;
+    let bar = theme::SPLIT_MARKER_THICKNESS;
     let mark = elaris_ui::el()
         .key(format!("split-tab-marker-{}", id.raw()))
         .radius(bar / 2.0)

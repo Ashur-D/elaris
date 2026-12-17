@@ -253,11 +253,7 @@ pub(crate) fn folded_close(state: &AppState, tab: &Tab, theme: &Theme) -> Option
 pub(crate) fn close_badge(state: &AppState, id: TabId, theme: &Theme) -> El {
     let key = format!("close-{}", id.raw());
     let hovered =
-        crate::ui::components::hover_highlight::hovered(state, &format!("tab-{}", id.raw()))
-            || crate::ui::components::hover_highlight::hovered(
-                state,
-                &crate::ui::horizontal_tabs::key(id),
-            );
+        crate::ui::components::hover_highlight::hovered(state, &format!("tab-{}", id.raw()));
     let size = theme::SPLIT_CLOSE_BADGE;
     let reach = -5.0;
     el().key(key)

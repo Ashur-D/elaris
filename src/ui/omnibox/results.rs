@@ -13,7 +13,7 @@ use elaris_ui::{El, ScrollSpec, col, el, icon, row, text};
 /// their icons and text on the lines of the field above.
 fn row_padding(state: &AppState) -> f32 {
     if state.inline_omnibox() {
-        theme::HORIZONTAL_EDIT_PADDING - theme::TOOLBAR_RESULTS_PADDING
+        theme::TOOLBAR_EDIT_PADDING - theme::TOOLBAR_RESULTS_PADDING
     } else {
         theme::ROW_PADDING
     }
@@ -236,9 +236,7 @@ fn glyph_for(state: &AppState, suggestion: &Suggestion, theme: &Theme) -> El {
                     OpenHistory => &icons::HISTORY,
                     OpenSettings => &icons::SETTINGS,
                     OpenDownloads => &icons::DOWNLOAD,
-                    BookmarkPage | BookmarkAllTabs | OpenBookmarks | ToggleBookmarksBar => {
-                        &icons::STAR
-                    }
+                    BookmarkPage | BookmarkAllTabs | OpenBookmarks => &icons::STAR,
                     Find | FindNext | FindPrevious | SearchBookmarks | FocusOmnibox => {
                         &icons::SEARCH
                     }

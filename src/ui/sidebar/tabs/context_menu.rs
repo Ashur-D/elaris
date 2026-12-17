@@ -49,7 +49,7 @@ pub(crate) fn context_menu(
             .browser
             .tab(tab)
             .map_or(TabSection::Regular, Tab::section);
-        menu = menu.focus_return(super::tab_key(state, tab, section));
+        menu = menu.focus_return(super::tab_key(tab, section));
         let section_action = match section {
             TabSection::Favourite => ("Remove from Favourites", TabSection::Regular),
             TabSection::Pinned | TabSection::Regular => {
@@ -153,8 +153,7 @@ pub(crate) fn context_menu(
         if section != TabSection::Favourite {
             menu = space_submenu(state, menu, tab);
         }
-        // Only the vertical sidebar draws folders.
-        if section != TabSection::Favourite && !state.horizontal_tabs() {
+        if section != TabSection::Favourite {
             menu = folder_items(state, theme, menu, tab, section);
         }
         if let Some(left) = left_pinned_page.filter(|_| section != TabSection::Regular) {
@@ -255,10 +254,7 @@ pub(crate) fn context_menu(
             },
         ));
         menu = profile_submenu(state, menu);
-        // Only the vertical sidebar draws folders.
-        if !state.horizontal_tabs() {
-            menu = new_folder_items(state, menu);
-        }
+        menu = new_folder_items(state, menu);
     }
     menu = sidebar_side_item(state, menu.separator())
         .item(
@@ -273,7 +269,7 @@ pub(crate) fn context_menu(
         .item(
             MenuItem::new("Customize…").on_select_tx(move |state: &mut AppState, tx: &mut Tx| {
                 state.dismiss_context_menu();
-                state.open_customize([point.x, point.y]);
+                state.open_customize();
                 tx.animated();
             }),
         )
@@ -315,9 +311,6 @@ pub(crate) fn context_menu(
 
 /// Moves the sidebar between the window's edges without a trip to Settings.
 fn sidebar_side_item(state: &AppState, menu: Menu) -> Menu {
-    if state.horizontal_tabs() {
-        return menu;
-    }
     let side = state.settings.sidebar_side.opposite();
     menu.item(
         MenuItem::new(format!("Move Sidebar {}", side.label())).on_select_tx(
@@ -694,17 +687,15 @@ fn folder_menu(state: &AppState, theme: &Theme, menu: Menu, folder: FolderId) ->
 
 #[cfg(test)]
 mod tests {
-    use elaris_core::settings::TabLayout;
     use elaris_ui::{Env, Key, PointerPress, Runtime};
 
     use super::MOVE_SEARCH;
     use crate::app::AppState;
 
-    fn menu_labels(layout: TabLayout) -> Vec<String> {
+    fn menu_labels() -> Vec<String> {
         let mut state = AppState::new(Some("one.example"));
         let tab = state.browser.active_tab().unwrap().id();
         state.browser.open_tab("two.example").unwrap();
-        state.set_tab_layout(layout);
         state.open_context_menu(Some(tab), PointerPress { x: 120.0, y: 160.0 });
         rendered_labels(state)
     }
@@ -732,12 +723,10 @@ mod tests {
     }
 
     #[test]
-    fn folder_actions_show_only_in_the_vertical_sidebar() {
-        let vertical = menu_labels(TabLayout::Vertical);
-        assert!(vertical.iter().any(|label| label == "New Folder with Tab"));
-        let horizontal = menu_labels(TabLayout::Horizontal);
-        assert!(horizontal.iter().any(|label| label == "Close Tab"));
-        assert!(!horizontal.iter().any(|label| label.contains("Folder")));
+    fn folder_actions_show_in_the_sidebar() {
+        let labels = menu_labels();
+        assert!(labels.iter().any(|label| label == "New Folder with Tab"));
+        assert!(labels.iter().any(|label| label == "Close Tab"));
     }
 
     fn folder_labels(empty: bool) -> Vec<String> {

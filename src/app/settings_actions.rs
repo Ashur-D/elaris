@@ -19,7 +19,7 @@ use elaris_core::settings::WindowDecorations;
 use elaris_core::settings::{
     AddressBarPosition, CompactToolbarStyle, ContentBlockList, DownloadDirectory, LAYOUT_PRESETS,
     LayoutPresetId, NewTabPosition, PageStyle, PinnedClose, Settings, SettingsChange, SidebarSide,
-    SiteForceDark, StartupMode, TabLayout, Toolbar,
+    SiteForceDark, StartupMode, Toolbar,
 };
 use elaris_session::internal::InternalPage;
 
@@ -51,59 +51,21 @@ impl super::AppState {
         self.save_setting(SettingsChange::AutomaticUpdate { checks, enabled });
     }
 
-    // Keep legacy layouts in the configuration file while they are unavailable in the UI.
-    pub(super) fn visible_settings(mut settings: Settings) -> Settings {
-        settings.tab_layout = TabLayout::Vertical;
-        settings.compact_tabs = false;
-        settings
-    }
-
     pub(crate) fn compact_toolbar(&self) -> bool {
-        !self.horizontal_tabs()
-            && !self.is_mini()
+        !self.is_mini()
             && self.toolbar_customize.is_none()
             && self.settings.address_bar == AddressBarPosition::CompactToolbar
-    }
-
-    pub(crate) fn horizontal_tabs(&self) -> bool {
-        self.settings.tab_layout == TabLayout::Horizontal
-    }
-
-    pub(crate) fn set_tab_layout(&mut self, layout: TabLayout) {
-        if self.settings.tab_layout != layout {
-            self.close_bar_bookmark_editor();
-            self.reset_chrome();
-            self.settings.tab_layout = layout;
-            self.save_setting(SettingsChange::TabLayout(layout));
-        }
     }
 
     pub(crate) fn layout_preset(&self) -> Option<LayoutPresetId> {
         LAYOUT_PRESETS
             .iter()
-            .find(|preset| {
-                self.settings.tab_layout == preset.tab_layout
-                    && self.settings.address_bar == preset.address_bar
-                    && (preset.tab_layout == TabLayout::Vertical
-                        || (self.settings.compact_tabs == preset.compact_tabs
-                            && self.settings.show_tab_strip_when_empty
-                                == preset.show_tab_strip_when_empty
-                            && self.settings.horizontal_address_bar_full_width
-                                == preset.horizontal_address_bar_full_width))
-            })
+            .find(|preset| self.settings.address_bar == preset.address_bar)
             .map(|preset| preset.id)
     }
 
     pub(crate) fn set_layout_preset(&mut self, id: LayoutPresetId) {
-        let preset = id.preset();
-        self.set_tab_layout(preset.tab_layout);
-        self.set_address_bar(preset.address_bar);
-        if preset.tab_layout == TabLayout::Vertical {
-            return;
-        }
-        self.set_compact_tabs(preset.compact_tabs);
-        self.set_show_tab_strip_when_empty(preset.show_tab_strip_when_empty);
-        self.set_horizontal_address_bar_full_width(preset.horizontal_address_bar_full_width);
+        self.set_address_bar(id.preset().address_bar);
     }
 
     /// The compact toolbar stays visible while its editor opens in the floating panel.
@@ -111,11 +73,9 @@ impl super::AppState {
         self.toolbar_address_bar() && !self.compact_toolbar()
     }
 
-    /// The horizontal layout always has its toolbar, and a hidden
-    /// sidebar hands its address bar to the toolbar. Mini windows have no address bar.
+    /// A hidden sidebar hands its address bar to the toolbar. Mini windows have no address bar.
     pub(crate) fn toolbar_address_bar(&self) -> bool {
-        self.horizontal_tabs()
-            || self.settings.address_bar != AddressBarPosition::Sidebar
+        self.settings.address_bar != AddressBarPosition::Sidebar
             || (self.sidebar.collapsed && !self.is_mini() && self.settings.collapsed_toolbar)
     }
 
@@ -137,19 +97,6 @@ impl super::AppState {
             self.reset_chrome();
             self.settings.address_bar = position;
             self.save_setting(SettingsChange::AddressBar(position));
-        }
-    }
-
-    /// Whether the horizontal layout folds its toolbar into the tab strip, as a single row.
-    pub(crate) fn compact_tabs(&self) -> bool {
-        self.horizontal_tabs() && self.settings.compact_tabs
-    }
-
-    pub(crate) fn set_compact_tabs(&mut self, compact: bool) {
-        if self.settings.compact_tabs != compact {
-            self.reset_chrome();
-            self.settings.compact_tabs = compact;
-            self.save_setting(SettingsChange::CompactTabs(compact));
         }
     }
 
@@ -218,39 +165,8 @@ impl super::AppState {
         choices
     }
 
-    pub(crate) fn set_open_tab_on_startup(&mut self, enabled: bool) {
-        if self.settings.open_tab_on_startup != enabled {
-            self.settings.open_tab_on_startup = enabled;
-            self.save_setting(SettingsChange::OpenTabOnStartup(enabled));
-        }
-    }
-
-    pub(crate) fn set_show_tab_strip_when_empty(&mut self, shown: bool) {
-        if self.settings.show_tab_strip_when_empty != shown {
-            self.reset_chrome();
-            self.settings.show_tab_strip_when_empty = shown;
-            self.save_setting(SettingsChange::ShowTabStripWhenEmpty(shown));
-        }
-    }
-
-    pub(crate) fn set_horizontal_address_bar_full_width(&mut self, full_width: bool) {
-        if self.settings.horizontal_address_bar_full_width != full_width {
-            self.reset_chrome();
-            self.settings.horizontal_address_bar_full_width = full_width;
-            self.save_setting(SettingsChange::HorizontalAddressBarFullWidth(full_width));
-        }
-    }
-
-    pub(crate) fn set_horizontal_full_pinned_tabs(&mut self, full: bool) {
-        if self.settings.horizontal_full_pinned_tabs != full {
-            self.reset_tab_chrome();
-            self.settings.horizontal_full_pinned_tabs = full;
-            self.save_setting(SettingsChange::HorizontalFullPinnedTabs(full));
-        }
-    }
-
     pub(crate) fn sidebar_on_right(&self) -> bool {
-        !self.horizontal_tabs() && self.settings.sidebar_side == SidebarSide::Right
+        self.settings.sidebar_side == SidebarSide::Right
     }
 
     pub(crate) fn set_sidebar_side(&mut self, side: SidebarSide) {
@@ -315,24 +231,13 @@ impl super::AppState {
         }
     }
 
-    /// Shows or hides the horizontal layout's bookmarks bar.
-    pub(crate) fn toggle_bookmarks_bar(&mut self) {
-        let shown = !self.settings.bookmarks_bar;
-        if !shown {
-            self.close_bar_bookmark_editor();
-        }
-        self.settings.bookmarks_bar = shown;
-        self.save_setting(SettingsChange::BookmarksBar(shown));
-    }
-
     /// Opens Customize Toolbar, showing a hidden sidebar so its bottom row can take buttons. The
     /// settings still remember it hidden.
     pub(crate) fn open_toolbar_customize(&mut self, tx: &mut elaris_ui::Tx) {
         if self.toolbar_customize.is_some() {
             return;
         }
-        let sidebar_was_hidden =
-            !self.horizontal_tabs() && !self.is_mini() && self.sidebar.collapsed;
+        let sidebar_was_hidden = !self.is_mini() && self.sidebar.collapsed;
         if sidebar_was_hidden {
             crate::ui::flip_sidebar(self, tx);
         }
@@ -408,11 +313,7 @@ impl super::AppState {
     /// The corner radius of the browser's own chrome (omnibox, hover surfaces, floating
     /// panels), which the page style does not change.
     pub(crate) fn chrome_radius(&self) -> f32 {
-        if self.horizontal_tabs() {
-            crate::ui::theme::HORIZONTAL_VIEWPORT_RADIUS
-        } else {
-            crate::ui::theme::VIEWPORT_RADIUS
-        }
+        crate::ui::theme::VIEWPORT_RADIUS
     }
 
     /// The page's corner radius; square when edge to edge.
@@ -425,16 +326,7 @@ impl super::AppState {
 
     /// Resets the chrome before `next` settings move the tabs or the address bar.
     pub(super) fn prepare_chrome(&mut self, next: &Settings) {
-        let shape = |settings: &Settings| {
-            (
-                settings.tab_layout,
-                settings.address_bar,
-                settings.compact_tabs,
-                settings.collapsed_toolbar,
-                settings.horizontal_address_bar_full_width,
-                settings.horizontal_full_pinned_tabs,
-            )
-        };
+        let shape = |settings: &Settings| (settings.address_bar, settings.collapsed_toolbar);
         if shape(&self.settings) != shape(next) {
             self.reset_chrome();
         }
@@ -602,17 +494,10 @@ impl super::AppState {
         self.save_setting(SettingsChange::TintOpacity(opacity));
     }
 
-    /// Opens the Customize popover beside the sidebar, docked or floating, or where a context
-    /// menu was when there's no sidebar to sit beside.
-    pub(crate) fn open_customize(&mut self, point: [f32; 2]) {
-        use crate::ui::customize::{Customize, Origin, Page};
-        let origin = if self.horizontal_tabs() {
-            Origin::Point(point)
-        } else {
-            Origin::Sidebar
-        };
+    /// Opens the Customize popover beside the sidebar, docked or floating.
+    pub(crate) fn open_customize(&mut self) {
+        use crate::ui::customize::{Customize, Page};
         self.customize = Some(Customize {
-            origin,
             page: Page::default(),
             screen_anchor: None,
         });
@@ -948,7 +833,7 @@ impl super::AppState {
         let page_key = crate::ui::viewport::page_focus_key(&self.browser);
         #[cfg(target_os = "macos")]
         let dock_tag_changed = self.settings.show_dock_tag != load.settings.show_dock_tag;
-        let settings = Self::visible_settings(load.settings);
+        let settings = load.settings;
         self.prepare_chrome(&settings);
         self.settings = settings;
         #[cfg(target_os = "macos")]

@@ -3,7 +3,7 @@
 use elaris_ui::{Env, Runtime};
 
 use super::*;
-use elaris_core::settings::{TabLayout, Toolbar, ToolbarArea, ToolbarItem};
+use elaris_core::settings::{Toolbar, ToolbarArea, ToolbarItem};
 
 fn runtime(state: AppState) -> Runtime<AppState> {
     let mut runtime = Runtime::new(state, crate::ui::view, (960.0, 640.0), Env::new(false, 1.0));
@@ -100,23 +100,6 @@ fn each_sidebar_row_spaces_its_buttons_and_takes_the_sidebar_toggle() {
     assert!(runtime.elements().into_iter().any(|element| {
         element.key.as_deref() == Some("toggle-sidebar") && element.rect[1] == top
     }));
-}
-
-#[test]
-fn a_horizontal_toolbar_puts_its_end_area_after_the_address_bar() {
-    let mut state = AppState::new(Some("one.example"));
-    state.set_tab_layout(TabLayout::Horizontal);
-    let runtime = runtime(state);
-    let x = |key| rect(&runtime, key).unwrap_or_else(|| panic!("{key} is drawn"))[0];
-    let address = x("horizontal-address-bar");
-    assert!(x("back") < address);
-    assert!(x("downloads-button") > address);
-    assert!(x("bookmarks-button") < x("sidebar-settings"));
-    // A spacer is a narrow gap, and none is left at the start once the sidebar toggle hides.
-    assert!(rect(&runtime, "toolbar-spacer-start-1").is_none());
-    assert!(rect(&runtime, "toggle-sidebar").is_none());
-    let gap = x("sidebar-settings") - x("bookmarks-button");
-    assert!(gap > x("forward") - x("back") && gap < 60.0);
 }
 
 #[test]
@@ -575,7 +558,7 @@ fn compact_toolbar_shares_the_page_width_and_keeps_navigation_inside_the_field()
     let mut window = runtime(state);
     let [x, y, width, height] = rect(&window, "compact-toolbar-background").unwrap();
     let page = rect(&window, "page-layout").unwrap();
-    let field = rect(&window, "horizontal-address-bar").unwrap();
+    let field = rect(&window, "toolbar-address-bar").unwrap();
     assert_eq!(page[0], x);
     assert_eq!(page[1], y + height);
     assert_eq!(page[2], width);
@@ -604,7 +587,7 @@ fn compact_toolbar_shares_the_page_width_and_keeps_navigation_inside_the_field()
     assert!(rect(&window, "address-suggestions").is_none());
     let input = rect(&window, "omnibox-input").unwrap();
     assert!(input[1] > field[1] + field[3]);
-    assert_eq!(rect(&window, "horizontal-address-bar").unwrap(), field);
+    assert_eq!(rect(&window, "toolbar-address-bar").unwrap(), field);
     // Typing during the reveal must replace the selected URL immediately.
     window.key(elaris_ui::KeyEvent {
         key: elaris_ui::Key::Text("x".into()),
@@ -616,7 +599,7 @@ fn compact_toolbar_shares_the_page_width_and_keeps_navigation_inside_the_field()
     window.pointer_up(5.0, 300.0);
     window.frame(0.5);
     assert!(!window.state.omnibox.open);
-    assert_eq!(rect(&window, "horizontal-address-bar").unwrap(), field);
+    assert_eq!(rect(&window, "toolbar-address-bar").unwrap(), field);
 }
 
 #[test]
@@ -641,7 +624,7 @@ fn compact_toolbar_reveals_address_actions_and_keeps_the_bookmark_anchor() {
     state.set_address_bar(elaris_core::settings::AddressBarPosition::CompactToolbar);
     let mut window = runtime(state);
     assert!(rect(&window, "omnibox-buttons").is_none());
-    let [x, y] = center(&window, "horizontal-address-bar");
+    let [x, y] = center(&window, "toolbar-address-bar");
     window.pointer_move(x, y);
     window.frame(0.5);
     for key in ["bookmark-star", "copy-link", "site-controls", "reload"] {
@@ -695,7 +678,7 @@ fn floating_toolbar_reveals_address_actions_without_moving_the_page() {
         let page = rect(&window, "page-layout").unwrap();
         assert!(rect(&window, "omnibox-buttons").is_none());
 
-        let [x, y] = center(&window, "horizontal-address-bar");
+        let [x, y] = center(&window, "toolbar-address-bar");
         window.pointer_move(x, y);
         window.frame(1.0);
         for key in ["bookmark-star", "copy-link", "site-controls"] {
@@ -745,7 +728,7 @@ fn scroll(window: &mut Runtime<AppState>, dy: f32) {
 #[test]
 fn floating_toolbar_shrinks_while_scrolling_down_and_returns_on_hover_or_scroll_up() {
     let mut window = floating_runtime();
-    let width = |window: &Runtime<AppState>| rect(window, "horizontal-address-bar").unwrap()[2];
+    let width = |window: &Runtime<AppState>| rect(window, "toolbar-address-bar").unwrap()[2];
     let page = rect(&window, "page-layout").unwrap();
     let wide = width(&window);
     let rules = &crate::ui::theme::TOOLBAR_SCROLL;
@@ -758,7 +741,7 @@ fn floating_toolbar_shrinks_while_scrolling_down_and_returns_on_hover_or_scroll_
     scroll(&mut window, -rules.shrink_after);
     let shrunk = rect(&window, "page-layout").unwrap();
     assert_eq!(width(&window), crate::ui::theme::COMPACT_PILL_WIDTH);
-    let pill = rect(&window, "horizontal-address-bar").unwrap();
+    let pill = rect(&window, "toolbar-address-bar").unwrap();
     assert_eq!(pill[3], crate::ui::theme::COMPACT_PILL_HEIGHT);
     assert_eq!(shrunk, page);
 
@@ -774,7 +757,7 @@ fn floating_toolbar_shrinks_while_scrolling_down_and_returns_on_hover_or_scroll_
     std::thread::sleep(rules.hold);
     scroll(&mut window, -rules.shrink_after * 2.0);
     assert_eq!(width(&window), crate::ui::theme::COMPACT_PILL_WIDTH);
-    let [x, y] = center(&window, "horizontal-address-bar");
+    let [x, y] = center(&window, "toolbar-address-bar");
     window.pointer_move(x, y);
     window.frame(4.0);
     window.frame(5.0);
@@ -832,9 +815,8 @@ fn hovering_the_pill_scales_it_up_instead_of_snapping() {
     let mut window = floating_runtime();
     let rules = &crate::ui::theme::TOOLBAR_SCROLL;
     scroll(&mut window, -rules.shrink_after * 2.0);
-    let width =
-        |window: &Runtime<AppState>| window.presented("horizontal-address-bar").unwrap().0[2];
-    let [x, y] = center(&window, "horizontal-address-bar");
+    let width = |window: &Runtime<AppState>| window.presented("toolbar-address-bar").unwrap().0[2];
+    let [x, y] = center(&window, "toolbar-address-bar");
     let address_center = |window: &Runtime<AppState>| {
         let [x, y, w, h] = window.presented("compact-address").unwrap().0;
         [x + w / 2.0, y + h / 2.0]

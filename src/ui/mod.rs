@@ -16,7 +16,6 @@ pub(crate) mod folder_style;
 pub(crate) mod form_picker;
 #[cfg(any(test, debug_assertions))]
 pub(crate) mod gallery;
-pub(crate) mod horizontal_tabs;
 pub(crate) mod icons;
 pub(crate) mod internal;
 mod loading_bar;

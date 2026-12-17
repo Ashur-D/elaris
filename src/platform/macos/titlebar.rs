@@ -88,14 +88,6 @@ pub(crate) fn install(window: &RuneWindowHandle) {
                 ),
             );
         }
-        // Rune moves the buttons vertically within this parent when the tab layout changes. The
-        // tracking area covers both positions, whichever layout the window opened in.
-        let travel = f64::from(
-            (crate::ui::theme::HEADER_HEIGHT - crate::ui::theme::HORIZONTAL_STRIP_HEIGHT).abs()
-                / 2.0,
-        );
-        group.origin.y -= travel;
-        group.size.height += 2.0 * travel;
         // Keep the tracking area on the controls' superview so it follows AppKit's titlebar
         // geometry without revealing them across the full row.
         let Some(tracker) = buttons.first() else {

@@ -370,23 +370,6 @@ fn customize_width(items: &[ToolbarItem], reserved: Option<f32>) -> f32 {
         .max(theme::ICON_BUTTON)
 }
 
-/// The width an area takes in a horizontal toolbar, each button with the gap after it, for rows
-/// that lay out by measure.
-pub(in crate::ui) fn area_width(state: &AppState, area: ToolbarArea) -> f32 {
-    let items = state.settings.toolbar.area(area);
-    let step = theme::ICON_BUTTON + theme::NAV_GAP;
-    if state.toolbar_customize.is_some() {
-        return items.len().max(1) as f32 * step;
-    }
-    shown(state, items, Bar::Horizontal)
-        .into_iter()
-        .map(|(_, item)| match item {
-            ToolbarItem::Spacer => SPACER + theme::NAV_GAP,
-            _ => step,
-        })
-        .sum()
-}
-
 /// Makes a sidebar row note how much of the sidebar's width it can't use, which sets how many
 /// buttons it has room for and how narrow the sidebar can get.
 pub(in crate::ui) fn measure(row: El, area: ToolbarArea) -> El {

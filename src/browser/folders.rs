@@ -310,44 +310,14 @@ impl Browser {
         }
     }
 
-    /// Lets `tab`, on screen inside `id`, peek out of it while it is collapsed, or opens it when
-    /// regular folders open instead.
+    /// Lets `tab`, on screen inside `id`, peek out of it while it is collapsed.
     fn reveal(&mut self, id: FolderId, tab: TabId) {
-        let open = self.open_folders_on_peek;
         let Some(folder) = self.folder_mut(id).filter(|folder| folder.collapsed) else {
             return;
         };
-        if open && folder.section == TabSection::Regular {
-            self.set_folder_collapsed(id, false);
-        } else if !folder.peeking.contains(&tab) {
+        if !folder.peeking.contains(&tab) {
             folder.peeking.push(tab);
         }
-    }
-
-    /// Makes tabs coming on screen inside closed regular folders open them rather than peek out,
-    /// opening at once each one a tab already peeks out of. Says whether any opened.
-    pub(crate) fn set_open_folders_on_peek(&mut self, open: bool) -> bool {
-        if self.open_folders_on_peek == open {
-            return false;
-        }
-        self.open_folders_on_peek = open;
-        if !open {
-            return false;
-        }
-        let peeking: Vec<FolderId> = self
-            .folders
-            .iter()
-            .filter(|folder| {
-                folder.collapsed
-                    && !folder.peeking.is_empty()
-                    && folder.section == TabSection::Regular
-            })
-            .map(|folder| folder.id)
-            .collect();
-        for &folder in &peeking {
-            self.set_folder_collapsed(folder, false);
-        }
-        !peeking.is_empty()
     }
 
     /// Whether `folder` may move into `parent` (the root when `None`) in its own section.

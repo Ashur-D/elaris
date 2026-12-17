@@ -180,16 +180,9 @@ pub(super) fn poll(state: &mut AppState, tx: &mut Tx) -> bool {
     }
     if let Some(drag) = DRAG.get() {
         if drag.destination == state.window_id {
-            if drag.phase == Phase::Hovering
-                && state.horizontal_tabs()
-                && let Some(x) = state.tab_drag.edge_scroll_target(tx.clock(), drag.point)
-            {
-                tx.scroll_to_instant(crate::ui::horizontal_tabs::SCROLL, x, 0.0);
-                tx.wake_after(Duration::ZERO);
-            }
             let target = match drag.phase {
                 Phase::Ready(target) | Phase::Submitted(target) => Some(target),
-                _ if state.horizontal_tabs() || !state.sidebar.collapsed => {
+                _ if !state.sidebar.collapsed => {
                     let favourite_splits = crate::ui::split_tabs::favourite_splits(state);
                     state.tab_drag.set_favourite_splits(favourite_splits);
                     state.sync_folder_outline();
@@ -348,13 +341,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn horizontal_destination_uses_its_own_drop_geometry() {
+    fn destination_reads_its_own_sidebar_drop_geometry() {
         use crate::tab::{Tab, TabSection};
-        use elaris_core::settings::TabLayout;
 
         let source = AppState::new(Some("source.example"));
-        let mut destination = AppState::new(Some("destination.example"));
-        destination.set_tab_layout(TabLayout::Horizontal);
+        let destination = AppState::new(Some("destination.example"));
         let existing = destination.browser.active_tab().map(Tab::id).unwrap();
         let incoming = source.browser.active_tab().map(Tab::id).unwrap();
         let mut runtime = elaris_ui::Runtime::new(
@@ -366,7 +357,7 @@ mod tests {
         runtime.frame(0.0);
         runtime.frame(0.0);
         let [x, y, w, h] = runtime.state.tab_drag.tab_rect(existing).unwrap();
-        let point = [x + 0.75 * w, y + 0.5 * h];
+        let point = [x + 0.5 * w, y + 0.75 * h];
         let destination = &mut runtime.state;
         DRAG.set(Some(IncomingDrag {
             source: source.window_id,
@@ -377,7 +368,6 @@ mod tests {
             visual: DragVisual {
                 tab: incoming,
                 section: TabSection::Regular,
-                horizontal: false,
                 to: point,
                 to_size: [w, h],
                 settling: false,
@@ -422,7 +412,6 @@ mod tests {
             visual: DragVisual {
                 tab,
                 section: target.section,
-                horizontal: false,
                 to: [30.0, 130.0],
                 to_size: [220.0, 34.0],
                 settling: false,

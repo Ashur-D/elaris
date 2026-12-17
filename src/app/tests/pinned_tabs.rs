@@ -675,13 +675,11 @@ fn changing_the_close_setting_takes_the_close_prompt_away() {
 }
 
 #[test]
-fn a_blank_pinned_tab_survives_a_horizontal_startup() {
+fn a_blank_pinned_tab_survives_a_restart() {
     let (mut state, _, pinned, _) = window(false);
     state.browser.tab_mut(pinned).unwrap().url = "about:blank".to_owned();
     let session = state.session_snapshot();
     let mut restored = AppState::new(None);
-    restored.set_tab_layout(elaris_core::settings::TabLayout::Horizontal);
-    restored.settings.open_tab_on_startup = false;
     restored.restore_session(&session);
     assert_eq!(restored.browser.tabs()[0].section(), TabSection::Pinned);
 }

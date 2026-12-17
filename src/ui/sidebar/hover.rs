@@ -77,7 +77,7 @@ impl Hover {
 }
 
 pub(in crate::ui) fn allowed(state: &AppState) -> bool {
-    (state.horizontal_tabs() || !state.sidebar.collapsed) && unobstructed(state)
+    !state.sidebar.collapsed && unobstructed(state)
 }
 
 /// The window has focus and no drag, menu or other surface is in the way.
@@ -109,7 +109,7 @@ pub(in crate::ui) fn attach(tab: El, id: TabId) -> El {
             .tab(id)
             .map(crate::tab::Tab::section)
             .is_some_and(|section| {
-                let key = crate::ui::sidebar::tabs::tab_key(state, id, section);
+                let key = crate::ui::sidebar::tabs::tab_key(id, section);
                 hover_highlight::update(state, &key, inside, tx)
             });
         if inside && allowed(state) && eligible(state, id) {

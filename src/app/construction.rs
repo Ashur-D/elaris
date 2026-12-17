@@ -127,7 +127,7 @@ impl AppState {
         let (permission_store, shared_permissions_revision) = shared.permissions(permission_store);
         let (settings, mut configuration_issue) = match config_load.as_ref() {
             Some(Ok(load)) => (
-                Self::visible_settings(load.settings.clone()),
+                load.settings.clone(),
                 (!load.issues.is_empty()).then(|| load.issues.join("\n")),
             ),
             Some(Err(error)) => (Settings::default(), Some(error.clone())),
@@ -431,9 +431,7 @@ impl AppState {
     }
 
     /// Drops the startup new tab `build` may have opened, so a window that
-    /// opens its own URL starts empty. With horizontal tabs and the new-tab
-    /// setting, `build` opens a New Tab that would otherwise linger
-    /// beside the requested page.
+    /// opens its own URL starts empty.
     pub(super) fn discard_startup_tab(&mut self) {
         let startup: Vec<_> = self
             .browser
@@ -513,12 +511,6 @@ impl AppState {
             }
         } else if let Some(session) = session {
             self.restore_session(session);
-        }
-        if start.is_none() && self.horizontal_tabs() && self.settings.open_tab_on_startup {
-            if let Ok(tab) = self.browser.open_tab(InternalPage::NewTab.address()) {
-                self.browser.activate_tab(tab);
-            }
-            self.open_omnibox(omnibox::Mode::New);
         }
     }
 }

@@ -5,7 +5,7 @@
 //! it would look here.
 
 use elaris_core::settings::{
-    AddressBarPosition, LayoutPreset, NewTabPosition, PageStyle, SidebarSide, TabLayout,
+    AddressBarPosition, LayoutPreset, NewTabPosition, PageStyle, SidebarSide,
 };
 use elaris_ui::tok::{radius, space, type_};
 use elaris_ui::{El, Spring, canvas, col, el, row, text};
@@ -26,9 +26,8 @@ const SKETCH_HEIGHT: f32 = 64.0;
 const GAP: f32 = 3.0;
 const INSET: f32 = 4.0;
 const CORNER: f32 = radius::MD;
-/// Heights of the toolbar bar and tab, and the widths of a tab and a sidebar.
+/// The height of the toolbar bar and a tab, and the width of a sidebar.
 const BAR: f32 = 8.0;
-const TAB: f32 = 18.0;
 const SIDEBAR: f32 = 26.0;
 /// A sidebar whose rows are the point of the drawing, such as its New Tab button.
 const WIDE_SIDEBAR: f32 = 44.0;
@@ -189,20 +188,6 @@ fn bar(theme: &Theme) -> El {
     el().h(BAR).w_full().radius(BAR / 2.0).fill(theme.hover)
 }
 
-/// A tab in a strip, raised when `active`.
-fn strip_tab(theme: &Theme, active: bool) -> El {
-    el().w(0.0)
-        .grow(1.0)
-        .max_w(TAB)
-        .h(BAR)
-        .radius(radius::SM)
-        .fill(if active {
-            theme.tab_active
-        } else {
-            theme.hover
-        })
-}
-
 /// A tab in a sidebar, raised when `active`.
 fn sidebar_tab(theme: &Theme, active: bool) -> El {
     el().w_full().h(BAR).radius(radius::SM).fill(if active {
@@ -267,36 +252,6 @@ fn vertical(
     frame(col().children(top).child(body.w_full().grow(1.0)), theme)
 }
 
-/// A horizontal window: `tabs` in a strip above the toolbar, or sharing its row when `compact`,
-/// over `page`. With no tabs and room to spare, the strip is gone.
-fn horizontal(theme: &Theme, compact: bool, tabs: Vec<El>, page: El) -> El {
-    let top = if compact {
-        row()
-            .w_full()
-            .gap(GAP)
-            .padding(GAP)
-            .center_y()
-            .children(tabs)
-            .child(bar(theme).w(0.0).grow(2.0))
-    } else if tabs.is_empty() {
-        toolbar(theme)
-    } else {
-        col()
-            .w_full()
-            .child(
-                row()
-                    .w_full()
-                    .gap(GAP)
-                    .px(GAP)
-                    .pt(GAP)
-                    .center_y()
-                    .children(tabs),
-            )
-            .child(toolbar(theme))
-    };
-    frame(col().child(top).child(page.w_full().grow(1.0)), theme)
-}
-
 /// A miniature Elaris window arranged as `preset` says, its sidebar on `side` and its page a card
 /// or edge to edge. Parts are flat blocks: where things sit is the whole message.
 pub(super) fn layout_sketch(
@@ -305,23 +260,14 @@ pub(super) fn layout_sketch(
     side: SidebarSide,
     page: PageStyle,
 ) -> El {
-    let page = page_area(theme, page, 1);
-    match preset.tab_layout {
-        TabLayout::Vertical => vertical(
-            theme,
-            side,
-            preset.address_bar,
-            SIDEBAR,
-            sidebar_tabs(theme),
-            page,
-        ),
-        // Without a tab row when empty, the window waits for a tab with the toolbar alone.
-        TabLayout::Horizontal => {
-            let tabs = (preset.compact_tabs || preset.show_tab_strip_when_empty)
-                .then(|| strip_tab(theme, true));
-            horizontal(theme, preset.compact_tabs, tabs.into_iter().collect(), page)
-        }
-    }
+    vertical(
+        theme,
+        side,
+        preset.address_bar,
+        SIDEBAR,
+        sidebar_tabs(theme),
+        page_area(theme, page, 1),
+    )
 }
 
 /// A small window with a sidebar beside the page, as the Page style choice draws it.
@@ -388,49 +334,6 @@ pub(super) fn new_tab_sketch(state: &AppState, theme: &Theme, position: NewTabPo
     )
 }
 
-/// The tab strip opening with two pinned tabs, as icons or as full tabs.
-pub(super) fn pinned_sketch(state: &AppState, theme: &Theme, full: bool) -> El {
-    let pinned = || {
-        if full {
-            strip_tab(theme, false)
-        } else {
-            el().size(BAR, BAR).radius(radius::SM).fill(theme.hover)
-        }
-    };
-    let tabs = vec![
-        pinned(),
-        pinned(),
-        el().w(1.0).h(BAR - 2.0).fill(theme.separator),
-        strip_tab(theme, true),
-        strip_tab(theme, false),
-    ];
-    horizontal(
-        theme,
-        state.compact_tabs(),
-        tabs,
-        page_area(theme, state.settings.page_style, 1),
-    )
-}
-
-/// A horizontal window with no tabs: the address bar centered and compact, or full width.
-pub(super) fn empty_address_sketch(state: &AppState, theme: &Theme, full_width: bool) -> El {
-    let gutter = || (!full_width).then(|| el().w(0.0).grow(1.0));
-    let toolbar = row()
-        .w_full()
-        .padding(GAP)
-        .children(gutter())
-        .child(bar(theme).w(0.0).grow(2.0))
-        .children(gutter());
-    frame(
-        col().child(toolbar).child(
-            page_area(theme, state.settings.page_style, 1)
-                .w_full()
-                .grow(1.0),
-        ),
-        theme,
-    )
-}
-
 /// The window with its sidebar hidden: a toolbar kept above the page, or the page alone.
 pub(super) fn hidden_sidebar_sketch(state: &AppState, theme: &Theme, keep_toolbar: bool) -> El {
     frame(
@@ -443,8 +346,8 @@ pub(super) fn hidden_sidebar_sketch(state: &AppState, theme: &Theme, keep_toolba
     )
 }
 
-/// A two-pane split between two tabs, in the sidebar or the tab strip: every pane titled, or the
-/// focused one alone, the other folded to its icon. The compact bar always folds.
+/// A two-pane split between two tabs in the sidebar: every pane titled, or the focused one
+/// alone, the other folded to its icon.
 pub(super) fn split_titles_sketch(state: &AppState, theme: &Theme, all: bool) -> El {
     let pane = |titled: bool| {
         let pane = row()
@@ -472,16 +375,8 @@ pub(super) fn split_titles_sketch(state: &AppState, theme: &Theme, all: bool) ->
         .center_y()
         .child(pane(true))
         .child(el().w(1.0).h(BAR - 2.0).fill(theme.separator))
-        .child(pane(all && !state.compact_tabs()));
+        .child(pane(all));
     let page = page_area(theme, state.settings.page_style, 2);
-    if state.horizontal_tabs() {
-        let tabs = vec![
-            strip_tab(theme, false),
-            split.w(0.0).grow(2.0).max_w(3.0 * TAB),
-            strip_tab(theme, false),
-        ];
-        return horizontal(theme, state.compact_tabs(), tabs, page);
-    }
     vertical(
         theme,
         state.settings.sidebar_side,

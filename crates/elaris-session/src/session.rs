@@ -254,7 +254,7 @@ mod rgba_hex {
 /// Which saved pages the startup settings allow this window to reopen.
 #[derive(Clone, Copy)]
 pub enum Restore {
-    All { skip_blank: bool },
+    All,
     Persistent,
 }
 
@@ -284,12 +284,7 @@ impl Session {
                 let deferred = match mode {
                     Restore::Persistent if section == TabSection::Regular => return None,
                     Restore::Persistent => true,
-                    Restore::All { skip_blank: true }
-                        if section == TabSection::Regular && tab.url == "about:blank" =>
-                    {
-                        return None;
-                    }
-                    Restore::All { .. } => self.blank || index != self.active_tab,
+                    Restore::All => self.blank || index != self.active_tab,
                 };
                 open(tab, deferred, section)
             })
@@ -778,12 +773,14 @@ mod tests {
         let legacy = br#"{"version":1,"tabs":[{"url":"about:blank","title":""},{"url":"https://example.org","title":"Example"}],"active_tab":1,"favourites":[1]}"#;
         let windows = decode(legacy).unwrap().unwrap();
         let session = &windows[0];
-        for (mode, expected) in [
-            (Restore::Persistent, true),
-            (Restore::All { skip_blank: true }, false),
-        ] {
+        for (mode, expected) in [(Restore::Persistent, true), (Restore::All, false)] {
             let id = TabId::from_raw(7);
-            let restored = session.restore_tabs(mode, |_, deferred, section| {
+            let restored = session.restore_tabs(mode, |tab, deferred, section| {
+                if tab.url == "about:blank" {
+                    // The blank page is a regular tab, which a persistent restore never opens.
+                    assert_eq!(section, TabSection::Regular);
+                    return None;
+                }
                 assert_eq!(section, TabSection::Favourite);
                 assert_eq!(deferred, expected);
                 Some(id)

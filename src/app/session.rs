@@ -46,12 +46,10 @@ impl super::AppState {
         if !self.owns_session(session) {
             return;
         }
-        let skip_blank = self.horizontal_tabs() && !self.settings.open_tab_on_startup;
         self.restore_spaces(session);
-        let restored = session
-            .restore_tabs(Restore::All { skip_blank }, |tab, deferred, section| {
-                self.restore_tab(tab, deferred, section)
-            });
+        let restored = session.restore_tabs(Restore::All, |tab, deferred, section| {
+            self.restore_tab(tab, deferred, section)
+        });
         self.place_in_spaces(session, &restored);
         let active = restored
             .get(session.active_tab)

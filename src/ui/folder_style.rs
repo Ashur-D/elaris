@@ -60,7 +60,6 @@ pub(super) fn view(state: &AppState, cx: &mut Cx<AppState>, theme: &Theme, overl
     if crate::platform::macos::folder_style::installed() {
         use elaris_ui::PopoverEdge;
         let (rect, edge) = match (header, sidebar) {
-            (Some(chip), _) if state.horizontal_tabs() => (chip, PopoverEdge::Bottom),
             (Some(header), Some(sidebar)) => {
                 let x = if on_right {
                     sidebar[0]
@@ -93,12 +92,9 @@ pub(super) fn view(state: &AppState, cx: &mut Cx<AppState>, theme: &Theme, overl
         .on_close_anywhere(AppState::close_folder_style_picker)
         .child(body);
     // Beside the sidebar, level with the header, so the picker never covers the folder it
-    // restyles; under the chip in the tab strip. A header that is not laid out falls back to
+    // restyles. A header that is not laid out falls back to
     // where the menu was.
     let popover = match (header, sidebar) {
-        (Some(chip), _) if state.horizontal_tabs() => popover
-            .placement(Side::Bottom, Align::Center)
-            .beside(chip, ARROW, return_to),
         (Some(header), Some(sidebar)) => {
             let edge = if on_right {
                 sidebar[0]

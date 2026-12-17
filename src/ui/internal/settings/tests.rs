@@ -1,9 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use elaris_core::permissions::{PermissionKind, PermissionState};
-use elaris_core::settings::{
-    AddressBarPosition, LayoutPresetId, NewTabPosition, SidebarSide, TabLayout,
-};
+use elaris_core::settings::{AddressBarPosition, LayoutPresetId, NewTabPosition, SidebarSide};
 use elaris_ui::{Env, Runtime};
 
 use super::search::search;
@@ -62,11 +60,8 @@ fn click(runtime: &mut Runtime<AppState>, key: &str) {
 #[test]
 fn every_visible_entry_has_its_row_and_every_row_its_entry() {
     type Variant = fn(&mut AppState);
-    let variants: [(&str, Variant); 4] = [
+    let variants: [(&str, Variant); 3] = [
         ("default", |_| {}),
-        ("horizontal tabs", |state| {
-            state.settings.tab_layout = TabLayout::Horizontal;
-        }),
         ("grain on, glass off", |state| {
             state.settings.grain_enabled = true;
             state.settings.glass_enabled = false;
@@ -231,8 +226,6 @@ fn the_layout_selector_applies_a_preset_and_marks_a_custom_arrangement() {
         runtime.state.layout_preset(),
         Some(LayoutPresetId::Vertical)
     );
-    assert!(rect(&runtime, "browser-layout-compact").is_none());
-    assert!(rect(&runtime, "browser-layout-classic").is_none());
     click(&mut runtime, "browser-layout-compact-toolbar");
     assert_eq!(
         runtime.state.layout_preset(),
@@ -318,24 +311,6 @@ fn arrow_keys_pick_the_next_picture() {
         runtime.state.settings.new_tab_position,
         NewTabPosition::Bottom
     );
-}
-
-#[test]
-fn compact_tabs_explain_that_split_titles_fold() {
-    let shows_note = |compact: bool| {
-        let mut state = settings_state("settings-layout");
-        state.settings.tab_layout = TabLayout::Horizontal;
-        state.settings.compact_tabs = compact;
-        runtime_sized(state, (1280.0, 2400.0))
-            .elements()
-            .into_iter()
-            .any(|element| {
-                element.text.as_deref()
-                    == Some("The compact bar keeps only the focused tab's title.")
-            })
-    };
-    assert!(!shows_note(false));
-    assert!(shows_note(true));
 }
 
 #[test]

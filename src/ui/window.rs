@@ -12,10 +12,10 @@ use super::gallery;
 #[cfg(not(elaris_ui = "macos"))]
 use super::site_permissions;
 use super::{
-    WINDOW_MIN_SIZE, bookmarks, components, customize, downloads, feedback, find, folder_close,
-    folder_style, form_picker, horizontal_tabs, mini, omnibox, page_dialog, peek,
-    permission_prompt, profiles, quit_dialog, shortcuts_panel, sidebar, spaces, tab_name,
-    tab_preview, tab_switcher, theme, toast, toolbar, viewport,
+    WINDOW_MIN_SIZE, components, customize, downloads, feedback, find, folder_close, folder_style,
+    form_picker, mini, omnibox, page_dialog, peek, permission_prompt, profiles, quit_dialog,
+    shortcuts_panel, sidebar, spaces, tab_name, tab_preview, tab_switcher, theme, toast, toolbar,
+    viewport,
 };
 
 /// Paints the header over the sidebar and the page it comes before in the tree.
@@ -56,14 +56,9 @@ pub(crate) fn view(state: &AppState, cx: &mut Cx<AppState>) -> El {
             .filter(|tab| !tab.is_internal())
             .map_or(theme.page, |tab| tab.surface.background_or(theme.page)),
     );
-    let horizontal = state.horizontal_tabs();
     #[cfg(elaris_ui = "macos")]
     cx.set_titlebar(theme::native_titlebar(
-        if horizontal {
-            theme::HORIZONTAL_STRIP_HEIGHT
-        } else {
-            theme::HEADER_HEIGHT
-        },
+        theme::HEADER_HEIGHT,
         sidebar::peek_controls_inset(state),
     ));
     let window_size = cx
@@ -75,7 +70,6 @@ pub(crate) fn view(state: &AppState, cx: &mut Cx<AppState>) -> El {
         cx,
         &theme,
         window_size,
-        horizontal,
         reduced_motion,
         &mut overlays,
     );
@@ -119,7 +113,6 @@ fn layout(
     cx: &mut Cx<AppState>,
     theme: &theme::Theme,
     window_size: [f32; 2],
-    horizontal: bool,
     reduced_motion: bool,
     overlays: &mut Vec<El>,
 ) -> El {
@@ -128,23 +121,10 @@ fn layout(
     let titlebar_inset = cx.titlebar_inset();
     #[cfg(elaris_ui = "linux")]
     let titlebar_inset = 0.0;
-    let mut window = toolbar::track_drags(state, surface(state, theme, horizontal, cx.env().scale));
-    if !horizontal {
-        window = sidebar::observe_edges(window, state, window_size);
-    }
+    let mut window = toolbar::track_drags(state, surface(state, theme, false, cx.env().scale));
+    window = sidebar::observe_edges(window, state, window_size);
     if fullscreen {
         window = window.child(viewport::view(state, theme, overlays, reduced_motion));
-    } else if horizontal {
-        window = window
-            .child(horizontal_tabs::view(
-                state,
-                cx,
-                theme,
-                overlays,
-                reduced_motion,
-            ))
-            .children(bookmarks::bar(state, theme, overlays, window_size[1]))
-            .child(viewport::view(state, theme, overlays, reduced_motion));
     } else {
         let sidebar = sidebar::view(state, cx, theme, overlays, reduced_motion);
         let page = viewport::view(state, theme, overlays, reduced_motion);
@@ -255,8 +235,8 @@ fn hosted_panel(
 }
 
 /// The window's background, glass included, laid out as a column or a row.
-pub(super) fn surface(state: &AppState, theme: &theme::Theme, vertical: bool, scale: f32) -> El {
-    let mut window = if vertical { col() } else { row() }
+pub(super) fn surface(state: &AppState, theme: &theme::Theme, column: bool, scale: f32) -> El {
+    let mut window = if column { col() } else { row() }
         .key("window")
         .w_full()
         .h_full();

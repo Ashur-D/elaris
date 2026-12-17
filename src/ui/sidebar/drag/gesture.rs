@@ -313,7 +313,6 @@ impl TabDragState {
     fn update_target(&self, dragging: &mut Dragging, tabs: &[Tab]) -> bool {
         let previous = (dragging.target, dragging.valid);
         let pointer = dragging.pressed.pointer;
-        let source = dragging.pressed.source;
         // A folder moves between pinned and regular tabs, never into favourites.
         let Some(section) = self.section_at(pointer).filter(|section| {
             dragging.pressed.folder.is_none() || *section != TabSection::Favourite
@@ -334,7 +333,6 @@ impl TabDragState {
             Placement {
                 top_level: false,
                 folder: dragging.pressed.folder,
-                keep: source.folder.filter(|_| section == source.section),
             },
         );
         let target = TabDropTarget {
@@ -343,14 +341,10 @@ impl TabDragState {
             folder,
             slot,
         };
-        // The strip draws folders only among its regular tabs, so a pinned folder's rect there
-        // is one the sidebar left behind.
         let header = folder.filter(|id| {
-            (!self.horizontal || section == TabSection::Regular)
-                && self
-                    .folder_rects
-                    .get(id)
-                    .is_some_and(|rect| contains(*rect, pointer))
+            self.folder_rects
+                .get(id)
+                .is_some_and(|rect| contains(*rect, pointer))
         });
         let header_changed = dragging.header != header;
         if header_changed {

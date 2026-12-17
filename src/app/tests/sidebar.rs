@@ -13,7 +13,6 @@ fn layout_submenu_stays_open_across_parent_rows_until_the_pointer_turns_away() {
     // At the right window edge the submenu opens to the left.
     for x in [40.0, 920.0] {
         let mut state = AppState::new(Some("one.example"));
-        state.set_tab_layout(elaris_core::settings::TabLayout::Vertical);
         state.open_context_menu(None, PointerPress { x, y: 80.0 });
         let mut window = Runtime::new(state, crate::ui::view, (960.0, 640.0), Env::new(false, 1.0));
         settle(&mut window);
@@ -2540,8 +2539,7 @@ fn site_controls_keep_a_floating_sidebars_buttons_for_their_popover() {
 fn middle_clicking_a_tab_opened_from_the_sidebar_new_tab_button_closes_it() {
     use elaris_ui::{Env, PointerButton, Runtime};
 
-    let mut state = AppState::new(Some("one.example"));
-    state.set_tab_layout(elaris_core::settings::TabLayout::Vertical);
+    let state = AppState::new(Some("one.example"));
     let mut window = Runtime::new(state, crate::ui::view, (960.0, 640.0), Env::new(false, 1.0));
     settle(&mut window);
     let center = |window: &Runtime<AppState>, key: &str| {
@@ -2574,8 +2572,7 @@ fn middle_clicking_a_tab_opened_from_the_sidebar_new_tab_button_closes_it() {
 fn clicking_another_tab_while_the_omnibox_is_open_switches_to_it_and_closes_the_omnibox() {
     use elaris_ui::{Env, Runtime};
 
-    let mut state = AppState::new(Some("one.example"));
-    state.set_tab_layout(elaris_core::settings::TabLayout::Vertical);
+    let state = AppState::new(Some("one.example"));
     let mut window = Runtime::new(state, crate::ui::view, (960.0, 640.0), Env::new(false, 1.0));
     settle(&mut window);
     let center = |window: &Runtime<AppState>, key: &str| {

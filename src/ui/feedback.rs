@@ -30,8 +30,8 @@ pub(super) fn trigger(state: &AppState, theme: &Theme) -> Option<El> {
                 "dismiss-sidebar-feedback",
                 "Dismiss feedback bar",
                 &icons::CLOSE,
-                theme::HORIZONTAL_CLOSE_BUTTON,
-                theme::HORIZONTAL_CLOSE_ICON,
+                theme::COMPACT_CLOSE_BUTTON,
+                theme::COMPACT_CLOSE_ICON,
                 theme,
             )
             .on_press(AppState::dismiss_feedback_bar),

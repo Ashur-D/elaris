@@ -31,7 +31,6 @@ pub(crate) struct SuggestionCacheKey {
     tabs_revision: u64,
     sidebar_collapsed: bool,
     search_engine: String,
-    horizontal_tabs: bool,
 }
 
 impl SuggestionCacheKey {
@@ -48,7 +47,6 @@ impl SuggestionCacheKey {
             tabs_revision: state.browser.tabs_revision(),
             sidebar_collapsed: state.sidebar.collapsed,
             search_engine: state.omnibox_engine_name().to_owned(),
-            horizontal_tabs: state.horizontal_tabs(),
         }
     }
 }
@@ -276,7 +274,7 @@ impl super::AppState {
             Scope::Commands => return omnibox::command_suggestions(query),
             Scope::All | Scope::Engine => {}
         }
-        let mut suggestions = omnibox::suggestions(
+        omnibox::suggestions(
             query,
             self.browser.tabs(),
             &bookmarks,
@@ -284,11 +282,7 @@ impl super::AppState {
             key.completion.as_ref(),
             key.sidebar_collapsed,
             &key.search_engine,
-        );
-        if key.horizontal_tabs {
-            suggestions.retain(|suggestion| suggestion.action != Action::ToggleSidebar);
-        }
-        suggestions
+        )
     }
 
     fn bookmark_hints(&self) -> Rc<[omnibox::BookmarkHint]> {
@@ -441,7 +435,7 @@ impl super::AppState {
     /// Opens `url` in a new tab where the New Tab setting places it, and shows it.
     pub(crate) fn open_tab_in_front(&mut self, url: &str) -> Result<TabId, crate::browser::Error> {
         let tab = self.browser.open_tab(url)?;
-        if !self.horizontal_tabs() && self.settings.new_tab_position == NewTabPosition::Top {
+        if self.settings.new_tab_position == NewTabPosition::Top {
             self.browser.move_tab_to(tab, TabSection::Regular, 0)?;
         }
         self.browser.activate_tab(tab);

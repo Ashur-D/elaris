@@ -138,19 +138,6 @@ impl Theme {
         })
     }
 
-    /// A folder's chip in the horizontal tab strip: its fill, and the ink for the name and icon on
-    /// it. White as on Chrome's tab groups, unless the fill is too light for white to read.
-    pub(crate) fn folder_chip(&self, color: Option<FolderColor>) -> (Color, Color) {
-        let fill = self.folder_ink(color);
-        let ink =
-            if contrast(Color::WHITE, paint(fill, self.window.alpha(1.0))) >= FOLDER_INK_CONTRAST {
-                Color::WHITE
-            } else {
-                Color::BLACK
-            };
-        (fill, ink)
-    }
-
     /// A folder colour in the Customize Folder picker, at rest, hovered and chosen.
     pub(crate) fn folder_picker_ink(&self, color: Option<FolderColor>) -> Color {
         let panel = self.overlay_panel;
@@ -607,14 +594,7 @@ pub(crate) const SIDEBAR_DIVIDER_PADDING: f32 = space::S1;
 /// The "Clear" button at the end of the regular tabs' divider.
 pub(crate) const SIDEBAR_CLEAR_GAP: f32 = space::S1;
 pub(crate) const SIDEBAR_CLEAR_ICON: f32 = 12.0;
-/// The row level with the window controls, holding the navigation buttons: the height of the
-/// titlebar band macOS drags, since the controls sit centred in it.
-pub(crate) const HORIZONTAL_STRIP_HEIGHT: f32 = HEADER_HEIGHT - 4.0;
-pub(crate) const HORIZONTAL_FIELD_HEIGHT: f32 = FIELD_HEIGHT - 8.0;
-pub(crate) const HORIZONTAL_NAV_HEIGHT: f32 = HORIZONTAL_FIELD_HEIGHT;
-pub(crate) const HORIZONTAL_CHROME_HEIGHT: f32 = HORIZONTAL_STRIP_HEIGHT + HORIZONTAL_NAV_HEIGHT;
-/// The address bar's width when compact tabs share its row.
-pub(crate) const COMPACT_ADDRESS_WIDTH: f32 = 320.0;
+pub(crate) const TOOLBAR_FIELD_HEIGHT: f32 = FIELD_HEIGHT - 8.0;
 pub(crate) const COMPACT_TOOLBAR_WIDTH: f32 = 480.0;
 pub(crate) const COMPACT_FIELD_HEIGHT: f32 = 34.0;
 /// The floating compact toolbar once the page has scrolled down: a small pill with the address.
@@ -629,41 +609,22 @@ pub(crate) const TOOLBAR_SCROLL: crate::tab::ToolbarScroll = crate::tab::Toolbar
 pub(crate) const COMPACT_TOOLBAR_HEIGHT: f32 = COMPACT_FIELD_HEIGHT + 2.0 * space::S1;
 /// The narrowest a toolbar address bar beside the vertical sidebar's header gets.
 pub(crate) const TOOLBAR_ADDRESS_MIN: f32 = 160.0;
-pub(crate) const HORIZONTAL_TAB_HEIGHT: f32 = ROW_HEIGHT - 8.0;
-pub(crate) const HORIZONTAL_TAB_RADIUS: f32 = radius::SM;
+pub(crate) const COMPACT_BUTTON_RADIUS: f32 = radius::SM;
 /// Matches the toolbar buttons beside it.
-pub(crate) const HORIZONTAL_FIELD_RADIUS: f32 = ICON_BUTTON_RADIUS;
+pub(crate) const TOOLBAR_FIELD_RADIUS: f32 = ICON_BUTTON_RADIUS;
 /// The toolbar address bar's suggestions sit this far in from the field they extend, so the rows
 /// and the scope chip share a concentric corner: the field's, less this inset.
 /// Inset of the editing field's icon and text, which the suggestions' rows line up with. The
 /// same as the idle field's, so opening it shifts nothing.
-pub(crate) const HORIZONTAL_EDIT_PADDING: f32 = ROW_PADDING;
+pub(crate) const TOOLBAR_EDIT_PADDING: f32 = ROW_PADDING;
 pub(crate) const TOOLBAR_RESULTS_PADDING: f32 = space::S1;
 /// Concentric with the editing field's corners: the radius less the gap to what sits inside.
-pub(crate) const TOOLBAR_INNER_RADIUS: f32 = HORIZONTAL_FIELD_RADIUS - TOOLBAR_RESULTS_PADDING;
+pub(crate) const TOOLBAR_INNER_RADIUS: f32 = TOOLBAR_FIELD_RADIUS - TOOLBAR_RESULTS_PADDING;
 pub(crate) const TOOLBAR_CHIP_RADIUS: f32 =
-    HORIZONTAL_FIELD_RADIUS - (HORIZONTAL_FIELD_HEIGHT - CLOSE_BUTTON) / 2.0;
-pub(crate) const HORIZONTAL_COMPACT_TAB: f32 = HORIZONTAL_TAB_HEIGHT;
-/// The close control on a horizontal tab, sized for the strip's tighter height.
-pub(crate) const HORIZONTAL_CLOSE_BUTTON: f32 = 18.0;
-pub(crate) const HORIZONTAL_CLOSE_ICON: f32 = 12.0;
-/// An icon-only pinned tab away from its pinned page, which also holds its back arrow.
-pub(crate) const HORIZONTAL_AWAY_TAB: f32 = HORIZONTAL_COMPACT_TAB + CLOSE_BUTTON;
-/// An icon-only tab widened to show its compact close button.
-pub(crate) const HORIZONTAL_CLOSE_TAB: f32 = HORIZONTAL_COMPACT_TAB + HORIZONTAL_CLOSE_BUTTON;
-/// The hairline between the strip's favourites, pinned and regular tabs, and the room it takes.
-pub(crate) const HORIZONTAL_DIVIDER_HEIGHT: f32 = 16.0;
-pub(crate) const HORIZONTAL_DIVIDER_SPACE: f32 = 1.0 + TAB_GAP;
-pub(crate) const HORIZONTAL_TAB_MIN: f32 = 96.0;
-pub(crate) const HORIZONTAL_TAB_MAX: f32 = 200.0;
-/// The bookmarks bar under the horizontal toolbar, and its items.
-pub(crate) const BOOKMARKS_BAR_HEIGHT: f32 = 30.0;
-pub(crate) const BOOKMARKS_BAR_PADDING: f32 = space::S2;
-pub(crate) const BOOKMARKS_BAR_GAP: f32 = space::S1;
-pub(crate) const BOOKMARKS_BAR_ITEM_HEIGHT: f32 = 24.0;
-pub(crate) const BOOKMARKS_BAR_ITEM_MAX: f32 = 180.0;
-/// Bar items are flat; only their hover shows this slight rounding.
-pub(crate) const BOOKMARKS_BAR_ITEM_RADIUS: f32 = radius::SM;
+    TOOLBAR_FIELD_RADIUS - (TOOLBAR_FIELD_HEIGHT - CLOSE_BUTTON) / 2.0;
+/// A small close control for rows that are tighter than a sidebar tab.
+pub(crate) const COMPACT_CLOSE_BUTTON: f32 = 18.0;
+pub(crate) const COMPACT_CLOSE_ICON: f32 = 12.0;
 pub(crate) const BOOKMARKS_MENU_WIDTH: f32 = 240.0;
 /// The bookmark editor's fields and the space around its body.
 pub(crate) const BOOKMARK_EDITOR_WIDTH: f32 = 290.0;
@@ -735,8 +696,7 @@ pub(crate) const DOWNLOAD_SHELF_GRACE: f64 = 0.35;
 pub(crate) const MENU_SHORTCUT_GAP: f32 = space::S6;
 /// How far each level of the bookmarks page's folder tree sits in.
 pub(crate) const BOOKMARKS_TREE_INDENT: f32 = space::S3;
-pub(crate) const HORIZONTAL_SPLIT_MARKER_HEIGHT: f32 = 2.0;
-pub(crate) const HORIZONTAL_EMPTY_SECTION: f32 = space::S2;
+pub(crate) const SPLIT_MARKER_THICKNESS: f32 = 2.0;
 pub(crate) const HEADER_HEIGHT: f32 = 38.0;
 /// The window-edge target that floats a collapsed sidebar over the page.
 pub(crate) const SIDEBAR_HOT_ZONE: f32 = 6.0;
@@ -1283,16 +1243,10 @@ pub(crate) const SPLIT_TILE_PANE_RADIUS: f32 = 7.0;
 
 /// The web page's container: how far it sits in from the window's edges, and its corners.
 pub(crate) const VIEWPORT_INSET: f32 = space::S1 + space::S1 / 2.0;
-/// The horizontal layout keeps a small breathing room around the webview.
-pub(crate) const HORIZONTAL_VIEWPORT_INSET: f32 = 4.0;
-/// The horizontal-layout page sits the same distance below the toolbar as it does from the sides.
-pub(crate) const HORIZONTAL_VIEWPORT_TOP_INSET: f32 = HORIZONTAL_VIEWPORT_INSET;
 // Keep the page's corners concentric with the window's rounded edge: an inset surface
 // needs the outer radius minus its inset, or its curve will look oversized at the edge.
 pub(crate) const WINDOW_RADIUS: f32 = 20.0;
 pub(crate) const VIEWPORT_RADIUS: f32 = (WINDOW_RADIUS - VIEWPORT_INSET).max(0.0);
-/// Squarer than the window's concentric curve, to suit the compact horizontal chrome around it.
-pub(crate) const HORIZONTAL_VIEWPORT_RADIUS: f32 = radius::MD + space::S1 / 2.0;
 /// The status badge's inset from the web page container's lower-right corner.
 #[cfg(not(feature = "ladybird-bridge"))]
 pub(crate) const VIEWPORT_BADGE_INSET: f32 = space::S3;

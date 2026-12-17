@@ -173,7 +173,7 @@ pub(in crate::ui) fn tab_drag_handler(
                 && state
                     .browser
                     .tab(id)
-                    .is_some_and(|tab| crate::ui::tab_name::inline(state, tab))
+                    .is_some_and(crate::ui::tab_name::inline)
             {
                 // A double click on a tab that shows its title opens its name field.
                 state.start_tab_rename(id, tx);

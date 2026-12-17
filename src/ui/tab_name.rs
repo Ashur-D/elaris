@@ -39,7 +39,7 @@ pub(in crate::ui) fn field(state: &AppState, tab: TabId, theme: &Theme) -> El {
             // Back to the tab, which a card's field leaves for the page otherwise. The ring
             // shows only when the keys opened the field.
             if let Some(found) = state.browser.tab(tab) {
-                let key = crate::ui::sidebar::tabs::tab_key(state, tab, found.section());
+                let key = crate::ui::sidebar::tabs::tab_key(tab, found.section());
                 tx.focus(key, tx.focus_visible());
             }
             true
@@ -59,22 +59,18 @@ pub(in crate::ui) fn renaming(state: &AppState, id: TabId) -> bool {
 
 /// Whether `tab` shows its title, so its name field goes in place of the title. A split's
 /// folded pane unfolds while it is renamed.
-pub(in crate::ui) fn inline(state: &AppState, tab: &Tab) -> bool {
-    if state.horizontal_tabs() {
-        crate::ui::horizontal_tabs::full_tab(state, tab.section())
-    } else {
-        tab.section() != TabSection::Favourite
-    }
+pub(in crate::ui) fn inline(tab: &Tab) -> bool {
+    tab.section() != TabSection::Favourite
 }
 
 /// The card holding the name field of a tab that shows only its icon, under that tab.
 pub(super) fn card(state: &AppState, cx: &mut Cx<AppState>, theme: &Theme) -> Option<El> {
     let id = state.renaming_tab?;
     let tab = state.browser.tab(id)?;
-    if inline(state, tab) {
+    if inline(tab) {
         return None;
     }
-    let anchor = crate::ui::sidebar::tabs::tab_key(state, id, tab.section());
+    let anchor = crate::ui::sidebar::tabs::tab_key(id, tab.section());
     let anchor = cx.window_layout(&anchor)?;
     let window = cx.layout_size("window")?;
     let width = CARD_WIDTH.min((window[0] - 2.0 * EDGE).max(0.0));

@@ -29,6 +29,7 @@ impl Drop for SessionRegistryGuard {
 
 mod accessibility;
 mod bookmarks;
+mod chrome;
 mod customize;
 mod extensions;
 mod file_drop;
@@ -38,9 +39,6 @@ mod folder_motion;
 mod folder_states;
 mod folders;
 mod history;
-mod horizontal_folders;
-mod horizontal_split_drag;
-mod horizontal_tabs;
 mod memory_saver;
 mod omnibox;
 mod omnibox_cache;

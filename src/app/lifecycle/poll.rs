@@ -167,22 +167,14 @@ pub(crate) fn poll(state: &mut AppState, clock: f64, tx: &mut Tx) -> bool {
     close_site_controls_after_navigation(state, &polled);
 
     let context_menu_changed = crate::ui::components::menu::poll_highlight(state, tx);
-    let context_menu_open = state.context_menu().is_some()
-        || state.page_menu.open()
-        || state.reload_menu.is_some()
-        || state.bookmarks.bar_menu.is_some();
+    let context_menu_open =
+        state.context_menu().is_some() || state.page_menu.open() || state.reload_menu.is_some();
     crate::ui::components::menu::present_native(tx, context_menu_open);
     let switcher_changed = crate::ui::tab_switcher::reconcile(state, tx);
     state.sync_find_tab();
     state.sync_downloads_filter();
     state.sync_omnibox_tab();
     update_find_selection(state, &polled);
-    let folders_opened = state
-        .browser
-        .set_open_folders_on_peek(state.horizontal_tabs());
-    if folders_opened {
-        tx.animated();
-    }
     let tab_drag_changed = update_tab_drag(state, clock, tx);
     let configuration_changed = update_configuration(state, &polled, tx);
     let browsing_data_changed = update_browsing_data_size(state, clock, tx);
@@ -291,8 +283,7 @@ pub(crate) fn poll(state: &mut AppState, clock: f64, tx: &mut Tx) -> bool {
         || shared_permissions_changed
         || context_menu_changed
         || switcher_changed
-        || tab_drag_changed
-        || folders_opened;
+        || tab_drag_changed;
     idle_changed || (changed && state.window_active != Some(false))
 }
 
@@ -368,7 +359,7 @@ fn announce_downloads(state: &mut AppState, polled: &mut crate::browser::Polled,
     if let Some(message) = started_message(&started) {
         tx.announce(message, elaris_ui::LiveRegion::Polite);
     }
-    if state.horizontal_tabs() || !state.sidebar.collapsed {
+    if !state.sidebar.collapsed {
         return;
     }
     for filename in started {
@@ -499,11 +490,7 @@ fn update_tab_drag(state: &mut AppState, clock: f64, tx: &mut Tx) -> bool {
             changed = true;
         }
         if let Some(y) = state.tab_drag.scroll_target(clock) {
-            if state.horizontal_tabs() {
-                tx.scroll_to_instant(crate::ui::horizontal_tabs::SCROLL, y, 0.0);
-            } else {
-                tx.scroll_to_instant("tabs-scroll", 0.0, y);
-            }
+            tx.scroll_to_instant("tabs-scroll", 0.0, y);
             tx.wake_after(std::time::Duration::ZERO);
         }
     }

@@ -108,9 +108,6 @@ pub(crate) struct Browser {
     pub(super) parked_roots: std::collections::HashMap<SpaceId, [Vec<folders::Node>; 2]>,
     /// What each space remembers while another is on screen.
     pub(super) space_memory: std::collections::HashMap<SpaceId, SpaceMemory>,
-    /// A tab coming on screen inside a closed regular folder opens it instead of peeking out,
-    /// as the horizontal tab strip shows no tab outside its closed folder.
-    pub(super) open_folders_on_peek: bool,
     /// Splits after and before Add Pane, so cancellation restores the original layout.
     pub(crate) added_pane: Option<(split::Split, split::Split)>,
     pub(crate) split_view_limit: usize,
@@ -183,7 +180,6 @@ impl Default for Browser {
             active_space: SpaceId::FIRST,
             parked_roots: Default::default(),
             space_memory: Default::default(),
-            open_folders_on_peek: false,
             added_pane: None,
             split_view_limit: 2,
             hosted_pages_allowed: cfg!(target_os = "macos"),

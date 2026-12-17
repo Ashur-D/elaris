@@ -30,12 +30,11 @@ source-over on stable backgrounds and include the surfaces Elaris UI Kit derives
 
 ## Tab layout
 
-Settings → Tabs & sidebar → Tab layout switches the chrome for all windows. The preference is stored
-as `[appearance].tab_layout` in `config.toml` and defaults to `"vertical"`. Both layouts use the
-same open tabs and Split View state. The horizontal strip scrolls sideways with a trackpad or
-Shift-wheel and reveals the newly selected tab when switching with the keyboard.
+Tabs live in the sidebar. Settings → Tabs & sidebar → Browser layout chooses where the address bar
+sits. Older `config.toml` files may still hold `[appearance].tab_layout`, `compact_tabs` and the
+other keys of the removed horizontal tab strip; they are ignored.
 
-In the vertical sidebar, Settings → Tabs & sidebar → New Tab button places New Tab above the tabs (the
+In the sidebar, Settings → Tabs & sidebar → New Tab button places New Tab above the tabs (the
 default) or below them. The preference is stored as `[appearance].new_tab_position` in `config.toml`
 as `"top"` or `"bottom"`. It sits at the start or end of the scrollable tab list, below any
 favourites. With New Tab at the top, a tab opened from the omnibox lands directly below the button and
@@ -106,8 +105,7 @@ Dragging a tab or a folder row onto the middle of a folder row adds it to that f
 when the folder shows rows inside, at its end when it shows none. A gap lands in the deepest folder holding the rows on both sides, where an open folder row
 counts as inside its folder: the gap under an open folder row leads in, the gap under a folder's
 last row leads out. A dragged folder that would pass the fifth level goes up until it fits. Tabs
-hidden in a closed folder still count toward the drop index. The horizontal strip shows no folders:
-a tab dragged there keeps its folder and stays inside the folder's run.
+hidden in a closed folder still count toward the drop index.
 
 ## Alignment lines
 
@@ -308,7 +306,7 @@ To add a component, write a function in `src/ui/gallery.rs` that returns a `sect
 ./elaris shots --gallery --scale 1.25          # one surface, at a fractional scale
 ```
 
-Each fixture gets a fresh test profile. A horizontal layout or seeded library must not leak into
+Each fixture gets a fresh test profile. A seeded library must not leak into
 later shots. Compare the same fixtures, window sizes and scale on both branches.
 
 Comparison is per pixel with a tolerance of 2 levels per channel, so a different GPU's anti-aliasing is not a regression (`--tolerance 0` demands an exact match). Each mismatch is reported with how many pixels moved and writes `<name>.diff.png` beside the capture, with changed pixels in red. A capture whose size differs from its baseline is an error rather than a pass. Add a surface by giving `fixture` and the key list in `src/app/tests/settings_shots.rs` a new case. See also the [capture guide](refinement/README.md).

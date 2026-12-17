@@ -29,16 +29,16 @@ pub(in crate::ui) fn address_bar(
 ) -> El {
     let editing = editing(state);
     let mut bar = row()
-        .key("horizontal-address-bar")
+        .key("toolbar-address-bar")
         .no_window_drag()
         .w(0.0)
         .min_w(0.0)
         .grow(1.0)
-        .h(theme::HORIZONTAL_FIELD_HEIGHT)
+        .h(theme::TOOLBAR_FIELD_HEIGHT)
         .px(theme::ROW_PADDING)
         .gap(theme::ROW_GAP)
         .center_y()
-        .radius(theme::HORIZONTAL_FIELD_RADIUS)
+        .radius(theme::TOOLBAR_FIELD_RADIUS)
         .continuous_corners()
         .fill(theme.address_field)
         // The field swaps between its states at once: no springing size, corners or fill.
@@ -112,7 +112,7 @@ pub(in crate::ui) fn address_bar(
                 elaris_ui::ColorScheme::Light
             };
             let radius = radius.round() as u32;
-            let key = "horizontal-address-bar";
+            let key = "toolbar-address-bar";
             return if floating {
                 cx.native_glass_overlay(key, radius, scheme, bar)
             } else {
@@ -129,11 +129,11 @@ pub(in crate::ui) fn address_bar(
     // With suggestions below it drops the ring and squares its lower corners, so the two read as
     // one borderless surface.
     let suggestions = state.suggestions();
-    let bounds = cx.window_layout("horizontal-address-bar");
+    let bounds = cx.window_layout("toolbar-address-bar");
     let hangs = bounds.is_some() && (!suggestions.is_empty() || state.address_error.is_some());
-    let radius = theme::HORIZONTAL_FIELD_RADIUS;
+    let radius = theme::TOOLBAR_FIELD_RADIUS;
     bar = bar
-        .px(theme::HORIZONTAL_EDIT_PADDING)
+        .px(theme::TOOLBAR_EDIT_PADDING)
         .fill(theme.overlay_panel)
         // The focus ring sits outside the field, so it never moves what's inside.
         .outline(
@@ -152,7 +152,7 @@ pub(in crate::ui) fn address_bar(
         })
         .children(leading(state, theme, reduced))
         .child(editor(state, &suggestions, theme));
-    overlays.push(dismiss_layer(state));
+    overlays.push(dismiss_layer());
     if let Some(bounds) = bounds.filter(|_| hangs) {
         overlays.push(suggestions_panel(state, cx, theme, &suggestions, bounds));
     }
@@ -182,12 +182,7 @@ fn launcher(bar: El, state: &AppState, theme: &Theme, reduced: bool, overlays: &
         .help(state.status().or(address).unwrap_or("Search or type a URL"))
         .focusable(true)
         .shortcut_hint("cmd+l")
-        // The horizontal toolbar's field opens in place, so it doesn't sink on press.
-        .press_scale(if state.horizontal_tabs() || reduced {
-            1.0
-        } else {
-            theme::PRESS_SCALE
-        })
+        .press_scale(if reduced { 1.0 } else { theme::PRESS_SCALE })
         .on_press_tx(app::open_from_launcher);
     let title = text(label)
         .font(type_::BODY)
@@ -252,10 +247,8 @@ fn launcher(bar: El, state: &AppState, theme: &Theme, reduced: bool, overlays: &
     } else {
         let translate = translate::button(state, theme, overlays);
         let star = bookmarks::star(state, theme, overlays);
-        // Standing in for the sidebar's launcher, the vertical layout's bar keeps its copy button.
-        let copy_link = address
-            .filter(|_| !state.horizontal_tabs())
-            .map(|url| sidebar::copy_link(state, url, theme, reduced));
+        // Standing in for the sidebar's launcher, the toolbar keeps its copy button.
+        let copy_link = address.map(|url| sidebar::copy_link(state, url, theme, reduced));
         bar.children(
             tab.map(|_| sidebar::site_controls(theme, theme::CLOSE_BUTTON).press_scale(1.0)),
         )
@@ -274,7 +267,7 @@ fn launcher(bar: El, state: &AppState, theme: &Theme, reduced: bool, overlays: &
     } else if compact {
         state.chrome_radius()
     } else {
-        theme::HORIZONTAL_FIELD_RADIUS
+        theme::TOOLBAR_FIELD_RADIUS
     };
     bar.children(
         tab.and_then(|tab| loading_bar::loading_bar("address", tab, radius, theme, reduced)),
@@ -282,9 +275,9 @@ fn launcher(bar: El, state: &AppState, theme: &Theme, reduced: bool, overlays: &
 }
 
 /// A press outside the field closes the omnibox.
-fn dismiss_layer(state: &AppState) -> El {
+fn dismiss_layer() -> El {
     el().key("address-results-dismiss")
-        .absolute(0.0, bookmarks::top_chrome_height(state))
+        .absolute(0.0, theme::HEADER_HEIGHT)
         .w_full()
         .h_full()
         .a11y_hidden()
@@ -302,7 +295,7 @@ fn suggestions_panel(
     suggestions: &[Suggestion],
     [x, y, width, height]: [f32; 4],
 ) -> El {
-    let radius = theme::HORIZONTAL_FIELD_RADIUS;
+    let radius = theme::TOOLBAR_FIELD_RADIUS;
     // Flush with the field, which has no border while the suggestions hang from it.
     let top = y + height;
     let available = cx

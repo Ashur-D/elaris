@@ -17,7 +17,7 @@ mod view;
 
 pub(crate) use geometry::{favourite_columns, favourite_row_ranges, favourite_tile_width};
 pub(crate) use state::TabDragState;
-pub(crate) use types::{DragVisual, MoveResult, PreviewItem, PreviewRow, RowKind, TabDropTarget};
+pub(crate) use types::{DragVisual, MoveResult, PreviewItem, RowKind, TabDropTarget};
 
 // Rune suppresses a click once travel exceeds four points on either axis.
 const DRAG_THRESHOLD: f32 = 4.0;

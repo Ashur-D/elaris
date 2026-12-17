@@ -15,7 +15,6 @@ use crate::tab::{FolderId, Tab, TabId, TabSection};
 use crate::ui::theme;
 
 pub(crate) struct TabDragState {
-    pub(super) horizontal: bool,
     pub(super) gesture: Option<Gesture>,
     pub(super) incoming: Option<(TabId, TabDropTarget)>,
     pub(super) outside: bool,
@@ -42,7 +41,6 @@ pub(crate) struct TabDragState {
 impl Default for TabDragState {
     fn default() -> Self {
         Self {
-            horizontal: false,
             gesture: None,
             incoming: None,
             outside: false,
@@ -112,11 +110,6 @@ pub(super) struct Settling {
 impl TabDragState {
     pub(crate) fn set_viewport(&mut self, rect: [f32; 4]) {
         self.viewport = Some(rect);
-    }
-
-    pub(crate) fn set_horizontal_viewport(&mut self, rect: [f32; 4]) {
-        self.horizontal = true;
-        self.set_viewport(rect);
     }
 
     pub(crate) fn set_section_rect(&mut self, section: TabSection, rect: [f32; 4]) {
@@ -348,10 +341,6 @@ impl TabDragState {
 
     pub(crate) fn scroll_live(&self) -> Live<[f32; 2]> {
         self.scroll.clone()
-    }
-
-    pub(crate) fn has_preview(&self) -> bool {
-        self.is_dragging() || self.incoming.is_some()
     }
 
     /// Whether a tab is being dragged over this window, from this window or another.

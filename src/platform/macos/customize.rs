@@ -173,7 +173,7 @@ pub(crate) fn poll(state: &mut AppState) -> bool {
                         None => ColorScheme::System,
                     };
                     let next = Shown {
-                        popover: native(customize::side(state, open.origin), anchor, scheme),
+                        popover: native(customize::side(state), anchor, scheme),
                         page: open.page,
                         settings: state.settings.clone(),
                     };

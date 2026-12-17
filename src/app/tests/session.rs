@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use super::*;
-use crate::browser::folders::Node;
 use crate::omnibox;
 use crate::storage::{Paths, Storage};
 use elaris_session::SessionTab;
@@ -1998,30 +1997,6 @@ fn an_empty_folder_makes_a_blank_session_restorable() {
 }
 
 #[test]
-fn a_folder_whose_blank_tab_restore_skips_keeps_its_place() {
-    let mut state = AppState::new(Some("https://a.example/"));
-    let blank = state.browser.open_tab("about:blank").unwrap();
-    state.browser.open_tab("https://c.example/").unwrap();
-    let folder = state.browser.create_folder(&[blank], "B").unwrap();
-    assert_eq!(
-        state.browser.section_root(TabSection::Regular)[1],
-        Node::Folder(folder)
-    );
-    let session = state.session_snapshot();
-
-    let mut restored = AppState::new(None);
-    restored.set_tab_layout(elaris_core::settings::TabLayout::Horizontal);
-    restored.settings.open_tab_on_startup = false;
-    restored.restore_session(&session);
-    let root = restored.browser.section_root(TabSection::Regular);
-    assert_eq!(restored.browser.tabs().len(), 2);
-    assert!(
-        matches!(root, [Node::Tab(_), Node::Folder(_), Node::Tab(_)]),
-        "{root:?}"
-    );
-}
-
-#[test]
 fn spaces_their_tabs_and_folders_survive_a_restart() {
     let mut state = AppState::new(Some("home.example"));
     let work = state
@@ -2077,7 +2052,6 @@ fn a_spaces_search_engine_survives_a_restart() {
     let session = state.session_snapshot();
 
     let mut restored = AppState::new(None);
-    restored.settings.open_tab_on_startup = false;
     restored.restore_session(&session);
     let space = restored.browser.spaces().get(id).unwrap();
     assert_eq!(space.search_engine.as_deref(), Some("brave"));

@@ -280,33 +280,13 @@ pub fn write_change(path: &Path, change: &SettingsChange) -> Result<(), String> 
         | SettingsChange::KeyBindings(_) => unreachable!("lists and tables are saved above"),
         SettingsChange::PageZoom(value) => ("pages", "zoom", value.to_string()),
         SettingsChange::Autoplay(value) => ("pages", "autoplay", value.key().to_owned()),
-        SettingsChange::TabLayout(value) => {
-            ("appearance", "tab_layout", value.config_key().to_owned())
-        }
         SettingsChange::AddressBar(value) => {
             ("appearance", "address_bar", value.config_key().to_owned())
         }
-        SettingsChange::CompactTabs(value) => ("appearance", "compact_tabs", value.to_string()),
         SettingsChange::Font(value) => ("appearance", "font", value.clone()),
         SettingsChange::CollapsedToolbar(value) => {
             ("appearance", "collapsed_toolbar", value.to_string())
         }
-        SettingsChange::OpenTabOnStartup(value) => {
-            ("appearance", "open_tab_on_startup", value.to_string())
-        }
-        SettingsChange::ShowTabStripWhenEmpty(value) => {
-            ("appearance", "show_tab_strip_when_empty", value.to_string())
-        }
-        SettingsChange::HorizontalAddressBarFullWidth(value) => (
-            "appearance",
-            "horizontal_address_bar_full_width",
-            value.to_string(),
-        ),
-        SettingsChange::HorizontalFullPinnedTabs(value) => (
-            "appearance",
-            "horizontal_full_pinned_tabs",
-            value.to_string(),
-        ),
         SettingsChange::SidebarSide(value) => {
             ("appearance", "sidebar_side", value.config_key().to_owned())
         }
@@ -327,7 +307,6 @@ pub fn write_change(path: &Path, change: &SettingsChange) -> Result<(), String> 
         SettingsChange::PinnedOtherSitesInNewTab(value) => {
             ("pinned_tabs", "other_sites_in_new_tab", value.to_string())
         }
-        SettingsChange::BookmarksBar(value) => ("appearance", "bookmarks_bar", value.to_string()),
         SettingsChange::SidebarWidth(value) => ("appearance", "sidebar_width", value.to_string()),
         SettingsChange::FeedbackBarDismissed(value) => {
             ("appearance", "feedback_bar_dismissed", value.to_string())
@@ -410,16 +389,10 @@ pub fn write_change(path: &Path, change: &SettingsChange) -> Result<(), String> 
         || key == "grain_enabled"
         || key == "reduce_motion"
         || key == "force_dark"
-        || key == "bookmarks_bar"
         || key == "sidebar_collapsed"
         || key == "feedback_bar_dismissed"
-        || key == "compact_tabs"
         || key == "collapsed_toolbar"
         || key == "hide_idle_button"
-        || key == "open_tab_on_startup"
-        || key == "show_tab_strip_when_empty"
-        || key == "horizontal_address_bar_full_width"
-        || key == "horizontal_full_pinned_tabs"
         || key == "show_dock_tag"
         || key == "rune_compositor"
         || key == "all_titles"

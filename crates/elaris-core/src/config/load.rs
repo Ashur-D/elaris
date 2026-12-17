@@ -15,8 +15,7 @@ use crate::permissions::{AutoplayPolicy, PermissionKind, PermissionState, Permis
 use crate::settings::{
     AddressBarPosition, BrowsingDataKind, CompactToolbarStyle, ContentBlockList, DownloadDirectory,
     MAX_CUSTOM_CONTENT_BLOCKER_FILTERS_BYTES, NewTabPosition, PageStyle, PinnedClose, Settings,
-    SidebarSide, SiteForceDark, StartupMode, TabLayout, Toolbar, ToolbarArea, ToolbarItem,
-    WindowDecorations,
+    SidebarSide, SiteForceDark, StartupMode, Toolbar, ToolbarArea, ToolbarItem, WindowDecorations,
 };
 use elaris_memory_saver::MemorySaver;
 
@@ -70,16 +69,6 @@ pub fn parse(contents: &str) -> Result<ConfigLoad, String> {
     if let Some(value) = bool_value(&document, "general", "confirm_folder_delete", &mut issues) {
         settings.confirm_folder_delete = value;
     }
-    if let Some(value) = string_value(&document, "appearance", "tab_layout", &mut issues) {
-        if let Some(layout) = TabLayout::ALL
-            .into_iter()
-            .find(|layout| layout.config_key() == value)
-        {
-            settings.tab_layout = layout;
-        } else {
-            issues.push(format!("Invalid value for [appearance].tab_layout: {value:?}; expected vertical or horizontal"));
-        }
-    }
     if let Some(value) = string_value(&document, "appearance", "address_bar", &mut issues) {
         if let Some(position) = AddressBarPosition::ALL
             .into_iter()
@@ -92,9 +81,6 @@ pub fn parse(contents: &str) -> Result<ConfigLoad, String> {
             ));
         }
     }
-    if let Some(value) = bool_value(&document, "appearance", "compact_tabs", &mut issues) {
-        settings.compact_tabs = value;
-    }
     if let Some(value) = string_value(&document, "appearance", "font", &mut issues) {
         let value = value.trim();
         if !value.is_empty() {
@@ -103,33 +89,6 @@ pub fn parse(contents: &str) -> Result<ConfigLoad, String> {
     }
     if let Some(value) = bool_value(&document, "appearance", "collapsed_toolbar", &mut issues) {
         settings.collapsed_toolbar = value;
-    }
-    if let Some(value) = bool_value(&document, "appearance", "open_tab_on_startup", &mut issues) {
-        settings.open_tab_on_startup = value;
-    }
-    if let Some(value) = bool_value(
-        &document,
-        "appearance",
-        "show_tab_strip_when_empty",
-        &mut issues,
-    ) {
-        settings.show_tab_strip_when_empty = value;
-    }
-    if let Some(value) = bool_value(
-        &document,
-        "appearance",
-        "horizontal_address_bar_full_width",
-        &mut issues,
-    ) {
-        settings.horizontal_address_bar_full_width = value;
-    }
-    if let Some(value) = bool_value(
-        &document,
-        "appearance",
-        "horizontal_full_pinned_tabs",
-        &mut issues,
-    ) {
-        settings.horizontal_full_pinned_tabs = value;
     }
     if let Some(value) = string_value(&document, "appearance", "sidebar_side", &mut issues) {
         if let Some(side) = SidebarSide::ALL
@@ -177,9 +136,6 @@ pub fn parse(contents: &str) -> Result<ConfigLoad, String> {
         &mut issues,
     ) {
         settings.pinned_other_sites_in_new_tab = value;
-    }
-    if let Some(value) = bool_value(&document, "appearance", "bookmarks_bar", &mut issues) {
-        settings.bookmarks_bar = value;
     }
     let mut start_listed = false;
     for area in [ToolbarArea::Start, ToolbarArea::End] {

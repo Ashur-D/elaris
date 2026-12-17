@@ -19,13 +19,6 @@ use crate::ui::theme::{self, Theme};
 use elaris_core::appearance::BackgroundColor;
 use elaris_core::settings::Settings;
 
-/// Where the popover points: the sidebar's edge, or the place a context menu opened.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) enum Origin {
-    Sidebar,
-    Point([f32; 2]),
-}
-
 /// The controls the popover shows. Glass and colour apply together; a page only chooses which
 /// to tune.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -38,7 +31,6 @@ pub(crate) enum Page {
 /// The open popover.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Customize {
-    pub(crate) origin: Origin,
     pub(crate) page: Page,
     /// The anchor in global screen points, once laid out, for the native popover.
     pub(crate) screen_anchor: Option<[f32; 4]>,
@@ -120,32 +112,26 @@ pub(crate) fn inner_width() -> f32 {
 }
 
 /// The rect the popover points at in window points, and the side it opens on.
-pub(crate) fn anchor(state: &AppState, origin: Origin, window: [f32; 2]) -> ([f32; 4], Side) {
-    let rect = match origin {
-        Origin::Sidebar if crate::ui::sidebar::floating(state) => {
-            let [x, y, width, height] = state.sidebar.peek_rect;
-            let edge = if state.sidebar_on_right() {
-                x - 1.0
-            } else {
-                x + width
-            };
-            [edge, y, 1.0, height]
-        }
-        Origin::Sidebar if state.sidebar_on_right() => {
-            [window[0] - state.sidebar.width - 1.0, 0.0, 1.0, window[1]]
-        }
-        Origin::Sidebar => [state.sidebar.width, 0.0, 1.0, window[1]],
-        Origin::Point([x, y]) => [x, y, 1.0, 1.0],
+pub(crate) fn anchor(state: &AppState, window: [f32; 2]) -> ([f32; 4], Side) {
+    let rect = if crate::ui::sidebar::floating(state) {
+        let [x, y, width, height] = state.sidebar.peek_rect;
+        let edge = if state.sidebar_on_right() {
+            x - 1.0
+        } else {
+            x + width
+        };
+        [edge, y, 1.0, height]
+    } else if state.sidebar_on_right() {
+        [window[0] - state.sidebar.width - 1.0, 0.0, 1.0, window[1]]
+    } else {
+        [state.sidebar.width, 0.0, 1.0, window[1]]
     };
-    (rect, side(state, origin))
+    (rect, side(state))
 }
 
-/// The side of its anchor the popover opens on: over the page, away from the sidebar or the
-/// tab strip.
-pub(crate) fn side(state: &AppState, origin: Origin) -> Side {
-    if matches!(origin, Origin::Point(_)) && state.horizontal_tabs() {
-        Side::Bottom
-    } else if state.sidebar_on_right() {
+/// The side of its anchor the popover opens on: over the page, away from the sidebar.
+pub(crate) fn side(state: &AppState) -> Side {
+    if state.sidebar_on_right() {
         Side::Left
     } else {
         Side::Right
@@ -155,8 +141,10 @@ pub(crate) fn side(state: &AppState, origin: Origin) -> Side {
 /// Lays out an empty element over the anchor, so the native popover learns where it is on screen.
 #[cfg(elaris_ui = "macos")]
 pub(crate) fn screen_anchor(state: &AppState, layer: &mut Vec<El>, window: [f32; 2]) {
-    let Some(open) = state.customize else { return };
-    let ([x, y, w, h], _) = anchor(state, open.origin, window);
+    if state.customize.is_none() {
+        return;
+    }
+    let ([x, y, w, h], _) = anchor(state, window);
     layer.push(
         el().key("customize-anchor")
             .absolute(x, y)
@@ -184,7 +172,7 @@ pub(crate) fn view(
 ) {
     use crate::ui::components::menu::{dismissal, origin, reveal, surface};
     let Some(open) = state.customize else { return };
-    let ([ax, ay, aw, ah], side) = anchor(state, open.origin, window);
+    let ([ax, ay, aw, ah], side) = anchor(state, window);
     let (w, h) = size(open.page);
     let gap = theme::CUSTOMIZE_ANCHOR_GAP;
     let (x, y) = match side {
@@ -729,7 +717,7 @@ mod tests {
     #[test]
     fn linux_customize_exposes_glass_tint_and_colour() {
         let mut state = AppState::new(None);
-        state.open_customize([200.0, 200.0]);
+        state.open_customize();
         let mut runtime = Runtime::new(state, crate::ui::view, (1000.0, 720.0), Env::default());
         runtime.set_system_reduced_motion(true);
         runtime.frame(0.016);
