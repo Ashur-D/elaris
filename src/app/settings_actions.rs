@@ -113,15 +113,19 @@ impl super::AppState {
         if self.applied_font.as_deref() == Some(self.settings.font.as_str()) {
             return false;
         }
-        let default = elaris_core::settings::DEFAULT_FONT;
-        let sans = if self.settings.font == default {
-            default.to_owned()
-        } else {
-            format!("{}, {default}", self.settings.font)
-        };
-        tx.set_font_families(sans, default);
+        Self::apply_interface_font(tx, &self.settings.font);
         self.applied_font = Some(self.settings.font.clone());
         true
+    }
+
+    pub(crate) fn apply_interface_font(tx: &mut elaris_ui::Tx, font: &str) {
+        let default = elaris_core::settings::DEFAULT_FONT;
+        let sans = if font == default {
+            default.to_owned()
+        } else {
+            format!("{font}, {default}")
+        };
+        tx.set_window_font_families(sans, default);
     }
 
     pub(crate) fn set_font(&mut self, font: &str) {

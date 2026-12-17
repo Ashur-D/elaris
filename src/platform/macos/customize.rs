@@ -206,6 +206,7 @@ impl Host {
         {
             let (settings, page) = (next.settings, next.page);
             self.handle.update(move |popover, tx| {
+                AppState::apply_interface_font(tx, &settings.font);
                 popover.settings = settings;
                 popover.page = page;
                 // Edits the owner hasn't saved yet stay, so a control never steps back.

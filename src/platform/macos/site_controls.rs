@@ -189,6 +189,7 @@ impl Host {
             self.handle.resize(next.size);
         }
         self.handle.update(move |popover, tx| {
+            AppState::apply_interface_font(tx, &next.settings.font);
             popover.settings = next.settings;
             popover.site = Some(next.site);
             popover.page = next.page;

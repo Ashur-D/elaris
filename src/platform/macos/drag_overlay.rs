@@ -148,9 +148,10 @@ fn update(state: &AppState, tx: &mut Tx) {
                     visual,
                     settings: state.settings_in_view(),
                 };
-                overlay
-                    .handle
-                    .update(move |state, _| *state = Some(preview));
+                overlay.handle.update(move |state, tx| {
+                    AppState::apply_interface_font(tx, &preview.settings.font);
+                    *state = Some(preview);
+                });
                 overlay.handle.show();
             }
         });

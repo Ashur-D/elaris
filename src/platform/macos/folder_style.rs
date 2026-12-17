@@ -139,6 +139,7 @@ pub(crate) fn anchor([x, y, w, h]: [f32; 4], edge: PopoverEdge) -> El {
                 let (icon, color) = (found.icon, found.color);
                 let label = format!("Customize “{}”", found.name);
                 host.handle.update(move |picker, tx| {
+                    AppState::apply_interface_font(tx, &settings.font);
                     *picker = Some(Picker {
                         settings,
                         icon,
