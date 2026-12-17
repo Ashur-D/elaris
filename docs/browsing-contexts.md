@@ -1,5 +1,13 @@
 # Browsing identities at d43b0f6e (2026.50.2)
 
+The original evidence below applies to Ladybird 2026.50.2. After the 2026.51.0 pin,
+secure pages can register service workers. The native download smoke now exercises
+registration and activation, an independent view in the same session, a second
+session on the same origin with its own worker and Cache Storage, clean retirement,
+restart, and a site-data clear scoped to one session that stays cleared after
+another restart. It does not claim isolation for other worker APIs, third-party
+origins, or every shutdown path.
+
 ## Original audit and trust boundaries
 
 | Owner | Findings and constraints |

@@ -234,6 +234,9 @@ function(elaris_add_ladybird_bridge)
                 "${CMAKE_BINARY_DIR}/elaris-download-smoke"
         )
         if(APPLE)
+            # The aggregate smoke launches a fresh engine for each persistent-session and worker phase.
+            # Allow for macOS helper startup and idle worker shutdown without changing operation deadlines.
+            set_tests_properties(elaris_ladybird_download_smoke PROPERTIES TIMEOUT 360)
             set_tests_properties(elaris_ladybird_download_smoke elaris_ladybird_session_tls PROPERTIES
                 ENVIRONMENT "DYLD_LIBRARY_PATH=${CMAKE_BINARY_DIR}/lib:${ELARIS_VCPKG_PREFIX}/lib")
         elseif(UNIX)
