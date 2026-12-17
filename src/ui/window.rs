@@ -275,6 +275,20 @@ pub(super) fn surface(
     }
     // Keep the effect layers mounted as their settings change. Stable children let the renderer
     // update their opacity in place instead of rebuilding the window's content tree.
+    // A solid floor for when glass is off. The window's own fill and the layers above it ease
+    // between translucent and opaque colours while the material is added or removed at once,
+    // which would leave the desktop showing through for the length of the ease. The floor snaps
+    // opaque the moment the material goes, and fades away behind the glass as it arrives.
+    let mut floor = base.clone();
+    floor.window = floor.window.alpha(1.0);
+    floor.window_to = floor.window_to.map(|to| to.alpha(1.0));
+    window = window.child(
+        tint_layer("window-solid", &floor, !glass_enabled).opacity_motion(if glass_enabled {
+            theme::SPACE_SETTLE.into()
+        } else {
+            elaris_ui::Anim::INSTANT
+        }),
+    );
     window = window.child(
         elaris_ui::el()
             .key("window-frost")

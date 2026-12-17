@@ -178,3 +178,49 @@ fn a_space_editor_saves_the_chosen_theme_and_a_new_space_gets_it_too() {
         Some("rose")
     );
 }
+
+#[test]
+fn toggling_glass_never_leaves_the_window_without_a_backing() {
+    let mut state = AppState::new(Some("home.example"));
+    state.settings.glass_enabled = true;
+    let mut ui = elaris_ui::Runtime::new(
+        state,
+        crate::ui::view,
+        (900.0, 700.0),
+        elaris_ui::Env::new(true, 1.0),
+    );
+    let floor = |ui: &elaris_ui::Runtime<AppState>| {
+        ui.elements()
+            .into_iter()
+            .find(|element| element.key.as_deref() == Some("window-solid"))
+            .expect("the backing layer is always mounted")
+            .opacity
+    };
+    for _ in 0..30 {
+        ui.frame(0.016);
+    }
+    assert_eq!(
+        floor(&ui),
+        0.0,
+        "glass shows the desktop through the window"
+    );
+    // Off: the material goes in this frame, so the backing must already be whole in it.
+    ui.update(|state, tx| {
+        state.set_glass_enabled(false);
+        tx.animated();
+    });
+    ui.frame(0.016);
+    assert!(floor(&ui) > 0.99, "{}", floor(&ui));
+    // On: the backing leaves gradually, behind the arriving glass.
+    ui.update(|state, tx| {
+        state.set_glass_enabled(true);
+        tx.animated();
+    });
+    ui.frame(0.016);
+    let first = floor(&ui);
+    assert!(first > 0.3 && first < 1.0, "{first}");
+    for _ in 0..60 {
+        ui.frame(0.016);
+    }
+    assert_eq!(floor(&ui), 0.0);
+}
