@@ -556,7 +556,7 @@ fn set_value(table: &mut Table, key: &str, mut new_value: Value) {
     }
 }
 
-pub(super) fn write_atomic(path: &Path, contents: &[u8]) -> io::Result<()> {
+pub(crate) fn write_atomic(path: &Path, contents: &[u8]) -> io::Result<()> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
     }

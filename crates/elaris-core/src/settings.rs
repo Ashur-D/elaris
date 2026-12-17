@@ -756,6 +756,8 @@ pub struct Settings {
     /// Whether every pane of a split shows its title; otherwise only the focused pane does.
     pub split_all_titles: bool,
     pub accent_color: AccentColor,
+    /// The themes `theme.toml` and the presets offer, and which one is the default.
+    pub themes: crate::theme::ThemeBook,
     pub search_engine: SearchEngine,
     /// The user's own providers from `[search.engines]`, in config order.
     pub custom_search_engines: Vec<CustomSearchEngine>,
@@ -821,6 +823,7 @@ impl Default for Settings {
             split_view_limit: 2,
             split_all_titles: true,
             accent_color: AccentColor::Blue,
+            themes: crate::theme::ThemeBook::default(),
             search_engine: SearchEngine::Google,
             custom_search_engines: Vec::new(),
             built_in_keywords: BTreeMap::new(),
