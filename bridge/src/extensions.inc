@@ -12,6 +12,7 @@ static bool extension_eligible(ElarisLadybirdView const* handle) {
 void ElarisApplication::send_extensions(ElarisLadybirdView& handle) {
     if (!extension_eligible(&handle))
         return;
+    handle.extensions_dirty = false;
     emit(&handle, ELARIS_LADYBIRD_EXTENSION);
     for (auto const& extension : extension_registry().extensions()) {
         if (!extension->is_loaded())
@@ -47,8 +48,14 @@ void ElarisApplication::extensions_did_change() {
         if (extension->is_loaded())
             loads.append(extension->load_serial());
     extension_icons.keep_only(loads);
-    for (auto* handle : host->views)
-        send_extensions(*handle);
+    for (auto* handle : host->views) {
+        if (!extension_eligible(handle))
+            continue;
+        if (handle->view->is_current_tab_of_window())
+            send_extensions(*handle);
+        else
+            handle->extensions_dirty = true;
+    }
 }
 
 ElarisLadybirdView* ElarisApplication::extension_target() const {
@@ -235,7 +242,8 @@ static RefPtr<WebView::Extension> extension_with_options_page(StringView id) {
     return {};
 }
 
-static AK::JsonArray installed_extensions_json() {
+AK::JsonArray ElarisApplication::installed_extensions_json() {
+    auto previous = AK::move(permission_cache);
     AK::JsonArray extensions;
     auto& registry = WebView::Application::extension_registry();
     for (auto const& extension : registry.installed()) {
@@ -250,11 +258,19 @@ static AK::JsonArray installed_extensions_json() {
         object.set("has_options"sv, extension_with_options_page(extension.id) != nullptr);
         // The page shows what the extension may do as the engine words it. An extension whose package can't be read
         // lists none, and the page says so.
-        if (auto groups = registry.installed_permissions(extension.id); groups.is_error()) {
-            warnln("Could not read the permissions of the extension {}: {}", extension.id, groups.error());
-        } else {
+        auto cached = previous.take(extension.id);
+        if (!cached.has_value() || cached->version != extension.version ||
+            cached->update_pending != extension.is_update_pending) {
+            cached = CachedPermissions{extension.version, extension.is_update_pending, {}};
+            auto groups = registry.installed_permissions(extension.id);
+            if (groups.is_error())
+                warnln("Could not read the permissions of the extension {}: {}", extension.id, groups.error());
+            else
+                cached->groups = groups.release_value();
+        }
+        if (cached->groups.has_value()) {
             AK::JsonArray permissions;
-            for (auto const& group : groups.value()) {
+            for (auto const& group : *cached->groups) {
                 AK::JsonObject entry;
                 entry.set("heading"sv, group.heading);
                 AK::JsonArray lines;
@@ -265,6 +281,7 @@ static AK::JsonArray installed_extensions_json() {
             }
             object.set("permissions"sv, AK::move(permissions));
         }
+        permission_cache.set(extension.id, cached.release_value());
         extensions.must_append(AK::move(object));
     }
     return extensions;
@@ -316,7 +333,7 @@ extern "C" int32_t elaris_ladybird_manage_extensions(ElarisLadybird* bridge, int
     }
     app.manager_prompt = nullptr;
     AK::JsonObject result;
-    result.set("extensions"sv, installed_extensions_json());
+    result.set("extensions"sv, app.installed_extensions_json());
     if (prompt.active) {
         AK::JsonObject entry;
         entry.set("kind"sv, prompt.install ? "install"sv : "notice"sv);

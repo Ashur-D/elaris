@@ -102,7 +102,7 @@ impl SiteControlAction {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct SiteControlPresentation {
     pub(crate) tab: Option<TabId>,
-    pub(crate) extensions: Option<Vec<std::sync::Arc<elaris::ladybird::ExtensionButton>>>,
+    pub(crate) extensions: Option<Vec<std::sync::Arc<crate::tab::TabExtensionButton>>>,
     pub(crate) url: Option<String>,
     pub(crate) origin: Option<String>,
     /// The committed page loaded over HTTPS. Ladybird's RequestServer fails any load whose

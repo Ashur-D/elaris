@@ -402,8 +402,9 @@ bool extension_lifecycle(ElarisLadybird*& bridge, Events& events, char const* pa
         // An answered install is not asked again.
         return !done.empty() && done.find("\"prompt\"") == std::string::npos;
     };
-    if (!install(ELARIS_EXTENSION_ANSWER_DECLINE) || events.serial || !install(ELARIS_EXTENSION_ANSWER_ACCEPT) ||
-        !wait(events.icon, "toolbar icon"))
+    if (!check(elaris_ladybird_set_visible(tab, 0), "hide tab") || !install(ELARIS_EXTENSION_ANSWER_DECLINE) ||
+        events.serial || !install(ELARIS_EXTENSION_ANSWER_ACCEPT) || events.serial ||
+        !check(elaris_ladybird_set_visible(tab, 1), "show tab") || !wait(events.icon, "toolbar icon"))
         return false;
     // An install that nobody answers is declined, so the web can't install one, and a bad package is a notice.
     auto missing = manage(ELARIS_EXTENSION_INSTALL, "/nonexistent/extension.xpi", 0);

@@ -259,6 +259,13 @@ class ElarisApplication final : public WebView::Application {
     ManagerPrompt* manager_prompt{};
     void prompt_extension(ElarisExtensionPrompt kind, u64 request, String const& message);
     void send_extensions(ElarisLadybirdView&);
+    struct CachedPermissions {
+        String version;
+        bool update_pending;
+        Optional<Vector<WebView::ExtensionPermissionGroup>> groups;
+    };
+    AK::HashMap<String, CachedPermissions> permission_cache;
+    AK::JsonArray installed_extensions_json();
 
     explicit ElarisApplication(Optional<AK::ByteString> helper_directory = {})
         : WebView::Application(AK::move(helper_directory)) {
@@ -765,6 +772,7 @@ struct ElarisLadybirdView {
     // ViewImplementation reports find callbacks in the order its page IPC handles requests.
     std::deque<uint64_t> pending_find_requests{};
     PendingPageDialog dialog{};
+    bool extensions_dirty{};
     ElarisExtensionPrompt extension_prompt{};
     uint64_t extension_request{};
     uint64_t extension_token{};
@@ -4321,8 +4329,11 @@ extern "C" int32_t elaris_ladybird_set_visible(ElarisLadybirdView* handle, int32
                                                       : Web::HTML::VisibilityState::Hidden);
     // HeadlessWebView assumes it is the only tab in its window. A background Elaris tab must not stay current.
     handle->view->set_current_tab_of_window(visible != 0);
-    if (visible && extension_eligible(handle))
+    if (visible && extension_eligible(handle)) {
         handle->bridge->last_active_extension_view = handle;
+        if (handle->extensions_dirty)
+            s_application->send_extensions(*handle);
+    }
     // Shown while its pages saved their history for a sleep, the tab stays awake. Ladybird drops the request without
     // a word then, so answer it here.
     if (visible && std::exchange(handle->discard_requested_by_host, false))

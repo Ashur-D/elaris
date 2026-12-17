@@ -76,6 +76,26 @@ impl ToolbarFold {
     }
 }
 
+#[derive(Debug)]
+pub(crate) struct TabExtensionButton {
+    pub(crate) serial: u64,
+    pub(crate) name: String,
+    pub(crate) enabled: bool,
+    pub(crate) icon: Option<Pixels>,
+}
+
+impl PartialEq for TabExtensionButton {
+    fn eq(&self, other: &Self) -> bool {
+        self.serial == other.serial
+            && self.name == other.name
+            && self.enabled == other.enabled
+            && self.icon.as_ref().map(Pixels::signature)
+                == other.icon.as_ref().map(Pixels::signature)
+    }
+}
+
+impl Eq for TabExtensionButton {}
+
 pub(crate) struct Tab {
     id: TabId,
     section: TabSection,
@@ -138,7 +158,7 @@ pub(crate) struct Tab {
     pub(crate) permissions_in_use: [bool; PermissionKind::ALL.len()],
     pub(crate) awaiting_close: bool,
     pub(crate) favicon: Option<Pixels>,
-    pub(crate) extensions: Option<Vec<std::sync::Arc<elaris::ladybird::ExtensionButton>>>,
+    pub(crate) extensions: Option<Vec<std::sync::Arc<TabExtensionButton>>>,
     pub(crate) extension_prompt: Option<elaris::ladybird::ExtensionPrompt>,
     greyscale_favicon: OnceLock<Pixels>,
     pub(crate) favicon_data: Option<std::sync::Arc<elaris_session::SessionFavicon>>,
@@ -716,7 +736,14 @@ impl Tab {
             TabUpdate::Extension(None) => self.extensions = Some(Vec::new()),
             TabUpdate::Extension(Some(button)) => {
                 if let Some(buttons) = &mut self.extensions {
-                    buttons.push(std::sync::Arc::new(button));
+                    buttons.push(std::sync::Arc::new(TabExtensionButton {
+                        serial: button.serial,
+                        name: button.name,
+                        enabled: button.enabled,
+                        icon: button
+                            .icon
+                            .map(|icon| Pixels::from_rgba(icon.width, icon.height, icon.rgba)),
+                    }));
                 }
             }
             TabUpdate::ExtensionPrompt(prompt) => self.extension_prompt = prompt,
