@@ -227,9 +227,8 @@ pub(crate) fn tint(state: &AppState) -> Vec<El> {
         .collect()
 }
 
-/// The feedback at the sidebar's edge while the tab list is pulled past the last space: a disc
-/// that slides in with a ring that fills, and turns over once a lift would make a space. Arc's
-/// `NewSpaceSwipe`, the disc on a spring that swings a little past.
+/// Pulling past the last space completes the ring. A tinted center signals that releasing
+/// will create a space, keeping the ring and plus anchored as the threshold is crossed.
 pub(crate) fn edge(state: &AppState, theme: &Theme) -> Vec<El> {
     use crate::app::space_swipe::{NEW_FILL, NEW_SHOW};
     if !state.has_spaces() {
@@ -249,7 +248,7 @@ pub(crate) fn edge(state: &AppState, theme: &Theme) -> Vec<El> {
     let strip = theme::SPACE_EDGE_STRIP;
     let start = strip + theme::SPACE_EDGE_START_PAST;
     let rest = strip - theme::SPACE_EDGE_REST_GAP - theme::SPACE_EDGE_DISC;
-    let size = theme::SPACE_EDGE_DISC * if full { theme::SPACE_EDGE_POP } else { 1.0 };
+    let size = theme::SPACE_EDGE_DISC;
     let motion = if reduced {
         Spring::NONE
     } else {
@@ -258,8 +257,6 @@ pub(crate) fn edge(state: &AppState, theme: &Theme) -> Vec<El> {
     let ink = theme.text;
     let ring = theme::SPACE_EDGE_RING;
     let radius = size / 2.0;
-    // A layer over the whole disc. Each fades or turns on its own spring, so the disc changes
-    // state by growing into it rather than by switching.
     let layer = || {
         el().absolute(0.0, 0.0)
             .size(size, size)
@@ -283,44 +280,33 @@ pub(crate) fn edge(state: &AppState, theme: &Theme) -> Vec<El> {
             )
             .cutout_circle([radius, radius], radius - ring, radius - ring)
     });
-    // Once the ring is full the disc turns solid, as a button ready to be let go of.
-    let solid = layer()
-        .key("space-edge-solid")
-        .fill(ink)
+    let ready = layer()
+        .key("space-edge-ready")
+        .fill(ink.alpha(theme::SPACE_EDGE_READY_ALPHA))
         .opacity(if full { 1.0 } else { 0.0 })
-        .opacity_motion(motion)
-        .scale(if full {
-            1.0
-        } else {
-            theme::SPACE_EDGE_SOLID_FROM
-        })
-        .scale_motion(motion);
-    let glyph = |color, shown: bool| {
-        layer()
-            .center()
-            .opacity(if shown { 1.0 } else { 0.0 })
-            .opacity_motion(motion)
-            .child(icon(&crate::ui::icons::PLUS, theme::SPACE_EDGE_GLYPH).color(color))
-    };
-    let mut disc = el()
+        .opacity_motion(motion);
+    let disc = el()
         .key("space-edge-disc")
         .size(size, size)
         .radius(radius)
         .fill(theme.hover)
-        .border(ring, ink.alpha(theme::SPACE_EDGE_TRACK_ALPHA))
+        .border(
+            ring,
+            if full {
+                ink
+            } else {
+                ink.alpha(theme::SPACE_EDGE_TRACK_ALPHA)
+            },
+        )
         .opacity((shown / 0.2).clamp(0.0, 1.0))
         .opacity_motion(motion)
         .children(sweep)
-        .child(solid)
-        .child(glyph(ink, !full).key("space-edge-glyph"))
-        .child(glyph(theme.window, full).key("space-edge-glyph-ready"));
-    if full {
-        disc = disc.shadow(
-            theme::SPACE_EDGE_SHADOW_Y,
-            theme::SPACE_EDGE_SHADOW_BLUR,
-            theme.overlay_shadow,
+        .child(ready)
+        .child(
+            layer()
+                .center()
+                .child(icon(&crate::ui::icons::PLUS, theme::SPACE_EDGE_GLYPH).color(ink)),
         );
-    }
     // The edge swells toward the fingers: a soft light that leans out of the sidebar's border,
     // brightest where the disc is and stronger once the ring is full.
     let glow = el()

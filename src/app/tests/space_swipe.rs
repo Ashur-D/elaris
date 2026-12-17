@@ -47,6 +47,30 @@ fn drag(window: &mut Runtime<AppState>, deltas: &[(f32, f32)]) {
 }
 
 #[test]
+fn new_space_indicator_stays_put_across_the_release_threshold() {
+    let mut window = window();
+    window.update(|state, _| {
+        let last = state.browser.spaces().all().last().unwrap().id;
+        state.browser.focus_space(last);
+    });
+    let mut bounds = |delta: f32| {
+        window.update(|state, _| {
+            let pull = crate::app::space_swipe::NEW_FILL + delta;
+            state
+                .spaces_ui
+                .set_position_for_capture(pull / state.sidebar.width);
+        });
+        for _ in 0..60 {
+            window.frame(0.016);
+        }
+        window.presented("space-edge-disc").unwrap().0
+    };
+    let before = bounds(-0.5);
+    assert_eq!(bounds(0.5), before);
+    assert_eq!(bounds(-0.5), before);
+}
+
+#[test]
 fn a_sideways_swipe_over_the_tab_list_follows_the_fingers() {
     let mut window = window();
     // Small first deltas, as a real trackpad begins, then a steady pull left.

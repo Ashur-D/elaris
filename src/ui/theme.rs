@@ -1280,21 +1280,18 @@ pub(crate) const SPACE_GLOW_WIDTH: f32 = 90.0;
 pub(crate) const SPACE_GLOW_HEIGHT: f32 = 260.0;
 pub(crate) const SPACE_GLOW_ALPHA: f32 = 0.22;
 pub(crate) const SPACE_GLOW_FLOOR: f32 = 0.5;
-/// The shadow under the solid disc once the ring is full.
+/// The shadow under the space creator cards.
 pub(crate) const SPACE_EDGE_SHADOW_Y: f32 = 2.0;
 pub(crate) const SPACE_EDGE_SHADOW_BLUR: f32 = 8.0;
 pub(crate) const SPACE_EDGE_STRIP: f32 = 82.0;
 pub(crate) const SPACE_EDGE_DISC: f32 = 30.0;
 pub(crate) const SPACE_EDGE_REST_GAP: f32 = 12.0;
 pub(crate) const SPACE_EDGE_START_PAST: f32 = 5.0;
-pub(crate) const SPACE_EDGE_RING: f32 = 2.5;
+pub(crate) const SPACE_EDGE_RING: f32 = 1.75;
 /// How faint the ring's track is before the pull fills it.
 pub(crate) const SPACE_EDGE_TRACK_ALPHA: f32 = 0.22;
-/// The solid disc grows from this scale as the ring completes.
-pub(crate) const SPACE_EDGE_SOLID_FROM: f32 = 0.55;
-pub(crate) const SPACE_EDGE_GLYPH: f32 = 12.0;
-/// The disc grows to this as the ring fills and it turns over.
-pub(crate) const SPACE_EDGE_POP: f32 = 1.14;
+pub(crate) const SPACE_EDGE_READY_ALPHA: f32 = 0.16;
+pub(crate) const SPACE_EDGE_GLYPH: f32 = 14.0;
 pub(crate) const SPACE_EDGE_SPRING: Spring = Spring::new(0.4, 0.2);
 /// A swipe that ends settles on a space with this spring: critically damped, as Arc's is.
 pub(crate) const SPACE_SETTLE: Spring = Spring::new(0.2, 0.0);
