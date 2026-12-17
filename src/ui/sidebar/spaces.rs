@@ -227,130 +227,72 @@ pub(crate) fn tint(state: &AppState) -> Vec<El> {
         .collect()
 }
 
-/// Pulling past the last space winds the portal closed around a bright core.
-pub(crate) fn edge(state: &AppState, theme: &Theme) -> Vec<El> {
-    use crate::app::space_swipe::{NEW_FILL, NEW_SHOW};
+/// The edge follows the resisted displacement directly. Only the release springs back.
+pub(crate) fn edge(state: &AppState, theme: &Theme) -> Option<El> {
+    use crate::app::space_swipe::NEW_FILL;
+    use elaris_ui::{ElementShader, ShaderSpec, Transition, Vec2};
+
     if !state.has_spaces() {
-        return Vec::new();
+        return None;
     }
     let spaces = state.browser.spaces();
     let at_last = spaces
         .index_of(state.browser.active_space())
         .is_some_and(|at| at + 1 == spaces.len());
-    let pulled = state
+    let pull = state
         .spaces_ui
         .pulled_past_last(at_last, state.sidebar.width);
-    let shown = (pulled / NEW_SHOW).clamp(0.0, 1.0);
-    let fill = (pulled / NEW_FILL).clamp(0.0, 1.0);
-    let full = fill >= 1.0;
-    let reduced = state.reduced_motion();
-    let strip = theme::SPACE_EDGE_STRIP;
-    let start = strip + theme::SPACE_EDGE_START_PAST;
-    let rest = strip - theme::SPACE_EDGE_REST_GAP - theme::SPACE_EDGE_DISC;
-    let size = theme::SPACE_EDGE_DISC;
-    let motion = if reduced {
-        Spring::NONE
-    } else {
-        theme::SPACE_EDGE_SPRING
-    };
-    let ink = theme.text;
-    let ring = theme::SPACE_EDGE_RING;
-    let radius = size / 2.0;
-    let layer = || {
-        el().absolute(0.0, 0.0)
-            .size(size, size)
-            .radius(radius)
-            .inert()
-    };
-    // The pull is the ring: a faint track with an arc that sweeps clockwise from the top as the
-    // fingers pull, and is complete the moment the pull is.
-    let sweep = (fill < 1.0 && fill > 0.0).then(|| {
-        layer()
-            .key("space-edge-sweep")
-            .conic_gradient(
-                [0.5, 0.5],
-                0.0,
-                [
-                    (0.0, ink),
-                    (fill, ink),
-                    (fill + 0.002, ink.alpha(0.0)),
-                    (1.0, ink.alpha(0.0)),
-                ],
-            )
-            .cutout_circle([radius, radius], radius - ring, radius - ring)
-    });
-    // Keep a simple progress ring in the source layer for software rendering.
-    let disc = el()
-        .key("space-edge-disc")
-        .size(size, size)
-        .radius(radius)
-        .fill(theme.hover)
-        .border(
-            ring,
-            if full {
-                ink
-            } else {
-                ink.alpha(theme::SPACE_EDGE_TRACK_ALPHA)
-            },
-        )
-        .opacity((shown / 0.2).clamp(0.0, 1.0))
-        .opacity_motion(motion)
-        .children(sweep);
-    let pad = theme::SPACE_EDGE_HALO;
-    let extent = size + 2.0 * pad;
-    let mut portal = el()
-        .key("space-portal")
-        .size(extent, extent)
-        .child(disc.absolute(pad, pad));
-    if pulled > 0.0 {
-        use elaris_ui::{ElementShader, ShaderSpec};
-        static SPEC: std::sync::LazyLock<ShaderSpec> =
-            std::sync::LazyLock::new(|| ShaderSpec::new(include_str!("portal.wgsl")));
-        portal = portal.shader(
-            ElementShader::new(&*SPEC)
-                .uniform_vec4([
-                    fill,
-                    extent / size,
-                    f32::from(theme.dark),
-                    f32::from(!reduced),
-                ])
-                .uniform_color(theme.accent)
-                .clock(!reduced),
-        );
+    if pull <= 0.0 {
+        return None;
     }
-    // The edge swells toward the fingers: a soft light that leans out of the sidebar's border,
-    // brightest where the disc is and stronger once the ring is full.
-    let glow = el()
-        .key("space-edge-glow")
-        .absolute(state.sidebar.width - theme::SPACE_GLOW_WIDTH, 0.0)
-        .w(theme::SPACE_GLOW_WIDTH)
-        .h_full()
-        .radial_gradient(
-            [1.0, 0.5],
-            [theme::SPACE_GLOW_WIDTH, theme::SPACE_GLOW_HEIGHT],
-            [
-                (0.0, ink.alpha(theme::SPACE_GLOW_ALPHA)),
-                (1.0, ink.alpha(0.0)),
-            ],
-        )
-        .opacity(shown * (theme::SPACE_GLOW_FLOOR + (1.0 - theme::SPACE_GLOW_FLOOR) * fill))
-        .opacity_motion(motion)
-        .inert()
-        .a11y_hidden();
-    vec![
-        glow,
+
+    static SPEC: std::sync::LazyLock<ShaderSpec> =
+        std::sync::LazyLock::new(|| ShaderSpec::new(include_str!("edge_glow.wgsl")));
+    let width = theme::SPACE_GLOW_WIDTH;
+    let height = theme::SPACE_GLOW_HEIGHT;
+    let progress = pull / NEW_FILL;
+    let shader = ElementShader::new(&*SPEC)
+        .uniform_vec4([
+            progress,
+            pull / width,
+            f32::from(theme.dark),
+            theme::SPACE_GLOW_ALPHA,
+        ])
+        .uniform_color(theme.accent);
+    let exit = if state.reduced_motion() {
+        Transition::none()
+    } else {
+        Transition::scale_anchor(theme::SPACE_GLOW_RETRACT, Vec2::new(1.0, 0.5))
+    };
+    Some(
         row()
             .key("space-edge")
-            .absolute(state.sidebar.width - strip, 0.0)
-            .w(strip)
+            .absolute(state.sidebar.width - width, 0.0)
+            .w(width)
             .h_full()
             .center_y()
-            .offset(start + shown * (rest - start) - pad, 0.0)
-            .offset_motion(Anim::from(motion))
             .inert()
             .a11y_hidden()
-            .child(portal),
-    ]
+            .transition(Transition::asymmetric(Transition::none(), exit))
+            .child(
+                el().size(width, height)
+                    // Software rendering keeps the soft edge even without the shader.
+                    .radial_gradient(
+                        [1.0, 0.5],
+                        [width, height / 2.0],
+                        [
+                            (
+                                0.0,
+                                theme
+                                    .text
+                                    .alpha(theme::SPACE_GLOW_ALPHA * progress.min(1.0)),
+                            ),
+                            (1.0, theme.text.alpha(0.0)),
+                        ],
+                    )
+                    .shader(shader),
+            ),
+    )
 }
 
 /// The spring spaces settle and fade on, or none under reduced motion.

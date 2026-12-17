@@ -1271,28 +1271,14 @@ pub(crate) const SPACE_DIM_OPACITY: f32 = 0.45;
 /// The tint of a space's colour at the top and the foot of the window.
 pub(crate) const SPACE_TINT_TOP: f32 = 0.22;
 pub(crate) const SPACE_TINT_BOTTOM: f32 = 0.06;
-/// The feedback past the last space (Arc's `NewSpaceSwipe`): a strip at the sidebar's edge that
-/// clips a disc, which rides a spring that swings a little past and settles.
-/// The glow at the sidebar's edge while pulling to make a space: how far it reaches into the
-/// sidebar and up and down the edge, its peak light, and the share of that it has before the
-/// ring is full.
-pub(crate) const SPACE_GLOW_WIDTH: f32 = 90.0;
-pub(crate) const SPACE_GLOW_HEIGHT: f32 = 260.0;
-pub(crate) const SPACE_GLOW_ALPHA: f32 = 0.22;
-pub(crate) const SPACE_GLOW_FLOOR: f32 = 0.5;
+/// Bounds and soft light of the stretched sidebar edge.
+pub(crate) const SPACE_GLOW_WIDTH: f32 = 96.0;
+pub(crate) const SPACE_GLOW_HEIGHT: f32 = 480.0;
+pub(crate) const SPACE_GLOW_RETRACT: f32 = 0.12;
+pub(crate) const SPACE_GLOW_ALPHA: f32 = 0.32;
 /// The shadow under the space creator cards.
 pub(crate) const SPACE_EDGE_SHADOW_Y: f32 = 2.0;
 pub(crate) const SPACE_EDGE_SHADOW_BLUR: f32 = 8.0;
-pub(crate) const SPACE_EDGE_STRIP: f32 = 82.0;
-pub(crate) const SPACE_EDGE_DISC: f32 = 30.0;
-pub(crate) const SPACE_EDGE_REST_GAP: f32 = 12.0;
-pub(crate) const SPACE_EDGE_START_PAST: f32 = 5.0;
-pub(crate) const SPACE_EDGE_RING: f32 = 2.5;
-/// How faint the ring's track is before the pull fills it.
-pub(crate) const SPACE_EDGE_TRACK_ALPHA: f32 = 0.22;
-/// Room for the portal’s light outside the progress ring.
-pub(crate) const SPACE_EDGE_HALO: f32 = 11.0;
-pub(crate) const SPACE_EDGE_SPRING: Spring = Spring::new(0.4, 0.2);
 /// A swipe that ends settles on a space with this spring: critically damped, as Arc's is.
 pub(crate) const SPACE_SETTLE: Spring = Spring::new(0.2, 0.0);
 /// The ring around the badge the editor shows.

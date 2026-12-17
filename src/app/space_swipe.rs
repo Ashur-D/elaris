@@ -29,13 +29,12 @@ const VELOCITY_WINDOW: Duration = Duration::from_millis(80);
 const BAND_STIFFNESS: f32 = 0.55;
 const BAND_REACH: f32 = 0.5;
 
-/// Past the last space, Arc offers a new one (`NewSpaceSwipe`): the tab list overscrolls on a
-/// band softer than the space swipe's own, and the feedback at the edge is fully out at
-/// `NEW_SHOW` points of it and its ring full at `NEW_FILL`. A lift makes a space if the ring had
-/// been full for `NEW_HOLD`.
-pub(crate) const NEW_SHOW: f32 = 15.0;
+/// Hold the stretched edge at this displacement for NEW_HOLD to create a space on lift.
 pub(crate) const NEW_FILL: f32 = 22.5;
 const NEW_HOLD: Duration = Duration::from_millis(100);
+
+/// Additional give after reaching the threshold, in points.
+const EXTRA_REACH: f32 = 16.0;
 
 /// How far the tab list overscrolls, in points, for `travel` points of fingers past the last
 /// space on a `page` wide sidebar: Arc's band, `page(1 - 1 / (0.15 (travel / 2) / page + 1))`.
@@ -43,7 +42,10 @@ pub(crate) fn overscroll(travel: f32, page: f32) -> f32 {
     if travel <= 0.0 || page <= 0.0 {
         return 0.0;
     }
-    page * (1.0 - 1.0 / (0.15 * (travel / 2.0) / page + 1.0))
+    let pull = page * (1.0 - 1.0 / (0.15 * (travel / 2.0) / page + 1.0));
+    // Match both position and slope at the threshold, then stiffen toward a finite limit.
+    let extra = (pull - NEW_FILL).max(0.0);
+    pull.min(NEW_FILL) + extra / (1.0 + extra / EXTRA_REACH)
 }
 
 /// What a release does.
@@ -53,7 +55,7 @@ pub(crate) enum Outcome {
     Stay,
     /// To the space this many places on: `-1` is the one before.
     Switch(isize),
-    /// Past the last space with the ring full: a space is made.
+    /// Past the last space after the hold: a space is made.
     NewSpace,
 }
 
@@ -87,7 +89,7 @@ pub(crate) struct SpaceSwipe {
     samples: VecDeque<(Instant, f32)>,
     /// A released swipe's momentum is still arriving.
     coasting: bool,
-    /// Since when the pull past the last space has had its ring full, if it has.
+    /// Since when the pull past the last space has reached the threshold, if it has.
     full_since: Option<Instant>,
 }
 
@@ -171,7 +173,7 @@ impl SpaceSwipe {
                 {
                     self.samples.pop_front();
                 }
-                // The ring fills as the overscroll passes `NEW_FILL`, and starts over if it
+                // The hold starts as the overscroll passes `NEW_FILL`, and starts over if it
                 // falls back.
                 let pulled = if after {
                     0.0
@@ -543,7 +545,7 @@ mod tests {
     }
 
     #[test]
-    fn a_pull_lifted_the_moment_the_ring_fills_makes_nothing() {
+    fn a_pull_lifted_the_moment_it_reaches_the_threshold_makes_nothing() {
         let moves = [-40.0; 12];
         let step = Duration::from_millis(10);
         let lift = pull_past_last(&moves, step, Duration::ZERO);
@@ -563,8 +565,14 @@ mod tests {
     #[test]
     fn overscroll_follows_arcs_band() {
         assert_eq!(overscroll(0.0, WIDTH), 0.0);
-        // 330 points of fingers in a 254 point sidebar fill the ring.
+        // 330 points of fingers in a 254 point sidebar reach the threshold.
         assert!((overscroll(330.0, 254.0) - NEW_FILL).abs() < 1.0);
-        assert!(overscroll(10_000.0, WIDTH) < WIDTH);
+        let far = overscroll(10_000.0, WIDTH);
+        assert!(far < NEW_FILL + EXTRA_REACH);
+        assert!(far > overscroll(600.0, WIDTH));
+        assert!(
+            overscroll(600.0, WIDTH) - overscroll(500.0, WIDTH)
+                < overscroll(500.0, WIDTH) - overscroll(400.0, WIDTH)
+        );
     }
 }

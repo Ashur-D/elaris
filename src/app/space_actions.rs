@@ -39,8 +39,8 @@ pub(crate) struct SpaceUi {
     pub(crate) position: f32,
     /// The swipe passed the point where releasing commits, which has given its haptic.
     armed: bool,
-    /// The ring at the edge is full, which has given its haptic.
-    filled: bool,
+    /// Number of resistance marks already crossed on this pull.
+    pull_mark: usize,
     /// The space just left, drawn beside the new one while the strip settles onto it.
     pub(crate) trail: Option<SpaceId>,
     /// The side of the page the last swipe pulled a neighbour in from, `1` for the next space
@@ -57,7 +57,28 @@ impl SpaceUi {
     fn reset_tracking(&mut self) {
         self.position = 0.0;
         self.armed = false;
-        self.filled = false;
+        self.pull_mark = 0;
+    }
+
+    /// Closer ticks as tension builds. Skip intermediate ticks on a fast pull and
+    /// require a deliberate retreat before the same mark can fire again.
+    fn pull_feedback(&mut self, pull: f32) -> Option<Haptic> {
+        const MARKS: [f32; 4] = [0.34, 0.62, 0.84, 1.0];
+        const RESET_GAP: f32 = 0.09;
+        let progress = pull / super::space_swipe::NEW_FILL;
+        let crossed = MARKS.partition_point(|&mark| progress >= mark);
+        if crossed > self.pull_mark {
+            self.pull_mark = crossed;
+            return Some(if crossed == MARKS.len() {
+                Haptic::Tap
+            } else {
+                Haptic::Tick
+            });
+        }
+        while self.pull_mark > 0 && progress < MARKS[self.pull_mark - 1] - RESET_GAP {
+            self.pull_mark -= 1;
+        }
+        None
     }
 
     /// Focus loss can drop the lift event. Never commit a cancelled gesture.
@@ -188,14 +209,10 @@ impl AppState {
                     haptics::play(Haptic::Snap);
                 }
                 self.spaces_ui.position = position;
-                // The ring filling is a threshold of its own, which the fingers feel.
-                let at_last = at + 1 == spaces.len();
-                let filled = self.spaces_ui.pulled_past_last(at_last, width)
-                    >= crate::app::space_swipe::NEW_FILL;
-                if filled && !self.spaces_ui.filled {
-                    haptics::play(Haptic::Tap);
+                let pull = self.spaces_ui.pulled_past_last(!after, width);
+                if let Some(feedback) = self.spaces_ui.pull_feedback(pull) {
+                    haptics::play(feedback);
                 }
-                self.spaces_ui.filled = filled;
                 self.spaces_ui.ghost = if position == 0.0 {
                     self.spaces_ui.ghost
                 } else {
@@ -399,6 +416,24 @@ impl AppState {
 mod tests {
     use super::*;
     use elaris_ui::{Env, GesturePhase, Runtime};
+
+    #[test]
+    fn pull_ticks_resist_jitter_and_fast_pulls_skip_to_the_tap() {
+        let mut ui = SpaceUi::default();
+        let mut pull = |fraction| ui.pull_feedback(fraction * crate::app::space_swipe::NEW_FILL);
+        for mark in [0.35, 0.63, 0.85] {
+            assert_eq!(pull(mark), Some(Haptic::Tick));
+            assert_eq!(pull(mark - 0.04), None);
+            assert_eq!(pull(mark), None);
+        }
+        assert_eq!(pull(1.0), Some(Haptic::Tap));
+        assert_eq!(pull(0.99), None);
+        assert_eq!(pull(1.1), None);
+        assert_eq!(pull(0.0), None);
+        assert_eq!(pull(1.2), Some(Haptic::Tap));
+        ui.reset_tracking();
+        assert_eq!(ui.pull_feedback(10.0), Some(Haptic::Tick));
+    }
 
     fn begin(dx: f32, dy: f32) -> WheelEvent {
         WheelEvent::new(dx, dy)
