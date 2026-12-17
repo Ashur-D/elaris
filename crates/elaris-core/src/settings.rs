@@ -250,7 +250,6 @@ impl Default for Toolbar {
             ],
             end: vec![
                 ToolbarItem::Downloads,
-                ToolbarItem::Bookmarks,
                 ToolbarItem::Spacer,
                 ToolbarItem::Spaces,
                 ToolbarItem::Spacer,
