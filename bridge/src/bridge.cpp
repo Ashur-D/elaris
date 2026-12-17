@@ -248,6 +248,7 @@ class ElarisApplication final : public WebView::Application {
     };
     std::deque<PendingExtensionPrompt> extension_prompts;
     void show_next_extension_prompt();
+    void clear_extension_prompts();
     // What the extensions page is told of a call it made: an install to answer, or a notice. Set only while that
     // call runs, as the prompts it raises come before it returns.
     struct ManagerPrompt {
@@ -5023,6 +5024,8 @@ extern "C" void elaris_ladybird_destroy_view(ElarisLadybirdView* handle) {
     cancel_external_url(*handle);
     if (handle->bridge->focused_view == handle)
         handle->bridge->focused_view = nullptr;
+    if (handle->bridge->last_active_extension_view == handle)
+        handle->bridge->last_active_extension_view = nullptr;
     auto& views = handle->bridge->views;
     auto pending_child = [&] {
         return std::find_if(views.begin(), views.end(),
@@ -5035,11 +5038,11 @@ extern "C" void elaris_ladybird_destroy_view(ElarisLadybirdView* handle) {
         elaris_ladybird_destroy_view(child);
     auto close = handle->popup_closed ? AK::Function<void()>{} : handle->view->prepare_for_close_without_prompting();
     views.erase(std::remove(views.begin(), views.end(), handle), views.end());
-    if (handle->bridge->last_active_extension_view == handle)
-        handle->bridge->last_active_extension_view = nullptr;
-    if (handle->extension_prompt == ELARIS_EXTENSION_PERMISSION)
-        s_application->answer_extension_permission_prompt(handle->extension_request, false);
-    s_application->show_next_extension_prompt();
+    if (handle->extension_prompt) {
+        if (handle->extension_prompt == ELARIS_EXTENSION_PERMISSION)
+            s_application->answer_extension_permission_prompt(handle->extension_request, false);
+        s_application->show_next_extension_prompt();
+    }
     update_now_playing(*handle->bridge);
     delete handle;
     if (close)
@@ -5063,6 +5066,7 @@ extern "C" void elaris_ladybird_destroy(ElarisLadybird* bridge) {
 #endif
     // Picture-in-Picture windows own views of this bridge, so they close before the other views do.
     WebView::PictureInPictureManager::the().destroy_all_windows();
+    s_application->clear_extension_prompts();
     while (!bridge->views.empty())
         elaris_ladybird_destroy_view(bridge->views.back());
     while (!s_discarded_tabs.empty())

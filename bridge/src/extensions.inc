@@ -99,6 +99,15 @@ void ElarisApplication::show_next_extension_prompt() {
     }
 }
 
+void ElarisApplication::clear_extension_prompts() {
+    while (!extension_prompts.empty()) {
+        auto prompt = AK::move(extension_prompts.front());
+        extension_prompts.pop_front();
+        if (prompt.kind == ELARIS_EXTENSION_PERMISSION)
+            answer_extension_permission_prompt(prompt.request, false);
+    }
+}
+
 static void append_permissions(StringBuilder& text, Vector<WebView::ExtensionPermissionGroup> const& groups) {
     for (auto const& group : groups) {
         text.appendff("\n\n{}", group.heading);
