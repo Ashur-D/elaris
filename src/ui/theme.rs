@@ -1290,8 +1290,8 @@ pub(crate) const SPACE_EDGE_START_PAST: f32 = 5.0;
 pub(crate) const SPACE_EDGE_RING: f32 = 2.5;
 /// How faint the ring's track is before the pull fills it.
 pub(crate) const SPACE_EDGE_TRACK_ALPHA: f32 = 0.22;
-pub(crate) const SPACE_EDGE_READY_ALPHA: f32 = 0.18;
-pub(crate) const SPACE_EDGE_GLYPH: f32 = 12.0;
+/// Room for the portal’s light outside the progress ring.
+pub(crate) const SPACE_EDGE_HALO: f32 = 11.0;
 pub(crate) const SPACE_EDGE_SPRING: Spring = Spring::new(0.4, 0.2);
 /// A swipe that ends settles on a space with this spring: critically damped, as Arc's is.
 pub(crate) const SPACE_SETTLE: Spring = Spring::new(0.2, 0.0);

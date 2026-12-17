@@ -227,8 +227,7 @@ pub(crate) fn tint(state: &AppState) -> Vec<El> {
         .collect()
 }
 
-/// Pulling past the last space completes the ring. A tinted center signals that releasing
-/// will create a space, keeping the ring and plus anchored as the threshold is crossed.
+/// Pulling past the last space winds the portal closed around a bright core.
 pub(crate) fn edge(state: &AppState, theme: &Theme) -> Vec<El> {
     use crate::app::space_swipe::{NEW_FILL, NEW_SHOW};
     if !state.has_spaces() {
@@ -280,11 +279,7 @@ pub(crate) fn edge(state: &AppState, theme: &Theme) -> Vec<El> {
             )
             .cutout_circle([radius, radius], radius - ring, radius - ring)
     });
-    let ready = layer()
-        .key("space-edge-ready")
-        .fill(ink.alpha(theme::SPACE_EDGE_READY_ALPHA))
-        .opacity(if full { 1.0 } else { 0.0 })
-        .opacity_motion(motion);
+    // Keep a simple progress ring in the source layer for software rendering.
     let disc = el()
         .key("space-edge-disc")
         .size(size, size)
@@ -300,13 +295,29 @@ pub(crate) fn edge(state: &AppState, theme: &Theme) -> Vec<El> {
         )
         .opacity((shown / 0.2).clamp(0.0, 1.0))
         .opacity_motion(motion)
-        .children(sweep)
-        .child(ready)
-        .child(
-            layer()
-                .center()
-                .child(icon(&crate::ui::icons::PLUS, theme::SPACE_EDGE_GLYPH).color(ink)),
+        .children(sweep);
+    let pad = theme::SPACE_EDGE_HALO;
+    let extent = size + 2.0 * pad;
+    let mut portal = el()
+        .key("space-portal")
+        .size(extent, extent)
+        .child(disc.absolute(pad, pad));
+    if pulled > 0.0 {
+        use elaris_ui::{ElementShader, ShaderSpec};
+        static SPEC: std::sync::LazyLock<ShaderSpec> =
+            std::sync::LazyLock::new(|| ShaderSpec::new(include_str!("portal.wgsl")));
+        portal = portal.shader(
+            ElementShader::new(&*SPEC)
+                .uniform_vec4([
+                    fill,
+                    extent / size,
+                    f32::from(theme.dark),
+                    f32::from(!reduced),
+                ])
+                .uniform_color(theme.accent)
+                .clock(!reduced),
         );
+    }
     // The edge swells toward the fingers: a soft light that leans out of the sidebar's border,
     // brightest where the disc is and stronger once the ring is full.
     let glow = el()
@@ -334,11 +345,11 @@ pub(crate) fn edge(state: &AppState, theme: &Theme) -> Vec<El> {
             .w(strip)
             .h_full()
             .center_y()
-            .offset(start + shown * (rest - start), 0.0)
+            .offset(start + shown * (rest - start) - pad, 0.0)
             .offset_motion(Anim::from(motion))
             .inert()
             .a11y_hidden()
-            .child(disc),
+            .child(portal),
     ]
 }
 
