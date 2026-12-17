@@ -22,7 +22,7 @@ use std::sync::Arc;
 
 pub use book::{ThemeBook, ThemeInfo};
 pub use color::Rgba;
-pub use spec::{Accent, Mode, TOKENS, ThemeSpec};
+pub use spec::{Accent, Field, Mode, TOKENS, ThemeSpec};
 
 use crate::appearance::{AccentColor, BackgroundColor, GlassStyle};
 use crate::settings::Settings;

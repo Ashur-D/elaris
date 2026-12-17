@@ -46,6 +46,14 @@ impl ThemeBook {
         &self.default
     }
 
+    /// This book with `id` as its default, for drawing something as a space would.
+    pub fn with_default(&self, id: &str) -> Self {
+        Self {
+            default: id.to_owned(),
+            user: self.user.clone(),
+        }
+    }
+
     pub fn contains(&self, id: &str) -> bool {
         self.user.contains_key(id) || presets::get(id).is_some()
     }

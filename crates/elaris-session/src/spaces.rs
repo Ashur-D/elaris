@@ -44,6 +44,10 @@ pub struct Space {
     /// browser's default.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub search_engine: Option<String>,
+    /// The theme this space is drawn in, by id (a preset or one from `theme.toml`). Unset, or
+    /// an id that no longer exists, follows the default theme.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub theme: Option<String>,
 }
 
 /// A window's spaces in the order the switcher shows them. Never empty.
@@ -61,6 +65,7 @@ impl Default for Spaces {
                 color: None,
                 icon: None,
                 search_engine: None,
+                theme: None,
             }],
         }
     }
@@ -157,6 +162,7 @@ impl Spaces {
             color,
             icon,
             search_engine: None,
+            theme: None,
         });
         Some(id)
     }
@@ -191,6 +197,17 @@ impl Spaces {
         match self.list.iter_mut().find(|space| space.id == id) {
             Some(space) if space.search_engine != engine => {
                 space.search_engine = engine;
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// Whether anything changed. `None` follows the default theme.
+    pub fn set_theme(&mut self, id: SpaceId, theme: Option<String>) -> bool {
+        match self.list.iter_mut().find(|space| space.id == id) {
+            Some(space) if space.theme != theme => {
+                space.theme = theme;
                 true
             }
             _ => false,
@@ -324,6 +341,7 @@ mod tests {
             color: None,
             icon: None,
             search_engine: None,
+            theme: None,
         };
         let spaces = Spaces::from_saved([saved(0, "zero"), saved(2, " "), saved(2, "dup")]);
         assert_eq!(spaces.len(), 1);

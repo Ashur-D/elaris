@@ -77,6 +77,17 @@ impl Accent {
     }
 }
 
+/// A part of the look that Settings can edit and a theme can also decide.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Field {
+    Accent,
+    Background,
+    Glass,
+    GlassStyle,
+    Tint,
+    Grain,
+}
+
 /// A theme's choices. `None` means "not this theme's call".
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ThemeSpec {
@@ -129,6 +140,22 @@ impl ThemeSpec {
             .extend(over.overrides.iter().map(|(k, v)| (k.clone(), *v)));
         self.extends = None;
         self
+    }
+
+    /// Whether the theme decides `field`, so a change to its setting would not show.
+    pub fn sets(&self, field: Field) -> bool {
+        match field {
+            Field::Accent => self.accent.is_some(),
+            Field::Background => {
+                self.background.is_some()
+                    || self.background_strength.is_some()
+                    || self.gradient_to.is_some()
+            }
+            Field::Glass => self.glass.is_some(),
+            Field::GlassStyle => self.glass_style.is_some(),
+            Field::Tint => self.tint.is_some(),
+            Field::Grain => self.grain.is_some(),
+        }
     }
 
     /// Whether the theme chooses nothing at all, so the quick settings show through.
@@ -316,6 +343,13 @@ text = "#eeeeee"
         assert_eq!(merged.tint, Some(60));
         assert_eq!(merged.overrides["text"], Rgba::rgb(0x11, 0x11, 0x11));
         assert_eq!(merged.overrides["icon"], Rgba::rgb(0x33, 0x33, 0x33));
+    }
+
+    #[test]
+    fn a_theme_reports_the_settings_it_decides() {
+        let (spec, _) = parse("accent = \"pink\"\ngradient_to = \"#000\"");
+        assert!(spec.sets(Field::Accent) && spec.sets(Field::Background));
+        assert!(!spec.sets(Field::Glass) && !spec.sets(Field::Grain));
     }
 
     #[test]
