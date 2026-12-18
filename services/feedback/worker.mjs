@@ -4,8 +4,8 @@ import { createIssue } from "./github.mjs";
 const MAX_BYTES = 8192;
 const HOUR = 3600000;
 const DAY = HOUR * 24;
-const IP_LIMIT = 3;
-const GLOBAL_LIMIT = 40;
+const IP_LIMIT = 8;
+const GLOBAL_LIMIT = 60;
 
 function json(data, status, headers = {}) {
   return Response.json(data, { status, headers: { "Cache-Control": "no-store", ...headers } });

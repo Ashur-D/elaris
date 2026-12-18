@@ -63,7 +63,7 @@ Set `FEEDBACK_ENABLED = "0"` in `wrangler.toml` and deploy to pause submissions 
 the browser. A timeout can occur after GitHub has created an issue; check
 GitHub before retrying.
 
-The endpoint is public. It allows three reports per source per UTC hour and
-40 per UTC day total. It keeps keyed source digests for rate limiting and does
+The endpoint is public. It allows eight reports per source per UTC hour and
+60 per UTC day total. It keeps keyed source digests for rate limiting and does
 not log request bodies. If the public limit is routinely exhausted, pause
 submissions and add an abuse challenge before increasing it.

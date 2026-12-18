@@ -105,10 +105,10 @@ test("limits each source and the whole repository's daily intake", async () => {
     method: "POST",
     body: key.toString(16).padStart(64, "0"),
   }));
-  for (let i = 0; i < 3; ++i) assert.equal((await take(0)).status, 204);
+  for (let i = 0; i < 8; ++i) assert.equal((await take(0)).status, 204);
   assert.equal((await take(0)).status, 429);
-  for (let i = 1; i <= 37; ++i) assert.equal((await take(i)).status, 204);
-  assert.equal((await take(38)).status, 429);
+  for (let i = 1; i <= 52; ++i) assert.equal((await take(i)).status, 204);
+  assert.equal((await take(53)).status, 429);
 });
 
 test("published issues go to the renamed repository without redirecting", async t => {
