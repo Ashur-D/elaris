@@ -2711,7 +2711,7 @@ ElarisApplication::create_picture_in_picture_window(WebView::WebContentPage&, We
 
 #include "extensions.inc"
 
-Optional<WebView::ViewImplementation&> ElarisApplication::open_blank_new_tab(Web::HTML::ActivateTab,
+Optional<WebView::ViewImplementation&> ElarisApplication::open_blank_new_tab(Web::HTML::ActivateTab activate_tab,
                                                                              WebView::ViewImplementation const* related,
                                                                              MayBePrivate may_be_private) const {
     if (!related && may_be_private == MayBePrivate::No) {
@@ -2728,7 +2728,7 @@ Optional<WebView::ViewImplementation&> ElarisApplication::open_blank_new_tab(Web
     if (source == host->views.end() || !(*source)->id)
         return {};
     auto* handle = *source;
-    handle->source_requested = false;
+    bool from_source = std::exchange(handle->source_requested, false);
     ElarisLadybirdView* child{};
     if (create_view(host, 0, handle->view->session(), &child) != 0)
         return {};
@@ -2738,6 +2738,7 @@ Optional<WebView::ViewImplementation&> ElarisApplication::open_blank_new_tab(Web
     event.kind = ELARIS_LADYBIRD_SOURCE_TAB;
     event.view_id = handle->id;
     event.request_id = child->popup_request;
+    event.value = (from_source || activate_tab == Web::HTML::ActivateTab::Yes) ? 1 : 0;
     host->callback(host->context, &event);
     return *child->view;
 }
@@ -4368,6 +4369,7 @@ extern "C" int32_t elaris_ladybird_set_visible(ElarisLadybirdView* handle, int32
         handle->bridge->last_active_extension_view = handle;
         if (handle->extensions_dirty)
             s_application->send_extensions(*handle);
+        s_application->show_next_extension_prompt();
     }
     // Shown while its pages saved their history for a sleep, the tab stays awake. Ladybird drops the request without
     // a word then, so answer it here.
@@ -4945,8 +4947,10 @@ extern "C" int32_t elaris_ladybird_set_focus(ElarisLadybirdView* handle, int32_t
     handle->view->set_has_system_focus(focused != 0);
     if (focused) {
         handle->bridge->focused_view = handle;
-        if (extension_eligible(handle))
+        if (extension_eligible(handle)) {
             handle->bridge->last_active_extension_view = handle;
+            s_application->show_next_extension_prompt();
+        }
     } else if (handle->bridge->focused_view == handle)
         handle->bridge->focused_view = nullptr;
     return succeed();

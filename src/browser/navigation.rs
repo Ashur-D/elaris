@@ -393,6 +393,18 @@ impl Browser {
             return false;
         };
         if tab.step_route(steps) {
+            let declined = tab.internal
+                != Some(elaris_session::internal::InternalRoute::Page(
+                    elaris_session::internal::InternalPage::Extensions,
+                ));
+            if declined {
+                if let Some(tab) = self.tab(id) {
+                    self.decline_pending_install(tab);
+                }
+                if let Some(tab) = self.tab_mut(id) {
+                    tab.extension_prompt = None;
+                }
+            }
             self.bump_tabs_revision();
             self.mark_session_changed();
         } else if steps > 0

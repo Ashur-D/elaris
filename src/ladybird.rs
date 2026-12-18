@@ -219,6 +219,7 @@ pub enum Event {
     /// The tab holding the page's source, pending until the host adopts it as a popup.
     SourceTab {
         request: u64,
+        activate: bool,
     },
     PermissionUse {
         key: String,

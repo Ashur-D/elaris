@@ -48,6 +48,7 @@ void ElarisApplication::extensions_did_change() {
         if (extension->is_loaded())
             loads.append(extension->load_serial());
     extension_icons.keep_only(loads);
+    permission_cache.clear();
     for (auto* handle : host->views) {
         if (!extension_eligible(handle))
             continue;
@@ -289,8 +290,8 @@ AK::JsonArray ElarisApplication::installed_extensions_json() {
                 permissions.must_append(AK::move(entry));
             }
             object.set("permissions"sv, AK::move(permissions));
+            permission_cache.set(extension.id, cached.release_value());
         }
-        permission_cache.set(extension.id, cached.release_value());
         extensions.must_append(AK::move(object));
     }
     return extensions;
@@ -312,6 +313,7 @@ extern "C" int32_t elaris_ladybird_manage_extensions(ElarisLadybird* bridge, int
         app.set_installed_extension_enabled(target, action == ELARIS_EXTENSION_ENABLE);
         break;
     case ELARIS_EXTENSION_UNINSTALL:
+        app.permission_cache.clear();
         app.remove_installed_extension(target);
         break;
     case ELARIS_EXTENSION_OPTIONS: {
@@ -334,6 +336,8 @@ extern "C" int32_t elaris_ladybird_manage_extensions(ElarisLadybird* bridge, int
         break;
     case ELARIS_EXTENSION_ANSWER_ACCEPT:
     case ELARIS_EXTENSION_ANSWER_DECLINE:
+        if (action == ELARIS_EXTENSION_ANSWER_ACCEPT)
+            app.permission_cache.clear();
         app.answer_extension_install(request, action == ELARIS_EXTENSION_ANSWER_ACCEPT);
         break;
     default:

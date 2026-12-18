@@ -161,12 +161,16 @@ impl AppState {
         else {
             return;
         };
+        let on_extensions = page.internal == Some(InternalRoute::Page(InternalPage::Extensions));
         if !page.is_internal() {
             self.browser.send(
                 tab,
                 crate::engine::ViewCommand::Extension(ExtensionCommand::Answer(token, accepted)),
             );
-        } else if prompt.kind == ExtensionPromptKind::Install && self.extensions_manageable() {
+        } else if on_extensions
+            && prompt.kind == ExtensionPromptKind::Install
+            && self.extensions_manageable()
+        {
             self.browser
                 .manage_extensions(tab, ExtensionManagement::Answer(token, accepted));
         }

@@ -278,6 +278,7 @@ pub(super) unsafe extern "C" fn dispatch(context: *mut c_void, raw: *const RawEv
             },
             41 => Event::SourceTab {
                 request: raw.request_id,
+                activate: raw.value != 0,
             },
             42 => Event::ContextImage(copy_bitmap(raw, None)),
             47 => Event::ExtensionSize {

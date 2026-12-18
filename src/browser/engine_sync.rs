@@ -252,9 +252,9 @@ impl Browser {
                         polled.changed = true;
                     }
                 }
-                Update::SourceTab(source, request) => {
+                Update::SourceTab(source, request, activate) => {
                     if self.page(source).is_some() {
-                        self.insert_popup(source, request, true);
+                        self.insert_popup(source, request, activate);
                         polled.changed = true;
                     }
                 }
