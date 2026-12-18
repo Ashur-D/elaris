@@ -142,8 +142,13 @@ class SetupTests(unittest.TestCase):
         ):
             dependencies._ensure_rust_toolchain("1.98.0")
         self.assertEqual(len(attempts), 2)
-        self.assertIn("--force", run.call_args.args)
-        self.assertEqual(run.call_args.args[:4], ("rustup", "toolchain", "install", "1.98.0"))
+        self.assertEqual(
+            [item.args[:4] for item in run.call_args_list],
+            [
+                ("rustup", "toolchain", "uninstall", "1.98.0-aarch64-unknown-linux-gnu"),
+                ("rustup", "toolchain", "install", "1.98.0"),
+            ],
+        )
 
     def test_rust_toolchain_that_stays_broken_still_fails_with_the_reason(self):
         broken = Mock(returncode=1, stdout="", stderr="error: missing manifest\n")

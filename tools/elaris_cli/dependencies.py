@@ -488,7 +488,7 @@ def verify_ladybird_compiler() -> None:
     run(sys.executable, str(compiler_script))
 
 
-def _install_rust_toolchain(channel: str, *, force: bool = False) -> None:
+def _install_rust_toolchain(channel: str) -> None:
     run(
         "rustup",
         "toolchain",
@@ -500,7 +500,6 @@ def _install_rust_toolchain(channel: str, *, force: bool = False) -> None:
         "clippy",
         "--component",
         "rustfmt",
-        *(("--force",) if force else ()),
     )
 
 
@@ -522,7 +521,11 @@ def _ensure_rust_toolchain(channel: str) -> None:
         # no manifest. Reinstalling it repairs the toolchain, where failing here would block setup.
         sys.stderr.write(installed_components.stderr)
         print(f"elaris: reinstalling the incomplete Rust toolchain {channel}", file=sys.stderr)
-        _install_rust_toolchain(channel, force=True)
+        # An interrupted install leaves files that make a forced reinstall report conflicts, so remove it first.
+        for name in sorted(toolchains):
+            if name == channel or name.startswith(f"{channel}-"):
+                run("rustup", "toolchain", "uninstall", name)
+        _install_rust_toolchain(channel)
         installed_components = subprocess.run(command, capture_output=True, text=True, check=False)
         if installed_components.returncode:
             sys.stderr.write(installed_components.stderr)
