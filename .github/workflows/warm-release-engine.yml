@@ -33,9 +33,11 @@ on:
 permissions:
   contents: read
 
+# A cold macOS engine build takes about an hour, so a push must not cancel one that is running.
+# GitHub keeps the newest waiting run and finishes the active one, so a cache is always produced.
 concurrency:
   group: warm-release-engine-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   warm:

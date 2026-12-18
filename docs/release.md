@@ -14,6 +14,10 @@ there is no published release. Use a private delivery path for invited testers o
 
 ## Cut a release
 
+Before tagging, confirm the [Warm release Ladybird](../.github/workflows/warm-release-engine.yml) run for
+the version commit finished on all three targets. A tag build can read `main`'s engine cache but cannot save
+one, so without a warm cache each release recompiles Ladybird (about an hour on macOS).
+
 1. Edit only `version` under `[workspace.package]` in the root `Cargo.toml`. Run
    `./elaris check` and commit the refreshed `Cargo.lock` with the manifest. The application,
    packaging tools, Sparkle build number and both update fixtures read this version.
