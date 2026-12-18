@@ -204,7 +204,7 @@ impl SiteControlPresentation {
                             .flatten()
                             .filter(|extension| extension.enabled && !extension.removal_pending)
                             .map(|extension| {
-                                std::sync::Arc::new(elaris::ladybird::ExtensionButton {
+                                std::sync::Arc::new(crate::tab::TabExtensionButton {
                                     serial: elaris::ladybird::ExtensionButton::INSTALLED,
                                     name: extension.name.clone(),
                                     enabled: false,
