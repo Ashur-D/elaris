@@ -7,7 +7,7 @@ from pathlib import Path
 import tempfile
 from types import SimpleNamespace
 import unittest
-from unittest.mock import MagicMock, call, patch
+from unittest.mock import MagicMock, Mock, call, patch
 
 from cli import parser
 from elaris_cli import dependencies, project
@@ -124,6 +124,38 @@ class SetupTests(unittest.TestCase):
             self.assertIn("--no-modify-path", run.call_args.args)
             self.assertEqual(ensure.call_args_list[0], call("stable"))
             self.assertEqual(ensure.call_args_list[1:], [call(dependencies.pinned_rust_channel())])
+
+    def test_incomplete_rust_toolchain_is_reinstalled_instead_of_failing_setup(self):
+        def rustup(command, **_):
+            if command[:3] == ["rustup", "toolchain", "list"]:
+                return Mock(returncode=0, stdout="1.98.0-aarch64-unknown-linux-gnu (default)\n", stderr="")
+            attempts.append(command)
+            if len(attempts) == 1:
+                return Mock(returncode=1, stdout="", stderr="error: missing manifest in toolchain\n")
+            return Mock(returncode=0, stdout="clippy-aarch64\nrustfmt-aarch64\n", stderr="")
+
+        attempts = []
+        with (
+            patch.object(dependencies.subprocess, "run", side_effect=rustup),
+            patch.object(dependencies, "run") as run,
+            patch("sys.stderr"),
+        ):
+            dependencies._ensure_rust_toolchain("1.98.0")
+        self.assertEqual(len(attempts), 2)
+        self.assertIn("--force", run.call_args.args)
+        self.assertEqual(run.call_args.args[:4], ("rustup", "toolchain", "install", "1.98.0"))
+
+    def test_rust_toolchain_that_stays_broken_still_fails_with_the_reason(self):
+        broken = Mock(returncode=1, stdout="", stderr="error: missing manifest\n")
+        listing = Mock(returncode=0, stdout="1.98.0-x86_64-unknown-linux-gnu\n", stderr="")
+        with (
+            patch.object(dependencies.subprocess, "run", side_effect=[listing, broken, broken]),
+            patch.object(dependencies, "run"),
+            patch("sys.stderr"),
+            self.assertRaises(SystemExit) as raised,
+        ):
+            dependencies._ensure_rust_toolchain("1.98.0")
+        self.assertIn("failed with exit code 1", str(raised.exception))
 
     def test_new_stamp_cannot_hide_an_old_executable(self):
         with tempfile.TemporaryDirectory() as temporary, patch.object(project, "ROOT", Path(temporary)):

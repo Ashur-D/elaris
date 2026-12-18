@@ -488,6 +488,22 @@ def verify_ladybird_compiler() -> None:
     run(sys.executable, str(compiler_script))
 
 
+def _install_rust_toolchain(channel: str, *, force: bool = False) -> None:
+    run(
+        "rustup",
+        "toolchain",
+        "install",
+        channel,
+        "--profile",
+        "minimal",
+        "--component",
+        "clippy",
+        "--component",
+        "rustfmt",
+        *(("--force",) if force else ()),
+    )
+
+
 def _ensure_rust_toolchain(channel: str) -> None:
     components = ("clippy", "rustfmt")
     installed = subprocess.run(["rustup", "toolchain", "list"], capture_output=True, text=True, check=False)
@@ -496,31 +512,24 @@ def _ensure_rust_toolchain(channel: str) -> None:
         raise SystemExit(f"elaris: 'rustup toolchain list' failed with exit code {installed.returncode}")
     toolchains = {line.split()[0] for line in installed.stdout.splitlines() if line.split()}
     if not any(name == channel or name.startswith(f"{channel}-") for name in toolchains):
-        run(
-            "rustup",
-            "toolchain",
-            "install",
-            channel,
-            "--profile",
-            "minimal",
-            "--component",
-            components[0],
-            "--component",
-            components[1],
-        )
+        _install_rust_toolchain(channel)
         return
 
-    installed_components = subprocess.run(
-        ["rustup", "component", "list", "--toolchain", channel, "--installed"],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+    command = ["rustup", "component", "list", "--toolchain", channel, "--installed"]
+    installed_components = subprocess.run(command, capture_output=True, text=True, check=False)
     if installed_components.returncode:
+        # Some hosted images ship a toolchain whose installation was interrupted: it is listed but has
+        # no manifest. Reinstalling it repairs the toolchain, where failing here would block setup.
         sys.stderr.write(installed_components.stderr)
-        raise SystemExit(
-            f"elaris: 'rustup component list --toolchain {channel}' failed with exit code {installed_components.returncode}"
-        )
+        print(f"elaris: reinstalling the incomplete Rust toolchain {channel}", file=sys.stderr)
+        _install_rust_toolchain(channel, force=True)
+        installed_components = subprocess.run(command, capture_output=True, text=True, check=False)
+        if installed_components.returncode:
+            sys.stderr.write(installed_components.stderr)
+            raise SystemExit(
+                f"elaris: 'rustup component list --toolchain {channel}' failed with exit code "
+                f"{installed_components.returncode}"
+            )
     present = {line.split("-", 1)[0] for line in installed_components.stdout.splitlines()}
     missing = [component for component in components if component not in present]
     if missing:
