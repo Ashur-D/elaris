@@ -1,6 +1,7 @@
 --- a/Libraries/LibWebView/HelperProcess.cpp
 +++ b/Libraries/LibWebView/HelperProcess.cpp
-@@ -487,10 +487,6 @@
+@@ -490,11 +490,7 @@
+ 
  ErrorOr<NonnullRefPtr<AudioServerControlClient>> launch_audio_server_process(u64 owner_child_id, IsPrivate is_private)
  {
 -    auto const& browser_options = WebView::Application::browser_options();

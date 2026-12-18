@@ -1,6 +1,6 @@
 --- a/Services/WebContent/WebContentServer.ipc
 +++ b/Services/WebContent/WebContentServer.ipc
-@@ -203,6 +203,7 @@
+@@ -216,6 +216,7 @@
      inspect_accessibility_tree(Web::PageId page_id) =|
      request_accessibility_tree(Web::PageId page_id) =|
      perform_accessibility_action(Web::PageId page_id, i64 node_id, String action, Optional<double> value) =|

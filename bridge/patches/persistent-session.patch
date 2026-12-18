@@ -217,7 +217,7 @@
      settle();
 --- a/Libraries/LibWebView/Application.h
 +++ b/Libraries/LibWebView/Application.h
-@@ -495,6 +495,8 @@
+@@ -509,6 +509,8 @@
          Delete delete_history { Delete::No };
          Delete delete_download_history { Delete::No };
          Delete delete_site_data { Delete::No };
@@ -228,7 +228,7 @@
  
 --- a/Libraries/LibWebView/Application.cpp
 +++ b/Libraries/LibWebView/Application.cpp
-@@ -3833,20 +3833,24 @@
+@@ -3926,20 +3926,24 @@
  {
      RefPtr<Core::Promise<Empty>> promise;
      bool did_change_history = false;
@@ -256,7 +256,7 @@
          if (auto result = CrashReportStore::the().remove_websites_saved_since(options.since); result.is_error())
              dbgln("Unable to remove the websites of crash reports: {}", result.error());
          CrashReportOutbox::the().reports_changed();
-@@ -3854,27 +3858,10 @@
+@@ -3947,27 +3951,10 @@
      }
  
      if (options.delete_download_history == ClearBrowsingDataOptions::Delete::Yes)

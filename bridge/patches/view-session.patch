@@ -1,6 +1,6 @@
 --- a/Libraries/LibWebView/ViewImplementation.cpp
 +++ b/Libraries/LibWebView/ViewImplementation.cpp
-@@ -124,8 +124,13 @@
+@@ -129,8 +129,13 @@
  }
  
  ViewImplementation::ViewImplementation(IsPrivate is_private)
@@ -16,7 +16,7 @@
      , m_document_cookie_version_buffer(Core::create_shared_version_buffer())
      , m_view_id(s_view_count++)
  {
-@@ -4138,13 +4143,13 @@
+@@ -4270,13 +4275,13 @@
  ErrorOr<void> ViewImplementation::initialize_tab(Web::HTML::VisibilityState system_visibility_state, Optional<CanonicalTraversable&> traversable)
  {
      if (!traversable.has_value()) {

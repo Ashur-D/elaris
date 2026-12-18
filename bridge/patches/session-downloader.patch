@@ -1,6 +1,6 @@
 --- a/Libraries/LibWebView/FileDownloader.h
 +++ b/Libraries/LibWebView/FileDownloader.h
-@@ -81,7 +81,9 @@
+@@ -80,7 +80,9 @@
          Optional<AK::Duration> estimated_time_remaining() const;
      };
  
@@ -10,7 +10,7 @@
      ~FileDownloader();
  
      // Whether the user chose to replace a file at the destination. A download never replaces any other file.
-@@ -119,6 +121,8 @@
+@@ -118,6 +120,8 @@
      void finish_download(u64 id);
      void cancel_unresumable_downloads();
      void discard_private_downloads();
@@ -19,7 +19,7 @@
      void cancel_download(u64 id);
      void pause_download(u64 id);
      void resume_download(u64 id);
-@@ -195,14 +199,19 @@
+@@ -194,14 +198,19 @@
      HashMap<u64, NonnullOwnPtr<ActiveDownload>> m_active_downloads;
      HashMap<u64, RetryRequest> m_retry_requests;
      Vector<FileDownloaderObserver&> m_observers;
@@ -104,7 +104,7 @@
      auto truncated_basename = Web::truncate_filename_to_byte_length(destination.basename(), Web::maximum_filename_byte_length - suffix.length());
      auto temporary_filename = ByteString::formatted("{}{}", truncated_basename, suffix);
      return LexicalPath::join(destination.dirname(), temporary_filename.view());
-@@ -243,7 +266,7 @@
+@@ -245,7 +268,7 @@
      auto request_headers = HTTP::HeaderList::create();
      request_headers->set({ "User-Agent"sv, Web::default_user_agent });
  
@@ -113,7 +113,7 @@
      if (client.is_error()) {
          fail_download(download_id, MUST(String::formatted("Unable to launch RequestServer: {}", client.error())));
          return;
-@@ -312,7 +335,9 @@
+@@ -314,7 +337,9 @@
  
      // The response lives in the RequestServer of its owner.
      RefPtr<Requests::Request> request;
@@ -124,7 +124,7 @@
          request = request_server->ui_client().adopt_request(request_server_client_id, request_server_request_id, Requests::RequestClient::TransferLease::No, owner_client_id);
      if (!request) {
          fail_download(download_id, "Unable to adopt request to download file"_string);
-@@ -353,15 +378,21 @@
+@@ -355,15 +380,21 @@
      request->set_body_delivery_paused(true);
  
      request->set_unbuffered_request_callbacks(
@@ -149,7 +149,7 @@
              if (observer) {
                  auto* active = active_download(download_id);
                  // NB: Offsets from a replacement or split request do not share the original fetch's start time.
-@@ -632,7 +663,7 @@
+@@ -634,7 +665,7 @@
  
      segment.request_is_ranged = true;
  
@@ -158,7 +158,7 @@
      if (client.is_error()) {
          fail_download(download_id, MUST(String::formatted("Unable to launch RequestServer: {}", client.error())));
          return;
-@@ -713,8 +744,9 @@
+@@ -715,8 +746,9 @@
          return;
  
      if (!active->stall_timer) {
@@ -170,7 +170,7 @@
          });
      }
  
-@@ -783,7 +815,9 @@
+@@ -785,7 +817,9 @@
          return;
      }
  
@@ -181,7 +181,7 @@
          auto* active = active_download(download_id);
          if (!active || active->stopped || segment_index >= active->segments.size())
              return;
-@@ -821,7 +855,9 @@
+@@ -823,7 +857,9 @@
          return true;
      }
  
@@ -222,10 +222,13 @@
      return active_download(download_id);
  }
  
-@@ -1185,6 +1223,59 @@
-     }
- }
- 
+@@ -1176,7 +1214,60 @@
+             return result.release_error();
+         auto numbered_filename = Web::numbered_download_filename(download.destination.basename(), index);
+         destination = LexicalPath::join(download.destination.dirname(), numbered_filename.view());
++    }
++}
++
 +// A private partial lives in its generation's directory, which can be on another filesystem. Copy it beside the
 +// destination under a hidden name, so a half-copied file never looks like a finished download, then finish with the
 +// same rename a local partial gets. The copy is skipped whenever the rename alone works.
@@ -274,15 +277,13 @@
 +    if (result.is_error()) {
 +        (void)FileSystem::remove(staged.string(), FileSystem::RecursionMode::Disallowed);
 +        return result;
-+    }
+     }
 +    (void)FileSystem::remove(partial.string(), FileSystem::RecursionMode::Disallowed);
 +    return {};
-+}
-+
+ }
+ 
  void FileDownloader::finish_download(u64 id)
- {
-     auto* download = mutable_download_or_null(id);
-@@ -1199,7 +1290,10 @@
+@@ -1193,7 +1284,10 @@
  
      active->file = nullptr;
  
@@ -294,7 +295,7 @@
          fail_download(id, MUST(String::formatted("Unable to save downloaded file: {}", result.error())));
          return;
      }
-@@ -1212,8 +1306,9 @@
+@@ -1206,8 +1300,9 @@
          download->total_size = download->downloaded_size;
      notify_download_updated(*download);
  
@@ -306,7 +307,7 @@
      });
  }
  
-@@ -1383,6 +1478,11 @@
+@@ -1377,6 +1472,11 @@
  
  void FileDownloader::adopt_download_store(Badge<Application>, DownloadStore& download_store)
  {
@@ -318,7 +319,7 @@
      m_download_store = &download_store;
  
      m_next_download_id = max(m_next_download_id, static_cast<u64>(download_store.maximum_download_id()) + 1);
-@@ -1451,26 +1551,12 @@
+@@ -1445,26 +1545,12 @@
  {
      VERIFY(m_download_store);
  
@@ -349,7 +350,7 @@
  }
  
  void FileDownloader::remove_orphaned_temporary_files_once(ByteString const& directory)
-@@ -1520,6 +1606,12 @@
+@@ -1514,6 +1600,12 @@
  
      LexicalPath temporary_destination { record.temporary_destination };
  
@@ -362,7 +363,7 @@
      auto size = FileSystem::size_from_stat(temporary_destination.string());
      if (size.is_error() || size.value() < highest_next_offset)
          return false;
-@@ -1674,8 +1766,9 @@
+@@ -1672,8 +1764,9 @@
      active->file = nullptr;
      (void)FileSystem::remove(active->temporary_destination.string(), FileSystem::RecursionMode::Disallowed);
  
@@ -374,17 +375,18 @@
      });
  }
  
-@@ -1849,7 +1942,12 @@
+@@ -1829,8 +1922,13 @@
  }
  
  FileDownloaderObserver::FileDownloaderObserver()
 -    : m_file_downloader(Application::the().file_downloader())
 +    : FileDownloaderObserver(Application::the().file_downloader())
-+{
+ {
 +}
 +
 +FileDownloaderObserver::FileDownloaderObserver(FileDownloader& downloader)
 +    : m_file_downloader(downloader)
- {
++{
      m_file_downloader->add_observer({}, *this);
  }
+ 

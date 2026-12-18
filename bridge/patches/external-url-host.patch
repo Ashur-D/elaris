@@ -1,6 +1,6 @@
 --- a/Libraries/LibWebView/ViewImplementation.cpp
 +++ b/Libraries/LibWebView/ViewImplementation.cpp
-@@ -1808,7 +1808,8 @@
+@@ -1863,7 +1863,8 @@
      if (action == ExternalURLAction::Block)
          return;
  
@@ -10,7 +10,7 @@
      if (!headless_mode && action == ExternalURLAction::Prompt && !on_request_external_url_confirmation)
          return;
  
-@@ -2621,6 +2622,11 @@
+@@ -2686,6 +2687,11 @@
  void ViewImplementation::perform_accessibility_action(i64 node_id, String action, Optional<double> value)
  {
      page().async_perform_accessibility_action(node_id, move(action), value);

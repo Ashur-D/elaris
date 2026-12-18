@@ -1,6 +1,6 @@
 --- a/Libraries/LibWebView/HelperProcess.cpp
 +++ b/Libraries/LibWebView/HelperProcess.cpp
-@@ -500,7 +500,9 @@
+@@ -504,7 +504,9 @@
      auto const& browser_options = WebView::Application::browser_options();
  
      Vector<ByteString> arguments;

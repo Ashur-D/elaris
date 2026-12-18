@@ -15,7 +15,7 @@ Ladybird's libraries are declared. Patches are applied in the build tree, not to
 Elaris leaves the spare WebContent process off to reduce idle memory. Set
 `ELARIS_PREWARM_WEB_CONTENT=1` to keep one ready for faster new tabs in development.
 
-## Ladybird 2026.51.0
+## Ladybird 2026.51.1
 
 The default profile owns Ladybird's installed extensions. Its ordinary Spaces share the engine's
 default session and registry. Private windows and additional persistent sessions (including other

@@ -27,7 +27,7 @@ MANIFEST = "manifest.json"
 SCHEMA = 1
 # The pinned native build compiles a live Chromium preload list. Re-audit this
 # input map before enabling output caching for a newer upstream revision.
-AUDITED_PIN = "1f642808437bbb82640466cda88e9be609b08755"
+AUDITED_PIN = "e73588885f7352287e4211c1596f8a8283cd9472"
 HSTS_URL = "https://raw.githubusercontent.com/chromium/chromium/main/net/http/transport_security_state_static.json"
 HSTS_FILE = ROOT / "build" / "release-engine-inputs" / "transport_security_state_static.json"
 KEY_PATTERN = re.compile(r"release-engine-v1-[0-9a-f]{64}")

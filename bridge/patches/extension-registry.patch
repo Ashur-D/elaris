@@ -1,6 +1,6 @@
 --- a/Libraries/LibWebView/Application.cpp
 +++ b/Libraries/LibWebView/Application.cpp
-@@ -861,7 +861,8 @@
+@@ -917,7 +917,8 @@
      initialize_page_options();
      // NB: A browser that does not coordinate with the others of its profile, as a headless one, may run next to the one
      //     that owns the profile.
@@ -10,7 +10,7 @@
  
      return {};
  }
-@@ -1817,7 +1818,7 @@
+@@ -1887,7 +1888,7 @@
  
      if (m_content_blocker_list_buffer.has_value())
          client->async_set_content_blockers(*m_content_blocker_list_buffer);
