@@ -1,5 +1,28 @@
 # Quality audit
 
+## Alpha.7 review
+
+The review started at `dd616e7be`. It covered the workspace checks and focused manual
+inspection on popup ownership, viewport geometry, overlay motion and update fixtures.
+
+| Impact | Reproduction | Regression coverage |
+| --- | --- | --- |
+| High | Open a private popup in a full window. The old handler used the ordinary window constructor. Popup creation also selected the default profile independently of the opener. | [Mini window tests](../src/app/mini.rs) follow the profile and privacy mode from opener through popup to destination. |
+| Medium | Invoke Find or copy a link in a mini window. Neither overlay was in the view tree. Linux also reserved the header twice, shifting the page down by one row. | Run `./elaris shots --only mini-private`. Check the private label, Find and notification at 320 × 240. The viewport must start at the bottom of the header. |
+| Medium | Open a menu above or below its trigger. Rows started on the far side of their resting position and moved again on dismissal. | [Theme tests](../src/ui/theme/tests.rs) cover all four edges, stationary dismissal and reduced motion. |
+| Medium | Run `./elaris check` with the macOS Python 3.9 interpreter. The source check imported a Python 3.11 module unconditionally. | Run `./elaris check --only ui-source` with Python 3.9 and 3.13. Older interpreters need Tomli, available separately or bundled with some pip versions. |
+
+On Apple Silicon macOS, the Ladybird smoke example rendered a local page, exercised downloads
+and restarted the engine in an isolated profile. The Sparkle probe rejected a modified archive
+and prepared the original alpha.7 update from a disposable alpha.6 bundle. It stopped before
+installation. The Linux layout preview and signed metadata checks used macOS and synthetic
+AppImage headers for both Linux architectures.
+
+Before publishing, use the [release procedure](release.md) to verify the signed packages,
+upgrade and relaunch on each platform. A layout preview cannot verify native window management.
+
+## Earlier findings
+
 | Priority and evidence | Affected code and impact | Improvement | Risk | Status |
 |---|---|---|---|---|
 | High · Reproduced on macOS | `ui/mod.rs` applies native Glass to the window. The forced-light sidebar renders muted labels on a grey backdrop substantially darker than the palette's window colour. | Give chrome a stable background and check layered foreground contrast. | Medium · changes window material | Addressed |

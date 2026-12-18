@@ -19,6 +19,8 @@ import sparkle
 
 ROOT = Path(__file__).resolve().parents[2]
 NAME = "Elaris Sparkle Fixture.app"
+INSTALLED_VERSION = "0.1.0-alpha.6"
+UPDATE_VERSION = "0.1.0-alpha.7"
 
 
 def run(*command, **kwargs):
@@ -44,7 +46,7 @@ def prepare(destination: Path, sdk: Path, port: int, probe: bool) -> None:
         public = base64.b64encode(public_der[-32:]).decode("ascii")
         installed = destination / "installed" / NAME
         updated = destination / "replacement" / NAME
-        for app, version in [(installed, "0.1.0-alpha.5"), (updated, "0.1.0-alpha.6")]:
+        for app, version in [(installed, INSTALLED_VERSION), (updated, UPDATE_VERSION)]:
             env = dict(os.environ, ELARIS_CHANNEL="alpha", ELARIS_SPARKLE_SDK=str(sdk),
                        ELARIS_SPARKLE_FIXTURE_VERSION=version,
                        CARGO_TARGET_DIR=str(ROOT / "target"))
@@ -59,7 +61,7 @@ def prepare(destination: Path, sdk: Path, port: int, probe: bool) -> None:
             sparkle.configure(app, sdk, version, prefix + "appcast.xml", public, True)
             run("codesign", "--force", "--sign", "-", app)
             run("codesign", "--verify", "--deep", "--strict", app)
-        archive = feed / "Elaris-0.1.0-alpha.6.zip"
+        archive = feed / f"Elaris-{UPDATE_VERSION}.zip"
         run("ditto", "-c", "-k", "--keepParent", updated, archive)
         run(sdk / "bin/generate_appcast", "--ed-key-file", key,
             "--maximum-deltas", "0", "--download-url-prefix", prefix, "-o", feed / "appcast.xml", feed)
@@ -83,7 +85,7 @@ def prepare(destination: Path, sdk: Path, port: int, probe: bool) -> None:
             shutil.copytree(installed, mismatched, symlinks=True)
             mismatched_plist = mismatched / "Contents/Info.plist"
             metadata = plistlib.loads(mismatched_plist.read_bytes())
-            metadata["CFBundleShortVersionString"] = "0.1.0-alpha.6"
+            metadata["CFBundleShortVersionString"] = UPDATE_VERSION
             mismatched_plist.write_bytes(plistlib.dumps(metadata))
             run("codesign", "--force", "--sign", "-", mismatched)
             mismatch = subprocess.run(
@@ -113,7 +115,7 @@ def prepare(destination: Path, sdk: Path, port: int, probe: bool) -> None:
                     shutil.copy2(backup, archive)
                     run(executable, "--sparkle-fixture-probe", timeout=50)
                     info = plistlib.loads((installed / "Contents/Info.plist").read_bytes())
-                    if info["CFBundleShortVersionString"] != "0.1.0-alpha.5":
+                    if info["CFBundleShortVersionString"] != INSTALLED_VERSION:
                         raise RuntimeError("The headless probe changed the installed fixture")
                 finally:
                     server.shutdown()

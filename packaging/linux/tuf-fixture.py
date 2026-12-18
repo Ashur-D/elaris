@@ -14,6 +14,8 @@ import shutil
 from securesystemslib.signer import CryptoSigner
 from tuf.api.metadata import MetaFile, Metadata, Root, Snapshot, TargetFile, Targets, Timestamp
 
+INSTALLED_VERSION = "0.1.0-alpha.6"
+UPDATE_VERSION = "0.1.0-alpha.7"
 NAME = re.compile(r"Elaris-(?P<version>\d+\.\d+\.\d+(?:-(?:alpha|beta)\.\d+)?)-linux-(?P<arch>x86_64|aarch64)\.AppImage")
 
 
@@ -104,7 +106,7 @@ def build_fixture(destination: Path, prefix: Path, appimagetool: Path, port: int
     with tempfile.TemporaryDirectory(prefix="elaris-appimage-fixture-") as work:
         prefix_copy = Path(work) / "prefix"
         shutil.copytree(prefix, prefix_copy, symlinks=True)
-        for version in ("0.1.0-alpha.5", "0.1.0-alpha.6"):
+        for version, directory in [(INSTALLED_VERSION, installed), (UPDATE_VERSION, destination)]:
             env = dict(
                 os.environ, ELARIS_CHANNEL="alpha", ELARIS_LINUX_FIXTURE_VERSION=version,
                 ELARIS_LINUX_TUF_ROOT=str(root),
@@ -117,12 +119,13 @@ def build_fixture(destination: Path, prefix: Path, appimagetool: Path, port: int
             if binary.is_symlink():
                 binary.unlink()
             shutil.copy2(source / "target/debug/elaris", binary)
-            output = (installed if version.endswith(".5") else destination) / f"Elaris-{version}-linux-{arch}.AppImage"
+            output = directory / f"Elaris-{version}-linux-{arch}.AppImage"
             subprocess.run(["bash", source / "packaging/linux/make-appimage.sh",
                             prefix_copy, output, appimagetool], check=True)
     prepare(destination / "repository", output, signing)
     print(f"python3 -m http.server {port} --bind 127.0.0.1 --directory '{destination / 'repository'}'")
-    print(f"ELARIS_DATA_DIR='{destination / 'profile'}' '{installed / 'Elaris-0.1.0-alpha.5-linux-{arch}.AppImage'}'")
+    executable = installed / f"Elaris-{INSTALLED_VERSION}-linux-{arch}.AppImage"
+    print(f"ELARIS_DATA_DIR='{destination / 'profile'}' '{executable}'")
 
 
 if __name__ == "__main__":
