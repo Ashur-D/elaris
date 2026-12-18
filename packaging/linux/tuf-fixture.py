@@ -2,6 +2,7 @@
 """Generate a local TUF test repository using disposable, separate role keys."""
 
 import argparse
+import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 import os
@@ -14,8 +15,10 @@ import shutil
 from securesystemslib.signer import CryptoSigner
 from tuf.api.metadata import MetaFile, Metadata, Root, Snapshot, TargetFile, Targets, Timestamp
 
-INSTALLED_VERSION = "0.1.0-alpha.6"
-UPDATE_VERSION = "0.1.0-alpha.7"
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from tools.elaris_cli.version import fixture_versions
+
+CHANNEL, INSTALLED_VERSION, UPDATE_VERSION = fixture_versions()
 NAME = re.compile(r"Elaris-(?P<version>\d+\.\d+\.\d+(?:-(?:alpha|beta)\.\d+)?)-linux-(?P<arch>x86_64|aarch64)\.AppImage")
 
 
@@ -108,7 +111,7 @@ def build_fixture(destination: Path, prefix: Path, appimagetool: Path, port: int
         shutil.copytree(prefix, prefix_copy, symlinks=True)
         for version, directory in [(INSTALLED_VERSION, installed), (UPDATE_VERSION, destination)]:
             env = dict(
-                os.environ, ELARIS_CHANNEL="alpha", ELARIS_LINUX_FIXTURE_VERSION=version,
+                os.environ, ELARIS_CHANNEL=CHANNEL, ELARIS_LINUX_FIXTURE_VERSION=version,
                 ELARIS_LINUX_TUF_ROOT=str(root),
                 ELARIS_LINUX_TUF_REPOSITORY=f"http://127.0.0.1:{port}/",
                 CARGO_TARGET_DIR=str(source / "target"),

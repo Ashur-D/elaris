@@ -33,3 +33,16 @@ def sync_workspace_lockfile() -> None:
         raise RuntimeError("Cargo.lock is missing the elaris package")
     if package.group(1) != application_version():
         subprocess.run(["cargo", "update", "--workspace"], cwd=ROOT, check=True)
+
+
+def fixture_versions() -> tuple[str, str, str]:
+    """Exercise the current version with an adjacent build on its own channel."""
+    version = application_version()
+    match = re.fullmatch(r"(\d+\.\d+\.)(\d+)(?:-(alpha|beta)\.([1-9]\d*))?", version)
+    if not match:
+        raise ValueError(f"Unsupported release version: {version}")
+    base, patch, channel, ordinal = match.groups()
+    prefix = f"{base}{patch}-{channel}." if channel else base
+    number = int(ordinal or patch)
+    first = max(1 if channel else 0, number - 1)
+    return channel or "stable", f"{prefix}{first}", f"{prefix}{first + 1}"

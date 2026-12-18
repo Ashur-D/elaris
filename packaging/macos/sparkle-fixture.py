@@ -2,6 +2,7 @@
 """Prepare disposable Sparkle update bundles and a signed localhost appcast."""
 
 import argparse
+import sys
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from threading import Thread
@@ -19,8 +20,10 @@ import sparkle
 
 ROOT = Path(__file__).resolve().parents[2]
 NAME = "Elaris Sparkle Fixture.app"
-INSTALLED_VERSION = "0.1.0-alpha.6"
-UPDATE_VERSION = "0.1.0-alpha.7"
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from tools.elaris_cli.version import fixture_versions
+
+CHANNEL, INSTALLED_VERSION, UPDATE_VERSION = fixture_versions()
 
 
 def run(*command, **kwargs):
@@ -47,7 +50,7 @@ def prepare(destination: Path, sdk: Path, port: int, probe: bool) -> None:
         installed = destination / "installed" / NAME
         updated = destination / "replacement" / NAME
         for app, version in [(installed, INSTALLED_VERSION), (updated, UPDATE_VERSION)]:
-            env = dict(os.environ, ELARIS_CHANNEL="alpha", ELARIS_SPARKLE_SDK=str(sdk),
+            env = dict(os.environ, ELARIS_CHANNEL=CHANNEL, ELARIS_SPARKLE_SDK=str(sdk),
                        ELARIS_SPARKLE_FIXTURE_VERSION=version,
                        CARGO_TARGET_DIR=str(ROOT / "target"))
             run("cargo", "build", "--locked", "--features", "sparkle-test-feed", env=env)

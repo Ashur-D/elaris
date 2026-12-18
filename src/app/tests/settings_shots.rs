@@ -669,7 +669,7 @@ fn seed_downloads(state: &AppState) {
             None,
         ),
         (
-            "elaris-0.1.0-alpha.7-macos-arm64.dmg",
+            concat!("elaris-", env!("ELARIS_BUILD_VERSION"), "-macos-arm64.dmg"),
             Status::Downloading,
             61 * MB,
             Some(148 * MB),

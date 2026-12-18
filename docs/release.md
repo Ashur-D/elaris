@@ -14,11 +14,12 @@ there is no published release. Use a private delivery path for invited testers o
 
 ## Cut a release
 
-1. Set the version in `Cargo.toml` and refresh the workspace lockfile. Set the installed and update
-   versions in the [Sparkle](../packaging/macos/sparkle-fixture.py) and
-   [AppImage](../packaging/linux/tuf-fixture.py) fixtures to exercise the upgrade from the previous
-   release. Review the [release notes](release-notes/) and merge to `main` with CI green.
-2. Tag the commit with a version such as `v0.1.0-alpha.1` and push the tag.
+1. Edit only `version` under `[workspace.package]` in the root `Cargo.toml`. Run
+   `./elaris check` and commit the refreshed `Cargo.lock` with the manifest. The application,
+   packaging tools, Sparkle build number and both update fixtures read this version.
+   Fixtures use adjacent builds on the same channel. Review the [release notes](release-notes/)
+   and merge to `main` with CI green.
+2. Push the matching tag (`v` followed by the workspace version). A mismatch fails the release.
 3. Wait for the `Release` workflow. `verify` runs formatting, Clippy and tests, then the platform jobs build,
    smoke-test and package macOS, Linux x86_64, and Linux ARM64. The macOS signing job needs the protected `apple-signing` environment
    and fails if any Apple credential is missing or invalid.
@@ -190,7 +191,7 @@ do not publish them yet. AppImage and tarball releases are unchanged.
 
 ## Automatic update development
 
-[#331](https://github.com/elarisbrowser/elaris/issues/331) / ELARIS-296 tracks automatic updates.
+[#331](https://github.com/obliqueco/elaris/issues/331) / ELARIS-296 tracks automatic updates.
 The `elaris-updater` crate provides the platform-independent state model and semantic-version
 policy. The browser's native About page and sidebar display a shared snapshot. The manual release procedure above still applies to distribution builds without an update feed.
 
@@ -265,7 +266,7 @@ python3 packaging/macos/sparkle-fixture.py "$work/fixture" --sdk "$work/sdk"
 
 Run the two printed commands in separate terminals. In the fixture, open Settings → About,
 turn automatic downloads off, and select **Check for updates**. Click **Update Elaris** and
-verify that the fixture relaunches advertising 0.1.0-alpha.7 in Software updates. Repeat with
+verify that the fixture relaunches advertising the generated target version in Software updates. Repeat with
 automatic downloads enabled and verify that the prepared update waits at **Restart to
 update**. The fixture's data is stored beside the installed test bundle and survives relaunch.
 The fixture excludes Ladybird. Use a Developer ID-signed staging build with a separate test
@@ -315,7 +316,7 @@ python3 -m venv "$work/venv"
 
 Run the two printed commands in separate terminals. For one-click consent, disable automatic
 downloads in About, check for updates, and click **Update Elaris**. Confirm that the installed
-filename is unchanged and About reports 0.1.0-alpha.7 after relaunch. Repeat with automatic
+filename is unchanged and About reports the generated target version after relaunch. Repeat with automatic
 downloads and verify that the update waits for **Restart to update**. Use a fresh fixture and
 replace the served AppImage with `repository/corrupt.AppImage` to exercise rejection. The
 original executable should remain intact.

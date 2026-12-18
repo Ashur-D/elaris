@@ -79,6 +79,10 @@ jobs:
           fi
           echo "release_route=$route" >> "$GITHUB_OUTPUT"
 
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
       - name: Choose one package version for every platform
         id: version
         env:
@@ -88,9 +92,11 @@ jobs:
           if [[ "$ROUTE" == canary ]]; then
             version="canary-$(date -u +%Y%m%d)-${GITHUB_SHA::7}"
           else
-            version="${GITHUB_REF_NAME:-dev}"
-            version="${version#v}"
-            version="${version//[^a-zA-Z0-9._-]/-}"
+            version="$(python3 -c 'from tools.elaris_cli.version import application_version; print(application_version())')"
+            if [[ "$ROUTE" == tag && "$GITHUB_REF_NAME" != "v$version" ]]; then
+              echo "Expected tag v$version from Cargo.toml" >&2
+              exit 1
+            fi
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
       - name: Require production updater configuration for public channels
@@ -102,10 +108,6 @@ jobs:
             echo "Beta and stable release tags require approved update configuration; see docs/update-publication.md." >&2
             exit 1
           fi
-      - uses: actions/checkout@v4
-        with:
-          submodules: recursive
-
       - name: Verify version tag points to main history
         if: steps.route.outputs.release_route == 'tag'
         run: |
@@ -203,7 +205,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ${{ runner.temp }}/elaris-sparkle-sdk
-          key: sparkle-2.10.1-${{ hashFiles('packaging/macos/sparkle.py') }}
+          key: sparkle-${{ hashFiles('packaging/macos/sparkle.py') }}
 
       - name: Configure Sparkle for public beta or stable
         if: startsWith(github.ref, 'refs/tags/v') && inputs.channel != 'canary' && vars.ELARIS_ENABLE_PUBLIC_UPDATES == 'approved' && !contains(github.ref_name, '-alpha.')
@@ -224,7 +226,7 @@ jobs:
           fi
           test -n "$key"
           [[ "$key" =~ ^[A-Za-z0-9+/]+=*$ ]]
-          feed="https://elarisbrowser.github.io/elaris/updates/macos/arm64/$channel/appcast.xml"
+          feed="https://obliqueco.github.io/elaris/updates/macos/arm64/$channel/appcast.xml"
           sdk="$RUNNER_TEMP/elaris-sparkle-sdk"
           if [ ! -d "$sdk" ]; then
             python3 packaging/macos/sparkle.py fetch "$sdk"
