@@ -602,7 +602,7 @@ static bool sleep_and_wake(ElarisLadybird* bridge, EventsByView& events) {
     bool passed = check(elaris_ladybird_create_view(bridge, id, &view), "create sleeping view") &&
                   check(elaris_ladybird_resize(view, 400, 300, 1), "resize sleeping view") &&
                   check(elaris_ladybird_load(view, "data:text/html,<title>First</title>"), "load first page") &&
-                  pump_until(bridge, [&] { return tab.last_title == "First"; }) &&
+                  pump_until(bridge, [&] { return tab.last_title == "First" && tab.loading_finished >= 1; }) &&
                   check(elaris_ladybird_load(view, "data:text/html,<title>Second</title>"), "load second page") &&
                   pump_until(bridge, [&] {
                       return tab.last_title == "Second" && tab.history == ELARIS_LADYBIRD_HISTORY_BACK &&
