@@ -51,8 +51,8 @@ jobs:
 
       - uses: actions/checkout@v4
         with:
-          submodules: recursive
           persist-credentials: false
+      - run: bash .github/fetch-engine.sh ladybird
 
       - uses: ./.github/actions/release-setup-linux
       - uses: ./.github/actions/release-engine-input

@@ -53,8 +53,8 @@ jobs:
           esac
       - uses: actions/checkout@v4
         with:
-          submodules: recursive
           persist-credentials: false
+      - run: bash .github/fetch-engine.sh ladybird
       - uses: ./.github/actions/release-setup-linux
         id: linux
         if: runner.os == 'Linux'
@@ -120,6 +120,7 @@ jobs:
         if: steps.validated.outputs.hit != 'true'
         shell: bash
         run: |
+          bash .github/fetch-engine.sh vcpkg
           ccache --zero-stats
           mkdir -p build/release-engine-inputs
           export ELARIS_RELEASE_HSTS_DIR="$GITHUB_WORKSPACE/build/release-engine-inputs"

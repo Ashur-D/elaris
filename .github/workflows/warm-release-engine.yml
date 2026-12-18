@@ -19,6 +19,7 @@ on:
       - rust-toolchain.toml
       - .gitmodules
       - .github/workflows/release-engine.yml
+      - .github/fetch-engine.sh
       - .github/actions/release-setup-*/action.yml
       - tools/cli.py
       - tools/elaris_cli/common.py
