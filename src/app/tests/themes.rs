@@ -189,6 +189,8 @@ fn toggling_glass_never_leaves_the_window_without_a_backing() {
         (900.0, 700.0),
         elaris_ui::Env::new(true, 1.0),
     );
+    // This exercises the glass transition on a compositor that supports blur.
+    ui.set_window_backdrop_supported(elaris_ui::WindowBackdrop::Blur, true);
     let floor = |ui: &elaris_ui::Runtime<AppState>| {
         ui.elements()
             .into_iter()
