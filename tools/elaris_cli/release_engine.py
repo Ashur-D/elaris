@@ -104,7 +104,7 @@ def prepare_key() -> str:
         download.replace(HSTS_FILE)
     finally:
         download.unlink(missing_ok=True)
-    return key()
+    return key(record_host=True)
 
 
 def _linux_abi() -> list:
@@ -125,7 +125,23 @@ def run_key() -> str:
     return "release-engine-v1-" + hashlib.sha256(_json(identity)).hexdigest()
 
 
-def key() -> str:
+def _mac_build_host(versions: dict, *, artifact: bool, record: bool) -> str:
+    # Only the engine producer runs the native build tools. The digest travels
+    # inside the verified tarball and is bound to the upstream job's exact key.
+    path = HSTS_FILE.with_name("mac-build-host.sha256")
+    if artifact:
+        digest = path.read_text().strip()
+        if not re.fullmatch(r"[0-9a-f]{64}", digest):
+            raise ValueError("invalid macOS build host digest")
+        return digest
+    host = [_output("sw_vers", "-buildVersion"), sorted(_output("brew", "list", "--versions").splitlines()), versions]
+    digest = hashlib.sha256(_json(host)).hexdigest()
+    if record:
+        path.write_text(digest + "\n")
+    return digest
+
+
+def key(*, artifact: bool = False, record_host: bool = False) -> str:
     """Hash native build inputs only, so ordinary browser Rust edits can reuse the engine."""
     pin = _output("git", "rev-parse", "HEAD:vendor/ladybird")
     if pin != AUDITED_PIN:
@@ -157,10 +173,10 @@ def key() -> str:
             _output("xcode-select", "-p"),
             _output("xcrun", "--sdk", "macosx", "--show-sdk-path"),
             _output("xcrun", "--sdk", "macosx", "--show-sdk-build-version"),
-            _output("sw_vers", "-buildVersion"),
-            sorted(_output("brew", "list", "--versions").splitlines()),
+            _mac_build_host(versions, artifact=artifact, record=record_host),
             [binary_hash(Path(_output("xcrun", "--find", name)).resolve()) for name in ("clang", "clang++", "ld")],
         ]
+        versions = {}  # Already included in the producer digest.
     elif sys.platform.startswith("linux") and arch in {"x86_64", "aarch64"}:
         abi = _linux_abi()
         # Make is compiled from the pinned source in a random staging directory.
