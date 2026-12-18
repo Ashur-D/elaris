@@ -25,6 +25,17 @@ clear_on_quit = ["history", "cache"]
 
 The available categories are `history`, `site_data`, `cache` and `download_history`.
 
+## Feedback button
+
+The **Send feedback** button appears in the sidebar on every launch. Closing it hides it until
+you relaunch Elaris. To remove it for good, turn off **Show the Send feedback button** in
+**Settings → General**.
+
+```toml
+[appearance]
+show_feedback_bar = false
+```
+
 ## Downloads button
 
 In **Settings → General → Downloads**, turn on **Hide idle Downloads button** to show it

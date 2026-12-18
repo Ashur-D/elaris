@@ -746,7 +746,8 @@ pub struct Settings {
     pub sidebar_width: Option<u16>,
     /// The vertical sidebar was last left hidden, so new windows open with it hidden.
     pub sidebar_collapsed: bool,
-    pub feedback_bar_dismissed: bool,
+    /// Show the sidebar feedback button. Dismissing it only hides it until the next launch.
+    pub show_feedback_bar: bool,
     pub window_decorations: WindowDecorations,
     /// Draw Linux page frames in Rune instead of a Wayland layer.
     pub rune_compositor: bool,
@@ -816,7 +817,7 @@ impl Default for Settings {
             toolbar: Toolbar::default(),
             sidebar_width: None,
             sidebar_collapsed: false,
-            feedback_bar_dismissed: false,
+            show_feedback_bar: true,
             window_decorations: WindowDecorations::default(),
             rune_compositor: false,
             show_dock_tag: true,
@@ -1111,7 +1112,7 @@ pub enum SettingsChange {
     Toolbar(Toolbar),
     SidebarWidth(u16),
     SidebarCollapsed(bool),
-    FeedbackBarDismissed(bool),
+    ShowFeedbackBar(bool),
     WindowDecorations(WindowDecorations),
     RuneCompositor(bool),
     ShowDockTag(bool),

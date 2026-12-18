@@ -5,6 +5,7 @@
 use elaris_ui::{Latest, TextEdit, Waker};
 use serde::Serialize;
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use super::AppState;
@@ -27,6 +28,17 @@ fn cooling_down(last: Option<Instant>, now: Instant) -> bool {
 
 pub(crate) const VERSION: &str = env!("ELARIS_BUILD_VERSION");
 pub(crate) const OS: &str = std::env::consts::OS;
+
+static BAR_DISMISSED: AtomicBool = AtomicBool::new(false);
+
+/// Hides the sidebar feedback button for the rest of this launch.
+pub(crate) fn dismiss_bar() {
+    BAR_DISMISSED.store(true, Ordering::Relaxed);
+}
+
+pub(crate) fn bar_visible(state: &AppState) -> bool {
+    available(state) && state.settings.show_feedback_bar && !BAR_DISMISSED.load(Ordering::Relaxed)
+}
 
 pub(crate) fn available(state: &AppState) -> bool {
     !state.mini && !state.browser.private

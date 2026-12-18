@@ -43,6 +43,12 @@ const DOWNLOADS: Entry = Entry::new(
 )
 .keywords(&["folder", "directory", "save"]);
 
+const FEEDBACK_BAR: Entry = Entry::new(
+    "feedback-button",
+    "Show the Send feedback button",
+    "Closing the button in the sidebar hides it until you relaunch Elaris.",
+)
+.keywords(&["feedback", "report", "bug", "suggestion", "sidebar", "hide"]);
 const HIDE_IDLE_DOWNLOADS: Entry = Entry::new(
     "hide-idle-downloads",
     "Hide the Downloads button when idle",
@@ -54,6 +60,7 @@ pub(super) const ENTRIES: &[&Entry] = &[
     &QUIT,
     &DEFAULT_BROWSER,
     &DOWNLOADS,
+    &FEEDBACK_BAR,
     &HIDE_IDLE_DOWNLOADS,
     &super::profiles::PROFILES,
 ];
@@ -71,6 +78,12 @@ pub(super) fn sections(cx: &mut PageContext) -> Vec<El> {
                 AppState::set_confirm_quit,
             ),
             default_browser(cx),
+            preference(
+                cx,
+                &FEEDBACK_BAR,
+                |s| s.settings.show_feedback_bar,
+                AppState::set_show_feedback_bar,
+            ),
         ],
     );
     let mut sections = vec![browser, downloads(cx)];

@@ -14,7 +14,7 @@ use crate::ui::{
 };
 
 pub(super) fn trigger(state: &AppState, theme: &Theme) -> Option<El> {
-    (feedback::available(state) && !state.settings.feedback_bar_dismissed).then(|| {
+    feedback::bar_visible(state).then(|| {
         controls::row_button(
             "sidebar-feedback",
             icon(&icons::FEEDBACK, theme::ICON).color(theme.icon),

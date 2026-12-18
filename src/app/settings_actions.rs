@@ -486,9 +486,14 @@ impl super::AppState {
         self.save_setting(SettingsChange::DownloadDirectory(directory));
     }
 
+    /// Hides the feedback button until the next launch without changing the saved setting.
     pub(crate) fn dismiss_feedback_bar(&mut self) {
-        self.settings.feedback_bar_dismissed = true;
-        self.save_setting(SettingsChange::FeedbackBarDismissed(true));
+        super::feedback::dismiss_bar();
+    }
+
+    pub(crate) fn set_show_feedback_bar(&mut self, enabled: bool) {
+        self.settings.show_feedback_bar = enabled;
+        self.save_setting(SettingsChange::ShowFeedbackBar(enabled));
     }
 
     pub(crate) fn set_hide_idle_downloads_button(&mut self, enabled: bool) {
