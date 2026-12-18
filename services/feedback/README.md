@@ -21,7 +21,7 @@ on **only** `obliqueco/elaris`.
 - Get the **Repository ID** with `gh api repos/obliqueco/elaris --jq .id`.
 - Generate a private key. Keep the downloaded PEM outside the checkout.
 
-## 2. Deploy the disabled Worker
+## 2. Configure the Worker
 
 From the Elaris checkout containing this change, using Node.js and access to
 the Cloudflare account with the `theoslater1.workers.dev` subdomain. This does
@@ -31,10 +31,10 @@ not change the Vercel site or DNS:
 cd services/feedback
 node --test worker.test.mjs
 npx wrangler login
-npx wrangler deploy
+npx wrangler deploy --var FEEDBACK_ENABLED:0
 ```
 
-Leave `FEEDBACK_ENABLED` unset. In the same directory, add the credentials
+Use the disabled override only for initial provisioning. In the same directory, add the credentials
 as Cloudflare Worker secrets, not GitHub Actions secrets. Update the PEM path
 in the fourth command to the actual file.
 
@@ -52,16 +52,14 @@ Git, shell arguments, the app binary or chat.
 
 ## 3. Enable and test
 
-In **Cloudflare → Workers & Pages → elaris-feedback → Settings → Variables
-and Secrets**, add a text variable named `FEEDBACK_ENABLED` with value `1`
-and deploy the current Worker code so it targets `obliqueco/elaris`. Test with a
+Run `npx wrangler deploy` to apply the enabled configuration in `wrangler.toml`. Test with a
 build containing the change.
 Submit one clearly labelled test report, open the returned GitHub issue link,
 verify that the GitHub App posted it, then close the issue. Also check keyboard
 navigation, cancellation and the hidden button in private windows on macOS
 and Linux.
 
-Remove `FEEDBACK_ENABLED` and deploy to pause submissions without rebuilding
+Set `FEEDBACK_ENABLED = "0"` in `wrangler.toml` and deploy to pause submissions without rebuilding
 the browser. A timeout can occur after GitHub has created an issue; check
 GitHub before retrying.
 
