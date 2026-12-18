@@ -26,7 +26,7 @@ async function github(path, token, body) {
     },
     body: JSON.stringify(body),
   });
-  if (!response.ok) throw new Error("GitHub request failed");
+  if (!response.ok) throw new Error(`github_${response.status}`);
   return response.json();
 }
 
@@ -41,13 +41,13 @@ export function issueContent(report) {
 export async function createIssue(env, report) {
   const { GITHUB_APP_ID, GITHUB_INSTALLATION_ID, GITHUB_REPOSITORY_ID, GITHUB_APP_PRIVATE_KEY } = env;
   if (![GITHUB_APP_ID, GITHUB_INSTALLATION_ID, GITHUB_REPOSITORY_ID].every(value => /^[1-9]\d{0,15}$/.test(value ?? "")) ||
-      !GITHUB_APP_PRIVATE_KEY) throw new Error("GitHub App is not configured");
+      !GITHUB_APP_PRIVATE_KEY) throw new Error("not_configured");
   const { token } = await github(`/app/installations/${GITHUB_INSTALLATION_ID}/access_tokens`, jwt(env), {
     repository_ids: [Number(GITHUB_REPOSITORY_ID)],
     permissions: { issues: "write" },
   });
-  if (typeof token !== "string" || !token) throw new Error("No installation token");
+  if (typeof token !== "string" || !token) throw new Error("no_token");
   const result = await github(`/repos/${REPO}/issues`, token, issueContent(report));
-  if (!Number.isSafeInteger(result.number) || result.number < 1) throw new Error("Invalid issue response");
+  if (!Number.isSafeInteger(result.number) || result.number < 1) throw new Error("bad_issue_response");
   return `https://github.com/${REPO}/issues/${result.number}`;
 }

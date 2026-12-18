@@ -74,7 +74,14 @@ test("refuses missing consent, extra metadata and oversized bodies before GitHub
 test("does not disclose provider errors", async () => {
   const response = await handle(request(), environment(), () => { throw new Error("secret"); });
   assert.equal(response.status, 503);
-  assert.deepEqual(await response.json(), { error: "unavailable" });
+  assert.deepEqual(await response.json(), { error: "unavailable", reason: "internal" });
+});
+
+test("reports only fixed failure reason codes", async () => {
+  for (const [message, reason] of [["github_401", "github_401"], ["not_configured", "not_configured"], ["token abc", "internal"]]) {
+    const response = await handle(request(), environment(), () => { throw new Error(message); });
+    assert.deepEqual(await response.json(), { error: "unavailable", reason });
+  }
 });
 
 test("keeps report text inert in the GitHub issue", () => {
