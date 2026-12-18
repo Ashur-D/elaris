@@ -278,6 +278,7 @@ pub(super) unsafe extern "C" fn dispatch(context: *mut c_void, raw: *const RawEv
             },
             41 => Event::SourceTab {
                 request: raw.request_id,
+                activate: raw.value != 0,
             },
             42 => Event::ContextImage(copy_bitmap(raw, None)),
             47 => Event::ExtensionSize {
@@ -292,6 +293,7 @@ pub(super) unsafe extern "C" fn dispatch(context: *mut c_void, raw: *const RawEv
                 request: raw.request_id,
                 activate: raw.value != 0,
             },
+            48 => Event::Activate,
             29 => Event::PopupClosed,
             32 => match crate::ladybird::AccessibilityEvent::parse(raw.value, &text) {
                 Some(event) => Event::Accessibility(event),

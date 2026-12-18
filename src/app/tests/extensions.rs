@@ -125,7 +125,26 @@ fn the_page_lists_the_extensions_when_it_opens_and_after_each_action() {
 }
 
 #[test]
-fn an_install_is_asked_on_the_page_and_answered_through_the_engine() {
+fn engine_activation_selects_an_existing_tab() {
+    let mut page = Page::open();
+    page.runtime.update(|state, _| {
+        let other = state.browser.open_tab("https://example.com").unwrap();
+        state.activate(other);
+    });
+    page.frame();
+    assert_ne!(
+        page.runtime.state.browser.active_tab().unwrap().id(),
+        page.tab
+    );
+    page.fake.updates.send(Update::Activate(page.tab)).unwrap();
+    page.frame();
+    assert_eq!(
+        page.runtime.state.browser.active_tab().unwrap().id(),
+        page.tab
+    );
+}
+
+fn pending_install() -> Page {
     let mut page = Page::open();
     let _ = page.sent();
     page.answer(Ok(ExtensionList {
@@ -136,6 +155,80 @@ fn an_install_is_asked_on_the_page_and_answered_through_the_engine() {
             message: "Add “Fixture”?\nVersion 1".into(),
         }),
     }));
+    page
+}
+
+#[test]
+fn an_inactive_install_can_still_be_declined() {
+    let mut page = pending_install();
+    page.runtime.update(|state, _| {
+        let other = state.browser.open_tab("https://example.com").unwrap();
+        state.activate(other);
+    });
+    page.frame();
+    page.runtime
+        .update(|state, _| state.answer_extension_prompt(page.tab, 7, false));
+    assert_eq!(page.sent(), [ExtensionManagement::Answer(7, false)]);
+}
+
+#[test]
+fn navigating_to_the_web_declines_the_install() {
+    let mut page = pending_install();
+    page.runtime.update(|state, _| {
+        state
+            .browser
+            .navigate(page.tab, "https://example.com")
+            .unwrap();
+    });
+    assert_eq!(page.sent(), [ExtensionManagement::Answer(7, false)]);
+    assert!(
+        page.runtime
+            .state
+            .browser
+            .tab(page.tab)
+            .unwrap()
+            .extension_prompt
+            .is_none()
+    );
+}
+
+#[test]
+fn opening_another_internal_page_declines_the_install() {
+    let mut page = pending_install();
+    page.runtime.update(|state, _| {
+        let settings = elaris_session::internal::InternalRoute::parse("elaris://settings").unwrap();
+        state.browser.navigate_internal(page.tab, settings).unwrap();
+    });
+    assert_eq!(page.sent(), [ExtensionManagement::Answer(7, false)]);
+    assert!(
+        page.runtime
+            .state
+            .browser
+            .tab(page.tab)
+            .unwrap()
+            .extension_prompt
+            .is_none()
+    );
+}
+
+#[test]
+fn closing_the_tab_or_window_declines_the_install() {
+    for window in [false, true] {
+        let mut page = pending_install();
+        page.runtime.update(|state, _| {
+            if window {
+                state.browser.close_window_views();
+            } else {
+                state.browser.close_tab(page.tab);
+            }
+        });
+        assert_eq!(page.sent(), [ExtensionManagement::Answer(7, false)]);
+    }
+}
+
+#[test]
+fn an_install_is_asked_on_the_page_and_answered_through_the_engine() {
+    let mut page = pending_install();
     let asked = page
         .runtime
         .state

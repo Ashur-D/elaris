@@ -51,6 +51,7 @@ pub(crate) struct Polled {
     pub(crate) content_blocker_rules_errors: Vec<String>,
     /// Links opened in new tabs without switching to them.
     pub(crate) background_tabs: Vec<TabId>,
+    pub(crate) activate: Option<TabId>,
     /// Popups pages opened, as (opener, request, activate), for the app to give a window.
     pub(crate) popups: Vec<(TabId, u64, bool)>,
     /// What pages loaded in hidden views reported.

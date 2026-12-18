@@ -252,9 +252,9 @@ impl Browser {
                         polled.changed = true;
                     }
                 }
-                Update::SourceTab(source, request) => {
+                Update::SourceTab(source, request, activate) => {
                     if self.page(source).is_some() {
-                        self.insert_popup(source, request, true);
+                        self.insert_popup(source, request, activate);
                         polled.changed = true;
                     }
                 }
@@ -262,6 +262,7 @@ impl Browser {
                     polled.screenshots.push((id, result));
                     polled.changed = true;
                 }
+                Update::Activate(id) => polled.activate = Some(id),
                 Update::PopupClosed(id) => {
                     if self.peek.as_ref().is_some_and(|p| p.page.id() == id) {
                         self.dismiss_peek();

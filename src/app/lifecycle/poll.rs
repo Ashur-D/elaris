@@ -149,6 +149,17 @@ pub(crate) fn poll(state: &mut AppState, clock: f64, tx: &mut Tx) -> bool {
     }
     let mini_changed = super::super::mini::poll(state, tx);
     open_popups(state, &mut polled);
+    if let Some(tab) = polled.activate
+        && state.browser.tab(tab).is_some()
+    {
+        state.browser.dismiss_peek();
+        state.activate(tab);
+        #[cfg(any(target_os = "macos", target_os = "linux"))]
+        if let Some(window) = crate::app::native_window(state.window_id) {
+            window.focus();
+        }
+        polled.changed = true;
+    }
     for &tab in &polled.background_tabs {
         state
             .toasts

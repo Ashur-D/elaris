@@ -117,12 +117,27 @@ impl Browser {
         Some(tab)
     }
 
+    pub(super) fn decline_pending_install(&self, tab: &Tab) {
+        if tab.is_internal()
+            && let Some(prompt) = &tab.extension_prompt
+            && prompt.kind == elaris::ladybird::ExtensionPromptKind::Install
+            && !self.private
+            && self.manages_extensions()
+        {
+            self.manage_extensions(
+                tab.id(),
+                elaris::ladybird::ExtensionManagement::Answer(prompt.token, false),
+            );
+        }
+    }
+
     /// Closes the tab and activates its neighbor if it was active.
     pub(crate) fn close_tab(&mut self, id: TabId) {
         let Some(index) = self.tabs.iter().position(|tab| tab.id() == id) else {
             return;
         };
         let tab = self.remove_tab_at(index);
+        self.decline_pending_install(&tab);
         id.release();
         if !tab.is_internal()
             && let Some(engine) = &self.engine
@@ -276,6 +291,7 @@ impl Browser {
             fetch.close(self.engine.as_ref());
         }
         for tab in &self.tabs {
+            self.decline_pending_install(tab);
             let id = tab.id();
             if !tab.is_internal()
                 && let Some(engine) = &self.engine

@@ -26,6 +26,9 @@ impl Browser {
             ));
         }
         let url = url_for_address(address).map_err(Error::Address)?;
+        if let Some(tab) = self.tab(id) {
+            self.decline_pending_install(tab);
+        }
         self.invalidate_find(id);
         let setup = self.view_setup();
         let tab = self
@@ -35,6 +38,7 @@ impl Browser {
             .ok_or(Error::NoSuchTab(id))?;
         let open_view = tab.is_internal();
         if open_view {
+            tab.extension_prompt = None;
             tab.internal = None;
             tab.leave_for_web();
             tab.title.clear();
@@ -65,13 +69,16 @@ impl Browser {
         id: TabId,
         route: InternalRoute,
     ) -> Result<(), Error> {
-        let tab = self.tab_mut(id).ok_or(Error::NoSuchTab(id))?;
-        if tab.is_internal() {
-            tab.push_route(route);
-            self.bump_tabs_revision();
+        let tab = self.tab(id).ok_or(Error::NoSuchTab(id))?;
+        if !tab.is_internal() {
+            self.replace_with_internal(id, route, None);
             return Ok(());
         }
-        self.replace_with_internal(id, route, None);
+        self.decline_pending_install(tab);
+        let tab = self.tab_mut(id).ok_or(Error::NoSuchTab(id))?;
+        tab.extension_prompt = None;
+        tab.push_route(route);
+        self.bump_tabs_revision();
         Ok(())
     }
 
@@ -127,6 +134,7 @@ impl Browser {
             self.mark_session_changed();
             return Ok(());
         }
+        self.decline_pending_install(tab);
         let engine = self.engine.clone();
         let setup = self.view_setup();
         let tab = self.tab_mut(id).ok_or(Error::NoSuchTab(id))?;
@@ -385,6 +393,18 @@ impl Browser {
             return false;
         };
         if tab.step_route(steps) {
+            let declined = tab.internal
+                != Some(elaris_session::internal::InternalRoute::Page(
+                    elaris_session::internal::InternalPage::Extensions,
+                ));
+            if declined {
+                if let Some(tab) = self.tab(id) {
+                    self.decline_pending_install(tab);
+                }
+                if let Some(tab) = self.tab_mut(id) {
+                    tab.extension_prompt = None;
+                }
+            }
             self.bump_tabs_revision();
             self.mark_session_changed();
         } else if steps > 0

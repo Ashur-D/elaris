@@ -797,7 +797,7 @@ fn separator(theme: &Theme) -> El {
 
 fn extensions<S: 'static>(
     theme: &Theme,
-    buttons: &[std::sync::Arc<elaris::ladybird::ExtensionButton>],
+    buttons: &[std::sync::Arc<crate::tab::TabExtensionButton>],
     apply: Apply<S>,
 ) -> El {
     let tile = |label: &str| {
@@ -830,11 +830,7 @@ fn extensions<S: 'static>(
         let glyph = match &button.icon {
             Some(icon) => el()
                 .size(design::ACTION_GLYPH, design::ACTION_GLYPH)
-                .pixels(&elaris_ui::Pixels::from_rgba(
-                    icon.width,
-                    icon.height,
-                    icon.rgba.clone(),
-                )),
+                .pixels(icon),
             None => text(button.name.chars().next().unwrap_or('?').to_string())
                 .font(design::TITLE)
                 .color(theme.text),
