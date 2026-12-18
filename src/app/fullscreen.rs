@@ -13,7 +13,7 @@ pub(super) struct PageFullscreen {
 enum Phase {
     #[default]
     Idle,
-    InFullscreenWindow,
+    PageOnly,
     OwnsWindowFullscreen,
     // The compositor has yet to confirm our request to leave fullscreen.
     RestoringWindow,
@@ -34,6 +34,12 @@ impl AppState {
 
 impl PageFullscreen {
     fn observe_window(&mut self, fullscreen: bool, page_fullscreen: bool) -> Option<bool> {
+        if self.window_fullscreen
+            && !fullscreen
+            && matches!(self.phase, Phase::OwnsWindowFullscreen)
+        {
+            self.phase = Phase::PageOnly;
+        }
         self.window_fullscreen = fullscreen;
         if !fullscreen && matches!(self.phase, Phase::RestoringWindow) {
             self.phase = Phase::Idle;
@@ -47,7 +53,7 @@ impl PageFullscreen {
 
         match (&self.phase, fullscreen) {
             (Idle, true) if self.window_fullscreen => {
-                self.phase = InFullscreenWindow;
+                self.phase = PageOnly;
                 None
             }
             // A delayed exit and a manual fullscreen look identical until the window
@@ -57,7 +63,7 @@ impl PageFullscreen {
                 self.phase = OwnsWindowFullscreen;
                 Some(true)
             }
-            (InFullscreenWindow, false) => {
+            (PageOnly, false) => {
                 self.phase = Idle;
                 None
             }
@@ -91,6 +97,20 @@ mod tests {
         assert_eq!(state.update_page(true), None);
         assert_eq!(state.update_page(false), Some(false));
         assert_eq!(state.observe_window(false, false), None);
+        assert_eq!(state.update_page(false), None);
+    }
+
+    #[test]
+    fn page_fullscreen_releases_ownership_on_native_exit() {
+        let mut state = PageFullscreen::default();
+        assert_eq!(state.update_page(true), Some(true));
+        assert_eq!(state.observe_window(true, true), None);
+        assert_eq!(state.observe_window(false, true), None);
+        assert_eq!(state.update_page(false), None);
+
+        assert_eq!(state.observe_window(true, false), None);
+        assert_eq!(state.update_page(true), None);
+        assert_eq!(state.observe_window(false, true), None);
         assert_eq!(state.update_page(false), None);
     }
 
