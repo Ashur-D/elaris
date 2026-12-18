@@ -187,7 +187,7 @@ class PublicationTests(unittest.TestCase):
         }
         with patch.object(publish_tuf.subprocess, "check_output", return_value=json.dumps(release)):
             publish_tuf.verify_release(
-                release["assets"][0]["name"], "a" * 64, 123, "elarisbrowser/elaris"
+                release["assets"][0]["name"], "a" * 64, 123, "obliqueco/elaris"
             )
 
         for invalid in [
@@ -201,7 +201,7 @@ class PublicationTests(unittest.TestCase):
                 publish_tuf.subprocess, "check_output", return_value=json.dumps(invalid)
             ), self.assertRaises(ValueError):
                 publish_tuf.verify_release(
-                    release["assets"][0]["name"], "a" * 64, 123, "elarisbrowser/elaris"
+                    release["assets"][0]["name"], "a" * 64, 123, "obliqueco/elaris"
                 )
 
     def test_stage_rejects_noncanonical_release_filename_before_creating_destination(self):
@@ -326,11 +326,11 @@ class PublicationTests(unittest.TestCase):
                 self.directory / "not-used-sdk",
                 private_key,
                 wrong_public_key,
-                "https://elarisbrowser.github.io/elaris/updates/macos/arm64/beta/appcast.xml",
+                "https://obliqueco.github.io/elaris/updates/macos/arm64/beta/appcast.xml",
                 expected,
-                "https://elarisbrowser.github.io/elaris/updates/macos/arm64/beta/appcast.xml",
+                "https://obliqueco.github.io/elaris/updates/macos/arm64/beta/appcast.xml",
                 "beta",
-                "elarisbrowser/elaris",
+                "obliqueco/elaris",
             )
         self.assertFalse(destination.exists())
 

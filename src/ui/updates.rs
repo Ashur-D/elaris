@@ -96,7 +96,7 @@ pub(crate) fn section(cx: &PageContext) -> El {
         let (label, url) = if release.is_some() {
             (
                 "Release notes",
-                "https://github.com/elarisbrowser/elaris/releases",
+                "https://github.com/obliqueco/elaris/releases",
             )
         } else {
             ("Download Elaris", "https://www.elarisbrowser.com/downloads")

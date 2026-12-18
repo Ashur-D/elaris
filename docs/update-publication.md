@@ -1,17 +1,16 @@
 # Automatic update publication
 
 Elaris uses GitHub Releases for immutable application artifacts and GitHub Pages for small,
-cryptographically signed update metadata. Production updates are disabled during private alpha.
-No production key or feed is configured by this change.
+cryptographically signed update metadata. Only tagged beta and stable builds use production feeds.
 
 ## Distribution and channel policy
 
 | Installation | Metadata URL | Artifact source |
 | --- | --- | --- |
-| macOS Apple Silicon beta | `https://elarisbrowser.github.io/elaris/updates/macos/arm64/beta/appcast.xml` | Versioned GitHub Release DMG |
-| macOS Apple Silicon stable | `https://elarisbrowser.github.io/elaris/updates/macos/arm64/stable/appcast.xml` | Versioned GitHub Release DMG |
-| Linux x86_64 beta/stable | `https://elarisbrowser.github.io/elaris/updates/linux/{beta,stable}/x86_64/` | Versioned GitHub Release AppImage |
-| Linux ARM64 beta/stable | `https://elarisbrowser.github.io/elaris/updates/linux/{beta,stable}/aarch64/` | Versioned GitHub Release AppImage |
+| macOS Apple Silicon beta | `https://obliqueco.github.io/elaris/updates/macos/arm64/beta/appcast.xml` | Versioned GitHub Release DMG |
+| macOS Apple Silicon stable | `https://obliqueco.github.io/elaris/updates/macos/arm64/stable/appcast.xml` | Versioned GitHub Release DMG |
+| Linux x86_64 beta/stable | `https://obliqueco.github.io/elaris/updates/linux/{beta,stable}/x86_64/` | Versioned GitHub Release AppImage |
+| Linux ARM64 beta/stable | `https://obliqueco.github.io/elaris/updates/linux/{beta,stable}/aarch64/` | Versioned GitHub Release AppImage |
 
 Private alpha builds do not embed production update configuration, run automatic update
 checks, display nonfunctional update actions, or publish metadata. Existing local preview and
@@ -21,7 +20,7 @@ stable feed. No installed alpha is migrated to beta, and stable clients do not r
 
 Linux TUF metadata authenticates target names, semantic versions, channels, architecture,
 lengths, hashes, and role versions. The signed target name maps to an exact URL of the form
-`https://github.com/elarisbrowser/elaris/releases/download/vVERSION/ASSET`. The client does
+`https://github.com/obliqueco/elaris/releases/download/vVERSION/ASSET`. The client does
 not use GitHub's mutable `latest` URL or the release API for trust. It follows only the HTTPS
 redirect to `release-assets.githubusercontent.com`. Sparkle verifies the signed appcast,
 Ed25519 artifact signature, Developer ID identity, and notarized DMG. The publisher derives the
@@ -56,9 +55,7 @@ publishes an alpha build or enables signed updates.
 
 The updater and publication tooling can be merged while public updates are disabled. Merging
 requires passing CI, the disposable-key publication suite, code review, and the normal PR
-checks; it does not require production keys, GitHub Pages setup, or release publication. Keep
-`ELARIS_ENABLE_PUBLIC_UPDATES` unset and do not add production feed configuration during
-private alpha.
+checks; it does not require production keys, GitHub Pages setup, or release publication.
 
 Public beta activation is a separate owner decision. Before enabling it, validate the exact
 signed/notarized DMG and real Type 2 AppImage install/relaunch flows on native x86_64 and ARM64
@@ -206,8 +203,7 @@ gh variable set ELARIS_ENABLE_PUBLIC_UPDATES --body approved
 
 This opt-in enables signed metadata configuration in future beta/stable builds and permits
 publication workflows. Tagged beta/stable release builds fail closed unless it is set, so a
-public build cannot ship with nonfunctional update controls. Leave it unset during private
-alpha. It does not publish an existing alpha release or migrate alpha installations.
+public build cannot ship with nonfunctional update controls. It does not publish an existing alpha release or migrate alpha installations.
 
 ## Release and expiry behavior
 
@@ -217,9 +213,7 @@ only valid beta or stable tags and requires the GitHub Release to be public, imm
 contain the exact versioned artifact with the expected digest and size. Alpha, canary, draft,
 missing-asset, and incomplete-architecture releases are never advertised.
 
-For beta, metadata advances only the beta feeds. For stable, it advances both stable feeds and
-beta feeds; beta metadata allows a newer stable target. macOS stable publication signs the
-same notarized DMG separately for beta and stable appcasts. The workflows publish the Pages
+For beta, metadata advances only the beta feeds. Stable updates advance both stable feeds and the Linux beta feed. Sparkle signs the appcast matching the DMG channel. The workflows publish the Pages
 tree only after both Linux architecture jobs and the macOS validation have succeeded.
 
 The scheduled workflow refreshes Linux timestamp/snapshot metadata every eight hours without

@@ -78,7 +78,7 @@ def verify_release_asset(tag, name, expected_digest, expected_size, repository):
 def validate_public_url(value):
     parsed = urlsplit(value)
     if (
-        parsed.scheme != "https" or parsed.netloc != "elarisbrowser.github.io"
+        parsed.scheme != "https" or parsed.netloc != "obliqueco.github.io"
         or parsed.username or parsed.password or parsed.query or parsed.fragment
     ):
         raise ValueError("Expected the stable HTTPS Elaris GitHub Pages appcast URL")
@@ -133,10 +133,10 @@ def publish(site, feed, dmg, sdk, key, public_key, feed_url, bundle_public_key, 
 
     if not dmg.is_file() or dmg.name != f"Elaris-{version}-macos-arm64.dmg":
         raise ValueError("The exact versioned macOS DMG is required")
-    if repository != "elarisbrowser/elaris":
+    if repository != "obliqueco/elaris":
         raise ValueError("Unexpected GitHub Release repository")
     expected_feed_url = (
-        f"https://elarisbrowser.github.io/elaris/updates/macos/arm64/{channel}/appcast.xml"
+        f"https://obliqueco.github.io/elaris/updates/macos/arm64/{channel}/appcast.xml"
     )
     if feed_url != expected_feed_url:
         raise ValueError("Unexpected Sparkle feed URL")
@@ -147,7 +147,7 @@ def publish(site, feed, dmg, sdk, key, public_key, feed_url, bundle_public_key, 
     verify(dmg, enclosure[NS + "edSignature"])
     release_channel = "beta" if "-beta." in version else "stable"
     if bundle_feed_url != (
-        f"https://elarisbrowser.github.io/elaris/updates/macos/arm64/{release_channel}/appcast.xml"
+        f"https://obliqueco.github.io/elaris/updates/macos/arm64/{release_channel}/appcast.xml"
     ):
         raise ValueError("DMG embeds an unexpected release-channel feed")
     if len(base64.b64decode(bundle_public_key, validate=True)) != 32:
@@ -191,7 +191,7 @@ def main():
     parser.add_argument("--bundle-feed-url", required=True)
     parser.add_argument("--channel", choices=["beta", "stable"], required=True)
     parser.add_argument("--site", required=True, type=Path)
-    parser.add_argument("--repository", default="elarisbrowser/elaris")
+    parser.add_argument("--repository", default="obliqueco/elaris")
     args = parser.parse_args()
     publish(
         args.site, args.feed, args.dmg, args.sdk, args.key, args.public_key,

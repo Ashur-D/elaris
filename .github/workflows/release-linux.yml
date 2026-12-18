@@ -112,10 +112,10 @@ jobs:
           root_var="${channel^^}_${ELARIS_LINUX_ARCH^^}_ROOT"
           TUF_ROOT="${!root_var}"
           case "$ELARIS_LINUX_ARCH/$channel" in
-            x86_64/beta) repository="https://elarisbrowser.github.io/elaris/updates/linux/beta/x86_64/" ;;
-            x86_64/stable) repository="https://elarisbrowser.github.io/elaris/updates/linux/stable/x86_64/" ;;
-            aarch64/beta) repository="https://elarisbrowser.github.io/elaris/updates/linux/beta/aarch64/" ;;
-            aarch64/stable) repository="https://elarisbrowser.github.io/elaris/updates/linux/stable/aarch64/" ;;
+            x86_64/beta) repository="https://obliqueco.github.io/elaris/updates/linux/beta/x86_64/" ;;
+            x86_64/stable) repository="https://obliqueco.github.io/elaris/updates/linux/stable/x86_64/" ;;
+            aarch64/beta) repository="https://obliqueco.github.io/elaris/updates/linux/beta/aarch64/" ;;
+            aarch64/stable) repository="https://obliqueco.github.io/elaris/updates/linux/stable/aarch64/" ;;
             *) exit 1 ;;
           esac
           if [ -z "$TUF_ROOT" ]; then

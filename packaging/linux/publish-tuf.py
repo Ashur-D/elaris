@@ -370,7 +370,7 @@ if __name__ == "__main__":
     parser.add_argument("--root", type=Path, required=True)
     parser.add_argument("--arch", choices=["x86_64", "aarch64"], required=True)
     parser.add_argument("--channel", choices=["beta", "stable"], required=True)
-    parser.add_argument("--github-repository", default="elarisbrowser/elaris")
+    parser.add_argument("--github-repository", default="obliqueco/elaris")
     parser.add_argument("--publish", action="store_true")
     args = parser.parse_args()
     if args.publish:

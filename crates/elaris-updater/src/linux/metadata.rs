@@ -70,7 +70,7 @@ impl Https {
             return None;
         }
         Url::parse(&format!(
-            "https://github.com/elarisbrowser/elaris/releases/download/v{version}/{filename}"
+            "https://github.com/obliqueco/elaris/releases/download/v{version}/{filename}"
         ))
         .ok()
     }
@@ -375,7 +375,7 @@ mod tests {
 
     fn github_transport(channel: Channel, arch: &str) -> Https {
         let base = Url::parse(&format!(
-            "https://elarisbrowser.github.io/elaris/updates/linux/{}/{arch}/",
+            "https://obliqueco.github.io/elaris/updates/linux/{}/{arch}/",
             channel_name(channel)
         ))
         .unwrap();
@@ -393,15 +393,15 @@ mod tests {
     fn github_target_mapping_is_signed_name_scoped_architecture_scoped_and_versioned() {
         let transport = github_transport(Channel::Beta, "aarch64");
         let digest = "0123456789abcdef".repeat(4);
-        let beta = Url::parse(&format!("https://elarisbrowser.github.io/elaris/updates/linux/beta/aarch64/targets/{digest}.Elaris-0.1.0-beta.3-linux-aarch64.AppImage")).unwrap();
-        let stable = Url::parse("https://elarisbrowser.github.io/elaris/updates/linux/beta/aarch64/targets/Elaris-0.1.0-linux-aarch64.AppImage").unwrap();
+        let beta = Url::parse(&format!("https://obliqueco.github.io/elaris/updates/linux/beta/aarch64/targets/{digest}.Elaris-0.1.0-beta.3-linux-aarch64.AppImage")).unwrap();
+        let stable = Url::parse("https://obliqueco.github.io/elaris/updates/linux/beta/aarch64/targets/Elaris-0.1.0-linux-aarch64.AppImage").unwrap();
         assert_eq!(
             transport.target_url(&beta).unwrap().as_str(),
-            "https://github.com/elarisbrowser/elaris/releases/download/v0.1.0-beta.3/Elaris-0.1.0-beta.3-linux-aarch64.AppImage"
+            "https://github.com/obliqueco/elaris/releases/download/v0.1.0-beta.3/Elaris-0.1.0-beta.3-linux-aarch64.AppImage"
         );
         assert_eq!(
             transport.target_url(&stable).unwrap().as_str(),
-            "https://github.com/elarisbrowser/elaris/releases/download/v0.1.0/Elaris-0.1.0-linux-aarch64.AppImage"
+            "https://github.com/obliqueco/elaris/releases/download/v0.1.0/Elaris-0.1.0-linux-aarch64.AppImage"
         );
         let wrong_arch = beta
             .as_str()
@@ -418,7 +418,7 @@ mod tests {
         assert!(transport.target_url(&wrong_arch).is_none());
         assert!(transport.target_url(&alpha).is_none());
         assert!(transport.target_url(&foreign_host).is_none());
-        let short_digest = Url::parse("https://elarisbrowser.github.io/elaris/updates/linux/beta/aarch64/targets/0123abcd.Elaris-0.1.0-beta.3-linux-aarch64.AppImage").unwrap();
+        let short_digest = Url::parse("https://obliqueco.github.io/elaris/updates/linux/beta/aarch64/targets/0123abcd.Elaris-0.1.0-beta.3-linux-aarch64.AppImage").unwrap();
         assert!(transport.target_url(&short_digest).is_none());
     }
 
@@ -428,7 +428,7 @@ mod tests {
         assert!(Https::allowed_redirect(&Url::parse(accepted).unwrap()));
         for rejected in [
             "http://release-assets.githubusercontent.com/asset",
-            "https://github.com/elarisbrowser/elaris/asset",
+            "https://github.com/obliqueco/elaris/asset",
             "https://release-assets.githubusercontent.com.evil.test/asset",
             "https://user@release-assets.githubusercontent.com/asset",
         ] {

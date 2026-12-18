@@ -72,7 +72,7 @@ class AppImageInstallerTests(unittest.TestCase):
     def test_release_contract_uses_v_in_tag_but_not_in_asset_basename(self):
         # Literal published-workflow naming, independent of the installer/fixture formatter.
         name = "Elaris-0.1.0-beta.4-linux-aarch64.AppImage"
-        url = "https://github.com/elarisbrowser/elaris/releases/download/v0.1.0-beta.4/" + name
+        url = "https://github.com/obliqueco/elaris/releases/download/v0.1.0-beta.4/" + name
         entry = release("v0.1.0-beta.4", assets=[{
             "name": name, "browser_download_url": url, "state": "uploaded",
             "digest": "sha256:" + "a" * 64, "size": 163840,

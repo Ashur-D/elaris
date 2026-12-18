@@ -24,7 +24,7 @@ from urllib.error import URLError
 from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
-REPOSITORY = "elarisbrowser/elaris"
+REPOSITORY = "obliqueco/elaris"
 API = f"https://api.github.com/repos/{REPOSITORY}/releases"
 DOWNLOAD = f"https://github.com/{REPOSITORY}/releases/download"
 ASSET_HOST = "release-assets.githubusercontent.com"

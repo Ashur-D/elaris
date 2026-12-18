@@ -216,10 +216,10 @@ jobs:
           "$work/python/bin/pip" install --disable-pip-version-check 'cryptography==51.0.1'
           asset="Elaris-${version}-macos-arm64.dmg"
           gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern "$asset" --dir "$work/assets"
-          bundle_url="https://elarisbrowser.github.io/elaris/updates/macos/arm64/beta/appcast.xml"
+          bundle_url="https://obliqueco.github.io/elaris/updates/macos/arm64/beta/appcast.xml"
           if [ "$release_channel" = stable ]; then
             bundle_key="$STABLE_PUBLIC_KEY"
-            bundle_url="https://elarisbrowser.github.io/elaris/updates/macos/arm64/stable/appcast.xml"
+            bundle_url="https://obliqueco.github.io/elaris/updates/macos/arm64/stable/appcast.xml"
           else
             bundle_key="$BETA_PUBLIC_KEY"
           fi
@@ -236,7 +236,7 @@ jobs:
               public_key="$STABLE_PUBLIC_KEY"
             fi
             test -s "$key" && test -n "$public_key"
-            feed_url="https://elarisbrowser.github.io/elaris/updates/macos/arm64/$channel/appcast.xml"
+            feed_url="https://obliqueco.github.io/elaris/updates/macos/arm64/$channel/appcast.xml"
             feed="$work/$channel-appcast.xml"
             env -u SPARKLE_ED25519_PRIVATE_KEY "$work/sdk/bin/generate_appcast" \
               --ed-key-file "$key" --maximum-deltas 0 \
