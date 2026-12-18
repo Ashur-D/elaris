@@ -390,7 +390,9 @@ impl Browser {
     }
 
     pub(crate) fn set_hosted_pages_allowed(&mut self, allowed: bool) {
-        self.hosted_pages_allowed = allowed;
+        if std::mem::replace(&mut self.hosted_pages_allowed, allowed) != allowed {
+            self.sync_engine();
+        }
     }
 
     /// Asks the engine to describe its processes for the Task Manager in `tab`. Returns false

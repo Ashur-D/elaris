@@ -127,26 +127,12 @@ pub(crate) fn poll(state: &mut AppState, clock: f64, tx: &mut Tx) -> bool {
         tx.animated();
     }
     let previous_peek = state.browser.peek.as_ref().map(|peek| peek.page.id());
-    // Wayland subsurfaces are rectangular. Opaque chrome hides their pixels outside Rune's
-    // rounded cutout. With translucent chrome those pixels would show through the corners.
-    let rounded_pages = state.browser.fullscreen_tab().is_none() && state.page_radius() > 0.0;
-    let translucent_chrome = crate::ui::theme::window_alpha(&state.look()) < 1.0;
-    state.browser.set_hosted_pages_allowed(
-        cfg!(target_os = "macos")
-            || (!state.settings.rune_compositor && (!rounded_pages || !translucent_chrome)),
-    );
     state.load_progress_before.clear();
     state
         .load_progress_before
         .extend(state.browser.load_progress());
     let mut polled = state.browser.poll();
     let content_blocking_changed = state.poll_content_blocker_results(&polled, tx);
-    // A page's fullscreen takes the whole window, not just the page area, and gives it back.
-    let page_full_screen = state.browser.fullscreen_tab().is_some();
-    if page_full_screen != state.page_took_window_full_screen {
-        state.page_took_window_full_screen = page_full_screen;
-        tx.toggle_full_screen();
-    }
     let mini_changed = super::super::mini::poll(state, tx);
     open_popups(state, &mut polled);
     if let Some(tab) = polled.activate
@@ -173,6 +159,17 @@ pub(crate) fn poll(state: &mut AppState, clock: f64, tx: &mut Tx) -> bool {
     recover_from_crashes(state, &mut polled, tx);
     let shelf_settled = crate::ui::settle_downloads_shelf(state, clock, tx);
     state.poll_tab_close(&polled, tx);
+    let page_fullscreen = state.browser.fullscreen_tab().is_some();
+    if let Some(fullscreen) = state.fullscreen.update_page(page_fullscreen) {
+        tx.set_full_screen(fullscreen);
+    }
+    // Rectangular Wayland subsurfaces show through rounded pages under translucent chrome.
+    let rounded_pages = !page_fullscreen && state.page_radius() > 0.0;
+    let translucent_chrome = crate::ui::theme::window_alpha(&state.look()) < 1.0;
+    state.browser.set_hosted_pages_allowed(
+        cfg!(target_os = "macos")
+            || (!state.settings.rune_compositor && (!rounded_pages || !translucent_chrome)),
+    );
     crate::ui::form_picker::poll(state, &mut polled, tx);
     let peek_changed = update_peek(state, previous_peek, clock, tx);
     close_site_controls_after_navigation(state, &polled);

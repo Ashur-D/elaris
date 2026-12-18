@@ -291,3 +291,18 @@ fn thumbnails_follow_stable_pane_ids_and_reject_late_navigation_frames() {
     browser.close_tab(right);
     assert!(browser.thumbnail(right).is_none());
 }
+
+#[test]
+fn disabling_hosted_pages_detaches_the_layer_before_the_next_poll() {
+    let (mut browser, fake) = ready();
+    let tab = browser.open_tab("example.com").unwrap();
+    browser.set_hosted_pages_allowed(true);
+    browser.poll();
+    sent(&fake);
+    // Simulate a hosted surface even on test machines without a compositor.
+    browser.tab_mut(tab).unwrap().engine.hosted = true;
+
+    browser.set_hosted_pages_allowed(false);
+
+    assert_eq!(sent(&fake), [view(tab, ViewCommand::HostLayer(false))]);
+}

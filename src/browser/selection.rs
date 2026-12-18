@@ -3,6 +3,7 @@
 //! Which tab is active, and the order the tabs were last used in.
 
 use super::Browser;
+use crate::engine::ViewCommand;
 use crate::tab::{Tab, TabId};
 
 impl Browser {
@@ -11,6 +12,7 @@ impl Browser {
     }
 
     pub(crate) fn clear_active_tab(&mut self) {
+        self.leave_fullscreen_tab();
         self.reset_input();
         if self.selection.active().is_some() || self.split.is_some() {
             self.mark_session_changed();
@@ -47,6 +49,7 @@ impl Browser {
     /// Shows no tab, keeping every tab, their order and their splits: the blank page once the last
     /// awake tab sleeps. Unlike [`Self::clear_active_tab`], the recent tabs stay as they were.
     pub(crate) fn show_no_tab(&mut self) {
+        self.leave_fullscreen_tab();
         self.reset_input();
         if self.selection.active().is_some() || self.split.is_some() {
             self.mark_session_changed();
@@ -56,7 +59,19 @@ impl Browser {
         self.sync_engine();
     }
 
+    fn leave_fullscreen_tab(&mut self) {
+        if let Some(tab) = self.fullscreen_tab().map(Tab::id)
+            && let Some(page) = self.tab_mut(tab)
+        {
+            page.web_fullscreen = false;
+            self.send(tab, ViewCommand::ExitWebFullscreen);
+        }
+    }
+
     pub(super) fn set_active(&mut self, id: TabId) {
+        if self.selection.active() != Some(id) {
+            self.leave_fullscreen_tab();
+        }
         if self.selection.select(id) {
             self.mark_session_changed();
         }
