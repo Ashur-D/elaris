@@ -168,7 +168,7 @@ pub(crate) fn view(
     let collapsed = state.sidebar.collapsed;
     let native_address_glass = !state.sidebar.collapsed
         && cfg!(elaris_ui = "macos")
-        && theme::glass(&state.settings)
+        && theme::glass(&state.look())
         && !cx.system_reduced_transparency();
     let surface = (!state.sidebar.peeking).then(|| {
         let mut surface = col()
@@ -236,7 +236,7 @@ pub(crate) fn peek(
     let native_peek_glass = (state.sidebar.peeking || closing)
         && !state.toolbar_address_bar()
         && cfg!(elaris_ui = "macos")
-        && theme::glass(&state.settings)
+        && theme::glass(&state.look())
         && !cx.system_reduced_transparency();
     // The peek panel is in front of its native material views, so let its backdrop show through.
     let peek_tint_alpha = if native_peek_glass {
@@ -300,7 +300,7 @@ pub(crate) fn peek(
         // Keep the page covered even when glass blur is enabled.
         .fill(theme.window.alpha(peek_tint_alpha))
         .frosted(
-            theme::glass(&state.settings),
+            theme::glass(&state.look()),
             theme.window.alpha(peek_tint_alpha),
             theme::SIDEBAR_PEEK_BLUR,
         )
@@ -588,7 +588,7 @@ fn body(
                 .truncate(),
         );
     }
-    body.child(fade(tabs::view(state, theme, reduced_motion)))
+    body.child(fade(tabs::view(state, theme, reduced_motion, overlays)))
         .children(super::downloads::strip(state, theme, reduced_motion))
         .children(super::feedback::trigger(state, theme))
         .children(super::updates::indicator(

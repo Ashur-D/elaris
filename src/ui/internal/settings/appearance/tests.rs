@@ -45,17 +45,11 @@ fn press(ui: &mut Runtime<AppState>, key: Key) {
 }
 
 #[test]
-fn colour_presets_and_picker_share_customize_state_but_not_the_accent() {
+fn the_picker_shares_customize_state_but_not_the_accent() {
     let mut ui = appearance(1280.0, false);
     let opacity = ui.state.settings.background_opacity;
-    click(&mut ui, "background-preset-Mist");
-    assert_eq!(ui.state.customize_color_input.text, "#b9cee8");
-    press(&mut ui, Key::Right);
-    assert_eq!(ui.state.customize_color_input.text, "#a6d7c8");
-    assert_eq!(ui.state.settings.background_opacity, opacity);
     click(&mut ui, "customize-square");
     let mixed = ui.state.settings.background_color.unwrap().hex();
-    assert_ne!(mixed, "#a6d7c8");
     assert_eq!(ui.state.customize_color_input.text, mixed);
     click(&mut ui, "accent-colour-purple");
     press(&mut ui, Key::Right);
@@ -73,13 +67,7 @@ fn narrow_picker_stacks_without_overflow_and_accepts_rgb() {
     let [left, _, width, _] = rect(&ui, "setting-window-colour");
     let [_, top, _, height] = rect(&ui, "customize-square");
     assert!(rect(&ui, "customize-hue")[1] >= top + height);
-    for key in [
-        "background-preset-Mist",
-        "background-preset-Dusk",
-        "customize-square",
-        "customize-hue",
-        "customize-color-code",
-    ] {
+    for key in ["customize-square", "customize-hue", "customize-color-code"] {
         let [x, _, w, _] = rect(&ui, key);
         assert!(
             w > 0.0 && x >= left - 1.0 && x + w <= left + width + 1.0,
@@ -103,4 +91,16 @@ fn material_slider_endpoints_preserve_the_inverse_tint() {
     assert_eq!(ui.state.settings.tint_opacity, 0);
     press(&mut ui, Key::Home);
     assert_eq!(ui.state.settings.tint_opacity, 100);
+}
+
+#[test]
+fn the_colour_pickers_belong_to_the_custom_theme_and_other_themes_hide_them() {
+    let mut ui = appearance(1280.0, false);
+    assert!(ui.find("customize-square").is_some());
+    click(&mut ui, "theme-midnight");
+    assert_eq!(ui.state.settings.themes.default_id(), "midnight");
+    assert!(ui.find("customize-square").is_none());
+    assert!(ui.find("accent-colour-purple").is_none());
+    click(&mut ui, "theme-elaris");
+    assert!(ui.find("customize-square").is_some());
 }

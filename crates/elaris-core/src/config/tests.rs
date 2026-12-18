@@ -1414,3 +1414,22 @@ fn malformed_and_future_config_are_not_overwritten_even_on_reset() {
     }
     fs::remove_dir_all(directory).unwrap();
 }
+
+#[test]
+fn space_heading_defaults_on_and_can_be_hidden_across_launches() {
+    let path = std::env::temp_dir().join(format!(
+        "elaris-config-space-heading-{}-{}.toml",
+        std::process::id(),
+        NEXT_TEMP_FILE.fetch_add(1, Ordering::Relaxed)
+    ));
+    fs::write(&path, "[appearance]\n").unwrap();
+    assert!(load_or_create(&path).unwrap().settings.show_space_name);
+    for visible in [false, true] {
+        write_change(&path, &SettingsChange::ShowSpaceName(visible)).unwrap();
+        assert_eq!(
+            load_or_create(&path).unwrap().settings.show_space_name,
+            visible
+        );
+    }
+    fs::remove_file(path).unwrap();
+}

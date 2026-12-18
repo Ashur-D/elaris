@@ -3,31 +3,21 @@
 //! One live palette for the window and its accent. The square, hue, opacity and
 //! code editor are the same controls and edits as in the Customize popover.
 
-use elaris_core::appearance::{AccentColor, BackgroundColor};
+use elaris_core::appearance::AccentColor;
 use elaris_ui::tok::{space, type_};
-use elaris_ui::{Color, El, Shape, TextEdit, Tx, canvas, col, el, row, text};
+use elaris_ui::{El, TextEdit, Tx, col, el, row, text};
 use elaris_ui_kit::{Button, ButtonVariant};
 
 use super::super::row::{marked, setting};
-use super::{ACCENT, WINDOW_COLOUR, visual};
+use super::{ACCENT, WINDOW_COLOUR};
 use crate::app::AppState;
 use crate::ui::components::widgets::row_title;
 use crate::ui::customize::{self, Change};
-use crate::ui::icons;
 use crate::ui::internal::PageContext;
 use crate::ui::theme::{self, Theme};
 
-/// Presets are only shortcuts to a window colour. No extra preference,
-/// opacity change or new theme mode to keep in sync with config.toml.
-const PRESETS: [(&str, &str); 5] = [
-    ("Mist", "#b9cee8"),
-    ("Mint", "#a6d7c8"),
-    ("Sand", "#f2cca6"),
-    ("Rose", "#eab1c5"),
-    ("Dusk", "#433960"),
-];
-
-pub(super) fn section(cx: &PageContext) -> El {
+/// The rows for mixing your own window colour and accent, shown while the theme is Custom.
+pub(super) fn rows(cx: &PageContext) -> Vec<El> {
     let editor = col()
         .w_full()
         .gap(theme::PAGE_ROW_PADDING)
@@ -37,20 +27,15 @@ pub(super) fn section(cx: &PageContext) -> El {
             }
         })
         .child(header(cx))
-        .child(presets(cx))
         .child(picker(cx));
-    super::section(
-        "Background",
-        cx.theme,
-        [
-            marked(cx, WINDOW_COLOUR.key(), editor),
-            setting(
-                cx,
-                &ACCENT,
-                accent_color_control(cx.state.settings.accent_color, cx.theme),
-            ),
-        ],
-    )
+    vec![
+        marked(cx, WINDOW_COLOUR.key(), editor),
+        setting(
+            cx,
+            &ACCENT,
+            accent_color_control(cx.state.settings.accent_color, cx.theme),
+        ),
+    ]
 }
 
 fn header(cx: &PageContext) -> El {
@@ -100,71 +85,6 @@ fn sync_code(state: &mut AppState) {
         .background_color
         .map(|color| TextEdit::new(color.hex()))
         .unwrap_or_default();
-}
-
-fn presets(cx: &PageContext) -> El {
-    let theme = cx.theme;
-    let selected = cx.state.settings.background_color.map(BackgroundColor::hex);
-    let choices = PRESETS.iter().enumerate().map(|(index, &(name, hex))| {
-        let color = BackgroundColor::from_hex(hex).expect("valid preset colour");
-        let chosen = selected.as_deref() == Some(hex);
-        let swatch = theme::background_color(color);
-        let ink = if swatch.luminance() < 0.18 {
-            Color::WHITE
-        } else {
-            Color::BLACK
-        };
-        let tile = el()
-            .w_full()
-            .h(theme::FIELD_HEIGHT)
-            .radius(theme::FIELD_RADIUS)
-            .continuous_corners()
-            .fill(swatch)
-            .center()
-            .a11y_hidden();
-        let tile = if chosen {
-            tile.child(
-                canvas(
-                    Shape::new()
-                        .stroke(icons::TICK.to_vec(), theme::TICK_STROKE, ink)
-                        .view_box(theme::ICON, theme::ICON),
-                )
-                .size(theme::ICON, theme::ICON),
-            )
-        } else if cx.compact {
-            tile
-        } else {
-            tile.child(text(name).font(type_::LABEL).color(ink))
-        };
-        el().key(format!("background-preset-{name}"))
-            .role("radio")
-            .label(name)
-            .help(format!("{name} · {hex}"))
-            .checked(chosen)
-            .position_in_set(index + 1, PRESETS.len())
-            .focusable(true)
-            .focus_selected(chosen)
-            .focus_ring(theme::FOCUS_WIDTH, 1.0, theme.focus)
-            .w(0.0)
-            .grow(1.0)
-            .padding(theme::SELECTED_BORDER)
-            .radius(theme::FIELD_RADIUS + theme::SELECTED_BORDER)
-            .continuous_corners()
-            .border(
-                theme::SELECTED_BORDER,
-                if chosen {
-                    theme.accent
-                } else {
-                    Color::TRANSPARENT
-                },
-            )
-            .hover(theme.hover)
-            .press(theme.press)
-            .on_press_tx(move |state, tx| pick(state, Change::Color(Some(color)), tx))
-            .child(tile)
-    });
-    visual::group("window-colour-presets", "Window colour presets", choices)
-        .gap(theme::CUSTOMIZE_TILE_GAP)
 }
 
 fn picker(cx: &PageContext) -> El {

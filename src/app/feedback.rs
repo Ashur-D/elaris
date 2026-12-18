@@ -13,23 +13,13 @@ pub(crate) const DETAILS_MIN: usize = 10;
 pub(crate) const DETAILS_MAX: usize = 3000;
 
 const ENDPOINT: &str = "https://elaris-feedback.theoslater1.workers.dev/v1/report";
-const ISSUE_PREFIX: &str = "https://github.com/elarisbrowser/elaris/issues/";
+const ISSUE_PREFIX: &str = "https://github.com/obliqueco/elaris/issues/";
+const LEGACY_ISSUE_PREFIX: &str = "https://github.com/elarisbrowser/elaris/issues/";
 pub(crate) const VERSION: &str = env!("ELARIS_BUILD_VERSION");
 pub(crate) const OS: &str = std::env::consts::OS;
 
-fn supports_feedback(channel: &str) -> bool {
-    matches!(channel, "alpha" | "beta")
-}
-
-fn can_send(channel: &str, debug_build: bool) -> bool {
-    !debug_build && supports_feedback(channel)
-}
-
 pub(crate) fn available(state: &AppState) -> bool {
-    !state.mini
-        && !state.browser.private
-        && (supports_feedback(env!("ELARIS_CHANNEL"))
-            || (cfg!(debug_assertions) && std::env::var_os("ELARIS_FEEDBACK_PREVIEW").is_some()))
+    !state.mini && !state.browser.private
 }
 
 #[derive(Default)]
@@ -128,9 +118,6 @@ const SEND_FAILED: &str =
     "Couldn’t confirm submission. Check GitHub for your report before trying again.";
 
 fn send(report: &Report) -> Result<String, &'static str> {
-    if !can_send(env!("ELARIS_CHANNEL"), cfg!(debug_assertions)) {
-        return Err("Feedback preview does not send reports.");
-    }
     let body = serde_json::to_vec(report).map_err(|_| SEND_FAILED)?;
     if body.len() > 8192 {
         return Err("This report is too long. Shorten it and try again.");
@@ -176,6 +163,7 @@ fn send(report: &Report) -> Result<String, &'static str> {
 
 fn issue_url(url: &str) -> bool {
     url.strip_prefix(ISSUE_PREFIX)
+        .or_else(|| url.strip_prefix(LEGACY_ISSUE_PREFIX))
         .and_then(|id| {
             id.parse::<u64>()
                 .ok()
@@ -189,22 +177,20 @@ mod tests {
     use super::*;
 
     #[test]
-    fn only_alpha_and_beta_release_builds_can_send() {
-        for channel in ["alpha", "beta"] {
-            assert!(can_send(channel, false));
-            assert!(!can_send(channel, true));
-        }
-        for channel in ["stable", "dev", "canary", ""] {
-            assert!(!can_send(channel, false));
-            assert!(!can_send(channel, true));
-        }
+    fn feedback_is_available_only_in_ordinary_windows() {
+        let mut state = AppState::new(None);
+        assert!(available(&state));
+        state.mini = true;
+        assert!(!available(&state));
+        state.mini = false;
+        state.make_private();
+        assert!(!available(&state));
     }
 
     #[test]
     fn only_exact_issue_links_are_accepted() {
-        assert!(issue_url(
-            "https://github.com/elarisbrowser/elaris/issues/12"
-        ));
+        assert!(issue_url(&format!("{ISSUE_PREFIX}12")));
+        assert!(issue_url(&format!("{LEGACY_ISSUE_PREFIX}12")));
         for suffix in ["0", "01", "1?next", "1/2", "1#fragment", ""] {
             assert!(!issue_url(&format!("{ISSUE_PREFIX}{suffix}")));
         }

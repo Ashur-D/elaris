@@ -257,6 +257,59 @@ class HttpFixture {
             close(socket);
             return;
         }
+        constexpr std::string_view service_scope = "/privacy/service/scope/";
+        if (path.starts_with(service_scope)) {
+            auto route = std::string_view(path).substr(service_scope.size());
+            std::string body;
+            std::string_view content_type = "text/html";
+            if (route == "alpha.js" || route == "beta.js") {
+                content_type = "text/javascript";
+                body = route == "alpha.js" ? "const owner = 'alpha';\n" : "const owner = 'beta';\n";
+                body += R"JS(
+const cacheName = 'service-probe';
+const tokenURL = new URL('token', self.registration.scope);
+self.addEventListener('install', event => {
+    event.waitUntil(caches.open(cacheName).then(cache => cache.put(tokenURL, new Response(owner))));
+});
+self.addEventListener('fetch', event => {
+    if (event.request.url === tokenURL.href)
+        event.respondWith(caches.match(event.request).then(response => response ?? new Response('missing')));
+});
+)JS";
+            } else if (route == "token") {
+                content_type = "text/plain";
+                body = "network";
+            } else {
+                body = R"HTML(<!doctype html><script>
+async function probe() {
+    const service = navigator.serviceWorker;
+    if (!service)
+        return 'absent';
+    const route = location.pathname.split('/').pop();
+    if (route === 'register-alpha' || route === 'register-beta') {
+        const script = './' + route.slice('register-'.length) + '.js';
+        await service.register(script);
+        const registration = await service.ready;
+        return registration.active.scriptURL === new URL(script, location.href).href
+            ? 'active' : 'wrong-worker';
+    }
+    const registrations = await service.getRegistrations();
+    const data = await caches.match(new URL('token', location.href));
+    const token = await (await fetch('./token', {cache: 'no-store'})).text();
+    const controller = service.controller?.scriptURL.split('/').pop() ?? 'none';
+    return [registrations.length, controller, data ? await data.text() : 'empty', token].join(':');
+}
+probe().then(result => document.title = result, error => document.title = 'service:' + error.name + ':' + error.message);
+</script>)HTML";
+            }
+            auto response =
+                "HTTP/1.1 200 OK\r\nContent-Type: " + std::string(content_type) +
+                "\r\nCache-Control: no-store\r\nConnection: close\r\nContent-Length: " + std::to_string(body.size()) +
+                "\r\n\r\n" + body;
+            (void)send_all(socket, response.data(), response.size());
+            close(socket);
+            return;
+        }
         if (path == "/privacy/network-worker.js") {
             std::string body = R"JS(
 fetch('/privacy/token').then(r => r.text()).then(token => {
@@ -379,13 +432,6 @@ async function probe() {
     document.title = "socket:" + first + ":" + second;
 }
 probe();
-</script>)HTML";
-            if (path == "/privacy/service")
-                body = R"HTML(<script>
-if (!navigator.serviceWorker) document.title="absent";
-else navigator.serviceWorker.register("/worker.js").then(
-    ()=>document.title="registered",
-    error=>document.title="service:"+error.name+":"+error.message);
 </script>)HTML";
             if (path == "/privacy/popup")
                 body = R"HTML(<title>Open popup</title>
@@ -1543,8 +1589,7 @@ static bool persistent_probe(ElarisLadybird* bridge, Events& events, std::string
                 return false;
             if (!load(one, 301, "auth#explicit", "auth:200:alpha") || !load(two, 302, "auth", "auth:200:anonymous") ||
                 !load(two, 302, "auth-challenge", "auth:401:anonymous") ||
-                !load(one, 301, "connection", "socket:1:1") || !load(two, 302, "connection", "socket:2:2") ||
-                !load(one, 301, "service", "absent"))
+                !load(one, 301, "connection", "socket:1:1") || !load(two, 302, "connection", "socket:2:2"))
                 return false;
             if (!check(elaris_ladybird_resize(one.get(), 640, 480, 1), "size opener") ||
                 !load(one, 301, "popup", "Open popup") ||
@@ -1753,12 +1798,106 @@ static bool persistent_probe(ElarisLadybird* bridge, Events& events, std::string
     return close_session(a) && elaris_ladybird_session_view(bridge, a, 305, &stale) != 0 && !stale && close_session(b);
 }
 
+// Run on a separate profile root from the download fixtures so worker events and HTTP state cannot affect them.
+static bool service_worker_probe(ElarisLadybird* bridge, Events& events, std::string const& origin,
+                                 std::string_view phase) {
+    uint64_t a{}, b{};
+    if (!check(elaris_ladybird_test_open_session(bridge, 1, &a), "open worker owner A") ||
+        !check(elaris_ladybird_test_open_session(bridge, 2, &b), "open worker owner B") || a == b)
+        return false;
+
+    using View = std::unique_ptr<ElarisLadybirdView, decltype(&elaris_ladybird_destroy_view)>;
+    auto open = [&](uint64_t session, uint64_t tab) {
+        ElarisLadybirdView* view{};
+        check(elaris_ladybird_session_view(bridge, session, tab, &view), "open worker view");
+        return View(view, elaris_ladybird_destroy_view);
+    };
+    auto load = [&](View const& view, uint64_t tab, std::string_view route, std::string_view expected) {
+        events.titles.erase(tab);
+        auto url = origin + "/privacy/service/scope/" + std::string(route);
+        if (view && check(elaris_ladybird_load(view.get(), url.c_str()), "load worker fixture") &&
+            pump_until(bridge, [&] { return events.titles[tab] == expected; }, 10s))
+            return true;
+        std::cerr << phase << " tab " << tab << " " << route << " expected " << expected << " got "
+                  << events.titles[tab] << '\n';
+        return false;
+    };
+    auto drain = [&](uint64_t session, bool clear) {
+        int32_t result{};
+        // Ladybird allows an idle worker ten seconds to stop after its last client unloads.
+        if (!pump_until(
+                bridge,
+                [&] {
+                    result = clear ? elaris_ladybird_test_clear_session(bridge, session, ClearCategory::SiteData)
+                                   : elaris_ladybird_close_session(bridge, session);
+                    return result != 1;
+                },
+                20s)) {
+            std::cerr << phase << " worker session " << session << " did not " << (clear ? "clear" : "retire") << '\n';
+            return false;
+        }
+        return check(result, clear ? "clear worker site data" : "drain worker session");
+    };
+    constexpr std::string_view empty = "0:none:empty:network";
+    constexpr std::string_view alpha = "1:alpha.js:alpha:alpha";
+    constexpr std::string_view beta = "1:beta.js:beta:beta";
+    auto one = open(a, 401);
+    auto two = open(b, 402);
+    if (phase == "service-seed") {
+        // Query the same origin and scope while A has an active worker and B has not registered one.
+        if (!load(one, 401, "register-alpha", "active") || !load(two, 402, "check", empty))
+            return false;
+        auto peer = open(a, 403);
+        if (!load(peer, 403, "check", alpha) || !load(two, 402, "register-beta", "active") ||
+            !load(two, 402, "check", beta) || !load(peer, 403, "check", alpha))
+            return false;
+    } else if (phase == "service-clear") {
+        // Both must survive a fresh process, with matching script, controller, cache, and response.
+        if (!load(one, 401, "check", alpha) || !load(two, 402, "check", beta))
+            return false;
+        if (elaris_ladybird_test_clear_session(bridge, a, ClearCategory::SiteData) != 1) {
+            std::cerr << "Worker site-data clear did not wait for the active view\n";
+            return false;
+        }
+        one.reset();
+        if (!drain(a, true) || !check(elaris_ladybird_test_open_session(bridge, 1, &a), "reopen cleared worker owner"))
+            return false;
+        one = open(a, 401);
+        if (!load(one, 401, "check", empty) || !load(two, 402, "check", beta))
+            return false;
+    } else if (phase != "service-verify" || !load(one, 401, "check", empty) || !load(two, 402, "check", beta)) {
+        return false;
+    }
+    one.reset();
+    two.reset();
+    // A successful retirement acknowledges that the bridge no longer holds native session/worker resources.
+    return drain(a, false) && drain(b, false);
+}
+
+static bool service_worker_restart_probe(char** argv, std::string origin) {
+    auto profile = (std::filesystem::canonical(argv[2]) / "service-workers").string();
+    std::filesystem::create_directories(profile);
+    for (std::string phase : {"service-seed", "service-clear", "service-verify"}) {
+        std::cerr << "Starting session phase: " << phase << '\n';
+        char* args[]{argv[0], argv[1], profile.data(), origin.data(), phase.data(), nullptr};
+        pid_t pid{};
+        int status{};
+        if (posix_spawn(&pid, argv[0], nullptr, nullptr, args, environ) || waitpid(pid, &status, 0) != pid ||
+            !WIFEXITED(status) || WEXITSTATUS(status) != 0) {
+            std::cerr << "Service worker isolation probe failed during " << phase << " status " << status << '\n';
+            return false;
+        }
+    }
+    return true;
+}
+
 // The parent keeps the same origin alive while each child starts a fresh engine.
 static bool restart_probe(char** argv, std::string origin) {
     std::string profile = (std::filesystem::canonical(argv[2]) / "sessions").string();
     std::filesystem::create_directories(profile);
     for (std::string phase : {"permissions", "seed", "outside-clear", "read", "crashwrite", "recover", "interrupt",
                               "resume", "clear", "verify", "replace", "replace-control"}) {
+        std::cerr << "Starting session phase: " << phase << '\n';
         char* args[]{argv[0], argv[1], profile.data(), origin.data(), phase.data(), nullptr};
         pid_t pid{};
         int status{};
@@ -1866,6 +2005,11 @@ int main(int argc, char** argv) {
         std::filesystem::create_directories(downloads);
         if (!check(elaris_ladybird_set_download_directory(bridge, downloads.c_str()), "isolate session downloads"))
             return 1;
+        if (std::string_view(argv[4]).starts_with("service-")) {
+            bool ok = service_worker_probe(bridge, events, argv[3], argv[4]);
+            elaris_ladybird_destroy(bridge);
+            return ok ? 0 : 1;
+        }
         if (std::string_view(argv[4]).starts_with("kill-")) {
             auto destination = std::filesystem::path(std::getenv("ELARIS_TEST_DESTINATION"));
             bool ok = kill_child(bridge, argv[3], argv[4], argv[2], destination);
@@ -1928,16 +2072,21 @@ int main(int argc, char** argv) {
         std::cerr << fixture.error() << '\n';
         return 1;
     }
+    std::cerr << "Starting download smoke: directory ownership\n";
     if (!directory_probe(argv[0], root)) {
         std::cerr << "Session directory ownership failure\n";
         return 1;
     }
+    std::cerr << "Starting download smoke: download termination recovery\n";
     if (!kill_probe(argv, fixture.url(""), root)) {
         std::cerr << "Private download termination recovery failure\n";
         return 1;
     }
     if (!restart_probe(argv, fixture.url("")) || !fixture.saw_session_download() || fixture.crossed_connection())
         return 1;
+    if (!service_worker_restart_probe(argv, fixture.url("")))
+        return 1;
+    std::cerr << "Starting download smoke: private and ordinary downloads\n";
     // Directories an earlier process left: one nobody holds, one a live owner holds, one that is not ours.
     namespace fs = std::filesystem;
     auto private_root = profile / "cache" / "PrivateDownloads";

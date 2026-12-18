@@ -35,7 +35,8 @@ pub(crate) fn view(state: &AppState, cx: &mut Cx<AppState>) -> El {
         return mini::view(state, cx);
     }
     theme::follow_system_contrast(cx.system_increased_contrast());
-    let theme = theme::for_settings(&state.settings, cx.system_dark());
+    let look = state.look();
+    let theme = theme::for_look(&look, cx.system_dark());
     if state.settings.reduce_motion {
         cx.reduced_motion(true);
     }
@@ -44,8 +45,7 @@ pub(crate) fn view(state: &AppState, cx: &mut Cx<AppState>) -> El {
     let reduced_motion = cx.is_reduced_motion();
     state.browser.note_scale(cx.env().scale);
     state.browser.note_dark(theme.dark);
-    let (light_selection, dark_selection) =
-        theme::page_selection_colors(state.settings.accent_color);
+    let (light_selection, dark_selection) = theme::page_selection_colors(look.accent);
     state
         .browser
         .note_selection_colors(light_selection, dark_selection);
@@ -121,7 +121,10 @@ fn layout(
     let titlebar_inset = cx.titlebar_inset();
     #[cfg(elaris_ui = "linux")]
     let titlebar_inset = 0.0;
-    let mut window = toolbar::track_drags(state, surface(state, theme, false, cx.env().scale));
+    let mut window = toolbar::track_drags(
+        state,
+        surface(state, theme, false, cx.env().scale, cx.system_dark()),
+    );
     window = sidebar::observe_edges(window, state, window_size);
     if fullscreen {
         window = window.child(viewport::view(state, theme, overlays, reduced_motion));
@@ -235,53 +238,99 @@ fn hosted_panel(
 }
 
 /// The window's background, glass included, laid out as a column or a row.
-pub(super) fn surface(state: &AppState, theme: &theme::Theme, column: bool, scale: f32) -> El {
+pub(super) fn surface(
+    state: &AppState,
+    theme: &theme::Theme,
+    column: bool,
+    scale: f32,
+    system_dark: bool,
+) -> El {
     let mut window = if column { col() } else { row() }
         .key("window")
         .w_full()
         .h_full();
-    let glass_enabled = theme::glass(&state.settings);
-    // macOS glass replaces the fill, while compositor blur keeps it as a tint. The "window-tint"
-    // layer already tints the glass, so only the fallback fill stays here.
+    // The material, tint and grain follow the space committed to; the colours drawn over them
+    // crossfade space to space (see `sidebar::spaces::backdrop`).
+    let look = state.active_look();
+    let glass_enabled = theme::glass(&look);
+    let backdrop = sidebar::spaces::backdrop(state, system_dark);
+    // The window's own colour, shown through glass by the tint layers or drawn straight.
+    let base = if backdrop.is_empty() {
+        theme.clone()
+    } else {
+        theme::for_look(&look, system_dark)
+    };
+    // macOS glass replaces the fill, while compositor blur keeps it as a tint. The tint layers
+    // already tint the glass, so only the fallback fill stays here.
     window = window.fill(if glass_enabled && !cfg!(elaris_ui = "macos") {
         elaris_ui::Color::TRANSPARENT
     } else {
-        theme.window
+        base.window
     });
+    if !glass_enabled && let Some(to) = base.window_to {
+        window = window.gradient(base.window, to);
+    }
     if glass_enabled {
-        window = window.system_material(glass_material(state.settings.glass_style));
+        window = window.system_material(glass_material(look.glass_style));
     }
     // Keep the effect layers mounted as their settings change. Stable children let the renderer
     // update their opacity in place instead of rebuilding the window's content tree.
+    // A solid floor for when glass is off. The window's own fill and the layers above it ease
+    // between translucent and opaque colours while the material is added or removed at once,
+    // which would leave the desktop showing through for the length of the ease. The floor snaps
+    // opaque the moment the material goes, and fades away behind the glass as it arrives.
+    let mut floor = base.clone();
+    floor.window = floor.window.alpha(1.0);
+    floor.window_to = floor.window_to.map(|to| to.alpha(1.0));
+    window = window.child(
+        tint_layer("window-solid", &floor, !glass_enabled).opacity_motion(if glass_enabled {
+            theme::SPACE_SETTLE.into()
+        } else {
+            elaris_ui::Anim::INSTANT
+        }),
+    );
+    window = window.child(
+        elaris_ui::el()
+            .key("window-frost")
+            .absolute(0.0, 0.0)
+            .w_full()
+            .h_full()
+            .opacity(if glass_enabled && theme::frosts(&look) {
+                f32::from(look.tint_opacity) / 100.0
+            } else {
+                0.0
+            })
+            .system_material(SystemMaterial::Popover),
+    );
+    window = if backdrop.is_empty() {
+        window.child(tint_layer("window-tint", theme, glass_enabled))
+    } else {
+        window.children(backdrop)
+    };
     window
-        .child(
-            elaris_ui::el()
-                .key("window-frost")
-                .absolute(0.0, 0.0)
-                .w_full()
-                .h_full()
-                .opacity(if glass_enabled && theme::frosts(&state.settings) {
-                    f32::from(state.settings.tint_opacity) / 100.0
-                } else {
-                    0.0
-                })
-                .system_material(SystemMaterial::Popover),
-        )
-        .child(
-            elaris_ui::el()
-                .key("window-tint")
-                .absolute(0.0, 0.0)
-                .w_full()
-                .h_full()
-                .opacity(if glass_enabled { 1.0 } else { 0.0 })
-                .fill(theme.window),
-        )
         .children(sidebar::spaces::tint(state))
         .child(components::grain::layer(
-            state.settings.grain_enabled,
-            state.settings.grain,
+            look.grain_enabled,
+            look.grain,
             scale,
         ))
+}
+
+/// A full-window layer in a theme's window colour, fading to its second colour if it has one.
+/// With `shown` off it draws nothing, leaving the window's own fill to do it.
+pub(super) fn tint_layer(key: impl Into<String>, theme: &theme::Theme, shown: bool) -> El {
+    let layer = elaris_ui::el()
+        .key(key.into())
+        .absolute(0.0, 0.0)
+        .w_full()
+        .h_full()
+        .opacity(if shown { 1.0 } else { 0.0 })
+        .inert()
+        .a11y_hidden();
+    match theme.window_to {
+        Some(to) => layer.gradient(theme.window, to),
+        None => layer.fill(theme.window),
+    }
 }
 
 fn glass_material(style: GlassStyle) -> SystemMaterial {

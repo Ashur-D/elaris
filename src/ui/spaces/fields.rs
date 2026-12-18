@@ -4,9 +4,11 @@
 //! caller chooses the menu host and the surrounding focus and error policy.
 
 use crate::app::{AppState, space_actions::SpaceEditor};
+use crate::ui::components::theme_tile::{self, Tile};
 use crate::ui::components::{identity, menu::Dropdown, widgets};
 use crate::ui::theme::Theme;
 use elaris_core::address::SearchEngine;
+use elaris_core::theme::{ThemeInfo, ThemeSpec};
 use elaris_session::spaces::{Space, SpaceId};
 use elaris_ui::El;
 
@@ -22,6 +24,7 @@ pub(super) fn preview(editor: &SpaceEditor, id: SpaceId) -> Space {
         color: editor.color.clone(),
         icon: editor.icon.clone(),
         search_engine: None,
+        theme: editor.theme.clone(),
     }
 }
 
@@ -66,6 +69,54 @@ pub(super) fn appearance(
             }
         },
     )
+}
+
+/// How wide a theme tile is in the space editor, and the height of its preview.
+const THEME_TILE_WIDTH: f32 = 76.0;
+const THEME_TILE_PREVIEW: f32 = 34.0;
+
+/// Tiles for the themes a space can be drawn in, led by "Default" for following the window's
+/// default theme. Each shows the colours the space would have.
+pub(super) fn theme_picker(state: &AppState, theme: &Theme) -> El {
+    let settings = &state.settings;
+    let chosen = state
+        .spaces_ui
+        .editor
+        .as_ref()
+        .and_then(|editor| editor.theme.clone())
+        .filter(|id| settings.themes.contains(id));
+    let themes = settings.themes.list();
+    let count = themes.len() + 1;
+    let default = ThemeInfo {
+        id: "default".into(),
+        name: "Default".into(),
+        description: "Follows the window\u{2019}s theme.".into(),
+        builtin: true,
+    };
+    let default_spec = settings.themes.effective(None);
+    let tile = |position: usize, info: &ThemeInfo, spec: &ThemeSpec, id: Option<String>| {
+        let mut tile = Tile::of(info, spec, chosen == id);
+        tile.key = format!("space-theme-{}", info.id);
+        tile.position = (position, count);
+        tile.height = THEME_TILE_PREVIEW;
+        theme_tile::tile(tile, settings, theme)
+            .w(THEME_TILE_WIDTH)
+            .on_press(move |state: &mut AppState| state.pick_space_theme(id.clone()))
+    };
+    let mut tiles = vec![tile(0, &default, &default_spec, None)];
+    tiles.extend(themes.iter().enumerate().map(|(index, info)| {
+        let spec = settings.themes.spec(&info.id).unwrap_or_default();
+        tile(index + 1, info, &spec, Some(info.id.clone()))
+    }));
+    elaris_ui::row()
+        .key("space-theme-options")
+        .role("radiogroup")
+        .label("Space theme")
+        .focus_group()
+        .w_full()
+        .flex_wrap()
+        .gap(elaris_ui::tok::space::S1)
+        .children(tiles)
 }
 
 /// The dropdown of providers, led by "Default" for following the browser's own choice.

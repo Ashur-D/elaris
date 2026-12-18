@@ -514,6 +514,44 @@ fn the_interface_font_is_applied_once_per_change() {
 }
 
 #[test]
+fn a_second_window_keeps_each_profiles_interface_font() {
+    let new_window = || {
+        elaris_ui::Runtime::new(
+            AppState::new(Some("example.com")),
+            crate::ui::view,
+            (960.0, 640.0),
+            elaris_ui::Env::new(false, 1.0),
+        )
+    };
+    let mut first = new_window();
+    first.update(|state, tx| {
+        state.settings.font = "IBM Plex Sans".to_owned();
+        state.sync_font(tx);
+    });
+    first.frame(0.0);
+
+    let mut second = new_window();
+    second.update(|state, tx| {
+        state.settings.font = "Inter".to_owned();
+        state.sync_font(tx);
+    });
+    second.frame(0.0);
+    first.frame(0.0);
+
+    assert_eq!(first.font_families(), ("IBM Plex Sans, Inter", "Inter"));
+    assert_eq!(second.font_families(), ("Inter", "Inter"));
+
+    second.update(|state, tx| {
+        state.settings.font = "IBM Plex Mono".to_owned();
+        state.sync_font(tx);
+    });
+    second.frame(0.0);
+    first.frame(0.0);
+    assert_eq!(second.font_families(), ("IBM Plex Mono, Inter", "Inter"));
+    assert_eq!(first.font_families(), ("IBM Plex Sans, Inter", "Inter"));
+}
+
+#[test]
 fn the_font_picker_lists_the_current_font_then_matching_families() {
     let mut state = AppState::new(Some("example.com"));
     state.settings.font = "Geist".to_owned();

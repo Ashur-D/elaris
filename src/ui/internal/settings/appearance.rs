@@ -6,6 +6,7 @@
 mod background;
 #[cfg(test)]
 mod tests;
+mod themes;
 
 use elaris_ui::tok::type_;
 use elaris_ui::{Drag, El, Key, Phase, col, el, row, text, text_input};
@@ -40,28 +41,40 @@ const FORCE_DARK: Entry = Entry::new(
     "Darken web pages that don\u{2019}t provide a dark theme of their own.",
 )
 .keywords(&["night", "dark", "theme", "invert"]);
+const THEME: Entry = Entry::new(
+    "theme",
+    "Theme",
+    "Pick a look, or choose Custom to mix your own. Spaces can have their own.",
+)
+.keywords(&[
+    "preset", "colour", "color", "gradient", "dark", "light", "midnight", "nord", "aurora", "arc",
+]);
+const THEME_FILE: Entry = Entry::new(
+    "theme-file",
+    "Theme file",
+    "Write your own themes in theme.toml, then reload.",
+)
+.keywords(&["toml", "custom", "edit", "reload", "preset"]);
 const ACCENT: Entry = Entry::new(
     "accent-colour",
     "Accent colour",
     "Used for selection, focus rings and controls.",
 )
-.keywords(&["color", "highlight", "blue", "theme"]);
-const WINDOW_COLOUR: Entry = Entry::new(
-    "window-colour",
-    "Window colour",
-    "Choose a preset or mix your own colour.",
-)
-.keywords(&[
-    "background",
-    "color",
-    "tint",
-    "hex",
-    "rgb",
-    "palette",
-    "preset",
-    "opacity",
-    "customize",
-]);
+.keywords(&["color", "highlight", "blue", "theme"])
+.when(custom_theme);
+const WINDOW_COLOUR: Entry = Entry::new("window-colour", "Window colour", "Mix your own colour.")
+    .keywords(&[
+        "background",
+        "color",
+        "tint",
+        "hex",
+        "rgb",
+        "palette",
+        "preset",
+        "opacity",
+        "customize",
+    ])
+    .when(custom_theme);
 const GLASS: Entry = Entry::new(
     "glass",
     "Glass",
@@ -109,6 +122,12 @@ const REDUCE_MOTION: Entry = Entry::new(
 )
 .keywords(&["animation", "transitions", "accessibility"]);
 
+/// Whether the look is the user's own, which the colour pickers edit. Any other theme decides
+/// its own colours.
+fn custom_theme(state: &AppState) -> bool {
+    state.settings.themes.effective(None).is_blank()
+}
+
 fn glass_on(state: &AppState) -> bool {
     state.settings.glass_enabled
 }
@@ -118,6 +137,8 @@ fn grain_on(state: &AppState) -> bool {
 }
 
 pub(super) const ENTRIES: &[&Entry] = &[
+    &THEME,
+    &THEME_FILE,
     &WINDOW_COLOUR,
     &ACCENT,
     &GLASS,
@@ -133,12 +154,7 @@ pub(super) const ENTRIES: &[&Entry] = &[
 ];
 
 pub(super) fn sections(cx: &mut PageContext) -> Vec<El> {
-    vec![
-        background::section(cx),
-        material(cx),
-        page(cx),
-        interface(cx),
-    ]
+    vec![themes::section(cx), material(cx), page(cx), interface(cx)]
 }
 
 /// How the page sits in the window, drawn as miniature windows.

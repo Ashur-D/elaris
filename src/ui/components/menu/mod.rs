@@ -114,6 +114,13 @@ impl Submenu {
         items.into_iter().fold(self, Self::item)
     }
 
+    /// A row that opens a further panel. Only a platform menu shows more than one level, so a
+    /// window menu's rows inside it are not reachable.
+    pub(crate) fn nested(mut self, submenu: Submenu) -> Self {
+        self.entries.push(Entry::Submenu(Box::new(submenu)));
+        self
+    }
+
     pub(crate) fn separator(mut self) -> Self {
         self.entries.push(Entry::Separator);
         self

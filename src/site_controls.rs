@@ -189,12 +189,30 @@ impl SiteControlPresentation {
                 .flatten()
                 .and_then(|tab| tab.extensions.clone())
                 .or_else(|| {
-                    // Nothing supplies actions, but the manager is still there to add one.
+                    // An Elaris page has no web view whose buttons to show, so it names the
+                    // installed extensions, which a website runs, and the manager is always
+                    // there to add one.
                     let internal = state
                         .browser
                         .active_tab()
                         .is_some_and(|tab| tab.is_internal());
-                    (internal && state.browser.engine_ready()).then(Vec::new)
+                    (internal && state.browser.engine_ready()).then(|| {
+                        state
+                            .extensions_page
+                            .list
+                            .iter()
+                            .flatten()
+                            .filter(|extension| extension.enabled && !extension.removal_pending)
+                            .map(|extension| {
+                                std::sync::Arc::new(elaris::ladybird::ExtensionButton {
+                                    serial: elaris::ladybird::ExtensionButton::INSTALLED,
+                                    name: extension.name.clone(),
+                                    enabled: false,
+                                    icon: None,
+                                })
+                            })
+                            .collect()
+                    })
                 }),
             tab: state.browser.active_tab().map(|tab| tab.id()),
             url,

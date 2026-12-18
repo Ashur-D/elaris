@@ -860,6 +860,13 @@ mod tests {
     fn the_panel_stays_inside_a_short_window() {
         let height = 260.0;
         let mut window = window((720.0, height));
+        // The space heading can put the folder below the fold in this short window.
+        let key = folder_key(window.folder);
+        window
+            .runtime
+            .update(|_, tx| tx.scroll_into_view_in("tabs-scroll", key));
+        window.runtime.frame(0.016);
+        window.runtime.frame(0.016);
         hover_open(&mut window);
         let ([x, y, w, h], _) = window.runtime.presented(PANEL).unwrap();
         assert!(x >= EDGE && x + w <= 720.0 - EDGE);

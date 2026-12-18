@@ -1,11 +1,11 @@
-# In-app feedback for alpha and beta
+# In-app feedback
 
-Alpha and beta share one relay. Testers open **Send feedback** in the sidebar
+All build channels share one relay. Users open **Send feedback** in the sidebar
 or **Settings → About**. The form asks before posting a **public GitHub issue**,
 even for private alpha testers. It sends the category, title, description,
 Elaris version and OS, but no URLs, logs, cookies, profile IDs or attachments.
-Drafts stay in memory. Private windows have no form. Debug builds only preview
-the form; use `ELARIS_FEEDBACK_PREVIEW=1` to show it in other debug channels.
+Drafts stay in memory. Private and mini windows have no form. The Worker switch
+controls posting for all clients, including development builds.
 
 ## 1. Create the GitHub App
 
@@ -13,12 +13,12 @@ In the Elaris organisation's **Settings → Developer settings → GitHub Apps**
 create a private app named **Elaris Feedback**. Set its homepage to
 `https://www.elarisbrowser.com`, turn off webhooks and grant repository
 **Issues: Read and write**. Choose **Only on this account**, then install it
-on **only** `elarisbrowser/elaris`.
+on **only** `obliqueco/elaris`.
 
 - Copy the numeric **App ID** from the app settings.
 - Open the app's installation settings and copy the final number in its URL.
   That is the **Installation ID**.
-- Get the **Repository ID** with `gh api repos/elarisbrowser/elaris --jq .id`.
+- Get the **Repository ID** with `gh api repos/obliqueco/elaris --jq .id`.
 - Generate a private key. Keep the downloaded PEM outside the checkout.
 
 ## 2. Deploy the disabled Worker
@@ -54,7 +54,8 @@ Git, shell arguments, the app binary or chat.
 
 In **Cloudflare → Workers & Pages → elaris-feedback → Settings → Variables
 and Secrets**, add a text variable named `FEEDBACK_ENABLED` with value `1`
-and deploy. Test with a new signed alpha or beta build containing the change.
+and deploy the current Worker code so it targets `obliqueco/elaris`. Test with a
+build containing the change.
 Submit one clearly labelled test report, open the returned GitHub issue link,
 verify that the GitHub App posted it, then close the issue. Also check keyboard
 navigation, cancellation and the hidden button in private windows on macOS

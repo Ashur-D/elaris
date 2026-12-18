@@ -2,7 +2,7 @@ import { Buffer } from "node:buffer";
 import { createPrivateKey, sign } from "node:crypto";
 
 const API = "https://api.github.com";
-const REPO = "elarisbrowser/elaris";
+const REPO = "obliqueco/elaris";
 
 function jwt(env) {
   const now = Math.floor(Date.now() / 1000);

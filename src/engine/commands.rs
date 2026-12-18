@@ -260,6 +260,8 @@ pub(crate) enum ViewCommand {
     /// Asks for the image a page menu was opened on, to copy it.
     CopyContextImage(u64),
     MediaAction(MediaAction),
+    /// Clicks an item an extension added to the page menu.
+    ExtensionMenuItem(u64),
     /// Mutes or unmutes the whole page, as the tab's speaker button does.
     SetMuted(bool),
     /// Searches the page asynchronously and highlights every result.

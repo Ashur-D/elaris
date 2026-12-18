@@ -130,7 +130,7 @@ pub(crate) fn poll(state: &mut AppState, clock: f64, tx: &mut Tx) -> bool {
     // Wayland subsurfaces are rectangular. Opaque chrome hides their pixels outside Rune's
     // rounded cutout. With translucent chrome those pixels would show through the corners.
     let rounded_pages = state.browser.fullscreen_tab().is_none() && state.page_radius() > 0.0;
-    let translucent_chrome = crate::ui::theme::window_alpha(&state.settings) < 1.0;
+    let translucent_chrome = crate::ui::theme::window_alpha(&state.look()) < 1.0;
     state.browser.set_hosted_pages_allowed(
         cfg!(target_os = "macos")
             || (!state.settings.rune_compositor && (!rounded_pages || !translucent_chrome)),

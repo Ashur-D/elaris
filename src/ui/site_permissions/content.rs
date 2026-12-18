@@ -821,7 +821,12 @@ fn extensions<S: 'static>(
     let mut tiles = row().gap(design::ACTION_GAP);
     for (index, button) in buttons.iter().enumerate() {
         let serial = button.serial;
-        let key = format!("extension-{serial}");
+        let installed = serial == elaris::ladybird::ExtensionButton::INSTALLED;
+        let key = if installed {
+            format!("extension-installed-{index}")
+        } else {
+            format!("extension-{serial}")
+        };
         let glyph = match &button.icon {
             Some(icon) => el()
                 .size(design::ACTION_GLYPH, design::ACTION_GLYPH)
@@ -830,10 +835,11 @@ fn extensions<S: 'static>(
                 .font(design::TITLE)
                 .color(theme.text),
         };
-        let item = tile(&button.name)
-            .key(key.clone())
-            .child(glyph)
-            .on_secondary_press(move |state: &mut S, _, tx| {
+        let item = tile(&button.name).key(key.clone()).child(glyph);
+        let item = if installed {
+            item
+        } else {
+            item.on_secondary_press(move |state: &mut S, _, tx| {
                 if cfg!(test) || !elaris_ui::popup_menu_supported() {
                     apply(
                         state,
@@ -848,7 +854,8 @@ fn extensions<S: 'static>(
                         apply(state, SiteControlEvent::RemoveExtension(serial), tx);
                     }
                 });
-            });
+            })
+        };
         tiles = tiles.child(if button.enabled {
             press(item, apply, SiteControlEvent::OpenExtension(serial))
         } else {

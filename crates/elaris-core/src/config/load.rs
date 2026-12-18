@@ -29,8 +29,22 @@ pub struct ConfigLoad {
     pub issues: Vec<String>,
 }
 
-/// Loads `config.toml`, creating a default file only when it does not yet exist.
+/// Loads `config.toml`, and the `theme.toml` beside it, creating a default of either only when
+/// it does not yet exist.
 pub fn load_or_create(path: &Path) -> Result<ConfigLoad, String> {
+    let mut load = load_config(path)?;
+    let (themes, theme_issues) =
+        crate::theme::file::load_or_create(&crate::theme::file::path_beside(path));
+    load.settings.themes = themes;
+    load.issues.extend(
+        theme_issues
+            .into_iter()
+            .map(|issue| format!("{}: {issue}", crate::theme::file::FILE_NAME)),
+    );
+    Ok(load)
+}
+
+fn load_config(path: &Path) -> Result<ConfigLoad, String> {
     match fs::read_to_string(path) {
         Ok(contents) => parse(&contents),
         Err(error) if error.kind() == io::ErrorKind::NotFound => {
@@ -68,6 +82,9 @@ pub fn parse(contents: &str) -> Result<ConfigLoad, String> {
     }
     if let Some(value) = bool_value(&document, "general", "confirm_folder_delete", &mut issues) {
         settings.confirm_folder_delete = value;
+    }
+    if let Some(value) = bool_value(&document, "appearance", "show_space_name", &mut issues) {
+        settings.show_space_name = value;
     }
     if let Some(value) = string_value(&document, "appearance", "address_bar", &mut issues) {
         if let Some(position) = AddressBarPosition::ALL

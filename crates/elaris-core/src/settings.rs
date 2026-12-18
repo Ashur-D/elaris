@@ -250,7 +250,6 @@ impl Default for Toolbar {
             ],
             end: vec![
                 ToolbarItem::Downloads,
-                ToolbarItem::Bookmarks,
                 ToolbarItem::Spacer,
                 ToolbarItem::Spaces,
                 ToolbarItem::Spacer,
@@ -715,6 +714,7 @@ pub struct Settings {
     pub confirm_quit: bool,
     /// Deleting a folder that holds tabs asks first.
     pub confirm_folder_delete: bool,
+    pub show_space_name: bool,
     pub automatic_update_checks: bool,
     pub automatic_update_downloads: bool,
     pub clear_on_quit: BTreeSet<BrowsingDataKind>,
@@ -756,6 +756,8 @@ pub struct Settings {
     /// Whether every pane of a split shows its title; otherwise only the focused pane does.
     pub split_all_titles: bool,
     pub accent_color: AccentColor,
+    /// The themes `theme.toml` and the presets offer, and which one is the default.
+    pub themes: crate::theme::ThemeBook,
     pub search_engine: SearchEngine,
     /// The user's own providers from `[search.engines]`, in config order.
     pub custom_search_engines: Vec<CustomSearchEngine>,
@@ -792,6 +794,7 @@ impl Default for Settings {
         Self {
             confirm_quit: true,
             confirm_folder_delete: true,
+            show_space_name: true,
             automatic_update_checks: true,
             automatic_update_downloads: true,
             clear_on_quit: BTreeSet::new(),
@@ -820,6 +823,7 @@ impl Default for Settings {
             split_view_limit: 2,
             split_all_titles: true,
             accent_color: AccentColor::Blue,
+            themes: crate::theme::ThemeBook::default(),
             search_engine: SearchEngine::Google,
             custom_search_engines: Vec::new(),
             built_in_keywords: BTreeMap::new(),
@@ -1085,6 +1089,7 @@ impl Settings {
 pub enum SettingsChange {
     ConfirmQuit(bool),
     ConfirmFolderDelete(bool),
+    ShowSpaceName(bool),
     AutomaticUpdate {
         checks: bool,
         enabled: bool,

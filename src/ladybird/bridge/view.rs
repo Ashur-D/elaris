@@ -575,6 +575,15 @@ impl WebView {
         })
     }
 
+    /// Clicks an extension's item of the last page menu, which the extension hears of.
+    pub fn click_extension_menu_item(&mut self, item: u64) -> Result<(), String> {
+        // SAFETY: The view lives on the calling engine thread, and the engine ignores an item
+        // that is no longer in its last menu.
+        status_result(unsafe {
+            elaris_ladybird_click_extension_menu_item(self.raw.as_ptr(), item, 0)
+        })
+    }
+
     pub fn media_action(&mut self, action: crate::ladybird::MediaAction) -> Result<(), String> {
         // SAFETY: The view lives on the calling engine thread.
         status_result(unsafe {

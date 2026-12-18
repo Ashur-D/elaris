@@ -15,7 +15,7 @@ mod tests {
 
     use super::editor::EDITOR_TITLE;
     use crate::app::AppState;
-    use elaris_core::bookmarks::BookmarkId;
+    use elaris_core::{bookmarks::BookmarkId, settings::ToolbarItem};
 
     fn runtime(bookmarked: bool) -> Runtime<AppState> {
         let mut state = AppState::new(Some("https://example.com/"));
@@ -66,6 +66,13 @@ mod tests {
         );
     }
 
+    fn with_sidebar_bookmarks(runtime: &mut Runtime<AppState>) {
+        runtime.update(|state, _| {
+            state.settings.toolbar.end.insert(1, ToolbarItem::Bookmarks);
+        });
+        runtime.frame(0.01);
+    }
+
     fn menu_labels(runtime: &Runtime<AppState>) -> Vec<String> {
         runtime
             .elements()
@@ -85,6 +92,8 @@ mod tests {
     #[test]
     fn the_sidebar_star_lists_actions_then_bookmarks_and_opens_folders_within() {
         let mut runtime = runtime(true);
+        assert!(runtime.presented("bookmarks-button").is_none());
+        with_sidebar_bookmarks(&mut runtime);
         runtime.update(|state, _| {
             let mut bookmarks = state.bookmarks();
             let folder = bookmarks
@@ -126,6 +135,7 @@ mod tests {
     #[test]
     fn the_sidebar_menu_tracks_the_hovered_row() {
         let mut runtime = runtime(true);
+        with_sidebar_bookmarks(&mut runtime);
         runtime.update(|state, _| state.bookmarks.sidebar_menu = true);
         runtime.frame(0.016);
         runtime.frame(0.5);

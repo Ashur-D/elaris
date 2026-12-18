@@ -178,7 +178,7 @@ pub(super) fn new_tab_button(theme: &Theme) -> El {
         theme,
     )
     .hover(theme.hover)
-    .on_press_tx(app::new_tab)
+    .on_press_tx(app::open_new_tab_omnibox)
 }
 
 /// Whether the Pinned section shows a spot to drop into: a tab is dragged over a window with no

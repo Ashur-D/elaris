@@ -79,9 +79,9 @@ pub(in crate::ui) fn view(state: &AppState, theme: &Theme, overlays: &mut Vec<El
     let theme_row = {
         let open = editor.look_open;
         let header = row()
-            .key("space-creator-theme")
+            .key("space-creator-look")
             .role("button")
-            .label("Theme")
+            .label("Colour and icon")
             .focusable(true)
             .w_full()
             .h(theme::SPACE_CREATOR_ROW_HEIGHT)
@@ -90,7 +90,7 @@ pub(in crate::ui) fn view(state: &AppState, theme: &Theme, overlays: &mut Vec<El
             .focus_ring(theme::FOCUS_WIDTH, 1.0, theme.focus)
             .on_press(AppState::toggle_space_look)
             .child(icon(&icons::PALETTE, theme::ICON).color(theme::accent_color(look.accent)))
-            .child(title("Theme", theme))
+            .child(title("Colour & icon", theme))
             .child(el().grow(1.0))
             .child(
                 icon(
@@ -115,6 +115,23 @@ pub(in crate::ui) fn view(state: &AppState, theme: &Theme, overlays: &mut Vec<El
         }
         card
     };
+
+    let appearance_row = card(theme)
+        .child(
+            row()
+                .w_full()
+                .center_y()
+                .gap(space::S2)
+                .child(icon(&icons::PALETTE, theme::ICON).color(theme.text_muted))
+                .child(title("Theme", theme))
+                .child(el().grow(1.0))
+                .child(info(
+                    "How the window looks while this space is open. Default follows the \
+                     window\u{2019}s theme; write your own in theme.toml.",
+                    theme,
+                )),
+        )
+        .child(fields::theme_picker(state, theme));
 
     let engine_row = card(theme)
         .child(
@@ -189,6 +206,7 @@ pub(in crate::ui) fn view(state: &AppState, theme: &Theme, overlays: &mut Vec<El
         )
         .child(name_row)
         .child(theme_row)
+        .child(appearance_row)
         .child(engine_row)
         .child(profile_row);
     let actions = col()

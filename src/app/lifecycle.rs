@@ -150,6 +150,15 @@ pub(crate) fn open_from_launcher(state: &mut AppState, tx: &mut Tx) {
     tx.focus("omnibox-input", false);
 }
 
+/// Opens the new-tab omnibox over the current page without creating a tab yet.
+pub(crate) fn open_new_tab_omnibox(state: &mut AppState, tx: &mut Tx) {
+    if state.mini {
+        return;
+    }
+    state.open_omnibox(omnibox::Mode::New);
+    tx.focus("omnibox-input", false);
+}
+
 pub(crate) fn search_bookmarks(state: &mut AppState, tx: &mut Tx) {
     state.open_bookmark_search();
     tx.focus("omnibox-input", false);

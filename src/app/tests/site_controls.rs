@@ -468,6 +468,34 @@ fn a_native_page_shows_the_extensions_of_a_website_tab() {
 }
 
 #[test]
+fn a_window_of_native_pages_lists_the_installed_extensions() {
+    let mut state = AppState::new(Some("elaris://settings"));
+    let (engine, _fake) = crate::engine::Engine::fake();
+    state.browser.connect(engine);
+    state.extensions_page.list = Some(vec![installed("Alpha", true), installed("Beta", false)]);
+
+    let site = SiteControlPresentation::from_state(&state);
+    let buttons = site.extensions.expect("the extensions stay listed");
+    assert_eq!(buttons.len(), 1);
+    assert_eq!(buttons[0].name, "Alpha");
+    assert!(!buttons[0].enabled);
+}
+
+fn installed(name: &str, enabled: bool) -> elaris::ladybird::InstalledExtension {
+    elaris::ladybird::InstalledExtension {
+        id: name.to_lowercase(),
+        name: name.into(),
+        version: "1".into(),
+        enabled,
+        loaded: enabled,
+        update_pending: false,
+        removal_pending: false,
+        has_options: false,
+        permissions: None,
+    }
+}
+
+#[test]
 fn extension_menu_keeps_the_selected_load_when_buttons_change() {
     let mut panel = runtime(extension_site(2));
     panel.state.site_permissions_open = true;

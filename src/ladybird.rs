@@ -15,10 +15,16 @@ pub use bridge::{
 };
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ExtensionButton {
+    /// The engine's number for the button, or [`Self::INSTALLED`] for an extension named only
+    /// because it is installed, which no page is showing the button of.
     pub serial: u64,
     pub name: String,
     pub enabled: bool,
     pub icon: Option<Favicon>,
+}
+
+impl ExtensionButton {
+    pub const INSTALLED: u64 = 0;
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

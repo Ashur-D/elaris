@@ -206,7 +206,7 @@ pub(crate) fn view(
     let list_height = (switcher.candidates.len().min(VISIBLE_ROWS) as f32 * ROW)
         .min((height - 3.0 * space::S6).max(0.0));
 
-    let native_glass = theme::glass(&state.settings) && !cx.system_reduced_transparency();
+    let native_glass = theme::glass(&state.look()) && !cx.system_reduced_transparency();
     let panel = tab_panel(PANEL, theme)
         .liquid_glass(
             native_glass,

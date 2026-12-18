@@ -25,6 +25,9 @@ pub(crate) struct ExtensionsPage {
     /// Extensions showing what they may do, by ID.
     pub(crate) expanded: BTreeSet<String>,
     active: Option<TabId>,
+    /// The other Elaris page last shown, which asked the engine for the list so the site controls
+    /// can name the installed extensions there.
+    listed_for: Option<TabId>,
 }
 
 impl AppState {
@@ -48,6 +51,20 @@ impl AppState {
             if active.is_some() {
                 self.extensions_page.load_error = None;
                 self.send_extension_action(ExtensionManagement::List);
+            }
+        }
+        let other = self
+            .browser
+            .active_tab()
+            .filter(|tab| tab.is_internal() && Some(tab.id()) != active)
+            .map(|tab| tab.id());
+        if other != self.extensions_page.listed_for {
+            self.extensions_page.listed_for = other;
+            if let Some(tab) = other
+                && self.extensions_manageable()
+            {
+                self.browser
+                    .manage_extensions(tab, ExtensionManagement::List);
             }
         }
         for (tab, result) in std::mem::take(&mut polled.extensions) {

@@ -829,8 +829,10 @@ mod tests {
             runtime.frame(1.0);
             runtime.frame(1.0);
             let tab = runtime.state.browser.active_tab().unwrap().id();
-            let [x, y, w, h] = runtime.presented(&format!("tab-{}", tab.raw())).unwrap().0;
-            let (x, y) = (x + w / 2.0, y + h / 2.0);
+            let [tx, ty, tw, th] = runtime.presented(&format!("tab-{}", tab.raw())).unwrap().0;
+            let [_, py, _, ph] = runtime.presented("sidebar-peek").unwrap().0;
+            // Right-click empty sidebar space below the tab to open the sidebar menu.
+            let (x, y) = (tx + tw / 2.0, ((ty + th) + (py + ph)) / 2.0);
             runtime.secondary_down(x, y);
             runtime.secondary_up(x, y);
             runtime.frame(0.016);

@@ -543,6 +543,10 @@ mod tests {
     fn near_the_bottom_the_picker_shifts_up_and_its_arrow_still_points_at_the_header() {
         let mut window = window_sized(360.0);
         let runtime = &mut window.runtime;
+        // The feedback bar can leave the nested header below the sidebar’s scroll clip.
+        let header_key = folder_key(window.nested);
+        runtime.update(move |_, tx| tx.scroll_into_view(header_key));
+        settle(runtime);
         customize(runtime, window.nested);
         settle(runtime);
         let header = rect(runtime, &folder_key(window.nested));

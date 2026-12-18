@@ -65,10 +65,10 @@ pub(in crate::ui) fn address_bar(
             .filter(|tab| !tab.is_internal())
             .map(|tab| tab.surface.toolbar_background(theme.page));
         let page_theme =
-            page_background.map(|background| theme::toolbar_theme(&state.settings, background));
+            page_background.map(|background| theme::toolbar_theme(&state.look(), background));
         let theme = page_theme.as_ref().unwrap_or(theme);
         #[cfg(target_os = "macos")]
-        let blurred = theme::glass(&state.settings) && !cx.system_reduced_transparency();
+        let blurred = theme::glass(&state.look()) && !cx.system_reduced_transparency();
         #[cfg(not(target_os = "macos"))]
         let blurred = false;
         // Over the page, a field that does not blur it is opaque, so the page cannot show through.
@@ -211,7 +211,6 @@ fn launcher(bar: El, state: &AppState, theme: &Theme, reduced: bool, overlays: &
         };
         let nav = |item| sidebar::header::navigation_button(state, theme, item);
         let star = bookmarks::star(state, theme, overlays);
-        let optional_buttons = u8::from(star.is_some()) + u8::from(address.is_some());
         let actions = sidebar::address_actions(
             state,
             theme,
@@ -219,13 +218,9 @@ fn launcher(bar: El, state: &AppState, theme: &Theme, reduced: bool, overlays: &
             state.sidebar.compact_bar_hovered,
             star,
         );
-        // Back and forward balance reload and site controls. Reserve the difference
-        // on the opposite side so revealing the bookmark and copy buttons keeps the URL centred.
-        let (left, right) = if actions.is_some() {
-            (f32::from(optional_buttons) * theme::ICON_BUTTON, 0.0)
-        } else {
-            (0.0, theme::ICON_BUTTON)
-        };
+        // Balance the actual control widths, including the variable-width zoom label.
+        let width = |key| elaris_ui::memo::layout_size(key).map_or(0.0, |size| size[0]);
+        let balance = width("toolbar-actions") - width("toolbar-navigation");
         bar.child(
             controls("toolbar-navigation")
                 .child(nav(ToolbarItem::Back))
@@ -233,14 +228,14 @@ fn launcher(bar: El, state: &AppState, theme: &Theme, reduced: bool, overlays: &
         )
         .child(
             compact_launcher(launcher, title)
-                .pl(left)
-                .pr(right)
+                .pl(balance.max(0.0))
+                .pr((-balance).max(0.0))
                 .children(activity),
         )
         .child(
             controls("toolbar-actions")
                 .children(translate::button(state, theme, overlays))
-                .children(zoom)
+                .children(zoom.map(|chip| chip.mx(theme::NAV_GAP)))
                 .children(actions)
                 .child(nav(ToolbarItem::Reload)),
         )
@@ -259,7 +254,7 @@ fn launcher(bar: El, state: &AppState, theme: &Theme, reduced: bool, overlays: &
                 .children(translate)
                 .children(star)
                 .children(copy_link)
-                .children(zoom),
+                .children(zoom.map(|chip| chip.ml(theme::NAV_GAP))),
         )
     };
     let radius = if compact && viewport::toolbar_shrunk(state) {

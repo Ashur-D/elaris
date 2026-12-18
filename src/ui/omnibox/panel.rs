@@ -57,7 +57,7 @@ pub(crate) fn view(
 
     let native_glass = frontmost
         && cfg!(elaris_ui = "macos")
-        && theme::glass(&state.settings)
+        && theme::glass(&state.look())
         && !cx.system_reduced_transparency();
     let panel = surface_with_glass(state, theme, "omnibox-panel", reduced_motion, native_glass)
         .preserve_focus_on_press(true)
@@ -239,7 +239,7 @@ fn scrim_color(theme: &Theme, dim_factor: f32) -> elaris_ui::Color {
 /// Whether shared omnibox panels draw glass. Native glass is available only on macOS; elsewhere
 /// the solid theme surface keeps suggestions legible over web content.
 fn glass(state: &AppState) -> bool {
-    cfg!(elaris_ui = "macos") && theme::glass(&state.settings)
+    cfg!(elaris_ui = "macos") && theme::glass(&state.look())
 }
 
 #[cfg(test)]
