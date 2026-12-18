@@ -116,7 +116,7 @@ test("published issues go to the renamed repository without redirecting", async 
   const urls = [];
   t.mock.method(globalThis, "fetch", async (url, options) => {
     urls.push(url);
-    assert.equal(options.redirect, "error");
+    assert.equal(options.redirect, "manual");
     if (urls.length === 1) {
       assert.deepEqual(JSON.parse(options.body), {
         repository_ids: [1393447642],

@@ -15,7 +15,7 @@ function jwt(env) {
 async function github(path, token, body) {
   const response = await fetch(API + path, {
     method: "POST",
-    redirect: "error",
+    redirect: "manual",
     signal: AbortSignal.timeout(8000),
     headers: {
       "Accept": "application/vnd.github+json",

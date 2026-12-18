@@ -143,6 +143,7 @@ fn send(report: &Report) -> Result<String, &'static str> {
             201 => {}
             400 => return Err("Check the title and description, then try again."),
             429 => return Err("Too many reports right now. Try again later."),
+            503 => return Err("Feedback is unavailable right now. Try again later."),
             _ => return Err(SEND_FAILED),
         }
         let mut bytes = Vec::new();
