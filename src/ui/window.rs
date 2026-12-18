@@ -5,7 +5,7 @@
 
 use crate::app::AppState;
 use elaris_core::appearance::GlassStyle;
-use elaris_ui::{Cx, El, MotionSource, SystemMaterial, col, row};
+use elaris_ui::{Cx, El, MotionSource, SystemMaterial, row};
 
 #[cfg(debug_assertions)]
 use super::gallery;
@@ -31,9 +31,6 @@ pub(crate) fn view(state: &AppState, cx: &mut Cx<AppState>) -> El {
     if gallery::requested() {
         return gallery::view(state, cx);
     }
-    if state.is_mini() {
-        return mini::view(state, cx);
-    }
     theme::follow_system_contrast(cx.system_increased_contrast());
     let look = state.look();
     let theme = theme::for_look(&look, cx.system_dark());
@@ -56,6 +53,9 @@ pub(crate) fn view(state: &AppState, cx: &mut Cx<AppState>) -> El {
             .filter(|tab| !tab.is_internal())
             .map_or(theme.page, |tab| tab.surface.background_or(theme.page)),
     );
+    if state.is_mini() {
+        return mini::view(state, cx, &theme, reduced_motion);
+    }
     #[cfg(elaris_ui = "macos")]
     cx.set_titlebar(theme::native_titlebar(
         theme::HEADER_HEIGHT,
@@ -95,6 +95,10 @@ pub(crate) fn view(state: &AppState, cx: &mut Cx<AppState>) -> El {
     {
         window = window.child(panel);
     }
+    root(window, overlays, reduced_motion)
+}
+
+pub(super) fn root(window: El, overlays: Vec<El>, reduced_motion: bool) -> El {
     let (hover_enter, hover_exit) = if reduced_motion {
         (elaris_ui::Anim::INSTANT, elaris_ui::Anim::INSTANT)
     } else {
@@ -123,7 +127,7 @@ fn layout(
     let titlebar_inset = 0.0;
     let mut window = toolbar::track_drags(
         state,
-        surface(state, theme, false, cx.env().scale, cx.system_dark()),
+        surface(state, theme, cx.env().scale, cx.system_dark()),
     );
     window = sidebar::observe_edges(window, state, window_size);
     if fullscreen {
@@ -237,18 +241,9 @@ fn hosted_panel(
         .or_else(|| downloads::view(state, cx, theme, height, reduced_motion, frontmost))
 }
 
-/// The window's background, glass included, laid out as a column or a row.
-pub(super) fn surface(
-    state: &AppState,
-    theme: &theme::Theme,
-    column: bool,
-    scale: f32,
-    system_dark: bool,
-) -> El {
-    let mut window = if column { col() } else { row() }
-        .key("window")
-        .w_full()
-        .h_full();
+/// The window's background, glass included.
+pub(super) fn surface(state: &AppState, theme: &theme::Theme, scale: f32, system_dark: bool) -> El {
+    let mut window = row().key("window").w_full().h_full();
     // The material, tint and grain follow the space committed to; the colours drawn over them
     // crossfade space to space (see `sidebar::spaces::backdrop`).
     let look = state.active_look();

@@ -242,6 +242,17 @@ fn titlebar_visibility_changed(tx: &mut elaris_ui::Tx) {
     tx.motion(theme::TITLEBAR_REVEAL);
 }
 
+pub(in crate::ui) fn private_label(state: &AppState, theme: &Theme) -> Option<El> {
+    state.browser.private.then(|| {
+        text("Private")
+            .key("private-window")
+            .font(elaris_ui::tok::type_::LABEL)
+            .color(theme.accent)
+            .label("Private window")
+            .single_line()
+    })
+}
+
 /// `revealed` spans the row across the window and adds the Linux window controls. With the
 /// address bar in the toolbar, the row always spans the window and the bar fills it past the
 /// navigation buttons.
@@ -279,15 +290,7 @@ fn header_content(
     {
         lead = with_toggle(lead, state, theme);
     }
-    if state.browser.private {
-        lead = lead.child(
-            text("Private")
-                .key("private-window")
-                .font(elaris_ui::tok::type_::LABEL)
-                .color(theme.accent)
-                .label("Private window"),
-        );
-    }
+    lead = lead.children(private_label(state, theme));
     let right = state.sidebar_on_right();
     let spans_window = spans_window(state);
     if !spans_window {

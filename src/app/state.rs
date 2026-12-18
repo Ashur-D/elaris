@@ -4,11 +4,11 @@
 
 #[cfg(elaris_ui = "linux")]
 use super::LinuxTitlebar;
-use super::MiniStart;
 use super::clear_data;
 use super::downloads_page::DownloadsPage;
 use super::extensions::ExtensionsPage;
 use super::history::HistoryPage;
+use super::mini::MiniStart;
 use super::omnibox_actions::SuggestionCacheKey;
 use super::tabs;
 use super::task_manager::TaskManagerPage;

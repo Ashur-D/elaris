@@ -32,7 +32,7 @@ use elaris_ui::{Key, KeyEvent, Tx};
 pub(crate) use history::HistoryConfirm;
 #[cfg(elaris_ui = "linux")]
 pub(crate) use linux_frame::{LinuxDecorations, LinuxTitlebar};
-pub(crate) use mini::{MiniStart, is_mini_window, open_external_url, open_in_browser};
+pub(crate) use mini::{is_mini_window, open_external_url, open_in_browser};
 use registry::WINDOW_REGISTRY;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(crate) use registry::native_window;

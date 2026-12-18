@@ -392,15 +392,14 @@ fn started_message(started: &[String]) -> Option<String> {
 /// Gives each Cmd-requested popup a mini window. Headless tooling opens no windows, so a popup is a tab there.
 fn open_popups(state: &mut AppState, polled: &mut crate::browser::Polled) {
     for (source, request, activate) in std::mem::take(&mut polled.popups) {
-        if elaris_ui::is_headless() {
+        if !elaris_ui::is_headless()
+            && let Some(popup) = state.popup_window(source, request)
+        {
+            crate::queue_browser_window(popup, None);
+        } else {
+            // Keep the popup in its original context if a matching window cannot be built.
             state.browser.insert_popup(source, request, activate);
             polled.changed = true;
-        } else {
-            crate::open_mini_window(super::super::MiniStart::Popup {
-                source,
-                request,
-                private: state.browser.private,
-            });
         }
     }
 }

@@ -73,6 +73,7 @@ fn settings_screenshots() {
                 "visits",
                 "transfers",
                 "private",
+                "mini-private",
                 "commands",
                 "commands-inline",
                 "split",
@@ -121,6 +122,11 @@ fn settings_screenshots() {
                 if only.as_deref().is_some_and(|only| !key.contains(only)) {
                     continue;
                 }
+                let size = match (key, size_name) {
+                    ("mini-private", "min") => crate::ui::theme::MINI_WINDOW_MIN_SIZE,
+                    ("mini-private", "narrow") => crate::ui::theme::MINI_WINDOW_SIZE,
+                    _ => size,
+                };
                 let state = fixture(key);
                 let mut runtime = elaris_ui::Runtime::new(
                     state,
@@ -180,6 +186,9 @@ fn settings_screenshots() {
                 );
                 let output = dir.join(&name);
                 write_png(&output, width, height, &target.read(&gpu.device)).unwrap();
+                if runtime.state.is_mini() {
+                    crate::app::unregister_window(runtime.state.window_id);
+                }
                 captured += 1;
                 if let Some(path) = &baseline {
                     match shot_diff::compare(&path.join(&name), &output, shot_diff::tolerance()) {
@@ -202,6 +211,20 @@ fn settings_screenshots() {
 }
 
 fn fixture(key: &'static str) -> AppState {
+    if key == "mini-private" {
+        let opener = AppState::new_private_window();
+        let mut state = opener
+            .popup_window(opener.browser.active_tab().unwrap().id(), 1)
+            .unwrap();
+        crate::app::unregister_window(opener.window_id);
+        state.mini_start = None;
+        state.settings.glass_enabled = false;
+        state.browser.open_tab("https://example.com/").unwrap();
+        let mut tx = elaris_ui::Tx::default();
+        state.open_find(&mut tx);
+        state.toasts.show(&mut tx, "Link copied");
+        return state;
+    }
     let route = match key {
         "library" | "library-empty" => "elaris://bookmarks",
         "visits" | "visits-empty" | "confirm" | "clear-data" => "elaris://history",

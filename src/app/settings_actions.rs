@@ -83,8 +83,9 @@ impl super::AppState {
 
     /// A hidden sidebar hands its address bar to the toolbar. Mini windows have no address bar.
     pub(crate) fn toolbar_address_bar(&self) -> bool {
-        self.settings.address_bar != AddressBarPosition::Sidebar
-            || (self.sidebar.collapsed && !self.is_mini() && self.settings.collapsed_toolbar)
+        !self.is_mini()
+            && (self.settings.address_bar != AddressBarPosition::Sidebar
+                || (self.sidebar.collapsed && self.settings.collapsed_toolbar))
     }
 
     /// Whether the hidden sidebar takes the toolbar with it, leaving the page the whole window.
