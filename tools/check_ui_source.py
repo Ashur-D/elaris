@@ -8,8 +8,18 @@ and every Elaris UI crate carries the same `clippy.toml` (clippy reads the one b
 
 import re
 import sys
-import tomllib
 from pathlib import Path
+
+try:
+    import tomllib
+except ModuleNotFoundError:  # Python 3.9 and 3.10
+    try:
+        import tomli as tomllib
+    except ModuleNotFoundError:
+        try:
+            from pip._vendor import tomli as tomllib
+        except ImportError:
+            sys.exit("Install tomli or set ELARIS_PYTHON to Python 3.11 or newer.")
 
 FORK = re.compile(r"git\+https?://github\.com/(?:elarisbrowser|anomalyco)/rune(?:\.git)?[?#]", re.IGNORECASE)
 
@@ -36,8 +46,7 @@ def stale_clippy_configs(crates: Path) -> list[str]:
 
 def main() -> int:
     try:
-        with Path("Cargo.lock").open("rb") as lock:
-            offenders = external_ui_sources(tomllib.load(lock))
+        offenders = external_ui_sources(tomllib.loads(Path("Cargo.lock").read_text(encoding="utf-8")))
     except (OSError, tomllib.TOMLDecodeError) as error:
         print(error, file=sys.stderr)
         return 1
