@@ -4,7 +4,8 @@
 
 use elaris_ui::{Latest, TextEdit, Waker};
 use serde::Serialize;
-use std::time::Duration;
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
 use super::AppState;
 
@@ -15,6 +16,15 @@ pub(crate) const DETAILS_MAX: usize = 3000;
 const ENDPOINT: &str = "https://elaris-feedback.theoslater1.workers.dev/v1/report";
 const ISSUE_PREFIX: &str = "https://github.com/obliqueco/elaris/issues/";
 const LEGACY_ISSUE_PREFIX: &str = "https://github.com/elarisbrowser/elaris/issues/";
+/// Minimum gap between successful reports from this process, across windows.
+const COOLDOWN: Duration = Duration::from_secs(30 * 60);
+const COOLING_DOWN: &str = "You can send one report every 30 minutes. Try again later.";
+static LAST_SENT: Mutex<Option<Instant>> = Mutex::new(None);
+
+fn cooling_down(last: Option<Instant>, now: Instant) -> bool {
+    last.is_some_and(|sent| now.saturating_duration_since(sent) < COOLDOWN)
+}
+
 pub(crate) const VERSION: &str = env!("ELARIS_BUILD_VERSION");
 pub(crate) const OS: &str = std::env::consts::OS;
 
@@ -80,6 +90,7 @@ impl Feedback {
         };
         self.sending = false;
         if result.is_ok() {
+            *LAST_SENT.lock().unwrap_or_else(|e| e.into_inner()) = Some(Instant::now());
             self.title = TextEdit::default();
             self.description = TextEdit::default();
             self.consent = false;
@@ -109,6 +120,13 @@ pub(crate) fn submit(state: &mut AppState) {
     let Some(report) = state.feedback.report() else {
         return;
     };
+    if cooling_down(
+        *LAST_SENT.lock().unwrap_or_else(|e| e.into_inner()),
+        Instant::now(),
+    ) {
+        state.feedback.result = Some(Err(COOLING_DOWN));
+        return;
+    }
     state.feedback.sending = true;
     state.feedback.result = None;
     state.feedback.work.request((), move |()| send(&report));
@@ -186,6 +204,17 @@ mod tests {
         state.mini = false;
         state.make_private();
         assert!(!available(&state));
+    }
+
+    #[test]
+    fn reports_are_limited_to_one_every_half_hour() {
+        let start = Instant::now();
+        assert!(!cooling_down(None, start));
+        assert!(cooling_down(
+            Some(start),
+            start + COOLDOWN - Duration::from_secs(1)
+        ));
+        assert!(!cooling_down(Some(start), start + COOLDOWN));
     }
 
     #[test]
