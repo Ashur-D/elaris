@@ -39,7 +39,11 @@ concurrency:
 jobs:
   verify:
     name: Verify release sources
-    runs-on: ubuntu-24.04
+    # Match the Linux CI dev profile and consume its main-branch dependency cache.
+    env:
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_DEV_DEBUG: "line-tables-only"
+    runs-on: ubuntu-26.04
     outputs:
       release_route: ${{ steps.route.outputs.release_route }}
       version: ${{ steps.version.outputs.version }}
@@ -82,7 +86,6 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - run: bash .github/fetch-engine.sh ladybird
 
       - name: Choose one package version for every platform
         id: version
@@ -127,10 +130,13 @@ jobs:
           toolchain: 1.98.0
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: browser-tests
+          save-if: false
       - name: Refresh workspace lockfile version
         run: cargo update --workspace
       - name: Install Linux system libraries
-        run: sudo apt-get update && sudo apt-get install -y libxkbcommon-dev
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libwayland-dev libxkbcommon-dev pkg-config
       - name: Check formatting, Clippy and tests
         run: |
           cargo fmt -- --check
