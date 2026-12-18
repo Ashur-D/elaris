@@ -15,6 +15,13 @@ retry() {
 case "${1:-}" in
     ladybird)
         retry git submodule update --init --recursive --depth=1 -- vendor/ladybird
+        # Reuse compiler archives across unrelated commits. ccache and vcpkg
+        # validate individual entries, while release binaries use a separate key.
+        if [[ -n "${GITHUB_OUTPUT:-}" ]]; then
+            pin=$(git rev-parse HEAD:vendor/ladybird)
+            bridge=$(git rev-parse HEAD:bridge)
+            echo "trees=$pin-$bridge" >> "$GITHUB_OUTPUT"
+        fi
         ;;
     vcpkg)
         # Match tools/elaris_cli/common.py for a submodule checkout. Leave

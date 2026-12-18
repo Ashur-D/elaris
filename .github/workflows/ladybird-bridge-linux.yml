@@ -13,7 +13,8 @@ on:
       - "Cargo.lock"
       - "tools/elaris_cli/**"
       - "tools/linux-test.sh"
-      - ".github/workflows/ladybird-bridge-*.yml"
+      - ".github/workflows/ladybird-bridge-linux.yml"
+      - ".github/fetch-engine.sh"
   push:
     branches: [main]
     paths:
@@ -25,7 +26,8 @@ on:
       - "Cargo.lock"
       - "tools/elaris_cli/**"
       - "tools/linux-test.sh"
-      - ".github/workflows/ladybird-bridge-*.yml"
+      - ".github/workflows/ladybird-bridge-linux.yml"
+      - ".github/fetch-engine.sh"
 
 permissions:
   contents: read
@@ -51,7 +53,9 @@ jobs:
       - name: Check out Elaris and pinned Ladybird
         uses: actions/checkout@v4
         with:
-          submodules: recursive
+          persist-credentials: false
+      - id: native-source
+        run: bash .github/fetch-engine.sh ladybird
 
       - name: Install clang-tidy from LLVM's apt repository
         timeout-minutes: 5
@@ -118,25 +122,10 @@ jobs:
           path: |
             .git/modules/Build/caches/vcpkg-binary-cache
             .ccache
-          key: ladybird-bridge-linux-inputs-v3-2026.11.12-${{ hashFiles('vendor/ladybird/vcpkg.json', 'vendor/ladybird/vcpkg-configuration.json', 'vendor/ladybird/Meta/CMake/vcpkg/**') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          key: ladybird-bridge-linux-inputs-v3-2026.11.12-${{ hashFiles('vendor/ladybird/vcpkg.json', 'vendor/ladybird/vcpkg-configuration.json', 'vendor/ladybird/Meta/CMake/vcpkg/**') }}-${{ steps.native-source.outputs.trees }}
           restore-keys: |
             ladybird-bridge-linux-inputs-v3-2026.11.12-${{ hashFiles('vendor/ladybird/vcpkg.json', 'vendor/ladybird/vcpkg-configuration.json', 'vendor/ladybird/Meta/CMake/vcpkg/**') }}-
             ladybird-bridge-linux-inputs-v3-2026.11.12-
-
-      # The cache service includes the path list in the archive version. Accept the old archive on first use.
-      - name: Restore legacy Ladybird cache on miss
-        if: steps.native-cache.outputs.cache-matched-key == ''
-        uses: actions/cache/restore@v4
-        with:
-          path: |
-            .git/modules/Build/caches/vcpkg-binary-cache
-            .ccache
-            .cargo/registry
-            .cargo/git
-          key: ladybird-bridge-linux-inputs-v2-2026.11.12-${{ hashFiles('vendor/ladybird/vcpkg.json', 'vendor/ladybird/vcpkg-configuration.json', 'vendor/ladybird/Meta/CMake/vcpkg/**') }}-${{ github.run_id }}-${{ github.run_attempt }}
-          restore-keys: |
-            ladybird-bridge-linux-inputs-v2-2026.11.12-${{ hashFiles('vendor/ladybird/vcpkg.json', 'vendor/ladybird/vcpkg-configuration.json', 'vendor/ladybird/Meta/CMake/vcpkg/**') }}-
-            ladybird-bridge-linux-inputs-v2-2026.11.12-
 
       - name: Install Ladybird vcpkg
         timeout-minutes: 15
@@ -173,7 +162,7 @@ jobs:
       - name: Restore Rust dependencies and compiled libraries
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          key: bridge-linux-2026.11.12-${{ hashFiles('.github/workflows/ladybird-bridge-linux.yml') }}
+          key: bridge-linux-2026.11.12
           env-vars: ELARIS_BRIDGE_TOOLCHAIN
           cache-bin: false
           cache-on-failure: true
@@ -198,6 +187,7 @@ jobs:
         run: runuser -u elaris-builder -- ./Meta/ladybird.py deps --preset Release --jobs 4 --cc /usr/bin/clang-22 --cxx /usr/bin/clang++-22
 
       - name: Build Elaris, bridge, and Ladybird helpers
+        id: build
         timeout-minutes: 120
         run: |
           ccache --zero-stats
@@ -240,7 +230,9 @@ jobs:
         env:
           ELARIS_LADYBIRD_LIB_DIR: ${{ github.workspace }}/build/cpp-ladybird/lib
           LD_LIBRARY_PATH: ${{ github.workspace }}/build/cpp-ladybird/lib:${{ github.workspace }}/vendor/ladybird/Build/release/vcpkg_installed/x64-linux-dynamic/lib
-        run: cargo test --locked --features ladybird-bridge,linux-updates
+        # CI already tests the other default members. Keep the app, core and
+        # their dependents that compile against the native feature set.
+        run: cargo test --locked -p elaris -p elaris-core -p elaris-commands -p elaris-bookmark-import --features ladybird-bridge,linux-updates
 
       - name: Test Rust persistent session leases
         timeout-minutes: 10
@@ -307,10 +299,13 @@ jobs:
             /tmp/elaris-xvfb.log
 
       - name: Save Ladybird dependency and compiler caches
-        if: always() && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        if: >-
+          always() && github.ref == 'refs/heads/main' && steps.native-cache.outputs.cache-hit != 'true' &&
+          (steps.build.outcome == 'success' || steps.build.outcome == 'failure')
         uses: actions/cache/save@v4
         with:
           path: |
             .git/modules/Build/caches/vcpkg-binary-cache
             .ccache
-          key: ladybird-bridge-linux-inputs-v3-2026.11.12-${{ hashFiles('vendor/ladybird/vcpkg.json', 'vendor/ladybird/vcpkg-configuration.json', 'vendor/ladybird/Meta/CMake/vcpkg/**') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          # Partial builds can seed a retry without occupying the complete key.
+          key: ${{ steps.native-cache.outputs.cache-primary-key }}${{ steps.build.outcome == 'failure' && '-partial' || '' }}

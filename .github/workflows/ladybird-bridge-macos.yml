@@ -13,7 +13,8 @@ on:
       - "Cargo.toml"
       - "Cargo.lock"
       - "tools/elaris_cli/**"
-      - ".github/workflows/ladybird-bridge-*.yml"
+      - ".github/workflows/ladybird-bridge-macos.yml"
+      - ".github/fetch-engine.sh"
   push:
     branches: [main]
     paths:
@@ -24,7 +25,8 @@ on:
       - "Cargo.toml"
       - "Cargo.lock"
       - "tools/elaris_cli/**"
-      - ".github/workflows/ladybird-bridge-*.yml"
+      - ".github/workflows/ladybird-bridge-macos.yml"
+      - ".github/fetch-engine.sh"
 
 permissions:
   contents: read
@@ -49,7 +51,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          submodules: recursive
+          persist-credentials: false
+      - id: native-source
+        run: bash .github/fetch-engine.sh ladybird
 
       - name: Require Xcode 26 or newer
         run: |
@@ -84,12 +88,13 @@ jobs:
           fi
 
       - name: Restore Ladybird compiler and vcpkg archives
+        id: native-cache
         uses: actions/cache/restore@v4
         with:
           path: |
             .bridge-ccache
             .git/modules/Build/caches/vcpkg-binary-cache
-          key: ${{ steps.cache-key.outputs.prefix }}-${{ github.run_id }}-${{ github.run_attempt }}
+          key: ${{ steps.cache-key.outputs.prefix }}-${{ steps.native-source.outputs.trees }}
           # Reuse individually matching packages and compiler outputs when a pin changes the manifest.
           restore-keys: |
             ${{ steps.cache-key.outputs.prefix }}-
@@ -116,13 +121,14 @@ jobs:
       - name: Save Ladybird compiler and vcpkg archives
         if: >-
           always() && github.event_name != 'pull_request' && github.ref == 'refs/heads/main' &&
-          (steps.build.outcome == 'success' || steps.build.outcome == 'failure')
+          (steps.build.outcome == 'success' || steps.build.outcome == 'failure') && steps.native-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:
           path: |
             .bridge-ccache
             .git/modules/Build/caches/vcpkg-binary-cache
-          key: ${{ steps.cache-key.outputs.prefix }}-${{ github.run_id }}-${{ github.run_attempt }}
+          # Partial builds can seed a retry without occupying the complete key.
+          key: ${{ steps.native-cache.outputs.cache-primary-key }}${{ steps.build.outcome == 'failure' && '-partial' || '' }}
 
       - name: Run C++ bridge integration tests
         timeout-minutes: 15
