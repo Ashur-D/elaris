@@ -212,6 +212,7 @@ fn configure_app(app: App<app::AppState>) -> App<app::AppState> {
         })
         .on_ime(ui::viewport::ime)
         .on_focus(app::on_window_focus)
+        .on_window_geometry(app::AppState::on_window_geometry)
         .on_close_request(app::AppState::close_requested)
         .on_accessibility_active(|state, active, _| state.browser.set_accessibility(active))
         .on_accessibility_action(|state, request, _| {
