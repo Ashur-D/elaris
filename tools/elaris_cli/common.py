@@ -39,6 +39,7 @@ def run(*command: str, cwd: Path = ROOT) -> None:
     except FileNotFoundError:
         raise SystemExit(f"elaris: required command '{command[0]}' was not found")
     except subprocess.CalledProcessError as error:
+        print(f"elaris: command failed with exit code {error.returncode}: {' '.join(command)}", file=sys.stderr)
         raise SystemExit(error.returncode) from error
 
 

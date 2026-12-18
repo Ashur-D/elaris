@@ -492,7 +492,8 @@ def _ensure_rust_toolchain(channel: str) -> None:
     components = ("clippy", "rustfmt")
     installed = subprocess.run(["rustup", "toolchain", "list"], capture_output=True, text=True, check=False)
     if installed.returncode:
-        raise SystemExit(installed.returncode)
+        sys.stderr.write(installed.stderr)
+        raise SystemExit(f"elaris: 'rustup toolchain list' failed with exit code {installed.returncode}")
     toolchains = {line.split()[0] for line in installed.stdout.splitlines() if line.split()}
     if not any(name == channel or name.startswith(f"{channel}-") for name in toolchains):
         run(
@@ -516,7 +517,10 @@ def _ensure_rust_toolchain(channel: str) -> None:
         check=False,
     )
     if installed_components.returncode:
-        raise SystemExit(installed_components.returncode)
+        sys.stderr.write(installed_components.stderr)
+        raise SystemExit(
+            f"elaris: 'rustup component list --toolchain {channel}' failed with exit code {installed_components.returncode}"
+        )
     present = {line.split("-", 1)[0] for line in installed_components.stdout.splitlines()}
     missing = [component for component in components if component not in present]
     if missing:
