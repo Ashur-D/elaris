@@ -2,6 +2,7 @@
 
 use super::AppState;
 use elaris_ui::{Tx, WindowGeometry};
+use std::time::{Duration, Instant};
 
 #[derive(Default)]
 pub(super) struct PageFullscreen {
@@ -16,7 +17,7 @@ enum Phase {
     InFullscreenWindow,
     OwnsWindowFullscreen,
     // The compositor has yet to confirm our request to leave fullscreen.
-    RestoringWindow,
+    RestoringWindow(Instant),
 }
 
 impl AppState {
@@ -29,7 +30,7 @@ impl AppState {
 impl PageFullscreen {
     fn observe_window(&mut self, fullscreen: bool) {
         self.window_fullscreen = fullscreen;
-        if !fullscreen && matches!(self.phase, Phase::RestoringWindow) {
+        if !fullscreen && matches!(self.phase, Phase::RestoringWindow(_)) {
             self.phase = Phase::Idle;
         }
     }
@@ -37,12 +38,20 @@ impl PageFullscreen {
     pub(super) fn update_page(&mut self, fullscreen: bool) -> Option<bool> {
         use Phase::*;
 
+        // The compositor can coalesce entry and exit without sending a geometry change.
+        // A later manual fullscreen should then belong to the user.
+        if let RestoringWindow(requested) = self.phase
+            && requested.elapsed() >= Duration::from_secs(1)
+        {
+            self.phase = Idle;
+        }
+
         match (&self.phase, fullscreen) {
             (Idle, true) if self.window_fullscreen => {
                 self.phase = InFullscreenWindow;
                 None
             }
-            (Idle | RestoringWindow, true) => {
+            (Idle | RestoringWindow(_), true) => {
                 self.phase = OwnsWindowFullscreen;
                 Some(true)
             }
@@ -51,12 +60,8 @@ impl PageFullscreen {
                 None
             }
             (OwnsWindowFullscreen, false) => {
-                self.phase = if self.window_fullscreen {
-                    RestoringWindow
-                } else {
-                    Idle
-                };
-                // Send the exit even if the compositor hasn't confirmed our enter request yet.
+                // Entry can still arrive after we request exit.
+                self.phase = RestoringWindow(Instant::now());
                 Some(false)
             }
             _ => None,
@@ -92,6 +97,22 @@ mod tests {
         let mut state = PageFullscreen::default();
         assert_eq!(state.update_page(true), Some(true));
         assert_eq!(state.update_page(false), Some(false));
+        state.observe_window(true);
+        assert_eq!(state.update_page(true), Some(true));
+        state.observe_window(false);
+        state.observe_window(true);
+        assert_eq!(state.update_page(false), Some(false));
+    }
+
+    #[test]
+    fn page_fullscreen_preserves_a_later_manual_entry_after_coalesced_requests() {
+        let mut state = PageFullscreen {
+            phase: Phase::RestoringWindow(Instant::now() - Duration::from_secs(2)),
+            ..Default::default()
+        };
+        state.observe_window(true);
+        assert_eq!(state.update_page(true), None);
+        assert_eq!(state.update_page(false), None);
     }
 
     #[test]
