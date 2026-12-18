@@ -43,7 +43,7 @@ Ladybird follows the revision pinned by the repository. Don't edit `vendor/ladyb
 
 Each lists the places a change touches, found by following an existing example.
 
-**A component.** Add it under `src/ui/components/` (shared controls) or beside the surface that owns it. Take colours, sizes and fonts from `src/ui/theme.rs` and the Elaris UI kit, never literal values. Add a `section` to `src/ui/gallery.rs` with one row per state, then check it with `./elaris run --ui --gallery` and `./elaris shots --gallery`.
+**A component.** Add it under `src/ui/components/` (shared controls) or beside the surface that owns it. Take colours, sizes and fonts from `src/ui/theme.rs`, `src/ui/theme/tokens.rs` and the Elaris UI kit, never literal values. Add a `section` to `src/ui/gallery.rs` with one row per state, then check it with `./elaris run --ui --gallery` and `./elaris shots --gallery`.
 
 **A keyboard command.** In `crates/elaris-commands/src/lib.rs`, add a `Shortcut` variant, its default in `DEFAULTS`, its menu title in `GROUPS` and its `config.toml` name in `NAMES`. Handle it in the `match shortcut` in `src/shortcuts.rs`. The crate's tests cover conflicts and the settings list; add the native menu item under `src/platform/macos/menu/` only if macOS needs one.
 

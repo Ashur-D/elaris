@@ -5,7 +5,7 @@
 //! back.
 
 use elaris_ui::tok::type_;
-use elaris_ui::{El, Spring, Transition, col, el, icon, row, text};
+use elaris_ui::{El, Transition, col, el, icon, row, text};
 
 use crate::app::AppState;
 use crate::tab::TabId;
@@ -27,11 +27,7 @@ pub(crate) fn view(
     if count == 0 {
         return None;
     }
-    let spring = if reduced_motion {
-        Spring::NONE
-    } else {
-        theme::TOAST_STACK
-    };
+    let spring = theme::spatial_motion(reduced_motion, theme::TOAST_STACK);
     let max_width = (window_width - theme::TOAST_INSET * 2.0).max(0.0);
     // Match card sizes so older notices only peek out above the newest.
     let mut width = theme::TOAST_WIDTH;
@@ -239,11 +235,7 @@ fn card(
             tx.animated();
         })
         .transition(presence(reduced_motion))
-        .token_motion(if reduced_motion {
-            Spring::NONE
-        } else {
-            theme::TOAST_STACK
-        })
+        .token_motion(theme::spatial_motion(reduced_motion, theme::TOAST_STACK))
         .child(body)
 }
 
@@ -253,9 +245,11 @@ fn presence(reduced_motion: bool) -> Transition {
     if reduced_motion {
         return Transition::none();
     }
-    Transition::offset(0.0, theme::TOAST_RISE)
-        .combined(Transition::opacity())
-        .springs(theme::TOAST_PRESENCE)
+    Transition::asymmetric(
+        Transition::offset(0.0, theme::TOAST_RISE).combined(Transition::opacity()),
+        Transition::opacity(),
+    )
+    .springs(theme::TOAST_PRESENCE)
 }
 
 #[cfg(test)]

@@ -44,6 +44,10 @@ pub(crate) fn requested() -> bool {
 }
 
 pub(crate) fn view(state: &AppState, cx: &mut Cx<AppState>) -> El {
+    if state.settings.reduce_motion {
+        cx.reduced_motion(true);
+    }
+    theme::follow_system_contrast(cx.system_increased_contrast());
     let dark = DARK.get().unwrap_or_else(|| cx.system_dark());
     let t = &theme::for_settings(&state.settings, dark);
     // Narrow windows stack each row's control under its label, as the settings pages do.
@@ -90,7 +94,7 @@ pub(crate) fn view(state: &AppState, cx: &mut Cx<AppState>) -> El {
                 })
                 .child(sheet),
         );
-    let toasts = crate::ui::toast::view(state, t, cx.window_size().0, false);
+    let toasts = crate::ui::toast::view(state, t, cx.window_size().0, cx.is_reduced_motion());
     elaris_ui_kit::root(page, toasts)
 }
 

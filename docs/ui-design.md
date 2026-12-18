@@ -1,6 +1,7 @@
 # Native UI design and verification
 
-`src/ui/theme.rs` owns chrome surfaces, foregrounds and interaction colours. Window, page and
+`src/ui/theme.rs` owns chrome surfaces, foregrounds and interaction colours. The shared dimensions,
+typography and motion live in [theme/tokens.rs](../src/ui/theme/tokens.rs). Window, page and
 floating surfaces provide stable backgrounds for text. Hover and press use restrained alpha
 overlays. Dragged tabs and keyboard selection use dedicated fills. Keep focus, selection and
 control boundaries distinct from decorative dividers and shadows.
