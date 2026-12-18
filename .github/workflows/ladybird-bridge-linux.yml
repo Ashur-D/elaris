@@ -55,7 +55,10 @@ jobs:
         with:
           persist-credentials: false
       - id: native-source
-        run: bash .github/fetch-engine.sh ladybird
+        run: |
+          # The host owns the mounted checkout; trust only that path in this job container.
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          bash .github/fetch-engine.sh ladybird
 
       - name: Install clang-tidy from LLVM's apt repository
         timeout-minutes: 5
