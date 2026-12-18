@@ -30,10 +30,11 @@ pub(crate) fn source_control(cx: &PageContext, source: Source) -> El {
     }
 }
 
-/// How the last import or export failed, when it did, with a way to fix a blocked read.
-pub(crate) fn failure(cx: &PageContext) -> Option<El> {
+/// How the last import failed, when it did and came from a file (or a browser, per `from_file`),
+/// with a way to fix a blocked read. It shows beside the control that was used.
+pub(crate) fn failure(cx: &PageContext, from_file: bool) -> Option<El> {
     let status = cx.state.bookmark_import.status.as_ref()?;
-    if !status.failed {
+    if !status.failed || status.from_file != from_file {
         return None;
     }
     let message = text(status.message.clone())

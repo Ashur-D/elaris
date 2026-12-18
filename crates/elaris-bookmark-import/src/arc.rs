@@ -3,7 +3,8 @@
 //! Arc's `StorableSidebar.json`. Bookmarks there are the pinned tabs and folders of each space,
 //! and the favourites above them; tabs that aren't pinned are left behind.
 
-use std::collections::HashMap;
+use std::cell::RefCell;
+use std::collections::{HashMap, HashSet};
 
 use serde_json::Value;
 
@@ -13,6 +14,11 @@ use crate::{Error, Import, Node};
 const EPOCH_OFFSET: f64 = 978_307_200.0;
 /// Folders nest no deeper than this, which guards the walk against a cyclic file.
 const MAX_DEPTH: usize = 32;
+
+/// Whether a parsed JSON document is an Arc sidebar rather than a Chromium bookmarks file.
+pub(crate) fn is_sidebar(document: &Value) -> bool {
+    document.pointer("/sidebar/containers").is_some()
+}
 
 pub(crate) fn parse(bytes: &[u8]) -> Result<Import, Error> {
     let document: Value = serde_json::from_slice(bytes).map_err(Error::invalid)?;
@@ -28,7 +34,10 @@ pub(crate) fn parse(bytes: &[u8]) -> Result<Import, Error> {
         .flatten()
         .filter_map(|item| Some((item.get("id")?.as_str()?, item)))
         .collect();
-    let tree = Tree { items };
+    let tree = Tree {
+        items,
+        seen: RefCell::default(),
+    };
 
     let favourites: Vec<Node> = strings(container.get("topAppsContainerIDs"))
         .into_iter()
@@ -71,9 +80,12 @@ pub(crate) fn parse(bytes: &[u8]) -> Result<Import, Error> {
 
 struct Tree<'a> {
     items: HashMap<&'a str, &'a Value>,
+    /// Items already placed. Arc lists an item under more than one parent in places, and a
+    /// damaged file can loop; each item is read once, where it is first reached.
+    seen: RefCell<HashSet<&'a str>>,
 }
 
-impl Tree<'_> {
+impl<'a> Tree<'a> {
     /// The bookmarks under the item `id`, in Arc's order.
     fn children(&self, id: &str, depth: usize) -> Vec<Node> {
         let Some(item) = self.items.get(id) else {
@@ -89,7 +101,10 @@ impl Tree<'_> {
     }
 
     fn node(&self, id: &str, depth: usize) -> Option<Node> {
-        let item = self.items.get(id)?;
+        let (&id, item) = self.items.get_key_value(id)?;
+        if !self.seen.borrow_mut().insert(id) {
+            return None;
+        }
         let title = item
             .get("title")
             .and_then(Value::as_str)

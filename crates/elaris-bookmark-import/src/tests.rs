@@ -138,3 +138,46 @@ fn ardia_reads_links_under_its_bar() {
     let import = crate::ardia::parse(json.as_bytes()).unwrap();
     assert_eq!(import.bar, vec![Node::link("A", "https://a.test", 5)]);
 }
+
+#[test]
+fn picked_arc_sidebar_keeps_spaces_and_ignores_repeated_references() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("StorableSidebar.json");
+    std::fs::write(
+        &path,
+        r#"{"sidebar":{"containers":[{
+        "topAppsContainerIDs":["top"],
+        "spaces":[{"title":"Work","containerIDs":["pinned","a","unpinned","unused"]},
+                  {"title":"Home","containerIDs":["pinned","b"]}],
+        "items":[{"id":"top","childrenIds":["fav"]},
+                 {"id":"fav","data":{"tab":{"savedURL":"https://fav.test"}}},
+                 {"id":"a","childrenIds":["folder","folder"]},
+                 {"id":"folder","title":"Docs","childrenIds":["folder","one"],"data":{"list":{}}},
+                 {"id":"one","data":{"tab":{"savedURL":"https://one.test"}}},
+                 {"id":"b","childrenIds":["two"]},
+                 {"id":"two","data":{"tab":{"savedURL":"https://two.test"}}},
+                 {"id":"unused","childrenIds":["temp"]},
+                 {"id":"temp","data":{"tab":{"savedURL":"https://temp.test"}}}]}]}}"#,
+    )
+    .unwrap();
+    let import = crate::read_file(&path).unwrap();
+    assert_eq!(import.link_count(), 3);
+    assert_eq!(
+        import
+            .other
+            .iter()
+            .map(|n| n.title.as_str())
+            .collect::<Vec<_>>(),
+        ["Favorites", "Work", "Home"]
+    );
+    assert_eq!(import.other[1].children.len(), 1);
+    assert_eq!(import.other[1].children[0].children.len(), 1);
+    let mut bookmarks = Bookmarks::default();
+    assert_eq!(
+        merge(&mut bookmarks, import.clone(), "Arc", 1)
+            .unwrap()
+            .added,
+        3
+    );
+    assert_eq!(merge(&mut bookmarks, import, "Arc", 2).unwrap().skipped, 3);
+}

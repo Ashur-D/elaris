@@ -23,6 +23,8 @@ pub(crate) struct BookmarkImport {
     work: Latest<Loaded>,
     /// What the read in flight is from, which the page shows while it runs.
     pub(crate) running: Option<String>,
+    /// Whether the read in flight, or last finished, was a picked file rather than a browser.
+    from_file: bool,
     /// How the last import or export went, kept on the page until the next one.
     pub(crate) status: Option<Status>,
     /// The browsers found on this device, looked for once.
@@ -30,6 +32,8 @@ pub(crate) struct BookmarkImport {
 }
 
 pub(crate) struct Status {
+    /// Whether it came from a picked file, so the page shows it beside the file control.
+    pub(crate) from_file: bool,
     pub(crate) message: String,
     pub(crate) failed: bool,
     /// The system is hiding the file; Full Disk Access would let Elaris read it.
@@ -52,6 +56,7 @@ impl BookmarkImport {
     fn finish(&mut self, message: String, failed: bool) {
         self.running = None;
         self.status = Some(Status {
+            from_file: self.from_file,
             message,
             failed,
             needs_disk_access: false,
@@ -73,6 +78,7 @@ impl AppState {
             return;
         }
         self.bookmark_import.status = None;
+        self.bookmark_import.from_file = false;
         self.bookmark_import.running = Some(source.label().to_owned());
         self.bookmark_import.work.request((), move |()| {
             let import = source.load()?;
@@ -93,7 +99,10 @@ impl AppState {
         tx.open_file(options, |state: &mut AppState, result, _| match result {
             Ok(Some(path)) => state.import_bookmark_file(path),
             Ok(None) => {}
-            Err(error) => state.bookmark_import.finish(error.to_string(), true),
+            Err(error) => {
+                state.bookmark_import.from_file = true;
+                state.bookmark_import.finish(error.to_string(), true);
+            }
         });
     }
 
@@ -103,10 +112,11 @@ impl AppState {
             |name| name.to_string_lossy().into_owned(),
         );
         self.bookmark_import.status = None;
+        self.bookmark_import.from_file = true;
         self.bookmark_import.running = Some(name.clone());
         self.bookmark_import.work.request((), move |()| {
-            let import = elaris_bookmark_import::read_file(&path)?;
-            Ok((name, import))
+            let (label, import) = elaris_bookmark_import::read_file_labeled(&path)?;
+            Ok((label.map_or(name, str::to_owned), import))
         });
     }
 
@@ -126,9 +136,12 @@ impl AppState {
                         state.bookmark_import.status = None;
                         state.toasts.show(tx, "Bookmarks exported");
                     }
-                    Err(error) => state
-                        .bookmark_import
-                        .finish(format!("Couldn't save the file: {error}"), true),
+                    Err(error) => {
+                        state.bookmark_import.from_file = true;
+                        state
+                            .bookmark_import
+                            .finish(format!("Couldn't save the file: {error}"), true);
+                    }
                 }
             }
             Ok(None) => {}

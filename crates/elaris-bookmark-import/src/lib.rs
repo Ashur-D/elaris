@@ -81,20 +81,35 @@ impl Import {
 }
 
 /// Reads bookmarks from a file a user picked: a Netscape HTML export (what Chrome, Safari,
-/// Firefox and most others export), a Chromium `Bookmarks` file, or a Safari `Bookmarks.plist`.
+/// Firefox and most others export), a Chromium `Bookmarks` file, a Safari `Bookmarks.plist` or
+/// an Arc `StorableSidebar.json`.
 pub fn read_file(path: &Path) -> Result<Import, Error> {
+    read_file_labeled(path).map(|(_, import)| import)
+}
+
+/// Like [`read_file`], and also names the browser the file came from when its format says so
+/// (Arc's sidebar file does), so results read as "from Arc" rather than by file name.
+pub fn read_file_labeled(path: &Path) -> Result<(Option<&'static str>, Import), Error> {
     let bytes = source::read_limited(path)?;
     let text = String::from_utf8_lossy(&bytes);
     let head = text.trim_start();
+    let mut label = None;
     let import = if bytes.starts_with(b"bplist") || head.starts_with("<?xml") {
         safari::parse(&bytes)?
     } else if head.starts_with('{') {
-        chromium::parse(&text)?
+        let is_arc = serde_json::from_slice::<serde_json::Value>(&bytes)
+            .is_ok_and(|document| arc::is_sidebar(&document));
+        if is_arc {
+            label = Some(Source::Arc.label());
+            arc::parse(&bytes)?
+        } else {
+            chromium::parse(&text)?
+        }
     } else {
         netscape::parse(&text)
     };
     if import.link_count() == 0 {
         return Err(Error::Empty);
     }
-    Ok(import)
+    Ok((label, import))
 }

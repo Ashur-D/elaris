@@ -50,10 +50,10 @@ static SOURCES: [Entry; 7] = [
 const FILE: Entry = Entry::new(
     "import-bookmarks-file",
     "Import from a file",
-    "Use a bookmarks file exported from any browser: HTML, or a Chromium or Safari bookmarks file.",
+    "Use a bookmarks file exported from any browser: HTML, a Chromium or Safari bookmarks file, or Arc's StorableSidebar.json.",
 )
 .keywords(&[
-    "html", "json", "plist", "chrome", "firefox", "safari", "open",
+    "html", "json", "plist", "chrome", "firefox", "safari", "arc", "open",
 ]);
 const EXPORT: Entry = Entry::new(
     "export-bookmarks",
@@ -90,7 +90,11 @@ fn from_browsers(cx: &PageContext) -> El {
             described(cx, entry, "No bookmarks found.", control).opacity(theme::UNAVAILABLE_OPACITY)
         }
     });
-    section("Import from a browser", cx.theme, rows)
+    section(
+        "Import from a browser",
+        cx.theme,
+        rows.chain(failure(cx, false)),
+    )
 }
 
 fn from_file(cx: &PageContext) -> El {
@@ -99,7 +103,7 @@ fn from_file(cx: &PageContext) -> El {
         .on_press_tx(|state: &mut AppState, tx| state.import_bookmarks_from_file(tx))
         .build(&cx.kit)
         .key("bookmark-import-file");
-    let rows = std::iter::once(setting(cx, &FILE, choose)).chain(failure(cx));
+    let rows = std::iter::once(setting(cx, &FILE, choose)).chain(failure(cx, true));
     section("Import from a file", cx.theme, rows)
 }
 
