@@ -1139,9 +1139,8 @@ pub(super) fn open_path(path: &std::path::Path) -> std::io::Result<()> {
             .then(|| std::env::var_os("VISUAL").or_else(|| std::env::var_os("EDITOR")))
             .flatten();
         if let Some(editor) = editor {
-            let mut parts = std::ffi::OsStr::new(&editor)
-                .to_string_lossy()
-                .split_whitespace();
+            let editor = editor.to_string_lossy();
+            let mut parts = editor.split_whitespace();
             if let Some(program) = parts.next() {
                 let mut command = std::process::Command::new(program);
                 command.args(parts).arg(path).spawn()
