@@ -443,6 +443,10 @@ def bundle(args: argparse.Namespace) -> None:
 
     if cache_key is not None:
         if cache_hit:
+            # An artifact key is a strict cross-job handoff.  Never treat a
+            # missing payload as a cache miss and rebuild locally.
+            if artifact and not (release_engine.CACHE / release_engine.MANIFEST).is_file():
+                raise SystemExit("elaris: invalid release engine artifact: cache payload is missing")
             try:
                 manifest = release_engine.restore(cache_key)
             except (OSError, ValueError, TypeError, KeyError) as error:
