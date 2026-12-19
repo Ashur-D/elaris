@@ -143,7 +143,7 @@ pub(in crate::ui) fn surface_with_glass(
     let radius = state.chrome_radius() + theme::OMNIBOX_PADDING;
     col()
         .key(key)
-        .w(if compact { 460.0 } else { theme::OMNIBOX_WIDTH })
+        .w(theme::OMNIBOX_WIDTH)
         .max_w(theme::OMNIBOX_WIDTH)
         .radius(radius)
         .continuous_corners()
