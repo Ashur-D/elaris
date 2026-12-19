@@ -1,0 +1,15 @@
+diff --git a/Libraries/LibWebView/ViewImplementation.cpp b/Libraries/LibWebView/ViewImplementation.cpp
+index c9f3232b605..472c16a237d 100644
+--- a/Libraries/LibWebView/ViewImplementation.cpp
++++ b/Libraries/LibWebView/ViewImplementation.cpp
+@@ -4180,6 +4180,10 @@ void ViewImplementation::set_page_background_color(Gfx::Color color)
+ 
+ Gfx::Color ViewImplementation::preferred_canvas_background_color() const
+ {
++    // Elaris hosts the page over a native glass window. Keep the canvas transparent so the
++    // window material can show through while page foreground content remains fully opaque.
++    return Gfx::Color { Gfx::Color::NamedColor::Transparent };
++
+     if (m_preferred_color_scheme == Web::CSS::PreferredColorScheme::Dark)
+         return Web::CSS::SystemColor::canvas(Web::CSS::PreferredColorScheme::Dark);
+     if (m_preferred_color_scheme == Web::CSS::PreferredColorScheme::Light)

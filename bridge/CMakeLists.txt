@@ -6,6 +6,7 @@ set(ELARIS_BRIDGE_DIR "${CMAKE_CURRENT_LIST_DIR}")
 include("${ELARIS_BRIDGE_DIR}/Peek.cmake")
 
 function(elaris_add_ladybird_bridge)
+    elaris_patch_ladybird(page-canvas-transparency Libraries/LibWebView/ViewImplementation.cpp)
     elaris_patch_ladybird(peek
         Libraries/LibWeb/DOM/Element.cpp
         Libraries/LibWeb/DOM/Node.cpp
