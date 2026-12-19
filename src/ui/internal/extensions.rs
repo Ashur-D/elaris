@@ -23,7 +23,6 @@ pub(super) fn view(cx: &mut PageContext) -> PageLayout {
     let page = &state.extensions_page;
     let install = Button::new("Install from file…")
         .variant(ButtonVariant::Submit)
-        .disabled(!state.extensions_manageable())
         .on_press_tx(AppState::choose_extension_to_install)
         .build(&cx.kit)
         .key("extensions-install");
