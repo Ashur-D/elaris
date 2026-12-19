@@ -382,7 +382,7 @@ pub(crate) const SHORTCUT_FIELD_HEIGHT: f32 = FIELD_HEIGHT - 8.0;
 pub(crate) const OMNIBOX_WIDTH: f32 = 680.0;
 pub(crate) const OMNIBOX_MAX_HEIGHT: f32 = 500.0;
 /// Gap above the omnibox panel, which is anchored to the top of the window.
-pub(crate) const OMNIBOX_TOP_OFFSET: f32 = 96.0;
+pub(crate) const OMNIBOX_TOP_OFFSET: f32 = 150.0;
 pub(crate) const OMNIBOX_MOTION: Spring = Spring::new(0.24, 0.0);
 /// Retains a small outside-dismissal cue without darkening a native glass panel's backdrop.
 pub(crate) const NATIVE_GLASS_SCRIM_FACTOR: f32 = 0.25;

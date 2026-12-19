@@ -92,9 +92,9 @@ pub(crate) fn view(
         panel,
     );
     Some(if native_glass {
-        centered_native_glass_scrim("omnibox-scrim", theme, panel)
+        anchored_native_glass_scrim("omnibox-scrim", theme, panel)
     } else {
-        centered_scrim("omnibox-scrim", theme, panel)
+        scrim("omnibox-scrim", theme, panel)
     })
 }
 
@@ -173,6 +173,16 @@ pub(in crate::ui) fn centered_scrim(key: &str, theme: &Theme, panel: El) -> El {
 
 /// A less intrusive parent-pass scrim lets a native material sample the undimmed browser more
 /// faithfully. Its full-window hit region is unchanged, so outside-click dismissal still works.
+pub(in crate::ui) fn anchored_native_glass_scrim(key: &str, theme: &Theme, panel: El) -> El {
+    scrim_with_vertical_alignment(
+        key,
+        theme,
+        panel,
+        false,
+        crate::ui::theme::NATIVE_GLASS_SCRIM_FACTOR,
+    )
+}
+
 pub(in crate::ui) fn centered_native_glass_scrim(key: &str, theme: &Theme, panel: El) -> El {
     scrim_with_vertical_alignment(
         key,
