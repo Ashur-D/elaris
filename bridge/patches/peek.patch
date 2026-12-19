@@ -89,7 +89,8 @@ index 8fb1e30e595..79073a26166 100644
      if (*permission_name == Web::Permissions::PermissionName::Camera && !names_device) {
          if (auto cameras = client().camera_devices(); cameras.size() > 1) {
 @@ -3523,7 +3529,7 @@ void WebContentPage::did_change_theme_color(Gfx::Color color)
- void WebContentPage::did_change_background_color(Gfx::Color color)
+-void WebContentPage::did_change_background_color(Gfx::Color color)
++void WebContentPage::did_change_background_color(Gfx::Color)
  {
      if (displays_tab())
 -        view().did_change_background_color({}, color);
