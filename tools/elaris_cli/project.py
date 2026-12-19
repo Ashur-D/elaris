@@ -432,7 +432,7 @@ def bundle(args: argparse.Namespace) -> None:
                 # A cold, run-bound engine has no stable ABI key for an executable cache.
                 app_key = None
                 app_hit = False
-            elif cache_key != release_engine.key(artifact=bool(artifact)):
+            elif not artifact and cache_key != release_engine.key():
                 raise ValueError("native build inputs changed after identifying the release engine")
         except (OSError, RuntimeError, ValueError, subprocess.CalledProcessError, StopIteration) as error:
             if artifact:
