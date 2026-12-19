@@ -318,6 +318,9 @@ function(elaris_add_ladybird_bridge)
 
     endif()
 
+    # Apply after other ViewImplementation patches so it does not invalidate their context.
+    elaris_patch_ladybird(page-canvas-transparency Libraries/LibWebView/ViewImplementation.cpp)
+
     # After every patch is applied, so every patched header directory is known.
     elaris_prefer_patched_headers()
 endfunction()
