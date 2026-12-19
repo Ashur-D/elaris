@@ -13,5 +13,3 @@ pub(crate) use panel::view;
 pub(in crate::ui) use panel::{
     anchored_native_glass_scrim, host_modal, scrim, surface, surface_with_glass,
 };
-#[cfg(target_os = "macos")]
-pub(in crate::ui) use panel::{centered_native_glass_scrim, centered_scrim};
