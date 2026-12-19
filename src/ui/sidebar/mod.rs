@@ -317,7 +317,8 @@ pub(crate) fn peek(
         .matched("sidebar-surface")
         .matched_motion(theme::SIDEBAR_TOGGLE);
     if panel_style {
-        panel = panel.border(theme::OMNIBOX_BORDER_WIDTH, theme.overlay_border);
+        // The panel is defined by its surface and shadow. Avoid a heavy outline against the
+        // sidebar chrome.
         // The native controls move in with the panel, so their placeholders start at its edge.
         let controls = (titlebar_inset - peek_controls_inset(state)).max(0.0);
         panel = panel.child(header::peek_row(state, theme, controls, overlays));
