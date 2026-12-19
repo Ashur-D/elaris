@@ -5,6 +5,7 @@
 
 const ELARIS_VERSION: &str = env!("ELARIS_BUILD_VERSION");
 const ELARIS_COMMIT: &str = env!("ELARIS_COMMIT");
+const ELARIS_DATE: &str = env!("ELARIS_DATE");
 const LADYBIRD_COMMIT: &str = env!("ELARIS_LADYBIRD_COMMIT");
 const LADYBIRD_DATE: &str = env!("ELARIS_LADYBIRD_DATE");
 
@@ -13,11 +14,10 @@ const LADYBIRD_DATE: &str = env!("ELARIS_LADYBIRD_DATE");
 pub(super) fn summary() -> String {
     let mut parts = vec![with_detail(
         format!("Elaris {ELARIS_VERSION}"),
-        short(ELARIS_COMMIT),
+        Some(ELARIS_DATE).filter(|date| !date.is_empty()),
     )];
     if let Some(commit) = short(LADYBIRD_COMMIT) {
-        let date = Some(LADYBIRD_DATE).filter(|date| !date.is_empty());
-        parts.push(with_detail(format!("Ladybird {commit}"), date));
+        parts.push(format!("Ladybird {commit}"));
     }
     parts.join(" · ")
 }
