@@ -365,13 +365,6 @@ pub(crate) fn native_glass_panel(
 }
 
 /// How much of the window's tint covers the glass behind it.
-/// The opacity of a web page's own background, the same as a native internal page's, so the
-/// window's glass shows through web pages as it does through Elaris's own.
-#[cfg_attr(not(feature = "ladybird-bridge"), allow(dead_code))]
-pub(crate) fn web_page_alpha(look: &Look) -> f32 {
-    (window_alpha(look) + INTERNAL_PAGE_OPACITY_BOOST).min(1.0)
-}
-
 pub(crate) fn window_alpha(look: &Look) -> f32 {
     if !glass(look) {
         return 1.0;

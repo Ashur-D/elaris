@@ -35,7 +35,6 @@ pub(crate) fn view(
     let right = state.sidebar_on_right();
     let inset = if fullscreen { 0.0 } else { state.page_inset() };
     let radius = if fullscreen { 0.0 } else { state.page_radius() };
-    let page_glass = theme::glass(&state.look());
     let viewport = elaris_ui::col()
         .key("viewport-container")
         .diagnostic_animation_source(elaris_ui::MotionSource::Viewport)
@@ -122,14 +121,8 @@ pub(crate) fn view(
             .filter(|tab| !tab.is_internal())
             .map(|tab| &tab.surface);
         let corners = toolbar::page_corners(state, radius, split.is_none());
-        let (mut pane, continuous) = pane_content(
-            pane.corners(corners),
-            child,
-            surface,
-            corners,
-            theme,
-            page_glass,
-        );
+        let (mut pane, continuous) =
+            pane_content(pane.corners(corners), child, surface, corners, theme);
         if let Some(tab) = id.and_then(|id| state.browser.tab(id)) {
             let key = wrapper_key(id, side);
             let mut prompt = crate::ui::permission_prompt::passkey_pane(state, tab, theme, &key);
@@ -323,7 +316,6 @@ fn pane_content(
     surface: Option<&crate::engine::Surface>,
     corners: [f32; 4],
     theme: &Theme,
-    page_glass: bool,
 ) -> (El, bool) {
     #[cfg(any(target_os = "macos", target_os = "linux"))]
     // The surface cuts a hole in the pane, so it waits for the first frame; until then the
@@ -337,7 +329,6 @@ fn pane_content(
         gpu.set_layer_background(
             surface
                 .map_or(theme.page, |surface| surface.background_or(theme.page))
-                .alpha(if page_glass { 0.78 } else { 1.0 })
                 .premul_srgb(1.0),
         );
         // A native surface already clips to its own radius. An additional rounded
