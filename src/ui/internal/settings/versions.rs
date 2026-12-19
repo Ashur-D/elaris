@@ -4,10 +4,8 @@
 //! `build.rs` records.
 
 const ELARIS_VERSION: &str = env!("ELARIS_BUILD_VERSION");
-const ELARIS_COMMIT: &str = env!("ELARIS_COMMIT");
 const ELARIS_DATE: &str = env!("ELARIS_DATE");
 const LADYBIRD_COMMIT: &str = env!("ELARIS_LADYBIRD_COMMIT");
-const LADYBIRD_DATE: &str = env!("ELARIS_LADYBIRD_DATE");
 
 /// One line naming each version, such as
 /// `Elaris 0.1.0 (7c51eb7860) · Ladybird fb59d9637b (2026-11-23) `.

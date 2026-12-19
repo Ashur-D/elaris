@@ -139,7 +139,6 @@ pub(in crate::ui) fn surface_with_glass(
     reduced: bool,
     glass: bool,
 ) -> El {
-    let compact = key == "omnibox-panel" && state.omnibox.query().trim().is_empty();
     let radius = state.chrome_radius() + theme::OMNIBOX_PADDING;
     col()
         .key(key)
@@ -172,6 +171,7 @@ pub(in crate::ui) fn scrim(key: &str, theme: &Theme, panel: El) -> El {
 }
 
 /// The dimmed layer that centres a [`surface`] in the window.
+#[cfg(target_os = "macos")]
 pub(in crate::ui) fn centered_scrim(key: &str, theme: &Theme, panel: El) -> El {
     scrim_with_vertical_alignment(key, theme, panel, true, 1.0)
 }
@@ -188,6 +188,7 @@ pub(in crate::ui) fn anchored_native_glass_scrim(key: &str, theme: &Theme, panel
     )
 }
 
+#[cfg(target_os = "macos")]
 pub(in crate::ui) fn centered_native_glass_scrim(key: &str, theme: &Theme, panel: El) -> El {
     scrim_with_vertical_alignment(
         key,

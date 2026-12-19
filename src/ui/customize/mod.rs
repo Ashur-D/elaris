@@ -734,10 +734,14 @@ mod tests {
         runtime.set_system_reduced_motion(true);
         runtime.frame(0.016);
         runtime.frame(0.016);
-        assert!(runtime.element("customize-blur").is_none());
-        runtime
-            .element("customize-color-input")
-            .expect("colour picker");
+        let elements = runtime.elements();
+        let visible = |key| {
+            elements
+                .iter()
+                .any(|element| !element.exiting && element.key.as_deref() == Some(key))
+        };
+        assert!(!visible("customize-blur"));
+        assert!(visible("customize-color-input"), "colour picker");
     }
 
     #[test]
