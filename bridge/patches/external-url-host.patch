@@ -1,6 +1,8 @@
+diff --git a/Libraries/LibWebView/ViewImplementation.cpp b/Libraries/LibWebView/ViewImplementation.cpp
+index c9f3232b605..c7466fdd6f8 100644
 --- a/Libraries/LibWebView/ViewImplementation.cpp
 +++ b/Libraries/LibWebView/ViewImplementation.cpp
-@@ -1863,7 +1863,8 @@
+@@ -1863,7 +1863,8 @@ void ViewImplementation::handle_external_url(URL::URL url, URL::Origin initiator
      if (action == ExternalURLAction::Block)
          return;
  
@@ -10,15 +12,26 @@
      if (!headless_mode && action == ExternalURLAction::Prompt && !on_request_external_url_confirmation)
          return;
  
-@@ -2686,6 +2687,11 @@
- void ViewImplementation::perform_accessibility_action(i64 node_id, String action, Optional<double> value)
- {
+@@ -2688,6 +2689,11 @@ void ViewImplementation::perform_accessibility_action(i64 node_id, String action
      page().async_perform_accessibility_action(node_id, move(action), value);
-+}
-+
+ }
+ 
 +void ViewImplementation::perform_accessibility_text_action(i64 node_id, String action, i32 offset_start, i32 offset_end)
 +{
 +    page().async_perform_accessibility_text_action(node_id, move(action), offset_start, offset_end);
- }
- 
++}
++
  void ViewImplementation::start_node_picker(DevTools::DevToolsDelegate::OnNodePickerEvent on_node_picker_event)
+ {
+     m_node_picker_active = true;
+@@ -4180,6 +4186,10 @@ void ViewImplementation::set_page_background_color(Gfx::Color color)
+ 
+ Gfx::Color ViewImplementation::preferred_canvas_background_color() const
+ {
++    // Elaris hosts the page over a native glass window. Keep the canvas transparent so the
++    // window material can show through while page foreground content remains fully opaque.
++    return Gfx::Color { Gfx::Color::NamedColor::Transparent };
++
+     if (m_preferred_color_scheme == Web::CSS::PreferredColorScheme::Dark)
+         return Web::CSS::SystemColor::canvas(Web::CSS::PreferredColorScheme::Dark);
+     if (m_preferred_color_scheme == Web::CSS::PreferredColorScheme::Light)
