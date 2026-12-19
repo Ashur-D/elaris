@@ -8,6 +8,8 @@ use elaris_session::spaces::{Space, SpaceId};
 use elaris_ui::{Anim, El, Spring, col, el, icon, row};
 
 use crate::app::AppState;
+use crate::ui::components::controls;
+use crate::ui::icons;
 use crate::ui::spaces;
 use crate::ui::theme::{self, Theme};
 
@@ -135,6 +137,18 @@ pub(crate) fn dock(state: &AppState, theme: &Theme) -> Option<El> {
                 .child(mark(entry, at, squeezed && at != open, lit, motion)),
         );
     }
+    // Keep creation discoverable for touch and pointer users. Swiping past the last space is a
+    // shortcut, while this button remains available when a trackpad gesture is not practical.
+    let new_space = controls::icon_button(
+        "space-new",
+        "New Space",
+        &icons::PLUS,
+        theme::ICON_BUTTON,
+        theme,
+    )
+    .disabled(!spaces.can_create())
+    .on_press_tx(|state: &mut AppState, tx| state.open_space_editor(None, tx));
+    dock = dock.child(new_space);
     Some(dock)
 }
 
