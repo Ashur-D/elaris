@@ -67,8 +67,11 @@ impl RuntimeCore {
         let scale_changed = scale != self.env.scale;
         let changed = viewport != self.viewport || scale_changed;
         if changed {
+            // A native resize invalidates text interpolation captured at the old geometry.
+            // Drop those flights before relayout so maximising and restoring cannot leave a
+            // delayed text fade or transform behind the newly sized scene.
+            self.motion.clear_flights();
             if scale_changed {
-                self.motion.clear_flights();
                 self.commit.step_feedback(layout_read::FeedbackEvent::Reopened);
                 if self.env.scale > 0.0 {
                     self.paint.purge_scale_caches();
