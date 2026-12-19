@@ -195,7 +195,7 @@ pub fn destination_for_input(input: &str) -> Result<Destination, &'static str> {
         return Err("Enter a search or address");
     }
 
-    if let Some((scheme, _)) = input.split_once("://") {
+    if let Some((scheme, _)) = split_scheme(input) {
         return if supported_scheme(scheme) {
             Ok(Destination::Url(input.to_owned()))
         } else {
@@ -320,7 +320,7 @@ pub fn compact_address(url: &str) -> &str {
 
 /// The host portion used for local-address detection and tab matching.
 pub fn host_for_address(input: &str) -> &str {
-    let input = input.split_once("://").map_or(input, |(_, rest)| rest);
+    let input = split_scheme(input).map_or(input, |(_, rest)| rest);
     let authority = input.split(['/', '?', '#']).next().unwrap_or_default();
     if let Some(end) = authority
         .strip_prefix('[')
@@ -332,6 +332,17 @@ pub fn host_for_address(input: &str) -> &str {
         Some((host, port)) if port.bytes().all(|byte| byte.is_ascii_digit()) => host,
         _ => authority,
     }
+}
+
+/// Splits `scheme://rest` when the text before the first `://` is a URI scheme: a letter, then
+/// letters, digits, `+`, `-` or `.`, or `:` for nested forms such as `blob:https`. Anything else
+/// there (spaces, `/`, `?`) means the `://` belongs to a URL inside a search or a query string.
+fn split_scheme(input: &str) -> Option<(&str, &str)> {
+    let (scheme, rest) = input.split_once("://")?;
+    let mut chars = scheme.chars();
+    let valid = chars.next().is_some_and(|c| c.is_ascii_alphabetic())
+        && chars.all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.' | ':'));
+    valid.then_some((scheme, rest))
 }
 
 fn supported_scheme(scheme: &str) -> bool {
@@ -445,6 +456,34 @@ mod tests {
         }
         assert!(url_for_address("ftp://example.com").is_err());
         assert!(url_for_address("  ").is_err());
+    }
+
+    #[test]
+    fn a_url_inside_a_search_or_query_string_is_not_read_as_the_scheme() {
+        // Text before `://` that cannot be a scheme is not one: these are searches.
+        for query in [
+            "how to use https://example.com",
+            "what's https://example.com",
+        ] {
+            assert_eq!(
+                destination_for_input(query),
+                Ok(Destination::Search(query.into()))
+            );
+        }
+        // An address without a scheme can carry a URL in its query string.
+        assert_eq!(
+            url_for_address("google.com/url?q=https://example.com").as_deref(),
+            Ok("https://google.com/url?q=https://example.com")
+        );
+        assert_eq!(
+            url_for_address("localhost:3000/callback?next=https://example.com").as_deref(),
+            Ok("http://localhost:3000/callback?next=https://example.com")
+        );
+        // A real but unsupported scheme is still refused.
+        assert!(url_for_address("ftp://example.com").is_err());
+        assert!(url_for_address("git+ssh://example.com/repo").is_err());
+        assert!(url_for_address("blob:https://example.com/1").is_err());
+        assert!(url_for_address("view-source:https://example.com").is_err());
     }
 
     #[test]
