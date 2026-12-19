@@ -209,7 +209,10 @@ impl Theme {
         })
     }
 
-    pub(crate) fn kit(&self, surface: Color) -> Kit {
+    pub(crate) fn kit(&self, _surface: Color) -> Kit {
+        // Dialogs and settings groups share the same raised surface. Keeping this
+        // normalization here prevents individual modal callers from drifting apart.
+        let surface = self.settings_panel;
         let mut kit = Kit::from_palette_focus(
             PaletteSeed {
                 bg: surface,

@@ -147,9 +147,9 @@ pub(in crate::ui) fn surface_with_glass(
         .radius(radius)
         .continuous_corners()
         .padding(theme::OMNIBOX_PADDING)
-        .fill(theme.overlay_panel)
+        .fill(theme.settings_panel)
         .liquid_glass(glass, theme.overlay_glass, theme::OMNIBOX_BACKDROP_BLUR)
-        .border(theme::OMNIBOX_BORDER_WIDTH, theme.overlay_border)
+        .border(theme::OMNIBOX_BORDER_WIDTH, theme.control_border)
         .shadow(
             theme::OMNIBOX_SHADOW_Y,
             theme::OMNIBOX_SHADOW_BLUR,
@@ -170,12 +170,6 @@ pub(in crate::ui) fn scrim(key: &str, theme: &Theme, panel: El) -> El {
     scrim_with_vertical_alignment(key, theme, panel, false, 1.0)
 }
 
-/// The dimmed layer that centres a [`surface`] in the window.
-#[cfg(target_os = "macos")]
-pub(in crate::ui) fn centered_scrim(key: &str, theme: &Theme, panel: El) -> El {
-    scrim_with_vertical_alignment(key, theme, panel, true, 1.0)
-}
-
 /// A less intrusive parent-pass scrim lets a native material sample the undimmed browser more
 /// faithfully. Its full-window hit region is unchanged, so outside-click dismissal still works.
 pub(in crate::ui) fn anchored_native_glass_scrim(key: &str, theme: &Theme, panel: El) -> El {
@@ -184,17 +178,6 @@ pub(in crate::ui) fn anchored_native_glass_scrim(key: &str, theme: &Theme, panel
         theme,
         panel,
         false,
-        crate::ui::theme::NATIVE_GLASS_SCRIM_FACTOR,
-    )
-}
-
-#[cfg(target_os = "macos")]
-pub(in crate::ui) fn centered_native_glass_scrim(key: &str, theme: &Theme, panel: El) -> El {
-    scrim_with_vertical_alignment(
-        key,
-        theme,
-        panel,
-        true,
         crate::ui::theme::NATIVE_GLASS_SCRIM_FACTOR,
     )
 }

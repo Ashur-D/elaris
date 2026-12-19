@@ -8,6 +8,7 @@ use elaris_ui_kit::{Button, ButtonVariant, Dialog};
 use crate::app::AppState;
 use crate::engine::ViewCommand;
 use crate::tab::{Tab, TabId};
+use crate::ui::components::controls;
 use crate::ui::theme::{self, Theme};
 
 /// The Peek page's prompt, over the whole window as Peek is. A tab's own prompt sits in its
@@ -106,12 +107,12 @@ fn build(tab: &Tab, theme: &Theme, scope: Option<&str>, layer: &mut Vec<El>) {
     }
     let mut actions = row().w_full().justify_end().gap(space::S2);
     if !alert {
-        let cancel = Button::new(if before_unload { "Stay" } else { "Cancel" })
+        let cancel = controls::settings_button(if before_unload { "Stay" } else { "Cancel" })
             .on_press(move |state: &mut AppState| answer(state, id, request_id, false))
             .build(&kit);
         actions = actions.child(if prompt { cancel } else { cancel.autofocus() });
     }
-    let accept = Button::new(if before_unload { "Leave" } else { "OK" })
+    let accept = controls::settings_button(if before_unload { "Leave" } else { "OK" })
         .variant(ButtonVariant::Submit)
         .on_press(move |state: &mut AppState| answer(state, id, request_id, true))
         .build(&kit);
