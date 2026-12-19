@@ -27,7 +27,11 @@ pub(crate) fn view(
     let input = row()
         .key("omnibox-input-row")
         .w_full()
-        .h(theme::OMNIBOX_INPUT_HEIGHT)
+        .h(if suggestions.is_empty() {
+            theme::OMNIBOX_COMPACT_INPUT_HEIGHT
+        } else {
+            theme::OMNIBOX_INPUT_HEIGHT
+        })
         .px(theme::ROW_PADDING)
         .gap(theme::ROW_GAP + 4.0)
         .center_y()
@@ -135,10 +139,11 @@ pub(in crate::ui) fn surface_with_glass(
     reduced: bool,
     glass: bool,
 ) -> El {
+    let compact = key == "omnibox-panel" && state.omnibox.query().trim().is_empty();
     let radius = state.chrome_radius() + theme::OMNIBOX_PADDING;
     col()
         .key(key)
-        .w_full()
+        .w(if compact { 460.0 } else { theme::OMNIBOX_WIDTH })
         .max_w(theme::OMNIBOX_WIDTH)
         .radius(radius)
         .continuous_corners()

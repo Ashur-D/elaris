@@ -391,6 +391,7 @@ pub(crate) const OMNIBOX_LABEL_HEIGHT: f32 = 22.0;
 pub(crate) const OMNIBOX_PADDING: f32 = space::S1 + space::S1 / 2.0;
 /// Tall enough for the search button with an even inset above and below it.
 pub(crate) const OMNIBOX_INPUT_HEIGHT: f32 = 64.0;
+pub(crate) const OMNIBOX_COMPACT_INPUT_HEIGHT: f32 = 48.0;
 pub(crate) const OMNIBOX_ROW_HEIGHT: f32 = 46.0;
 pub(crate) const OMNIBOX_ROW_GAP: f32 = 4.0;
 pub(crate) const OMNIBOX_INPUT_TEXT: elaris_ui::TextStyle = elaris_ui::TextStyle::new(18.0, 400.0);
