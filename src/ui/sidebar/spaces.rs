@@ -140,7 +140,7 @@ pub(crate) fn dock(state: &AppState, theme: &Theme) -> Option<El> {
     // Keep creation discoverable for touch and pointer users. Swiping past the last space is a
     // shortcut, while this button remains available when a trackpad gesture is not practical.
     let new_space = controls::icon_button(
-        "space-new",
+        "space-dock-new",
         "New Space",
         &icons::PLUS,
         theme::ICON_BUTTON,
