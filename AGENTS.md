@@ -16,12 +16,12 @@ Example: “Fix keyboard focus after closing the active tab. Include a regressio
 - Keep default `cargo run` independent of Ladybird. Integrate the pinned upstream engine from Elaris. Leave vendor sources untouched and document any necessary minimal patches.
 - Prefer the current checkout. If a worktree is necessary, reuse the main Ladybird build where possible.
 
-## Opening pull requests
+## Limit commits, pushes and pull requests
 
-- Follow the [pull request volume and AI-assisted work guidelines](CONTRIBUTING.md#pull-request-volume-and-ai-assisted-work). Open a PR only when asked, and only for a change you can explain and have checked.
-- Check for existing issues and PRs before opening one. Do not open duplicates, split one fix into many PRs, or automatically open a PR for every finding.
-- If you are acting for an external contributor, or cannot verify that the requester is a maintainer with write access to the upstream repository, open at most one focused PR at a time. Wait for maintainer feedback and agree on a plan before opening more. Write access to a fork does not count.
-- Even when working for a maintainer, open a batch only if they explicitly ask for it. Otherwise, summarize additional findings rather than publishing them as PRs.
+- Work on one requested task at a time. Leave unrelated changes alone. If you find more issues, summarize them instead of fixing, committing, pushing or opening PRs for them without a separate request.
+- Prefer one commit per focused change. Use a small set of logical commits only when needed for review. Don't commit every edit or experiment, and don't push or open a PR unless asked.
+- Follow the [contributing guidelines](CONTRIBUTING.md#pull-request-volume-and-ai-assisted-work). Check for existing issues and PRs first. Never open duplicate PRs or split one fix into many PRs.
+- Open at most one focused PR at a time unless an upstream maintainer with write access explicitly approves a batch. If you cannot verify that authority, stop after one PR and wait for feedback. Write access to a fork does not count. This limit applies to the whole task, including any agents you delegate to.
 
 ## Acceptance and delivery
 
