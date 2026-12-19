@@ -1,8 +1,6 @@
-diff --git a/Libraries/LibWeb/DOM/Node.cpp b/Libraries/LibWeb/DOM/Node.cpp
-index 77f3144a46f..74d130d3a55 100644
 --- a/Libraries/LibWeb/DOM/Node.cpp
 +++ b/Libraries/LibWeb/DOM/Node.cpp
-@@ -3307,8 +3307,10 @@ public:
+@@ -3307,8 +3307,10 @@
          RustFFI::HyperlinkActivationFacts facts {};
          if (auto mouse_event = UIEvents::mouse_event_attributes(*event); mouse_event.has_value()) {
              facts.is_mouse_event = true;
@@ -15,11 +13,9 @@ index 77f3144a46f..74d130d3a55 100644
              // NB: A page's own script may not open a tab that the user does not see. Script of another world may, and so
              //     may script that runs for the user's own click that opens a link in a background tab.
              facts.opens_in_background_tab = only_platform_ctrl_key && (mouse_event->created_in_isolated_world || element->document().page().is_handling_background_tab_click());
-diff --git a/Libraries/LibWeb/Page/EventHandler.cpp b/Libraries/LibWeb/Page/EventHandler.cpp
-index bfc6db67259..51b8a7dc739 100644
 --- a/Libraries/LibWeb/Page/EventHandler.cpp
 +++ b/Libraries/LibWeb/Page/EventHandler.cpp
-@@ -3044,7 +3044,9 @@ void EventHandler::run_activation_behavior(DOM::Node const& node, unsigned butto
+@@ -3044,7 +3044,9 @@
              auto navigation = [&] {
                  return HTML::prepare_navigation_from_document(*document, url.release_value(), element.hyperlink_referrer_policy());
              };
@@ -30,11 +26,9 @@ index bfc6db67259..51b8a7dc739 100644
                  m_navigable->page().client().page_did_click_link(navigation(), link->get_attribute_value(HTML::AttributeNames::target).to_byte_string(), modifiers);
              } else if (button == UIEvents::MouseButton::Middle) {
                  m_navigable->page().client().page_did_middle_click_link(navigation(), link->get_attribute_value(HTML::AttributeNames::target).to_byte_string(), modifiers);
-diff --git a/Libraries/LibWebView/ViewImplementation.h b/Libraries/LibWebView/ViewImplementation.h
-index f7c03045911..653ef8f83ad 100644
 --- a/Libraries/LibWebView/ViewImplementation.h
 +++ b/Libraries/LibWebView/ViewImplementation.h
-@@ -128,10 +128,11 @@ struct PermissionPromptRequest {
+@@ -128,10 +128,11 @@
      PermissionPromptKind kind { PermissionPromptKind::Question };
      // The devices the user is offered a choice of, where there is more than one and the site has not named its own.
      Vector<PermissionPromptDevice> devices {};
@@ -47,7 +41,7 @@ index f7c03045911..653ef8f83ad 100644
      }
  };
  
-@@ -537,6 +538,7 @@ public:
+@@ -537,6 +538,7 @@
      void inspect_accessibility_tree();
      void request_accessibility_tree();
      void perform_accessibility_action(i64 node_id, String action, Optional<double> value = {});
@@ -55,8 +49,6 @@ index f7c03045911..653ef8f83ad 100644
      void start_node_picker(DevTools::DevToolsDelegate::OnNodePickerEvent);
      void stop_node_picker();
      void clear_node_picker();
-diff --git a/Libraries/LibWebView/WebContentPage.cpp b/Libraries/LibWebView/WebContentPage.cpp
-index 8fb1e30e595..79073a26166 100644
 --- a/Libraries/LibWebView/WebContentPage.cpp
 +++ b/Libraries/LibWebView/WebContentPage.cpp
 @@ -72,6 +72,7 @@
@@ -67,19 +59,19 @@ index 8fb1e30e595..79073a26166 100644
  #include <LibWebView/WebContentTestClient.h>
  #include <LibWebView/WebDriverBiDi.h>
  #include <LibWebView/WebUI.h>
-@@ -1241,6 +1242,11 @@ void WebContentPage::did_click_link(Web::HTML::PreparedNavigationDescriptor navi
+@@ -1239,6 +1240,11 @@
+     //     the browser's UI, so the request takes the page's path, which honors only input the UI process saw.
+     if (!is_url_handled_internally(verified_navigation->url)) {
          view().handle_external_url({}, verified_navigation->url, verified_navigation->initiator_origin_snapshot, verified_navigation->source_snapshot_params.has_transient_activation && has_transient_user_activation());
-         return;
-     }
++        return;
++    }
 +    if (modifiers == Web::UIEvents::Mod_Shift) {
 +        if (view().take_input_to_open_link_in_new_tab({}, *this))
 +            view().open_navigation_in_new_tab(verified_navigation.release_value(), Elaris::peek_disposition);
-+        return;
-+    }
+         return;
+     }
      auto open_in_background = modifiers == Web::UIEvents::Mod_PlatformCtrl;
-     auto open_in_foreground = modifiers == (Web::UIEvents::Mod_PlatformCtrl | Web::UIEvents::Mod_Shift);
-     if (open_in_background || open_in_foreground || target == "_blank"sv) {
-@@ -2849,7 +2855,7 @@ void WebContentPage::did_request_permission(u64 request_id, Web::HTML::CrossProc
+@@ -2849,7 +2855,7 @@
          }
          VERIFY_NOT_REACHED();
      }();
@@ -88,13 +80,3 @@ index 8fb1e30e595..79073a26166 100644
      // A page that names no camera gets the one the user chooses, where there are several to choose from.
      if (*permission_name == Web::Permissions::PermissionName::Camera && !names_device) {
          if (auto cameras = client().camera_devices(); cameras.size() > 1) {
-@@ -3523,7 +3529,7 @@ void WebContentPage::did_change_theme_color(Gfx::Color color)
--void WebContentPage::did_change_background_color(Gfx::Color color)
-+void WebContentPage::did_change_background_color(Gfx::Color)
- {
-     if (displays_tab())
--        view().did_change_background_color({}, color);
-+        view().did_change_background_color({}, Gfx::Color { Gfx::Color::NamedColor::Transparent });
- }
- 
- // NB: A page that may read the system clipboard gets no entries from it while it is empty. So outside a read that an
