@@ -329,11 +329,6 @@ fn pane_content(
         gpu.set_layer_background(
             surface
                 .map_or(theme.page, |surface| surface.background_or(theme.page))
-                .alpha(if theme::glass(&state.look()) {
-                    0.78
-                } else {
-                    1.0
-                })
                 .premul_srgb(1.0),
         );
         // A native surface already clips to its own radius. An additional rounded
