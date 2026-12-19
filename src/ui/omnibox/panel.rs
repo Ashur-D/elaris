@@ -92,9 +92,9 @@ pub(crate) fn view(
         panel,
     );
     Some(if native_glass {
-        anchored_native_glass_scrim("omnibox-scrim", theme, panel)
+        centered_native_glass_scrim("omnibox-scrim", theme, panel)
     } else {
-        scrim("omnibox-scrim", theme, panel)
+        centered_scrim("omnibox-scrim", theme, panel)
     })
 }
 
@@ -179,18 +179,6 @@ pub(in crate::ui) fn centered_native_glass_scrim(key: &str, theme: &Theme, panel
         theme,
         panel,
         true,
-        crate::ui::theme::NATIVE_GLASS_SCRIM_FACTOR,
-    )
-}
-
-/// The Omnibox keeps its established top anchor while using the same subtle dismissal cue as
-/// centered native-glass panels.
-pub(in crate::ui) fn anchored_native_glass_scrim(key: &str, theme: &Theme, panel: El) -> El {
-    scrim_with_vertical_alignment(
-        key,
-        theme,
-        panel,
-        false,
         crate::ui::theme::NATIVE_GLASS_SCRIM_FACTOR,
     )
 }
