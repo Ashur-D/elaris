@@ -246,9 +246,11 @@ pub(crate) fn peek(
     };
     let right = state.sidebar_on_right();
     let [window_width, window_height] = window_size;
-    // A peeking sidebar should read as one surface with the toolbar. Starting below the
-    // toolbar leaves a conspicuous detached strip above the expanded panel.
-    let top = 0.0;
+    let top = if state.toolbar_hidden() {
+        0.0
+    } else {
+        theme::HEADER_HEIGHT
+    };
     let height = (window_height - top).max(0.0);
     // With the toolbar hidden the sidebar is a rounded panel inset from the window; with it kept
     // the sidebar just slides in flush, as it does when open.
@@ -281,11 +283,11 @@ pub(crate) fn peek(
     }
     let inset = if panel_style { state.page_inset() } else { 0.0 };
     let width = state.sidebar.width;
-    let area_width = width + 2.0 * inset;
+    let area_width = width + inset;
     let x = if right {
-        window_width - area_width
+        window_width - width - inset
     } else {
-        0.0
+        inset
     };
     let slide = if right { area_width } else { -area_width };
     let mut panel = col()
