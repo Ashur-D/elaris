@@ -54,7 +54,19 @@ extern "C" fn finish_at_exit() {
         // Rune's quit hook can queue shutdown before this exit handler runs. Repeating it is
         // safe, and covers OS exits that did not run the hook.
         request_shutdown(&running.commands, &running.wake);
-        let _ = running.thread.join();
+        // Ladybird shutdown can occasionally fail to return when a helper process is already
+        // wedged. Never leave macOS Command-Q (or SIGTERM) hanging forever in atexit.
+        // Give the normal path time to tear down cleanly, then terminate the process so the
+        // user can relaunch instead of being left with an unresponsive browser.
+        let (finished, receive) = std::sync::mpsc::sync_channel(0);
+        std::thread::spawn(move || {
+            let _ = running.thread.join();
+            let _ = finished.send(());
+        });
+        if receive.recv_timeout(Duration::from_secs(10)).is_err() {
+            eprintln!("Elaris: engine shutdown timed out; terminating");
+            unsafe { libc::_exit(1) };
+        }
     }
 }
 
