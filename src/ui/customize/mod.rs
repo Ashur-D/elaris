@@ -73,7 +73,7 @@ impl Change {
 }
 
 /// The popover offers glass on macOS and on Linux, where the compositor draws the blur.
-const GLASS: bool = cfg!(any(elaris_ui = "macos", elaris_ui = "linux"));
+const GLASS: bool = cfg!(elaris_ui = "macos");
 
 /// Platforms without glass only offer colour.
 fn shown(page: Page) -> Page {
@@ -370,11 +370,8 @@ fn tile<S: 'static>(
 
 fn glass<S: 'static>(settings: &Settings, theme: &Theme, apply: fn(&mut S, Change, &mut Tx)) -> El {
     let tint = settings.tint_opacity;
-    let label = if cfg!(elaris_ui = "linux") {
-        "Glass tint"
-    } else {
-        "Blur"
-    };
+    let linux = cfg!(elaris_ui = "linux");
+    let label = if linux { "Transparency" } else { "Blur" };
     let track = el().fill(theme.overlay_control).linear_gradient(
         FRAC_PI_2,
         [(0.0, theme.overlay_control), (1.0, theme.text_muted)],
@@ -387,10 +384,25 @@ fn glass<S: 'static>(settings: &Settings, theme: &Theme, apply: fn(&mut S, Chang
             percent(tint),
             track,
             theme.overlay_panel,
-            move |state: &mut S, fraction, tx| apply(state, Change::Blur(to_percent(fraction)), tx),
+            move |state: &mut S, fraction, tx| {
+                let value = to_percent(fraction);
+                apply(
+                    state,
+                    Change::Blur(if linux {
+                        100u8.saturating_sub(value)
+                    } else {
+                        value
+                    }),
+                    tx,
+                )
+            },
         ),
         label,
-        tint,
+        if linux {
+            100u8.saturating_sub(tint)
+        } else {
+            tint
+        },
         theme,
     )
 }
@@ -715,40 +727,17 @@ mod tests {
 
     #[cfg(elaris_ui = "linux")]
     #[test]
-    fn linux_customize_exposes_glass_tint_and_colour() {
+    fn linux_customize_exposes_colour_only() {
         let mut state = AppState::new(None);
         state.open_customize();
         let mut runtime = Runtime::new(state, crate::ui::view, (1000.0, 720.0), Env::default());
         runtime.set_system_reduced_motion(true);
         runtime.frame(0.016);
         runtime.frame(0.016);
-
-        let element = |runtime: &Runtime<AppState>, key: &str| {
-            runtime
-                .elements()
-                .into_iter()
-                .find(|element| element.key.as_deref() == Some(key) && !element.exiting)
-                .unwrap_or_else(|| panic!("missing {key}"))
-        };
-        assert_eq!(
-            element(&runtime, "customize-blur").label.as_deref(),
-            Some("Glass tint")
-        );
-        let press = |runtime: &mut Runtime<AppState>, key: &str| {
-            let [x, y, w, h] = element(runtime, key).rect;
-            let (x, y) = (x + w / 2.0, y + h / 2.0);
-            runtime.pointer_move(x, y);
-            runtime.pointer_down(x, y);
-            runtime.pointer_up(x, y);
-            runtime.frame(0.016);
-            runtime.frame(0.016);
-        };
-        let before = runtime.state.settings.tint_opacity;
-        press(&mut runtime, "customize-blur");
-        assert!(runtime.state.settings.tint_opacity > before);
-        press(&mut runtime, "customize-tile-color");
-        assert_eq!(runtime.state.customize.unwrap().page, Page::Color);
-        element(&runtime, "customize-color-input");
+        assert!(runtime.element("customize-blur").is_none());
+        runtime
+            .element("customize-color-input")
+            .expect("colour picker");
     }
 
     #[test]
