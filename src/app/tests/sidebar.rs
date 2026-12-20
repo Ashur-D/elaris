@@ -956,10 +956,11 @@ fn a_collapsed_sidebar_floats_over_the_page_while_the_pointer_is_on_its_edge() {
     let mut runtime = peeking_runtime(state);
 
     let panel = element_rect(&runtime, "sidebar-peek").expect("the sidebar floats in");
+    let inset = runtime.state.page_inset();
     assert_eq!(
         [panel[0], panel[1]],
-        [0.0, crate::ui::theme::HEADER_HEIGHT],
-        "with the toolbar kept the sidebar slides in flush, not as an inset panel"
+        [inset, crate::ui::theme::HEADER_HEIGHT + inset],
+        "with the toolbar kept the sidebar floats in as an inset panel below it"
     );
     let row_rect = element_rect(&runtime, &row).expect("its tabs float with it");
     assert!(row_rect[0] >= panel[0] && row_rect[0] + row_rect[2] <= panel[0] + panel[2]);
@@ -1191,7 +1192,7 @@ fn downloads_open_in_the_omnibox_panel_and_give_way_to_it() {
     runtime.update(|state, _| state.downloads_open = true);
     runtime.frame(1.0);
     let panel = element_rect(&runtime, "downloads-panel").expect("downloads panel");
-    assert!((panel[1] + panel[3] / 2.0 - 320.0).abs() < 0.5);
+    assert_eq!(panel[1], crate::ui::theme::OMNIBOX_TOP_OFFSET);
     assert!(element_rect(&runtime, "downloads-empty").is_some());
     assert_eq!(
         runtime
