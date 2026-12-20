@@ -491,6 +491,8 @@ fn installed(name: &str, enabled: bool) -> elaris::ladybird::InstalledExtension 
         update_pending: false,
         removal_pending: false,
         has_options: false,
+        load_error: None,
+        can_review: false,
         permissions: None,
     }
 }

@@ -14,6 +14,8 @@ fn extension(id: &str, enabled: bool) -> InstalledExtension {
         version: "1.0".into(),
         enabled,
         loaded: enabled,
+        load_error: None,
+        can_review: false,
         update_pending: false,
         removal_pending: false,
         has_options: true,
@@ -368,6 +370,32 @@ fn restart_clears_unanswered_requests_and_prompts_before_the_next_pick() {
         page.pick(&["fresh.xpi"]);
         assert_eq!(page.sent(), [Install("fresh.xpi".into())]);
     }
+}
+
+#[test]
+fn legacy_extensions_keep_the_engine_review_decision() {
+    let result: ExtensionList = serde_json::from_str(
+        r#"{"extensions":[
+            {"id":"a","name":"A","version":"1","enabled":true,"loaded":false,
+             "load_error":"Review this extension before it can run.","can_review":true},
+            {"id":"b","name":"B","version":"1","enabled":true,"loaded":false,
+             "load_error":"Invalid signature."}
+        ]}"#,
+    )
+    .unwrap();
+    let mut page = Page::open();
+    page.answer(Ok(result));
+    let entries = page.runtime.state.extensions_page.list.as_ref().unwrap();
+    assert!(entries[0].can_review);
+    assert!(!entries[1].can_review);
+    assert_eq!(entries[1].load_error.as_deref(), Some("Invalid signature."));
+    assert_eq!(page.sent(), [ExtensionManagement::List]);
+    assert!(page.runtime.find("extension-review-b").is_none());
+    let (x, y) = page.runtime.find("extension-review-a").unwrap();
+    page.runtime.pointer_down(x, y);
+    page.runtime.pointer_up(x, y);
+    page.frame();
+    assert_eq!(page.sent(), [ExtensionManagement::Review("a".into())]);
 }
 
 #[test]

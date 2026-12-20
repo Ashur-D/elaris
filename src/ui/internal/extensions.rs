@@ -66,7 +66,16 @@ fn extension_row(cx: &PageContext, extension: &InstalledExtension) -> El {
     let removing = extension.removal_pending;
 
     let mut controls = row().gap(space::S2).center_y();
-    if extension.has_options && extension.enabled && !removing {
+    if extension.can_review && !removing {
+        let reviewed = id.clone();
+        controls = controls.child(
+            Button::new("Review")
+                .variant(ButtonVariant::Submit)
+                .on_press(move |state: &mut AppState| state.review_extension(&reviewed))
+                .build(kit)
+                .key(format!("extension-review-{}", extension.id)),
+        );
+    } else if extension.has_options && extension.enabled && !removing {
         let opened = id.clone();
         controls = controls.child(
             Button::new("Options")
@@ -131,9 +140,11 @@ fn extension_row(cx: &PageContext, extension: &InstalledExtension) -> El {
 }
 
 /// What the user should know besides the version, if anything.
-fn status(extension: &InstalledExtension) -> Option<&'static str> {
+fn status(extension: &InstalledExtension) -> Option<&str> {
     if extension.removal_pending {
         Some("It will be removed when Elaris restarts.")
+    } else if extension.can_review {
+        extension.load_error.as_deref()
     } else if extension.update_pending {
         Some("A new version starts when Elaris restarts.")
     } else if extension.enabled && !extension.loaded {

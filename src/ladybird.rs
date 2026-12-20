@@ -59,6 +59,11 @@ pub struct InstalledExtension {
     pub enabled: bool,
     /// Running now, which an enabled extension may not be yet, or any longer if it failed to start.
     pub loaded: bool,
+    #[serde(default)]
+    pub load_error: Option<String>,
+    /// Only the registry can decide whether the installed package may be reviewed.
+    #[serde(default)]
+    pub can_review: bool,
     /// A new version waits for the next start.
     #[serde(default)]
     pub update_pending: bool,
@@ -90,6 +95,8 @@ pub enum ExtensionManagement {
     Options(String),
     /// Read the package at this path, which the engine answers with an install to accept.
     Install(std::path::PathBuf),
+    /// Request a fresh permission prompt for this installed ID.
+    Review(String),
     /// Accept or decline the install with this request.
     Answer(u64, bool),
 }

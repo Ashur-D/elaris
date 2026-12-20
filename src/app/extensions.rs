@@ -170,6 +170,10 @@ impl AppState {
         self.send_extension_action(ExtensionManagement::Remove(id.to_owned()));
     }
 
+    pub(crate) fn review_extension(&mut self, id: &str) {
+        self.send_extension_action(ExtensionManagement::Review(id.to_owned()));
+    }
+
     pub(crate) fn open_extension_options(&mut self, id: &str) {
         self.send_extension_action(ExtensionManagement::Options(id.to_owned()));
     }
