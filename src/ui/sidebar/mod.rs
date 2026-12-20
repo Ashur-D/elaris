@@ -283,11 +283,11 @@ pub(crate) fn peek(
     }
     let inset = if panel_style { state.page_inset() } else { 0.0 };
     let width = state.sidebar.width;
-    let area_width = width + inset;
+    let area_width = width + 2.0 * inset;
     let x = if right {
-        window_width - width - inset
+        window_width - area_width
     } else {
-        inset
+        0.0
     };
     let slide = if right { area_width } else { -area_width };
     let mut panel = col()
