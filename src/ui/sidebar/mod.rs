@@ -484,7 +484,10 @@ fn peek_held(state: &AppState) -> bool {
         || state.site_permissions_open
         || state.navigation_menu.is_some()
         || state.reload_menu.is_some()
-        || state.zoom_menu.is_some()
+        || matches!(
+            state.zoom_menu,
+            Some((_, crate::ui::ZoomAnchor::AddressBar))
+        )
         || state.renaming_tab.is_some()
 }
 

@@ -2619,3 +2619,19 @@ fn space_heading_opens_actions_and_can_be_hidden() {
     assert!(element_rect(&window, &key).is_none());
     assert!(element_rect(&window, "space-actions").is_none());
 }
+
+#[test]
+fn zoom_hud_in_a_collapsed_sidebar_window_does_not_hold_the_sidebar_open() {
+    let mut state = AppState::new(Some("https://example.org"));
+    state.sidebar.collapsed = true;
+    state.settings.collapsed_toolbar = false;
+    let id = state.browser.active_tab().unwrap().id();
+    state.zoom_menu = Some((id, crate::ui::ZoomAnchor::Hud));
+    let mut runtime = peeking_runtime(state);
+    assert!(element_rect(&runtime, "zoom-hud").is_some());
+    runtime.pointer_move(800.0, 320.0);
+    settle_peek(&mut runtime, 0.0);
+    settle_peek(&mut runtime, 0.5);
+    assert!(element_rect(&runtime, "sidebar-peek").is_none());
+    assert!(element_rect(&runtime, "page-zoom-in").is_some());
+}

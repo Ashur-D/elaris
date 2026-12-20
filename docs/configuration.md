@@ -50,8 +50,9 @@ hide_idle_button = true
 ## Page zoom
 
 Set the default under **Settings → Site settings**. Zooming with the shortcut or zoom menu
-remembers the level for the current HTTP(S) origin (scheme, host and port). The zoom chip stays
-visible on pages with an override. **Reset Page Zoom** removes that site's override and returns
+remembers the level for the current HTTP(S) origin (scheme, host and port). The zoom level appears in the
+top right of the page for two seconds. On pages with an override, it then appears in the
+address bar. Click either percentage to adjust the zoom. **Reset Page Zoom** removes that site's override and returns
 to the browser default. Pinch gestures don't save a zoom level.
 
 Regular-window overrides are stored by origin in `[site_zoom]` in `config.toml`:
