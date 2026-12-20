@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+use std::collections::HashSet;
 use std::time::{Duration, Instant};
 
 use elaris_ui::{PointerPress, Tx};
@@ -797,12 +798,64 @@ impl super::AppState {
         self.begin_close(targets, CloseAction::Tabs { keep: Some(tab) });
     }
 
-    /// Closes every regular tab, leaving favourites open.
+    pub(crate) fn clear_inactive_tabs(&mut self) {
+        let mut keep: HashSet<_> = self.browser.visible_tabs().into_iter().flatten().collect();
+        for tab in self.browser.tabs().iter().filter(|tab| tab.playing_audio) {
+            keep.insert(tab.id());
+        }
+        let mut protected_folders = HashSet::new();
+        loop {
+            let before = keep.len();
+            for split in self.browser.splits() {
+                if split.tabs().any(|id| keep.contains(&id)) {
+                    keep.extend(split.tabs());
+                }
+            }
+            let folders: Vec<_> = keep
+                .iter()
+                .filter_map(|&id| self.browser.tab(id)?.folder())
+                .map(|folder| {
+                    self.browser
+                        .folder_ancestors(folder)
+                        .last()
+                        .copied()
+                        .unwrap_or(folder)
+                })
+                .filter(|folder| protected_folders.insert(*folder))
+                .collect();
+            for folder in folders {
+                keep.extend(self.browser.folder_tabs(folder).map(Tab::id));
+            }
+            if keep.len() == before {
+                break;
+            }
+        }
+        if let Some(active) = self.browser.active_tab()
+            && active.section() == TabSection::Regular
+            && !active.playing_audio
+            && active.folder().is_none()
+            && !self
+                .browser
+                .splits()
+                .any(|split| split.contains(active.id()))
+            && self.browser.section_tabs(TabSection::Regular).count() == 1
+        {
+            self.clear_regular_tabs();
+            return;
+        }
+        self.clear_regular_except(&keep);
+    }
+
     pub(crate) fn clear_regular_tabs(&mut self) {
+        self.clear_regular_except(&Default::default());
+    }
+
+    fn clear_regular_except(&mut self, keep: &HashSet<TabId>) {
         let targets: Vec<_> = self
             .browser
             .section_tabs(TabSection::Regular)
             .map(Tab::id)
+            .filter(|id| !keep.contains(id))
             .collect();
         if !targets.is_empty() {
             self.begin_close(targets, CloseAction::Tabs { keep: None });
