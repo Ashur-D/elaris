@@ -351,8 +351,10 @@ impl Browser {
                 Update::EndProcessFailed(id, error) => {
                     polled.processes_error = Some((id, error));
                 }
-                Update::Extensions(id, list) => {
-                    polled.extensions.push((id, list));
+                Update::Extensions(id, generation, visit, list) => {
+                    if generation == self.engine_restarts {
+                        polled.extensions.push((id, visit, list));
+                    }
                 }
                 Update::ViewReset(..) => unreachable!("view reset barriers are handled above"),
             }
@@ -405,15 +407,24 @@ impl Browser {
     }
 
     /// Asks the engine to do `action` to the installed extensions for the extensions page in
-    /// `tab`, and to list them after. Returns false without an engine, which has none.
+    /// `tab`, and to list them after. Returns false without a running engine.
     pub(crate) fn manage_extensions(
         &self,
         tab: TabId,
+        visit: u64,
         action: elaris::ladybird::ExtensionManagement,
     ) -> bool {
         self.engine
             .as_ref()
-            .map(|engine| engine.application().send(Command::Extensions(tab, action)))
+            .filter(|_| self.engine_error.is_none())
+            .map(|engine| {
+                engine.application().send(Command::Extensions(
+                    tab,
+                    self.engine_restarts,
+                    visit,
+                    action,
+                ))
+            })
             .is_some()
     }
 
@@ -422,6 +433,7 @@ impl Browser {
     pub(crate) fn manages_extensions(&self) -> bool {
         self.engine
             .as_ref()
+            .filter(|_| self.engine_error.is_none())
             .is_some_and(crate::engine::Engine::manages_extensions)
     }
 

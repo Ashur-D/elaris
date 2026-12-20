@@ -63,7 +63,12 @@ pub(crate) enum Update {
     /// A process the Task Manager in this tab asked to end could not be ended.
     EndProcessFailed(TabId, String),
     /// The installed extensions, for the extensions page in this tab.
-    Extensions(TabId, Result<elaris::ladybird::ExtensionList, String>),
+    Extensions(
+        TabId,
+        u64,
+        u64,
+        Result<elaris::ladybird::ExtensionList, String>,
+    ),
     /// The engine could not start or stopped; no tab will hear from it again.
     Failed(String),
 }
@@ -249,7 +254,7 @@ pub(crate) fn update_tab(update: &Update) -> Option<TabId> {
         | Update::FormPicker(id, _)
         | Update::Processes(id, _)
         | Update::EndProcessFailed(id, _)
-        | Update::Extensions(id, _) => Some(*id),
+        | Update::Extensions(id, ..) => Some(*id),
         Update::ContentBlockerLists(update) => Some(update.tab),
         _ => None,
     }

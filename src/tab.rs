@@ -96,6 +96,26 @@ impl PartialEq for TabExtensionButton {
 
 impl Eq for TabExtensionButton {}
 
+pub(crate) struct ExtensionReview {
+    pub(crate) visit: u64,
+    pub(crate) pending: usize,
+    pub(crate) packages: std::collections::VecDeque<std::path::PathBuf>,
+    pub(crate) prompts: std::collections::VecDeque<elaris::ladybird::ExtensionPrompt>,
+}
+
+impl Default for ExtensionReview {
+    fn default() -> Self {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static NEXT_VISIT: AtomicU64 = AtomicU64::new(1);
+        Self {
+            visit: NEXT_VISIT.fetch_add(1, Ordering::Relaxed),
+            pending: 0,
+            packages: Default::default(),
+            prompts: Default::default(),
+        }
+    }
+}
+
 pub(crate) struct Tab {
     id: TabId,
     section: TabSection,
@@ -160,6 +180,7 @@ pub(crate) struct Tab {
     pub(crate) favicon: Option<Pixels>,
     pub(crate) extensions: Option<Vec<std::sync::Arc<TabExtensionButton>>>,
     pub(crate) extension_prompt: Option<elaris::ladybird::ExtensionPrompt>,
+    pub(crate) extension_review: Option<Box<ExtensionReview>>,
     greyscale_favicon: OnceLock<Pixels>,
     pub(crate) favicon_data: Option<std::sync::Arc<elaris_session::SessionFavicon>>,
     pub(crate) error: Option<String>,
@@ -383,6 +404,7 @@ impl Tab {
             favicon: None,
             extensions: None,
             extension_prompt: None,
+            extension_review: None,
             greyscale_favicon: OnceLock::new(),
             favicon_data: None,
             error: None,

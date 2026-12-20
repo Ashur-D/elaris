@@ -189,7 +189,14 @@ fn run<B: Backend>(
                 }
                 first = false;
                 let outcome = catch_unwind(AssertUnwindSafe(|| {
-                    serve(&mut runtime, commands, &slot, wake, &report)
+                    serve(
+                        &mut runtime,
+                        commands,
+                        restarts.load(Ordering::Acquire),
+                        &slot,
+                        wake,
+                        &report,
+                    )
                 }));
                 #[cfg(target_os = "macos")]
                 crate::platform::macos::dock_tag::queue_progress(Default::default());
@@ -253,6 +260,7 @@ fn pause(commands: &Receiver<Command>, delay: Duration) -> bool {
 fn serve<B: Backend>(
     runtime: &mut B,
     commands: &Receiver<Command>,
+    generation: u64,
     slot: &WakerSlot<B>,
     wake: &Wake,
     report: &impl Fn(Update),
@@ -270,7 +278,7 @@ fn serve<B: Backend>(
     #[cfg(target_os = "macos")]
     let mut progress = elaris_core::downloads::PublicProgress::default();
     loop {
-        if !dispatch(runtime, commands, report) {
+        if !dispatch(runtime, commands, generation, report) {
             return Ok(());
         }
         runtime.wait()?;

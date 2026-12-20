@@ -39,6 +39,7 @@ impl Browser {
         let open_view = tab.is_internal();
         if open_view {
             tab.extension_prompt = None;
+            tab.extension_review = None;
             tab.internal = None;
             tab.leave_for_web();
             tab.title.clear();
@@ -77,6 +78,7 @@ impl Browser {
         self.decline_pending_install(tab);
         let tab = self.tab_mut(id).ok_or(Error::NoSuchTab(id))?;
         tab.extension_prompt = None;
+        tab.extension_review = None;
         tab.push_route(route);
         self.bump_tabs_revision();
         Ok(())
@@ -403,6 +405,7 @@ impl Browser {
                 }
                 if let Some(tab) = self.tab_mut(id) {
                     tab.extension_prompt = None;
+                    tab.extension_review = None;
                 }
             }
             self.bump_tabs_revision();
