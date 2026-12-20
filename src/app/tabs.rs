@@ -128,7 +128,7 @@ impl super::AppState {
         }
         self.activate(tab);
         // The release that opened this tab's name field also presses the tab; keep the field.
-        if self.browser.split.is_some() && self.renaming_tab != Some(tab) {
+        if self.renaming_tab != Some(tab) {
             tx.focus(focus_key(&self.browser), false);
         }
     }

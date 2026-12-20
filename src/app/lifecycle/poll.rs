@@ -84,8 +84,14 @@ pub(crate) fn poll(state: &mut AppState, clock: f64, tx: &mut Tx) -> bool {
     #[cfg(not(elaris_ui = "macos"))]
     let customize_changed = false;
     super::super::detach::poll(state, tx);
-    let focused = tx.focused() == Some(crate::ui::viewport::page_focus_key(&state.browser));
+    let page_key = crate::ui::viewport::page_focus_key(&state.browser);
+    let focused = tx.focused() == Some(page_key);
     let focus_changed = state.browser.set_viewport_focus(focused);
+    // A press on plain chrome clears focus; keys go back to the page unless something else took it.
+    let refocusing = focus_changed && tx.focused().is_none();
+    if refocusing {
+        tx.focus_when_shown(page_key, false);
+    }
     // Before this frame's page updates, so a load that starts now is drawn empty once first.
     let load_released = state.browser.release_load_progress();
     let settling = crate::ui::settle_sidebar(state, tx);
@@ -131,6 +137,8 @@ pub(crate) fn poll(state: &mut AppState, clock: f64, tx: &mut Tx) -> bool {
     state
         .load_progress_before
         .extend(state.browser.load_progress());
+    let previous_fullscreen = state.browser.fullscreen_tab().is_some();
+    state.browser.expire_fullscreen_resize(clock);
     let mut polled = state.browser.poll();
     let content_blocking_changed = state.poll_content_blocker_results(&polled, tx);
     let mini_changed = super::super::mini::poll(state, tx);
@@ -160,8 +168,25 @@ pub(crate) fn poll(state: &mut AppState, clock: f64, tx: &mut Tx) -> bool {
     let shelf_settled = crate::ui::settle_downloads_shelf(state, clock, tx);
     state.poll_tab_close(&polled, tx);
     let page_fullscreen = state.browser.fullscreen_tab().is_some();
+    let new_page_key = crate::ui::viewport::page_focus_key(&state.browser);
+    if previous_fullscreen != page_fullscreen && page_key != new_page_key {
+        // A split's active page moves to the only pane and back.
+        if refocusing {
+            tx.focus_when_shown(new_page_key, false);
+        } else if tx.focused() == Some(page_key) {
+            tx.return_focus(new_page_key, false);
+        }
+    }
     if let Some(fullscreen) = state.fullscreen.update_page(page_fullscreen) {
         tx.set_full_screen(fullscreen);
+        if cfg!(target_os = "linux") {
+            // A compositor may decline the request or keep the same window size.
+            let timeout = std::time::Duration::from_millis(50);
+            state
+                .browser
+                .defer_fullscreen_resize(clock + timeout.as_secs_f64());
+            tx.wake_after(timeout);
+        }
     }
     // Rectangular Wayland subsurfaces show through rounded pages under translucent chrome.
     let rounded_pages = !page_fullscreen && state.page_radius() > 0.0;

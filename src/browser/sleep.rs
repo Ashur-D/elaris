@@ -94,6 +94,7 @@ impl Browser {
         if !tab.engine.opened {
             // With no view there is nothing to free and nothing to answer the request.
             tab.close_view(false);
+            self.forget_view_keys(id);
             return true;
         }
         request_sleep(&engine, tab, memory_pressure, force);
@@ -132,6 +133,7 @@ impl Browser {
         engine.discard_tab_updates(id);
         engine.send(Command::Close(id));
         tab.close_view(true);
+        self.forget_view_keys(id);
         true
     }
 
@@ -152,6 +154,7 @@ impl Browser {
     /// what Ladybird kept for sleeping tabs. Each tab loads its current address once shown.
     pub(super) fn reopen_after_restart(&mut self) {
         self.dismiss_peek();
+        self.forget_all_keys();
         let engine = self.engine.clone();
         for tab in &mut self.tabs {
             tab.extension_prompt = None;

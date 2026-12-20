@@ -50,6 +50,25 @@ impl Browser {
         self.window.dark.get()
     }
 
+    pub(crate) fn defer_fullscreen_resize(&mut self, deadline: f64) {
+        self.window.fullscreen_resize_deadline = Some(deadline);
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(crate) fn window_resized(&mut self) {
+        self.window.fullscreen_resize_deadline = None;
+    }
+
+    pub(crate) fn expire_fullscreen_resize(&mut self, clock: f64) {
+        if self
+            .window
+            .fullscreen_resize_deadline
+            .is_some_and(|deadline| clock >= deadline)
+        {
+            self.window.fullscreen_resize_deadline = None;
+        }
+    }
+
     pub(crate) fn set_viewport(&mut self, size: [f32; 2]) {
         let previous = std::mem::replace(&mut self.window.viewport, size);
         // Leave first loads to the normal poll. During a resize, let Ladybird
@@ -84,6 +103,8 @@ impl Browser {
 
     pub(crate) fn set_window_focus(&mut self, focused: bool) {
         if !focused {
+            #[cfg(target_os = "linux")]
+            self.release_window_keys();
             self.reset_input();
         }
         self.window.focused = focused;

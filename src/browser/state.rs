@@ -153,6 +153,8 @@ pub(super) struct Window {
     pub(super) applied_selection: Cell<Option<[u32; 2]>>,
     /// The viewport's size in points, from layout.
     pub(super) viewport: [f32; 2],
+    /// Wait for the window bounds to change before resizing an already loaded page.
+    pub(super) fullscreen_resize_deadline: Option<f64>,
     /// Whether the window, and the viewport within it, have focus.
     pub(super) focused: bool,
     pub(super) viewport_focused: bool,
@@ -201,6 +203,7 @@ impl Default for Browser {
                 applied_dark: Cell::new(None),
                 applied_selection: Cell::new(None),
                 viewport: [0.0; 2],
+                fullscreen_resize_deadline: None,
                 focused: true,
                 viewport_focused: false,
                 suspended: false,

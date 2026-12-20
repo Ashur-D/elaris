@@ -254,6 +254,14 @@ fn hosted_panel(
 /// The window's background, glass included.
 pub(super) fn surface(state: &AppState, theme: &theme::Theme, scale: f32, system_dark: bool) -> El {
     let mut window = row().key("window").w_full().h_full();
+    #[cfg(target_os = "linux")]
+    {
+        // Window bounds change before the child page reports its final layout.
+        window = window.on_layout_tx(|state: &mut AppState, _, tx| {
+            state.browser.window_resized();
+            tx.live_only();
+        });
+    }
     // The material, tint and grain follow the space committed to; the colours drawn over them
     // crossfade space to space (see `sidebar::spaces::backdrop`).
     let look = state.active_look();
