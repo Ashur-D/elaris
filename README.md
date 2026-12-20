@@ -48,7 +48,7 @@ After the first run, use `./elaris run --ui` for the shell or `./elaris run http
 
 ## Support
 
-If you find Elaris useful, you can support its development through [GitHub Sponsors](https://github.com/sponsors/elarisbrowser) or Ko-fi:
+If you find Elaris useful, you can support its development through [GitHub Sponsors](https://github.com/sponsors/obliqueco) or Ko-fi:
 
 <a href='https://ko-fi.com/F8O123TMDU' target='_blank'><img height='36' style='border:0px;height:36px;' src='https://storage.ko-fi.com/cdn/kofi5.png?v=6' border='0' alt='Buy Me a Coffee at ko-fi.com' /></a>
 
