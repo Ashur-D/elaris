@@ -28,6 +28,27 @@ fn pinned_split_and_regular_tabs() -> (AppState, [TabId; 4]) {
 }
 
 #[test]
+fn selecting_a_visible_tab_dismisses_only_the_empty_pane() {
+    let mut state = AppState::new(Some("one.example"));
+    let first = state.browser.active_tab().unwrap().id();
+    let second = state.browser.open_tab("two.example").unwrap();
+    state.begin_split_picker(first, 0);
+    state.press_tab(first, &mut Tx::default());
+    assert!(state.browser.split.is_none());
+    state.set_split_view_limit(3);
+    state.begin_split_picker(first, 0);
+    state.choose_open_tab(second);
+    state.browser.set_viewport([1008.0, 640.0]);
+    state.browser.resize_split(0, 620.0);
+    let before = state.browser.split;
+    assert!(state.browser.add_split_pane(true));
+    state.choose_open_tab(first);
+    assert!(state.browser.split == before);
+    assert_eq!(state.browser.active_tab().unwrap().id(), first);
+    assert_eq!(state.browser.tabs().len(), 2);
+}
+
+#[test]
 fn closing_other_tabs_keeps_a_split_of_pinned_tabs() {
     for shown in [false, true] {
         let (mut state, [a, b, c, d]) = pinned_split_and_regular_tabs();

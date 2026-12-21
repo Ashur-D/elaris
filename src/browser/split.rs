@@ -222,6 +222,9 @@ impl Browser {
             self.begin_split(partner, usize::from(side == 0));
         }
         if let Some(split) = &mut self.split {
+            if split.panes().contains(&Some(id)) && split.panes().get(side) == Some(&None) {
+                return;
+            }
             while side >= split.pane_count && side < self.split_view_limit.min(MAX_PANES) {
                 *split = split.grown();
             }

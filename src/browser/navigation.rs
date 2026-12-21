@@ -71,11 +71,19 @@ impl Browser {
         route: InternalRoute,
     ) -> Result<(), Error> {
         let tab = self.tab(id).ok_or(Error::NoSuchTab(id))?;
+        if let Some(existing) = self.settings_for_route(&route).filter(|other| *other != id) {
+            self.activate_tab(existing);
+            return self.push_internal_route(existing, route);
+        }
         if !tab.is_internal() {
             self.replace_with_internal(id, route, None);
             return Ok(());
         }
         self.decline_pending_install(tab);
+        self.push_internal_route(id, route)
+    }
+
+    fn push_internal_route(&mut self, id: TabId, route: InternalRoute) -> Result<(), Error> {
         let tab = self.tab_mut(id).ok_or(Error::NoSuchTab(id))?;
         tab.extension_prompt = None;
         tab.extension_review = None;
@@ -414,10 +422,22 @@ impl Browser {
         self.send(id, ViewCommand::Traverse(1));
     }
 
+    fn reuse_history_settings(&mut self, id: TabId, steps: isize) -> bool {
+        let Some(route) = self.tab(id).and_then(|tab| tab.history_route(steps)) else {
+            return false;
+        };
+        self.settings_for_route(route)
+            .is_some_and(|other| other != id)
+            && self.navigate_internal(id, route.clone()).is_ok()
+    }
+
     /// Back or Forward on an internal page, which the engine knows nothing of. True if the tab
     /// is one, whether or not there was a page to move to. Forward past the last internal page
     /// loads the website Back left.
     fn step_internal(&mut self, id: TabId, steps: isize) -> bool {
+        if self.tab(id).is_some_and(Tab::is_internal) && self.reuse_history_settings(id, steps) {
+            return true;
+        }
         let Some(tab) = self.tab_mut(id).filter(|tab| tab.is_internal()) else {
             return false;
         };
@@ -451,6 +471,10 @@ impl Browser {
     /// Back from the first entry of a website that follows an internal page returns to that page.
     /// The website's view closes, so Forward loads it again.
     fn back_into_internal(&mut self, id: TabId) -> bool {
+        if self.tab(id).is_some_and(Tab::backs_into_internal) && self.reuse_history_settings(id, 0)
+        {
+            return true;
+        }
         let Some(tab) = self.tab_mut(id).filter(|tab| tab.backs_into_internal()) else {
             return false;
         };

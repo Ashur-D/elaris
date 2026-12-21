@@ -152,7 +152,11 @@ impl super::AppState {
             };
             let mut failures = Vec::new();
             if (engine_data.cache || engine_data.site_data || engine_data.download_history)
-                && let Err(error) = Engine::clear_on_quit(engine_data)
+                && let Err(error) = self
+                    ._profile
+                    .as_ref()
+                    .ok_or_else(|| "profile storage is unavailable".to_owned())
+                    .and_then(|profile| Engine::clear_on_quit(profile.lease(), engine_data))
             {
                 failures.push(error);
             }

@@ -12,6 +12,7 @@ pub(crate) mod drag;
 pub(crate) mod folder_panel;
 pub(crate) mod header;
 pub(crate) mod hover;
+mod player;
 pub(crate) mod resize;
 pub(crate) mod spaces;
 pub(super) mod tabs;
@@ -39,6 +40,7 @@ pub(crate) struct SidebarState {
     /// Hidden, leaving the page the window's width.
     pub(crate) collapsed: bool,
     pub(crate) pending_background_rows: Vec<crate::tab::TabId>,
+    scrub: Option<(crate::tab::TabId, f64)>,
     /// Collapsed, but floating over the page while the pointer is on it.
     pub(in crate::ui) peeking: bool,
     /// The floating sidebar is sliding out and still owns its native glass surface.
@@ -81,6 +83,7 @@ impl Default for SidebarState {
             resize_motion: resize::ResizeMotion::default(),
             collapsed: false,
             pending_background_rows: Vec::new(),
+            scrub: None,
             peeking: false,
             peek_closing: false,
             peek_close_revision: 0,
@@ -609,6 +612,7 @@ fn body(
             &state.update_outline_trim,
         ))
         .children(super::feedback::trigger(state, theme).map(fade))
+        .children(player::view(state, theme).map(fade))
         .child(
             elaris_ui::row()
                 .key("sidebar-bottom-controls")
@@ -796,7 +800,8 @@ pub(super) fn address_actions(
         .key("omnibox-buttons")
         .center_y()
         .transition(fade)
-        .children(star);
+        .children(star)
+        .children(super::toolbar::address_pins(state, theme));
     if let Some(url) = address {
         buttons = buttons.child(copy_link(state, url, theme, reduced));
     }

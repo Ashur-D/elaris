@@ -247,7 +247,7 @@ impl Browser {
                 Update::ExtensionPopup(source, request, name) => {
                     polled.changed |= self.open_extension_popup(source, request, name);
                 }
-                Update::ExtensionSize(id, size) => {
+                Update::ExtensionMeasure(id, size) | Update::ExtensionSize(id, size) => {
                     if let Some(popup) = self
                         .peek
                         .as_mut()
@@ -255,7 +255,8 @@ impl Browser {
                         .and_then(|p| p.extension.as_mut())
                     {
                         popup.preferred = size.map(|n| n as f32);
-                        popup.ready = true;
+                        popup.ready |= matches!(update, Update::ExtensionSize(..));
+                        self.sync_engine();
                         polled.changed = true;
                     }
                 }
@@ -359,6 +360,7 @@ impl Browser {
                 Update::EndProcessFailed(id, error) => {
                     polled.processes_error = Some((id, error));
                 }
+                Update::ExtensionIcon(_) => unreachable!("shared by the engine"),
                 Update::Extensions(id, generation, visit, list) => {
                     if generation == self.engine_restarts {
                         polled.extensions.push((id, visit, list));
@@ -434,6 +436,13 @@ impl Browser {
                 ))
             })
             .is_some()
+    }
+
+    pub(crate) fn extension_icons(&self) -> Option<crate::engine::ExtensionIcons> {
+        self.engine
+            .as_ref()
+            .filter(|_| !self.private && self.manages_extensions())
+            .map(crate::engine::Engine::extension_icons)
     }
 
     /// Whether this window's engine handle may manage extensions: the default profile's ordinary

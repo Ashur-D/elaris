@@ -1265,6 +1265,58 @@ fn divider_centre(runtime: &elaris_ui::Runtime<AppState>, key: &str) -> [f32; 2]
 }
 
 #[test]
+fn divider_snaps_to_equal_widths_and_accepts_precise_keyboard_changes() {
+    use elaris_ui::{Env, Key, KeyEvent, Runtime};
+
+    let mut state = AppState::new(Some("one.example"));
+    let two = state.browser.open_tab("two.example").unwrap();
+    state.browser.place_split(two, 1);
+    let mut runtime = Runtime::new(state, crate::ui::view, (1280.0, 640.0), Env::default());
+    runtime.frame(0.0);
+    runtime.frame(0.016);
+    let [x, y] = divider_centre(&runtime, "split-divider");
+    runtime.pointer_down(x, y);
+    runtime.pointer_move(x + 60.0, y);
+    runtime.frame(0.016);
+    assert!(!runtime.state.browser.split.unwrap().is_even());
+    runtime.pointer_move(x + 9.0, y);
+    runtime.pointer_up(x + 9.0, y);
+    runtime.frame(0.016);
+    assert!(runtime.state.browser.split.unwrap().is_even());
+
+    runtime.update(|_, tx| tx.focus("split-divider", true));
+    runtime.frame(0.016);
+    let width = runtime.state.browser.content_width();
+    let split = runtime.state.browser.split.unwrap();
+    let middle = split.divider_position(width, 0).unwrap();
+    let (min, max) = split.divider_limits(width, 0).unwrap();
+    for (key, shift, expected) in [
+        (Key::Right, false, middle + 16.0),
+        (Key::Left, true, middle + 15.0),
+        (Key::Home, false, min),
+        (Key::End, false, max),
+        (Key::Enter, false, middle),
+    ] {
+        runtime.key(KeyEvent {
+            key,
+            mods: Mods {
+                shift,
+                ..Default::default()
+            },
+        });
+        runtime.frame(0.016);
+        let current = runtime
+            .state
+            .browser
+            .split
+            .unwrap()
+            .divider_position(width, 0)
+            .unwrap();
+        assert!((current - expected).abs() < 0.01, "{current} vs {expected}");
+    }
+}
+
+#[test]
 fn escape_during_a_divider_drag_puts_the_split_back() {
     use elaris_ui::{Env, Key, KeyEvent, Runtime};
 

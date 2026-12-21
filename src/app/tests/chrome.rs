@@ -35,6 +35,49 @@ fn settle(runtime: &mut Runtime<AppState>) {
 }
 
 #[test]
+fn split_picker_excludes_visible_tabs_and_settings_navigation_stays_in_its_pane() {
+    let mut state = AppState::new(Some("elaris://settings/privacy"));
+    let settings = state.browser.active_tab().unwrap().id();
+    let web = state.browser.open_tab("example.org").unwrap();
+    let original_url = state.browser.tab(web).unwrap().url.clone();
+    state.begin_split_picker(settings, 1);
+    let mut window = runtime(state, 2000.0);
+    assert!(
+        window
+            .find(&format!("split-choice-{}", settings.raw()))
+            .is_none()
+    );
+    let [x, y] = center(rect(&window, &format!("split-choice-{}", web.raw())));
+    window.pointer_down(x, y);
+    window.pointer_up(x, y);
+    settle(&mut window);
+    assert_eq!(
+        window.state.browser.visible_tabs(),
+        [Some(web), Some(settings)]
+    );
+    assert_eq!(window.state.browser.active_tab().unwrap().id(), web);
+    assert!(window.find("settings-privacy").is_some());
+    let [x, y] = center(rect(&window, "settings-performance-nav"));
+    window.pointer_down(x, y);
+    window.pointer_up(x, y);
+    settle(&mut window);
+    assert_eq!(window.state.browser.active_tab().unwrap().id(), settings);
+    assert_eq!(window.state.browser.tab(web).unwrap().url, original_url);
+    assert_eq!(
+        window.state.browser.tab(settings).unwrap().url,
+        "elaris://settings/performance"
+    );
+    assert_eq!(
+        window
+            .elements()
+            .into_iter()
+            .filter(|element| element.key.as_deref() == Some("settings-scroll"))
+            .count(),
+        1
+    );
+}
+
+#[test]
 fn settings_remains_scrollable_inside_a_multi_pane_grid() {
     let mut state = AppState::new(Some("elaris://settings"));
     let settings = state.browser.active_tab().unwrap().id();

@@ -14,7 +14,7 @@ use elaris_core::permissions::{
 };
 use elaris_core::settings::SiteForceDark;
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) enum SiteControlsPage {
     #[default]
     Main,
@@ -22,10 +22,11 @@ pub(crate) enum SiteControlsPage {
     /// The site's less common actions.
     More,
     Extension(u64),
+    InstalledExtension(String),
 }
 
 /// One edit from the site controls.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum SiteControlEvent {
     Page(SiteControlsPage),
     Action(SiteControlAction),
@@ -39,15 +40,16 @@ pub(crate) enum SiteControlEvent {
     ClearCache,
     ManageExtensions,
     OpenExtension(u64),
+    PinExtension(String, u64, bool),
     RemoveExtension(u64),
     Close,
 }
 
 impl SiteControlEvent {
     /// The page the controls show after the event: choosing returns to the main page.
-    pub(crate) fn page(self, current: SiteControlsPage) -> SiteControlsPage {
+    pub(crate) fn page(&self, current: &SiteControlsPage) -> SiteControlsPage {
         match self {
-            Self::Page(page) => page,
+            Self::Page(page) => page.clone(),
             Self::Permission(..)
             | Self::Autoplay(_)
             | Self::ForceDark(_)
@@ -55,10 +57,11 @@ impl SiteControlEvent {
             | Self::CopyAddress
             | Self::ManageExtensions
             | Self::OpenExtension(_)
+            | Self::PinExtension(..)
             | Self::RemoveExtension(_)
             | Self::ClearCache
             | Self::Close => SiteControlsPage::Main,
-            Self::Action(_) => current,
+            Self::Action(_) => current.clone(),
         }
     }
 }
@@ -103,6 +106,7 @@ impl SiteControlAction {
 pub(crate) struct SiteControlPresentation {
     pub(crate) tab: Option<TabId>,
     pub(crate) extensions: Option<Vec<std::sync::Arc<crate::tab::TabExtensionButton>>>,
+    pub(crate) pins: elaris_core::pinned_extensions::PinnedExtensions,
     pub(crate) url: Option<String>,
     pub(crate) origin: Option<String>,
     /// The committed page loaded over HTTPS. Ladybird's RequestServer fails any load whose
@@ -181,40 +185,46 @@ impl SiteControlPresentation {
             autoplay,
             autoplay_default: state.settings.autoplay,
             force_dark,
+            pins: state.settings.pinned_extensions.clone(),
             extensions: state
-                .engine_owner()
-                .key()
-                .eq(&elaris_core::context::ContextKey::DEFAULT)
-                .then(|| state.extension_source_tab())
-                .flatten()
-                .and_then(|tab| tab.extensions.clone())
-                .or_else(|| {
-                    // An Elaris page has no web view whose buttons to show, so it names the
-                    // installed extensions, which a website runs, and the manager is always
-                    // there to add one.
-                    let internal = state
-                        .browser
-                        .active_tab()
-                        .is_some_and(|tab| tab.is_internal());
-                    (internal && state.browser.engine_ready()).then(|| {
-                        state
-                            .extensions_page
-                            .list
-                            .iter()
-                            .flatten()
-                            .filter(|extension| extension.enabled && !extension.removal_pending)
-                            .map(|extension| {
-                                std::sync::Arc::new(crate::tab::TabExtensionButton {
-                                    serial: elaris::ladybird::ExtensionButton::INSTALLED,
-                                    id: extension.id.clone(),
-                                    name: extension.name.clone(),
-                                    enabled: false,
-                                    icon: None,
-                                })
+                .extension_controls_allowed()
+                .then(|| {
+                    state
+                        .extension_source_tab()
+                        .and_then(|tab| tab.extensions.clone())
+                        .or_else(|| {
+                            // An Elaris page has no web view whose buttons to show, so it names the
+                            // installed extensions, which a website runs, and the manager is always
+                            // there to add one.
+                            let internal = state
+                                .browser
+                                .active_tab()
+                                .is_some_and(|tab| tab.is_internal());
+                            (internal && state.browser.engine_ready()).then(|| {
+                                state
+                                    .extensions_page
+                                    .list
+                                    .iter()
+                                    .flatten()
+                                    .filter(|extension| {
+                                        extension.enabled && !extension.removal_pending
+                                    })
+                                    .map(|extension| {
+                                        std::sync::Arc::new(crate::tab::TabExtensionButton {
+                                            serial: elaris::ladybird::ExtensionButton::INSTALLED,
+                                            id: extension.id.clone(),
+                                            name: extension.name.clone(),
+                                            enabled: false,
+                                            icon: state
+                                                .pinned_extension_icon(&extension.id)
+                                                .cloned(),
+                                        })
+                                    })
+                                    .collect()
                             })
-                            .collect()
-                    })
-                }),
+                        })
+                })
+                .flatten(),
             tab: state.browser.active_tab().map(|tab| tab.id()),
             url,
             origin,
@@ -248,7 +258,7 @@ impl AppState {
         site: &SiteControlPresentation,
         tx: &mut Tx,
     ) {
-        self.site_controls_page = event.page(self.site_controls_page);
+        self.site_controls_page = event.page(&self.site_controls_page);
         let current = !site.private || site.matches_active_site(self);
         match event {
             SiteControlEvent::Page(_) => {}
@@ -256,6 +266,34 @@ impl AppState {
                 if site.extensions.is_some() && site.matches_active_site(self) {
                     self.site_permissions_open = false;
                     crate::app::open_extensions(self, tx);
+                }
+            }
+            SiteControlEvent::PinExtension(id, serial, pinned) => {
+                if !site.matches_active_site(self) {
+                    return;
+                }
+                let Some(button) = site
+                    .extensions
+                    .iter()
+                    .flatten()
+                    .find(|b| b.serial == serial && b.id == id)
+                else {
+                    return;
+                };
+                let current = if serial == elaris::ladybird::ExtensionButton::INSTALLED {
+                    self.extensions_page.list.iter().flatten().any(|extension| {
+                        extension.id == id && extension.enabled && !extension.removal_pending
+                    })
+                } else {
+                    self.extension_source_tab().is_some_and(|tab| {
+                        tab.extensions
+                            .iter()
+                            .flatten()
+                            .any(|live| live.serial == serial && live.id == id)
+                    })
+                };
+                if current {
+                    self.set_address_pin(&button.id, &button.name, pinned);
                 }
             }
             SiteControlEvent::OpenExtension(serial) | SiteControlEvent::RemoveExtension(serial) => {

@@ -7,6 +7,33 @@ use elaris::engine_api::{FileDragStage, MouseEvent, MouseKind, PinchEvent};
 use elaris_ui::{GesturePhase, Key as RuneKey, KeyEvent, MagnifyEvent, Mods, PointerButton};
 
 #[test]
+fn sidebar_player_prefers_playing_tabs_and_excludes_visible_panes() {
+    let (mut browser, _fake) = ready();
+    let [music, radio, notes] =
+        ["music.test", "radio.test", "notes.test"].map(|url| browser.open_tab(url).unwrap());
+    browser.activate_tab(notes);
+    for (id, playing) in [(music, true), (radio, false)] {
+        browser
+            .tab_mut(id)
+            .unwrap()
+            .update(TabUpdate::Playback(Some(elaris::engine_api::Playback {
+                playing,
+                ..Default::default()
+            })));
+    }
+    let source = |browser: &Browser| browser.background_player().map(|(tab, _)| tab.id());
+    assert_eq!(source(&browser), Some(music));
+    browser.begin_split(notes, 0);
+    browser.place_split(music, 1);
+    browser.activate_tab(notes);
+    assert_eq!(source(&browser), Some(radio));
+    browser.close_tab(radio);
+    assert_eq!(source(&browser), None);
+    browser.activate_tab(music);
+    assert_eq!(source(&browser), None);
+}
+
+#[test]
 fn closing_the_active_tab_activates_its_neighbour() {
     let (mut browser, _fake) = ready();
     let [a, b, c] = ["a.com", "b.com", "c.com"].map(|a| browser.open_tab(a).unwrap());

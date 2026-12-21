@@ -31,10 +31,7 @@ pub(crate) struct ExtensionPopup {
     pub(crate) name: String,
     pub(crate) preferred: [f32; 2],
     pub(crate) bounds: Option<[f32; 4]>,
-    /// Shown once the page has reported its size, so it never opens at a guess and then jumps.
     pub(crate) ready: bool,
-    /// When to show it anyway, for a page that never reports a size.
-    pub(crate) reveal_at: Option<f64>,
 }
 
 impl ExtensionPopup {
@@ -195,10 +192,9 @@ impl Browser {
             origin: [0.0; 2],
             extension: Some(ExtensionPopup {
                 name,
-                preferred: [320.0, 360.0],
+                preferred: EXTENSION_POPUP_MIN,
                 bounds: None,
                 ready: false,
-                reveal_at: None,
             }),
         });
         self.sync_engine();
@@ -211,10 +207,8 @@ impl Browser {
             .as_mut()
             .filter(|p| p.page.id() == id)
             .and_then(|p| p.extension.as_mut())
-            && popup.bounds != Some(rect)
         {
             popup.bounds = Some(rect);
-            self.sync_engine();
         }
     }
 

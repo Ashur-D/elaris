@@ -349,7 +349,7 @@ impl super::AppState {
             }
             Action::VisitRecent(url) => self.navigate_destination(&url),
             Action::SwitchTab(tab) => {
-                self.activate(tab);
+                self.choose_open_tab(tab);
                 Ok(())
             }
             Action::NewTab => {
@@ -432,8 +432,11 @@ impl super::AppState {
 
     /// Opens `url` in a new tab where the New Tab setting places it, and shows it.
     pub(crate) fn open_tab_in_front(&mut self, url: &str) -> Result<TabId, crate::browser::Error> {
+        let count = self.browser.tabs().len();
         let tab = self.browser.open_tab(url)?;
-        if self.settings.new_tab_position == NewTabPosition::Top {
+        if self.settings.new_tab_position == NewTabPosition::Top
+            && self.browser.tabs().len() > count
+        {
             self.browser.move_tab_to(tab, TabSection::Regular, 0)?;
         }
         self.browser.activate_tab(tab);

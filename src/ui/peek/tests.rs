@@ -347,6 +347,37 @@ fn enabling_reduced_motion_during_open_skips_dismissal_travel() {
 }
 
 #[test]
+fn extension_popup_reflows_hidden_until_the_first_ready_frame() {
+    let (mut window, fake, source) = window(false);
+    fake.updates
+        .send(Update::ExtensionPopup(source, 73, "Example".into()))
+        .unwrap();
+    window.update_if(|state, tx| crate::app::poll(state, 0.02, tx));
+    window.frame(0.016);
+    let id = window.state.browser.input_page().unwrap();
+    for (time, size) in [(0.08, [320, 396]), (0.52, [254, 396])] {
+        fake.updates
+            .send(Update::ExtensionMeasure(id, size))
+            .unwrap();
+        window.update_if(|state, tx| crate::app::poll(state, time, tx));
+        window.frame(0.016);
+        assert!(window.presented("extension-popover").is_none());
+        assert!(fake.commands.try_iter().any(|cmd| matches!(
+            cmd,
+            crate::engine::Command::View(tab, crate::engine::ViewCommand::Resize { width, height, .. })
+                if tab == id && [width as u32, height as u32] == size
+        )));
+    }
+    fake.updates
+        .send(Update::ExtensionSize(id, [254, 396]))
+        .unwrap();
+    window.update_if(|state, tx| crate::app::poll(state, 0.58, tx));
+    window.frame(0.016);
+    assert!(window.presented("extension-popover").is_some());
+    assert_eq!(window.presented(PAGE).unwrap().0[2..], [254.0, 396.0]);
+}
+
+#[test]
 fn extension_popup_routes_input_and_resizes_without_becoming_a_tab() {
     use crate::engine::{Command, ViewCommand};
     let (mut window, fake, source) = window(true);

@@ -574,6 +574,74 @@ fn dragging_a_tab_in_a_window_without_pinned_tabs_offers_a_spot_to_pin_it() {
 }
 
 #[test]
+fn sidebar_player_controls_only_the_background_tab() {
+    use crate::engine::{Command, Engine, TabUpdate, ViewCommand};
+    use elaris::engine_api::{Playback, PlaybackAction};
+    use elaris_ui::{Env, Runtime};
+
+    let mut state = AppState::new(Some("radio.example"));
+    let (engine, fake) = Engine::fake();
+    state.browser.connect(engine);
+    let source = state.browser.active_tab().unwrap().id();
+    let track = Playback {
+        title: "A very long title for a small sidebar".into(),
+        playing: true,
+        previous: true,
+        next: true,
+        elapsed: Some(10.0),
+        duration: Some(120.0),
+        ..Default::default()
+    };
+    state
+        .browser
+        .tab_mut(source)
+        .unwrap()
+        .update(TabUpdate::Playback(Some(track)));
+    assert!(state.browser.background_player().is_none());
+    let active = state.browser.open_tab("notes.example").unwrap();
+    state.activate(active);
+    state.sidebar.width = crate::ui::theme::SIDEBAR_MIN_WIDTH;
+    let mut runtime = Runtime::new(state, crate::ui::view, (960.0, 640.0), Env::new(false, 1.0));
+    settle(&mut runtime);
+    let [_, y, _, h] = element_rect(&runtime, "sidebar-player").unwrap();
+    assert!(y + h <= element_rect(&runtime, "sidebar-bottom-controls").unwrap()[1]);
+    for (key, action) in [
+        ("player-pause", PlaybackAction::Pause),
+        ("player-next", PlaybackAction::Next),
+        ("player-previous", PlaybackAction::Previous),
+        (
+            &format!("player-seek-{}", source.raw()),
+            PlaybackAction::Seek(60.0),
+        ),
+    ] {
+        click(&mut runtime, key);
+        assert!(
+            fake.commands
+                .try_iter()
+                .any(|command| command == Command::View(source, ViewCommand::Playback(action)))
+        );
+        assert_eq!(runtime.state.browser.active_tab().unwrap().id(), active);
+    }
+    runtime.update(|state, _| {
+        state
+            .browser
+            .tab_mut(source)
+            .unwrap()
+            .update(TabUpdate::Playback(Some(Playback::default())));
+    });
+    settle(&mut runtime);
+    assert!(element_rect(&runtime, "player-next").is_none());
+    assert!(element_rect(&runtime, &format!("player-seek-{}", source.raw())).is_none());
+    click(&mut runtime, "player-play");
+    assert!(fake.commands.try_iter().any(
+        |command| command == Command::View(source, ViewCommand::Playback(PlaybackAction::Play))
+    ));
+    click(&mut runtime, "player-source");
+    assert_eq!(runtime.state.browser.active_tab().unwrap().id(), source);
+    assert!(element_rect(&runtime, "sidebar-player").is_none());
+}
+
+#[test]
 fn a_tab_click_without_drag_still_selects_the_tab() {
     use elaris_ui::{Env, Runtime};
 

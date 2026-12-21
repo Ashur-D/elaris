@@ -73,10 +73,17 @@ pub(crate) fn context_menu(
                 }),
             )
             .item(
-                MenuItem::new("Duplicate").on_select(move |state: &mut AppState| {
-                    state.dismiss_context_menu();
-                    state.duplicate(tab);
-                }),
+                MenuItem::new("Duplicate")
+                    .disabled(
+                        state
+                            .browser
+                            .internal_tab(elaris_session::internal::InternalPage::Settings)
+                            == Some(tab),
+                    )
+                    .on_select(move |state: &mut AppState| {
+                        state.dismiss_context_menu();
+                        state.duplicate(tab);
+                    }),
             )
             .item(MenuItem::new("Rename Tab").on_select_tx(
                 move |state: &mut AppState, tx: &mut Tx| {
@@ -205,7 +212,7 @@ pub(crate) fn context_menu(
             .item(
                 MenuItem::new("Open File…").on_select_tx(|state: &mut AppState, tx: &mut Tx| {
                     state.dismiss_context_menu();
-                    crate::shortcuts::open_file(tx);
+                    crate::shortcuts::open_file(state, tx);
                 }),
             )
             .separator();

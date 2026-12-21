@@ -14,6 +14,12 @@ use elaris_session::spaces::SpaceId;
 impl Browser {
     /// Opens a tab at the end of the list loading `address`, and makes it active if no tab is.
     pub(crate) fn open_tab(&mut self, address: &str) -> Result<TabId, Error> {
+        if let Some(route) = InternalRoute::parse(address)
+            && let Some(id) = self.settings_for_route(&route)
+        {
+            self.navigate_internal(id, route)?;
+            return Ok(id);
+        }
         self.restore_tab_in_section(address, "", false, TabSection::Regular)
     }
 
@@ -40,6 +46,9 @@ impl Browser {
         section: TabSection,
     ) -> Result<TabId, Error> {
         if let Some(route) = InternalRoute::parse(address) {
+            if self.settings_for_route(&route).is_some() {
+                return Err(Error::Address("Settings is already open"));
+            }
             return Ok(self.insert_page(Tab::new_internal(TabId::next(), route), section));
         }
         let url = url_for_address(address).map_err(Error::Address)?;
@@ -117,7 +126,9 @@ impl Browser {
     /// Opens another tab at the same address as `id`.
     pub(crate) fn duplicate_tab(&mut self, id: TabId) -> Option<TabId> {
         let url = self.tab(id)?.url.clone();
-        let tab = self.open_tab(&url).ok()?;
+        let tab = self
+            .restore_tab_in_section(&url, "", false, TabSection::Regular)
+            .ok()?;
         self.join_source_folder(tab, id);
         Some(tab)
     }
@@ -246,6 +257,12 @@ impl Browser {
         }
         if self.tab(id).is_some() {
             return Err(Error::Address("The destination already owns this tab"));
+        }
+        if internal
+            && let Some(route) = source.tab(id).and_then(|tab| tab.internal.as_ref())
+            && self.settings_for_route(route).is_some()
+        {
+            return Err(Error::Address("Settings is already open in this window"));
         }
         let compatible = match (&source.engine, &self.engine) {
             (Some(source), Some(target)) => source.same_runtime(target),

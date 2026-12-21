@@ -131,14 +131,14 @@ impl AppState {
         );
         tx.open_file(
             options,
-            move |state: &mut AppState, result, _| match result {
+            self.profile_dialog(move |state: &mut AppState, result, _| match result {
                 Ok(Some(path)) => state.import_bookmark_file(path, arc_tabs),
                 Ok(None) => {}
                 Err(error) => {
                     state.bookmark_import.from_file = true;
                     state.bookmark_import.finish(error.to_string(), true);
                 }
-            },
+            }),
         );
     }
 
@@ -171,25 +171,29 @@ impl AppState {
             ..Default::default()
         }
         .filter("Bookmarks HTML", &["html"]);
-        tx.save_file(options, |state: &mut AppState, result, tx| match result {
-            Ok(Some(path)) => {
-                let html = elaris_bookmark_import::export_html(&state.bookmarks());
-                match crate::storage::write_private_atomic(&path, html.as_bytes(), "bookmarks") {
-                    Ok(()) => {
-                        state.bookmark_import.status = None;
-                        state.toasts.show(tx, "Bookmarks exported");
-                    }
-                    Err(error) => {
-                        state.bookmark_import.from_file = true;
-                        state
-                            .bookmark_import
-                            .finish(format!("Couldn't save the file: {error}"), true);
+        tx.save_file(
+            options,
+            self.profile_dialog(|state: &mut AppState, result, tx| match result {
+                Ok(Some(path)) => {
+                    let html = elaris_bookmark_import::export_html(&state.bookmarks());
+                    match crate::storage::write_private_atomic(&path, html.as_bytes(), "bookmarks")
+                    {
+                        Ok(()) => {
+                            state.bookmark_import.status = None;
+                            state.toasts.show(tx, "Bookmarks exported");
+                        }
+                        Err(error) => {
+                            state.bookmark_import.from_file = true;
+                            state
+                                .bookmark_import
+                                .finish(format!("Couldn't save the file: {error}"), true);
+                        }
                     }
                 }
-            }
-            Ok(None) => {}
-            Err(error) => state.bookmark_import.finish(error.to_string(), true),
-        });
+                Ok(None) => {}
+                Err(error) => state.bookmark_import.finish(error.to_string(), true),
+            }),
+        );
     }
 
     /// Merges a finished read into the bookmarks. Returns whether anything changed on screen.

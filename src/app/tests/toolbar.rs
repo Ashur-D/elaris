@@ -37,6 +37,24 @@ fn drag(runtime: &mut Runtime<AppState>, from: [f32; 2], to: [f32; 2]) {
     runtime.frame(2.0);
 }
 
+#[cfg(elaris_ui = "macos")]
+#[test]
+fn idle_toolbar_address_respects_glass_and_reduced_transparency() {
+    for (glass, reduced) in [(true, false), (false, false), (true, true)] {
+        let mut state = AppState::new(Some("one.example"));
+        state.set_address_bar(elaris_core::settings::AddressBarPosition::Toolbar);
+        state.settings.glass_enabled = glass;
+        let mut window = runtime(state);
+        window.set_system_reduced_transparency(reduced);
+        window.frame(2.0);
+        let field = rect(&window, "toolbar-address-bar").unwrap();
+        let has_glass = window.system_materials().iter().any(|material| {
+            material.material == elaris_ui::SystemMaterial::Glass && material.rect == field
+        });
+        assert_eq!(has_glass, glass && !reduced);
+    }
+}
+
 #[test]
 fn the_sidebar_shows_each_area_in_the_order_the_settings_keep() {
     let mut runtime = runtime(AppState::new(Some("one.example")));

@@ -211,6 +211,24 @@ impl Split {
         })
     }
 
+    pub fn divider_limits(&self, width: f32, index: usize) -> Option<(f32, f32)> {
+        let row = self.divider_row(index)?;
+        Some(self.limits_in_row(&row, index, available(width, row.len())))
+    }
+
+    fn limits_in_row(&self, row: &std::ops::Range<usize>, index: usize, space: f32) -> (f32, f32) {
+        let column = index + 1 - row.start;
+        if self.pane_count == 2 {
+            let min = MIN_PANE.min(space / 2.0);
+            (min, space - min)
+        } else {
+            let min = space / (2 * row.len()) as f32;
+            let left = self.boundary(row, column - 1) * space + min;
+            let right = self.boundary(row, column + 1) * space - min;
+            (left, right.max(left))
+        }
+    }
+
     /// Move just the boundary after pane `index`. Returns true on reaching a limit.
     pub fn resize(&mut self, width: f32, index: usize, position: f32) -> bool {
         let Some(row) = self.divider_row(index) else {
@@ -221,19 +239,11 @@ impl Split {
             return false;
         }
         let column = index + 1 - row.start;
-        let (left, right) = if self.pane_count == 2 {
-            let min = MIN_PANE.min(space / 2.0);
-            (min, space - min)
-        } else {
-            let min = space / (2 * row.len()) as f32;
-            let left = self.boundary(&row, column - 1) * space + min;
-            let right = self.boundary(&row, column + 1) * space - min;
-            (left, right.max(left))
-        };
+        let (left, right) = self.limits_in_row(&row, index, space);
         let next = position.clamp(left, right);
         let share = next / space;
         let old = self.dividers[index];
-        self.dividers[index] = if share == column as f32 / row.len() as f32 {
+        self.dividers[index] = if (share - column as f32 / row.len() as f32).abs() <= f32::EPSILON {
             0.0
         } else {
             share
@@ -479,6 +489,20 @@ mod tests {
 
     fn tabs(count: u64) -> Vec<TabId> {
         (1..=count).map(TabId::from_raw).collect()
+    }
+
+    #[test]
+    fn balancing_a_pair_keeps_the_other_panes_width() {
+        let mut split = Split::of(&tabs(3), 0.5)
+            .unwrap()
+            .moved(2, 1, PaneDrop::After)
+            .unwrap();
+        split.resize(916.0, 0, 240.0);
+        let (min, max) = split.divider_limits(916.0, 1).unwrap();
+        split.resize(916.0, 1, (min + max) / 2.0);
+        let widths = [0, 1, 2].map(|i| split.pane_rect([0.0, 0.0, 916.0, 400.0], i)[2]);
+        assert_eq!(widths, [240.0, 330.0, 330.0]);
+        assert!(split.valid_dividers());
     }
 
     #[test]

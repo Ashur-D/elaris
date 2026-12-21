@@ -3,6 +3,38 @@
 use super::*;
 use crate::engine::{TabUpdate, Update};
 
+#[test]
+fn split_settings_reuses_the_existing_pane_without_replacing_its_neighbour() {
+    let mut browser = Browser::default();
+    let settings = browser.open_tab("elaris://settings").unwrap();
+    browser.begin_split(settings, 0);
+    browser.place_split(settings, 1);
+    assert_eq!(browser.visible_tabs(), [Some(settings), None]);
+    let other = browser.open_tab("example.org").unwrap();
+    browser.activate_tab(other);
+    let privacy = InternalRoute::parse("elaris://settings/privacy").unwrap();
+    browser.navigate_internal(other, privacy.clone()).unwrap();
+    assert_eq!(browser.active_tab().unwrap().id(), settings);
+    assert_eq!(browser.tab(settings).unwrap().internal, Some(privacy));
+    assert!(!browser.tab(other).unwrap().is_internal());
+    assert_eq!(browser.visible_tabs(), [Some(settings), Some(other)]);
+}
+
+#[test]
+fn settings_cannot_be_duplicated_by_open_restore_or_history() {
+    let mut browser = Browser::default();
+    let first = browser.open_tab("elaris://settings/privacy").unwrap();
+    assert_eq!(browser.open_tab("elaris://settings").unwrap(), first);
+    assert!(browser.duplicate_tab(first).is_none());
+    assert!(browser.restore_tab("elaris://settings", "", true).is_err());
+    browser.navigate(first, "example.org").unwrap();
+    let settings = browser.open_tab("elaris://settings").unwrap();
+    browser.go_back(first);
+    assert_eq!(browser.active_tab().unwrap().id(), settings);
+    assert!(!browser.tab(first).unwrap().is_internal());
+    assert_eq!(browser.tabs().len(), 2);
+}
+
 fn zoom_commands(fake: &FakeEngine) -> Vec<Command> {
     sent(fake)
         .into_iter()

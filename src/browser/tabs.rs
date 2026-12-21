@@ -26,6 +26,18 @@ impl Browser {
         &self.tabs
     }
 
+    pub(crate) fn background_player(&self) -> Option<(&Tab, &elaris::engine_api::Playback)> {
+        let split = self.displayed_split();
+        self.tabs()
+            .iter()
+            .filter_map(|tab| tab.playback.as_ref().map(|session| (tab, session)))
+            .filter(|(tab, _)| {
+                let id = Some(tab.id());
+                id != self.selection.active() && !split.is_some_and(|s| s.panes().contains(&id))
+            })
+            .max_by_key(|(tab, playback)| (playback.playing, tab.last_seen))
+    }
+
     /// The revision of the open tabs: what the omnibox suggestions read about them, so their
     /// cache can tell when a change needs new suggestions.
     pub(crate) fn tabs_revision(&self) -> u64 {
@@ -137,6 +149,14 @@ impl Browser {
     pub(crate) fn section_tabs(&self, section: TabSection) -> impl Iterator<Item = &Tab> {
         let shown = self.shown_tabs();
         shown[section.range(shown, Tab::section)].iter()
+    }
+
+    pub(super) fn settings_for_route(&self, route: &InternalRoute) -> Option<TabId> {
+        if route.page() == Some(InternalPage::Settings) {
+            self.internal_tab(InternalPage::Settings)
+        } else {
+            None
+        }
     }
 
     pub(crate) fn internal_tab(&self, page: InternalPage) -> Option<TabId> {

@@ -102,6 +102,7 @@ pub(crate) struct ExtensionReview {
     pub(crate) visit: u64,
     pub(crate) pending: usize,
     pub(crate) packages: std::collections::VecDeque<std::path::PathBuf>,
+    pub(crate) download: Option<tempfile::TempPath>,
     pub(crate) prompts: std::collections::VecDeque<elaris::ladybird::ExtensionPrompt>,
 }
 
@@ -113,6 +114,7 @@ impl Default for ExtensionReview {
             visit: NEXT_VISIT.fetch_add(1, Ordering::Relaxed),
             pending: 0,
             packages: Default::default(),
+            download: None,
             prompts: Default::default(),
         }
     }
@@ -165,6 +167,8 @@ pub(crate) struct Tab {
     /// The fullscreen state the page is laying out for, while its old layout still shows.
     pub(crate) fullscreen_change: Option<bool>,
     pub(crate) playing_audio: bool,
+    pub(crate) playback: Option<elaris::engine_api::Playback>,
+    pub(crate) artwork: Option<Pixels>,
     /// The user muted the tab. The engine forgets it with the view, so each new view gets it again.
     pub(crate) muted: bool,
     /// The page's process crashed or ran out of memory; a reload recovers it.
@@ -286,6 +290,11 @@ impl Tab {
         self.show_route(route);
     }
 
+    pub(crate) fn history_route(&self, steps: isize) -> Option<&InternalRoute> {
+        let trail = &self.internal_trail;
+        trail.routes.get(trail.index.checked_add_signed(steps)?)
+    }
+
     /// Moves `steps` through the internal pages shown here; false when there is nowhere to go.
     pub(crate) fn step_route(&mut self, steps: isize) -> bool {
         let Some(route) = self.internal_trail.step(steps) else {
@@ -403,6 +412,8 @@ impl Tab {
             web_fullscreen: false,
             fullscreen_change: None,
             playing_audio: false,
+            playback: None,
+            artwork: None,
             muted: false,
             crash: None,
             crash_reloaded: None,
@@ -477,16 +488,11 @@ impl Tab {
             return None;
         }
         let favicon = self.favicon_data.as_ref()?;
-        Some(self.greyscale_favicon.get_or_init(|| {
-            let mut rgba = favicon.rgba().to_vec();
-            for pixel in rgba.as_chunks_mut::<4>().0 {
-                let [r, g, b] = [pixel[0], pixel[1], pixel[2]].map(u16::from);
-                // Rec. 709 luma, with integer weights that sum to 256. Leave alpha untouched.
-                let grey = ((54 * r + 183 * g + 19 * b + 128) / 256) as u8;
-                pixel[..3].fill(grey);
-            }
-            Pixels::from_rgba(favicon.width, favicon.height, rgba)
-        }))
+        Some(
+            self.greyscale_favicon.get_or_init(|| {
+                greyscale_icon(favicon.width, favicon.height, favicon.rgba().to_vec())
+            }),
+        )
     }
 
     /// Moves the tab into `section`. A tab entering Favourites or Pinned from the regular list is
@@ -695,6 +701,16 @@ impl Tab {
             TabUpdate::PlayingAudio(playing) => {
                 return std::mem::replace(&mut self.playing_audio, playing) != playing;
             }
+            TabUpdate::Playback(playback) => {
+                if playback.is_none() {
+                    self.artwork = None;
+                }
+                self.playback = playback;
+            }
+            TabUpdate::Artwork(artwork) => {
+                self.artwork =
+                    artwork.map(|image| Pixels::from_rgba(image.width, image.height, image.rgba));
+            }
             TabUpdate::Translation(translation) => self.translation = translation,
             // The browser takes these before they reach a tab.
             TabUpdate::Slept { .. } => return false,
@@ -703,6 +719,8 @@ impl Tab {
                 self.loading = false;
                 self.load_progress = LoadProgress::default();
                 self.playing_audio = false;
+                self.playback = None;
+                self.artwork = None;
                 self.crash = crash;
             }
             // The browser's swipe tracking takes these before they reach a tab.
@@ -883,6 +901,15 @@ fn same_page(a: &str, b: &str) -> bool {
         url.split_once('#').map_or(url, |(page, _)| page)
     }
     page(a) == page(b)
+}
+
+pub(crate) fn greyscale_icon(width: u32, height: u32, mut rgba: Vec<u8>) -> Pixels {
+    for pixel in rgba.as_chunks_mut::<4>().0 {
+        let [r, g, b] = [pixel[0], pixel[1], pixel[2]].map(u16::from);
+        let grey = ((54 * r + 183 * g + 19 * b + 128) / 256) as u8;
+        pixel[..3].fill(grey);
+    }
+    Pixels::from_rgba(width, height, rgba)
 }
 
 fn favicon_pixels(favicon: &elaris_session::SessionFavicon) -> Pixels {

@@ -44,8 +44,11 @@ fn each_settings_tab_keeps_its_own_category() {
     let mut state = AppState::new(Some("elaris://settings/appearance"));
     let first = state.browser.active_tab().unwrap().id();
     let second = state.browser.open_tab("elaris://settings/about").unwrap();
+    assert_eq!(second, first);
+    assert_eq!(state.browser.tabs().len(), 1);
     state.browser.activate_tab(second);
     assert_eq!(state.settings_category(), "settings-about");
+    state.browser.go_back(second);
     state.browser.activate_tab(first);
     assert_eq!(state.settings_category(), "settings-appearance");
 

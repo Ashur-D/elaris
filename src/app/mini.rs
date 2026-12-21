@@ -48,6 +48,7 @@ pub(super) fn forget(id: u64) {
 }
 
 impl AppState {
+    #[cfg(test)]
     fn external_window(url: String) -> Self {
         Self::build(None, false).into_mini(MiniStart::Url(url))
     }
@@ -115,7 +116,13 @@ pub(crate) fn open_external_url(state: &mut AppState, url: &str, tx: &mut Tx) {
     if let Some(url) = web_address(url)
         && !state.route_external(&url, tx)
     {
-        crate::queue_browser_window(AppState::external_window(url), None);
+        if let Some(window) = state.empty_related_window() {
+            crate::queue_browser_window(window.into_mini(MiniStart::Url(url)), None);
+        } else {
+            state
+                .toasts
+                .show(tx, "Could not open the link in this profile");
+        }
     }
 }
 

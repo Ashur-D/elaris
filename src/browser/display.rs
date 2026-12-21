@@ -9,6 +9,15 @@ use crate::engine::{Command, ViewCommand};
 use crate::tab::{Tab, TabId};
 
 impl Browser {
+    pub(crate) fn inherit_window_display(&mut self, previous: &Self) {
+        self.display = previous.display;
+        self.window.size = previous.window.size;
+        self.window.viewport = previous.window.viewport;
+        self.window.scale.set(previous.window.scale.get());
+        self.window.focused = previous.window.focused;
+        self.window.suspended = previous.window.suspended;
+    }
+
     pub(crate) fn fullscreen_tab(&self) -> Option<&Tab> {
         self.active_tab().filter(|tab| tab.web_fullscreen)
     }

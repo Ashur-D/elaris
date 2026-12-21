@@ -98,7 +98,7 @@ fn view(popover: &Popover, cx: &mut Cx<Popover>) -> El {
     let reduced = popover.settings.reduce_motion || cx.is_reduced_motion();
     let panel = Panel {
         site,
-        page: popover.page,
+        page: popover.page.clone(),
         done: popover.done,
         theme: &theme,
         reduced,
@@ -110,7 +110,7 @@ fn view(popover: &Popover, cx: &mut Cx<Popover>) -> El {
 }
 
 fn edit(popover: &mut Popover, event: SiteControlEvent, tx: &mut Tx) {
-    popover.page = event.page(popover.page);
+    popover.page = event.page(&popover.page);
     if let Some(site) = &popover.site {
         EDITS.with_borrow_mut(|edits| edits.push((event, site.clone())));
     }
@@ -162,10 +162,10 @@ pub(crate) fn poll(state: &mut AppState, tx: &mut Tx) -> bool {
                 let site = SiteControlPresentation::from_state(state);
                 host.show(Shown {
                     popover: native(anchor, scheme),
-                    size: site_permissions::size(&site, state.site_controls_page),
+                    size: site_permissions::size(&site, state.site_controls_page.clone()),
                     settings: state.settings_in_view(),
                     site,
-                    page: state.site_controls_page,
+                    page: state.site_controls_page.clone(),
                     done: state.site_action_done.map(|(action, _)| action),
                 });
             }

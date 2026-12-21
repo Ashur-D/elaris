@@ -155,10 +155,10 @@ pub(crate) fn dispatch_with_repeat(
     }
     crate::ui::tab_switcher::finish(state, None, tx);
     match shortcut {
-        Shortcut::NewWindow => crate::open_browser_window(),
-        Shortcut::NewPrivateWindow => crate::open_private_browser_window(),
+        Shortcut::NewWindow => state.open_related_window(None, false, tx),
+        Shortcut::NewPrivateWindow => state.open_related_window(None, true, tx),
         Shortcut::NewTab => toggle_new_tab_omnibox(state, tx),
-        Shortcut::OpenFile => open_file(tx),
+        Shortcut::OpenFile => open_file(state, tx),
         Shortcut::ReopenClosedTab => {
             if state.reopen_last_close(tx) {
                 tx.focus(ui::viewport::focus_key(&state.browser), false);
@@ -291,28 +291,31 @@ pub(crate) fn dispatch_with_repeat(
     }
 }
 
-pub(crate) fn open_file(tx: &mut Tx) {
+pub(crate) fn open_file(state: &AppState, tx: &mut Tx) {
     let options = FileDialogOptions {
         title: "Open File".into(),
         ..Default::default()
     };
-    tx.open_file(options, |state: &mut AppState, result, tx| match result {
-        Ok(Some(path)) => {
-            let url = elaris_core::address::file_url(&path);
-            match state.browser.open_tab(&url) {
-                Ok(tab) => {
-                    state.omnibox.close();
-                    state.activate(tab);
-                    tx.focus(ui::viewport::focus_key(&state.browser), false);
-                }
-                Err(error) => {
-                    elaris_core::log::warn!("commands", "cannot open the chosen file: {error}")
+    tx.open_file(
+        options,
+        state.profile_dialog(|state: &mut AppState, result, tx| match result {
+            Ok(Some(path)) => {
+                let url = elaris_core::address::file_url(&path);
+                match state.browser.open_tab(&url) {
+                    Ok(tab) => {
+                        state.omnibox.close();
+                        state.activate(tab);
+                        tx.focus(ui::viewport::focus_key(&state.browser), false);
+                    }
+                    Err(error) => {
+                        elaris_core::log::warn!("commands", "cannot open the chosen file: {error}")
+                    }
                 }
             }
-        }
-        Ok(None) => {}
-        Err(error) => elaris_core::log::warn!("commands", "file dialog failed: {error}"),
-    });
+            Ok(None) => {}
+            Err(error) => elaris_core::log::warn!("commands", "file dialog failed: {error}"),
+        }),
+    );
 }
 
 /// The tab a tab-selecting shortcut picks.

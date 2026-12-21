@@ -75,15 +75,18 @@ impl AppState {
             title: "Choose Filter List".to_owned(),
             ..Default::default()
         };
-        tx.open_file(options, |state: &mut AppState, result, tx| match result {
-            Ok(Some(path)) => {
-                state.filter_file_import.request(path, load_filter_file);
-            }
-            Ok(None) => {}
-            Err(error) => state
-                .toasts
-                .show(tx, format!("Could not open the filter list: {error}")),
-        });
+        tx.open_file(
+            options,
+            self.profile_dialog(|state: &mut AppState, result, tx| match result {
+                Ok(Some(path)) => {
+                    state.filter_file_import.request(path, load_filter_file);
+                }
+                Ok(None) => {}
+                Err(error) => state
+                    .toasts
+                    .show(tx, format!("Could not open the filter list: {error}")),
+            }),
+        );
     }
 
     pub(crate) fn poll_filter_file_import(&mut self, tx: &mut Tx) -> bool {

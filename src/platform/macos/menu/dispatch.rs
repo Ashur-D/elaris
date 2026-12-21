@@ -60,25 +60,28 @@ pub(super) fn perform_action(state: &mut AppState, action: Action, key_repeat: b
                 ..Default::default()
             }
             .filter("PNG image", &["png"]);
-            tx.save_file(options, |state: &mut AppState, result, _| match result {
-                Ok(Some(path)) => {
-                    if let Err(error) =
-                        crate::platform::macos::window_capture::capture(state.window_id, &path)
-                    {
+            tx.save_file(
+                options,
+                state.profile_dialog(|state: &mut AppState, result, _| match result {
+                    Ok(Some(path)) => {
+                        if let Err(error) =
+                            crate::platform::macos::window_capture::capture(state.window_id, &path)
+                        {
+                            elaris_core::log::warn!(
+                                "platform",
+                                "could not capture the window: {error}"
+                            );
+                        }
+                    }
+                    Ok(None) => {}
+                    Err(error) => {
                         elaris_core::log::warn!(
                             "platform",
-                            "could not capture the window: {error}"
-                        );
+                            "could not open the screenshot save dialog: {error}"
+                        )
                     }
-                }
-                Ok(None) => {}
-                Err(error) => {
-                    elaris_core::log::warn!(
-                        "platform",
-                        "could not open the screenshot save dialog: {error}"
-                    )
-                }
-            });
+                }),
+            );
         }
         Action::Edit(edit) => {
             let page_edit = match edit {

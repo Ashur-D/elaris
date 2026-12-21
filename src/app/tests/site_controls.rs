@@ -19,7 +19,7 @@ fn panel(state: &AppState, _: &mut Cx<AppState>) -> El {
     let page = content(
         &Panel {
             site: &site,
-            page: state.site_controls_page,
+            page: state.site_controls_page.clone(),
             done: None,
             theme: &theme,
             reduced: true,
@@ -40,6 +40,33 @@ fn panel(state: &AppState, _: &mut Cx<AppState>) -> El {
 
 fn open() -> Runtime<AppState> {
     runtime(AppState::new(Some(ORIGIN)))
+}
+
+#[test]
+fn footer_spacing_keeps_site_identity_aligned_with_permissions() {
+    use crate::ui::site_control_style as design;
+
+    let ui = open();
+    let rect = |key| ui.presented(key).unwrap().0;
+    let [x, y, w, h] = rect("site-security-chip");
+    let [mx, my, mw, mh] = rect("site-controls-overflow");
+    let [left, _, width, _] = rect("site-permission-camera");
+    assert_eq!(x, left);
+    assert_eq!(mx + mw, left + width);
+    assert_eq!(mx - x - w, design::ACTION_GAP);
+    assert_eq!(y + h / 2.0, my + mh / 2.0);
+    let elements = ui.elements();
+    for label in ["example.com", "Connection is secure"] {
+        let line = elements
+            .iter()
+            .find(|e| e.text.as_deref() == Some(label))
+            .unwrap();
+        assert!(!line.text_cut);
+        assert_eq!(
+            line.rect[0],
+            left + design::ROW_ICON_WELL + design::ICON_GAP
+        );
+    }
 }
 
 fn commit_navigation(state: &mut AppState) {
@@ -254,8 +281,9 @@ fn every_page_is_as_tall_as_the_native_popover_is_told() {
             assert!(runtime.presented("site-security-chip").is_none());
         }
         let all = [Main, Security, More];
-        for page in all.into_iter().take(if pages { all.len() } else { 1 }) {
-            runtime.update(move |state, _| state.site_controls_page = page);
+        for page in all.iter().take(if pages { all.len() } else { 1 }) {
+            let selected = page.clone();
+            runtime.update(move |state, _| state.site_controls_page = selected);
             runtime.frame(0.0);
             runtime.frame(1.0);
             let site = SiteControlPresentation::from_state(&runtime.state);
@@ -267,7 +295,7 @@ fn every_page_is_as_tall_as_the_native_popover_is_told() {
                 .rect[3];
             assert_eq!(
                 shown,
-                crate::ui::site_permissions::size(&site, page).1
+                crate::ui::site_permissions::size(&site, page.clone()).1
                     - 2.0 * crate::ui::site_control_style::PADDING,
                 "{name}, {page:?}"
             );
@@ -496,6 +524,154 @@ fn installed(name: &str, enabled: bool) -> elaris::ladybird::InstalledExtension 
         can_review: false,
         permissions: None,
     }
+}
+
+#[test]
+fn installed_extensions_without_a_web_tab_pin_by_id() {
+    let mut state = AppState::new(Some("elaris://settings"));
+    let (engine, _fake) = crate::engine::Engine::fake();
+    state.browser.connect(engine);
+    state.extensions_page.list = Some(vec![installed("Alpha", true), installed("Bravo", true)]);
+    let mut panel = runtime(state);
+    let [x, y, w, h] = panel.presented("extension-installed-1").unwrap().0;
+    panel.secondary_down(x + w / 2.0, y + h / 2.0);
+    panel.secondary_up(x + w / 2.0, y + h / 2.0);
+    panel.frame(1.0);
+    assert!(panel.presented("extension-menu-1").is_none());
+    press(&mut panel, "extension-menu-0");
+    assert!(
+        panel
+            .state
+            .settings
+            .pinned_extensions
+            .in_address_bar("bravo")
+    );
+    assert!(!panel.state.is_extension_pinned("alpha"));
+}
+
+#[test]
+fn extension_menu_pins_and_unpins_the_selected_address_button() {
+    let mut panel = runtime(extension_site(2));
+    for pinned in [true, false] {
+        let [x, y, w, h] = panel.presented("extension-2").unwrap().0;
+        panel.secondary_down(x + w / 2.0, y + h / 2.0);
+        panel.secondary_up(x + w / 2.0, y + h / 2.0);
+        panel.frame(1.0);
+        assert!(panel.presented("extension-menu-1").is_some());
+        press(&mut panel, "extension-menu-0");
+        assert_eq!(panel.state.site_controls_page, SiteControlsPage::Main);
+        assert_eq!(
+            panel
+                .state
+                .settings
+                .pinned_extensions
+                .in_address_bar("example-2"),
+            pinned
+        );
+        assert!(!panel.state.is_extension_pinned("example-1"));
+    }
+}
+
+#[test]
+fn address_pin_precedes_copy_link_and_follows_the_other_controls() {
+    use elaris_core::settings::AddressBarPosition;
+    for position in [
+        AddressBarPosition::Sidebar,
+        AddressBarPosition::Toolbar,
+        AddressBarPosition::CompactToolbar,
+    ] {
+        let mut state = extension_site(1);
+        commit_navigation(&mut state);
+        state.set_address_bar(position);
+        state.set_address_pin("example-1", "Example 1", true);
+        let mut window = Runtime::new(
+            state,
+            crate::ui::view,
+            (1080.0, 720.0),
+            Env::new(false, 1.0),
+        );
+        window.set_system_reduced_motion(true);
+        window.frame(0.0);
+        window.frame(1.0);
+        let pin = "toolbar-pinned-extension-example-1";
+        assert_eq!(
+            window.presented(pin).is_some(),
+            window.presented("copy-link").is_some(),
+            "{position:?}"
+        );
+        let [x, y, w, h] = window.presented("omnibox-launcher").unwrap().0;
+        window.pointer_move(x + w / 2.0, y + h / 2.0);
+        window.frame(0.016);
+        window.frame(1.0);
+        let [x, _, width, _] = window.presented(pin).unwrap().0;
+        assert!(
+            x + width <= window.presented("copy-link").unwrap().0[0],
+            "{position:?}"
+        );
+        press(&mut window, pin);
+        assert!(!window.state.omnibox.open);
+        window.pointer_move(700.0, 500.0);
+        window.frame(0.016);
+        window.frame(1.0);
+        assert_eq!(
+            window.presented(pin).is_some(),
+            position == AddressBarPosition::Toolbar,
+            "{position:?}"
+        );
+    }
+}
+
+#[test]
+fn internal_page_keeps_the_dimmed_pin_after_the_website_closes() {
+    let mut state = extension_site(1);
+    let website = state.browser.active_tab().unwrap().id();
+    let icon = elaris_ui::Pixels::from_rgba(1, 1, vec![196, 30, 42, 255]);
+    let buttons = state
+        .browser
+        .tab_mut(website)
+        .unwrap()
+        .extensions
+        .as_mut()
+        .unwrap();
+    std::sync::Arc::get_mut(&mut buttons[0]).unwrap().icon = Some(icon.clone());
+    state.set_address_pin("example-1", "Example 1", true);
+    let settings = state.browser.open_tab("elaris://settings").unwrap();
+    state.browser.activate_tab(settings);
+    state.browser.close_tab(website);
+    assert_eq!(
+        state
+            .pinned_extension_icon("example-1")
+            .unwrap()
+            .signature(),
+        icon.signature()
+    );
+    assert!(state.pinned_extension_target(0).is_none());
+    state.settings.glass_enabled = false;
+    let mut window = Runtime::new(
+        state,
+        crate::ui::view,
+        (1080.0, 720.0),
+        Env::new(false, 1.0),
+    );
+    window.set_system_reduced_motion(true);
+    window.frame(0.0);
+    window.frame(1.0);
+    let [x, y, w, h] = window.presented("omnibox-launcher").unwrap().0;
+    window.pointer_move(x + w / 2.0, y + h / 2.0);
+    for _ in 0..24 {
+        window.frame(0.016);
+    }
+    let key = "toolbar-pinned-extension-example-1";
+    let pin = window
+        .elements()
+        .into_iter()
+        .find(|el| el.key.as_deref() == Some(key))
+        .unwrap();
+    assert!(!pin.focusable);
+    assert!((0.5..0.9).contains(&pin.opacity), "{pin:?}");
+    press(&mut window, key);
+    assert_eq!(window.state.browser.active_tab().unwrap().id(), settings);
+    assert!(!window.state.omnibox.open);
 }
 
 #[test]
