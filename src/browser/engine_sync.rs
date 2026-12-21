@@ -89,11 +89,18 @@ impl Browser {
                     polled.changed = true;
                 }
                 Update::Tab(id, update) => {
-                    if matches!(update, crate::engine::TabUpdate::WebFullscreen(true))
-                        && self.selection.active() != Some(id)
+                    if matches!(
+                        update,
+                        crate::engine::TabUpdate::FullscreenAsked(true)
+                            | crate::engine::TabUpdate::WebFullscreen(true)
+                    ) && self.selection.active() != Some(id)
                     {
                         self.send(id, ViewCommand::ExitWebFullscreen);
                         continue;
+                    }
+                    // A rapid re-entry supersedes the wait for the windowed layout.
+                    if matches!(update, crate::engine::TabUpdate::FullscreenAsked(true)) {
+                        self.window.fullscreen_resize_deadline = None;
                     }
                     if let Some(peek) = self.peek.as_mut().filter(|peek| peek.page.id() == id) {
                         if !matches!(&update,
@@ -538,7 +545,16 @@ impl Browser {
             }
             // Hidden tabs keep their last layout, unless they have yet to load their first page.
             if on_screen || (applied.pending_load.is_some() && !applied.deferred_load) {
-                let size = if is_peek {
+                // A page lays out for the size it is going to while the window still shows its last.
+                let entering = tab.fullscreen_change == Some(true);
+                let leaving = applied
+                    .windowed
+                    .filter(|_| tab.fullscreen_change == Some(false));
+                let size = if let Some(size) = leaving {
+                    size
+                } else if entering {
+                    window.size
+                } else if is_peek {
                     popup_size.unwrap_or_else(|| peek::geometry(window.viewport).page_size())
                 } else {
                     side.zip(split).map_or(window.viewport, |(side, split)| {
@@ -553,8 +569,10 @@ impl Browser {
                 let wanted = (width, height, scale);
                 if width > 0
                     && height > 0
-                    && applied.viewport != Some(wanted)
-                    && (window.fullscreen_resize_deadline.is_none() || applied.viewport.is_none())
+                    && (applied.viewport != Some(wanted) || applied.fullscreen_resize_pending)
+                    && (window.fullscreen_resize_deadline.is_none()
+                        || applied.viewport.is_none()
+                        || leaving.is_some())
                 {
                     #[cfg(all(feature = "ladybird-bridge", target_os = "macos"))]
                     if hosted && on_screen && applied.viewport.is_some() {
@@ -570,6 +588,7 @@ impl Browser {
                         height,
                         scale,
                     });
+                    applied.fullscreen_resize_pending = false;
                     applied.viewport = Some(wanted);
                 }
             }

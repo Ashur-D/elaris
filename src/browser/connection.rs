@@ -164,7 +164,7 @@ impl Browser {
             tab.external_url = None;
             tab.passkey = None;
             tab.permissions_in_use.fill(false);
-            tab.web_fullscreen = false;
+            tab.leave_fullscreen();
         }
         if let Some(peek) = &mut self.peek {
             peek.page.error = Some(error.clone());

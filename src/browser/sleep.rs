@@ -26,7 +26,7 @@ impl Tab {
             ),
             (using(PermissionKind::Location), AwakeReason::UsingLocation),
             (self.loading, AwakeReason::Loading),
-            (self.web_fullscreen, AwakeReason::Fullscreen),
+            (self.wants_fullscreen(), AwakeReason::Fullscreen),
             (
                 self.awaiting_close
                     || self.page_dialog.is_some()
@@ -212,7 +212,7 @@ impl Tab {
         self.accessibility_events.clear();
         self.translation = Default::default();
         // What the page was doing ends with its view, which a forced sleep closes even mid-way.
-        self.web_fullscreen = false;
+        self.leave_fullscreen();
         self.playing_audio = false;
         self.page_dialog = None;
         self.permission_prompt = None;

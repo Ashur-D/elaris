@@ -39,8 +39,9 @@ typedef enum {
     ELARIS_LADYBIRD_PERMISSION_PROMPT = 24,
     ELARIS_LADYBIRD_PERMISSION_SAVED = 25,
     ELARIS_LADYBIRD_PERMISSION_USE = 26, /* Permission key in text, visible flag in value. */
-    ELARIS_LADYBIRD_WEB_FULLSCREEN = 27, /* Whether the page entered element fullscreen. */
-    ELARIS_LADYBIRD_POPUP = 28,          /* request_id holds the popup. 0 background, 1 active, 2 extension. */
+    /* Element fullscreen in value, sent before the page lays out for it. FULLSCREEN_LAID_OUT follows on Linux. */
+    ELARIS_LADYBIRD_WEB_FULLSCREEN = 27,
+    ELARIS_LADYBIRD_POPUP = 28, /* request_id holds the popup. 0 background, 1 active, 2 extension. */
     ELARIS_LADYBIRD_POPUP_CLOSED = 29,
     /* URL in text, initiator origin in destination, application in selection. Value 1 asks to open the
      * link, 2 reports that it cannot be opened, and 0 clears the notice. */
@@ -94,6 +95,8 @@ typedef enum {
     /* Preferred popup size in CSS pixels. Width in value, height in request_id. */
     ELARIS_LADYBIRD_EXTENSION_SIZE = 47,
     ELARIS_LADYBIRD_ACTIVATE = 48,
+    /* The page has laid out for the last WEB_FULLSCREEN, or took too long to. Linux only. */
+    ELARIS_LADYBIRD_FULLSCREEN_LAID_OUT = 49,
 } ElarisLadybirdEventKind;
 
 typedef enum {

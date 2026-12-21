@@ -177,7 +177,10 @@ pub enum Event {
         cleared: bool,
     },
     Accessibility(AccessibilityEvent),
+    /// The page enters or leaves fullscreen, before it lays out for it.
     WebFullscreen(bool),
+    /// The page has laid out for the last `WebFullscreen` (Linux).
+    FullscreenLaidOut,
     /// Whether the page is playing audio.
     PlayingAudio(bool),
     /// What the page can be translated into.

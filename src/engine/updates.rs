@@ -125,6 +125,9 @@ pub(crate) enum TabUpdate {
     ExternalUrl(Option<elaris::engine_api::ExternalUrl>),
     Passkey(Option<elaris::engine_api::PasskeyPrompt>),
     Accessibility(elaris::engine_api::AccessibilityEvent),
+    /// The page enters or leaves fullscreen and is laying out for it (Linux). `WebFullscreen`
+    /// follows with its first frame in the new layout.
+    FullscreenAsked(bool),
     WebFullscreen(bool),
     PlayingAudio(bool),
     Crashed(Option<elaris::engine_api::Crash>),

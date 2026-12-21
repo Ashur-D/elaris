@@ -239,6 +239,7 @@ pub(super) unsafe extern "C" fn dispatch(context: *mut c_void, raw: *const RawEv
                 visible: raw.value != 0,
             },
             27 => Event::WebFullscreen(raw.value != 0),
+            49 => Event::FullscreenLaidOut,
             34 => Event::PlayingAudio(raw.value != 0),
             38 => Event::Discarded {
                 kept: raw.value != 0,

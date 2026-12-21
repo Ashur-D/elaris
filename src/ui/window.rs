@@ -257,8 +257,8 @@ pub(super) fn surface(state: &AppState, theme: &theme::Theme, scale: f32, system
     #[cfg(target_os = "linux")]
     {
         // Window bounds change before the child page reports its final layout.
-        window = window.on_layout_tx(|state: &mut AppState, _, tx| {
-            state.browser.window_resized();
+        window = window.on_layout_tx(|state: &mut AppState, rect, tx| {
+            state.browser.window_resized([rect[2], rect[3]]);
             tx.live_only();
         });
     }

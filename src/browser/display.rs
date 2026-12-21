@@ -14,7 +14,7 @@ impl Browser {
     }
 
     pub(crate) fn exit_web_fullscreen(&self) -> bool {
-        if let Some(tab) = self.fullscreen_tab() {
+        if let Some(tab) = self.active_tab().filter(|tab| tab.wants_fullscreen()) {
             self.send(tab.id(), ViewCommand::ExitWebFullscreen);
             return true;
         }
@@ -55,8 +55,36 @@ impl Browser {
     }
 
     #[cfg(target_os = "linux")]
-    pub(crate) fn window_resized(&mut self) {
+    pub(crate) fn confirm_fullscreen_size(&mut self, size: (u32, u32), scale: f64) {
+        // Geometry can arrive before layout. Only release the wait for the bounds we already have.
+        let window = &self.window;
+        if window.fullscreen_resize_deadline.is_some()
+            && window.scale.get() == scale as f32
+            && window
+                .size
+                .map(|n| crate::input::device(n, scale as f32) as u32)
+                == [size.0, size.1]
+        {
+            self.window.fullscreen_resize_deadline = None;
+            self.sync_engine();
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(crate) fn answer_fullscreen_resize(&mut self) {
+        if self.active_tab().is_some_and(|tab| {
+            tab.engine.fullscreen_resize_pending
+                && (!tab.wants_fullscreen() || self.window.fullscreen_resize_deadline.is_none())
+        }) {
+            self.sync_engine();
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(crate) fn window_resized(&mut self, size: [f32; 2]) {
+        self.window.size = size;
         self.window.fullscreen_resize_deadline = None;
+        self.answer_fullscreen_resize();
     }
 
     pub(crate) fn expire_fullscreen_resize(&mut self, clock: f64) {

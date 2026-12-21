@@ -160,7 +160,10 @@ pub(crate) struct Tab {
     /// Accessibility reports not yet applied; the browser applies them with the page zoom.
     pub(crate) accessibility_events: Vec<elaris::engine_api::AccessibilityEvent>,
     pub(crate) accessibility: crate::page_accessibility::PageAccessibility,
+    /// Whether the page shows in fullscreen.
     pub(crate) web_fullscreen: bool,
+    /// The fullscreen state the page is laying out for, while its old layout still shows.
+    pub(crate) fullscreen_change: Option<bool>,
     pub(crate) playing_audio: bool,
     /// The user muted the tab. The engine forgets it with the view, so each new view gets it again.
     pub(crate) muted: bool,
@@ -224,6 +227,10 @@ pub(crate) struct Applied {
     pub(crate) deferred_load: bool,
     /// The device-pixel size and scale the view was last given.
     pub(crate) viewport: Option<(i32, i32, f64)>,
+    /// A fullscreen request needs a resize reply even when the viewport stays the same.
+    pub(crate) fullscreen_resize_pending: bool,
+    /// The logical page size before fullscreen, restored at the current display scale.
+    pub(crate) windowed: Option<[f32; 2]>,
     pub(crate) focused: bool,
     /// Views start visible.
     pub(crate) hidden: bool,
@@ -393,6 +400,7 @@ impl Tab {
             accessibility_events: Vec::new(),
             accessibility: Default::default(),
             web_fullscreen: false,
+            fullscreen_change: None,
             playing_audio: false,
             muted: false,
             crash: None,
@@ -611,6 +619,17 @@ impl Tab {
     }
 
     /// Takes in an engine update and reports whether the window should rebuild.
+    /// Whether the page is in fullscreen or on its way there.
+    pub(crate) fn wants_fullscreen(&self) -> bool {
+        self.fullscreen_change.unwrap_or(self.web_fullscreen)
+    }
+
+    pub(crate) fn leave_fullscreen(&mut self) {
+        self.web_fullscreen = false;
+        self.fullscreen_change = None;
+        self.engine.fullscreen_resize_pending = false;
+    }
+
     pub(crate) fn update(&mut self, update: TabUpdate) -> bool {
         match update {
             TabUpdate::FindResult { request_id, result } => {
@@ -619,7 +638,19 @@ impl Tab {
             TabUpdate::ImeCaret(rect) => {
                 return std::mem::replace(&mut self.ime_caret, rect) != rect;
             }
+            TabUpdate::FullscreenAsked(active) => {
+                if active && !self.web_fullscreen && self.fullscreen_change.is_none() {
+                    self.engine.windowed = self.engine.viewport.map(|(width, height, scale)| {
+                        [width, height].map(|pixels| (f64::from(pixels) / scale) as f32)
+                    });
+                }
+                self.engine.fullscreen_resize_pending = true;
+                self.fullscreen_change = Some(active);
+                return false;
+            }
             TabUpdate::WebFullscreen(active) => {
+                self.engine.fullscreen_resize_pending = false;
+                self.fullscreen_change = None;
                 return std::mem::replace(&mut self.web_fullscreen, active) != active;
             }
             TabUpdate::PlayingAudio(playing) => {

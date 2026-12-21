@@ -57,6 +57,7 @@ struct Events {
     int discarded{-1};
     uint64_t source_tab_request{};
     bool web_fullscreen{};
+    int fullscreen_layouts{};
 };
 
 // Each view's events, by the id the test gave it.
@@ -74,6 +75,9 @@ static void on_event(void* context, ElarisLadybirdEvent const* event) {
         break;
     case ELARIS_LADYBIRD_WEB_FULLSCREEN:
         events.web_fullscreen = event->value;
+        break;
+    case ELARIS_LADYBIRD_FULLSCREEN_LAID_OUT:
+        ++events.fullscreen_layouts;
         break;
     case ELARIS_LADYBIRD_PEEK:
         events.peek_request = event->request_id;
@@ -661,26 +665,43 @@ static bool sleep_and_wake(ElarisLadybird* bridge, EventsByView& events) {
 }
 
 // A key the page handles and cancels, as a video player's shortcut does, still counts as the user's say-so to enter
-// fullscreen, without a click and again after leaving it.
+// fullscreen, without a click and again after leaving it. On Linux the bridge says once the page has
+// laid out.
 static bool fullscreen_from_cancelled_key(ElarisLadybird* bridge, EventsByView& events) {
     constexpr uint64_t id = 30;
     auto& tab = events[id];
     ElarisLadybirdView* view = nullptr;
-    auto page = "data:text/html,<title>Fullscreen</title><script>onkeydown = event => { event.preventDefault();"
-                " document.fullscreenElement ? document.exitFullscreen()"
-                " : document.documentElement.requestFullscreen(); }</script>";
+    auto page =
+        "data:text/html,<title>Fullscreen</title><style>html{background:blue}html:fullscreen{background:red}</style>"
+        "<script>onkeydown = event => { event.preventDefault();"
+        " document.fullscreenElement ? document.exitFullscreen()"
+        " : document.documentElement.requestFullscreen(); }</script>";
     bool passed =
         check(elaris_ladybird_create_view(bridge, id, &view), "create fullscreen view") &&
         check(elaris_ladybird_resize(view, 400, 300, 1), "resize fullscreen view") &&
         check(elaris_ladybird_set_focus(view, 1), "focus fullscreen view") &&
         check(elaris_ladybird_load(view, page), "load fullscreen page") &&
         pump_until(bridge, [&] { return tab.last_title == "Fullscreen" && tab.loading_finished && tab.frames; });
+    [[maybe_unused]] int changes = 1;
     for (bool fullscreen : {true, false, true}) {
         ElarisLadybirdKeyEvent key{ELARIS_LADYBIRD_KEY_PRESS, ELARIS_LADYBIRD_KEY_CHARACTER, 0, 'f', 0};
         passed = passed && check(elaris_ladybird_key_event(view, &key), "fullscreen key down");
         key.type = ELARIS_LADYBIRD_KEY_RELEASE;
         passed = passed && check(elaris_ladybird_key_event(view, &key), "fullscreen key up") &&
                  pump_until(bridge, [&] { return tab.web_fullscreen == fullscreen; });
+#if defined(__linux__)
+        // Re-enter at the same size. The frame must still show the new fullscreen style.
+        auto width = changes == 1 ? 600 : 400;
+        ElarisLadybirdFrame frame{};
+        std::vector<uint8_t> pixels(width * 300 * 4);
+        passed = passed && check(elaris_ladybird_resize(view, width, 300, 1), "answer fullscreen request") &&
+                 pump_until(bridge, [&] { return tab.fullscreen_layouts == changes; }) &&
+                 check(elaris_ladybird_frame(view, &frame), "fullscreen frame") && frame.width == width &&
+                 frame.height == 300 &&
+                 check(elaris_ladybird_copy_frame(view, pixels.data(), pixels.size()), "fullscreen pixels") &&
+                 pixels[fullscreen ? 0 : 2] == 255 && pixels[fullscreen ? 2 : 0] == 0;
+        ++changes;
+#endif
         if (!passed) {
             std::cerr << "a cancelled key press should " << (fullscreen ? "enter" : "leave") << " fullscreen\n";
             break;
