@@ -146,6 +146,52 @@ fn clearing_browsing_data_in_a_private_window_keeps_saved_data() {
 }
 
 #[test]
+fn a_private_history_page_neither_shows_nor_clears_saved_visits() {
+    let root = tempfile::tempdir().unwrap();
+    let paths = storage::Paths::for_profile_root(root.path());
+    let store = std::sync::Arc::new(Storage::open(paths.clone()).unwrap());
+    let db = elaris_core::history::History::open(&paths.history_file).unwrap();
+    db.record_visit("https://saved.example/", "Saved").unwrap();
+    // Whether the page loaded the visit and offers to clear it, and what is left once cleared.
+    let clear = |private: bool| {
+        let mut state = if private {
+            AppState::new_private_window()
+        } else {
+            AppState::new(None)
+        };
+        state.storage = Some(store.clone());
+        state.omnibox.close();
+        state.open_tab_in_front("elaris://history").unwrap();
+        for _ in 0..2 {
+            crate::app::poll(&mut state, 0.0, &mut Tx::default());
+            store.flush_on_close().unwrap();
+        }
+        crate::app::poll(&mut state, 0.0, &mut Tx::default());
+        let mut runtime = elaris_ui::Runtime::new(
+            state,
+            crate::ui::view,
+            (880.0, 600.0),
+            elaris_ui::Env::default(),
+        );
+        runtime.frame(0.0);
+        let offered = runtime
+            .elements()
+            .iter()
+            .any(|element| element.key.as_deref() == Some("history-clear"));
+        let loaded = runtime.state.history_page.page.is_some();
+        runtime.update(|state, _| {
+            state.history_page.confirming = Some(crate::app::HistoryConfirm::Clear);
+            state.mutate_history(HistoryMutation::Clear);
+        });
+        store.flush_on_close().unwrap();
+        let left = db.list_page("", None, false).unwrap().entries.len();
+        (loaded, offered, left)
+    };
+    assert_eq!(clear(true), (false, false, 1));
+    assert_eq!(clear(false), (true, true, 0));
+}
+
+#[test]
 fn history_shortcut_restores_native_tab_and_keyboard_opens_a_result() {
     use crate::engine::Command;
 
