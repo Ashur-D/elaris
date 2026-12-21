@@ -19,6 +19,7 @@ mod source;
 #[cfg(test)]
 mod tests;
 
+pub use arc::recover_arc_tabs;
 pub use error::Error;
 pub use merge::{Summary, merge};
 pub use netscape::export_html;
