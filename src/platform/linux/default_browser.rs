@@ -34,7 +34,24 @@ pub(crate) fn make_default() -> Result<(), String> {
     if output.status.success() {
         Ok(())
     } else {
-        Err(String::from_utf8_lossy(&output.stderr).trim().to_owned())
+        Err(failure(
+            String::from_utf8_lossy(&output.stderr).trim(),
+            output.status.code(),
+        ))
+    }
+}
+
+/// Why `xdg-settings` failed: what it printed, or else what its exit status means, since it
+/// often prints nothing and an empty message reads as no error at all.
+fn failure(stderr: &str, code: Option<i32>) -> String {
+    if !stderr.is_empty() {
+        return stderr.to_owned();
+    }
+    // The exit statuses every xdg-utils script shares.
+    match code {
+        Some(2) => format!("Elaris could not be made the default: {DESKTOP_ID} was not found."),
+        Some(3) => "This desktop does not let apps change the default browser.".to_owned(),
+        _ => "Elaris could not be made the default browser.".to_owned(),
     }
 }
 
@@ -69,6 +86,15 @@ mod tests {
 
     fn sh(script: &str, timeout: Duration) -> io::Result<Output> {
         output_within(Command::new("sh").args(["-c", script]), timeout)
+    }
+
+    #[test]
+    fn a_silent_failure_still_says_what_went_wrong() {
+        assert_eq!(failure("xdg-settings: no", Some(4)), "xdg-settings: no");
+        assert!(failure("", Some(2)).contains(DESKTOP_ID));
+        for code in [Some(1), Some(3), Some(4), None] {
+            assert!(!failure("", code).is_empty());
+        }
     }
 
     #[test]
