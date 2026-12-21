@@ -4,9 +4,10 @@
 //! site, with what the step shows and asks below. It scales in on a spring and out without one.
 
 use elaris_ui::tok::{space, type_};
-use elaris_ui::{Align, El, MotionIntent, Transition, col, el, row, text};
+use elaris_ui::{Align, El, KeyEvent, MotionIntent, Transition, Tx, col, el, row, text};
 use elaris_ui_kit::Kit;
 
+use crate::app::AppState;
 use crate::ui::components::widgets::block_pointer;
 use crate::ui::icons;
 use crate::ui::theme::{self, Theme};
@@ -58,7 +59,13 @@ impl<'a> Sheet<'a> {
 
     /// The backdrop and the sheet over what starts at `origin`, as two layers: the backdrop fades
     /// while the sheet scales. With a `scope`, the sheet blocks only the container of that key.
-    pub(super) fn build(self, kit: &Kit, origin: [f32; 2], scope: Option<&str>) -> [El; 2] {
+    pub(super) fn build(
+        self,
+        kit: &Kit,
+        origin: [f32; 2],
+        scope: Option<&str>,
+        on_key: impl Fn(&mut AppState, &KeyEvent, &mut Tx) -> bool + 'static,
+    ) -> [El; 2] {
         let theme = self.theme;
         let over_page = |e: El| e.pin(Some(origin[0]), Some(origin[1]), Some(0.0), Some(0.0));
         let backdrop = block_pointer(over_page(el()))
@@ -139,6 +146,7 @@ impl<'a> Sheet<'a> {
             Some(host) => sheet.modal_scope(host),
             None => sheet,
         };
+        let sheet = sheet.on_key_preview(on_key);
         let layer = over_page(col())
             .key("passkey-layer")
             .center()
