@@ -634,9 +634,7 @@ fn poll_history(
     };
     let page_changed = state.poll_history_page(
         tx,
-        !polled.committed.is_empty()
-            || !polled.titles.is_empty()
-            || (history_changed && state.history_page.archive),
+        !polled.committed.is_empty() || !polled.titles.is_empty() || history_changed,
     );
     (page_changed, history_changed)
 }

@@ -107,6 +107,41 @@ fn auto_archive_waits_for_storage_and_rechecks_visible_and_busy_tabs() {
 }
 
 #[test]
+fn an_open_history_page_follows_changes_from_another_window() {
+    let root = tempfile::tempdir().unwrap();
+    let store =
+        std::sync::Arc::new(Storage::open(storage::Paths::for_profile_root(root.path())).unwrap());
+    let settle = |state: &mut AppState| {
+        for _ in 0..3 {
+            crate::app::poll(state, 0.0, &mut Tx::default());
+            store.flush_on_close().unwrap();
+        }
+    };
+    let shown = |state: &AppState| state.history_page.page.as_ref().unwrap().entries.len();
+    let url = "https://saved.example/";
+    let mut state = AppState::new(Some("elaris://history"));
+    state.storage = Some(store.clone());
+    settle(&mut state);
+    assert_eq!(shown(&state), 0);
+
+    store.history().record_visit(url, "Saved").unwrap();
+    store.flush_on_close().unwrap();
+    settle(&mut state);
+    assert_eq!(shown(&state), 1);
+
+    state.toggle_history_selection(url);
+    let other = state.window_id + 1;
+    store
+        .history()
+        .mutate(other, HistoryMutation::Clear)
+        .unwrap();
+    store.flush_on_close().unwrap();
+    settle(&mut state);
+    assert_eq!(shown(&state), 0);
+    assert!(state.history_page.selected.is_empty());
+}
+
+#[test]
 fn history_shortcut_restores_native_tab_and_keyboard_opens_a_result() {
     use crate::engine::Command;
 
