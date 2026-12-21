@@ -169,6 +169,23 @@ mod tests {
             )));
     }
 
+    /// The menu belongs to the page it was opened on: switching away and back leaves it closed,
+    /// like the zoom and reload menus, instead of popping open again on its own.
+    #[test]
+    fn switching_tabs_closes_the_translate_menu() {
+        let mut state = AppState::new(Some("https://example.fr/"));
+        let tab = state.browser.active_tab().unwrap().id();
+        state.translate_menu = Some(tab);
+        let other = state.browser.open_tab("example.com").unwrap();
+
+        state.activate(other);
+        state.activate(tab);
+        assert_eq!(
+            state.translate_menu, None,
+            "coming back to the tab does not reopen its translate menu"
+        );
+    }
+
     #[test]
     fn a_translated_page_offers_its_original() {
         let mut tab = Tab::new(crate::tab::TabId::from_raw(1), "https://example.fr/".into());
