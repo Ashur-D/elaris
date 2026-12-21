@@ -197,11 +197,9 @@ pub(crate) fn no_grab_compositor() -> bool {
     })
 }
 
-/// Interior resize bands for a Wayland `DecorationMode::Server` window:
+/// Interior resize bands for server-decorated or explicitly opted-in borderless windows:
 ///
-/// - `None`: this window does not use Rune's server-decoration resize-band frame (non-Wayland,
-///   non-server decoration mode, borderless, Rune's own CSD frame, `ResizeEdges::Never`, or
-///   `ResizeEdges::Auto` on a compositor with outer grab handles such as KWin or labwc).
+/// - `None`: the window does not use the resize-band frame.
 /// - `Some(Sides::ALL)`: add interior resize bands on all four sides (including tiled sides,
 ///   since tiling compositors such as niri accept `xdg_toplevel.resize` on tiled windows).
 /// - `Some(Sides::NONE)`: keep the `FRAME_KEY` wrapper so view paths stay stable across
@@ -216,10 +214,12 @@ pub(crate) fn server_resize_edges(
     own_frame: bool,
     window: WindowState,
 ) -> Option<Sides> {
-    if !wayland || borderless || own_frame || decoration_mode != crate::DecorationMode::Server {
+    if own_frame {
         return None;
     }
     let enabled = match policy {
+        crate::ResizeEdges::Borderless => borderless,
+        _ if !wayland || borderless || decoration_mode != crate::DecorationMode::Server => false,
         crate::ResizeEdges::Auto => no_grab_compositor,
         crate::ResizeEdges::Always => true,
         crate::ResizeEdges::Never => false,

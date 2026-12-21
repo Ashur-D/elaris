@@ -125,6 +125,21 @@ fn niri_compositor_is_detected_from_socket_or_xdg_current_desktop() {
 }
 
 #[test]
+fn borderless_browser_resize_edges() {
+    use crate::{DecorationMode, ResizeEdges};
+
+    for wayland in [true, false] {
+        let edges = |state| server_resize_edges(ResizeEdges::Borderless, wayland, DecorationMode::Client, false, true, false, state);
+        assert_eq!(server_resize_edges(ResizeEdges::Auto, wayland, DecorationMode::Client, false, true, false, FLOATING), None);
+        assert_eq!(server_resize_edges(ResizeEdges::Borderless, wayland, DecorationMode::Server, false, false, false, FLOATING), None);
+        assert_eq!(edges(FLOATING), Some(Sides::ALL));
+        assert_eq!(edges(WindowState { maximized: true, ..FLOATING }), Some(Sides::NONE));
+        assert_eq!(edges(WindowState { full_screen: true, ..FLOATING }), Some(Sides::NONE));
+        assert_eq!(edges(WindowState { resizable: false, ..FLOATING }), Some(Sides::NONE));
+    }
+}
+
+#[test]
 fn server_resize_edges_respects_policy_compositor_and_window_state() {
     use crate::{DecorationMode, ResizeEdges};
 
@@ -189,4 +204,3 @@ fn server_resize_edges_respects_policy_compositor_and_window_state() {
         assert_eq!(server_resize_edges(policy, true, DecorationMode::Server, true, false, true, FLOATING), None);
     }
 }
-

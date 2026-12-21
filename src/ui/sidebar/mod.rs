@@ -263,15 +263,22 @@ pub(crate) fn peek(
         0.0
     };
     if !state.sidebar.peeking && !closing {
-        let x = if right {
-            window_width - theme::SIDEBAR_HOT_ZONE
+        let width = theme::SIDEBAR_HOT_ZONE;
+        #[cfg(all(target_os = "linux", elaris_ui = "linux"))]
+        let width = if crate::app::LinuxDecorations::current()
+            == crate::app::LinuxDecorations::Elaris
+            && !cx.is_maximized()
+            && !cx.is_full_screen()
+        {
+            width + elaris_ui::ResizeEdges::WIDTH
         } else {
-            0.0
+            width
         };
+        let x = if right { window_width - width } else { 0.0 };
         return elaris_ui::el()
             .key("sidebar-peek-zone")
             .absolute(x, top)
-            .w(theme::SIDEBAR_HOT_ZONE)
+            .w(width)
             .h(height)
             .on_hover_change(|state: &mut AppState, inside, tx| {
                 if inside && !state.sidebar.peeking {

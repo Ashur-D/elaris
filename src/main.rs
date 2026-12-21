@@ -157,13 +157,15 @@ fn app_spec(init: fn() -> app::AppState, mini: bool) -> AppSpec<app::AppState> {
 
 fn configure_app(app: App<app::AppState>, onboarding: bool) -> App<app::AppState> {
     let app = if onboarding { app.centered() } else { app };
+    #[cfg(all(elaris_ui = "linux", not(target_os = "windows")))]
+    let borderless = app::LinuxDecorations::current() == app::LinuxDecorations::Elaris;
     let app = app
         // F6 moves between window regions from wherever focus is, a text field or the page included.
         .on_key_capture(ui::focus_regions::capture)
         .window_options(WindowOptions {
             transparent: true,
             #[cfg(all(elaris_ui = "linux", not(target_os = "windows")))]
-            borderless: app::LinuxDecorations::current() == app::LinuxDecorations::Elaris,
+            borderless,
             ..WindowOptions::default()
         })
         // The tab strip shares the native titlebar band. Rune owns window dragging so
@@ -173,6 +175,12 @@ fn configure_app(app: App<app::AppState>, onboarding: bool) -> App<app::AppState
             drag_regions: true,
             ..Chrome::DEFAULT
         });
+    #[cfg(all(elaris_ui = "linux", not(target_os = "windows")))]
+    let app = if borderless {
+        app.resize_edges(elaris_ui::ResizeEdges::Borderless)
+    } else {
+        app
+    };
     #[cfg(elaris_ui = "macos")]
     let app = app.titlebar(ui::theme::native_titlebar(ui::theme::HEADER_HEIGHT, 0.0));
     // The Win32 custom frame retains resizing and Snap. Elaris draws the buttons itself.

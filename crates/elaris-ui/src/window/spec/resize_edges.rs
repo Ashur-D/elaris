@@ -1,9 +1,9 @@
-//! Interior resize-edge policy for Wayland `DecorationMode::Server` windows ([`ResizeEdges`]).
+//! Interior resize-edge policy for Linux windows ([`ResizeEdges`]).
 
 use super::{ConfiguredWindowOptions, MacWindowOptions, WindowOptions, WindowsWindowOptions};
 
-/// Controls whether Rune adds interior pointer resize bands inside a window's edges when the
-/// Wayland compositor draws server-side decorations (`DecorationMode::Server`).
+/// Controls interior pointer resize bands for Wayland server decorations and opt-in
+/// borderless windows on Wayland and X11.
 ///
 /// Configure per window with [`App::resize_edges`](crate::App::resize_edges),
 /// [`WindowSpec::resize_edges`](crate::WindowSpec::resize_edges), or
@@ -11,11 +11,11 @@ use super::{ConfiguredWindowOptions, MacWindowOptions, WindowOptions, WindowsWin
 /// [`ResizeEdges::Auto`].
 ///
 /// Interior resize bands are always skipped when the window is full screen, maximized,
-/// non-resizable, borderless, or already using Rune's own client-side frame. Unlike Rune's
+/// non-resizable, or already using Rune's own client-side frame. Unlike Rune's
 /// own client-side frame edges, server-decoration resize bands stay outside modal scope so a
 /// press near a window edge while a modal is open dismisses the modal instead of resizing.
 ///
-/// Ignored on macOS, Windows, X11, Wayland `DecorationMode::Client`, iOS, Android, and web.
+/// Only [`ResizeEdges::Borderless`] applies to borderless windows.
 ///
 /// ```no_run
 /// use elaris_ui::{App, AppSpec, ResizeEdges, el};
@@ -40,10 +40,17 @@ pub enum ResizeEdges {
     /// Never add Rune's interior resize bands in `DecorationMode::Server`, for apps that draw
     /// their own `.window_resize()` edges.
     Never,
+    /// Add resize bands only to borderless windows on Wayland and X11.
+    Borderless,
+}
+
+impl ResizeEdges {
+    /// Depth of the interior resize band in window points.
+    pub const WIDTH: f32 = crate::titlebar::linux::EDGE;
 }
 
 impl WindowOptions {
-    /// Configures interior resize bands for Wayland `DecorationMode::Server` windows without
+    /// Configures interior resize bands for Linux windows without
     /// adding fields to existing `WindowOptions` struct literals. Ignored on other platforms.
     ///
     /// ```no_run
@@ -66,7 +73,7 @@ impl WindowOptions {
 }
 
 impl ConfiguredWindowOptions {
-    /// Sets the interior resize-edge policy for Wayland `DecorationMode::Server` windows,
+    /// Sets the interior resize-edge policy for Linux windows,
     /// preserving any preset, `.macos(...)`, or `.windows(...)` settings already configured.
     /// Ignored on other platforms.
     ///
@@ -85,14 +92,14 @@ impl ConfiguredWindowOptions {
 }
 
 impl<S: 'static> crate::App<S> {
-    /// Controls whether Rune adds interior pointer resize bands inside this window's edges when
-    /// the Wayland compositor draws server-side decorations (`DecorationMode::Server`).
+    /// Controls interior pointer resize bands on Linux. Use [`ResizeEdges::Borderless`]
+    /// for a borderless window with app-drawn controls.
     ///
     /// Defaults to [`ResizeEdges::Auto`], which enables interior resize bands (including on
     /// tiled sides) on niri while leaving KWin and labwc untouched. Pass [`ResizeEdges::Never`]
     /// to opt out when the app draws its own `.window_resize()` bands, or
     /// [`ResizeEdges::Always`] to enable them on every Wayland `DecorationMode::Server`
-    /// compositor. Ignored on non-Wayland platforms and in full screen, maximized, or
+    /// compositor. Ignored in full screen, maximized, or
     /// non-resizable windows.
     ///
     /// ```no_run
