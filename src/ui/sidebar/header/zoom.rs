@@ -424,6 +424,49 @@ mod tests {
         runtime.frame(1.0);
     }
 
+    /// Ctrl + wheel over the page is the site's page zoom, as Ctrl + is: it shows the zoom and
+    /// is kept for the site, so a later navigation there keeps it instead of falling back to 100%.
+    #[test]
+    fn ctrl_wheel_over_the_page_zooms_the_site() {
+        let mut state = AppState::new(Some("https://example.org"));
+        let id = state.browser.active_tab().unwrap().id();
+        state.browser.tab_mut(id).unwrap().committed_url = "https://example.org/".into();
+        let mut runtime = Runtime::new(
+            state,
+            crate::ui::view,
+            (1080.0, 720.0),
+            Env::new(false, 1.0),
+        );
+        runtime.frame(0.0);
+        let [x, y, w, h] = runtime.presented(crate::ui::VIEWPORT).unwrap().0;
+        for _ in 0..2 {
+            runtime.magnify_event(
+                elaris_ui::MagnifyEvent::new(0.2)
+                    .at(x + w / 2.0, y + h / 2.0)
+                    .wheel(true),
+            );
+            runtime.frame(1.0 / 60.0);
+        }
+        let tab = runtime.state.browser.tab(id).unwrap();
+        assert_eq!(runtime.state.browser.page_zoom(tab), 120);
+        assert_eq!(
+            runtime
+                .state
+                .settings
+                .site_zoom
+                .values()
+                .copied()
+                .collect::<Vec<_>>(),
+            [120],
+            "the zoom is saved for the site"
+        );
+        runtime.update(|state, tx| {
+            crate::app::poll(state, 0.0, tx);
+        });
+        runtime.frame(1.0);
+        assert!(runtime.presented("zoom-hud").is_some(), "the zoom shows");
+    }
+
     #[test]
     fn zoom_hud_yields_to_the_address_bar_unless_its_stepper_is_open() {
         let mut runtime = flashing(AppState::new(Some("https://example.org")));
