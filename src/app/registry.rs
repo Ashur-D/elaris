@@ -1,19 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! The process-wide registry of Rune windows: their handles, which are private, which is active,
-//! and which are open.
+//! The process-wide registry of Rune windows, their handles, privacy and profiles.
 
 use super::AppState;
 use super::is_mini_window;
 use super::mini;
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
 
 pub(super) static WINDOW_REGISTRY: OnceLock<Mutex<HashMap<u64, elaris_ui::WindowHandle>>> =
     OnceLock::new();
-static ACTIVE_WINDOW: AtomicU64 = AtomicU64::new(0);
 
 thread_local! {
     static PERFORMANCE_HANDLES: RefCell<HashMap<u64, elaris_ui::AppHandle<AppState>>> = RefCell::new(HashMap::new());
@@ -78,7 +75,6 @@ pub(crate) fn performance_sources(
     })
 }
 
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(crate) fn native_window(id: u64) -> Option<elaris_ui::WindowHandle> {
     WINDOW_REGISTRY.get()?.lock().ok()?.get(&id).cloned()
 }
@@ -91,7 +87,6 @@ pub(crate) fn register_window(id: u64, handle: elaris_ui::WindowHandle) {
         .insert(id, handle);
 }
 
-/// The profile each window was built for. A window keeps it for life.
 static WINDOW_PROFILES: OnceLock<Mutex<HashMap<u64, elaris_core::context::ProfileId>>> =
     OnceLock::new();
 
@@ -104,43 +99,18 @@ pub(super) fn note_window_profile(id: u64, profile: elaris_core::context::Profil
 }
 
 /// The open ordinary windows of `profile`: not private, not mini, and showing a native window.
-fn ordinary_windows_of(
-    profile: elaris_core::context::ProfileId,
-) -> Vec<(u64, elaris_ui::WindowHandle)> {
+pub(crate) fn open_windows_of(profile: elaris_core::context::ProfileId) -> usize {
     let (Some(windows), Some(owners)) = (WINDOW_REGISTRY.get(), WINDOW_PROFILES.get()) else {
-        return Vec::new();
+        return 0;
     };
     let owners = owners.lock().expect("window profile registry poisoned");
     let windows = windows.lock().expect("window registry poisoned");
-    let mut found: Vec<_> = windows
-        .iter()
-        .filter(|&(&id, _)| {
+    windows
+        .keys()
+        .filter(|&&id| {
             owners.get(&id) == Some(&profile) && !is_mini_window(id) && !is_private_window(id)
         })
-        .map(|(&id, handle)| (id, handle.clone()))
-        .collect();
-    found.sort_by_key(|(id, _)| *id);
-    found
-}
-
-/// How many ordinary windows of `profile` are open.
-pub(crate) fn open_windows_of(profile: elaris_core::context::ProfileId) -> usize {
-    ordinary_windows_of(profile).len()
-}
-
-/// Brings a window of `profile` forward, the active one when it belongs to it, else the oldest.
-/// False when the profile has no window open.
-pub(crate) fn focus_window_of(profile: elaris_core::context::ProfileId) -> bool {
-    let windows = ordinary_windows_of(profile);
-    let active = ACTIVE_WINDOW.load(Ordering::Relaxed);
-    let chosen = windows
-        .iter()
-        .find(|(id, _)| *id == active)
-        .or(windows.first());
-    chosen.is_some_and(|(_, handle)| {
-        handle.open();
-        true
-    })
+        .count()
 }
 
 static PRIVATE_WINDOWS: OnceLock<Mutex<HashSet<u64>>> = OnceLock::new();
@@ -196,11 +166,6 @@ pub(crate) fn unregister_window(id: u64) {
             .expect("window registry poisoned")
             .remove(&id);
     }
-    let _ = ACTIVE_WINDOW.compare_exchange(id, 0, Ordering::Relaxed, Ordering::Relaxed);
-}
-
-pub(crate) fn activate_window(id: u64) {
-    ACTIVE_WINDOW.store(id, Ordering::Relaxed);
 }
 
 /// How many full browser windows are open. Mini windows are not part of the saved layout.

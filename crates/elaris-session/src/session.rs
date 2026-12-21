@@ -299,6 +299,7 @@ impl Session {
         !self.favourites.is_empty()
             || !self.pinned.is_empty()
             || !self.folders.is_empty()
+            || !self.spaces.is_empty()
             || self.tabs.iter().any(|tab| {
                 !tab.url.is_empty()
                     && tab.url != "about:blank"

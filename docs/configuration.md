@@ -9,6 +9,36 @@ See [profile migrations](profile-migrations.md) for how Elaris handles older or 
 
 Looks and per-space colours live in `theme.toml`; see [Themes](themes.md).
 
+## Glass on macOS
+
+In **Settings → Appearance → Material**, turn on Glass and choose **Frosted** for the
+classic macOS blur or **Liquid** for Liquid Glass on the window and sidebar. The default
+is Frosted. Floating panels such as the omnibox and Downloads use Liquid Glass with
+either setting. On macOS versions before 26, Liquid falls back to Frosted.
+
+```toml
+[appearance]
+glass = true
+glass_style = "frosted" # or "liquid"
+```
+
+## Switching profiles
+
+In **Settings → General → Profiles**, **Same window** saves the current session, closes
+its pages and loads the selected profile in the same native window. Finish active downloads
+first. **Open a new window** always creates a fresh window. Turn on **Close previous window**
+to request closing the original once the new one is ready. Pages can still ask about unsaved
+work. These preferences belong to the profile you switch from.
+
+Spaces within a profile share site data. Use separate profiles for different accounts.
+System credentials and passkeys are shared across profiles.
+
+```toml
+[profiles]
+switch = "same-window" # or "new-window"
+close_previous_window = false
+```
+
 ## Clear browsing data on quit
 
 Under **Settings → Privacy & security → Clear on quit**, select the categories Elaris
@@ -91,8 +121,12 @@ listed in both areas stays in `start`.
 
 `extensions` stands for one button per pinned extension, in pin order, and shows nothing while
 none is pinned. Pin an extension with **Pin to toolbar** on the Extensions page; the first pin adds
-the button to the `end` area. A pinned extension's button runs the extension on the active website tab, and
-opens the Extensions page where that tab has no button for it. Buttons are matched to pins by extension ID. Pins are kept in `[extensions]` and
+the button to the `end` area. To put an extension beside the copy link button instead, right-click
+it in Site Control Center and choose **Pin to Address Bar**. Choose **Unpin from Address Bar**
+to remove it. Address bar pins have `location = "address-bar"` in the same list.
+A pinned extension's button runs the extension on the active website tab, and
+opens the Extensions page where that website has no button for it. On Elaris pages the icon is
+dimmed and inactive. Buttons are matched to pins by extension ID. Pins are kept in `[extensions]` and
 drop out when the extension is removed:
 
 ```toml

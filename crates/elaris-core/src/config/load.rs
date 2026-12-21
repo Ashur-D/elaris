@@ -15,8 +15,9 @@ use crate::permissions::{AutoplayPolicy, PermissionKind, PermissionState, Permis
 use crate::pinned_extensions::{PinnedExtension, PinnedExtensions};
 use crate::settings::{
     AddressBarPosition, BrowsingDataKind, CompactToolbarStyle, ContentBlockList, DownloadDirectory,
-    MAX_CUSTOM_CONTENT_BLOCKER_FILTERS_BYTES, NewTabPosition, PageStyle, PinnedClose, Settings,
-    SidebarSide, SiteForceDark, StartupMode, Toolbar, ToolbarArea, ToolbarItem, WindowDecorations,
+    MAX_CUSTOM_CONTENT_BLOCKER_FILTERS_BYTES, NewTabPosition, PageStyle, PinnedClose,
+    ProfileSwitchMode, Settings, SidebarSide, SiteForceDark, StartupMode, Toolbar, ToolbarArea,
+    ToolbarItem, WindowDecorations,
 };
 use elaris_memory_saver::MemorySaver;
 
@@ -442,6 +443,7 @@ pub fn parse(contents: &str) -> Result<ConfigLoad, String> {
                         (Some(id), Some(name)) => listed.push(PinnedExtension {
                             id: id.to_owned(),
                             name: name.to_owned(),
+                            address_bar: field("location") == Some("address-bar"),
                         }),
                         _ => issues.push(format!(
                             "Invalid pin in [extensions].pinned: {pin}; expected {{ id = \"...\", name = \"...\" }}"
@@ -564,6 +566,21 @@ pub fn parse(contents: &str) -> Result<ConfigLoad, String> {
                 defaults.startup
             }
         };
+    }
+    if let Some(value) = bool_value(&document, "profiles", "close_previous_window", &mut issues) {
+        settings.close_previous_window = value;
+    }
+    if let Some(value) = string_value(&document, "profiles", "switch", &mut issues) {
+        if let Some(mode) = ProfileSwitchMode::ALL
+            .into_iter()
+            .find(|mode| mode.config_key() == value)
+        {
+            settings.profile_switch_mode = mode;
+        } else {
+            issues.push(format!(
+                "Invalid value for [profiles].switch: {value:?}; expected same-window or new-window"
+            ));
+        }
     }
 
     settings.keybindings = parse_keybindings(&document, &mut issues);

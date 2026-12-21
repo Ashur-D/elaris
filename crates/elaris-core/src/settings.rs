@@ -68,6 +68,31 @@ impl StartupMode {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ProfileSwitchMode {
+    #[default]
+    SameWindow,
+    NewWindow,
+}
+
+impl ProfileSwitchMode {
+    pub const ALL: [Self; 2] = [Self::SameWindow, Self::NewWindow];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::SameWindow => "Same window",
+            Self::NewWindow => "Open a new window",
+        }
+    }
+
+    pub fn config_key(self) -> &'static str {
+        match self {
+            Self::SameWindow => "same-window",
+            Self::NewWindow => "new-window",
+        }
+    }
+}
+
 /// A named arrangement of the browser chrome, available from the browser's context menus.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct LayoutPreset {
@@ -775,6 +800,8 @@ pub struct Settings {
     pub download_directory: DownloadDirectory,
     pub hide_idle_downloads_button: bool,
     pub startup: StartupMode,
+    pub profile_switch_mode: ProfileSwitchMode,
+    pub close_previous_window: bool,
     pub glass_enabled: bool,
     pub glass_style: GlassStyle,
     /// How much of the window's colour tints the glass, 0 through 100. The settings page shows
@@ -842,6 +869,8 @@ impl Default for Settings {
             download_directory: DownloadDirectory::Default,
             hide_idle_downloads_button: false,
             startup: StartupMode::RestoreSession,
+            profile_switch_mode: ProfileSwitchMode::default(),
+            close_previous_window: false,
             glass_enabled: true,
             glass_style: GlassStyle::Frosted,
             tint_opacity: 20,
@@ -1142,6 +1171,8 @@ pub enum SettingsChange {
     DownloadDirectory(DownloadDirectory),
     HideIdleDownloadsButton(bool),
     Startup(StartupMode),
+    ProfileSwitchMode(ProfileSwitchMode),
+    ClosePreviousWindow(bool),
     GlassEnabled(bool),
     GlassStyle(GlassStyle),
     TintOpacity(u8),

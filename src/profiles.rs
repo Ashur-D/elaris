@@ -21,6 +21,8 @@ pub(crate) use shared::ProfileShared;
 
 /// Everything one profile owns for as long as a window or job holds this handle.
 pub(crate) struct ProfileServices {
+    #[cfg(feature = "ladybird-bridge")]
+    pub(crate) engine_root: std::path::PathBuf,
     #[cfg_attr(test, allow(dead_code))]
     storage: Arc<Storage>,
     shared: Arc<ProfileShared>,
@@ -96,6 +98,8 @@ impl Profiles {
         let lease = self.registry.acquire(id)?;
         let storage = Arc::new(Storage::open(lease.paths().clone())?);
         let services = Arc::new(ProfileServices {
+            #[cfg(feature = "ladybird-bridge")]
+            engine_root: self.default_paths.profile_dir.clone(),
             storage,
             shared: Arc::default(),
             _lease: Arc::new(lease),

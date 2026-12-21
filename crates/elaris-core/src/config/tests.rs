@@ -12,8 +12,8 @@ use crate::keybindings::Chord;
 use crate::permissions::{AutoplayPolicy, PermissionKind, PermissionState, PermissionStore};
 use crate::settings::{
     AddressBarPosition, CompactToolbarStyle, ContentBlockList, DownloadDirectory, NewTabPosition,
-    PageStyle, PinnedClose, Settings, SettingsChange, SidebarSide, SiteForceDark, StartupMode,
-    Toolbar, ToolbarArea, ToolbarItem, WindowDecorations,
+    PageStyle, PinnedClose, ProfileSwitchMode, Settings, SettingsChange, SidebarSide,
+    SiteForceDark, StartupMode, Toolbar, ToolbarArea, ToolbarItem, WindowDecorations,
 };
 
 use super::write::NEXT_TEMP_FILE;
@@ -515,6 +515,46 @@ fn pinned_tab_settings_default_like_zen_and_round_trip() {
     let invalid = parse("[pinned_tabs]\nclose = 'archive'").unwrap();
     assert_eq!(invalid.settings.pinned_close, PinnedClose::ResetSleepSwitch);
     assert_eq!(invalid.issues.len(), 1);
+    fs::remove_dir_all(directory).unwrap();
+}
+
+#[test]
+fn profile_switching_defaults_to_same_window_and_round_trips() {
+    let directory = std::env::temp_dir().join(format!(
+        "elaris-config-profile-switch-{}-{}",
+        std::process::id(),
+        NEXT_TEMP_FILE.fetch_add(1, Ordering::Relaxed)
+    ));
+    let path = directory.join("config.toml");
+    assert!(!parse("").unwrap().settings.close_previous_window);
+    assert!(
+        !parse(DEFAULT_CONFIG)
+            .unwrap()
+            .settings
+            .close_previous_window
+    );
+    for close in [true, false] {
+        write_change(&path, &SettingsChange::ClosePreviousWindow(close)).unwrap();
+        let parsed = parse(&fs::read_to_string(&path).unwrap()).unwrap();
+        assert!(parsed.issues.is_empty());
+        assert_eq!(parsed.settings.close_previous_window, close);
+    }
+    assert_eq!(
+        parse(DEFAULT_CONFIG).unwrap().settings.profile_switch_mode,
+        ProfileSwitchMode::SameWindow
+    );
+    write_change(
+        &path,
+        &SettingsChange::ProfileSwitchMode(ProfileSwitchMode::NewWindow),
+    )
+    .unwrap();
+    assert_eq!(
+        parse(&fs::read_to_string(&path).unwrap())
+            .unwrap()
+            .settings
+            .profile_switch_mode,
+        ProfileSwitchMode::NewWindow
+    );
     fs::remove_dir_all(directory).unwrap();
 }
 
@@ -1474,8 +1514,13 @@ fn pinned_extensions_round_trip_in_order_and_skip_invalid_pins() {
     let pin = |id: &str, name: &str| PinnedExtension {
         id: id.into(),
         name: name.into(),
+        address_bar: false,
     };
     for pinned in [
+        PinnedExtensions::new([PinnedExtension {
+            address_bar: true,
+            ..pin("a", "Alpha")
+        }]),
         PinnedExtensions::new([pin("b@x", "Bravo"), pin("a@x", "Alpha")]),
         PinnedExtensions::default(),
     ] {

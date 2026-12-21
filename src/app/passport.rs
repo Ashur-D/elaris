@@ -412,13 +412,16 @@ impl AppState {
             ..Default::default()
         }
         .filter("PNG image", &["png"]);
-        tx.save_file(options, |state: &mut AppState, result, _| match result {
-            Ok(Some(path)) => state.start_export(ExportAction::Save(path)),
-            Ok(None) => {}
-            Err(error) => {
-                elaris_core::log::warn!("platform", "Passport save dialog failed: {error}")
-            }
-        });
+        tx.save_file(
+            options,
+            self.profile_dialog(|state: &mut AppState, result, _| match result {
+                Ok(Some(path)) => state.start_export(ExportAction::Save(path)),
+                Ok(None) => {}
+                Err(error) => {
+                    elaris_core::log::warn!("platform", "Passport save dialog failed: {error}")
+                }
+            }),
+        );
     }
 
     fn start_export(&mut self, action: ExportAction) {

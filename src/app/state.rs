@@ -111,6 +111,8 @@ pub(crate) struct PressRipple {
 /// State for one Rune window. Its Browser owns its tabs; process services are shared separately.
 pub(crate) struct AppState {
     pub(crate) window_id: u64,
+    pub(super) window_waker: Option<elaris_ui::Waker>,
+    pub(super) profile_switch: Option<super::profile_actions::ProfileSwitch>,
     pub(crate) omnibox: omnibox::State,
     pub(super) bookmark_hint_cache: RefCell<Option<(u64, Rc<[omnibox::BookmarkHint]>)>>,
     /// The last omnibox suggestions, with every input they were computed from, so a frame that

@@ -222,6 +222,9 @@ pub fn write_change(path: &Path, change: &SettingsChange) -> Result<(), String> 
                 let mut entry = toml_edit::InlineTable::new();
                 entry.insert("id", Value::from(pin.id.as_str()));
                 entry.insert("name", Value::from(pin.name.as_str()));
+                if pin.address_bar {
+                    entry.insert("location", Value::from("address-bar"));
+                }
                 Value::InlineTable(entry)
             })
             .collect();
@@ -385,6 +388,12 @@ pub fn write_change(path: &Path, change: &SettingsChange) -> Result<(), String> 
                 StartupMode::BlankWindow => "blank".to_owned(),
             },
         ),
+        SettingsChange::ProfileSwitchMode(value) => {
+            ("profiles", "switch", value.config_key().to_owned())
+        }
+        SettingsChange::ClosePreviousWindow(value) => {
+            ("profiles", "close_previous_window", value.to_string())
+        }
         SettingsChange::GlassEnabled(value) => ("appearance", "glass", value.to_string()),
         SettingsChange::GlassStyle(value) => {
             ("appearance", "glass_style", value.config_key().to_owned())
@@ -427,6 +436,7 @@ pub fn write_change(path: &Path, change: &SettingsChange) -> Result<(), String> 
         || key == "restore_pinned_page"
         || key == "other_sites_in_new_tab"
         || key == "confirm_folder_delete"
+        || key == "close_previous_window"
         || key == "show_space_name"
     {
         Value::from(value == "true")

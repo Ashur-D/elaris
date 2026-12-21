@@ -18,8 +18,8 @@ use elaris_core::permissions::{
 use elaris_core::settings::WindowDecorations;
 use elaris_core::settings::{
     AddressBarPosition, CompactToolbarStyle, ContentBlockList, DownloadDirectory, LAYOUT_PRESETS,
-    LayoutPresetId, NewTabPosition, PageStyle, PinnedClose, Settings, SettingsChange, SidebarSide,
-    SiteForceDark, StartupMode, Toolbar,
+    LayoutPresetId, NewTabPosition, PageStyle, PinnedClose, ProfileSwitchMode, Settings,
+    SettingsChange, SidebarSide, SiteForceDark, StartupMode, Toolbar,
 };
 use elaris_core::theme::Field as ThemeField;
 use elaris_session::internal::InternalPage;
@@ -466,14 +466,17 @@ impl super::AppState {
             directory: Some(self.download_directory()),
             ..Default::default()
         };
-        tx.open_folder(options, |state: &mut Self, result, _| match result {
-            Ok(Some(path)) => match DownloadDirectory::custom(path) {
-                Ok(directory) => state.set_download_directory(directory),
-                Err(error) => state.configuration_issue = Some(error),
-            },
-            Ok(None) => {}
-            Err(error) => state.configuration_issue = Some(error.to_string()),
-        });
+        tx.open_folder(
+            options,
+            self.profile_dialog(|state: &mut Self, result, _| match result {
+                Ok(Some(path)) => match DownloadDirectory::custom(path) {
+                    Ok(directory) => state.set_download_directory(directory),
+                    Err(error) => state.configuration_issue = Some(error),
+                },
+                Ok(None) => {}
+                Err(error) => state.configuration_issue = Some(error.to_string()),
+            }),
+        );
     }
 
     pub(crate) fn set_download_directory(&mut self, directory: DownloadDirectory) {
@@ -521,6 +524,21 @@ impl super::AppState {
         }
         self.settings.set_startup(startup);
         self.save_setting(SettingsChange::Startup(startup));
+    }
+
+    pub(crate) fn set_profile_switch_mode(&mut self, mode: ProfileSwitchMode) {
+        if self.settings.profile_switch_mode == mode {
+            return;
+        }
+        self.settings.profile_switch_mode = mode;
+        self.save_setting(SettingsChange::ProfileSwitchMode(mode));
+    }
+
+    pub(crate) fn set_close_previous_window(&mut self, enabled: bool) {
+        if self.settings.close_previous_window != enabled {
+            self.settings.close_previous_window = enabled;
+            self.save_setting(SettingsChange::ClosePreviousWindow(enabled));
+        }
     }
 
     #[cfg(elaris_ui = "macos")]
