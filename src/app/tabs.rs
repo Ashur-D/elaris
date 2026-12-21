@@ -436,23 +436,28 @@ impl super::AppState {
     /// Elaris's own Linux close button: closes the window once every page has agreed to unload.
     #[cfg(elaris_ui = "linux")]
     pub(crate) fn request_window_close(&mut self, tx: &mut Tx) {
+        #[cfg(target_os = "linux")]
+        if self.holds_close_for_quit_dialog(crate::app::open_window_count()) {
+            return;
+        }
         self.request_window_unload(false, tx);
+    }
+
+    /// Whether a close of the last window waits for the quit dialog, so "Ask before quitting"
+    /// covers Elaris's own close button as well as the system's. Opens the dialog when it should.
+    #[cfg(target_os = "linux")]
+    pub(super) fn holds_close_for_quit_dialog(&mut self, open_windows: usize) -> bool {
+        if open_windows == 1 && !self.browser.tabs().is_empty() && self.settings.confirm_quit {
+            self.quit_confirmation = true;
+        }
+        self.quit_confirmation
     }
 
     /// Rune's close request (the close button, the system's Close): closes now when no page
     /// objects, otherwise once every page has agreed to unload.
     pub(crate) fn close_requested(&mut self, _: &mut Tx) -> bool {
         #[cfg(target_os = "linux")]
-        if crate::app::open_window_count() == 1
-            && !self.browser.tabs().is_empty()
-            && self.settings.confirm_quit
-            && !self.quit_confirmation
-        {
-            self.quit_confirmation = true;
-            return false;
-        }
-        #[cfg(target_os = "linux")]
-        if self.quit_confirmation {
+        if self.holds_close_for_quit_dialog(crate::app::open_window_count()) {
             return false;
         }
         if !self.closing_tabs.is_empty() {
