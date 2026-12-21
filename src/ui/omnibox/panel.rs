@@ -9,7 +9,7 @@ use crate::omnibox::Scope;
 use crate::ui::components::frosted::Frosted;
 use crate::ui::theme::{self, Theme};
 use elaris_ui::tok::type_;
-use elaris_ui::{Cx, El, MotionSource, Transition, col, row, text};
+use elaris_ui::{Cx, El, MotionSource, Transition, col, el, icon, row, text};
 
 pub(crate) fn view(
     state: &AppState,
@@ -33,9 +33,16 @@ pub(crate) fn view(
             theme::OMNIBOX_INPUT_HEIGHT
         })
         .px(theme::ROW_PADDING)
-        .gap(theme::ROW_GAP + 4.0)
+        .gap(theme::ROW_GAP)
         .center_y()
-        .children(leading(state, theme, reduced_motion))
+        .child(leading(state, theme, reduced_motion).unwrap_or_else(|| {
+            el().w(theme::OMNIBOX_GLYPH_WIDTH)
+                .center()
+                .a11y_hidden()
+                .child(
+                    icon(&crate::ui::icons::SEARCH, theme::OMNIBOX_SEARCH_ICON).color(theme.icon),
+                )
+        }))
         .child(editor(state, &suggestions, theme));
 
     // Only something worth saying takes a line under the input; the keys speak for themselves.
@@ -64,6 +71,8 @@ pub(crate) fn view(
         && theme::glass(&state.look())
         && !cx.system_reduced_transparency();
     let panel = surface_with_glass(state, theme, "omnibox-panel", reduced_motion, native_glass)
+        .w_full()
+        .border(theme::OMNIBOX_BORDER_WIDTH, theme.overlay_border)
         .preserve_focus_on_press(true)
         .modal_tx(true, |state: &mut AppState, tx| {
             state.omnibox.close();
@@ -78,6 +87,13 @@ pub(crate) fn view(
             Scope::Commands => "Command palette",
             Scope::Engine => "Search with one engine",
         })
+        .children(native_glass.then(|| {
+            el().absolute(0.0, 0.0)
+                .w_full()
+                .h_full()
+                .fill(theme.overlay_panel.alpha(theme::OMNIBOX_GLASS_TINT))
+                .a11y_hidden()
+        }))
         .child(input)
         .child(results)
         .children(status);

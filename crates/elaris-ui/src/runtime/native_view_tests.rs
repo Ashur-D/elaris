@@ -189,6 +189,77 @@ fn native_boolean_numeric_and_segment_events_update_shared_rust_state() {
 }
 
 #[test]
+fn switch_host_tracks_the_presented_row_inside_a_retina_clip() {
+    let view = |&(shift, fade, zoom, on): &(f32, f32, f32, bool), cx: &mut Cx<_>| {
+        let switch = cx.native_view("toggle", crate::NativeSwitch::new(on)
+            .off_track(crate::Color::BLACK)
+            .width(44.0).height(20.0));
+        let root = if cx.system_reduced_motion() { el().instant_changes() } else { el() };
+        root.size(320.0, 200.0).child(el().absolute(120.0, 80.0).size(140.0, 80.0).clip_rounded(8.0)
+            .child(el().absolute(20.0, 20.0).size(44.0, 20.0).offset(shift, 0.0)
+                .opacity(fade).scale(zoom).child(switch)))
+    };
+    for scale in [1.0, 2.0] {
+        let mut rt = Runtime::new((12.0, 0.5, 1.25, false), view, (320.0, 200.0), crate::Env::new(false, scale));
+        rt.frame(0.0);
+        assert_eq!(rt.core().native_views()[0].tint, Some(crate::Color::BLACK));
+        let (rect, opacity) = rt.core().native_view_presentation("toggle").unwrap();
+        assert_eq!((rect, opacity), rt.presented("toggle").unwrap());
+        assert_eq!(opacity, 0.5);
+        assert_eq!(rect[2..], [55.0, 25.0]);
+        assert_eq!(rect[0] + rect[2] / 2.0, 174.0);
+        rt.update(|s, _| s.1 = 0.9);
+        rt.frame(0.016);
+        let moving = rt.core().native_view_presentation("toggle").unwrap();
+        assert_eq!(Some(moving), rt.presented("toggle"));
+        assert!(moving.1 > 0.5 && moving.1 < 0.9);
+        rt.set_system_reduced_motion(true);
+        rt.update(|s, _| *s = (0.0, 1.0, 1.0, true));
+        rt.frame(0.016);
+        assert_eq!(rt.core().native_views()[0].tint, None);
+        assert_eq!(rt.core().native_view_presentation("toggle"), Some(([140.0, 100.0, 44.0, 20.0], 1.0)));
+        rt.update(|s, _| s.0 = 90.0);
+        rt.frame(0.016);
+        assert!(!rt.core().native_view_visible("toggle"));
+    }
+}
+
+#[test]
+fn a_small_native_switch_keeps_its_fallback_frame_and_accessible_label() {
+    let view = |_: &(), cx: &mut Cx<()>| {
+        crate::row().items_start().child(cx.native_view("toggle", crate::NativeSwitch::new(true)
+            .control_size(crate::NativeControlSize::Small)
+            .accessibility_label("Quit confirmation")
+            .fallback(crate::el().size(44.0, 20.0))))
+    };
+    let mut rt = Runtime::new((), view, (180.0, 48.0), crate::Env::default());
+    rt.frame(0.0);
+    let control = &rt.core().native_views()[0];
+    assert_eq!(control.size, crate::NativeControlSize::Small);
+    assert_eq!(control.value, Some(crate::NativeValue::Boolean(true)));
+    assert_eq!(control.accessibility_label.as_deref(), Some("Quit confirmation"));
+    assert_eq!(rt.core().native_view_rect("toggle").unwrap()[2..], [44.0, 20.0]);
+}
+
+#[test]
+fn a_modal_keeps_background_switches_in_the_fallback_layer() {
+    let view = |state: &ValueState, cx: &mut Cx<ValueState>| {
+        crate::col().child(value_view(state, cx)).children(state.switch.then(|| {
+            crate::row().key("dialog").modal(false, |s: &mut ValueState| s.switch = false)
+        }))
+    };
+    let mut rt = Runtime::new(ValueState { mounted: true, ..ValueState::default() }, view, (360.0, 120.0), crate::Env::default());
+    rt.frame(0.0);
+    assert!(rt.core_mut().queue_native_value("value-switch", crate::NativeValue::Boolean(true)));
+    rt.frame(0.02);
+    assert!(!rt.core().native_view_visible("value-switch"));
+    assert!(!rt.core_mut().queue_native_value("value-switch", crate::NativeValue::Boolean(false)));
+    rt.update(|s, _| s.switch = false);
+    rt.frame(0.02);
+    assert!(rt.core().native_view_visible("value-switch"));
+}
+
+#[test]
 fn hidden_native_value_control_rejects_events() {
     let view = |_: &ValueState, cx: &mut Cx<ValueState>| {
         cx.native_view("hidden-switch", crate::NativeSwitch::new(false))

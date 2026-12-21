@@ -8,7 +8,7 @@ use elaris_ui::{El, text};
 use elaris_ui_kit::{Button, ButtonVariant};
 
 use crate::app::{self, AppState};
-use crate::ui::components::widgets::{self, switch_kit};
+use crate::ui::components::widgets;
 use crate::ui::internal::PageContext;
 use crate::ui::internal::clear_data;
 
@@ -73,7 +73,7 @@ fn notice(cx: &mut PageContext) -> El {
 
 fn browsing_data(cx: &mut PageContext) -> El {
     if let Some(dialog) = cx.state.clear_data {
-        clear_data::dialog(dialog, cx.theme, cx.overlays);
+        clear_data::dialog(dialog, cx);
     }
     let open = Button::new("Clear…")
         .variant(ButtonVariant::Danger)
@@ -104,7 +104,6 @@ fn browsing_data(cx: &mut PageContext) -> El {
 }
 
 fn clear_on_quit(cx: &mut PageContext) -> El {
-    let kit = switch_kit(&cx.kit);
     let message = if cx.state.previous_quit_cleanup_incomplete() {
         "Elaris could not confirm that the last cleanup finished. You can clear browsing data manually above."
     } else {
@@ -115,13 +114,13 @@ fn clear_on_quit(cx: &mut PageContext) -> El {
         CLEAR_ON_QUIT.key(),
         text(message).font(type_::BODY).color(cx.theme.text).wrap(),
     );
-    let rows = BrowsingDataKind::ALL.into_iter().map(|kind| {
-        let control = elaris_ui_kit::Switch::new(cx.state.settings.clear_on_quit.contains(&kind))
-            .standard()
-            .label(kind.label())
-            .hide_label()
-            .on_toggle(move |state: &mut AppState| state.toggle_clear_on_quit(kind))
-            .build(&kit);
+    let rows = BrowsingDataKind::ALL.map(|kind| {
+        let control = cx.switch(
+            kind.key(),
+            kind.label(),
+            move |s| s.settings.clear_on_quit.contains(&kind),
+            move |state, _, _| state.toggle_clear_on_quit(kind),
+        );
         let description = match kind {
             BrowsingDataKind::History => "Removes visited pages, not bookmarks or open tabs.",
             BrowsingDataKind::SiteData => {

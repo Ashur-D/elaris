@@ -14,7 +14,6 @@ use elaris_ui::{Drag, El, Key, Phase, col, el, row, text, text_input};
 use crate::app::AppState;
 use crate::platform::haptics::{self, Haptic};
 use crate::ui::components::menu::Dropdown;
-use crate::ui::components::widgets::switch_kit;
 use crate::ui::internal::PageContext;
 use crate::ui::theme::{self, Theme};
 use elaris_core::settings::PageStyle;
@@ -89,7 +88,7 @@ const GLASS: Entry = Entry::new(
 const GLASS_STYLE: Entry = Entry::new(
     "glass-style",
     "Glass style",
-    "Frosted, or the Mac\u{2019}s Liquid Glass.",
+    "Applies to the window and sidebar. Floating panels use Liquid Glass on macOS 26+.",
 )
 .keywords(&["frosted", "liquid"])
 .when(glass_on);
@@ -193,17 +192,12 @@ fn page(cx: &mut PageContext) -> El {
 
 /// Glass and its style and transparency. Elaris draws glass on macOS and on Linux compositors that
 /// blur behind windows.
-fn glass_rows(cx: &PageContext, kit: &elaris_ui_kit::Kit) -> Vec<El> {
+fn glass_rows(cx: &mut PageContext) -> Vec<El> {
     let state = cx.state;
-    let glass = elaris_ui_kit::Switch::new(state.settings.glass_enabled)
-        .standard()
-        .label("Glass")
-        .hide_label()
-        .on_toggle_tx(|state: &mut AppState, tx| {
-            state.set_glass_enabled(!state.settings.glass_enabled);
-            tx.animated();
-        })
-        .build(kit);
+    let glass = cx.switch(GLASS.id, GLASS.title, glass_on, |state, next, tx| {
+        state.set_glass_enabled(next);
+        tx.animated();
+    });
     let mut rows = vec![toggle(cx, &GLASS, glass)];
     // The other glass settings only show through glass, so their rows leave while it is off.
     if glass_on(state) {
@@ -246,17 +240,11 @@ fn glass_style(cx: &PageContext) -> El {
 /// What the window is made of: glass and grain, each with its strength while on.
 fn material(cx: &mut PageContext) -> El {
     let state = cx.state;
-    let kit = switch_kit(&cx.kit);
-    let mut rows = glass_rows(cx, &kit);
-    let grain = elaris_ui_kit::Switch::new(state.settings.grain_enabled)
-        .standard()
-        .label("Grain")
-        .hide_label()
-        .on_toggle_tx(|state: &mut AppState, tx| {
-            state.set_grain_enabled(!state.settings.grain_enabled);
-            tx.animated();
-        })
-        .build(&kit);
+    let mut rows = glass_rows(cx);
+    let grain = cx.switch(GRAIN.id, GRAIN.title, grain_on, |state, next, tx| {
+        state.set_grain_enabled(next);
+        tx.animated();
+    });
     rows.push(toggle(cx, &GRAIN, grain));
     if grain_on(state) {
         rows.push(setting(

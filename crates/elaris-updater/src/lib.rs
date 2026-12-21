@@ -334,6 +334,14 @@ mod tests {
     }
 
     #[test]
+    fn plain_zero_major_releases_can_update_on_the_beta_channel() {
+        let mut service = Service::new(version("0.1.0"), Channel::Beta, true);
+        let check = service.check().unwrap();
+        service.checked(check, Ok(Some(release("0.1.1", Channel::Beta))));
+        assert!(matches!(service.state(), State::Available(_)));
+    }
+
+    #[test]
     fn serializes_operations_and_ignores_stale_callbacks() {
         let mut service = Service::new(version("1.0.0"), Channel::Stable, true);
         let check = service.check().unwrap();

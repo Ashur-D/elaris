@@ -26,6 +26,85 @@ fn settings_state(category: &'static str) -> AppState {
     state
 }
 
+#[test]
+fn spacing_between_layout_previews_stays_even_when_selection_changes() {
+    for width in [640.0, 1001.0, 1280.0] {
+        let mut ui = runtime_sized(settings_state("settings-layout"), (width, 1200.0));
+        let keys = NewTabPosition::ALL.map(|p| format!("new-tab-button-{}", p.config_key()));
+        for key in &keys {
+            click(&mut ui, key);
+            let tiles = keys.each_ref().map(|key| rect(&ui, key).unwrap());
+            for pair in tiles.windows(2) {
+                let [x, y, w, h] = pair[0];
+                let [nx, ny, nw, nh] = pair[1];
+                assert!(
+                    w > 0.0 && (w - nw).abs() <= 1.0 && y == ny && h == nh,
+                    "{pair:?}"
+                );
+                assert!(
+                    (nx - x - w - crate::ui::theme::CUSTOMIZE_TILE_GAP).abs() <= 1.0,
+                    "{pair:?}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn settings_switch_fallback_tracks_live_state_and_keeps_the_native_frame() {
+    let mut ui = runtime(settings_state("settings-general"));
+    let key = "page-switch-0-confirm-quit";
+    let frame = rect(&ui, key).unwrap();
+    assert_eq!([frame[2], frame[3]], [44.0, 20.0]);
+    let before = ui.state.settings.confirm_quit;
+    click(&mut ui, key);
+    assert_eq!(ui.state.settings.confirm_quit, !before);
+    assert_eq!(rect(&ui, key), Some(frame));
+    click(&mut ui, key);
+    assert_eq!(ui.state.settings.confirm_quit, before);
+}
+
+#[test]
+fn spacing_aligns_switches_and_dialog_actions() {
+    use crate::ui::theme::ACTION_HEIGHT;
+    use elaris_ui::tok::space;
+
+    for width in [640.0, 1280.0] {
+        let mut ui = runtime_sized(settings_state("settings-general"), (width, 1200.0));
+        let mut trailing = None;
+        for key in [
+            "setting-confirm-quit",
+            "setting-feedback-button",
+            "setting-hide-idle-downloads",
+        ] {
+            let [x, y, w, h] = rect(&ui, key).unwrap();
+            let [sx, sy, sw, sh] = ui
+                .elements()
+                .into_iter()
+                .find(|e| {
+                    e.key.as_deref() == Some("control")
+                        && !e.exiting
+                        && (y..y + h).contains(&e.rect[1])
+                })
+                .unwrap_or_else(|| panic!("no switch in {key}"))
+                .rect;
+            assert!((sx + sw - x - w).abs() <= 1.0, "{key}");
+            assert!((sy + sh / 2.0 - y - h / 2.0).abs() <= 1.0, "{key}");
+            assert!((sx - *trailing.get_or_insert(sx)).abs() <= 1.0, "{key}");
+        }
+        ui.update(|state, _| state.edit_profile(None));
+        for _ in 0..30 {
+            ui.frame(0.016);
+        }
+        let [x, y, w, h] = rect(&ui, "profile-cancel").unwrap();
+        let [sx, sy, sw, sh] = rect(&ui, "profile-save").unwrap();
+        let [left, _, width, _] = rect(&ui, "profile-editor").unwrap();
+        assert!(x >= left && sx + sw <= left + width + 1.0);
+        assert_eq!((y, h, sh), (sy, ACTION_HEIGHT, ACTION_HEIGHT));
+        assert!((sx - x - w - space::S2).abs() <= 1.0);
+    }
+}
+
 fn keys(runtime: &Runtime<AppState>) -> Vec<String> {
     runtime
         .elements()
@@ -59,22 +138,23 @@ fn click(runtime: &mut Runtime<AppState>, key: &str) {
 /// that show or hide rows.
 #[test]
 fn every_visible_entry_has_its_row_and_every_row_its_entry() {
-    type Variant = fn(&mut AppState);
-    let variants: [(&str, Variant); 3] = [
-        ("default", |_| {}),
-        ("grain on, glass off", |state| {
-            state.settings.grain_enabled = true;
-            state.settings.glass_enabled = false;
-        }),
-        ("memory saver off", |state| {
-            state.settings.memory_saver = elaris_memory_saver::MemorySaver::Off;
-        }),
-    ];
-    for (name, vary) in variants {
-        for category in CATEGORIES {
-            let mut state = settings_state(category.nav.key);
-            vary(&mut state);
-            let runtime = runtime(state);
+    let state = settings_state("settings-general");
+    let defaults = state.settings.clone();
+    let mut runtime = Runtime::new(
+        state,
+        crate::ui::view,
+        (1280.0, 860.0),
+        Env::new(false, 1.0),
+    );
+    for category in CATEGORIES {
+        let mut check = |name: &str, vary: fn(&mut AppState)| {
+            runtime.update(|state, tx| {
+                state.settings.clone_from(&defaults);
+                vary(state);
+                state.select_settings_category(category.nav.key, tx);
+            });
+            runtime.frame(0.016);
+            assert_eq!(runtime.state.settings_category(), category.nav.key);
             let shown = keys(&runtime);
             for entry in category.entries {
                 let present = shown.contains(&entry.key());
@@ -96,6 +176,17 @@ fn every_visible_entry_has_its_row_and_every_row_its_entry() {
                     category.nav.title,
                 );
             }
+        };
+        check("default", |_| {});
+        match category.nav.key {
+            "settings-appearance" => check("grain on, glass off", |state| {
+                state.settings.grain_enabled = true;
+                state.settings.glass_enabled = false;
+            }),
+            "settings-performance" => check("memory saver off", |state| {
+                state.settings.memory_saver = elaris_memory_saver::MemorySaver::Off;
+            }),
+            _ => {}
         }
     }
 }
@@ -472,6 +563,18 @@ fn every_category_has_a_route_section_and_back() {
         assert_eq!(super::category_for(route.section()), key);
     }
     assert_eq!(super::category_for(None), "settings-general");
+}
+
+#[test]
+fn close_previous_window_is_only_offered_for_new_windows() {
+    use elaris_core::settings::ProfileSwitchMode;
+    let mut ui = runtime(settings_state("settings-general"));
+    let key = "setting-close-previous-window".to_owned();
+    assert!(!keys(&ui).contains(&key));
+    ui.update(|state, _| state.set_profile_switch_mode(ProfileSwitchMode::NewWindow));
+    ui.frame(0.1);
+    assert!(keys(&ui).contains(&key));
+    assert!(!ui.state.settings.close_previous_window);
 }
 
 #[test]

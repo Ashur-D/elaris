@@ -70,26 +70,35 @@ fn file_name(url: &str, fallback: &str) -> String {
 }
 
 /// Asks where to save `url`, then downloads it there.
-fn save_as(title: &'static str, url: String, fallback: &'static str, tx: &mut Tx) {
+fn save_as(
+    state: &AppState,
+    title: &'static str,
+    url: String,
+    fallback: &'static str,
+    tx: &mut Tx,
+) {
     let options = FileDialogOptions {
         title: title.into(),
         file_name: Some(file_name(&url, fallback)),
         ..Default::default()
     };
-    tx.save_file(options, move |s: &mut AppState, result, _| {
-        let path = match result {
-            Ok(Some(path)) => path,
-            Ok(None) => return,
-            Err(error) => {
-                elaris_core::log::warn!("ui", "save dialog failed: {error}");
-                return;
+    tx.save_file(
+        options,
+        state.profile_dialog(move |s: &mut AppState, result, _| {
+            let path = match result {
+                Ok(Some(path)) => path,
+                Ok(None) => return,
+                Err(error) => {
+                    elaris_core::log::warn!("ui", "save dialog failed: {error}");
+                    return;
+                }
+            };
+            let request = elaris_core::downloads::Request::new(url.clone()).destination(path);
+            if let Err(error) = s.browser.start_download(request) {
+                elaris_core::log::warn!("ui", "cannot start the download: {error}");
             }
-        };
-        let request = elaris_core::downloads::Request::new(url.clone()).destination(path);
-        if let Err(error) = s.browser.start_download(request) {
-            elaris_core::log::warn!("ui", "cannot start the download: {error}");
-        }
-    });
+        }),
+    );
 }
 
 /// Whether a link can open by its address in another window or tab. Ladybird keeps every other
@@ -384,12 +393,12 @@ pub(crate) fn view(state: &AppState, theme: &Theme, layer: &mut Vec<El>, window_
             }
             menu = menu.item(
                 if info.image {
-                    item(id, "Save Image As…", move |_, tx| {
-                        save_as("Save Image As", save_url.clone(), "image", tx)
+                    item(id, "Save Image As…", move |state, tx| {
+                        save_as(state, "Save Image As", save_url.clone(), "image", tx)
                     })
                 } else {
-                    item(id, "Save Link As…", move |_, tx| {
-                        save_as("Save Link As", save_url.clone(), "download", tx)
+                    item(id, "Save Link As…", move |state, tx| {
+                        save_as(state, "Save Link As", save_url.clone(), "download", tx)
                     })
                 }
                 .icon(&icons::DOWNLOAD),
@@ -520,18 +529,13 @@ fn translation_items(mut menu: Menu, tab: &Tab) -> Menu {
 fn link_destinations(menu: Menu, state: &AppState, id: TabId, request: u64, url: &str) -> Menu {
     let private = state.browser.private;
     let window_url = url.to_owned();
-    let mut menu = menu.item(item(id, "Open Link in New Window", move |_, _| {
-        // A private window's links stay in private windows.
-        if private {
-            crate::open_private_browser_window_with_url(window_url.clone());
-        } else {
-            crate::open_browser_window_with_url(window_url.clone());
-        }
+    let mut menu = menu.item(item(id, "Open Link in New Window", move |state, tx| {
+        state.open_related_window(Some(&window_url), private, tx);
     }));
     if !private {
         let private_url = url.to_owned();
-        menu = menu.item(item(id, "Open Link in Private Window", move |_, _| {
-            crate::open_private_browser_window_with_url(private_url.clone());
+        menu = menu.item(item(id, "Open Link in Private Window", move |state, tx| {
+            state.open_related_window(Some(&private_url), true, tx);
         }));
     }
     let split_url = url.to_owned();

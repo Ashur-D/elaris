@@ -450,7 +450,7 @@ pub(super) fn present_submitted(
     {
         let _ = (prewarm, window_backdrop);
         let (draws, scale) = crate::system_material::present_draws(rt);
-        live.materials.present(draws, &rt.surfaces, scale, || gpu.queue.present(frame));
+        live.materials.present(draws, &rt.surfaces, scale, rt.glass_style(), || gpu.queue.present(frame));
         true
     }
     #[cfg(not(target_os = "macos"))]

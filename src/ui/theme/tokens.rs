@@ -84,8 +84,8 @@ pub(crate) const COMPACT_TOOLBAR_HEIGHT: f32 = COMPACT_FIELD_HEIGHT + 2.0 * spac
 /// The narrowest a toolbar address bar beside the vertical sidebar's header gets.
 pub(crate) const TOOLBAR_ADDRESS_MIN: f32 = 160.0;
 pub(crate) const COMPACT_BUTTON_RADIUS: f32 = radius::SM;
-/// Matches the toolbar buttons beside it.
-pub(crate) const TOOLBAR_FIELD_RADIUS: f32 = ICON_BUTTON_RADIUS;
+/// A slightly rounder field keeps the sidebar URL bar concentric with its contents.
+pub(crate) const TOOLBAR_FIELD_RADIUS: f32 = radius::LG;
 /// The toolbar address bar's suggestions sit this far in from the field they extend, so the rows
 /// and the scope chip share a concentric corner: the field's, less this inset.
 /// Inset of the editing field's icon and text, which the suggestions' rows line up with. The
@@ -115,8 +115,9 @@ pub(crate) const DOWNLOAD_TILE: f32 = 32.0;
 pub(crate) const DOWNLOAD_ACTION: f32 = 26.0;
 pub(crate) const DOWNLOAD_PROGRESS_HEIGHT: f32 = 3.0;
 pub(crate) const DOWNLOAD_PROGRESS_MOTION: Spring = Spring::new(0.4, 0.0);
+
 /// The page-load bar inside the address field: its line, glows, gradients, and motion.
-pub(crate) const LOADING_LINE_HEIGHT: f32 = 2.0;
+pub(crate) const LOADING_LINE_HEIGHT: f32 = 1.5;
 pub(crate) const LOADING_GLOW_RADIUS: [f32; 2] = [36.0, 16.0];
 pub(crate) const LOADING_GLOW_ALPHA: f32 = 0.25;
 
@@ -128,12 +129,13 @@ pub(crate) const UPDATE_FAILED_BORDER_ALPHA: f32 = 0.6;
 
 pub(crate) const LOADING_CORE_RADIUS: [f32; 2] = [15.0, 7.0];
 pub(crate) const LOADING_CORE_ALPHA: f32 = 0.38;
-pub(crate) const LOADING_TRAIL_ALPHA: f32 = 0.34;
+pub(crate) const LOADING_TRAIL_ALPHA: f32 = 0.48;
 pub(crate) const LOADING_TRAIL_BLUR: f32 = 3.0;
+pub(crate) const LOADING_TIP_FADE: f32 = 10.0;
 pub(crate) const LOADING_REFLECTION_HEIGHT: f32 = 1.0;
 pub(crate) const LOADING_REFLECTION_ALPHA: f32 = 0.14;
 pub(crate) const LOADING_REFLECTION_BLUR: f32 = 1.5;
-pub(crate) const LOADING_TAIL_ALPHA: f32 = 0.35;
+pub(crate) const LOADING_TAIL_ALPHA: f32 = 0.65;
 pub(crate) const LOADING_TIP_START: f32 = 0.85;
 pub(crate) const LOADING_TIP_WHITE: f32 = 0.6;
 /// How the bar creeps toward the next milestone: long and evenly decelerating, so it keeps
@@ -254,6 +256,8 @@ pub(crate) const ICON_BUTTON_INSET: f32 = ROW_PADDING - (ICON_BUTTON - ICON) / 2
 pub(crate) const AUDIO_BUTTON: f32 = 20.0;
 pub(crate) const AUDIO_ICON: f32 = 14.0;
 pub(crate) const AUDIO_GAP: f32 = space::S1;
+pub(crate) const PLAYER_ARTIST: elaris_ui::TextStyle = elaris_ui::TextStyle::new(11.0, 400.0);
+pub(crate) const PLAYER_TRACK_HEIGHT: f32 = space::S1 / 2.0;
 /// The space between the navigation buttons, and between them and the sidebar toggle while the
 /// sidebar is hidden.
 pub(crate) const NAV_GAP: f32 = space::S1;
@@ -331,8 +335,8 @@ pub(crate) const PAGE_CATEGORY_TITLE: elaris_ui::TextStyle =
 pub(crate) const PAGE_ROW_TITLE: elaris_ui::TextStyle =
     elaris_ui::TextStyle::new(14.0, 500.0).lh(19.0);
 /// The rounded surface that groups a native page's rows.
-pub(crate) const PAGE_GROUP_RADIUS: f32 = radius::MD + space::S1 / 2.0;
-pub(crate) const PAGE_GROUP_PADDING: f32 = space::S3 + space::S1;
+pub(crate) const PAGE_GROUP_RADIUS: f32 = radius::LG;
+pub(crate) const PAGE_GROUP_PADDING: f32 = space::S3 + space::S1 / 2.0;
 /// Native page column width, and the pane width below which rows stack.
 pub(crate) const PAGE_CONTENT_WIDTH: f32 = 760.0;
 /// The measure of prose pages, narrower than lists so lines stay comfortable to read.
@@ -357,8 +361,8 @@ pub(crate) const PAGE_DIALOG_WIDTH: f32 = 400.0;
 pub(crate) const PAGE_CATEGORY_GAP: f32 = PAGE_SECTION_GAP * 2.0;
 /// Vertical padding of a grouped row, the gap between its copy and control, and the copy's
 /// line gap.
-pub(crate) const PAGE_ROW_PADDING: f32 = space::S3;
-pub(crate) const PAGE_ROW_MIN_HEIGHT: f32 = 52.0;
+pub(crate) const PAGE_ROW_PADDING: f32 = space::S2;
+pub(crate) const PAGE_ROW_MIN_HEIGHT: f32 = 43.0;
 pub(crate) const PAGE_ROW_GAP: f32 = space::S3 + space::S1;
 pub(crate) const PAGE_ROW_COPY_GAP: f32 = space::S1;
 /// Side navigation on pages with categories: its width, row height and inner padding, and the
@@ -398,6 +402,7 @@ pub(crate) const TASK_MANAGER_INDENT: f32 = space::S6;
 /// The address field.
 pub(crate) const FOCUS_WIDTH: f32 = 2.0;
 pub(crate) const FIELD_HEIGHT: f32 = 36.0;
+pub(crate) const ACTION_HEIGHT: f32 = FIELD_HEIGHT - space::S1;
 pub(crate) const FIELD_PADDING: f32 = space::S3;
 pub(crate) const FIELD_RADIUS: f32 = radius::MD;
 /// The keys a shortcut shows in Settings, wide enough for "Ctrl+Shift+Alt+X".
@@ -423,6 +428,8 @@ pub(crate) const OMNIBOX_INPUT_HEIGHT: f32 = 64.0;
 pub(crate) const OMNIBOX_COMPACT_INPUT_HEIGHT: f32 = 48.0;
 pub(crate) const OMNIBOX_ROW_HEIGHT: f32 = 46.0;
 pub(crate) const OMNIBOX_ROW_GAP: f32 = 4.0;
+pub(crate) const OMNIBOX_GLASS_TINT: f32 = 0.16;
+pub(crate) const OMNIBOX_GLYPH_WIDTH: f32 = space::S3 + space::S2;
 pub(crate) const OMNIBOX_INPUT_TEXT: elaris_ui::TextStyle = elaris_ui::TextStyle::new(18.0, 400.0);
 pub(crate) const OMNIBOX_BORDER_WIDTH: f32 = 1.0;
 /// The ring around the toolbar field while it is being edited with no suggestions below.
@@ -503,7 +510,17 @@ pub(crate) const CUSTOMIZE_SWAP: SpringPair =
     SpringPair::new(Spring::new(0.24, 0.0), Spring::new(0.14, 0.0));
 
 /// The compact floating Find in Page bar.
-pub(crate) const FIND_WIDTH: f32 = 344.0;
+pub(crate) const FIND_WIDTH: f32 = 376.0;
+pub(crate) fn find_surface() -> Color {
+    elaris_ui::oklch(0.465, 0.008, 95.0)
+}
+pub(crate) const FIND_GLASS_ALPHA: f32 = 0.96;
+pub(crate) const FIND_INK: Color = Color::WHITE;
+pub(crate) const FIND_ICON: f32 = 22.0;
+pub(crate) const FIND_COUNT_GAP: f32 = 8.0;
+pub(crate) const FIND_COUNT_RULE: f32 = 13.0;
+pub(crate) const FIND_CLOSE_RULE: f32 = 20.0;
+pub(crate) const FIND_COUNT_TEXT: elaris_ui::TextStyle = elaris_ui::TextStyle::new(13.0, 500.0);
 pub(crate) const FIND_HEIGHT: f32 = 44.0;
 pub(crate) const FIND_INSET: f32 = 16.0;
 /// How long a website permission prompt ignores clicks, so a page cannot time one under the pointer.
@@ -562,12 +579,13 @@ pub(crate) const ICON_TILE: f32 = 36.0;
 /// The inset of a prompt card's content from its edge.
 pub(crate) const PROMPT_PADDING: f32 = 16.0;
 pub(crate) const FIND_MOTION: Spring = Spring::new(0.22, 0.0);
-pub(crate) const FIND_BUTTON: f32 = 26.0;
+pub(crate) const FIND_BUTTON: f32 = 28.0;
 pub(crate) const FIND_PADDING: f32 = 6.0;
 pub(crate) const FIND_GAP: f32 = 4.0;
-pub(crate) const FIND_SHADOW_Y: f32 = 3.0;
-pub(crate) const FIND_SHADOW_BLUR: f32 = 12.0;
-pub(crate) const FIND_INPUT_TEXT: elaris_ui::TextStyle = elaris_ui::TextStyle::new(14.0, 400.0);
+pub(crate) const FIND_SHADOW_ALPHA: f32 = 0.18;
+pub(crate) const FIND_SHADOW_Y: f32 = 2.0;
+pub(crate) const FIND_SHADOW_BLUR: f32 = 8.0;
+pub(crate) const FIND_INPUT_TEXT: elaris_ui::TextStyle = elaris_ui::TextStyle::new(16.0, 400.0);
 
 /// Bottom-right notification cards.
 pub(crate) const TOAST_WIDTH: f32 = 200.0;

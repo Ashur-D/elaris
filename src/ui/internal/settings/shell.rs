@@ -30,7 +30,7 @@ pub(super) fn shell(cx: &mut PageContext, current: &'static Category) -> El {
     };
     let mut content = content(body, cx.compact);
     if !cx.theme.dark {
-        content = content.fill(cx.theme.settings_surface);
+        content = content.fill(cx.theme.settings_panel);
     }
     if cx.side_nav {
         let sidebar = col()

@@ -124,6 +124,20 @@ fn floating_icon_buttons_remain_legible_over_web_content() {
 }
 
 #[test]
+fn segmented_labels_stay_readable_on_the_track_and_selection() {
+    for dark in [false, true] {
+        let theme = palette(dark, true, 100, AccentColor::Blue);
+        for base in [theme.settings_surface, theme.overlay_panel] {
+            let kit = theme.kit(base);
+            let look = kit.metrics.segmented_look.unwrap();
+            assert!(contrast(kit.c.text_base, look.selection) >= 4.5);
+            assert!(contrast(kit.c.text_muted, look.track) >= 4.5);
+            assert!(look.selection.luminance() > look.track.luminance());
+        }
+    }
+}
+
+#[test]
 fn kit_labels_and_focus_are_readable_on_derived_surfaces() {
     for dark in [false, true] {
         for accent in AccentColor::ALL {

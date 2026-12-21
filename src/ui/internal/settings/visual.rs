@@ -7,11 +7,11 @@
 use elaris_core::settings::{
     AddressBarPosition, LayoutPreset, NewTabPosition, PageStyle, SidebarSide,
 };
-use elaris_ui::tok::{radius, space, type_};
-use elaris_ui::{El, Spring, canvas, col, el, row, text};
+use elaris_ui::tok::{radius, type_};
+use elaris_ui::{El, Spring, col, el, row, text};
 
 use crate::app::AppState;
-use crate::ui::components::widgets::row_title;
+use crate::ui::components::widgets::{preview_choice, row_title};
 use crate::ui::icons;
 use crate::ui::internal::PageContext;
 use crate::ui::theme::{self, Theme};
@@ -20,8 +20,6 @@ use super::entry::Entry;
 use super::row::marked;
 
 /// A miniature window's outer size, and the gap between its parts.
-/// The widest a sketch grows; narrower panes share the width between the options.
-const SKETCH_MAX_WIDTH: f32 = 148.0;
 const SKETCH_HEIGHT: f32 = 64.0;
 const GAP: f32 = 3.0;
 const INSET: f32 = 4.0;
@@ -45,62 +43,9 @@ pub(super) fn option(
     (index, count): (usize, usize),
     sketch: El,
 ) -> El {
-    let tick = canvas(
-        elaris_ui::Shape::new()
-            .stroke(icons::TICK.to_vec(), theme::TICK_STROKE, theme.accent)
-            .view_box(theme::ICON, theme::ICON),
-    )
-    .size(theme::ICON, theme::ICON)
-    .opacity(if selected { 1.0 } else { 0.0 })
-    .a11y_hidden();
-    // A thicker accent border and a tick, so selection never rests on colour alone.
-    let frame = col()
-        .key("frame")
-        .w_full()
-        .radius(CORNER + theme::SELECTED_BORDER)
-        .continuous_corners()
-        .padding(theme::SELECTED_BORDER)
-        .border(
-            theme::SELECTED_BORDER,
-            if selected {
-                theme.accent
-            } else {
-                elaris_ui::Color::TRANSPARENT
-            },
-        )
-        .child(sketch);
-    col()
-        .key(key)
+    preview_choice(theme, key, label, selected, (index, count), sketch)
         .w(0.0)
         .grow(1.0)
-        .max_w(SKETCH_MAX_WIDTH + 2.0 * theme::SELECTED_BORDER)
-        .role("radio")
-        .label(label)
-        .checked(selected)
-        .position_in_set(index + 1, count)
-        .focusable(true)
-        .focus_selected(selected)
-        .focus_ring(theme::FOCUS_WIDTH, 1.0, theme.focus)
-        .radius(CORNER)
-        .gap(space::S2)
-        .child(frame)
-        .child(
-            row()
-                .gap(space::S1)
-                .center_y()
-                .px(theme::SELECTED_BORDER)
-                .child(
-                    text(label)
-                        .font(type_::LABEL)
-                        .color(if selected {
-                            theme.text
-                        } else {
-                            theme.text_muted
-                        })
-                        .a11y_hidden(),
-                )
-                .child(tick),
-        )
 }
 
 /// The choices side by side, wrapping when the pane is narrow. Tab reaches the chosen one and
@@ -112,7 +57,7 @@ pub(super) fn group(key: &str, label: &str, options: impl IntoIterator<Item = El
         .label(label)
         .focus_group()
         .w_full()
-        .gap(theme::PAGE_ROW_GAP)
+        .gap(theme::CUSTOMIZE_TILE_GAP)
         .children(options)
 }
 
@@ -190,11 +135,10 @@ fn bar(theme: &Theme) -> El {
 
 /// A tab in a sidebar, raised when `active`.
 fn sidebar_tab(theme: &Theme, active: bool) -> El {
-    el().w_full().h(BAR).radius(radius::SM).fill(if active {
-        theme.tab_active
-    } else {
-        theme.hover
-    })
+    el().w_full()
+        .h(BAR)
+        .radius(radius::SM)
+        .fill(if active { theme.accent } else { theme.hover })
 }
 
 /// The sidebar's usual tabs: the active one and another.
@@ -212,6 +156,7 @@ fn frame(body: El, theme: &Theme) -> El {
         .w_full()
         .h(SKETCH_HEIGHT)
         .fill(theme.window)
+        .border(1.0, theme.separator)
         .radius(CORNER)
         .clip_rounded(CORNER)
         .a11y_hidden()

@@ -216,7 +216,7 @@ fn editor(cx: &mut PageContext) -> El {
         })
     };
     let cancel = Button::new("Cancel")
-        .variant(ButtonVariant::GhostMuted)
+        .variant(ButtonVariant::Neutral)
         .on_press_tx(|state: &mut AppState, tx| {
             state.route_editor = Default::default();
             tx.focus("route-add", true);

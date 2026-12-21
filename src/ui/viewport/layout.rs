@@ -20,6 +20,7 @@ use elaris_ui::{El, el};
 /// coordinates.
 pub(crate) fn view(
     state: &AppState,
+    cx: &mut elaris_ui::Cx<AppState>,
     theme: &Theme,
     overlays: &mut Vec<El>,
     reduced_motion: bool,
@@ -172,7 +173,7 @@ pub(crate) fn view(
             panes[0],
             0,
             1.0,
-            page(state, theme, overlays, reduced_motion, 0),
+            page(state, cx, theme, overlays, reduced_motion, 0),
         );
         let layout = match preview_side {
             Some(0) => layout
@@ -204,11 +205,11 @@ pub(crate) fn view(
             .border(2.0, theme.focus)
     });
     // A tab dropped on a pane replaces the tab it shows.
-    let pane_child = |state: &AppState, overlays: &mut Vec<El>, side: usize| {
+    let mut pane_child = |state: &AppState, overlays: &mut Vec<El>, side: usize| {
         let Some(id) = panes[side] else {
             return picker::view(state, theme, side);
         };
-        let child = page(state, theme, overlays, reduced_motion, side);
+        let child = page(state, cx, theme, overlays, reduced_motion, side);
         if preview_side != Some(side) {
             return child;
         }

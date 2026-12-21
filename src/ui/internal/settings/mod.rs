@@ -259,10 +259,7 @@ fn section_content(title: &str, theme: &Theme, action: Option<El>, content: El) 
 }
 
 fn settings_group(theme: &Theme) -> El {
-    widgets::surface(theme)
-        .radius(style::CARD_RADIUS)
-        .clip_rounded(style::CARD_RADIUS)
-        .fill(theme.settings_panel)
+    widgets::group(theme).border(1.0, theme.separator.alpha(theme.separator.a * 0.5))
 }
 
 /// Settings groups resize immediately when their contents change.

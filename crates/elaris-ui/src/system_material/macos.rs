@@ -192,13 +192,13 @@ impl Materials {
     /// Presents the frame with the material views matching `draws` and the surface layers
     /// matching `surfaces`: in one transaction with the drawable when synced, or just before it
     /// otherwise.
-    pub(crate) fn present(&mut self, draws: &[MaterialDraw], surfaces: &[crate::native_surface::SurfaceDraw], scale: f32, present: impl FnOnce()) {
+    pub(crate) fn present(&mut self, draws: &[MaterialDraw], surfaces: &[crate::native_surface::SurfaceDraw], scale: f32, style: crate::GlassStyle, present: impl FnOnce()) {
         if !self.active && self.slots.iter().all(|s| s.shown.is_none()) && !self.layers_on && self.layers.is_empty() { return present(); }
         let draws = if self.active { draws } else { &[] };
         let transaction = AnyClass::get(c"CATransaction");
         let synced = self.mode != Mode::Unsynced && transaction.is_some();
         let mut open = Transaction::begin(transaction);
-        self.sync(draws, scale);
+        self.sync(draws, scale, style);
         self.sync_layers(if self.layers_on { surfaces } else { &[] }, scale);
         if !synced { open.commit(); }
         present();
@@ -206,12 +206,12 @@ impl Materials {
         open.commit();
     }
 
-    fn sync(&mut self, draws: &[MaterialDraw], scale: f32) {
+    fn sync(&mut self, draws: &[MaterialDraw], scale: f32, style: crate::GlassStyle) {
         let draws = &draws[..draws.len().min(MAX_NATIVE_MATERIALS_CAP)];
         if draws.is_empty() && self.slots.iter().all(|s| s.shown.is_none()) { return; }
         let Some(host) = self.host() else { return };
         let mode = self.mode;
-        let wanted: Vec<_> = draws.iter().map(|d| (mode.resolve(d.material).kind(), d.id)).collect();
+        let wanted: Vec<_> = draws.iter().map(|d| (mode.resolve_with(d.material, style == crate::GlassStyle::Liquid).kind(), d.id)).collect();
         let views: Vec<_> = self.slots.iter().map(|s| (s.material, s.owner)).collect();
         let mut taken = vec![false; self.slots.len()];
         for (draw, (at, &(material, id))) in draws.iter().zip(assign(&views, &wanted).into_iter().zip(&wanted)) {
@@ -478,6 +478,7 @@ pub(super) fn unwatch_live_end(token: &AnyObject) {
     }
 }
 
+#[cfg(test)]
 impl Mode {
     /// Resolves the material, falling back from glass when unavailable or in legacy mode.
     pub(super) fn resolve(self, material: SystemMaterial) -> SystemMaterial {

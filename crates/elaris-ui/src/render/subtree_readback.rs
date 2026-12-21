@@ -242,6 +242,7 @@ impl Renderer {
         let prev_srgb = self.srgb_blend;
         let prev_fade_stops = self.fade_stops;
         let prev_springs = self.springs.take();
+        let prev_surfaces = self.surfaces.take();
         let prev_spring_instances = self.spring_instances;
         let prev_lcd = self.lcd_frame;
 
@@ -273,6 +274,7 @@ impl Renderer {
         self.set_srgb_blend(prev_srgb);
         self.set_fade_stops(prev_fade_stops);
         self.springs = prev_springs;
+        self.surfaces = prev_surfaces;
         self.spring_instances = prev_spring_instances;
         self.lcd_frame = prev_lcd;
         self.uploads.forget_instances();

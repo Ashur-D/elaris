@@ -223,8 +223,7 @@ impl MenuItem {
                     .center()
                     .a11y_hidden()
                     .child(
-                        text("✓")
-                            .font(type_::BODY)
+                        icon(&crate::ui::icons::CHECK, theme::MENU_ICON)
                             .color(theme.text)
                             .opacity(if on { 1.0 } else { 0.0 }),
                     ),

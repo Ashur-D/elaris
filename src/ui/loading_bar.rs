@@ -37,9 +37,17 @@ pub(in crate::ui) fn loading_bar(
     // at the leading edge.
     let trail = el()
         .pin(Some(0.0), None, Some(0.0), Some(0.0))
-        .h(theme::LOADING_LINE_HEIGHT)
+        .h(theme::LOADING_GLOW_RADIUS[1])
         .frame_motion(motion)
-        .fill(theme.accent.alpha(theme::LOADING_TRAIL_ALPHA))
+        .linear_gradient(
+            0.0,
+            [
+                (0.0, tip.alpha(theme::LOADING_TRAIL_ALPHA)),
+                (0.18, theme.accent.alpha(theme::LOADING_TRAIL_ALPHA * 0.55)),
+                (0.5, theme.accent.alpha(theme::LOADING_TRAIL_ALPHA * 0.15)),
+                (1.0, theme.accent.alpha(0.0)),
+            ],
+        )
         .blur(theme::LOADING_TRAIL_BLUR);
     // A faint, softened streak above the line gives the glass a reflected edge to catch.
     let reflection = el()
@@ -67,6 +75,20 @@ pub(in crate::ui) fn loading_bar(
             ],
         )
         .blur(theme::LOADING_REFLECTION_BLUR);
+    let highlight = if theme.dark { Color::WHITE } else { tip };
+    let falloff = el()
+        .pin(None, None, Some(-theme::LOADING_TIP_FADE), Some(0.0))
+        .w(theme::LOADING_TIP_FADE)
+        .h(theme::LOADING_LINE_HEIGHT)
+        .frame_motion(motion)
+        .linear_gradient(
+            FRAC_PI_2,
+            [
+                (0.0, highlight),
+                (0.35, highlight.alpha(0.4)),
+                (1.0, highlight.alpha(0.0)),
+            ],
+        );
     let line = el()
         .pin(Some(0.0), None, Some(0.0), Some(0.0))
         .h(theme::LOADING_LINE_HEIGHT)
@@ -75,10 +97,15 @@ pub(in crate::ui) fn loading_bar(
             FRAC_PI_2,
             [
                 (0.0, theme.accent.alpha(theme::LOADING_TAIL_ALPHA)),
-                (theme::LOADING_TIP_START, theme.accent),
-                (1.0, tip),
+                (0.5, theme.accent),
+                (
+                    theme::LOADING_TIP_START,
+                    if theme.dark { tip } else { theme.accent },
+                ),
+                (1.0, highlight),
             ],
-        );
+        )
+        .child(falloff);
     let bloom = el()
         .pin(None, None, Some(-theme::LOADING_GLOW_RADIUS[0]), Some(0.0))
         .w(2.0 * theme::LOADING_GLOW_RADIUS[0])

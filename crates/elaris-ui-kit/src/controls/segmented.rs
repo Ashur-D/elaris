@@ -366,16 +366,27 @@ impl SegmentedControl {
         let (inner_h, inner_r) = (height - 2.0 * inset, (radius - inset).max(0.0));
         let n = self.labels.len().max(1);
         let font = label_font(k);
+        let look = k.metrics.segmented_look;
+        let selection = |e: El| match look {
+            Some(style) => e.fill(style.selection).box_shadow(style.shadow),
+            None => e.fill(c.bg_base).box_shadow(elaris_ui::Shadow {
+                spread: 0.5,
+                color: c.border_strong,
+                ..Default::default()
+            }),
+        };
         let mut root = row()
             .role(if self.as_tabs { "tablist" } else { "radiogroup" })
             .focus_group()
             .h(height)
             .center_y()
             .radius(radius)
-            .fill(c.layer_01)
+            .fill(look.map_or(c.layer_01, |style| style.track))
             .padding(inset)
-            .gap(gap)
-            .box_shadow(elaris_ui::Shadow { spread: 0.5, color: c.border_base, ..Default::default() });
+            .gap(gap);
+        if look.is_none() {
+            root = root.box_shadow(elaris_ui::Shadow { spread: 0.5, color: c.border_base, ..Default::default() });
+        }
         if self.as_tabs {
             root = root.orientation(Orientation::Horizontal);
         }
@@ -387,15 +398,8 @@ impl SegmentedControl {
             Width::Fill => root.w_full(),
             Width::Fit => root.equal_columns(n),
         };
-        let indicator = || {
-            el().key("indicator")
-                .h(inner_h)
-                .radius(inner_r)
-                .fill(c.bg_base)
-                .box_shadow(elaris_ui::Shadow { spread: 0.5, color: c.border_strong, ..Default::default() })
-                .token_motion(k.motion.control)
-                .a11y_hidden()
-        };
+        let indicator =
+            || selection(el().key("indicator").h(inner_h).radius(inner_r)).token_motion(k.motion.control).a11y_hidden();
         match (self.selected, self.width) {
             (Some(sel), Width::Points(w)) => {
                 let (x, seg) = match &sized {
@@ -493,11 +497,7 @@ impl SegmentedControl {
                 seg = seg.grid_cell(i);
             }
             if self.width == Width::Fill && on {
-                seg = seg.fill(c.bg_base).box_shadow(elaris_ui::Shadow {
-                    spread: 0.5,
-                    color: c.border_strong,
-                    ..Default::default()
-                });
+                seg = selection(seg);
             }
             seg = k.disabled_dim_alpha(seg, st == State::Disabled, 0.45);
             if st == State::Hover && !on {

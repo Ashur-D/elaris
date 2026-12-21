@@ -12,7 +12,7 @@ use crate::app::AppState;
 use crate::ui::components::menu::Dropdown;
 use crate::ui::components::widgets::actions;
 use crate::ui::internal::PageContext;
-use elaris_core::settings::{DownloadDirectory, StartupMode};
+use elaris_core::settings::{DownloadDirectory, ProfileSwitchMode, StartupMode};
 
 use super::entry::Entry;
 use super::row::{described, preference, setting, with_detail};
@@ -42,6 +42,18 @@ const DOWNLOADS: Entry = Entry::new(
     "The folder downloaded files are saved to.",
 )
 .keywords(&["folder", "directory", "save"]);
+const PROFILE_SWITCH: Entry = Entry::new(
+    "profile-switch",
+    "Switching profiles",
+    "Choose whether switching profiles reuses this window or opens another one.",
+)
+.keywords(&["profiles", "window", "personal", "work"]);
+const CLOSE_PREVIOUS: Entry = Entry::new(
+    "close-previous-window",
+    "Close previous window",
+    "Close this window once the new profile window is ready.",
+)
+.when(|state| state.settings.profile_switch_mode == ProfileSwitchMode::NewWindow);
 
 const FEEDBACK_BAR: Entry = Entry::new(
     "feedback-button",
@@ -62,6 +74,8 @@ pub(super) const ENTRIES: &[&Entry] = &[
     &DOWNLOADS,
     &FEEDBACK_BAR,
     &HIDE_IDLE_DOWNLOADS,
+    &PROFILE_SWITCH,
+    &CLOSE_PREVIOUS,
     &super::profiles::PROFILES,
 ];
 
@@ -99,6 +113,24 @@ fn startup(cx: &mut PageContext) -> El {
         .on_choose(AppState::set_startup)
         .build(cx.state, cx.theme, cx.overlays);
     setting(cx, &STARTUP, select)
+}
+
+pub(super) fn profile_switch(cx: &mut PageContext) -> Vec<El> {
+    let select = Dropdown::new("settings-profile-switch", "Profile switching")
+        .options(ProfileSwitchMode::ALL.map(|mode| (mode, mode.label())))
+        .current(cx.state.settings.profile_switch_mode)
+        .on_choose(AppState::set_profile_switch_mode)
+        .build(cx.state, cx.theme, cx.overlays);
+    let mut rows = vec![setting(cx, &PROFILE_SWITCH, select)];
+    if (CLOSE_PREVIOUS.visible)(cx.state) {
+        rows.push(preference(
+            cx,
+            &CLOSE_PREVIOUS,
+            |state| state.settings.close_previous_window,
+            AppState::set_close_previous_window,
+        ));
+    }
+    rows
 }
 
 fn default_browser(cx: &PageContext) -> El {

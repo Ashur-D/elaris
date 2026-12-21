@@ -87,6 +87,7 @@ pub(in crate::ui) fn page_hover(page: El, tab: &crate::tab::Tab, theme: &Theme) 
 /// The interactive page content above the pane's backing surface.
 pub(super) fn page(
     state: &AppState,
+    cx: &mut elaris_ui::Cx<AppState>,
     theme: &Theme,
     overlays: &mut Vec<El>,
     reduced_motion: bool,
@@ -101,11 +102,12 @@ pub(super) fn page(
             internal = true;
             page = page.child(crate::ui::internal::view(
                 state,
+                cx,
                 route,
                 theme,
                 overlays,
                 reduced_motion,
-                state.browser.pane_width(side),
+                side,
             ));
         }
         if focused

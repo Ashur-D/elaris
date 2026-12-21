@@ -98,6 +98,12 @@ layout width unless `.border_layout()` is set.
   translucent alpha so the blur shows through); `WindowBackdrop` configures whole-window OS
   materials. Apps needing custom GPU passes (`rune-fx`, `rune-light`, `examples/gpu-compute`)
   attach a `Compositor<S>`.
+- **Hosted panels on macOS:** call `cx.glass_style(GlassStyle::Frosted)` or
+  `cx.glass_style(GlassStyle::Liquid)` in the window view. This applies to `SystemMaterial::Glass`
+  and `cx.native_glass` panels, including overlays. Liquid is the framework default and falls
+  back to Frosted when AppKit lacks `NSGlassEffectView`. The `elaris-ui-glass` crate owns the
+  effect views; Rune keeps the same Metal layer, layout and input handling across style changes.
+  Supply a readable fallback fill for Reduce Transparency and unavailable hosts.
 
 ### Text, editing, and key routing
 

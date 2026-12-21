@@ -25,6 +25,8 @@ pub(crate) struct ViewDefaults {
     #[cfg(target_os = "macos")]
     pub(crate) native_glass: Vec<(&'static str, u32, crate::ColorScheme)>,
     #[cfg(target_os = "macos")]
+    pub(crate) glass_style: crate::GlassStyle,
+    #[cfg(target_os = "macos")]
     pub(crate) glass_overlays: Vec<&'static str>,
     #[cfg(target_os = "macos")]
     pub(crate) native_glass_groups: Vec<(String, f32)>,
@@ -642,6 +644,10 @@ pub(crate) fn caret_of(caret: &Option<(String, [f32; 4])>, key: &str) -> Option<
 
 #[cfg(target_os = "macos")]
 impl<S: 'static> Cx<S> {
+    pub fn glass_style(&mut self, style: crate::GlassStyle) {
+        self.core.defaults.glass_style = style;
+    }
+
     /// Places the keyed element in a native glass view, with a radius in logical points.
     ///
     /// Give each unnested surface a unique window-wide key. Declare surfaces in back-to-front
@@ -665,6 +671,7 @@ impl<S: 'static> Cx<S> {
     /// Like [`Self::native_glass`], with a local appearance for glass over a contrasting
     /// background. System inherits the enclosing view's appearance.
     pub fn native_glass_with_scheme(&mut self, key: &'static str, radius: u32, scheme: crate::ColorScheme, mut content: El) -> El {
+        if self.system_reduced_transparency() { return content.key(key); }
         self.core.defaults.native_glass.push((key, radius, scheme));
         content.vis.cold_mut().native_glass_root = true;
         content.key(key)
@@ -697,7 +704,7 @@ impl<S: 'static> Cx<S> {
         let prepared = control.into();
         let (kind, label, symbol, tooltip, accessibility_label, style, size, enabled, selected, tint, value, range, segments, disabled_segments, segment_symbols, symbol_size, symbol_weight, symbol_scale) = match prepared.control {
             crate::native_view::Control::AppKitButton { title, symbol, tooltip, accessibility_label, style, size, enabled, selected, tint, symbol_size, symbol_weight, symbol_scale } => (crate::native_view::ControlKind::AppKitButton, title, symbol, tooltip, accessibility_label, style, size, enabled, selected, tint, None, None, Vec::new(), Vec::new(), Vec::new(), symbol_size, symbol_weight, symbol_scale),
-            crate::native_view::Control::Switch { value, enabled, accessibility_label } => (crate::native_view::ControlKind::Switch, String::new(), None, None, accessibility_label, crate::native_view::NativeStyle::Standard, crate::native_view::NativeControlSize::Regular, enabled, false, None, Some(crate::native_view::NativeValue::Boolean(value)), None, Vec::new(), Vec::new(), Vec::new(), None, None, None),
+            crate::native_view::Control::Switch { value, off_track, size, enabled, accessibility_label } => (crate::native_view::ControlKind::Switch, String::new(), None, None, accessibility_label, crate::native_view::NativeStyle::Standard, size, enabled, false, off_track.filter(|_| !value), Some(crate::native_view::NativeValue::Boolean(value)), None, Vec::new(), Vec::new(), Vec::new(), None, None, None),
             crate::native_view::Control::Slider { value, min, max, enabled, accessibility_label } => (crate::native_view::ControlKind::Slider, String::new(), None, None, accessibility_label, crate::native_view::NativeStyle::Standard, crate::native_view::NativeControlSize::Regular, enabled, false, None, Some(crate::native_view::NativeValue::Number(value)), Some((min, max)), Vec::new(), Vec::new(), Vec::new(), None, None, None),
             crate::native_view::Control::Segmented { labels, symbols, disabled, accessibility_label, selected, enabled } => (crate::native_view::ControlKind::Segmented, String::new(), None, None, accessibility_label, crate::native_view::NativeStyle::Standard, crate::native_view::NativeControlSize::Regular, enabled, false, None, Some(crate::native_view::NativeValue::Selection(selected)), None, labels, disabled, symbols, None, None, None),
             #[cfg(feature = "native-swiftui")]
@@ -727,8 +734,6 @@ impl<S: 'static> Cx<S> {
             enabled,
             selected,
             tint,
-            width,
-            height,
         });
         fallback.key(key)
     }

@@ -3,23 +3,22 @@
 //! The compact Find in Page bar anchored to the active webpage.
 
 use elaris_ui::tok::type_;
-use elaris_ui::{El, Key, KeyEvent, Spring, Transition, Tx, row, text, text_input};
+use elaris_ui::{El, Key, KeyEvent, Spring, Transition, Tx, el, icon, row, text, text_input};
 
 use crate::app::AppState;
 use crate::tab::{FindState, Tab};
+use crate::ui::components::frosted::Frosted;
 use crate::ui::components::widgets::block_pointer;
 use crate::ui::theme::{self, Theme};
 
-pub(crate) fn view(
-    state: &AppState,
-    theme: &Theme,
-    reduced_motion: bool,
-    page_origin: [f32; 2],
-) -> Option<El> {
+pub(crate) fn view(state: &AppState, reduced_motion: bool, page_origin: [f32; 2]) -> Option<El> {
     if !state.find_open {
         return None;
     }
 
+    let look = state.look();
+    let surface = theme::find_surface();
+    let theme = &theme::toolbar_theme(&look, surface);
     let tab = state
         .find_tab
         .and_then(|id| state.browser.tab(id))
@@ -39,7 +38,6 @@ pub(crate) fn view(
                 .result
                 .is_some_and(|result| result.total_match_count == Some(0))
     });
-    let counter = tab.map_or_else(String::new, |tab| result_label(&tab.find));
 
     let mut bar = block_pointer(row())
         .key("find-bar")
@@ -51,12 +49,17 @@ pub(crate) fn view(
         .center_y()
         .radius(theme::FIND_RADIUS)
         .continuous_corners()
-        .fill(theme.overlay_panel)
+        .fill(surface)
+        .frosted(
+            theme::frosts(&look),
+            surface.alpha(theme::FIND_GLASS_ALPHA),
+            theme::OMNIBOX_BACKDROP_BLUR,
+        )
         .border(theme::OMNIBOX_BORDER_WIDTH, theme.overlay_border)
         .shadow(
             theme::FIND_SHADOW_Y,
             theme::FIND_SHADOW_BLUR,
-            theme.overlay_shadow,
+            theme.overlay_shadow.alpha(theme::FIND_SHADOW_ALPHA),
         )
         .preserve_focus_on_press(true)
         .role("group")
@@ -66,7 +69,12 @@ pub(crate) fn view(
             Spring::NONE
         } else {
             theme::FIND_MOTION
-        });
+        })
+        .child(
+            el().size(theme::FIND_BUTTON, theme::FIND_BUTTON)
+                .center()
+                .child(icon(&crate::ui::icons::SEARCH, theme::FIND_ICON).color(theme.text_muted)),
+        );
 
     if let Some(message) = unavailable {
         bar = bar.child(
@@ -80,14 +88,13 @@ pub(crate) fn view(
                 .min_w(0.0),
         );
     } else {
-        let mut field = text_input(&state.find_input, theme::FIND_INPUT_TEXT)
+        let field = text_input(&state.find_input, theme::FIND_INPUT_TEXT)
             .key(crate::ui::FIND_INPUT)
             .single_line()
             .grow(1.0)
             .min_w(0.0)
-            .color(theme.text)
-            .caret(theme.text, theme.selection)
-            .focus_ring(theme::FOCUS_WIDTH, 1.0, theme.focus)
+            .color(theme::FIND_INK)
+            .caret(theme::FIND_INK, theme.selection)
             .placeholder("Search this page", theme.text_muted)
             .label("Find in page")
             .autofocus()
@@ -97,22 +104,9 @@ pub(crate) fn view(
                 state.find_input_changed();
             })
             .on_input_key(find_input_key);
-        if no_matches {
-            field = field.caret(theme.text_muted, theme.selection);
-        }
         bar = bar
             .child(field)
-            .child(
-                text(counter)
-                    .key("find-result-count")
-                    .font(type_::LABEL)
-                    .color(theme.text_muted)
-                    .single_line()
-                    .truncate()
-                    .label(counter_label(tab.map(|tab| &tab.find)))
-                    // The count changes as the query does; a reader says it without moving focus.
-                    .live_region(elaris_ui::LiveRegion::Polite),
-            )
+            .child(counter(tab.map(|tab| &tab.find), theme))
             .child(button(
                 "find-previous-button",
                 "Previous match",
@@ -141,14 +135,16 @@ pub(crate) fn view(
             ));
     }
 
-    bar = bar.child(button(
-        "find-close-button",
-        "Close find",
-        &crate::ui::icons::CLOSE,
-        theme,
-        false,
-        |state, tx| state.close_find(tx),
-    ));
+    bar = bar
+        .child(divider(theme::FIND_CLOSE_RULE, theme))
+        .child(button(
+            "find-close-button",
+            "Close find",
+            &crate::ui::icons::CLOSE,
+            theme,
+            false,
+            |state, tx| state.close_find(tx),
+        ));
 
     Some(
         row()
@@ -179,28 +175,25 @@ fn button(
     disabled: bool,
     on_press: impl Fn(&mut AppState, &mut Tx) + 'static,
 ) -> El {
-    let button = if disabled {
-        crate::ui::components::controls::icon_button_style(
-            key,
-            label,
-            glyph,
-            theme::FIND_BUTTON,
-            theme,
-        )
+    crate::ui::components::controls::compact_icon_button_style(
+        key,
+        label,
+        glyph,
+        theme::FIND_BUTTON,
+        theme::FIND_ICON,
+        theme,
+    )
+    .continuous_corners()
+    .role("button")
+    .focusable(!disabled)
+    .disabled(disabled)
+    .opacity(if disabled {
+        theme.disabled_opacity
     } else {
-        crate::ui::components::controls::icon_button(key, label, glyph, theme::FIND_BUTTON, theme)
-    };
-    button
-        .role("button")
-        .focusable(!disabled)
-        .disabled(disabled)
-        .opacity(if disabled {
-            theme.disabled_opacity
-        } else {
-            1.0
-        })
-        .preserve_focus_on_press(true)
-        .on_press_tx(on_press)
+        1.0
+    })
+    .preserve_focus_on_press(true)
+    .on_press_tx(on_press)
 }
 
 fn result_label(find: &FindState) -> String {
@@ -221,15 +214,38 @@ fn result_label(find: &FindState) -> String {
     }
 }
 
-fn counter_label(find: Option<&FindState>) -> String {
-    find.map_or_else(String::new, |find| {
-        let result = result_label(find);
-        if result.is_empty() {
-            "Search results".to_owned()
-        } else {
-            result
-        }
-    })
+fn divider(height: f32, theme: &Theme) -> El {
+    el().size(theme::OMNIBOX_BORDER_WIDTH, height)
+        .fill(theme.overlay_border)
+}
+
+fn counter(find: Option<&FindState>, theme: &Theme) -> El {
+    let label = find.map(result_label).unwrap_or_default();
+    let value = |s: &str| {
+        text(s.to_owned())
+            .font(theme::FIND_COUNT_TEXT)
+            .single_line()
+            .truncate()
+    };
+    let count = row()
+        .center_y()
+        .px(theme::FIND_GAP)
+        .gap(theme::FIND_COUNT_GAP)
+        .key("find-result-count")
+        .live_region(elaris_ui::LiveRegion::Polite);
+    if let Some((current, total)) = label.split_once('/') {
+        count
+            .label(format!("{current} of {total}"))
+            .child(value(current).color(theme::FIND_INK))
+            .child(divider(theme::FIND_COUNT_RULE, theme))
+            .child(value(total).color(theme.text_muted))
+    } else if label.is_empty() {
+        count.label("Search results")
+    } else {
+        count
+            .child(value(&label).color(theme.text_muted))
+            .label(label)
+    }
 }
 
 fn find_input_key(state: &mut AppState, event: &KeyEvent, tx: &mut Tx) -> bool {

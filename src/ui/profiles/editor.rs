@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use crate::app::AppState;
-use crate::ui::components::{controls, identity};
+use crate::ui::components::{controls, identity, widgets};
 use crate::ui::theme::{self, Theme};
 use elaris_core::{
     context::ProfileId,
@@ -137,21 +137,18 @@ pub(in crate::ui) fn view(state: &AppState, theme: &Theme, overlays: &mut Vec<El
                 .color(theme.text_muted),
         );
     }
-    let actions = row()
-        .w_full()
-        .justify_end()
-        .gap(space::S2)
-        .child(
-            controls::editor_cancel()
-                .on_press(AppState::close_profile_editor)
-                .build(&kit),
-        )
-        .child(
-            controls::editor_submit(if creating { "Create" } else { "Save" })
-                .on_press(AppState::save_profile)
-                .build(&kit)
-                .key("profile-save"),
-        );
+    let actions = widgets::actions([
+        controls::editor_cancel()
+            .on_press(AppState::close_profile_editor)
+            .build(&kit)
+            .key("profile-cancel"),
+        controls::editor_submit(if creating { "Create Profile" } else { "Save" })
+            .on_press(AppState::save_profile)
+            .build(&kit)
+            .key("profile-save"),
+    ])
+    .w_full()
+    .justify_end();
     let panel = col()
         .key("profile-editor")
         .role("dialog")

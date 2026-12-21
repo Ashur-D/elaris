@@ -7,7 +7,7 @@ use elaris_ui::{El, Key, col, row, text, text_input};
 use elaris_ui_kit::{Button, ButtonVariant, Dialog};
 
 use crate::app::AppState;
-use crate::ui::components::widgets::{setting_with, switch_kit, switch_setting};
+use crate::ui::components::widgets::{setting_with, switch_setting};
 use crate::ui::internal::PageContext;
 use crate::ui::theme;
 use elaris_core::settings::ContentBlockList;
@@ -54,26 +54,19 @@ pub(super) const CUSTOM_RULES: Entry = Entry::new(
 .keywords(&["filters", "adblock", "block"]);
 
 pub(super) fn content_blocking(cx: &mut PageContext) -> El {
-    let switch_kit = switch_kit(&cx.kit);
-    let blocking = &cx.state.settings.content_blocking;
-    let master = elaris_ui_kit::Switch::new(blocking.enabled)
-        .standard()
-        .label("Block ads and trackers")
-        .hide_label()
-        .on_toggle(|state: &mut AppState| {
-            state.set_content_blocking(!state.settings.content_blocking.enabled)
-        })
-        .build(&switch_kit);
-    let lists = ContentBlockList::ALL.into_iter().map(|list| {
-        let control = elaris_ui_kit::Switch::new(blocking.lists.contains(&list))
-            .standard()
-            .label(list.label())
-            .hide_label()
-            .on_toggle(move |state: &mut AppState| {
-                let enabled = state.settings.content_blocking.lists.contains(&list);
-                state.set_content_blocking_list(list, !enabled)
-            })
-            .build(&switch_kit);
+    let master = cx.switch(
+        BLOCKING.id,
+        BLOCKING.title,
+        |s| s.settings.content_blocking.enabled,
+        |state, next, _| state.set_content_blocking(next),
+    );
+    let lists = ContentBlockList::ALL.map(|list| {
+        let control = cx.switch(
+            list.identifier(),
+            list.label(),
+            move |s| s.settings.content_blocking.lists.contains(&list),
+            move |state, next, _| state.set_content_blocking_list(list, next),
+        );
         switch_setting(cx, list.label(), list.description(), control)
     });
     let rows: Vec<El> = std::iter::once(toggle(cx, &BLOCKING, master))

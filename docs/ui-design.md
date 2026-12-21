@@ -137,7 +137,13 @@ does not cover page controls, and comes back when the pointer moves. Click it fo
 (move, add a pane, even out, remove, exit), or drag it to move the pane. Narrow panes drop the
 title from the handle. Drop previews say what will happen: swap with a pane, dock beside it, or
 replace it. A dragged tab adds a pane only from a pane's edge; the middle replaces that pane.
-Escape cancels any drag. Drag the vertical divider to resize, or double-click it to even out.
+Escape cancels any drag. Choosing a tab already visible in the split closes the empty picker
+and focuses that tab without rearranging the other panes.
+
+Drag a vertical divider to resize its two neighbors. It snaps near equal widths. Double-click
+the divider or press Enter while it has focus to balance just that pair. Use the pane menu to
+even out the entire grid. With the divider focused, Left and Right move it by 16 points, or
+one point with Shift. Home and End move it to the limits allowed by the neighboring panes.
 
 Shortcuts (Command instead of Ctrl on macOS): `Ctrl+\` adds a pane, `Ctrl+Shift+\` adds one
 below, `Ctrl+Alt+]` and `[` focus the next or previous pane, and `Ctrl+Shift+Alt+]` and `[` move
@@ -261,6 +267,31 @@ previous highlight. The navigation handler scrolls the content back to the top. 
 result instead reveals its row and clears filters that could hide it. Exact titles win ties
 with longer prefix matches. Search, the shortcuts panel and omnibox commands borrow a single
 list of shortcut titles. User bindings are looked up separately so edits take effect immediately.
+
+### Shared controls and spacing
+
+Build controls with `Theme::kit` from `src/ui/theme.rs`, including in dialogs and the
+gallery. Use `ButtonVariant::Submit` for the primary action, `Neutral` for secondary
+actions and `Danger` for destructive ones. `controls::editor_cancel` and
+`controls::editor_submit` include the keyboard hints. Regular buttons use `ACTION_HEIGHT`
+and `FIELD_RADIUS`; `widgets::actions` keeps adjacent buttons one `space::S2` apart.
+
+Use `controls::switch` for onboarding and `PageContext::switch` (its pane-aware wrapper)
+for Settings and installed extensions. Rune mounts a small AppKit `NSSwitch`
+on macOS and uses the kit switch on Linux, in headless renders and behind modals.
+The native host follows the row’s presented frame and opacity. Its off-state backing
+uses the same `layer_04` colour as the kit track, including on pale onboarding panels.
+Give each switch a stable ID; the page supplies the split-pane prefix. Both paths
+read live state and use the same setter. In settings, `widgets::switch_setting`
+keeps the label beside the switch, with the explanation available on hover and to assistive
+technology. Keep warnings and changing status visible in the group. `widgets::padded_rows`
+owns the row insets and aligns the dividers with the content.
+
+Use `widgets::preview_choice` for illustrated radio options. Give each option an equal
+share of the row and use `CUSTOMIZE_TILE_GAP` between options and rows. The frame
+reserves its selection border even when unchecked so changing the selection never
+moves the preview. Run `cargo test --locked --bin elaris spacing_` to check the
+rendered geometry without opening a window. These tests also run in `./elaris check`.
 
 ### Motion and verification
 

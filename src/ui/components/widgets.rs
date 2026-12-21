@@ -7,15 +7,81 @@
 
 use elaris_ui::tok::{space, type_};
 use elaris_ui::{
-    Align, Color, El, GrowthSpec, Icon, Key, TextEdit, Tx, col, el, icon, row, text, text_input,
+    Align, El, GrowthSpec, Icon, Key, TextEdit, Tx, col, el, icon, row, text, text_input,
 };
-use elaris_ui_kit::Kit;
 
 use crate::app::AppState;
 use crate::ui::theme::{self, Theme};
 
 use crate::ui::components::rule::hairline;
 use crate::ui::internal::PageContext;
+
+pub(crate) fn preview_choice(
+    theme: &Theme,
+    key: String,
+    label: &str,
+    selected: bool,
+    (index, count): (usize, usize),
+    preview: El,
+) -> El {
+    let tick = selected.then(|| {
+        el().size(theme::ICON, theme::ICON)
+            .radius(theme::ICON / 2.0)
+            .fill(theme.accent)
+            .center()
+            .child(
+                icon(&crate::ui::icons::CHECK, theme::ICON - space::S1)
+                    .color(elaris_ui::Color::WHITE),
+            )
+            .a11y_hidden()
+    });
+    let radius = theme::FIELD_RADIUS + theme::SELECTED_BORDER;
+    let frame = col()
+        .key("frame")
+        .w_full()
+        .radius(radius)
+        .continuous_corners()
+        .padding(theme::SELECTED_BORDER)
+        .border(
+            theme::SELECTED_BORDER,
+            if selected {
+                theme.accent
+            } else {
+                elaris_ui::Color::TRANSPARENT
+            },
+        )
+        .child(preview);
+    col()
+        .key(key)
+        .role("radio")
+        .label(label)
+        .checked(selected)
+        .position_in_set(index + 1, count)
+        .focusable(true)
+        .focus_selected(selected)
+        .focus_ring(theme::FOCUS_WIDTH, 1.0, theme.focus)
+        .radius(radius)
+        .hover(theme.hover)
+        .press(theme.press)
+        .gap(space::S1)
+        .child(frame)
+        .child(
+            row().w_full().center().gap(space::S1).children(tick).child(
+                text(label)
+                    .font(type_::LABEL)
+                    .color(if selected {
+                        theme.text
+                    } else {
+                        theme.text_muted
+                    })
+                    .shrink()
+                    .min_w(0.0)
+                    .single_line()
+                    .truncate()
+                    .a11y_hidden(),
+            ),
+        )
+}
 
 /// Makes a floating panel take the clicks that land on it. Elements only catch the pointer
 /// through a handler, so without one a click on a popover's padding or text would fall through
@@ -105,8 +171,12 @@ fn row_description(description: &str, theme: &Theme) -> El {
 
 /// Switches stay beside their labels even in narrow panes.
 pub(crate) fn switch_setting(cx: &PageContext, title: &str, description: &str, switch: El) -> El {
-    let copy = setting_copy(cx, title, row_description(description, cx.theme));
-    inline_setting(copy, switch)
+    let copy = row_title(title, cx.theme).grow(1.0).min_w(0.0).wrap();
+    if description.is_empty() {
+        inline_setting(copy, switch)
+    } else {
+        inline_setting(copy, switch.description(description)).help(description)
+    }
 }
 
 fn inline_setting(copy: El, control: El) -> El {
@@ -315,29 +385,6 @@ pub(crate) fn message(glyph: &'static Icon, title: &str, detail: &str, theme: &T
         )
 }
 
-/// Standard switches normally reuse the page background for the thumb. Keep glass
-/// confined to the page and give the thumb the same visible inset in both states.
-pub(crate) fn switch_kit(kit: &Kit) -> Kit {
-    let mut kit = kit.clone();
-    let mut metrics = elaris_ui_kit::StandardSwitchMetrics::kit(&kit);
-    metrics.inset = 2.0;
-    metrics.thumb = metrics.track_height - 2.0 * metrics.inset;
-    kit.metrics.standard_switch = Some(metrics);
-
-    let c = &mut kit.c;
-    c.std_icon_invert = Color::WHITE;
-    c.std_icon_strong = c.bg_accent.alpha(1.0);
-    c.surface_base = c.border_hover.alpha(1.0);
-    c.border_weak = c.surface_base;
-    // The off thumb includes a one-point border outside its fill.
-    c.std_border = c.surface_base;
-    c.surface_hover = c.surface_base.mix(c.std_text.alpha(1.0), 0.1);
-    c.border_hover = c.surface_hover;
-    c.surface_disabled = c.surface_disabled.alpha(1.0);
-    c.border_disabled = c.surface_disabled;
-    kit
-}
-
 #[test]
 fn switches_ignore_page_transparency() {
     use elaris_core::appearance::AccentColor;
@@ -345,14 +392,8 @@ fn switches_ignore_page_transparency() {
     for dark in [false, true] {
         let colors = |glass| {
             let theme = theme::palette(dark, glass, 20, AccentColor::ALL[0]);
-            let c = switch_kit(&theme.kit(theme.settings_surface)).c;
-            [
-                c.std_icon_invert,
-                c.std_icon_strong,
-                c.surface_base,
-                c.surface_hover,
-                c.surface_disabled,
-            ]
+            let c = theme.kit(theme.settings_surface).c;
+            [c.knob, c.knob_on, c.bg_accent, c.layer_04]
         };
         let solid = colors(false);
         assert_eq!(solid, colors(true));

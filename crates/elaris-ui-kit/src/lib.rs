@@ -257,6 +257,7 @@ pub use tokens::metrics::PopoverMetrics;
 pub use tokens::metrics::PopupBackdrop;
 pub use tokens::metrics::PopupRowMetrics;
 pub use tokens::metrics::ProgressMetrics;
+pub use tokens::metrics::SegmentedLook;
 pub use tokens::metrics::SegmentedMetrics;
 pub use tokens::metrics::SelectMetrics;
 pub use tokens::metrics::StandardSwitchMetrics;

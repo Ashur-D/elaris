@@ -11,7 +11,7 @@ use crate::ui::components::widgets;
 use crate::ui::internal::PageContext;
 use crate::ui::theme::{self, Theme};
 
-pub(crate) fn section(cx: &PageContext) -> El {
+pub(crate) fn section(cx: &mut PageContext) -> El {
     let state = state();
     let title = status(&state);
     let mut rows = vec![
@@ -382,10 +382,7 @@ fn activate() {}
     all(target_os = "linux", feature = "linux-updates"),
     all(target_os = "macos", feature = "sparkle")
 ))]
-fn preferences(cx: &PageContext) -> Vec<El> {
-    use crate::app::AppState;
-    use elaris_ui_kit::Switch;
-
+fn preferences(cx: &mut PageContext) -> Vec<El> {
     #[cfg(all(
         target_os = "linux",
         feature = "linux-updates",
@@ -400,24 +397,28 @@ fn preferences(cx: &PageContext) -> Vec<El> {
     use elaris_updater::sparkle::{preferences, toggle};
     #[cfg(all(feature = "update-preview", debug_assertions))]
     use preview::{preferences, toggle};
-    let (checks, downloads) = preferences();
     [
-        (checks, "Automatically check for updates", true),
-        (downloads, "Automatically download updates", false),
+        ("update-check", "Automatically check for updates", true),
+        ("update-download", "Automatically download updates", false),
     ]
     .into_iter()
-    .map(|(enabled, label, is_check)| {
-        Switch::new(enabled)
-            .standard()
-            .label(label)
-            .on_toggle(move |state: &mut AppState| {
+    .map(|(id, label, is_check)| {
+        let switch = cx.switch(
+            id,
+            label,
+            move |_| {
+                let (checks, downloads) = preferences();
+                if is_check { checks } else { downloads }
+            },
+            move |state, next, _| {
                 toggle(is_check);
                 #[cfg(not(all(feature = "update-preview", debug_assertions)))]
-                state.save_automatic_update(is_check, !enabled);
+                state.save_automatic_update(is_check, next);
                 #[cfg(all(feature = "update-preview", debug_assertions))]
-                let _ = state;
-            })
-            .build(&widgets::switch_kit(&cx.kit))
+                let _ = (state, next);
+            },
+        );
+        widgets::switch_setting(cx, label, "", switch)
     })
     .collect()
 }

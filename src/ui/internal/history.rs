@@ -47,14 +47,15 @@ pub(super) const ACTIONS: &[PageAction] = &[
 ];
 
 pub(super) fn view(cx: &mut PageContext) -> PageLayout {
-    let (state, theme, kit) = (cx.state, cx.theme, &cx.kit);
+    let (state, theme) = (cx.state, cx.theme);
     let history = &state.history_page;
     if let Some(confirm) = history.confirming {
         confirmation(confirm, history.archive, theme, cx.overlays);
     }
     if let Some(dialog) = state.clear_data {
-        clear_data::dialog(dialog, theme, cx.overlays);
+        clear_data::dialog(dialog, cx);
     }
+    let kit = &cx.kit;
     let has_entries = history
         .page
         .as_ref()

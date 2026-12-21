@@ -140,27 +140,66 @@ fn result_row(
         .on_press_tx(move |state: &mut AppState, tx| {
             state.choose_suggestion(choice.clone(), tx);
         });
-    result = result.child(el().size(theme::ICON, theme::ICON).center().child(glyph));
+    let panel = !state.inline_omnibox();
+    if panel && selected {
+        result = result
+            .fill(theme.press.mix(theme.overlay_selected, 0.25))
+            .border(0.0, elaris_ui::Color::TRANSPARENT);
+    }
+    let width = if panel {
+        theme::OMNIBOX_GLYPH_WIDTH
+    } else {
+        theme::ICON
+    };
+    result = result.child(el().size(width, theme::ICON).center().child(glyph));
     let mut content = row().grow(1.0).min_w(0.0).gap(theme::ROW_GAP).center_y();
-    content = content.child(
-        text(&suggestion.title)
-            .font(theme::row_type(selected))
-            .color(theme.text)
-            .single_line()
-            .truncate()
-            .shrink(),
-    );
+    let stacked = panel
+        && matches!(
+            suggestion.action,
+            Action::VisitRecent(_) | Action::Navigate(_) | Action::SwitchTab(_) | Action::Search(_)
+        );
+    let (title, detail) = if stacked {
+        destination_labels(suggestion, state.omnibox.query().trim())
+    } else {
+        (suggestion.title.as_str(), suggestion.detail.as_str())
+    };
+    let primary = text(title)
+        .font(theme::row_type(selected))
+        .color(theme.text)
+        .single_line()
+        .truncate();
     // A list of commands usually repeats the same category. Show it on the active command
     // only, while keeping every category in the accessible name above.
     let command = matches!(suggestion.action, Action::RunCommand(_));
-    if !suggestion.detail.is_empty() && (!command || selected) {
-        let detail = text(&suggestion.detail)
+    let secondary = || {
+        text(detail)
             .font(type_::LABEL)
             .color(theme.text_muted)
             .single_line()
             .truncate()
-            .grow(1.0)
-            .min_w(0.0);
+    };
+    if stacked {
+        content = content.child(
+            col()
+                .grow(1.0)
+                .min_w(0.0)
+                .justify_center()
+                .child(primary.w_full())
+                .children((!detail.is_empty()).then(|| secondary().w_full())),
+        );
+        if selected && recent_url.is_none() {
+            content = content.child(
+                el().size(theme::ICON_BUTTON, theme::ICON_BUTTON)
+                    .center()
+                    .a11y_hidden()
+                    .child(icon(&crate::ui::icons::ARROW_RETURN, theme::ICON).color(theme.icon)),
+            );
+        }
+    } else {
+        content = content.child(primary.shrink());
+    }
+    if !stacked && !detail.is_empty() && (!command || selected) {
+        let detail = secondary().grow(1.0).min_w(0.0);
         content = content.child(if command {
             detail.align(elaris_ui::Align::End)
         } else {
@@ -191,12 +230,26 @@ fn result_row(
         )
         .focusable(true)
         .on_press(move |state: &mut AppState| state.remove_history_address(url.clone()));
-        if suggestion.detail.is_empty() {
+        if !stacked && detail.is_empty() {
             content = content.child(el().grow(1.0).min_w(0.0));
         }
         content = content.child(remove);
     }
     result.child(content)
+}
+
+fn destination_labels<'a>(suggestion: &'a Suggestion, query: &str) -> (&'a str, &'a str) {
+    let title = suggestion.title.as_str();
+    let detail = suggestion.detail.as_str();
+    match &suggestion.action {
+        Action::VisitRecent(url) | Action::Navigate(url)
+            if !detail.is_empty() && (title.is_empty() || title == url) =>
+        {
+            (detail, url)
+        }
+        Action::Navigate(_) if title.strip_prefix("Open ") == Some(query) => (title, ""),
+        _ => (title, detail),
+    }
 }
 
 fn glyph_for(state: &AppState, suggestion: &Suggestion, theme: &Theme) -> El {
@@ -266,6 +319,37 @@ mod tests {
             assert_eq!(list_height(two, height), two);
             assert_eq!(list_height(two + height / 2.0, height), two);
         }
+    }
+
+    #[test]
+    fn raw_history_addresses_lead_with_the_host_and_keep_the_full_url() {
+        let url = "https://example.com/watch?v=video&list=design";
+        let suggestion = Suggestion {
+            section: Section::Recent,
+            title: url.into(),
+            detail: "example.com".into(),
+            glyph: Glyph::History,
+            action: Action::VisitRecent(url.into()),
+        };
+        assert_eq!(
+            destination_labels(&suggestion, "watch"),
+            ("example.com", url)
+        );
+    }
+
+    #[test]
+    fn completion_titles_starting_with_open_keep_their_host() {
+        let suggestion = Suggestion {
+            section: Section::Navigate,
+            title: "Open source".into(),
+            detail: "example.com".into(),
+            glyph: Glyph::Page,
+            action: Action::Navigate("https://example.com/".into()),
+        };
+        assert_eq!(
+            destination_labels(&suggestion, "example"),
+            ("Open source", "example.com")
+        );
     }
 
     static RECENT_SUGGESTION: OnceLock<Suggestion> = OnceLock::new();

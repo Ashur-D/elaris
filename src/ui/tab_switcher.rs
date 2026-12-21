@@ -104,7 +104,7 @@ pub(crate) fn finish(state: &mut AppState, target: Option<TabId>, tx: &mut Tx) {
     }) {
         state.omnibox.close();
         state.dismiss_find();
-        state.activate(target);
+        state.choose_open_tab(target);
         tx.focus(crate::ui::viewport::focus_key(&state.browser), false);
     } else {
         tx.focus(

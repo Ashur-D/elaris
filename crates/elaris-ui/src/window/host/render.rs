@@ -691,7 +691,7 @@ pub(super) fn submit_and_present_window(
         let rt = host.app.rt();
         let (draws, scale) = crate::system_material::present_draws(rt);
         let embedded = &mut l.native.embedded;
-        l.native.materials.present(draws, &rt.surfaces, scale, || {
+        l.native.materials.present(draws, &rt.surfaces, scale, rt.glass_style(), || {
             gpu.queue.present(frame);
             embedded.present_drawn(gpu);
         });

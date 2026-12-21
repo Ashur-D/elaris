@@ -1,0 +1,31 @@
+[package]
+name = "elaris-ui-glass"
+version = "0.0.1"
+edition.workspace = true
+license = "MIT"
+publish = false
+description = "AppKit backdrop and Metal content hosts for Elaris UI"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2.workspace = true
+objc2-app-kit = { workspace = true, features = ["std", "NSView", "NSResponder", "NSVisualEffectView", "NSGlassEffectView", "objc2-quartz-core", "objc2-core-foundation", "bitflags"] }
+objc2-foundation = { workspace = true, features = ["std", "NSGeometry", "NSString", "objc2-core-foundation"] }
+objc2-quartz-core = { version = "0.3", default-features = false, features = ["std", "CALayer", "CAMetalLayer", "CATransaction", "objc2-core-foundation"] }
+
+[[test]]
+name = "appkit"
+harness = false
+
+[lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+unused_must_use = "deny"
+unsafe_code = "deny"
+
+[lints.clippy]
+await_holding_lock = "deny"
+await_holding_refcell_ref = "deny"
+dbg_macro = "deny"
+disallowed_methods = "deny"
+disallowed_types = "deny"
+let_underscore_must_use = "deny"
+undocumented_unsafe_blocks = "deny"

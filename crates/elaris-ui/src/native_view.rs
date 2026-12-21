@@ -65,9 +65,11 @@ pub struct NativeButton {
 }
 
 /// Native AppKit switch.
-pub struct NativeSwitch { pub(crate) value: bool, pub(crate) fallback: Option<El>, pub(crate) width: Option<f32>, pub(crate) height: Option<f32>, pub(crate) enabled: bool, pub(crate) accessibility_label: Option<String> }
+pub struct NativeSwitch { pub(crate) value: bool, pub(crate) off_track: Option<crate::Color>, pub(crate) size: NativeControlSize, pub(crate) fallback: Option<El>, pub(crate) width: Option<f32>, pub(crate) height: Option<f32>, pub(crate) enabled: bool, pub(crate) accessibility_label: Option<String> }
 impl NativeSwitch {
-    pub fn new(value: bool) -> Self { Self { value, fallback: None, width: None, height: None, enabled: true, accessibility_label: None } }
+    pub fn off_track(mut self, color: crate::Color) -> Self { self.off_track = Some(color); self }
+    pub fn new(value: bool) -> Self { Self { value, off_track: None, size: NativeControlSize::Regular, fallback: None, width: None, height: None, enabled: true, accessibility_label: None } }
+    pub fn control_size(mut self, size: NativeControlSize) -> Self { self.size = size; self }
     pub fn fallback(mut self, el: El) -> Self { self.fallback = Some(el); self }
     pub fn width(mut self, v: f32) -> Self { self.width = Some(v); self }
     pub fn height(mut self, v: f32) -> Self { self.height = Some(v); self }
@@ -140,7 +142,7 @@ impl SwiftButton {
 
 pub(crate) enum Control {
     AppKitButton { title: String, symbol: Option<String>, tooltip: Option<String>, accessibility_label: Option<String>, style: NativeStyle, size: NativeControlSize, enabled: bool, selected: bool, tint: Option<crate::Color>, symbol_size: Option<f64>, symbol_weight: Option<NativeSymbolWeight>, symbol_scale: Option<NativeSymbolScale> },
-    Switch { value: bool, enabled: bool, accessibility_label: Option<String> },
+    Switch { value: bool, off_track: Option<crate::Color>, size: NativeControlSize, enabled: bool, accessibility_label: Option<String> },
     Slider { value: f64, min: f64, max: f64, enabled: bool, accessibility_label: Option<String> },
     Segmented { labels: Vec<String>, symbols: Vec<Option<String>>, disabled: Vec<usize>, accessibility_label: Option<String>, selected: usize, enabled: bool },
     #[cfg(feature = "native-swiftui")] SwiftUi { label: String, symbol: Option<String> }
@@ -154,7 +156,7 @@ impl From<NativeButton> for NativeControl {
         Self { control: Control::AppKitButton { title: button.title, symbol: button.symbol, tooltip: button.tooltip, accessibility_label: button.accessibility_label, style: button.style, size: button.size, enabled: button.enabled, selected: button.selected, tint: button.tint, symbol_size: button.symbol_size, symbol_weight: button.symbol_weight, symbol_scale: button.symbol_scale }, fallback, width: button.width, height: button.height }
     }
 }
-impl From<NativeSwitch> for NativeControl { fn from(v: NativeSwitch) -> Self { let fallback = v.fallback.unwrap_or_else(|| crate::text(if v.value { "On" } else { "Off" }).padding(8.0)); Self { control: Control::Switch { value: v.value, enabled: v.enabled, accessibility_label: v.accessibility_label }, fallback, width: v.width, height: v.height } } }
+impl From<NativeSwitch> for NativeControl { fn from(v: NativeSwitch) -> Self { let fallback = v.fallback.unwrap_or_else(|| crate::text(if v.value { "On" } else { "Off" }).padding(8.0)); Self { control: Control::Switch { value: v.value, off_track: v.off_track, size: v.size, enabled: v.enabled, accessibility_label: v.accessibility_label }, fallback, width: v.width, height: v.height } } }
 impl From<NativeSlider> for NativeControl { fn from(v: NativeSlider) -> Self { let value = v.value.clamp(v.min, v.max); let fallback = v.fallback.unwrap_or_else(|| crate::text(format!("{value:.2}")).padding(8.0)); Self { control: Control::Slider { value, min: v.min, max: v.max, enabled: v.enabled, accessibility_label: v.accessibility_label }, fallback, width: v.width, height: v.height } } }
 impl From<NativeSegmentedControl> for NativeControl { fn from(v: NativeSegmentedControl) -> Self { let fallback = v.fallback.unwrap_or_else(|| crate::text(v.labels.join("   ")).padding(8.0)); Self { control: Control::Segmented { labels: v.labels, symbols: v.symbols, disabled: v.disabled, accessibility_label: v.accessibility_label, selected: v.selected, enabled: v.enabled }, fallback, width: v.width, height: v.height } } }
 #[cfg(feature = "native-swiftui")]
@@ -171,6 +173,5 @@ impl From<SwiftButton> for NativeControl {
     pub(crate) style: NativeStyle, pub(crate) size: NativeControlSize, pub(crate) enabled: bool, pub(crate) selected: bool,
     pub(crate) tint: Option<crate::Color>,
     pub(crate) symbol_size: Option<f64>, pub(crate) symbol_weight: Option<NativeSymbolWeight>, pub(crate) symbol_scale: Option<NativeSymbolScale>,
-    pub(crate) width: Option<f32>, pub(crate) height: Option<f32>,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)] pub(crate) enum ControlKind { AppKitButton, Switch, Slider, Segmented, #[cfg(feature = "native-swiftui")] SwiftUi }

@@ -45,6 +45,44 @@ fn press(ui: &mut Runtime<AppState>, key: Key) {
 }
 
 #[test]
+fn spacing_between_theme_tiles_is_even_across_rows_and_selections() {
+    use crate::ui::theme::CUSTOMIZE_TILE_GAP;
+
+    for width in [640.0, 1001.0, 1280.0] {
+        let mut ui = appearance(width, false);
+        let themes = ui.state.settings.themes.list();
+        assert!(themes.len() >= 3);
+        for selected in [0, 1, 2] {
+            click(&mut ui, &format!("theme-{}", themes[selected].id));
+            let tiles: Vec<_> = themes
+                .iter()
+                .map(|t| rect(&ui, &format!("theme-{}", t.id)))
+                .collect();
+            let [left, _, width, height] = tiles[0];
+            assert!(width > 0.0 && height > 0.0);
+            for pair in tiles.windows(2) {
+                let [x, y, w, h] = pair[0];
+                let [next_x, next_y, next_w, next_h] = pair[1];
+                assert!(
+                    (next_w - width).abs() <= 1.0 && (next_h - height).abs() <= 1.0,
+                    "{pair:?}"
+                );
+                let gap = if (next_y - y).abs() <= 1.0 {
+                    next_x - x - w
+                } else {
+                    assert!((next_x - left).abs() <= 1.0, "{pair:?}");
+                    next_y - y - h
+                };
+                assert!(
+                    (gap - CUSTOMIZE_TILE_GAP).abs() <= 1.0,
+                    "gap {gap}: {pair:?}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
 fn the_picker_shares_customize_state_but_not_the_accent() {
     let mut ui = appearance(1280.0, false);
     let opacity = ui.state.settings.background_opacity;

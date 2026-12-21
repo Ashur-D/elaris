@@ -14,6 +14,7 @@ macro_rules! icon_module {
 
 icon_module!(activity, ACTIVITY);
 icon_module!(arrow_down, ARROW_DOWN);
+icon_module!(arrow_return, ARROW_RETURN);
 icon_module!(autoplay, AUTOPLAY);
 icon_module!(back, BACK);
 icon_module!(bed, BED);
@@ -33,7 +34,7 @@ icon_module!(feedback, FEEDBACK);
 icon_module!(folder_style, folder_icon);
 icon_module!(forward, FORWARD);
 icon_module!(gear, SETTINGS);
-icon_module!(extension, EXTENSION);
+icon_module!(extension, EXTENSION, PIN, PIN_FILLED);
 icon_module!(grip, GRIP);
 icon_module!(history, HISTORY);
 icon_module!(info, INFO);
@@ -57,6 +58,7 @@ icon_module!(page, PAGE);
 icon_module!(palette, PALETTE);
 icon_module!(passkey, PASSKEY);
 icon_module!(pause, PAUSE);
+icon_module!(playback, PLAY, PAUSE_FILLED, PREVIOUS_TRACK, NEXT_TRACK);
 icon_module!(person, PERSON);
 icon_module!(plus, PLUS);
 icon_module!(reload, RELOAD);

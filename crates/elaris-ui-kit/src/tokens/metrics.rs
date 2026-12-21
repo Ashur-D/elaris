@@ -3,7 +3,7 @@
 //! `None` by default, and a `None` entry keeps the control's built-in look, which follows the
 //! kit's other tokens (`radius`, `ty`, `c`) as they are when the control is built.
 
-use elaris_ui::{Color, TextStyle};
+use elaris_ui::{Color, Shadow, TextStyle};
 
 use crate::{ControlSize, Kit};
 
@@ -277,6 +277,13 @@ pub struct SegmentedMetrics {
     pub gap: f32,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SegmentedLook {
+    pub track: Color,
+    pub selection: Color,
+    pub shadow: Shadow,
+}
+
 impl SegmentedMetrics {
     /// The built-in box: 28 points tall, 12 points of side padding, `k.radius.md` corners, and a
     /// pill that fills its segment (no inset, no gap).
@@ -462,6 +469,7 @@ pub struct Metrics {
     /// [`SegmentedControl`](crate::SegmentedControl) height, side padding and corner radius; else
     /// [`SegmentedMetrics::kit`].
     pub segmented: Option<SegmentedMetrics>,
+    pub segmented_look: Option<SegmentedLook>,
     /// [`Collapsible`](crate::Collapsible) and [`Accordion`](crate::Accordion) header row height;
     /// else `32.0`.
     pub disclosure_header_height: Option<f32>,

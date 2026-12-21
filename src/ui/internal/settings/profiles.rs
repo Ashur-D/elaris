@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! Profiles: each has its own history, bookmarks, downloads, settings and website data, and a
-//! window belongs to one of them for as long as it lives.
+//! Profiles: each has its own history, bookmarks, downloads, settings and website data.
 
 use elaris_core::context::ProfileId;
 use elaris_core::profiles::{ProfileInfo, ProfileState};
@@ -48,6 +47,7 @@ pub(super) fn profiles(cx: &mut PageContext) -> El {
         PROFILES.key(),
         intro.w_full().gap(space::S3).child(create),
     )];
+    rows.extend(super::general::profile_switch(cx));
     if !cx.state.profile_editor
         && let Some(error) = &cx.state.profile_error
     {
@@ -189,7 +189,7 @@ fn delete_confirmation(cx: &PageContext, profile: &ProfileInfo) -> El {
                 .build(&cx.kit)
                 .key("profile-delete"),
             Button::new("Cancel")
-                .variant(ButtonVariant::GhostMuted)
+                .variant(ButtonVariant::Neutral)
                 .on_press(AppState::cancel_delete_profile)
                 .build(&cx.kit),
         ]))

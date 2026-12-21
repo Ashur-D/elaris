@@ -49,7 +49,7 @@ pub(super) fn section(cx: &PageContext) -> El {
         line = line.children(chunk.iter().cloned());
         // Short last rows keep their tiles the width of the rest.
         for _ in chunk.len()..columns {
-            line = line.child(el().w(0.0).grow(1.0).padding(theme::SELECTED_BORDER));
+            line = line.child(el().w(0.0).grow(1.0));
         }
         grid = grid.child(line);
     }

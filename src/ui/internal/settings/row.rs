@@ -19,17 +19,14 @@ pub(super) fn setting(cx: &PageContext, entry: &Entry, control: El) -> El {
 
 /// A simple boolean preference. Read again on activation so repeated presses use live state.
 pub(super) fn preference(
-    cx: &PageContext,
+    cx: &mut PageContext,
     entry: &Entry,
     enabled: fn(&AppState) -> bool,
     set: fn(&mut AppState, bool),
 ) -> El {
-    let switch = elaris_ui_kit::Switch::new(enabled(cx.state))
-        .standard()
-        .label(entry.title)
-        .hide_label()
-        .on_toggle(move |state: &mut AppState| set(state, !enabled(state)))
-        .build(&widgets::switch_kit(&cx.kit));
+    let switch = cx.switch(entry.id, entry.title, enabled, move |state, next, _| {
+        set(state, next)
+    });
     toggle(cx, entry, switch)
 }
 

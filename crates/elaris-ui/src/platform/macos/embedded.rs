@@ -8,10 +8,11 @@ use std::ffi::{CString, c_void};
 
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
 use objc2::rc::Retained;
-use objc2::runtime::{AnyClass, AnyObject, Bool, ClassBuilder, Sel};
+use objc2::runtime::{AnyClass, AnyObject, Bool};
 use objc2_app_kit::NSBezelStyle;
 use objc2_foundation::{NSObject, NSPoint, NSRect, NSSize, NSString};
 
+use elaris_ui_glass::{GlassGroupHost, GlassStyle, NoActions, Panel};
 use crate::render::{Gpu, Renderer};
 use crate::runtime::{RuntimeCore, Waker};
 
@@ -35,80 +36,11 @@ fn retain_live_native_events(events: &mut Vec<NativeEvent>, mut active_host: imp
 #[derive(Default)]
 pub(crate) struct Hosts {
     by_key: HashMap<&'static str, Embedded>,
+    seen_glass: HashSet<&'static str>,
     glass_groups: HashMap<String, GlassGroupHost>,
     native_by_key: HashMap<String, NativeButtonHost>,
     native_actions: Arc<Mutex<Vec<NativeEvent>>>,
     next_native_host_id: u64,
-}
-
-struct GlassGroupHost {
-    view: Retained<AnyObject>,
-    content: Retained<AnyObject>,
-    spacing: f32,
-}
-
-impl GlassGroupHost {
-    fn new(parent: &objc2_app_kit::NSView, spacing: f32) -> Option<Self> {
-        let class = glass_container_class()?;
-        // SAFETY: class lookup succeeded and AppKit view construction, configuration, and
-        // attachment all happen on the owning window's main thread.
-        let (view, content): (Retained<AnyObject>, Retained<AnyObject>) = unsafe {
-            let view: Retained<AnyObject> = msg_send![class, new];
-            let content: Retained<AnyObject> = msg_send![AnyClass::get(c"NSView")?, new];
-            let bounds = parent.bounds();
-            let _: () = msg_send![&*view, setContentView: &*content];
-            let _: () = msg_send![&*view, setFrame: bounds];
-            let _: () = msg_send![&*content, setFrame: bounds];
-            let _: () = msg_send![&*view, setAutoresizingMask: 18usize];
-            let _: () = msg_send![&*content, setAutoresizingMask: 18usize];
-            let _: () = msg_send![&*view, setSpacing: f64::from(spacing)];
-            let _: () = msg_send![&*view, setWantsLayer: true];
-            let layer: Retained<AnyObject> = msg_send![&*view, layer];
-            let _: () = msg_send![&*layer, setZPosition: 2.0f64];
-            let _: () = msg_send![parent, addSubview: &*view, positioned: 1isize, relativeTo: std::ptr::null::<AnyObject>()];
-            (view, content)
-        };
-        Some(Self { view, content, spacing })
-    }
-
-    fn update_spacing(&mut self, spacing: f32) {
-        if self.spacing == spacing { return; }
-        // SAFETY: the retained AppKit container remains live and updates run on the main thread.
-        unsafe { let _: () = msg_send![&*self.view, setSpacing: f64::from(spacing)]; }
-        self.spacing = spacing;
-    }
-}
-
-fn glass_container_class() -> Option<&'static AnyClass> {
-    const NAME: &std::ffi::CStr = c"ElarisGlassEffectContainerView";
-    if let Some(class) = AnyClass::get(NAME) { return Some(class); }
-    let mut builder = ClassBuilder::new(NAME, AnyClass::get(c"NSGlassEffectContainerView")?)?;
-    unsafe extern "C-unwind" fn hit_test(view: &AnyObject, _: Sel, point: NSPoint) -> *mut AnyObject {
-        // SAFETY: AppKit invokes this with a live NSGlassEffectContainerView subclass on main.
-        unsafe {
-            let content: *mut AnyObject = msg_send![view, contentView];
-            if content.is_null() { return std::ptr::null_mut(); }
-            let local: NSPoint = msg_send![&*content, convertPoint: point, fromView: view];
-            let hit: *mut AnyObject = msg_send![&*content, hitTest: local];
-            if hit == content { std::ptr::null_mut() } else { hit }
-        }
-    }
-    unsafe extern "C-unwind" fn accessibility_element(_: &AnyObject, _: Sel) -> Bool { Bool::NO }
-    unsafe extern "C-unwind" fn accessibility_ignored(_: &AnyObject, _: Sel) -> Bool { Bool::YES }
-    // SAFETY: each callback matches the inherited public NSView/AppKit selector ABI.
-    unsafe {
-        builder.add_method(sel!(hitTest:), hit_test as unsafe extern "C-unwind" fn(_, _, _) -> _);
-        builder.add_method(sel!(isAccessibilityElement), accessibility_element as unsafe extern "C-unwind" fn(_, _) -> _);
-        builder.add_method(sel!(accessibilityIsIgnored), accessibility_ignored as unsafe extern "C-unwind" fn(_, _) -> _);
-    }
-    Some(builder.register())
-}
-
-impl Drop for GlassGroupHost {
-    fn drop(&mut self) {
-        // SAFETY: this host owns a live AppKit view and drops on the window's main thread.
-        unsafe { let _: () = msg_send![&*self.view, removeFromSuperview]; }
-    }
 }
 
 struct NativeButtonHost {
@@ -201,7 +133,10 @@ impl NativeButtonHost {
         // retains the target for as long as the button can send its action.
         unsafe {
             match declaration.control {
-                crate::native_view::ControlKind::Switch => { let _: () = msg_send![&*button, setState: if declaration.value == Some(crate::NativeValue::Boolean(true)) { 1isize } else { 0isize }]; }
+                crate::native_view::ControlKind::Switch => {
+                    let _: () = msg_send![&*button, setControlSize: control_size_value(declaration.size)];
+                    let _: () = msg_send![&*button, setState: if declaration.value == Some(crate::NativeValue::Boolean(true)) { 1isize } else { 0isize }];
+                }
                 crate::native_view::ControlKind::Slider => {
                     let (min, max) = declaration.range.unwrap_or((0.0, 1.0));
                     let _: () = msg_send![&*button, setMinValue: min]; let _: () = msg_send![&*button, setMaxValue: max];
@@ -282,8 +217,8 @@ fn apply_button_properties(button: &AnyObject, declaration: &crate::native_view:
     }
 }
 
-fn control_size_value(size: crate::NativeControlSize) -> isize {
-    match size { crate::NativeControlSize::Mini => 0, crate::NativeControlSize::Small => 1, crate::NativeControlSize::Regular => 2, crate::NativeControlSize::Large => 3 }
+fn control_size_value(size: crate::NativeControlSize) -> usize {
+    match size { crate::NativeControlSize::Mini => 2, crate::NativeControlSize::Small => 1, crate::NativeControlSize::Regular => 0, crate::NativeControlSize::Large => 3 }
 }
 
 fn apply_tint(button: &AnyObject, tint: Option<crate::Color>) {
@@ -393,9 +328,7 @@ mod native_button_tests {
 struct Embedded {
     surface: wgpu::Surface<'static>,
     config: wgpu::SurfaceConfiguration,
-    container: Retained<AnyObject>,
-    content: Retained<AnyObject>,
-    layer: Retained<AnyObject>,
+    panel: Panel,
     device: crate::compose::DeviceKey,
     srgb: bool,
     geometry: Option<(NSRect, f64, u32, usize, crate::ColorScheme)>,
@@ -405,83 +338,21 @@ struct Embedded {
     drawn: Option<wgpu::SurfaceTexture>,
 }
 
-/// Suspends Core Animation's implicit animations until dropped, so the layer jumps to its new
-/// bounds with the drawable instead of tweening a stale one.
-struct NoActions;
-
-impl NoActions {
-    fn begin() -> Self {
-        // SAFETY: CATransaction class methods on the main thread, balanced by `drop`.
-        unsafe {
-            if let Some(t) = AnyClass::get(c"CATransaction") {
-                let _: () = msg_send![t, begin];
-                let _: () = msg_send![t, setDisableActions: true];
-            }
-        }
-        Self
-    }
-}
-
-impl Drop for NoActions {
-    fn drop(&mut self) {
-        // SAFETY: closes the transaction `begin` opened.
-        unsafe {
-            if let Some(t) = AnyClass::get(c"CATransaction") {
-                let _: () = msg_send![t, commit];
-            }
-        }
-    }
-}
-
-impl Drop for Embedded {
-    fn drop(&mut self) {
-        // SAFETY: the window host owns this view on the AppKit main thread.
-        unsafe { let _: () = msg_send![&*self.container, removeFromSuperview]; }
-    }
-}
 
 impl Embedded {
-    fn new(window: &winit::window::Window, gpu: &Gpu, device: crate::compose::DeviceKey, size: (u32, u32), srgb: bool) -> Option<Self> {
+    fn new(window: &winit::window::Window, gpu: &Gpu, device: crate::compose::DeviceKey, size: (u32, u32), srgb: bool, style: GlassStyle) -> Option<Self> {
         let parent = super::content_view(window)?;
+        let mtm = MainThreadMarker::new()?;
         let host_class = crate::system_material::macos::host_class()?;
-        let glass = AnyClass::get(c"NSGlassEffectView");
         // SAFETY: all AppKit objects are created and used on the window event thread. The
         // wrapper opts out of hit testing so the existing winit view handles input and IME.
-        let (container, content, layer): (Retained<AnyObject>, Retained<AnyObject>, Retained<AnyObject>) = unsafe {
-            let container: Retained<AnyObject> = msg_send![host_class, new];
-            let effect: Retained<AnyObject> = msg_send![glass.or_else(|| AnyClass::get(c"NSVisualEffectView"))?, new];
-            let content: Retained<AnyObject> = msg_send![AnyClass::get(c"NSView")?, new];
-            let layer: Retained<AnyObject> = msg_send![AnyClass::get(c"CAMetalLayer")?, new];
-            let _: () = msg_send![&*layer, setOpaque: false];
-            // The content view autoresizes with its container, ahead of the drawable that
-            // matches the new size. Pinned to the top left, that frame shows the old pixels
-            // at their own size instead of stretching them across the new one.
-            let gravity = NSString::from_str("topLeft");
-            let _: () = msg_send![&*layer, setContentsGravity: &*gravity];
-            let _: () = msg_send![&*content, setLayer: &*layer];
-            let _: () = msg_send![&*content, setWantsLayer: true];
-            if glass.is_some() {
-                let _: () = msg_send![&*effect, setContentView: &*content];
-            } else {
-                let _: () = msg_send![&*effect, setBlendingMode: 1isize]; // WithinWindow
-                let _: () = msg_send![&*effect, setMaterial: 6isize]; // Popover
-                let _: () = msg_send![&*effect, addSubview: &*content];
-            }
-            // Width and height sizable, relative to the enclosing view.
-            let _: () = msg_send![&*content, setAutoresizingMask: 18usize];
-            let _: () = msg_send![&*effect, setAutoresizingMask: 18usize];
-            let _: () = msg_send![&*container, setWantsLayer: true];
-            let backing: Retained<AnyObject> = msg_send![&*container, layer];
-            // The window material host puts the main Metal layer at z = 1.
-            let _: () = msg_send![&*backing, setZPosition: 2.0f64];
-            let _: () = msg_send![&*container, addSubview: &*effect];
-            (container, content, layer)
-        };
+        let container = unsafe { msg_send![host_class, new] };
+        let panel = Panel::new(mtm, style, container)?;
         // SAFETY: the retained layer outlives the surface (field drop order) and is used on
         // the window thread.
         let surface = unsafe {
             gpu.instance.create_surface_unsafe(wgpu::SurfaceTargetUnsafe::CoreAnimationLayer(
-                Retained::as_ptr(&layer).cast_mut().cast(),
+                std::ptr::from_ref(panel.layer()).cast_mut().cast(),
             )).ok()?
         };
         let (mut config, alpha) = crate::window::surface_config(&surface, &gpu.adapter, size, srgb, false)?;
@@ -489,9 +360,9 @@ impl Embedded {
         crate::window::configure(&surface, gpu, &config).ok()?;
         // SAFETY: addSubview:positioned:relativeTo: accepts NSWindowAbove and nil.
         unsafe {
-            let _: () = msg_send![&*parent, addSubview: &*container, positioned: 1isize, relativeTo: std::ptr::null::<AnyObject>()];
+            let _: () = msg_send![&*parent, addSubview: panel.container(), positioned: 1isize, relativeTo: std::ptr::null::<AnyObject>()];
         }
-        Some(Self { surface, config, container, content, layer, device, srgb, geometry: None, group: None, pending: None, drawn: None })
+        Some(Self { surface, config, panel, device, srgb, geometry: None, group: None, pending: None, drawn: None })
     }
 }
 
@@ -542,11 +413,12 @@ impl Hosts {
             rt.repaint_hosted_glass(Vec::new());
             return;
         }
-        let declarations = rt.native_glass().to_vec();
-        let mut ready = Vec::with_capacity(declarations.len());
-        let mut seen = HashSet::with_capacity(declarations.len());
-        for (order, (key, radius, scheme)) in declarations.into_iter().enumerate() {
-            if !seen.insert(key) { continue; }
+        let count = rt.native_glass().len();
+        let mut ready = Vec::with_capacity(count);
+        self.seen_glass.clear();
+        for order in 0..count {
+            let (key, radius, scheme) = rt.native_glass()[order];
+            if !self.seen_glass.insert(key) { continue; }
             let Some(node) = rt.native_glass_node(key) else { continue };
             let group = rt.native_glass_group_for_node(node).and_then(|(group_key, _)| {
                 self.glass_groups
@@ -566,18 +438,22 @@ impl Hosts {
     }
 
     fn prepare_glass_groups(&mut self, window: &winit::window::Window, rt: &RuntimeCore) {
+        if rt.native_glass_groups().is_empty() || rt.glass_style() != GlassStyle::Liquid {
+            self.glass_groups.clear();
+            return;
+        }
         let Some(parent) = super::content_view(window) else {
             self.glass_groups.clear();
             return;
         };
-        let declarations = rt.native_glass_groups().to_vec();
+        let declarations = rt.native_glass_groups();
         let mut active = HashSet::with_capacity(declarations.len());
         for (key, spacing) in declarations {
-            if !active.insert(key.clone()) { continue; }
-            if let Some(group) = self.glass_groups.get_mut(&key) {
-                group.update_spacing(spacing);
-            } else if let Some(group) = GlassGroupHost::new(&parent, spacing) {
-                self.glass_groups.insert(key, group);
+            if !active.insert(key) { continue; }
+            if let Some(group) = self.glass_groups.get_mut(key) {
+                group.update_spacing(*spacing);
+            } else if let Some(group) = GlassGroupHost::new(&parent, *spacing) {
+                self.glass_groups.insert(key.clone(), group);
             }
         }
         self.glass_groups.retain(|key, _| active.contains(key));
@@ -604,15 +480,12 @@ impl Hosts {
             }
             seen.insert(declaration.key.as_str());
             let visible = rt.native_view_visible(&declaration.key);
-            let mut rect = rt.native_view_rect(&declaration.key).unwrap_or([0.0; 4]);
-            if let Some(width) = declaration.width { rect[2] = width; }
-            if let Some(height) = declaration.height { rect[3] = height; }
             let enabled = rt.native_view_enabled(&declaration.key) && declaration.enabled;
             if self.native_by_key.get(&declaration.key).is_some_and(|host| host.kind != declaration.control) {
                 self.native_by_key.remove(&declaration.key);
             }
             if !self.native_by_key.contains_key(&declaration.key) {
-                if !visible || rect[2] <= 0.0 || rect[3] <= 0.0 { continue; }
+                if !visible { continue; }
                 self.next_native_host_id = self.next_native_host_id.wrapping_add(1).max(1);
                 let Some(host) = NativeButtonHost::new(&parent, &declaration.key, declaration, self.next_native_host_id, enabled, Arc::clone(&self.native_actions), wake.clone()) else { continue };
                 self.native_by_key.insert(declaration.key.clone(), host);
@@ -623,7 +496,7 @@ impl Hosts {
                 unsafe { let _: () = msg_send![&*host.button, setHidden: !visible]; }
                 host.visible = visible;
             }
-            if !visible || rect[2] <= 0.0 || rect[3] <= 0.0 { continue; }
+            if !visible { continue; }
             let changed = host.label != declaration.label || host.enabled != enabled || host.symbol != declaration.symbol || host.symbol_config != symbol_config(declaration) || host.tooltip != declaration.tooltip || host.accessibility_label != declaration.accessibility_label || host.style != declaration.style || host.size != declaration.size || host.selected != declaration.selected || host.tint != declaration.tint || host.value != declaration.value || host.range != declaration.range || host.segments != declaration.segments || host.segment_symbols != declaration.segment_symbols || host.disabled_segments != declaration.disabled_segments;
             if changed {
                 #[cfg(feature = "native-swiftui")]
@@ -654,6 +527,9 @@ impl Hosts {
                 host.style = declaration.style;
                 host.size = declaration.size;
                 host.selected = declaration.selected;
+                if host.kind == crate::native_view::ControlKind::Switch && host.tint != declaration.tint {
+                    host.frame = None;
+                }
                 host.tint = declaration.tint;
                 host.value = declaration.value;
                 host.range = declaration.range;
@@ -678,16 +554,13 @@ impl Hosts {
         for declaration in rt.native_views() {
             let Some(node) = rt.native_view_node(&declaration.key) else { continue };
             let Some(host) = self.native_by_key.get_mut(&declaration.key) else { continue };
-            let Some(mut rect) = rt.native_view_rect(&declaration.key) else { continue };
-            if let Some(width) = declaration.width { rect[2] = width; }
-            if let Some(height) = declaration.height { rect[3] = height; }
-            if !rt.native_view_visible(&declaration.key) || rect[2] <= 0.0 || rect[3] <= 0.0 { continue; }
+            let Some((rect, opacity)) = rt.native_view_presentation(&declaration.key) else { continue };
 
             let group = rt.native_glass_group_for_node(node).and_then(|(key, _)| {
                 self.glass_groups.get(key).map(|group| (key.to_owned(), Retained::clone(&group.content)))
             });
             let glass = rt.native_glass_ancestor_for_node(node).and_then(|key| {
-                self.by_key.get(key).map(|surface| (key.to_owned(), Retained::clone(&surface.content)))
+                self.by_key.get(key).map(|surface| (key.to_owned(), objc2::Message::retain(surface.panel.content() as &AnyObject)))
             });
             let next_group = group.as_ref().map(|(key, _)| key.clone());
             let next_glass = glass.as_ref().map(|(key, _)| key.clone());
@@ -716,9 +589,25 @@ impl Hosts {
                 // conversion leaves the supplied rectangle in the destination view's coordinates.
                 frame = unsafe { msg_send![&**content, convertRect: frame, fromView: &*parent] };
             }
-            if host.frame != Some(frame) {
-                // SAFETY: the retained control is a child of the selected destination view.
-                unsafe { let _: () = msg_send![&*host.button, setFrame: frame]; }
+            let alpha = f64::from(opacity.clamp(0.0, 1.0));
+            // SAFETY: the retained control is a child of the selected destination view.
+            unsafe {
+                let current: f64 = msg_send![&*host.button, alphaValue];
+                if host.frame == Some(frame) && current == alpha { continue; }
+                let _guard = NoActions::begin();
+                if host.frame != Some(frame) { let _: () = msg_send![&*host.button, setFrame: frame]; }
+                if current != alpha { let _: () = msg_send![&*host.button, setAlphaValue: alpha]; }
+                if host.kind == crate::native_view::ControlKind::Switch
+                    && host.frame.is_none_or(|old| old.size.height != frame.size.height)
+                {
+                    let color = host.tint.map(|c| objc2_app_kit::NSColor::colorWithSRGBRed_green_blue_alpha(
+                        crate::color::srgb_encode(c.r).into(), crate::color::srgb_encode(c.g).into(),
+                        crate::color::srgb_encode(c.b).into(), c.a.into(),
+                    ).CGColor());
+                    let layer: Retained<AnyObject> = msg_send![&*host.button, layer];
+                    let _: () = msg_send![&*layer, setCornerRadius: frame.size.height / 2.0];
+                    let _: () = msg_send![&*layer, setBackgroundColor: color.as_deref()];
+                }
                 host.frame = Some(frame);
             }
         }
@@ -754,7 +643,7 @@ impl Hosts {
         let host = match self.by_key.entry(key) {
             std::collections::hash_map::Entry::Occupied(entry) => entry.into_mut(),
             std::collections::hash_map::Entry::Vacant(entry) => {
-                let Some(host) = Embedded::new(window, gpu, device, capture.size, capture.srgb_blend) else { return false };
+                let Some(host) = Embedded::new(window, gpu, device, capture.size, capture.srgb_blend, rt.glass_style()) else { return false };
                 entry.insert(host)
             }
         };
@@ -764,11 +653,11 @@ impl Hosts {
         if host.group != next_group {
             // SAFETY: these live views are moved between parent and group content on AppKit's main thread.
             unsafe {
-                let _: () = msg_send![&*host.container, removeFromSuperview];
+                let _: () = msg_send![host.panel.container(), removeFromSuperview];
                 if let Some((_, content)) = group.as_ref() {
-                    let _: () = msg_send![&**content, addSubview: &*host.container, positioned: 1isize, relativeTo: std::ptr::null::<AnyObject>()];
+                    let _: () = msg_send![&**content, addSubview: host.panel.container(), positioned: 1isize, relativeTo: std::ptr::null::<AnyObject>()];
                 } else {
-                    let _: () = msg_send![&*parent, addSubview: &*host.container, positioned: 1isize, relativeTo: std::ptr::null::<AnyObject>()];
+                    let _: () = msg_send![&*parent, addSubview: host.panel.container(), positioned: 1isize, relativeTo: std::ptr::null::<AnyObject>()];
                 }
             }
             host.group = next_group;
@@ -785,38 +674,19 @@ impl Hosts {
         };
         let frame = frame_in_parent(bounds, flipped, capture.origin_px, capture.size, scale);
         let geometry = (frame, scale, radius, order, scheme);
-        if host.geometry.map_or(crate::ColorScheme::System, |previous| previous.4) != scheme {
-            super::appearance::set_object_appearance(&host.container, scheme);
-        }
-        // Held until the new drawable is configured, so neither the frame change nor the resize
-        // that follows tweens: the glass jumps with its content instead of animating around it.
-        let _guard = NoActions::begin();
-        if host.geometry != Some(geometry) {
-            // SAFETY: the host owns these live AppKit objects on the main thread.
-            unsafe {
-                let _: () = msg_send![&*host.container, setFrame: frame];
-                // The glass view and its content are sized to the container by hand: left to
-                // autoresizing, they trail a frame change and clip the content against stale bounds.
-                let bounds: NSRect = msg_send![&*host.container, bounds];
-                let views: Retained<objc2_foundation::NSArray<AnyObject>> = msg_send![&*host.container, subviews];
-                if let Some(effect) = views.firstObject() {
-                    let _: () = msg_send![&*effect, setFrame: bounds];
-                    let _: () = msg_send![&*host.content, setFrame: bounds];
-                }
-                let _: () = msg_send![&*host.layer, setContentsScale: scale];
-                let backing: Retained<AnyObject> = msg_send![&*host.container, layer];
-                let _: () = msg_send![&*backing, setZPosition: 2.0 + order as f64];
-                let views: Retained<objc2_foundation::NSArray<AnyObject>> = msg_send![&*host.container, subviews];
-                if let Some(effect) = views.firstObject()
-                    && let Some(glass) = AnyClass::get(c"NSGlassEffectView")
-                    && msg_send![&*effect, isKindOfClass: glass]
-                {
-                    let _: () = msg_send![&*effect, setCornerRadius: f64::from(radius)];
-                }
+        let style = rt.glass_style();
+        let changed = host.geometry != Some(geometry) || host.panel.style() != style;
+        let resize = (host.config.width, host.config.height) != capture.size;
+        let _guard = (changed || resize).then(NoActions::begin);
+        if changed {
+            if host.geometry.map_or(crate::ColorScheme::System, |previous| previous.4) != scheme {
+                super::appearance::set_object_appearance(host.panel.container(), scheme);
             }
+            let Some(mtm) = MainThreadMarker::new() else { return false };
+            if host.panel.update(mtm, style, frame, scale, radius, order).is_none() { return false; }
             host.geometry = Some(geometry);
         }
-        if (host.config.width, host.config.height) != capture.size {
+        if resize {
             let mut config = host.config.clone();
             (config.width, config.height) = capture.size;
             if crate::window::configure(&host.surface, gpu, &config).is_err() {
@@ -897,7 +767,10 @@ fn update_native_value_control(host: &NativeButtonHost, declaration: &crate::nat
     unsafe {
         if enabled_changed { let _: () = msg_send![button, setEnabled: enabled]; }
         match declaration.control {
-            crate::native_view::ControlKind::Switch => if value_changed && let Some(crate::NativeValue::Boolean(value)) = declaration.value { let _: () = msg_send![button, setState: if value { 1isize } else { 0isize }]; },
+            crate::native_view::ControlKind::Switch => {
+                if host.size != declaration.size { let _: () = msg_send![button, setControlSize: control_size_value(declaration.size)]; }
+                if value_changed && let Some(crate::NativeValue::Boolean(value)) = declaration.value { let _: () = msg_send![button, setState: if value { 1isize } else { 0isize }]; }
+            }
             crate::native_view::ControlKind::Slider => {
                 if range_changed && let Some((min, max)) = declaration.range { let _: () = msg_send![button, setMinValue: min]; let _: () = msg_send![button, setMaxValue: max]; }
                 if value_changed && let Some(crate::NativeValue::Number(value)) = declaration.value { let _: () = msg_send![button, setDoubleValue: value]; }

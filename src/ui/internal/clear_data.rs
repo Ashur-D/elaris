@@ -4,18 +4,17 @@
 
 use elaris_core::settings::BrowsingDataKind;
 use elaris_ui::tok::{space, type_};
-use elaris_ui::{El, col, row, text};
+use elaris_ui::{col, row, text};
 use elaris_ui_kit::{Button, ButtonVariant, Dialog, SegmentedControl};
 
 use crate::app::{AppState, ClearDataDialog, ClearRange};
-use crate::ui::components::widgets::switch_kit;
-use crate::ui::theme::{self, Theme};
+use crate::ui::theme;
 
 const DIALOG_WIDTH: f32 = 440.0;
 
-pub(super) fn dialog(dialog: ClearDataDialog, theme: &Theme, overlays: &mut Vec<El>) {
+pub(super) fn dialog(dialog: ClearDataDialog, cx: &mut super::PageContext) {
+    let theme = cx.theme;
     let kit = theme.kit(theme.overlay_panel);
-    let switch_kit = switch_kit(&kit);
     let selected = ClearRange::ALL
         .iter()
         .position(|range| *range == dialog.range);
@@ -26,22 +25,20 @@ pub(super) fn dialog(dialog: ClearDataDialog, theme: &Theme, overlays: &mut Vec<
             state.update_clear_data(|dialog| dialog.range = ClearRange::ALL[index]);
         })
         .build(&kit);
-    let option = |kind: BrowsingDataKind| {
+    let mut option = |kind: BrowsingDataKind| {
         let label = kind.label();
         row()
             .w_full()
             .center_y()
             .child(text(label).font(type_::BODY).color(theme.text).grow(1.0))
-            .child(
-                elaris_ui_kit::Switch::new(dialog.selected(kind))
-                    .standard()
-                    .label(label)
-                    .hide_label()
-                    .on_toggle(move |state: &mut AppState| {
-                        state.update_clear_data(|dialog| dialog.toggle(kind));
-                    })
-                    .build(&switch_kit),
-            )
+            .child(cx.switch(
+                &format!("clear-data-{}", kind.key()),
+                label,
+                move |s| s.clear_data.is_some_and(|dialog| dialog.selected(kind)),
+                move |state, _, _| {
+                    state.update_clear_data(|dialog| dialog.toggle(kind));
+                },
+            ))
     };
     let actions = row()
         .w_full()
@@ -80,5 +77,5 @@ pub(super) fn dialog(dialog: ClearDataDialog, theme: &Theme, overlays: &mut Vec<
                 .child(option(BrowsingDataKind::DownloadHistory))
                 .child(actions),
         )
-        .build(&kit, overlays);
+        .build(&kit, cx.overlays);
 }

@@ -23,7 +23,7 @@ mod settings;
 mod task_manager;
 use crate::ui::components::widgets;
 
-use elaris_ui::El;
+use elaris_ui::{Cx, El, Tx};
 use elaris_ui_kit::Kit;
 
 use crate::app::AppState;
@@ -37,6 +37,8 @@ use self::layout::PageLayout;
 
 /// Everything a page renderer reads, built once per frame by [`view`].
 pub(crate) struct PageContext<'a> {
+    rune: &'a mut Cx<AppState>,
+    side: usize,
     pub(crate) state: &'a AppState,
     pub(crate) route: &'a InternalRoute,
     pub(crate) theme: &'a Theme,
@@ -49,6 +51,26 @@ pub(crate) struct PageContext<'a> {
     pub(crate) compact: bool,
     /// The pane is wide enough for category navigation beside the content.
     pub(crate) side_nav: bool,
+}
+
+impl PageContext<'_> {
+    pub(crate) fn switch(
+        &mut self,
+        id: &str,
+        label: &str,
+        read: impl Fn(&AppState) -> bool + Copy + 'static,
+        set: impl Fn(&mut AppState, bool, &mut Tx) + Clone + 'static,
+    ) -> El {
+        crate::ui::components::controls::switch(
+            self.state,
+            self.rune,
+            &self.kit,
+            format!("page-switch-{}-{id}", self.side),
+            label,
+            read,
+            set,
+        )
+    }
 }
 
 /// A command a page offers in its context menu.
@@ -135,13 +157,17 @@ pub(crate) use self::settings::{category_for as settings_category, route_for as 
 
 pub(crate) fn view(
     state: &AppState,
+    rune: &mut Cx<AppState>,
     route: &InternalRoute,
     theme: &Theme,
     overlays: &mut Vec<El>,
     reduced_motion: bool,
-    pane_width: f32,
+    side: usize,
 ) -> El {
+    let pane_width = state.browser.pane_width(side);
     let mut cx = PageContext {
+        rune,
+        side,
         state,
         route,
         theme,

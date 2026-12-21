@@ -34,7 +34,7 @@ pub(crate) fn view(state: &AppState, theme: &Theme, layer: &mut Vec<El>, reduced
     );
     let panel = Panel {
         site: &presentation,
-        page: state.site_controls_page,
+        page: state.site_controls_page.clone(),
         done: state.site_action_done.map(|(action, _)| action),
         theme,
         reduced: reduced_motion,

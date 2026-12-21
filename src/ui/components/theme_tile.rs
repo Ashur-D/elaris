@@ -6,8 +6,8 @@
 
 use elaris_core::settings::Settings;
 use elaris_core::theme::{Look, ThemeInfo, ThemeSpec};
-use elaris_ui::tok::{space, type_};
-use elaris_ui::{Color, El, Tx, col, el, row, text};
+use elaris_ui::tok::space;
+use elaris_ui::{Color, El, Tx, el};
 
 use crate::app::AppState;
 use crate::ui::theme::{self, Theme};
@@ -79,43 +79,8 @@ pub(crate) fn tile(tile: Tile, settings: &Settings, theme: &Theme) -> El {
                 .radius(height * 0.11)
                 .fill(preview_theme.accent),
         );
-    el().key(key)
-        .role("radio")
-        .label(name)
+    super::widgets::preview_choice(theme, key, name, selected, (index, count), preview)
         .description(description)
-        .checked(selected)
-        .position_in_set(index + 1, count)
-        .focusable(true)
-        .focus_selected(selected)
-        .focus_ring(theme::FOCUS_WIDTH, 1.0, theme.focus)
-        .padding(theme::SELECTED_BORDER)
-        .radius(theme::FIELD_RADIUS + theme::SELECTED_BORDER)
-        .continuous_corners()
-        .border(
-            theme::SELECTED_BORDER,
-            if selected {
-                theme.accent
-            } else {
-                Color::TRANSPARENT
-            },
-        )
-        .hover(theme.hover)
-        .press(theme.press)
-        .child(
-            col().w_full().gap(space::S1).child(preview).child(
-                row().w_full().px(space::S1).child(
-                    text(name)
-                        .font(type_::LABEL)
-                        .color(if selected {
-                            theme.text
-                        } else {
-                            theme.text_muted
-                        })
-                        .single_line()
-                        .a11y_hidden(),
-                ),
-            ),
-        )
 }
 
 /// Picking a theme as the window's default, from Settings.

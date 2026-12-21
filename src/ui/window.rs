@@ -45,7 +45,7 @@ pub(crate) fn view(state: &AppState, cx: &mut Cx<AppState>) -> El {
         .layout_size("window")
         .unwrap_or([WINDOW_MIN_SIZE.0, WINDOW_MIN_SIZE.1]);
     let onboarding = state.setup.as_ref().map(|setup| {
-        let view = super::onboarding::view(state, setup, cx.env().scale, window_size);
+        let view = super::onboarding::view(state, setup, cx, window_size);
         let view = if setup.finishing {
             view
         } else {
@@ -149,7 +149,7 @@ fn layout(
     );
     window = sidebar::observe_edges(window, state, window_size);
     if fullscreen {
-        window = window.child(viewport::view(state, theme, overlays, reduced_motion));
+        window = window.child(viewport::view(state, cx, theme, overlays, reduced_motion));
     } else {
         let entrance = state.setup.as_ref().and_then(|setup| setup.entrance());
         let sidebar = assemble(
@@ -159,7 +159,7 @@ fn layout(
             [if state.sidebar_on_right() { 28. } else { -28. }, 0.],
         );
         let page = assemble(
-            viewport::view(state, theme, overlays, reduced_motion),
+            viewport::view(state, cx, theme, overlays, reduced_motion),
             entrance,
             (0.3, 0.82),
             [0., 10.],
@@ -225,7 +225,7 @@ pub(super) fn page_overlays(
     overlays: &mut Vec<El>,
 ) {
     let origin = viewport::page_origin(state);
-    overlays.extend(find::view(state, theme, reduced_motion, origin));
+    overlays.extend(find::view(state, reduced_motion, origin));
     sidebar::header::zoom_hud(state, theme, origin, window_width, overlays);
 }
 

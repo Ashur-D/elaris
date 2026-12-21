@@ -11,7 +11,9 @@ mod tests;
 
 use elaris_ui::tok::radius;
 use elaris_ui::{Color, oklch, oklcha};
-use elaris_ui_kit::{Kit, PaletteFocus, PaletteSeed};
+use elaris_ui_kit::{
+    ButtonMetrics, Kit, PaletteFocus, PaletteSeed, SegmentedLook, SegmentedMetrics,
+};
 
 use elaris_core::appearance::{AccentColor, BackgroundColor, GlassStyle};
 use elaris_core::settings::Settings;
@@ -79,7 +81,7 @@ pub(crate) struct Theme {
     /// Soft surface behind cohesive settings groups. It thins with the window tint so glass
     /// reads through it.
     pub(crate) settings_surface: Color,
-    /// The settings sidebar and cards, raised above `settings_surface` and as translucent.
+    /// The settings pane and search field behind the grouped rows.
     pub(crate) settings_panel: Color,
     /// Hairlines between rows inside a grouped surface.
     pub(crate) separator: Color,
@@ -226,6 +228,57 @@ impl Theme {
         kit.c.icon_faint = self.icon;
         kit.c.hover = self.hover;
         kit.c.pressed = self.press;
+        let mut buttons = ButtonMetrics::kit(&kit);
+        buttons.regular.height = ACTION_HEIGHT;
+        buttons.regular.radius = FIELD_RADIUS;
+        kit.metrics.button = Some(buttons);
+        kit.metrics.segmented = Some(SegmentedMetrics {
+            height: ACTION_HEIGHT,
+            padding_x: 9.0,
+            radius: 10.0,
+            inset: 3.0,
+            gap: 2.0,
+        });
+        let base = surface.alpha(1.0);
+        kit.metrics.segmented_look = Some(SegmentedLook {
+            track: base.mix(self.text, if self.dark { 0.02 } else { 0.08 }),
+            selection: if self.dark {
+                base.mix(self.text, 0.11)
+            } else {
+                Color::WHITE
+            },
+            shadow: elaris_ui::Shadow {
+                y: 1.0,
+                blur: 3.0,
+                color: Color::BLACK.alpha(if self.dark { 0.25 } else { 0.13 }),
+                ..Default::default()
+            },
+        });
+        kit.c.bg_button_neutral = surface
+            .alpha(1.0)
+            .mix(self.text, if self.dark { 0.025 } else { 0.10 });
+        kit.c.bg_icon_button_contrast = self.text;
+        kit.c.submit_fg = self.overlay_panel.alpha(1.0);
+        kit.c.submit_icon = kit.c.submit_fg;
+        kit.c.submit_highlight = Color::TRANSPARENT;
+        let input = kit.elevation.input().to_vec();
+        kit.elevation = kit.elevation.with_input(input);
+        kit.elevation.button_neutral.clear();
+        kit.elevation.button_contrast.clear();
+        let mut sizes = elaris_ui_kit::SwitchMetrics::NS_SWITCH;
+        sizes.mini = sizes.small;
+        kit.metrics.switch = Some(sizes);
+        kit.metrics.switch_look = Some(elaris_ui_kit::SwitchLook::flat(&kit));
+        kit.elevation.switch_off.clear();
+        kit.elevation.switch_on.clear();
+        let c = &mut kit.c;
+        c.knob = Color::WHITE;
+        c.knob_on = Color::WHITE;
+        c.bg_accent = c.bg_accent.alpha(1.0);
+        c.layer_04 = c
+            .bg_base
+            .alpha(1.0)
+            .mix(c.text_base.alpha(1.0), if kit.dark { 0.14 } else { 0.13 });
         kit.metrics.dialog = Some(elaris_ui_kit::DialogMetrics {
             radius: radius::LG,
             padding: DIALOG_INSET,
@@ -437,7 +490,7 @@ fn tinted(dark: bool, alpha: f32, glass: bool, tint: Neutral, accent_choice: Acc
             window_to: None,
             window: neutral(0.185, 0.004).alpha(alpha),
             page: neutral(0.232, 0.005),
-            internal_page: neutral(0.232, 0.005)
+            internal_page: neutral(0.218, 0.005)
                 .alpha((alpha + INTERNAL_PAGE_OPACITY_BOOST).min(1.0)),
             settings_surface: neutral(0.255, 0.006).alpha(chrome_alpha),
             settings_panel: neutral(0.255, 0.006).alpha(chrome_alpha),
@@ -482,7 +535,7 @@ fn tinted(dark: bool, alpha: f32, glass: bool, tint: Neutral, accent_choice: Acc
             window_to: None,
             window: neutral(0.956, 0.007).alpha(alpha),
             page: oklch(1.0, 0.0, 0.0),
-            internal_page: oklch(1.0, 0.0, 0.0)
+            internal_page: neutral(0.978, 0.005)
                 .alpha((alpha + INTERNAL_PAGE_OPACITY_BOOST).min(1.0)),
             settings_surface: neutral(0.971, 0.005).alpha(chrome_alpha),
             settings_panel: neutral(0.995, 0.002).alpha(chrome_alpha),

@@ -5,6 +5,57 @@
 use crate::render::cpu_boot::{CpuPainter, Scene, Target};
 use crate::{Color, Cx, El, Env, Pixels, Runtime, el, text};
 
+#[test]
+fn panel_order_matches_full_walk_during_removal_and_reordering() {
+    for reordered in [false, true] {
+        let mut rt = Runtime::new((true, reordered), |&(show, reordered), _| {
+            el().size(640.0, 480.0)
+                .child(el().key("panel").size(200.0, 120.0)
+                    .child(el().key("row").paint_order(if reordered { 1 } else { 0 }))
+                    .children(show.then(|| el().key("leaving").transition(crate::Transition::opacity())))
+                    .child(el().key("last")))
+                .child(el().key("sibling"))
+        }, (640.0, 480.0), Env::new(true, 2.0));
+        rt.frame(0.0);
+        for step in 0..3 {
+            if step == 1 { rt.update(|state, _| state.0 = false); }
+            rt.frame(if step == 2 { 1.0 } else { 0.016 });
+            let core = rt.core();
+            for root in 0..core.tree.nodes.len() {
+                assert_eq!(core.capture_order(root),
+                    super::collect_subtree_order(&core.tree.nodes, &core.paint.layer_paint_order, root));
+            }
+        }
+    }
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn switching_glass_style_keeps_the_panel_and_its_paint() {
+    use crate::GlassStyle;
+    let mut rt = Runtime::new(GlassStyle::Frosted, |style, cx| {
+        cx.glass_style(*style);
+        cx.native_glass("panel", 12, el().size(160.0, 64.0)
+            .child(el().size(140.0, 32.0).fill(Color::BLACK)))
+    }, (320.0, 200.0), Env::new(true, 2.0));
+    rt.frame(0.0);
+    let id = rt.core().native_glass_node("panel").unwrap();
+    let first = rt.core_mut().prepare_subtree_capture("panel").unwrap();
+    assert!(!first.instances.is_empty());
+    for style in [GlassStyle::Liquid, GlassStyle::Frosted] {
+        rt.update(|current, _| *current = style);
+        rt.frame(0.016);
+        assert_eq!(rt.core().glass_style(), style.resolved());
+        assert_eq!(rt.core().native_glass_node("panel"), Some(id));
+        let next = rt.core_mut().prepare_subtree_capture("panel").unwrap();
+        assert_eq!(bytemuck::cast_slice::<_, u8>(&first.instances), bytemuck::cast_slice::<_, u8>(&next.instances));
+    }
+    rt.set_system_reduced_transparency(true);
+    rt.frame(0.016);
+    assert!(rt.core().native_glass().is_empty());
+    assert!(rt.presented("panel").is_some());
+}
+
 fn pixel_at(rgba: &[u8], w: u32, x: u32, y: u32) -> [u8; 4] {
     let i = ((y * w + x) * 4) as usize;
     [rgba[i], rgba[i + 1], rgba[i + 2], rgba[i + 3]]

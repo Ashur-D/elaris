@@ -28,6 +28,9 @@ pub(in crate::ui) fn address_bar(
     overlays: &mut Vec<El>,
 ) -> El {
     let editing = editing(state);
+    let blurred = cfg!(target_os = "macos")
+        && theme::glass(&state.look())
+        && !cx.system_reduced_transparency();
     let mut bar = row()
         .key("toolbar-address-bar")
         .no_window_drag()
@@ -67,10 +70,6 @@ pub(in crate::ui) fn address_bar(
         let page_theme =
             page_background.map(|background| theme::toolbar_theme(&state.look(), background));
         let theme = page_theme.as_ref().unwrap_or(theme);
-        #[cfg(target_os = "macos")]
-        let blurred = theme::glass(&state.look()) && !cx.system_reduced_transparency();
-        #[cfg(not(target_os = "macos"))]
-        let blurred = false;
         // Over the page, a field that does not blur it is opaque, so the page cannot show through.
         let field = match page_background {
             Some(background) if floating && !blurred => {
@@ -121,7 +120,12 @@ pub(in crate::ui) fn address_bar(
         }
         return bar;
     }
+    let radius = theme::TOOLBAR_FIELD_RADIUS;
     if !editing {
+        #[cfg(target_os = "macos")]
+        if blurred {
+            bar = bar.system_material(elaris_ui::SystemMaterial::Glass);
+        }
         return launcher(bar, state, theme, reduced, overlays);
     }
 
@@ -131,7 +135,6 @@ pub(in crate::ui) fn address_bar(
     let suggestions = state.suggestions();
     let bounds = cx.window_layout("toolbar-address-bar");
     let hangs = bounds.is_some() && (!suggestions.is_empty() || state.address_error.is_some());
-    let radius = theme::TOOLBAR_FIELD_RADIUS;
     bar = bar
         .px(theme::TOOLBAR_EDIT_PADDING)
         .fill(theme.overlay_panel)
@@ -253,6 +256,7 @@ fn launcher(bar: El, state: &AppState, theme: &Theme, reduced: bool, overlays: &
                 .children(activity)
                 .children(translate)
                 .children(star)
+                .children(crate::ui::toolbar::address_pins(state, theme))
                 .children(copy_link)
                 .children(zoom.map(|chip| chip.ml(theme::NAV_GAP))),
         )

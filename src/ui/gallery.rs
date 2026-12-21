@@ -117,9 +117,8 @@ fn state_row(t: &theme::Theme, compact: bool, caption: &str, control: El) -> El 
 }
 
 fn appearance(t: &theme::Theme, compact: bool, dark: bool) -> El {
-    let kit = widgets::switch_kit(&t.kit(t.settings_surface));
+    let kit = t.kit(t.settings_surface);
     let switch = Switch::new(dark)
-        .standard()
         .label("Dark theme")
         .on_toggle_tx(move |_: &mut AppState, _| DARK.set(Some(!dark)))
         .build(&kit)
@@ -344,13 +343,13 @@ fn buttons(t: &theme::Theme, compact: bool) -> El {
 }
 
 fn switches(t: &theme::Theme, compact: bool) -> El {
-    let kit = widgets::switch_kit(&t.kit(t.settings_surface));
+    let kit = t.kit(t.settings_surface);
     let rows = [("Off", false), ("On", true)].map(|(caption, on)| {
         state_row(
             t,
             compact,
             caption,
-            Switch::new(on).standard().label(caption).build(&kit),
+            Switch::new(on).label(caption).build(&kit),
         )
     });
     section("gallery-switches", "Switches", t, rows)

@@ -47,6 +47,31 @@ fn the_element_carries_its_placement_to_the_draw() {
     }
 }
 
+#[test]
+fn subtree_capture_does_not_replay_parent_surfaces() {
+    let Some(gpu) = Gpu::test_headless() else { return };
+    let surface = NativeSurface::new();
+    surface.push_bytes(ByteFrame {
+        width: 2, height: 2, format: Format::Bgra, color: ColorInfo::default(),
+        planes: [vec![255; 16], vec![]],
+    }, 1).unwrap();
+    let mut rt = Runtime::new(surface, |s, _| {
+        el().size(32.0, 16.0).fill(crate::Color::BLACK)
+            .child(el().absolute(8.0, 0.0).size(24.0, 16.0).native_surface(s, SurfaceFit::Fill))
+            .child(el().key("panel").absolute(4.0, 4.0).size(24.0, 8.0).fill(crate::Color::BLACK)
+                .child(el().size(4.0, 4.0).fill(crate::Color::BLACK)))
+    }, (32.0, 16.0), Env::new(true, 2.0));
+    rt.frame(0.0);
+    let mut renderer = Renderer::new(&gpu.device, OFFSCREEN_FORMAT);
+    let target = Offscreen::new(&gpu.device, 64, 32);
+    renderer.render_runtime_to_offscreen(&gpu.device, &gpu.queue, &target, &mut rt);
+    let pixels = renderer.capture_subtree_pixels(&gpu.device, &gpu.queue, &mut rt, "panel").unwrap();
+    pixels.with_rgba(|w, h, rgba| {
+        let at = ((h / 2 * w + w * 3 / 4) * 4) as usize;
+        assert_eq!(&rgba[at..at + 4], &[0, 0, 0, 255]);
+    });
+}
+
 on_each_backend!(
     video_interleaves_with_renderer_springs_and_external_timing,
     video_interleaves_with_renderer_springs_and_external_timing_on_metal,

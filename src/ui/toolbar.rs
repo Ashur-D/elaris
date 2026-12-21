@@ -127,13 +127,18 @@ pub(in crate::ui) fn area(
     let items = state.settings.toolbar.area(area);
     let reserved = reserved(state, area);
     let Some(customizing) = &state.toolbar_customize else {
-        let mut pin = 0;
+        let mut pins = state
+            .settings
+            .pinned_extensions
+            .iter()
+            .enumerate()
+            .filter(|(_, pin)| !pin.address_bar);
         let parts: Vec<_> = shown(state, items, bar)
             .into_iter()
             .map(|(index, item)| {
                 if item == ToolbarItem::Extensions {
-                    pin += 1;
-                    return (item, pinned_extension_button(state, theme, pin - 1));
+                    let (index, _) = pins.next().expect("visible toolbar pin");
+                    return (item, pinned_extension_button(state, theme, index));
                 }
                 (item, button(state, theme, item, area, bar, index, layer))
             })
@@ -285,7 +290,14 @@ fn visible_items<'a>(
                 !state.compact_toolbar()
             }
             ToolbarItem::Downloads => crate::ui::downloads::trigger_visible(state),
-            ToolbarItem::Extensions => !state.settings.pinned_extensions.is_empty(),
+            ToolbarItem::Extensions => {
+                state.extension_controls_allowed()
+                    && state
+                        .settings
+                        .pinned_extensions
+                        .iter()
+                        .any(|pin| !pin.address_bar)
+            }
             _ => true,
         })
 }
@@ -295,7 +307,12 @@ fn shown(state: &AppState, items: &[ToolbarItem], bar: Bar) -> Vec<(usize, Toolb
     let mut shown: Vec<_> = visible_items(state, items, bar)
         .flat_map(|(index, item)| {
             let copies = match item {
-                ToolbarItem::Extensions => state.settings.pinned_extensions.len(),
+                ToolbarItem::Extensions => state
+                    .settings
+                    .pinned_extensions
+                    .iter()
+                    .filter(|pin| !pin.address_bar)
+                    .count(),
                 _ => 1,
             };
             std::iter::repeat_n((index, item), copies)
@@ -834,8 +851,19 @@ fn ghost(theme: &Theme, item: ToolbarItem, x: f32, y: f32) -> El {
     }
 }
 
-/// The button of the `index`th pinned extension: its own icon while the page shown has its
-/// button, and its first letter otherwise, dimmed when pressing it only opens the Extensions page.
+pub(super) fn address_pins<'a>(
+    state: &'a AppState,
+    theme: &'a Theme,
+) -> impl Iterator<Item = El> + 'a {
+    state
+        .settings
+        .pinned_extensions
+        .iter()
+        .enumerate()
+        .filter(move |(_, pin)| state.extension_controls_allowed() && pin.address_bar)
+        .map(move |(index, _)| pinned_extension_button(state, theme, index))
+}
+
 fn pinned_extension_button(state: &AppState, theme: &Theme, index: usize) -> El {
     let Some(pin) = state.settings.pinned_extensions.get(index) else {
         return el();
@@ -844,20 +872,28 @@ fn pinned_extension_button(state: &AppState, theme: &Theme, index: usize) -> El 
         .pinned_extension_target(index)
         .map(|(_, button)| button);
     let key = format!("toolbar-pinned-extension-{}", pin.id);
-    let glyph = match live.as_ref().and_then(|button| button.icon.as_ref()) {
-        Some(icon) => el().size(theme::ICON, theme::ICON).pixels(icon),
-        None => elaris_ui::text(pin.name.chars().next().unwrap_or('?').to_string())
-            .font(elaris_ui::tok::type_::LABEL)
-            .color(theme.icon),
+    let inactive = state
+        .browser
+        .active_tab()
+        .is_none_or(|tab| tab.is_internal());
+    let image = if inactive {
+        state.inactive_extension_icon(&pin.id)
+    } else {
+        live.as_ref()
+            .and_then(|button| button.icon.as_ref())
+            .or_else(|| state.pinned_extension_icon(&pin.id))
     };
-    let button = crate::ui::components::hover_highlight::attach(controls::icon_button_frame(
-        &key,
-        &pin.name,
-        theme::ICON_BUTTON,
-        theme,
-    ))
-    .child(glyph)
-    .on_press_tx(move |state: &mut AppState, tx| state.press_pinned_extension(index, tx));
+    let glyph = match image {
+        Some(icon) => el().size(theme::ICON, theme::ICON).pixels(icon),
+        None => icon(&icons::EXTENSION, theme::ICON).color(theme.icon),
+    };
+    let button =
+        controls::icon_button_frame(&key, &pin.name, theme::ICON_BUTTON, theme).child(glyph);
+    if inactive {
+        return crate::ui::components::widgets::block_pointer(button.disabled(true)).opacity(0.65);
+    }
+    let button = crate::ui::components::hover_highlight::attach(button)
+        .on_press_tx(move |state: &mut AppState, tx| state.press_pinned_extension(index, tx));
     if live.is_some_and(|button| !button.enabled) {
         button.opacity(theme.disabled_opacity)
     } else {

@@ -608,6 +608,8 @@ pub use system_material::MaterialDraw;
 pub use system_material::MaterialFrame;
 pub use system_material::MaterialParams;
 pub use system_material::SystemMaterial;
+#[cfg(target_os = "macos")]
+pub use elaris_ui_glass::GlassStyle;
 pub use taskbar::Taskbar;
 pub use taskbar::TaskbarProgress;
 pub use text::FontSmoothing;

@@ -101,6 +101,30 @@ fn isolated_root_inh(core: &RuntimeCore, root_idx: usize) -> (Inh, InhCold) {
 }
 
 impl RuntimeCore {
+    fn capture_order(&self, root: usize) -> Vec<usize> {
+        let order = &self.paint.layer_paint_order;
+        if !self.scene.exiting().is_empty() {
+            return collect_subtree_order(&self.tree.nodes, order, root);
+        }
+        let nodes = &self.tree.nodes;
+        let end = (root + 1..nodes.len())
+            .find(|&i| nodes[i].parent.is_none_or(|p| p < root))
+            .unwrap_or(nodes.len());
+        let range = root..end;
+        if order.is_empty() {
+            return range.collect();
+        }
+        let mut indices = Vec::with_capacity(range.len());
+        indices.push(root);
+        indices.extend(order.iter().copied().filter(|&i| i != root && range.contains(&i)));
+        indices
+    }
+
+    #[cfg(target_os = "macos")]
+    pub(crate) fn glass_style(&self) -> crate::GlassStyle {
+        self.commit.defaults.glass_style.resolved()
+    }
+
     #[cfg(target_os = "macos")]
     pub(crate) fn native_glass(&self) -> &[(&'static str, u32, crate::ColorScheme)] {
         &self.commit.defaults.native_glass
@@ -175,21 +199,25 @@ impl RuntimeCore {
     }
 
     #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    pub(crate) fn native_view_presentation(&self, key: &str) -> Option<([f32; 4], f32)> {
+        let index = self.live_named(None, key)?;
+        let rect = *self.paint.drawn.get(index)?;
+        let inherited = self.paint.inh_scratch.get(index)?;
+        let [x, y, w, h] = rect;
+        let [left, top, right, bottom] = inherited.clip.map(|px| px / self.env.scale);
+        (self.allowed(index) && inherited.opacity > 0.001 && w > 0.0 && h > 0.0
+            && x >= left && y >= top && x + w <= right && y + h <= bottom)
+            .then_some((rect, inherited.opacity))
+    }
+
+    #[cfg(test)]
     pub(crate) fn native_view_rect(&self, key: &str) -> Option<[f32; 4]> {
-        self.native_view_node(key)?;
-        self.window_layout_now(key)
+        self.paint.drawn.get(self.live_named(None, key)?).copied()
     }
 
     #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     pub(crate) fn native_view_visible(&self, key: &str) -> bool {
-        let Some(index) = self.live_named(None, key) else { return false };
-        let Some(rect) = self.window_layout_now(key) else { return false };
-        let Some(inherited) = self.paint.inh_scratch.get(index) else { return false };
-        let clip = inherited.clip;
-        inherited.opacity > 0.001 && rect[2] > 0.0 && rect[3] > 0.0
-            && rect[0] >= clip[0] && rect[1] >= clip[1]
-            && rect[0] + rect[2] <= clip[2]
-            && rect[1] + rect[3] <= clip[3]
+        self.native_view_presentation(key).is_some()
     }
 
     pub(crate) fn native_view_is_hosted(&self, id: NodeId) -> bool {
@@ -230,7 +258,7 @@ impl RuntimeCore {
         let Some(root_idx) = self.live_named(None, key) else {
             return Err(format!("no mounted element with key {key:?}"));
         };
-        let order = collect_subtree_order(&self.tree.nodes, &self.paint.layer_paint_order, root_idx);
+        let order = self.capture_order(root_idx);
         if order.is_empty() {
             return Err(format!("no mounted element with key {key:?}"));
         }

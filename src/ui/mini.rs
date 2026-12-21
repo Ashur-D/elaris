@@ -22,7 +22,7 @@ pub(super) fn view(
     let mut overlays = Vec::new();
 
     let fullscreen = state.browser.fullscreen_tab().is_some();
-    let page = viewport::view(state, theme, &mut overlays, reduced_motion);
+    let page = viewport::view(state, cx, theme, &mut overlays, reduced_motion);
     let window_size = cx
         .layout_size("window")
         .unwrap_or([theme::MINI_WINDOW_MIN_SIZE.0, theme::MINI_WINDOW_MIN_SIZE.1]);
