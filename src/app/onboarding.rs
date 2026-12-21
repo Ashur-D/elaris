@@ -48,8 +48,6 @@ pub(crate) struct Setup {
 }
 
 impl Setup {
-    // Check before storage creates the history database. A pending file keeps
-    // interrupted launches eligible even after the first preference is saved.
     pub fn detect(paths: &Paths, replay: bool) -> Option<Self> {
         let pending = Self::pending_file(paths);
         if pending.is_none() && !replay {
@@ -74,25 +72,20 @@ impl Setup {
         })
     }
 
-    // A replay on an existing profile must not schedule another first run.
     fn pending_file(paths: &Paths) -> Option<(PathBuf, bool)> {
         let pending = paths.application_dir.join("setup.pending");
-        let fresh = !pending.exists();
+        let started = paths.application_dir.join("setup.started");
+        let fresh = !pending.try_exists().ok()?;
+        let enrolled = started.try_exists().ok()?;
         if fresh {
-            if [
-                &paths.history_file,
-                &paths.session_file,
-                &paths.config_file,
-                &paths.bookmarks_file,
-                &paths.passport_file,
-            ]
-            .iter()
-            .any(|p| p.exists())
-            {
+            if enrolled {
                 return None;
             }
             fs::create_dir_all(&paths.application_dir).ok()?;
             fs::File::create_new(&pending).ok()?;
+        }
+        if !enrolled {
+            fs::File::create_new(started).ok()?;
         }
         Some((pending, fresh))
     }
@@ -366,6 +359,44 @@ mod tests {
             state.poll_setup(1.8, &mut tx);
             assert!(state.setup.is_none());
         }
+    }
+
+    #[test]
+    fn alpha_profile_migrates_in_place_and_gets_setup_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = Paths::for_profile_root(dir.path());
+        let config = "[general]\nconfirm_quit = false\n";
+        let session = r#"{"version":4,"tabs":[{"url":"https://alpha.test/","title":"Alpha"}],"active_tab":0}"#;
+        fs::write(&paths.config_file, config).unwrap();
+        fs::write(&paths.session_file, session).unwrap();
+
+        let first = Setup::detect(&paths, false).expect("offer setup on upgrade");
+        assert!(first.step == Step::Welcome);
+        #[cfg(elaris_ui = "macos")]
+        assert!(first.launch.is_some());
+        drop(first);
+        let profiles = crate::profiles::Profiles::open(paths.clone()).unwrap();
+        let profile = profiles
+            .services(elaris_core::context::ProfileId::DEFAULT)
+            .unwrap();
+        let storage = profile.storage();
+        let settings = storage.take_config_load().unwrap().unwrap().settings;
+        assert!(!settings.confirm_quit);
+        assert_eq!(
+            storage.take_sessions().unwrap()[0].tabs[0].url,
+            "https://alpha.test/"
+        );
+
+        let mut resumed = Setup::detect(&paths, false).unwrap();
+        #[cfg(elaris_ui = "macos")]
+        assert!(resumed.launch.is_none());
+        resumed.make_default = false;
+        let mut state = crate::app::AppState::new_in(profile.shared(), None);
+        state.setup = Some(resumed);
+        state.setup_step(None, &mut Tx::default());
+        assert!(Setup::detect(&paths, false).is_none());
+        assert_eq!(fs::read_to_string(&paths.config_file).unwrap(), config);
+        assert_eq!(fs::read_to_string(&paths.session_file).unwrap(), session);
     }
 
     #[test]
