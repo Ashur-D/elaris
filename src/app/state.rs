@@ -229,6 +229,9 @@ pub(crate) struct AppState {
     /// The tab whose split pane menu is open.
     pub(crate) pane_menu: Option<TabId>,
     pub(crate) pane_drag: Option<crate::ui::viewport::PaneDrag>,
+    /// The split as a divider press found it. A cancelled drag puts the stored split back to it
+    /// while only that divider has changed.
+    pub(crate) divider_drag_start: Option<crate::browser::split::Split>,
     /// Where the card of a dragged pane sits in the window, moved without rebuilding the view.
     pub(crate) pane_drag_card: elaris_ui::Live<[f32; 2]>,
     pub(crate) split_selection: usize,

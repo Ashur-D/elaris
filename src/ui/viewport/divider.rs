@@ -51,16 +51,26 @@ pub(super) fn live_divider(state: &AppState, key: String, index: usize, theme: &
                 state.browser.even_split();
                 tx.animated();
             }
-            if let Some(split) = state.browser.displayed_split()
+            state.divider_drag_start = state.browser.displayed_split();
+            if let Some(split) = state.divider_drag_start
                 && let Some(start) = split.divider_position(state.browser.content_width(), index)
             {
                 drag.data = start;
             }
-        } else if !drag.cancelled() && drag.clicks < 2 {
+        } else if drag.cancelled() {
+            // Escape or focus loss: put the divider back, unless a pane closed or moved since.
+            if let Some(before) = state.divider_drag_start {
+                state.browser.restore_split_divider(&before, index);
+            }
+            tx.animated();
+        } else if drag.clicks < 2 {
             if state.browser.resize_split(index, drag.data + drag.dx) {
                 haptics::play(Haptic::Snap);
             }
             tx.instant();
+        }
+        if drag.phase == Phase::Up {
+            state.divider_drag_start = None;
         }
     })
 }

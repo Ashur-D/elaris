@@ -701,6 +701,17 @@ impl Browser {
         }
         arrived
     }
+
+    /// Puts divider `index` back where it was in `before`, the split a cancelled drag started
+    /// from. This writes the stored split rather than the displayed one, so entering fullscreen
+    /// mid-drag still restores the split that fullscreen hides.
+    pub(crate) fn restore_split_divider(&mut self, before: &Split, index: usize) {
+        if let Some(split) = &mut self.split
+            && split.restore_divider(before, index)
+        {
+            self.mark_session_changed();
+        }
+    }
 }
 
 #[cfg(test)]

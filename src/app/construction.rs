@@ -240,6 +240,7 @@ impl AppState {
             pane_handle: Default::default(),
             pane_menu: None,
             pane_drag: None,
+            divider_drag_start: None,
             pane_drag_card: elaris_ui::Live::new([0.0, 0.0]),
             split_selection: 0,
             tab_selection: Vec::new(),
