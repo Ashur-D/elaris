@@ -247,7 +247,15 @@ pub(super) fn page(
         })
         .on_magnify(move |state: &mut AppState, magnify, tx| {
             if let Some(id) = id.filter(|_| !internal) {
-                state.browser.pinch_page(id, magnify, tx.mods());
+                // Ctrl + wheel is page zoom, as Ctrl + and Ctrl - are: kept for the site and
+                // across navigations. A trackpad pinch magnifies the page's own viewport.
+                if magnify.wheel {
+                    if let Some(step) = state.browser.wheel_zoom_step(magnify) {
+                        state.change_page_zoom(id, step);
+                    }
+                } else {
+                    state.browser.pinch_page(id, magnify, tx.mods());
+                }
                 true
             } else {
                 false

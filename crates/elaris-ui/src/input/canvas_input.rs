@@ -93,6 +93,9 @@ pub struct MagnifyEvent {
     /// notch, independent of OS scroll-lines settings, matching Chromium); for pixel-precise
     /// deltas, `delta` is `dy / 200`.
     pub wheel: bool,
+    /// The notches a line-delta Ctrl + wheel turned, positive away from the user. `None` for
+    /// pixel-precise deltas and pinch gestures.
+    pub ticks: Option<f32>,
 }
 
 impl MagnifyEvent {
@@ -112,6 +115,8 @@ impl MagnifyEvent {
     /// assert!(!MagnifyEvent::new(0.2).wheel);
     /// ```
     pub fn wheel(mut self, wheel: bool) -> Self { self.wheel = wheel; self }
+    /// The wheel notches behind a line-delta Ctrl + wheel ([`MagnifyEvent::ticks`]).
+    pub fn ticks(mut self, ticks: f32) -> Self { self.ticks = Some(ticks); self }
 }
 
 /// A two-finger rotation an [`El::on_rotate`] handler sees.
