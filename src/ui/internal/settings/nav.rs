@@ -106,7 +106,8 @@ fn destination(cx: &PageContext, item: &NavItem, selected: bool) -> El {
         .help(item.title)
         .checked(selected)
         .focusable(true)
-        .focus_ring(theme::FOCUS_WIDTH, 0.0, theme.focus)
+        // Drawn inside the row, since the press ripple clips the row at its edges.
+        .focus_ring(theme::FOCUS_WIDTH, -theme::FOCUS_WIDTH, theme.focus)
         .hover(if selected {
             Color::TRANSPARENT
         } else {
