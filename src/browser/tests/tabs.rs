@@ -298,6 +298,27 @@ fn trackpad_pinches_zoom_the_page_and_ctrl_wheel_stays_a_wheel() {
     )));
 }
 
+/// Ctrl + wheel zooms the page a step per notch, as Ctrl + and Ctrl - do, in both directions and
+/// for a precise scroll once it has moved a notch's worth.
+#[test]
+fn ctrl_wheel_notches_become_page_zoom_steps() {
+    let (mut browser, _fake) = ready();
+    let forward = 0.2;
+    let backward = 1.0 / 1.2 - 1.0;
+    assert_eq!(browser.wheel_zoom_step(forward), Some(10));
+    assert_eq!(browser.wheel_zoom_step(backward), Some(-10));
+    assert_eq!(browser.wheel_zoom_step(1.2_f32.powi(2) - 1.0), Some(20));
+
+    // A precise scroll of 40 points is one notch (`dy / 200`), in small pieces.
+    let piece = 1.2_f32.powf(0.25) - 1.0;
+    let steps: Vec<_> = (0..4).map(|_| browser.wheel_zoom_step(piece)).collect();
+    assert_eq!(steps, [None, None, None, Some(10)]);
+
+    // Turning back drops what the other direction had gathered.
+    assert_eq!(browser.wheel_zoom_step(piece), None);
+    assert_eq!(browser.wheel_zoom_step(backward), Some(-10));
+}
+
 #[test]
 fn a_menu_link_opens_beside_its_page_and_never_replaces_it_in_a_full_split() {
     let (mut browser, fake) = ready();
