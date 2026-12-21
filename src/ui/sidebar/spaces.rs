@@ -74,8 +74,8 @@ pub(crate) fn dock(state: &AppState, theme: &Theme) -> Option<El> {
     let open = spaces.index_of(state.browser.active_space()).unwrap_or(0);
     let ui = &state.spaces_ui;
     // The dock keeps the middle of the bottom row, and a crowded one squeezes instead of
-    // crowding the buttons beside it.
-    let room = crate::ui::toolbar::dock_room(state);
+    // crowding the buttons beside it. The New Space button at its end takes its share first.
+    let room = (crate::ui::toolbar::dock_room(state) - theme::ICON_BUTTON).max(0.0);
     let widths = cell_widths(spaces.len(), open, room);
     let squeezed = widths.first().is_some_and(|first| {
         widths.len() > 1
