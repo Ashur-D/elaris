@@ -699,7 +699,6 @@ fn search_field(
     .fill(theme.address_field);
     let launcher = launcher
         .hover(theme.hover)
-        .focus_ring(theme::FOCUS_WIDTH, 1.0, theme.focus)
         .label("Search or type a URL")
         .help(address.unwrap_or("Open search and address suggestions"))
         .command_hint(crate::shortcuts::Shortcut::FocusOmnibox)
