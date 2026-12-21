@@ -76,7 +76,11 @@ impl AppState {
         (tab.internal == Some(InternalRoute::Page(InternalPage::History))).then(|| tab.id())
     }
 
+    /// Loads the page's visits. A private window shows none of the saved ones.
     pub(crate) fn request_history_page(&mut self) {
+        if self.browser.private {
+            return;
+        }
         let history = &mut self.history_page;
         let revision = history.request();
         let result = self.storage.as_ref().is_some_and(|storage| {
@@ -149,7 +153,8 @@ impl AppState {
     }
 
     pub(crate) fn mutate_history(&mut self, mutation: HistoryMutation) {
-        if self.active_history_tab().is_none()
+        if self.browser.private
+            || self.active_history_tab().is_none()
             || self.history_page.writing
             || (matches!(mutation, HistoryMutation::Clear)
                 && self.history_page.confirming != Some(HistoryConfirm::Clear))
