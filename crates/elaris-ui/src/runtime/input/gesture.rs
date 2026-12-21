@@ -414,7 +414,9 @@ impl RuntimeCore {
             None => return false,
         };
         if self.gesture_chain(x, y, |g| g.magnify.is_some()).is_empty() { return false; }
-        self.magnify_event(MagnifyEvent::new(delta).at(x, y).wheel(true));
+        let mut event = MagnifyEvent::new(delta).at(x, y).wheel(true);
+        if let Some(t) = ticks { event = event.ticks(t); }
+        self.magnify_event(event);
         true
     }
 

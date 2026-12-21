@@ -15,6 +15,8 @@ use crate::input;
 const PINCH_WHEEL: f32 = 200.0;
 /// The page zoom change of one Ctrl + wheel notch, as Ctrl + and Ctrl - change it.
 const ZOOM_STEP: i16 = 10;
+/// Precise Ctrl + wheel points that count as one wheel notch.
+const PRECISE_NOTCH: f32 = 40.0;
 
 /// How long a page's pointer lock request waits for the host to hold the pointer before it is refused.
 const POINTER_LOCK_WAIT: f64 = 2.0;
@@ -317,9 +319,12 @@ impl Browser {
 
     /// Turns Ctrl + wheel into page zoom steps, as Ctrl + and Ctrl - take them: one per wheel
     /// notch, and one per notch's worth of a precise scroll. Returns the zoom change, if any.
-    pub(crate) fn wheel_zoom_step(&mut self, delta: f32) -> Option<i16> {
-        // Rune reports `1.2^notches - 1`, so this gives back the notches in either direction.
-        let notches = (1.0 + delta).max(0.01).ln() / 1.2_f32.ln();
+    pub(crate) fn wheel_zoom_step(&mut self, magnify: MagnifyEvent) -> Option<i16> {
+        // A precise scroll is `dy / 200` and counts linearly, so how it is split into events
+        // doesn't change the total.
+        let notches = magnify
+            .ticks
+            .unwrap_or(magnify.delta * PINCH_WHEEL / PRECISE_NOTCH);
         let held = &mut self.input.zoom_wheel;
         if *held != 0.0 && held.signum() != notches.signum() {
             *held = 0.0;
@@ -462,5 +467,6 @@ impl Browser {
         self.forget_all_keys();
         self.input.swipes.cancel();
         self.input.pinch = None;
+        self.input.zoom_wheel = 0.0;
     }
 }

@@ -303,20 +303,39 @@ fn trackpad_pinches_zoom_the_page_and_ctrl_wheel_stays_a_wheel() {
 #[test]
 fn ctrl_wheel_notches_become_page_zoom_steps() {
     let (mut browser, _fake) = ready();
-    let forward = 0.2;
-    let backward = 1.0 / 1.2 - 1.0;
-    assert_eq!(browser.wheel_zoom_step(forward), Some(10));
-    assert_eq!(browser.wheel_zoom_step(backward), Some(-10));
-    assert_eq!(browser.wheel_zoom_step(1.2_f32.powi(2) - 1.0), Some(20));
+    // Line notches arrive as `1.2^ticks - 1` with their ticks.
+    let notch = |ticks: f32| {
+        MagnifyEvent::new(1.2_f32.powf(ticks) - 1.0)
+            .wheel(true)
+            .ticks(ticks)
+    };
+    // A precise scroll arrives as `dy / 200`.
+    let precise = |dy: f32| MagnifyEvent::new(dy / 200.0).wheel(true);
+    assert_eq!(browser.wheel_zoom_step(notch(1.0)), Some(10));
+    assert_eq!(browser.wheel_zoom_step(notch(-1.0)), Some(-10));
+    assert_eq!(browser.wheel_zoom_step(notch(2.0)), Some(20));
 
-    // A precise scroll of 40 points is one notch (`dy / 200`), in small pieces.
-    let piece = 1.2_f32.powf(0.25) - 1.0;
-    let steps: Vec<_> = (0..4).map(|_| browser.wheel_zoom_step(piece)).collect();
-    assert_eq!(steps, [None, None, None, Some(10)]);
+    // 80 precise points are two notches, however the scroll is split up.
+    assert_eq!(browser.wheel_zoom_step(precise(80.0)), Some(20));
+    let steps: Vec<_> = (0..8)
+        .map(|_| browser.wheel_zoom_step(precise(10.0)))
+        .collect();
+    assert_eq!(
+        steps,
+        [None, None, None, Some(10), None, None, None, Some(10)]
+    );
 
     // Turning back drops what the other direction had gathered.
-    assert_eq!(browser.wheel_zoom_step(piece), None);
-    assert_eq!(browser.wheel_zoom_step(backward), Some(-10));
+    assert_eq!(browser.wheel_zoom_step(precise(10.0)), None);
+    assert_eq!(browser.wheel_zoom_step(notch(-1.0)), Some(-10));
+
+    // So does switching tabs: half a notch on one tab does not finish a step on the next.
+    let first = browser.open_tab("first.example").expect("tab");
+    let other = browser.open_tab("other.example").expect("tab");
+    browser.activate_tab(first);
+    assert_eq!(browser.wheel_zoom_step(precise(20.0)), None);
+    browser.activate_tab(other);
+    assert_eq!(browser.wheel_zoom_step(precise(20.0)), None);
 }
 
 #[test]
