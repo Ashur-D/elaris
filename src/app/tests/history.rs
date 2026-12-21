@@ -107,6 +107,45 @@ fn auto_archive_waits_for_storage_and_rechecks_visible_and_busy_tabs() {
 }
 
 #[test]
+fn clearing_browsing_data_in_a_private_window_keeps_saved_data() {
+    let root = tempfile::tempdir().unwrap();
+    let paths = storage::Paths::for_profile_root(root.path());
+    let store = std::sync::Arc::new(Storage::open(paths.clone()).unwrap());
+    let db = elaris_core::history::History::open(&paths.history_file).unwrap();
+    db.record_visit("https://saved.example/", "Saved").unwrap();
+    // Clears history and downloads for all time, then says what is left of each.
+    let clear = |private: bool| {
+        let mut state = AppState::new_in(&crate::profiles::ProfileShared::detached(), None);
+        state.storage = Some(store.clone());
+        state
+            .browser
+            .add_saved_file(TabId::next(), Ok("saved.bin".into()));
+        if private {
+            state.discard_startup_tab();
+            state.make_private();
+        }
+        state.open_clear_data();
+        state.update_clear_data(|dialog| {
+            dialog.range = ClearRange::AllTime;
+            dialog.history = true;
+            dialog.engine.download_history = true;
+        });
+        state.confirm_clear_data(&mut Tx::default());
+        assert!(state.clear_data.is_none());
+        store.flush_on_close().unwrap();
+        let visits = db.list_page("", None, false).unwrap().entries.len();
+        let downloads = state.browser.encoded_download_history();
+        (
+            visits,
+            downloads.contains("saved.bin"),
+            state.clear_data_status.is_some(),
+        )
+    };
+    assert_eq!(clear(true), (1, true, true));
+    assert_eq!(clear(false), (0, false, false));
+}
+
+#[test]
 fn history_shortcut_restores_native_tab_and_keyboard_opens_a_result() {
     use crate::engine::Command;
 
