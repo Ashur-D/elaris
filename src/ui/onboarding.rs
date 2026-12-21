@@ -954,8 +954,9 @@ pub(super) fn view(state: &AppState, setup: &Setup, cx: &mut Cx<AppState>) -> El
     if setup.finishing {
         return reveal(root, body, p, window, state.sidebar_on_right());
     }
-    root = root.key("onboarding");
-    root.child(body)
+    root.key("onboarding")
+        .frame_motion(elaris_ui::Anim::INSTANT)
+        .child(body)
 }
 
 #[derive(Clone, Copy)]
