@@ -490,8 +490,8 @@ mod tests {
                 .transport(tough::FilesystemTransport)
                 .load()
             };
-            let older = "0.1.0-alpha.5".parse().unwrap();
-            let latest = "0.1.0-alpha.6".parse().unwrap();
+            let older = "0.1.0-beta.1".parse().unwrap();
+            let latest = "0.1.0".parse().unwrap();
             let verified = load(&root).await.unwrap();
             let arch = std::env::consts::ARCH;
             let other = if arch == "x86_64" {
@@ -499,10 +499,13 @@ mod tests {
             } else {
                 "x86_64"
             };
-            assert!(select(&verified, &older, Channel::Beta, arch).is_none());
-            assert!(select(&verified, &older, Channel::Alpha, other).is_none());
-            assert!(select(&verified, &latest, Channel::Alpha, arch).is_none());
-            let (name, release) = select(&verified, &older, Channel::Alpha, arch).unwrap();
+            assert!(select(&verified, &older, Channel::Alpha, arch).is_none());
+            assert!(select(&verified, &older, Channel::Stable, arch).is_none());
+            assert!(select(&verified, &older, Channel::Beta, other).is_none());
+            assert!(select(&verified, &latest, Channel::Beta, arch).is_none());
+            let (name, release) = select(&verified, &older, Channel::Beta, arch).unwrap();
+            assert_eq!(release.version, latest);
+            assert_eq!(release.channel, Channel::Beta);
             let resolved_name = name.resolved();
             let target_path = fs::read_dir(&targets)
                 .unwrap()

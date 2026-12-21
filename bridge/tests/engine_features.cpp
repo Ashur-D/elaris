@@ -64,9 +64,10 @@ void on_event(void* context, ElarisLadybirdEvent const* event) {
         if (event->value == ELARIS_EXTENSION_NOTICE)
             std::cerr << event->text << '\n';
     }
-    if (event->kind == ELARIS_LADYBIRD_EXTENSION && event->view_id == 0 && event->favicon_rgba &&
-        event->selection && std::string_view(event->selection) == "toolbar@example.com")
-        events.installed_icon = true;
+    if (event->kind == ELARIS_LADYBIRD_EXTENSION && event->view_id == 0 && event->favicon_rgba) {
+        if (event->selection && std::string_view(event->selection) == "toolbar@example.com")
+            events.installed_icon = true;
+    }
     if (event->kind == ELARIS_LADYBIRD_EXTENSION && event->view_id == 2) {
         events.serial = event->request_id;
         events.icon = event->favicon_rgba != nullptr;
