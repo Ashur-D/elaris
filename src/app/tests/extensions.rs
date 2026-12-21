@@ -657,3 +657,74 @@ fn private_windows_do_not_manage_extensions() {
             .is_some_and(|error| error.contains("private"))
     );
 }
+
+#[test]
+fn pinning_an_extension_puts_its_button_on_the_toolbar_and_unpinning_keeps_the_rest() {
+    use elaris_core::settings::ToolbarItem;
+    let mut state = AppState::new(Some("elaris://extensions"));
+    state.extensions_page.list = Some(vec![extension("a", true), extension("b", true)]);
+    assert!(!state.settings.toolbar.contains(ToolbarItem::Extensions));
+
+    state.set_extension_pinned("b", true);
+    state.set_extension_pinned("a", true);
+    state.set_extension_pinned("missing", true);
+    let names: Vec<_> = state
+        .settings
+        .pinned_extensions
+        .iter()
+        .map(|pin| pin.name.as_str())
+        .collect();
+    assert_eq!(names, ["Extension b", "Extension a"]);
+    assert!(state.settings.toolbar.contains(ToolbarItem::Extensions));
+
+    state.set_extension_pinned("b", false);
+    assert!(!state.is_extension_pinned("b"));
+    assert!(state.is_extension_pinned("a"));
+}
+
+#[test]
+fn a_removed_extension_loses_its_pin() {
+    let mut state = AppState::new(Some("elaris://extensions"));
+    state.extensions_page.list = Some(vec![extension("a", true), extension("b", true)]);
+    state.set_extension_pinned("a", true);
+    state.set_extension_pinned("b", true);
+    state.extensions_page.list = Some(vec![extension("b", true)]);
+    state.sync_pinned_extensions();
+    assert!(!state.is_extension_pinned("a"));
+    assert!(state.is_extension_pinned("b"));
+}
+
+fn button(serial: u64, id: &str) -> std::sync::Arc<crate::tab::TabExtensionButton> {
+    std::sync::Arc::new(crate::tab::TabExtensionButton {
+        serial,
+        id: id.into(),
+        name: "Same".into(),
+        enabled: true,
+        icon: None,
+    })
+}
+
+#[test]
+fn a_pinned_button_is_found_by_extension_id_on_the_active_website_tab_only() {
+    let mut state = AppState::new(Some("https://example.com/"));
+    let website = state.browser.active_tab().unwrap().id();
+    let mut twin = extension("b", true);
+    twin.name = "Extension a".into();
+    state.extensions_page.list = Some(vec![extension("a", true), twin]);
+    state.browser.tab_mut(website).unwrap().extensions = Some(vec![button(7, "b"), button(8, "a")]);
+    state.set_extension_pinned("a", true);
+
+    // Two extensions share a name; the pin still reaches its own button.
+    let target = state.pinned_extension_target(0).expect("a's button");
+    assert_eq!((target.0, target.1.serial), (website, 8));
+
+    state.browser.tab_mut(website).unwrap().extensions = Some(vec![button(7, "b")]);
+    assert!(state.pinned_extension_target(0).is_none());
+
+    // A background website tab's buttons are not pressed from an Elaris page.
+    state.browser.tab_mut(website).unwrap().extensions = Some(vec![button(8, "a")]);
+    state.browser.open_tab("elaris://extensions").unwrap();
+    let settings_tab = state.browser.tabs().last().unwrap().id();
+    state.browser.activate_tab(settings_tab);
+    assert!(state.pinned_extension_target(0).is_none());
+}
