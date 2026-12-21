@@ -256,7 +256,7 @@ pub(crate) fn peek(
     let height = (window_height - top).max(0.0);
     // With the toolbar hidden the sidebar is a rounded panel inset from the window; with it kept
     // the sidebar just slides in flush, as it does when open.
-    let panel_style = true;
+    let panel_style = state.toolbar_hidden();
     let radius = if panel_style {
         state.chrome_radius()
     } else {
