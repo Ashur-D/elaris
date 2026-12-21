@@ -199,7 +199,7 @@ fn the_card_carries_nothing_private() {
         "the card leaks the identifier"
     );
     assert_eq!(card.name, "Ada");
-    assert_eq!(card.edition, "ALPHA");
+    assert_eq!(card.edition, "EDITION 0");
     assert_eq!(card.joined.year, 2026);
 }
 
