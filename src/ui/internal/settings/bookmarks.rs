@@ -22,7 +22,7 @@ const fn source(id: &'static str, title: &'static str, description: &'static str
 }
 
 /// One entry per browser, in [`Source::ALL`] order.
-static SOURCES: [Entry; 7] = [
+static SOURCES: [Entry; 16] = [
     Entry::new(
         "import-arc",
         "Arc",
@@ -45,6 +45,47 @@ static SOURCES: [Entry; 7] = [
         "import-firefox",
         "Firefox",
         "Bookmarks from Firefox's most recent profile.",
+    ),
+    source(
+        "import-brave",
+        "Brave",
+        "Bookmarks from Brave's most recent profile.",
+    ),
+    source(
+        "import-edge",
+        "Edge",
+        "Bookmarks from Edge's most recent profile.",
+    ),
+    source(
+        "import-vivaldi",
+        "Vivaldi",
+        "Bookmarks from Vivaldi's most recent profile.",
+    ),
+    source("import-opera", "Opera", "Bookmarks from Opera."),
+    source(
+        "import-chromium",
+        "Chromium",
+        "Bookmarks from Chromium's most recent profile.",
+    ),
+    source(
+        "import-zen",
+        "Zen",
+        "Bookmarks from Zen's most recent profile.",
+    ),
+    source(
+        "import-librewolf",
+        "LibreWolf",
+        "Bookmarks from LibreWolf's most recent profile.",
+    ),
+    source(
+        "import-waterfox",
+        "Waterfox",
+        "Bookmarks from Waterfox's most recent profile.",
+    ),
+    source(
+        "import-floorp",
+        "Floorp",
+        "Bookmarks from Floorp's most recent profile.",
     ),
 ];
 const FILE: Entry = Entry::new(
@@ -76,6 +117,15 @@ pub(super) const ENTRIES: &[&Entry] = &[
     &SOURCES[4],
     &SOURCES[5],
     &SOURCES[6],
+    &SOURCES[7],
+    &SOURCES[8],
+    &SOURCES[9],
+    &SOURCES[10],
+    &SOURCES[11],
+    &SOURCES[12],
+    &SOURCES[13],
+    &SOURCES[14],
+    &SOURCES[15],
     &FILE,
     &ARC_TABS,
     &EXPORT,

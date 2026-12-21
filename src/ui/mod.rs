@@ -87,3 +87,4 @@ pub(crate) use sidebar::tabs::floating_drag_preview;
 #[cfg(test)]
 pub(crate) use sidebar::tabs::folder_icon_open;
 pub(crate) use theme::FIND_MOTION;
+mod onboarding;

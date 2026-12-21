@@ -40,6 +40,26 @@ pub(crate) fn view(state: &AppState, cx: &mut Cx<AppState>) -> El {
     // Return activates a focused button, as it does in every other browser's chrome.
     cx.press_on_return();
     let reduced_motion = cx.is_reduced_motion();
+    // Keep the same overlay mounted while the browser replaces the empty base.
+    let window_size = cx
+        .layout_size("window")
+        .unwrap_or([WINDOW_MIN_SIZE.0, WINDOW_MIN_SIZE.1]);
+    let onboarding = state.setup.as_ref().map(|setup| {
+        let view = super::onboarding::view(state, setup, cx.env().scale, window_size);
+        let view = if setup.finishing {
+            view
+        } else {
+            view.absolute(0., 0.)
+        };
+        view.paint_order(100)
+    });
+    if state.setup.as_ref().is_some_and(|setup| !setup.finishing) {
+        return root(
+            elaris_ui::el(),
+            onboarding.into_iter().collect(),
+            reduced_motion,
+        );
+    }
     state.browser.note_scale(cx.env().scale);
     state.browser.note_dark(theme.dark);
     let (light_selection, dark_selection) = theme::page_selection_colors(look.accent);
@@ -61,9 +81,6 @@ pub(crate) fn view(state: &AppState, cx: &mut Cx<AppState>) -> El {
         theme::HEADER_HEIGHT,
         sidebar::peek_controls_inset(state),
     ));
-    let window_size = cx
-        .layout_size("window")
-        .unwrap_or([WINDOW_MIN_SIZE.0, WINDOW_MIN_SIZE.1]);
     let mut overlays = Vec::new();
     let mut window = layout(
         state,
@@ -95,6 +112,7 @@ pub(crate) fn view(state: &AppState, cx: &mut Cx<AppState>) -> El {
     {
         window = window.child(panel);
     }
+    overlays.extend(onboarding);
     root(window, overlays, reduced_motion)
 }
 
@@ -133,10 +151,27 @@ fn layout(
     if fullscreen {
         window = window.child(viewport::view(state, theme, overlays, reduced_motion));
     } else {
-        let sidebar = sidebar::view(state, cx, theme, overlays, reduced_motion);
-        let page = viewport::view(state, theme, overlays, reduced_motion);
-        let header = sidebar::header::shown(state)
-            .then(|| sidebar::header::view(state, theme, cx, overlays, reduced_motion));
+        let entrance = state.setup.as_ref().and_then(|setup| setup.entrance());
+        let sidebar = assemble(
+            sidebar::view(state, cx, theme, overlays, reduced_motion),
+            entrance,
+            (0.42, 0.9),
+            [if state.sidebar_on_right() { 28. } else { -28. }, 0.],
+        );
+        let page = assemble(
+            viewport::view(state, theme, overlays, reduced_motion),
+            entrance,
+            (0.3, 0.82),
+            [0., 10.],
+        );
+        let header = sidebar::header::shown(state).then(|| {
+            assemble(
+                sidebar::header::view(state, theme, cx, overlays, reduced_motion),
+                entrance,
+                (0.54, 1.),
+                [0., -12.],
+            )
+        });
         // First in the tree, so Tab and screen readers meet the browser controls before the tabs
         // and the page; `paint_order` keeps them drawn over both.
         window = window.children(header.map(|header| header.paint_order(HEADER_PAINT_ORDER)));
@@ -165,6 +200,21 @@ fn layout(
         sidebar::tabs::drag_overlay(state, theme, overlays, reduced_motion);
     }
     peek::with_layer(window, state, theme, reduced_motion)
+}
+
+/// Stagger a browser region in behind the closing setup: it slides from `from` and fades in
+/// across the `window` share of the exit.
+fn assemble(el: El, entrance: Option<f32>, window: (f32, f32), from: [f32; 2]) -> El {
+    let Some(p) = entrance else {
+        return el;
+    };
+    let t = ((p - window.0) / (window.1 - window.0)).clamp(0., 1.);
+    // Back ease-out: each region overshoots slightly and settles instead of stopping dead.
+    let (c1, c3) = (1.4, 2.4);
+    let settle = 1. + c3 * (t - 1.).powi(3) + c1 * (t - 1.).powi(2);
+    let rest = 1. - settle;
+    el.offset(from[0] * rest, from[1] * rest)
+        .opacity(1. - (1. - t).powi(3))
 }
 
 pub(super) fn page_overlays(

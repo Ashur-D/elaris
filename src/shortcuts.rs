@@ -54,6 +54,30 @@ pub(crate) fn apply_keybindings(overrides: &KeyBindings) -> Vec<String> {
 }
 /// Rune's hook for keys nothing focused took: runs the shortcut the key is, if any.
 pub(crate) fn on_key(state: &mut AppState, event: &KeyEvent, tx: &mut Tx) -> bool {
+    if let Some(setup) = &state.setup {
+        use crate::app::onboarding::Step::*;
+        if event.key == Key::Tab && !(event.mods.cmd || event.mods.ctrl || event.mods.alt) {
+            return false;
+        }
+        if event.key == Key::Enter {
+            state.setup_step(
+                match setup.step {
+                    Welcome => Some(Look),
+                    Look => Some(Preferences),
+                    Preferences => Some(Bookmarks),
+                    Bookmarks => Some(DefaultBrowser),
+                    DefaultBrowser => None,
+                },
+                tx,
+            );
+        } else if event.key == Key::Escape {
+            if let Some(setup) = state.setup.as_mut().filter(|setup| !setup.finishing) {
+                setup.make_default = false;
+            }
+            state.setup_step(None, tx);
+        }
+        return true;
+    }
     if event.key == Key::Escape && state.browser.exit_web_fullscreen() {
         return true;
     }

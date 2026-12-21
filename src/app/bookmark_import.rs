@@ -6,7 +6,7 @@
 use std::cell::OnceCell;
 use std::path::PathBuf;
 
-use elaris_bookmark_import::{Error, Import, Source};
+use elaris_bookmark_import::{Error, Import, Source, Visit};
 use elaris_ui::{FileDialogOptions, Latest, Tx};
 
 use super::AppState;
@@ -15,8 +15,8 @@ use super::AppState;
 const IMPORT_TYPES: [&str; 5] = ["html", "htm", "json", "plist", ""];
 const EXPORT_NAME: &str = "Elaris Bookmarks.html";
 
-/// A read that finished: what was read, and the name its folder takes.
-type Loaded = Result<(String, Import), Error>;
+/// A read that finished: the name its folder takes, the bookmarks, and any history with them.
+type Loaded = Result<(String, Import, Vec<Visit>), Error>;
 
 #[derive(Default)]
 pub(crate) struct BookmarkImport {
@@ -74,15 +74,36 @@ impl BookmarkImport {
 impl AppState {
     /// Imports `source`'s bookmarks in one step.
     pub(crate) fn import_bookmarks_from(&mut self, source: Source) {
+        self.import_browser_data(source, false);
+    }
+
+    pub(super) fn import_browser_data(&mut self, source: Source, include_history: bool) {
         if self.bookmark_import.running.is_some() {
             return;
         }
         self.bookmark_import.status = None;
         self.bookmark_import.from_file = false;
         self.bookmark_import.running = Some(source.label().to_owned());
+        let with_history = include_history && self.storage.is_some();
         self.bookmark_import.work.request((), move |()| {
-            let import = source.load()?;
-            Ok((source.label().to_owned(), import))
+            // Only read history when the user explicitly included it.
+            let history = if with_history {
+                source.load_history()
+            } else {
+                Ok(Vec::new())
+            };
+            let import = match (source.load(), &history) {
+                (Ok(import), _) => import,
+                (Err(Error::NotFound(_) | Error::Empty), Ok(visits)) if !visits.is_empty() => {
+                    Import::default()
+                }
+                (Err(error), _) => return Err(error),
+            };
+            Ok((
+                source.label().to_owned(),
+                import,
+                history.unwrap_or_default(),
+            ))
         });
     }
 
@@ -135,10 +156,10 @@ impl AppState {
         self.bookmark_import.work.request((), move |()| {
             if arc_tabs {
                 let tabs = elaris_bookmark_import::recover_arc_tabs(&path)?;
-                return Ok(("Arc Unpinned Tabs".to_owned(), tabs));
+                return Ok(("Arc Unpinned Tabs".to_owned(), tabs, Vec::new()));
             }
             let (label, import) = elaris_bookmark_import::read_file_labeled(&path)?;
-            Ok((label.map_or(name, str::to_owned), import))
+            Ok((label.map_or(name, str::to_owned), import, Vec::new()))
         });
     }
 
@@ -176,7 +197,7 @@ impl AppState {
         let Some(loaded) = self.bookmark_import.work.take() else {
             return false;
         };
-        let (name, import) = match loaded {
+        let (name, import, visits) = match loaded {
             Ok(loaded) => loaded,
             Err(error) => {
                 self.bookmark_import.fail(&error);
@@ -187,18 +208,38 @@ impl AppState {
                 return true;
             }
         };
+        let history = visits.len();
+        if history > 0
+            && let Some(storage) = &self.storage
+        {
+            let rows = visits
+                .into_iter()
+                .map(|v| (v.url, v.title, v.last_visited, v.visit_count))
+                .collect();
+            if let Err(error) = storage.history().import(rows) {
+                elaris_core::log::warn!("bookmarks", "cannot import history: {error}");
+            }
+        }
         let now = super::bookmarks::now();
-        let merged = self.change_bookmarks(|bookmarks| {
-            elaris_bookmark_import::merge(bookmarks, import, &name, now)
-        });
+        let merged = if import.link_count() == 0 {
+            Some(elaris_bookmark_import::Summary::default())
+        } else {
+            self.change_bookmarks(|bookmarks| {
+                elaris_bookmark_import::merge(bookmarks, import, &name, now)
+            })
+        };
         match merged {
             Some(summary) => {
-                let noun = if summary.added == 1 {
-                    "bookmark"
-                } else {
-                    "bookmarks"
-                };
-                let mut message = format!("Imported {} {noun} from {name}", summary.added);
+                self.bookmark_import.status = None;
+                self.bookmark_import.running = None;
+                let mut message = imported_message(summary.added, history, &name);
+                if self.setup.is_some() {
+                    if summary.skipped > 0 {
+                        message.push_str(&format!(" · {} already in Elaris", summary.skipped));
+                    }
+                    self.bookmark_import.finish(message, false);
+                    return true;
+                }
                 let mut toast =
                     crate::toast::Toast::new(message.clone()).icon(&crate::ui::icons::STAR);
                 if summary.skipped > 0 {
@@ -225,5 +266,49 @@ impl AppState {
         let _ = std::process::Command::new("open")
             .arg("x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles")
             .spawn();
+    }
+}
+
+/// "Imported 12 bookmarks and 3,400 history items from Chrome".
+fn imported_message(bookmarks: usize, history: usize, from: &str) -> String {
+    let count = |n: usize, one: &str, many: &str| {
+        let digits = n.to_string();
+        let mut grouped = String::new();
+        for (i, c) in digits.chars().enumerate() {
+            if i > 0 && (digits.len() - i).is_multiple_of(3) {
+                grouped.push(',');
+            }
+            grouped.push(c);
+        }
+        format!("{grouped} {}", if n == 1 { one } else { many })
+    };
+    let parts = match (bookmarks, history) {
+        (_, 0) => count(bookmarks, "bookmark", "bookmarks"),
+        (0, _) => count(history, "history item", "history items"),
+        _ => format!(
+            "{} and {}",
+            count(bookmarks, "bookmark", "bookmarks"),
+            count(history, "history item", "history items")
+        ),
+    };
+    format!("Imported {parts} from {from}")
+}
+
+#[cfg(test)]
+mod message_tests {
+    #[test]
+    fn import_message_names_what_came_over() {
+        assert_eq!(
+            super::imported_message(1, 0, "Arc"),
+            "Imported 1 bookmark from Arc"
+        );
+        assert_eq!(
+            super::imported_message(0, 24845, "Helium"),
+            "Imported 24,845 history items from Helium"
+        );
+        assert_eq!(
+            super::imported_message(3, 1, "Zen"),
+            "Imported 3 bookmarks and 1 history item from Zen"
+        );
     }
 }

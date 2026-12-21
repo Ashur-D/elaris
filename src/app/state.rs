@@ -336,6 +336,7 @@ pub(crate) struct AppState {
     pub(crate) translate_menu: Option<TabId>,
     pub(crate) bookmarks: super::bookmarks::BookmarksState,
     /// Importing bookmarks from other browsers, and the page that offers it.
+    pub(crate) setup: Option<super::onboarding::Setup>,
     pub(crate) bookmark_import: super::bookmark_import::BookmarkImport,
     /// The profile's Passport and its dialogs.
     pub(crate) passport: super::passport::PassportState,

@@ -1,6 +1,7 @@
 """Tests for the developer CLI argument parser."""
 
 import io
+import os
 import subprocess
 import sys
 import tempfile
@@ -15,6 +16,20 @@ from unittest.mock import call, patch
 from cli import parser
 from elaris_cli import project
 from elaris_cli.project import _run_macos_bundle, _run_with_live_log
+
+
+class OnboardingTests(unittest.TestCase):
+    def test_replay_preserves_capture_arguments(self) -> None:
+        args = parser().parse_args(["run", "--ui", "--onboarding", "--", "--snap", "welcome.png"])
+        with (
+            patch.dict(os.environ),
+            patch.object(project, "sync_workspace_lockfile"),
+            patch.object(project, "_run_artifacts_are_current", return_value=True),
+            patch.object(project, "run") as run,
+        ):
+            project.launch(args)
+            self.assertEqual(os.environ["ELARIS_ONBOARDING"], "1")
+            self.assertEqual(run.call_args.args[1:], ("--snap", "welcome.png"))
 
 
 class RunVerboseTests(unittest.TestCase):

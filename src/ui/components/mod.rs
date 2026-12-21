@@ -5,6 +5,7 @@
 
 pub(crate) mod animated_icon;
 pub(crate) mod bookmark_import;
+pub(crate) mod browser_logo;
 pub(crate) mod controls;
 pub(crate) mod frosted;
 pub(crate) mod grain;

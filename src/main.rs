@@ -70,7 +70,32 @@ fn main() {
     #[cfg(target_os = "linux")]
     elaris_ui::set_app_id("org.elarisbrowser.Elaris");
     let app = startup_perf::measure_once("application_setup", || {
-        configure_app(App::new(app_spec(app::AppState::default, false)))
+        let mut spec = app_spec(app::AppState::default, false);
+        #[cfg(debug_assertions)]
+        let gallery = ui::gallery::requested();
+        #[cfg(not(debug_assertions))]
+        let gallery = false;
+        if !gallery
+            && elaris_ui::extra_args().is_empty()
+            && let Ok(paths) = elaris_core::paths::Paths::resolve()
+            && let Some(setup) = app::onboarding::Setup::detect(
+                &paths,
+                std::env::var_os("ELARIS_ONBOARDING").is_some_and(|value| value == "1"),
+            )
+        {
+            spec.size = ui::theme::SETUP_SIZE;
+            spec.min_size = Some(spec.size);
+            configure_app(
+                App::new(spec).init(move || {
+                    let mut state = app::AppState::default();
+                    state.setup = Some(setup);
+                    state
+                }),
+                true,
+            )
+        } else {
+            configure_app(App::new(spec), false)
+        }
     });
     #[cfg(target_os = "macos")]
     let app = {
@@ -120,7 +145,7 @@ fn app_spec(init: fn() -> app::AppState, mini: bool) -> AppSpec<app::AppState> {
             if !FIRST_INTERACTIVE_UI_POLL.swap(true, Ordering::Relaxed) {
                 startup_perf::mark_once("first_interactive_ui_poll");
             }
-            changed
+            state.poll_setup(clock, tx) || changed
         }),
         on_key: Some(shortcuts::on_key),
         min_size: Some(min_size),
@@ -130,7 +155,8 @@ fn app_spec(init: fn() -> app::AppState, mini: bool) -> AppSpec<app::AppState> {
     }
 }
 
-fn configure_app(app: App<app::AppState>) -> App<app::AppState> {
+fn configure_app(app: App<app::AppState>, onboarding: bool) -> App<app::AppState> {
+    let app = if onboarding { app.centered() } else { app };
     let app = app
         // F6 moves between window regions from wherever focus is, a text field or the page included.
         .on_key_capture(ui::focus_regions::capture)
@@ -197,7 +223,7 @@ fn configure_app(app: App<app::AppState>) -> App<app::AppState> {
             register_handle.update(move |state, _| {
                 app::register_window(state.window_id, retained_window);
             });
-            window::install(window);
+            window::install(window, onboarding);
             titlebar::install(window);
             if let Some(display) = titlebar::display_metadata(window) {
                 app_handle.update(move |state, _| state.browser.set_display(display));
@@ -284,8 +310,10 @@ fn queue_browser_window(
     let key = format!("elaris-window-{}", state.window_id);
     let window_id = state.window_id;
     let mini = state.is_mini();
-    let app =
-        configure_app(App::new(app_spec(app::AppState::new_window, mini)).init(move || state));
+    let app = configure_app(
+        App::new(app_spec(app::AppState::new_window, mini)).init(move || state),
+        false,
+    );
     #[cfg(target_os = "macos")]
     let app = app.keep_running().release_gpu_when_closed();
     let handle = app.handle();

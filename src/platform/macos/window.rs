@@ -6,7 +6,6 @@
 
 use elaris_ui::WindowHandle as RuneWindowHandle;
 use elaris_ui::raw_window_handle::RawWindowHandle;
-use objc2_05::rc::Retained;
 use objc2_app_kit_02::{NSView, NSWindowFrameAutosaveName};
 use objc2_foundation_02::NSString;
 
@@ -30,28 +29,47 @@ pub(crate) fn with_window<T>(
         .flatten()
 }
 
-/// Restores and autosaves the native window frame using AppKit's display-aware mechanism.
-pub(crate) fn install(window: &RuneWindowHandle) {
-    let _ = window.with_raw_handle(|handle| {
-        let RawWindowHandle::AppKit(handle) = handle.as_raw() else {
-            return;
-        };
-        // SAFETY: Rune owns this live AppKit view and calls the window hook on the main thread.
-        let Some(content) = (unsafe { Retained::retain(handle.ns_view.as_ptr().cast::<NSView>()) })
-        else {
-            return;
-        };
-        let Some(native_window) = content.window() else {
-            return;
-        };
-        let name: &NSWindowFrameAutosaveName = &NSString::from_str(FRAME_NAME);
-        // SAFETY: these AppKit frame operations run on the main thread for a live Rune window.
-        unsafe {
-            native_window.setFrameUsingName(name);
-            native_window.setFrameAutosaveName(name);
+/// Setup shares a native window with the browser, but never its saved frame.
+pub(crate) fn install(window: &RuneWindowHandle, onboarding: bool) {
+    with_window(window, |native| {
+        if onboarding {
+            // Rune centres using AppKit's upper-quarter convention. Use the
+            // geometric centre of the usable screen for the welcome panel.
+            // SAFETY: Rune calls this hook on the main thread with a live window.
+            unsafe {
+                if let Some(screen) = native.screen() {
+                    let area = screen.visibleFrame();
+                    let size = native.frame().size;
+                    native.setFrameOrigin(objc2_foundation_02::NSPoint::new(
+                        area.origin.x + (area.size.width - size.width) * 0.5,
+                        area.origin.y + (area.size.height - size.height) * 0.5,
+                    ));
+                }
+            }
+        } else {
+            track_frame(native, true);
         }
-        activate_at_launch(&native_window);
+        activate_at_launch(native);
     });
+}
+
+pub(crate) fn finish_setup(window: &RuneWindowHandle) {
+    with_window(window, |native| track_frame(native, false));
+}
+
+fn track_frame(native: &objc2_app_kit_02::NSWindow, restore: bool) {
+    let name: &NSWindowFrameAutosaveName = &NSString::from_str(FRAME_NAME);
+    // SAFETY: these AppKit frame operations run on the main thread for a live Rune window.
+    unsafe {
+        if restore {
+            native.setFrameUsingName(name);
+        } else {
+            // Assigning an autosave name also restores its frame. Seed it with
+            // the current centre so Rune expands from the actual setup panel.
+            native.saveFrameUsingName(name);
+        }
+        native.setFrameAutosaveName(name);
+    }
 }
 
 /// Brings Elaris to the front when its first window opens. macOS doesn't activate an app that a

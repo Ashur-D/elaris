@@ -50,6 +50,11 @@ impl HistoryHandle {
         self.send(Command::RecordVisit(url.to_owned(), title.to_owned()))
     }
 
+    /// Merges another browser's history: `(url, title, last visited in µs, visit count)`.
+    pub(crate) fn import(&self, visits: Vec<(String, String, i64, i64)>) -> Result<(), String> {
+        self.send(Command::ImportHistory(visits))
+    }
+
     pub(crate) fn update_title(&self, url: &str, title: &str) -> Result<(), String> {
         self.send(Command::UpdateTitle(url.to_owned(), title.to_owned()))
     }

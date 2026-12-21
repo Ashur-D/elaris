@@ -144,6 +144,7 @@ For editor integration, open the repository as a [Dev Container](.devcontainer/d
 | `./elaris check --ci` | What CI runs on this machine, adding the C++ formatting and Ladybird patch checks when their tools are present. |
 | `./elaris check --only fmt tests` | Just the named steps. `./elaris check --list` shows them. |
 | `./elaris format` | Format Rust and Elaris-owned C++ code. |
+| `./elaris run --ui --onboarding` | Quit Elaris first, then replay setup once with your current settings. Changes and imports are saved. Omit `--ui` for the full browser. |
 | `./elaris run --ui --gallery` | Open the [component gallery](docs/ui-design.md#component-gallery) instead of the browser. No engine needed. |
 | `./elaris shots [--gallery] [--only NAME]` | Capture screenshots of browser surfaces and compare them with an earlier set. See [UI design](docs/ui-design.md#screenshots-and-comparisons). |
 | `./elaris build` | Build Ladybird's browser runtime and Elaris without launching; bridge test executables are skipped. |

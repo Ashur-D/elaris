@@ -135,6 +135,38 @@ impl History {
         Ok(true)
     }
 
+    /// Merges history from another browser, as `(url, title, last visited in µs, visit count)`, in
+    /// one transaction. Importing the same history again changes nothing: an address keeps its
+    /// latest visit and the larger of the two counts, and a title Elaris already has. Returns how
+    /// many addresses were new.
+    pub fn import<'a>(
+        &self,
+        visits: impl IntoIterator<Item = (&'a str, &'a str, i64, i64)>,
+    ) -> rusqlite::Result<usize> {
+        let transaction = self.connection.unchecked_transaction()?;
+        let before: i64 =
+            transaction.query_row("SELECT COUNT(*) FROM history", [], |r| r.get(0))?;
+        {
+            let mut insert = transaction.prepare(
+                "INSERT INTO history (url, title, last_visited, visit_count)
+                 VALUES (?1, CASE WHEN ?2 = '' THEN ?1 ELSE ?2 END, ?3, ?4)
+                 ON CONFLICT(url) DO UPDATE SET
+                     title = CASE WHEN history.title = history.url AND ?2 != ''
+                                  THEN excluded.title ELSE history.title END,
+                     last_visited = MAX(history.last_visited, excluded.last_visited),
+                     visit_count = MAX(history.visit_count, excluded.visit_count)",
+            )?;
+            for (url, title, last_visited, count) in visits {
+                if is_history_url(url) {
+                    insert.execute(params![url, title, last_visited, count.max(1)])?;
+                }
+            }
+        }
+        let after: i64 = transaction.query_row("SELECT COUNT(*) FROM history", [], |r| r.get(0))?;
+        transaction.commit()?;
+        Ok((after - before).max(0) as usize)
+    }
+
     /// Updates the saved title for a previously visited URL.
     pub fn update_title(&self, url: &str, title: &str) -> rusqlite::Result<()> {
         if !title.is_empty() && is_history_url(url) {
@@ -364,6 +396,42 @@ pub fn is_history_url(url: &str) -> bool {
     }
     let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
     !authority.is_empty() && !authority.chars().any(char::is_whitespace)
+}
+
+#[cfg(test)]
+mod import_tests {
+    use super::*;
+
+    #[test]
+    fn importing_twice_keeps_the_latest_visit_and_does_not_inflate_counts() {
+        let dir = tempfile::tempdir().unwrap();
+        let history = History::open(&dir.path().join("history.sqlite")).unwrap();
+        history
+            .record_visit_at("https://a.example/", "Mine", 500)
+            .unwrap();
+        let visits = [
+            ("https://a.example/", "Theirs", 900, 4),
+            ("https://b.example/", "", 100, 2),
+            ("chrome://settings/", "Settings", 100, 2),
+        ];
+        assert_eq!(history.import(visits).unwrap(), 1);
+        assert_eq!(history.import(visits).unwrap(), 0);
+        let recent = history.recent(10).unwrap();
+        assert_eq!(recent.len(), 2);
+        let a = recent
+            .iter()
+            .find(|e| e.url == "https://a.example/")
+            .unwrap();
+        assert_eq!(
+            (a.title.as_str(), a.last_visited, a.visit_count),
+            ("Mine", 900, 4)
+        );
+        let b = recent
+            .iter()
+            .find(|e| e.url == "https://b.example/")
+            .unwrap();
+        assert_eq!((b.title.as_str(), b.visit_count), ("https://b.example/", 2));
+    }
 }
 
 #[cfg(test)]

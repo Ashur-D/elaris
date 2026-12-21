@@ -18,6 +18,33 @@ pub(crate) const SIDEBAR_TOGGLE: Spring = Spring::new(0.25, 0.0);
 /// The header's narrowest: room for the window controls, the sidebar toggle and the navigation
 /// buttons.
 pub(crate) const HEADER_MIN_WIDTH: f32 = 220.0;
+/// The compact setup panel and the browser frame it expands into.
+// Match the browser minimum width so applying its limits never shifts the centre.
+pub(crate) const SETUP_SIZE: (f32, f32) = (WINDOW_MIN_SIZE.0, 470.0);
+pub(crate) const AFTER_SETUP_SIZE: (f32, f32) = (1120.0, 740.0);
+/// The exit from setup: the window grows, the sky sweeps into the sidebar and the browser assembles.
+pub(crate) const SETUP_EXIT_SECONDS: f32 = 1.7;
+/// The spring a chosen browser's logo flies on into the setup transfer stage.
+pub(crate) const SETUP_TRANSFER_FLIGHT: Spring = Spring::new(0.5, 0.18);
+/// How far a setup control sinks while pressed.
+pub(crate) const SETUP_PRESS_SCALE: f32 = 0.97;
+/// A setup step's entrance, and how far its sections slide in from the side.
+pub(crate) const SETUP_STEP_SECONDS: f32 = 0.5;
+pub(crate) const SETUP_STEP_SLIDE: f32 = 24.0;
+/// Setup's browser tiles and the import hand-over stage.
+// Four tiles and their three gaps span the setup column (416).
+pub(crate) const SETUP_TILE_WIDTH: f32 = 98.0;
+pub(crate) const SETUP_TILE_HEIGHT: f32 = 84.0;
+pub(crate) const SETUP_TILE_LOGO: f32 = 34.0;
+pub(crate) const SETUP_TILE_COLUMNS: usize = 4;
+pub(crate) const SETUP_TRANSFER_LOGO: f32 = 84.0;
+pub(crate) const SETUP_TRANSFER_GAP: f32 = 150.0;
+pub(crate) const SETUP_TRANSFER_DOTS: usize = 7;
+/// The card the setup sky becomes before it drops away.
+pub(crate) const SETUP_EXIT_SCALE: f32 = 0.9;
+pub(crate) const SETUP_EXIT_RADIUS: f32 = radius::LG * 2.0;
+pub(crate) const SETUP_EXIT_SHADOW_Y: f32 = 18.0;
+pub(crate) const SETUP_EXIT_SHADOW_BLUR: f32 = 48.0;
 /// A new browser window's size.
 pub(crate) const WINDOW_SIZE: (f32, f32) = (960.0, 640.0);
 /// A mini window opens tall and narrow, like a phone-sized reader, and shrinks to a sliver of one.

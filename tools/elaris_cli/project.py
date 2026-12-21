@@ -503,6 +503,10 @@ def bundle(args: argparse.Namespace) -> None:
 
 
 def launch(args: argparse.Namespace) -> None:
+    if getattr(args, "onboarding", False):
+        if args.url and not args.url.startswith("--"):
+            raise SystemExit("elaris: run --onboarding without a URL")
+        os.environ["ELARIS_ONBOARDING"] = "1"
     if getattr(args, "gallery", False):
         if args.release:
             raise SystemExit("elaris: the component gallery is built into debug builds only")
@@ -854,7 +858,9 @@ def register_commands(commands) -> None:
                 help="Run the interface with the Linux layout on any host, to preview it on macOS (implies --ui)",
             )
             subcommand.add_argument("--release", action="store_true", help="Run Elaris optimised (cargo --release)")
-            subcommand.add_argument(
+            start = subcommand.add_mutually_exclusive_group()
+            start.add_argument("--onboarding", action="store_true", help="Replay first-run setup on this launch")
+            start.add_argument(
                 "--gallery",
                 action="store_true",
                 help="Show the component gallery instead of the browser (debug builds, implies --ui)",

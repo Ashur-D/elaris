@@ -23,7 +23,7 @@ enum Region {
 
 /// The window's key-capture hook: runs F6 and Shift+F6, and leaves every other key alone.
 pub(crate) fn capture(state: &mut AppState, event: &KeyEvent, tx: &mut Tx) -> bool {
-    cycle(state, event, tx)
+    state.setup.is_none() && cycle(state, event, tx)
 }
 
 /// Runs F6 or Shift+F6. Reports whether `event` was one and the cycle took it.

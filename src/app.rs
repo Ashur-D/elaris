@@ -13,6 +13,7 @@ mod history;
 mod idle;
 mod link_routes;
 mod linux_frame;
+pub(crate) mod onboarding;
 mod registry;
 mod shared;
 mod state;

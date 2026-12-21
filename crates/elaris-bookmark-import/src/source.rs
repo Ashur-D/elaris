@@ -18,10 +18,19 @@ pub enum Source {
     Chrome,
     Safari,
     Firefox,
+    Brave,
+    Edge,
+    Vivaldi,
+    Opera,
+    Chromium,
+    Zen,
+    LibreWolf,
+    Waterfox,
+    Floorp,
 }
 
 impl Source {
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 16] = [
         Self::Arc,
         Self::Dia,
         Self::Ardia,
@@ -29,6 +38,15 @@ impl Source {
         Self::Chrome,
         Self::Safari,
         Self::Firefox,
+        Self::Brave,
+        Self::Edge,
+        Self::Vivaldi,
+        Self::Opera,
+        Self::Chromium,
+        Self::Zen,
+        Self::LibreWolf,
+        Self::Waterfox,
+        Self::Floorp,
     ];
 
     pub fn label(self) -> &'static str {
@@ -40,7 +58,85 @@ impl Source {
             Self::Chrome => "Chrome",
             Self::Safari => "Safari",
             Self::Firefox => "Firefox",
+            Self::Brave => "Brave",
+            Self::Edge => "Edge",
+            Self::Vivaldi => "Vivaldi",
+            Self::Opera => "Opera",
+            Self::Chromium => "Chromium",
+            Self::Zen => "Zen",
+            Self::LibreWolf => "LibreWolf",
+            Self::Waterfox => "Waterfox",
+            Self::Floorp => "Floorp",
         }
+    }
+
+    /// The installed app: its bundle on macOS, its desktop entry on Linux. Its icon comes from
+    /// here, and a browser without one isn't offered during setup.
+    pub fn app(self) -> Option<PathBuf> {
+        let home = PathBuf::from(std::env::var_os("HOME")?);
+        if cfg!(target_os = "macos") {
+            let names: &[&str] = match self {
+                Self::Arc => &["Arc"],
+                Self::Dia => &["Dia"],
+                Self::Ardia => &["Ardia"],
+                Self::Helium => &["Helium"],
+                Self::Chrome => &["Google Chrome"],
+                Self::Safari => &["Safari"],
+                Self::Firefox => &["Firefox"],
+                Self::Brave => &["Brave Browser"],
+                Self::Edge => &["Microsoft Edge"],
+                Self::Vivaldi => &["Vivaldi"],
+                Self::Opera => &["Opera"],
+                Self::Chromium => &["Chromium"],
+                Self::Zen => &["Zen", "Zen Browser"],
+                Self::LibreWolf => &["LibreWolf"],
+                Self::Waterfox => &["Waterfox"],
+                Self::Floorp => &["Floorp"],
+            };
+            let roots = [PathBuf::from("/Applications"), home.join("Applications")];
+            return roots.iter().find_map(|root| {
+                names
+                    .iter()
+                    .map(|name| root.join(format!("{name}.app")))
+                    .find(|path| path.is_dir())
+            });
+        }
+        let entries: &[&str] = match self {
+            Self::Helium => &["helium"],
+            Self::Chrome => &["google-chrome"],
+            Self::Firefox => &["firefox", "org.mozilla.firefox"],
+            Self::Brave => &["brave-browser", "com.brave.Browser"],
+            Self::Edge => &["microsoft-edge", "com.microsoft.Edge"],
+            Self::Vivaldi => &["vivaldi-stable", "com.vivaldi.Vivaldi"],
+            Self::Opera => &["opera", "com.opera.Opera"],
+            Self::Chromium => &["chromium", "chromium-browser", "org.chromium.Chromium"],
+            Self::Zen => &["zen", "app.zen_browser.zen"],
+            Self::LibreWolf => &["librewolf", "io.gitlab.librewolf-community"],
+            Self::Waterfox => &["waterfox", "net.waterfox.waterfox"],
+            Self::Floorp => &["floorp", "one.ablaze.floorp"],
+            Self::Arc | Self::Dia | Self::Ardia | Self::Safari => &[],
+        };
+        let data = std::env::var_os("XDG_DATA_HOME")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| home.join(".local/share"));
+        let mut dirs = vec![
+            data.join("applications"),
+            data.join("flatpak/exports/share/applications"),
+        ];
+        let system = std::env::var("XDG_DATA_DIRS")
+            .unwrap_or_else(|_| "/usr/local/share:/usr/share".to_owned());
+        dirs.extend(
+            system
+                .split(':')
+                .map(|dir| Path::new(dir).join("applications")),
+        );
+        dirs.push(PathBuf::from("/var/lib/flatpak/exports/share/applications"));
+        dirs.iter().find_map(|dir| {
+            entries
+                .iter()
+                .map(|entry| dir.join(format!("{entry}.desktop")))
+                .find(|path| path.is_file())
+        })
     }
 
     /// Whether this browser's bookmarks are on this device.
@@ -63,25 +159,27 @@ impl Source {
             Self::Arc => arc::parse(&read_limited(path)?),
             Self::Safari => safari::parse(&read_limited(path)?),
             Self::Ardia => ardia::parse(&read_limited(path)?),
-            Self::Firefox => firefox::read(path),
-            Self::Dia | Self::Helium | Self::Chrome => {
-                chromium::parse(&String::from_utf8_lossy(&read_limited(path)?))
+            Self::Firefox | Self::Zen | Self::LibreWolf | Self::Waterfox | Self::Floorp => {
+                firefox::read(path)
             }
+            Self::Dia
+            | Self::Helium
+            | Self::Chrome
+            | Self::Brave
+            | Self::Edge
+            | Self::Vivaldi
+            | Self::Opera
+            | Self::Chromium => chromium::parse(&String::from_utf8_lossy(&read_limited(path)?)),
         }
     }
 
     /// The file holding the bookmarks, when it exists.
     fn find(self) -> Option<PathBuf> {
         let home = PathBuf::from(std::env::var_os("HOME")?);
-        let support = if cfg!(target_os = "macos") {
-            home.join("Library/Application Support")
-        } else {
-            std::env::var_os("XDG_CONFIG_HOME")
-                .map(PathBuf::from)
-                .unwrap_or_else(|| home.join(".config"))
-        };
+        let support = support_dir(&home);
         match self {
             Self::Arc => existing(support.join("Arc/StorableSidebar.json")),
+            Self::Ardia => existing(support.join("com.ardia.browser/bookmarks-cache.json")),
             Self::Safari => {
                 // Newer macOS keeps it in Safari's container. Both are hidden from apps without
                 // Full Disk Access, so with Safari installed, offer the import and say why it fails.
@@ -97,37 +195,77 @@ impl Source {
                             .then_some(plain)
                     })
             }
-            Self::Firefox => {
-                let profiles = if cfg!(target_os = "macos") {
-                    support.join("Firefox/Profiles")
-                } else {
-                    home.join(".mozilla/firefox")
-                };
-                newest(profile_files(&profiles, |_| true, "places.sqlite"))
-            }
-            Self::Chrome => chromium_file(&if cfg!(target_os = "macos") {
-                support.join("Google/Chrome")
-            } else {
-                support.join("google-chrome")
-            }),
-            Self::Helium => chromium_file(&support.join(if cfg!(target_os = "macos") {
-                "net.imput.helium"
-            } else {
-                "helium"
-            })),
-            Self::Dia => chromium_file(&support.join("Dia/User Data")),
-            Self::Ardia => existing(support.join("com.ardia.browser/bookmarks-cache.json")),
+            _ => self
+                .places()
+                .or_else(|| chromium_file(&self.chromium_data()?, "Bookmarks")),
         }
+    }
+
+    /// The user data directory of a Chromium browser, holding its profiles.
+    pub(crate) fn chromium_data(self) -> Option<PathBuf> {
+        let home = PathBuf::from(std::env::var_os("HOME")?);
+        let support = support_dir(&home);
+        let mac = cfg!(target_os = "macos");
+        let pick = |mac_dir: &str, linux_dir: &str| {
+            Some(support.join(if mac { mac_dir } else { linux_dir }))
+        };
+        match self {
+            Self::Arc => pick("Arc/User Data", "arc"),
+            Self::Dia => pick("Dia/User Data", "dia"),
+            Self::Helium => pick("net.imput.helium", "helium"),
+            Self::Chrome => pick("Google/Chrome", "google-chrome"),
+            Self::Brave => pick("BraveSoftware/Brave-Browser", "BraveSoftware/Brave-Browser"),
+            Self::Edge => pick("Microsoft Edge", "microsoft-edge"),
+            Self::Vivaldi => pick("Vivaldi", "vivaldi"),
+            Self::Chromium => pick("Chromium", "chromium"),
+            Self::Opera => pick("com.operasoftware.Opera", "opera"),
+            _ => None,
+        }
+    }
+
+    /// The most recently used `places.sqlite` of Firefox or a fork of it.
+    pub(crate) fn places(self) -> Option<PathBuf> {
+        let home = PathBuf::from(std::env::var_os("HOME")?);
+        let support = support_dir(&home);
+        // Firefox forks keep profiles under their own name: in Application Support on macOS,
+        // in a dot directory in the home folder on Linux.
+        let (mac_dir, linux_dir) = match self {
+            Self::Firefox => ("Firefox", ".mozilla/firefox"),
+            Self::Zen => ("zen", ".zen"),
+            Self::LibreWolf => ("librewolf", ".librewolf"),
+            Self::Waterfox => ("Waterfox", ".waterfox"),
+            Self::Floorp => ("Floorp", ".floorp"),
+            _ => return None,
+        };
+        let profiles = if cfg!(target_os = "macos") {
+            support.join(mac_dir).join("Profiles")
+        } else {
+            home.join(linux_dir)
+        };
+        newest(profile_files(&profiles, |_| true, "places.sqlite"))
     }
 }
 
-/// The most recently used profile's bookmarks in a Chromium user data directory.
-fn chromium_file(data: &Path) -> Option<PathBuf> {
+/// Where browsers keep their data: Application Support on macOS, the XDG config home on Linux.
+pub(crate) fn support_dir(home: &Path) -> PathBuf {
+    if cfg!(target_os = "macos") {
+        home.join("Library/Application Support")
+    } else {
+        std::env::var_os("XDG_CONFIG_HOME")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| home.join(".config"))
+    }
+}
+
+/// `file` from the most recently used profile in a Chromium user data directory. Opera keeps
+/// its one profile in the directory itself.
+pub(crate) fn chromium_file(data: &Path, file: &str) -> Option<PathBuf> {
     newest(profile_files(
         data,
         |name| name == "Default" || name.starts_with("Profile "),
-        "Bookmarks",
+        file,
     ))
+    .or_else(|| existing(data.join(file)))
 }
 
 /// `file` inside each subdirectory of `dir` whose name passes `keep`, where it exists.

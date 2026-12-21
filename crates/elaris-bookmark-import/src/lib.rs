@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! Bookmark import and export between Elaris and other browsers.
+//! Bookmark import and export between Elaris and other browsers, and history import from them.
 //!
 //! Each reader turns one browser's own storage into a neutral [`Import`] tree; [`merge`] adds
 //! that tree to the Elaris bookmarks without touching what is there, and [`export_html`] writes
@@ -11,6 +11,7 @@ mod ardia;
 mod chromium;
 mod error;
 mod firefox;
+mod history;
 mod merge;
 mod netscape;
 mod safari;
@@ -21,6 +22,7 @@ mod tests;
 
 pub use arc::recover_arc_tabs;
 pub use error::Error;
+pub use history::{MAX_VISITS, Visit};
 pub use merge::{Summary, merge};
 pub use netscape::export_html;
 pub use source::Source;
