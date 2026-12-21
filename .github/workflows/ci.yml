@@ -23,10 +23,22 @@ jobs:
     name: Verify UI source
     runs-on: ubuntu-26.04
     timeout-minutes: 5
+    outputs:
+      docs-only: ${{ steps.changes.outputs.docs-only }}
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          fetch-depth: 2
+      - id: changes
+        if: github.event_name != 'workflow_dispatch'
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          if git diff --quiet --no-renames "$BASE" HEAD -- . \
+            ':(exclude,glob)*.md' ':(exclude,glob)docs/**/*.md' ':(exclude,glob)bridge/**/*.md'; then
+            echo "docs-only=true" >> "$GITHUB_OUTPUT"
+          fi
       # Nothing may resolve from a standalone Rune repository; every framework crate carries the same clippy.toml.
       - run: python3 tools/check_ui_source.py
       - name: Test contributor commands
@@ -36,6 +48,8 @@ jobs:
 
   check:
     name: Check (${{ matrix.os }})
+    needs: ui-source
+    if: needs.ui-source.outputs.docs-only != 'true'
     env:
       # Tests inherit dev. Keep backtrace locations without generating full debug information.
       CARGO_PROFILE_DEV_DEBUG: "line-tables-only"
@@ -103,6 +117,8 @@ jobs:
   # Ladybird checkout nor the native SDK is needed for the default features.
   browser-tests:
     name: Browser tests
+    needs: ui-source
+    if: needs.ui-source.outputs.docs-only != 'true'
     runs-on: ubuntu-26.04
     env:
       CARGO_PROFILE_DEV_DEBUG: "line-tables-only"
@@ -123,6 +139,8 @@ jobs:
 
   linux-updater:
     name: Linux updater security tests (${{ matrix.arch }})
+    needs: ui-source
+    if: needs.ui-source.outputs.docs-only != 'true'
     runs-on: ${{ matrix.runner }}
     strategy:
       fail-fast: false
@@ -154,7 +172,7 @@ jobs:
           work=$(mktemp -d)
           arch="$(uname -m)"
           test "$arch" = "${{ matrix.arch }}"
-          artifact="$work/Elaris-0.1.0-alpha.6-linux-$arch.AppImage"
+          artifact="$work/Elaris-0.1.0-linux-$arch.AppImage"
           python3 - "$artifact" "$arch" <<'PY_FIXTURE'
           from pathlib import Path
           import sys

@@ -1,7 +1,7 @@
 name: Release
 
 # Builds the macOS and Linux app bundles, each with Ladybird's engine, and publishes them as a draft pre-release.
-# Pushing a tag such as v0.1.0-alpha.1 runs it; workflow_dispatch runs it for a branch without publishing.
+# Pushing a tag such as v0.1.0 runs it; workflow_dispatch runs it for a branch without publishing.
 # The nightly workflow calls it with channel "canary", which publishes the rolling canary pre-release instead.
 
 on:

@@ -38,6 +38,13 @@ class ParseTests(unittest.TestCase):
         self.assertIn("CI", docs)
         self.assertNotIn("Ladybird bridge (macOS)", docs)
 
+    def test_bridge_docs_do_not_require_a_native_run_unless_sources_also_changed(self):
+        bridge = self.workflow("ladybird-bridge-linux.yml")
+        docs = ["bridge/README.md", "bridge/tests/notes.md"]
+        self.assertEqual(w.expected_workflows([bridge], docs), [])
+        self.assertEqual(w.expected_workflows([bridge], docs + ["bridge/src/bridge.cpp"]), [bridge.name])
+        self.assertTrue(w.path_included(("bridge/**", "!bridge/**/*.md", "bridge/README.md"), docs[0]))
+
 
 
 class ParseEdgeTests(unittest.TestCase):

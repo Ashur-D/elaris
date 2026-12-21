@@ -7,6 +7,8 @@ on:
   pull_request:
     paths:
       - "bridge/**"
+      - "!bridge/**/*.md"
+      - ".github/actions/bridge-runtime/**"
       - "src/ladybird/**"
       - "examples/**"
       - "vendor/ladybird"
@@ -19,6 +21,8 @@ on:
     branches: [main]
     paths:
       - "bridge/**"
+      - "!bridge/**/*.md"
+      - ".github/actions/bridge-runtime/**"
       - "src/ladybird/**"
       - "examples/**"
       - "vendor/ladybird"
@@ -44,6 +48,8 @@ jobs:
     runs-on: macos-26
     timeout-minutes: 300
     env:
+      ELARIS_BASELINE_CPU: "1"
+      CARGO_PROFILE_DEV_DEBUG: "line-tables-only"
       CCACHE_COMPILERCHECK: content
       # Hash preprocessed inputs: new or removed headers must invalidate previous results too.
       CCACHE_NODIRECT: "true"
@@ -87,7 +93,11 @@ jobs:
             echo "$cargo_home/bin" >> "$GITHUB_PATH"
           fi
 
+      - id: runtime
+        uses: ./.github/actions/bridge-runtime
+
       - name: Restore Ladybird compiler and vcpkg archives
+        if: steps.runtime.outputs.hit != 'true'
         id: native-cache
         uses: actions/cache/restore@v4
         with:
@@ -108,15 +118,20 @@ jobs:
 
       - name: Build Ladybird, the bridge and Elaris
         id: build
-        env:
-          # Rust crates otherwise compile for the runner's own CPU, which ring (WebRTC) refuses when a runner's
-          # virtualised CPU lacks features the baseline Apple CPU has. Releases are built this way too.
-          ELARIS_BASELINE_CPU: "1"
+        if: steps.runtime.outputs.hit != 'true'
         run: |
           ccache --zero-stats
           # Leave memory headroom on the standard Apple Silicon runner.
           ./elaris build --jobs 2
           ccache --show-stats
+
+      - name: Link Elaris against the restored bridge
+        if: steps.runtime.outputs.hit == 'true'
+        env:
+          ELARIS_LADYBIRD_LIB_DIR: ${{ github.workspace }}/build/cpp-ladybird/lib
+        run: |
+          cargo update --workspace
+          cargo build --locked --jobs 2 --features ladybird-bridge
 
       - name: Save Ladybird compiler and vcpkg archives
         if: >-
@@ -130,12 +145,16 @@ jobs:
           # Partial builds can seed a retry without occupying the complete key.
           key: ${{ steps.native-cache.outputs.cache-primary-key }}${{ steps.build.outcome == 'failure' && '-partial' || '' }}
 
-      - name: Run C++ bridge integration tests
+      - name: Build C++ bridge integration tests
+        if: steps.runtime.outputs.hit != 'true'
         timeout-minutes: 15
         run: |
           cmake --build build/cpp-ladybird --parallel 2 --target \
             elaris_ladybird_smoke elaris_ladybird_download_smoke elaris_ladybird_engine_features
-          ctest --test-dir build/cpp-ladybird --output-on-failure --timeout 180 --no-tests=error -R '^elaris_ladybird_(admission|smoke|session_tls|download_smoke|engine_features)$'
+
+      - name: Run C++ bridge integration tests
+        timeout-minutes: 15
+        run: ctest --test-dir build/cpp-ladybird --output-on-failure --timeout 180 --no-tests=error -R '^elaris_ladybird_(admission|smoke|session_tls|download_smoke|engine_features)$'
 
       - name: Test Rust persistent session leases
         timeout-minutes: 10

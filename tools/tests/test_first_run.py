@@ -145,6 +145,25 @@ class FirstRunTests(unittest.TestCase):
         args = cli.parser().parse_args(["check", "--only", "fmt", "architecture", "--only", "ui-source"])
         self.assertEqual(args.only, ["fmt", "architecture", "ui-source"])
 
+    def test_ui_tests_select_test_targets_without_linking_examples(self):
+        for platform, targets in (("darwin", [("--lib", "--tests"), ("--doc",)]), ("linux", [("--lib",)])):
+            with (
+                self.subTest(platform=platform),
+                patch.object(sys, "platform", platform),
+                patch.object(project, "workspace_members", return_value=("elaris-ui", "elaris")),
+                patch.object(project, "run_step") as run,
+                redirect_stdout(io.StringIO()),
+            ):
+                project.check(cli.parser().parse_args(["check", "--only", "ui-tests"]))
+                commands = [call.args[1:] for call in run.call_args_list]
+                self.assertEqual(len(commands), len(targets))
+                for command, expected in zip(commands, targets):
+                    self.assertIn("elaris-ui", command)
+                    self.assertNotIn("elaris", command)
+                    self.assertNotIn("--examples", command)
+                    self.assertEqual(command[-len(expected):], expected)
+                    self.assertEqual(project.UI_FEATURES in command, platform == "darwin")
+
     def test_rust_checks_still_require_cargo_and_report_setup_command(self):
         with patch.object(project, "command_path", return_value=None), self.assertRaises(SystemExit) as error:
             project.check(cli.parser().parse_args(["check", "--only", "fmt"]))

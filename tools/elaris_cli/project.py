@@ -733,10 +733,15 @@ def check_steps(*, ci: bool, members: tuple) -> list:
     These run on the repository's pinned Rust toolchain, the one CI installs, so a local pass means a CI pass.
     """
     ui_packages = [name for name in members if name.startswith("elaris-ui") or name == "procwatch"]
-    # Metal runs the framework's GPU tests and doctests on macOS; elsewhere only the library tests run.
-    framework_tests = (
-        ("--features", UI_FEATURES) if sys.platform == "darwin" else ("--lib",)
-    )
+    ui_test = ("cargo", "test", "--locked", *package_flags(ui_packages), "--no-fail-fast")
+    if sys.platform == "darwin":
+        ui_test += ("--features", UI_FEATURES)
+        framework_tests = [
+            ("ui-tests", "Elaris UI tests", (*ui_test, "--lib", "--tests"), "full"),
+            ("ui-tests", "Elaris UI doctests", (*ui_test, "--doc"), "full"),
+        ]
+    else:
+        framework_tests = [("ui-tests", "Elaris UI tests", (*ui_test, "--lib"), "full")]
     steps = [
         ("fmt", "Formatting", ("cargo", "fmt", *package_flags(n for n in members if n not in UNFORMATTED), "--", "--check"), "fast"),
         ("architecture", "Architecture boundaries", (sys.executable, _tool("check_architecture.py")), "fast"),
@@ -745,10 +750,7 @@ def check_steps(*, ci: bool, members: tuple) -> list:
         ("clippy", "Clippy lints", ("cargo", "clippy", "--workspace", "--all-targets", "--locked", "--", "-D", "warnings"), "full"),
         ("ui-lints", "Elaris UI lint ratchet", (sys.executable, _tool("check_ui_lints.py")), "full"),
         ("tests", "Browser tests", ("cargo", "test", "--locked"), "full"),
-        (
-            "ui-tests", "Elaris UI tests",
-            ("cargo", "test", "--locked", *package_flags(ui_packages), *framework_tests, "--no-fail-fast"), "full",
-        ),
+        *framework_tests,
         (
             "tools-tests", "Developer CLI tests",
             (sys.executable, "-m", "unittest", "discover", "-b", "-s", _tool("tests"), "-t", str(ROOT / "tools")), "fast",

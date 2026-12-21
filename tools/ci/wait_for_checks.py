@@ -91,13 +91,20 @@ def glob_matches(pattern: str, path: str) -> bool:
     return re.fullmatch(regex, path) is not None
 
 
+def path_included(patterns: tuple[str, ...], path: str) -> bool:
+    for pattern in reversed(patterns):
+        if glob_matches(pattern.removeprefix("!"), path):
+            return not pattern.startswith("!")
+    return False
+
+
 def expected_workflows(workflows: list[Workflow], changed: list[str]) -> list[str]:
     """Names of the workflows a pull request touching `changed` must run."""
     names = []
     for workflow in workflows:
         if not workflow.triggered_by_pull_request:
             continue
-        if workflow.paths is None or any(glob_matches(p, f) for p in workflow.paths for f in changed):
+        if workflow.paths is None or any(path_included(workflow.paths, f) for f in changed):
             names.append(workflow.name)
     return sorted(names)
 

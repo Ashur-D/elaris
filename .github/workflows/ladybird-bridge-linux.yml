@@ -6,6 +6,9 @@ on:
   pull_request:
     paths:
       - "bridge/**"
+      - "!bridge/**/*.md"
+      - ".github/actions/bridge-runtime/**"
+      - ".clang-tidy"
       - "src/ladybird/**"
       - "examples/**"
       - "vendor/ladybird"
@@ -19,6 +22,9 @@ on:
     branches: [main]
     paths:
       - "bridge/**"
+      - "!bridge/**/*.md"
+      - ".github/actions/bridge-runtime/**"
+      - ".clang-tidy"
       - "src/ladybird/**"
       - "examples/**"
       - "vendor/ladybird"
@@ -49,6 +55,9 @@ jobs:
       # Reap exited helper children in the test container; keep detecting live helpers.
       options: --init
     timeout-minutes: 240
+    env:
+      ELARIS_BASELINE_CPU: "1"
+      CARGO_PROFILE_DEV_DEBUG: "line-tables-only"
     steps:
       - name: Check out Elaris and pinned Ladybird
         uses: actions/checkout@v4
@@ -118,7 +127,18 @@ jobs:
           echo "LADYBIRD_CACHE_DIR=${GITHUB_WORKSPACE}/.git/modules/Build/caches" >> "$GITHUB_ENV"
           echo "VCPKG_ROOT=${GITHUB_WORKSPACE}/.git/modules/Build/vcpkg-release" >> "$GITHUB_ENV"
 
+      - name: Install Ladybird Rust toolchain
+        timeout-minutes: 10
+        run: rustup toolchain install 1.98.0 --profile minimal --component rustfmt --component clippy
+
+      - id: runtime
+        uses: ./.github/actions/bridge-runtime
+        env:
+          CC: /usr/bin/clang-22
+          CXX: /usr/bin/clang++-22
+
       - name: Restore Ladybird dependency and compiler caches
+        if: steps.runtime.outputs.hit != 'true'
         id: native-cache
         uses: actions/cache/restore@v4
         with:
@@ -131,13 +151,10 @@ jobs:
             ladybird-bridge-linux-inputs-v3-2026.11.12-
 
       - name: Install Ladybird vcpkg
+        if: steps.runtime.outputs.hit != 'true'
         timeout-minutes: 15
         run: ./Meta/ladybird.py vcpkg --preset Release
         working-directory: vendor/ladybird
-
-      - name: Install Ladybird Rust toolchain
-        timeout-minutes: 10
-        run: rustup toolchain install 1.98.0 --profile minimal --component rustfmt --component clippy
 
       - name: Enable ccache for Ladybird builds
         run: |
@@ -185,11 +202,13 @@ jobs:
           runuser -u elaris-builder -- git config --global --add safe.directory "${GITHUB_WORKSPACE}/vendor/ladybird"
 
       - name: Build Ladybird dependencies
+        if: steps.runtime.outputs.hit != 'true'
         timeout-minutes: 120
         working-directory: vendor/ladybird
         run: runuser -u elaris-builder -- ./Meta/ladybird.py deps --preset Release --jobs 4 --cc /usr/bin/clang-22 --cxx /usr/bin/clang++-22
 
       - name: Build Elaris, bridge, and Ladybird helpers
+        if: steps.runtime.outputs.hit != 'true'
         id: build
         timeout-minutes: 120
         run: |
@@ -197,17 +216,30 @@ jobs:
           trap 'ccache --show-stats || true' EXIT
           runuser -u elaris-builder -- ./elaris build --jobs 4
 
+      - name: Link Elaris against the restored bridge
+        if: steps.runtime.outputs.hit == 'true'
+        env:
+          ELARIS_LADYBIRD_LIB_DIR: ${{ github.workspace }}/build/cpp-ladybird/lib
+          LD_LIBRARY_PATH: ${{ github.workspace }}/build/cpp-ladybird/lib:${{ github.workspace }}/vendor/ladybird/Build/release/vcpkg_installed/x64-linux-dynamic/lib
+        run: runuser -u elaris-builder -- cargo build --locked --jobs 4 --features ladybird-bridge
+
       - name: Run clang-tidy on Elaris C++ sources
+        if: steps.runtime.outputs.hit != 'true'
         timeout-minutes: 45
         run: ./elaris cpp-tidy
+
+      - name: Build C++ bridge integration smoke tests
+        if: steps.runtime.outputs.hit != 'true'
+        timeout-minutes: 10
+        run: |
+          runuser -u elaris-builder -- cmake --build build/cpp-ladybird --parallel 4 --target \
+            elaris_ladybird_smoke elaris_ladybird_download_smoke
 
       - name: Run C++ bridge integration smoke tests
         timeout-minutes: 10
         env:
           LIBGL_ALWAYS_SOFTWARE: '1'
         run: |
-          runuser -u elaris-builder -- cmake --build build/cpp-ladybird --parallel 4 --target \
-            elaris_ladybird_smoke elaris_ladybird_download_smoke
           runuser -u elaris-builder -- xvfb-run --auto-servernum --error-file=/tmp/elaris-xvfb.log ctest --test-dir build/cpp-ladybird --output-on-failure --timeout 120 --no-tests=error -R '^elaris_ladybird_(admission|smoke|session_tls|download_smoke)$'
 
       - name: Check C++ smoke test left no Ladybird helpers
