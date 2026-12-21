@@ -483,3 +483,35 @@ fn the_space_engine_dropdown_sits_above_its_editor_and_dismisses_first() {
     click(&mut window, (1000.0, 600.0));
     assert!(window.state.spaces_ui.editor.is_none());
 }
+
+#[test]
+fn a_crowded_dock_leaves_room_for_the_buttons_beside_it() {
+    let mut state = AppState::new(Some("elaris://newtab"));
+    state.settings.glass_enabled = false;
+    state.sidebar.width = crate::ui::theme::SIDEBAR_MIN_WIDTH;
+    for at in 0..5 {
+        state
+            .browser
+            .create_space(&format!("Space {at}"), None, None)
+            .unwrap();
+    }
+    let mut window = Runtime::new(state, crate::ui::view, (1080.0, 720.0), Env::default());
+    for _ in 0..10 {
+        window.frame(0.016);
+    }
+    let rect = |key: &str| window.presented(key).expect(key).0;
+    let [row_x, _, row_w, _] = rect("toolbar-end");
+    let [dock_x, _, dock_w, _] = rect("space-dock");
+    let [settings_x, _, settings_w, _] = rect("sidebar-settings");
+    assert!(
+        dock_x + dock_w <= settings_x,
+        "the dock ends at {} over Settings at {settings_x}",
+        dock_x + dock_w
+    );
+    assert!(
+        settings_x + settings_w <= row_x + row_w,
+        "Settings ends at {} past the row's end at {}",
+        settings_x + settings_w,
+        row_x + row_w
+    );
+}
