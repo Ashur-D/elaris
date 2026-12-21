@@ -85,18 +85,12 @@ fn main() {
         {
             spec.size = ui::theme::SETUP_SIZE;
             spec.min_size = Some(spec.size);
-            let app = App::new(spec);
             #[cfg(elaris_ui = "macos")]
-            let (app, setup) = {
-                let mut app = app;
-                let mut setup = setup;
-                if let Some(launch) = &mut setup.launch {
-                    launch.install(&mut app);
-                }
-                (app, setup)
-            };
+            if setup.launch.is_some() {
+                spec.size = platform::macos::startup_overlay::window_size(spec.size);
+            }
             configure_app(
-                app.init(move || {
+                App::new(spec).init(move || {
                     let mut state = app::AppState::default();
                     state.setup = Some(setup);
                     state

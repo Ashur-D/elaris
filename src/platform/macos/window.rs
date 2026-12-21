@@ -64,8 +64,7 @@ fn track_frame(native: &objc2_app_kit_02::NSWindow, restore: bool) {
         if restore {
             native.setFrameUsingName(name);
         } else {
-            // Assigning an autosave name also restores its frame. Seed it with
-            // the current centre so Rune expands from the actual setup panel.
+            // Assigning an autosave name also restores its frame. Seed it with the setup frame.
             native.saveFrameUsingName(name);
         }
         native.setFrameAutosaveName(name);

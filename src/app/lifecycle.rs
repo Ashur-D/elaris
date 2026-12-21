@@ -322,6 +322,9 @@ pub(crate) fn on_window_focus(state: &mut AppState, focused: bool, tx: &mut Tx) 
             && setup.launch.as_ref().is_some_and(|launch| launch.showing())
         {
             setup.launch = None;
+            if setup.intro() {
+                setup.progress = 1.;
+            }
         }
         state.spaces_ui.cancel_swipe();
         crate::ui::dismiss_tab_preview(state);

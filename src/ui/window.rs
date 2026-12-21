@@ -45,13 +45,9 @@ pub(crate) fn view(state: &AppState, cx: &mut Cx<AppState>) -> El {
         .layout_size("window")
         .unwrap_or([WINDOW_MIN_SIZE.0, WINDOW_MIN_SIZE.1]);
     let onboarding = state.setup.as_ref().map(|setup| {
-        let view = super::onboarding::view(state, setup, cx, window_size);
-        let view = if setup.finishing {
-            view
-        } else {
-            view.absolute(0., 0.)
-        };
-        view.paint_order(100)
+        super::onboarding::view(state, setup, cx)
+            .absolute(0., 0.)
+            .paint_order(100)
     });
     if state.setup.as_ref().is_some_and(|setup| !setup.finishing) {
         return root(
@@ -155,21 +151,21 @@ fn layout(
         let sidebar = assemble(
             sidebar::view(state, cx, theme, overlays, reduced_motion),
             entrance,
-            (0.42, 0.9),
-            [if state.sidebar_on_right() { 28. } else { -28. }, 0.],
+            (0.16, 0.68),
+            [if state.sidebar_on_right() { 16. } else { -16. }, 0.],
         );
         let page = assemble(
             viewport::view(state, cx, theme, overlays, reduced_motion),
             entrance,
-            (0.3, 0.82),
-            [0., 10.],
+            (0.25, 0.88),
+            [0., 8.],
         );
         let header = sidebar::header::shown(state).then(|| {
             assemble(
                 sidebar::header::view(state, theme, cx, overlays, reduced_motion),
                 entrance,
-                (0.54, 1.),
-                [0., -12.],
+                (0.22, 0.72),
+                [0., -8.],
             )
         });
         // First in the tree, so Tab and screen readers meet the browser controls before the tabs
@@ -209,12 +205,8 @@ fn assemble(el: El, entrance: Option<f32>, window: (f32, f32), from: [f32; 2]) -
         return el;
     };
     let t = ((p - window.0) / (window.1 - window.0)).clamp(0., 1.);
-    // Back ease-out: each region overshoots slightly and settles instead of stopping dead.
-    let (c1, c3) = (1.4, 2.4);
-    let settle = 1. + c3 * (t - 1.).powi(3) + c1 * (t - 1.).powi(2);
-    let rest = 1. - settle;
-    el.offset(from[0] * rest, from[1] * rest)
-        .opacity(1. - (1. - t).powi(3))
+    let rest = (1. - t).powi(3);
+    el.offset(from[0] * rest, from[1] * rest).opacity(1. - rest)
 }
 
 pub(super) fn page_overlays(

@@ -140,13 +140,23 @@ impl super::AppState {
             tx.add_font(include_bytes!("../../assets/fonts/allo/AlloVariable.ttf").as_slice());
         }
         #[cfg(elaris_ui = "macos")]
-        if let Some(launch) = &mut setup.launch {
+        if setup.intro()
+            && let Some(launch) = &mut setup.launch
+        {
+            tx.instant();
             if !reduced && launch.advance(self.window_id, clock) {
-                setup.started = Some(clock);
+                setup.started.get_or_insert(clock);
                 tx.wake_after(std::time::Duration::from_millis(16));
                 return true;
             }
-            setup.launch = None;
+            if reduced || !launch.showing() {
+                setup.launch = None;
+            }
+            setup.progress = 1.;
+            return true;
+        }
+        if setup.finishing {
+            tx.instant();
         }
         let mut changed = setup.animate(clock, reduced, tx);
         if setup.step == Step::Bookmarks && !crate::ui::components::browser_logo::loaded() {
@@ -230,7 +240,7 @@ impl super::AppState {
             return;
         };
         #[cfg(elaris_ui = "macos")]
-        {
+        if next.is_none() || setup.intro() {
             setup.launch = None;
         }
         if let Some(step) = next {
@@ -261,8 +271,7 @@ impl super::AppState {
                 setup.finishing = true;
                 setup.started = None;
                 setup.progress = 0.;
-                tx.animated();
-                tx.motion(crate::ui::theme::SIDEBAR_TOGGLE);
+                tx.instant();
                 tx.wake_after(std::time::Duration::ZERO);
             }
             tx.set_window_size_limits(Some(crate::ui::WINDOW_MIN_SIZE), None);
@@ -270,10 +279,6 @@ impl super::AppState {
             if let Some(window) = super::native_window(self.window_id) {
                 crate::platform::macos::window::finish_setup(&window);
             }
-            tx.set_resize_anchor(elaris_ui::ResizeAnchor::Center);
-            // Keep the native resize separate from the onboarding fade. Animating both in one
-            // transaction composites the outgoing overlay over the newly sized window.
-            tx.resize_window_instant(crate::ui::theme::AFTER_SETUP_SIZE);
         }
     }
 }
@@ -431,6 +436,26 @@ mod tests {
     }
 
     #[test]
+    #[cfg(elaris_ui = "macos")]
+    fn music_can_finish_without_restarting_the_reveal_or_delaying_the_next_step() {
+        let mut state =
+            crate::app::AppState::new_in(&crate::profiles::ProfileShared::detached(), None);
+        let mut setup = setup_at(Step::Welcome);
+        setup.intro = true;
+        setup.launch = Some(Default::default());
+        state.setup = Some(setup);
+        let mut tx = Tx::default();
+        assert!(!state.poll_setup(10.1, &mut tx));
+        state.setup_step(Some(Step::Look), &mut tx);
+        state.poll_setup(10.2, &mut tx);
+        state.poll_setup(11.2, &mut tx);
+        let setup = state.setup.as_ref().unwrap();
+        assert!(setup.launch.is_some());
+        assert!(setup.step == Step::Look);
+        assert_eq!(setup.progress, 1.);
+    }
+
+    #[test]
     fn welcome_title_stays_put_when_the_button_appears() {
         let mut state =
             crate::app::AppState::new_in(&crate::profiles::ProfileShared::detached(), None);
@@ -455,6 +480,39 @@ mod tests {
             ui.frame(0.016);
             assert_eq!(ui.presented("welcome-title").unwrap().0, title);
             assert_eq!(ui.presented("setup-Get started").is_some(), progress > 0.84);
+        }
+    }
+
+    #[test]
+    fn browser_replaces_setup_in_the_current_window_bounds() {
+        let mut state =
+            crate::app::AppState::new_in(&crate::profiles::ProfileShared::detached(), None);
+        let mut setup = setup_at(Step::DefaultBrowser);
+        setup.make_default = false;
+        state.settings.reduce_motion = false;
+        state.setup = Some(setup);
+        let mut ui = elaris_ui::Runtime::new(
+            state,
+            crate::ui::view,
+            crate::ui::theme::SETUP_SIZE,
+            elaris_ui::Env::new(false, 2.),
+        );
+        ui.frame(0.);
+        ui.set_viewport((967., 625.), 2.);
+        ui.frame(0.016);
+        let bounds = ui.presented("onboarding").unwrap().0;
+        assert_eq!(bounds, [0., 0., 967., 625.]);
+        ui.update(|state, tx| state.setup_step(None, tx));
+        for clock in [0., 0.45, 1.] {
+            ui.update(|state, tx| {
+                state.poll_setup(clock, tx);
+            });
+            ui.frame(0.016);
+            assert_eq!(ui.presented("window").unwrap().0, bounds);
+            assert_eq!(
+                ui.presented("onboarding").map(|(rect, _)| rect),
+                (clock < 1.).then_some(bounds)
+            );
         }
     }
 
