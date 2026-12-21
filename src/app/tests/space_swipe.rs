@@ -592,3 +592,48 @@ fn a_crowded_dock_leaves_room_for_the_buttons_beside_it() {
         row_x + row_w
     );
 }
+
+#[test]
+fn tab_reaches_new_space_and_the_arrows_stay_among_the_spaces() {
+    use elaris_ui::{Key, KeyEvent, Mods};
+
+    let mut window = window();
+    let ids: Vec<_> = window
+        .state
+        .browser
+        .spaces()
+        .all()
+        .iter()
+        .map(|space| format!("space-tab-{}", space.id.raw()))
+        .collect();
+    let press = |window: &mut Runtime<AppState>, key: Key| {
+        window.key(KeyEvent {
+            key,
+            mods: Mods::default(),
+        });
+        for _ in 0..5 {
+            window.frame(0.016);
+        }
+        let mut focused = None;
+        window.update(|_, tx| focused = tx.focused().map(str::to_owned));
+        focused
+    };
+    let focus = |window: &mut Runtime<AppState>, key: &str| {
+        let key = key.to_owned();
+        window.update(move |_, tx| tx.focus(key.as_str(), true));
+        window.frame(0.016);
+    };
+
+    focus(&mut window, &ids[0]);
+    assert_eq!(
+        press(&mut window, Key::Tab).as_deref(),
+        Some("space-dock-new"),
+        "Tab goes from the open space to New Space"
+    );
+    focus(&mut window, &ids[1]);
+    assert_eq!(
+        press(&mut window, Key::Right).as_deref(),
+        Some(ids[0].as_str()),
+        "Right wraps from the last space to the first"
+    );
+}
