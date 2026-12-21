@@ -188,7 +188,7 @@ pub(super) fn poll(state: &mut AppState, tx: &mut Tx) -> bool {
                     state.sync_folder_outline();
                     state
                         .tab_drag
-                        .incoming_target(state.browser.tabs(), drag.point)
+                        .incoming_target(state.browser.shown_tabs(), drag.point)
                 }
                 _ => None,
             };
@@ -296,7 +296,7 @@ fn expire(state: &mut AppState, tx: &mut Tx) -> bool {
             .and_then(|pointer| locate_pointer(drag.source, &pointer))
             .is_some_and(|(window, _)| window == drag.destination)
     {
-        state.tab_drag.end(state.browser.tabs(), true);
+        state.tab_drag.end(state.browser.shown_tabs(), true);
         drag.phase = Phase::Released;
         drag.deadline = Some(Instant::now() + Duration::from_secs(2));
         publish(Some(drag));

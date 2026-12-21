@@ -44,7 +44,7 @@ pub(in crate::ui) fn tab_drag_handler(
             state.tab_drag.press_members(
                 id,
                 members,
-                state.browser.tabs(),
+                state.browser.shown_tabs(),
                 drag.window_point(),
                 grab,
                 size,
@@ -53,7 +53,7 @@ pub(in crate::ui) fn tab_drag_handler(
         elaris_ui::Phase::Move => {
             let result = state
                 .tab_drag
-                .move_to(state.browser.tabs(), drag.window_point());
+                .move_to(state.browser.shown_tabs(), drag.window_point());
             let active = state.tab_drag.is_dragging();
             // The card, not this row, says whether a split moves: a split that loses a tab
             // mid-drag rebuilds the held row as a lone tab.
@@ -103,7 +103,7 @@ pub(in crate::ui) fn tab_drag_handler(
             if active && !grouped {
                 state
                     .tab_drag
-                    .move_to(state.browser.tabs(), drag.window_point());
+                    .move_to(state.browser.shown_tabs(), drag.window_point());
             }
             let external =
                 active && crate::app::cross_window_drag::track(state, id, grouped, drag, true);
@@ -123,7 +123,7 @@ pub(in crate::ui) fn tab_drag_handler(
                 || (local && grouped && crate::ui::viewport::over_page(state, point));
             state.split_preview = None;
             let (was_dragging, drop) = state.tab_drag.end(
-                state.browser.tabs(),
+                state.browser.shown_tabs(),
                 cancelled || external || detached || page_owns_drop,
             );
             if page_owns_drop {
@@ -197,7 +197,7 @@ pub(in crate::ui) fn folder_drag_handler(row: El, folder: FolderId) -> El {
                 folder,
                 section,
                 members,
-                state.browser.tabs(),
+                state.browser.shown_tabs(),
                 drag.window_point(),
                 [drag.start_x, drag.start_y],
                 [drag.w, drag.h],
@@ -206,7 +206,7 @@ pub(in crate::ui) fn folder_drag_handler(row: El, folder: FolderId) -> El {
         elaris_ui::Phase::Move => {
             let result = state
                 .tab_drag
-                .move_to(state.browser.tabs(), drag.window_point());
+                .move_to(state.browser.shown_tabs(), drag.window_point());
             if state.tab_drag.is_dragging() || result == TabDragMoveResult::Cancelled {
                 tx.animated();
             }
@@ -222,9 +222,9 @@ pub(in crate::ui) fn folder_drag_handler(row: El, folder: FolderId) -> El {
             if !cancelled && state.tab_drag.is_dragging() {
                 state
                     .tab_drag
-                    .move_to(state.browser.tabs(), drag.window_point());
+                    .move_to(state.browser.shown_tabs(), drag.window_point());
             }
-            let (was_dragging, drop) = state.tab_drag.end(state.browser.tabs(), cancelled);
+            let (was_dragging, drop) = state.tab_drag.end(state.browser.shown_tabs(), cancelled);
             if let Some(drop) = drop
                 && let Some(folder) = drop.folder
             {

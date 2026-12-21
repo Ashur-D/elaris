@@ -439,6 +439,41 @@ fn a_tab_dropped_in_a_later_space_stays_in_the_sidebar_as_it_settles() {
 }
 
 #[test]
+fn tab_reorder_survives_polling_with_tabs_in_another_space() {
+    use elaris_ui::{Env, Runtime, Tx};
+
+    let mut state = AppState::new(Some("home.example"));
+    let home_tab = state.browser.active_tab().unwrap().id();
+    let work = state.browser.create_space("Work", None, None).unwrap();
+    state.browser.focus_space(work);
+    let first = state.browser.open_tab("first.example").unwrap();
+    let second = state.browser.open_tab("second.example").unwrap();
+    let mut window = Runtime::new(state, crate::ui::view, (960.0, 640.0), Env::new(false, 1.0));
+    settle(&mut window);
+    let row = |id: TabId| window.presented(&format!("tab-{}", id.raw())).unwrap().0;
+    let [left, top, _, height] = row(first);
+    let x = left + 24.0;
+    let y = top + height / 2.0;
+    let drop_y = row(second)[1] + height / 2.0 + 5.0;
+    window.pointer_move(x, y);
+    window.pointer_down(x, y);
+    window.frame(0.0);
+    window.pointer_move(x, drop_y);
+    window.frame(1.0 / 60.0);
+    assert!(window.state.tab_drag.is_dragging());
+    crate::app::poll(&mut window.state, 1.0, &mut Tx::default());
+    assert!(window.state.tab_drag.is_dragging());
+    window.pointer_up(x, drop_y);
+    settle(&mut window);
+    let browser = &window.state.browser;
+    assert_eq!(
+        browser.space_tabs().map(Tab::id).collect::<Vec<_>>(),
+        [second, first]
+    );
+    assert!(browser.tab(home_tab).is_some());
+}
+
+#[test]
 fn dragging_a_background_tab_reorders_live_without_activating_it() {
     use elaris_ui::{Env, Runtime};
 
