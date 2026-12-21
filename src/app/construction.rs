@@ -13,14 +13,14 @@ use crate::browser::Browser;
 use crate::omnibox;
 use crate::storage;
 use crate::ui::SidebarState;
-#[cfg(test)]
-use elaris_core::config::ConfigLoad;
+#[cfg(not(test))]
 use elaris_core::context::ProfileId;
 use elaris_core::permissions::PermissionStore;
 use elaris_core::settings::{Settings, StartupMode};
 use elaris_session::Session;
 use elaris_session::internal::InternalPage;
 use elaris_ui::TextEdit;
+#[cfg(not(test))]
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -39,76 +39,70 @@ impl AppState {
         shared: &Arc<crate::profiles::ProfileShared>,
         start: Option<&str>,
     ) -> Self {
-        Self::build_inner(start, true, ProfileId::DEFAULT, Some(Arc::clone(shared)))
+        Self::build_state(start, true, Some(Arc::clone(shared)), None, None)
     }
 
     pub(super) fn build(start: Option<&str>, restore: bool) -> Self {
         crate::startup_perf::measure_once("application_state_construction", || {
-            Self::build_inner(start, restore, ProfileId::DEFAULT, None)
+            Self::build_inner(start, restore)
         })
     }
 
-    fn build_inner(
+    fn build_inner(start: Option<&str>, restore: bool) -> Self {
+        #[cfg(test)]
+        let source = None;
+        #[cfg(not(test))]
+        let source = Some(
+            crate::startup_perf::measure_once("profile_path_resolution", resolve_paths).and_then(
+                |paths| {
+                    crate::startup_perf::measure_once("storage_initialization", || {
+                        crate::profiles::host(paths)?.services(ProfileId::DEFAULT)
+                    })
+                },
+            ),
+        );
+        Self::build_state(start, restore, None, source, None)
+    }
+
+    fn build_state(
         start: Option<&str>,
         restore: bool,
-        #[cfg_attr(test, allow(unused_variables))] profile_id: ProfileId,
         #[cfg_attr(not(test), allow(unused_variables))] provided: Option<
             Arc<crate::profiles::ProfileShared>,
         >,
+        source: Option<std::io::Result<Arc<crate::profiles::ProfileServices>>>,
+        reuse: Option<u64>,
     ) -> Self {
-        #[cfg(test)]
-        let (storage, _profile_dir, config_file, config_load, sessions, _storage_error, profile) = (
-            None,
-            None::<PathBuf>,
-            None,
-            None::<Result<ConfigLoad, String>>,
-            Vec::new(),
-            None::<String>,
-            None::<Arc<crate::profiles::ProfileServices>>,
-        );
-        #[cfg(not(test))]
-        let (storage, _profile_dir, config_file, config_load, sessions, _storage_error, profile) =
-            match crate::startup_perf::measure_once("profile_path_resolution", resolve_paths) {
-                Ok(paths) => {
-                    // The engine is one per process and starts in the default profile's directory,
-                    // whichever profile this window belongs to.
-                    let profile_dir = Some(paths.profile_dir.clone());
-                    match crate::startup_perf::measure_once("storage_initialization", || {
-                        crate::profiles::host(paths)
-                            .and_then(|profiles| profiles.services(profile_id))
-                    }) {
-                        Ok(services) => {
-                            let storage = Arc::clone(services.storage());
-                            let sessions = if restore {
-                                storage.take_sessions().unwrap_or_default()
-                            } else {
-                                Vec::new()
-                            };
-                            let config_load = storage.take_config_load();
-                            let config_file = Some(services.paths().config_file.clone());
-                            (
-                                Some(storage),
-                                profile_dir,
-                                config_file,
-                                config_load,
-                                sessions,
-                                None,
-                                Some(services),
-                            )
-                        }
-                        Err(error) => {
-                            let message = format!("Cannot open browser storage: {error}");
-                            elaris_core::log::error!("storage", "{message}");
-                            (None, None, None, None, Vec::new(), Some(message), None)
-                        }
-                    }
-                }
-                Err(error) => {
-                    let message = format!("Cannot locate browser storage: {error}");
-                    elaris_core::log::error!("storage", "{message}");
-                    (None, None, None, None, Vec::new(), Some(message), None)
-                }
-            };
+        let (profile, _storage_error) = match source {
+            Some(Ok(services)) => (Some(services), None),
+            Some(Err(error)) => {
+                let message = format!("Cannot open browser storage: {error}");
+                elaris_core::log::error!("storage", "{message}");
+                (None, Some(message))
+            }
+            None => (None, None),
+        };
+        #[cfg(feature = "ladybird-bridge")]
+        let profile_dir = profile
+            .as_ref()
+            .map(|services| services.engine_root.clone());
+        let storage = profile
+            .as_ref()
+            .map(|services| Arc::clone(services.storage()));
+        let config_file = profile
+            .as_ref()
+            .map(|services| services.paths().config_file.clone());
+        let config_load = storage
+            .as_ref()
+            .and_then(|storage| storage.take_config_load());
+        let sessions = if restore {
+            storage
+                .as_ref()
+                .and_then(|storage| storage.take_sessions())
+                .unwrap_or_default()
+        } else {
+            Vec::new()
+        };
         let permission_store = config_load
             .as_ref()
             .and_then(|load| load.as_ref().ok())
@@ -168,7 +162,9 @@ impl AppState {
             }
         }
         let mut state = Self {
-            window_id: NEXT_WINDOW_ID.fetch_add(1, Ordering::Relaxed),
+            window_id: reuse.unwrap_or_else(|| NEXT_WINDOW_ID.fetch_add(1, Ordering::Relaxed)),
+            window_waker: None,
+            profile_switch: None,
             load_progress_before: Vec::new(),
             omnibox: omnibox::State::default(),
             bookmark_hint_cache: std::cell::RefCell::new(None),
@@ -289,7 +285,7 @@ impl AppState {
             mini_start: None,
             launch_link,
             #[cfg(feature = "ladybird-bridge")]
-            profile_dir: _profile_dir,
+            profile_dir,
             config_file,
             default_download_directory,
             download_directory_override,
@@ -365,26 +361,32 @@ impl AppState {
         state
     }
 
-    /// Restore the profile on first use. A missing, deleted or fenced profile never falls
-    /// back to another profile's storage.
-    pub(crate) fn new_window_for_profile(profile: ProfileId) -> Result<Self, String> {
-        let mut state = crate::startup_perf::measure_once("application_state_construction", || {
-            Self::build_inner(None, super::open_windows_of(profile) == 0, profile, None)
-        });
-        if state._profile.as_ref().map(|services| services.id()) != Some(profile) {
-            #[cfg(feature = "ladybird-bridge")]
-            if let Some(error) = state.storage_error.take() {
-                return Err(error);
-            }
-            return Err("the profile could not be opened".into());
+    pub(super) fn profile_window(
+        services: Arc<crate::profiles::ProfileServices>,
+        reuse: Option<u64>,
+    ) -> Self {
+        let restore = super::open_windows_of(services.id()) == 0;
+        let closed = restore
+            .then(|| services.shared().sessions().take_closed())
+            .flatten();
+        let mut state = Self::build_state(
+            None,
+            restore && closed.is_none(),
+            None,
+            Some(Ok(services)),
+            reuse,
+        );
+        if let Some(session) = closed {
+            state.open_start_page(None, Some(&session));
+            seed_window_session(&state.shared, state.window_id, session);
         }
         if state.browser.active_tab().is_none() {
             state
                 .open_tab_in_front(InternalPage::NewTab.address())
-                .map_err(|error| error.to_string())?;
+                .expect("valid built-in New Tab route");
             state.open_omnibox(omnibox::Mode::New);
         }
-        Ok(state)
+        state
     }
 
     pub(crate) fn new_window() -> Self {
@@ -402,19 +404,41 @@ impl AppState {
         state
     }
 
-    /// A full browser window that opens `url` in its first tab.
-    pub(crate) fn new_window_with_url(url: &str) -> Self {
-        let mut state = Self::build(None, false);
-        state.omnibox.close();
-        state.discard_startup_tab();
-        if let Err(error) = state.browser.open_tab(url) {
-            state.open_omnibox(omnibox::Mode::New);
-            state.address_error = Some(error.to_string());
+    pub(crate) fn open_related_window(
+        &mut self,
+        url: Option<&str>,
+        private: bool,
+        tx: &mut elaris_ui::Tx,
+    ) {
+        if let Some(window) = self.related_window(url, private) {
+            crate::queue_browser_window(window, None);
+        } else {
+            self.toasts
+                .show(tx, "Could not open a window in this profile");
         }
-        state
+    }
+
+    pub(super) fn related_window(&self, url: Option<&str>, private: bool) -> Option<Self> {
+        let mut state = self.empty_related_window()?;
+        if private && !state.browser.private {
+            state.make_private();
+        }
+        if let Some(url) = url {
+            if let Err(error) = state.browser.open_tab(url) {
+                state.open_omnibox(omnibox::Mode::New);
+                state.address_error = Some(error.to_string());
+            }
+        } else {
+            state
+                .open_tab_in_front(InternalPage::NewTab.address())
+                .expect("valid built-in New Tab route");
+            state.open_omnibox(omnibox::Mode::New);
+        }
+        Some(state)
     }
 
     /// A window whose pages share the private session and leave no history or saved session.
+    #[cfg(any(test, target_os = "macos"))]
     pub(crate) fn new_private_window() -> Self {
         let mut state = Self::build(None, false);
         state.discard_startup_tab();
@@ -427,6 +451,7 @@ impl AppState {
     }
 
     /// A private window that opens `url` in its first tab.
+    #[cfg(test)]
     pub(crate) fn new_private_window_with_url(url: &str) -> Self {
         let mut state = Self::build(None, false);
         state.omnibox.close();
@@ -462,11 +487,16 @@ impl AppState {
 
     /// A detached tab must land in an empty window of its own profile and privacy mode.
     pub(super) fn new_window_for_detach(&self) -> Option<Self> {
-        let mut state = Self::build_inner(
+        self.empty_related_window()
+    }
+
+    pub(super) fn empty_related_window(&self) -> Option<Self> {
+        let mut state = Self::build_state(
             None,
             false,
-            self.window_profile(),
             Some(Arc::clone(&self.shared)),
+            self._profile.clone().map(Ok),
+            None,
         );
         if !Arc::ptr_eq(&self.shared, &state.shared) {
             super::unregister_window(state.window_id);
@@ -486,7 +516,7 @@ impl AppState {
         if !self.owns_session(&session) {
             return None;
         }
-        let mut state = Self::build_inner(None, false, self.window_profile(), None);
+        let mut state = self.empty_related_window()?;
         if state.window_profile() != self.window_profile() || !state.owns_session(&session) {
             return None;
         }

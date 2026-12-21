@@ -9,7 +9,7 @@ use crate::app::{
 use elaris_bookmark_import::Source;
 use elaris_core::{address::SearchEngine, settings::SidebarSide};
 use elaris_ui::{
-    Color, El, Pixels, Tx, col, el, icon, row, text,
+    Color, Cx, El, Pixels, Tx, col, el, icon, row, text,
     tok::{Family, TextStyle, space},
 };
 
@@ -35,6 +35,56 @@ fn label(value: &str, size: f32, weight: f32) -> El {
 fn heading(title: &str, size: f32) -> El {
     label(title, size, 670.)
 }
+
+fn smooth(p: f32, start: f32, end: f32) -> f32 {
+    let t = span(p, start, end);
+    t * t * (3. - 2. * t)
+}
+
+fn welcome(progress: f32) -> El {
+    const TITLE: &str = "Welcome to Elaris";
+    thread_local! {
+        static RUN: elaris_ui::text::Run = elaris_ui::text::Run::new(TITLE);
+    }
+    let title = RUN.with(|run| {
+        row()
+            .key("welcome-title")
+            .role("heading")
+            .label(TITLE)
+            .items_center()
+            .children(TITLE.char_indices().map(|(at, letter)| {
+                let start = 0.32 + at as f32 * 0.012;
+                let t = smooth(progress, start, start + 0.15);
+                label(&letter.to_string(), 54., 670.)
+                    .advance_in(run, at)
+                    .color(WHITE)
+                    .a11y_hidden()
+                    .opacity(t)
+                    .offset(0., 15. * (1. - t))
+                    .blur(if t > 0. { 9. * (1. - t) } else { 0. })
+            }))
+    });
+    let t = smooth(progress, 0.84, 1.);
+    let mut slot = el().size(84., 48.).center();
+    if t > 0. {
+        slot = slot.child(
+            control("Get started", |s, tx| s.setup_step(Some(Step::Look), tx))
+                .size(84., 48.)
+                .radius(14.)
+                .continuous_corners()
+                .fill(WHITE.alpha(0.85))
+                .hover_fill(WHITE)
+                .focus_ring(2., 3., WHITE)
+                .shadow(4., 12., ink().alpha(0.12))
+                .child(icon(&icons::FORWARD, 23.).color(color("#3546d4")))
+                .opacity(t)
+                .offset(0., 16. * (1. - t))
+                .blur(10. * (1. - t)),
+        );
+    }
+    col().items_center().gap(28.).child(title).child(slot)
+}
+
 fn detail(value: &str) -> El {
     label(value, 14., 470.).color(color("#535d7c"))
 }
@@ -61,16 +111,15 @@ fn control(name: &str, action: impl Fn(&mut AppState, &mut Tx) + 'static) -> El 
 fn primary(caption: &str, next: Option<Step>) -> El {
     control(caption, move |s, t| s.setup_step(next, t))
         .gap(space::S3)
-        .h(if caption.is_empty() { 48. } else { 42. })
-        .min_w(if caption.is_empty() { 112. } else { 0. })
-        .px(if caption.is_empty() { 24. } else { 21. })
-        .radius(if caption.is_empty() { 14. } else { 12. })
+        .h(42.)
+        .px(21.)
+        .radius(12.)
         .continuous_corners()
         .fill(ink())
         .hover_fill(color("#333d69"))
         .shadow(4., 10., ink().alpha(0.14))
-        .children((!caption.is_empty()).then(|| label(caption, 15., 600.).color(WHITE)))
-        .child(icon(&icons::FORWARD, if caption.is_empty() { 25. } else { 17. }).color(WHITE))
+        .child(label(caption, 15., 600.).color(WHITE))
+        .child(icon(&icons::FORWARD, 17.).color(WHITE))
 }
 
 fn navigation(back: Step, forward: El) -> El {
@@ -170,7 +219,36 @@ fn layout_option(state: &AppState, side: SidebarSide, name: &str) -> El {
         ))
 }
 
-fn preferences(state: &AppState) -> El {
+fn switch_row(
+    state: &AppState,
+    cx: &mut Cx<AppState>,
+    name: &'static str,
+    copy: El,
+    read: fn(&AppState) -> bool,
+    set: fn(&mut AppState, bool, &mut Tx),
+) -> El {
+    let change = move |state: &mut AppState, next: bool, tx: &mut Tx| {
+        if state.setup.as_ref().is_some_and(|setup| !setup.finishing) {
+            set(state, next, tx);
+        }
+    };
+    let mut kit = theme::for_settings(&state.settings, false).kit(WHITE);
+    kit.c.bg_accent = accent();
+    kit.c.layer_04 = ink().alpha(0.20);
+    let switch =
+        components::controls::switch(state, cx, &kit, format!("setup-{name}"), name, read, change);
+    row()
+        .key(format!("setup-row-{name}"))
+        .center_y()
+        .justify_between()
+        .gap(space::S3)
+        .cursor(elaris_ui::Cursor::Pointer)
+        .on_background_press_tx(move |state: &mut AppState, tx| change(state, !read(state), tx))
+        .child(copy)
+        .child(switch)
+}
+
+fn preferences(state: &AppState, cx: &mut Cx<AppState>) -> El {
     use SearchEngine::*;
     let mut engines = row()
         .role("radiogroup")
@@ -199,26 +277,31 @@ fn preferences(state: &AppState) -> El {
             if selected { 650. } else { 490. },
         )));
     }
-    let on = state.settings.content_blocking.enabled;
-    let toggle = control("Content blocking", move |s, tx| {
-        if !s.reduced_motion() {
-            tx.animated();
-            tx.motion(theme::SIDEBAR_TOGGLE);
-        }
-        s.set_content_blocking(!on)
-    })
-    .role("switch")
-    .checked(on)
-    .size(40., 24.)
-    .radius(12.)
-    .fill(if on { accent() } else { ink().alpha(0.22) })
-    .hover_brightness(1.08)
-    .child(
-        el().size(20., 20.)
-            .radius(10.)
-            .fill(WHITE)
-            .offset(if on { 8. } else { -8. }, 0.),
-    );
+    let toggle = switch_row(
+        state,
+        cx,
+        "Content blocking",
+        col()
+            .gap(2.)
+            .child(label("Content blocking", 14., 600.))
+            .child(detail("Block ads and trackers as you browse.")),
+        |s| s.settings.content_blocking.enabled,
+        |s, next, tx| {
+            if !s.reduced_motion() {
+                tx.animated();
+                tx.motion(theme::SIDEBAR_TOGGLE);
+            }
+            s.set_content_blocking(next);
+        },
+    )
+    .w(WIDTH);
+    let privacy = col()
+        .gap(3.)
+        .w(WIDTH)
+        .child(label("Privacy, by default", 14., 600.))
+        .child(detail(
+            "Your choices stay on this device. Private windows never save browsing history.",
+        ));
     Page::new()
         .child(
             col()
@@ -233,19 +316,8 @@ fn preferences(state: &AppState) -> El {
                 .child(label("Search engine", 14., 600.))
                 .child(engines),
         )
-        .child(
-            row()
-                .w(WIDTH)
-                .items_center()
-                .justify_between()
-                .child(
-                    col()
-                        .gap(2.)
-                        .child(label("Content blocking", 14., 600.))
-                        .child(detail("Block ads and trackers as you browse.")),
-                )
-                .child(toggle),
-        )
+        .child(toggle)
+        .child(privacy)
         .child(navigation(
             Step::Look,
             primary("Continue", Some(Step::Bookmarks)),
@@ -329,47 +401,41 @@ fn radio_mark(active: bool) -> El {
     }
 }
 
-fn default_browser(state: &AppState, setup: &Setup) -> El {
+fn default_browser(state: &AppState, cx: &mut Cx<AppState>) -> El {
     let body = if state.default_browser == Some(true) {
-        col().items_center().gap(space::S3).child(
-            row()
-                .gap(space::S2)
-                .items_center()
-                .child(radio_mark(true))
-                .child(label("Elaris is already your default browser", 15., 600.)),
-        )
+        col()
+            .items_center()
+            .gap(space::S3)
+            .child(
+                row()
+                    .gap(space::S2)
+                    .items_center()
+                    .child(radio_mark(true))
+                    .child(label("Elaris is already your default browser", 15., 600.)),
+            )
+            .child(detail("Press ⌘L to search, or start with a blank tab."))
     } else {
-        let toggle = control("Make Elaris my default browser", |s, _| {
-            if let Some(setup) = s.setup.as_mut() {
-                setup.make_default = !setup.make_default;
-            }
-        })
-        .role("switch")
-        .checked(setup.make_default)
+        let name = "Make Elaris my default browser";
+        let toggle = switch_row(
+            state,
+            cx,
+            name,
+            label(name, 15., 600.),
+            |s| s.setup.as_ref().is_some_and(|setup| setup.make_default),
+            |s, next, _| {
+                if let Some(setup) = s.setup.as_mut() {
+                    setup.make_default = next;
+                }
+            },
+        )
         .size(WIDTH, 64.)
         .radius(16.)
         .fill(WHITE.alpha(0.72))
         .hover_fill(WHITE)
         .border(1., ink().alpha(0.1))
-        .justify_between()
-        .px(18.)
-        .child(label("Make Elaris my default browser", 15., 600.))
-        .child(
-            el().size(46., 26.)
-                .radius(13.)
-                .fill(if setup.make_default {
-                    accent()
-                } else {
-                    ink().alpha(0.16)
-                })
-                .child(
-                    el().size(20., 20.)
-                        .radius(10.)
-                        .fill(WHITE)
-                        .offset(if setup.make_default { 23. } else { 3. }, 3.),
-                ),
-        );
+        .px(18.);
         let mut cards = col().items_center().gap(space::S3).child(toggle);
+        cards = cards.child(detail("You can change this later in Settings."));
         if let Some(error) = &state.default_browser_error {
             cards = cards.child(
                 detail(error)
@@ -385,8 +451,19 @@ fn default_browser(state: &AppState, setup: &Setup) -> El {
             col()
                 .items_center()
                 .gap(6.)
-                .child(heading("One final thing", 34.))
-                .child(detail("Make Elaris your default browser?")),
+                .child(heading(
+                    if state.default_browser == Some(true) {
+                        "You're ready"
+                    } else {
+                        "One final thing"
+                    },
+                    34.,
+                ))
+                .child(detail(if state.default_browser == Some(true) {
+                    "Your browser is set up."
+                } else {
+                    "Make Elaris your default browser?"
+                })),
         )
         .child(body)
         .child(navigation(Step::Bookmarks, primary("Start browsing", None)))
@@ -467,6 +544,32 @@ fn source_grid(state: &AppState) -> El {
         );
     }
     list
+}
+
+fn migration_summary(setup: &Setup) -> El {
+    let history = if setup.include_history {
+        "History selected"
+    } else {
+        "History stays out"
+    };
+    row().w(WIDTH).gap(space::S2).children([
+        col()
+            .gap(3.)
+            .grow(1.)
+            .padding(12.)
+            .radius(14.)
+            .fill(WHITE.alpha(0.54))
+            .child(label("Bookmarks", 13., 620.))
+            .child(detail("Folders and favourites")),
+        col()
+            .gap(3.)
+            .grow(1.)
+            .padding(12.)
+            .radius(14.)
+            .fill(WHITE.alpha(0.54))
+            .child(label("Browsing history", 13., 620.))
+            .child(detail(history)),
+    ])
 }
 
 /// The chosen browser's logo on the left hands a stream of bookmarks to Elaris on the right.
@@ -608,7 +711,7 @@ fn transfer_stage(state: &AppState, transfer: &Transfer) -> El {
         .child(info)
 }
 
-fn bookmarks(state: &AppState, setup: &Setup) -> El {
+fn bookmarks(state: &AppState, setup: &Setup, cx: &mut Cx<AppState>) -> El {
     let completed = setup.transfer.as_ref().is_some_and(|transfer| {
         transfer.landed.is_some()
             && !state
@@ -620,20 +723,24 @@ fn bookmarks(state: &AppState, setup: &Setup) -> El {
     let body = match &setup.transfer {
         Some(transfer) => transfer_stage(state, transfer),
         None => {
-            let include_history = control("Include browsing history", |state, _| {
-                if let Some(setup) = state.setup.as_mut() {
-                    setup.include_history = !setup.include_history;
-                }
-            })
-            .role("switch")
-            .checked(setup.include_history)
-            .h(34.)
-            .gap(space::S2)
-            .child(radio_mark(setup.include_history))
-            .child(label("Include browsing history", 14., 560.));
+            let name = "Include browsing history";
+            let include_history = switch_row(
+                state,
+                cx,
+                name,
+                label(name, 14., 560.),
+                |s| s.setup.as_ref().is_some_and(|setup| setup.include_history),
+                |s, next, _| {
+                    if let Some(setup) = s.setup.as_mut() {
+                        setup.include_history = next;
+                    }
+                },
+            )
+            .h(34.);
             col()
                 .items_center()
                 .gap(space::S2)
+                .child(migration_summary(setup))
                 .child(include_history)
                 .child(source_grid(state))
         }
@@ -668,42 +775,140 @@ fn bookmarks(state: &AppState, setup: &Setup) -> El {
 fn layer() -> El {
     el().pin(Some(0.), Some(0.), Some(0.), Some(0.))
 }
-fn sky(welcome: bool, scale: f32) -> El {
+fn mesh() -> Pixels {
+    const GRID: [[u32; 5]; 4] = [
+        [0x70b5ff, 0x3e6bfa, 0x3031c9, 0x4340df, 0x6664ff],
+        [0x3276ef, 0x333acf, 0x3429be, 0x5042e6, 0x5159fb],
+        [0x548eff, 0x3754e2, 0x3936d5, 0x3833c6, 0x473edc],
+        [0x3789ff, 0x2b40d2, 0x5e64ff, 0x8997ff, 0x4b57fa],
+    ];
+    let mut rgba = Vec::with_capacity(160 * 100 * 4);
+    for y in 0..100 {
+        for x in 0..160 {
+            let u = x as f32 / 159.;
+            let v = y as f32 / 99.;
+            let x = (4. * u + 0.44 * (v * 5. + u * 3.).sin()).clamp(0., 3.999);
+            let y = (3. * v + 0.38 * (u * 6. - v * 2.).sin()).clamp(0., 2.999);
+            let (i, j) = (x as usize, y as usize);
+            let (fx, fy) = (smooth(x.fract(), 0., 1.), smooth(y.fract(), 0., 1.));
+            for shift in [16, 8, 0] {
+                let sample = |c: u32| ((c >> shift) & 255u32) as f32;
+                let line = |row: [u32; 5]| sample(row[i]) * (1. - fx) + sample(row[i + 1]) * fx;
+                rgba.push((line(GRID[j]) * (1. - fy) + line(GRID[j + 1]) * fy).round() as u8);
+            }
+            rgba.push(255);
+        }
+    }
+    Pixels::from_rgba(160, 100, rgba)
+}
+
+fn welcome_sky(scale: f32, p: f32) -> El {
+    thread_local! {
+        static MESH: Pixels = mesh();
+    }
+    let drift = smooth(p, 0., 1.);
+    let mut sky = col()
+        .w_full()
+        .h_full()
+        .center()
+        .child(MESH.with(|pixels| layer().pixels(pixels).a11y_hidden()));
+    for (center, radii, tint) in [
+        (
+            [0.02 + 0.22 * drift, 0.26 + 0.64 * drift],
+            [340., 245.],
+            "#57caff",
+        ),
+        (
+            [0.93 - 0.32 * drift, 0.85 - 0.75 * drift],
+            [290., 235.],
+            "#a08cff",
+        ),
+    ] {
+        let light = color(tint);
+        sky = sky.child(layer().radial_gradient(
+            center,
+            radii,
+            [
+                (0., light.alpha(0.36)),
+                (0.5, light.alpha(0.14)),
+                (1., Color::TRANSPARENT),
+            ],
+        ));
+    }
+    sky.child(components::grain::layer(true, 30, scale))
+}
+
+fn sky(scale: f32) -> El {
     let mut root = col()
         .w_full()
         .h_full()
         .center()
-        .gradient(color("#e9edf7"), color("#f8f6f2"));
+        .gradient(color("#dfe7f8"), color("#faf7f2"));
     for (center, radii, hex) in [
-        ([0.02, 0.92], [520., 430.], "#a9c7ef"),
-        ([0.98, 0.90], [500., 390.], "#c8b9ef"),
-        ([0.52, 0.28], [430., 300.], "#ffffff"),
-        ([0.16, 0.10], [270., 240.], "#f5cfd0"),
+        ([0.02, 0.92], [560., 450.], "#8fc1ff"),
+        ([0.98, 0.90], [540., 420.], "#c4a9ff"),
+        ([0.58, 0.12], [470., 330.], "#fff4db"),
+        ([0.17, 0.08], [320., 280.], "#ffbfc8"),
+        ([0.78, 0.48], [300., 260.], "#98e7d5"),
+        ([0.34, 0.82], [280., 240.], "#b9c8ff"),
     ] {
         let c = color(hex);
         root = root.child(layer().radial_gradient(center, radii, [(0., c), (1., c.alpha(0.))]));
     }
-    if !welcome {
-        root = root.child(layer().fill(WHITE.alpha(0.62)));
-    }
-    root.child(components::grain::layer(true, 16, scale))
-        .child(el().absolute(0., 0.).w_full().h(42.).window_drag())
+    root = root.child(
+        layer()
+            .conic_gradient(
+                [0.5, 0.48],
+                0.4,
+                [
+                    (0., color("#ffffff").alpha(0.10)),
+                    (0.28, color("#8ab7ff").alpha(0.08)),
+                    (0.58, color("#f4a4d7").alpha(0.08)),
+                    (0.82, color("#8ce6d0").alpha(0.08)),
+                    (1., color("#ffffff").alpha(0.10)),
+                ],
+            )
+            .opacity(0.9),
+    );
+    root.child(layer().fill(WHITE.alpha(0.62)))
+        .child(components::grain::layer(true, 16, scale))
 }
 
-pub(super) fn view(state: &AppState, setup: &Setup, scale: f32, window: [f32; 2]) -> El {
-    let mut root = sky(setup.step == Step::Welcome, scale);
-    let mut p = setup.progress;
-    if setup.intro() {
-        let rise = (1. - (p / 0.48).min(1.)).powi(3);
-        let exit = ((p - 0.44) / 0.22).clamp(0., 1.);
+pub(super) fn view(state: &AppState, setup: &Setup, cx: &mut Cx<AppState>, window: [f32; 2]) -> El {
+    let scale = cx.env().scale;
+    #[cfg(elaris_ui = "macos")]
+    if let Some(launch) = &setup.launch
+        && !cx.is_reduced_motion()
+    {
+        let expand = smooth(launch.progress, 0.44, 1.);
+        return welcome_sky(scale, 0.)
+            .key("onboarding")
+            .clip_rounded(16. + 170. * (1. - expand).powi(2))
+            .scale(0.16 + 0.84 * expand)
+            .opacity(smooth(launch.progress, 0.44, 0.66))
+            .instant_changes();
+    }
+    let p = setup.progress;
+    let intro = if setup.intro() { p } else { 1. };
+    let mut root = if setup.step == Step::Welcome {
+        welcome_sky(scale, intro)
+    } else {
+        sky(scale)
+    };
+    root = root.child(el().absolute(0., 0.).w_full().h(42.).window_drag());
+    if intro < 0.30 {
+        let rise = smooth(intro, 0., 0.15);
+        let exit = smooth(intro, 0.19, 0.30);
         root = root.child(
             layer().center().child(
-                planet(124.)
-                    .offset(0., 42. * rise - 26. * exit * exit)
-                    .opacity((1. - rise) * (1. - exit)),
+                planet(114.)
+                    .pixels_tint(WHITE)
+                    .offset(0., 32. * (1. - rise) - 18. * exit)
+                    .scale(0.84 + 0.16 * rise)
+                    .blur(6. * (1. - rise + exit))
+                    .opacity(rise * (1. - exit)),
             ),
         );
-        p = ((p - 0.64) / 0.36).clamp(0., 1.);
     }
     STAGE.with(|stage| {
         stage.set(Stage {
@@ -712,16 +917,12 @@ pub(super) fn view(state: &AppState, setup: &Setup, scale: f32, window: [f32; 2]
         })
     });
     let body = match setup.step {
-        Step::Welcome => col()
-            .items_center()
-            .gap(28.)
-            // Waits for the logo to rise and clear before it enters.
-            .child(enter(heading("Welcome to Elaris", 52.), 0))
-            .child(enter(primary("", Some(Step::Look)), 1)),
+        Step::Welcome if setup.intro() => welcome(intro),
+        Step::Welcome => enter(welcome(1.), 0),
         Step::Look => look(state),
-        Step::Preferences => preferences(state),
-        Step::DefaultBrowser => default_browser(state, setup),
-        Step::Bookmarks => bookmarks(state, setup),
+        Step::Preferences => preferences(state, cx),
+        Step::DefaultBrowser => default_browser(state, cx),
+        Step::Bookmarks => bookmarks(state, setup, cx),
     };
     if setup.finishing {
         return curtain(root, body, p, window);

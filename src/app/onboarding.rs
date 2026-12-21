@@ -31,6 +31,8 @@ pub(crate) const TRANSFER_LAND_SECONDS: f32 = 1.2;
 
 pub(crate) struct Setup {
     pending: Option<PathBuf>,
+    #[cfg(elaris_ui = "macos")]
+    pub launch: Option<crate::platform::macos::startup_overlay::Launch>,
     pub step: Step,
     pub progress: f32,
     started: Option<f64>,
@@ -56,7 +58,10 @@ impl Setup {
         // Read the browser icons while the welcome plays, so the import step opens without a stall.
         crate::ui::components::browser_logo::preload();
         Some(Self {
-            pending,
+            #[cfg(elaris_ui = "macos")]
+            launch: (replay || pending.as_ref().is_some_and(|(_, fresh)| *fresh))
+                .then(Default::default),
+            pending: pending.map(|(path, _)| path),
             step: Step::Welcome,
             progress: 0.,
             started: None,
@@ -70,9 +75,10 @@ impl Setup {
     }
 
     // A replay on an existing profile must not schedule another first run.
-    fn pending_file(paths: &Paths) -> Option<PathBuf> {
+    fn pending_file(paths: &Paths) -> Option<(PathBuf, bool)> {
         let pending = paths.application_dir.join("setup.pending");
-        if !pending.exists() {
+        let fresh = !pending.exists();
+        if fresh {
             if [
                 &paths.history_file,
                 &paths.session_file,
@@ -88,20 +94,17 @@ impl Setup {
             fs::create_dir_all(&paths.application_dir).ok()?;
             fs::File::create_new(&pending).ok()?;
         }
-        Some(pending)
+        Some((pending, fresh))
     }
 
     pub fn animate(&mut self, clock: f64, reduced: bool, tx: &mut Tx) -> bool {
         if self.progress >= 1. {
             return false;
         }
-        if self.intro && self.started.is_none() {
-            tx.add_font(include_bytes!("../../assets/fonts/allo/AlloVariable.ttf").as_slice());
-        }
         let duration = if self.finishing {
             crate::ui::theme::SETUP_EXIT_SECONDS
         } else if self.intro {
-            1.8
+            4.1
         } else {
             crate::ui::theme::SETUP_STEP_SECONDS
         };
@@ -133,6 +136,18 @@ impl super::AppState {
         let Some(setup) = self.setup.as_mut() else {
             return false;
         };
+        if setup.intro && setup.started.is_none() {
+            tx.add_font(include_bytes!("../../assets/fonts/allo/AlloVariable.ttf").as_slice());
+        }
+        #[cfg(elaris_ui = "macos")]
+        if let Some(launch) = &mut setup.launch {
+            if !reduced && launch.advance(self.window_id, clock) {
+                setup.started = Some(clock);
+                tx.wake_after(std::time::Duration::from_millis(16));
+                return true;
+            }
+            setup.launch = None;
+        }
         let mut changed = setup.animate(clock, reduced, tx);
         if setup.step == Step::Bookmarks && !crate::ui::components::browser_logo::loaded() {
             tx.wake_after(std::time::Duration::from_millis(100));
@@ -214,6 +229,10 @@ impl super::AppState {
         let Some(setup) = self.setup.as_mut() else {
             return;
         };
+        #[cfg(elaris_ui = "macos")]
+        {
+            setup.launch = None;
+        }
         if let Some(step) = next {
             // The setup clock drives the entrance. Rune’s default crossfade would
             // superimpose the previous page on the new controls.
@@ -268,6 +287,8 @@ mod tests {
         state.settings.reduce_motion = false;
         state.setup = Some(Setup {
             pending: None,
+            #[cfg(elaris_ui = "macos")]
+            launch: None,
             step: Step::Bookmarks,
             progress: 1.,
             started: None,
@@ -319,6 +340,8 @@ mod tests {
             state.settings.reduce_motion = reduced;
             state.setup = Some(Setup {
                 pending: None,
+                #[cfg(elaris_ui = "macos")]
+                launch: None,
                 step: Step::Bookmarks,
                 progress: 1.,
                 started: None,
@@ -368,6 +391,8 @@ mod tests {
     fn setup_at(step: Step) -> Setup {
         Setup {
             pending: None,
+            #[cfg(elaris_ui = "macos")]
+            launch: None,
             step,
             progress: 1.,
             started: None,
@@ -377,6 +402,111 @@ mod tests {
             make_default: true,
             include_history: false,
             back: false,
+        }
+    }
+
+    #[cfg(elaris_ui = "macos")]
+    #[test]
+    fn desktop_reveal_runs_on_first_launch_or_explicit_replay_not_resume() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = Paths::resolve_with(
+            elaris_core::paths::Platform::MacOs,
+            Some(dir.path()),
+            None,
+            None,
+            None,
+            None,
+            false,
+        )
+        .unwrap();
+        let first = Setup::detect(&paths, false).unwrap();
+        assert!(first.launch.is_some());
+        assert!(Setup::detect(&paths, false).unwrap().launch.is_none());
+        fs::write(&paths.history_file, []).unwrap();
+        fs::remove_file(first.pending.unwrap()).unwrap();
+        assert!(Setup::detect(&paths, false).is_none());
+        let replay = Setup::detect(&paths, true).unwrap();
+        assert!(replay.launch.is_some());
+        assert!(replay.pending.is_none());
+    }
+
+    #[test]
+    fn welcome_title_stays_put_when_the_button_appears() {
+        let mut state =
+            crate::app::AppState::new_in(&crate::profiles::ProfileShared::detached(), None);
+        let mut setup = setup_at(Step::Welcome);
+        setup.intro = true;
+        setup.progress = 0.5;
+        state.setup = Some(setup);
+        let mut ui = elaris_ui::Runtime::new(
+            state,
+            crate::ui::view,
+            crate::ui::theme::SETUP_SIZE,
+            elaris_ui::Env::new(false, 2.),
+        );
+        ui.frame(0.);
+        let title = ui.presented("welcome-title").unwrap().0;
+        assert!(ui.presented("setup-Get started").is_none());
+        for progress in [0.8, 0.92, 1.] {
+            ui.update(|state, tx| {
+                tx.instant();
+                state.setup.as_mut().unwrap().progress = progress;
+            });
+            ui.frame(0.016);
+            assert_eq!(ui.presented("welcome-title").unwrap().0, title);
+            assert_eq!(ui.presented("setup-Get started").is_some(), progress > 0.84);
+        }
+    }
+
+    #[test]
+    fn setup_switches_accept_row_clicks_switch_clicks_and_return() {
+        use elaris_ui::{Env, Key, KeyEvent, Mods, Runtime};
+
+        for (step, name) in [
+            (Step::Preferences, "Content blocking"),
+            (Step::DefaultBrowser, "Make Elaris my default browser"),
+            (Step::Bookmarks, "Include browsing history"),
+        ] {
+            let mut state =
+                crate::app::AppState::new_in(&crate::profiles::ProfileShared::detached(), None);
+            state.setup = Some(setup_at(step));
+            state.default_browser = Some(false);
+            let mut ui = Runtime::new(state, crate::ui::view, (960., 720.), Env::new(false, 1.));
+            let value = |s: &crate::app::AppState| match step {
+                Step::Preferences => s.settings.content_blocking.enabled,
+                Step::DefaultBrowser => s.setup.as_ref().unwrap().make_default,
+                Step::Bookmarks => s.setup.as_ref().unwrap().include_history,
+                _ => unreachable!(),
+            };
+            let before = value(&ui.state);
+            ui.set_system_reduced_motion(true);
+            ui.frame(0.);
+            ui.frame(0.016);
+            let key = format!("setup-{name}");
+            let [x, y, w, h] = ui.presented(&key).unwrap().0;
+            assert_eq!([w, h], [44., 20.], "{name}");
+            let [left, top, width, height] = ui.presented(&format!("setup-row-{name}")).unwrap().0;
+            assert!((y + h / 2. - top - height / 2.).abs() <= 1., "{name}");
+            assert!(
+                x > left + width / 2. && x + w <= left + width + 1.,
+                "{name}"
+            );
+            for (px, expected) in [(left + width / 2., !before), (x + w / 2., before)] {
+                let py = y + h / 2.;
+                ui.pointer_move(px, py);
+                ui.pointer_down(px, py);
+                ui.pointer_up(px, py);
+                ui.frame(0.016);
+                assert_eq!(value(&ui.state), expected, "{name}");
+            }
+            ui.update(|_, tx| tx.focus(key, true));
+            ui.frame(0.016);
+            ui.key(KeyEvent {
+                key: Key::Enter,
+                mods: Mods::default(),
+            });
+            ui.frame(0.016);
+            assert_eq!(value(&ui.state), !before, "{name}");
         }
     }
 

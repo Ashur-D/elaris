@@ -9,6 +9,9 @@ use elaris_session::internal::{InternalPage, InternalRoute};
 
 /// Rune's per-frame hook: forwards UI changes to the browser and shows what it reported.
 pub(crate) fn poll(state: &mut AppState, clock: f64, tx: &mut Tx) -> bool {
+    if state.poll_profile_switch(tx) {
+        return true;
+    }
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     if super::super::termination::take_request() {
         // A SIGTERM quits as the Quit command does, so the session is saved first.
@@ -184,6 +187,9 @@ pub(crate) fn poll(state: &mut AppState, clock: f64, tx: &mut Tx) -> bool {
     recover_from_crashes(state, &mut polled, tx);
     let shelf_settled = crate::ui::settle_downloads_shelf(state, clock, tx);
     state.poll_tab_close(&polled, tx);
+    if state.poll_profile_switch(tx) {
+        return true;
+    }
     polled.changed |= state.poll_archive(tx);
     let page_fullscreen = state.browser.fullscreen_tab().is_some();
     let new_page_key = crate::ui::viewport::page_focus_key(&state.browser);
@@ -479,27 +485,8 @@ fn update_peek(state: &mut AppState, previous: Option<TabId>, clock: f64, tx: &m
         tx.focus_when_shown(crate::ui::peek::PAGE, false);
         tx.animated();
     }
-    if let Some(popup) = state
-        .browser
-        .peek
-        .as_mut()
-        .and_then(|peek| peek.extension.as_mut())
-        .filter(|popup| !popup.ready)
-    {
-        let at = *popup
-            .reveal_at
-            .get_or_insert(clock + EXTENSION_REVEAL_DELAY);
-        if clock >= at {
-            popup.ready = true;
-        } else {
-            tx.wake_after(std::time::Duration::from_secs_f64(at - clock));
-        }
-    }
     crate::ui::peek::advance(state, clock, tx)
 }
-
-/// How long an extension popup waits for its page's size before it opens at a default.
-const EXTENSION_REVEAL_DELAY: f64 = 0.4;
 
 fn close_site_controls_after_navigation(state: &mut AppState, polled: &crate::browser::Polled) {
     if state.site_permissions_open

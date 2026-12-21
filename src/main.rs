@@ -85,8 +85,18 @@ fn main() {
         {
             spec.size = ui::theme::SETUP_SIZE;
             spec.min_size = Some(spec.size);
+            let app = App::new(spec);
+            #[cfg(elaris_ui = "macos")]
+            let (app, setup) = {
+                let mut app = app;
+                let mut setup = setup;
+                if let Some(launch) = &mut setup.launch {
+                    launch.install(&mut app);
+                }
+                (app, setup)
+            };
             configure_app(
-                App::new(spec).init(move || {
+                app.init(move || {
                     let mut state = app::AppState::default();
                     state.setup = Some(setup);
                     state
@@ -272,15 +282,18 @@ fn start_window_workers(handle: elaris_ui::AppHandle<app::AppState>) {
         app::linux_updates::register_window(state.window_id, update_handle);
         app::register_performance_handle(state.window_id, performance_handle);
         app::start_workers(state, waker);
-        let restored = state.take_restored_windows();
         #[cfg(target_os = "macos")]
         menu::register_window(state.window_id, menu_handle);
-        for session in restored {
-            if let Some(window) = state.new_window_from_session(session) {
-                queue_browser_window(window, None);
-            }
-        }
+        restore_additional_windows(state);
     });
+}
+
+fn restore_additional_windows(state: &mut app::AppState) {
+    for session in state.take_restored_windows() {
+        if let Some(window) = state.new_window_from_session(session) {
+            queue_browser_window(window, None);
+        }
+    }
 }
 
 /// Queues a full browser window in Rune's current event loop turn.
@@ -288,27 +301,10 @@ pub(crate) fn open_browser_window() {
     queue_browser_window(app::AppState::new_window(), None);
 }
 
-/// Queues a full browser window of `profile`, or says why it cannot open.
-pub(crate) fn open_browser_window_for_profile(
-    profile: elaris_core::context::ProfileId,
-) -> Result<(), String> {
-    queue_browser_window(app::AppState::new_window_for_profile(profile)?, None);
-    Ok(())
-}
-
 /// Queues a private browser window in Rune's current event loop turn.
+#[cfg(target_os = "macos")]
 pub(crate) fn open_private_browser_window() {
     queue_browser_window(app::AppState::new_private_window(), None);
-}
-
-/// Queues a full browser window showing `url`.
-pub(crate) fn open_browser_window_with_url(url: String) {
-    queue_browser_window(app::AppState::new_window_with_url(&url), None);
-}
-
-/// Queues a private browser window showing `url`.
-pub(crate) fn open_private_browser_window_with_url(url: String) {
-    queue_browser_window(app::AppState::new_private_window_with_url(&url), None);
 }
 
 fn queue_browser_window(

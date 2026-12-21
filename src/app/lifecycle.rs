@@ -46,9 +46,15 @@ pub(crate) fn start_workers(state: &mut AppState, waker: elaris_ui::Waker) {
             state.settings.automatic_update_downloads,
         );
     }
+    start_profile_workers(state, waker);
+}
+
+pub(super) fn start_profile_workers(state: &mut AppState, waker: elaris_ui::Waker) {
+    state.window_waker = Some(waker.clone());
     state.images = elaris_ui::ImageCache::new(waker.clone());
     state.filter_file_import.set_waker(waker.clone());
     state.feedback.set_waker(waker.clone());
+    state.extensions_page.catalog.set_waker(waker.clone());
     state.custom_filter_validation.set_waker(waker.clone());
     // Rune's real-time replays call both the headless setup and the native ready hook.
     if std::mem::replace(&mut state.workers_started, true) {
@@ -306,14 +312,17 @@ pub(crate) fn omnibox_input_key(state: &mut AppState, event: &KeyEvent, tx: &mut
 }
 
 pub(crate) fn on_window_focus(state: &mut AppState, focused: bool, tx: &mut Tx) {
-    if focused {
-        super::activate_window(state.window_id);
-    }
     #[cfg(target_os = "macos")]
     crate::platform::macos::menu::set_active_window(state.window_id, focused);
     state.browser.set_window_focus(focused);
     state.poll_idle(tx);
     if !focused {
+        #[cfg(elaris_ui = "macos")]
+        if let Some(setup) = &mut state.setup
+            && setup.launch.as_ref().is_some_and(|launch| launch.showing())
+        {
+            setup.launch = None;
+        }
         state.spaces_ui.cancel_swipe();
         crate::ui::dismiss_tab_preview(state);
         crate::ui::tab_switcher::finish(state, None, tx);
@@ -385,6 +394,10 @@ pub(crate) fn window_closed(state: &mut AppState, _: &mut Tx) {
         return;
     }
     state.filter_file_import.cancel();
+    #[cfg(elaris_ui = "macos")]
+    if let Some(setup) = &mut state.setup {
+        setup.launch = None;
+    }
     #[cfg(target_os = "macos")]
     crate::platform::macos::drag_overlay::hide(state.window_id);
     super::detach::closing(state);
