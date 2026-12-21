@@ -11,7 +11,7 @@ runs:
       shell: bash
       run: |
         sudo apt-get update -o APT::Update::Error-Mode=any
-        sudo apt-get install -y --no-install-recommends xvfb mesa-vulkan-drivers libvulkan1 ccache
+        sudo apt-get install -y --no-install-recommends xvfb xauth mesa-vulkan-drivers libvulkan1 ccache
 
     # Noble's Make 4.3 rejects the FIFO jobserver Ladybird's vcpkg runner passes to make-built ports.
     - name: Install GNU Make 4.4.1 for Ladybird's FIFO jobserver
