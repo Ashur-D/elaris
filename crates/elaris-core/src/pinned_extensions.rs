@@ -7,6 +7,7 @@
 pub struct PinnedExtension {
     pub id: String,
     pub name: String,
+    pub address_bar: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -43,6 +44,25 @@ impl PinnedExtensions {
         self.0.iter().any(|pin| pin.id == id)
     }
 
+    pub fn in_address_bar(&self, id: &str) -> bool {
+        self.0.iter().any(|pin| pin.id == id && pin.address_bar)
+    }
+
+    pub fn set_address_pin(&mut self, id: &str, name: &str, pinned: bool) -> bool {
+        if self.in_address_bar(id) == pinned {
+            return false;
+        }
+        self.set_pinned(id, name, false);
+        if pinned {
+            self.0.push(PinnedExtension {
+                id: id.to_owned(),
+                name: name.to_owned(),
+                address_bar: true,
+            });
+        }
+        true
+    }
+
     /// Pins or unpins `id`. A new pin goes last. Returns whether anything changed.
     pub fn set_pinned(&mut self, id: &str, name: &str, pinned: bool) -> bool {
         if pinned == self.is_pinned(id) {
@@ -52,6 +72,7 @@ impl PinnedExtensions {
             self.0.push(PinnedExtension {
                 id: id.to_owned(),
                 name: name.to_owned(),
+                address_bar: false,
             });
         } else {
             self.0.retain(|pin| pin.id != id);
@@ -125,6 +146,7 @@ mod tests {
         PinnedExtensions::new(ids.iter().map(|id| PinnedExtension {
             id: (*id).into(),
             name: id.to_uppercase(),
+            address_bar: false,
         }))
     }
 
@@ -140,6 +162,18 @@ mod tests {
         assert_eq!(ids(&pinned), ["b", "c"]);
         assert!(!pinned.set_pinned("c", "C", true));
         assert!(!pinned.set_pinned("zz", "Z", false));
+    }
+
+    #[test]
+    fn moving_a_toolbar_pin_to_the_address_bar_keeps_one_button() {
+        let mut pinned = pins(&["a", "b"]);
+        assert!(pinned.set_address_pin("a", "A", true));
+        assert_eq!(ids(&pinned), ["b", "a"]);
+        assert!(pinned.in_address_bar("a"));
+        assert!(!pinned.set_address_pin("a", "A", true));
+        assert!(!pinned.set_address_pin("b", "B", false));
+        assert!(pinned.set_address_pin("a", "A", false));
+        assert_eq!(ids(&pinned), ["b"]);
     }
 
     #[test]

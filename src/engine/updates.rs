@@ -27,6 +27,7 @@ pub(crate) enum Update {
     /// The pending tab holding this tab's page source.
     SourceTab(TabId, u64, bool),
     ExtensionPopup(TabId, u64, String),
+    ExtensionMeasure(TabId, [u32; 2]),
     ExtensionSize(TabId, [u32; 2]),
     Activate(TabId),
     PopupClosed(TabId),
@@ -62,6 +63,7 @@ pub(crate) enum Update {
     Processes(TabId, Result<Vec<elaris_core::processes::Process>, String>),
     /// A process the Task Manager in this tab asked to end could not be ended.
     EndProcessFailed(TabId, String),
+    ExtensionIcon(Option<elaris::ladybird::ExtensionButton>),
     /// The installed extensions, for the extensions page in this tab.
     Extensions(
         TabId,
@@ -130,6 +132,8 @@ pub(crate) enum TabUpdate {
     FullscreenAsked(bool),
     WebFullscreen(bool),
     PlayingAudio(bool),
+    Playback(Option<elaris::engine_api::Playback>),
+    Artwork(Option<Favicon>),
     Crashed(Option<elaris::engine_api::Crash>),
     Translation(elaris::engine_api::Translation),
     /// Whether Ladybird kept what the tab holds, so its view may close, and if not, its reasons.
@@ -244,6 +248,7 @@ pub(crate) fn update_tab(update: &Update) -> Option<TabId> {
         | Update::Popup(id, _, _)
         | Update::SourceTab(id, _, _)
         | Update::ExtensionPopup(id, _, _)
+        | Update::ExtensionMeasure(id, _)
         | Update::ExtensionSize(id, _)
         | Update::Activate(id)
         | Update::PopupClosed(id)

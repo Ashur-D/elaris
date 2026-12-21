@@ -183,6 +183,8 @@ pub enum Event {
     FullscreenLaidOut,
     /// Whether the page is playing audio.
     PlayingAudio(bool),
+    Playback(Option<Playback>),
+    Artwork(Option<Favicon>),
     /// What the page can be translated into.
     Translation(Translation),
     /// Ladybird kept what the tab holds so its view can close, or kept the tab loaded for the
@@ -225,6 +227,7 @@ pub enum Event {
     ExtensionSize {
         width: u32,
         height: u32,
+        ready: bool,
     },
     Activate,
     PopupClosed,

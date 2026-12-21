@@ -250,6 +250,7 @@ unsafe extern "C" {
         modifiers: u32,
     ) -> i32;
     pub(super) fn elaris_ladybird_media_action(view: *mut RawView, action: i32) -> i32;
+    pub(super) fn elaris_ladybird_playback(view: *mut RawView, action: i32, seconds: f64) -> i32;
     pub(super) fn elaris_ladybird_set_muted(view: *mut RawView, muted: i32) -> i32;
     pub(super) fn elaris_ladybird_find(
         view: *mut RawView,

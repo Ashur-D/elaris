@@ -116,6 +116,94 @@ impl Page {
 }
 
 #[test]
+#[ignore = "queries Firefox Add-ons and downloads a public XPI"]
+fn live_catalog_download_uses_the_existing_review_queue() {
+    use ExtensionManagement::*;
+    let mut page = Page::open();
+    page.answer(list(vec![]));
+    assert_eq!(page.sent(), [List]);
+    let wait = |page: &mut Page| {
+        let start = std::time::Instant::now();
+        while page.runtime.state.extensions_page.catalog.busy() {
+            assert!(start.elapsed().as_secs() < 55);
+            std::thread::sleep(std::time::Duration::from_millis(30));
+            page.frame();
+        }
+        assert_eq!(page.runtime.state.extensions_page.catalog.error, None);
+    };
+    page.runtime.state.discover_extensions();
+    wait(&mut page);
+    assert!(page.runtime.state.extensions_page.catalog.more);
+    let start = std::time::Instant::now();
+    while page
+        .runtime
+        .state
+        .extensions_page
+        .catalog
+        .icon("uBlock0@raymondhill.net")
+        .is_none()
+    {
+        assert!(
+            start.elapsed().as_secs() < 15,
+            "Mozilla’s icon did not load"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(30));
+        page.frame();
+    }
+    page.frame();
+    assert!(
+        page.runtime
+            .find("extension-art-uBlock0@raymondhill.net")
+            .is_some()
+    );
+    if let Some(path) = std::env::var_os("ELARIS_DISCOVER_SHOT") {
+        use elaris_ui::render::{Gpu, Offscreen, Renderer, write_png};
+        let gpu = Gpu::headless();
+        let mut renderer = Renderer::new(&gpu.device, elaris_ui::render::OFFSCREEN_FORMAT);
+        let target = Offscreen::new(&gpu.device, 1280, 800);
+        for _ in 0..40 {
+            page.frame();
+        }
+        renderer.render_runtime_to_offscreen(&gpu.device, &gpu.queue, &target, &mut page.runtime);
+        write_png(
+            std::path::Path::new(&path),
+            1280,
+            800,
+            &target.read(&gpu.device),
+        )
+        .unwrap();
+    }
+    page.runtime.state.extensions_page.catalog.input = elaris_ui::TextEdit::new("uBlock Origin");
+    page.runtime.state.search_extensions(false);
+    wait(&mut page);
+    page.runtime
+        .state
+        .download_extension("uBlock0@raymondhill.net");
+    wait(&mut page);
+    let commands = page.sent();
+    let [Install(path)] = commands.as_slice() else {
+        panic!("{commands:?}")
+    };
+    assert!(std::fs::read(path).unwrap().starts_with(b"PK"));
+    page.answer(Ok(ExtensionList {
+        extensions: vec![],
+        prompt: Some(ManagedPrompt {
+            kind: ManagedPromptKind::Install,
+            request: 123,
+            message: "Add?".into(),
+        }),
+    }));
+    assert!(path.exists());
+    assert!(page.sent().is_empty());
+    page.runtime
+        .state
+        .answer_extension_prompt(page.tab, 123, false);
+    assert_eq!(page.sent(), [Answer(123, false)]);
+    page.answer(list(vec![]));
+    assert!(!path.exists());
+}
+
+#[test]
 fn packages_wait_for_each_decision_and_notice_even_with_a_list_in_flight() {
     use ExtensionManagement::*;
     let mut page = Page::open();
@@ -396,6 +484,30 @@ fn legacy_extensions_keep_the_engine_review_decision() {
     page.runtime.pointer_up(x, y);
     page.frame();
     assert_eq!(page.sent(), [ExtensionManagement::Review("a".into())]);
+}
+
+#[test]
+fn installed_switch_sends_one_enable_request_for_the_selected_extension() {
+    let mut page = Page::open();
+    assert_eq!(page.sent(), [ExtensionManagement::List]);
+    page.answer(list(vec![extension("a@x", true), extension("b@x", false)]));
+    for _ in 0..20 {
+        page.frame();
+    }
+    let ([x, y, w, h], _) = page
+        .runtime
+        .presented("page-switch-0-extension-enabled-b@x")
+        .unwrap();
+    assert_eq!([w, h], [44.0, 20.0]);
+    let (x, y) = (x + w / 2.0, y + h / 2.0);
+    page.runtime.pointer_move(x, y);
+    page.runtime.pointer_down(x, y);
+    page.runtime.pointer_up(x, y);
+    page.frame();
+    assert_eq!(
+        page.sent(),
+        [ExtensionManagement::SetEnabled("b@x".into(), true)]
+    );
 }
 
 #[test]
@@ -692,6 +804,100 @@ fn a_removed_extension_loses_its_pin() {
     state.sync_pinned_extensions();
     assert!(!state.is_extension_pinned("a"));
     assert!(state.is_extension_pinned("b"));
+}
+
+#[test]
+fn installed_icon_is_available_before_a_website_or_pin_exists() {
+    let mut page = Page::open();
+    page.answer(list(vec![extension("a@x", true)]));
+    page.fake
+        .updates
+        .send(Update::ExtensionIcon(Some(
+            elaris::ladybird::ExtensionButton {
+                id: "a@x".into(),
+                serial: 42,
+                enabled: false,
+                name: String::new(),
+                icon: Some(elaris::engine_api::Favicon {
+                    width: 1,
+                    height: 1,
+                    rgba: vec![0, 32, 255, 255],
+                }),
+            },
+        )))
+        .unwrap();
+    page.frame();
+    assert!(page.runtime.find("extension-icon-a@x").is_some());
+    let state = &page.runtime.state;
+    let site = crate::site_controls::SiteControlPresentation::from_state(state);
+    let buttons = site.extensions.unwrap();
+    assert_eq!(
+        buttons[0].icon.as_ref().unwrap().signature(),
+        state.pinned_extension_icon("a@x").unwrap().signature()
+    );
+    page.fake.updates.send(Update::ExtensionIcon(None)).unwrap();
+    page.frame();
+    assert!(page.runtime.state.pinned_extension_icon("a@x").is_none());
+}
+
+#[test]
+fn inactive_pin_is_neutral_without_changing_the_live_icon() {
+    let mut state = AppState::new(Some("https://example.org/"));
+    let website = state.browser.active_tab().unwrap().id();
+    let mut action = button(42, "a");
+    let rgba = vec![0, 64, 245, 212];
+    std::sync::Arc::get_mut(&mut action).unwrap().icon =
+        Some(elaris_ui::Pixels::from_rgba(1, 1, rgba.clone()));
+    state.browser.tab_mut(website).unwrap().extensions = Some(vec![action]);
+    state.set_address_pin("a", "Example", true);
+    let settings = state.browser.open_tab("elaris://settings").unwrap();
+    state.browser.activate_tab(settings);
+    let neutral = state.inactive_extension_icon("a").unwrap().rgba();
+    assert_eq!(neutral, [neutral[0], neutral[0], neutral[0], 212]);
+    state.browser.activate_tab(website);
+    let (_, live) = state.pinned_extension_target(0).unwrap();
+    assert_eq!(live.icon.as_ref().unwrap().rgba(), rgba);
+}
+
+#[test]
+fn details_keep_removal_and_options_out_of_the_collapsed_row() {
+    let mut page = Page::open();
+    page.answer(list(vec![extension("a", true)]));
+    assert!(page.runtime.find("extension-remove-a").is_none());
+    assert!(page.runtime.find("extension-options-a").is_none());
+    let (x, y) = page.runtime.find("extension-permissions-a").unwrap();
+    page.runtime.pointer_move(x, y);
+    page.runtime.pointer_down(x, y);
+    page.runtime.pointer_up(x, y);
+    page.frame();
+    assert!(page.runtime.find("extension-permissions-list-a").is_some());
+    assert!(page.runtime.find("extension-remove-a").is_some());
+    assert!(page.runtime.find("extension-options-a").is_some());
+}
+
+#[test]
+fn extensions_page_pins_to_the_address_bar_without_adding_a_toolbar_item() {
+    use elaris_core::settings::ToolbarItem;
+    let mut page = Page::open();
+    page.answer(list(vec![extension("a@x", true)]));
+    for expected in [true, false] {
+        let [x, y, w, h] = page
+            .runtime
+            .elements()
+            .into_iter()
+            .find(|e| !e.exiting && e.key.as_deref() == Some("extension-pin-a@x"))
+            .unwrap()
+            .rect;
+        let (x, y) = (x + w / 2.0, y + h / 2.0);
+        page.runtime.pointer_move(x, y);
+        page.runtime.pointer_down(x, y);
+        page.runtime.pointer_up(x, y);
+        page.frame();
+        let settings = &page.runtime.state.settings;
+        assert_eq!(settings.pinned_extensions.in_address_bar("a@x"), expected);
+        assert_eq!(settings.pinned_extensions.is_pinned("a@x"), expected);
+        assert!(!settings.toolbar.contains(ToolbarItem::Extensions));
+    }
 }
 
 #[test]

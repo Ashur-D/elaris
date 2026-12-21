@@ -130,6 +130,26 @@ pub enum MediaAction {
     TogglePictureInPicture,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum PlaybackAction {
+    Play,
+    Pause,
+    Previous,
+    Next,
+    Seek(f64),
+}
+
+#[derive(Debug, Default, Clone, PartialEq, serde::Deserialize)]
+pub struct Playback {
+    pub title: String,
+    pub artist: String,
+    pub playing: bool,
+    pub previous: bool,
+    pub next: bool,
+    pub elapsed: Option<f64>,
+    pub duration: Option<f64>,
+}
+
 /// What a paste puts on the page's clipboard. Plain text is always there; HTML and an image are
 /// pasted in full unless `plain_text_only` keeps only the text.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]

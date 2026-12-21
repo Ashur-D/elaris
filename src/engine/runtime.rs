@@ -354,8 +354,8 @@ impl Backend for Runtime {
                 .clear_browsing_data(since, data, 0)
                 .err()
                 .map(Update::Failed),
-            Command::ClearOnQuit(data, finished) => {
-                let _ = finished.0.send(self.clear_on_quit(data));
+            Command::ClearOnQuit(lease, data, finished) => {
+                let _ = finished.0.send(self.clear_on_quit(lease, data));
                 None
             }
             Command::SetPermissionDefault(kind, blocked) => self
@@ -1003,6 +1003,12 @@ impl Runtime {
         let mut painted: Vec<(TabId, bool)> = Vec::new();
         let mut surface_size_changed = false;
         for (id, event) in events {
+            if id == 0
+                && let Event::Extension(button) = event
+            {
+                updates.push(Update::ExtensionIcon(button));
+                continue;
+            }
             if let Event::Download(update) = event {
                 let native_id = (None, update.native_id());
                 let Some(id) = self
@@ -1143,8 +1149,16 @@ impl Runtime {
                     updates.push(Update::SourceTab(tab, request, activate));
                     continue;
                 }
-                Event::ExtensionSize { width, height } => {
-                    updates.push(Update::ExtensionSize(tab, [width, height]));
+                Event::ExtensionSize {
+                    width,
+                    height,
+                    ready,
+                } => {
+                    updates.push(if ready {
+                        Update::ExtensionSize(tab, [width, height])
+                    } else {
+                        Update::ExtensionMeasure(tab, [width, height])
+                    });
                     continue;
                 }
                 Event::ExtensionPopup { request, name } => {
@@ -1182,6 +1196,8 @@ impl Runtime {
                     continue;
                 }
                 Event::PlayingAudio(playing) => TabUpdate::PlayingAudio(playing),
+                Event::Playback(playback) => TabUpdate::Playback(playback),
+                Event::Artwork(artwork) => TabUpdate::Artwork(artwork),
                 Event::Crashed(crash) => TabUpdate::Crashed(crash),
                 Event::Translation(translation) => TabUpdate::Translation(translation),
                 Event::Discarded { kept, blockers } => TabUpdate::Slept { kept, blockers },
@@ -1345,7 +1361,11 @@ impl Runtime {
     }
 
     /// Stop page activity before erasing persistent data. Only the engine thread pumps Ladybird.
-    fn clear_on_quit(&mut self, data: elaris::engine_api::BrowsingData) -> Result<(), String> {
+    fn clear_on_quit(
+        &mut self,
+        lease: Arc<ProfileLease>,
+        data: elaris::engine_api::BrowsingData,
+    ) -> Result<(), String> {
         const REQUEST: u64 = 1; // Manual clears use request zero.
         self.views.clear();
         self.ladybird.suspend_downloads()?;
@@ -1353,7 +1373,13 @@ impl Runtime {
         while let Some(left) = close_deadline.checked_duration_since(Instant::now()) {
             self.ladybird.wait(Some(left))?;
         }
-        self.ladybird.clear_browsing_data(None, data, REQUEST)?;
+        let key = ContextKey::Persistent(lease.id(), elaris_core::context::ContainerId::DEFAULT);
+        if key == ContextKey::DEFAULT {
+            self.ladybird.clear_browsing_data(None, data, REQUEST)?;
+        } else {
+            self.bind(key, Some(lease))?;
+            self.ladybird.clear_context_data(key, None, data, REQUEST)?;
+        }
         let deadline = Instant::now() + Duration::from_secs(4);
         loop {
             let events = std::mem::take(&mut *self.events.borrow_mut());
@@ -1515,6 +1541,7 @@ fn apply_to_view(view: &mut View, command: ViewCommand) -> Result<(), String> {
         ViewCommand::PeekContext(request) => web.peek_context_target(request),
         ViewCommand::CopyContextImage(request) => web.copy_context_image(request),
         ViewCommand::MediaAction(action) => web.media_action(action),
+        ViewCommand::Playback(action) => web.playback(action),
         ViewCommand::ExtensionMenuItem(item) => web.click_extension_menu_item(item),
         ViewCommand::SetMuted(muted) => web.set_muted(muted),
         ViewCommand::Find { query, request_id } => web.find(&query, request_id),

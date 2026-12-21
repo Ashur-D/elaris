@@ -103,7 +103,11 @@ pub(crate) enum Command {
     /// Clears the HTTP cache and reloads the tab without cached resources when it completes.
     ClearCacheAndReload(TabId),
     #[cfg(feature = "ladybird-bridge")]
-    ClearOnQuit(elaris::engine_api::BrowsingData, QuitCleanupReply),
+    ClearOnQuit(
+        Arc<elaris_core::profiles::ProfileLease>,
+        elaris::engine_api::BrowsingData,
+        QuitCleanupReply,
+    ),
     #[cfg(feature = "ladybird-bridge")]
     SetPermissions(elaris_core::permissions::PermissionStore),
     SetPermissionDefault(elaris_core::permissions::PermissionKind, bool),
@@ -260,6 +264,7 @@ pub(crate) enum ViewCommand {
     /// Asks for the image a page menu was opened on, to copy it.
     CopyContextImage(u64),
     MediaAction(MediaAction),
+    Playback(elaris::engine_api::PlaybackAction),
     /// Clicks an item an extension added to the page menu.
     ExtensionMenuItem(u64),
     /// Mutes or unmutes the whole page, as the tab's speaker button does.

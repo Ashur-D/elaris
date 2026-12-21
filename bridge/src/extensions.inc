@@ -42,6 +42,20 @@ void ElarisApplication::send_extensions(ElarisLadybirdView& handle) {
     }
 }
 
+void ElarisApplication::publish_extension_icons() {
+    for (auto const& extension : extension_registry().extensions()) {
+        auto serial = extension->load_serial();
+        if (!extension->is_loaded() || published_icons.contains_slow(serial))
+            continue;
+        auto icon = extension_icons.icon_of(*extension);
+        if (!icon.has_value() || !icon->bitmap())
+            continue;
+        auto id = ByteString::formatted("{}", extension->id());
+        emit_bitmap_to(*host, 0, ELARIS_LADYBIRD_EXTENSION, icon->bitmap(), serial, "", 0, id.characters());
+        published_icons.append(serial);
+    }
+}
+
 void ElarisApplication::extensions_did_change() {
     if (!host)
         return;
@@ -50,6 +64,11 @@ void ElarisApplication::extensions_did_change() {
         if (extension->is_loaded())
             loads.append(extension->load_serial());
     extension_icons.keep_only(loads);
+    if (published_icons.remove_all_matching([&](u64 serial) { return !loads.contains_slow(serial); })) {
+        published_icons.clear();
+        emit_bitmap_to(*host, 0, ELARIS_LADYBIRD_EXTENSION, nullptr, 0, "", 0, nullptr);
+    }
+    publish_extension_icons();
     permission_cache.clear();
     for (auto* handle : host->views) {
         if (!extension_eligible(handle))
@@ -168,6 +187,12 @@ void ElarisApplication::show_extension_notice(String const& title, String const&
         *manager_prompt = {false, 0, message, true};
 }
 
+static void send_extension_size(ElarisLadybirdView& child, Gfx::IntSize size) {
+    if (child.id)
+        emit(&child, child.extension_ready ? ELARIS_LADYBIRD_EXTENSION_SIZE : ELARIS_LADYBIRD_EXTENSION_MEASURE, {},
+             size.width(), size.height());
+}
+
 class ElarisExtensionPopup final : public WebView::ExtensionPopup {
   public:
     ElarisExtensionPopup(ElarisLadybirdView& child, u64 owner, String id)
@@ -184,11 +209,12 @@ class ElarisExtensionPopup final : public WebView::ExtensionPopup {
         return *m_child.view;
     }
     void did_resize(Gfx::IntSize size) override {
-        if (m_child.id)
-            emit(&m_child, ELARIS_LADYBIRD_EXTENSION_SIZE, {}, size.width(), size.height());
+        send_extension_size(m_child, size);
     }
-    // The host raises the popup when it is created, so there is nothing to do once Ladybird deems it ready.
-    void did_become_ready_to_show() override {}
+    void did_become_ready_to_show() override {
+        m_child.extension_ready = true;
+        send_extension_size(m_child, size());
+    }
 
   private:
     ElarisLadybirdView& m_child;
@@ -257,6 +283,7 @@ static RefPtr<WebView::Extension> extension_with_options_page(StringView id) {
 }
 
 AK::JsonArray ElarisApplication::installed_extensions_json() {
+    publish_extension_icons();
     auto previous = AK::move(permission_cache);
     AK::JsonArray extensions;
     auto& registry = WebView::Application::extension_registry();

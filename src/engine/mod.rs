@@ -312,7 +312,10 @@ impl Drop for CommandBatch<'_> {
     }
 }
 
+pub(crate) type ExtensionIcons = Arc<HashMap<String, Pixels>>;
+
 struct SharedUpdates {
+    extension_icons: Mutex<ExtensionIcons>,
     receiver: Mutex<Receiver<Update>>,
     pending: Mutex<VecDeque<Update>>,
     /// How many times the engine has been restarted after failing. Every window compares it with
@@ -358,7 +361,10 @@ impl Engine {
         }
     }
 
-    pub(crate) fn clear_on_quit(data: elaris::engine_api::BrowsingData) -> Result<(), String> {
+    pub(crate) fn clear_on_quit(
+        lease: Arc<elaris_core::profiles::ProfileLease>,
+        data: elaris::engine_api::BrowsingData,
+    ) -> Result<(), String> {
         #[cfg(feature = "ladybird-bridge")]
         {
             let (_, engine) = PROCESS_ENGINE
@@ -367,6 +373,7 @@ impl Engine {
                 .ok_or_else(|| "web engine is unavailable".to_owned())?;
             let (finished, pending) = std::sync::mpsc::channel();
             engine.application().send(Command::ClearOnQuit(
+                lease,
                 data,
                 QuitCleanupReply(Arc::new(finished)),
             ));
@@ -376,7 +383,7 @@ impl Engine {
         }
         #[cfg(not(feature = "ladybird-bridge"))]
         {
-            let _ = data;
+            let _ = (lease, data);
             Err("web engine is unavailable".to_owned())
         }
     }
@@ -463,6 +470,14 @@ impl Engine {
         }
     }
 
+    pub(crate) fn extension_icons(&self) -> ExtensionIcons {
+        self.updates
+            .extension_icons
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
+    }
+
     /// Whether this handle's window may manage the installed extensions.
     pub(crate) fn manages_extensions(&self) -> bool {
         self.owner.default_session()
@@ -545,6 +560,25 @@ impl Engine {
         let mut owned = Vec::new();
         let mut retained = VecDeque::new();
         while let Some(update) = pending.pop_front() {
+            if let Update::ExtensionIcon(button) = update {
+                let mut icons = self
+                    .updates
+                    .extension_icons
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                match button {
+                    Some(button) => {
+                        if let Some(icon) = button.icon {
+                            Arc::make_mut(&mut icons).insert(
+                                button.id,
+                                Pixels::from_rgba(icon.width, icon.height, icon.rgba),
+                            );
+                        }
+                    }
+                    None => *icons = Default::default(),
+                }
+                continue;
+            }
             if let Update::Failed(error) = update {
                 let mut failure = self
                     .updates
@@ -690,6 +724,7 @@ impl Engine {
             ownership: Arc::default(),
             application: false,
             updates: Arc::new(SharedUpdates {
+                extension_icons: Mutex::default(),
                 receiver: Mutex::new(updates),
                 pending: Mutex::new(VecDeque::new()),
                 restarts: AtomicU64::new(0),

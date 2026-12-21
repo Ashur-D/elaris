@@ -40,6 +40,7 @@ struct Events {
     uint64_t activated{};
     uint64_t notice{};
     bool icon{};
+    bool installed_icon{};
     bool popup_loaded{};
     bool popup_sized{};
     bool expanded{};
@@ -63,6 +64,9 @@ void on_event(void* context, ElarisLadybirdEvent const* event) {
         if (event->value == ELARIS_EXTENSION_NOTICE)
             std::cerr << event->text << '\n';
     }
+    if (event->kind == ELARIS_LADYBIRD_EXTENSION && event->view_id == 0 && event->favicon_rgba &&
+        event->selection && std::string_view(event->selection) == "toolbar@example.com")
+        events.installed_icon = true;
     if (event->kind == ELARIS_LADYBIRD_EXTENSION && event->view_id == 2) {
         events.serial = event->request_id;
         events.icon = event->favicon_rgba != nullptr;
@@ -404,6 +408,7 @@ bool extension_lifecycle(ElarisLadybird*& bridge, Events& events, char const* pa
     };
     if (!check(elaris_ladybird_set_visible(tab, 0), "hide tab") || !install(ELARIS_EXTENSION_ANSWER_DECLINE) ||
         events.serial || !install(ELARIS_EXTENSION_ANSWER_ACCEPT) || events.serial ||
+        !wait(events.installed_icon, "installed icon while the web tab is hidden") ||
         !check(elaris_ladybird_set_visible(tab, 1), "show tab") || !wait(events.icon, "toolbar icon"))
         return false;
     // An install that nobody answers is declined, so the web can't install one, and a bad package is a notice.

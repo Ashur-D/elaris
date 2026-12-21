@@ -93,6 +93,7 @@ pub(super) fn start<B: Backend>(
     let (sender, updates) = channel();
     let wake = Wake::default();
     let updates = Arc::new(super::SharedUpdates {
+        extension_icons: Mutex::default(),
         receiver: Mutex::new(updates),
         pending: Mutex::new(VecDeque::new()),
         restarts: AtomicU64::new(0),
@@ -185,7 +186,7 @@ fn run<B: Backend>(
                         return;
                     }
                     restarts.fetch_add(1, Ordering::AcqRel);
-                    notify();
+                    report(Update::ExtensionIcon(None));
                 }
                 first = false;
                 let outcome = catch_unwind(AssertUnwindSafe(|| {

@@ -241,6 +241,8 @@ pub(super) unsafe extern "C" fn dispatch(context: *mut c_void, raw: *const RawEv
             27 => Event::WebFullscreen(raw.value != 0),
             49 => Event::FullscreenLaidOut,
             34 => Event::PlayingAudio(raw.value != 0),
+            51 => Event::Playback(serde_json::from_str(&text).ok()),
+            52 => Event::Artwork(copy_bitmap(raw, Some(512))),
             38 => Event::Discarded {
                 kept: raw.value != 0,
                 blockers: raw.request_id as u32,
@@ -282,7 +284,8 @@ pub(super) unsafe extern "C" fn dispatch(context: *mut c_void, raw: *const RawEv
                 activate: raw.value != 0,
             },
             42 => Event::ContextImage(copy_bitmap(raw, None)),
-            47 => Event::ExtensionSize {
+            47 | 50 => Event::ExtensionSize {
+                ready: raw.kind == 47,
                 width: u32::try_from(raw.value).unwrap_or_default(),
                 height: u32::try_from(raw.request_id).unwrap_or_default(),
             },
@@ -405,7 +408,7 @@ fn extension_event(raw: &RawEvent, text: String) -> Option<Event> {
                 id: unsafe { borrowed_text(raw.selection) },
                 name: text,
                 enabled: raw.value != 0,
-                icon: copy_bitmap(raw, Some(256)),
+                icon: copy_bitmap(raw, Some(512)),
             }
         })));
     }

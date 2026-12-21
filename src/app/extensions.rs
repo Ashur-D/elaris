@@ -4,12 +4,15 @@
 //! through the engine. The engine answers every action with the list as it then is, so the page
 //! never shows a guess.
 
-use std::collections::BTreeSet;
+mod catalog;
+mod mozilla;
+mod pins;
+
+use std::collections::{BTreeMap, BTreeSet};
 
 use elaris::ladybird::{
     ExtensionManagement, ExtensionPrompt, ExtensionPromptKind, InstalledExtension,
 };
-use elaris_core::settings::{SettingsChange, ToolbarArea, ToolbarItem};
 use elaris_session::internal::{InternalPage, InternalRoute};
 use elaris_ui::Tx;
 
@@ -19,6 +22,7 @@ use crate::tab::TabId;
 
 #[derive(Default)]
 pub(crate) struct ExtensionsPage {
+    pub(crate) catalog: catalog::Catalog,
     /// The installed extensions, once the engine has listed them.
     pub(crate) list: Option<Vec<InstalledExtension>>,
     /// Why they could not be listed.
@@ -29,6 +33,8 @@ pub(crate) struct ExtensionsPage {
     /// The other Elaris page last shown, which asked the engine for the list so the site controls
     /// can name the installed extensions there.
     listed_for: Option<TabId>,
+    pins: BTreeMap<String, pins::PinIcon>,
+    pub(super) installed_icons: Option<crate::engine::ExtensionIcons>,
 }
 
 impl AppState {
@@ -37,14 +43,31 @@ impl AppState {
         (tab.internal == Some(InternalRoute::Page(InternalPage::Extensions))).then(|| tab.id())
     }
 
+    pub(crate) fn extension_controls_allowed(&self) -> bool {
+        self.engine_owner().key() == elaris_core::context::ContextKey::DEFAULT
+    }
+
     /// Whether this window may manage extensions: only the default profile's ordinary windows
     /// can, as no other session has any.
     pub(crate) fn extensions_manageable(&self) -> bool {
-        !self.browser.private && self.browser.manages_extensions()
+        self.extension_controls_allowed() && self.browser.manages_extensions()
     }
 
     /// Lists the extensions when the page is shown, and takes in the engine's answers.
     pub(super) fn poll_extensions(&mut self, polled: &mut Polled) -> bool {
+        let icons = self.browser.extension_icons();
+        let icons_changed = match (&icons, &self.extensions_page.installed_icons) {
+            (Some(current), Some(old)) => !std::sync::Arc::ptr_eq(current, old),
+            (None, None) => false,
+            _ => true,
+        };
+        self.extensions_page.installed_icons = icons;
+        if polled.engine_restarted {
+            self.extensions_page.pins.clear();
+        }
+        if polled.changed || icons_changed {
+            self.remember_pinned_icons();
+        }
         if let Some(error) = self.browser.engine_error() {
             polled.extensions.clear();
             let page = &mut self.extensions_page;
@@ -130,7 +153,7 @@ impl AppState {
             self.sync_pinned_extensions();
             self.advance_extension_review(tab);
         }
-        changed
+        self.poll_catalog() || changed || icons_changed
     }
 
     /// Asks the engine to do `action` for the page, which it answers with the list after.
@@ -178,92 +201,6 @@ impl AppState {
 
     pub(crate) fn open_extension_options(&mut self, id: &str) {
         self.send_extension_action(ExtensionManagement::Options(id.to_owned()));
-    }
-
-    pub(crate) fn is_extension_pinned(&self, id: &str) -> bool {
-        self.settings.pinned_extensions.is_pinned(id)
-    }
-
-    /// Pins an installed extension to the toolbar, or takes it off. The first pin also puts the
-    /// Pinned Extensions button on the toolbar if the user had removed it.
-    pub(crate) fn set_extension_pinned(&mut self, id: &str, pinned: bool) {
-        let Some(name) = self
-            .extensions_page
-            .list
-            .iter()
-            .flatten()
-            .find(|extension| extension.id == id)
-            .map(|extension| extension.name.clone())
-        else {
-            return;
-        };
-        self.sync_shared_settings();
-        if !self
-            .settings
-            .pinned_extensions
-            .set_pinned(id, &name, pinned)
-        {
-            return;
-        }
-        self.save_pinned_extensions();
-        if pinned && !self.settings.toolbar.contains(ToolbarItem::Extensions) {
-            self.edit_toolbar(|toolbar| {
-                toolbar.place(ToolbarItem::Extensions, None, (ToolbarArea::End, 0));
-            });
-        }
-    }
-
-    fn save_pinned_extensions(&mut self) {
-        self.save_setting(SettingsChange::PinnedExtensions(
-            self.settings.pinned_extensions.clone(),
-        ));
-    }
-
-    /// Forgets the pins of extensions the engine no longer lists, and takes in renames.
-    pub(super) fn sync_pinned_extensions(&mut self) {
-        let Some(list) = &self.extensions_page.list else {
-            return;
-        };
-        let installed = list
-            .iter()
-            .filter(|extension| !extension.removal_pending)
-            .map(|extension| (extension.id.as_str(), extension.name.as_str()));
-        let mut pinned = self.settings.pinned_extensions.clone();
-        if pinned.sync(installed) {
-            self.settings.pinned_extensions = pinned;
-            self.save_pinned_extensions();
-        }
-    }
-
-    /// The live button of the `index`th pinned extension and the tab to press it on, matched by
-    /// the extension's ID. Only the active website tab has buttons to press.
-    pub(crate) fn pinned_extension_target(
-        &self,
-        index: usize,
-    ) -> Option<(TabId, std::sync::Arc<crate::tab::TabExtensionButton>)> {
-        let pin = self.settings.pinned_extensions.get(index)?;
-        let tab = self.browser.active_tab().filter(|tab| !tab.is_internal())?;
-        let button = tab
-            .extensions
-            .iter()
-            .flatten()
-            .find(|button| button.id == pin.id)?;
-        Some((tab.id(), button.clone()))
-    }
-
-    /// Presses the toolbar button of the `index`th pinned extension: the extension's own button
-    /// on the page being shown, or the Extensions page when that page has none to press.
-    pub(crate) fn press_pinned_extension(&mut self, index: usize, tx: &mut Tx) {
-        use elaris::ladybird::ExtensionCommand;
-        let live = self.pinned_extension_target(index);
-        match live {
-            Some((tab, button)) if button.enabled => self.browser.send(
-                tab,
-                crate::engine::ViewCommand::Extension(ExtensionCommand::Click(button.serial)),
-            ),
-            Some(_) => {}
-            None => open_extensions(self, tx),
-        }
     }
 
     pub(crate) fn toggle_extension_permissions(&mut self, id: &str) {
@@ -327,6 +264,8 @@ impl AppState {
             && let Some(path) = review.packages.pop_front()
         {
             self.request_extensions(tab, ExtensionManagement::Install(path));
+        } else if review.pending == 0 {
+            review.download = None;
         }
     }
 

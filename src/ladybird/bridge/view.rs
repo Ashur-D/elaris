@@ -13,7 +13,7 @@ use elaris_core::permissions::{PermissionKind, PermissionState};
 
 use super::app::Owner;
 use super::ffi::*;
-use crate::engine_api::{MediaAction, MouseKind, WheelPhase};
+use crate::engine_api::{MediaAction, MouseKind, PlaybackAction, WheelPhase};
 use crate::ladybird::{
     DisplayMetadata, FileDragStage, Frame, GpuFrame, GpuPoll, Key, KeyEvent, MouseEvent,
     PasskeyAnswer, PastedContent, PinchEvent,
@@ -596,6 +596,17 @@ impl WebView {
                 },
             )
         })
+    }
+
+    pub fn playback(&mut self, action: PlaybackAction) -> Result<(), String> {
+        let (command, seconds) = match action {
+            PlaybackAction::Play => (1, 0.0),
+            PlaybackAction::Pause => (2, 0.0),
+            PlaybackAction::Previous => (3, 0.0),
+            PlaybackAction::Next => (4, 0.0),
+            PlaybackAction::Seek(seconds) => (5, seconds),
+        };
+        status_result(unsafe { elaris_ladybird_playback(self.raw.as_ptr(), command, seconds) })
     }
 
     pub fn set_muted(&mut self, muted: bool) -> Result<(), String> {

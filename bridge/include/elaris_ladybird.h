@@ -97,6 +97,10 @@ typedef enum {
     ELARIS_LADYBIRD_ACTIVATE = 48,
     /* The page has laid out for the last WEB_FULLSCREEN, or took too long to. Linux only. */
     ELARIS_LADYBIRD_FULLSCREEN_LAID_OUT = 49,
+    /* Same dimensions as EXTENSION_SIZE, for layout before the popup can be shown. */
+    ELARIS_LADYBIRD_EXTENSION_MEASURE = 50,
+    ELARIS_LADYBIRD_PLAYBACK = 51,
+    ELARIS_LADYBIRD_ARTWORK = 52,
 } ElarisLadybirdEventKind;
 
 typedef enum {
@@ -600,6 +604,14 @@ typedef enum {
     ELARIS_LADYBIRD_MEDIA_TOGGLE_PICTURE_IN_PICTURE = 3,
 } ElarisLadybirdMediaAction;
 int32_t elaris_ladybird_media_action(ElarisLadybirdView*, int32_t action);
+typedef enum {
+    ELARIS_PLAYBACK_PLAY = 1,
+    ELARIS_PLAYBACK_PAUSE,
+    ELARIS_PLAYBACK_PREVIOUS,
+    ELARIS_PLAYBACK_NEXT,
+    ELARIS_PLAYBACK_SEEK,
+} ElarisPlaybackAction;
+int32_t elaris_ladybird_playback(ElarisLadybirdView*, int32_t action, double seconds);
 /* Mutes or unmutes every page of the view, including pages it loads later. */
 int32_t elaris_ladybird_set_muted(ElarisLadybirdView*, int32_t muted);
 /* Searches case-insensitively, highlights all matches, and reports the request ID with the result. */

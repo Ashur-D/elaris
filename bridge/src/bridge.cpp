@@ -82,6 +82,7 @@
 #include <LibWebView/ExtensionToolbarIcons.h>
 #include <LibWebView/FileDownloader.h>
 #include <LibWebView/HeadlessWebView.h>
+#include <LibWebView/NowPlayingInfo.h>
 #include <LibWebView/PageBackingStores.h>
 #include <LibWebView/PageTranslation.h>
 #include <LibWebView/PermissionManager.h>
@@ -241,6 +242,8 @@ class ElarisApplication final : public WebView::Application {
     void show_extension_notice(String const&, String const&) override;
     AK::OwnPtr<WebView::ExtensionPopup> create_extension_popup(WebView::ViewImplementation&, String) override;
     WebView::ExtensionToolbarIcons extension_icons{[this] { extensions_did_change(); }};
+    void publish_extension_icons();
+    Vector<u64> published_icons;
     ElarisLadybirdView* extension_target() const;
     struct PendingExtensionPrompt {
         ElarisExtensionPrompt kind;
@@ -732,6 +735,8 @@ struct ElarisLadybird {
     void* context{};
     std::thread::id owner_thread;
     std::vector<ElarisLadybirdView*> views;
+    RefPtr<Core::Timer> playback_timer{};
+    bool playback_dirty{};
     std::unique_ptr<ElarisDownloadObserver> download_observer;
     // A delayed reply must never match a replacement view reusing the host tab ID.
     uint64_t next_request{};
@@ -786,6 +791,8 @@ struct ElarisLadybirdView {
     ElarisLadybird* bridge{};
     uint64_t id{};
     AK::NonnullOwnPtr<ElarisWebView> view;
+    Optional<WebView::NowPlayingState> playback{};
+    double playback_second{-1};
     Gfx::IntSize copied_size{};
     uint64_t menu_request{};
     Optional<Web::HTML::PreparedNavigationDescriptor> menu_target{};
@@ -798,6 +805,7 @@ struct ElarisLadybirdView {
     uint64_t extension_request{};
     uint64_t extension_token{};
     Optional<u64> extension_owner{};
+    bool extension_ready{};
     FormPicker picker{FormPicker::None};
     uint64_t picker_id{};
     uint64_t select_request_id{};
@@ -1805,13 +1813,14 @@ static std::vector<uint8_t> straight_rgba(Gfx::Bitmap const& bitmap, SnapshotCro
 }
 
 // Raises an event carrying `bitmap`'s pixels, or none when it has none.
-static void emit_bitmap(ElarisLadybirdView const* view, ElarisLadybirdEventKind kind, Gfx::Bitmap const* bitmap,
-                        uint64_t request = 0, char const* label = "", int value = 0, char const* selection = nullptr) {
-    if (!view->bridge->callback)
+static void emit_bitmap_to(ElarisLadybird& bridge, uint64_t view_id, ElarisLadybirdEventKind kind,
+                           Gfx::Bitmap const* bitmap, uint64_t request, char const* label, int value,
+                           char const* selection) {
+    if (!bridge.callback)
         return;
     ElarisLadybirdEvent event{};
     event.kind = kind;
-    event.view_id = view->id;
+    event.view_id = view_id;
     event.request_id = request;
     event.text = label;
     event.value = value;
@@ -1841,11 +1850,78 @@ static void emit_bitmap(ElarisLadybirdView const* view, ElarisLadybirdEventKind 
         event.favicon_height = height;
         event.favicon_stride = width * 4;
     }
-    view->bridge->callback(view->bridge->context, &event);
+    bridge.callback(bridge.context, &event);
+}
+
+static void emit_bitmap(ElarisLadybirdView const* view, ElarisLadybirdEventKind kind, Gfx::Bitmap const* bitmap,
+                        uint64_t request = 0, char const* label = "", int value = 0, char const* selection = nullptr) {
+    emit_bitmap_to(*view->bridge, view->id, kind, bitmap, request, label, value, selection);
 }
 
 static void emit_favicon(ElarisLadybirdView const* view, Optional<Gfx::Bitmap const&> favicon) {
     emit_bitmap(view, ELARIS_LADYBIRD_FAVICON, favicon.has_value() ? &*favicon : nullptr);
+}
+
+class PlaybackObserver final : public WebView::MediaSessionPlatformBackend {
+  public:
+    explicit PlaybackObserver(ElarisLadybird& bridge) : m_bridge(bridge) {}
+
+    void update(Optional<WebView::NowPlayingState> const&) override {
+        m_bridge.playback_dirty = true;
+    }
+
+  private:
+    ElarisLadybird& m_bridge;
+};
+
+static void sync_playback(ElarisLadybird& bridge) {
+    if (!std::exchange(bridge.playback_dirty, false) && (!bridge.playback_timer || bridge.playback_timer->is_active()))
+        return;
+    auto& sessions = s_application->media_session_coordinator();
+    auto now = MonotonicTime::now();
+    size_t sources = 0;
+    bool advancing = false;
+    for (auto* handle : bridge.views) {
+        auto state = sessions.state_for_view(handle->view->view_id());
+        auto& previous = handle->playback;
+        if (!state.has_value()) {
+            if (previous.has_value()) {
+                previous.clear();
+                emit(handle, ELARIS_LADYBIRD_PLAYBACK);
+            }
+            continue;
+        }
+        auto info = WebView::now_playing_info_for(state, now);
+        ++sources;
+        bool playing = info.playback_status == WebView::NowPlayingPlaybackStatus::Playing;
+        advancing |= playing && info.commands.change_playback_position;
+        double second = std::floor(info.elapsed_time.value_or(0.0));
+        if (previous.has_value() && *previous == *state && second == handle->playback_second)
+            continue;
+        JsonObject data;
+        data.set("title"sv, info.title);
+        data.set("artist"sv, info.artist);
+        data.set("playing"sv, playing);
+        data.set("previous"sv, info.commands.previous_track);
+        data.set("next"sv, info.commands.next_track);
+        if (info.commands.change_playback_position && info.elapsed_time.has_value() && *info.duration > 0) {
+            data.set("duration"sv, *info.duration);
+            data.set("elapsed"sv, *info.elapsed_time);
+        }
+        auto json = data.serialized().to_byte_string();
+        emit(handle, ELARIS_LADYBIRD_PLAYBACK, {json.characters(), json.length()});
+        if (previous.has_value() ? !WebView::same_artwork(state->artwork, previous->artwork) : !!state->artwork)
+            emit_bitmap(handle, ELARIS_LADYBIRD_ARTWORK, state->artwork.ptr());
+        previous = AK::move(state);
+        handle->playback_second = second;
+    }
+    if (sources < 2 && !advancing) {
+        bridge.playback_timer = nullptr;
+        return;
+    }
+    if (!bridge.playback_timer)
+        bridge.playback_timer = Core::Timer::create_single_shot(AK::Duration::from_seconds(1), [] {});
+    bridge.playback_timer->restart();
 }
 
 static std::string to_utf8(AK::Utf16String const& value) {
@@ -2257,6 +2333,7 @@ extern "C" int32_t elaris_ladybird_create(char const* resource_dir, char const* 
 #endif
     };
     s_application->host = *out_bridge;
+    s_application->set_media_session_platform_backend(make<PlaybackObserver>(**out_bridge));
     // What an earlier process left behind, found by its unheld lock and never by name or age.
     (void)Elaris::PrivateDownloads::recover(private_downloads_root());
 #if defined(AK_OS_MACOS)
@@ -2394,7 +2471,9 @@ static int32_t create_view(ElarisLadybird* bridge, uint64_t view_id, WebView::Br
     if (theme.is_error())
         return fail("could not load Ladybird's Default.ini theme");
 
-    auto result = ElarisWebView::create(theme.release_value(), {1024, 768}, session, popup, owner);
+    auto size =
+        owner ? WebView::ExtensionPopup::minimum_size.to_type<Web::DevicePixels>() : Web::DevicePixelSize{1024, 768};
+    auto result = ElarisWebView::create(theme.release_value(), size, session, popup, owner);
     if (result.is_error())
         return fail("could not initialize Ladybird view");
     auto view = result.release_value();
@@ -2919,8 +2998,8 @@ extern "C" int32_t elaris_ladybird_adopt_popup(ElarisLadybird* bridge, uint64_t 
     if (popup->extension_owner.has_value()) {
         if (auto* panel = s_application->extension_popup_of_tab(*popup->extension_owner)) {
             auto size = panel->size();
-            if (size != WebView::ExtensionPopup::minimum_size)
-                emit(popup, ELARIS_LADYBIRD_EXTENSION_SIZE, {}, size.width(), size.height());
+            if (popup->extension_ready || size != WebView::ExtensionPopup::minimum_size)
+                send_extension_size(*popup, size);
         }
     }
     auto& view = *popup->view;
@@ -4104,6 +4183,38 @@ extern "C" int32_t elaris_ladybird_click_extension_menu_item(ElarisLadybirdView*
     return succeed();
 }
 
+extern "C" int32_t elaris_ladybird_playback(ElarisLadybirdView* handle, int32_t action, double seconds) {
+    if (!handle || !on_owner_thread(handle->bridge))
+        return fail("invalid input view");
+    using Action = Web::Bindings::MediaSessionAction;
+    Action command;
+    Optional<double> seek;
+    switch (action) {
+    case ELARIS_PLAYBACK_PLAY:
+        command = Action::Play;
+        break;
+    case ELARIS_PLAYBACK_PAUSE:
+        command = Action::Pause;
+        break;
+    case ELARIS_PLAYBACK_PREVIOUS:
+        command = Action::Previoustrack;
+        break;
+    case ELARIS_PLAYBACK_NEXT:
+        command = Action::Nexttrack;
+        break;
+    case ELARIS_PLAYBACK_SEEK:
+        if (!std::isfinite(seconds) || seconds < 0)
+            return fail("invalid playback position");
+        command = Action::Seekto;
+        seek = seconds;
+        break;
+    default:
+        return fail("unknown playback action");
+    }
+    s_application->media_session_coordinator().handle_action_for_view(handle->view->view_id(), command, {}, seek);
+    return succeed();
+}
+
 extern "C" int32_t elaris_ladybird_media_action(ElarisLadybirdView* handle, int32_t action) {
     if (!handle || !on_owner_thread(handle->bridge))
         return fail("invalid input view");
@@ -5153,6 +5264,7 @@ extern "C" int32_t elaris_ladybird_pump(ElarisLadybird* bridge) {
     if (!on_owner_thread(bridge))
         return fail("event loop must be pumped on the initialization thread");
     s_event_loop->pump(Core::EventLoop::WaitMode::PollForEvents);
+    sync_playback(*bridge);
     discard_stale_permissions(*bridge);
     return succeed();
 }
@@ -5169,6 +5281,7 @@ extern "C" int32_t elaris_ladybird_wait(ElarisLadybird* bridge, int32_t timeout_
         timer->start();
     }
     s_event_loop->pump(Core::EventLoop::WaitMode::WaitForEvents);
+    sync_playback(*bridge);
     discard_stale_permissions(*bridge);
     if (timer)
         timer->stop();
@@ -5250,6 +5363,7 @@ extern "C" void elaris_ladybird_destroy(ElarisLadybird* bridge) {
         return;
     }
     (void)elaris_ladybird_suspend_downloads(bridge);
+    s_application->set_media_session_platform_backend(nullptr);
     bridge->download_observer.reset();
 #if defined(AK_OS_MACOS)
     // Commands and windows must stop before the views they use are destroyed.
