@@ -187,6 +187,8 @@ class ElarisExtensionPopup final : public WebView::ExtensionPopup {
         if (m_child.id)
             emit(&m_child, ELARIS_LADYBIRD_EXTENSION_SIZE, {}, size.width(), size.height());
     }
+    // The host raises the popup when it is created, so there is nothing to do once Ladybird deems it ready.
+    void did_become_ready_to_show() override {}
 
   private:
     ElarisLadybirdView& m_child;

@@ -16,7 +16,7 @@
      , m_document_cookie_version_buffer(Core::create_shared_version_buffer())
      , m_view_id(s_view_count++)
  {
-@@ -4270,13 +4275,13 @@
+@@ -4271,13 +4276,13 @@
  ErrorOr<void> ViewImplementation::initialize_tab(Web::HTML::VisibilityState system_visibility_state, Optional<CanonicalTraversable&> traversable)
  {
      if (!traversable.has_value()) {

@@ -44,7 +44,7 @@
      });
 --- a/Libraries/LibWebView/WebContentPage.cpp
 +++ b/Libraries/LibWebView/WebContentPage.cpp
-@@ -5592,7 +5592,7 @@
+@@ -5606,7 +5606,7 @@
  void WebContentPage::did_post_broadcast_channel_message(Web::HTML::PostedBroadcastChannelMessage message)
  {
      if (auto settings = hosted_environment(message.environment_id); settings.has_value())

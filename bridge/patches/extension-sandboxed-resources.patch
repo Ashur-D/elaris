@@ -1,6 +1,6 @@
 --- a/Libraries/LibWebView/WebContentPage.cpp
 +++ b/Libraries/LibWebView/WebContentPage.cpp
-@@ -1869,6 +1869,12 @@
+@@ -1870,6 +1870,12 @@
          async_handle_file_return(file.error().code(), {}, request_id);
      else
          async_handle_file_return(0, file.release_value(), request_id);
@@ -13,7 +13,7 @@
  }
  
  namespace {
-@@ -1933,6 +1939,12 @@
+@@ -1934,6 +1940,12 @@
      if (client_document_id.has_value()) {
          if (auto document = hosted_document_with_id(*client_document_id)) {
              requester.origin = document->origin();

@@ -53,7 +53,7 @@
          .page_id = page_id,
 --- a/Libraries/LibWebView/CanonicalNavigable.cpp
 +++ b/Libraries/LibWebView/CanonicalNavigable.cpp
-@@ -1315,7 +1315,7 @@
+@@ -1329,7 +1329,7 @@
          host->register_embedded_page(page_id, traversable);
          traversable.represent_group_in(*host);
      } else {

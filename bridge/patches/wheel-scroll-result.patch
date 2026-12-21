@@ -21,10 +21,11 @@
          return InputRoutingDecision::FinishedHandled;
      case EventResult::Dropped:
          return InputRoutingDecision::FinishedDropped;
-@@ -678,6 +686,16 @@
+@@ -677,6 +685,16 @@
+                 [&](Web::PinchEvent& pinch_event) {
                      return page.handle_pinch_event(*root, pinch_event, &remote_target);
                  });
- 
++
 +            // The compositor scrolls ahead of the page, so a wheel event that found sideways scrolling already done
 +            // is told from one that did not by what the compositor's scrolling has moved since the last wheel event.
 +            if (auto const* mouse_event = event.event.get_pointer<Web::MouseEvent>(); mouse_event && mouse_event->type == Web::MouseEvent::Type::MouseWheel) {
@@ -34,13 +35,12 @@
 +                    result = EventResult::HandledScrolledHorizontally;
 +                horizontal_scrolls_seen = horizontal_scrolls;
 +            }
-+
+ 
              finish_handling_coalesced_input_events(event);
  
-             // The pointer is over content another process hosts: that process handles the event, at the position in
 --- a/Libraries/LibWeb/HTML/LocalNavigable.cpp
 +++ b/Libraries/LibWeb/HTML/LocalNavigable.cpp
-@@ -4200,7 +4200,14 @@
+@@ -4214,7 +4214,14 @@
              local_navigable->active_document()->decode_images_at_sizes_drawn();
      }
  }
@@ -55,7 +55,7 @@
  void LocalNavigable::adopt_pending_async_scroll_offsets(Compositing::AsyncScrollUpdateFreshness freshness)
  {
      if (!has_compositor_context())
-@@ -4313,6 +4320,8 @@
+@@ -4327,6 +4334,8 @@
          auto scroll_offset_before_scroll = scroll_offset_for(async_scroll_offset.stable_node_id);
          bool adopted_visual_viewport_scale = async_scroll_offset.stable_node_id.kind == Web::AsyncScrollNodeKind::VisualViewport && adopt_compositor_visual_viewport_scale(async_scroll_offset.visual_viewport_scale);
          bool moved_the_box = store_scroll_offset(async_scroll_offset.stable_node_id, css_scroll_offset, Painting::CompositorScrollRequest::None);

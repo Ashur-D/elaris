@@ -15,7 +15,7 @@
              facts.opens_in_background_tab = only_platform_ctrl_key && (mouse_event->created_in_isolated_world || element->document().page().is_handling_background_tab_click());
 --- a/Libraries/LibWeb/Page/EventHandler.cpp
 +++ b/Libraries/LibWeb/Page/EventHandler.cpp
-@@ -3044,7 +3044,9 @@
+@@ -3046,7 +3046,9 @@
              auto navigation = [&] {
                  return HTML::prepare_navigation_from_document(*document, url.release_value(), element.hyperlink_referrer_policy());
              };
@@ -59,7 +59,7 @@
  #include <LibWebView/WebContentTestClient.h>
  #include <LibWebView/WebDriverBiDi.h>
  #include <LibWebView/WebUI.h>
-@@ -1239,6 +1240,11 @@
+@@ -1240,6 +1241,11 @@
      //     the browser's UI, so the request takes the page's path, which honors only input the UI process saw.
      if (!is_url_handled_internally(verified_navigation->url)) {
          view().handle_external_url({}, verified_navigation->url, verified_navigation->initiator_origin_snapshot, verified_navigation->source_snapshot_params.has_transient_activation && has_transient_user_activation());
@@ -71,7 +71,7 @@
          return;
      }
      auto open_in_background = modifiers == Web::UIEvents::Mod_PlatformCtrl;
-@@ -2849,7 +2855,7 @@
+@@ -2850,7 +2856,7 @@
          }
          VERIFY_NOT_REACHED();
      }();
