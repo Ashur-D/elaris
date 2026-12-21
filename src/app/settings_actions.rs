@@ -1159,5 +1159,9 @@ pub(super) fn open_path(path: &std::path::Path) -> std::io::Result<()> {
             "Opening files is not supported on this platform",
         ))
     };
-    result.map(|_| ())
+    result.map(|mut child| {
+        std::thread::spawn(move || {
+            let _ = child.wait();
+        });
+    })
 }

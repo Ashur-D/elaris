@@ -267,7 +267,8 @@ impl Browser {
         if page.committed_url != "about:blank" && page.error.is_none() {
             self.promoted_visit = Some((id, page.committed_url.clone(), page.title.clone()));
         }
-        self.tabs.push(page);
+        let section = page.section();
+        self.insert_page_in(page, section, self.active_space);
         self.join_source_folder(id, source);
         self.apply_committed_zoom(id);
         self.bump_tab_membership_revision();

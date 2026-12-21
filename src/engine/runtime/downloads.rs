@@ -197,6 +197,10 @@ fn open_download(path: &std::path::Path, reveal: bool) -> Result<(), String> {
     };
     command
         .spawn()
-        .map(|_| ())
+        .map(|mut child| {
+            std::thread::spawn(move || {
+                let _ = child.wait();
+            });
+        })
         .map_err(|error| format!("could not open download: {error}"))
 }

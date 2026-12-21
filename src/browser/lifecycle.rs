@@ -95,7 +95,12 @@ impl Browser {
         self.insert_page_in(tab, section, self.active_space)
     }
 
-    fn insert_page_in(&mut self, mut tab: Tab, section: TabSection, space: SpaceId) -> TabId {
+    pub(super) fn insert_page_in(
+        &mut self,
+        mut tab: Tab,
+        section: TabSection,
+        space: SpaceId,
+    ) -> TabId {
         let id = tab.id();
         tab.set_section(section);
         tab.set_space(space);

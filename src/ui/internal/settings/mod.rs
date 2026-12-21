@@ -224,7 +224,7 @@ pub(super) fn about_sections(cx: &mut PageContext) -> Vec<El> {
 pub(super) fn view(cx: &mut PageContext) -> El {
     let current = CATEGORIES
         .iter()
-        .find(|category| category.nav.key == cx.state.settings_category())
+        .find(|category| category.nav.key == category_for(cx.route.section()))
         .unwrap_or(&CATEGORIES[0]);
     style::configure_controls(cx);
     shell::shell(cx, current)

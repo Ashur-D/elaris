@@ -81,6 +81,7 @@ impl Browser {
         tab.extension_review = None;
         tab.push_route(route);
         self.bump_tabs_revision();
+        self.mark_session_changed();
         Ok(())
     }
 
@@ -96,10 +97,13 @@ impl Browser {
             Some(trail) => internal.resume_trail(trail),
             None => internal.continue_trail(tab.take_trail()),
         }
+        internal.set_space(tab.space());
         internal.set_section(tab.section());
         internal.set_folder(tab.folder());
         internal.set_pinned_page(tab.pinned_page().cloned());
         internal.set_custom_title(tab.custom_title());
+        internal.muted = tab.muted;
+        internal.zoom_override = tab.zoom_override;
         *tab = internal;
         self.forget_view_keys(id);
         if let Some(engine) = &self.engine {
@@ -161,6 +165,7 @@ impl Browser {
         let mut fresh = Tab::new(id, page.url.clone());
         fresh.set_pinned_page(tab.pinned_page().cloned());
         fresh.set_custom_title(tab.custom_title());
+        fresh.set_space(tab.space());
         fresh.set_section(tab.section());
         fresh.set_folder(tab.folder());
         fresh.title = page.title;

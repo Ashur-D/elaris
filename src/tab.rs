@@ -701,6 +701,7 @@ impl Tab {
             TabUpdate::Crashed(crash) => {
                 self.thumbnail = None;
                 self.loading = false;
+                self.load_progress = LoadProgress::default();
                 self.playing_audio = false;
                 self.crash = crash;
             }
