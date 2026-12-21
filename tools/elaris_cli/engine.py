@@ -120,7 +120,8 @@ def local_runtime_is_current() -> bool:
             path = layout["helpers"] / helper
             if not native._elf_or_macho(path, local=True) or not os.access(path, os.X_OK):
                 return False
-        if not any(path.is_file() for path in layout["resources"].iterdir()):
+        # Linux resources live only in subdirectories such as fonts/ and themes/.
+        if not any(path.is_file() for path in layout["resources"].rglob("*")):
             return False
         probe = subprocess.run(
             ["ninja", "-C", str(CPP_BUILD_DIR), "-n", *RUNTIME_TARGETS],

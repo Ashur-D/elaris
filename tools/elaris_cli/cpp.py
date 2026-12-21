@@ -121,6 +121,8 @@ def configure_command() -> list[str]:
         "cmake", "-S", str(ENGINE), "-B", str(CPP_BUILD_DIR), "-G", "Ninja",
         # Ladybird's own Release preset; without a build type everything compiles unoptimised.
         "-DCMAKE_BUILD_TYPE=RelWithDebInfo",
+        # GNUInstallDirs picks lib64 on Fedora and openSUSE; bridge lookup, packaging and caches expect lib.
+        "-DCMAKE_INSTALL_LIBDIR=lib",
         "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON", "-DENABLE_GUI_TARGETS=ON",
         "-DELARIS_BUILD_SMOKE_TESTS=ON",
         *baseline, *hsts_input,

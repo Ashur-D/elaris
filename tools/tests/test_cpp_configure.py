@@ -85,3 +85,30 @@ class ConfigureFingerprintTests(unittest.TestCase):
             value = change()
             self.assertNotIn(value, seen, f"{name} did not change the fingerprint")
             seen.add(value)
+
+
+class ConfigureCommandTests(unittest.TestCase):
+    def setUp(self) -> None:
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        root = Path(directory.name)
+        engine = root / "engine"
+        engine.mkdir()
+        (engine / "rust-toolchain.toml").write_text('[toolchain]\nchannel = "1.0.0"\n')
+        installed = root / "vcpkg"
+        (installed / "x64-linux" / "lib").mkdir(parents=True)
+        for name in ("libharfbuzz", "libharfbuzz-subset"):
+            for suffix in ("so", "dylib"):
+                (installed / "x64-linux" / "lib" / f"{name}.{suffix}").write_text("")
+        for patch in (
+            mock.patch.object(cpp, "ENGINE", engine),
+            mock.patch.object(cpp, "VCPKG_INSTALLED", installed),
+            mock.patch.object(cpp, "vcpkg_triplet", return_value="x64-linux"),
+            mock.patch.object(cpp.subprocess, "run", return_value=mock.Mock(returncode=0, stdout="/rustc\n")),
+        ):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def test_libraries_build_into_lib_on_multilib_distros(self) -> None:
+        # GNUInstallDirs picks lib64 on Fedora and openSUSE; the CLI looks for the bridge in lib.
+        self.assertIn("-DCMAKE_INSTALL_LIBDIR=lib", cpp.configure_command())

@@ -409,8 +409,9 @@ class DevEngine(unittest.TestCase):
         bridge = b / "lib/libelaris_ladybird.so"
         bridge.touch()
         resources = b / "share/Lagom"
-        resources.mkdir(parents=True)
-        (resources / "data").touch()
+        # Linux keeps every resource in a subdirectory, with no file directly under share/Lagom.
+        (resources / "fonts").mkdir(parents=True)
+        (resources / "fonts/data").touch()
         with patch.multiple(engine, ROOT=self.root, ENGINE=e, CPP_BUILD_DIR=b, VCPKG_INSTALLED=b / "vcpkg",
                             DEPENDENCIES_STAMP=stamp), patch.object(engine, "dependencies_fingerprint", return_value="deps"), \
              patch.object(engine, "toolchain_fingerprint", return_value="tools"), \

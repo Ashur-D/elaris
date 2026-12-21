@@ -76,7 +76,7 @@ FEDORA_PACKAGES = (
     "libdrm-devel",
     "liberation-sans-fonts",
     "libglvnd-devel",
-    "libpulse-devel",
+    "pulseaudio-libs-devel",
     "libxkbcommon-devel",
     "libtool",
     "nasm",
