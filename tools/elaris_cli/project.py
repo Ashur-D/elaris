@@ -747,7 +747,7 @@ def check_steps(*, ci: bool, members: tuple) -> list:
         ),
         (
             "tools-tests", "Developer CLI tests",
-            (sys.executable, "-m", "unittest", "discover", "-s", _tool("tests"), "-t", str(ROOT / "tools")), "fast",
+            (sys.executable, "-m", "unittest", "discover", "-b", "-s", _tool("tests"), "-t", str(ROOT / "tools")), "fast",
         ),
     ]
     if ci:
@@ -817,7 +817,7 @@ def register_commands(commands) -> None:
             )
         elif handler is check:
             subcommand.add_argument("--fast", action="store_true", help="Only the checks that skip Clippy and the test suites")
-            subcommand.add_argument("--only", nargs="+", metavar="STEP", help="Run just these steps (see --list)")
+            subcommand.add_argument("--only", action="extend", nargs="+", metavar="STEP", help="Run just these steps (see --list)")
             subcommand.add_argument("--list", action="store_true", help="List the steps without running them")
             subcommand.add_argument(
                 "--ci", action="store_true", help="Also run the C++ formatting and Ladybird patch checks that CI runs"
