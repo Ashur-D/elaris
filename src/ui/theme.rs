@@ -601,7 +601,15 @@ const PAGE_SELECTION_DARK_ALPHA: f32 = 0.6;
 
 /// The page text selection colours for this accent, as `0xAARRGGBB` for light and dark pages.
 pub(crate) fn page_selection_colors(accent: Accent) -> (u32, u32) {
-    let swatch = accent_of(accent);
+    let swatch = match accent {
+        Accent::Named(named) => accent_color(named),
+        // `color_of` leaves a theme file's channels in sRGB, so they are decoded here.
+        Accent::Custom(rgba) => {
+            let Color { r, g, b, a } = color_of(rgba);
+            let [r, g, b] = [r, g, b].map(elaris_ui::color::srgb_decode);
+            Color { r, g, b, a }
+        }
+    };
     // Ladybird takes sRGB bytes; `Color` is linear, so the channels are encoded first.
     let argb = |color: Color| {
         let channel = |value: f32| (value.clamp(0.0, 1.0) * 255.0).round() as u32;
