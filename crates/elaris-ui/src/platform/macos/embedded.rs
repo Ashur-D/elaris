@@ -58,6 +58,7 @@ struct NativeButtonHost {
     style: crate::native_view::NativeStyle,
     size: crate::native_view::NativeControlSize,
     selected: bool,
+    switch_accent: Option<crate::Color>,
     tint: Option<crate::Color>,
     value: Option<crate::NativeValue>,
     range: Option<(f64, f64)>,
@@ -115,14 +116,20 @@ impl NativeButtonHost {
             let view = unsafe { Retained::from_raw(host.as_ptr().cast::<AnyObject>()) }?;
             // SAFETY: the view and parent are live AppKit objects on the window's main thread.
             unsafe { let _: () = msg_send![parent, addSubview: &*view, positioned: 1isize, relativeTo: std::ptr::null::<AnyObject>()]; }
-            return Some(Self { button: view, _target: None, callback: Some(callback), kind: declaration.control, host_id, label: declaration.label.clone(), symbol: declaration.symbol.clone(), symbol_config: symbol_config(declaration), tooltip: None, accessibility_label: None, style: declaration.style, size: declaration.size, selected: declaration.selected, tint: declaration.tint, value: declaration.value, range: declaration.range, segments: declaration.segments.clone(), segment_symbols: declaration.segment_symbols.clone(), disabled_segments: declaration.disabled_segments.clone(), enabled, visible: true, frame: None, group: None, glass: None });
+            return Some(Self { button: view, _target: None, callback: Some(callback), kind: declaration.control, host_id, label: declaration.label.clone(), symbol: declaration.symbol.clone(), symbol_config: symbol_config(declaration), tooltip: None, accessibility_label: None, style: declaration.style, size: declaration.size, selected: declaration.selected, switch_accent: declaration.switch_accent, tint: declaration.tint, value: declaration.value, range: declaration.range, segments: declaration.segments.clone(), segment_symbols: declaration.segment_symbols.clone(), disabled_segments: declaration.disabled_segments.clone(), enabled, visible: true, frame: None, group: None, glass: None });
         }
         // SAFETY: the target class uses a valid `NativeButtonIvars` payload and is initialized on
         // AppKit's main thread.
         let target: Retained<NativeButtonTarget> = unsafe {
             msg_send![super(mtm.alloc().set_ivars(NativeButtonIvars { key: key.to_owned(), host_id, actions, wake, control: declaration.control })), init]
         };
-        let class_name = match declaration.control { crate::native_view::ControlKind::Switch => c"NSSwitch", crate::native_view::ControlKind::Slider => c"NSSlider", crate::native_view::ControlKind::Segmented => c"NSSegmentedControl", _ => c"NSButton" };
+        let class_name = match declaration.control {
+            crate::native_view::ControlKind::Switch if cfg!(feature = "native-swiftui") => c"ElarisSwitch",
+            crate::native_view::ControlKind::Switch => c"NSSwitch",
+            crate::native_view::ControlKind::Slider => c"NSSlider",
+            crate::native_view::ControlKind::Segmented => c"NSSegmentedControl",
+            _ => c"NSButton",
+        };
         let button_class = AnyClass::get(class_name)?;
         // SAFETY: the AppKit control's `new` initializer returns an owned native object.
         let button: Retained<AnyObject> = unsafe { msg_send![button_class, new] };
@@ -133,10 +140,7 @@ impl NativeButtonHost {
         // retains the target for as long as the button can send its action.
         unsafe {
             match declaration.control {
-                crate::native_view::ControlKind::Switch => {
-                    let _: () = msg_send![&*button, setControlSize: control_size_value(declaration.size)];
-                    let _: () = msg_send![&*button, setState: if declaration.value == Some(crate::NativeValue::Boolean(true)) { 1isize } else { 0isize }];
-                }
+                crate::native_view::ControlKind::Switch => {}
                 crate::native_view::ControlKind::Slider => {
                     let (min, max) = declaration.range.unwrap_or((0.0, 1.0));
                     let _: () = msg_send![&*button, setMinValue: min]; let _: () = msg_send![&*button, setMaxValue: max];
@@ -160,6 +164,9 @@ impl NativeButtonHost {
                 }
             }
             let _: () = msg_send![&*button, setEnabled: enabled];
+            if declaration.control == crate::native_view::ControlKind::Switch {
+                configure_switch(&button, declaration);
+            }
             if let Some(label) = declaration.accessibility_label.as_deref() { let s = NSString::from_str(label); let _: () = msg_send![&*button, setAccessibilityLabel: &*s]; }
             let _: () = msg_send![&*button, setWantsLayer: true];
             let button_layer: Retained<AnyObject> = msg_send![&*button, layer];
@@ -168,7 +175,7 @@ impl NativeButtonHost {
             let _: () = msg_send![&*button, setAction: sel!(elarisNativeButtonPressed:)];
             let _: () = msg_send![parent, addSubview: &*button, positioned: 1isize, relativeTo: std::ptr::null::<AnyObject>()];
         }
-        Some(Self { button, _target: Some(target), #[cfg(feature = "native-swiftui")] callback: None, kind: declaration.control, host_id, label: declaration.label.clone(), symbol: declaration.symbol.clone(), symbol_config: symbol_config(declaration), tooltip: declaration.tooltip.clone(), accessibility_label: declaration.accessibility_label.clone(), style: declaration.style, size: declaration.size, selected: declaration.selected, tint: declaration.tint, value: declaration.value, range: declaration.range, segments: declaration.segments.clone(), segment_symbols: declaration.segment_symbols.clone(), disabled_segments: declaration.disabled_segments.clone(), enabled, visible: true, frame: None, group: None, glass: None })
+        Some(Self { button, _target: Some(target), #[cfg(feature = "native-swiftui")] callback: None, kind: declaration.control, host_id, label: declaration.label.clone(), symbol: declaration.symbol.clone(), symbol_config: symbol_config(declaration), tooltip: declaration.tooltip.clone(), accessibility_label: declaration.accessibility_label.clone(), style: declaration.style, size: declaration.size, selected: declaration.selected, switch_accent: declaration.switch_accent, tint: declaration.tint, value: declaration.value, range: declaration.range, segments: declaration.segments.clone(), segment_symbols: declaration.segment_symbols.clone(), disabled_segments: declaration.disabled_segments.clone(), enabled, visible: true, frame: None, group: None, glass: None })
     }
 }
 
@@ -214,6 +221,29 @@ fn apply_button_properties(button: &AnyObject, declaration: &crate::native_view:
         let _: () = msg_send![button, setToolTip: tooltip.as_deref()];
         let _: () = msg_send![button, setAccessibilityLabel: accessibility.as_deref()];
         apply_tint(button, declaration.tint);
+    }
+}
+
+fn switch_color(c: crate::Color) -> Retained<objc2_app_kit::NSColor> {
+    objc2_app_kit::NSColor::colorWithSRGBRed_green_blue_alpha(
+        crate::color::srgb_encode(c.r).into(), crate::color::srgb_encode(c.g).into(),
+        crate::color::srgb_encode(c.b).into(), c.a.into(),
+    )
+}
+
+fn configure_switch(button: &AnyObject, declaration: &crate::native_view::Declaration) {
+    let state = isize::from(declaration.value == Some(crate::NativeValue::Boolean(true)));
+    // SAFETY: the main-thread host creates ElarisSwitch with native-swiftui and NSSwitch otherwise.
+    unsafe {
+        let _: () = msg_send![button, setControlSize: control_size_value(declaration.size)];
+        #[cfg(feature = "native-swiftui")]
+        {
+            let accent = declaration.switch_accent.map(switch_color);
+            let label = declaration.accessibility_label.as_deref().map(NSString::from_str);
+            let _: () = msg_send![button, configureState: state, accent: accent.as_deref(), label: label.as_deref()];
+        }
+        #[cfg(not(feature = "native-swiftui"))]
+        let _: () = msg_send![button, setState: state];
     }
 }
 
@@ -497,7 +527,7 @@ impl Hosts {
                 host.visible = visible;
             }
             if !visible { continue; }
-            let changed = host.label != declaration.label || host.enabled != enabled || host.symbol != declaration.symbol || host.symbol_config != symbol_config(declaration) || host.tooltip != declaration.tooltip || host.accessibility_label != declaration.accessibility_label || host.style != declaration.style || host.size != declaration.size || host.selected != declaration.selected || host.tint != declaration.tint || host.value != declaration.value || host.range != declaration.range || host.segments != declaration.segments || host.segment_symbols != declaration.segment_symbols || host.disabled_segments != declaration.disabled_segments;
+            let changed = host.label != declaration.label || host.enabled != enabled || host.symbol != declaration.symbol || host.symbol_config != symbol_config(declaration) || host.tooltip != declaration.tooltip || host.accessibility_label != declaration.accessibility_label || host.style != declaration.style || host.size != declaration.size || host.selected != declaration.selected || host.switch_accent != declaration.switch_accent || host.tint != declaration.tint || host.value != declaration.value || host.range != declaration.range || host.segments != declaration.segments || host.segment_symbols != declaration.segment_symbols || host.disabled_segments != declaration.disabled_segments;
             if changed {
                 #[cfg(feature = "native-swiftui")]
                 if declaration.control == crate::native_view::ControlKind::SwiftUi {
@@ -530,6 +560,7 @@ impl Hosts {
                 if host.kind == crate::native_view::ControlKind::Switch && host.tint != declaration.tint {
                     host.frame = None;
                 }
+                host.switch_accent = declaration.switch_accent;
                 host.tint = declaration.tint;
                 host.value = declaration.value;
                 host.range = declaration.range;
@@ -600,10 +631,7 @@ impl Hosts {
                 if host.kind == crate::native_view::ControlKind::Switch
                     && host.frame.is_none_or(|old| old.size.height != frame.size.height)
                 {
-                    let color = host.tint.map(|c| objc2_app_kit::NSColor::colorWithSRGBRed_green_blue_alpha(
-                        crate::color::srgb_encode(c.r).into(), crate::color::srgb_encode(c.g).into(),
-                        crate::color::srgb_encode(c.b).into(), c.a.into(),
-                    ).CGColor());
+                    let color = host.tint.map(|c| switch_color(c).CGColor());
                     let layer: Retained<AnyObject> = msg_send![&*host.button, layer];
                     let _: () = msg_send![&*layer, setCornerRadius: frame.size.height / 2.0];
                     let _: () = msg_send![&*layer, setBackgroundColor: color.as_deref()];
@@ -767,10 +795,7 @@ fn update_native_value_control(host: &NativeButtonHost, declaration: &crate::nat
     unsafe {
         if enabled_changed { let _: () = msg_send![button, setEnabled: enabled]; }
         match declaration.control {
-            crate::native_view::ControlKind::Switch => {
-                if host.size != declaration.size { let _: () = msg_send![button, setControlSize: control_size_value(declaration.size)]; }
-                if value_changed && let Some(crate::NativeValue::Boolean(value)) = declaration.value { let _: () = msg_send![button, setState: if value { 1isize } else { 0isize }]; }
-            }
+            crate::native_view::ControlKind::Switch => configure_switch(button, declaration),
             crate::native_view::ControlKind::Slider => {
                 if range_changed && let Some((min, max)) = declaration.range { let _: () = msg_send![button, setMinValue: min]; let _: () = msg_send![button, setMaxValue: max]; }
                 if value_changed && let Some(crate::NativeValue::Number(value)) = declaration.value { let _: () = msg_send![button, setDoubleValue: value]; }

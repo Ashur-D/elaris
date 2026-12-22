@@ -277,10 +277,9 @@ actions and `Danger` for destructive ones. `controls::editor_cancel` and
 and `FIELD_RADIUS`; `widgets::actions` keeps adjacent buttons one `space::S2` apart.
 
 Use `controls::switch` for onboarding and `PageContext::switch` (its pane-aware wrapper)
-for Settings and installed extensions. AppKit’s `NSSwitch` always uses the system
-accent when on. Rune mounts it on macOS only when that matches the kit accent.
-Otherwise both states use the same-sized kit switch, as on Linux, in headless renders
-and behind modals.
+for Settings and installed extensions. On macOS the native SwiftUI switch uses the
+kit accent when on, independently of the system accent. Linux, headless renders
+and controls behind modals use the same-sized kit switch.
 The native host follows the row’s presented frame and opacity. Its off-state backing
 uses the same `layer_04` colour as the kit track, including on pale onboarding panels.
 Give each switch a stable ID; the page supplies the split-pane prefix. Both paths

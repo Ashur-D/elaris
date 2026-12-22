@@ -3,6 +3,62 @@ import SwiftUI
 
 public typealias ElarisAction = @convention(c) (UnsafeMutableRawPointer?) -> Void
 
+@available(macOS 12.0, *)
+private struct ElarisToggle: View {
+    var value: Binding<Bool>
+    var label: String
+    var accent: Color?
+    var size: ControlSize
+    var enabled: Bool
+
+    var body: some View {
+        Toggle(label, isOn: value)
+            .toggleStyle(.switch)
+            .labelsHidden()
+            .tint(accent)
+            .controlSize(size)
+            .disabled(!enabled)
+    }
+}
+
+@available(macOS 12.0, *)
+@objc(ElarisSwitch)
+final class ElarisSwitch: NSControl {
+    private var host: NSHostingView<ElarisToggle>?
+    @objc private(set) var state = 0
+
+    @objc(configureState:accent:label:)
+    func configure(_ next: Int, accent: NSColor?, label: String?) {
+        state = next
+        let value = Binding<Bool>(
+            get: { [weak self] in self?.state == 1 },
+            set: { [weak self] on in
+                guard let self, self.isEnabled else { return }
+                self.state = on ? 1 : 0
+                self.sendAction(self.action, to: self.target)
+            }
+        )
+        let size: SwiftUI.ControlSize
+        switch controlSize {
+        case .mini: size = .mini
+        case .small: size = .small
+        case .large: size = .large
+        default: size = .regular
+        }
+        let toggle = ElarisToggle(value: value, label: label ?? "", accent: accent.map(Color.init(nsColor:)), size: size, enabled: isEnabled)
+        if let host {
+            host.rootView = toggle
+        } else {
+            let view = NSHostingView(rootView: toggle)
+            if #available(macOS 13.0, *) { view.sizingOptions = [] }
+            view.frame = bounds
+            view.autoresizingMask = [.width, .height]
+            addSubview(view)
+            host = view
+        }
+    }
+}
+
 @available(macOS 11.0, *)
 private struct ElarisButton: View {
     var title: String
@@ -68,4 +124,3 @@ public func elarisSwiftUIButtonPreferredSize(_ host: UnsafeMutableRawPointer, _ 
     width.pointee = size.width
     height.pointee = size.height
 }
-

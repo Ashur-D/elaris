@@ -189,6 +189,25 @@ fn native_boolean_numeric_and_segment_events_update_shared_rust_state() {
 }
 
 #[test]
+fn switch_accent_updates_independently_of_value_and_off_track() {
+    let view = |&(on, accent): &(bool, crate::Color), cx: &mut Cx<_>| {
+        cx.native_view("toggle", crate::NativeSwitch::new(on)
+            .accent(accent).off_track(crate::Color::BLACK))
+    };
+    let mut rt = Runtime::new((false, crate::Color::WHITE), view, (100.0, 40.0), crate::Env::new(false, 1.0));
+    rt.frame(0.0);
+    let switch = &rt.core().native_views()[0];
+    assert_eq!(switch.switch_accent, Some(crate::Color::WHITE));
+    assert_eq!(switch.tint, Some(crate::Color::BLACK));
+    rt.update(|s, _| s.0 = true);
+    rt.frame(0.016);
+    assert_eq!(rt.core().native_views()[0].tint, None);
+    rt.update(|s, _| s.1 = crate::Color::BLACK);
+    rt.frame(0.016);
+    assert_eq!(rt.core().native_views()[0].switch_accent, Some(crate::Color::BLACK));
+}
+
+#[test]
 fn switch_host_tracks_the_presented_row_inside_a_retina_clip() {
     let view = |&(shift, fade, zoom, on): &(f32, f32, f32, bool), cx: &mut Cx<_>| {
         let switch = cx.native_view("toggle", crate::NativeSwitch::new(on)

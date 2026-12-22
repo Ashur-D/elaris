@@ -180,6 +180,7 @@ features = ["std", "system", "fontconfig-dlopen"]
 libc.workspace = true
 
 [target.'cfg(target_os = "macos")'.dependencies]
+elaris-ui = { workspace = true, features = ["native-swiftui"] }
 block2 = "0.5.1"
 objc2_05 = { package = "objc2", version = "0.5.3" }
 objc2_06 = { package = "objc2", version = "0.6.5" }
