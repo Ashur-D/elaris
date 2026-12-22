@@ -33,7 +33,7 @@ one, so without a warm cache each release recompiles Ladybird (about an hour on 
 
 ## Manual updates and security releases
 
-Until Elaris has a signed updater, users update from the versioned GitHub Release linked by the official Elaris site:
+For manual updates, use the versioned [GitHub Release](https://github.com/obliqueco/elaris/releases):
 quit Elaris, download the newest platform artifact and its `.sha256` file, verify the checksum, then install or extract
 the new version over the old application. Keep the profile directory intact. For macOS, also verify the app signature
 and Gatekeeper assessment after mounting the DMG:
@@ -50,8 +50,7 @@ On Linux, verify the archive checksum before extraction:
 sha256sum -c Elaris-<version>-linux-x86_64.tar.gz.sha256
 ```
 
-The Linux checksum is published beside the archive and is not a detached publisher signature. Linux remains out of
-public beta downloads until its runtime gate and distribution trust requirements are met. Do not use nightly or
+The Linux checksum is published beside the archive and is not a detached publisher signature. Do not use nightly or
 Actions artifacts for a security update.
 
 Elaris reviews Ladybird advisories and upstream security fixes weekly, and reviews the pinned engine and native
@@ -122,7 +121,7 @@ built in the container, so its vcpkg metadata is staged out of the container's v
 
 ## Versions
 
-Use `v0.1.0` for the first public beta and `v1.0.0` for the first stable release. All bare
+`v0.1.0` was the first public beta. Use `v1.0.0` for the first stable release. All bare
 `v0.x.y` releases are public beta, as are explicit `-beta.N` tags. Bare tags from `v1.0.0` onward
 are stable. The leading `v` is only part of the Git tag. `Cargo.toml`,
 the release artifacts, the updater and `BUILD-INFO.txt` use the same semantic version without that prefix. The macOS bundle also records the full semantic version as
@@ -175,7 +174,7 @@ desktops. See [install and upgrade instructions](install.md#linux-packages) and
 - macOS releases target Apple Silicon only. Signed distribution requires the Apple Developer membership and protected
   `apple-signing` secrets described in [the signing guide](macos-signing.md); release signing intentionally fails closed
   until those credentials are configured.
-- Intel Macs and 32-bit ARM Linux are not supported for the alpha. The signing script discovers Mach-O
+- Intel Macs and 32-bit ARM Linux are not supported. The signing script discovers Mach-O
   architectures at runtime and does not assume arm64.
 - The minimum macOS version is 14.4, the lowest version Ladybird supports.
 - Linux needs a Vulkan driver at run time, which the system's GPU driver or Mesa provides.

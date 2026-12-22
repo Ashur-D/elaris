@@ -1,7 +1,9 @@
 # Installing Elaris
 
-Elaris is experimental alpha software. Download from a published release or the private link
-provided for your testing cohort. If you want to build from source, see [development setup](../SETUP.md).
+Elaris is in public beta. From [GitHub Releases](https://github.com/obliqueco/elaris/releases),
+download the package for your system and its matching `.sha256` file. If you're upgrading
+from a private alpha, install the beta manually. Alpha builds won't update to it automatically.
+To build from source, see [development setup](../SETUP.md).
 
 Before opening the package, verify it against the matching `.sha256` file. Replace `your-package.sha256`
 with the checksum filename and run the command in the directory containing both files:
@@ -11,7 +13,7 @@ with the checksum filename and run the command in the directory containing both 
 
 ## macOS (Apple Silicon)
 
-Requirements: macOS 14.4 or newer, on an Apple Silicon Mac. Intel Macs are not supported for the alpha.
+Requirements: macOS 14.4 or newer on an Apple Silicon Mac. Intel Macs are not supported.
 
 1. Open `Elaris-<version>-macos-arm64.dmg`.
 2. Drag **Elaris** into **Applications**.
@@ -51,6 +53,10 @@ same install command with the newer file to upgrade. If you've configured the
 your system's update settings. The AppImage updater never replaces these installs.
 
 ### Guided AppImage install (public beta and stable)
+
+> **For v0.1.0, [install the AppImage manually](#appimage).** The guided installer
+> skips beta releases unless GitHub marks them as prereleases. [v0.1.0](https://github.com/obliqueco/elaris/releases/tag/v0.1.0)
+> was published without that flag.
 
 On supported x86-64 and ARM64 Linux desktops, the installer downloads the matching
 AppImage without sudo and places it at `~/.local/opt/elaris/Elaris.AppImage`. It

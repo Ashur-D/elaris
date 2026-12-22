@@ -6,7 +6,8 @@
     <a href="https://github.com/obliqueco/elaris/actions/workflows/ci.yml?query=branch%3Amain"><img src="https://github.com/obliqueco/elaris/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI status" /></a>
     <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0--only-5e5dfb?style=flat" alt="GPL-3.0-only" /></a>
     <img src="https://img.shields.io/badge/platform-macOS%20%7C%20Linux-76b4fb?style=flat" alt="macOS and Linux" />
-    <img src="https://img.shields.io/badge/status-pre--alpha-orange?style=flat" alt="Pre-alpha" />
+    <img src="https://img.shields.io/badge/status-public%20beta-5e5dfb?style=flat" alt="Public beta" />
+    <a href="https://github.com/obliqueco/elaris/releases"><img src="https://img.shields.io/github/downloads/obliqueco/elaris/total?style=flat" alt="Total GitHub release downloads" /></a>
   </p>
 </div>
 
@@ -14,7 +15,9 @@
   <img src="assets/elaris_demo.png" alt="Elaris browser window" width="900" />
 </p>
 
-> **Pre-alpha.** Elaris is under active development. Expect rough edges and breaking changes.
+**Elaris is in public beta.** [Download Elaris](https://github.com/obliqueco/elaris/releases) for macOS (Apple Silicon) or Linux (x86-64 and ARM64). See the [install guide](docs/install.md) for requirements and checksum verification.
+
+Expect bugs and performance issues. [Report a problem](https://github.com/obliqueco/elaris/issues) with your OS, Elaris version, and steps to reproduce it.
 
 ## What Elaris does
 
@@ -41,12 +44,9 @@ After the first run, use `./elaris run --ui` for the shell or `./elaris run http
 
 ## Find your guide
 
-- **Test an alpha build:** [Install Elaris](docs/install.md) for supported hardware and package instructions.
 - **Work on the code:** [Development setup](SETUP.md) for native and Docker paths, and [Contributing](CONTRIBUTING.md) for checks and PRs.
 - **Understand the browser:** [Architecture](docs/architecture.md), [UI design](docs/ui-design.md), and the [documentation index](docs/README.md).
 - **Package a build:** [Release procedure](docs/release.md).
-
-[Report a bug or suggest a feature](https://github.com/obliqueco/elaris/issues). For a bug, include your OS, Elaris build, and steps to reproduce it.
 
 ## Support
 

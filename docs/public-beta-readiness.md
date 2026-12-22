@@ -1,6 +1,10 @@
 # Public beta readiness
 
-This is the release gate for a public beta. Alpha features, CI, and release packaging are not
+[v0.1.0](https://github.com/obliqueco/elaris/releases/tag/v0.1.0) launched the public beta on
+December 22, 2026. This checklist records the pre-launch assessment. Publication does not
+resolve the open findings below. For downloads, see [Install Elaris](install.md).
+
+Alpha features, CI, and release packaging are not
 evidence that a gate has passed. Record a dated result and the tested commit or artifact beside
 each gate before changing its status. `Open` means evidence is missing; it does not mean the
 feature is absent. This checklist is maintained here while the Linear workspace is at capacity.
@@ -139,7 +143,7 @@ a public beta on the current engine pin.
 | Critical regressions | Open | Resolve or explicitly block release on all critical security, stability, data-loss, installation, and compatibility findings. |
 | Owner approval | Open | Record the release owner's approval for the exact candidate commit and artifacts before public release. |
 
-## Release decision
+## Pre-launch release recommendation
 
 **Do not publish a public beta while any gate above is open or in progress.** Framework refactors and
 speculative optimisations are outside this gate. Keep the current compositor.

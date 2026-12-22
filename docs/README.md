@@ -2,7 +2,7 @@
 
 | I want to… | Start here |
 | --- | --- |
-| Install a build | [Install Elaris](install.md) |
+| Try the public beta | [Download Elaris](https://github.com/obliqueco/elaris/releases) · [Installation instructions](install.md) |
 | Change settings or shortcuts | [Configuration](configuration.md) |
 | Add filters or check supported rule syntax | [Content blocking](content-blocking.md) |
 | Build or run from source | [Development setup](../SETUP.md) |
@@ -10,7 +10,7 @@
 | Review project policies | [Code of conduct](../.github/CODE_OF_CONDUCT.md), [trademarks](TRADEMARKS.md) |
 | Build or test the native engine | [Ladybird bridge](../bridge/README.md) |
 | Package or publish a release | [Release procedure](release.md), [macOS signing](macos-signing.md), [update publication setup](update-publication.md) |
-| Check public beta gates | [Public beta readiness](public-beta-readiness.md) |
+| Review beta testing and outstanding risks | [Public beta readiness](public-beta-readiness.md) |
 
 ## How Elaris works
 

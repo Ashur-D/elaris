@@ -1,6 +1,6 @@
 # Development setup
 
-These steps build Elaris from source. If you already have an alpha package, use the [install guide](docs/install.md) instead.
+These steps build Elaris from source. To try the public beta without compiling it, follow the [install guide](docs/install.md).
 
 ## 1. Install the bootstrap tools
 
