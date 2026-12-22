@@ -19,8 +19,8 @@ use super::components::controls;
 use super::components::frosted::Frosted;
 use super::{icons, theme};
 
-use animation::{AnimationKind, PeekAnimation, ease_out, opening_pose, promote};
-pub(crate) use animation::{Presentation, advance, dismiss};
+use animation::{AnimationKind, PeekAnimation, ease_out, opening_pose};
+pub(crate) use animation::{Presentation, advance, dismiss, promote};
 
 pub(crate) const PAGE: &str = "peek-page";
 const ACTION_SPACING: f32 = 4.0;

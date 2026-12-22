@@ -348,6 +348,46 @@ fn editing_a_space_keeps_the_actions_inside_the_panel() {
 }
 
 #[test]
+fn keyboard_creates_a_space_and_jumps_back_by_number() {
+    use elaris_ui::{Key, KeyEvent, Mods};
+    let mut window = window();
+    window.on_key = Some(crate::shortcuts::on_key);
+    let first = window.state.browser.active_space();
+    let chord = |c| KeyEvent {
+        key: Key::Command(c),
+        mods: Mods {
+            cmd: true,
+            alt: true,
+            ..Default::default()
+        },
+    };
+    window.key(chord('n'));
+    window.frame(0.016);
+    assert!(window.state.making_space());
+    assert!(
+        window
+            .elements()
+            .iter()
+            .any(|el| el.focused && el.key.as_deref() == Some("space-name"))
+    );
+    for key in [Key::Text("Reading".into()), Key::Enter] {
+        window.key(KeyEvent {
+            key,
+            mods: Mods::default(),
+        });
+        window.frame(0.016);
+    }
+    let browser = &window.state.browser;
+    assert_eq!(
+        browser.spaces().get(browser.active_space()).unwrap().name,
+        "Reading"
+    );
+    window.key(chord('1'));
+    window.frame(0.016);
+    assert_eq!(window.state.browser.active_space(), first);
+}
+
+#[test]
 fn creating_a_space_from_the_page_keeps_its_name_and_engine() {
     let mut window = window();
     window.update(|state, tx| state.open_space_editor(None, tx));

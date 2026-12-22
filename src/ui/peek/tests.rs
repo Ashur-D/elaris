@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use elaris_ui::{Env, KeyEvent, Mods, Runtime};
+use elaris_ui::{Env, Key, KeyEvent, Mods, Runtime};
 
 use super::*;
 use crate::engine::{Engine, FakeEngine, Update};
@@ -35,6 +35,44 @@ fn open(window: &mut Runtime<AppState>, fake: &FakeEngine, source: TabId, time: 
     window.frame(time);
     let id = window.state.browser.peek.as_ref().unwrap().page.id();
     format!("peek-panel-{}", id.raw())
+}
+
+#[test]
+fn keyboard_peek_loads_an_address_and_promotes_the_live_page() {
+    let (mut window, fake, source) = window(true);
+    let chord = |alt| KeyEvent {
+        key: Key::Command('p'),
+        mods: Mods {
+            cmd: true,
+            alt,
+            ..Default::default()
+        },
+    };
+    window.key(chord(false));
+    window.frame(0.016);
+    assert_eq!(window.state.omnibox.mode, crate::omnibox::Mode::Peek);
+    for key in [Key::Text(TARGET.into()), Key::Enter] {
+        window.key(KeyEvent {
+            key,
+            mods: Mods::default(),
+        });
+        window.frame(0.016);
+    }
+    let preview = window.state.browser.peek.as_ref().unwrap().page.id();
+    assert_eq!(window.state.browser.active_tab().unwrap().id(), source);
+    assert!(
+        window
+            .elements()
+            .iter()
+            .any(|el| el.focused && el.key.as_deref() == Some(PAGE))
+    );
+    assert!(fake.commands.try_iter().any(|cmd| matches!(cmd,
+        crate::engine::Command::View(id, crate::engine::ViewCommand::Load(url)) if id == preview && url == TARGET
+    )));
+    window.key(chord(true));
+    window.frame(0.016);
+    assert!(window.state.browser.peek.is_none());
+    assert_eq!(window.state.browser.active_tab().unwrap().id(), preview);
 }
 
 #[test]

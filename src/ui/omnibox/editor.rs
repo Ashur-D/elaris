@@ -79,6 +79,9 @@ pub(super) fn editor(state: &AppState, suggestions: &[Suggestion], theme: &Theme
         theme::OMNIBOX_INPUT_TEXT
     };
     let placeholder = match state.omnibox.scope {
+        Scope::All if state.omnibox.mode == crate::omnibox::Mode::Peek => {
+            "Peek: search or type a URL".to_owned()
+        }
         Scope::All => "Search or type a URL".to_owned(),
         Scope::Bookmarks => "Search bookmarks".to_owned(),
         Scope::Commands => "Run a command".to_owned(),

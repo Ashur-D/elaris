@@ -9,6 +9,7 @@ pub(crate) enum Mode {
     #[default]
     Current,
     New,
+    Peek,
 }
 
 /// What the omnibox searches: everything, only bookmarks, the browser's commands, or one search

@@ -249,11 +249,58 @@ reported in Settings and skipped:
 - a chord reserved for editing or the application: `mod` with `z`, `shift+z`, `x`, `c`, `v`, `a`
   or `q`, and on macOS `h` and `m`.
 
-Escape, Control-Tab, and `mod+1` to `mod+8` (select a tab by position) are fixed. A chord you assign
-to one of `mod+1` to `mod+8` takes precedence over tab selection.
+Escape and Control-Tab remain contextual. Use `mod+k` to search commands by name, including
+ones without a default shortcut. Numbered shortcuts follow the current order of tabs and spaces.
+With a tab open, press `mod+p`, enter a web address or search, and press Enter to preview it
+in Peek. Escape closes the preview without replacing the original tab.
 
 | Action | Default |
 |---|---|
+| `duplicate_tab` | `mod+alt+d` |
+| `toggle_mute` | `mod+shift+m` |
+| `toggle_favourite` | `mod+shift+b` |
+| `close_other_tabs` | Unassigned |
+| `clear_inactive_tabs` | Unassigned |
+| `new_folder` | `mod+shift+e` |
+| `folder_with_tab` | `mod+alt+shift+e` |
+| `remove_from_folder` | Unassigned |
+| `select_tab_1` | `mod+1` |
+| `select_tab_2` | `mod+2` |
+| `select_tab_3` | `mod+3` |
+| `select_tab_4` | `mod+4` |
+| `select_tab_5` | `mod+5` |
+| `select_tab_6` | `mod+6` |
+| `select_tab_7` | `mod+7` |
+| `select_tab_8` | `mod+8` |
+| `new_space` | `mod+alt+n` |
+| `previous_space` | `mod+alt+,` |
+| `next_space` | `mod+alt+.` |
+| `edit_space` | `mod+alt+shift+n` |
+| `move_tab_previous_space` | `mod+alt+shift+,` |
+| `move_tab_next_space` | `mod+alt+shift+.` |
+| `move_space_left` | Unassigned |
+| `move_space_right` | Unassigned |
+| `select_space_1` | `mod+alt+1` |
+| `select_space_2` | `mod+alt+2` |
+| `select_space_3` | `mod+alt+3` |
+| `select_space_4` | `mod+alt+4` |
+| `select_space_5` | `mod+alt+5` |
+| `select_space_6` | `mod+alt+6` |
+| `select_space_7` | `mod+alt+7` |
+| `select_space_8` | `mod+alt+8` |
+| `select_space_9` | `mod+alt+9` |
+| `open_peek` | `mod+p` |
+| `peek_to_tab` | `mod+alt+p` |
+| `peek_to_split` | `mod+alt+shift+p` |
+| `close_peek` | `mod+alt+w` |
+| `exit_split` | `mod+alt+\` |
+| `remove_pane` | `mod+alt+shift+\` |
+| `command_palette` | `mod+k` |
+| `open_extensions` | `mod+shift+u` |
+| `customize_toolbar` | Unassigned |
+| `customize_appearance` | Unassigned |
+| `open_clear_data` | Unassigned |
+| `new_profile` | Unassigned |
 | `new_window` | `mod+n` |
 | `new_private_window` | `mod+shift+n` |
 | `new_tab` | `mod+t` (shows or hides the omnibox for a new tab; the tab opens when an address is committed) |
@@ -271,6 +318,7 @@ to one of `mod+1` to `mod+8` takes precedence over tab selection.
 | `find_previous` | `mod+shift+g` |
 | `reload` | `mod+r` |
 | `reload_bypassing_cache` | `mod+shift+r` |
+| `view_source` | `mod+alt+u` |
 | `back` | `mod+[` |
 | `forward` | `mod+]` |
 | `zoom_in` | `mod+=`, `mod+shift+=` |
@@ -283,6 +331,8 @@ to one of `mod+1` to `mod+8` takes precedence over tab selection.
 | `open_history` | `mod+y` on macOS, `mod+h` on Linux |
 | `open_downloads` | `mod+shift+j` on macOS, `mod+j` on Linux |
 | `open_settings` | `mod+,` |
+| `open_shortcut_cheatsheet` | `mod+shift+/` |
+| `open_performance_inspector` | `mod+shift+i` |
 | `bookmark_page` | `mod+d` |
 | `bookmark_all_tabs` | `mod+shift+d` |
 | `open_bookmarks` | `mod+alt+b` |

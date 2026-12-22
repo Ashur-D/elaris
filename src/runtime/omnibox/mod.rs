@@ -16,8 +16,6 @@ const MAX_HISTORY_SUGGESTIONS: usize = 3;
 const MAX_BOOKMARK_SUGGESTIONS: usize = 3;
 /// How many bookmarks the bookmarks scope lists at once.
 const MAX_BOOKMARK_SCOPE_RESULTS: usize = 50;
-/// How many commands the command palette lists at once.
-const MAX_COMMAND_RESULTS: usize = 50;
 /// How much must be typed before a bookmarked site becomes the top hit, so one letter never
 /// takes over Enter.
 const MIN_TOP_HIT_LENGTH: usize = 2;
@@ -393,7 +391,6 @@ pub(crate) fn command_suggestions(query: &str) -> Vec<Suggestion> {
     shortcuts::settings_list()
         .iter()
         .filter(|(group, _, title)| folded.is_empty() || action_matches(&folded, &[title, group]))
-        .take(MAX_COMMAND_RESULTS)
         .map(|&(group, shortcut, ref title)| Suggestion {
             section: Section::QuickActions,
             title: title.clone(),

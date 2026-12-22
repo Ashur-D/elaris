@@ -139,12 +139,7 @@ pub(crate) fn submit_omnibox(state: &mut AppState, tx: &mut Tx) {
         state.submit_omnibox();
         if state.address_error.is_none() {
             state.omnibox.close();
-            let key = if state.has_split_picker() {
-                crate::ui::viewport::PICKER
-            } else {
-                focus_key(&state.browser)
-            };
-            tx.focus(key, false);
+            state.focus_after_navigation(tx);
         }
     }
 }

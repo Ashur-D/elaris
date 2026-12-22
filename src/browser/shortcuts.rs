@@ -145,7 +145,33 @@ pub(crate) fn dispatch_with_repeat(
     key_repeat: bool,
     tx: &mut Tx,
 ) {
-    if ui::peek::dismiss(state, tx)
+    use crate::browser::peek::Destination;
+    if key_repeat
+        && !matches!(
+            shortcut,
+            Shortcut::NextTab
+                | Shortcut::PreviousTab
+                | Shortcut::PreviousSpace
+                | Shortcut::NextSpace
+                | Shortcut::FocusNextPane
+                | Shortcut::FocusPreviousPane
+                | Shortcut::MovePaneLeft
+                | Shortcut::MovePaneRight
+                | Shortcut::FindNext
+                | Shortcut::FindPrevious
+                | Shortcut::ZoomIn
+                | Shortcut::ZoomOut
+                | Shortcut::Close
+                | Shortcut::Back
+                | Shortcut::Forward
+        )
+    {
+        return;
+    }
+    if !matches!(
+        shortcut,
+        Shortcut::PeekToTab | Shortcut::PeekToSplit | Shortcut::ClosePeek
+    ) && ui::peek::dismiss(state, tx)
         && matches!(
             shortcut,
             Shortcut::Close | Shortcut::ClosePinnedTab | Shortcut::SleepTab
@@ -154,7 +180,118 @@ pub(crate) fn dispatch_with_repeat(
         return;
     }
     crate::ui::tab_switcher::finish(state, None, tx);
+    let active = state.browser.active_tab().map(Tab::id);
     match shortcut {
+        Shortcut::PeekToTab | Shortcut::PeekToSplit | Shortcut::ClosePeek
+            if state.browser.extension_popup().is_some() || state.browser.peek.is_none() => {}
+        Shortcut::PeekToTab => ui::peek::promote(state, tx, Destination::Tab),
+        Shortcut::PeekToSplit => ui::peek::promote(state, tx, Destination::Split),
+        Shortcut::ClosePeek => {
+            ui::peek::dismiss(state, tx);
+        }
+        Shortcut::OpenPeek | Shortcut::CommandPalette => {
+            if state.is_mini() {
+                return;
+            }
+            if shortcut == Shortcut::OpenPeek {
+                if active.is_none() {
+                    state.toasts.show(tx, "Open a tab first to use Peek");
+                    return;
+                }
+                state.open_omnibox(crate::omnibox::Mode::Peek);
+            } else {
+                state.open_omnibox(crate::omnibox::Mode::New);
+                state.omnibox.set_scope(crate::omnibox::Scope::Commands);
+            }
+            tx.focus("omnibox-input", false);
+        }
+        Shortcut::OpenExtensions => app::open_extensions(state, tx),
+        Shortcut::OpenClearData => {
+            app::open_history(state, tx);
+            state.open_clear_data();
+        }
+        Shortcut::CustomizeToolbar | Shortcut::CustomizeAppearance | Shortcut::NewProfile
+            if state.is_mini() => {}
+        Shortcut::CustomizeToolbar => state.open_toolbar_customize(tx),
+        Shortcut::CustomizeAppearance => state.open_customize(),
+        Shortcut::NewProfile => state.edit_profile(None),
+        Shortcut::DuplicateTab
+        | Shortcut::CloseOtherTabs
+        | Shortcut::ExitSplit
+        | Shortcut::RemovePane => {
+            if let Some(tab) = active {
+                match shortcut {
+                    Shortcut::DuplicateTab => state.duplicate(tab),
+                    Shortcut::CloseOtherTabs => state.close_others(tab),
+                    Shortcut::ExitSplit => state.exit_split_of(tab, tx),
+                    _ => state.remove_split_pane(tab, tx),
+                }
+            }
+        }
+        Shortcut::ToggleMute => state.with_active_tab(Browser::toggle_muted),
+        Shortcut::ClearInactiveTabs => state.clear_inactive_tabs(),
+        Shortcut::NewFolder | Shortcut::FolderWithTab | Shortcut::RemoveFromFolder => {
+            if !state.has_spaces() {
+                return;
+            }
+            if shortcut == Shortcut::RemoveFromFolder {
+                if let Some(tab) = active {
+                    state.move_tab_out_of_folder(tab);
+                }
+                return;
+            }
+            if state.sidebar.collapsed {
+                ui::flip_sidebar(state, tx);
+            }
+            if shortcut == Shortcut::NewFolder {
+                state.new_empty_folder(TabSection::Regular, None, tx);
+            } else if let Some(tab) = active {
+                state.new_folder_with_tab(tab, tx);
+            }
+        }
+        Shortcut::NewSpace | Shortcut::EditSpace => {
+            if !state.has_spaces() {
+                return;
+            }
+            let target = (shortcut == Shortcut::EditSpace).then(|| state.browser.active_space());
+            state.omnibox.close();
+            if target.is_none() && state.sidebar.collapsed {
+                ui::flip_sidebar(state, tx);
+            }
+            state.open_space_editor(target, tx);
+            if state.spaces_ui.editor.is_some() {
+                tx.focus_when_shown("space-name", true);
+            }
+        }
+        Shortcut::SelectSpace(index) => {
+            if state.has_spaces()
+                && let Some(space) = state.browser.spaces().all().get(index)
+            {
+                state.switch_space(space.id, tx);
+            }
+        }
+        Shortcut::MoveSpaceLeft | Shortcut::MoveSpaceRight => {
+            if state.has_spaces() {
+                let step = if shortcut == Shortcut::MoveSpaceLeft {
+                    -1
+                } else {
+                    1
+                };
+                state.move_space(state.browser.active_space(), step, tx);
+            }
+        }
+        Shortcut::MoveTabPreviousSpace | Shortcut::MoveTabNextSpace => {
+            let step = if shortcut == Shortcut::MoveTabPreviousSpace {
+                -1
+            } else {
+                1
+            };
+            if state.has_spaces()
+                && let (Some(tab), Some(space)) = (active, state.neighbour_space(step))
+            {
+                state.move_tab_to_space(tab, space, tx);
+            }
+        }
         Shortcut::NewWindow => state.open_related_window(None, false, tx),
         Shortcut::NewPrivateWindow => state.open_related_window(None, true, tx),
         Shortcut::NewTab => toggle_new_tab_omnibox(state, tx),
@@ -170,9 +307,6 @@ pub(crate) fn dispatch_with_repeat(
                 tx.focus(ui::viewport::focus_key(&state.browser), false);
             } else if let Some(tab) = state.browser.active_tab().map(Tab::id) {
                 if shortcut == Shortcut::ClosePinnedTab {
-                    if key_repeat {
-                        return;
-                    }
                     state.forget_close_prompt();
                     state.close_now(tab);
                 } else if state.confirm_close(tab, key_repeat, tx) {
@@ -186,9 +320,6 @@ pub(crate) fn dispatch_with_repeat(
             }
         }
         Shortcut::SleepTab => {
-            if tx.key_repeat() {
-                return;
-            }
             if let Some(tab) = state.browser.active_tab().map(Tab::id) {
                 state.sleep_now(tab);
                 if state.browser.active_tab().map(Tab::id) != Some(tab) {
@@ -208,12 +339,18 @@ pub(crate) fn dispatch_with_repeat(
             }
         }
         // Private windows keep no pinned tabs, and a held key would pin and unpin in turn.
-        Shortcut::TogglePin if state.browser.private || tx.key_repeat() => {}
-        Shortcut::TogglePin => {
+        Shortcut::TogglePin | Shortcut::ToggleFavourite if state.browser.private => {}
+        Shortcut::TogglePin | Shortcut::ToggleFavourite => {
             if let Some(tab) = state.browser.active_tab() {
-                let section = match tab.section() {
-                    TabSection::Pinned => TabSection::Regular,
-                    TabSection::Favourite | TabSection::Regular => TabSection::Pinned,
+                let target = if shortcut == Shortcut::TogglePin {
+                    TabSection::Pinned
+                } else {
+                    TabSection::Favourite
+                };
+                let section = if tab.section() == target {
+                    TabSection::Regular
+                } else {
+                    target
                 };
                 state.move_tab_to_section_animated(tab.id(), section, tx);
             }

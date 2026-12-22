@@ -99,6 +99,17 @@ impl Browser {
     }
 
     pub(super) fn open_peek(&mut self, source: TabId, url: String, request: u64) -> bool {
+        self.start_peek(source, url, Some(request))
+    }
+
+    pub(crate) fn peek_address(&mut self, url: &str) -> bool {
+        let Some(source) = self.active_tab().map(Tab::id) else {
+            return false;
+        };
+        self.start_peek(source, url.to_owned(), None)
+    }
+
+    fn start_peek(&mut self, source: TabId, url: String, request: Option<u64>) -> bool {
         let is_preview = self
             .peek
             .as_ref()
@@ -110,7 +121,9 @@ impl Browser {
             )
             || self.engine.is_none()
         {
-            self.send(source, ViewCommand::DiscardPrepared(request));
+            if let Some(request) = request {
+                self.send(source, ViewCommand::DiscardPrepared(request));
+            }
             return false;
         }
         self.reset_input();
@@ -127,7 +140,9 @@ impl Browser {
             .map_or([width / 2.0, height / 2.0], |(_, point)| point);
         let id = TabId::next();
         let mut page = Tab::new(id, url);
-        page.engine.pending_load = None;
+        if request.is_some() {
+            page.engine.pending_load = None;
+        }
         page.loading = true;
         if let Some(engine) = &self.engine {
             if let Some(old) = &previous
@@ -149,7 +164,9 @@ impl Browser {
         });
         self.sync_engine();
         // A replacement originating inside Peek still needs the previous view's descriptor.
-        self.send(id, ViewCommand::LoadPrepared { source, request });
+        if let Some(request) = request {
+            self.send(id, ViewCommand::LoadPrepared { source, request });
+        }
         if let Some(old) = previous {
             self.destroy_peek(old);
         }

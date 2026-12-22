@@ -387,12 +387,29 @@ impl super::AppState {
         self.address_error = result.err().map(|error| error.to_string());
         if self.address_error.is_none() {
             self.omnibox.close();
+            self.focus_after_navigation(tx);
+        }
+    }
+
+    pub(super) fn focus_after_navigation(&self, tx: &mut Tx) {
+        if self.browser.peek.is_some() {
+            tx.focus_when_shown(crate::ui::peek::PAGE, false);
+        } else if self.has_split_picker() {
+            tx.focus(crate::ui::viewport::PICKER, false);
+        } else {
             tx.focus(focus_key(&self.browser), false);
         }
     }
 
     fn navigate_destination(&mut self, url: &str) -> Result<(), crate::browser::Error> {
         self.site_permissions_open = false;
+        if self.omnibox.mode == omnibox::Mode::Peek {
+            return self.browser.peek_address(url).then_some(()).ok_or(
+                crate::browser::Error::Address(
+                    "Peek needs an open tab, a supported address and the browser engine",
+                ),
+            );
+        }
         let route = InternalRoute::parse(url);
         // A pinned tab or favourite keeps its site: another site opens beside it.
         let current = self

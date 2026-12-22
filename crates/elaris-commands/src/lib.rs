@@ -9,6 +9,33 @@ use elaris_core::keybindings::{Chord, KeyBindings};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Shortcut {
+    SelectSpace(usize),
+    DuplicateTab,
+    ToggleMute,
+    ToggleFavourite,
+    CloseOtherTabs,
+    ClearInactiveTabs,
+    NewFolder,
+    FolderWithTab,
+    RemoveFromFolder,
+    NewSpace,
+    EditSpace,
+    MoveTabPreviousSpace,
+    MoveTabNextSpace,
+    MoveSpaceLeft,
+    MoveSpaceRight,
+    OpenPeek,
+    PeekToTab,
+    PeekToSplit,
+    ClosePeek,
+    ExitSplit,
+    RemovePane,
+    CommandPalette,
+    OpenExtensions,
+    CustomizeToolbar,
+    CustomizeAppearance,
+    OpenClearData,
+    NewProfile,
     NewWindow,
     NewPrivateWindow,
     NewTab,
@@ -97,6 +124,100 @@ pub struct Binding {
 /// - Escape and Ctrl+Tab depend on what is open (find bar, split picker, tab switcher, drag,
 ///   fullscreen), so `on_key` and `tab_switcher::cycle_key` handle them in order.
 const DEFAULTS: &[Binding] = &[
+    Binding {
+        shortcut: Shortcut::DuplicateTab,
+        chord: Chord::new('d', false, true),
+    },
+    bind(Shortcut::ToggleMute, 'm', true),
+    bind(Shortcut::ToggleFavourite, 'b', true),
+    bind(Shortcut::NewFolder, 'e', true),
+    Binding {
+        shortcut: Shortcut::FolderWithTab,
+        chord: Chord::new('e', true, true),
+    },
+    bind(Shortcut::SelectTab(0), '1', false),
+    bind(Shortcut::SelectTab(1), '2', false),
+    bind(Shortcut::SelectTab(2), '3', false),
+    bind(Shortcut::SelectTab(3), '4', false),
+    bind(Shortcut::SelectTab(4), '5', false),
+    bind(Shortcut::SelectTab(5), '6', false),
+    bind(Shortcut::SelectTab(6), '7', false),
+    bind(Shortcut::SelectTab(7), '8', false),
+    Binding {
+        shortcut: Shortcut::NewSpace,
+        chord: Chord::new('n', false, true),
+    },
+    Binding {
+        shortcut: Shortcut::EditSpace,
+        chord: Chord::new('n', true, true),
+    },
+    Binding {
+        shortcut: Shortcut::MoveTabPreviousSpace,
+        chord: Chord::new(',', true, true),
+    },
+    Binding {
+        shortcut: Shortcut::MoveTabNextSpace,
+        chord: Chord::new('.', true, true),
+    },
+    Binding {
+        shortcut: Shortcut::SelectSpace(0),
+        chord: Chord::new('1', false, true),
+    },
+    Binding {
+        shortcut: Shortcut::SelectSpace(1),
+        chord: Chord::new('2', false, true),
+    },
+    Binding {
+        shortcut: Shortcut::SelectSpace(2),
+        chord: Chord::new('3', false, true),
+    },
+    Binding {
+        shortcut: Shortcut::SelectSpace(3),
+        chord: Chord::new('4', false, true),
+    },
+    Binding {
+        shortcut: Shortcut::SelectSpace(4),
+        chord: Chord::new('5', false, true),
+    },
+    Binding {
+        shortcut: Shortcut::SelectSpace(5),
+        chord: Chord::new('6', false, true),
+    },
+    Binding {
+        shortcut: Shortcut::SelectSpace(6),
+        chord: Chord::new('7', false, true),
+    },
+    Binding {
+        shortcut: Shortcut::SelectSpace(7),
+        chord: Chord::new('8', false, true),
+    },
+    Binding {
+        shortcut: Shortcut::SelectSpace(8),
+        chord: Chord::new('9', false, true),
+    },
+    bind(Shortcut::OpenPeek, 'p', false),
+    Binding {
+        shortcut: Shortcut::PeekToTab,
+        chord: Chord::new('p', false, true),
+    },
+    Binding {
+        shortcut: Shortcut::PeekToSplit,
+        chord: Chord::new('p', true, true),
+    },
+    Binding {
+        shortcut: Shortcut::ClosePeek,
+        chord: Chord::new('w', false, true),
+    },
+    Binding {
+        shortcut: Shortcut::ExitSplit,
+        chord: Chord::new('\\', false, true),
+    },
+    Binding {
+        shortcut: Shortcut::RemovePane,
+        chord: Chord::new('\\', true, true),
+    },
+    bind(Shortcut::CommandPalette, 'k', false),
+    bind(Shortcut::OpenExtensions, 'u', true),
     bind(Shortcut::NewWindow, 'n', false),
     bind(Shortcut::NewPrivateWindow, 'n', true),
     bind(Shortcut::NewTab, 't', false),
@@ -222,9 +343,69 @@ const GROUPS: &[(&str, &[(Shortcut, &str)])] = &[
             (Shortcut::PreviousTab, "Previous tab"),
             (Shortcut::NextTab, "Next tab"),
             (Shortcut::SelectLastTab, "Last tab"),
+            (Shortcut::ToggleSidebar, "Show or hide the sidebar"),
+        ],
+    ),
+    (
+        "Tab actions",
+        &[
+            (Shortcut::DuplicateTab, "Duplicate tab"),
+            (Shortcut::ToggleMute, "Mute or unmute tab"),
+            (Shortcut::ToggleFavourite, "Add or remove favourite"),
+            (Shortcut::CloseOtherTabs, "Close other tabs"),
+            (Shortcut::ClearInactiveTabs, "Clear inactive tabs"),
+        ],
+    ),
+    (
+        "Folders",
+        &[
+            (Shortcut::NewFolder, "New folder"),
+            (Shortcut::FolderWithTab, "New folder with current tab"),
+            (Shortcut::RemoveFromFolder, "Move tab out of folder"),
+        ],
+    ),
+    (
+        "Tab positions",
+        &[
+            (Shortcut::SelectTab(0), "Select tab 1"),
+            (Shortcut::SelectTab(1), "Select tab 2"),
+            (Shortcut::SelectTab(2), "Select tab 3"),
+            (Shortcut::SelectTab(3), "Select tab 4"),
+            (Shortcut::SelectTab(4), "Select tab 5"),
+            (Shortcut::SelectTab(5), "Select tab 6"),
+            (Shortcut::SelectTab(6), "Select tab 7"),
+            (Shortcut::SelectTab(7), "Select tab 8"),
+        ],
+    ),
+    (
+        "Spaces",
+        &[
             (Shortcut::PreviousSpace, "Previous space"),
             (Shortcut::NextSpace, "Next space"),
-            (Shortcut::ToggleSidebar, "Show or hide the sidebar"),
+            (Shortcut::NewSpace, "New space"),
+            (Shortcut::EditSpace, "Edit current space"),
+            (Shortcut::MoveTabPreviousSpace, "Move tab to previous space"),
+            (Shortcut::MoveTabNextSpace, "Move tab to next space"),
+            (Shortcut::MoveSpaceLeft, "Move space left"),
+            (Shortcut::MoveSpaceRight, "Move space right"),
+            (Shortcut::SelectSpace(0), "Select space 1"),
+            (Shortcut::SelectSpace(1), "Select space 2"),
+            (Shortcut::SelectSpace(2), "Select space 3"),
+            (Shortcut::SelectSpace(3), "Select space 4"),
+            (Shortcut::SelectSpace(4), "Select space 5"),
+            (Shortcut::SelectSpace(5), "Select space 6"),
+            (Shortcut::SelectSpace(6), "Select space 7"),
+            (Shortcut::SelectSpace(7), "Select space 8"),
+            (Shortcut::SelectSpace(8), "Select space 9"),
+        ],
+    ),
+    (
+        "Peek",
+        &[
+            (Shortcut::OpenPeek, "Peek at an address or search"),
+            (Shortcut::PeekToTab, "Open Peek in a tab"),
+            (Shortcut::PeekToSplit, "Open Peek in split view"),
+            (Shortcut::ClosePeek, "Close Peek"),
         ],
     ),
     (
@@ -260,6 +441,8 @@ const GROUPS: &[(&str, &[(Shortcut, &str)])] = &[
             (Shortcut::FocusPreviousPane, "Focus previous pane"),
             (Shortcut::MovePaneRight, "Move pane right"),
             (Shortcut::MovePaneLeft, "Move pane left"),
+            (Shortcut::ExitSplit, "Exit split view"),
+            (Shortcut::RemovePane, "Remove pane from split"),
         ],
     ),
     (
@@ -277,6 +460,12 @@ const GROUPS: &[(&str, &[(Shortcut, &str)])] = &[
         "Browser",
         &[
             (Shortcut::OpenSettings, "Settings"),
+            (Shortcut::CommandPalette, "Command palette"),
+            (Shortcut::OpenExtensions, "Manage extensions"),
+            (Shortcut::CustomizeToolbar, "Customize toolbar"),
+            (Shortcut::CustomizeAppearance, "Customize appearance"),
+            (Shortcut::OpenClearData, "Clear browsing data dialog"),
+            (Shortcut::NewProfile, "New profile"),
             (Shortcut::OpenTaskManager, "Task manager"),
             (Shortcut::OpenShortcutCheatsheet, "Keyboard shortcuts"),
         ],
@@ -287,9 +476,51 @@ const GROUPS: &[(&str, &[(Shortcut, &str)])] = &[
     ),
 ];
 
-/// Each action `[keybindings]` can rebind, by its name there. Picking a tab by its number is
-/// built in and is not listed.
+/// Each action `[keybindings]` can rebind, by its name there.
 const NAMES: &[(Shortcut, &str)] = &[
+    (Shortcut::DuplicateTab, "duplicate_tab"),
+    (Shortcut::ToggleMute, "toggle_mute"),
+    (Shortcut::ToggleFavourite, "toggle_favourite"),
+    (Shortcut::CloseOtherTabs, "close_other_tabs"),
+    (Shortcut::ClearInactiveTabs, "clear_inactive_tabs"),
+    (Shortcut::NewFolder, "new_folder"),
+    (Shortcut::FolderWithTab, "folder_with_tab"),
+    (Shortcut::RemoveFromFolder, "remove_from_folder"),
+    (Shortcut::SelectTab(0), "select_tab_1"),
+    (Shortcut::SelectTab(1), "select_tab_2"),
+    (Shortcut::SelectTab(2), "select_tab_3"),
+    (Shortcut::SelectTab(3), "select_tab_4"),
+    (Shortcut::SelectTab(4), "select_tab_5"),
+    (Shortcut::SelectTab(5), "select_tab_6"),
+    (Shortcut::SelectTab(6), "select_tab_7"),
+    (Shortcut::SelectTab(7), "select_tab_8"),
+    (Shortcut::NewSpace, "new_space"),
+    (Shortcut::EditSpace, "edit_space"),
+    (Shortcut::MoveTabPreviousSpace, "move_tab_previous_space"),
+    (Shortcut::MoveTabNextSpace, "move_tab_next_space"),
+    (Shortcut::MoveSpaceLeft, "move_space_left"),
+    (Shortcut::MoveSpaceRight, "move_space_right"),
+    (Shortcut::SelectSpace(0), "select_space_1"),
+    (Shortcut::SelectSpace(1), "select_space_2"),
+    (Shortcut::SelectSpace(2), "select_space_3"),
+    (Shortcut::SelectSpace(3), "select_space_4"),
+    (Shortcut::SelectSpace(4), "select_space_5"),
+    (Shortcut::SelectSpace(5), "select_space_6"),
+    (Shortcut::SelectSpace(6), "select_space_7"),
+    (Shortcut::SelectSpace(7), "select_space_8"),
+    (Shortcut::SelectSpace(8), "select_space_9"),
+    (Shortcut::OpenPeek, "open_peek"),
+    (Shortcut::PeekToTab, "peek_to_tab"),
+    (Shortcut::PeekToSplit, "peek_to_split"),
+    (Shortcut::ClosePeek, "close_peek"),
+    (Shortcut::ExitSplit, "exit_split"),
+    (Shortcut::RemovePane, "remove_pane"),
+    (Shortcut::CommandPalette, "command_palette"),
+    (Shortcut::OpenExtensions, "open_extensions"),
+    (Shortcut::CustomizeToolbar, "customize_toolbar"),
+    (Shortcut::CustomizeAppearance, "customize_appearance"),
+    (Shortcut::OpenClearData, "open_clear_data"),
+    (Shortcut::NewProfile, "new_profile"),
     (Shortcut::NewWindow, "new_window"),
     (Shortcut::NewPrivateWindow, "new_private_window"),
     (Shortcut::NewTab, "new_tab"),
@@ -520,22 +751,13 @@ pub fn settings_list() -> &'static [(&'static str, Shortcut, String)] {
     &LIST
 }
 
-/// Resolve a chord, including the positional tab shortcuts outside the editable list.
+/// Resolve a chord against the current keymap.
 pub fn shortcut(pressed: Chord) -> Option<Shortcut> {
     with_keymap(|keymap| shortcut_in(keymap, pressed))
 }
 
 fn shortcut_in(keymap: &[Binding], pressed: Chord) -> Option<Shortcut> {
-    if let Some(action) = binding_owner(keymap, pressed) {
-        return Some(action);
-    }
-    // Command-1 to Command-8 pick a tab by its position, so they are not listed one by one.
-    match pressed.key {
-        key @ '1'..='8' if !pressed.shift && !pressed.option => {
-            Some(Shortcut::SelectTab(key as usize - '1' as usize))
-        }
-        _ => None,
-    }
+    binding_owner(keymap, pressed)
 }
 
 /// The unshifted key a typed character came from, so `{` and `+` match `[` and `=`, and Option-B
@@ -547,6 +769,8 @@ pub fn typed_chord(typed: char, shift: bool, option: bool) -> Chord {
         '}' => ']',
         '+' => '=',
         '?' => '/',
+        '<' if shift => ',',
+        '>' if shift => '.',
         '∫' => 'b',
         '|' => '\\',
         '“' | '”' => '[',
@@ -702,6 +926,30 @@ mod tests {
         assert_eq!(run("mod+k"), Some(Shortcut::OpenTaskManager));
         assert_eq!(run("mod+r"), None);
         assert_eq!(run("mod+f"), None);
+    }
+
+    #[test]
+    fn shifted_space_chords_accept_the_typed_punctuation() {
+        assert_eq!(press_alt('<', true), Some(Shortcut::MoveTabPreviousSpace));
+        assert_eq!(press_alt('>', true), Some(Shortcut::MoveTabNextSpace));
+    }
+
+    #[test]
+    fn palette_actions_can_be_assigned_and_number_keys_can_be_cleared() {
+        for &(_, action, _) in settings_list() {
+            let name = action.name().unwrap();
+            let (map, issues) = resolve(&overrides(&[(name, &["mod+1"])]));
+            assert!(issues.is_empty());
+            assert_eq!(
+                shortcut_in(&map, Chord::new('1', false, false)),
+                Some(action)
+            );
+            let (cleared, issues) = resolve(&overrides(&[(name, &[])]));
+            assert!(issues.is_empty());
+            if let Some(binding) = action.binding() {
+                assert_eq!(shortcut_in(&cleared, binding.chord), None);
+            }
+        }
     }
 
     #[test]

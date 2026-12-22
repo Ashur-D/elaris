@@ -201,7 +201,7 @@ pub(crate) fn advance(state: &mut AppState, clock: f64, tx: &mut Tx) -> bool {
     true
 }
 
-pub(super) fn promote(state: &mut AppState, tx: &mut Tx, destination: Destination) {
+pub(crate) fn promote(state: &mut AppState, tx: &mut Tx, destination: Destination) {
     if state.reduced_motion() {
         state.peek_presentation.opening = None;
         state.promote_peek(destination, tx);
