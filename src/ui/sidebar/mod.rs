@@ -56,6 +56,7 @@ pub(crate) struct SidebarState {
     pub(in crate::ui) peek_hide_at: Option<f64>,
     /// Where the floating sidebar sits in the window.
     pub(in crate::ui) peek_rect: [f32; 4],
+    peek_area_rect: [f32; 4],
     /// The width the sidebar keeps from each toolbar row, by [`ToolbarArea`] (`Start`, `End`),
     /// once laid out.
     ///
@@ -91,6 +92,7 @@ impl Default for SidebarState {
             peek_at_edge: false,
             peek_hide_at: None,
             peek_rect: [0.0; 4],
+            peek_area_rect: [0.0; 4],
             toolbar_reserved: [None; 2],
             hover: hover::Hover::default(),
             folder_panel: folder_panel::FolderPanel::default(),
@@ -294,6 +296,10 @@ pub(crate) fn peek(
     let slide = if right { area_width } else { -area_width };
     let mut panel = col()
         .key("sidebar-peek")
+        .on_layout_tx(|state: &mut AppState, rect, tx| {
+            state.sidebar.peek_rect = rect;
+            tx.live_only();
+        })
         .w_full()
         .h_full()
         .radius(radius)
@@ -362,7 +368,7 @@ pub(crate) fn peek(
             Transition::offset(slide, 0.0).springs(theme::SIDEBAR_PEEK_MOTION)
         })
         .on_layout_tx(|state: &mut AppState, rect, tx| {
-            state.sidebar.peek_rect = rect;
+            state.sidebar.peek_area_rect = rect;
             tx.live_only();
         })
         .on_hover_change(|state: &mut AppState, inside, tx| {
@@ -467,7 +473,7 @@ fn pointer_on_sidebar(state: &AppState) -> bool {
 
 /// Whether `point` in the window lands on the floating sidebar, so the page under it takes no drop.
 pub(in crate::ui) fn covers(state: &AppState, point: [f32; 2]) -> bool {
-    let [x, y, width, height] = state.sidebar.peek_rect;
+    let [x, y, width, height] = state.sidebar.peek_area_rect;
     state.sidebar.peeking
         && point[0] >= x
         && point[0] < x + width

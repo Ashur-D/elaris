@@ -115,11 +115,10 @@ pub(crate) fn inner_width() -> f32 {
 pub(crate) fn anchor(state: &AppState, window: [f32; 2]) -> ([f32; 4], Side) {
     let rect = if crate::ui::sidebar::floating(state) {
         let [x, y, width, height] = state.sidebar.peek_rect;
-        let inset = state.page_inset();
         let edge = if state.sidebar_on_right() {
-            x + inset - 1.0
+            x - 1.0
         } else {
-            x + width - inset
+            x + width
         };
         [edge, y, 1.0, height]
     } else if state.sidebar_on_right() {
