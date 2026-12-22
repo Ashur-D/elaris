@@ -16,8 +16,9 @@ Private alpha builds do not embed production update configuration, run automatic
 checks, display nonfunctional update actions, or publish metadata. Existing local preview and
 signed fixture feeds remain available for development. Public beta builds check only beta
 metadata, which may offer newer beta releases and stable releases. Stable builds use only the
-stable feed. Bare `v0.x.y` tags and explicit `-beta.N` tags go to beta and must be GitHub
-prereleases. Bare `v1.0.0` and later tags are stable. No installed alpha is migrated to beta,
+stable feed. Bare `v0.x.y` tags go to beta. They may be GitHub prereleases or normal
+releases with the word “Beta” in the title or first line of the release notes.
+Explicit `-beta.N` tags must be GitHub prereleases. Bare `v1.0.0` and later tags are stable. No installed alpha is migrated to beta,
 and stable clients do not receive beta.
 
 Linux TUF metadata authenticates target names, semantic versions, channels, architecture,
@@ -244,6 +245,10 @@ Publishing an immutable public release verifies the signed metadata against that
 and updates the existing Pages snapshot alongside TUF and Sparkle. The beta feed also
 receives stable releases; stable never receives beta. Alpha and canary do not change
 either feed. A failed publication can be retried from the original release event.
+To recover after a workflow fix, run **Publish signed update metadata** on `main`
+with `release_tag` set to the exact current GitHub Latest tag (for example `v0.1.0`).
+This verifies the existing immutable release and signs its feeds without rebuilding it.
+Leave the input blank for the Linux metadata refresh only.
 The first feed becomes available only on publication, not when a draft is created.
 
 ### Enroll a machine

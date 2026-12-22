@@ -89,7 +89,14 @@ def select_asset(releases, channel, arch):
             continue
         major, minor, patch, ordinal = match.groups()
         beta = major == "0" or ordinal is not None
-        if release.get("prerelease") is not beta:
+        prerelease = release.get("prerelease")
+        title = release.get("name") or ""
+        first_line = (release.get("body") or "").partition("\n")[0]
+        public_beta = (
+            major == "0" and ordinal is None and prerelease is False
+            and re.search(r"\bbeta\b", f"{title} {first_line}", re.I)
+        )
+        if prerelease is not beta and not public_beta:
             continue
         if channel != "public" and channel != ("beta" if beta else "stable"):
             continue

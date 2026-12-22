@@ -6,6 +6,11 @@ on:
   schedule:
     - cron: "17 */8 * * *"
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'Publish the current Latest tag (e.g. v0.1.0); leave blank for Linux refresh only'
+        type: string
+        required: false
 
 permissions:
   contents: read
@@ -16,13 +21,43 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  linux:
+  resolve:
     if: >-
       vars.ELARIS_ENABLE_PUBLIC_UPDATES == 'approved' &&
       ((github.event_name != 'release' && github.ref == 'refs/heads/main') ||
        (github.event_name == 'release' && github.event.action == 'published' &&
         !contains(github.event.release.tag_name, '-alpha.') &&
         !contains(github.event.release.tag_name, 'canary')))
+    runs-on: ubuntu-24.04
+    outputs:
+      tag: ${{ steps.resolve.outputs.tag }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        if: github.event_name == 'release' || inputs.release_tag != ''
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - id: resolve
+        if: github.event_name == 'release' || inputs.release_tag != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name || inputs.release_tag }}
+        run: |
+          set -euo pipefail
+          [[ "$TAG" == v* ]]
+          python3 tools/elaris_cli/release_channel.py --public "${TAG#v}"
+          git merge-base --is-ancestor "refs/tags/$TAG" origin/main
+          if [[ "$GITHUB_EVENT_NAME" == release ]]; then
+            test "$(git rev-parse "refs/tags/$TAG^{commit}")" = "$GITHUB_SHA"
+          else
+            test "$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)" = "$TAG"
+          fi
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" |
+            python3 tools/elaris_cli/release_channel.py --verify-release "${TAG#v}"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+
+  linux:
+    needs: resolve
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     strategy:
@@ -37,16 +72,6 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false
-      - name: Require a published release from main history
-        if: github.event_name == 'release'
-        run: |
-          set -euo pipefail
-          if [ "$(git rev-parse --is-shallow-repository)" = true ]; then
-            git fetch --no-tags --unshallow origin main
-          else
-            git fetch --no-tags origin main
-          fi
-          git merge-base --is-ancestor "$GITHUB_SHA" FETCH_HEAD
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           ref: update-metadata
@@ -57,8 +82,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           ELARIS_ENABLE_PUBLIC_UPDATES: ${{ vars.ELARIS_ENABLE_PUBLIC_UPDATES }}
           ARCH: ${{ matrix.arch }}
-          EVENT: ${{ github.event_name }}
-          TAG: ${{ github.event.release.tag_name }}
+          TAG: ${{ needs.resolve.outputs.tag }}
           ROOT_BETA: ${{ matrix.arch == 'x86_64' && vars.ELARIS_TUF_X86_64_BETA_ROOT || vars.ELARIS_TUF_AARCH64_BETA_ROOT }}
           ROOT_STABLE: ${{ matrix.arch == 'x86_64' && vars.ELARIS_TUF_X86_64_STABLE_ROOT || vars.ELARIS_TUF_AARCH64_STABLE_ROOT }}
           BETA_TARGETS: ${{ secrets.ELARIS_TUF_BETA_TARGETS_PEM }}
@@ -73,23 +97,18 @@ jobs:
           [[ "$ARCH" == x86_64 || "$ARCH" == aarch64 ]]
           version="${TAG#v}"
           channels=(beta stable)
-          if [ "$EVENT" = release ]; then
+          if [ -n "$TAG" ]; then
             [[ "$TAG" == v* ]]
             release_channel="$(python3 tools/elaris_cli/release_channel.py --public "$version")"
-            expected_prerelease=false
             if [[ "$release_channel" == beta ]]; then
               channels=(beta)
-              expected_prerelease=true
             fi
-            release="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG")"
-            EXPECTED_PRERELEASE="$expected_prerelease" python3 -c 'import json,os,sys; r=json.load(sys.stdin); assert not r["draft"] and r.get("immutable") is True and r.get("prerelease") is (os.environ["EXPECTED_PRERELEASE"] == "true")' <<<"$release"
-            test "$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft)" = false
           fi
 
           work="$RUNNER_TEMP/tuf-work"
           mkdir -m 700 -p "$work"
           versioned_asset=""
-          if [ "$EVENT" = release ]; then
+          if [ -n "$TAG" ]; then
             versioned_asset="Elaris-${version}-linux-${ARCH}.AppImage"
             gh release download "$TAG" --repo "$GITHUB_REPOSITORY" \
               --pattern "$versioned_asset" --dir "$work"
@@ -103,7 +122,7 @@ jobs:
             args=()
             if [ -f "$previous/metadata/timestamp.json" ]; then
               args+=(--previous "$previous")
-            elif [ "$EVENT" != release ]; then
+            elif [ -z "$TAG" ]; then
               continue
             fi
             upper="${channel^^}"
@@ -127,7 +146,7 @@ jobs:
             test -s "$work/$channel/targets.pem" -a -s "$work/$channel/snapshot.pem" -a -s "$work/$channel/timestamp.pem"
             unset targets_key snapshot_key timestamp_key
 
-            if [ "$EVENT" = release ]; then
+            if [ -n "$TAG" ]; then
               args+=(--artifact "$work/$versioned_asset")
             fi
             "$work/venv/bin/python" packaging/linux/stage-tuf.py "$work/$channel/next" \
@@ -160,11 +179,8 @@ jobs:
           retention-days: 1
 
   macos:
-    if: >-
-      github.event_name == 'release' &&
-      github.event.action == 'published' && vars.ELARIS_ENABLE_PUBLIC_UPDATES == 'approved' &&
-      !contains(github.event.release.tag_name, '-alpha.') &&
-      !contains(github.event.release.tag_name, 'canary')
+    needs: resolve
+    if: needs.resolve.outputs.tag != ''
     runs-on: macos-15
     timeout-minutes: 25
     environment: update-publication-macos
@@ -174,15 +190,6 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false
-      - name: Require a published release from main history
-        run: |
-          set -euo pipefail
-          if [ "$(git rev-parse --is-shallow-repository)" = true ]; then
-            git fetch --no-tags --unshallow origin main
-          else
-            git fetch --no-tags origin main
-          fi
-          git merge-base --is-ancestor "$GITHUB_SHA" FETCH_HEAD
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           ref: update-metadata
@@ -191,7 +198,7 @@ jobs:
       - name: Verify the notarized DMG and stage signed appcasts
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.event.release.tag_name }}
+          TAG: ${{ needs.resolve.outputs.tag }}
           BETA_PRIVATE_KEY: ${{ secrets.ELARIS_SPARKLE_BETA_PRIVATE_KEY }}
           STABLE_PRIVATE_KEY: ${{ secrets.ELARIS_SPARKLE_STABLE_PRIVATE_KEY }}
           BETA_PUBLIC_KEY: ${{ vars.ELARIS_SPARKLE_BETA_PUBLIC_KEY }}
@@ -261,17 +268,12 @@ jobs:
           retention-days: 1
 
   deploy-pages:
-    needs: [linux, macos]
+    needs: [resolve, linux, macos]
     if: >-
-      always() &&
-      vars.ELARIS_ENABLE_PUBLIC_UPDATES == 'approved' &&
-      ((github.event_name == 'release' && github.event.action == 'published' &&
-        !contains(github.event.release.tag_name, '-alpha.') &&
-        !contains(github.event.release.tag_name, 'canary')) ||
-       (github.event_name != 'release' && github.ref == 'refs/heads/main')) &&
+      always() && !cancelled() && needs.resolve.result == 'success' &&
       needs.linux.result == 'success' &&
-      ((github.event_name == 'release' && needs.macos.result == 'success') ||
-       (github.event_name != 'release' && needs.macos.result == 'skipped'))
+      ((needs.resolve.outputs.tag != '' && needs.macos.result == 'success') ||
+       (needs.resolve.outputs.tag == '' && needs.macos.result == 'skipped'))
     runs-on: ubuntu-24.04
     environment:
       name: github-pages
@@ -291,22 +293,21 @@ jobs:
           path: site-artifacts
           merge-multiple: true
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
-        if: github.event_name == 'release'
+        if: needs.resolve.outputs.tag != ''
         with:
           path: release-source
           persist-credentials: false
       - name: Stage signed APT mirror and DNF metadata
-        if: github.event_name == 'release'
+        if: needs.resolve.outputs.tag != ''
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.event.release.tag_name }}
+          TAG: ${{ needs.resolve.outputs.tag }}
           FINGERPRINT: ${{ vars.ELARIS_PACKAGE_GPG_FINGERPRINT }}
         run: |
           set -euo pipefail
           cd release-source
-          channel=$(python3 tools/elaris_cli/release_channel.py --public "${TAG#v}")
-          gh release view "$TAG" --json isDraft,isImmutable,isPrerelease |
-            jq -e --arg channel "$channel" '.isImmutable and (.isDraft | not) and (.isPrerelease == ($channel == "beta"))'
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" |
+            python3 tools/elaris_cli/release_channel.py --verify-release "${TAG#v}"
           gh release download "$TAG" --dir "$RUNNER_TEMP/packages" \
             -p elaris.asc -p InRelease -p Packages.gz -p elaris-repodata.tar.gz
           bash packaging/linux/stage-repositories.sh "$RUNNER_TEMP/packages" "${TAG#v}" \
@@ -314,11 +315,10 @@ jobs:
       - name: Assemble and commit the complete Pages snapshot
         id: assemble
         env:
-          EVENT: ${{ github.event_name }}
-          TAG: ${{ github.event.release.tag_name }}
+          TAG: ${{ needs.resolve.outputs.tag }}
         run: |
           set -euo pipefail
-          if [ "$EVENT" = release ]; then
+          if [ -n "$TAG" ]; then
             channels=(beta stable)
             [[ "$TAG" == v* ]]
             release_channel="$(python3 release-source/tools/elaris_cli/release_channel.py --public "${TAG#v}")"

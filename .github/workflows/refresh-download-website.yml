@@ -29,18 +29,10 @@ jobs:
         run: |
           set -euo pipefail
           [[ "$RELEASE_TAG" == v* ]] || exit 0
-          channel="$(python3 tools/elaris_cli/release_channel.py --public "${RELEASE_TAG#v}")" || exit 0
-          prerelease=false
-          if [[ "$channel" == beta ]]; then
-            prerelease=true
-          fi
+          python3 tools/elaris_cli/release_channel.py --public "${RELEASE_TAG#v}" || exit 0
           [[ "$RELEASE_ID" =~ ^[0-9]+$ ]]
           gh api "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID" |
-            jq -e --arg tag "$RELEASE_TAG" --argjson prerelease "$prerelease" '
-              .tag_name == $tag and
-              .draft == false and .published_at != null and .immutable == true and
-              .prerelease == $prerelease
-            ' > /dev/null
+            python3 tools/elaris_cli/release_channel.py --verify-release "${RELEASE_TAG#v}"
           echo 'eligible=true' >> "$GITHUB_OUTPUT"
 
       - name: Request a landing site rebuild
