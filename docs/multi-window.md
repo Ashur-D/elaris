@@ -15,7 +15,9 @@ next launch. That "last closed" snapshot is dropped once a later window saves a 
 a later window that never saves tabs, one holding only an automatic New Tab, and a
 final window that closes without tabs do not evict it.
 Older snapshots explicitly marked not to restore stay closed.
-Dock activation creates a fresh window in the still-running process. Quitting with windows open
+Dock activation creates a fresh window in the still-running process, with the final window's
+Favourites and pinned tabs beside New Tab. Launching with a URL also keeps those sidebar tabs
+and shows the requested page in front. Quitting with windows open
 marks the collection for normal startup restoration. Private and mini windows never count toward
 "several": closing the last normal window takes the final-window path even while a private window
 stays open (see [Private browsing](private-browsing.md)).

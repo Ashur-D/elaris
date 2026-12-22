@@ -380,6 +380,79 @@ fn closing_the_final_window_then_quitting_restores_it() {
 }
 
 #[test]
+fn pinned_sites_survive_quit_and_relaunch_with_or_without_a_url() {
+    let _registry = super::session_registry_guard();
+    let (root, paths, storage) = closed_window_storage("pinned-launch");
+    let mut state = window_with_tabs(&storage, "launch");
+    let tab = state.browser.active_tab().unwrap().id();
+    let mut tx = Tx::default();
+    state.move_tab_to_section_animated(tab, TabSection::Pinned, &mut tx);
+    crate::app::shut_down(&mut state, &mut tx);
+    forget_registered(state.window_id);
+    drop(state);
+    drop(storage);
+
+    let sessions = Storage::open(paths).unwrap().take_sessions().unwrap();
+    let link = "https://link.example/";
+    for start in [None, Some(link), Some("unsupported://invalid")] {
+        let mut restored = AppState::new(None);
+        restored.open_start_page(start, sessions.first());
+        let pin = restored
+            .browser
+            .section_tabs(TabSection::Pinned)
+            .next()
+            .expect("saved pin");
+        assert_eq!(pin.url, "https://launch-a.example/");
+        assert_eq!(pin.pinned_page().unwrap().url, pin.url);
+        assert_eq!(restored.browser.tabs().len(), 2);
+        if start == Some(link) {
+            assert_eq!(active_url(&restored), link);
+        } else {
+            assert_eq!(restored.session_snapshot(), sessions[0]);
+            assert_eq!(restored.address_error.is_some(), start.is_some());
+        }
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn reopening_the_final_window_keeps_pins_beside_the_new_tab() {
+    let _registry = super::session_registry_guard();
+    let (root, paths, storage) = closed_window_storage("pinned-reopen");
+    let mut state = window_with_tabs(&storage, "reopen");
+    let tab = state.browser.active_tab().unwrap().id();
+    let mut tx = Tx::default();
+    state.move_tab_to_section_animated(tab, TabSection::Pinned, &mut tx);
+    crate::app::window_closed(&mut state, &mut tx);
+
+    let mut reopened = AppState::new_window();
+    reopened.storage = Some(Arc::clone(&storage));
+    assert_eq!(
+        active_url(&reopened),
+        elaris_session::internal::InternalPage::NewTab.address()
+    );
+    assert_eq!(reopened.browser.tabs().len(), 2);
+    let pin = reopened
+        .browser
+        .section_tabs(TabSection::Pinned)
+        .next()
+        .unwrap();
+    assert_eq!(pin.url, "https://reopen-a.example/");
+    assert_eq!(AppState::new_window().browser.tabs().len(), 1);
+    reopened
+        .browser
+        .navigate(reopened.browser.active_tab().unwrap().id(), "next.example")
+        .unwrap();
+    crate::app::shut_down(&mut reopened, &mut tx);
+
+    let sessions = Storage::open(paths).unwrap().take_sessions().unwrap();
+    assert_eq!(sessions.len(), 1);
+    assert_eq!(sessions[0].pinned, [0]);
+    assert_eq!(sessions[0].tabs[0].url, "https://reopen-a.example/");
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn a_later_window_with_tabs_replaces_the_last_closed_window() {
     let _registry = super::session_registry_guard();
     let (root, paths, storage) = closed_window_storage("replace");

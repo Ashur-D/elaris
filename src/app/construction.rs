@@ -394,6 +394,10 @@ impl AppState {
 
     pub(crate) fn new_window() -> Self {
         let mut state = Self::build(None, false);
+        let closed = state.shared.sessions().take_closed_with_pins();
+        if let Some(session) = closed {
+            state.restore_persistent_tabs(&session);
+        }
         if !state
             .browser
             .active_tab()
@@ -535,24 +539,22 @@ impl AppState {
     }
 
     pub(super) fn open_start_page(&mut self, start: Option<&str>, session: Option<&Session>) {
-        if let Some(start) = start {
-            match self.browser.open_tab(start) {
-                Ok(_) => {}
-                Err(error) => {
-                    if let Some(session) = session {
-                        self.restore_session(session);
-                    }
-                    self.open_omnibox(omnibox::Mode::New);
-                    self.address_error = Some(error.to_string());
-                }
-            }
-        } else if self.settings.startup == StartupMode::BlankWindow {
-            // Keep the viewport blank while restoring live persistent tabs in the sidebar.
-            if let Some(session) = session {
+        if let Some(session) = session {
+            if start.is_none() && self.settings.startup == StartupMode::RestoreSession {
+                self.restore_session(session);
+            } else {
                 self.restore_persistent_tabs(session);
             }
-        } else if let Some(session) = session {
-            self.restore_session(session);
+        }
+        if let Some(start) = start
+            && let Err(error) = self.open_tab_in_front(start)
+        {
+            if let Some(session) = session {
+                self.discard_startup_tab();
+                self.restore_session(session);
+            }
+            self.open_omnibox(omnibox::Mode::New);
+            self.address_error = Some(error.to_string());
         }
     }
 }
