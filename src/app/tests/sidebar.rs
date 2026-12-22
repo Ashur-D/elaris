@@ -609,6 +609,17 @@ fn dragging_a_tab_in_a_window_without_pinned_tabs_offers_a_spot_to_pin_it() {
 }
 
 #[test]
+fn an_empty_pinned_section_stays_hidden_until_a_tab_is_pinned() {
+    use elaris_ui::{Env, Runtime};
+
+    let state = AppState::new(Some("one.example"));
+    let mut runtime = Runtime::new(state, crate::ui::view, (960.0, 640.0), Env::new(false, 1.0));
+    runtime.frame(0.0);
+
+    assert!(element_rect(&runtime, "pinned-section").is_none());
+}
+
+#[test]
 fn sidebar_player_controls_only_the_background_tab() {
     use crate::engine::{Command, Engine, TabUpdate, ViewCommand};
     use elaris::engine_api::{Playback, PlaybackAction};
