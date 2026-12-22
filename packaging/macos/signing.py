@@ -506,6 +506,8 @@ def _verify_dependencies(app: Path, macho_files: Sequence[Path]) -> None:
                     raise SigningError(f"{binary} has an unresolved executable-relative dependency: {dependency}")
                 continue
             if dependency.startswith("/"):
+                if Path(dependency).resolve() == binary.resolve():
+                    continue
                 raise SigningError(f"{binary} links to an external non-system library: {dependency}")
             raise SigningError(f"{binary} has an unsupported library reference: {dependency}")
 
