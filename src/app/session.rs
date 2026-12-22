@@ -3,9 +3,7 @@
 use crate::browser::folders::{Node, SavedFolder};
 use crate::browser::split::Split;
 use crate::tab::{Tab, TabId, TabSection};
-use elaris_session::{
-    PinnedPage, Restore, Session, SessionFolder, SessionIdentity, SessionSplit, SessionTab,
-};
+use elaris_session::{Restore, Session, SessionFolder, SessionIdentity, SessionSplit, SessionTab};
 
 use std::sync::Arc;
 
@@ -47,10 +45,11 @@ impl super::AppState {
             return;
         }
         self.restore_spaces(session);
-        let restored = session.restore_tabs(Restore::All, |tab, deferred, section| {
-            self.restore_tab(tab, deferred, section)
-        });
-        self.place_in_spaces(session, &restored);
+        let restored = self.browser.restore_session_tabs(
+            session,
+            Restore::All,
+            self.settings.pinned_restore_home,
+        );
         let active = restored
             .get(session.active_tab)
             .copied()
@@ -83,10 +82,11 @@ impl super::AppState {
             return;
         }
         self.restore_spaces(session);
-        let restored = session.restore_tabs(Restore::Persistent, |tab, deferred, section| {
-            self.restore_tab(tab, deferred, section)
-        });
-        self.place_in_spaces(session, &restored);
+        let restored = self.browser.restore_session_tabs(
+            session,
+            Restore::Persistent,
+            self.settings.pinned_restore_home,
+        );
         self.browser.clear_active_tab();
         // A blank window shows no tab, so even the split that was on screen waits parked.
         self.restore_parked_splits(
@@ -104,17 +104,6 @@ impl super::AppState {
         self.browser.restore_spaces(spaces, active);
     }
 
-    /// Puts the `restored` tabs, by session index, in the spaces they were saved in.
-    fn place_in_spaces(&mut self, session: &Session, restored: &[Option<TabId>]) {
-        let spaces = self.browser.spaces().clone();
-        for (index, tab) in restored.iter().enumerate() {
-            if let Some(tab) = tab {
-                let space = session.space_of(index, &spaces);
-                self.browser.assign_restored_space(*tab, space);
-            }
-        }
-    }
-
     /// Puts the `restored` tabs, by session index, back in their saved folders.
     fn restore_folders(
         &mut self,
@@ -122,6 +111,14 @@ impl super::AppState {
         restored: &[Option<TabId>],
         keep_regular: bool,
     ) {
+        // A fresh window already has flat roots from batch insertion. Existing
+        // tabs may still need their old folder and space assignments repaired.
+        if saved.is_empty()
+            && self.browser.folders().is_empty()
+            && self.browser.tabs().len() == restored.iter().flatten().count()
+        {
+            return;
+        }
         let saved: Vec<SavedFolder> = saved
             .iter()
             .map(|folder| SavedFolder {
@@ -149,52 +146,15 @@ impl super::AppState {
         saved: impl Iterator<Item = &'a SessionSplit>,
         restored: &[Option<TabId>],
     ) {
+        let mut occupied: std::collections::HashSet<_> =
+            self.browser.splits().flat_map(Split::tabs).collect();
         for split in saved.filter_map(|saved| saved.restore(restored)) {
             // A tab belongs to one split; a session that says otherwise keeps the first.
-            if !split
-                .tabs()
-                .any(|tab| self.browser.splits().any(|kept| kept.contains(tab)))
-            {
+            if !split.tabs().any(|tab| occupied.contains(&tab)) {
+                occupied.extend(split.tabs());
                 self.browser.parked_splits.push(split);
             }
         }
-    }
-
-    /// Restores a saved tab into `section`. Favourites and pinned tabs keep their pinned page,
-    /// and open on it instead when the settings ask.
-    fn restore_tab(
-        &mut self,
-        tab: &SessionTab,
-        deferred: bool,
-        section: TabSection,
-    ) -> Option<TabId> {
-        let pinned = (section != TabSection::Regular).then(|| {
-            tab.pinned_page.clone().unwrap_or_else(|| PinnedPage {
-                url: tab.url.clone(),
-                title: tab.title.clone(),
-                favicon: tab.favicon.clone(),
-                landing: None,
-            })
-        });
-        let (url, title, favicon) = match &pinned {
-            Some(page) if self.settings.pinned_restore_home => {
-                (&page.url, &page.title, &page.favicon)
-            }
-            _ => (&tab.url, &tab.title, &tab.favicon),
-        };
-        let favicon = favicon.clone();
-        let id = self
-            .browser
-            .restore_tab_in_section(url, title, deferred, section)
-            .ok()?;
-        if let Some(restored) = self.browser.tab_mut(id) {
-            restored.set_favicon(favicon);
-            if pinned.is_some() {
-                restored.set_pinned_page(pinned);
-            }
-            restored.set_custom_title(tab.custom_title.as_deref());
-        }
-        Some(id)
     }
 
     /// Whether this window must not write its session. A closed window keeps polling while its

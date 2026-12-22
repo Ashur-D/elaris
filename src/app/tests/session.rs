@@ -12,6 +12,121 @@ use std::sync::{Arc, Mutex};
 static NEXT_STORAGE_STRESS: AtomicU64 = AtomicU64::new(1);
 
 #[test]
+#[ignore = "ui_only timing probe, run with --nocapture"]
+fn session_restore_timings() {
+    for count in [100, 1_000, 5_000] {
+        let mut session = Session::new(
+            (0..count)
+                .map(|i| SessionTab {
+                    url: format!("https://example.com/{i}"),
+                    title: format!("Tab {i}"),
+                    custom_title: None,
+                    pinned_page: None,
+                    favicon: None,
+                })
+                .collect(),
+            0,
+        );
+        let mut spaces = elaris_session::spaces::Spaces::default();
+        for split in [false, true] {
+            if split {
+                let second = spaces.create("Work", None, None).unwrap();
+                session.set_spaces(&spaces, spaces.first(), |i| {
+                    Some(if i < count / 2 {
+                        spaces.first()
+                    } else {
+                        second
+                    })
+                });
+            }
+            let mut samples = Vec::new();
+            for _ in 0..11 {
+                let mut state = AppState::new(None);
+                let start = std::time::Instant::now();
+                state.restore_session(&session);
+                samples.push(start.elapsed());
+                assert_eq!(state.browser.tabs().len(), count);
+                assert_eq!(state.session_snapshot().spaces, session.spaces);
+            }
+            samples.sort_unstable();
+            eprintln!(
+                "{count} tabs, {} spaces median {:?}",
+                spaces.len(),
+                samples[5]
+            );
+        }
+    }
+}
+
+#[test]
+fn restore_keeps_saved_indices_across_skipped_tabs_and_space_reordering() {
+    let mut session = Session::new(
+        [
+            "https://first.example/",
+            "elaris://settings",
+            "elaris://settings",
+            "https://work.example/",
+            "https://favourite.example/",
+            "https://active.example/",
+            "https://last.example/",
+        ]
+        .map(|url| SessionTab {
+            url: url.into(),
+            title: String::new(),
+            custom_title: None,
+            pinned_page: None,
+            favicon: None,
+        })
+        .into(),
+        5,
+    );
+    session.pinned = vec![0, 3];
+    session.favourites = vec![4];
+    let mut spaces = elaris_session::spaces::Spaces::default();
+    let work = spaces.create("Work", None, None).unwrap();
+    session.set_spaces(&spaces, work, |index| match index {
+        0 | 1 => Some(spaces.first()),
+        4 => None,
+        _ => Some(work),
+    });
+    // A duplicate assignment keeps the first space. A stale index is ignored.
+    session.spaces[1].tabs.extend([0, 99]);
+
+    let mut state = AppState::new(None);
+    state.restore_session(&session);
+    let saved = state.session_snapshot();
+    let urls = saved
+        .tabs
+        .iter()
+        .map(|tab| tab.url.as_str())
+        .collect::<Vec<_>>();
+    assert_eq!(
+        urls,
+        [
+            "https://favourite.example/",
+            "https://work.example/",
+            "https://active.example/",
+            "https://last.example/",
+            "https://first.example/",
+            "elaris://settings",
+        ]
+    );
+    assert_eq!(saved.active_tab, 2);
+    assert_eq!(saved.spaces[0].tabs, [4, 5]);
+    assert_eq!(saved.spaces[1].tabs, [1, 2, 3]);
+
+    let mut blank = AppState::new(None);
+    blank.restore_persistent_tabs(&session);
+    let saved = blank.session_snapshot();
+    assert!(saved.blank);
+    assert_eq!(saved.favourites, [0]);
+    assert_eq!(saved.pinned, [1, 2]);
+    assert_eq!(saved.spaces[0].tabs, [2]);
+    assert_eq!(saved.spaces[1].tabs, [1]);
+    assert_eq!(saved.tabs[1].url, "https://work.example/");
+}
+
+#[test]
 fn session_snapshots_share_unchanged_tabs_without_mutating_queued_saves() {
     let mut state = AppState::new(Some("https://first.example/"));
     let first = state.browser.active_tab().unwrap().id();

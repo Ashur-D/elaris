@@ -439,18 +439,29 @@ impl AppState {
                 self.bookmarks_changed();
             }
         }
-        let wanted = self.bookmarks_on_show();
-        let mut fetched = self.bookmarks.list.fetched_pages();
-        for url in wanted {
-            if !fetched.contains_key(&url) && self.browser.fetch_page(&url) {
-                fetched.insert(url, self.window_id);
-            }
+        if self.browser.can_fetch_page() {
+            self.start_bookmark_fetches();
         }
-        drop(fetched);
         if self.browser.fetching() {
             tx.wake_after(std::time::Duration::from_millis(500));
         }
         changed
+    }
+
+    fn start_bookmark_fetches(&mut self) {
+        let wanted = self.bookmarks_on_show();
+        if wanted.is_empty() {
+            return;
+        }
+        let mut fetched = self.bookmarks.list.fetched_pages();
+        for url in wanted {
+            if !fetched.contains_key(&url) && self.browser.fetch_page(&url) {
+                fetched.insert(url, self.window_id);
+                if !self.browser.can_fetch_page() {
+                    break;
+                }
+            }
+        }
     }
 
     /// Lets another window fetch the pages this closing window was still fetching.
@@ -472,9 +483,18 @@ impl AppState {
     /// The addresses of links on show in the sidebar's menu or the bookmarks page that
     /// still lack a title or icon.
     fn bookmarks_on_show(&self) -> Vec<String> {
+        let menu_open = self.bookmarks.sidebar_menu || !self.bookmarks.open_folders.is_empty();
+        let on_page = self.browser.active_tab().is_some_and(|tab| {
+            tab.internal
+                == Some(elaris_session::internal::InternalRoute::Page(
+                    InternalPage::Bookmarks,
+                ))
+        });
+        if !menu_open && !on_page {
+            return Vec::new();
+        }
         let bookmarks = self.bookmarks();
         let mut shown: Vec<&Bookmark> = Vec::new();
-        let menu_open = self.bookmarks.sidebar_menu || !self.bookmarks.open_folders.is_empty();
         if menu_open {
             shown.extend(bookmarks.bar());
         }
@@ -486,12 +506,6 @@ impl AppState {
         {
             shown.extend(folder.children());
         }
-        let on_page = self.browser.active_tab().is_some_and(|tab| {
-            tab.internal
-                == Some(elaris_session::internal::InternalRoute::Page(
-                    InternalPage::Bookmarks,
-                ))
-        });
         if on_page {
             let query = self.bookmarks.page.search.text.trim();
             if query.is_empty() {

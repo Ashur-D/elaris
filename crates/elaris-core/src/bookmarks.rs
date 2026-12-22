@@ -270,13 +270,28 @@ impl Bookmarks {
 
     /// The folders from a root down to the one holding `id`, for a breadcrumb.
     pub fn path(&self, id: BookmarkId) -> Vec<&Bookmark> {
-        let mut path = Vec::new();
-        let mut current = id;
-        while let Some((parent, _)) = self.parent(current) {
-            path.extend(self.get(parent));
-            current = parent;
+        fn visit<'a>(node: &'a Bookmark, id: BookmarkId, path: &mut Vec<&'a Bookmark>) -> bool {
+            if node.id == id {
+                return true;
+            }
+            if node.children().is_empty() {
+                return false;
+            }
+            path.push(node);
+            for child in node.children() {
+                if visit(child, id, path) {
+                    return true;
+                }
+            }
+            path.pop();
+            false
         }
-        path.reverse();
+        let mut path = Vec::new();
+        for root in self.roots() {
+            if visit(root, id, &mut path) {
+                break;
+            }
+        }
         path
     }
 
@@ -302,15 +317,28 @@ impl Bookmarks {
 
     /// Every folder, each with how deep it sits, for a folder picker.
     pub fn folders(&self) -> Vec<(usize, &Bookmark)> {
-        fn walk<'a>(folder: &'a Bookmark, depth: usize, out: &mut Vec<(usize, &'a Bookmark)>) {
+        self.folders_excluding(None)
+    }
+
+    /// Folder picker destinations, skipping the edited folder and its whole subtree.
+    pub fn folders_excluding(&self, editing: Option<BookmarkId>) -> Vec<(usize, &Bookmark)> {
+        fn walk<'a>(
+            folder: &'a Bookmark,
+            depth: usize,
+            editing: Option<BookmarkId>,
+            out: &mut Vec<(usize, &'a Bookmark)>,
+        ) {
+            if Some(folder.id) == editing {
+                return;
+            }
             out.push((depth, folder));
             for child in folder.children().iter().filter(|child| child.is_folder()) {
-                walk(child, depth + 1, out);
+                walk(child, depth + 1, editing, out);
             }
         }
         let mut folders = Vec::new();
         for root in self.roots() {
-            walk(root, 0, &mut folders);
+            walk(root, 0, editing, &mut folders);
         }
         folders
     }
@@ -321,13 +349,23 @@ impl Bookmarks {
         if words.is_empty() {
             return Vec::new();
         }
+        // Reuse one buffer for ASCII rows. Lowercase Unicode fields separately
+        // to preserve contextual casing and expansions.
+        let mut haystack = String::new();
         self.links()
             .filter(|link| {
-                let haystack = format!(
-                    "{} {}",
-                    link.title.to_lowercase(),
-                    link.url().unwrap_or_default().to_lowercase()
-                );
+                let url = link.url().unwrap_or_default();
+                haystack.clear();
+                if link.title.is_ascii() && url.is_ascii() {
+                    haystack.push_str(&link.title);
+                    haystack.push(' ');
+                    haystack.push_str(url);
+                    haystack.make_ascii_lowercase();
+                } else {
+                    haystack.push_str(&link.title.to_lowercase());
+                    haystack.push(' ');
+                    haystack.push_str(&url.to_lowercase());
+                }
                 words.iter().all(|word| haystack.contains(word))
             })
             .collect()
@@ -582,6 +620,45 @@ mod tests {
         assert_eq!(bookmarks.search("bbc CO").len(), 1);
         assert!(bookmarks.search("bbc docs").is_empty());
         assert!(bookmarks.search("  ").is_empty());
+    }
+
+    #[test]
+    fn paths_and_picker_skip_unrelated_branches_and_preserve_folder_depth() {
+        let (mut bookmarks, news, bbc, docs) = sample();
+        let nested = bookmarks.add_folder(news, "Nested", 4).unwrap();
+        let sibling = bookmarks.add_folder(BookmarkId::BAR, "Sibling", 5).unwrap();
+        let destinations: Vec<_> = bookmarks
+            .folders_excluding(Some(news))
+            .into_iter()
+            .map(|(depth, folder)| (depth, folder.id))
+            .collect();
+        assert_eq!(
+            destinations,
+            [(0, BookmarkId::BAR), (1, sibling), (0, BookmarkId::OTHER)]
+        );
+        assert_eq!(bookmarks.folders_excluding(Some(bbc)), bookmarks.folders());
+        assert_eq!(
+            bookmarks
+                .path(docs)
+                .iter()
+                .map(|f| f.id)
+                .collect::<Vec<_>>(),
+            [BookmarkId::OTHER]
+        );
+        assert!(bookmarks.path(BookmarkId::OTHER).is_empty());
+        bookmarks.remove(news).unwrap();
+        assert!(bookmarks.path(nested).is_empty());
+    }
+
+    #[test]
+    fn search_preserves_unicode_casing_and_clears_previous_fields() {
+        let (mut bookmarks, _, _, _) = sample();
+        let id = bookmarks
+            .add_link(BookmarkId::BAR, "ΟΣ Résumé", "https://example.com/Été", 0)
+            .unwrap();
+        let matches = bookmarks.search("ος RÉSUMÉ été");
+        assert_eq!(matches.iter().map(|b| b.id).collect::<Vec<_>>(), [id]);
+        assert!(bookmarks.search("résumé docs").is_empty());
     }
 
     #[test]
