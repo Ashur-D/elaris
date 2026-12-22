@@ -130,11 +130,11 @@ pub(super) fn view(
         .tab_drag
         .preview_items(state.browser.shown_tabs(), TabSection::Favourite);
     let has_favourites = !favourite_items.is_empty();
-    let has_pinned = !state
-        .tab_drag
-        .preview_items(state.browser.shown_tabs(), TabSection::Pinned)
-        .is_empty()
-        || !state.browser.section_root(TabSection::Pinned).is_empty();
+    let has_pinned = !state.browser.section_root(TabSection::Pinned).is_empty()
+        || !state
+            .tab_drag
+            .preview_items(state.browser.shown_tabs(), TabSection::Pinned)
+            .is_empty();
     let private = state.browser.private;
     let pin_spot = shows_pin_spot(state);
     // The spot stands in for the section without its divider, so the list does not shift again

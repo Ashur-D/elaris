@@ -242,9 +242,6 @@ pub(super) fn section_rows(
         TabSection::Pinned => ("pinned-rows", "pinned-section", "Pinned tabs"),
         TabSection::Regular | TabSection::Favourite => ("regular-rows", "regular-section", "Tabs"),
     };
-    let items = state
-        .tab_drag
-        .preview_items(state.browser.shown_tabs(), section);
     let motion = theme::spatial_motion(reduced_motion, theme::TAB_REORDER_MOTION);
     let fold = theme::spatial_motion(reduced_motion, theme::TAB_FOLD_MOTION);
     let section_holder = col().key(section_key).w_full();
@@ -266,7 +263,10 @@ pub(super) fn section_rows(
             edge: theme::TAB_PRESENCE_EDGE,
         });
     if section == TabSection::Pinned && shows_pin_spot(state) {
-        let targeted = !items.is_empty();
+        let targeted = !state
+            .tab_drag
+            .preview_items(state.browser.shown_tabs(), section)
+            .is_empty();
         return section_holder.child(rows.child(pin_spot(targeted, motion, theme).arrives_whole()));
     }
     let tabs: std::collections::HashMap<_, _> = state
