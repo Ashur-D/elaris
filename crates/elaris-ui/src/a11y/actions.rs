@@ -25,7 +25,7 @@ pub(crate) enum A11yAct {
     ScrollIntoView,
     /// Pages (or, with `false`, lines) down and right.
     Scroll { x: i32, y: i32, pages: bool },
-    ScrollTo(f32, f32),
+    ScrollTo(f64, f64),
     /// Delegate an unhandled element action to the nearest ancestor `El::on_a11y_action`.
     Delegate { target_key: String, action: Ak },
     /// Run a custom accessibility action registered via `El::a11y_action`.
@@ -77,7 +77,7 @@ pub(crate) fn resolve_custom_action_ids(actions: &[crate::el::CustomA11yAction])
 }
 
 /// One scroll "item" in points: about a line of body text.
-const LINE: f32 = 40.0;
+const LINE: f64 = 40.0;
 
 impl RuntimeCore {
     /// Queues what `request` asks for its frame, if it names an element that can do it. Returns
@@ -229,7 +229,9 @@ impl RuntimeCore {
                 self.queue_a11y(path, A11yAct::Scroll { x, y, pages });
             }
             (Ak::SetScrollOffset, None) if scrolls => match request.data {
-                Some(ActionData::SetScrollOffset(p)) => self.queue_a11y(path, A11yAct::ScrollTo(p.x as f32, p.y as f32)),
+                Some(ActionData::SetScrollOffset(p)) if p.x.is_finite() && p.y.is_finite() => {
+                    self.queue_a11y(path, A11yAct::ScrollTo(p.x, p.y))
+                }
                 _ => return false,
             },
             _ if sub == 0 => return self.queue_a11y_delegate(i, request.action),
@@ -325,15 +327,17 @@ impl RuntimeCore {
                     tx.scroll_page(path, y);
                 } else {
                     let r = self.paint.drawn[i];
-                    let (dx, dy) = if pages { (r[2] * 0.9, r[3] * 0.9) } else { (LINE, LINE) };
-                    let nx = (st.x.offset + st.x.toward(-f64::from(dx) * f64::from(x))) as f32;
-                    let ny = st.offset as f32 + dy * y as f32;
-                    tx.scroll_to_instant(path, nx, ny);
+                    let (dx, dy) = if pages { (f64::from(r[2]) * 0.9, f64::from(r[3]) * 0.9) } else { (LINE, LINE) };
+                    let nx = if x == 0 { st.x.offset } else { st.x.offset + st.x.toward(-dx * f64::from(x)) };
+                    let ny = if y == 0 { st.offset } else { st.offset + dy * f64::from(y) };
+                    if !nx.is_finite() || !ny.is_finite() { return false; }
+                    tx.scroll_to_instant_f64(path, nx, ny);
                 }
                 true
             }
             A11yAct::ScrollTo(x, y) => {
-                tx.scroll_to_instant(path, x, y);
+                if !x.is_finite() || !y.is_finite() { return false; }
+                tx.scroll_to_instant_f64(path, x, y);
                 true
             }
             A11yAct::Delegate { target_key, action } => {

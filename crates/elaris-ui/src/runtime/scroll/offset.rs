@@ -20,8 +20,8 @@ pub(crate) enum ScrollAnchor {
 #[derive(Clone, Debug)]
 pub(crate) struct ScrollRequest {
     pub key: String,
-    pub x: Option<f32>,
-    pub y: Option<f32>,
+    pub x: Option<f64>,
+    pub y: Option<f64>,
     /// The spring it glides on, or None to jump.
     pub glide: Option<Spring>,
     pub anchor: ScrollAnchor,
@@ -69,9 +69,10 @@ impl RuntimeCore {
         for r in requests {
             any_hand |= r.hand;
             if r.anchor != ScrollAnchor::None {
-                let Some((i, to)) = self.anchor_offset(&r.key, r.y.unwrap_or(0.0), r.anchor) else { continue };
+                let at = r.y.unwrap_or(0.0) as f32;
+                let Some((i, to)) = self.anchor_offset(&r.key, at, r.anchor) else { continue };
                 jumps.push((self.tree.nodes[i].id, false, to, r.source, r.hand));
-                anchors.push((jumps.len() - 1, r.key, r.y.unwrap_or(0.0), r.anchor));
+                anchors.push((jumps.len() - 1, r.key, at, r.anchor));
                 if let Some(st) = self.scroll.scrolls.get_mut(&self.tree.nodes[i].id) { st.halt(); }
                 continue;
             }
@@ -85,7 +86,7 @@ impl RuntimeCore {
             if glide.is_some() { st.spring = glide; }
             let mut started_glide = false;
             if let Some(x) = r.x.filter(|_| axes.x()) {
-                let to = f64::from(x).max(0.0);
+                let to = x.max(0.0);
                 // A glide that starts during a wheel's ease keeps the ease's speed.
                 let v = match st.x.motion { XMotion::Glide { v, .. } => v, XMotion::Wheel(c) => c.velocity() as f32, _ => 0.0 };
                 if let Some(spring) = glide && (to.min(st.x.max) - st.x.offset).abs() > 0.5 {
@@ -104,7 +105,7 @@ impl RuntimeCore {
             }
             if let Some(y) = r.y.filter(|_| axes.y()) {
                 st.fold_slack();
-                let to = f64::from(y).max(0.0);
+                let to = y.max(0.0);
                 if let Some(spring) = glide && (to.min(st.max) - st.offset).abs() > 0.5 {
                     let reach = scroll_bottom::GLIDE_REACH * view_h;
                     let end = to.min(st.max);
@@ -353,11 +354,23 @@ impl ScrollState {
     pub(in crate::runtime) fn halt(&mut self) { let _ = mode::step(&mut self.mode, mode::Event::Halt); }
 
     /// Shifts the vertical offset by `delta` points when content above a virtual list's anchor
-    /// changed height, carrying a running glide's target offset along with it.
-    pub(in crate::runtime) fn shift_anchor(&mut self, delta: f32) {
+    /// changed height, carrying a running glide's target offset along with it and coordinating
+    /// with any active [`scroll_touch::TouchScroll`] on this viewport's vertical axis so
+    /// rubber-band overscroll is never clamped back to `0.0` and stays aligned with `TouchEffect::Pan`.
+    pub(in crate::runtime) fn shift_anchor(&mut self, delta: f32, touch: scroll_touch::TouchHold) {
+        if delta == 0.0 || !delta.is_finite() { return; }
         let delta = f64::from(delta);
         let before = self.offset;
-        self.offset = (self.offset + delta).max(0.0);
+        self.offset = match touch {
+            scroll_touch::TouchHold::Active => {
+                let next_max = if self.max > 0.0 { (self.max + delta).max(0.0) } else { 0.0 };
+                let to = scroll_touch::inv_rubber_band(self.offset, self.max) + delta;
+                self.max = next_max;
+                scroll_touch::rubber_band(to, next_max)
+            }
+            scroll_touch::TouchHold::Coasting if before < 0.0 => before + delta,
+            scroll_touch::TouchHold::Coasting | scroll_touch::TouchHold::None => (before + delta).max(0.0),
+        };
         let actual = self.offset - before;
         if actual.abs() > 1e-6 {
             self.note_anchor_shift(actual);
@@ -368,12 +381,22 @@ impl ScrollState {
         }
     }
 
-    /// Anchor-preserving horizontal offset shift for horizontal virtual lists.
-    pub(in crate::runtime) fn shift_anchor_x(&mut self, delta: f32) {
-        if delta == 0.0 { return; }
+    /// Anchor-preserving horizontal offset shift for horizontal virtual lists, coordinating with
+    /// any active [`scroll_touch::TouchScroll`] on this viewport's horizontal axis.
+    pub(in crate::runtime) fn shift_anchor_x(&mut self, delta: f32, touch: scroll_touch::TouchHold) {
+        if delta == 0.0 || !delta.is_finite() { return; }
         let delta = f64::from(delta);
         let before = self.x.offset;
-        self.x.offset = (self.x.offset + delta).max(0.0);
+        self.x.offset = match touch {
+            scroll_touch::TouchHold::Active => {
+                let next_max = if self.x.max > 0.0 { (self.x.max + delta).max(0.0) } else { 0.0 };
+                let to = scroll_touch::inv_rubber_band(self.x.offset, self.x.max) + delta;
+                self.x.max = next_max;
+                scroll_touch::rubber_band(to, next_max)
+            }
+            scroll_touch::TouchHold::Coasting if before < 0.0 => before + delta,
+            scroll_touch::TouchHold::Coasting | scroll_touch::TouchHold::None => (before + delta).max(0.0),
+        };
         if (self.x.offset - before).abs() > 1e-6 {
             self.note_source(crate::ScrollSource::Programmatic);
         }
@@ -402,6 +425,31 @@ impl ScrollState {
     /// An app's instant scroll landed less than `scroll_nudge::NUDGE_HOLD` ago: content moved
     /// under a still pointer, so hover waits as it does for a glide it stepped itself.
     pub(in crate::runtime) fn hold_at(&self, now: f64) -> bool { self.nudge.hold_at(now) }
+}
+
+/// Shifts viewport `id`'s anchor offset on `horizontal` (or vertical) by `delta` points while
+/// keeping any active [`scroll_touch::TouchScroll`] origin and rubber-band overscroll aligned.
+pub(in crate::runtime) fn shift_scroll_anchor(
+    scrolls: &mut HashMap<NodeId, ScrollState>,
+    touch_scroll: &mut Option<scroll_touch::TouchScroll>,
+    id: NodeId,
+    horizontal: bool,
+    delta: f32,
+) {
+    if delta == 0.0 || !delta.is_finite() { return; }
+    let Some(st) = scrolls.get_mut(&id) else { return };
+    let hold = scroll_touch::TouchScroll::hold_for(*touch_scroll, id, horizontal);
+    if horizontal {
+        st.shift_anchor_x(delta, hold);
+    } else {
+        st.shift_anchor(delta, hold);
+    }
+    if matches!(hold, scroll_touch::TouchHold::Active) {
+        let _ = scroll_touch::step(
+            touch_scroll,
+            scroll_touch::TouchEvent::AnchorShift { id, horizontal, delta: f64::from(delta) },
+        );
+    }
 }
 
 impl requests::ScrollTables {

@@ -115,6 +115,12 @@ impl HoverHold {
 #[derive(Clone, Copy)]
 struct Flip { i: usize, id: NodeId, on: bool, anim: Anim, changed: bool, now: bool, member: bool }
 
+fn anim_acts_at_target(anim: Anim) -> bool {
+    anim.token != 0
+        || matches!(anim.velocity, elaris_ui_motion::Velocity::Uniform(_))
+        || matches!(anim.curve, elaris_ui_motion::Curve::Decay(_))
+}
+
 /// What `hover_within` would become: the `on_hover_change` elements the pointer is inside
 /// (one node per path), and those of them entering.
 #[derive(Default)]
@@ -290,10 +296,7 @@ impl RuntimeCore {
     fn within_tracked(&self) -> bool {
         !self.pointer.hover_within.is_empty()
             || !self.pointer.hover_delays.is_empty()
-            || (self.tree.has_hover_change
-                && self.hit.hits().iter().any(|(id, _)| {
-                    self.tree.node_index.get(id).is_some_and(|&i| self.tree.nodes[i].handlers.get().is_some_and(|h| h.on_hover_change.is_some()))
-                }))
+            || self.tree.has_hover_change
     }
 
     /// Fills `w` with what `hover_within` would become, once `within_tracked`. `top`: the
@@ -302,18 +305,27 @@ impl RuntimeCore {
         w.inside.clear();
         w.entering.clear();
         let has = |inside: &[usize], path: &str| inside.iter().any(|&j| self.tree.nodes[j].path == path);
-        if let Some(top) = top {
-            for &(id, _) in self.hit.hits() {
-                if let Some((i, n)) = self.tree.node_index.get(&id).map(|&i| (i, &self.tree.nodes[i]))
-                    && self.allowed(i)
-                    && n.handlers.get().is_some_and(|h| h.on_hover_change.is_some())
-                    && self.node_holds(i, top)
-                    && !has(&w.inside, &n.path)
+        if self.tree.has_hover_change && let Some(top) = top {
+            for i in std::iter::successors(Some(top), |&i| self.tree.nodes[i].parent) {
+                let n = &self.tree.nodes[i];
+                if n.handlers.get().is_some_and(|h| h.on_hover_change.is_some())
+                    && self.allowed(i) && self.tree.node_index.get(&n.id) == Some(&i)
                 {
-                    if !self.pointer.hover_within.contains(&n.path) { w.entering.push(i); }
                     w.inside.push(i);
                 }
             }
+            let mut found = 0;
+            for &(id, _) in self.hit.hits() {
+                if found == w.inside.len() { break; }
+                let Some(pos) = w.inside[found..].iter().position(|&i| self.tree.nodes[i].id == id) else { continue };
+                let i = w.inside[found + pos];
+                let path = &self.tree.nodes[i].path;
+                if has(&w.inside[..found], path) { continue; }
+                w.inside.swap(found, found + pos);
+                found += 1;
+                if !self.pointer.hover_within.contains(path) { w.entering.push(i); }
+            }
+            w.inside.truncate(found);
         }
         // A held press stays inside what holds it until it releases, unless that element opted
         // into tracking bounds (`El::hover_tracks_bounds`).
@@ -428,7 +440,8 @@ impl RuntimeCore {
             }
             if !(n.vis.tracks_hover_paint() || n.vis_flags.hover_group()) || self.subtree_exiting(i) { continue; }
             if let Some(f) = self.hover_flip(i, top, captured, alone, &shared)
-                && (f.changed || n.hover_motion().is_some())
+                && (f.changed || (n.hover_motion().is_some()
+                    && (f.on || anim_acts_at_target(f.anim) || self.scene.store().is_animating(n.id, P_HOVER))))
             {
                 flips.push(f);
             }
@@ -678,22 +691,23 @@ impl RuntimeCore {
     fn hover_flip(&self, i: usize, top: Option<usize>, captured: Option<&str>, alone: Option<usize>, shared: &[Rc<str>]) -> Option<Flip> {
         let n = &self.tree.nodes[i];
         if !(n.vis.tracks_hover_paint() || n.vis_flags.hover_group()) || self.subtree_exiting(i) { return None; }
-        let vc = n.vis.cold.get();
-        let inside = self.pointer_hovers(i, top)
+        let (vc, pointer_inside) = (n.vis.cold.get(), self.pointer_hovers(i, top));
+        let inside = pointer_inside
             || (!shared.is_empty() && vc.and_then(|c| c.hover_share.as_ref()).is_some_and(|k| shared.contains(k)))
             || (n.vis_flags.hover_group() && !vc.is_some_and(|c| c.hover_pointer_only) && self.keyboard_within(i));
-        let capture_inside = if self.pointer.pressing() { self.pointer.press_inside() } else { inside };
-        let held = captured == Some(n.path.as_str()) && capture_inside;
+        let held = captured == Some(n.path.as_str()) && if self.pointer.pressing() { self.pointer.press_inside() } else { inside };
         let allowed = self.allowed(i);
         let shadowed = alone.is_some_and(|a| a != i && holds(&n.path, &self.tree.nodes[a].path));
-        let on = allowed && (inside || held) && !shadowed && captured.is_none_or(|p| holds(&n.path, p));
+        let prev = self.scene.store().target(n.id, P_HOVER).unwrap_or(0.0);
+        // Keep an already-lit element on while pointer_hovers stays true; capture still gates new entries and shared/keyboard hover.
+        let on = allowed && (inside || held) && !shadowed
+            && (captured.is_none_or(|p| holds(&n.path, p)) || (prev > 0.0 && pointer_inside));
         let anim = match n.hover_motion() {
             Some((enter, exit)) => if on { enter } else { exit },
             None if on => Anim::INSTANT,
             None => elaris_ui_motion::Curve::tween(0.1, elaris_ui_motion::Easing::EASE_OUT).into(),
         };
-        let changed = self.scene.store().target(n.id, P_HOVER).unwrap_or(0.0) != on as u8 as f32;
-        Some(Flip { i, id: n.id, on, anim, changed, now: !on && !allowed, member: false })
+        Some(Flip { i, id: n.id, on, anim, changed: prev != on as u8 as f32, now: !on && !allowed, member: false })
     }
 
     fn group_above(&self, i: usize) -> Option<usize> {
@@ -847,8 +861,14 @@ impl RuntimeCore {
         for f in flips.drain(..) {
             if !f.changed {
                 if f.on { track_active_id(&mut active_tracks, f.id); }
-                if !self.scene.store().has(f.id, P_HOVER) { self.scene.set(f.id, P_HOVER, 0.0); }
-                self.scene.animate(f.id, P_HOVER, f.on as u8 as f32, f.anim);
+                let target = f.on as u8 as f32;
+                let store = self.scene.store();
+                if anim_acts_at_target(f.anim) || store.is_animating(f.id, P_HOVER)
+                    || store.target(f.id, P_HOVER).unwrap_or(0.0) != target
+                {
+                    if !store.has(f.id, P_HOVER) { self.scene.set(f.id, P_HOVER, 0.0); }
+                    self.scene.animate(f.id, P_HOVER, target, f.anim);
+                }
                 continue;
             }
             if held && !f.now { continue; }
@@ -883,3 +903,6 @@ mod tests;
 #[cfg(test)]
 #[path = "../hover_within_tests.rs"]
 mod within_tests;
+#[cfg(test)]
+#[path = "../hover_capture_tests.rs"]
+mod capture_tests;

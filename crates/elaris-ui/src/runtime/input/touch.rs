@@ -11,7 +11,7 @@
 use crate::machine::{Attempt, Effects, Seq};
 
 use super::touch_machine::{
-    Finger, Mode, SlopResolution, TouchEffect, TouchInput, TouchState, TwoFingerTargets, step_touch,
+    Mode, SlopResolution, TouchEffect, TouchInput, TouchState, TwoFingerTargets, step_touch,
 };
 use super::*;
 /// A finger held still this long (seconds) opens the menu under it (Chromium's
@@ -258,7 +258,7 @@ impl Touch {
 
     #[cfg(test)]
     #[inline]
-    pub(super) fn single(&self) -> Option<&Finger> {
+    pub(super) fn single(&self) -> Option<&super::touch_machine::Finger> {
         self.state.single()
     }
 
@@ -434,8 +434,10 @@ impl RuntimeCore {
                 TouchEffect::EndScroll { scroll, velocity } => self.touch_scroll_end(scroll, velocity),
                 TouchEffect::BeginTouchSelectionDrag { origin: (x, y) } => self.begin_touch_selection_drag(x, y),
                 TouchEffect::CommitTap((x, y)) => self.commit_touch_tap(app, x, y),
-                TouchEffect::CommitWindowDragTap => {
-                    if self.kbd.focus.path().is_some() {
+                TouchEffect::CommitWindowDragTap { origin: (x, y) } => {
+                    if self.kbd.focus.path().is_some()
+                        && !self.primary_target(x, y).is_some_and(|t| self.press_keeps_focus(t))
+                    {
                         self.frame.queue.push(Action::Blur);
                     }
                 }
@@ -536,8 +538,7 @@ impl RuntimeCore {
         };
         let hold_effects = step_hold(&mut self.pointer.touch.hold_seq, &mut self.pointer.touch.hold, hold_event);
         let _ = self.apply_hold_effects(hold_effects);
-        let finger = Finger { id, origin: (x, y), pos: (x, y), last: 0.0, at: time, velocity: 0.0, mode };
-        let effects = step_touch(&mut self.pointer.touch.state, TouchInput::StartSingle(finger));
+        let effects = step_touch(&mut self.pointer.touch.state, TouchInput::StartSingle { id, pos: (x, y), time, mode });
         self.apply_touch_effects(app, effects);
     }
 

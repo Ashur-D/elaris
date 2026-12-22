@@ -55,19 +55,24 @@ fn reserve_fiber_stack_guarantee() {
 pub fn maybe_grow<R>(f: impl FnOnce() -> R) -> R {
     #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
     {
-        if stacker::remaining_stack().is_none_or(|rem| rem >= STACK_RED_ZONE) {
-            f()
-        } else {
-            STACK_GROW_COUNT.fetch_add(1, Ordering::Relaxed);
-            stacker::grow(STACK_SEGMENT_SIZE, || {
-                #[cfg(windows)]
-                reserve_fiber_stack_guarantee();
-                f()
-            })
-        }
+        if stacker::remaining_stack().is_none_or(|rem| rem >= STACK_RED_ZONE) { f() } else { grow_segment(f) }
     }
     #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
     {
         f()
     }
+}
+
+/// [`maybe_grow`]'s slow path, outlined so the `stacker::grow` setup stays out of every
+/// recursive container frame that never needs a new segment.
+#[cfg(any(windows, target_os = "macos", target_os = "linux"))]
+#[cold]
+#[inline(never)]
+fn grow_segment<R>(f: impl FnOnce() -> R) -> R {
+    STACK_GROW_COUNT.fetch_add(1, Ordering::Relaxed);
+    stacker::grow(STACK_SEGMENT_SIZE, || {
+        #[cfg(windows)]
+        reserve_fiber_stack_guarantee();
+        f()
+    })
 }

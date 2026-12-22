@@ -17,6 +17,27 @@ fn elem<S: 'static>(rt: &Runtime<S>, key: &str) -> ElementInfo {
 // ── Runtime::text_offset_at & Tx::text_offset_at ───────────────────────────────────────────────
 
 #[test]
+fn preedit_hits_are_model_boundaries_across_multibyte_text() {
+    fn view(edit: &TextEdit, _: &mut Cx<TextEdit>) -> El {
+        text_input(edit, TextStyle::new(14.0, 400.0).lh(20.0))
+            .key("field").size(200.0, 20.0).on_edit(|edit: &mut TextEdit| edit)
+    }
+    let mut edit = TextEdit::new("aéz");
+    edit.focused = true;
+    edit.set_caret(1);
+    let mut rt = Runtime::new(edit, view, (200.0, 20.0), Env::new(true, 1.0));
+    rt.frame(0.0);
+    rt.ime(Ime::Preedit("x".into(), Some((1, 1)), Vec::new()));
+    rt.frame(1.0 / 60.0);
+    assert_eq!(rt.state.preedit().map(|(p, _)| p), Some("x"));
+    let mut offsets: Vec<_> = (0..200)
+        .map(|x| rt.text_offset_at("field", x as f32, 10.0).expect("hit in field"))
+        .collect();
+    offsets.dedup();
+    assert_eq!(offsets, [0, 1, 3, 4]);
+}
+
+#[test]
 fn text_offset_at_plain_wrapped_utf8_and_rtl_text() {
     struct S {
         plain: String,

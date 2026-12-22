@@ -86,6 +86,25 @@ or upstream split a file we edited, the patch stops mid-way. Resolve it, `git am
 | 2026-12-11 | `bf4d06412` | fix(ui): snap layout when interface zoom changes | `849d65644` |
 | 2026-12-16 | `7f2ff73b6` | perf(text): avoid per-cubic allocations when smoothing macOS glyphs | `0be04adf1` |
 
+### Desktop ports, 2026-12-22
+
+Screened upstream through [`fc2756edb`](https://github.com/anomalyco/rune/commit/fc2756edb). These are selected
+changes, not a new baseline. The source revisions below identify the original patches and their authors.
+
+| Area | Rune revisions | Elaris scope |
+| --- | --- | --- |
+| Accessibility | `e46059164`, `4a323ffa7`, `061a4da77` | Omit uncopied text from selectable runs, expose meaningful separators and preserve heading levels. |
+| Accessible scrolling | `687f2171e`, `eb733ac52` | Keep both offsets in double precision through the request queue; no virtual-list replacement. |
+| Scrolling | `2a6675fce`, `105be317a`, `fedf6a559`, `4d0a62e87`, `13c057c5f`, `fe9997364` | Track fling velocity in a ring, rebase touch holds, distinguish direct touch from synthesized motion and correct horizontal autoscroll. |
+| Hover | `4494e42bd`, `a35d78532`, `7c8a6e632` | Preserve ancestor capture, narrow candidates to ancestors while retaining Elaris hit order, skip resting animation work. |
+| Painting | `1cda6606d`, `3f35e8157`, `fa6790b3e`, `395c7d1c6`, `73e878f6e`, `698d8f1e0` | Bound damage, cluster dirty rectangles, permit transparent black partial clears, account for scroll precision and respect clipping and opacity. |
+| Text and layout | `36b387414`, `9653dbf37`, `d16c4b969`, `4750deb0b`, `c2f106167` | Invalidate stale text and grid layouts, reuse line segmentation, streamline layout stack growth and dictionary probes. |
+| Input | `44b380872`, `34a1d599e`, `f6c22502f`, `433601b54`, `e5292d86d` | Preserve focus on window drags, skip redundant touch moves, parse chords, separate selection bands and map IME hits. |
+| Kit | `7465b029a`, `f12f1e9df`, `32e23e622`, `cf06a962d`, `f085fefff` | Slider geometry, RTL split drag, submenu highlighting, elevation input, type-ahead and spinner math. |
+| macOS | `d1c85a943`, `bb2342cda` | Native menu images and overlay occlusion retries. |
+| Linux | `d47072718`, `fbbee6d7b`, `7a8f0f81b`, `d6c03fa56`, `74aeeb785` | Launch timing, AppImage startup, Wayland overlay input and sizing, portal filters. |
+| Runtime | `f07f1ca85`, `62c1220c9`, `910d998c4` | Observer ordering, unwind safety and CPU boot recording bounds. |
+
 ## Working on it
 
 - Change the framework in its own commit, with tests, and keep it free of browser concepts.

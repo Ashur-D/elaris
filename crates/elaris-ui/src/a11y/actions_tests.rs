@@ -4,6 +4,33 @@ use accesskit::{Action as Ak, ActionData, ActionRequest, TreeId};
 
 use crate::{Cx, El, Env, Runtime, TextEdit, col, el, text_input};
 
+#[test]
+fn scroll_actions_keep_fractional_offsets_on_both_axes_and_reject_nonfinite_targets() {
+    use accesskit::{Point, ScrollUnit};
+
+    fn view(_: &(), _: &mut Cx<()>) -> El {
+        let span = 64_000_000.0;
+        col().size(240.0, 200.0).child(
+            col().key("board").size(200.0, 160.0).scroll_xy()
+                .child(el().size(span, span).min_w(span).min_h(span)),
+        )
+    }
+    let mut rt = Runtime::new((), view, (240.0, 200.0), Env::new(true, 1.0));
+    rt.frame(0.0);
+    let target = Point::new(20_000_001.25, 33_554_433.0);
+    let set = |p| Some(ActionData::SetScrollOffset(p));
+    assert!(rt.accessibility_action("board", Ak::SetScrollOffset, set(target)));
+    rt.frame(0.0);
+    assert!(!rt.accessibility_action("board", Ak::SetScrollOffset, set(Point::new(f64::NAN, 0.0))));
+    assert!(!rt.accessibility_action("board", Ak::SetScrollOffset, set(Point::new(0.0, f64::INFINITY))));
+    assert!(rt.accessibility_action("board", Ak::ScrollRight, Some(ActionData::ScrollUnit(ScrollUnit::Item))));
+    rt.frame(0.0);
+    let tree = rt.accessibility_tree();
+    let board = node_by_key(&tree, "board");
+    assert_eq!(board.scroll_x(), Some(target.x + 40.0));
+    assert_eq!(board.scroll_y(), Some(target.y));
+}
+
 struct Slider {
     value: f64,
     min: f64,
