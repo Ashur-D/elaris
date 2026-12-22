@@ -211,9 +211,11 @@ pub(crate) fn pin_contents(
     });
 }
 
-/// Releases the layer's retained presentation contents and shrinks its drawable pool while the
-/// hosting window or panel is unseen. The transaction is flushed so WindowServer can release the
-/// last full-size IOSurface without waiting for another run-loop turn.
+/// Shrinks the layer's drawable pool while the hosting window or panel is unseen, flushed so the
+/// unused full-size drawables go without waiting for another run-loop turn.
+///
+/// The last presented drawable stays: `contents` belongs to `CAMetalLayer`, and setting it, even
+/// to nil, stops every later drawable from reaching the screen.
 pub(crate) fn release_hidden_drawables(surface: &wgpu::Surface<'_>) {
     use objc2::runtime::{AnyClass, Bool};
     use objc2_core_foundation::CGSize;
@@ -226,7 +228,6 @@ pub(crate) fn release_hidden_drawables(surface: &wgpu::Surface<'_>) {
             let _: () = msg_send![transaction, setDisableActions: Bool::YES];
         }
         let _: () = msg_send![layer, setDrawableSize: CGSize::new(1.0, 1.0)];
-        let _: () = msg_send![layer, setContents: std::ptr::null::<objc2::runtime::AnyObject>()];
         let _: () = msg_send![layer, setMaximumDrawableCount: 2usize];
         if let Some(transaction) = transaction {
             let _: () = msg_send![transaction, commit];
