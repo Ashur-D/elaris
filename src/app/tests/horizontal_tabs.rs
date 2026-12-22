@@ -858,3 +858,52 @@ fn clicking_a_pane_of_a_split_in_the_strip_activates_that_pane() {
     click(&mut window, &horizontal_tabs::key(second));
     assert_eq!(active(&window), second);
 }
+
+#[test]
+fn the_close_badge_of_every_icon_in_the_strip_grows_under_the_pointer() {
+    use elaris_core::settings::PinnedClose;
+    let mut state = AppState::new(Some("tab-0.example"));
+    let first = state.browser.active_tab().unwrap().id();
+    let second = state.browser.open_tab("tab-1.example").unwrap();
+    for index in 2..24 {
+        let url = format!("tab-{index}.example");
+        state.browser.open_tab(&url).unwrap();
+    }
+    let open = |state: &mut AppState, section| {
+        let id = state.browser.open_tab("icon.example").unwrap();
+        state.browser.move_tab_to(id, section, 0).unwrap();
+        id
+    };
+    let favourite = open(&mut state, TabSection::Favourite);
+    let pinned = open(&mut state, TabSection::Pinned);
+    state.browser.activate_tab(first);
+    state.set_tab_layout(TabLayout::Horizontal);
+    state.set_horizontal_full_pinned_tabs(false);
+    state.set_pinned_close(PinnedClose::Close);
+    let mut window = runtime(state, 760.0);
+    settle(&mut window);
+    let badge = |window: &Runtime<AppState>, id: TabId| {
+        let key = format!("close-{}", id.raw());
+        let elements = window.elements();
+        let found = elements
+            .iter()
+            .find(|element| element.key.as_deref() == Some(key.as_str()));
+        found.unwrap().scale
+    };
+    // The regular tabs share so little room that they are icons too.
+    for (id, name) in [
+        (favourite, "favourite"),
+        (pinned, "pinned"),
+        (second, "regular"),
+    ] {
+        assert!(badge(&window, id) < 0.7, "{name} at rest");
+        let [x, y] = center(rect(&window, &horizontal_tabs::key(id)));
+        window.pointer_move(x, y);
+        settle(&mut window);
+        let scale = badge(&window, id);
+        assert!(scale > 0.99, "{name} under the pointer: {scale}");
+        window.pointer_move(380.0, 400.0);
+        settle(&mut window);
+        assert!(badge(&window, id) < 0.7, "{name} once the pointer left");
+    }
+}
