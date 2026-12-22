@@ -92,7 +92,7 @@ fn toolbar(state: &AppState, theme: &Theme, _cx: &mut Cx<AppState>) -> El {
         )
         .children(header::private_label(state, theme))
         .child(
-            text(site.as_ref())
+            text(site)
                 .key("mini-site")
                 .min_w(0.0)
                 .font(type_::LABEL)

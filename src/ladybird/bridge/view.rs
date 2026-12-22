@@ -227,22 +227,24 @@ impl WebView {
         request_id: u64,
         credentials: Option<&crate::engine_api::AuthenticationCredentials>,
     ) -> Result<(), String> {
-        let (username, size, password) = credentials.map_or((std::ptr::null(), 0, ""), |value| {
-            (
+        let (username, username_size, password, password_size) = match credentials {
+            Some(value) => (
                 value.username.as_ptr(),
                 value.username.len(),
-                value.password.as_str(),
-            )
-        });
+                value.password.as_ptr(),
+                value.password.len(),
+            ),
+            None => (std::ptr::null(), 0, std::ptr::null(), 0),
+        };
         // SAFETY: Both UTF-8 buffers live through the owner-thread call. Only cancellation passes a null username.
         status_result(unsafe {
             elaris_ladybird_reply_to_authentication(
                 self.raw.as_ptr(),
                 request_id,
                 username,
-                size,
-                password.as_ptr(),
-                password.len(),
+                username_size,
+                password,
+                password_size,
             )
         })
     }

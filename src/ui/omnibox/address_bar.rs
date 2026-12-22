@@ -194,7 +194,7 @@ fn launcher(bar: El, state: &AppState, theme: &Theme, reduced: bool, overlays: &
         .command_hint(crate::shortcuts::Shortcut::FocusOmnibox)
         .press_scale(if reduced { 1.0 } else { theme::PRESS_SCALE })
         .on_press_tx(app::open_from_launcher);
-    let title = text(label.as_ref())
+    let title = text(label)
         .font(type_::BODY)
         .color(if address.is_some() {
             theme.text
