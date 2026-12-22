@@ -62,6 +62,7 @@ mod pointer_lock;
 mod profiles;
 mod resting_pointer;
 mod screen_costs;
+mod scroll_copies;
 mod session;
 mod settings;
 mod settings_shots;
