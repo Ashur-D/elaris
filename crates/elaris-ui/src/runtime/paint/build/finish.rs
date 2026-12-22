@@ -33,6 +33,7 @@ pub(super) struct NodeFinish<'a> {
     pub(super) faded_slot: Option<usize>,
     pub(super) text_start: Option<usize>,
     pub(super) glyphs_clear: bool,
+    pub(super) text_near_corner: bool,
     pub(super) r: [f32; 4],
     pub(super) r_exact: [f32; 4],
     pub(super) r_paint_exact: [f32; 4],
@@ -220,7 +221,8 @@ impl RuntimeCore {
     pub(super) fn finish_node_paint(&mut self, d: NodeFinish<'_>) {
         let NodeFinish {
             i, n_nodes, s, p, pinh, pcold, parent_cold, first_instance, primitive_start,
-            surface_start, faded_slot, text_start, glyphs_clear, r, r_exact, r_paint_exact, rect_pt,
+            surface_start, faded_slot, text_start, glyphs_clear, text_near_corner, r, r_exact,
+            r_paint_exact, rect_pt,
             screen_r, sc, scale_target, p_scale_tracked, unscaled, can_snap, gliding, steps,
             snap_disabled, opens_snap_layer, snap_layer, snap_rest, off_d_rest, un_snapped_offset,
             direct_shape_turn, mut clip, mut fade, mut fade_origin, rounded, mut hit_clip,
@@ -444,7 +446,7 @@ impl RuntimeCore {
             }
             // What a turn holds is hit where it lies before the turn (`unturned_drawn`), which a copy
             // doesn't bring along.
-            self.keep_painted(i, !self.paint.node_animated_icon && own_turn.is_none() && turn_index == 0 && !opens_snap_layer && snap_layer == 0 && !in_cache && !skip_paint && cover.is_none() && !is_flight && !raised, Some(paint_keep::ShiftNode { screen_r, r, rect_pt, m, visible, can_snap, gliding, isolate, unmasked: p.mask.is_none(), hover_owner, group_hidden }));
+            self.keep_painted(i, !self.paint.node_animated_icon && own_turn.is_none() && turn_index == 0 && !opens_snap_layer && snap_layer == 0 && !in_cache && !skip_paint && cover.is_none() && !is_flight && !raised, Some(paint_keep::ShiftNode { screen_r, r, rect_pt, m, visible, can_snap, gliding, isolate, unmasked: p.mask.is_none(), hover_owner, group_hidden, text_near_corner }));
     }
 
     #[inline(always)]

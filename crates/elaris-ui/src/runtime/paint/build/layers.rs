@@ -11,6 +11,7 @@ pub(super) struct LayerScope {
     pub(super) blur_hole: Option<f32>,
     pub(super) effect_emitted: bool,
     pub(super) glyphs_clear: bool,
+    pub(super) text_near_corner: bool,
     pub(super) hit_clip: [f32; 4],
     pub(super) hit_fade: [f32; 4],
     pub(super) hit_origin: [f32; 4],
@@ -436,6 +437,7 @@ impl RuntimeCore {
         // Live, truncated, or single-line text adds a glyph-only rectangle below when it overflows.
         // Consume the inherited rounded mask first so the text clip cannot move its corner centres,
         // unless the clip matches the mask or conservative ink bounds sit clear of every corner.
+        let mut text_near_corner = false;
         let (glyphs_clear, rounded_isolate) = if let Some((mask, radii)) = *rounded {
             let single_line = n.input.as_ref().is_some_and(|inp| inp.single_line);
             let text_clip = (!single_line).then(|| self.text_clip(i, (r, r_exact), sc, *clip)).flatten();
@@ -445,7 +447,12 @@ impl RuntimeCore {
             let clear = if single_line {
                 !is_flight && self.single_line_clear_of_rounded(i, (r, r_exact), sc, *clip, (mask, radii))
             } else if let Some(tc) = text_clip.map(|(tc, ..)| tc).or(trunc_clip) {
-                tc == *clip || inside_rounded(self.text_ink_bounds(i, (r, r_exact), sc, tc), mask, radii)
+                tc == *clip || {
+                    let ink = self.text_ink_bounds(i, (r, r_exact), sc, tc);
+                    let clear = inside_rounded(ink, mask, radii);
+                    text_near_corner = clear && !inside_rounded(widened(ink, 1.0, mask), mask, radii);
+                    clear
+                }
             } else {
                 false
             };
@@ -594,6 +601,7 @@ impl RuntimeCore {
             blur_hole,
             effect_emitted,
             glyphs_clear,
+            text_near_corner,
             hit_clip,
             hit_fade,
             hit_origin,

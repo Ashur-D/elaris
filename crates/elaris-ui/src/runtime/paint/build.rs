@@ -648,6 +648,7 @@ impl RuntimeCore {
                 blur_hole,
                 effect_emitted,
                 glyphs_clear,
+                text_near_corner,
                 hit_clip,
                 hit_fade,
                 hit_origin,
@@ -735,7 +736,8 @@ impl RuntimeCore {
             };
             self.finish_node_paint(finish::NodeFinish {
                 i, n_nodes, s, p: &p, pinh: &pinh, pcold: &pcold, parent_cold, first_instance,
-                primitive_start, surface_start, faded_slot, text_start, glyphs_clear, r, r_exact,
+                primitive_start, surface_start, faded_slot, text_start, glyphs_clear,
+                text_near_corner, r, r_exact,
                 r_paint_exact, rect_pt, screen_r, sc, scale_target, p_scale_tracked, unscaled,
                 can_snap, gliding, steps, snap_disabled, opens_snap_layer, snap_layer, snap_rest,
                 off_d_rest, un_snapped_offset, direct_shape_turn, clip, fade, fade_origin, rounded,

@@ -1,11 +1,15 @@
 //! Scroll-translated reuse for `PaintKeep`: a clean subtree whose inherited state changed
 //! only by a rigid scroll offset copies its last paint (shifting its instances, hits, drawn
 //! rects, inherited scratch and sticky frames) instead of walking and painting its descendants.
+//! An inherited clip or rounded mask may have moved too, if each edge moved with the subtree or
+//! stayed clear of it (see `still_edges`); out of sight, a subtree with clips of its own must be
+//! clear of the whole clip above.
 
 use std::hash::Hasher;
 
 use crate::render::{KIND_LAYER, KIND_LAYER_END};
 
+use super::content::clip::trim_round_mask;
 use super::*;
 
 pub(super) const ANY_SEEN: u8 = 1 << 0;
@@ -13,7 +17,10 @@ pub(super) const SHIFT_VIS: u8 = 1 << 1;
 pub(super) const SHIFT_OFF: u8 = 1 << 2;
 pub(super) const INNER_CLIP: u8 = 1 << 3;
 pub(super) const INNER_HOVER: u8 = 1 << 4;
-pub(super) const CLIP_HIT: u8 = 1 << 5;
+/// Holds a hit that a clip inside cuts, an element whose clip is a pixel from hiding or showing
+/// it, or cut text a pixel from a rounded corner. A clip moves by whole pixels and what it cuts may
+/// not, so parts of a pixel change each.
+pub(super) const CLIP_NEAR: u8 = 1 << 5;
 pub(super) const HAS_HIT: u8 = 1 << 6;
 /// Its hover group hides something in this subtree: where the group ends clips where that hits.
 pub(super) const INNER_GROUP_HIDDEN: u8 = 1 << 7;
@@ -62,7 +69,11 @@ pub(in crate::runtime) struct ShiftNode {
     pub(in crate::runtime) unmasked: bool,
     pub(in crate::runtime) hover_owner: bool,
     pub(in crate::runtime) group_hidden: bool,
+    /// Cut text a pixel or less from needing a layer of its own under a rounded clip.
+    pub(in crate::runtime) text_near_corner: bool,
 }
+
+type RoundClip = Option<([f32; 4], [f32; 4])>;
 
 #[derive(Clone, Copy, PartialEq)]
 pub(super) enum ShiftMode {
@@ -79,10 +90,15 @@ pub(super) struct ShiftPlan {
     pub(super) ddy_px: f32,
     pub(super) shift_x: f32,
     pub(super) shift_y: f32,
+    /// The clips the subtree inherits now, and those it was last painted under.
     pub(super) outer_clip: [f32; 4],
     pub(super) outer_paint_clip: [f32; 4],
+    pub(super) was_clip: [f32; 4],
+    pub(super) was_paint_clip: [f32; 4],
     pub(super) outer_group_rect: [f32; 4],
     pub(super) group_rect_moved: bool,
+    pub(super) outer_rounded: RoundClip,
+    pub(super) was_rounded: RoundClip,
     pub(super) inh_base: u64,
     pub(super) inh_full: u64,
     pub(super) flags: u8,
@@ -128,8 +144,6 @@ pub(super) fn note_painted(rt: &mut RuntimeCore, i: usize, info: ShiftNode) {
     // `plan` turns those down unless that rect moves along.
     let common_ok = !info.isolate
         && n.vis.cutouts.is_empty()
-        && n.vis.clip_radius.is_none()
-        && n.vis.clip_corners.is_none()
         && info.unmasked
         && !n.collapsing
         && n.vis.clip.is_none_or(|f| f == [0.0; 4])
@@ -171,6 +185,7 @@ pub(super) fn note_painted(rt: &mut RuntimeCore, i: usize, info: ShiftNode) {
     }
 
     let inner_clip = n.vis.clip.is_some()
+        || n.vis.clip_radius.is_some()
         || n.elided.is_some()
         || n.text.as_ref().is_some_and(|t| t.truncate || t.truncate_fade || t.cold.live.is_some())
         || n.input.as_ref().is_some_and(|i| i.single_line);
@@ -181,6 +196,14 @@ pub(super) fn note_painted(rt: &mut RuntimeCore, i: usize, info: ShiftNode) {
     if inner_clip { flags |= INNER_CLIP; }
     if info.hover_owner { flags |= INNER_HOVER; }
     if info.group_hidden { flags |= INNER_GROUP_HIDDEN; }
+    if n.parent.is_some_and(|p| {
+        let clip = rt.paint.inh_scratch[p].paint_clip;
+        (0..2).any(|axis| (cull[axis] - clip[axis + 2]).abs() <= 1.0 || (cull[axis + 2] - clip[axis]).abs() <= 1.0)
+    }) || info.text_near_corner {
+        // Snapped and unsnapped edges meet in where its ink can be, and a copy moves only the
+        // first by whole pixels.
+        flags |= CLIP_NEAR;
+    }
 
     let sr = &mut rt.paint.keep.shift[i];
     sr.bounds = bounds;
@@ -209,11 +232,36 @@ pub(super) fn fold_into_parent(nodes: &[Node], shift: &mut [ShiftRec], rec: Pain
     let parent = &mut shift[p];
     parent.bounds = union_bounds(parent.bounds, child.bounds);
     parent.cull = union_bounds(parent.cull, child.cull);
-    parent.flags |= child.flags & (ANY_SEEN | INNER_CLIP | INNER_HOVER | CLIP_HIT | HAS_HIT | INNER_GROUP_HIDDEN);
-    if nodes[p].vis.clip.is_some() && (child.flags & HAS_HIT) != 0 {
-        parent.flags |= CLIP_HIT;
+    parent.flags |= child.flags & (ANY_SEEN | INNER_CLIP | INNER_HOVER | CLIP_NEAR | HAS_HIT);
+    // What cuts a hidden node is the closest group above it, which moves with it if copied too.
+    if !(nodes[p].vis.tracks_hover_paint() || nodes[p].vis_flags.hover_group()) {
+        parent.flags |= child.flags & INNER_GROUP_HIDDEN;
+    }
+    if (nodes[p].vis.clip.is_some() || nodes[p].vis.clip_radius.is_some()) && (child.flags & HAS_HIT) != 0 {
+        parent.flags |= CLIP_NEAR;
     }
     parent.flags &= child.flags | !(SHIFT_VIS | SHIFT_OFF);
+}
+
+/// How `clips` a subtree inherits changed as it moved `by`, each as (was, now). An edge that moved
+/// with the subtree cuts it as it did. One that stayed has to be clear of it, so those are cut
+/// from `area`, which is returned. None when one did neither, and the subtree must paint.
+fn still_edges(by: [f32; 2], clips: [([f32; 4], [f32; 4]); 2], round: (RoundClip, RoundClip), mut area: [f32; 4]) -> Option<[f32; 4]> {
+    let moved = |rect: [f32; 4]| [rect[0] + by[0], rect[1] + by[1], rect[2] + by[0], rect[3] + by[1]];
+    for (was, now) in clips {
+        let with_it = moved(was);
+        for edge in 0..4 {
+            if now[edge] == was[edge] {
+                area[edge] = if edge < 2 { area[edge].max(now[edge]) } else { area[edge].min(now[edge]) };
+            } else if now[edge] != with_it[edge] {
+                return None;
+            }
+        }
+    }
+    // Rounded corners are packed with the clip they round, so the two move as one.
+    let (was, now) = round;
+    let as_one = was == now || (now.is_some() && now == was.map(|(mask, radii)| (moved(mask), radii)));
+    as_one.then_some(area)
 }
 
 /// Decides whether clean subtree `i` (previously at `o`) can be reused by shifting its last
@@ -230,9 +278,26 @@ pub(super) fn plan(
     let k = &rt.paint.keep;
     let r = k.prev[o];
     let sr = k.prev_shift[o];
-    if sr.inh_base != inh_base || r.overlay[0] != r.overlay[1] {
+    if r.overlay[0] != r.overlay[1] {
         return None;
     }
+    // A clip above that scrolls too, such as a card's, may have moved, but nothing else.
+    let (mut was_clip, mut was_paint_clip, mut was_rounded) = (pinh.clip, pinh.paint_clip, pcold.rounded);
+    if sr.inh_base != inh_base {
+        let above = k.inh[o - (i - rt.tree.nodes[i].parent?)];
+        let (mut inh, mut cold) = (*pinh, *pcold);
+        (inh.clip, inh.paint_clip) = (above.clip, above.paint_clip);
+        cold.rounded = above.cold.checked_sub(1).and_then(|c| k.inh_cold[c as usize].rounded);
+        let is_default = cold == InhCold::DEFAULT;
+        if inh_keys_for(&rt.tree.nodes, rt.tree.has_sticky, &rt.scroll.sticky_frame, i, &inh, &cold, is_default).1 != sr.inh_base {
+            return None;
+        }
+        (was_clip, was_paint_clip, was_rounded) = (inh.clip, inh.paint_clip, cold.rounded);
+    }
+    let (mut vis_clip, mut rounded) = (pinh.paint_clip, pcold.rounded);
+    trim_round_mask(&mut vis_clip, &mut rounded, true);
+    trim_round_mask(&mut was_paint_clip, &mut was_rounded, true);
+    let clips_moved = was_clip != pinh.clip || was_paint_clip != vis_clip || was_rounded != rounded;
     if pinh.scale != 1.0
         || pcold.anchor != pcold.anchor_to
         || pinh.turn != 0
@@ -308,7 +373,7 @@ pub(super) fn plan(
     }
 
     let vp = k.vp;
-    let vis_clip = pinh.paint_clip;
+    let pad = 3.0;
     let mode = if (sr.flags & ANY_SEEN) == 0 {
         if (sr.flags & SHIFT_OFF) == 0
             || r.inst[0] != r.inst[1]
@@ -321,15 +386,22 @@ pub(super) fn plan(
             return None;
         }
         let clip_has_area = vis_clip[2] > vis_clip[0] && vis_clip[3] > vis_clip[1];
+        let now = [sr.cull[0] + ddx_px, sr.cull[1] + ddy_px, sr.cull[2] + ddx_px, sr.cull[3] + ddy_px];
+        // Clear of the whole clip, and not only the window, clips inside it are empty and have no
+        // rounded masks, before and after. One that isn't may have masks only a paint can tell.
+        let apart = |clip: [f32; 4], area: [f32; 4]| {
+            (0..2).any(|axis| area[axis + 2] < clip[axis] - pad || area[axis] > clip[axis + 2] + pad)
+        };
+        let clear = |clip: [f32; 4], area| clip[2] <= clip[0] || clip[3] <= clip[1] || apart(clip, area);
+        if (sr.flags & INNER_CLIP) != 0 && !(clear(was_paint_clip, sr.cull) && clear(vis_clip, now)) {
+            return None;
+        }
+        if was_rounded.is_some() != rounded.is_some() {
+            return None;
+        }
         if clip_has_area {
             let v = [vis_clip[0].max(vp[0]), vis_clip[1].max(vp[1]), vis_clip[2].min(vp[2]), vis_clip[3].min(vp[3])];
-            let pad = 3.0;
-            let nx0 = sr.cull[0] + ddx_px;
-            let ny0 = sr.cull[1] + ddy_px;
-            let nx1 = sr.cull[2] + ddx_px;
-            let ny1 = sr.cull[3] + ddy_px;
-            let still_off = nx1 < v[0] - pad || nx0 > v[2] + pad || ny1 < v[1] - pad || ny0 > v[3] + pad;
-            if !still_off {
+            if !apart(v, now) {
                 return None;
             }
         }
@@ -338,18 +410,29 @@ pub(super) fn plan(
         if (sr.flags & SHIFT_VIS) == 0 {
             return None;
         }
-        if (sr.flags & INNER_CLIP) != 0 {
-            // `safe` below keeps the entire shifted subtree clear of inherited soft-edge fades
-            // (where `pack_fade` clamps offset to 1.0 identically before and after the shift);
-            // only inherited rounded clip masks couple radii to the inner clip rect.
-            if pcold.rounded.is_some() {
+        if (sr.flags & CLIP_NEAR) != 0 && (shift_x != ddx_px || shift_y != ddy_px) {
+            return None;
+        }
+        // `safe` keeps the entire shifted subtree clear of inherited soft-edge fades (where
+        // `pack_fade` clamps offset to 1.0 identically before and after the shift) and of an
+        // inherited rounded clip's corners, so clips inside move as they are.
+        let mut safe = still_edges(
+            [shift_x, shift_y],
+            [(was_clip, pinh.clip), (was_paint_clip, vis_clip)],
+            (was_rounded, rounded),
+            vp,
+        )?;
+        if clips_moved {
+            if pcold.paint_fade != [0.0; 4] || pcold.fade != [0.0; 4] {
                 return None;
             }
-            if (sr.flags & CLIP_HIT) != 0 && (shift_x != ddx_px || shift_y != ddy_px) {
+            // A clip lands on whole pixels, which the hits it cuts may not have moved by.
+            let has_hit = r.hits[0] != r.hits[1] || r.wheel[0] != r.wheel[1] || r.help[0] != r.help[1] || r.drop[0] != r.drop[1];
+            let cut = |axis: usize| sr.bounds[axis] < was_clip[axis] + pad || sr.bounds[axis + 2] > was_clip[axis + 2] - pad;
+            if has_hit && ((shift_x != ddx_px && cut(0)) || (shift_y != ddy_px && cut(1))) {
                 return None;
             }
         }
-        let mut safe = intersect(intersect(pinh.clip, vis_clip), vp);
         // Keep clear of inherited soft-edge fades on both paint and hit channels.
         for (fade, origin) in [(pcold.paint_fade, pcold.paint_fade_origin), (pcold.fade, pcold.fade_origin)] {
             let w = fade.map(soft_edges::fade_extent);
@@ -358,7 +441,7 @@ pub(super) fn plan(
             if w[2] > 0.0 { safe[2] = safe[2].min(origin[2] - w[2]); }
             if w[3] > 0.0 { safe[3] = safe[3].min(origin[3] - w[3]); }
         }
-        if let Some((mask, radii)) = pcold.rounded {
+        if rounded == was_rounded && let Some((mask, radii)) = rounded {
             let e = radii.map(crate::render::corner_extent);
             if ddx != 0.0 {
                 safe[0] = safe[0].max(mask[0] + e[0].max(e[3]));
@@ -369,7 +452,6 @@ pub(super) fn plan(
                 safe[3] = safe[3].min(mask[3] - e[2].max(e[3]));
             }
         }
-        let pad = 3.0;
         if ddy != 0.0 {
             let lo = safe[1] + pad;
             let hi = safe[3] - pad;
@@ -405,9 +487,13 @@ pub(super) fn plan(
         outer_paint_clip: vis_clip,
         outer_group_rect: pcold.group_rect,
         group_rect_moved,
+        was_clip,
+        was_paint_clip,
+        outer_rounded: rounded,
+        was_rounded,
         inh_base,
         inh_full,
-        flags: sr.flags,
+        flags: sr.flags | if clips_moved { INNER_CLIP } else { 0 },
     })
 }
 
@@ -417,14 +503,16 @@ fn shift_instance(q: &mut Instance, plan: &ShiftPlan) {
     // pen); an inner clip moves below, the outer one stays.
     q.translate_geometry(plan.shift_x, plan.shift_y);
     if (plan.flags & INNER_CLIP) != 0 {
-        if plan.shift_x != 0.0 {
-            if q.clip[0] != plan.outer_paint_clip[0] { q.clip[0] += plan.shift_x; }
-            if q.clip[2] != plan.outer_paint_clip[2] { q.clip[2] += plan.shift_x; }
-        }
-        if plan.shift_y != 0.0 {
-            if q.clip[1] != plan.outer_paint_clip[1] { q.clip[1] += plan.shift_y; }
-            if q.clip[3] != plan.outer_paint_clip[3] { q.clip[3] += plan.shift_y; }
-        }
+        shift_clip(&mut q.clip, plan.was_paint_clip, plan.outer_paint_clip, plan);
+    }
+}
+
+/// Moves the edges of a clip that come from inside the subtree, and puts those that come from
+/// outside where they are now.
+#[inline(always)]
+fn shift_clip(clip: &mut [f32; 4], was: [f32; 4], now: [f32; 4], plan: &ShiftPlan) {
+    for (edge, by) in [plan.shift_x, plan.shift_y, plan.shift_x, plan.shift_y].into_iter().enumerate() {
+        clip[edge] = if clip[edge] == was[edge] { now[edge] } else { clip[edge] + by };
     }
 }
 
@@ -474,6 +562,24 @@ fn shift_drawn(
     let nx = if plan.ddx == 0.0 { old[0] } else if pow2 { old[0] + plan.ddx } else { grid(old[0] + plan.ddx, s) };
     let ny = if plan.ddy == 0.0 { old[1] } else if pow2 { old[1] + plan.ddy } else { grid(old[1] + plan.ddy, s) };
     [nx, ny, old[2], old[3]]
+}
+
+/// The pixel edges a fresh paint gives an element drawn at `drawn` points. At a fractional display
+/// scale points don't convert back exactly, so snapped edges go through the same grid again.
+#[inline(always)]
+fn drawn_px([x, y, w, h]: [f32; 4], snap_off: bool, s: f32) -> [f32; 4] {
+    [x, y, x + w, y + h].map(|v| if snap_off { v * s } else { grid(v, s) * s })
+}
+
+/// Moves a rounded clip handed down in the subtree. One from inside it is there only when the
+/// subtree is seen: see `clear` in `plan`.
+#[inline(always)]
+fn shift_mask(cold: &mut InhCold, plan: &ShiftPlan) {
+    if cold.rounded == plan.was_rounded {
+        cold.rounded = plan.outer_rounded;
+    } else if let Some((mask, _)) = &mut cold.rounded {
+        *mask = [mask[0] + plan.shift_x, mask[1] + plan.shift_y, mask[2] + plan.shift_x, mask[3] + plan.shift_y];
+    }
 }
 
 #[inline(always)]
@@ -531,6 +637,8 @@ pub(super) fn copy_shifted(rt: &mut RuntimeCore, i: usize, o: usize, end: usize,
     let has_clip = (plan.flags & INNER_CLIP) != 0;
     let has_hover = (plan.flags & INNER_HOVER) != 0;
     let has_sticky = rt.tree.has_sticky;
+    let was_full = intersect(plan.was_clip, plan.was_paint_clip);
+    let full = intersect(plan.outer_clip, plan.outer_paint_clip);
     let (mut last_old_cold, mut last_new_cold) = (0u32, 0u32);
     for d in 0..len {
         let idx = i + d;
@@ -550,6 +658,7 @@ pub(super) fn copy_shifted(rt: &mut RuntimeCore, i: usize, o: usize, end: usize,
         let old_cold = h.cold;
         if has_hover || plan.group_rect_moved {
             let mut cold = if old_cold == 0 { InhCold::DEFAULT } else { k.inh_cold[old_cold as usize - 1] };
+            shift_mask(&mut cold, &plan);
             let n = &rt.tree.nodes[idx];
             if n.vis.tracks_hover_paint() || n.vis_flags.hover_group() {
                 cold.group_rect = shift_hit(cold.group_rect, &plan);
@@ -578,7 +687,8 @@ pub(super) fn copy_shifted(rt: &mut RuntimeCore, i: usize, o: usize, end: usize,
             {
                 rt.paint.inh_scratch[p].cold
             } else {
-                let val = k.inh_cold[old_cold as usize - 1];
+                let mut val = k.inh_cold[old_cold as usize - 1];
+                shift_mask(&mut val, &plan);
                 let next_idx = rt.paint.inh_cold.len() as u32 + 1;
                 rt.paint.inh_cold.push(val);
                 last_old_cold = old_cold;
@@ -588,25 +698,14 @@ pub(super) fn copy_shifted(rt: &mut RuntimeCore, i: usize, o: usize, end: usize,
         }
         if has_clip {
             if plan.mode == ShiftMode::Visible {
-                if plan.shift_x != 0.0 {
-                    if h.clip[0] != plan.outer_clip[0] { h.clip[0] += plan.shift_x; }
-                    if h.clip[2] != plan.outer_clip[2] { h.clip[2] += plan.shift_x; }
-                    if h.paint_clip[0] != plan.outer_paint_clip[0] { h.paint_clip[0] += plan.shift_x; }
-                    if h.paint_clip[2] != plan.outer_paint_clip[2] { h.paint_clip[2] += plan.shift_x; }
-                }
-                if plan.shift_y != 0.0 {
-                    if h.clip[1] != plan.outer_clip[1] { h.clip[1] += plan.shift_y; }
-                    if h.clip[3] != plan.outer_clip[3] { h.clip[3] += plan.shift_y; }
-                    if h.paint_clip[1] != plan.outer_paint_clip[1] { h.paint_clip[1] += plan.shift_y; }
-                    if h.paint_clip[3] != plan.outer_paint_clip[3] { h.paint_clip[3] += plan.shift_y; }
-                }
+                shift_clip(&mut h.clip, was_full, full, &plan);
+                shift_clip(&mut h.paint_clip, plan.was_paint_clip, plan.outer_paint_clip, &plan);
             } else {
                 let n = &rt.tree.nodes[idx];
                 let mut pc = if d == 0 { plan.outer_paint_clip } else { rt.paint.inh_scratch[n.parent.unwrap()].paint_clip };
                 let lc = if d == 0 { plan.outer_clip } else { rt.paint.inh_scratch[n.parent.unwrap()].clip };
-                if n.vis.clip.is_some() {
-                    let nr = [new_drawn[0] * s, new_drawn[1] * s, (new_drawn[0] + new_drawn[2]) * s, (new_drawn[1] + new_drawn[3]) * s];
-                    pc = intersect(nr, pc);
+                if n.vis.clip.is_some() || n.vis.clip_radius.is_some() {
+                    pc = intersect(drawn_px(new_drawn, h.snap_off(), s), pc);
                 }
                 h.paint_clip = pc;
                 h.clip = intersect(lc, pc);
@@ -676,6 +775,9 @@ pub(super) fn copy_shifted(rt: &mut RuntimeCore, i: usize, o: usize, end: usize,
         fold_into_parent(&rt.tree.nodes, &mut k.shift, closed, i, p);
     }
     k.kept += len;
+    if plan.mode == ShiftMode::Visible {
+        k.shifted += len;
+    }
 }
 
 /// Fractional-scale rounding tolerance for `check_shifted`: preserves the `1e-4` pt floor near
@@ -803,6 +905,9 @@ mod tests;
 #[cfg(test)]
 #[path = "shift_reach_tests.rs"]
 mod reach_tests;
+#[cfg(test)]
+#[path = "shift_card_tests.rs"]
+mod card_tests;
 #[cfg(test)]
 #[path = "shift_shadow_tests.rs"]
 mod shadow_tests;

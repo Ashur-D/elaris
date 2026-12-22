@@ -145,6 +145,11 @@ pub(in crate::runtime) struct PaintKeep {
     /// Nodes copied this paint, and why the others weren't as they were (`RUNE_PAINT_KEEP_LOG`).
     kept: usize,
     why: [usize; 6],
+    /// Of the nodes copied, those in sight whose copy was moved by a scroll.
+    shifted: usize,
+    /// Tests: `shifted` of the last paint.
+    #[cfg(test)]
+    pub(in crate::runtime) last_shifted: usize,
     /// The next paint paints everything (the raster check's fresh paint).
     pub(in crate::runtime) off_once: bool,
     /// Debug builds: count of unshifted `keep_check` mismatches observed.
@@ -300,6 +305,7 @@ impl RuntimeCore {
         k.open.clear();
         k.hi = 0;
         k.kept = 0;
+        k.shifted = 0;
         k.base_cache = None;
     }
 
@@ -722,6 +728,11 @@ impl RuntimeCore {
         self.paint.close_slide(self.instances.len(), self.env.scale);
         let k = &mut self.paint.keep;
         k.moved.clear();
+        // Before the way out: a paint that records nothing copied nothing.
+        #[cfg(test)]
+        {
+            (k.last_kept, k.last_shifted) = (k.kept, k.shifted);
+        }
         if !k.recording {
             k.recs.clear();
             return;
@@ -739,13 +750,9 @@ impl RuntimeCore {
             open.push(i);
         }
         for r in open.drain(..) { k.recs[r].end = n as u32; }
-        #[cfg(test)]
-        {
-            k.last_kept = k.kept;
-        }
         k.moved.clear();
         if logging() {
-            eprintln!("rune: paint keep: {} of {} nodes copied (on: {}; unfit {}, new {}, moved {}, rebuilt {}, rows {}, as they were {})", k.kept, n, k.on, k.why[0], k.why[1], k.why[2], k.why[3], k.why[4], k.why[5]);
+            eprintln!("rune: paint keep: {} of {} nodes copied, {} of them scrolled (on: {}; unfit {}, new {}, moved {}, rebuilt {}, rows {}, as they were {})", k.kept, n, k.shifted, k.on, k.why[0], k.why[1], k.why[2], k.why[3], k.why[4], k.why[5]);
             k.why = [0; 6];
         }
     }

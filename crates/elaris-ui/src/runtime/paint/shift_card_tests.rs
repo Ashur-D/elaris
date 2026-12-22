@@ -1,0 +1,321 @@
+//! Scrolling rounded cards and rows with hidden hover buttons: both copy, and copy exactly.
+
+use super::*;
+use crate::{Color, Cx, El, Env, Runtime, ScrollSpec, TextStyle, col, el, row, text};
+
+const SIZE: (f32, f32) = (400.0, 500.0);
+
+#[derive(Clone, Copy, Default)]
+struct Page {
+    /// A hover group around the scroll area, which stays put.
+    grouped: bool,
+    /// Rows aren't hover groups, so what cuts their hidden ones is further out.
+    plain_rows: bool,
+    /// Cards beside each other, scrolled sideways.
+    sideways: bool,
+    /// Soft edges on the scroll area.
+    faded: bool,
+    /// The scroll area reaches past the bottom of the window.
+    tall: bool,
+    /// Bare cards whose rounded clip cuts a press area, a tooltip or a drop target, in place
+    /// of the cards.
+    overhang: bool,
+    /// Cards that paint nothing themselves, so that a soft edge gives them no layer.
+    unfilled: bool,
+    /// Cut labels along the edge of a still rounded clip, in place of the cards.
+    edge_labels: bool,
+    /// Cut labels about a pixel from their cards' corners, in place of the cards.
+    corner_labels: bool,
+}
+
+fn grey(v: f32) -> Color {
+    Color { r: v, g: v, b: v, a: 1.0 }
+}
+
+fn label(content: String) -> El {
+    text(content).font(TextStyle::new(12.0, 400.0)).color(Color::WHITE)
+}
+
+/// Rounded cards that hold nothing but what their clip cuts: a press area and a tooltip reach
+/// out of the top of a card, or a drop target out of the bottom.
+fn cut_cards() -> El {
+    let cards = (0..24).fold(col().w_full().px(12.0).py(8.0).gap(9.5), |cards, at| {
+        let out = |x: f32, y: f32| el().absolute(x, y).size(20.0, 12.0).fill(grey(0.8));
+        // What no hit holds back still copies, as its card repaints.
+        let inside = el().absolute(20.0, 30.0).size(60.0, 12.0).fill(grey(0.5));
+        let card = el().w_full().h(80.0).fill(grey(0.2)).clip_rounded(10.0).child(inside);
+        cards.child(match at % 3 {
+            0 => card.child(out(150.0, -6.0).on_press(|_: &mut Page| {})),
+            1 => card.child(out(180.0, -6.0).help("cut by the card")),
+            _ => card.child(out(210.0, 74.0).on_drop_files(|_: &mut Page, _, _| {})),
+        })
+    });
+    let scroll = col().key("scroll").size(SIZE.0, SIZE.1).scroll(ScrollSpec { stick_bottom: false }).child(cards);
+    el().size(SIZE.0, SIZE.1).clip_rounded(14.0).child(scroll)
+}
+
+/// A rounded clip that stays still, with corners taller than the rows whose cut labels scroll
+/// into them.
+fn edge_labels() -> El {
+    let rows = (0..90).fold(col().w_full(), |rows, at| {
+        let cut = label(format!("row {at} of a list too long to fit")).truncate_fade().w(60.0);
+        rows.child(row().w_full().h(20.0).child(cut))
+    });
+    let scroll = col().key("scroll").size(SIZE.0, SIZE.1).scroll(ScrollSpec { stick_bottom: false }).child(rows);
+    el().size(SIZE.0, SIZE.1).clip_rounded(64.0).child(scroll)
+}
+
+/// Small cards whose faded labels sit a shade inside or outside what their corners leave clear,
+/// each a fraction of a point from the next.
+fn corner_labels() -> El {
+    let card = |at: usize| {
+        let cut = label("a faded label longer than its card".into()).truncate_fade().w(60.0);
+        let cut = cut.absolute(3.0 + (at % 8) as f32 * 0.375, 6.0 + (at / 8) as f32 * 0.25);
+        el().size(133.0, 33.0).fill(grey(0.2)).clip_corners([10.0, 4.0, 10.0, 4.0]).child(cut)
+    };
+    let rows = (0..48).fold(col().w_full().py(8.3).gap(2.3), |rows, at| {
+        rows.child(row().gap(5.7).child(card(2 * at)).child(card(2 * at + 1)))
+    });
+    col().key("scroll").size(SIZE.0, SIZE.1).scroll(ScrollSpec { stick_bottom: false }).child(rows)
+}
+
+/// Rounded cards of rows in a rounded scroll area, as in Settings. Each row holds a rounded key
+/// cap and a button only its hover shows, as a tab does.
+fn cards(page: &Page, _: &mut Cx<Page>) -> El {
+    let page = *page;
+    if page.overhang {
+        return cut_cards();
+    }
+    if page.edge_labels {
+        return edge_labels();
+    }
+    if page.corner_labels {
+        return corner_labels();
+    }
+    let line = |card: usize, line: usize| {
+        let hidden = el().key("close").size(16.0, 16.0).fill(grey(0.6)).on_press(|_: &mut Page| {});
+        // The cap overhangs the tile that rounds it, and has square and rounded clips of its own.
+        let cap = el().absolute(-5.0, 0.0).size(34.0, 16.0).clip_rounded(8.0).child(el().size(12.0, 12.0).clip_rounded(0.0).child(label("K".into())));
+        let row = row()
+            .key(format!("row-{line}"))
+            .w_full()
+            .h(30.0)
+            .px(8.0)
+            .gap(6.0)
+            .center_y()
+            .child(label(format!("a longer row {card}.{line}")).truncate().w(90.0))
+            .child(el().size(24.0, 16.0).radius(4.0).clip_rounded(4.0).fill(grey(0.4)).child(cap))
+            .child(row().key("tools").hover_group().group_opacity(0.0, 1.0).child(hidden));
+        if page.plain_rows { row } else { row.hover_group() }
+    };
+    let mut content = if page.sideways { row() } else { col().w_full() }.px(12.0).py(8.0).gap(9.5);
+    for index in 0..24 {
+        let card = col().key(format!("card-{index}")).radius(10.0);
+        let card = if page.unfilled { card } else { card.fill(grey(0.2)).border(1.0, grey(0.5)) };
+        let card = if page.sideways { card.w(170.0) } else { card.w_full() };
+        let card = match index % 3 {
+            0 => card.clip_rounded(10.0),
+            1 => card.clip_rounded(10.0).continuous_corners(),
+            _ => card.clip_corners([10.0, 4.0, 10.0, 4.0]),
+        };
+        content = content.child((0..3).fold(card, |rows, at| rows.child(line(index, at))));
+        if index % 6 == 2 {
+            // A closed section: what it hides starts a point below its edge.
+            let hidden = el().key("under").absolute(10.0, 41.0).size(50.0, 10.0).fill(grey(0.7));
+            content = content.child(el().key(format!("shut-{index}")).size(150.0, 40.0).fill(grey(0.3)).clip_rounded(10.0).child(hidden));
+        }
+        if index == 14 {
+            // Nothing of its own to draw, and taller than the window.
+            let rows = (0..30).map(|at| el().h(20.0).child(label(format!("plain {at}"))));
+            content = content.child(rows.fold(col().key("bare").w(150.0).clip_rounded(10.0), |bare, row| bare.child(row)));
+        }
+    }
+    let height = if page.tall { SIZE.1 + 400.0 } else { SIZE.1 };
+    let scroll = if page.sideways { row() } else { col() }.key("scroll").size(SIZE.0, height);
+    let scroll = if page.sideways { scroll.scroll_x() } else { scroll.scroll(ScrollSpec { stick_bottom: false }) };
+    let scroll = if page.faded { scroll.scroll_edge_fade(24.0) } else { scroll }.child(content);
+    let outer = if page.grouped { col().hover_group() } else { col() };
+    outer.child(if page.tall {
+        el().absolute(0.0, 0.0).child(scroll)
+    } else {
+        el().size(SIZE.0, SIZE.1).clip_rounded(14.0).child(scroll)
+    })
+}
+
+fn assert_same(copy: &Runtime<Page>, fresh: &Runtime<Page>, at: &str) {
+    // A page that can't scroll would compare a still frame with itself.
+    assert!(fresh.scroll.scrolls.values().any(|s| s.max.max(s.x.max) > 1000.0), "{at}: nothing to scroll");
+    let bytes = |rt: &Runtime<Page>| bytemuck::cast_slice::<Instance, u8>(&rt.instances).to_vec();
+    assert_eq!(bytes(copy), bytes(fresh), "{at}: instances");
+    // Points at a fractional display scale round a little differently each time they move, as in
+    // `check_shifted`. What cuts the pixels still has to be exact.
+    let slack = if is_pow2_scale(copy.env.scale) { 0.0 } else { 1e-3 };
+    let near = |a: [f32; 4], b: [f32; 4], what: &str| {
+        assert!((0..4).all(|e| a[e] == b[e] || (a[e] - b[e]).abs() <= slack), "{at}: {what}: {a:?}, not {b:?}");
+    };
+    for (copied, painted) in [(&copy.hit.hits, &fresh.hit.hits), (&copy.hit.wheel_hits, &fresh.hit.wheel_hits)] {
+        assert_eq!(copied.len(), painted.len(), "{at}: hit count");
+        for (a, b) in copied.iter().zip(painted) {
+            assert_eq!(a.0, b.0, "{at}: hit order");
+            near(a.1, b.1, "a hit");
+        }
+    }
+    assert_eq!((copy.hit.help_hits.len(), copy.hit.drop_hits.len()), (fresh.hit.help_hits.len(), fresh.hit.drop_hits.len()), "{at}: tooltip and drop counts");
+    for (a, b) in copy.hit.help_hits.iter().zip(&fresh.hit.help_hits) {
+        assert_eq!((a.0, a.2, a.3), (b.0, b.2, b.3), "{at}: tooltip order");
+        near(a.1, b.1, "a tooltip");
+    }
+    for (a, b) in copy.hit.drop_hits.iter().zip(&fresh.hit.drop_hits) {
+        assert_eq!((a.0, a.2), (b.0, b.2), "{at}: drop order");
+        near(a.1, b.1, "a drop target");
+    }
+    assert_eq!(copy.paint.seen, fresh.paint.seen, "{at}: seen");
+    assert_eq!(copy.paint.drawn_scale, fresh.paint.drawn_scale, "{at}: drawn scale");
+    assert_eq!(copy.tree.nodes.len(), fresh.tree.nodes.len(), "{at}: node count");
+    for (i, node) in copy.tree.nodes.iter().enumerate() {
+        near(copy.paint.drawn[i], fresh.paint.drawn[i], &format!("where {} is", node.path));
+        let state = |rt: &Runtime<Page>| {
+            let inh = rt.paint.inh_scratch[i];
+            let cold = rt.paint.inh_cold_of(&inh);
+            // An empty clip cuts everything, wherever its edges are.
+            let cut = |c: [f32; 4]| if c[2] <= c[0] || c[3] <= c[1] { [0.0; 4] } else { c };
+            ((cut(inh.clip), cut(inh.paint_clip), inh.opacity, cold.rounded, cold.group_hidden), cold.group_rect)
+        };
+        let ((cut, group), (fresh_cut, fresh_group)) = (state(copy), state(fresh));
+        assert_eq!(cut, fresh_cut, "{at}: what {} hands down", node.path);
+        // A hover group's rect is in points and moves with each copy, so its rounding can add up.
+        let off = if slack == 0.0 { 0.0 } else { 1.0 / 256.0 };
+        assert!((0..4).all(|e| group[e] == fresh_group[e] || (group[e] - fresh_group[e]).abs() <= off), "{at}: the hover group of {}: {group:?}, not {fresh_group:?}", node.path);
+    }
+}
+
+/// Scrolls a copying and a repainting runtime alike, and returns how many nodes each frame after
+/// the first copied, in tenths of them all. Some of them must have been drawn from a copy.
+fn scroll_both(page: Page, scale: f32, steps: impl Iterator<Item = f32>) -> Vec<usize> {
+    let (copied, scrolled) = scroll_and_count(page, scale, steps);
+    assert!(scrolled > 0, "scale {scale}: no scroll was drawn from a copy");
+    copied
+}
+
+/// `scroll_both`, with how many nodes in sight a scroll drew from copies.
+fn scroll_and_count(page: Page, scale: f32, steps: impl Iterator<Item = f32>) -> (Vec<usize>, usize) {
+    let [mut copy, mut fresh] = [(); 2].map(|_| {
+        let mut rt = Runtime::new(page, cards, SIZE, Env::new(true, scale));
+        for _ in 0..4 {
+            rt.frame(1.0 / 60.0);
+        }
+        rt
+    });
+    copy.paint.keep.force_copy = true;
+    let (mut copied, mut scrolled) = (Vec::new(), 0);
+    for (step, to) in steps.enumerate() {
+        for rt in [&mut copy, &mut fresh] {
+            rt.update_if(|_, tx| {
+                let (x, y) = if page.sideways { (to, 0.0) } else { (0.0, to) };
+                tx.scroll_to_instant("scroll", x, y);
+                false
+            });
+        }
+        copy.frame(1.0 / 60.0);
+        fresh.paint.keep.off_once = true;
+        fresh.frame(1.0 / 60.0);
+        assert_same(&copy, &fresh, &format!("scale {scale}, step {step} to {to}"));
+        copied.push(copy.paint.keep.last_kept * 10 / copy.tree.nodes.len());
+        scrolled += copy.paint.keep.last_shifted;
+    }
+    (copied.split_off(1), scrolled)
+}
+
+/// Down and back up again, `by` points a frame.
+fn there_and_back(from: f32, by: f32) -> impl Iterator<Item = f32> {
+    (0..60).map(move |step| from + by * (if step < 30 { step } else { 60 - step }) as f32)
+}
+
+fn assert_copies(copied: &[usize], tenths: usize, what: &str) {
+    assert!(copied.iter().all(|&least| least >= tenths), "{what}: copied only {copied:?} tenths");
+}
+
+#[test]
+fn rounded_cards_copy_as_they_scroll() {
+    // A trackpad scrolls by parts of a pixel. Cards at the edges repaint; so do the boxes of
+    // those between when hits and clips round apart, but not what they hold.
+    for (scale, by) in [(1.0, 9.0), (2.0, 9.0), (2.0, 3.640625)] {
+        let copied = scroll_both(Page::default(), scale, there_and_back(700.0, by));
+        assert_copies(&copied, 8, &format!("scale {scale} by {by}"));
+    }
+}
+
+#[test]
+fn cards_match_at_fractional_display_scales() {
+    for scale in [1.25, 4.0 / 3.0, 1.5] {
+        for by in [9.0, 3.640625] {
+            let copied = scroll_both(Page::default(), scale, (0..40).map(|step| 700.0 + by * step as f32));
+            assert_copies(&copied, 5, &format!("scale {scale} by {by}"));
+        }
+    }
+}
+
+#[test]
+fn a_jump_past_the_cards_repaints_them_right() {
+    let jumps = [0.0, 1200.0, 40.0, 41.0, 1600.0, 1590.0, 300.0, 1100.0, 0.0];
+    let copied = scroll_both(Page::default(), 2.0, jumps.into_iter());
+    assert!(copied[2] >= 8 && copied[4] >= 8, "small steps between jumps copy: {copied:?}");
+}
+
+#[test]
+fn a_still_hover_group_outside_cuts_hidden_ones_right() {
+    let steps = || (0..40).map(|step| 11.0 * step as f32);
+    let copied = scroll_both(Page { grouped: true, ..Page::default() }, 2.0, steps());
+    assert_copies(&copied, 8, "each row cuts its own");
+    let copied = scroll_both(Page { grouped: true, plain_rows: true, ..Page::default() }, 2.0, steps());
+    assert_copies(&copied, 2, "the page cuts them");
+}
+
+#[test]
+fn rounded_cards_copy_as_they_scroll_sideways() {
+    for by in [9.0, 3.640625] {
+        let copied = scroll_both(Page { sideways: true, ..Page::default() }, 2.0, there_and_back(700.0, by));
+        assert_copies(&copied, 8, &format!("by {by}"));
+    }
+}
+
+#[test]
+fn cards_match_under_soft_edges_and_past_the_window() {
+    for by in [9.0, 3.640625] {
+        for page in [Page { faded: true, ..Page::default() }, Page { tall: true, ..Page::default() }] {
+            let (copied, scrolled) = scroll_and_count(page, 2.0, there_and_back(700.0, by));
+            assert_copies(&copied, 6, &format!("faded {}, by {by}", page.faded));
+            // Under a soft edge a card's rows repaint once its clip moves, and by parts of a
+            // pixel only cards out of sight copy.
+            assert!(scrolled > 0 || (page.faded && by.fract() != 0.0), "faded {}, by {by}", page.faded);
+        }
+    }
+}
+
+#[test]
+fn what_a_cards_clip_cuts_keeps_its_rect_through_parts_of_a_pixel() {
+    for scale in [1.0, 2.0] {
+        scroll_both(Page { overhang: true, ..Page::default() }, scale, there_and_back(700.0, 3.640625));
+    }
+}
+
+#[test]
+fn a_card_that_moves_under_a_soft_edge_packs_its_rows_fades_again() {
+    for by in [3.0, 9.0] {
+        scroll_both(Page { faded: true, unfilled: true, ..Page::default() }, 2.0, there_and_back(700.0, by));
+    }
+}
+
+#[test]
+fn a_cut_label_that_scrolls_into_a_still_corner_gets_its_layer() {
+    for scale in [1.0, 2.0] {
+        scroll_both(Page { edge_labels: true, ..Page::default() }, scale, there_and_back(200.0, 3.0));
+    }
+}
+
+#[test]
+fn a_cut_label_close_to_its_cards_corner_matches_through_parts_of_a_pixel() {
+    for scale in [1.0, 1.25, 2.0] {
+        scroll_both(Page { corner_labels: true, ..Page::default() }, scale, (0..120).map(|step| 100.0 + 0.265625 * step as f32));
+    }
+}
