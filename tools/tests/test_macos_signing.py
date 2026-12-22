@@ -184,6 +184,25 @@ class SigningPlanTests(unittest.TestCase):
         web_content = next(target for target in plan if target.path == (self.macos / "ladybird-render").resolve())
         self.assertEqual(web_content.entitlements, self.entitlements / "ladybird-render.entitlements")
 
+    def test_universal_framework_skips_only_each_slices_install_name(self):
+        binary = self.app / "Contents/Frameworks/Engine.framework/Versions/A/Engine"
+        name = "@rpath/Engine.framework/Versions/A/Engine"
+        headers = [f"{binary} (architecture {arch}):\n" for arch in ("x86_64", "arm64")]
+        outputs = {
+            "-D": "".join(header + name + "\n" for header in headers),
+            "-L": "".join(header + f"\t{name} (compatibility version 1.0.0)\n" for header in headers),
+            "-l": "",
+        }
+
+        def fake_otool(command, **kwargs):
+            return subprocess.CompletedProcess(command, 0, outputs[command[1]], "")
+
+        with patch.object(signing, "_run", side_effect=fake_otool):
+            signing._verify_dependencies(self.app, [binary])
+            outputs["-L"] += "\t@rpath/missing.dylib (compatibility version 1.0.0)\n"
+            with self.assertRaisesRegex(signing.SigningError, "missing.dylib"):
+                signing._verify_dependencies(self.app, [binary])
+
     def test_framework_rpath_dependencies_resolve_from_loader_path(self):
         framework_binary = self.app / "Contents" / "Frameworks" / "Engine.framework" / "Versions" / "A" / "Engine"
         support_library = framework_binary.parent / "libsupport.dylib"

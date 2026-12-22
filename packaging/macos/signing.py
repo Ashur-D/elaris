@@ -470,9 +470,18 @@ def _verify_dependencies(app: Path, macho_files: Sequence[Path]) -> None:
 
     for binary in macho_files:
         result = _run(["otool", "-L", binary])
-        lines = result.stdout.splitlines()[1:]
-        for line in lines:
+        ids = _run(["otool", "-D", binary]).stdout.splitlines()
+        install_names = dict(zip(ids[::2], ids[1::2]))
+        install_name = None
+        for line in result.stdout.splitlines():
+            if line == f"{binary}:" or line.startswith(f"{binary} (architecture "):
+                install_name = install_names.get(line)
+                continue
             dependency = line.strip().split(" (compatibility version", 1)[0]
+            is_install_name = dependency == install_name
+            install_name = None
+            if is_install_name:
+                continue
             if dependency.startswith(("/System/Library/", "/usr/lib/")):
                 continue
             if dependency.startswith("@rpath/"):
