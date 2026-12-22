@@ -52,7 +52,7 @@ pub(super) fn view(
         .growth(GrowthSpec::default())
         .virtual_rows(
             rows.len(),
-            theme::MENU_ROW_HEIGHT,
+            theme::MENU_NAV_HEIGHT,
             |state: &AppState, index| {
                 suggestion(state, index)
                     .map_or_else(|| format!("missing-{index}"), key)
@@ -91,7 +91,7 @@ pub(super) fn view(
             reply(state, tab, request_id, None);
         }
     })
-    .child(fit_scroll(list).h(rows.len().min(8) as f32 * theme::MENU_ROW_HEIGHT));
+    .child(fit_scroll(list).h(rows.len().min(8) as f32 * theme::MENU_NAV_HEIGHT));
     if let Some(key) = selected {
         panel = panel.active_descendant(key);
     }
@@ -108,8 +108,8 @@ fn option(item: &DatalistSuggestion, width: f32, theme: &Theme) -> El {
             item.value.clone()
         })
         .focus_selected(item.highlighted)
-        .h(theme::MENU_ROW_HEIGHT)
-        .px(theme::MENU_ROW_PADDING)
+        .h(theme::MENU_NAV_HEIGHT)
+        .px(theme::FIELD_PADDING)
         .gap(theme::MENU_ICON_GAP)
         .child(
             text(item.value.clone())

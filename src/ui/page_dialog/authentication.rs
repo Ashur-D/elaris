@@ -25,6 +25,7 @@ pub(super) fn view(
     let username = TextInput::new(&auth.username)
         .label("Username")
         .placeholder("Username")
+        .height(theme::FIELD_HEIGHT)
         .width(None)
         .on_edit(move |state: &mut AppState| &mut current(state, id, request_id).username)
         .on_submit({
@@ -38,6 +39,7 @@ pub(super) fn view(
         .secure()
         .label("Password")
         .placeholder("Password")
+        .height(theme::FIELD_HEIGHT)
         .width(None)
         .on_edit(move |state: &mut AppState| &mut current(state, id, request_id).password)
         .on_submit(move |state: &mut AppState, _| answer(state, id, request_id, true))
@@ -48,11 +50,11 @@ pub(super) fn view(
         .shrink()
         .min_h(0.0)
         .scroll(ScrollSpec::default())
-        .gap(space::S2)
+        .gap(space::S3)
         .child(
             text(&auth.request.origin)
                 .font(type_::BODY)
-                .color(theme.text)
+                .color(theme.text_muted)
                 .w_full()
                 .wrap_anywhere(),
         );
@@ -104,7 +106,7 @@ pub(super) fn view(
                 .min_h(0.0)
                 .px(theme::DIALOG_INSET)
                 .pb(theme::DIALOG_INSET)
-                .gap(space::S3)
+                .gap(theme::PAGE_ROW_GAP)
                 .child(fields.child(username).child(password))
                 .child(actions),
         )

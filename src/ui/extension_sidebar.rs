@@ -5,7 +5,8 @@ use elaris_ui::{Cursor, El, Phase, col, el, row, text};
 
 use crate::app::AppState;
 use crate::ui::components::controls::floating_icon_button;
-use crate::ui::theme::Theme;
+use crate::ui::components::rule::hairline;
+use crate::ui::theme::{self, Theme};
 use crate::ui::{icons, peek, viewport};
 
 pub(super) const PAGE: &str = "extension-sidebar-page";
@@ -43,7 +44,7 @@ pub(super) fn view(state: &AppState, theme: &Theme, window_width: f32) -> Option
         "extension-sidebar-close",
         "Close extension sidebar",
         &icons::CLOSE,
-        28.0,
+        theme::ICON_BUTTON,
         theme,
     )
     .on_press_tx(|state: &mut AppState, tx| {
@@ -53,13 +54,14 @@ pub(super) fn view(state: &AppState, theme: &Theme, window_width: f32) -> Option
     });
     let header = row()
         .w_full()
-        .h(40.0)
-        .px(space::S2)
+        .py(space::S2)
+        .pl(theme::PAGE_GROUP_PADDING)
+        .pr(space::S2)
         .gap(space::S2)
         .center_y()
         .child(
             text(&panel.name)
-                .font(type_::LABEL)
+                .font(type_::TITLE)
                 .color(theme.text)
                 .min_w(0.0)
                 .grow(1.0)
@@ -89,16 +91,30 @@ pub(super) fn view(state: &AppState, theme: &Theme, window_width: f32) -> Option
                 }
             }
         });
+    let inset = state.page_inset();
+    let right = state.sidebar_on_right() && !state.sidebar.collapsed;
+    let panel = col()
+        .w_full()
+        .h_full()
+        .min_h(0.0)
+        .fill(theme.overlay_panel)
+        .border(1.0, theme.overlay_border)
+        .radius(state.page_radius())
+        .continuous_corners()
+        .clip_rounded(state.page_radius())
+        .child(header)
+        .child(hairline(theme.separator))
+        .child(content.h(0.0).grow(1.0).min_h(0.0));
     Some(
         col()
             .key("extension-sidebar")
             .w(width)
             .h_full()
-            .min_h(0.0)
-            .fill(theme.overlay_panel)
-            .border(1.0, theme.overlay_border)
-            .child(header)
-            .child(content.h(0.0).grow(1.0).min_h(0.0))
+            .pt(viewport::top_inset(state))
+            .pb(inset)
+            .pl(if right { inset } else { 0.0 })
+            .pr(if right { 0.0 } else { inset })
+            .child(panel)
             .child(handle),
     )
 }

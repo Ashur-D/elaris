@@ -62,8 +62,9 @@ pub(super) fn view(cx: &mut PageContext) -> PageLayout {
         selection::dialog(state, &bookmarks, dialog, theme, cx.overlays);
     }
     let new_folder_in = folder.id;
-    let actions = if page.editing_multiple || page.selected_count() > 0 {
-        selection::actions(state, &bookmarks, count, kit)
+    let selecting = page.editing_multiple || page.selected_count() > 0;
+    let actions = if selecting {
+        selection::actions(state, &bookmarks, count, kit, cx.compact)
     } else {
         row()
             .gap(space::S2)
@@ -87,15 +88,15 @@ pub(super) fn view(cx: &mut PageContext) -> PageLayout {
                     .key("bookmarks-select"),
             )
     };
-    let toolbar = if cx.compact {
-        col().gap(space::S2)
+    let toolbar = if cx.compact || selecting {
+        col().gap(space::S3)
     } else {
         row().gap(theme::PAGE_GROUP_PADDING).center_y()
     }
     .key("bookmarks-header")
     .w_full()
     .on_key(selection::key)
-    .child(search(state, theme))
+    .child(search(state, theme, selecting))
     .child(actions);
     let mut content = col()
         .key("bookmarks-content")
@@ -167,17 +168,19 @@ pub(super) fn view(cx: &mut PageContext) -> PageLayout {
         let rows = Rc::new(theme.clone());
         let row_kit = Rc::new(kit.clone());
         let searching = !query.is_empty();
+        let compact = cx.compact;
         let list = col()
             .key("bookmarks-rows")
             .w_full()
             .px(space::S1)
             .py(space::S1)
+            .gap(space::S1)
             .growth(GrowthSpec::default())
             .role("list")
             .label(title.clone())
             .virtual_rows(
                 count,
-                theme::TASK_MANAGER_ROW_HEIGHT,
+                row_height(compact),
                 |state: &AppState, index| match state.bookmarks.page.id(index) {
                     Some(id) => format!("bookmarks-row-{}", id.get()).into(),
                     None => format!("bookmarks-row-missing-{index}").into(),
@@ -190,7 +193,9 @@ pub(super) fn view(cx: &mut PageContext) -> PageLayout {
                         .id(index)
                         .and_then(|id| bookmarks.get(id))
                         .map_or_else(el, |item| {
-                            bookmark_row(state, &bookmarks, item, searching, &rows, &row_kit)
+                            bookmark_row(
+                                state, &bookmarks, item, searching, compact, &rows, &row_kit,
+                            )
                         })
                 },
             )
@@ -211,7 +216,7 @@ pub(super) fn view(cx: &mut PageContext) -> PageLayout {
         .nav(folder_tree(state, &bookmarks, folder.id, theme))
 }
 
-fn search(state: &AppState, theme: &Theme) -> El {
+fn search(state: &AppState, theme: &Theme, selecting: bool) -> El {
     let page = &state.bookmarks.page;
     let field = widgets::search_editor(
         theme,
@@ -228,7 +233,7 @@ fn search(state: &AppState, theme: &Theme) -> El {
             false
         }
     });
-    widgets::search_field(
+    let search = widgets::search_field(
         theme,
         field,
         BOOKMARKS_SEARCH,
@@ -236,8 +241,12 @@ fn search(state: &AppState, theme: &Theme) -> El {
         !page.search.text.is_empty(),
         |state, _| state.bookmarks.page.search.clear(),
     )
-    .max_w(SEARCH_WIDTH)
-    .shrink()
+    .shrink();
+    if selecting {
+        search
+    } else {
+        search.max_w(SEARCH_WIDTH)
+    }
 }
 
 /// Every folder, indented by depth, the open one highlighted.
@@ -298,6 +307,14 @@ fn folder_tree(state: &AppState, bookmarks: &Bookmarks, open: BookmarkId, theme:
     tree
 }
 
+fn row_height(compact: bool) -> f32 {
+    if compact {
+        theme::FIELD_HEIGHT + theme::PAGE_ROW_GAP
+    } else {
+        theme::FIELD_HEIGHT
+    }
+}
+
 /// One bookmark: a link opens on press, a folder opens in the list. Its menu edits, moves and
 /// removes it.
 fn bookmark_row(
@@ -305,6 +322,7 @@ fn bookmark_row(
     bookmarks: &Bookmarks,
     bookmark: &Bookmark,
     searching: bool,
+    compact: bool,
     theme: &Theme,
     kit: &Kit,
 ) -> El {
@@ -330,36 +348,43 @@ fn bookmark_row(
             }
         }
     };
+    let title = text(bookmark.label().to_owned())
+        .font(theme::PAGE_ROW_TITLE)
+        .color(theme.text)
+        .single_line()
+        .truncate();
+    let detail = text(detail)
+        .font(type_::BODY)
+        .color(theme.text_muted)
+        .single_line()
+        .truncate();
+    let copy = if compact {
+        col()
+            .gap(theme::PAGE_ROW_COPY_GAP)
+            .child(title)
+            .child(detail)
+    } else {
+        row()
+            .gap(theme::PAGE_ROW_GAP)
+            .center_y()
+            .child(title.w(0.0).grow(1.0).min_w(0.0))
+            .child(detail.w(0.0).grow(1.0).min_w(0.0))
+    };
     let name = row()
         .grow(1.0)
         .min_w(0.0)
         .gap(space::S2)
         .center_y()
         .child(crate::ui::bookmarks::mark(state, bookmark, theme))
-        .child(
-            text(bookmark.label().to_owned())
-                .font(theme::PAGE_ROW_TITLE)
-                .color(theme.text)
-                .single_line()
-                .truncate()
-                .shrink(),
-        )
-        .child(
-            text(detail)
-                .font(type_::BODY)
-                .color(theme.text_muted)
-                .single_line()
-                .truncate()
-                .shrink(),
-        );
+        .child(copy.grow(1.0).min_w(0.0));
     let folder = bookmark.is_folder();
     let selected = state.bookmarks.page.selected(id);
     let mut row = row()
         .key(format!("bookmarks-row-{}", id.get()))
         .w_full()
-        .h(theme::TASK_MANAGER_ROW_HEIGHT)
+        .h(row_height(compact))
         .center_y()
-        .px(space::S2)
+        .px(theme::PAGE_GROUP_PADDING - space::S1)
         .gap(space::S2)
         .radius(theme::ROW_RADIUS)
         .continuous_corners()

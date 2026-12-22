@@ -8,14 +8,14 @@ use elaris_ui_kit::Button;
 
 use crate::app::AppState;
 use crate::ui::components::controls;
-use crate::ui::components::widgets::{row_title, setting};
+use crate::ui::components::widgets::{inline_preference, row_title};
 use crate::ui::icons;
 use crate::ui::internal::PageContext;
 use crate::ui::theme;
 use elaris_memory_saver::MemorySaver;
 
 use super::entry::Entry;
-use super::row::{marked, preference, with_detail};
+use super::row::{marked, with_detail};
 use super::section;
 
 const MEMORY_SAVER: Entry = Entry::new(
@@ -60,14 +60,24 @@ pub(super) fn sections(cx: &mut PageContext) -> Vec<El> {
         sections.push(section("Never hibernate", cx.theme, rows));
     }
     if cx.state.can_set_spare_renderer() {
+        let switch = cx.switch(
+            SPARE_RENDERER.id,
+            SPARE_RENDERER.title,
+            |s| s.settings.keep_spare_renderer,
+            |s, next, _| s.set_keep_spare_renderer(next),
+        );
         sections.push(section(
             "New tabs",
             cx.theme,
-            [preference(
+            [marked(
                 cx,
-                &SPARE_RENDERER,
-                |s| s.settings.keep_spare_renderer,
-                AppState::set_keep_spare_renderer,
+                SPARE_RENDERER.key(),
+                inline_preference(
+                    cx,
+                    SPARE_RENDERER.title,
+                    SPARE_RENDERER.description,
+                    switch.description(SPARE_RENDERER.description),
+                ),
             )],
         ));
     }
@@ -135,7 +145,7 @@ fn modes(mode: MemorySaver, cx: &PageContext) -> Vec<El> {
             .size(theme::ICON, theme::ICON)
             .opacity(if selected { 1.0 } else { 0.0 })
             .a11y_hidden();
-            setting(cx, choice.label(), choice.description(), tick)
+            inline_preference(cx, choice.label(), choice.description(), tick)
                 .key(format!("memory-saver-{}", choice.label().to_lowercase()))
                 .role("radio")
                 .label(choice.label())
@@ -210,12 +220,15 @@ fn keep_awake(cx: &mut PageContext) -> El {
         .disabled(input.text.trim().is_empty())
         .on_press(|state: &mut AppState| state.add_keep_awake_site())
         .build(&cx.kit);
-    let control = row()
-        .w(theme::PAGE_CONTROL_WIDTH)
-        .gap(space::S2)
-        .center_y()
-        .child(field)
-        .child(add);
+    let control = if cx.compact {
+        row().w_full()
+    } else {
+        row().w(theme::PAGE_CONTROL_WIDTH)
+    }
+    .gap(space::S2)
+    .center_y()
+    .child(field)
+    .child(add);
     let detail = cx.state.memory_saver.site_error.map_or_else(
         || {
             text(KEEP_AWAKE.description)

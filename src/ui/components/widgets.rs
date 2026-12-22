@@ -169,6 +169,18 @@ fn row_description(description: &str, theme: &Theme) -> El {
         .wrap()
 }
 
+pub(crate) fn inline_preference(
+    cx: &PageContext,
+    title: &str,
+    description: &str,
+    control: El,
+) -> El {
+    inline_setting(
+        setting_copy(cx, title, row_description(description, cx.theme)),
+        control,
+    )
+}
+
 /// Switches stay beside their labels even in narrow panes.
 pub(crate) fn switch_setting(cx: &PageContext, title: &str, description: &str, switch: El) -> El {
     let copy = row_title(title, cx.theme).grow(1.0).min_w(0.0).wrap();

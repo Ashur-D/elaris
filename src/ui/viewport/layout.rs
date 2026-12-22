@@ -15,6 +15,16 @@ use crate::tab::TabId;
 use crate::ui::theme::{self, Theme};
 use elaris_ui::{El, el};
 
+pub(in crate::ui) fn top_inset(state: &AppState) -> f32 {
+    if state.browser.fullscreen_tab().is_some() {
+        0.0
+    } else if !state.compact_toolbar() && header_above_page(state) {
+        theme::HEADER_HEIGHT
+    } else {
+        state.page_inset()
+    }
+}
+
 /// The container's padding holds the page in from the window's edges, the sidebar being the
 /// edge it sits against; the page's own element clips to rounded corners and takes input in the page's
 /// coordinates.
@@ -26,13 +36,7 @@ pub(crate) fn view(
     reduced_motion: bool,
 ) -> El {
     let compact = state.compact_toolbar() && state.browser.fullscreen_tab().is_none();
-    let top_padding = if !compact && header_above_page(state) {
-        theme::HEADER_HEIGHT
-    } else {
-        state.page_inset()
-    };
     let fullscreen = state.browser.fullscreen_tab().is_some();
-    let top_padding = if fullscreen { 0.0 } else { top_padding };
     let right = state.sidebar_on_right();
     let inset = if fullscreen { 0.0 } else { state.page_inset() };
     let radius = if fullscreen { 0.0 } else { state.page_radius() };
@@ -45,7 +49,7 @@ pub(crate) fn view(
         .min_w(0.0)
         .min_h(0.0)
         // With the sidebar hidden, the page sits below the header and in from the left edge too.
-        .pt(top_padding)
+        .pt(top_inset(state))
         .pl(if state.sidebar.collapsed || right {
             inset
         } else {

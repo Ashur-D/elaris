@@ -7,6 +7,7 @@ use elaris_ui_kit::{Button, ButtonVariant, IconButton, IconButtonVariant};
 
 use super::{PageContext, hint, identity, note};
 use crate::app::AppState;
+use crate::ui::components::rule::hairline;
 use crate::ui::{
     components::widgets,
     icons,
@@ -42,7 +43,7 @@ pub(super) fn view(cx: &mut PageContext, list: &[InstalledExtension]) -> El {
         .child(hint(
             cx.theme,
             "Extensions are off in private windows by default. Open an extension’s details to allow it.",
-        ))
+        ).px(theme::PAGE_ROW_GAP))
 }
 
 fn card(cx: &mut PageContext, item: &InstalledExtension) -> El {
@@ -105,7 +106,7 @@ fn card(cx: &mut PageContext, item: &InstalledExtension) -> El {
     let heading = if cx.compact {
         col()
             .w_full()
-            .gap(space::S2)
+            .gap(space::S3)
             .child(row().w_full().child(title))
             .child(
                 row()
@@ -198,18 +199,23 @@ fn details(cx: &mut PageContext, item: &InstalledExtension) -> El {
             .map(|group| permission_group(group, theme))
             .collect(),
     };
-    let mut body = col()
+    let permissions = col()
         .w_full()
-        .padding(theme::PAGE_ROW_GAP)
         .gap(space::S3)
-        .key(format!("extension-permissions-list-{}", item.id))
-        .children((!item.removal_pending).then(|| private_access(cx, item)))
         .child(
             text("Permissions")
                 .font(theme::PAGE_SECTION_TITLE)
                 .color(theme.text),
         )
         .children(groups);
+    let mut body = col()
+        .w_full()
+        .padding(theme::PAGE_ROW_GAP)
+        .gap(theme::PAGE_ROW_GAP)
+        .key(format!("extension-permissions-list-{}", item.id))
+        .children((!item.removal_pending).then(|| private_access(cx, item)))
+        .children((!item.removal_pending).then(|| hairline(theme.separator)))
+        .child(permissions);
     if !item.removal_pending {
         let mut actions = row().w_full().center_y().justify_between();
         if item.has_options && item.enabled && !item.can_review {
@@ -224,7 +230,7 @@ fn details(cx: &mut PageContext, item: &InstalledExtension) -> El {
         }
         let id = item.id.clone();
         let danger = theme.danger;
-        body = body.child(
+        body = body.child(hairline(theme.separator)).child(
             actions.child(
                 Button::new("Remove")
                     .variant(ButtonVariant::Ghost)
@@ -250,7 +256,7 @@ fn private_access(cx: &mut PageContext, item: &InstalledExtension) -> El {
         move |_| allowed,
         move |state, next, _| state.set_extension_private_browsing_allowed(&id, next),
     );
-    widgets::setting(
+    widgets::inline_preference(
         cx,
         "Allow in private windows",
         "This extension may see and change what you do in private windows.",
@@ -261,7 +267,7 @@ fn private_access(cx: &mut PageContext, item: &InstalledExtension) -> El {
 fn permission_group(group: &ExtensionPermissions, theme: &Theme) -> El {
     col()
         .w_full()
-        .gap(space::S1)
+        .gap(space::S2)
         .child(
             text(group.heading.clone())
                 .font(type_::TITLE)

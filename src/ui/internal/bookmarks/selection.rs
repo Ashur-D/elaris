@@ -47,33 +47,34 @@ pub(super) fn key(state: &mut AppState, event: &KeyEvent, tx: &mut Tx) -> bool {
     true
 }
 
-pub(super) fn actions(state: &AppState, bookmarks: &Bookmarks, count: usize, kit: &Kit) -> El {
+pub(super) fn actions(
+    state: &AppState,
+    bookmarks: &Bookmarks,
+    count: usize,
+    kit: &Kit,
+    compact: bool,
+) -> El {
     let selected = state.bookmarks.page.selected_count();
     let all = count > 0 && selected == count;
-    row()
-        .key("bookmarks-selection")
-        .gap(space::S2)
+    let select = Checkbox::new(all)
+        .label(format!("{selected} selected"))
+        .indeterminate(selected > 0 && !all)
+        .disabled(count == 0)
+        .on_toggle(move |state: &mut AppState| {
+            if all {
+                state.bookmarks.page.clear_selection();
+            } else {
+                state.bookmarks.page.select_all();
+            }
+        })
+        .build(kit)
+        .label(format!("Select all bookmarks, {selected} selected"))
+        .help("Select all")
+        .key("bookmarks-select-all");
+    let actions = row()
+        .gap(space::S1)
         .center_y()
         .flex_wrap()
-        .role("group")
-        .label("Selected items")
-        .child(
-            Checkbox::new(all)
-                .label(format!("{selected} selected"))
-                .indeterminate(selected > 0 && !all)
-                .disabled(count == 0)
-                .on_toggle(move |state: &mut AppState| {
-                    if all {
-                        state.bookmarks.page.clear_selection();
-                    } else {
-                        state.bookmarks.page.select_all();
-                    }
-                })
-                .build(kit)
-                .label(format!("Select all bookmarks, {selected} selected"))
-                .help("Select all")
-                .key("bookmarks-select-all"),
-        )
         .child(
             Button::new("Open in Tabs")
                 .variant(ButtonVariant::Ghost)
@@ -97,17 +98,40 @@ pub(super) fn actions(state: &AppState, bookmarks: &Bookmarks, count: usize, kit
                 .on_press_tx(AppState::delete_selected_bookmarks)
                 .build(kit)
                 .key("bookmarks-delete-selected"),
-        )
-        .child(
-            Button::new("Done")
-                .variant(ButtonVariant::Neutral)
-                .on_press(|state: &mut AppState| {
-                    state.bookmarks.page.editing_multiple = false;
-                    state.bookmarks.page.clear_selection();
-                })
-                .build(kit)
-                .key("bookmarks-done"),
-        )
+        );
+    let done = Button::new("Done")
+        .variant(ButtonVariant::Neutral)
+        .on_press(|state: &mut AppState| {
+            state.bookmarks.page.editing_multiple = false;
+            state.bookmarks.page.clear_selection();
+        })
+        .build(kit)
+        .key("bookmarks-done");
+    let toolbar = if compact {
+        col()
+            .gap(space::S2)
+            .child(
+                row()
+                    .w_full()
+                    .center_y()
+                    .justify_between()
+                    .child(select)
+                    .child(done),
+            )
+            .child(actions.w_full())
+    } else {
+        row()
+            .gap(space::S2)
+            .center_y()
+            .child(select)
+            .child(actions.grow(1.0).justify_end())
+            .child(done)
+    };
+    toolbar
+        .w_full()
+        .key("bookmarks-selection")
+        .role("group")
+        .label("Selected items")
 }
 
 pub(super) fn dialog(
