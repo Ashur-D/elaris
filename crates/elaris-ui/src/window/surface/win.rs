@@ -444,11 +444,16 @@ fn launcher_hidden_resize_holds_reveal_until_the_resized_frame_draws() {
 impl Win {
     #[cfg(target_os = "macos")]
     pub(in crate::window) fn shrink_hidden_drawable(&mut self) {
-        for effect in self.native.hidden_drawable.step(super::HiddenDrawableEvent::Hide) {
+        self.shrink_hidden_drawable_event(super::HiddenDrawableEvent::Hide);
+    }
+
+    #[cfg(target_os = "macos")]
+    pub(in crate::window) fn shrink_hidden_drawable_event(&mut self, event: super::HiddenDrawableEvent) {
+        for effect in self.native.hidden_drawable.step(event) {
             if effect == super::HiddenDrawableEffect::Shrink
                 && let Some(surface) = &self.surface
             {
-                crate::platform::macos::set_drawable_size(surface, 1, 1);
+                crate::platform::macos::release_hidden_drawables(surface);
                 self.damage.reset();
             }
         }
@@ -460,7 +465,12 @@ impl Win {
             if effect == super::HiddenDrawableEffect::Restore
                 && let Some(surface) = &self.surface
             {
-                crate::platform::macos::set_drawable_size(surface, self.config.width, self.config.height);
+                crate::platform::macos::restore_hidden_drawables(
+                    surface,
+                    self.config.width,
+                    self.config.height,
+                    self.config.desired_maximum_frame_latency,
+                );
                 self.damage.reset();
             }
         }

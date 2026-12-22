@@ -98,7 +98,7 @@ pub use rare::{ImePurpose, OptionAsAlt};
 pub(crate) use rare::{ElCold, ElFlags, RoleTag, VirtualFlat};
 pub use elaris_ui_motion::Cycle;
 pub(crate) use scroll::FadeStyle;
-pub use scroll::ScrollFade;
+pub use scroll::{OverscrollBehavior, ScrollFade};
 pub use scroll::ScrollSpec;
 pub(crate) use scroll::{AtBottomFn, ScrollAxes, ScrollEdges, VisibleRowsFn};
 pub(crate) use selection_scope::{apply_selection_off, selection_off};

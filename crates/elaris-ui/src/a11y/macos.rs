@@ -3,7 +3,10 @@
 
 #![allow(unsafe_code)]
 
-use objc2::runtime::{AnyClass, AnyObject};
+use objc2::{AnyThread, DefinedClass, class, define_class, msg_send, rc::Retained};
+use objc2::runtime::{AnyClass, AnyObject, Bool, NSObject};
+use objc2_foundation::NSString;
+use std::sync::Arc;
 use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
 use super::{Actions, Activation};
@@ -11,6 +14,7 @@ use super::{Actions, Activation};
 pub(super) struct Adapter {
     adapter: accesskit_macos::SubclassingAdapter,
     _display_options: DisplayOptions,
+    _voiceover: Option<VoiceOverWatch>,
 }
 
 impl Adapter {
@@ -29,10 +33,11 @@ impl Adapter {
             return None;
         }
         let _display_options = DisplayOptions::watch(activation.0.clone());
+        let _voiceover = VoiceOverWatch::new(activation.0.clone());
         // SAFETY: `view` is a valid NSView that outlives the adapter (the window owns it, and
         // hosts drop the adapter before the window).
         let adapter = unsafe { accesskit_macos::SubclassingAdapter::new(view, activation, actions) };
-        Some(Adapter { adapter, _display_options })
+        Some(Adapter { adapter, _display_options, _voiceover })
     }
 
     pub(super) fn update(&mut self, update: accesskit::TreeUpdate) {
@@ -41,6 +46,60 @@ impl Adapter {
 
     pub(super) fn focus(&mut self, focused: bool) {
         if let Some(events) = self.adapter.update_view_focus_state(focused) { events.raise(); }
+    }
+}
+
+define_class!(
+    #[unsafe(super(NSObject))]
+    #[name = "ElarisVoiceOverObserver"]
+    #[ivars = Arc<super::Shared>]
+    struct VoiceOverObserver;
+
+    impl VoiceOverObserver {
+        #[unsafe(method(observeValueForKeyPath:ofObject:change:context:))]
+        fn changed(&self, _key: &NSString, _workspace: &AnyObject, _change: &AnyObject, _context: *mut std::ffi::c_void) {
+            drop(std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                self.ivars().push(|inbox| inbox.voiceover_changed = true);
+            })));
+        }
+    }
+);
+
+struct VoiceOverWatch {
+    workspace: Retained<AnyObject>,
+    observer: Retained<VoiceOverObserver>,
+    key: Retained<NSString>,
+}
+
+impl VoiceOverWatch {
+    fn new(shared: Arc<super::Shared>) -> Option<Self> {
+        // SAFETY: AppKit creates the adapter on the main thread. Both KVO endpoints and
+        // the key outlive the registration, which is removed with the adapter.
+        unsafe {
+            let workspace: Retained<AnyObject> = msg_send![class!(NSWorkspace), sharedWorkspace];
+            let supported: Bool = msg_send![&*workspace, respondsToSelector: objc2::sel!(isVoiceOverEnabled)];
+            if !supported.as_bool() { return None; }
+            let observer: Retained<VoiceOverObserver> = msg_send![super(VoiceOverObserver::alloc().set_ivars(shared)), init];
+            let key = NSString::from_str("voiceOverEnabled");
+            let _: () = msg_send![&*workspace, addObserver: &*observer, forKeyPath: &*key, options: 4usize, context: std::ptr::null_mut::<std::ffi::c_void>()];
+            Some(Self { workspace, observer, key })
+        }
+    }
+}
+
+impl Drop for VoiceOverWatch {
+    fn drop(&mut self) {
+        // SAFETY: these are the exact objects registered by new, retained until removal.
+        unsafe { let _: () = msg_send![&*self.workspace, removeObserver: &*self.observer, forKeyPath: &*self.key]; }
+    }
+}
+
+pub(super) fn voiceover_enabled() -> bool {
+    // SAFETY: called on the host thread only after registering for this supported property.
+    unsafe {
+        let workspace: *mut AnyObject = msg_send![class!(NSWorkspace), sharedWorkspace];
+        let enabled: Bool = msg_send![workspace, isVoiceOverEnabled];
+        enabled.as_bool()
     }
 }
 

@@ -545,15 +545,23 @@ fn metal_layer_shrinks_drawable_size_while_hidden_and_restores_before_draw() {
             assert_eq!(present_one(), wgpu::Extent3d { width: 320, height: 200, depth_or_array_layers: 1 });
             device.poll(wgpu::PollType::wait_indefinitely()).expect("retire before hide");
 
-            // Hide: shrink to 1×1 (clamping 0 to 1 as well).
-            set_drawable_size(&surface, 0, 0);
+            // Hide: shrink to 1×1 (clamping 0 to 1 as well), clear retained contents, and cap
+            // the drawable pool while no full-size surface is visible.
+            release_hidden_drawables(&surface);
             assert_eq!(drawable_size(), CGSize::new(1.0, 1.0), "{label}: 0×0 clamps to 1×1");
-            set_drawable_size(&surface, 1, 1);
-            assert_eq!(drawable_size(), CGSize::new(1.0, 1.0), "{label}: shrunk while hidden");
+            let max_count = || -> usize {
+                // SAFETY: layer is a retained CAMetalLayer; the getter returns NSUInteger.
+                unsafe { msg_send![&*layer, maximumDrawableCount] }
+            };
+            assert_eq!(max_count(), 2, "{label}: hidden layers cap drawable pool");
+            // SAFETY: contents is a nullable object pointer, only inspected for null.
+            let contents: *const objc2::runtime::AnyObject = unsafe { msg_send![&*layer, contents] };
+            assert!(contents.is_null(), "{label}: hidden purge clears retained contents");
 
             // Show: restore full size before next acquire and verify full-size drawable.
-            set_drawable_size(&surface, config.width, config.height);
+            restore_hidden_drawables(&surface, config.width, config.height, config.desired_maximum_frame_latency);
             assert_eq!(drawable_size(), CGSize::new(320.0, 200.0), "{label}: restored before show");
+            assert_eq!(max_count(), 3, "{label}: restored layers regain configured drawable pool");
             assert_eq!(present_one(), wgpu::Extent3d { width: 320, height: 200, depth_or_array_layers: 1 });
             device.poll(wgpu::PollType::wait_indefinitely()).expect("retire after wake");
             drop(surface);

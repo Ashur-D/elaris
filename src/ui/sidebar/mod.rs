@@ -27,7 +27,7 @@ use super::permission_prompt;
 use super::theme::{self, Theme};
 use crate::app::{self, AppState, BookmarkEditorOrigin};
 use crate::platform::haptics::{self, Haptic};
-use crate::ui::components::controls::row_button;
+use crate::ui::components::controls::{CommandHint, row_button};
 use crate::ui::components::frosted::Frosted;
 use elaris_core::settings::ToolbarArea;
 
@@ -721,7 +721,7 @@ fn search_field(
         .focus_ring(theme::FOCUS_WIDTH, 1.0, theme.focus)
         .label("Search or type a URL")
         .help(address.unwrap_or("Open search and address suggestions"))
-        .shortcut_hint("cmd+l")
+        .command_hint(crate::shortcuts::Shortcut::FocusOmnibox)
         .focusable(true)
         .on_press_tx(app::open_from_launcher)
         .children(marks)

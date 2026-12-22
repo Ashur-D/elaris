@@ -23,6 +23,7 @@ pub(crate) struct HostState {
     /// fallback so a requested backdrop that could not activate never opens a transparent hole.
     pub(in crate::runtime) backdrop_opaque_fallback: bool,
     pub(in crate::runtime) system_reduced_motion: bool,
+    pub(in crate::runtime) system_screen_reader: bool,
     /// Platform caret blink timing (on/off seconds), or `None` when OS disables blinking.
     pub(in crate::runtime) system_caret_blink: Option<crate::platform::caret_blink::CaretBlinkTiming>,
     pub(in crate::runtime) system_accent: crate::SystemAccent,
@@ -218,6 +219,7 @@ impl HostState {
             renderer_kind: crate::RendererKind::Gpu,
             backdrop_opaque_fallback: false,
             system_reduced_motion: false,
+            system_screen_reader: false,
             system_caret_blink: Some(crate::platform::caret_blink::CaretBlinkTiming::DEFAULT),
             system_accent: crate::SystemAccent::DEFAULT,
             system_contrast: None,

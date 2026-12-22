@@ -22,6 +22,8 @@ pub(crate) enum HiddenDrawableEvent {
     Hide,
     /// The window or overlay is about to show or acquire a drawable.
     Wake,
+    /// A shown window became fully occluded or minimized.
+    Unseen,
     /// The surface was configured (or replaced) at its real `(width, height)`.
     Configured,
 }
@@ -41,7 +43,7 @@ impl HiddenDrawable {
         use HiddenDrawableEffect as F;
         use HiddenDrawableEvent as E;
         match (*self, event) {
-            (S::Full, E::Hide) => {
+            (S::Full, E::Hide | E::Unseen) => {
                 *self = S::Shrunk;
                 Effects::one(F::Shrink)
             }
@@ -53,7 +55,7 @@ impl HiddenDrawable {
                 *self = S::Full;
                 Effects::none()
             }
-            (S::Shrunk, E::Hide) | (S::Full, E::Wake | E::Configured) => Effects::none(),
+            (S::Shrunk, E::Hide | E::Unseen) | (S::Full, E::Wake | E::Configured) => Effects::none(),
         }
     }
 

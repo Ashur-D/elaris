@@ -476,6 +476,7 @@ pub(in crate::ui) fn view(
                 .scroll(ScrollSpec {
                     stick_bottom: false,
                 })
+                .overscroll_behavior_y(elaris_ui::OverscrollBehavior::Contain)
                 .role("listbox")
                 .label(format!("Tabs in {}", folder.name))
                 .child(items),

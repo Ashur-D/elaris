@@ -790,7 +790,7 @@ impl QueueInterface for MetalQueue {
                 }
             };
             if !output.transaction {
-                cb.presentDrawable(mtl_drawable);
+                output.gate.present(output.generation, || cb.presentDrawable(mtl_drawable));
             }
             let wait_cb = output.transaction.then(|| cb.clone());
             self.0.commit_pending(&mut st, value, cb, keep, Some(drawable.clone()));
@@ -799,7 +799,7 @@ impl QueueInterface for MetalQueue {
         };
         if let Some(cb) = wait_cb {
             cb.waitUntilScheduled();
-            mtl_drawable.present();
+            output.gate.present(output.generation, || mtl_drawable.present());
         }
     }
 }

@@ -305,6 +305,14 @@ impl window_requests::HostState {
 }
 
 impl RuntimeCore {
+    #[cfg(any(test, all(target_os = "macos", feature = "accessibility")))]
+    pub(crate) fn set_system_screen_reader(&mut self, enabled: bool) -> bool {
+        if self.host.system_screen_reader == enabled { return false; }
+        self.host.system_screen_reader = enabled;
+        self.commit.dirty = true;
+        true
+    }
+
     /// Updates [`Cx::keep_awake`] and marks the view dirty when it changes; returns `true`
     /// when the state changed.
     #[cfg_attr(target_arch = "wasm32", allow(dead_code))]

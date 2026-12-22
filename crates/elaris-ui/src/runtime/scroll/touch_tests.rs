@@ -1,6 +1,22 @@
 use super::*;
 
 #[test]
+fn edge_impact_and_inward_reentry_are_frame_rate_independent() {
+    for (pos, velocity, max) in [(99.0, 1600.0, 100.0), (-5.0, 1800.0, 25.0), (4.0, -1400.0, 100.0)] {
+        let once = coast(pos, velocity, max, 0.05, true);
+        for frames in [3, 6, 12] {
+            let mut split = (pos, velocity);
+            for _ in 0..frames {
+                split = coast(split.0, split.1, max, 0.05 / frames as f32, true);
+            }
+            assert!((split.0 - once.0).abs() < 0.001, "{split:?} vs {once:?}");
+            assert!((split.1 - once.1).abs() < 0.01);
+        }
+    }
+    assert_eq!(coast(98.0, 1600.0, 100.0, 0.05, false), (100.0, 0.0));
+}
+
+#[test]
 fn a_touch_pan_moves_the_axis_its_first_direction_picks() {
     fn view(_: &(), _: &mut Cx<()>) -> El {
         let tiles = (0..10).fold(crate::row(), |r, i| r.child(crate::el().key(format!("tile{i}")).w(100.0).h(100.0)));

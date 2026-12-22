@@ -220,12 +220,41 @@ fn rebound(offset: f64, velocity: f32, target: f64, dt: f32) -> (f64, f32) {
     (target + (displacement + b * dt) * decay, ((f64::from(velocity) - 14.0 * b * dt) * decay) as f32)
 }
 
+fn coast(mut pos: f64, mut v: f32, max: f64, dt: f32, elastic: bool) -> (f64, f32) {
+    let mut remaining = f64::from(dt.max(0.0));
+    let edge = pos.clamp(0.0, max);
+    if pos != edge {
+        if !elastic { return (edge, 0.0); }
+        let displacement = pos - edge;
+        let b = f64::from(v) + 14.0 * displacement;
+        let crossing = -displacement / b;
+        if max == 0.0 || crossing <= 0.0 || crossing > remaining {
+            return rebound(pos, v, edge, dt);
+        }
+        remaining -= crossing;
+        pos = edge;
+        v = (b * (-14.0 * crossing).exp()) as f32;
+    }
+    let rate = f64::from(SCROLL_DECAY);
+    let speed = f64::from(v);
+    let travel = -speed * (-rate * remaining).exp_m1() / rate;
+    let target = if v < 0.0 { 0.0 } else { max };
+    if v == 0.0 || travel.abs() < (target - pos).abs() {
+        return (pos + travel, (speed * (-rate * remaining).exp()) as f32);
+    }
+    if !elastic { return (target, 0.0); }
+    let fraction = rate * (target - pos) / speed;
+    let hit = (-(-fraction).ln_1p() / rate).clamp(0.0, remaining);
+    rebound(target, (speed * (-rate * hit).exp()) as f32, target, (remaining - hit) as f32)
+}
+
 impl RuntimeCore {
     /// A touch went down: it stops the momentum of the viewports under it and holds the
     /// vertical one until the pan picks its axis (`touch_scroll_pan`). A horizontal one still
     /// settling from an earlier touch (momentum or its edge return) holds where the finger
     /// caught it instead.
     pub(in crate::runtime) fn touch_scroll_start(&mut self, x: f32, y: f32) -> Option<NodeId> {
+        self.cancel_host_scroll();
         let across = self.scroll_at_axis(x, y, true).and_then(|id| self.scroll.scrolls.get(&id).map(|st| (id, st.x.offset)));
         let vertical = self.scroll_at(x, y);
         if let Some(id) = vertical && let Some(st) = self.scroll.scrolls.get_mut(&id) {
@@ -266,6 +295,7 @@ impl RuntimeCore {
     /// Own the touched viewport's panned axis through momentum and its edge return. Other
     /// viewports use the native wheel path, including native clamping and stick-to-bottom.
     pub(in crate::runtime) fn step_touch_scroll(&mut self, id: NodeId, overflow: f64, dt: f32, horizontal: bool) -> Option<bool> {
+        if let Some(active) = self.step_host_scroll(id, horizontal, overflow, dt) { return Some(active); }
         let effects = step(self.pointer.touch_scroll_mut(), TouchEvent::Tick { id, horizontal, overflow, dt });
         self.apply_touch(effects)
     }
@@ -294,18 +324,25 @@ impl RuntimeCore {
                     if horizontal { st.x.set_coast(st.x.toward(v) as f32) } else { st.mode = st.mode.to_momentum(-v as f32) }
                 }
                 TouchEffect::Pan { id, origin, horizontal, d } => {
+                    let elastic = self.allows_rubber_band(id, horizontal);
                     let Some(st) = self.scroll.scrolls.get_mut(&id) else { continue };
                     let toward = if horizontal { st.x.toward(f64::from(d)) } else { -f64::from(d) };
                     let (offset, max) = st.axis(horizontal);
                     let before = *offset;
-                    *offset = rubber_band(origin + toward, max);
+                    let raw = origin + toward;
+                    *offset = if elastic { rubber_band(raw, max) } else { raw.clamp(0.0, max) };
+                    let correction = *offset - raw;
                     let moved = (*offset - before).abs() > 1e-6;
                     if !horizontal { st.mode = st.mode.to_rest(); }
                     st.moved();
                     if moved { st.note_source(crate::ScrollSource::Direct); }
+                    if !elastic && correction != 0.0 {
+                        self.step_touch(TouchEvent::AnchorShift { id, horizontal, delta: correction });
+                    }
                     self.pointer.scroll_cancels_press(&self.tree, id);
                 }
                 TouchEffect::Hold { id, horizontal, overflow } => {
+                    let elastic = self.allows_rubber_band(id, horizontal);
                     let trackpad_hold = match self.scroll.trackpad_state() {
                         scroll_trackpad::State::Panning { id: tp_id, horizontal: tp_h, .. } => {
                             tp_id == id && tp_h == horizontal
@@ -328,7 +365,7 @@ impl RuntimeCore {
                         // pull-to-refresh still sees overscroll; synthesized trackpad holds
                         // and deliberate settle cuts still clamp while held (`Coast` skips
                         // the spring return on release).
-                        if self.settled || (self.reduced_motion && trackpad_hold) {
+                        if !elastic || self.settled || (self.reduced_motion && trackpad_hold) {
                             *offset = offset.clamp(0.0, max);
                         }
                         // Bounds can expand or shrink past the elastic edge mid-drag (for
@@ -345,6 +382,7 @@ impl RuntimeCore {
                     active = Some(false);
                 }
                 TouchEffect::Coast { id, horizontal, overflow, dt } => {
+                    let elastic = self.allows_rubber_band(id, horizontal);
                     let moving = {
                         let Some(st) = self.scroll.scrolls.get_mut(&id) else { continue };
                         if horizontal { st.x.max = overflow.max(0.0); } else { st.max = overflow.max(0.0); }
@@ -357,15 +395,13 @@ impl RuntimeCore {
                             *offset = edge;
                             v = 0.0;
                             if (*offset - before).abs() > 1e-6 { crate::ScrollSource::EdgeReturn } else { crate::ScrollSource::None }
-                        } else if *offset != edge {
-                            (*offset, v) = rebound(*offset, v, edge, dt);
-                            if (*offset - edge).abs() < 0.1 && v.abs() < 1.0 { *offset = edge; v = 0.0; }
-                            if dt > 0.0 || (*offset - before).abs() > 1e-6 { crate::ScrollSource::EdgeReturn } else { crate::ScrollSource::None }
                         } else {
-                            let decay = (-SCROLL_DECAY * dt).exp();
-                            *offset += f64::from(v * (1.0 - decay) / SCROLL_DECAY);
-                            v *= decay;
-                            if (*offset - before).abs() > 1e-6 { crate::ScrollSource::Momentum } else { crate::ScrollSource::None }
+                            (*offset, v) = coast(before, v, max, dt, elastic);
+                            let boundary = offset.clamp(0.0, max);
+                            if v.abs() < 1.0 && (*offset - boundary).abs() < 0.1 { *offset = boundary; v = 0.0; }
+                            if before != edge && (dt > 0.0 || *offset != before) { crate::ScrollSource::EdgeReturn }
+                            else if (*offset - before).abs() > 1e-6 { crate::ScrollSource::Momentum }
+                            else { crate::ScrollSource::None }
                         };
                         let moving = v.abs() > 1.0 || *offset < 0.0 || *offset > max;
                         let _ = mode::step(&mut st.mode, ModeEvent::Coast { moving: v0.abs() > 1.0 || before != edge, source });

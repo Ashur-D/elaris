@@ -201,6 +201,9 @@ impl MenuItem {
                 .single_line()
                 .a11y_hidden(),
         );
+        if let Some(keys) = &self.shortcut {
+            entry = entry.shortcut_hint(keys);
+        }
         if let Some(keys) = self.shortcut.or(self.hint) {
             entry = entry
                 .child(el().grow(1.0).min_w(theme::MENU_SHORTCUT_GAP))

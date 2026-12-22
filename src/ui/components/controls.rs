@@ -12,8 +12,22 @@ use elaris_ui_kit::{Button, ButtonVariant, Kit, Switch};
 
 use super::hover_highlight;
 use crate::app::AppState;
+use crate::shortcuts::Shortcut;
 use crate::ui::icons;
 use crate::ui::theme::{self, Theme};
+
+pub(crate) trait CommandHint {
+    fn command_hint(self, command: Shortcut) -> Self;
+}
+
+impl CommandHint for El {
+    fn command_hint(self, command: Shortcut) -> Self {
+        match command.hint() {
+            Some(keys) => self.shortcut_hint(keys),
+            None => self,
+        }
+    }
+}
 
 pub(crate) fn switch(
     state: &AppState,

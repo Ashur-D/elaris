@@ -37,6 +37,8 @@ mod help_name_tests;
 #[cfg(test)]
 mod macos_tests;
 pub(crate) mod node;
+#[cfg(any(test, all(feature = "accessibility", any(target_os = "macos", target_os = "linux"))))]
+mod shortcut;
 #[cfg(test)]
 mod role_description_tests;
 pub(crate) mod roles;
@@ -100,6 +102,8 @@ pub(crate) struct Inbox {
     /// The system's accessibility settings or colours changed (reduced motion, a contrast
     /// theme): the runtime reads them again.
     settings: bool,
+    #[cfg(all(feature = "accessibility", target_os = "macos"))]
+    voiceover_changed: bool,
 }
 
 /// What a client asked of the runtime's tree. The later call wins, so the two cannot disagree.
@@ -207,6 +211,10 @@ impl AccessibilityLink {
         self.adopt(rt);
         let inbox = self.take();
         let mut queued = false;
+        #[cfg(all(feature = "accessibility", target_os = "macos"))]
+        if inbox.voiceover_changed {
+            queued |= rt.set_system_screen_reader(macos::voiceover_enabled());
+        }
         if inbox.settings {
             let was_dirty = rt.commit.dirty;
             rt.set_system_reduced_motion(crate::platform::preferences::reduced_motion());
@@ -297,6 +305,8 @@ impl Adapter {
 
     #[allow(unused_variables)]
     fn send(&mut self, update: TreeUpdate) {
+        #[cfg(all(feature = "accessibility", any(target_os = "macos", target_os = "linux")))]
+        let update = shortcut::native_update(update);
         #[cfg(feature = "accessibility")]
         #[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
         self.inner.update(update);
@@ -360,4 +370,3 @@ fn log() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ON.get_or_init(|| std::env::var_os("RUNE_A11Y_LOG").is_some_and(|v| v != "0"))
 }
-

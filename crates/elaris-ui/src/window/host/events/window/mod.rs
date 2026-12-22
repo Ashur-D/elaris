@@ -98,7 +98,17 @@ impl Host {
         if let WindowEvent::Occluded(occluded) = event {
             self.placement_watch.mark_dirty();
             crate::marks::mark(if occluded { "window.covered" } else { "window.uncovered" });
-            if !occluded && let Some(w) = self.win.as_mut() { w.damage.reset(); }
+            if let Some(w) = self.win.as_mut() {
+                #[cfg(target_os = "macos")]
+                if occluded {
+                    w.shrink_hidden_drawable_event(crate::window::HiddenDrawableEvent::Unseen);
+                } else {
+                    w.restore_hidden_drawable();
+                    w.damage.reset();
+                }
+                #[cfg(not(target_os = "macos"))]
+                if !occluded { w.damage.reset(); }
+            }
             // Alpha-zero launcher panels remain renderable on explicit invalidation.
             // Their native occlusion transitions must not settle or redraw a reveal.
             if !(self.macos_window.launcher && cfg!(target_os = "macos")) { self.set_cover(Cover::System, occluded); }

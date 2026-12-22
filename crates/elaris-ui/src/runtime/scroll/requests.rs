@@ -36,6 +36,7 @@ pub(crate) struct ScrollTables {
     trackpad: super::trackpad::State,
     /// Synthesize trackpad rubber-band and release coasting for hosts without OS momentum.
     trackpad_momentum: bool,
+    pub(super) host: super::host::HostScroll,
     /// Whole notches of a mouse wheel ease where the platform's browsers do (`Runtime::set_wheel_glide`).
     wheel_glide: bool,
     /// Easing curve used for whole mouse-wheel notches (`App::wheel_curve` / `Tx::set_wheel_curve`).
@@ -58,6 +59,7 @@ impl ScrollTables {
             wheel_lock: Default::default(),
             trackpad: super::trackpad::State::Idle,
             trackpad_momentum: false,
+            host: Default::default(),
             wheel_glide: true,
             wheel_curve: crate::WheelCurve::Chromium,
             wheel_line: None,

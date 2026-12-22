@@ -417,6 +417,7 @@ impl RuntimeCore {
     /// A pointer press over an overscrolled viewport zeroes momentum so the edge spring finishes
     /// returning to bounds without leaving the viewport stranded past its end.
     pub(in crate::runtime) fn interrupt_scroll_coast(&mut self, target: Option<(NodeId, bool)>) {
+        self.interrupt_host_scroll(target);
         let Some(current) = self.pointer.touch_scroll() else { return };
         match target {
             None => {

@@ -403,7 +403,9 @@ impl RuntimeCore {
             node.set_max_numeric_value(r.max);
             if let Some(step) = r.step { node.set_numeric_value_step(step); }
         }
-        if let Some(keys) = more.and_then(|m| m.shortcut.as_deref()) { node.set_keyboard_shortcut(keys); }
+        if let Some(keys) = more.and_then(|m| m.shortcut.as_deref()).map(str::trim).filter(|s| !s.is_empty()) {
+            node.set_keyboard_shortcut(keys);
+        }
         if let Some((pos, _)) = more.and_then(|m| m.set) { node.set_position_in_set(pos.saturating_sub(1)); }
         if let Some(m) = more {
             if let Some(rows) = m.row_count { node.set_row_count(rows); }

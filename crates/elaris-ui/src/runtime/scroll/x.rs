@@ -544,6 +544,23 @@ impl RuntimeCore {
     pub(in crate::runtime) fn wheel_scroll_for(&mut self, gesture: Attempt, ev: crate::WheelEvent, phased: bool, start: crate::runtime::gesture_dispatch::WheelStart) {
         let (x, y) = (ev.x, ev.y);
         let (dx, dy) = shift_scroll_delta(ev);
+        if !dx.is_finite() || !dy.is_finite() { return; }
+        if self.scroll.host.enabled && !self.scroll.trackpad_momentum() && phased && ev.precise && !ev.notch {
+            if ev.phase == crate::GesturePhase::Began { self.host_begin(ev.momentum); }
+            if dx != 0.0 || dy != 0.0 {
+                self.scroll.wheel_lock.sync_gesture(gesture);
+                let horizontal = match self.scroll.wheel_lock.keeps_axis(gesture, dx, dy, phased) {
+                    Some(h) => h,
+                    None => {
+                        let across = (dx.abs() > dy.abs()).then(|| self.wheel_x_target(x, y, dx, start)).flatten();
+                        self.scroll.wheel_lock.repick(gesture, across)
+                    }
+                };
+                self.host_delta(ev, horizontal, if horizontal { dx } else { dy }, start);
+            }
+            if ev.phase == crate::GesturePhase::Ended { self.host_end(); }
+            return;
+        }
         let synth_trackpad = self.scroll.trackpad_momentum() && phased && ev.precise && !ev.notch && !ev.momentum;
         if synth_trackpad {
             if ev.phase == crate::GesturePhase::Began && matches!(self.scroll.trackpad_state(), scroll_trackpad::State::Idle) {
@@ -558,7 +575,7 @@ impl RuntimeCore {
                     let horizontal = match self.scroll.wheel_lock.keeps_axis(gesture, dx, dy, phased) {
                         Some(h) => h,
                         None => {
-                            let scroller = (dx.abs() > dy.abs()).then(|| self.scroll_at_axis_from(x, y, true, start)).flatten();
+                            let scroller = (dx.abs() > dy.abs()).then(|| self.wheel_x_target(x, y, dx, start)).flatten();
                             self.scroll.wheel_lock.repick(gesture, scroller)
                         }
                     };
@@ -582,7 +599,7 @@ impl RuntimeCore {
         let horizontal = match self.scroll.wheel_lock.keeps_axis(gesture, dx, dy, phased) {
             Some(h) => h,
             None => {
-                let scroller = (dx.abs() > dy.abs()).then(|| self.scroll_at_axis_from(x, y, true, start)).flatten();
+                let scroller = (dx.abs() > dy.abs()).then(|| self.wheel_x_target(x, y, dx, start)).flatten();
                 self.scroll.wheel_lock.repick(gesture, scroller)
             }
         };
@@ -615,6 +632,7 @@ impl RuntimeCore {
     pub fn wheel_ended(&mut self) {
         let now = self.now_clock();
         self.scroll.wheel_ended_at(now);
+        if !self.wheel_queued(None) { self.host_end(); }
         if self.scroll.trackpad_momentum() && !self.wheel_queued(None) {
             self.trackpad_ended(now);
         }
@@ -624,6 +642,7 @@ impl RuntimeCore {
     pub(in crate::runtime) fn wheel_lost(&mut self) {
         let pending = self.wheel_pending();
         self.scroll.wheel_lost(pending);
+        self.host_end();
         self.trackpad_lost();
     }
 

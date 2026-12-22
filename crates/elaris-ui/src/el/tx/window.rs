@@ -437,6 +437,10 @@ impl Tx {
         self.assistive
     }
 
+    pub fn system_screen_reader(&self) -> bool {
+        self.screen_reader
+    }
+
     /// Whether the window is on screen as this handler or poll runs: false while it's hidden,
     /// minimised, covered whole by other windows where the system says so, or (in a browser) its
     /// tab is hidden. A window that isn't visible draws no frames; each change wakes `poll` once,

@@ -43,6 +43,16 @@ fn configure_while_shrunk_clears_state_without_redundant_restore() {
 }
 
 #[test]
+fn occlusion_shrinks_and_uncover_restores_idempotently() {
+    let mut state = HiddenDrawable::default();
+    assert_eq!(effects(&mut state, HiddenDrawableEvent::Unseen), vec![HiddenDrawableEffect::Shrink]);
+    assert_eq!(state, HiddenDrawable::Shrunk);
+    assert!(effects(&mut state, HiddenDrawableEvent::Unseen).is_empty());
+    assert_eq!(effects(&mut state, HiddenDrawableEvent::Wake), vec![HiddenDrawableEffect::Restore]);
+    assert_eq!(state, HiddenDrawable::Full);
+}
+
+#[test]
 fn shrink_policies_exclude_launchers_fading_overlays_and_released_surfaces() {
     // Ordinary hidden windows shrink; launchers and release_gpu_when_closed do not.
     assert!(HiddenDrawable::should_shrink_window(false, false));

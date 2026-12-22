@@ -12,6 +12,15 @@ fn within(path: &str, scope: &str) -> bool {
 }
 
 impl RuntimeCore {
+    fn overscroll_policy(&self, i: usize, horizontal: bool) -> crate::OverscrollBehavior {
+        let edges = &self.tree.nodes[i].scroll_edges;
+        if horizontal { edges.overscroll_x } else { edges.overscroll_y }
+    }
+
+    pub(in crate::runtime) fn allows_rubber_band(&self, id: NodeId, horizontal: bool) -> bool {
+        self.tree.node_index.get(&id).is_none_or(|&i| self.overscroll_policy(i, horizontal) != crate::OverscrollBehavior::None)
+    }
+
     /// Whether node `i` is a live, reachable scroll viewport on the horizontal or vertical axis.
     pub(in crate::runtime) fn is_scroll_viewport(&self, i: usize, horizontal: bool) -> bool {
         let n = &self.tree.nodes[i];
@@ -28,7 +37,9 @@ impl RuntimeCore {
         let mut handed = false;
         while let Some(i) = at {
             if self.is_scroll_viewport(i, horizontal)
-                && self.scroll.scrolls.get(&self.tree.nodes[i].id).is_some_and(&has_room)
+                && self.scroll.scrolls.get(&self.tree.nodes[i].id).is_some_and(|st| {
+                    has_room(st) || self.overscroll_policy(i, horizontal) != crate::OverscrollBehavior::Auto
+                })
             {
                 return Some(self.tree.nodes[i].id);
             }
@@ -90,6 +101,14 @@ impl RuntimeCore {
             let cur = st.mode.wheel().map_or(st.offset, |c| c.target());
             if dy > 0.0 { cur > 0.0 } else { cur < st.max }
         })
+    }
+
+    pub(in crate::runtime) fn wheel_x_target(&self, x: f32, y: f32, dx: f32, start: crate::runtime::gesture_dispatch::WheelStart) -> Option<NodeId> {
+        let at = match start { crate::runtime::gesture_dispatch::WheelStart::At(s) => s, crate::runtime::gesture_dispatch::WheelStart::Unknown => self.chain_start(x, y) };
+        self.scroll_in_chain(at, true, |st| {
+            let cur = match st.x.motion { XMotion::Wheel(c) => c.target(), _ => st.x.offset };
+            if st.x.toward(f64::from(dx)) > 0.0 { cur < st.x.max } else { cur > 0.0 }
+        }).or_else(|| self.scroll_at_axis_from(x, y, true, crate::runtime::gesture_dispatch::WheelStart::At(at)))
     }
 
     /// Wheel or trackpad delta in points (positive `dy` moves content down, like a browser's

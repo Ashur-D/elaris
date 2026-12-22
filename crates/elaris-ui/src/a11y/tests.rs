@@ -6,6 +6,30 @@ use serde_json::Value;
 use crate::{Cx, El, Env, GrowthSpec, LiveRegion, Runtime, ScrollSpec, TextEdit, col, row, text, text_input};
 use super::tests_support::{actions, find, states};
 
+#[test]
+fn screen_reader_preference_is_independent_of_accessibility_activation() {
+    fn view(_: &(), cx: &mut Cx<()>) -> El {
+        text(if cx.system_screen_reader() { "reader" } else { "default" }).key("status")
+    }
+    let mut rt = Runtime::new((), view, (240.0, 80.0), Env::default());
+    rt.frame(0.0);
+    let mut link = super::AccessibilityLink::new();
+    link.activate();
+    link.service(&mut rt, "window");
+    rt.update(|_, tx| {
+        assert!(tx.assistive_technology());
+        assert!(!tx.system_screen_reader());
+    });
+    assert!(rt.core_mut().set_system_screen_reader(true));
+    assert!(!rt.core_mut().set_system_screen_reader(true));
+    rt.frame(0.0);
+    assert!(rt.accessibility_json().to_string().contains("reader"));
+    rt.update(|_, tx| assert!(tx.system_screen_reader()));
+    assert!(rt.core_mut().set_system_screen_reader(false));
+    rt.frame(0.0);
+    assert!(rt.accessibility_json().to_string().contains("default"));
+}
+
 fn count(v: &Value) -> usize {
     1 + v["children"].as_array().map_or(0, |c| c.iter().map(count).sum())
 }

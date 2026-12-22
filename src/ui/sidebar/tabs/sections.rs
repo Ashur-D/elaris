@@ -12,7 +12,7 @@ use super::split::{TabRowStyle, view as split_tab_group};
 use crate::app;
 use crate::app::AppState;
 use crate::tab::{FolderId, TabId, TabSection};
-use crate::ui::components::controls::row_button;
+use crate::ui::components::controls::{CommandHint, row_button};
 use crate::ui::components::hover_highlight::hovered;
 use crate::ui::components::rule::hairline;
 use crate::ui::icons;
@@ -178,6 +178,7 @@ pub(super) fn new_tab_button(theme: &Theme) -> El {
         theme,
     )
     .hover(theme.hover)
+    .command_hint(crate::shortcuts::Shortcut::NewTab)
     .on_press_tx(app::open_new_tab_omnibox)
 }
 

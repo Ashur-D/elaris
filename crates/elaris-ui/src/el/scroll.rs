@@ -3,7 +3,29 @@
 
 use super::*;
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum OverscrollBehavior {
+    #[default]
+    Auto,
+    Contain,
+    None,
+}
+
 impl El {
+    pub fn overscroll_behavior(self, behavior: OverscrollBehavior) -> Self {
+        self.overscroll_behavior_x(behavior).overscroll_behavior_y(behavior)
+    }
+
+    pub fn overscroll_behavior_x(mut self, behavior: OverscrollBehavior) -> Self {
+        self.cold_mut().scroll_edges.overscroll_x = behavior;
+        self
+    }
+
+    pub fn overscroll_behavior_y(mut self, behavior: OverscrollBehavior) -> Self {
+        self.cold_mut().scroll_edges.overscroll_y = behavior;
+        self
+    }
+
     /// A vertical scroll viewport over its children.
     ///
     /// The viewport needs a bounded height to scroll: a fixed `.h(..)`, or a `.grow(1.0)` share
@@ -400,6 +422,8 @@ impl ScrollSpec {
 /// `El::scroll_anchor` and `El::no_scroll_anchor`.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(crate) struct ScrollEdges {
+    pub(crate) overscroll_x: OverscrollBehavior,
+    pub(crate) overscroll_y: OverscrollBehavior,
     /// Fade width (points) for the top and bottom edges; 0 for none.
     pub(crate) fade: f32,
     /// How the fade follows the content hidden under each edge (`El::scroll_fade`).

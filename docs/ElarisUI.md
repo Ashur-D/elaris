@@ -93,6 +93,9 @@ changes, not a new baseline. The source revisions below identify the original pa
 
 | Area | Rune revisions | Elaris scope |
 | --- | --- | --- |
+| Desktop scrolling | `f7b14de30`, `c2cc0117a`, `3b6591237` | Native trackpad elasticity, per-axis chaining and touch rebound in browser UI, not Ladybird content. |
+| Desktop accessibility | `587c2ec8f`, `dd4076525` | Speak current shortcuts through AX help and AT-SPI descriptions with the pinned adapters; track VoiceOver independently of accessibility activation. |
+| Metal | `ed6bccd2a` | Shrink hidden drawable pools, clear retained contents and reject stale native presentations across hide/show. |
 | Accessibility | `e46059164`, `4a323ffa7`, `061a4da77` | Omit uncopied text from selectable runs, expose meaningful separators and preserve heading levels. |
 | Accessible scrolling | `687f2171e`, `eb733ac52` | Keep both offsets in double precision through the request queue; no virtual-list replacement. |
 | Scrolling | `2a6675fce`, `105be317a`, `fedf6a559`, `4d0a62e87`, `13c057c5f`, `fe9997364` | Track fling velocity in a ring, rebase touch holds, distinguish direct touch from synthesized motion and correct horizontal autoscroll. |

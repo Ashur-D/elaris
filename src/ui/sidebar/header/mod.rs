@@ -13,8 +13,9 @@ use elaris_ui::{Cx, El, Icon, el, row, spacer, text};
 use crate::app::AppState;
 use crate::browser::Browser;
 use crate::engine::ViewCommand;
+use crate::shortcuts::Shortcut;
 use crate::tab::TabId;
-use crate::ui::components::controls::icon_button;
+use crate::ui::components::controls::{CommandHint, icon_button};
 use crate::ui::icons;
 use crate::ui::theme::{self, Theme};
 use crate::ui::toolbar::{self, Bar};
@@ -146,7 +147,7 @@ pub(in crate::ui) fn toggle_button(state: &AppState, theme: &Theme) -> El {
         theme::ICON_BUTTON,
         theme,
     )
-    .shortcut_hint("cmd+s")
+    .command_hint(Shortcut::ToggleSidebar)
     .on_press_tx(super::toggle)
 }
 
@@ -462,6 +463,11 @@ fn history_button(state: &AppState, theme: &Theme, direction: i32) -> El {
         return button;
     }
     button
+        .command_hint(if direction < 0 {
+            Shortcut::Back
+        } else {
+            Shortcut::Forward
+        })
         .help(help)
         .on_secondary_press(move |state: &mut AppState, point, _| {
             let Some(id) = state.browser.active_tab().map(crate::tab::Tab::id) else {

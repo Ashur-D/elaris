@@ -615,7 +615,7 @@ impl OverlayCore {
         let Some(live) = self.surface.live_mut() else { return };
         for effect in live.hidden_drawable.step(crate::window::HiddenDrawableEvent::Hide) {
             if effect == crate::window::HiddenDrawableEffect::Shrink {
-                crate::platform::macos::set_drawable_size(&live.surface, 1, 1);
+                crate::platform::macos::release_hidden_drawables(&live.surface);
             }
         }
     }
@@ -625,7 +625,12 @@ impl OverlayCore {
         let Some(live) = self.surface.live_mut() else { return };
         for effect in live.hidden_drawable.step(crate::window::HiddenDrawableEvent::Wake) {
             if effect == crate::window::HiddenDrawableEffect::Restore {
-                crate::platform::macos::set_drawable_size(&live.surface, live.config.width, live.config.height);
+                crate::platform::macos::restore_hidden_drawables(
+                    &live.surface,
+                    live.config.width,
+                    live.config.height,
+                    live.config.desired_maximum_frame_latency,
+                );
             }
         }
     }

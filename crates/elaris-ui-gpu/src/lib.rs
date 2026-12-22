@@ -31,6 +31,14 @@ pub use backend::GpuBackend;
 pub use backend::describe as describe_gpu;
 pub use memory::GpuMemoryPolicy;
 
+#[cfg(target_os = "macos")]
+pub fn set_metal_hidden(surface: &wgpu::Surface<'_>, hidden: bool) {
+    #[cfg(feature = "metal-backend")]
+    metal::set_hidden(surface, hidden);
+    #[cfg(not(feature = "metal-backend"))]
+    let _ = (surface, hidden);
+}
+
 /// Opt-in environment switch for GPU-less test hosts (such as a headless Linux container without
 /// Vulkan): when set to `"1"`, `"true"`, `"TRUE"`, or `"yes"`, GPU test helpers skip with one
 /// clear line (or use wgpu's noop backend when `test-gpu-noop` is enabled for non-pixel tests)

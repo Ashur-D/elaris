@@ -57,6 +57,7 @@ pub(super) fn results(
         .scroll(ScrollSpec {
             stick_bottom: false,
         })
+        .overscroll_behavior_y(elaris_ui::OverscrollBehavior::Contain)
         .role("listbox")
         .label("Suggestions");
     let mut rows = Vec::with_capacity(suggestions.len());

@@ -123,6 +123,7 @@ pub struct Tx {
     pub(crate) focus_visible: bool,
     /// `Tx::assistive_technology`.
     pub(crate) assistive: bool,
+    pub(crate) screen_reader: bool,
     /// Not `Tx::window_visible`, so a `Tx` no runtime made reads as visible.
     pub(crate) window_hidden: bool,
     /// Confirmed maximized state of the host window (`Tx::window_maximized`).

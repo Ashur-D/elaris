@@ -6,7 +6,7 @@ use elaris_ui::{El, el, icon};
 
 use crate::app::AppState;
 use crate::browser::Browser;
-use crate::ui::components::controls;
+use crate::ui::components::controls::{self, CommandHint};
 use crate::ui::components::hover_highlight;
 use crate::ui::components::menu::{MenuItem, context_menu};
 use crate::ui::icons;
@@ -24,6 +24,11 @@ pub(super) fn button(state: &AppState, theme: &Theme) -> El {
         ("Reload", Browser::reload)
     };
     let frame = controls::icon_button_frame("reload", label, theme::ICON_BUTTON, theme);
+    let frame = if enabled && !loading {
+        frame.command_hint(crate::shortcuts::Shortcut::Reload)
+    } else {
+        frame
+    };
     let button = if enabled {
         hover_highlight::attach(frame)
             .on_press(move |state: &mut AppState| state.with_active_tab(navigate))

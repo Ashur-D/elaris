@@ -10,7 +10,8 @@ use elaris_ui::{
 use elaris_ui_kit::{Button, ButtonVariant};
 
 use crate::app::{self, AppState};
-use crate::ui::components::controls;
+use crate::shortcuts::Shortcut;
+use crate::ui::components::controls::{self, CommandHint};
 use crate::ui::icons;
 use crate::ui::sidebar::{header, spaces};
 use crate::ui::theme::{self, Theme};
@@ -499,20 +500,22 @@ fn button(
             header::navigation_button(state, theme, item)
         }
         ToolbarItem::NewTab => plain("toolbar-new-tab", &icons::PLUS)
-            .shortcut_hint("cmd+t")
+            .command_hint(Shortcut::NewTab)
             .on_press_tx(app::open_new_tab_omnibox),
-        ToolbarItem::Downloads => crate::ui::downloads::trigger(state, theme),
+        ToolbarItem::Downloads => {
+            crate::ui::downloads::trigger(state, theme).command_hint(Shortcut::OpenDownloads)
+        }
         ToolbarItem::Bookmarks => {
             // The sidebar's bottom row opens its menu upward; every other row sits at the top.
             let up = bar == Bar::Vertical && area == ToolbarArea::End;
             crate::ui::bookmarks::toolbar_button(state, theme, layer, up)
         }
-        ToolbarItem::History => {
-            plain("toolbar-history", &icons::HISTORY).on_press_tx(app::open_history)
-        }
-        ToolbarItem::Settings => {
-            plain("sidebar-settings", &icons::SETTINGS).on_press_tx(app::open_settings)
-        }
+        ToolbarItem::History => plain("toolbar-history", &icons::HISTORY)
+            .command_hint(Shortcut::OpenHistory)
+            .on_press_tx(app::open_history),
+        ToolbarItem::Settings => plain("sidebar-settings", &icons::SETTINGS)
+            .command_hint(Shortcut::OpenSettings)
+            .on_press_tx(app::open_settings),
         ToolbarItem::Spaces => spaces::dock(state, theme).unwrap_or_else(el),
         ToolbarItem::Extensions => el(),
         ToolbarItem::Spacer => {
@@ -898,5 +901,69 @@ fn pinned_extension_button(state: &AppState, theme: &Theme, index: usize) -> El 
         button.opacity(theme.disabled_opacity)
     } else {
         button
+    }
+}
+
+#[cfg(test)]
+mod shortcut_tests {
+    use super::*;
+    use elaris_ui::{Cx, Env, Runtime};
+
+    #[test]
+    fn toolbar_announces_current_bindings_and_drops_reload_when_loading() {
+        let mut state = AppState::new(Some("example.org"));
+        let tab = state.browser.active_tab().unwrap().id();
+        state.browser.tab_mut(tab).unwrap().loading = false;
+        let mut runtime = Runtime::new(
+            state,
+            |state: &AppState, _: &mut Cx<AppState>| {
+                let theme = theme::for_settings(&state.settings, false);
+                row().children(
+                    [
+                        ToolbarItem::NewTab,
+                        ToolbarItem::SidebarToggle,
+                        ToolbarItem::Reload,
+                    ]
+                    .into_iter()
+                    .enumerate()
+                    .map(|(index, item)| {
+                        button(
+                            state,
+                            &theme,
+                            item,
+                            ToolbarArea::Start,
+                            Bar::Vertical,
+                            index,
+                            &mut Vec::new(),
+                        )
+                    }),
+                )
+            },
+            (400.0, 80.0),
+            Env::default(),
+        );
+        runtime.frame(0.0);
+        let tree = runtime.accessibility_tree();
+        for (key, command) in [
+            ("toolbar-new-tab", Shortcut::NewTab),
+            ("toggle-sidebar", Shortcut::ToggleSidebar),
+            ("reload", Shortcut::Reload),
+        ] {
+            let (_, node) = tree
+                .nodes
+                .iter()
+                .find(|(_, node)| node.author_id() == Some(key))
+                .unwrap();
+            assert_eq!(node.keyboard_shortcut().unwrap(), command.hint().unwrap());
+        }
+        runtime.update(|state, _| state.browser.tab_mut(tab).unwrap().loading = true);
+        runtime.frame(0.1);
+        let tree = runtime.accessibility_tree();
+        let (_, stop) = tree
+            .nodes
+            .iter()
+            .find(|(_, node)| node.label() == Some("Stop loading"))
+            .unwrap();
+        assert_eq!(stop.keyboard_shortcut(), None);
     }
 }

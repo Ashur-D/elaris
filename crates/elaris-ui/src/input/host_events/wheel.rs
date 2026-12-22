@@ -113,6 +113,8 @@ pub(crate) fn wheel_from_delta(
     mods: crate::Mods,
 ) -> WheelOutcome {
     let precise = matches!(delta, MouseScrollDelta::PixelDelta(_));
+    #[cfg(target_os = "macos")]
+    rt.enable_host_trackpad();
     // Shift turns mouse-wheel line deltas horizontal; pixel-precise touchpad deltas keep their
     // axes in `on_wheel` (matching macOS and Wayland layer-shell), while unhandled deltas still
     // go through `shift_scroll_delta` when scrolling.

@@ -115,6 +115,7 @@ pub(crate) struct CxCore {
     pub(super) system_scroll_bars: crate::platform::scroll_bars::SystemScrollBars,
     pub(super) system_languages: Option<Rc<[String]>>,
     pub(super) system_reduced_motion: bool,
+    pub(super) system_screen_reader: bool,
     pub(super) pointer_locked: bool,
     pub(super) pointer_mode: crate::PointerMode,
     pub(super) reduced_motion: bool,
@@ -485,6 +486,8 @@ impl<S> Cx<S> {
     /// The host's OS accessibility preference, independent of this commit's override.
     #[inline(always)]
     pub fn system_reduced_motion(&self) -> bool { self.core.system_reduced_motion() }
+
+    pub fn system_screen_reader(&self) -> bool { self.core.system_screen_reader }
     /// The system's text-size scale factor (`1.0` by default): Windows Settings > Accessibility >
     /// Text size (`UISettings.TextScaleFactor`, `1.0..=2.25`), iOS Dynamic Type relative to the
     /// default `Large` body size, Linux's `org.gnome.desktop.interface` `text-scaling-factor`,

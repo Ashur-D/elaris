@@ -235,7 +235,10 @@ impl RuntimeCore {
             if let Some(curve) = tx.take_cold(|cold| &mut cold.wheel_curve) { self.set_wheel_curve(curve); }
             // Queued from an earlier frame: what lies under the pointer may have moved since.
             self.wheel_scroll_for(gesture, ev, phased, WheelStart::Unknown);
-        } else if ev.phase == GesturePhase::Ended && self.scroll.trackpad_momentum() { self.trackpad_ended(self.now_clock()); }
+        } else if ev.phase == GesturePhase::Ended {
+            self.host_end();
+            if self.scroll.trackpad_momentum() { self.trackpad_ended(self.now_clock()); }
+        }
         taken
     }
 

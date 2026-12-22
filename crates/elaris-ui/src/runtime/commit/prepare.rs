@@ -78,6 +78,7 @@ impl RuntimeCore {
             content_sizing: crate::ContentSizing::Fixed,
             content_limits: (None, None),
             system_reduced_motion: self.host.system_reduced_motion,
+            system_screen_reader: self.host.system_screen_reader,
             pointer_locked: self.pointer_locked(),
             pointer_mode: self.pointer_mode(),
             titlebar_inset: self.host.titlebar_inset / self.host.zoom.k,

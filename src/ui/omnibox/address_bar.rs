@@ -6,6 +6,7 @@ use super::editor::{editor, leading};
 use super::results::results;
 use crate::app::{self, AppState};
 use crate::omnibox::Suggestion;
+use crate::ui::components::controls::CommandHint;
 use crate::ui::theme::{self, Theme};
 use crate::ui::{bookmarks, loading_bar, permission_prompt, sidebar, translate, viewport};
 use elaris_core::settings::ToolbarItem;
@@ -184,7 +185,7 @@ fn launcher(bar: El, state: &AppState, theme: &Theme, reduced: bool, overlays: &
         .label("Search or type a URL")
         .help(state.status().or(address).unwrap_or("Search or type a URL"))
         .focusable(true)
-        .shortcut_hint("cmd+l")
+        .command_hint(crate::shortcuts::Shortcut::FocusOmnibox)
         .press_scale(if reduced { 1.0 } else { theme::PRESS_SCALE })
         .on_press_tx(app::open_from_launcher);
     let title = text(label)

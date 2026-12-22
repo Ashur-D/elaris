@@ -9,6 +9,22 @@ use objc2_quartz_core::{CALayer, CALayerDelegate};
 
 use super::surface::hosting_window;
 
+#[test]
+fn hide_and_restore_reject_outstanding_presentations() {
+    let gate = super::surface::PresentGate::default();
+    let mut presented = 0;
+    assert_eq!(gate.generation(), Some(0));
+    gate.hide();
+    assert_eq!(gate.generation(), None);
+    gate.present(0, || presented += 1);
+    gate.show();
+    gate.present(0, || presented += 1);
+    assert_eq!(presented, 0);
+    assert_eq!(gate.generation(), Some(1));
+    gate.present(1, || presented += 1);
+    assert_eq!(presented, 1);
+}
+
 define_class!(
     /// A layer delegate that isn't a view: it has no `window`.
     #[unsafe(super(NSObject))]

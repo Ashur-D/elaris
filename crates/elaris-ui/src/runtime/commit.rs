@@ -515,6 +515,7 @@ pub(super) struct Measurement<'a> {
     pub(super) content_sizing: crate::ContentSizing,
     pub(super) content_limits: crate::overlay::sizing::SizeLimits,
     pub(super) system_reduced_motion: bool,
+    pub(super) system_screen_reader: bool,
     pub(super) pointer_locked: bool,
     pub(super) pointer_mode: crate::PointerMode,
     pub(super) titlebar_inset: f32,

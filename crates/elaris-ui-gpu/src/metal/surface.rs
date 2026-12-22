@@ -18,12 +18,15 @@ use super::{MetalDevice, Obj, Shared, send_sync};
 
 #[derive(Debug)]
 pub(crate) struct MetalSurface {
+    pub(super) gate: Arc<PresentGate>,
     layer: Retained<CAMetalLayer>,
     configured: Mutex<Option<(Arc<Shared>, wgpu::TextureFormat)>>,
 }
 
 #[derive(Debug)]
 pub(crate) struct MetalOutput {
+    pub(super) gate: Arc<PresentGate>,
+    pub(super) generation: u64,
     pub(super) drawable: Option<Obj<dyn CAMetalDrawable>>,
     /// The layer's `presentsWithTransaction` when the drawable was acquired.
     pub(super) transaction: bool,
@@ -31,6 +34,33 @@ pub(crate) struct MetalOutput {
 }
 
 send_sync!(MetalSurface, MetalOutput);
+
+#[derive(Debug, Default)]
+pub(super) struct PresentGate(Mutex<(bool, u64)>);
+
+impl PresentGate {
+    pub(super) fn hide(&self) {
+        let mut state = self.0.lock();
+        state.0 = true;
+        state.1 = state.1.wrapping_add(1);
+    }
+
+    pub(super) fn show(&self) {
+        self.0.lock().0 = false;
+    }
+
+    pub(super) fn generation(&self) -> Option<u64> {
+        let state = self.0.lock();
+        (!state.0).then_some(state.1)
+    }
+
+    pub(super) fn present(&self, generation: u64, present: impl FnOnce()) {
+        let state = self.0.lock();
+        if *state == (false, generation) {
+            present();
+        }
+    }
+}
 
 /// A surface on a CAMetalLayer as given, or on one filling an AppKit or UIKit view (on the main thread).
 pub(super) unsafe fn create(target: wgpu::SurfaceTargetUnsafe) -> DispatchSurface {
@@ -54,7 +84,7 @@ pub(super) unsafe fn create(target: wgpu::SurfaceTargetUnsafe) -> DispatchSurfac
     // SAFETY: `into_raw` hands over its retain of a CAMetalLayer.
     let layer =
         unsafe { Retained::from_raw(layer.into_raw().as_ptr().cast::<CAMetalLayer>()) }.expect("a CAMetalLayer");
-    DispatchSurface::custom(MetalSurface { layer, configured: Mutex::new(None) })
+    DispatchSurface::custom(MetalSurface { layer, configured: Mutex::new(None), gate: Arc::default() })
 }
 
 impl MetalSurface {
@@ -202,6 +232,7 @@ impl SurfaceInterface for MetalSurface {
                 wgpu::PresentMode::Immediate | wgpu::PresentMode::AutoNoVsync
             ));
         }
+        self.gate.show();
     }
 
     fn get_current_texture(&self) -> (Option<DispatchTexture>, wgpu::SurfaceStatus, DispatchSurfaceOutputDetail) {
@@ -213,8 +244,17 @@ impl SurfaceInterface for MetalSurface {
             (
                 None,
                 status,
-                DispatchSurfaceOutputDetail::custom(MetalOutput { drawable: None, transaction: false, shared }),
+                DispatchSurfaceOutputDetail::custom(MetalOutput {
+                    drawable: None,
+                    transaction: false,
+                    shared,
+                    gate: self.gate.clone(),
+                    generation: 0,
+                }),
             )
+        };
+        let Some(generation) = self.gate.generation() else {
+            return none(wgpu::SurfaceStatus::Occluded, shared);
         };
         if occluded(&self.layer) {
             return none(wgpu::SurfaceStatus::Occluded, shared);
@@ -222,12 +262,23 @@ impl SurfaceInterface for MetalSurface {
         if let Some(shared) = &shared {
             shared.pace();
         }
+        if self.gate.generation() != Some(generation) {
+            return none(wgpu::SurfaceStatus::Occluded, shared);
+        }
         let Some(drawable) = autoreleasepool(|_| self.layer.nextDrawable()) else {
             return none(wgpu::SurfaceStatus::Timeout, shared);
         };
+        if self.gate.generation() != Some(generation) {
+            return none(wgpu::SurfaceStatus::Occluded, shared);
+        }
         let texture = MetalTexture { raw: Arc::new(TextureRaw::drawable(drawable.texture(), format)), shared: None };
-        let output =
-            MetalOutput { drawable: Some(drawable), transaction: self.layer.presentsWithTransaction(), shared };
+        let output = MetalOutput {
+            drawable: Some(drawable),
+            transaction: self.layer.presentsWithTransaction(),
+            shared,
+            gate: self.gate.clone(),
+            generation,
+        };
         (Some(DispatchTexture::custom(texture)), wgpu::SurfaceStatus::Good, DispatchSurfaceOutputDetail::custom(output))
     }
 }
