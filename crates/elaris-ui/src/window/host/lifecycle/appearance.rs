@@ -151,22 +151,6 @@ impl Host {
                 rt.set_backdrop_opaque_fallback(false);
                 return;
             };
-            // Opaque windows and X11/XWayland sessions never bind Wayland blur globals.
-            if !wayland || !transparent {
-                let fallback = crate::platform::wayland::backdrop::policy::needs_opaque_fallback(
-                    false,
-                    transparent,
-                    requested,
-                    crate::WindowBackdrop::None,
-                );
-                let rt = self.app.rt_mut();
-                rt.clear_wayland_backdrop();
-                rt.set_backdrop_opaque_fallback(fallback);
-                if rt.stale() {
-                    w.request_redraw_for(crate::frame::invalidation::RedrawReason::ThemeChange);
-                }
-                return;
-            }
             #[cfg(target_os = "linux")]
             let cpu_painter = matches!(
                 w.native.mode,
@@ -177,6 +161,32 @@ impl Host {
             let alpha_mode = w.surface.is_some().then_some(w.config.alpha_mode);
             let translucent_gpu = !cpu_painter
                 && matches!(alpha_mode, Some(m) if m != wgpu::CompositeAlphaMode::Opaque);
+            if !wayland || !transparent {
+                let rt = self.app.rt_mut();
+                #[cfg(x11)]
+                let supported = transparent && crate::platform::x11::backdrop::sync(
+                    &w.window,
+                    translucent_gpu,
+                    requested == crate::WindowBackdrop::Blur,
+                    rt.window_backdrop() == crate::WindowBackdrop::Blur,
+                );
+                #[cfg(not(x11))]
+                let supported = false;
+                let active = if supported && requested == crate::WindowBackdrop::Blur {
+                    crate::WindowBackdrop::Blur
+                } else {
+                    crate::WindowBackdrop::None
+                };
+                rt.set_window_backdrop(active);
+                rt.set_window_backdrop_supported_mask(if supported { crate::WindowBackdrop::Blur.support_bit() } else { 0 });
+                rt.set_backdrop_opaque_fallback(crate::platform::wayland::backdrop::policy::needs_opaque_fallback(
+                    false, transparent, requested, active,
+                ));
+                if rt.stale() {
+                    w.request_redraw_for(crate::frame::invalidation::RedrawReason::ThemeChange);
+                }
+                return;
+            }
             // When WindowBackdrop::Blur is requested at creation or runtime, bind immediately so
             // the first presented frame is blurred; when WindowBackdrop::None is active before
             // frame 1, defer binding until `prepare_wayland_material_blur` (if materials mount)

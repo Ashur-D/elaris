@@ -228,7 +228,7 @@ impl<S> Cx<S> {
     /// Returns [`WindowBackdrop::None`](crate::WindowBackdrop::None) whenever no backdrop was
     /// requested or the platform cannot activate one (Windows builds before 22621, opaque
     /// windows, plain HWND swap chains, the CPU painter, software/WARP adapters, DWM error,
-    /// X11/XWayland, unsupported Wayland compositors, macOS, web, staged playground subviews, and
+    /// unsupported X11 or Wayland compositors, macOS, web, staged playground subviews, and
     /// headless runs unless set via [`Runtime::set_window_backdrop`]). The view and any `memo`
     /// closures rebuild automatically when this changes.
     ///
@@ -253,7 +253,8 @@ impl<S> Cx<S> {
     /// [`WindowBackdrop::None`](crate::WindowBackdrop::None) always returns `true`. On Linux
     /// Wayland, [`WindowBackdrop::Blur`](crate::WindowBackdrop::Blur) returns `true` when the
     /// surface is transparent on a GPU swap chain and the compositor advertises
-    /// `ext_background_effect_v1` with `Capability::Blur` or `org_kde_kwin_blur_manager`; on
+    /// `ext_background_effect_v1` with `Capability::Blur` or `org_kde_kwin_blur_manager`. X11
+    /// requires a transparent 32-bit GPU window and a compositor advertising KWin blur. On
     /// Windows 11 Build 22621+, `Mica`, `MicaAlt`, and `Acrylic` return `true` on eligible
     /// transparent DirectComposition hardware-GPU surfaces. Memo-tracked: views and `memo`
     /// closures rebuild automatically when compositor capabilities change at runtime.

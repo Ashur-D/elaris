@@ -86,7 +86,7 @@ pub(crate) enum WakeEvent {
     /// Windows: system effects policy changed (Transparency effects, Energy/Battery Saver,
     /// `CompositionCapabilities`, High Contrast, or Remote Desktop); every host reconciles
     /// `El::system_material` native vs fallback state.
-    #[cfg(all(target_os = "windows", feature = "windows-system-material"))]
+    #[cfg(any(x11, all(target_os = "windows", feature = "windows-system-material")))]
     MaterialPolicyChanged,
     /// Desktop dev restart handoff: run `App::dev_state` save hooks on the UI thread and write
     /// the snapshot off-thread, acknowledging on the optional channel once flushed.
@@ -203,7 +203,7 @@ pub(crate) trait AnyHost {
     fn apply_app_color_scheme(&mut self) {}
     /// Windows: reconciles `El::system_material` native vs fallback state after a system effects
     /// policy notification.
-    #[cfg(all(target_os = "windows", feature = "windows-system-material"))]
+    #[cfg(any(x11, all(target_os = "windows", feature = "windows-system-material")))]
     fn on_material_policy_changed(&mut self) {}
 }
 

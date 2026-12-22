@@ -196,6 +196,12 @@ impl AnyHost for Host {
     fn apply_app_color_scheme(&mut self) { self.apply_window_color_scheme(); }
     #[cfg(all(target_os = "windows", feature = "windows-system-material"))]
     fn on_material_policy_changed(&mut self) { self.in_turn(Self::on_material_policy_changed_in_turn) }
+    #[cfg(x11)]
+    fn on_material_policy_changed(&mut self) {
+        if !self.wayland && self.options.transparent {
+            self.in_turn(|host| host.sync_window_backdrop(false));
+        }
+    }
     fn new_events(&mut self, event_loop: &ActiveEventLoop, cause: StartCause) { self.in_turn(|h| h.new_events_in_turn(event_loop, cause)) }
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) -> bool { self.in_turn(|h| h.about_to_wait_in_turn(event_loop)) }
     fn resumed(&mut self, event_loop: &ActiveEventLoop) { self.in_turn(|h| h.resumed_in_turn(event_loop)) }

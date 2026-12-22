@@ -684,6 +684,39 @@ fn a_hidden_translucent_overlay_rests_after_a_hotplug() -> std::io::Result<()> {
 }
 
 #[test]
+fn kwin_blur_tracks_removal_and_replacement_on_the_same_display() -> std::io::Result<()> {
+    let (client, server) = UnixStream::pair()?;
+    let mut tx = server.try_clone()?;
+    let (_, thread) = spawn_counting_compositor_with(server, false, false, MockBlur::Kde);
+    let host = Connection::from_socket(client).unwrap();
+    let display = WaylandDisplayHandle::new(NonNull::new(host.display().id().as_ptr().cast()).unwrap());
+    let globals = super::SharedGlobals::acquire_display(display).unwrap();
+    let registry = globals.registry_id().protocol_id();
+    let initial = globals.ensure_blur_bound();
+    assert!(globals.dispatch_blur().0.supports_blur());
+    send_msg(&mut tx, registry, 1, &10u32.to_ne_bytes())?;
+    host.roundtrip().unwrap();
+    let (protocol, removed) = globals.dispatch_blur();
+    assert!(!protocol.supports_blur());
+    assert_ne!(removed, initial);
+    assert!(globals.blur_needs_wake_on_read());
+    let mut replacement = Vec::new();
+    push_u32(&mut replacement, 11);
+    push_str(&mut replacement, "org_kde_kwin_blur_manager");
+    push_u32(&mut replacement, 1);
+    send_msg(&mut tx, registry, 0, &replacement)?;
+    host.roundtrip().unwrap();
+    let (protocol, restored) = globals.dispatch_blur();
+    assert!(protocol.supports_blur());
+    assert_ne!(restored, removed);
+    drop(globals);
+    drop(host);
+    drop(tx);
+    thread.join().unwrap();
+    Ok(())
+}
+
+#[test]
 fn a_hidden_translucent_overlay_dispatches_blur_capability_changes_and_rests() -> std::io::Result<()> {
     use crate::WindowBackdrop;
     use crate::platform::wayland::backdrop::SurfaceBlur;

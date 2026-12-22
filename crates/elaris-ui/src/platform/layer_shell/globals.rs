@@ -396,7 +396,7 @@ impl SharedGlobals {
 
     pub(crate) fn blur_needs_wake_on_read(&self) -> bool {
         !self.is_dead()
-            && self.inner.lock().unwrap_or_else(std::sync::PoisonError::into_inner).state.ext_blur.is_some()
+            && self.inner.lock().unwrap_or_else(std::sync::PoisonError::into_inner).state.blur_initialized
     }
 
     pub(crate) fn blur_has_pending_events(&self, last_capability_gen: u64) -> bool {

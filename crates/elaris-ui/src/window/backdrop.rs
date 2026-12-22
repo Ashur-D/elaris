@@ -62,7 +62,9 @@
 ///   `cx.window_backdrop() == WindowBackdrop::Blur`. Query
 ///   [`Cx::window_backdrop_supported`](crate::Cx::window_backdrop_supported) to check compositor
 ///   support even while [`WindowBackdrop::None`] is selected.
-/// - **Unsupported environments**: on Windows builds before 22621, X11/XWayland, Wayland
+/// - **X11/XWayland**: transparent 32-bit GPU windows can request whole-window blur when the
+///   compositing manager advertises `_KDE_NET_WM_BLUR_BEHIND_REGION` on the root window.
+/// - **Unsupported environments**: on Windows builds before 22621, other X11 environments, Wayland
 ///   compositors without `ext_background_effect_v1` (or with blur disabled) and without
 ///   `org_kde_kwin_blur_manager`, opaque windows, plain HWND swap chains (`DxgiFromHwnd`), the
 ///   CPU painter, software/WARP adapters, macOS, web, and headless renders,
@@ -114,10 +116,9 @@ pub enum WindowBackdrop {
     /// Windows 11 Desktop Acrylic (`DWMSBT_TRANSIENTWINDOW`): blurred translucent backdrop for
     /// transient surfaces and frosted windows.
     Acrylic,
-    /// Linux Wayland compositor behind-window blur (`ext_background_effect_v1`, with
-    /// `org_kde_kwin_blur_manager` fallback). Supplies untinted blur behind a translucent surface
-    /// fill; maps to [`WindowBackdrop::None`] on Windows, macOS, X11, web, and unsupported
-    /// Wayland compositors.
+    /// Untinted compositor blur behind a translucent surface on Wayland (`ext_background_effect_v1`
+    /// or `org_kde_kwin_blur_manager`) and KWin-compatible X11 windows. Maps to
+    /// [`WindowBackdrop::None`] on unsupported compositors, Windows, macOS, and web.
     Blur,
 }
 

@@ -150,7 +150,7 @@ impl ApplicationHandler<WakeEvent> for Windows {
                     this.cleanup(event_loop);
                     return;
                 }
-                #[cfg(all(target_os = "windows", feature = "windows-system-material"))]
+                #[cfg(any(x11, all(target_os = "windows", feature = "windows-system-material")))]
                 WakeEvent::MaterialPolicyChanged => {
                     for host in this.hosts.iter_mut().flatten() {
                         host.on_material_policy_changed();

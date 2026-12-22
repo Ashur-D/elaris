@@ -638,6 +638,11 @@ impl Host {
             crate::platform::scroll_bars::watch();
             rt.set_system_scroll_bars_state(crate::platform::scroll_bars::current().with_override(args.scroll_bars));
             rt.frame.enable_trace_channels(args.trace.is_some());
+            #[cfg(x11)]
+            if !wayland && options.transparent {
+                let proxy = live_proxy.clone();
+                crate::platform::x11::backdrop::watch(move || proxy.send_event(WakeEvent::MaterialPolicyChanged).is_ok());
+            }
             rt.set_live_waker(Arc::new(move || { live_proxy.send_event(WakeEvent::Live(slot)).ok(); }));
             let interactive = args.script.is_none() && args.window_script.is_none() && args.trace.is_none() && args.frames.is_none();
             if interactive {

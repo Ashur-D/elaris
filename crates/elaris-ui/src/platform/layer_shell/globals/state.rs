@@ -119,6 +119,13 @@ impl Dispatch<WlRegistry, GlobalListContents> for GlobalsState {
     ) {
         match event {
             wl_registry::Event::Global { name, interface, version }
+                if interface == "org_kde_kwin_blur_manager" && version >= 1
+                    && state.blur_initialized && state.ext_blur.is_none() && state.kde_blur.is_none() =>
+            {
+                state.kde_blur = Some((name, registry.bind::<OrgKdeKwinBlurManager, _, _>(name, 1, qh, ())));
+                state.blur_capability_gen = state.blur_capability_gen.wrapping_add(1);
+            }
+            wl_registry::Event::Global { name, interface, version }
                 if interface == "wl_output" && state.bind_all_outputs =>
             {
                 state.outputs.entry(name).or_insert_with(|| {
