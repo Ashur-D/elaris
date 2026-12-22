@@ -181,7 +181,7 @@ jobs:
   macos:
     needs: resolve
     if: needs.resolve.outputs.tag != ''
-    runs-on: macos-15
+    runs-on: macos-15-intel
     timeout-minutes: 25
     environment: update-publication-macos
     permissions:
