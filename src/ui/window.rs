@@ -12,10 +12,10 @@ use super::gallery;
 #[cfg(not(elaris_ui = "macos"))]
 use super::site_permissions;
 use super::{
-    WINDOW_MIN_SIZE, components, customize, downloads, feedback, find, folder_close, folder_style,
-    form_picker, mini, omnibox, page_dialog, peek, permission_prompt, profiles, quit_dialog,
-    shortcuts_panel, sidebar, spaces, tab_name, tab_preview, tab_switcher, theme, toast, toolbar,
-    viewport,
+    WINDOW_MIN_SIZE, components, customize, downloads, extension_sidebar, feedback, find,
+    folder_close, folder_style, form_picker, mini, omnibox, page_dialog, peek, permission_prompt,
+    profiles, quit_dialog, shortcuts_panel, sidebar, spaces, tab_name, tab_preview, tab_switcher,
+    theme, toast, toolbar, viewport,
 };
 
 /// Paints the header over the sidebar and the page it comes before in the tree.
@@ -171,10 +171,11 @@ fn layout(
         // First in the tree, so Tab and screen readers meet the browser controls before the tabs
         // and the page; `paint_order` keeps them drawn over both.
         window = window.children(header.map(|header| header.paint_order(HEADER_PAINT_ORDER)));
+        let panel = extension_sidebar::view(state, theme, window_size[0]);
         window = if state.sidebar_on_right() {
-            window.child(page).child(sidebar)
+            window.child(page).children(panel).child(sidebar)
         } else {
-            window.child(sidebar).child(page)
+            window.child(sidebar).child(page).children(panel)
         };
         if state.sidebar.collapsed {
             window = window.child(sidebar::peek(

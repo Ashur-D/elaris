@@ -55,6 +55,7 @@ struct Events {
     std::map<uint64_t, uint64_t> frames;
     std::map<uint64_t, uint64_t> callbacks;
     std::map<uint64_t, uint64_t> prompts;
+    std::map<uint64_t, uint64_t> authentication;
     std::map<uint64_t, uint64_t> dialogs;
     std::map<uint64_t, uint64_t> popups;
     std::map<uint64_t, int> discarded;
@@ -65,6 +66,8 @@ struct Events {
 static void on_event(void* context, ElarisLadybirdEvent const* event) {
     auto& events = *static_cast<Events*>(context);
     ++events.callbacks[event->view_id];
+    if (event->kind == ELARIS_LADYBIRD_AUTHENTICATION)
+        events.authentication[event->view_id] = event->request_id;
     if (event->kind == ELARIS_LADYBIRD_POPUP)
         events.popups[event->view_id] = event->request_id;
     if (event->kind == ELARIS_LADYBIRD_DISCARD)
@@ -1588,7 +1591,15 @@ static bool persistent_probe(ElarisLadybird* bridge, Events& events, std::string
                 !load(two, 302, "idb/beta", "owner:empty"))
                 return false;
             if (!load(one, 301, "auth#explicit", "auth:200:alpha") || !load(two, 302, "auth", "auth:200:anonymous") ||
-                !load(two, 302, "auth-challenge", "auth:401:anonymous") ||
+                !check(elaris_ladybird_load(two.get(), (origin + "/privacy/auth-challenge").c_str()), "challenge") ||
+                !pump_until(
+                    bridge, [&] { return events.authentication[302] != 0; }, 8s) ||
+                events.authentication[301] ||
+                !check(elaris_ladybird_reply_to_authentication(two.get(), events.authentication[302], nullptr, 0,
+                                                               nullptr, 0),
+                       "decline credentials") ||
+                !pump_until(
+                    bridge, [&] { return events.titles[302] == "auth:401:anonymous"; }, 8s) ||
                 !load(one, 301, "connection", "socket:1:1") || !load(two, 302, "connection", "socket:2:2"))
                 return false;
             if (!check(elaris_ladybird_resize(one.get(), 640, 480, 1), "size opener") ||

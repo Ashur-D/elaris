@@ -50,6 +50,10 @@ impl super::AppState {
         let restored = session.restore_tabs(Restore::All, |tab, deferred, section| {
             self.restore_tab(tab, deferred, section)
         });
+        #[cfg(feature = "ladybird-bridge")]
+        {
+            self.restored_session_tabs = restored.iter().any(Option::is_some);
+        }
         self.place_in_spaces(session, &restored);
         let active = restored
             .get(session.active_tab)

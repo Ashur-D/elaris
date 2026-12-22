@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+mod authentication;
+
 use elaris::engine_api::PageDialogKind;
 use elaris_ui::tok::{space, type_};
 use elaris_ui::{El, ScrollSpec, col, row, text, text_input};
@@ -16,6 +18,18 @@ use crate::ui::theme::{self, Theme};
 pub(super) fn view(state: &AppState, theme: &Theme, overlays: &mut Vec<El>) {
     if let Some(peek) = &state.browser.peek {
         build(&peek.page, theme, None, overlays);
+    } else if let Some(panel) = state
+        .browser
+        .extension_sidebar
+        .as_ref()
+        .filter(|p| p.visible)
+    {
+        build(
+            &panel.page,
+            theme,
+            Some(super::extension_sidebar::PAGE),
+            overlays,
+        );
     }
 }
 
@@ -35,6 +49,9 @@ fn build(tab: &Tab, theme: &Theme, scope: Option<&str>, layer: &mut Vec<El>) {
         return;
     }
     let Some(dialog) = tab.page_dialog.as_ref() else {
+        if let Some(auth) = tab.authentication.as_deref() {
+            authentication::view(tab.id(), auth, theme, scope, layer);
+        }
         return;
     };
     let id = tab.id();

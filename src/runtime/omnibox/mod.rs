@@ -2,9 +2,12 @@
 
 //! Omnibox state, typed actions, and deterministic suggestions from local browser data.
 
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 
+mod addresses;
 mod editor;
+pub(crate) use addresses::{Navigation, compact_address, destination_for_input, editing_address};
 pub(crate) use editor::{Completion, Mode, Scope, State};
 
 use crate::shortcuts::{self, Shortcut};
@@ -111,16 +114,20 @@ pub(crate) fn suggestions(
     };
 
     if !query.is_empty()
-        && let Ok(destination) = address::destination_for_input(query)
+        && let Ok(destination) = destination_for_input(query)
     {
         match destination {
-            Destination::Url(url) => suggestions.push(Suggestion {
-                section: Section::Navigate,
-                title: format!("Open {}", query),
-                detail: address::host_for_address(query).to_owned(),
-                glyph: Glyph::Page,
-                action: Action::Navigate(url),
-            }),
+            Destination::Url(url) => {
+                let shown = editing_address(&url);
+                let label = if shown == url { query } else { shown.as_ref() };
+                suggestions.push(Suggestion {
+                    section: Section::Navigate,
+                    title: format!("Open {label}"),
+                    detail: display_host(&shown).to_owned(),
+                    glyph: Glyph::Page,
+                    action: Action::Navigate(url),
+                });
+            }
             Destination::Search(query) => suggestions.push(Suggestion {
                 section: Section::Navigate,
                 title: query.clone(),
@@ -367,7 +374,8 @@ pub(crate) fn bookmark_suggestions(
         .into_iter()
         .take(MAX_BOOKMARK_SCOPE_RESULTS)
         .map(|(_, _, _, bookmark)| {
-            let host = address::host_for_address(&bookmark.url);
+            let shown = editing_address(&bookmark.url);
+            let host = display_host(&shown);
             let detail = match bookmark.folders.as_str() {
                 "" => host.to_owned(),
                 folders => format!("{folders} · {host}"),
@@ -419,8 +427,14 @@ fn visit_counts(history: &[HistoryEntry]) -> HashMap<&str, u64> {
     visits
 }
 
-fn site_detail(title: &str, url: &str) -> String {
+fn display_host(url: &str) -> &str {
     let host = address::host_for_address(url);
+    host.rsplit_once('@').map_or(host, |(_, name)| name)
+}
+
+fn site_detail(title: &str, url: &str) -> String {
+    let shown = editing_address(url);
+    let host = display_host(&shown);
     if title.eq_ignore_ascii_case(host) {
         String::new()
     } else {
@@ -433,7 +447,7 @@ fn match_score(query: &str, title: &str, url: &str) -> Option<u8> {
         return Some(0);
     }
     let title = title.to_lowercase();
-    let url_lower = url.to_ascii_lowercase();
+    let url_lower = editing_address(url).to_ascii_lowercase();
     let domain = address::host_for_address(&url_lower);
     if title == query || domain == query {
         Some(0)
@@ -441,7 +455,7 @@ fn match_score(query: &str, title: &str, url: &str) -> Option<u8> {
         Some(1)
     } else if title.contains(query) || domain.contains(query) {
         Some(2)
-    } else if url_lower.contains(query) {
+    } else if url_lower.contains(query) || (url.contains("xn--") && url.contains(query)) {
         Some(3)
     } else {
         None
@@ -450,10 +464,10 @@ fn match_score(query: &str, title: &str, url: &str) -> Option<u8> {
 
 /// Whether `typed` could be the start of a site's address, long enough to complete.
 pub(crate) fn completes(typed: &str) -> bool {
-    typed.len() >= MIN_TOP_HIT_LENGTH
+    typed.chars().nth(MIN_TOP_HIT_LENGTH - 1).is_some()
         && typed
-            .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'.' || byte == b'-')
+            .chars()
+            .all(|c| c.is_alphanumeric() || c == '.' || c == '-')
 }
 
 /// The site to complete `typed` to, inline: the most visited site in local history, bookmarks or
@@ -476,9 +490,10 @@ pub(crate) fn site_completion<'a>(
         origin: &'a str,
         visits: u64,
         saved: bool,
+        home: bool,
         title: Option<&'a str>,
     }
-    let mut sites: HashMap<&str, Site> = HashMap::new();
+    let mut sites: HashMap<String, Site> = HashMap::new();
     let mut seen = HashSet::new();
     let pages = history
         .into_iter()
@@ -508,39 +523,68 @@ pub(crate) fn site_completion<'a>(
         }
         let path_at = rest.find(['/', '?', '#']).unwrap_or(rest.len());
         let authority = &rest[..path_at];
-        let shown = if www {
-            authority
-        } else {
-            authority.strip_prefix("www.").unwrap_or(authority)
-        };
-        if authority.contains('@')
-            || shown.len() < typed.len()
-            || !shown.as_bytes()[..typed.len()].eq_ignore_ascii_case(typed.as_bytes())
+        if authority.contains(['@', '\\', '%'])
+            || authority
+                .chars()
+                .any(|c| c.is_control() || c.is_whitespace())
         {
             continue;
         }
-        let site = sites.entry(shown).or_insert(Site {
-            origin: &url[..scheme.len() + 3 + path_at],
+        let origin = &url[..scheme.len() + 3 + path_at];
+        let shown = if typed.contains("xn--") {
+            Cow::Borrowed(origin)
+        } else {
+            editing_address(origin)
+        };
+        let Some((_, host)) = shown.split_once("://") else {
+            continue;
+        };
+        let host = host.trim_end_matches('/');
+        let host = if www {
+            host
+        } else {
+            host.strip_prefix("www.").unwrap_or(host)
+        };
+        if !host
+            .get(..typed.len())
+            .is_some_and(|prefix| prefix.eq_ignore_ascii_case(typed))
+        {
+            continue;
+        }
+        let site = sites.entry(host.to_owned()).or_insert(Site {
+            origin,
             visits: 0,
             saved: false,
+            home: false,
             title: None,
         });
-        site.visits += visits;
+        site.visits = site.visits.saturating_add(visits);
         site.saved |= saved;
-        if site.title.is_none() && !title.is_empty() && matches!(&rest[path_at..], "" | "/") {
-            site.title = Some(title);
+        if matches!(&rest[path_at..], "" | "/") {
+            site.home = true;
+            if site.title.is_none() && !title.is_empty() {
+                site.title = Some(title);
+            }
         }
     }
-    let (shown, site) = sites.into_iter().max_by(|(left, a), (right, b)| {
-        (a.visits, a.saved)
-            .cmp(&(b.visits, b.saved))
-            .then_with(|| right.len().cmp(&left.len()))
-            .then_with(|| right.cmp(left))
-    })?;
+    let exact = |host: &str| {
+        host.split(':')
+            .next()
+            .is_some_and(|name| name.eq_ignore_ascii_case(typed))
+    };
+    let (shown, site) = sites
+        .into_iter()
+        .filter(|(host, site)| site.home || site.saved || site.visits >= 2 || exact(host))
+        .max_by(|(left, a), (right, b)| {
+            (exact(left), a.visits, a.saved)
+                .cmp(&(exact(right), b.visits, b.saved))
+                .then_with(|| right.len().cmp(&left.len()))
+                .then_with(|| right.cmp(left))
+        })?;
     Some(Completion {
         rest: format!("{}/", &shown[typed.len()..]),
         url: format!("{}/", site.origin),
-        title: site.title.unwrap_or(shown).to_owned(),
+        title: site.title.unwrap_or(&shown).to_owned(),
     })
 }
 
@@ -557,7 +601,11 @@ fn same_page(left: &str, right: &str) -> bool {
 
 /// How a bookmark matches the lower-cased query, if it does.
 fn bookmark_score(query: &str, parts: &[&str], bookmark: &BookmarkHint) -> Option<BookmarkMatch> {
-    let url = bookmark.url.to_ascii_lowercase();
+    let url = if query.contains("xn--") {
+        bookmark.url.to_ascii_lowercase()
+    } else {
+        editing_address(&bookmark.url).to_ascii_lowercase()
+    };
     let host = address::host_for_address(&url);
     let site = host.strip_prefix("www.").unwrap_or(host);
     if !query.contains(' ') && (site.starts_with(query) || host.starts_with(query)) {

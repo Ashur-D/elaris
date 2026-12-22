@@ -11,7 +11,8 @@ mod passkey;
 pub use bridge::schedule_resize;
 #[cfg(feature = "ladybird-bridge")]
 pub use bridge::{
-    Ladybird, Waker, WebView, gpu_frames_supported, request_gpu_frames, set_presentation_device,
+    Ladybird, Waker, WebView, display_address, gpu_frames_supported, request_gpu_frames,
+    set_presentation_device,
 };
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ExtensionButton {
@@ -44,6 +45,36 @@ pub struct ExtensionPrompt {
     pub message: String,
 }
 
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Deserialize)]
+pub struct ExtensionBindings {
+    pub normal: Vec<String>,
+    pub private: Vec<String>,
+    pub new_tab: Option<String>,
+}
+
+pub fn extension_chord(chord: elaris_core::keybindings::Chord) -> Option<String> {
+    let mut key = String::new();
+    if chord.option {
+        key.push_str("Alt+");
+    }
+    key.push_str("Ctrl+");
+    if chord.shift {
+        key.push_str("Shift+");
+    }
+    key.push_str(&extension_character(chord.key)?);
+    Some(key)
+}
+
+pub fn extension_character(c: char) -> Option<String> {
+    match c {
+        ',' => Some("Comma".into()),
+        '.' => Some("Period".into()),
+        ' ' => Some("Space".into()),
+        c if c.is_ascii_alphanumeric() => Some(c.to_ascii_uppercase().to_string()),
+        _ => None,
+    }
+}
+
 /// What a tab's extension button is asked to do.
 #[derive(Debug, PartialEq)]
 pub enum ExtensionCommand {
@@ -74,6 +105,10 @@ pub struct InstalledExtension {
     pub removal_pending: bool,
     #[serde(default)]
     pub has_options: bool,
+    #[serde(default)]
+    pub private_browsing_allowed: bool,
+    #[serde(default)]
+    pub private_browsing_refused: bool,
     /// What it may do, in the engine's words. None when its package could not be read.
     #[serde(default)]
     pub permissions: Option<Vec<ExtensionPermissions>>,
@@ -92,6 +127,7 @@ pub enum ExtensionManagement {
     /// Only list them.
     List,
     SetEnabled(String, bool),
+    SetPrivateBrowsingAllowed(String, bool),
     Remove(String),
     /// Open the extension's options page in a tab.
     Options(String),
@@ -174,11 +210,16 @@ impl std::ops::Deref for ClipboardText {
 /// What a view raised, delivered with the id it was created with.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Event {
+    ExtensionBindings(ExtensionBindings),
     Extension(Option<ExtensionButton>),
     ExtensionPrompt(Option<ExtensionPrompt>),
     Navigation(String),
     /// The active top-level document committed this URL, or a history traversal completed.
     NavigationCommitted(String),
+    SearchHost {
+        request: u64,
+        url: String,
+    },
     NewTab {
         url: String,
         request: u64,
@@ -198,6 +239,8 @@ pub enum Event {
     /// Ladybird's standard cursor name.
     Cursor(String),
     PageDialog(Option<PageDialog>),
+    Authentication(Option<AuthenticationRequest>),
+    PageCover(bool),
     PermissionPrompt(Option<PermissionPrompt>),
     ExternalUrl(Option<ExternalUrl>),
     /// The step of a passkey ceremony the user is asked to take, or `None` once it is gone.
@@ -260,6 +303,12 @@ pub enum Event {
         height: u32,
         ready: bool,
     },
+    ExtensionSidebarOpen {
+        request: u64,
+        name: String,
+    },
+    ExtensionSidebarVisibility(bool),
+    ExtensionSidebarClosed,
     Activate,
     PopupClosed,
     /// The tab holding the page's source, pending until the host adopts it as a popup.

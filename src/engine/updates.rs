@@ -27,6 +27,9 @@ pub(crate) enum Update {
     /// The pending tab holding this tab's page source.
     SourceTab(TabId, u64, bool),
     ExtensionPopup(TabId, u64, String),
+    ExtensionSidebarOpen(TabId, u64, String),
+    ExtensionSidebarVisibility(TabId, bool),
+    ExtensionSidebarClosed(TabId),
     ExtensionMeasure(TabId, [u32; 2]),
     ExtensionSize(TabId, [u32; 2]),
     Activate(TabId),
@@ -64,6 +67,7 @@ pub(crate) enum Update {
     /// A process the Task Manager in this tab asked to end could not be ended.
     EndProcessFailed(TabId, String),
     ExtensionIcon(Option<elaris::ladybird::ExtensionButton>),
+    ExtensionBindings(elaris::ladybird::ExtensionBindings),
     /// The installed extensions, for the extensions page in this tab.
     Extensions(
         TabId,
@@ -104,6 +108,10 @@ pub(crate) enum TabUpdate {
     },
     Navigation(String),
     NavigationCommitted(String),
+    SearchHost {
+        request: u64,
+        url: String,
+    },
     ImeCaret(Option<[i32; 4]>),
     Title(String),
     Loading(bool),
@@ -121,6 +129,8 @@ pub(crate) enum TabUpdate {
     Tooltip(String),
     Cursor(String),
     PageDialog(Option<elaris::engine_api::PageDialog>),
+    Authentication(Option<elaris::engine_api::AuthenticationRequest>),
+    PageCover(bool),
     PermissionPrompt(Option<elaris::engine_api::PermissionPrompt>),
     PrivateSitePermissions(String, [PermissionState; PermissionKind::ALL.len()]),
     PrivateSiteForceDark(String, SiteForceDark),
@@ -248,6 +258,9 @@ pub(crate) fn update_tab(update: &Update) -> Option<TabId> {
         | Update::Popup(id, _, _)
         | Update::SourceTab(id, _, _)
         | Update::ExtensionPopup(id, _, _)
+        | Update::ExtensionSidebarOpen(id, _, _)
+        | Update::ExtensionSidebarVisibility(id, _)
+        | Update::ExtensionSidebarClosed(id)
         | Update::ExtensionMeasure(id, _)
         | Update::ExtensionSize(id, _)
         | Update::Activate(id)

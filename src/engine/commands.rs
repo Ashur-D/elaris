@@ -33,6 +33,13 @@ pub(crate) enum Command {
         surface: Surface,
         display: elaris::engine_api::DisplayMetadata,
     },
+    AdoptExtensionSidebar {
+        source: TabId,
+        request: u64,
+        tab: TabId,
+        surface: Surface,
+        display: elaris::engine_api::DisplayMetadata,
+    },
     View(TabId, ViewCommand),
     /// Destroys the tab's view. Nothing more is reported for it.
     Close(TabId),
@@ -68,6 +75,7 @@ pub(crate) enum Command {
     SetDisplay(Vec<TabId>, elaris::engine_api::DisplayMetadata),
     /// Changes the native destination for subsequent downloads.
     SetDownloadDirectory(Option<std::path::PathBuf>),
+    SetSpareRenderer(bool),
     /// Replaces the autoplay default and its site exceptions.
     SetAutoplay(
         elaris_core::permissions::AutoplayPolicy,
@@ -171,6 +179,8 @@ impl PartialEq for SessionScope {
 /// engine's own session. A setting is kept by the engine and applied whenever the session opens.
 #[derive(Debug, PartialEq)]
 pub(crate) enum SessionCommand {
+    #[cfg(feature = "ladybird-bridge")]
+    RestoreSessionCookies,
     Start(DownloadId, DownloadRequest),
     Action(DownloadId, DownloadAction),
     /// Where this session's later downloads are saved. None is the platform Downloads directory.
@@ -212,7 +222,12 @@ pub(crate) enum DownloadAction {
 #[derive(Debug, PartialEq)]
 pub(crate) enum ViewCommand {
     Load(String),
+    CheckSearchHost {
+        input: String,
+        request: u64,
+    },
     Extension(elaris::ladybird::ExtensionCommand),
+    ExtensionShortcut(String),
     Reload,
     ReloadBypassingCache,
     /// Opens the page's highlighted source in a new tab.
@@ -297,6 +312,11 @@ pub(crate) enum ViewCommand {
         node: i64,
         value: f64,
     },
+    AccessibilitySetText {
+        node: i64,
+        text: String,
+        replace_selection: bool,
+    },
     /// Sets the caret or selection in a text node, in character offsets.
     AccessibilitySelect {
         node: i64,
@@ -322,6 +342,10 @@ pub(crate) enum ViewCommand {
     ReplyToDialog {
         request_id: u64,
         response: Option<String>,
+    },
+    ReplyToAuthentication {
+        request_id: u64,
+        credentials: Option<elaris::engine_api::AuthenticationCredentials>,
     },
     /// Asks to put the hidden tab to sleep; the engine answers with [`super::TabUpdate::Slept`]. A forced
     /// request sleeps the tab even when Ladybird would keep it loaded, say while it plays audio.

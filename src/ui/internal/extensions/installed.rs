@@ -39,7 +39,10 @@ pub(super) fn view(cx: &mut PageContext, list: &[InstalledExtension]) -> El {
         .w_full()
         .gap(theme::PAGE_ROW_GAP)
         .children(list.iter().map(|item| card(cx, item)))
-        .child(hint(cx.theme, "Extensions don’t run in private windows."))
+        .child(hint(
+            cx.theme,
+            "Extensions are off in private windows by default. Open an extension’s details to allow it.",
+        ))
 }
 
 fn card(cx: &mut PageContext, item: &InstalledExtension) -> El {
@@ -185,7 +188,7 @@ fn status(item: &InstalledExtension) -> Option<&str> {
     }
 }
 
-fn details(cx: &PageContext, item: &InstalledExtension) -> El {
+fn details(cx: &mut PageContext, item: &InstalledExtension) -> El {
     let theme = cx.theme;
     let groups = match item.permissions.as_deref() {
         None => vec![note("Permissions couldn’t be read.", theme)],
@@ -200,6 +203,7 @@ fn details(cx: &PageContext, item: &InstalledExtension) -> El {
         .padding(theme::PAGE_ROW_GAP)
         .gap(space::S3)
         .key(format!("extension-permissions-list-{}", item.id))
+        .children((!item.removal_pending).then(|| private_access(cx, item)))
         .child(
             text("Permissions")
                 .font(theme::PAGE_SECTION_TITLE)
@@ -232,6 +236,26 @@ fn details(cx: &PageContext, item: &InstalledExtension) -> El {
         );
     }
     body
+}
+
+fn private_access(cx: &mut PageContext, item: &InstalledExtension) -> El {
+    if item.private_browsing_refused {
+        return hint(cx.theme, "This extension can’t run in private windows.");
+    }
+    let id = item.id.clone();
+    let allowed = item.private_browsing_allowed;
+    let switch = cx.switch(
+        &format!("extension-private-{id}"),
+        &format!("Allow {} in private windows", item.name),
+        move |_| allowed,
+        move |state, next, _| state.set_extension_private_browsing_allowed(&id, next),
+    );
+    widgets::setting(
+        cx,
+        "Allow in private windows",
+        "This extension may see and change what you do in private windows.",
+        switch,
+    )
 }
 
 fn permission_group(group: &ExtensionPermissions, theme: &Theme) -> El {

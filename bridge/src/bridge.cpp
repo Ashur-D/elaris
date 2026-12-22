@@ -17,7 +17,6 @@
 
 #ifdef ELARIS_BUILD_SMOKE_TESTS
 #include <LibHTTP/Cookie/ParsedCookie.h>
-#include <LibWebView/CookieJar.h>
 #include <LibWebView/HSTSStore.h>
 
 #include <signal.h>
@@ -70,26 +69,31 @@
 #include <LibWebCommon/WebView/Utilities.h>
 #include <LibWebView/AccessibilityTreeManager.h>
 #include <LibWebView/Application.h>
+#include <LibWebView/AuthenticationStore.h>
 #include <LibWebView/BrowsingSession.h>
 #include <LibWebView/CanonicalDocument.h>
 #include <LibWebView/CanonicalTraversable.h>
 #include <LibWebView/ContextMenuRequest.h>
+#include <LibWebView/CookieJar.h>
 #include <LibWebView/Extension.h>
 #include <LibWebView/ExtensionActions.h>
 #include <LibWebView/ExtensionMenus.h>
 #include <LibWebView/ExtensionPopup.h>
 #include <LibWebView/ExtensionRegistry.h>
+#include <LibWebView/ExtensionSidebar.h>
 #include <LibWebView/ExtensionToolbarIcons.h>
 #include <LibWebView/FileDownloader.h>
 #include <LibWebView/HeadlessWebView.h>
 #include <LibWebView/NowPlayingInfo.h>
 #include <LibWebView/PageBackingStores.h>
+#include <LibWebView/PageHost.h>
 #include <LibWebView/PageTranslation.h>
 #include <LibWebView/PermissionManager.h>
 #include <LibWebView/ProcessManager.h>
 #include <LibWebView/ProcessSnapshot.h>
 #include <LibWebView/SessionHistory.h>
 #include <LibWebView/Settings.h>
+#include <LibWebView/URL.h>
 #include <LibWebView/Utilities.h>
 #include <LibWebView/WebWorkerClient.h>
 #include <LibWebView/WorkerAgentManager.h>
@@ -188,6 +192,7 @@ class TestLocationProvider final : public Core::GeolocationProvider {
 
 // The development and test switches the host set, if any. The bridge reads no environment variables itself.
 static uint32_t s_dev_options = 0;
+static thread_local bool s_restore_session_cookies = false;
 
 class DevelopmentCaptureAuthorizer final : public WebView::CaptureAuthorizer {
   public:
@@ -221,7 +226,7 @@ class DevelopmentCaptureAuthorizer final : public WebView::CaptureAuthorizer {
 // Whether the host asked for frames in GPU memory (elaris_ladybird_request_gpu_frames).
 static bool s_gpu_frames_requested = false;
 #if defined(USE_VULKAN_DMABUF_IMAGES)
-static Optional<Gfx::GpuDeviceIdentity> s_presentation_gpu;
+static Elaris::PresentationGpu s_presentation_gpu;
 #endif
 static Vector<u64> s_presentation_modifiers;
 
@@ -231,17 +236,32 @@ static bool gpu_frames_requested() {
 }
 #endif
 
+static thread_local std::string s_browser_shortcuts;
+
+extern "C" void elaris_ladybird_set_browser_shortcuts(char const* shortcuts) {
+    s_browser_shortcuts = shortcuts ? shortcuts : "";
+}
+
 class ElarisApplication final : public WebView::Application {
     WEB_VIEW_APPLICATION(ElarisApplication)
 
   public:
     ElarisLadybird* host{};
+    bool reports_extension_bindings{};
+    Vector<String> browser_shortcuts() const override {
+        Vector<String> shortcuts;
+        for (auto key : StringView{s_browser_shortcuts.data(), s_browser_shortcuts.size()}.split_view('\n'))
+            shortcuts.append(String::from_utf8_with_replacement_character(key));
+        return shortcuts;
+    }
+    void publish_extension_bindings();
     void extensions_did_change() override;
     void show_extension_install_prompt(WebView::ExtensionInstallPrompt const&) override;
     void show_extension_permission_prompt(WebView::ExtensionPermissionPrompt const&) override;
     void close_extension_permission_prompt(u64) override;
     void show_extension_notice(String const&, String const&) override;
     AK::OwnPtr<WebView::ExtensionPopup> create_extension_popup(WebView::ViewImplementation&, String) override;
+    AK::OwnPtr<WebView::ExtensionSidebar> create_extension_sidebar(WebView::ViewImplementation&, u64, String) override;
     WebView::ExtensionToolbarIcons extension_icons{[this] { extensions_did_change(); }};
     void publish_extension_icons();
     Vector<u64> published_icons;
@@ -291,6 +311,9 @@ class ElarisApplication final : public WebView::Application {
     // The host process is Elaris, not a Ladybird browser, so its own crashes are never captured or reported.
     bool captures_browser_crashes() const override {
         return false;
+    }
+    Optional<bool> restore_session_cookies() const override {
+        return s_restore_session_cookies;
     }
     NonnullOwnPtr<WebView::NotificationBackend> create_notification_backend() override {
 #if defined(AK_OS_MACOS)
@@ -388,7 +411,10 @@ class ElarisApplication final : public WebView::Application {
     // The Compositor paints on the GPU the window system presents on, as in Ladybird's own Linux UI, so the frames it
     // shares need no copy from another GPU.
     Optional<Gfx::GpuDeviceIdentity> platform_presentation_gpu_device() const override {
-        return s_presentation_gpu;
+        return s_presentation_gpu.identity;
+    }
+    Optional<Gfx::DrmRenderNode> platform_presentation_render_node() const override {
+        return s_presentation_gpu.render_node;
     }
 #endif
 #endif
@@ -417,11 +443,11 @@ static void post_to_owner(std::shared_ptr<OwnerLink> const& link, AK::Function<v
 // A headless view whose frames the host reads from CPU memory, as Ladybird's TerminalWebView does.
 class ElarisWebView final : public WebView::HeadlessWebView {
   public:
-    static AK::ErrorOr<AK::NonnullOwnPtr<ElarisWebView>> create(Core::AnonymousBuffer theme, Web::DevicePixelSize size,
-                                                                WebView::BrowsingSession& session,
-                                                                WebView::CanonicalTraversable* popup,
-                                                                WebView::ViewImplementation* owner) {
+    static AK::ErrorOr<AK::NonnullOwnPtr<ElarisWebView>>
+    create(Core::AnonymousBuffer theme, Web::DevicePixelSize size, WebView::BrowsingSession& session,
+           WebView::CanonicalTraversable* popup, WebView::ViewImplementation* owner, Optional<u64> sidebar_window) {
         auto view = AK::adopt_own(*new ElarisWebView(AK::move(theme), size, session));
+        view->m_extension_sidebar_window = sidebar_window;
         if (owner) {
             view->m_is_extension_popup = true;
             view->set_owner_view(*owner);
@@ -436,6 +462,10 @@ class ElarisWebView final : public WebView::HeadlessWebView {
 
     using WebView::ViewImplementation::browser_ui_load_url;
 
+    void detach_sidebar() {
+        m_navigation_listeners.clear();
+    }
+
     void set_viewport(Web::DevicePixelSize size, double device_pixel_ratio) {
         m_device_pixel_ratio = device_pixel_ratio;
         reset_viewport_size(size);
@@ -444,24 +474,54 @@ class ElarisWebView final : public WebView::HeadlessWebView {
 #if defined(AK_OS_MACOS)
     ~ElarisWebView() override {
         m_resize_link->live = false;
+        if (page_host())
+            WebView::PageHost::destroy(view_id());
+    }
+
+    void set_hosts_remote_layer(bool enabled) {
+        if (enabled == (page_host() != nullptr))
+            return;
+        if (!enabled) {
+            WebView::PageHost::destroy(view_id());
+            if (on_remote_layer)
+                on_remote_layer(0);
+            return;
+        }
+        WebView::PageHost::create(
+            view_id(),
+            {
+                .on_remote_layer_change =
+                    [this](auto handle) {
+                        if (on_remote_layer)
+                            on_remote_layer(
+                                handle.kind == Compositing::RemoteLayerHostKind::CoreAnimationContext ? handle.id : 0);
+                    },
+                .on_synchronized_resize_frame_held = Elaris::resize_frame_held,
+                .on_synchronized_resize_committed = Elaris::resize_committed,
+            });
+        auto* host = WebView::PageHost::find(view_id());
+        host->add_view(*this);
+        host->show_view(this);
     }
 
     void resize_hosted_view(u64 id, int width, int height, double scale) {
         auto token = Elaris::claim_resize(id, width, height, [link = m_resize_link, this](uint64_t token) {
-            post_to_owner(link, [this, token] { commit_synchronized_resize(token); });
+            post_to_owner(link, [this, token] {
+                if (auto* host = page_host())
+                    host->commit_synchronized_resize(token);
+                else
+                    Elaris::resize_committed(token);
+            });
         });
-        if (token)
-            begin_synchronized_resize(token);
+        if (token && page_host())
+            page_host()->begin_synchronized_resize(token);
         set_viewport({width, height}, scale);
-        if (token)
-            await_synchronized_resize_frame(token, {width, height});
-    }
-
-    void did_hold_synchronized_resize_frame(u64 token) override {
-        Elaris::resize_frame_held(token);
-    }
-    void did_commit_synchronized_resize(u64 token) override {
-        Elaris::resize_committed(token);
+        if (!token)
+            return;
+        if (auto* host = page_host())
+            host->await_synchronized_resize_frame(token, {width, height});
+        else
+            Elaris::resize_frame_held(token);
     }
 #endif
 
@@ -672,12 +732,6 @@ class ElarisWebView final : public WebView::HeadlessWebView {
     }
 #endif
 
-    void did_create_remote_layer(Compositing::RemoteLayerHostHandle handle) override {
-        auto context_id = handle.kind == Compositing::RemoteLayerHostKind::CoreAnimationContext ? handle.id : 0;
-        if (on_remote_layer)
-            on_remote_layer(context_id);
-    }
-
     // The frame is on screen already; the host only hears that there is a new one.
     void did_present_frame_in_remote_layer(Gfx::IntSize, double) override {
         ++m_serial;
@@ -781,7 +835,11 @@ struct PendingPageDialog {
     AK::Function<void(bool)> before_unload;
 };
 
-enum class FormPicker { None, File, Color, Date, Select };
+enum class FormPicker { None, File, Color, Date, Select, Datalist };
+
+static ElarisLadybirdEventKind picker_event(FormPicker picker) {
+    return picker == FormPicker::Datalist ? ELARIS_LADYBIRD_DATALIST : ELARIS_LADYBIRD_FORM_PICKER;
+}
 
 struct PendingPermission {
     uint64_t id;
@@ -805,12 +863,18 @@ struct ElarisLadybirdView {
     // ViewImplementation reports find callbacks in the order its page IPC handles requests.
     std::deque<uint64_t> pending_find_requests{};
     PendingPageDialog dialog{};
+    uint64_t authentication_token{};
+    uint64_t authentication_id{};
+    bool page_covered{};
     bool extensions_dirty{};
     ElarisExtensionPrompt extension_prompt{};
     uint64_t extension_request{};
     uint64_t extension_token{};
     Optional<u64> extension_owner{};
     bool extension_ready{};
+    ElarisLadybirdView* sidebar_source{};
+    uint64_t sidebar_request{};
+    bool sidebar_closing{};
     FormPicker picker{FormPicker::None};
     uint64_t picker_id{};
     uint64_t select_request_id{};
@@ -832,6 +896,7 @@ struct ElarisLadybirdView {
     ElarisLadybirdView* popup_source{};
     uint64_t popup_request{};
     bool popup_closed{};
+    bool activate_on_adoption{};
     // The host asked for this page's source, so the blank tab Ladybird opens next holds it.
     bool source_requested{};
     // Ladybird asks about one external link at a time per view and waits for this reply.
@@ -1412,6 +1477,12 @@ static AK::JsonObject accessibility_node_json(WebView::AccessibilityNodeData con
     object.set("selection_start"sv, node.selection_start);
     object.set("selection_end"sv, node.selection_end);
     object.set("caret"sv, node.caret_offset);
+    if (auto const& range = details.text_control_selection_utf16; range.has_value()) {
+        AK::JsonArray selection;
+        selection.must_append(range->start);
+        selection.must_append(range->end);
+        object.set("text_control_selection_utf16"sv, move(selection));
+    }
     // The rest are left out at their defaults, which most nodes hold, so a large page's payload stays small.
     if (!details.language.is_empty())
         object.set("language"sv, details.language);
@@ -1538,12 +1609,37 @@ extern "C" int32_t elaris_ladybird_accessibility_set_value(ElarisLadybirdView* h
     return succeed();
 }
 
+extern "C" int32_t elaris_ladybird_accessibility_set_text(ElarisLadybirdView* handle, int64_t node, char const* text,
+                                                          int32_t replace_selection) {
+    if (!handle || !on_owner_thread(handle->bridge) || !text)
+        return fail("invalid accessibility text");
+    auto bytes = AK::StringView{text, strlen(text)};
+    if (!Utf8View(bytes).validate())
+        return fail("invalid accessibility text encoding");
+    auto action = replace_selection ? "replace_selected_text"_string : "set_text"_string;
+    handle->view->perform_accessibility_action(node, move(action), Utf16String::from_utf8(bytes));
+    return succeed();
+}
+
 extern "C" int32_t elaris_ladybird_accessibility_select(ElarisLadybirdView* handle, int64_t node, int32_t start,
                                                         int32_t end) {
     if (!handle || !on_owner_thread(handle->bridge) || start < 0 || end < 0)
         return fail("invalid accessibility selection");
-    auto action = start == end ? "set_caret_offset"_string : "set_selection"_string;
-    handle->view->perform_accessibility_text_action(node, move(action), start, end);
+    auto const* target = handle->accessibility_tree.node(node);
+    if (!target || target->is_password || target->is_disabled)
+        return fail("invalid accessibility selection target");
+    WebView::AccessibilityTextRange range{static_cast<u32>(start), static_cast<u32>(end)};
+    if (target->details->text_control_selection_utf16.has_value()) {
+        auto value = Utf16String::from_utf8(target->details->value);
+        auto length = value.length_in_code_points();
+        auto offset = [&](size_t index) {
+            return static_cast<u32>(value.code_unit_offset_of(std::min(index, length)));
+        };
+        handle->view->perform_accessibility_action(
+            node, "set_text_selection"_string, WebView::AccessibilityTextRange{offset(range.start), offset(range.end)});
+    } else {
+        handle->view->perform_accessibility_action(node, "set_document_selection"_string, range);
+    }
     return succeed();
 }
 
@@ -1934,6 +2030,26 @@ static std::string to_utf8(AK::Utf16String const& value) {
     return {reinterpret_cast<char const*>(utf8.bytes().data()), utf8.bytes().size()};
 }
 
+static void clear_authentication(ElarisLadybirdView& handle) {
+    auto token = std::exchange(handle.authentication_token, 0);
+    handle.authentication_id = 0;
+    emit(&handle, ELARIS_LADYBIRD_AUTHENTICATION, {}, 0, token);
+}
+
+static void finish_authentication(ElarisLadybirdView& handle,
+                                  Optional<WebView::AuthenticationStore::Credentials> credentials = {}) {
+    auto id = handle.authentication_id;
+    if (!id)
+        return;
+    clear_authentication(handle);
+    handle.view->authentication_closed(id, AK::move(credentials));
+}
+
+static void cancel_authentication(ElarisLadybirdView& handle) {
+    while (handle.authentication_id)
+        finish_authentication(handle);
+}
+
 static void emit_page_dialog(ElarisLadybirdView const& handle) {
     if (!handle.bridge->callback)
         return;
@@ -1976,7 +2092,8 @@ static void show_page_dialog(ElarisLadybirdView& handle, ElarisLadybirdDialogKin
     finish_page_dialog(handle, false);
     handle.dialog = {++handle.bridge->next_request, kind, AK::move(message), AK::move(prompt_text),
                      AK::move(before_unload)};
-    if (handle.bridge->callback)
+    if (handle.bridge->callback &&
+        (kind == ELARIS_LADYBIRD_DIALOG_BEFORE_UNLOAD || (!handle.authentication_id && !handle.page_covered)))
         emit_page_dialog(handle);
     else
         finish_page_dialog(handle, kind == ELARIS_LADYBIRD_DIALOG_BEFORE_UNLOAD);
@@ -2007,11 +2124,12 @@ static void cancel_form_picker(ElarisLadybirdView& handle, bool notify_page) {
             handle.view->date_picker_closed({});
             break;
         case FormPicker::Select:
+        case FormPicker::Datalist:
             handle.view->select_dropdown_closed(select_request_id, {});
             break;
         }
     }
-    emit(&handle, ELARIS_LADYBIRD_FORM_PICKER);
+    emit(&handle, picker_event(picker));
 }
 
 static void show_form_picker(ElarisLadybirdView& handle, FormPicker picker, AK::JsonObject const& payload) {
@@ -2024,7 +2142,7 @@ static void show_form_picker(ElarisLadybirdView& handle, FormPicker picker, AK::
     }
     auto json = payload.serialized().to_byte_string();
     ElarisLadybirdEvent event{};
-    event.kind = ELARIS_LADYBIRD_FORM_PICKER;
+    event.kind = picker_event(picker);
     event.view_id = handle.id;
     event.request_id = handle.picker_id;
     event.text = json.characters();
@@ -2072,14 +2190,23 @@ static void install_form_pickers(ElarisLadybirdView& handle) {
         show_form_picker(handle, FormPicker::Date, payload);
     };
     handle.view->on_close_select_dropdown = [&handle] {
-        if (handle.picker == FormPicker::Select)
+        if (handle.picker == FormPicker::Select || handle.picker == FormPicker::Datalist)
             cancel_form_picker(handle, false);
     };
-    handle.view->on_request_select_dropdown = [&handle](u64 request_id, auto position, auto minimum_width, float,
-                                                        auto items) {
+    handle.view->on_request_select_dropdown = [&handle](u64 request_id, Gfx::IntRect rect, float,
+                                                        Vector<Web::HTML::SelectItem> items) {
+        auto datalist = !items.is_empty() && items.first().has<Web::HTML::DataListSuggestion>();
         // An updated menu supersedes the earlier UI but must not dismiss the new request.
-        cancel_form_picker(handle, handle.picker != FormPicker::Select);
+        if (datalist && handle.picker == FormPicker::Datalist && handle.select_request_id == request_id)
+            handle.picker_options.clear();
+        else
+            cancel_form_picker(handle, handle.picker != FormPicker::Select && handle.picker != FormPicker::Datalist);
         handle.select_request_id = request_id;
+        if (datalist && rect.is_empty()) {
+            handle.picker = FormPicker::Datalist;
+            cancel_form_picker(handle, true);
+            return;
+        }
         AK::JsonArray rows;
         auto append_option = [&](auto const& option) {
             AK::JsonObject row;
@@ -2093,6 +2220,8 @@ static void install_form_pickers(ElarisLadybirdView& handle) {
             rows.must_append(AK::move(row));
         };
         for (auto const& item : items) {
+            if (item.has<Web::HTML::DataListSuggestion>() != datalist)
+                continue;
             item.visit([&](Web::HTML::SelectItemOption const& option) { append_option(option); },
                        [&](Web::HTML::SelectItemOptionGroup const& group) {
                            AK::JsonObject row;
@@ -2106,15 +2235,26 @@ static void install_form_pickers(ElarisLadybirdView& handle) {
                            AK::JsonObject row;
                            row.set("kind"sv, "separator"sv);
                            rows.must_append(AK::move(row));
+                       },
+                       [&](Web::HTML::DataListSuggestion const& suggestion) {
+                           AK::JsonObject row;
+                           row.set("id"sv, suggestion.id);
+                           row.set("value"sv, suggestion.value.to_utf8());
+                           row.set("label"sv, suggestion.label.to_utf8());
+                           row.set("highlighted"sv, suggestion.highlighted);
+                           handle.picker_options.push_back(suggestion.id);
+                           rows.must_append(AK::move(row));
                        });
         }
         AK::JsonObject payload;
-        payload.set("kind"sv, "select"sv);
-        payload.set("x"sv, position.x());
-        payload.set("y"sv, position.y());
-        payload.set("minimum_width"sv, minimum_width);
+        payload.set("kind"sv, datalist ? "datalist"sv : "select"sv);
+        payload.set("x"sv, rect.x());
+        payload.set("y"sv, datalist ? rect.y() : rect.bottom());
+        payload.set("minimum_width"sv, rect.width());
+        if (datalist)
+            payload.set("height"sv, rect.height());
         payload.set("rows"sv, AK::move(rows));
-        show_form_picker(handle, FormPicker::Select, payload);
+        show_form_picker(handle, datalist ? FormPicker::Datalist : FormPicker::Select, payload);
     };
 }
 
@@ -2221,7 +2361,7 @@ extern "C" void elaris_ladybird_set_dev_options(uint32_t options) {
 extern "C" void elaris_ladybird_set_presentation_device(uint64_t device, uint64_t const* modifiers, size_t count) {
 #if defined(AK_OS_LINUX)
 #if defined(USE_VULKAN_DMABUF_IMAGES)
-    s_presentation_gpu = Elaris::presentation_gpu_identity(static_cast<dev_t>(device));
+    s_presentation_gpu = Elaris::presentation_gpu(static_cast<dev_t>(device));
 #else
     (void)device;
 #endif
@@ -2251,6 +2391,13 @@ static std::filesystem::path private_downloads_root();
 extern "C" int32_t elaris_ladybird_create(char const* resource_dir, char const* profile_dir,
                                           ElarisLadybirdEventCallback callback, void* context,
                                           ElarisLadybird** out_bridge) {
+    return elaris_ladybird_create_with_session(resource_dir, profile_dir, 0, callback, context, out_bridge);
+}
+
+extern "C" int32_t elaris_ladybird_create_with_session(char const* resource_dir, char const* profile_dir,
+                                                       int32_t restore_session_cookies,
+                                                       ElarisLadybirdEventCallback callback, void* context,
+                                                       ElarisLadybird** out_bridge) {
     if (out_bridge)
         *out_bridge = nullptr;
     if (!profile_dir || !out_bridge)
@@ -2301,6 +2448,7 @@ extern "C" int32_t elaris_ladybird_create(char const* resource_dir, char const* 
         main_arguments.strings = fixture_arguments.span();
     }
 #endif
+    s_restore_session_cookies = restore_session_cookies != 0;
     auto application = ElarisApplication::create(main_arguments, helper_directory());
     if (application.is_error()) {
         if (Core::EventLoop::is_running()) {
@@ -2465,7 +2613,7 @@ extern "C" int32_t elaris_ladybird_cancel_active_downloads(ElarisLadybird* bridg
 
 static int32_t create_view(ElarisLadybird* bridge, uint64_t view_id, WebView::BrowsingSession& session,
                            ElarisLadybirdView** out_view, WebView::CanonicalTraversable* popup = nullptr,
-                           WebView::ViewImplementation* owner = nullptr) {
+                           WebView::ViewImplementation* owner = nullptr, Optional<u64> sidebar_window = {}) {
     if (out_view)
         *out_view = nullptr;
     if (!bridge || !out_view || !s_application)
@@ -2480,16 +2628,22 @@ static int32_t create_view(ElarisLadybird* bridge, uint64_t view_id, WebView::Br
     if (theme.is_error())
         return fail("could not load Ladybird's Default.ini theme");
 
-    auto size =
-        owner ? WebView::ExtensionPopup::minimum_size.to_type<Web::DevicePixels>() : Web::DevicePixelSize{1024, 768};
-    auto result = ElarisWebView::create(theme.release_value(), size, session, popup, owner);
+    auto size = owner                        ? WebView::ExtensionPopup::minimum_size.to_type<Web::DevicePixels>()
+                : sidebar_window.has_value() ? Web::DevicePixelSize{320, 600}
+                                             : Web::DevicePixelSize{1024, 768};
+    auto result = ElarisWebView::create(theme.release_value(), size, session, popup, owner, sidebar_window);
     if (result.is_error())
         return fail("could not initialize Ladybird view");
     auto view = result.release_value();
     auto* handle = new ElarisLadybirdView{.bridge = bridge, .id = view_id, .view = AK::move(view)};
     bridge->views.push_back(handle);
     s_application->send_extensions(*handle);
-    handle->view->on_activate_tab_and_window = [handle] { emit(handle, ELARIS_LADYBIRD_ACTIVATE); };
+    handle->view->on_activate_tab_and_window = [handle] {
+        if (handle->id)
+            emit(handle, ELARIS_LADYBIRD_ACTIVATE);
+        else
+            handle->activate_on_adoption = true;
+    };
     if (session.is_private() == WebView::IsPrivate::Yes) {
         auto const& content_settings = WebView::Application::settings().content_settings();
         handle->view->set_private_force_dark_settings(content_settings.enable_force_dark,
@@ -2525,12 +2679,15 @@ static int32_t create_view(ElarisLadybird* bridge, uint64_t view_id, WebView::Br
         if (handle->permissions.size() == 1)
             emit_permission_prompt(*handle);
     };
-    handle->view->on_cancel_permission_prompt = [handle](auto const& request) {
+    handle->view->on_cancel_permission_prompts = [handle](auto requests) {
         auto& permissions = handle->permissions;
         if (permissions.empty())
             return;
         auto first = permissions.front().id;
-        std::erase_if(permissions, [&](auto const& pending) { return pending.request.is_same_request_as(request); });
+        std::erase_if(permissions, [&](auto const& pending) {
+            return std::any_of(requests.begin(), requests.end(),
+                               [&](auto const& request) { return pending.request.is_same_request_as(request); });
+        });
         if (permissions.empty() || permissions.front().id != first)
             emit_permission_prompt(*handle);
     };
@@ -2579,9 +2736,10 @@ static int32_t create_view(ElarisLadybird* bridge, uint64_t view_id, WebView::Br
         handle->bridge->callback(handle->bridge->context, &event);
         return child->view->handle();
     };
-    if (popup) {
+    if (popup || (!view_id && !owner)) {
         handle->view->on_close = [handle] {
             handle->popup_closed = true;
+            cancel_authentication(*handle);
             handle->passkeys->abandon();
             cancel_permissions(*handle);
             cancel_external_url(*handle);
@@ -2597,6 +2755,28 @@ static int32_t create_view(ElarisLadybird* bridge, uint64_t view_id, WebView::Br
     };
     handle->view->on_fullscreen_window = [handle] { set_web_fullscreen(*handle, true); };
     handle->view->on_exit_fullscreen_window = [handle] { set_web_fullscreen(*handle, false); };
+    handle->view->on_request_authentication = [handle](u64 id, URL::URL const& url, auto navigation) {
+        auto origin = url.origin();
+        if (!handle->id || handle->popup_closed || !handle->bridge->callback || handle->view->session().retired() ||
+            !url.scheme().is_one_of("http"sv, "https"sv) || origin.is_opaque()) {
+            handle->view->authentication_closed(id, {});
+            return;
+        }
+        handle->authentication_id = id;
+        handle->authentication_token = ++handle->bridge->next_request;
+        auto same_site = navigation == WebView::ViewImplementation::NavigatesTopLevelTraversable::Yes ||
+                         origin.is_same_site(handle->view->url().origin());
+        emit(handle, ELARIS_LADYBIRD_AUTHENTICATION, origin.serialize().to_byte_string().characters(),
+             same_site ? 1 : 2, handle->authentication_token);
+    };
+    handle->view->on_cancel_authentication_request = [handle](u64 id) {
+        if (handle->authentication_id == id)
+            clear_authentication(*handle);
+    };
+    handle->view->on_page_cover_change = [handle](bool covered) {
+        handle->page_covered = covered;
+        emit(handle, ELARIS_LADYBIRD_PAGE_COVER, {}, covered);
+    };
     handle->view->on_request_alert = [handle](auto const& message) {
         show_page_dialog(*handle, ELARIS_LADYBIRD_DIALOG_ALERT, to_utf8(message));
     };
@@ -2607,6 +2787,7 @@ static int32_t create_view(ElarisLadybird* bridge, uint64_t view_id, WebView::Br
         show_page_dialog(*handle, ELARIS_LADYBIRD_DIALOG_PROMPT, to_utf8(message), default_text);
     };
     handle->view->on_request_before_unload = [handle](auto const& source, auto complete) {
+        cancel_authentication(*handle);
         show_page_dialog(*handle, ELARIS_LADYBIRD_DIALOG_BEFORE_UNLOAD,
                          {reinterpret_cast<char const*>(source.bytes().data()), source.bytes().size()}, {},
                          AK::move(complete));
@@ -2618,11 +2799,20 @@ static int32_t create_view(ElarisLadybird* bridge, uint64_t view_id, WebView::Br
         }
     };
     handle->view->on_request_accept_dialog = [handle] {
-        finish_page_dialog(*handle, true, handle->dialog.prompt_text);
+        if (handle->dialog.id)
+            finish_page_dialog(*handle, true, handle->dialog.prompt_text);
+        else
+            finish_authentication(*handle);
     };
-    handle->view->on_request_dismiss_dialog = [handle] { finish_page_dialog(*handle, false); };
+    handle->view->on_request_dismiss_dialog = [handle] {
+        if (handle->dialog.id)
+            finish_page_dialog(*handle, false);
+        else
+            finish_authentication(*handle);
+    };
     handle->view->on_before_browser_initiated_navigation = [handle] {
         ++*handle->snapshot_generation;
+        cancel_authentication(*handle);
         finish_page_dialog(*handle, false);
         cancel_form_picker(*handle, true);
     };
@@ -2687,6 +2877,7 @@ static int32_t create_view(ElarisLadybird* bridge, uint64_t view_id, WebView::Br
     };
     handle->view->on_top_level_navigation_commit = [handle] {
         ++*handle->snapshot_generation;
+        cancel_authentication(*handle);
         cancel_external_url(*handle);
         set_web_fullscreen(*handle, false);
         if (handle->view->zoom_level() != handle->page_zoom)
@@ -2697,6 +2888,9 @@ static int32_t create_view(ElarisLadybird* bridge, uint64_t view_id, WebView::Br
             emit(handle, ELARIS_LADYBIRD_LOAD_ERROR, "This page could not be loaded.");
     };
     handle->view->on_web_content_crashed = [handle](auto) {
+        cancel_authentication(*handle);
+        if (std::exchange(handle->page_covered, false))
+            emit(handle, ELARIS_LADYBIRD_PAGE_COVER);
         set_web_fullscreen(*handle, false);
         handle->passkeys->abandon();
         handle->pending_tabs.clear();
@@ -2723,6 +2917,7 @@ static int32_t create_view(ElarisLadybird* bridge, uint64_t view_id, WebView::Br
              view.crash_overlay_is_for_memory_limit() ? 2 : 1);
     };
     handle->view->on_browser_history_traversal_complete = [handle] {
+        cancel_authentication(*handle);
         cancel_form_picker(*handle, true);
         emit(handle, ELARIS_LADYBIRD_NAVIGATION_COMMITTED, to_utf8(handle->view->url()));
     };
@@ -2961,8 +3156,7 @@ Optional<WebView::ViewImplementation&> ElarisApplication::open_blank_new_tab(Web
         (may_be_private == MayBePrivate::No && related->is_private() == WebView::IsPrivate::Yes))
         return {};
     auto source = std::find_if(host->views.begin(), host->views.end(), [&](auto const* candidate) {
-        return candidate->view.ptr() == related &&
-               (candidate->source_requested || (may_be_private == MayBePrivate::No && extension_session(*candidate)));
+        return candidate->view.ptr() == related && (candidate->source_requested || extension_session(*candidate));
     });
     if (source == host->views.end() || !(*source)->id)
         return {};
@@ -2971,6 +3165,8 @@ Optional<WebView::ViewImplementation&> ElarisApplication::open_blank_new_tab(Web
     ElarisLadybirdView* child{};
     if (create_view(host, 0, handle->view->session(), &child) != 0)
         return {};
+    if (!from_source && activate_tab == Web::HTML::ActivateTab::Yes)
+        child->view->set_system_visibility_state(Web::HTML::VisibilityState::Hidden);
     child->popup_source = handle;
     child->popup_request = ++handle->bridge->next_request;
     ElarisLadybirdEvent event{};
@@ -3003,6 +3199,9 @@ extern "C" int32_t elaris_ladybird_adopt_popup(ElarisLadybird* bridge, uint64_t 
     }
     popup->popup_source = nullptr;
     popup->id = id;
+    if (popup->activate_on_adoption)
+        emit(popup, ELARIS_LADYBIRD_ACTIVATE);
+    popup->view->set_system_visibility_state(Web::HTML::VisibilityState::Visible);
     s_application->send_extensions(*popup);
     if (popup->extension_owner.has_value()) {
         if (auto* panel = s_application->extension_popup_of_tab(*popup->extension_owner)) {
@@ -3026,11 +3225,93 @@ extern "C" int32_t elaris_ladybird_adopt_popup(ElarisLadybird* bridge, uint64_t 
     return succeed();
 }
 
+extern "C" int32_t elaris_ladybird_adopt_extension_sidebar(ElarisLadybird* bridge, uint64_t source, uint64_t request_id,
+                                                           uint64_t id, ElarisLadybirdView** out_view) {
+    if (!bridge || !on_owner_thread(bridge) || !out_view || !id)
+        return fail("invalid extension sidebar adoption");
+    *out_view = nullptr;
+    auto entry = std::find_if(bridge->views.begin(), bridge->views.end(), [&](auto* candidate) {
+        return candidate->sidebar_source && candidate->sidebar_source->id == source &&
+               candidate->sidebar_request == request_id;
+    });
+    if (entry == bridge->views.end())
+        return succeed();
+    auto* sidebar = *entry;
+    auto& session = sidebar->view->session();
+    bool expired =
+        session.retired() || !sidebar->sidebar_source || &session != &sidebar->sidebar_source->view->session();
+    expired = expired || bridge->clearing.contains(session.id());
+    if (expired || sidebar->sidebar_closing) {
+        elaris_ladybird_destroy_view(sidebar);
+        return succeed();
+    }
+    sidebar->sidebar_source = nullptr;
+    sidebar->id = id;
+    auto& view = *sidebar->view;
+    emit(sidebar, ELARIS_LADYBIRD_NAVIGATION_COMMITTED, to_utf8(view.url()));
+    emit(sidebar, ELARIS_LADYBIRD_TITLE, to_utf8(view.title()));
+    emit(sidebar, ELARIS_LADYBIRD_LOADING, {}, view.is_loading() ? 1 : 0);
+    emit(sidebar, ELARIS_LADYBIRD_FRAME);
+    *out_view = sidebar;
+    return succeed();
+}
+
 extern "C" int32_t elaris_ladybird_create_view(ElarisLadybird* bridge, uint64_t view_id,
                                                ElarisLadybirdView** out_view) {
     if (!bridge || !on_owner_thread(bridge) || !s_application)
         return fail("view creation requires a live engine on the owner thread");
     return create_view(bridge, view_id, WebView::Application::default_session(), out_view);
+}
+
+class ElarisExtensionSidebar final : public WebView::ExtensionSidebar {
+  public:
+    AK_ALLOC_WITH_KMALLOC;
+
+    ElarisExtensionSidebar(ElarisLadybirdView& handle, String id) : ExtensionSidebar(AK::move(id)), m_handle(handle) {}
+
+    ~ElarisExtensionSidebar() override {
+        m_handle.view->detach_sidebar();
+        if (m_handle.sidebar_closing)
+            return;
+        m_handle.sidebar_closing = true;
+        if (m_handle.id)
+            emit(&m_handle, ELARIS_LADYBIRD_EXTENSION_SIDEBAR_CLOSED);
+        else
+            elaris_ladybird_destroy_view(&m_handle);
+    }
+
+    WebView::ViewImplementation& view() override {
+        return *m_handle.view;
+    }
+
+  private:
+    void set_view_visible(bool visible) override {
+        m_handle.view->set_system_visibility_state(visible ? Web::HTML::VisibilityState::Visible
+                                                           : Web::HTML::VisibilityState::Hidden);
+        emit(&m_handle, ELARIS_LADYBIRD_EXTENSION_SIDEBAR_VISIBILITY, {}, visible ? 1 : 0);
+    }
+
+    ElarisLadybirdView& m_handle;
+};
+
+AK::OwnPtr<WebView::ExtensionSidebar> ElarisApplication::create_extension_sidebar(WebView::ViewImplementation& tab,
+                                                                                  u64 window_id, String extension_id) {
+    if (!host || !host->callback)
+        return {};
+    auto source = std::find_if(host->views.begin(), host->views.end(),
+                               [&](auto* candidate) { return candidate->view.ptr() == &tab && candidate->id; });
+    if (source == host->views.end() || !tab.session().extensions_enabled())
+        return {};
+    auto* opener = *source;
+    ElarisLadybirdView* handle{};
+    if (create_view(host, 0, tab.session(), &handle, nullptr, nullptr, window_id) != 0 || !handle)
+        return {};
+    handle->sidebar_source = opener;
+    handle->sidebar_request = ++host->next_request;
+    auto extension = extension_registry().find_by_id(extension_id);
+    emit(opener, ELARIS_LADYBIRD_EXTENSION_SIDEBAR_OPEN,
+         (extension ? extension->name() : extension_id).to_byte_string().characters(), 0, handle->sidebar_request);
+    return AK::make<ElarisExtensionSidebar>(*handle, AK::move(extension_id));
 }
 
 // Clears the data of one session: the engine's own when `session` is null. Another session's views and files are
@@ -3153,6 +3434,18 @@ extern "C" int32_t elaris_ladybird_end_process(ElarisLadybird* bridge, uint64_t 
 
 extern "C" void elaris_ladybird_free_string(char* string) {
     free(string);
+}
+
+extern "C" int32_t elaris_ladybird_set_spare_renderer(ElarisLadybird* bridge, int32_t enabled) {
+    if (!bridge || !s_application || !on_owner_thread(bridge))
+        return fail("spare renderer settings require the bridge owner thread");
+    auto& settings = WebView::Application::settings();
+    auto tabs = settings.tab_settings();
+    if (tabs.keep_spare_web_content_process != (enabled != 0)) {
+        tabs.keep_spare_web_content_process = enabled != 0;
+        settings.set_tab_settings(tabs);
+    }
+    return succeed();
 }
 
 static Optional<Web::HTML::AutoplayPolicy> autoplay_policy(Optional<i32> value) {
@@ -3404,6 +3697,12 @@ static bool children_running(std::set<uint64_t> const& children) {
     return running;
 }
 
+static void stop_retired_request_servers(std::set<uint64_t> const& children) {
+    auto& manager = WebView::Application::process_manager();
+    for (auto child : children)
+        (void)manager.terminate_child(child, Core::Process::TerminationMode::Graceful);
+}
+
 static std::filesystem::path private_downloads_root() {
     return std::filesystem::path(WebView::Application::profile().paths().cache.characters()) / "PrivateDownloads";
 }
@@ -3428,8 +3727,8 @@ static bool close_private_downloads(ElarisLadybird& bridge) {
     return true;
 }
 
-extern "C" int32_t elaris_ladybird_create_private_view(ElarisLadybird* bridge, uint64_t view_id,
-                                                       ElarisLadybirdView** out_view) {
+static int32_t create_private_view(ElarisLadybird* bridge, uint64_t view_id, ElarisLadybirdView** out_view,
+                                   bool default_profile) {
     if (!bridge || !on_owner_thread(bridge) || !s_application)
         return fail("view creation requires a live engine on the owner thread");
     if (out_view)
@@ -3439,8 +3738,21 @@ extern "C" int32_t elaris_ladybird_create_private_view(ElarisLadybird* bridge, u
     if (!open_private_downloads(*bridge))
         return fail("cannot create the private download directory");
     auto session = WebView::Application::session_for_new_view(WebView::IsPrivate::Yes);
+    if (bridge->private_generation && session->private_extensions_enabled != default_profile)
+        return fail("private session belongs to another profile");
+    session->private_extensions_enabled = default_profile;
     bridge->private_generation = session->make_weak_ptr();
     return create_view(bridge, view_id, *session, out_view);
+}
+
+extern "C" int32_t elaris_ladybird_create_private_view(ElarisLadybird* bridge, uint64_t view_id,
+                                                       ElarisLadybirdView** out_view) {
+    return create_private_view(bridge, view_id, out_view, false);
+}
+
+extern "C" int32_t elaris_ladybird_create_default_private_view(ElarisLadybird* bridge, uint64_t view_id,
+                                                               ElarisLadybirdView** out_view) {
+    return create_private_view(bridge, view_id, out_view, true);
 }
 
 extern "C" int32_t elaris_ladybird_reset_private_session(ElarisLadybird* bridge) {
@@ -3455,6 +3767,7 @@ extern "C" int32_t elaris_ladybird_reset_private_session(ElarisLadybird* bridge)
         if (auto session = bridge->private_generation.strong_ref())
             bridge->retiring_private_children = network_children(*session);
         s_application->reset_private_browsing_session();
+        stop_retired_request_servers(bridge->retiring_private_children);
         forget_retired_tabs();
         bridge->private_force_dark_overrides.clear();
         bridge->private_blocked.reset();
@@ -3475,7 +3788,7 @@ static std::filesystem::path clear_marker(std::filesystem::path const& root, Cle
 }
 
 static int32_t open_persistent_session(ElarisLadybird* bridge, AK::ByteString const& data, AK::ByteString const& cache,
-                                       uint64_t* id) {
+                                       uint64_t* id, bool restore_session_cookies = false) {
     for (auto const& item : bridge->sessions) {
         if (item.second->cache_root() == cache)
             return fail("session root is already active");
@@ -3494,7 +3807,7 @@ static int32_t open_persistent_session(ElarisLadybird* bridge, AK::ByteString co
         } else if (errno != ENOENT)
             return fail("cannot inspect clear marker");
     }
-    auto result = WebView::BrowsingSession::create_persistent(data, cache);
+    auto result = WebView::BrowsingSession::create_persistent(data, cache, restore_session_cookies);
     if (result.is_error() || !roots->valid())
         return fail("cannot open session stores");
     auto session = result.release_value();
@@ -3520,9 +3833,16 @@ static int32_t open_persistent_session(ElarisLadybird* bridge, AK::ByteString co
 // every ancestor must belong to this user, and a root that is busy or replaced is refused.
 extern "C" int32_t elaris_ladybird_open_session_at(ElarisLadybird* bridge, char const* data, char const* cache,
                                                    uint64_t* id) {
+    return elaris_ladybird_open_session_with_cookies(bridge, data, cache, 0, id);
+}
+
+extern "C" int32_t elaris_ladybird_open_session_with_cookies(ElarisLadybird* bridge, char const* data,
+                                                             char const* cache, int32_t restore_session_cookies,
+                                                             uint64_t* id) {
     if (!bridge || !on_owner_thread(bridge) || !id || !data || !cache || data[0] != '/' || cache[0] != '/')
         return fail("invalid session request");
-    return open_persistent_session(bridge, AK::ByteString(data), AK::ByteString(cache), id);
+    return open_persistent_session(bridge, AK::ByteString(data), AK::ByteString(cache), id,
+                                   restore_session_cookies != 0);
 }
 
 extern "C" int32_t elaris_ladybird_session_view(ElarisLadybird* bridge, uint64_t id, uint64_t tab,
@@ -3630,6 +3950,7 @@ extern "C" int32_t elaris_ladybird_close_session(ElarisLadybird* bridge, uint64_
     if (!session.retired()) {
         bridge->closing_children.emplace(id, network_children(session));
         WebView::Application::request_server_manager().retire_session(session);
+        stop_retired_request_servers(bridge->closing_children.at(id));
         forget_retired_tabs();
     }
     // CookieJar and HSTSStore commit pending writes in their destructors.
@@ -3936,6 +4257,7 @@ extern "C" int32_t elaris_ladybird_test_clear_session(ElarisLadybird* bridge, ui
     if (!session.retired()) {
         pending.children = network_children(session);
         WebView::Application::request_server_manager().retire_session(session);
+        stop_retired_request_servers(pending.children);
         forget_retired_tabs();
     }
     if (children_running(pending.children) || session.ref_count() != 1)
@@ -4120,6 +4442,34 @@ extern "C" int32_t elaris_ladybird_load(ElarisLadybirdView* handle, char const* 
     return succeed();
 }
 
+extern "C" char* elaris_ladybird_display_address(char const* input, int32_t compact) {
+    if (!input)
+        return nullptr;
+    auto url = URL::Parser::basic_parse(StringView{input, strlen(input)});
+    if (!url.has_value() || !url->scheme().is_one_of("http"sv, "https"sv) || !url->host().has_value())
+        return nullptr;
+    if (compact) {
+        auto origin = URL::Parser::basic_parse(url->origin().serialize());
+        if (!origin.has_value())
+            return nullptr;
+        return strdup(WebView::url_for_display(*origin).to_byte_string().characters());
+    }
+    return strdup(WebView::url_for_editing(*url).to_byte_string().characters());
+}
+
+extern "C" void elaris_ladybird_check_search_host(ElarisLadybirdView* handle, char const* input, uint64_t request_id) {
+    if (!handle || !input || !on_owner_thread(handle->bridge) || handle->view->session().retired())
+        return;
+    auto generation = std::weak_ptr(handle->snapshot_generation);
+    auto navigation = *handle->snapshot_generation;
+    WebView::check_single_word_search(StringView{input, strlen(input)}, handle->view->session(),
+                                      [handle, generation, navigation, request_id](URL::URL url) {
+                                          auto current = generation.lock();
+                                          if (current && *current == navigation)
+                                              emit(handle, ELARIS_LADYBIRD_SEARCH_HOST, to_utf8(url), 0, request_id);
+                                      });
+}
+
 extern "C" int32_t elaris_ladybird_discard_prepared(ElarisLadybirdView* handle, uint64_t request) {
     if (!handle || !on_owner_thread(handle->bridge))
         return fail("invalid input view");
@@ -4186,7 +4536,7 @@ extern "C" int32_t elaris_ladybird_copy_context_image(ElarisLadybirdView* handle
 
 extern "C" int32_t elaris_ladybird_click_extension_menu_item(ElarisLadybirdView* handle, uint64_t item_id,
                                                              uint32_t modifiers) {
-    if (!handle || !on_owner_thread(handle->bridge))
+    if (!handle || !on_owner_thread(handle->bridge) || !extension_session(*handle))
         return fail("invalid input view");
     WebView::ExtensionMenus::click(*handle->view, item_id, modifiers);
     return succeed();
@@ -4281,6 +4631,28 @@ extern "C" int32_t elaris_ladybird_find_previous(ElarisLadybirdView* handle, uin
     return succeed();
 }
 
+extern "C" int32_t elaris_ladybird_reply_to_authentication(ElarisLadybirdView* handle, uint64_t request_id,
+                                                           uint8_t const* username, size_t username_size,
+                                                           uint8_t const* password, size_t password_size) {
+    if (!handle || !on_owner_thread(handle->bridge) || (!username && username_size) || (!password && password_size))
+        return fail("invalid authentication response");
+    if (!request_id || request_id != handle->authentication_token)
+        return succeed();
+    if (!username || handle->view->session().retired()) {
+        finish_authentication(*handle);
+        return succeed();
+    }
+    auto user = AK::StringView{username, username_size};
+    auto secret = password_size ? AK::StringView{password, password_size} : AK::StringView{};
+    if (!Utf8View(user).validate() || !Utf8View(secret).validate()) {
+        finish_authentication(*handle);
+        return fail("invalid UTF-8 authentication response");
+    }
+    finish_authentication(*handle,
+                          WebView::AuthenticationStore::Credentials{AK::ByteString{user}, AK::ByteString{secret}});
+    return succeed();
+}
+
 extern "C" int32_t elaris_ladybird_reply_to_dialog(ElarisLadybirdView* handle, uint64_t request_id, int32_t accepted,
                                                    uint8_t const* response, size_t response_size) {
     if (!handle || !on_owner_thread(handle->bridge) || (response_size && !response))
@@ -4333,7 +4705,8 @@ extern "C" int32_t elaris_ladybird_reply_to_picker(ElarisLadybirdView* handle, u
             return fail("invalid date picker text");
         handle->view->date_picker_closed(Utf16String::from_utf8(value));
         break;
-    case FormPicker::Select: {
+    case FormPicker::Select:
+    case FormPicker::Datalist: {
         auto option = value.to_number<uint32_t>();
         if (option.has_value() && std::find(handle->picker_options.begin(), handle->picker_options.end(), *option) ==
                                       handle->picker_options.end())
@@ -4350,6 +4723,7 @@ extern "C" int32_t elaris_ladybird_preflight_close(ElarisLadybirdView* handle) {
     if (!handle || !on_owner_thread(handle->bridge))
         return fail("close preflight requires the view owner thread");
     auto report = [handle](bool approved) { emit(handle, ELARIS_LADYBIRD_CLOSE_DECISION, {}, approved); };
+    cancel_authentication(*handle);
     if (handle->view->needs_beforeunload_check()) {
         finish_page_dialog(*handle, false);
         handle->view->request_close_preflight(AK::move(report));
@@ -4615,6 +4989,7 @@ extern "C" int32_t elaris_ladybird_stop_loading(ElarisLadybirdView* handle) {
     if (!on_owner_thread(handle->bridge))
         return fail("navigation must run on the initialization thread");
     handle->view->stop_loading();
+    cancel_authentication(*handle);
     return succeed();
 }
 
@@ -4766,7 +5141,7 @@ extern "C" int32_t elaris_ladybird_gpu_frames_supported() {
     return 1;
 #elif defined(AK_OS_LINUX) && defined(USE_VULKAN_DMABUF_IMAGES)
     // Without a working Vulkan the Compositor paints on the CPU, so the host shows bitmaps instead.
-    return Elaris::vulkan_usable(s_presentation_gpu) ? 1 : 0;
+    return Elaris::vulkan_usable(s_presentation_gpu.identity) ? 1 : 0;
 #else
     return 0;
 #endif
@@ -5001,6 +5376,9 @@ extern "C" int32_t elaris_ladybird_mouse_event(ElarisLadybirdView* handle, Elari
         return fail("unknown wheel phase");
     }
 
+    if (handle->picker == FormPicker::Datalist &&
+        (type == Web::MouseEvent::Type::MouseDown || type == Web::MouseEvent::Type::MouseWheel))
+        cancel_form_picker(*handle, true);
     auto precision = event->wheel_precise ? Web::WheelDeltaPrecision::Precise : Web::WheelDeltaPrecision::Discrete;
     Web::DevicePixelPoint position{event->x, event->y};
     auto mouse = Web::MouseEvent{
@@ -5330,10 +5708,15 @@ extern "C" void elaris_ladybird_destroy_view(ElarisLadybirdView* handle) {
     }
     if (handle->extension_owner.has_value())
         s_application->close_extension_popup(*handle->extension_owner);
+    if (handle->view->extension_sidebar_window().has_value() && !handle->sidebar_closing) {
+        handle->sidebar_closing = true;
+        s_application->close_extension_sidebar_view(handle->view->view_id());
+    }
     s_application->close_extension_popup(handle->view->view_id());
 
     // The host has already committed to removing this view. Keep its page alive just long
     // enough to run Ladybird's close path without raising a dialog for a removed tab.
+    cancel_authentication(*handle);
     handle->passkeys->abandon();
     cancel_permissions(*handle);
     cancel_external_url(*handle);
@@ -5343,8 +5726,9 @@ extern "C" void elaris_ladybird_destroy_view(ElarisLadybirdView* handle) {
         handle->bridge->last_active_extension_view = nullptr;
     auto& views = handle->bridge->views;
     auto pending_child = [&] {
-        return std::find_if(views.begin(), views.end(),
-                            [handle](auto const* view) { return view->popup_source == handle; });
+        return std::find_if(views.begin(), views.end(), [handle](auto const* view) {
+            return view->popup_source == handle || view->sidebar_source == handle;
+        });
     };
     while (auto* child = [&]() -> ElarisLadybirdView* {
         auto it = pending_child();
@@ -5392,8 +5776,10 @@ extern "C" void elaris_ladybird_destroy(ElarisLadybird* bridge) {
         downloader.cancel_unresumable_downloads();
         downloader.pause_active_downloads();
         WebView::Application::request_server_manager().retire_session(*item.second);
+        item.second->cookie_jar = WebView::CookieJar::create();
     }
     (void)close_private_downloads(*bridge);
+    WebView::Application::default_session().cookie_jar = WebView::CookieJar::create();
     s_application->host = nullptr;
     delete bridge;
     s_application = nullptr;

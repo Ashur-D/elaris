@@ -139,8 +139,30 @@ impl Ladybird {
         profile_dir: &Path,
         callback: impl FnMut(u64, Event) + 'static,
     ) -> Result<Self, String> {
+        Self::new_with_session(resource_dir, profile_dir, false, callback)
+    }
+
+    pub fn new_with_session(
+        resource_dir: Option<&Path>,
+        profile_dir: &Path,
+        restore_session_cookies: bool,
+        callback: impl FnMut(u64, Event) + 'static,
+    ) -> Result<Self, String> {
         let resource_dir = resource_dir.map(path_cstring).transpose()?;
         let profile_dir = path_cstring(profile_dir)?;
+        let mut shortcuts: Vec<_> = elaris_commands::browser_chords()
+            .into_iter()
+            .filter_map(crate::ladybird::extension_chord)
+            .collect();
+        shortcuts.push("Ctrl+Shift+V".into());
+        shortcuts.push(if cfg!(target_os = "macos") {
+            "Ctrl+MacCtrl+F".into()
+        } else {
+            "Ctrl+Y".into()
+        });
+        let shortcuts = CString::new(shortcuts.join("\n")).expect("ASCII shortcuts");
+        // SAFETY: The bridge copies the string on the thread that creates the application.
+        unsafe { elaris_ladybird_set_browser_shortcuts(shortcuts.as_ptr()) };
         let state = NonNull::from(Box::leak(Box::new(CallbackState {
             callback: Box::new(callback),
             downloads: Default::default(),
@@ -151,11 +173,12 @@ impl Ladybird {
         unsafe { elaris_ladybird_set_dev_options(dev_options()) };
         // SAFETY: Paths are valid for the call; the callback context lives until `Owner` drops.
         let status = unsafe {
-            elaris_ladybird_create(
+            elaris_ladybird_create_with_session(
                 resource_dir
                     .as_ref()
                     .map_or(std::ptr::null(), |path| path.as_ptr()),
                 profile_dir.as_ptr(),
+                restore_session_cookies.into(),
                 Some(dispatch),
                 state.as_ptr().cast(),
                 &mut raw,
@@ -201,10 +224,12 @@ impl Ladybird {
         let context = self
             .contexts
             .acquire(profile, kind, || self.owner.retire_private())?;
-        let create = if kind == SessionKind::Private {
-            elaris_ladybird_create_private_view
-        } else {
-            elaris_ladybird_create_view
+        let create = match (kind, profile) {
+            (SessionKind::Regular, _) => elaris_ladybird_create_view,
+            (SessionKind::Private, ProfileId::DEFAULT) => {
+                elaris_ladybird_create_default_private_view
+            }
+            (SessionKind::Private, _) => elaris_ladybird_create_private_view,
         };
         // SAFETY: `self.owner.raw` is a live bridge owned on this thread.
         let status = unsafe { create(self.owner.raw.as_ptr(), id, &mut raw) };
@@ -236,6 +261,52 @@ impl Ladybird {
         // SAFETY: The bridge is live on this thread and the output pointer is writable.
         status_result(unsafe {
             elaris_ladybird_adopt_popup(
+                self.owner.raw.as_ptr(),
+                source.id,
+                request_id,
+                id,
+                &mut raw,
+            )
+        })?;
+        let Some(raw) = NonNull::new(raw) else {
+            return Ok(None);
+        };
+        let view = WebView {
+            id,
+            context,
+            raw,
+            _owner: Rc::clone(&self.owner),
+        };
+        view.set_display_metadata(display.into())?;
+        Ok(Some(view))
+    }
+
+    pub fn watch_extension_bindings(&mut self) {
+        unsafe { elaris_ladybird_watch_extension_bindings(self.owner.raw.as_ptr()) };
+    }
+
+    pub fn set_spare_renderer(&mut self, enabled: bool) -> Result<(), String> {
+        status_result(unsafe {
+            elaris_ladybird_set_spare_renderer(self.owner.raw.as_ptr(), enabled.into())
+        })
+    }
+
+    /// Takes ownership of an extension sidebar opened for `source`.
+    pub fn adopt_extension_sidebar(
+        &mut self,
+        source: &WebView,
+        request_id: u64,
+        id: u64,
+        display: impl Into<DisplayMetadata>,
+    ) -> Result<Option<WebView>, String> {
+        if !Rc::ptr_eq(&self.owner, &source._owner) {
+            return Err("extension sidebar belongs to another engine".into());
+        }
+        let context = Rc::clone(&source.context);
+        let mut raw = std::ptr::null_mut();
+        // SAFETY: The bridge is live on this thread and the output pointer is writable.
+        status_result(unsafe {
+            elaris_ladybird_adopt_extension_sidebar(
                 self.owner.raw.as_ptr(),
                 source.id,
                 request_id,
@@ -447,6 +518,11 @@ impl Ladybird {
             Install(path) => (5, Some(path_cstring(&path)?), 0),
             Answer(request, accepted) => (if accepted { 6 } else { 7 }, None, request),
             Review(id) => (8, Some(string_cstring(&id)?), 0),
+            SetPrivateBrowsingAllowed(id, allowed) => (
+                if allowed { 240 } else { 241 },
+                Some(string_cstring(&id)?),
+                0,
+            ),
         };
         let mut json = std::ptr::null_mut();
         // SAFETY: The bridge is live on its owner thread, the argument outlives the call, and the

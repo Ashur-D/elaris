@@ -217,6 +217,22 @@ fn page_style_defaults_to_card_and_round_trips() {
 }
 
 #[test]
+fn spare_renderer_is_opt_in_and_round_trips_as_a_boolean() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("config.toml");
+    assert!(!parse("").unwrap().settings.keep_spare_renderer);
+    for enabled in [true, false] {
+        write_change(&path, &SettingsChange::KeepSpareRenderer(enabled)).unwrap();
+        let loaded = parse(&fs::read_to_string(&path).unwrap()).unwrap();
+        assert!(loaded.issues.is_empty());
+        assert_eq!(loaded.settings.keep_spare_renderer, enabled);
+    }
+    let invalid = parse("[performance]\nkeep_spare_renderer = 'true'").unwrap();
+    assert!(!invalid.settings.keep_spare_renderer);
+    assert_eq!(invalid.issues.len(), 1);
+}
+
+#[test]
 fn memory_saver_defaults_to_balanced_and_round_trips() {
     use elaris_memory_saver::MemorySaver;
     let directory = std::env::temp_dir().join(format!(

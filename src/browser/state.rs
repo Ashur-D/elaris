@@ -91,6 +91,8 @@ pub(crate) struct Browser {
     /// The page trees last handed to Rune, to forget those of closed tabs.
     pub(super) accessibility_trees: std::collections::HashSet<elaris_ui::accesskit::TreeId>,
     pub(crate) peek: Option<peek::PeekState>,
+    pub(crate) extension_sidebar: Option<super::extension_sidebar::ExtensionSidebar>,
+    pub(super) hidden_sidebars: Vec<super::extension_sidebar::ExtensionSidebar>,
     pub(super) peek_origin: Option<(TabId, [f32; 2])>,
     pub(super) promoted_visit: Option<(TabId, String, String)>,
     pub(crate) split: Option<split::Split>,
@@ -176,6 +178,8 @@ impl Default for Browser {
             accessibility: false,
             accessibility_trees: Default::default(),
             peek: None,
+            extension_sidebar: None,
+            hidden_sidebars: Vec::new(),
             peek_origin: None,
             promoted_visit: None,
             split: None,

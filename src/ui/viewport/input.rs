@@ -84,7 +84,8 @@ pub(in crate::ui) fn page_key(state: &mut AppState, key: &KeyEvent, tx: &mut Tx)
     if released_lock {
         return true;
     }
-    if key.key == Key::Escape && crate::ui::peek::dismiss(state, tx) {
+    let datalist = crate::ui::form_picker::datalist_open(state);
+    if key.key == Key::Escape && !datalist && crate::ui::peek::dismiss(state, tx) {
         return true;
     }
     // A pane menu opens on a press and leaves focus on the page, which would keep Escape.
@@ -107,8 +108,11 @@ pub(in crate::ui) fn page_key(state: &mut AppState, key: &KeyEvent, tx: &mut Tx)
     if state.omnibox.open || state.page_menu.open() {
         return false;
     }
+    if crate::shortcuts::extension_shortcut(&state.browser, key, tx) {
+        return true;
+    }
     // A keyboard jump to the start puts the first line back below a floating toolbar.
-    if matches!(key.key, Key::Home | Key::PageUp | Key::Up) {
+    if matches!(key.key, Key::Home | Key::PageUp) || (key.key == Key::Up && !datalist) {
         super::toolbar::jumped_to_top(state, id, tx);
     }
     // Shift Command V pastes plain text. The engine would paste the clipboard it last saw instead.

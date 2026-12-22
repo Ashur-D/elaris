@@ -78,6 +78,11 @@ impl Browser {
             return false;
         }
         if kind == MouseKind::Down {
+            self.focus_extension_sidebar(
+                self.extension_sidebar
+                    .as_ref()
+                    .is_some_and(|p| p.page.id() == id),
+            );
             self.input.cmd_press = mods.cmd;
             // Pane clicks can be delivered before the next frame's focus poll.
             if self.split.is_some() {
@@ -430,7 +435,13 @@ impl Browser {
 
     fn accepts_pointer(&self, id: TabId) -> bool {
         self.peek.as_ref().map_or_else(
-            || self.visible_tabs().contains(&Some(id)),
+            || {
+                self.visible_tabs().contains(&Some(id))
+                    || self
+                        .extension_sidebar
+                        .as_ref()
+                        .is_some_and(|p| p.visible && p.page.id() == id)
+            },
             |peek| peek.page.id() == id,
         )
     }

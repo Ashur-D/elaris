@@ -15,7 +15,7 @@ use crate::ui::theme;
 use elaris_memory_saver::MemorySaver;
 
 use super::entry::Entry;
-use super::row::{marked, with_detail};
+use super::row::{marked, preference, with_detail};
 use super::section;
 
 const MEMORY_SAVER: Entry = Entry::new(
@@ -31,13 +31,20 @@ const KEEP_AWAKE: Entry = Entry::new(
 )
 .keywords(&["exclude", "allow list", "memory saver"])
 .when(saver_on);
+const SPARE_RENDERER: Entry = Entry::new(
+    "keep-spare-renderer",
+    "Keep a spare renderer",
+    "Keeps an extra process ready so new tabs can open faster. Uses more memory.",
+)
+.keywords(&["prewarm", "web content", "performance"])
+.when(AppState::can_set_spare_renderer);
 
 /// With Memory Saver off no tab sleeps, so there is nothing to keep awake.
 fn saver_on(state: &AppState) -> bool {
     state.settings.memory_saver != MemorySaver::Off
 }
 
-pub(super) const ENTRIES: &[&Entry] = &[&MEMORY_SAVER, &KEEP_AWAKE];
+pub(super) const ENTRIES: &[&Entry] = &[&MEMORY_SAVER, &KEEP_AWAKE, &SPARE_RENDERER];
 
 const SITE_FIELD: &str = "keep-awake-site";
 
@@ -51,6 +58,18 @@ pub(super) fn sections(cx: &mut PageContext) -> Vec<El> {
             rows.push(kept_site(site, cx));
         }
         sections.push(section("Never hibernate", cx.theme, rows));
+    }
+    if cx.state.can_set_spare_renderer() {
+        sections.push(section(
+            "New tabs",
+            cx.theme,
+            [preference(
+                cx,
+                &SPARE_RENDERER,
+                |s| s.settings.keep_spare_renderer,
+                AppState::set_keep_spare_renderer,
+            )],
+        ));
     }
     sections
 }

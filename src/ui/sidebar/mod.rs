@@ -671,8 +671,8 @@ fn search_field(
         .active_tab()
         .and_then(crate::tab::Tab::display_address);
     let label = address
-        .map(elaris_core::address::compact_address)
-        .unwrap_or("Search or type a URL");
+        .map(crate::omnibox::compact_address)
+        .unwrap_or("Search or type a URL".into());
     let launcher = row_button(
         "omnibox-launcher",
         address.is_none().then(|| {
@@ -680,7 +680,7 @@ fn search_field(
                 .key("search-icon")
                 .color(theme.text_muted)
         }),
-        label,
+        &label,
         if address.is_some() {
             theme.text
         } else {

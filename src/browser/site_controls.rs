@@ -187,7 +187,7 @@ impl SiteControlPresentation {
             force_dark,
             pins: state.settings.pinned_extensions.clone(),
             extensions: state
-                .extension_controls_allowed()
+                .extension_actions_allowed()
                 .then(|| {
                     state
                         .extension_source_tab()
@@ -200,7 +200,7 @@ impl SiteControlPresentation {
                                 .browser
                                 .active_tab()
                                 .is_some_and(|tab| tab.is_internal());
-                            (internal && state.browser.engine_ready()).then(|| {
+                            (internal && !private && state.browser.engine_ready()).then(|| {
                                 state
                                     .extensions_page
                                     .list
@@ -224,7 +224,8 @@ impl SiteControlPresentation {
                             })
                         })
                 })
-                .flatten(),
+                .flatten()
+                .filter(|buttons| !private || !buttons.is_empty()),
             tab: state.browser.active_tab().map(|tab| tab.id()),
             url,
             origin,
@@ -244,6 +245,9 @@ impl AppState {
         if !active.is_internal() {
             return Some(active);
         }
+        if self.browser.private {
+            return None;
+        }
         self.browser
             .tabs()
             .iter()
@@ -258,6 +262,16 @@ impl AppState {
         site: &SiteControlPresentation,
         tx: &mut Tx,
     ) {
+        if !self.extension_controls_allowed()
+            && matches!(
+                event,
+                SiteControlEvent::ManageExtensions
+                    | SiteControlEvent::PinExtension(..)
+                    | SiteControlEvent::RemoveExtension(_)
+            )
+        {
+            return;
+        }
         self.site_controls_page = event.page(&self.site_controls_page);
         let current = !site.private || site.matches_active_site(self);
         match event {

@@ -155,7 +155,14 @@ pub(super) unsafe extern "C" fn dispatch(context: *mut c_void, raw: *const RawEv
                 None => return,
             },
             44 => Event::PointerLock(raw.value != 0),
+            230 if raw.view_id == 0 => {
+                Event::ExtensionBindings(serde_json::from_str(&text).unwrap_or_default())
+            }
             11 => Event::NavigationCommitted(text),
+            250 => Event::SearchHost {
+                request: raw.request_id,
+                url: text,
+            },
             15 => Event::Peek {
                 url: text,
                 request: raw.request_id,
@@ -166,7 +173,7 @@ pub(super) unsafe extern "C" fn dispatch(context: *mut c_void, raw: *const RawEv
                 request: raw.request_id,
                 items: serde_json::from_str(&text).unwrap_or_default(),
             },
-            22 => Event::FormPicker(
+            22 | 210 => Event::FormPicker(
                 serde_json::from_str(&text)
                     .ok()
                     .map(|picker| (raw.request_id, picker)),
@@ -174,6 +181,14 @@ pub(super) unsafe extern "C" fn dispatch(context: *mut c_void, raw: *const RawEv
             17 => Event::HoveredLink(text),
             18 => Event::Tooltip(text),
             19 => Event::Cursor(text),
+            200 => Event::Authentication((raw.value != 0).then_some(
+                crate::ladybird::AuthenticationRequest {
+                    request_id: raw.request_id,
+                    origin: text,
+                    cross_site: raw.value == 2,
+                },
+            )),
+            201 => Event::PageCover(raw.value != 0),
             20 => {
                 use crate::ladybird::{PageDialog, PageDialogKind};
                 let kind = match raw.value {
@@ -292,6 +307,12 @@ pub(super) unsafe extern "C" fn dispatch(context: *mut c_void, raw: *const RawEv
                 width: u32::try_from(raw.value).unwrap_or_default(),
                 height: u32::try_from(raw.request_id).unwrap_or_default(),
             },
+            220 => Event::ExtensionSidebarOpen {
+                request: raw.request_id,
+                name: text,
+            },
+            221 => Event::ExtensionSidebarVisibility(raw.value != 0),
+            222 => Event::ExtensionSidebarClosed,
             28 if raw.value == 2 => Event::ExtensionPopup {
                 name: text,
                 request: raw.request_id,

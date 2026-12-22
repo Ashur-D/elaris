@@ -43,6 +43,8 @@ pub struct AccessibilityNode {
     pub selection_start: i32,
     pub selection_end: i32,
     pub caret: i32,
+    /// The UTF-16 range reported for non-password text controls, including unfocused ones.
+    pub text_control_selection_utf16: Option<[u32; 2]>,
     /// The document root's BCP 47 language tag, empty elsewhere.
     pub language: String,
     /// An `accesskey` shortcut, empty when there is none.

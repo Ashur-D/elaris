@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+mod private;
+
 use super::*;
 use crate::engine::{Command, Update};
 use elaris::ladybird::{
@@ -19,6 +21,8 @@ fn extension(id: &str, enabled: bool) -> InstalledExtension {
         update_pending: false,
         removal_pending: false,
         has_options: true,
+        private_browsing_allowed: false,
+        private_browsing_refused: false,
         permissions: None,
     }
 }

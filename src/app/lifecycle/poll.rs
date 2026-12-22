@@ -100,6 +100,7 @@ pub(crate) fn poll(state: &mut AppState, clock: f64, tx: &mut Tx) -> bool {
     let load_released = state.browser.release_load_progress();
     let settling = crate::ui::settle_sidebar(state, tx);
     let link_copy_settled = crate::ui::settle_copy_link(state, clock);
+    #[cfg(not(target_os = "linux"))]
     let font_changed = state.sync_font(tx);
     let peek_settled = crate::ui::settle_sidebar_peek(state, clock, tx);
     let site_action_settled = crate::ui::settle_site_action(state, clock);
@@ -144,6 +145,16 @@ pub(crate) fn poll(state: &mut AppState, clock: f64, tx: &mut Tx) -> bool {
     let previous_fullscreen = state.browser.fullscreen_tab().is_some();
     state.browser.expire_fullscreen_resize(clock);
     let mut polled = state.browser.poll();
+    if state.extensions_page.pending_new_tab.is_some()
+        && !state.browser.awaiting_extension_bindings()
+        && let Some(id) = state.extensions_page.pending_new_tab.take()
+        && state.omnibox.input.text.is_empty()
+        && state.browser.finish_initial_new_tab(id)
+    {
+        state.omnibox.close();
+        state.focus_after_navigation(tx);
+        polled.changed = true;
+    }
     polled.changed |= state.return_to_link_source();
     let content_blocking_changed = state.poll_content_blocker_results(&polled, tx);
     let mini_changed = super::super::mini::poll(state, tx);
@@ -253,6 +264,9 @@ pub(crate) fn poll(state: &mut AppState, clock: f64, tx: &mut Tx) -> bool {
     let configuration_changed = update_configuration(state, &polled, tx);
     let browsing_data_changed = update_browsing_data_size(state, clock, tx);
     let shared_settings_changed = state.sync_shared_settings();
+    #[cfg(target_os = "linux")]
+    let font_changed =
+        crate::platform::linux::appearance::sync(&mut state.settings) | state.sync_font(tx);
     let profiles_changed = state.sync_profile_directory();
     let sidebar_widened = crate::ui::widen_sidebar(state, tx);
     let shared_permissions_changed = state.sync_shared_permissions();
@@ -272,6 +286,7 @@ pub(crate) fn poll(state: &mut AppState, clock: f64, tx: &mut Tx) -> bool {
     for update in accessibility.updates {
         tx.update_accessibility_subtree(update);
     }
+    polled.changed |= state.poll_omnibox_navigation(&polled, tx);
     record_history_updates(state, &polled);
     refresh_find_after_navigation(state, &polled);
     state.persist_session_if_changed();

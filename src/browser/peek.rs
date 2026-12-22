@@ -88,6 +88,12 @@ impl Browser {
             .as_ref()
             .map(|peek| &peek.page)
             .filter(|page| page.id() == id)
+            .or_else(|| {
+                self.extension_sidebar
+                    .as_ref()
+                    .filter(|p| p.page.id() == id)
+                    .map(|p| &p.page)
+            })
             .or_else(|| self.tab(id))
     }
 
@@ -95,7 +101,17 @@ impl Browser {
         self.peek
             .as_ref()
             .map(|peek| peek.page.id())
+            .or_else(|| {
+                self.extension_sidebar
+                    .as_ref()
+                    .filter(|p| p.visible && p.focused)
+                    .map(|p| p.page.id())
+            })
             .or(self.selection.active())
+            .filter(|&id| {
+                self.page(id)
+                    .is_some_and(|tab| tab.authentication.is_none() && !tab.page_covered)
+            })
     }
 
     pub(super) fn open_peek(&mut self, source: TabId, url: String, request: u64) -> bool {
@@ -184,7 +200,7 @@ impl Browser {
         request: u64,
         name: String,
     ) -> bool {
-        if self.private || self.engine.is_none() || self.tab(source).is_none() {
+        if self.engine.is_none() || self.tab(source).is_none() {
             return false;
         }
         self.dismiss_peek();

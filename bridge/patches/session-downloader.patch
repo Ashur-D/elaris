@@ -10,7 +10,7 @@
      ~FileDownloader();
  
      // Whether the user chose to replace a file at the destination. A download never replaces any other file.
-@@ -118,6 +120,8 @@
+@@ -117,6 +119,8 @@
      void finish_download(u64 id);
      void cancel_unresumable_downloads();
      void discard_private_downloads();
@@ -19,7 +19,7 @@
      void cancel_download(u64 id);
      void pause_download(u64 id);
      void resume_download(u64 id);
-@@ -194,14 +198,19 @@
+@@ -193,14 +197,19 @@
      HashMap<u64, NonnullOwnPtr<ActiveDownload>> m_active_downloads;
      HashMap<u64, RetryRequest> m_retry_requests;
      Vector<FileDownloaderObserver&> m_observers;
@@ -65,7 +65,7 @@
  
  #if defined(AK_OS_MACOS)
  #    include <LibWebView/QuarantineMacOS.h>
-@@ -166,6 +169,24 @@
+@@ -167,6 +170,24 @@
  }
  
  FileDownloader::FileDownloader() = default;
@@ -90,7 +90,7 @@
  FileDownloader::~FileDownloader() = default;
  
  // The operating system checks a downloaded file before it is first opened, as long as the file carries the mark that
-@@ -186,9 +207,11 @@
+@@ -190,9 +211,11 @@
  #endif
  }
  
@@ -104,7 +104,7 @@
      auto truncated_basename = Web::truncate_filename_to_byte_length(destination.basename(), Web::maximum_filename_byte_length - suffix.length());
      auto temporary_filename = ByteString::formatted("{}{}", truncated_basename, suffix);
      return LexicalPath::join(destination.dirname(), temporary_filename.view());
-@@ -245,7 +268,7 @@
+@@ -249,7 +272,7 @@
      auto request_headers = HTTP::HeaderList::create();
      request_headers->set({ "User-Agent"sv, Web::default_user_agent });
  
@@ -113,7 +113,7 @@
      if (client.is_error()) {
          fail_download(download_id, MUST(String::formatted("Unable to launch RequestServer: {}", client.error())));
          return;
-@@ -314,7 +337,9 @@
+@@ -318,7 +341,9 @@
  
      // The response lives in the RequestServer of its owner.
      RefPtr<Requests::Request> request;
@@ -124,7 +124,7 @@
          request = request_server->ui_client().adopt_request(request_server_client_id, request_server_request_id, Requests::RequestClient::TransferLease::No, owner_client_id);
      if (!request) {
          fail_download(download_id, "Unable to adopt request to download file"_string);
-@@ -355,15 +380,21 @@
+@@ -359,15 +384,21 @@
      request->set_body_delivery_paused(true);
  
      request->set_unbuffered_request_callbacks(
@@ -149,7 +149,7 @@
              if (observer) {
                  auto* active = active_download(download_id);
                  // NB: Offsets from a replacement or split request do not share the original fetch's start time.
-@@ -634,7 +665,7 @@
+@@ -638,7 +669,7 @@
  
      segment.request_is_ranged = true;
  
@@ -158,7 +158,7 @@
      if (client.is_error()) {
          fail_download(download_id, MUST(String::formatted("Unable to launch RequestServer: {}", client.error())));
          return;
-@@ -715,8 +746,9 @@
+@@ -719,8 +750,9 @@
          return;
  
      if (!active->stall_timer) {
@@ -170,7 +170,7 @@
          });
      }
  
-@@ -785,7 +817,9 @@
+@@ -789,7 +821,9 @@
          return;
      }
  
@@ -181,7 +181,7 @@
          auto* active = active_download(download_id);
          if (!active || active->stopped || segment_index >= active->segments.size())
              return;
-@@ -823,7 +857,9 @@
+@@ -827,7 +861,9 @@
          return true;
      }
  
@@ -192,7 +192,7 @@
          auto* active = active_download(download_id);
          if (!active || active->stopped || segment_index >= active->segments.size())
              return;
-@@ -978,7 +1014,15 @@
+@@ -982,7 +1018,15 @@
  FileDownloader::ActiveDownload* FileDownloader::create_active_download(Download const& download, MayReplaceDestination may_replace_destination)
  {
      auto download_id = download.id;
@@ -209,7 +209,7 @@
      auto file_or_error = Core::File::open(temporary_destination.string(), Core::File::OpenMode::ReadWrite | Core::File::OpenMode::MustBeNew);
      if (file_or_error.is_error()) {
          fail_download(download_id, MUST(String::formatted("Unable to save downloaded file: {}", file_or_error.error())));
-@@ -991,12 +1035,6 @@
+@@ -995,12 +1039,6 @@
      active->may_replace_destination = may_replace_destination == MayReplaceDestination::Yes;
      m_active_downloads.set(download_id, move(active));
  
@@ -222,7 +222,7 @@
      return active_download(download_id);
  }
  
-@@ -1176,7 +1214,60 @@
+@@ -1180,7 +1218,60 @@
              return result.release_error();
          auto numbered_filename = Web::numbered_download_filename(download.destination.basename(), index);
          destination = LexicalPath::join(download.destination.dirname(), numbered_filename.view());
@@ -283,7 +283,7 @@
  }
  
  void FileDownloader::finish_download(u64 id)
-@@ -1193,7 +1284,10 @@
+@@ -1197,7 +1288,10 @@
  
      active->file = nullptr;
  
@@ -295,7 +295,7 @@
          fail_download(id, MUST(String::formatted("Unable to save downloaded file: {}", result.error())));
          return;
      }
-@@ -1206,8 +1300,9 @@
+@@ -1210,8 +1304,9 @@
          download->total_size = download->downloaded_size;
      notify_download_updated(*download);
  
@@ -307,7 +307,7 @@
      });
  }
  
-@@ -1377,6 +1472,11 @@
+@@ -1381,6 +1476,11 @@
  
  void FileDownloader::adopt_download_store(Badge<Application>, DownloadStore& download_store)
  {
@@ -319,7 +319,7 @@
      m_download_store = &download_store;
  
      m_next_download_id = max(m_next_download_id, static_cast<u64>(download_store.maximum_download_id()) + 1);
-@@ -1445,26 +1545,12 @@
+@@ -1449,26 +1549,12 @@
  {
      VERIFY(m_download_store);
  
@@ -350,7 +350,7 @@
  }
  
  void FileDownloader::remove_orphaned_temporary_files_once(ByteString const& directory)
-@@ -1514,6 +1600,12 @@
+@@ -1518,6 +1604,12 @@
  
      LexicalPath temporary_destination { record.temporary_destination };
  
@@ -363,7 +363,7 @@
      auto size = FileSystem::size_from_stat(temporary_destination.string());
      if (size.is_error() || size.value() < highest_next_offset)
          return false;
-@@ -1672,8 +1764,9 @@
+@@ -1668,8 +1760,9 @@
      active->file = nullptr;
      (void)FileSystem::remove(active->temporary_destination.string(), FileSystem::RecursionMode::Disallowed);
  
@@ -375,7 +375,7 @@
      });
  }
  
-@@ -1829,8 +1922,13 @@
+@@ -1825,8 +1918,13 @@
  }
  
  FileDownloaderObserver::FileDownloaderObserver()

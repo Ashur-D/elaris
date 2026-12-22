@@ -173,8 +173,8 @@ fn launcher(bar: El, state: &AppState, theme: &Theme, reduced: bool, overlays: &
     let tab = state.browser.active_tab();
     let address = tab.and_then(crate::tab::Tab::display_address);
     let label = address
-        .map(elaris_core::address::compact_address)
-        .unwrap_or("Search or type a URL");
+        .map(crate::omnibox::compact_address)
+        .unwrap_or("Search or type a URL".into());
     let zoom = sidebar::header::zoom_indicator(state, theme, overlays);
     let activity = tab
         .map(|tab| permission_prompt::address_indicators(tab, theme))
@@ -194,7 +194,7 @@ fn launcher(bar: El, state: &AppState, theme: &Theme, reduced: bool, overlays: &
         .command_hint(crate::shortcuts::Shortcut::FocusOmnibox)
         .press_scale(if reduced { 1.0 } else { theme::PRESS_SCALE })
         .on_press_tx(app::open_from_launcher);
-    let title = text(label)
+    let title = text(label.as_ref())
         .font(type_::BODY)
         .color(if address.is_some() {
             theme.text

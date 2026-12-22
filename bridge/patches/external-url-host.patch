@@ -1,6 +1,6 @@
 --- a/Libraries/LibWebView/ViewImplementation.cpp
 +++ b/Libraries/LibWebView/ViewImplementation.cpp
-@@ -1863,7 +1863,8 @@
+@@ -1849,7 +1849,8 @@
      if (action == ExternalURLAction::Block)
          return;
  
@@ -10,15 +10,3 @@
      if (!headless_mode && action == ExternalURLAction::Prompt && !on_request_external_url_confirmation)
          return;
  
-@@ -2686,6 +2687,11 @@
- void ViewImplementation::perform_accessibility_action(i64 node_id, String action, Optional<double> value)
- {
-     page().async_perform_accessibility_action(node_id, move(action), value);
-+}
-+
-+void ViewImplementation::perform_accessibility_text_action(i64 node_id, String action, i32 offset_start, i32 offset_end)
-+{
-+    page().async_perform_accessibility_text_action(node_id, move(action), offset_start, offset_end);
- }
- 
- void ViewImplementation::start_node_picker(DevTools::DevToolsDelegate::OnNodePickerEvent on_node_picker_event)

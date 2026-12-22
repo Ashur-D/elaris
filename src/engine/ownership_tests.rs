@@ -585,6 +585,22 @@ fn process_commands_need_the_applications_authority() {
     assert_eq!(queued(&fake).len(), 6);
 }
 
+#[test]
+fn only_the_default_sessions_application_handle_can_set_the_spare_renderer() {
+    let (_dir, first, second, fake) = two_profiles();
+    first.send(Command::SetSpareRenderer(true));
+    first
+        .in_mode(true)
+        .application()
+        .send(Command::SetSpareRenderer(true));
+    second.application().send(Command::SetSpareRenderer(true));
+    first.application().send(Command::SetSpareRenderer(false));
+    assert_eq!(
+        fake.commands.try_iter().collect::<Vec<_>>(),
+        [Command::SetSpareRenderer(false)]
+    );
+}
+
 /// Installing and removing extensions changes the default profile, so only the application's
 /// own interface in that profile's ordinary window may, for a tab it owns.
 #[test]

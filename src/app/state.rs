@@ -331,6 +331,8 @@ pub(crate) struct AppState {
     #[cfg(feature = "ladybird-bridge")]
     pub(super) storage_error: Option<String>,
     pub(super) last_saved_session: Option<Session>,
+    #[cfg(feature = "ladybird-bridge")]
+    pub(super) restored_session_tabs: bool,
     pub(super) restored_windows: Vec<Session>,
     pub(super) history_revision: u64,
     pub(crate) history_page: HistoryPage,

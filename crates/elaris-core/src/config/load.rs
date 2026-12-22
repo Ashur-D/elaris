@@ -103,7 +103,7 @@ pub fn parse(contents: &str) -> Result<ConfigLoad, String> {
     if let Some(value) = string_value(&document, "appearance", "font", &mut issues) {
         let value = value.trim();
         if !value.is_empty() {
-            settings.font = value.to_owned();
+            settings.set_font(value);
         }
     }
     if let Some(value) = bool_value(&document, "appearance", "collapsed_toolbar", &mut issues) {
@@ -291,12 +291,13 @@ pub fn parse(contents: &str) -> Result<ConfigLoad, String> {
         }
     }
     if let Some(value) = string_value(&document, "appearance", "accent", &mut issues) {
-        settings.accent_color = AccentColor::from_config_key(&value).unwrap_or_else(|| {
+        if let Some(accent) = AccentColor::from_config_key(&value) {
+            settings.set_accent_color(accent);
+        } else {
             issues.push(format!(
                 "Invalid value for [appearance].accent: {value:?}; expected blue, purple, pink, orange, green or gray"
             ));
-            defaults.accent_color
-        });
+        }
     }
     if let Some(value) = bool_value(&document, "appearance", "glass", &mut issues) {
         settings.glass_enabled = value;
@@ -411,6 +412,9 @@ pub fn parse(contents: &str) -> Result<ConfigLoad, String> {
     }
     if let Some(value) = bool_value(&document, "performance", "reduce_motion", &mut issues) {
         settings.reduce_motion = value;
+    }
+    if let Some(value) = bool_value(&document, "performance", "keep_spare_renderer", &mut issues) {
+        settings.keep_spare_renderer = value;
     }
     if let Some(item) = scalar_item(&document, "privacy", "clear_on_quit", &mut issues) {
         if let Some(kinds) = item.as_array() {

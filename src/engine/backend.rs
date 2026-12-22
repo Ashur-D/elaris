@@ -8,16 +8,30 @@ use std::sync::mpsc::Receiver;
 
 use super::{Command, Update, drain_for_runtime};
 
+pub(super) struct Startup {
+    pub profile: PathBuf,
+    pub download_directory: Option<PathBuf>,
+    pub restore_session_cookies: bool,
+}
+
 pub(super) trait Backend: Sized {
     /// The only backend handle used across threads. Replaced on restart.
     type Waker: Send + 'static;
     fn wake(waker: &Self::Waker);
 
     /// The optional warning reports a rejected download directory.
+    fn launch(options: &Startup) -> Result<(Self, Option<String>), String>;
+    #[cfg(test)]
     fn start(
         profile: PathBuf,
         download_directory: Option<PathBuf>,
-    ) -> Result<(Self, Option<String>), String>;
+    ) -> Result<(Self, Option<String>), String> {
+        Self::launch(&Startup {
+            profile,
+            download_directory,
+            restore_session_cookies: false,
+        })
+    }
     fn waker(&mut self) -> Result<Self::Waker, String>;
     fn apply(&mut self, command: Command) -> Option<Update>;
     /// Wait for work, returning immediately for already pending events.

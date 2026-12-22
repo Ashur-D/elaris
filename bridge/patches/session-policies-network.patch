@@ -1,15 +1,15 @@
 --- a/Libraries/LibWebView/WebContentPage.cpp
 +++ b/Libraries/LibWebView/WebContentPage.cpp
-@@ -4361,7 +4361,7 @@
+@@ -4386,7 +4386,7 @@
  
- static NonnullRefPtr<NetworkLoader> create_network_loader_for(WebContentPage& page, MayReadLocalFile may_read_local_file, Optional<NavigationFrame> frame)
+ static NonnullRefPtr<NetworkLoader> create_network_loader_for(WebContentPage& page, MayReadLocalFile may_read_local_file, Optional<NavigationFrame> frame, RefPtr<PartitionedRequestServerClient> previous_client = {})
  {
 -    auto content_blocking = Application::the().content_blocking_enabled() ? NetworkLoader::ContentBlocking::Enabled : NetworkLoader::ContentBlocking::Disabled;
 +    auto content_blocking = Application::the().content_blocking_enabled_for(page.client().session()) ? NetworkLoader::ContentBlocking::Enabled : NetworkLoader::ContentBlocking::Disabled;
      auto* performance_view = page.view_if_exists();
      auto performance_owner = performance_view ? performance_view->owner_view_id().value_or(performance_view->view_id()) : Optional<u64> {};
-     auto network_loader = NetworkLoader::create(NetworkLoader::client_provider_for(page.client().session(), performance_owner, frame), content_blocking, may_read_local_file);
-@@ -4371,7 +4371,7 @@
+     auto client_provider = NetworkLoader::client_provider_for(page.client().session(), performance_owner, frame, move(previous_client));
+@@ -4397,7 +4397,7 @@
          network_loader->set_disk_cache_enabled_for_testing();
      if (auto const& data = page.client().site_compatibility_data_for_testing())
          network_loader->set_site_compatibility_data_for_testing(*data);

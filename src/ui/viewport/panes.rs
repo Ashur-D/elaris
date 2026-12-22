@@ -15,6 +15,12 @@ pub(crate) fn focus_key(browser: &Browser) -> &'static str {
 pub(crate) fn page_focus_key(browser: &Browser) -> &'static str {
     if browser.peek.is_some() {
         crate::ui::peek::PAGE
+    } else if browser
+        .extension_sidebar
+        .as_ref()
+        .is_some_and(|panel| panel.visible && panel.focused)
+    {
+        crate::ui::extension_sidebar::PAGE
     } else {
         focus_key(browser)
     }

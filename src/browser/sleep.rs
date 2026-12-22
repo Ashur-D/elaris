@@ -30,6 +30,8 @@ impl Tab {
             (
                 self.awaiting_close
                     || self.page_dialog.is_some()
+                    || self.authentication.is_some()
+                    || self.page_covered
                     || self.permission_prompt.is_some()
                     || self.external_url.is_some()
                     || self.passkey.is_some(),
@@ -153,6 +155,7 @@ impl Browser {
     /// Opens every tab's view again after the engine restarted, which closed them all and lost
     /// what Ladybird kept for sleeping tabs. Each tab loads its current address once shown.
     pub(super) fn reopen_after_restart(&mut self) {
+        self.close_all_sidebars();
         self.dismiss_peek();
         self.forget_all_keys();
         let engine = self.engine.clone();
@@ -217,6 +220,8 @@ impl Tab {
         self.playback = None;
         self.artwork = None;
         self.page_dialog = None;
+        self.authentication = None;
+        self.page_covered = false;
         self.permission_prompt = None;
         self.external_url = None;
         self.passkey = None;

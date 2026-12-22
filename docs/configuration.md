@@ -23,6 +23,22 @@ glass = true
 glass_style = "frosted" # or "liquid"
 ```
 
+## Linux desktop appearance
+
+On Linux, a new or reset configuration follows the desktop font family and accent colour
+when the desktop settings portal provides them. Explicit font and accent settings still win,
+as do theme and Space accent overrides.
+
+## Spare renderer
+
+**Keep a spare renderer** in the default profile trades idle memory for faster new tabs.
+The setting applies to the whole engine and is off by default.
+
+```toml
+[performance]
+keep_spare_renderer = false
+```
+
 ## Switching profiles
 
 In **Settings → General → Profiles**, **Same window** saves the current session, closes
@@ -33,6 +49,14 @@ work. These preferences belong to the profile you switch from.
 
 Spaces within a profile share site data. Use separate profiles for different accounts.
 System credentials and passkeys are shared across profiles.
+
+Extensions belong to the default profile. In a regular window, open `elaris://extensions`
+and select an extension's details to **Allow in private windows**. Access is off by default;
+granting it lets that extension see or change private browsing activity in this profile.
+Other profiles do not inherit the grant.
+
+Session cookies survive a restart only when Elaris restores tabs for that profile.
+Clearing cookies on quit takes precedence over restoration.
 
 ```toml
 [profiles]

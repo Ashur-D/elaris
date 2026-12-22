@@ -170,6 +170,9 @@ features = ["rt", "time", "net"]
 [dependencies.png]
 workspace = true
 
+[dependencies.zeroize]
+workspace = true
+
 # Installed font families for the interface font picker; Rune already builds it.
 [dependencies.fontique]
 version = "0.12"
