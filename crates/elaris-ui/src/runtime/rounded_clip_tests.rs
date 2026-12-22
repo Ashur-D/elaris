@@ -408,6 +408,50 @@ fn rounded_cards_clear_of_an_outer_rounded_clip_draw_without_a_layer() {
 }
 
 #[test]
+fn cut_labels_and_one_line_fields_clear_of_rounded_corners_draw_without_a_layer() {
+    type State = (bool, bool, crate::TextEdit);
+    fn view(s: &State, _: &mut Cx<State>) -> El {
+        let &(rounded, cornered, ref edit) = s;
+        let mut card = el().size(160.0, 96.0).absolute(8.0, 8.0);
+        if rounded { card = card.clip_rounded(16.0); }
+        let style = crate::TextStyle::new(14.0, 700.0);
+        let (x, above, below) = if cornered { (0.0, 0.0, 76.0) } else { (40.0, 24.0, 52.0) };
+        let label = crate::text("MMMMMMMMMMMMMMMM").font(style).color(Color::WHITE).truncate();
+        let field = crate::text_input(edit, style).single_line();
+        el().child(card
+            .child(label.size(80.0, 20.0).absolute(x, above))
+            .child(field.size(80.0, 20.0).absolute(x, below)))
+    }
+    let Some(gpu) = Gpu::test_headless() else { return };
+    for scale in [1.0, 1.25, 2.0] {
+        let size = ((176.0 * scale) as u32, (112.0 * scale) as u32);
+        let target = Offscreen::new(&gpu.device, size.0, size.1);
+        let mut renderer = Renderer::new(&gpu.device, OFFSCREEN_FORMAT);
+        for cornered in [false, true] {
+            let frames = [false, true].map(|rounded| {
+                let edit = crate::TextEdit::new("MMMMMMMMMMMMMMMM");
+                let mut rt = Runtime::new((rounded, cornered, edit), view, (176.0, 112.0), Env::new(true, scale));
+                rt.frame(0.0);
+                if rounded {
+                    let layered = rt.instances.iter().any(|i| i.params[1] == KIND_LAYER);
+                    assert_eq!(layered, cornered, "scale={scale} cornered={cornered}");
+                }
+                renderer.prepare(&gpu.device, &gpu.queue, &mut rt.text.atlas, &rt.instances, size);
+                pixels(&gpu, &renderer, &target)
+            });
+            assert!(frames[1].as_chunks::<4>().0.iter().any(|p| p[3] > 0), "the text drew");
+            for y in 0..size.1 { for x in 0..size.0 {
+                let a = mask(x as f32 + 0.5, y as f32 + 0.5,
+                    [8.0, 8.0, 168.0, 104.0].map(|v| v * scale), 16.0 * scale);
+                let at = ((y * size.0 + x) * 4 + 3) as usize;
+                assert!(frames[1][at].abs_diff((frames[0][at] as f32 * a).round() as u8) <= 1,
+                    "scale={scale} cornered={cornered} ({x},{y})");
+            } }
+        }
+    }
+}
+
+#[test]
 fn rounded_clip_and_dissolve_follow_retained_presence() {
     fn view(show: &bool, _: &mut Cx<bool>) -> El {
         el().size(80.0, 40.0).clip_rounded(20.0).dissolve()
