@@ -152,6 +152,9 @@ pub(crate) struct AppState {
     pub(crate) find_tab: Option<TabId>,
     /// The tab the omnibox's state belongs to; see `sync_omnibox_tab`.
     pub(crate) omnibox_tab: Option<TabId>,
+    /// The active tab, if any, that the page menus, site controls and address error belong to; see
+    /// `sync_page_ui`. Unset until the window's first page is noted.
+    pub(crate) page_ui_tab: Option<Option<TabId>>,
     /// Identifies asynchronous selected-text reads so previous tabs cannot seed this query.
     pub(super) find_selection_request: u64,
     pub(crate) settings: Settings,

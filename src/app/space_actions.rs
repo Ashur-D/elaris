@@ -156,6 +156,7 @@ impl AppState {
         if !self.browser.focus_space(id) {
             return;
         }
+        self.refresh_active_page();
         self.spaces_ui.menu_open = false;
         self.spaces_ui.trail = Some(left).filter(|left| *left != id);
         self.spaces_ui.ghost = 0;

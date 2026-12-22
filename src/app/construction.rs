@@ -190,6 +190,7 @@ impl AppState {
             folder_move_search: TextEdit::default(),
             find_tab: None,
             omnibox_tab: None,
+            page_ui_tab: None,
             find_selection_request: 0,
             settings,
             shared,

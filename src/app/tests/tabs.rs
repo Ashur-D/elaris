@@ -755,3 +755,185 @@ fn the_tab_menu_acts_on_the_clicked_tabs_own_split() {
         );
     }
 }
+
+/// Opens what belongs to the page on screen: site controls, its menus and an address error.
+fn open_page_ui(state: &mut AppState) {
+    let tab = state.browser.active_tab().unwrap().id();
+    let point = elaris_ui::PointerPress { x: 100.0, y: 100.0 };
+    state.site_permissions_open = true;
+    state.navigation_menu = Some((tab, point));
+    state.reload_menu = Some((tab, point));
+    state.zoom_menu = Some((tab, crate::ui::ZoomAnchor::AddressBar));
+    state.translate_menu = Some(tab);
+    state.address_error = Some("Not an address".to_owned());
+}
+
+fn page_ui_open(state: &AppState) -> [bool; 6] {
+    [
+        state.site_permissions_open,
+        state.navigation_menu.is_some(),
+        state.reload_menu.is_some(),
+        state.zoom_menu.is_some(),
+        state.translate_menu.is_some(),
+        state.address_error.is_some(),
+    ]
+}
+
+/// Every way another page comes on screen closes what the last one left open, including those that
+/// never go through `activate`.
+#[test]
+fn a_change_of_page_closes_what_the_last_one_left_open() {
+    type Change = fn(&mut AppState, &mut Tx);
+    let changes: [(&str, Change); 4] = [
+        ("a tab opened in front", |state, _| {
+            state.open_tab_in_front("https://front.example/").unwrap();
+        }),
+        ("the browser closing the tab", |state, _| {
+            let tab = state.browser.active_tab().unwrap().id();
+            state.browser.close_tab(tab);
+        }),
+        ("the tab moving to another space", |state, tx| {
+            let tab = state.browser.active_tab().unwrap().id();
+            let other = state.browser.spaces().all().last().unwrap().id;
+            state.move_tab_to_space(tab, other, tx);
+        }),
+        ("the space being deleted", |state, tx| {
+            let space = state.browser.active_space();
+            state.open_space_editor(Some(space), tx);
+            state.delete_space_confirmed(tx);
+        }),
+    ];
+    for (case, change) in changes {
+        let mut state = AppState::new(Some("elaris://history"));
+        let first = state.browser.active_space();
+        state.browser.create_space("Work", None, None).unwrap();
+        state.browser.open_tab("elaris://history").unwrap();
+        state.browser.focus_space(first);
+        state.browser.open_tab("elaris://bookmarks").unwrap();
+        let mut window = elaris_ui::Runtime::new(
+            state,
+            crate::ui::view,
+            (1080.0, 720.0),
+            elaris_ui::Env::default(),
+        );
+        window.poll = Some(crate::app::poll);
+        window.frame(0.016);
+        window.update(|state, _| open_page_ui(state));
+        window.frame(0.016);
+        assert_eq!(page_ui_open(&window.state), [true; 6], "{case}: open");
+        let before = window.state.browser.active_tab().unwrap().id();
+
+        window.update(change);
+        window.frame(0.016);
+
+        let after = window.state.browser.active_tab().map(Tab::id);
+        assert_ne!(after, Some(before), "{case}: another page");
+        assert_eq!(page_ui_open(&window.state), [false; 6], "{case}: closed");
+    }
+}
+
+#[test]
+fn closing_a_background_tab_keeps_the_page_ui_of_the_active_one() {
+    let mut state = AppState::new(Some("active.example"));
+    let active = state.browser.active_tab().unwrap().id();
+    let idle = state.browser.open_tab("idle.example").unwrap();
+    state.activate(active);
+    open_page_ui(&mut state);
+
+    state.close_now(idle);
+    assert!(state.browser.tab(idle).is_none());
+    assert!(!state.sync_page_ui());
+    assert_eq!(page_ui_open(&state), [true; 6]);
+
+    let other = state.browser.open_tab("other.example").unwrap();
+    state.close_now(active);
+    assert!(state.sync_page_ui());
+    assert_eq!(state.browser.active_tab().unwrap().id(), other);
+    assert_eq!(page_ui_open(&state), [false; 6]);
+}
+
+/// The pane menu asks for the next Escape, so it goes with its pane or its split.
+#[test]
+fn a_pane_menu_closes_with_its_split() {
+    for close_menu_pane in [true, false] {
+        let mut state = AppState::new(Some("a.example"));
+        let a = state.browser.active_tab().unwrap().id();
+        let b = state.browser.open_tab("b.example").unwrap();
+        state.activate(a);
+        state.place_split_tab(b, 1);
+        state.activate(a);
+        assert!(state.browser.displayed_split().is_some());
+        state.pane_menu = Some(a);
+        assert!(!state.sync_page_ui());
+        assert_eq!(state.pane_menu, Some(a), "stays with its split");
+
+        state.close_now(if close_menu_pane { a } else { b });
+        state.sync_page_ui();
+        assert_eq!(state.pane_menu, None, "closed its own: {close_menu_pane}");
+    }
+}
+
+/// In a split of three, the split outlives the closed pane, and the active page does not change.
+#[test]
+fn a_pane_menu_closes_with_its_pane_while_the_split_stays() {
+    let mut state = AppState::new(Some("a.example"));
+    let a = state.browser.active_tab().unwrap().id();
+    let b = state.browser.open_tab("b.example").unwrap();
+    let c = state.browser.open_tab("c.example").unwrap();
+    state.set_split_view_limit(3);
+    state.browser.split = crate::browser::split::Split::of(&[a, b, c], 0.5);
+    state.activate(a);
+    state.sync_page_ui();
+    state.pane_menu = Some(c);
+    assert!(!state.sync_page_ui());
+    assert_eq!(state.pane_menu, Some(c), "stays with its pane");
+
+    state.close_now(c);
+    assert!(state.sync_page_ui());
+    assert_eq!(state.browser.visible_tabs(), [Some(a), Some(b)]);
+    assert_eq!(state.browser.active_tab().unwrap().id(), a);
+    assert_eq!(state.pane_menu, None);
+}
+
+/// Back from a tab a link opened closes it and shows the page with the link. History, beside the
+/// closed tab, is active in between and has no Find.
+#[test]
+fn going_back_to_a_links_page_keeps_find_open_past_history() {
+    let mut state = AppState::new(Some("source.example"));
+    let source = state.browser.active_tab().unwrap().id();
+    state.browser.open_tab("elaris://history").unwrap();
+    let link = state.browser.open_tab("link.example").unwrap();
+    state.browser.tab_mut(link).unwrap().link_source = Some(source);
+    state.activate(link);
+    state.open_find(&mut Tx::default());
+    assert!(state.find_open);
+
+    state.browser.go_back(link);
+    assert!(state.return_to_link_source());
+
+    assert!(state.browser.tab(link).is_none());
+    assert_eq!(state.browser.active_tab().unwrap().id(), source);
+    assert!(state.find_open);
+    assert_eq!(state.find_tab, Some(source));
+}
+
+#[test]
+fn an_address_error_shows_until_another_page_does() {
+    // A start page that cannot open leaves the restored tabs and its error for the first sync.
+    let mut state = AppState::new(Some("example.com"));
+    state.address_error = Some("Not an address".to_owned());
+    assert!(!state.sync_page_ui());
+    assert!(state.address_error.is_some());
+
+    // With no page on screen, an error goes once one opens.
+    let tab = state.browser.active_tab().unwrap().id();
+    state.browser.close_tab(tab);
+    state.sync_page_ui();
+    assert!(state.browser.active_tab().is_none());
+    state.address_error = Some("Not an address".to_owned());
+    assert!(!state.sync_page_ui());
+    assert!(state.address_error.is_some());
+    state.open_tab_in_front("https://front.example/").unwrap();
+    assert!(state.sync_page_ui());
+    assert!(state.address_error.is_none());
+}

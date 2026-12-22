@@ -233,6 +233,11 @@ pub(crate) fn poll(state: &mut AppState, clock: f64, tx: &mut Tx) -> bool {
     crate::ui::form_picker::poll(state, &mut polled, tx);
     let peek_changed = update_peek(state, previous_peek, clock, tx);
     close_site_controls_after_navigation(state, &polled);
+    let page_ui_closed = state.sync_page_ui();
+    if page_ui_closed {
+        // The native site controls popover was polled above, and closes on the next poll.
+        tx.wake_after(std::time::Duration::ZERO);
+    }
 
     let context_menu_changed = crate::ui::components::menu::poll_highlight(state, tx);
     let context_menu_open =
@@ -355,6 +360,7 @@ pub(crate) fn poll(state: &mut AppState, clock: f64, tx: &mut Tx) -> bool {
         || shared_permissions_changed
         || context_menu_changed
         || switcher_changed
+        || page_ui_closed
         || tab_drag_changed;
     idle_changed || (changed && state.window_active != Some(false))
 }

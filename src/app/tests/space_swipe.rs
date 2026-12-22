@@ -265,6 +265,43 @@ fn a_dock_click_slides_both_pages_together() {
     assert!((seen[39] - home).abs() < 0.5, "it ended at {}", seen[39]);
 }
 
+/// Site controls, the page's menus and an address error belong to the page that was on screen.
+#[test]
+fn switching_space_closes_what_the_page_left_open() {
+    use crate::shortcuts::{Shortcut, dispatch};
+    use crate::ui::ZoomAnchor;
+    let mut window = window();
+    let first = window.state.browser.active_space();
+    let second = window.state.browser.spaces().neighbour(first, 1).unwrap();
+    // The other space has a page of its own, which the site controls would otherwise move to.
+    window.update(|state, tx| state.switch_space(second, tx));
+    window.state.browser.open_tab("elaris://history").unwrap();
+    window.update(|state, tx| state.switch_space(first, tx));
+    let tab = window.state.browser.active_tab().unwrap().id();
+    window.update(|state, _| {
+        state.site_permissions_open = true;
+        state.zoom_menu = Some((tab, ZoomAnchor::AddressBar));
+        state.translate_menu = Some(tab);
+        state.pane_menu = Some(tab);
+        state.address_error = Some("Not an address".to_owned());
+    });
+
+    // The space on screen is not a change of page.
+    window.update(|state, tx| state.switch_space(first, tx));
+    assert!(window.state.site_permissions_open);
+    assert!(window.state.zoom_menu.is_some());
+
+    window.update(|state, tx| dispatch(state, Shortcut::NextSpace, tx));
+    let state = &window.state;
+    assert_eq!(state.browser.active_space(), second);
+    assert_ne!(state.browser.active_tab().unwrap().id(), tab);
+    assert!(!state.site_permissions_open);
+    assert_eq!(state.zoom_menu, None);
+    assert_eq!(state.translate_menu, None);
+    assert_eq!(state.pane_menu, None);
+    assert_eq!(state.address_error, None);
+}
+
 #[test]
 fn a_space_searches_with_the_engine_it_chose() {
     use elaris_core::address::SearchEngine;
