@@ -105,6 +105,13 @@ feature-enabled Clippy, and FFI cleanup under Xvfb with Mesa software rendering.
 clang-tidy on Elaris-owned C++ and uploads available diagnostics on failure. It is not a native
 Linux desktop or GPU test.
 
+For the hybrid GPU regression in [issue 720](https://github.com/obliqueco/elaris/issues/720), use a
+Wayland session presenting on AMD with both AMD and NVIDIA Vulkan drivers visible. Start Elaris
+without GPU overrides, open a WebGL page, and check `ps -C ladybird-gpu -o args=` for `--gpu-device`.
+The device and driver UUIDs should match the AMD entry in `vulkaninfo --summary`, and the log should
+not report `no supported DRM format modifiers for shared image`. The bridge resolves Wayland's DRM
+node before probing Vulkan and passes that same identity to Ladybird's system probe and Compositor.
+
 [Normal CI](../.github/workflows/ci.yml) formats Elaris-owned C++, and runs Rust formatting, check,
 Clippy and tests without building Ladybird. The manual workflow separately caches vcpkg, ccache
 (up to 3 GiB), and build directories keyed to the image and dependency manifests. It

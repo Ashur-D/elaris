@@ -108,10 +108,10 @@ pub fn request_gpu_frames(requested: bool) {
     unsafe { elaris_ladybird_request_gpu_frames(requested.into()) };
 }
 
-/// Names the DRM device (`dev_t`) the window system presents on, before [`Ladybird::new`], so
-/// Ladybird's Compositor paints its GPU frames there (Linux).
+/// Names the DRM device (`dev_t`) the window system presents on before [`gpu_frames_supported`]
+/// and [`Ladybird::new`], so the Vulkan probe and Compositor use the same GPU (Linux).
 pub fn set_presentation_device(device: u64, modifiers: &[u64]) {
-    // SAFETY: The setter only stores a value.
+    // SAFETY: The bridge copies the modifiers during the call.
     unsafe { elaris_ladybird_set_presentation_device(device, modifiers.as_ptr(), modifiers.len()) };
 }
 

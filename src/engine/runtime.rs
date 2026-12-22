@@ -172,15 +172,7 @@ impl Backend for Runtime {
         let events = Rc::new(RefCell::new(Vec::new()));
         let sink = Rc::clone(&events);
         #[cfg(target_os = "linux")]
-        if super::gpu::enabled() {
-            elaris::ladybird::request_gpu_frames(true);
-            if let Some(presentation) = super::wayland::compositor_presentation() {
-                elaris::ladybird::set_presentation_device(
-                    presentation.device,
-                    &presentation.modifiers,
-                );
-            }
-        }
+        elaris::ladybird::request_gpu_frames(super::gpu::enabled());
         let mut ladybird = Ladybird::new(resources.as_deref(), &profile, move |view, event| {
             sink.borrow_mut().push((view, event));
         })?;

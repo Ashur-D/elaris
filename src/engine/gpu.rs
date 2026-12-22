@@ -56,10 +56,17 @@ pub(super) fn enabled() -> bool {
                 None => super::wayland::session() && !presents_on_proprietary_nvidia(),
             };
             #[cfg(feature = "ladybird-bridge")]
-            if wanted && !elaris::ladybird::gpu_frames_supported() {
-                // Vulkan did not start, so every page is painted on the CPU.
-                CPU_FALLBACK.store(true, Ordering::Release);
-                return false;
+            if wanted {
+                if let Some(presentation) = super::wayland::compositor_presentation() {
+                    elaris::ladybird::set_presentation_device(
+                        presentation.device,
+                        &presentation.modifiers,
+                    );
+                }
+                if !elaris::ladybird::gpu_frames_supported() {
+                    CPU_FALLBACK.store(true, Ordering::Release);
+                    return false;
+                }
             }
             wanted
         })

@@ -15,8 +15,8 @@ namespace Elaris {
 // over from another GPU.
 Optional<Gfx::GpuDeviceIdentity> presentation_gpu_identity(dev_t device);
 
-// Whether Vulkan starts here: the Compositor's own context, made once and torn down again. Without it the Compositor
-// has no GPU to paint on, so frames can only be shared as CPU bitmaps.
-bool vulkan_usable();
+// Whether Vulkan starts on the presentation GPU when one was identified. Without it the Compositor
+// may choose a different GPU and shared frames cannot be presented without a copy.
+bool vulkan_usable(Optional<Gfx::GpuDeviceIdentity> const& preferred_device);
 
 } // namespace Elaris

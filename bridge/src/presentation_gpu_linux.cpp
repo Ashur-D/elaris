@@ -26,6 +26,9 @@ static bool device_has_extension(VkPhysicalDevice physical_device, char const* n
 }
 
 Optional<Gfx::GpuDeviceIdentity> presentation_gpu_identity(dev_t device) {
+    if (device == 0)
+        return {};
+
     VkApplicationInfo application{};
     application.sType = VK_STRUCTURE_TYPE_APPLICATION_INFO;
     application.apiVersion = VK_API_VERSION_1_1;
@@ -64,21 +67,18 @@ Optional<Gfx::GpuDeviceIdentity> presentation_gpu_identity(dev_t device) {
     return identity;
 }
 
-bool vulkan_usable() {
-    static bool const usable = [] {
-        auto context = Gfx::create_vulkan_context();
-        if (context.is_error())
-            return false;
-        auto const& vulkan = context.value();
-        if (vulkan.command_pool != VK_NULL_HANDLE)
-            vkDestroyCommandPool(vulkan.logical_device, vulkan.command_pool, nullptr);
-        if (vulkan.logical_device != VK_NULL_HANDLE)
-            vkDestroyDevice(vulkan.logical_device, nullptr);
-        if (vulkan.instance != VK_NULL_HANDLE)
-            vkDestroyInstance(vulkan.instance, nullptr);
-        return true;
-    }();
-    return usable;
+bool vulkan_usable(Optional<Gfx::GpuDeviceIdentity> const& preferred_device) {
+    auto context = Gfx::create_vulkan_context(preferred_device);
+    if (context.is_error())
+        return false;
+    auto const& vulkan = context.value();
+    if (vulkan.command_pool != VK_NULL_HANDLE)
+        vkDestroyCommandPool(vulkan.logical_device, vulkan.command_pool, nullptr);
+    if (vulkan.logical_device != VK_NULL_HANDLE)
+        vkDestroyDevice(vulkan.logical_device, nullptr);
+    if (vulkan.instance != VK_NULL_HANDLE)
+        vkDestroyInstance(vulkan.instance, nullptr);
+    return !preferred_device.has_value() || vulkan.is_preferred_device;
 }
 
 } // namespace Elaris

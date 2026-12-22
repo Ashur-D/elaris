@@ -220,8 +220,9 @@ class DevelopmentCaptureAuthorizer final : public WebView::CaptureAuthorizer {
 #if defined(AK_OS_LINUX)
 // Whether the host asked for frames in GPU memory (elaris_ladybird_request_gpu_frames).
 static bool s_gpu_frames_requested = false;
-// The DRM device the window system presents on (elaris_ladybird_set_presentation_device), or 0 when unknown.
-static dev_t s_presentation_device = 0;
+#if defined(USE_VULKAN_DMABUF_IMAGES)
+static Optional<Gfx::GpuDeviceIdentity> s_presentation_gpu;
+#endif
 static Vector<u64> s_presentation_modifiers;
 
 // Whether the host asked for frames in GPU memory.
@@ -387,9 +388,7 @@ class ElarisApplication final : public WebView::Application {
     // The Compositor paints on the GPU the window system presents on, as in Ladybird's own Linux UI, so the frames it
     // shares need no copy from another GPU.
     Optional<Gfx::GpuDeviceIdentity> platform_presentation_gpu_device() const override {
-        if (!gpu_frames_requested() || s_presentation_device == 0)
-            return {};
-        return Elaris::presentation_gpu_identity(s_presentation_device);
+        return s_presentation_gpu;
     }
 #endif
 #endif
@@ -2215,7 +2214,11 @@ extern "C" void elaris_ladybird_set_dev_options(uint32_t options) {
 
 extern "C" void elaris_ladybird_set_presentation_device(uint64_t device, uint64_t const* modifiers, size_t count) {
 #if defined(AK_OS_LINUX)
-    s_presentation_device = static_cast<dev_t>(device);
+#if defined(USE_VULKAN_DMABUF_IMAGES)
+    s_presentation_gpu = Elaris::presentation_gpu_identity(static_cast<dev_t>(device));
+#else
+    (void)device;
+#endif
     s_presentation_modifiers.clear();
     if (modifiers) {
         for (size_t index = 0; index < count; ++index)
@@ -4757,7 +4760,7 @@ extern "C" int32_t elaris_ladybird_gpu_frames_supported() {
     return 1;
 #elif defined(AK_OS_LINUX) && defined(USE_VULKAN_DMABUF_IMAGES)
     // Without a working Vulkan the Compositor paints on the CPU, so the host shows bitmaps instead.
-    return Elaris::vulkan_usable() ? 1 : 0;
+    return Elaris::vulkan_usable(s_presentation_gpu) ? 1 : 0;
 #else
     return 0;
 #endif

@@ -401,7 +401,7 @@ void elaris_ladybird_set_dev_options(uint32_t options);
  * as ELARIS_LADYBIRD_DEV_GPU_FRAMES also asks. Call before elaris_ladybird_create. */
 void elaris_ladybird_request_gpu_frames(int32_t requested);
 /* The DRM device (dev_t) the window system presents on, for the Compositor to paint on that GPU too. Linux only; 0 is
- * unknown. Call before elaris_ladybird_create. */
+ * unknown. Call before elaris_ladybird_gpu_frames_supported and elaris_ladybird_create. */
 void elaris_ladybird_set_presentation_device(uint64_t device, const uint64_t* modifiers, size_t count);
 /* All calls, including callbacks, run on the thread that initializes the bridge. resource_dir may be NULL to use
  * the resources Ladybird finds beside its helper processes. */
