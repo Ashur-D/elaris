@@ -333,19 +333,25 @@ pub(crate) fn for_look(look: &Look, system_dark: bool) -> Theme {
 /// Glass over a web page can have the opposite contrast to the browser window.
 pub(crate) fn toolbar_theme(look: &Look, background: Color) -> Theme {
     let dark = background.to_oklab()[0] < DARK_BELOW_LIGHTNESS;
-    let mut theme = tinted(
-        dark,
-        window_alpha(look),
-        glass(look),
-        Neutral::default(),
-        look.accent,
-    );
+    let mut theme = chrome_theme(look, dark, Neutral::default());
     theme.pin(&look.overrides);
     if INCREASED_CONTRAST.get() {
         theme.with_increased_contrast()
     } else {
         theme
     }
+}
+
+fn chrome_theme(look: &Look, dark: bool, neutral: Neutral) -> Theme {
+    let mut theme = tinted(
+        dark,
+        panel_alpha(look),
+        panel_glass(look),
+        neutral,
+        look.accent,
+    );
+    theme.window = theme.window.alpha(window_alpha(look));
+    theme
 }
 
 fn resolved(look: &Look, system_dark: bool) -> Theme {
@@ -356,13 +362,7 @@ fn resolved(look: &Look, system_dark: bool) -> Theme {
     };
     let alpha = window_alpha(look);
     let Some(picked) = look.background else {
-        return tinted(
-            forced.unwrap_or(system_dark),
-            alpha,
-            glass(look),
-            Neutral::default(),
-            look.accent,
-        );
+        return chrome_theme(look, forced.unwrap_or(system_dark), Neutral::default());
     };
     let strength = f32::from(look.background_opacity.min(100)) / 100.0;
     let base = tinted(
@@ -381,22 +381,24 @@ fn resolved(look: &Look, system_dark: bool) -> Theme {
         hue: b.atan2(a).to_degrees().rem_euclid(360.0),
         chroma: (a.hypot(b) * COLOR_NEUTRAL_CHROMA).min(COLOR_NEUTRAL_CHROMA_MAX),
     };
-    let mut theme = tinted(
+    let mut theme = chrome_theme(
+        look,
         forced.unwrap_or(lightness < DARK_BELOW_LIGHTNESS),
-        alpha,
-        glass(look),
         neutral,
-        look.accent,
     );
     theme.window = window.alpha(alpha);
     theme.window_to = window_to.map(|to| to.alpha(alpha));
     theme
 }
 
-/// Whether the interface draws glass: always on macOS, and on Linux where the compositor blurs
+/// Whether the window draws glass: available on macOS, and on Linux where the compositor blurs
 /// behind the window. Elsewhere the window stays opaque whatever the setting says.
 pub(crate) fn glass(look: &Look) -> bool {
     look.glass_enabled && (cfg!(elaris_ui = "macos") || COMPOSITOR_BLUR.get())
+}
+
+pub(crate) fn panel_glass(look: &Look) -> bool {
+    cfg!(elaris_ui = "macos") || glass(look)
 }
 
 /// Hosts `content` in a native glass surface when `enabled`. Only macOS has one; elsewhere the
@@ -419,7 +421,11 @@ pub(crate) fn native_glass_panel(
 
 /// How much of the window's tint covers the glass behind it.
 pub(crate) fn window_alpha(look: &Look) -> f32 {
-    if !glass(look) {
+    if glass(look) { panel_alpha(look) } else { 1.0 }
+}
+
+fn panel_alpha(look: &Look) -> f32 {
+    if !panel_glass(look) {
         return 1.0;
     }
     let tint = f32::from(look.tint_opacity.min(100)) / 100.0;

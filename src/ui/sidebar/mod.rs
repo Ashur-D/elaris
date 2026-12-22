@@ -17,7 +17,6 @@ pub(crate) mod resize;
 pub(crate) mod spaces;
 pub(super) mod tabs;
 
-#[cfg(elaris_ui = "macos")]
 use elaris_ui::SystemMaterial;
 use elaris_ui::tok::type_;
 use elaris_ui::{Cx, El, MotionSource, Transition, Tx, col, el, icon, row, text};
@@ -165,16 +164,14 @@ pub(crate) fn flip(state: &mut AppState, tx: &mut Tx) {
 /// keep their width meanwhile, clipped, so they slide away rather than reflow.
 pub(crate) fn view(
     state: &AppState,
-    cx: &Cx<AppState>,
+    cx: &mut Cx<AppState>,
     theme: &Theme,
     overlays: &mut Vec<El>,
     reduced_motion: bool,
 ) -> El {
     let collapsed = state.sidebar.collapsed;
-    let native_address_glass = !state.sidebar.collapsed
-        && cfg!(elaris_ui = "macos")
-        && theme::glass(&state.look())
-        && !cx.system_reduced_transparency();
+    let native_address_glass =
+        !collapsed && cfg!(elaris_ui = "macos") && !cx.system_reduced_transparency();
     let surface = (!state.sidebar.peeking).then(|| {
         let mut surface = col()
             .key("sidebar-surface")
@@ -187,7 +184,7 @@ pub(crate) fn view(
                 overlays,
                 reduced_motion,
                 native_address_glass,
-                None,
+                (!theme::glass(&state.look())).then_some(cx),
             ));
         if state.sidebar.promoting_peek {
             surface = surface
@@ -241,7 +238,6 @@ pub(crate) fn peek(
     let native_peek_glass = (state.sidebar.peeking || closing)
         && !state.toolbar_address_bar()
         && cfg!(elaris_ui = "macos")
-        && theme::glass(&state.look())
         && !cx.system_reduced_transparency();
     // The peek panel is in front of its native material views, so let its backdrop show through.
     let peek_tint_alpha = if native_peek_glass {
@@ -251,20 +247,14 @@ pub(crate) fn peek(
     };
     let right = state.sidebar_on_right();
     let [window_width, window_height] = window_size;
-    let top = if state.toolbar_hidden() {
+    let show_peek_header = state.toolbar_hidden();
+    let top = if show_peek_header {
         0.0
     } else {
         theme::HEADER_HEIGHT
     };
     let height = (window_height - top).max(0.0);
-    // With the toolbar hidden the sidebar is a rounded panel inset from the window; with it kept
-    // the sidebar just slides in flush, as it does when open.
-    let panel_style = true;
-    let radius = if panel_style {
-        state.chrome_radius()
-    } else {
-        0.0
-    };
+    let radius = state.chrome_radius();
     if !state.sidebar.peeking && !closing {
         let width = theme::SIDEBAR_HOT_ZONE;
         #[cfg(all(target_os = "linux", elaris_ui = "linux"))]
@@ -293,7 +283,7 @@ pub(crate) fn peek(
                 }
             });
     }
-    let inset = if panel_style { state.page_inset() } else { 0.0 };
+    let inset = state.page_inset();
     let width = state.sidebar.width;
     let area_width = width + 2.0 * inset;
     let x = if right {
@@ -312,7 +302,7 @@ pub(crate) fn peek(
         // Keep the page covered even when glass blur is enabled.
         .fill(theme.window.alpha(peek_tint_alpha))
         .frosted(
-            theme::glass(&state.look()),
+            theme::panel_glass(&state.look()) && !cx.system_reduced_transparency(),
             theme.window.alpha(peek_tint_alpha),
             theme::SIDEBAR_PEEK_BLUR,
         )
@@ -328,12 +318,12 @@ pub(crate) fn peek(
         )
         .matched("sidebar-surface")
         .matched_motion(theme::SIDEBAR_TOGGLE);
-    if panel_style {
-        // The panel is defined by its surface and shadow. Avoid a heavy outline against the
-        // sidebar chrome.
+    if show_peek_header {
         // The native controls move in with the panel, so their placeholders start at its edge.
         let controls = (titlebar_inset - peek_controls_inset(state)).max(0.0);
         panel = panel.child(header::peek_row(state, theme, controls, overlays));
+    } else {
+        panel = panel.pt(theme::SIDEBAR_PAGE_PADDING);
     }
     if native_peek_glass {
         panel = panel.child(
@@ -359,6 +349,7 @@ pub(crate) fn peek(
         .w(area_width)
         .h(height)
         .padding(inset)
+        .pt(if show_peek_header { inset } else { 0.0 })
         .offset(if closing { slide } else { 0.0 }, 0.0)
         .offset_motion(if reduced_motion {
             elaris_ui::Spring::NONE
@@ -669,7 +660,6 @@ fn search_field(
     marks: Vec<El>,
     star: Option<El>,
 ) -> El {
-    let hosted_glass = native_address_glass && native_glass_cx.is_some();
     let address = state
         .browser
         .active_tab()
@@ -700,22 +690,7 @@ fn search_field(
     .h(theme::FIELD_HEIGHT)
     .radius(theme::FIELD_RADIUS)
     .continuous_corners()
-    .fill(if hosted_glass {
-        elaris_ui::Color::TRANSPARENT
-    } else {
-        theme.address_field
-    });
-    #[cfg(elaris_ui = "macos")]
-    let launcher = if native_address_glass && !hosted_glass {
-        launcher.system_material(SystemMaterial::Glass)
-    } else {
-        launcher
-    };
-    #[cfg(not(elaris_ui = "macos"))]
-    let launcher = {
-        let _ = native_address_glass;
-        launcher
-    };
+    .fill(theme.address_field);
     let launcher = launcher
         .hover(theme.hover)
         .focus_ring(theme::FOCUS_WIDTH, 1.0, theme.focus)
@@ -742,27 +717,14 @@ fn search_field(
         star,
     ));
 
-    if hosted_glass {
-        let glass = el()
-            .key("sidebar-address-glass")
-            .w_full()
-            .h(theme::FIELD_HEIGHT)
-            .radius(theme::FIELD_RADIUS)
-            .continuous_corners()
-            .fill(theme.address_field)
-            .child(launcher);
-        match native_glass_cx {
-            Some(cx) => theme::native_glass_panel(
-                cx,
-                true,
-                "sidebar-address-glass",
-                theme::FIELD_RADIUS,
-                glass,
-            ),
-            None => glass,
+    if !native_address_glass {
+        return launcher;
+    }
+    match native_glass_cx {
+        Some(cx) => {
+            theme::native_glass_panel(cx, true, "omnibox-launcher", theme::FIELD_RADIUS, launcher)
         }
-    } else {
-        launcher
+        None => launcher.system_material(SystemMaterial::Glass),
     }
 }
 

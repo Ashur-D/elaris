@@ -13,8 +13,9 @@ Looks and per-space colours live in `theme.toml`; see [Themes](themes.md).
 
 In **Settings → Appearance → Material**, turn on Glass and choose **Frosted** for the
 classic macOS blur or **Liquid** for Liquid Glass on the window and sidebar. The default
-is Frosted. Floating panels such as the omnibox and Downloads use Liquid Glass with
-either setting. On macOS versions before 26, Liquid falls back to Frosted.
+is Frosted. Turning Glass off makes the window background opaque. The address bar
+and floating panels such as the omnibox and Downloads keep their own glass unless
+Reduce Transparency is enabled. On macOS versions before 26, Liquid falls back to Frosted.
 
 ```toml
 [appearance]

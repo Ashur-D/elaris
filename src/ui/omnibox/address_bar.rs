@@ -29,9 +29,7 @@ pub(in crate::ui) fn address_bar(
     overlays: &mut Vec<El>,
 ) -> El {
     let editing = editing(state);
-    let blurred = cfg!(target_os = "macos")
-        && theme::glass(&state.look())
-        && !cx.system_reduced_transparency();
+    let blurred = cfg!(target_os = "macos") && !cx.system_reduced_transparency();
     let mut bar = row()
         .key("toolbar-address-bar")
         .no_window_drag()
@@ -125,6 +123,13 @@ pub(in crate::ui) fn address_bar(
     if !editing {
         #[cfg(target_os = "macos")]
         if blurred {
+            if !theme::glass(&state.look()) {
+                return cx.native_glass(
+                    "toolbar-address-bar",
+                    radius.round() as u32,
+                    launcher(bar, state, theme, reduced, overlays),
+                );
+            }
             bar = bar.system_material(elaris_ui::SystemMaterial::Glass);
         }
         return launcher(bar, state, theme, reduced, overlays);
@@ -180,7 +185,8 @@ fn launcher(bar: El, state: &AppState, theme: &Theme, reduced: bool, overlays: &
         .min_w(0.0)
         .grow(1.0)
         .h_full()
-        .center_y()
+        .center_y();
+    let bar = bar
         .role("button")
         .label("Search or type a URL")
         .help(state.status().or(address).unwrap_or("Search or type a URL"))

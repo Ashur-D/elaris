@@ -66,10 +66,7 @@ pub(crate) fn view(
     let results_limit = available - theme::OMNIBOX_INPUT_HEIGHT - 2.0 * theme::OMNIBOX_PADDING;
     let results = results(state, &suggestions, theme, results_limit);
 
-    let native_glass = frontmost
-        && cfg!(elaris_ui = "macos")
-        && theme::glass(&state.look())
-        && !cx.system_reduced_transparency();
+    let native_glass = frontmost && cfg!(elaris_ui = "macos") && !cx.system_reduced_transparency();
     let panel = surface_with_glass(state, theme, "omnibox-panel", reduced_motion, native_glass)
         .w_full()
         .border(theme::OMNIBOX_BORDER_WIDTH, theme.overlay_border)
@@ -143,11 +140,11 @@ pub(in crate::ui) fn host_modal(
 /// The floating glass panel the omnibox draws, shared by other window-wide panels such as
 /// Downloads so they look and move alike.
 pub(in crate::ui) fn surface(state: &AppState, theme: &Theme, key: &str, reduced: bool) -> El {
-    surface_with_glass(state, theme, key, reduced, glass(state))
+    surface_with_glass(state, theme, key, reduced, cfg!(elaris_ui = "macos"))
 }
 
 /// The shared panel surface with a caller-selected material path, used when system transparency
-/// preferences require an opaque fallback even though the app's glass setting is enabled.
+/// preferences require an opaque fallback.
 pub(in crate::ui) fn surface_with_glass(
     state: &AppState,
     theme: &Theme,
@@ -237,12 +234,6 @@ fn scrim_color(theme: &Theme, dim_factor: f32) -> elaris_ui::Color {
     theme
         .overlay_scrim
         .alpha(theme.overlay_scrim.a * dim_factor.clamp(0.0, 1.0))
-}
-
-/// Whether shared omnibox panels draw glass. Native glass is available only on macOS; elsewhere
-/// the solid theme surface keeps suggestions legible over web content.
-fn glass(state: &AppState) -> bool {
-    cfg!(elaris_ui = "macos") && theme::glass(&state.look())
 }
 
 #[cfg(test)]

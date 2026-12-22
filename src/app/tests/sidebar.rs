@@ -1059,12 +1059,15 @@ fn a_collapsed_sidebar_floats_over_the_page_while_the_pointer_is_on_its_edge() {
     let mut runtime = peeking_runtime(state);
 
     let panel = element_rect(&runtime, "sidebar-peek").expect("the sidebar floats in");
+    assert!(element_rect(&runtime, "sidebar-peek-header").is_none());
     let inset = runtime.state.page_inset();
     assert_eq!(
         [panel[0], panel[1]],
-        [inset, crate::ui::theme::HEADER_HEIGHT + inset],
-        "with the toolbar kept the sidebar floats in as an inset panel below it"
+        [inset, crate::ui::theme::HEADER_HEIGHT],
+        "the floating sidebar starts directly below the visible toolbar"
     );
+    let body = element_rect(&runtime, "sidebar-body").unwrap();
+    assert_eq!(body[1] - panel[1], crate::ui::theme::SIDEBAR_PAGE_PADDING);
     let row_rect = element_rect(&runtime, &row).expect("its tabs float with it");
     assert!(row_rect[0] >= panel[0] && row_rect[0] + row_rect[2] <= panel[0] + panel[2]);
 
@@ -1345,6 +1348,67 @@ fn downloads_panel_escape_dismisses_and_preserves_history() {
     runtime.frame(2.0);
     assert!(!runtime.state.downloads_open);
     assert_eq!(runtime.state.browser.downloads().len(), 1);
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn sidebar_glass_scales_with_the_pressed_launcher() {
+    let mut state = AppState::new(Some("elaris://settings/appearance"));
+    state.settings.glass_enabled = false;
+    let mut runtime = elaris_ui::Runtime::new(
+        state,
+        crate::ui::view,
+        (960.0, 640.0),
+        elaris_ui::Env::new(false, 1.0),
+    );
+    runtime.set_system_reduced_transparency(false);
+    runtime.frame(0.0);
+    runtime.frame(1.0);
+    let key = "omnibox-launcher";
+    let [x, y, w, h] = runtime.presented(key).unwrap().0;
+    let width = runtime.capture_subtree_pixels(key).unwrap().size().0;
+    runtime.pointer_move(x + w / 2.0, y + h / 2.0);
+    runtime.pointer_down(x + w / 2.0, y + h / 2.0);
+    for _ in 0..30 {
+        runtime.frame(1.0 / 120.0);
+    }
+    let pressed = runtime.capture_subtree_pixels(key).unwrap().size().0;
+    assert!(pressed < width, "glass stayed at {pressed}/{width}");
+    assert!((pressed as f32 - w * crate::ui::theme::PRESS_SCALE).abs() < 2.0);
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn disabling_window_glass_keeps_the_address_and_downloads_glass() {
+    let mut state = AppState::new(Some("elaris://settings/appearance"));
+    state.settings.glass_enabled = true;
+    let mut runtime = elaris_ui::Runtime::new(
+        state,
+        crate::ui::view,
+        (960.0, 640.0),
+        elaris_ui::Env::new(false, 1.0),
+    );
+    runtime.set_system_reduced_transparency(false);
+    runtime.frame(0.0);
+    runtime.update(|state, _| state.settings.glass_enabled = false);
+    runtime.frame(1.0);
+    runtime.frame(1.0);
+    assert!(runtime.system_materials().is_empty());
+    let address = runtime.capture_subtree_pixels("omnibox-launcher").unwrap();
+    assert_eq!(address.rgba()[address.size().0 as usize / 2 * 4 + 3], 0);
+    runtime.update(|state, _| state.downloads_open = true);
+    runtime.frame(1.0);
+    runtime.frame(1.0);
+    let panel = element_rect(&runtime, "downloads-panel").unwrap();
+    let materials = runtime.system_materials();
+    assert_eq!(materials.len(), 1, "{materials:?}");
+    assert_eq!(materials[0].material, elaris_ui::SystemMaterial::Glass);
+    assert!((materials[0].rect[2] - panel[2]).abs() < 0.5);
+    runtime.set_system_reduced_transparency(true);
+    runtime.frame(1.0);
+    let address = runtime.capture_subtree_pixels("omnibox-launcher").unwrap();
+    assert!(address.rgba()[address.size().0 as usize / 2 * 4 + 3] > 0);
+    assert!(runtime.system_materials().is_empty());
 }
 
 #[cfg(target_os = "macos")]

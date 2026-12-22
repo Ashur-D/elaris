@@ -39,6 +39,27 @@ fn drag(runtime: &mut Runtime<AppState>, from: [f32; 2], to: [f32; 2]) {
 
 #[cfg(elaris_ui = "macos")]
 #[test]
+fn toolbar_glass_scales_with_the_pressed_address() {
+    let mut state = AppState::new(Some("one.example"));
+    state.set_address_bar(elaris_core::settings::AddressBarPosition::Toolbar);
+    state.settings.glass_enabled = false;
+    let mut window = runtime(state);
+    window.set_system_reduced_transparency(false);
+    window.frame(1.0);
+    let key = "toolbar-address-bar";
+    let width = window.capture_subtree_pixels(key).unwrap().size().0;
+    let [x, y] = center(&window, "omnibox-launcher");
+    window.pointer_move(x, y);
+    window.pointer_down(x, y);
+    for _ in 0..30 {
+        window.frame(1.0 / 120.0);
+    }
+    let pressed = window.capture_subtree_pixels(key).unwrap().size().0;
+    assert!((pressed as f32 - width as f32 * crate::ui::theme::PRESS_SCALE).abs() < 2.0);
+}
+
+#[cfg(elaris_ui = "macos")]
+#[test]
 fn idle_toolbar_address_respects_glass_and_reduced_transparency() {
     for (glass, reduced) in [(true, false), (false, false), (true, true)] {
         let mut state = AppState::new(Some("one.example"));

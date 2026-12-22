@@ -403,6 +403,23 @@ fn wayland_tint_softens_the_backdrop_without_an_opaque_maximum() {
     assert_eq!(window_alpha(&settings.look(None)), 1.0);
 }
 
+#[cfg(elaris_ui = "macos")]
+#[test]
+fn window_glass_does_not_change_control_tints() {
+    let mut settings = Settings {
+        glass_enabled: true,
+        tint_opacity: 20,
+        ..Settings::default()
+    };
+    let on = for_settings(&settings, true);
+    settings.glass_enabled = false;
+    let off = for_settings(&settings, true);
+    assert!(on.window.a < off.window.a);
+    assert_eq!(off.window.a, 1.0);
+    assert_eq!(on.address_field, off.address_field);
+    assert_eq!(on.tab_active, off.tab_active);
+}
+
 #[test]
 fn glass_shows_through_the_tint_where_the_system_blurs() {
     let settings = Settings {
