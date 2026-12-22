@@ -602,7 +602,7 @@ impl VirtualList {
     /// keys shown last commit), at most [`INDEXED_BUDGET`] of rows not among them mount per
     /// side beyond the viewport.
     pub fn select(&mut self, offset: f32, pinned: bool, budget: Option<&HashSet<String>>) {
-        let offset = if pinned { self.max_offset() } else { offset.min(self.max_offset()) };
+        let offset = if pinned { self.max_offset() } else { offset.clamp(0.0, self.max_offset()) };
         let rows = self.row_count();
         let cols = self.grid_cols.max(1);
         let pad = self.pad_start();

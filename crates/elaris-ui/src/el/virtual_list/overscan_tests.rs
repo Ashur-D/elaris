@@ -49,6 +49,17 @@ fn clamp_virtual_overscan_handles_normal_zero_and_degenerate_inputs() {
 }
 
 #[test]
+fn top_overscroll_keeps_the_return_viewport_mounted() {
+    let mut v = VirtualList { viewport: 200.0, indexed: true, ..Default::default() };
+    v.set_estimate(20.0);
+    v.set_keys((0..100).map(|i| format!("r{i}")).collect(), 0, None);
+    v.set_overscan(clamp_virtual_overscan(0.0, 0.0));
+    v.select(-80.0, false, Some(&HashSet::default()));
+    assert_eq!(v.range, 0..10);
+    assert!(!v.viewport_uncovered(0.0, false));
+}
+
+#[test]
 fn custom_overscan_controls_mounted_range_edge_and_budget() {
     let make = |override_vp: Option<(f32, f32)>| {
         let mut v = VirtualList { viewport: 200.0, indexed: true, ..Default::default() };
