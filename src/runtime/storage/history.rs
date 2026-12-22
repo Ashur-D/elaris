@@ -51,8 +51,12 @@ impl HistoryHandle {
     }
 
     /// Merges another browser's history: `(url, title, last visited in µs, visit count)`.
-    pub(crate) fn import(&self, visits: Vec<(String, String, i64, i64)>) -> Result<(), String> {
-        self.send(Command::ImportHistory(visits))
+    pub(crate) fn import(&self, visits: Vec<(String, String, i64, i64)>) -> Result<usize, String> {
+        let (done, result) = std::sync::mpsc::channel();
+        self.send(Command::ImportHistory(visits, done))?;
+        result
+            .recv()
+            .map_err(|_| "history storage worker has stopped".to_owned())?
     }
 
     pub(crate) fn update_title(&self, url: &str, title: &str) -> Result<(), String> {

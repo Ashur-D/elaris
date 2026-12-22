@@ -1,0 +1,108 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+use std::path::{Path, PathBuf};
+
+use pulldown_cmark::{Event, Parser, Tag, TagEnd};
+use serde_json::Value;
+
+use super::{OpenTab, TabKind, chromium};
+use crate::{Error, source::chromium_profile};
+
+pub(super) fn session(data: &Path) -> Option<PathBuf> {
+    let profile = chromium_profile(data);
+    if profile
+        .as_ref()
+        .is_some_and(|p| p.join("tabs.db").is_file())
+    {
+        return None;
+    }
+    let containers = data.parent()?.join("StorableProfileContainers.json");
+    if containers.is_file() {
+        return Some(containers);
+    }
+    chromium::session(&profile?)
+}
+
+pub(super) fn containers(bytes: &[u8]) -> Result<Vec<OpenTab>, Error> {
+    let root: Value = serde_json::from_slice(bytes).map_err(Error::invalid)?;
+    let containers = root["containers"]
+        .as_array()
+        .ok_or_else(|| Error::invalid("not a Dia tab export"))?;
+    let mut result = Vec::new();
+    for container in containers {
+        let id = &container["id"];
+        let section = &id["container"];
+        let kind = if section.get("favorites").is_some() {
+            TabKind::Favourite
+        } else if section.get("pinned").is_some() {
+            TabKind::Pinned
+        } else if section.get("window").is_some() {
+            TabKind::Regular
+        } else {
+            continue;
+        };
+        let group = id["profileID"]
+            .as_str()
+            .filter(|s| *s != "Default")
+            .unwrap_or_default();
+        for tab in container["tabs"].as_array().into_iter().flatten() {
+            for item in tab["contents"].as_array().into_iter().flatten() {
+                let web = &item["variant"]["webContent"]["_0"];
+                if let Some(url) = web["url"].as_str()
+                    && let Some(page) =
+                        OpenTab::new(url, web["title"].as_str().unwrap_or_default(), kind, group)
+                {
+                    result.push(page);
+                }
+            }
+        }
+    }
+    Ok(result)
+}
+
+pub(super) fn markdown(text: &str) -> Vec<OpenTab> {
+    let mut tabs = Vec::new();
+    let mut headings = Vec::new();
+    let mut heading = None;
+    let mut link = None;
+    let mut title = String::new();
+    for event in Parser::new(text) {
+        match event {
+            Event::Start(Tag::Heading { level, .. }) => {
+                heading = Some(level);
+                title.clear();
+            }
+            Event::Start(Tag::Link { dest_url, .. }) => {
+                link = Some(dest_url);
+                title.clear();
+            }
+            Event::Text(value) | Event::Code(value) if heading.is_some() || link.is_some() => {
+                title.push_str(&value);
+            }
+            Event::End(TagEnd::Heading(_)) => {
+                if let Some(level) = heading.take() {
+                    headings.retain(|(parent, _)| *parent < level);
+                    headings.push((level, std::mem::take(&mut title)));
+                }
+            }
+            Event::End(TagEnd::Link) => {
+                let Some(url) = link.take() else { continue };
+                let mut kind = TabKind::Regular;
+                let mut group = "";
+                for (_, name) in &headings {
+                    match name.trim().to_ascii_lowercase().as_str() {
+                        "favorites" | "favourites" => kind = TabKind::Favourite,
+                        "pinned" | "pinned tabs" => kind = TabKind::Pinned,
+                        "tabs" | "open tabs" | "unpinned tabs" => kind = TabKind::Regular,
+                        _ => group = name,
+                    }
+                }
+                if let Some(tab) = OpenTab::new(&url, &title, kind, group) {
+                    tabs.push(tab);
+                }
+            }
+            _ => {}
+        }
+    }
+    tabs
+}

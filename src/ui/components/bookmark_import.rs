@@ -50,12 +50,20 @@ pub(crate) fn import_status(cx: &PageContext, from_file: bool) -> Option<El> {
             .build(&cx.kit)
             .key("bookmark-import-disk-access")
     });
+    let export = status.dia_export.then(|| {
+        Button::new("Choose Dia tab export…")
+            .variant(ButtonVariant::Neutral)
+            .on_press_tx(AppState::import_dia_tabs)
+            .build(&cx.kit)
+            .key("bookmark-import-dia-export")
+    });
     Some(
         col()
             .key("bookmark-import-status")
             .w_full()
             .gap(space::S2)
             .child(message)
-            .children(fix),
+            .children(fix)
+            .children(export),
     )
 }

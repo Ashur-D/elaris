@@ -12,10 +12,18 @@ use crate::ui::internal::PageContext;
 use crate::ui::theme;
 
 use super::entry::Entry;
-use super::row::{described, setting};
+use super::row::{described, preference, setting};
 use super::section;
 
-const KEYWORDS: &[&str] = &["bookmarks", "favorites", "favourites", "migrate", "switch"];
+const KEYWORDS: &[&str] = &[
+    "bookmarks",
+    "favorites",
+    "favourites",
+    "migrate",
+    "switch",
+    "tabs",
+    "history",
+];
 
 const fn source(id: &'static str, title: &'static str, description: &'static str) -> Entry {
     Entry::new(id, title, description).keywords(KEYWORDS)
@@ -28,7 +36,11 @@ static SOURCES: [Entry; 16] = [
         "Arc",
         "Save favorites, pinned tabs and folders as bookmarks. Profiles and passwords stay in Arc.",
     ),
-    source("import-dia", "Dia", "Bookmarks from Dia."),
+    source(
+        "import-dia",
+        "Dia",
+        "For newer versions, export tabs as Markdown in Dia and choose the file below.",
+    ),
     source("import-ardia", "Ardia", "Bookmarks from Ardia."),
     source("import-helium", "Helium", "Bookmarks from Helium."),
     Entry::new(
@@ -88,6 +100,22 @@ static SOURCES: [Entry; 16] = [
         "Bookmarks from Floorp's most recent profile.",
     ),
 ];
+const TABS: Entry = Entry::new(
+    "import-open-tabs",
+    "Include open tabs",
+    "Bring saved web tabs into this space. Pages load when you select them.",
+);
+const HISTORY: Entry = Entry::new(
+    "import-browsing-history",
+    "Include browsing history",
+    "Include up to 50,000 recent addresses in the next browser import only.",
+);
+const DIA_TABS: Entry = Entry::new(
+    "import-dia-tabs",
+    "Import Dia tabs",
+    "Export tabs, profiles or groups as Markdown in Dia, then choose the file here.",
+)
+.keywords(&["markdown", "md", "groups", "pinned"]);
 const FILE: Entry = Entry::new(
     "import-bookmarks-file",
     "Import from a file",
@@ -110,6 +138,8 @@ const EXPORT: Entry = Entry::new(
 .keywords(&["html", "backup", "save", "download"]);
 
 pub(super) const ENTRIES: &[&Entry] = &[
+    &TABS,
+    &HISTORY,
     &SOURCES[0],
     &SOURCES[1],
     &SOURCES[2],
@@ -127,12 +157,26 @@ pub(super) const ENTRIES: &[&Entry] = &[
     &SOURCES[14],
     &SOURCES[15],
     &FILE,
+    &DIA_TABS,
     &ARC_TABS,
     &EXPORT,
 ];
 
 pub(super) fn sections(cx: &mut PageContext) -> Vec<El> {
-    vec![from_browsers(cx), from_file(cx), export(cx)]
+    let tabs = preference(
+        cx,
+        &TABS,
+        |s| !s.bookmark_import.skip_tabs,
+        |s, on| s.bookmark_import.skip_tabs = !on,
+    );
+    let history = preference(
+        cx,
+        &HISTORY,
+        |s| s.bookmark_import.include_history,
+        |s, on| s.bookmark_import.include_history = on,
+    );
+    let options = section("Along with bookmarks", cx.theme, [tabs, history]);
+    vec![options, from_browsers(cx), from_file(cx), export(cx)]
 }
 
 /// Browsers found here come first; the rest stay listed beneath, dimmed.
@@ -144,13 +188,14 @@ fn from_browsers(cx: &PageContext) -> El {
         if cx.state.bookmark_import.is_available(source) {
             described(cx, entry, entry.description, control)
         } else {
-            described(cx, entry, "No bookmarks found.", control).opacity(theme::UNAVAILABLE_OPACITY)
+            described(cx, entry, "No browser data found.", control)
+                .opacity(theme::UNAVAILABLE_OPACITY)
         }
     });
     section(
         "Import from a browser",
         cx.theme,
-        rows.chain(import_status(cx, false)),
+        import_status(cx, false).into_iter().chain(rows),
     )
 }
 
@@ -165,9 +210,18 @@ fn from_file(cx: &PageContext) -> El {
         .on_press_tx(|state: &mut AppState, tx| state.import_bookmarks_from_file(tx, true))
         .build(&cx.kit)
         .key("bookmark-recover-arc-tabs");
-    let rows = [setting(cx, &FILE, choose), setting(cx, &ARC_TABS, recover)]
-        .into_iter()
-        .chain(import_status(cx, true));
+    let dia = Button::new("Choose Export…")
+        .variant(ButtonVariant::Neutral)
+        .on_press_tx(AppState::import_dia_tabs)
+        .build(&cx.kit)
+        .key("bookmark-import-dia-tabs");
+    let rows = [
+        setting(cx, &FILE, choose),
+        setting(cx, &DIA_TABS, dia),
+        setting(cx, &ARC_TABS, recover),
+    ]
+    .into_iter()
+    .chain(import_status(cx, true));
     section("Import from a file", cx.theme, rows)
 }
 

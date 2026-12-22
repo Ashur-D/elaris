@@ -8,10 +8,13 @@ publish = false
 
 [dependencies]
 elaris-core = { path = "../elaris-core" }
+lz4_flex = { version = "0.14", default-features = false, features = ["std", "safe-decode", "checked-decode"] }
 plist = "1"
+pulldown-cmark = { version = "0.13", default-features = false }
 rusqlite = { version = "0.41", features = ["bundled"] }
 serde_json = "1"
 tempfile = "3.27"
+url = "2"
 
 [lints]
 workspace = true

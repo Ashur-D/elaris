@@ -103,7 +103,7 @@ static CATEGORIES: &[Category] = &[
             group: None,
             icon: &icons::STAR,
         },
-        summary: "Import bookmarks from a browser or file, or export a copy.",
+        summary: "Import bookmarks, tabs and browsing history, or export bookmarks.",
         entries: bookmarks::ENTRIES,
         sections: bookmarks::sections,
     },

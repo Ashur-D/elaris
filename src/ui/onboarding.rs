@@ -574,15 +574,23 @@ fn source_grid(state: &AppState) -> El {
             .scroll(elaris_ui::ScrollSpec::default())
             .scroll_edge_fade(8.);
     }
-    let mut list = col().items_center().gap(10.).child(list).child(
-        control("Choose file…", |state: &mut AppState, tx: &mut Tx| {
-            state.import_bookmarks_from_file(tx, false);
-        })
-        .h(34.)
-        .gap(space::S2)
-        .child(icon(&icons::FOLDER, 16.).color(accent()))
-        .child(label("Choose a bookmarks file…", 15., 560.).color(accent())),
-    );
+    let files = row()
+        .gap(space::S3)
+        .child(
+            control("Choose file…", |state: &mut AppState, tx: &mut Tx| {
+                state.import_bookmarks_from_file(tx, false);
+            })
+            .h(34.)
+            .gap(space::S2)
+            .child(icon(&icons::FOLDER, 16.).color(accent()))
+            .child(label("Bookmarks file…", 15., 560.).color(accent())),
+        )
+        .child(
+            control("Choose Dia tab export", AppState::import_dia_tabs)
+                .h(34.)
+                .child(label("Dia tab export…", 15., 560.).color(accent())),
+        );
+    let mut list = col().items_center().gap(10.).child(list).child(files);
     if let Some(status) = &import.status {
         list = list.child(status_text(&status.message));
     }
@@ -679,12 +687,19 @@ fn transfer_stage(state: &AppState, transfer: &Transfer) -> El {
         _ => detail(&format!("Importing from {}…", source.label())),
     };
     let mut info = col().items_center().gap(space::S2).w(WIDTH).child(caption);
-    if failed && import.status.as_ref().is_some_and(|s| s.needs_disk_access) {
+    if after.is_some() && import.status.as_ref().is_some_and(|s| s.needs_disk_access) {
         info = info.child(
             control("Open Full Disk Access", |s, _| {
                 s.open_disk_access_settings()
             })
             .child(label("Open Full Disk Access", 14., 600.).color(accent())),
+        );
+    }
+    if after.is_some() && import.status.as_ref().is_some_and(|s| s.dia_export) {
+        info = info.child(
+            control("Choose Dia tab export", AppState::import_dia_tabs)
+                .h(30.)
+                .child(label("Choose Dia tab export…", 14., 560.).color(accent())),
         );
     }
     if failed {
@@ -722,18 +737,22 @@ fn bookmarks(state: &AppState, setup: &Setup, cx: &mut Cx<AppState>) -> El {
     let body = match &setup.transfer {
         Some(transfer) => transfer_stage(state, transfer),
         None => {
+            let tabs = switch_row(
+                state,
+                cx,
+                "Include open tabs",
+                label("Include open tabs", 16., 610.),
+                |s| !s.bookmark_import.skip_tabs,
+                |s, next, _| s.bookmark_import.skip_tabs = !next,
+            )
+            .size(WIDTH, 40.)
+            .px(20.);
             let name = "Include browsing history";
             let include_history = switch_row(
                 state,
                 cx,
                 name,
-                col().gap(3.).child(label(name, 16., 610.)).child(detail(
-                    if setup.include_history {
-                        "Import history from the browser you choose."
-                    } else {
-                        "Only bookmarks and folders will be imported."
-                    },
-                )),
+                label(name, 16., 610.),
                 |s| s.setup.as_ref().is_some_and(|setup| setup.include_history),
                 |s, next, _| {
                     if let Some(setup) = s.setup.as_mut() {
@@ -741,12 +760,12 @@ fn bookmarks(state: &AppState, setup: &Setup, cx: &mut Cx<AppState>) -> El {
                     }
                 },
             )
-            .size(WIDTH, 72.)
+            .size(WIDTH, 40.)
             .px(20.);
             col()
                 .items_center()
                 .gap(16.)
-                .child(panel(include_history).hover_fill(WHITE))
+                .child(panel(col().py(4.).child(tabs).child(include_history)))
                 .child(source_grid(state))
         }
     };
@@ -754,14 +773,14 @@ fn bookmarks(state: &AppState, setup: &Setup, cx: &mut Cx<AppState>) -> El {
         if completed {
             "Import complete"
         } else {
-            "Bring your bookmarks"
+            "Bring your browser with you"
         },
         if completed {
-            "You can import more bookmarks later in Settings."
+            "You can import more later in Settings → Bookmarks."
         } else if setup.transfer.is_some() {
             "You can continue setting up Elaris at any time."
         } else {
-            "Choose a browser to import from, or continue without importing."
+            "Choose a browser to bring over bookmarks and folders."
         },
         body,
         Step::Preferences,

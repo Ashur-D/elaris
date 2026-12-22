@@ -5,7 +5,6 @@
 use std::fs;
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
-use std::time::SystemTime;
 
 use crate::{Error, Import, MAX_FILE_BYTES, arc, ardia, chromium, firefox, safari};
 
@@ -139,9 +138,18 @@ impl Source {
         })
     }
 
-    /// Whether this browser's bookmarks are on this device.
+    /// Whether this browser has data that can be imported.
     pub fn is_available(self) -> bool {
-        self.find().is_some()
+        if let Some(data) = self.chromium_data() {
+            if self == Self::Arc && self.find().is_some()
+                || self == Self::Dia && data.parent().is_some_and(|dir| dir.join("StorableProfileContainers.json").is_file())
+            {
+                return true;
+            }
+            return CHROMIUM_FILES.iter().any(|file| data.join(file).exists())
+                || last_profile(&data, chromium_name, CHROMIUM_FILES).is_some();
+        }
+        self.find().is_some() || self.tab_file().is_some() || self.has_history()
     }
 
     /// Reads this browser's bookmarks.
@@ -174,7 +182,7 @@ impl Source {
     }
 
     /// The file holding the bookmarks, when it exists.
-    fn find(self) -> Option<PathBuf> {
+    pub(crate) fn find(self) -> Option<PathBuf> {
         let home = PathBuf::from(std::env::var_os("HOME")?);
         let support = support_dir(&home);
         match self {
@@ -223,8 +231,11 @@ impl Source {
         }
     }
 
-    /// The most recently used `places.sqlite` of Firefox or a fork of it.
     pub(crate) fn places(self) -> Option<PathBuf> {
+        existing(self.firefox_profile()?.join("places.sqlite"))
+    }
+
+    pub(crate) fn firefox_profile(self) -> Option<PathBuf> {
         let home = PathBuf::from(std::env::var_os("HOME")?);
         let support = support_dir(&home);
         // Firefox forks keep profiles under their own name: in Application Support on macOS,
@@ -242,7 +253,15 @@ impl Source {
         } else {
             home.join(linux_dir)
         };
-        newest(profile_files(&profiles, |_| true, "places.sqlite"))
+        last_profile(
+            &profiles,
+            |_| true,
+            &[
+                "places.sqlite",
+                "sessionstore.jsonlz4",
+                "sessionstore-backups/recovery.jsonlz4",
+            ],
+        )
     }
 }
 
@@ -257,27 +276,44 @@ pub(crate) fn support_dir(home: &Path) -> PathBuf {
     }
 }
 
-/// `file` from the most recently used profile in a Chromium user data directory. Opera keeps
-/// its one profile in the directory itself.
 pub(crate) fn chromium_file(data: &Path, file: &str) -> Option<PathBuf> {
-    newest(profile_files(
-        data,
-        |name| name == "Default" || name.starts_with("Profile "),
-        file,
-    ))
-    .or_else(|| existing(data.join(file)))
+    existing(chromium_profile(data)?.join(file))
 }
 
-/// `file` inside each subdirectory of `dir` whose name passes `keep`, where it exists.
-fn profile_files(dir: &Path, keep: impl Fn(&str) -> bool, file: &str) -> Vec<PathBuf> {
-    let Ok(entries) = fs::read_dir(dir) else {
-        return Vec::new();
-    };
-    entries
+const CHROMIUM_FILES: &[&str] = &["Bookmarks", "History", "Sessions", "Current Session", "Last Session", "tabs.db"];
+
+fn chromium_name(name: &str) -> bool {
+    name == "Default" || name.starts_with("Profile ") && !name.contains(['/', '\\'])
+}
+
+pub(crate) fn chromium_profile(data: &Path) -> Option<PathBuf> {
+    if let Ok(bytes) = read_limited(&data.join("Local State"))
+        && let Ok(state) = serde_json::from_slice::<serde_json::Value>(&bytes)
+        && let Some(name) = state.pointer("/profile/last_used").and_then(|v| v.as_str())
+        && chromium_name(name)
+        && data.join(name).is_dir()
+    {
+        return Some(data.join(name));
+    }
+    last_profile(data, chromium_name, CHROMIUM_FILES)
+    .or_else(|| data.is_dir().then(|| data.to_owned()))
+}
+
+fn last_profile(dir: &Path, keep: impl Fn(&str) -> bool, files: &[&str]) -> Option<PathBuf> {
+    fs::read_dir(dir)
+        .ok()?
         .flatten()
         .filter(|entry| keep(&entry.file_name().to_string_lossy()))
-        .filter_map(|entry| existing(entry.path().join(file)))
-        .collect()
+        .filter_map(|entry| {
+            let path = entry.path();
+            let modified = files
+                .iter()
+                .filter_map(|file| path.join(file).metadata().ok()?.modified().ok())
+                .max()?;
+            Some((modified, path))
+        })
+        .max()
+        .map(|(_, path)| path)
 }
 
 fn existing(path: PathBuf) -> Option<PathBuf> {
@@ -291,14 +327,6 @@ fn protected(path: PathBuf) -> Option<PathBuf> {
         Ok(meta) => meta.is_file().then_some(path),
         Err(error) => (error.kind() == io::ErrorKind::PermissionDenied).then_some(path),
     }
-}
-
-fn newest(paths: Vec<PathBuf>) -> Option<PathBuf> {
-    paths.into_iter().max_by_key(|path| {
-        fs::metadata(path)
-            .and_then(|meta| meta.modified())
-            .unwrap_or(SystemTime::UNIX_EPOCH)
-    })
 }
 
 fn readable(path: &Path) -> bool {

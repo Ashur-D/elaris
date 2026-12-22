@@ -8,7 +8,7 @@ use std::collections::{HashMap, HashSet};
 
 use serde_json::Value;
 
-use crate::{Error, Import, Node};
+use crate::{Error, Import, Node, OpenTab, TabKind};
 
 /// Seconds between 2001, which Arc counts from, and the Unix epoch.
 const EPOCH_OFFSET: f64 = 978_307_200.0;
@@ -45,52 +45,15 @@ fn read_sidebar(bytes: &[u8], section: &str) -> Result<Import, Error> {
 }
 
 fn read_container(container: &Value, section: &str) -> Vec<Node> {
-    let items: HashMap<&str, &Value> = container
-        .get("items")
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-        .filter_map(|item| Some((item.get("id")?.as_str()?, item)))
-        .collect();
-    let tree = Tree {
-        items,
-        seen: RefCell::default(),
-    };
-
-    let favourites: Vec<Node> = strings(container.get("topAppsContainerIDs"))
-        .into_iter()
-        .filter(|_| section == "pinned")
-        .flat_map(|id| tree.children(id, 0))
-        .collect();
-    let mut spaces: Vec<Node> = container
-        .get("spaces")
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-        .enumerate()
-        .filter_map(|(index, space)| {
-            let ids = strings(space.get("containerIDs"));
-            let root = ids
-                .as_chunks::<2>()
-                .0
-                .iter()
-                .find(|pair| pair[0] == section)?[1];
-            let children = tree.children(root, 0);
-            let title = space.get("title").and_then(Value::as_str);
-            Some(Node::folder(
-                title.map_or_else(|| format!("Space {}", index + 1), str::to_owned),
-                0,
-                children,
-            ))
-        })
-        .filter(|space| !space.children.is_empty())
-        .collect();
-
+    let tree = Tree::new(container);
     let mut other = Vec::new();
-    if !favourites.is_empty() {
-        other.push(Node::folder("Favorites", 0, favourites));
+    if section == "pinned" {
+        let favourites = tree.favourites(container);
+        if !favourites.is_empty() {
+            other.push(Node::folder("Favorites", 0, favourites));
+        }
     }
-    // A single space needs no folder of its own.
+    let mut spaces = tree.spaces(container, section);
     if spaces.len() == 1 && section == "pinned" {
         other.append(&mut spaces[0].children);
     } else {
@@ -99,14 +62,101 @@ fn read_container(container: &Value, section: &str) -> Vec<Node> {
     other
 }
 
+pub(crate) fn tabs(bytes: &[u8]) -> Result<Vec<OpenTab>, Error> {
+    fn collect(nodes: Vec<Node>, kind: TabKind, group: &str, tabs: &mut Vec<OpenTab>) {
+        for node in nodes {
+            if let Some(url) = node.url {
+                if let Some(tab) = OpenTab::new(&url, &node.title, kind, group) {
+                    tabs.push(tab);
+                }
+            } else {
+                collect(node.children, kind, &node.title, tabs);
+            }
+        }
+    }
+    let document: Value = serde_json::from_slice(bytes).map_err(Error::invalid)?;
+    let containers = document
+        .pointer("/sidebar/containers")
+        .and_then(Value::as_array)
+        .ok_or_else(|| Error::invalid("it isn't an Arc sidebar file"))?;
+    let mut tabs = Vec::new();
+    for container in containers.iter().filter(|c| c["items"].is_array()) {
+        let tree = Tree::new(container);
+        collect(
+            tree.favourites(container),
+            TabKind::Favourite,
+            "",
+            &mut tabs,
+        );
+        collect(
+            tree.spaces(container, "pinned"),
+            TabKind::Pinned,
+            "",
+            &mut tabs,
+        );
+        collect(
+            tree.spaces(container, "unpinned"),
+            TabKind::Regular,
+            "",
+            &mut tabs,
+        );
+    }
+    Ok(tabs)
+}
+
 struct Tree<'a> {
     items: HashMap<&'a str, &'a Value>,
-    /// Items already placed. Arc lists an item under more than one parent in places, and a
-    /// damaged file can loop; each item is read once, where it is first reached.
     seen: RefCell<HashSet<&'a str>>,
 }
 
 impl<'a> Tree<'a> {
+    fn new(container: &'a Value) -> Self {
+        let items: HashMap<&str, &Value> = container
+            .get("items")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(|item| Some((item.get("id")?.as_str()?, item)))
+            .collect();
+        Self {
+            items,
+            seen: RefCell::default(),
+        }
+    }
+
+    fn favourites(&self, container: &Value) -> Vec<Node> {
+        strings(container.get("topAppsContainerIDs"))
+            .into_iter()
+            .flat_map(|id| self.children(id, 0))
+            .collect()
+    }
+
+    fn spaces(&self, container: &Value, section: &str) -> Vec<Node> {
+        container
+            .get("spaces")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .enumerate()
+            .filter_map(|(index, space)| {
+                let ids = strings(space.get("containerIDs"));
+                let root = ids
+                    .as_chunks::<2>()
+                    .0
+                    .iter()
+                    .find(|pair| pair[0] == section)?[1];
+                let children = self.children(root, 0);
+                let title = space.get("title").and_then(Value::as_str);
+                Some(Node::folder(
+                    title.map_or_else(|| format!("Space {}", index + 1), str::to_owned),
+                    0,
+                    children,
+                ))
+            })
+            .filter(|space| !space.children.is_empty())
+            .collect()
+    }
+
     /// The bookmarks under the item `id`, in Arc's order.
     fn children(&self, id: &str, depth: usize) -> Vec<Node> {
         let Some(item) = self.items.get(id) else {

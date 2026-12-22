@@ -31,7 +31,10 @@ static REGISTER_EXIT: Once = Once::new();
 pub(super) enum Command {
     RecordVisit(String, String),
     /// Another browser's history: `(url, title, last visited in µs, visit count)`.
-    ImportHistory(Vec<(String, String, i64, i64)>),
+    ImportHistory(
+        Vec<(String, String, i64, i64)>,
+        std::sync::mpsc::Sender<Result<usize, String>>,
+    ),
     UpdateTitle(String, String),
     Search(String),
     HistoryPage(u64, u64, String, Option<Cursor>, bool),
@@ -203,16 +206,18 @@ pub(super) fn run_worker(
                     refresh_history(history, &shared);
                 }
             }
-            Command::ImportHistory(visits) => {
-                if let Some(history) = &history {
+            Command::ImportHistory(visits, done) => {
+                let result = if let Some(history) = &history {
                     let rows = visits
                         .iter()
                         .map(|(url, title, at, count)| (url.as_str(), title.as_str(), *at, *count));
-                    if let Err(error) = history.import(rows) {
-                        elaris_core::log::warn!("storage", "cannot import history: {error}");
-                    }
+                    let result = history.import(rows).map_err(|error| error.to_string());
                     refresh_history(history, &shared);
-                }
+                    result
+                } else {
+                    Err("history storage is unavailable".to_owned())
+                };
+                let _ = done.send(result);
             }
             Command::UpdateTitle(url, title) => {
                 if let Some(history) = &history {
