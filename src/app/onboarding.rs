@@ -57,9 +57,8 @@ impl Setup {
         crate::ui::components::browser_logo::preload();
         Some(Self {
             #[cfg(elaris_ui = "macos")]
-            launch: (replay || pending.as_ref().is_some_and(|(_, fresh)| *fresh))
-                .then(Default::default),
-            pending: pending.map(|(path, _)| path),
+            launch: Some(Default::default()),
+            pending,
             step: Step::Welcome,
             progress: 0.,
             started: None,
@@ -72,12 +71,11 @@ impl Setup {
         })
     }
 
-    fn pending_file(paths: &Paths) -> Option<(PathBuf, bool)> {
+    fn pending_file(paths: &Paths) -> Option<PathBuf> {
         let pending = paths.application_dir.join("setup.pending");
         let started = paths.application_dir.join("setup.started");
-        let fresh = !pending.try_exists().ok()?;
         let enrolled = started.try_exists().ok()?;
-        if fresh {
+        if !pending.try_exists().ok()? {
             if enrolled {
                 return None;
             }
@@ -87,7 +85,7 @@ impl Setup {
         if !enrolled {
             fs::File::create_new(started).ok()?;
         }
-        Some((pending, fresh))
+        Some(pending)
     }
 
     pub fn animate(&mut self, clock: f64, reduced: bool, tx: &mut Tx) -> bool {
@@ -389,7 +387,7 @@ mod tests {
 
         let mut resumed = Setup::detect(&paths, false).unwrap();
         #[cfg(elaris_ui = "macos")]
-        assert!(resumed.launch.is_none());
+        assert!(resumed.launch.is_some());
         resumed.make_default = false;
         let mut state = crate::app::AppState::new_in(profile.shared(), None);
         state.setup = Some(resumed);
@@ -443,7 +441,7 @@ mod tests {
 
     #[cfg(elaris_ui = "macos")]
     #[test]
-    fn desktop_reveal_runs_on_first_launch_or_explicit_replay_not_resume() {
+    fn desktop_reveal_runs_until_setup_finishes_and_on_explicit_replay() {
         let dir = tempfile::tempdir().unwrap();
         let paths = Paths::resolve_with(
             elaris_core::paths::Platform::MacOs,
@@ -457,7 +455,7 @@ mod tests {
         .unwrap();
         let first = Setup::detect(&paths, false).unwrap();
         assert!(first.launch.is_some());
-        assert!(Setup::detect(&paths, false).unwrap().launch.is_none());
+        assert!(Setup::detect(&paths, false).unwrap().launch.is_some());
         fs::write(&paths.history_file, []).unwrap();
         fs::remove_file(first.pending.unwrap()).unwrap();
         assert!(Setup::detect(&paths, false).is_none());
