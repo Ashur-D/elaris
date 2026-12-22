@@ -5,7 +5,7 @@ use elaris_core::settings::{AddressBarPosition, LayoutPresetId, NewTabPosition, 
 use elaris_ui::{Env, Runtime};
 
 use super::search::search;
-use super::{CATEGORIES, KEYBOARD_CATEGORY};
+use super::{CATEGORIES, KEYBOARD_CATEGORY, SCROLL};
 use crate::app::AppState;
 
 fn runtime(state: AppState) -> Runtime<AppState> {
@@ -274,6 +274,67 @@ fn clearing_an_empty_result_returns_to_the_page_and_refocuses_search() {
         assert!(ui.elements().iter().any(|element| {
             element.key.as_deref() == Some(super::shell::SEARCH_FIELD) && element.focused
         }));
+    }
+}
+
+#[test]
+fn results_and_the_page_they_cover_each_start_at_their_top() {
+    const RESULTS: &str = "settings-search-results";
+    /// Draws frames until nothing moves, for two thirds of a second at most.
+    fn settle(ui: &mut Runtime<AppState>) {
+        let mut still = 0;
+        for _ in 0..20 {
+            let moving = ui.frame(1.0 / 30.0);
+            still = if moving { 0 } else { still + 1 };
+            if still == 3 {
+                return;
+            }
+        }
+    }
+    fn scroll_to_the_end(ui: &mut Runtime<AppState>, shown: &str) {
+        ui.update(|_, tx| tx.scroll_to_instant(SCROLL, 0.0, 1.0e6));
+        settle(ui);
+        assert!(
+            below_top(ui, shown) < 0.0,
+            "{shown} is longer than the view"
+        );
+    }
+    fn below_top(ui: &Runtime<AppState>, shown: &str) -> f32 {
+        rect(ui, shown).unwrap_or_else(|| panic!("no {shown}"))[1] - rect(ui, SCROLL).unwrap()[1]
+    }
+    fn type_text(ui: &mut Runtime<AppState>, text: &str) {
+        ui.ime(elaris_ui::Ime::Commit(text.into()));
+        settle(ui);
+    }
+    // The search field sits above the page in the narrow window and beside it in the wide one.
+    for size in [(700.0, 640.0), (1280.0, 800.0)] {
+        let mut ui = runtime_sized(settings_state(KEYBOARD_CATEGORY), size);
+        let clears: [fn(&mut Runtime<AppState>); 2] = [
+            |ui| click(ui, "settings-clear-search"),
+            |ui| {
+                ui.key(elaris_ui::KeyEvent {
+                    key: elaris_ui::Key::Escape,
+                    mods: Default::default(),
+                })
+            },
+        ];
+        for clear in clears {
+            scroll_to_the_end(&mut ui, KEYBOARD_CATEGORY);
+            ui.update(|_, tx| tx.focus(super::shell::SEARCH_FIELD, false));
+            settle(&mut ui);
+            type_text(&mut ui, "ta");
+            assert!(below_top(&ui, RESULTS) >= 0.0, "{size:?}: first results");
+
+            scroll_to_the_end(&mut ui, RESULTS);
+            type_text(&mut ui, "b");
+            assert!(below_top(&ui, RESULTS) >= 0.0, "{size:?}: other results");
+
+            scroll_to_the_end(&mut ui, RESULTS);
+            clear(&mut ui);
+            settle(&mut ui);
+            assert!(ui.state.settings_search.text.is_empty());
+            assert!(below_top(&ui, KEYBOARD_CATEGORY) >= 0.0, "{size:?}: page");
+        }
     }
 }
 

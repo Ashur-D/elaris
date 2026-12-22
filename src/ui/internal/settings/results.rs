@@ -44,7 +44,7 @@ pub(super) fn results(cx: &PageContext, query: &str) -> El {
 fn empty(cx: &PageContext) -> El {
     let clear = Button::new("Clear search")
         .on_press_tx(|state: &mut AppState, tx| {
-            state.settings_search.clear();
+            shell::clear_search(state, tx);
             tx.focus(shell::SEARCH_FIELD, true);
         })
         .build(&cx.kit)
