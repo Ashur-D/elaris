@@ -31,73 +31,77 @@ const fn source(id: &'static str, title: &'static str, description: &'static str
 
 /// One entry per browser, in [`Source::ALL`] order.
 static SOURCES: [Entry; 16] = [
-    Entry::new(
+    source(
         "import-arc",
         "Arc",
-        "Save favorites, pinned tabs and folders as bookmarks. Profiles and passwords stay in Arc.",
+        "Favorites, pinned tabs and folders also become bookmarks.",
     ),
     source(
         "import-dia",
         "Dia",
-        "For newer versions, export tabs as Markdown in Dia and choose the file below.",
+        "Close private windows first. Dia can share tabs from all open windows.",
     ),
-    source("import-ardia", "Ardia", "Bookmarks from Ardia."),
-    source("import-helium", "Helium", "Bookmarks from Helium."),
-    Entry::new(
+    source(
+        "import-ardia",
+        "Ardia",
+        "Bookmarks and saved tabs. History stays in Ardia.",
+    ),
+    source(
+        "import-helium",
+        "Helium",
+        "From the most recent Helium profile.",
+    ),
+    source(
         "import-chrome",
         "Chrome",
-        "Bookmarks from Chrome's most recent profile.",
+        "From the most recent Chrome profile.",
     ),
-    Entry::new(
+    source(
         "import-safari",
         "Safari",
-        "Bookmarks and the Favorites bar.",
+        "Includes the Favorites bar. Safari may require Full Disk Access.",
     ),
-    Entry::new(
+    source(
         "import-firefox",
         "Firefox",
-        "Bookmarks from Firefox's most recent profile.",
+        "From the most recent Firefox profile.",
     ),
     source(
         "import-brave",
         "Brave",
-        "Bookmarks from Brave's most recent profile.",
+        "From the most recent Brave profile.",
     ),
-    source(
-        "import-edge",
-        "Edge",
-        "Bookmarks from Edge's most recent profile.",
-    ),
+    source("import-edge", "Edge", "From the most recent Edge profile."),
     source(
         "import-vivaldi",
         "Vivaldi",
-        "Bookmarks from Vivaldi's most recent profile.",
+        "From the most recent Vivaldi profile.",
     ),
-    source("import-opera", "Opera", "Bookmarks from Opera."),
+    source(
+        "import-opera",
+        "Opera",
+        "From the most recent Opera profile.",
+    ),
     source(
         "import-chromium",
         "Chromium",
-        "Bookmarks from Chromium's most recent profile.",
+        "From the most recent Chromium profile.",
     ),
-    source(
-        "import-zen",
-        "Zen",
-        "Bookmarks from Zen's most recent profile.",
-    ),
+    source("import-zen", "Zen", "From the most recent Zen profile."),
     source(
         "import-librewolf",
         "LibreWolf",
-        "Bookmarks from LibreWolf's most recent profile.",
+        "From the most recent LibreWolf profile.",
     ),
     source(
         "import-waterfox",
         "Waterfox",
-        "Bookmarks from Waterfox's most recent profile.",
+        "From the most recent Waterfox profile.",
     ),
     source(
         "import-floorp",
         "Floorp",
-        "Bookmarks from Floorp's most recent profile.",
+        "From the most recent Floorp profile.",
     ),
 ];
 const TABS: Entry = Entry::new(
@@ -110,19 +114,13 @@ const HISTORY: Entry = Entry::new(
     "Include browsing history",
     "Include up to 50,000 recent addresses in the next browser import only.",
 );
-const DIA_TABS: Entry = Entry::new(
-    "import-dia-tabs",
-    "Import Dia tabs",
-    "Export tabs, profiles or groups as Markdown in Dia, then choose the file here.",
-)
-.keywords(&["markdown", "md", "groups", "pinned"]);
 const FILE: Entry = Entry::new(
     "import-bookmarks-file",
-    "Import from a file",
-    "Use a bookmarks file exported from any browser: HTML, a Chromium or Safari bookmarks file, or Arc's StorableSidebar.json.",
+    "Browser export",
+    "Choose bookmarks in HTML, Chromium or Safari format, an Arc sidebar, or a Dia Markdown tab export.",
 )
 .keywords(&[
-    "html", "json", "plist", "chrome", "firefox", "safari", "arc", "open",
+    "html", "json", "plist", "chrome", "firefox", "safari", "arc", "open", "dia", "markdown", "md",
 ]);
 const ARC_TABS: Entry = Entry::new(
     "import-arc-tabs",
@@ -157,7 +155,6 @@ pub(super) const ENTRIES: &[&Entry] = &[
     &SOURCES[14],
     &SOURCES[15],
     &FILE,
-    &DIA_TABS,
     &ARC_TABS,
     &EXPORT,
 ];
@@ -176,52 +173,44 @@ pub(super) fn sections(cx: &mut PageContext) -> Vec<El> {
         |s, on| s.bookmark_import.include_history = on,
     );
     let options = section("Along with bookmarks", cx.theme, [tabs, history]);
-    vec![options, from_browsers(cx), from_file(cx), export(cx)]
-}
-
-/// Browsers found here come first; the rest stay listed beneath, dimmed.
-fn from_browsers(cx: &PageContext) -> El {
-    let mut sources: Vec<_> = Source::ALL.into_iter().zip(&SOURCES).collect();
-    sources.sort_by_key(|(source, _)| !cx.state.bookmark_import.is_available(*source));
-    let rows = sources.into_iter().map(|(source, entry)| {
+    let mut sections = vec![options];
+    let mut available: Vec<_> = import_status(cx, false).into_iter().collect();
+    let mut unavailable = Vec::new();
+    for (source, entry) in Source::ALL.into_iter().zip(&SOURCES) {
         let control = source_control(cx, source);
         if cx.state.bookmark_import.is_available(source) {
-            described(cx, entry, entry.description, control)
+            available.push(setting(cx, entry, control));
         } else {
-            described(cx, entry, "No browser data found.", control)
-                .opacity(theme::UNAVAILABLE_OPACITY)
+            unavailable.push(
+                described(cx, entry, "No browser data found.", control)
+                    .opacity(theme::UNAVAILABLE_OPACITY),
+            );
         }
-    });
-    section(
-        "Import from a browser",
-        cx.theme,
-        import_status(cx, false).into_iter().chain(rows),
-    )
+    }
+    if !available.is_empty() {
+        sections.push(section("Import from a browser", cx.theme, available));
+    }
+    sections.extend([from_file(cx), export(cx)]);
+    if !unavailable.is_empty() {
+        sections.push(section("Other browsers", cx.theme, unavailable));
+    }
+    sections
 }
 
 fn from_file(cx: &PageContext) -> El {
     let choose = Button::new("Choose File…")
         .variant(ButtonVariant::Neutral)
-        .on_press_tx(|state: &mut AppState, tx| state.import_bookmarks_from_file(tx, false))
+        .on_press_tx(AppState::import_browser_export)
         .build(&cx.kit)
         .key("bookmark-import-file");
     let recover = Button::new("Choose Sidebar…")
         .variant(ButtonVariant::Neutral)
-        .on_press_tx(|state: &mut AppState, tx| state.import_bookmarks_from_file(tx, true))
+        .on_press_tx(AppState::recover_arc_tabs)
         .build(&cx.kit)
         .key("bookmark-recover-arc-tabs");
-    let dia = Button::new("Choose Export…")
-        .variant(ButtonVariant::Neutral)
-        .on_press_tx(AppState::import_dia_tabs)
-        .build(&cx.kit)
-        .key("bookmark-import-dia-tabs");
-    let rows = [
-        setting(cx, &FILE, choose),
-        setting(cx, &DIA_TABS, dia),
-        setting(cx, &ARC_TABS, recover),
-    ]
-    .into_iter()
-    .chain(import_status(cx, true));
+    let rows = [setting(cx, &FILE, choose), setting(cx, &ARC_TABS, recover)]
+        .into_iter()
+        .chain(import_status(cx, true));
     section("Import from a file", cx.theme, rows)
 }
 

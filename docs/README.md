@@ -3,6 +3,7 @@
 | I want to… | Start here |
 | --- | --- |
 | Try the public beta | [Download Elaris](https://github.com/obliqueco/elaris/releases) · [Installation instructions](install.md) |
+| Switch from another browser | [Import tabs, bookmarks and history](browser-import.md) |
 | Change settings or shortcuts | [Configuration](configuration.md) |
 | Add filters or check supported rule syntax | [Content blocking](content-blocking.md) |
 | Build or run from source | [Development setup](../SETUP.md) |

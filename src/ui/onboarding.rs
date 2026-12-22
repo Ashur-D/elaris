@@ -574,22 +574,11 @@ fn source_grid(state: &AppState) -> El {
             .scroll(elaris_ui::ScrollSpec::default())
             .scroll_edge_fade(8.);
     }
-    let files = row()
-        .gap(space::S3)
-        .child(
-            control("Choose file…", |state: &mut AppState, tx: &mut Tx| {
-                state.import_bookmarks_from_file(tx, false);
-            })
-            .h(34.)
-            .gap(space::S2)
-            .child(icon(&icons::FOLDER, 16.).color(accent()))
-            .child(label("Bookmarks file…", 15., 560.).color(accent())),
-        )
-        .child(
-            control("Choose Dia tab export", AppState::import_dia_tabs)
-                .h(34.)
-                .child(label("Dia tab export…", 15., 560.).color(accent())),
-        );
+    let files = control("Choose file…", AppState::import_browser_export)
+        .h(34.)
+        .gap(space::S2)
+        .child(icon(&icons::FOLDER, 16.).color(accent()))
+        .child(label("Import from a file…", 15., 560.).color(accent()));
     let mut list = col().items_center().gap(10.).child(list).child(files);
     if let Some(status) = &import.status {
         list = list.child(status_text(&status.message));
@@ -734,6 +723,12 @@ fn bookmarks(state: &AppState, setup: &Setup, cx: &mut Cx<AppState>) -> El {
                 .as_ref()
                 .is_some_and(|status| status.failed)
     });
+    let partial = completed
+        && state
+            .bookmark_import
+            .status
+            .as_ref()
+            .is_some_and(|status| status.partial);
     let body = match &setup.transfer {
         Some(transfer) => transfer_stage(state, transfer),
         None => {
@@ -770,7 +765,9 @@ fn bookmarks(state: &AppState, setup: &Setup, cx: &mut Cx<AppState>) -> El {
         }
     };
     page(
-        if completed {
+        if partial {
+            "Some items didn’t transfer"
+        } else if completed {
             "Import complete"
         } else {
             "Bring your browser with you"

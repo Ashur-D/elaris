@@ -6,7 +6,10 @@ use pulldown_cmark::{Event, Parser, Tag, TagEnd};
 use serde_json::Value;
 
 use super::{OpenTab, TabKind, chromium};
-use crate::{Error, source::chromium_profile};
+use crate::{
+    Error,
+    source::{chromium_profile, read_limited},
+};
 
 pub(super) fn session(data: &Path) -> Option<PathBuf> {
     let profile = chromium_profile(data);
@@ -105,4 +108,20 @@ pub(super) fn markdown(text: &str) -> Vec<OpenTab> {
         }
     }
     tabs
+}
+
+pub fn read_dia_export(path: &Path) -> Result<Vec<OpenTab>, Error> {
+    let bytes = read_limited(path)?;
+    let tabs = if path
+        .extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("json"))
+    {
+        containers(&bytes)?
+    } else {
+        markdown(std::str::from_utf8(&bytes).map_err(Error::invalid)?)
+    };
+    if tabs.is_empty() {
+        return Err(Error::invalid("no web tabs found in this Dia export"));
+    }
+    Ok(tabs)
 }

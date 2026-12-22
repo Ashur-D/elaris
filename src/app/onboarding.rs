@@ -546,6 +546,29 @@ mod tests {
     }
 
     #[test]
+    fn setup_tab_import_can_be_disabled_without_enabling_history() {
+        let mut state =
+            crate::app::AppState::new_in(&crate::profiles::ProfileShared::detached(), None);
+        state.setup = Some(setup_at(Step::Bookmarks));
+        let size = crate::ui::theme::SETUP_SIZE;
+        let mut ui =
+            elaris_ui::Runtime::new(state, crate::ui::view, size, elaris_ui::Env::new(false, 1.));
+        ui.set_system_reduced_motion(true);
+        for _ in 0..10 {
+            ui.frame(0.016);
+        }
+        assert!(!ui.state.bookmark_import.skip_tabs);
+        let [x, y, w, h] = ui.presented("setup-Include open tabs").unwrap().0;
+        let (x, y) = (x + w / 2., y + h / 2.);
+        ui.pointer_move(x, y);
+        ui.pointer_down(x, y);
+        ui.pointer_up(x, y);
+        ui.frame(0.016);
+        assert!(ui.state.bookmark_import.skip_tabs);
+        assert!(!ui.state.setup.as_ref().unwrap().include_history);
+    }
+
+    #[test]
     fn setup_switches_accept_row_clicks_switch_clicks_and_return() {
         use elaris_ui::{Env, Key, KeyEvent, Mods, Runtime};
 

@@ -1,16 +1,21 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use super::*;
+use super::{ardia::parse as ardia, firefox::parse as firefox, safari::parse as safari};
+use crate::source::chromium_profile;
 use std::fs;
 
 #[test]
 fn ardia_follows_main_window_order_and_excludes_private_or_orphaned_tabs() {
-    let tabs = ardia(br#"{"windows":[{"id":"w","kind":"main","tabIds":["2","1"]},
+    let tabs = ardia(
+        br#"{"windows":[{"id":"w","kind":"main","tabIds":["2","1"]},
         {"id":"p","kind":"private","tabIds":["3"]}],"tabs":[
         {"id":"1","windowId":"w","url":"https://one.test"},
         {"id":"2","windowId":"w","url":"https://two.test","customTitle":"Notes"},
         {"id":"3","windowId":"p","url":"https://private.test"},
-        {"id":"4","windowId":"w","url":"https://closed.test"}]}"#).unwrap();
+        {"id":"4","windowId":"w","url":"https://closed.test"}]}"#,
+    )
+    .unwrap();
     assert_eq!(tabs.len(), 2);
     assert_eq!(tabs[0].title, "Notes");
     assert_eq!(tabs[1].url, "https://one.test/");

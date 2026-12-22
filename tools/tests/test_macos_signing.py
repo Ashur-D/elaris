@@ -251,6 +251,19 @@ class SigningPlanTests(unittest.TestCase):
         self.assertEqual(plistlib.loads(helpers["ladybird-hub"].read_bytes()), bluetooth)
         self.assertEqual(plistlib.loads(helpers["ladybird-render"].read_bytes()), jit)
 
+    def test_dia_automation_is_only_granted_to_the_main_app(self):
+        self.produce_entitlement("WebContent", "ladybird-render", {"com.apple.security.cs.allow-jit": True})
+        signing.stage_release_entitlements(self.root / "Services", self.entitlements)
+        with patch.object(signing, "_run", side_effect=self.fake_file):
+            plan = signing.signing_plan(self.app, self.entitlements)
+        self.assertEqual(plistlib.loads(plan[-1].entitlements.read_bytes()), {signing.APPLE_EVENTS: True})
+        self.helper_entitlement("ladybird-render", {
+            "com.apple.security.cs.allow-jit": True, signing.APPLE_EVENTS: True,
+        })
+        with patch.object(signing, "_run", side_effect=self.fake_file):
+            with self.assertRaisesRegex(signing.SigningError, "unaudited"):
+                signing.signing_plan(self.app, self.entitlements)
+
     def test_hub_bluetooth_entitlement_must_be_true_and_cannot_widen_the_hub(self):
         self.macho(self.macos / "ladybird-hub")
         for value in (None, False, 1, "true"):

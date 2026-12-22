@@ -115,7 +115,64 @@ fn root_index(section: TabSection) -> Option<usize> {
 
 const TREE_SECTIONS: [TabSection; 2] = [TabSection::Pinned, TabSection::Regular];
 
+pub(crate) struct IncomingTab {
+    pub(crate) url: String,
+    pub(crate) title: String,
+    pub(crate) section: TabSection,
+    pub(crate) group: String,
+}
+
 impl Browser {
+    fn push_folder(&mut self, section: TabSection, name: &str, children: Vec<Node>) -> FolderId {
+        let id = FolderId::next();
+        self.folders.push(Folder {
+            id,
+            name: folder_name(name),
+            collapsed: false,
+            peeking: Vec::new(),
+            section,
+            children,
+            icon: None,
+            color: None,
+        });
+        id
+    }
+
+    pub(crate) fn append_deferred_tabs(&mut self, mut pages: Vec<IncomingTab>) {
+        if pages.is_empty() {
+            return;
+        }
+        pages.sort_by_key(|page| page.section);
+        for group in pages.chunk_by(|a, b| a.section == b.section && a.group == b.group) {
+            let section = group[0].section;
+            let mut tabs = Vec::with_capacity(group.len());
+            let mut children = Vec::with_capacity(group.len());
+            for page in group {
+                let id = TabId::next();
+                let mut tab = Tab::new(id, page.url.clone());
+                tab.title.clone_from(&page.title);
+                tab.engine.deferred_load = true;
+                tab.error.clone_from(&self.engine_error);
+                tab.set_section(section);
+                tab.set_space(self.active_space);
+                tabs.push(tab);
+                children.push(Node::Tab(id));
+            }
+            let at = self.block_end(section, self.active_space);
+            self.tabs.splice(at..at, tabs);
+            if let Some(root) = root_index(section) {
+                if group[0].group.is_empty() {
+                    self.folder_roots[root].extend(children);
+                } else {
+                    let id = self.push_folder(section, &group[0].group, children);
+                    self.folder_roots[root].push(Node::Folder(id));
+                }
+            }
+        }
+        self.bump_tab_membership_revision();
+        self.mark_session_changed();
+    }
+
     pub(crate) fn folders(&self) -> &[Folder] {
         &self.folders
     }
@@ -659,17 +716,7 @@ impl Browser {
                 tab.set_section(section);
             }
         }
-        let id = FolderId::next();
-        self.folders.push(Folder {
-            id,
-            name: folder_name(name),
-            collapsed: false,
-            peeking: Vec::new(),
-            section,
-            children: tabs.iter().map(|tab| Node::Tab(*tab)).collect(),
-            icon: None,
-            color: None,
-        });
+        let id = self.push_folder(section, name, tabs.iter().copied().map(Node::Tab).collect());
         let container = self.container_mut(section, parent);
         let slot = slot.min(container.len());
         container.insert(slot, Node::Folder(id));
@@ -693,17 +740,7 @@ impl Browser {
         {
             return None;
         }
-        let id = FolderId::next();
-        self.folders.push(Folder {
-            id,
-            name: folder_name(name),
-            collapsed: false,
-            peeking: Vec::new(),
-            section,
-            children: Vec::new(),
-            icon: None,
-            color: None,
-        });
+        let id = self.push_folder(section, name, Vec::new());
         self.container_mut(section, parent).push(Node::Folder(id));
         self.folders_changed();
         Some(id)

@@ -36,6 +36,8 @@
             <string>Default</string>
         </dict>
     </array>
+    <key>NSAppleEventsUsageDescription</key>
+    <string>Elaris asks Dia for open tabs only when you choose to import them.</string>
     <key>NSBluetoothAlwaysUsageDescription</key>
     <string>Elaris uses Bluetooth to find your phone when you create or use a passkey on the phone for a website.</string>
     <key>NSCameraUsageDescription</key>
