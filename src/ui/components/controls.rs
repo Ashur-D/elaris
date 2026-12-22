@@ -31,6 +31,9 @@ pub(crate) fn switch(
         .hide_label()
         .on_toggle_tx(move |state: &mut AppState, tx| toggle(state, !read(state), tx))
         .build(kit);
+    if kit.c.bg_accent != cx.accent() {
+        return fallback.key(key);
+    }
     cx.native_view(
         key,
         NativeSwitch::new(value)
