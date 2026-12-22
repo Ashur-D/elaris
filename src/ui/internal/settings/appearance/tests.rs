@@ -122,6 +122,7 @@ fn narrow_picker_stacks_without_overflow_and_accepts_rgb() {
 #[test]
 fn material_slider_endpoints_preserve_the_inverse_tint() {
     let mut ui = appearance(1280.0, false);
+    ui.set_window_backdrop_supported(elaris_ui::WindowBackdrop::Blur, true);
     ui.update(|state, _| state.settings.glass_enabled = true);
     ui.frame(0.016);
     click(&mut ui, "transparency-slider");
@@ -129,6 +130,43 @@ fn material_slider_endpoints_preserve_the_inverse_tint() {
     assert_eq!(ui.state.settings.tint_opacity, 0);
     press(&mut ui, Key::Home);
     assert_eq!(ui.state.settings.tint_opacity, 100);
+}
+
+#[cfg(elaris_ui = "linux")]
+#[test]
+fn glass_controls_and_search_follow_compositor_support_without_losing_settings() {
+    use super::super::{CATEGORIES, search::search};
+
+    let mut ui = appearance(1280.0, false);
+    ui.update(|state, _| {
+        state.settings.glass_enabled = true;
+        state.settings.tint_opacity = 35;
+        state.settings.grain_enabled = true;
+    });
+    for supported in [false, true, false, true] {
+        ui.set_window_backdrop_supported(elaris_ui::WindowBackdrop::Blur, supported);
+        ui.frame(0.016);
+        ui.frame(0.016);
+        for (query, key) in [
+            ("blur", "setting-glass"),
+            ("transparency", "setting-glass-transparency"),
+        ] {
+            assert_eq!(ui.find(key).is_some(), supported, "{key}");
+            let hits = search(query, &ui.state, CATEGORIES);
+            assert_eq!(
+                hits.iter().any(|hit| hit.target == key),
+                supported,
+                "{query}"
+            );
+        }
+        assert!(ui.find("grain-slider").is_some());
+        assert!(ui.state.settings.glass_enabled);
+        assert_eq!(ui.state.settings.tint_opacity, 35);
+    }
+    ui.update(|state, _| state.settings.glass_enabled = false);
+    ui.frame(0.016);
+    assert!(ui.find("setting-glass").is_some());
+    assert!(ui.find("transparency-slider").is_none());
 }
 
 #[test]

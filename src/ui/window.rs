@@ -325,7 +325,7 @@ pub(super) fn surface(state: &AppState, theme: &theme::Theme, scale: f32, system
     if !glass_enabled && let Some(to) = base.window_to {
         window = window.gradient(base.window, to);
     }
-    if glass_enabled {
+    if cfg!(elaris_ui = "macos") && glass_enabled {
         window = window.system_material(glass_material(look.glass_style));
     }
     // Keep the effect layers mounted as their settings change. Stable children let the renderer

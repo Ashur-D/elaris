@@ -72,19 +72,20 @@ impl Change {
     }
 }
 
-/// The popover offers glass on macOS and on Linux, where the compositor draws the blur.
-const GLASS: bool = cfg!(elaris_ui = "macos");
-
 /// Platforms without glass only offer colour.
 fn shown(page: Page) -> Page {
-    if GLASS { page } else { Page::Color }
+    if theme::glass_supported() {
+        page
+    } else {
+        Page::Color
+    }
 }
 
 /// The popover's content size on `page`: the colour page is taller than the glass one.
 pub(crate) fn size(page: Page) -> (f32, f32) {
     let inner = inner_width();
     let header = theme::CUSTOMIZE_LABEL_HEIGHT + theme::CUSTOMIZE_GAP;
-    let tiles = if GLASS {
+    let tiles = if theme::glass_supported() {
         theme::CUSTOMIZE_TILE_HEIGHT + theme::CUSTOMIZE_GAP
     } else {
         0.0
@@ -243,7 +244,7 @@ pub(crate) fn panel<S: 'static>(
         .gap(theme::CUSTOMIZE_GAP)
         .items_start()
         .child(header(settings, shown, theme, apply));
-    if GLASS {
+    if theme::glass_supported() {
         content = content.child(
             row()
                 .key("customize-tiles")
@@ -369,9 +370,16 @@ fn tile<S: 'static>(
 }
 
 fn glass<S: 'static>(settings: &Settings, theme: &Theme, apply: fn(&mut S, Change, &mut Tx)) -> El {
-    let tint = settings.tint_opacity;
     let linux = cfg!(elaris_ui = "linux");
     let label = if linux { "Transparency" } else { "Blur" };
+    let convert = move |value| {
+        if linux {
+            100u8.saturating_sub(value)
+        } else {
+            value
+        }
+    };
+    let value = convert(settings.tint_opacity);
     let track = el().fill(theme.overlay_control).linear_gradient(
         FRAC_PI_2,
         [(0.0, theme.overlay_control), (1.0, theme.text_muted)],
@@ -381,28 +389,15 @@ fn glass<S: 'static>(settings: &Settings, theme: &Theme, apply: fn(&mut S, Chang
         slider(
             "customize-blur",
             label,
-            percent(tint),
+            percent(value),
             track,
             theme.overlay_panel,
             move |state: &mut S, fraction, tx| {
-                let value = to_percent(fraction);
-                apply(
-                    state,
-                    Change::Blur(if linux {
-                        100u8.saturating_sub(value)
-                    } else {
-                        value
-                    }),
-                    tx,
-                )
+                apply(state, Change::Blur(convert(to_percent(fraction))), tx)
             },
         ),
         label,
-        if linux {
-            100u8.saturating_sub(tint)
-        } else {
-            tint
-        },
+        value,
         theme,
     )
 }
@@ -727,6 +722,33 @@ mod tests {
 
     #[cfg(elaris_ui = "linux")]
     #[test]
+    fn linux_customize_follows_blur_support_and_displays_transparency_not_tint() {
+        let mut state = AppState::new(None);
+        state.settings.glass_enabled = true;
+        state.settings.tint_opacity = 20;
+        state.open_customize();
+        let mut ui = Runtime::new(state, crate::ui::view, (1000.0, 720.0), Env::default());
+        ui.set_system_reduced_motion(true);
+        ui.set_window_backdrop_supported(elaris_ui::WindowBackdrop::Blur, true);
+        ui.frame(0.016);
+        ui.frame(0.016);
+        let (x, y) = ui.find("customize-blur").unwrap();
+        let (thumb, _) = ui.find("customize-blur-thumb").unwrap();
+        assert!(thumb > x);
+        ui.pointer_move(x, y);
+        ui.pointer_down(x, y);
+        ui.pointer_up(x, y);
+        ui.frame(0.016);
+        assert_eq!(ui.state.settings.tint_opacity, 50);
+        ui.set_window_backdrop_supported(elaris_ui::WindowBackdrop::Blur, false);
+        ui.frame(0.016);
+        assert!(ui.find("customize-tile-glass").is_none());
+        assert!(ui.find("customize-blur").is_none());
+        assert!(ui.find("customize-color-input").is_some());
+    }
+
+    #[cfg(elaris_ui = "linux")]
+    #[test]
     fn linux_customize_exposes_colour_only() {
         let mut state = AppState::new(None);
         state.open_customize();
@@ -762,7 +784,7 @@ mod tests {
     #[test]
     fn the_colour_page_is_taller_than_the_glass_one() {
         assert_eq!(size(Page::Glass).0, theme::CUSTOMIZE_WIDTH);
-        assert!(size(Page::Color).1 > size(Page::Glass).1 || !GLASS);
+        assert!(size(Page::Color).1 > size(Page::Glass).1 || !theme::glass_supported());
     }
 
     #[test]

@@ -393,8 +393,12 @@ fn resolved(look: &Look, system_dark: bool) -> Theme {
 
 /// Whether the window draws glass: available on macOS, and on Linux where the compositor blurs
 /// behind the window. Elsewhere the window stays opaque whatever the setting says.
+pub(crate) fn glass_supported() -> bool {
+    cfg!(elaris_ui = "macos") || COMPOSITOR_BLUR.get()
+}
+
 pub(crate) fn glass(look: &Look) -> bool {
-    look.glass_enabled && (cfg!(elaris_ui = "macos") || COMPOSITOR_BLUR.get())
+    look.glass_enabled && glass_supported()
 }
 
 pub(crate) fn panel_glass(look: &Look) -> bool {

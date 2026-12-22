@@ -77,13 +77,10 @@ const WINDOW_COLOUR: Entry = Entry::new("window-colour", "Window colour", "Mix y
 const GLASS: Entry = Entry::new(
     "glass",
     "Glass",
-    if cfg!(elaris_ui = "linux") {
-        "Blur the desktop behind Elaris when your compositor supports it."
-    } else {
-        "Blur the background behind the tabs and window frame."
-    },
+    "Blur the background behind the tabs and window frame.",
 )
-.keywords(&["blur", "translucent", "transparent", "vibrancy"]);
+.keywords(&["blur", "translucent", "transparent", "vibrancy"])
+.when(|_| theme::glass_supported());
 #[cfg(not(elaris_ui = "linux"))]
 const GLASS_STYLE: Entry = Entry::new(
     "glass-style",
@@ -128,7 +125,7 @@ fn custom_theme(state: &AppState) -> bool {
 }
 
 fn glass_on(state: &AppState) -> bool {
-    state.settings.glass_enabled
+    theme::glass_supported() && state.settings.glass_enabled
 }
 
 fn grain_on(state: &AppState) -> bool {
@@ -194,6 +191,9 @@ fn page(cx: &mut PageContext) -> El {
 /// blur behind windows.
 fn glass_rows(cx: &mut PageContext) -> Vec<El> {
     let state = cx.state;
+    if !(GLASS.visible)(state) {
+        return Vec::new();
+    }
     let glass = cx.switch(GLASS.id, GLASS.title, glass_on, |state, next, tx| {
         state.set_glass_enabled(next);
         tx.animated();
