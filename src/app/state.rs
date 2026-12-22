@@ -26,6 +26,9 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::rc::Rc;
 
+/// A default browser change's result, if the job made one, and what the system said afterwards.
+pub(super) type DefaultBrowserAnswer = (Option<Result<(), String>>, Option<bool>);
+
 /// The window's title when the page has none.
 pub(crate) const APP_NAME: &str = "Elaris";
 pub(super) const RECENTLY_CLOSED_LIMIT: usize = 10;
@@ -321,6 +324,10 @@ pub(crate) struct AppState {
     pub(crate) default_browser: Option<bool>,
     /// Why the last request to become the default browser failed, until the next request.
     pub(crate) default_browser_error: Option<String>,
+    /// The default browser being read or changed away from the UI thread.
+    pub(super) default_browser_work: elaris_ui::Latest<DefaultBrowserAnswer>,
+    /// Whether that work is a change whose result has not been taken yet.
+    pub(super) default_browser_setting: bool,
     #[cfg(feature = "ladybird-bridge")]
     pub(super) storage_error: Option<String>,
     pub(super) last_saved_session: Option<Session>,

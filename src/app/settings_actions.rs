@@ -443,13 +443,77 @@ impl super::AppState {
             .expect("the built-in settings route is valid")
     }
 
+    /// Reads whether Elaris is the default browser. On Linux that runs a shell script that can
+    /// stall, so the answer arrives later through [`Self::poll_default_browser`].
     pub(crate) fn refresh_default_browser(&mut self) {
-        self.default_browser = crate::platform::default_browser::is_default();
+        use crate::platform::default_browser::is_default;
+        if cfg!(target_os = "linux") {
+            self.query_default_browser(is_default);
+        } else {
+            self.default_browser = is_default();
+        }
     }
 
     pub(crate) fn make_default_browser(&mut self) {
-        self.default_browser_error = crate::platform::default_browser::make_default().err();
-        self.refresh_default_browser();
+        use crate::platform::default_browser::{is_default, make_default};
+        if cfg!(target_os = "linux") {
+            self.change_default_browser(make_default, is_default);
+        } else {
+            self.default_browser_error = make_default().err();
+            self.refresh_default_browser();
+        }
+    }
+
+    /// Runs `query` off the UI thread. One already running is left to answer, so reopening
+    /// Settings over a hung helper takes up no more workers. A pending change ends with a query of
+    /// its own.
+    pub(super) fn query_default_browser(
+        &mut self,
+        query: impl FnOnce() -> Option<bool> + Send + 'static,
+    ) {
+        if self.default_browser_setting || self.default_browser_work.is_pending() {
+            return;
+        }
+        self.default_browser_work
+            .request(query, |query| (None, query()));
+    }
+
+    /// Runs `set` and then, if that worked, `query` in one job off the UI thread. It replaces a
+    /// query still out, and nothing replaces it until its answer is taken, so the change is never
+    /// dropped.
+    pub(super) fn change_default_browser(
+        &mut self,
+        set: impl FnOnce() -> Result<(), String> + Send + 'static,
+        query: impl FnOnce() -> Option<bool> + Send + 'static,
+    ) {
+        if self.default_browser_setting {
+            return;
+        }
+        self.default_browser_setting = true;
+        self.default_browser_work
+            .request((set, query), |(set, query)| {
+                let set = set();
+                // A helper that failed may be hung, so it isn't waited for again.
+                let is_default = if set.is_ok() { query() } else { None };
+                (Some(set), is_default)
+            });
+    }
+
+    pub(crate) fn poll_default_browser(&mut self) -> bool {
+        let Some((set, is_default)) = self.default_browser_work.take() else {
+            return false;
+        };
+        if let Some(result) = set {
+            self.default_browser_error = result.err();
+            self.default_browser_setting = false;
+        }
+        self.default_browser = is_default;
+        true
+    }
+
+    /// Whether setup can rely on Elaris being the default. An answer still out counts as unknown.
+    pub(crate) fn is_known_default_browser(&self) -> bool {
+        self.default_browser == Some(true) && !self.default_browser_work.is_pending()
     }
 
     pub(crate) fn set_search_engine(&mut self, search_engine: SearchEngine) {

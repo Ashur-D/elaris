@@ -461,7 +461,7 @@ fn radio_mark(active: bool) -> El {
 }
 
 fn default_browser(state: &AppState, cx: &mut Cx<AppState>) -> El {
-    let is_default = state.default_browser == Some(true);
+    let is_default = state.is_known_default_browser();
     let choice = if is_default {
         row()
             .items_center()

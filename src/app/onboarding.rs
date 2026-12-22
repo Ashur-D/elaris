@@ -174,7 +174,7 @@ impl super::AppState {
             }
         }
         if setup.finishing && setup.progress >= 1. {
-            let should_ask_default = setup.make_default && self.default_browser != Some(true);
+            let should_ask_default = setup.make_default && !self.is_known_default_browser();
             self.setup = None;
             if should_ask_default {
                 self.make_default_browser();
@@ -253,7 +253,7 @@ impl super::AppState {
                 elaris_core::log::error!("setup", "Cannot finish setup: {error}");
             }
             if reduced {
-                let should_ask_default = setup.make_default && self.default_browser != Some(true);
+                let should_ask_default = setup.make_default && !self.is_known_default_browser();
                 self.setup = None;
                 tx.instant();
                 if should_ask_default {

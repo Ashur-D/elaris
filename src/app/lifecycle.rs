@@ -56,6 +56,7 @@ pub(super) fn start_profile_workers(state: &mut AppState, waker: elaris_ui::Wake
     state.feedback.set_waker(waker.clone());
     state.extensions_page.catalog.set_waker(waker.clone());
     state.custom_filter_validation.set_waker(waker.clone());
+    state.default_browser_work.set_waker(waker.clone());
     // Rune's real-time replays call both the headless setup and the native ready hook.
     if std::mem::replace(&mut state.workers_started, true) {
         return;
