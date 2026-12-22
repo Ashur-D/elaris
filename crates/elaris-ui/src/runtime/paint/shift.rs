@@ -110,7 +110,7 @@ pub(super) fn union_bounds(a: [f32; 4], b: [f32; 4]) -> [f32; 4] {
 }
 
 #[inline(always)]
-pub(super) fn is_pow2_scale(s: f32) -> bool {
+pub(in crate::runtime::paint) fn is_pow2_scale(s: f32) -> bool {
     s == 1.0 || s == 2.0 || s == 4.0
 }
 

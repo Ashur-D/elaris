@@ -9,6 +9,8 @@ pub(super) mod build;
 pub(crate) use build::subtree::SubtreeCapture;
 pub(super) mod cache_layer;
 pub(super) mod content;
+#[cfg(any(test, debug_assertions))]
+mod copy_check;
 pub(super) mod exit_mask;
 pub(super) mod grid;
 pub(super) mod helpers;

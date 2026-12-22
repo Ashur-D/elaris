@@ -1,6 +1,5 @@
 //! Scrolling rounded cards and rows with hidden hover buttons: both copy, and copy exactly.
 
-use super::*;
 use crate::{Color, Cx, El, Env, GesturePhase, Runtime, ScrollSpec, TextStyle, WheelEvent, col, el, row, text};
 
 const SIZE: (f32, f32) = (400.0, 500.0);
@@ -189,47 +188,7 @@ fn cards(page: &Page, _: &mut Cx<Page>) -> El {
 fn assert_same(copy: &Runtime<Page>, fresh: &Runtime<Page>, at: &str) {
     // A page that can't scroll would compare a still frame with itself.
     assert!(fresh.scroll.scrolls.values().any(|s| s.max.max(s.x.max) > 1000.0), "{at}: nothing to scroll");
-    let bytes = |rt: &Runtime<Page>| bytemuck::cast_slice::<Instance, u8>(&rt.instances).to_vec();
-    assert_eq!(bytes(copy), bytes(fresh), "{at}: instances");
-    // Points at a fractional display scale round a little differently each time they move, as in
-    // `check_shifted`. What cuts the pixels still has to be exact.
-    let slack = if is_pow2_scale(copy.env.scale) { 0.0 } else { 1e-3 };
-    let near = |a: [f32; 4], b: [f32; 4], what: &str| {
-        assert!((0..4).all(|e| a[e] == b[e] || (a[e] - b[e]).abs() <= slack), "{at}: {what}: {a:?}, not {b:?}");
-    };
-    for (copied, painted) in [(&copy.hit.hits, &fresh.hit.hits), (&copy.hit.wheel_hits, &fresh.hit.wheel_hits)] {
-        assert_eq!(copied.len(), painted.len(), "{at}: hit count");
-        for (a, b) in copied.iter().zip(painted) {
-            assert_eq!(a.0, b.0, "{at}: hit order");
-            near(a.1, b.1, "a hit");
-        }
-    }
-    let (a, b) = (&copy.hit.help_hits, &fresh.hit.help_hits);
-    assert_eq!(a.iter().map(|h| (h.0, h.2, h.3)).collect::<Vec<_>>(), b.iter().map(|h| (h.0, h.2, h.3)).collect::<Vec<_>>(), "{at}: tooltips");
-    a.iter().zip(b).for_each(|(a, b)| near(a.1, b.1, "a tooltip"));
-    let (a, b) = (&copy.hit.drop_hits, &fresh.hit.drop_hits);
-    assert_eq!(a.iter().map(|h| (h.0, h.2)).collect::<Vec<_>>(), b.iter().map(|h| (h.0, h.2)).collect::<Vec<_>>(), "{at}: drop targets");
-    a.iter().zip(b).for_each(|(a, b)| near(a.1, b.1, "a drop target"));
-    assert_eq!(copy.hit.overlay_hits.len(), fresh.hit.overlay_hits.len(), "{at}: input region count");
-    copy.hit.overlay_hits.iter().zip(&fresh.hit.overlay_hits).for_each(|(a, b)| near(*a, *b, "an input region"));
-    assert_eq!(copy.paint.seen, fresh.paint.seen, "{at}: seen");
-    assert_eq!(copy.paint.drawn_scale, fresh.paint.drawn_scale, "{at}: drawn scale");
-    assert_eq!(copy.tree.nodes.len(), fresh.tree.nodes.len(), "{at}: node count");
-    for (i, node) in copy.tree.nodes.iter().enumerate() {
-        near(copy.paint.drawn[i], fresh.paint.drawn[i], &format!("where {} is", node.path));
-        let state = |rt: &Runtime<Page>| {
-            let inh = rt.paint.inh_scratch[i];
-            let cold = rt.paint.inh_cold_of(&inh);
-            // An empty clip cuts everything, wherever its edges are.
-            let cut = |c: [f32; 4]| if c[2] <= c[0] || c[3] <= c[1] { [0.0; 4] } else { c };
-            ((cut(inh.clip), cut(inh.paint_clip), inh.opacity, cold.rounded, cold.group_hidden), cold.group_rect)
-        };
-        let ((cut, group), (fresh_cut, fresh_group)) = (state(copy), state(fresh));
-        assert_eq!(cut, fresh_cut, "{at}: what {} hands down", node.path);
-        // A hover group's rect is in points and moves with each copy, so its rounding can add up.
-        let off = if slack == 0.0 { 0.0 } else { 1.0 / 256.0 };
-        assert!((0..4).all(|e| group[e] == fresh_group[e] || (group[e] - fresh_group[e]).abs() <= off), "{at}: the hover group of {}: {group:?}, not {fresh_group:?}", node.path);
-    }
+    assert_eq!(fresh.core().differs_from(&copy.core().painted()), None, "{at}");
 }
 
 /// A runtime that copies what it can and one that paints everything, at rest.
@@ -529,5 +488,72 @@ fn copies_match_through_a_seeded_walk() {
             scrolled += rts[0].paint.keep.last_shifted;
         }
         assert!(scrolled > 0, "seed {SEED:#x}, scale {scale}: no scroll was drawn from a copy");
+    }
+}
+
+#[test]
+fn a_frame_drawn_from_copies_is_checked_against_a_full_paint() {
+    let mut rt = Runtime::new(Page::default(), cards, SIZE, Env::new(true, 1.25));
+    rt.set_paint_copies(true);
+    for _ in 0..4 {
+        rt.frame(1.0 / 60.0);
+    }
+    scroll_to(&mut rt, 0.0, 700.0);
+    rt.frame(1.0 / 60.0);
+    scroll_to(&mut rt, 0.0, 709.0);
+    rt.frame(1.0 / 60.0);
+    assert!(rt.painted_scrolled_copies() > 0, "no scroll was drawn from a copy");
+    assert_eq!(rt.check_painted_copies(), None);
+    scroll_to(&mut rt, 0.0, 718.0);
+    rt.frame(1.0 / 60.0);
+    rt.instances[0].rect[0] += 1.0;
+    let found = rt.check_painted_copies().expect("a moved instance went unnoticed");
+    assert!(found.starts_with("an instance"), "{found}");
+    // The full paint the check made holds back nothing from the next frame.
+    scroll_to(&mut rt, 0.0, 727.0);
+    rt.frame(1.0 / 60.0);
+    assert!(rt.painted_scrolled_copies() > 0, "the frame after a check copied nothing");
+    // A hit is named by its node, not by the node at its place in the list.
+    let (id, _) = rt.hit.hits[0];
+    rt.hit.hits[0].1[0] += 1.0;
+    let found = rt.check_painted_copies().expect("a moved hit went unnoticed");
+    let path = &rt.tree.nodes[rt.tree.node_index[&id]].path;
+    assert!(found.starts_with(&format!("hits 0 ({path})")), "{found}, not {path}");
+}
+
+#[test]
+fn a_paint_with_a_raised_element_says_it_copied_nothing() {
+    fn view(raised: &bool, _: &mut Cx<bool>) -> El {
+        let rows = (0..80).fold(col().w_full(), |rows, at| rows.child(el().h(20.0).child(label(format!("row {at}")))));
+        let scroll = col().key("scroll").size(SIZE.0, 300.0).scroll(ScrollSpec { stick_bottom: false }).child(rows);
+        let over = el().size(10.0, 10.0).fill(grey(0.5));
+        col().child(scroll).child(if *raised { over.raise() } else { over })
+    }
+    let mut rt = Runtime::new(false, view, SIZE, Env::new(true, 2.0));
+    rt.set_paint_copies(true);
+    for _ in 0..4 {
+        rt.frame(1.0 / 60.0);
+    }
+    let scroll = |rt: &mut Runtime<bool>, to: f32| {
+        rt.update_if(|_, tx| {
+            tx.scroll_to_instant("scroll", 0.0, to);
+            false
+        });
+        rt.frame(1.0 / 60.0);
+    };
+    scroll(&mut rt, 9.0);
+    assert!(rt.painted_scrolled_copies() > 0, "no scroll was drawn from a copy");
+    rt.update_if(|raised, _| {
+        *raised = true;
+        true
+    });
+    scroll(&mut rt, 18.0);
+    assert_eq!(rt.painted_scrolled_copies(), 0);
+}
+
+#[test]
+fn a_copy_of_rows_out_of_sight_passes_the_full_paint_check() {
+    for scale in [1.0, 1.25, 2.0] {
+        scroll_both(Page { clipped_rows: true, ..Page::default() }, scale, (0..60).map(|step| 2.0 * step as f32));
     }
 }
