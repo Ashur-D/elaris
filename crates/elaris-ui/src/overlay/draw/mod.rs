@@ -387,10 +387,11 @@ impl OverlayCore {
 
     /// What a reading of the panel's occlusion means now. Right after a show AppKit may not yet
     /// report the panel on screen, so a primed overlay stays shown and its first frames draw
-    /// (`prime`); a visible reading ends that.
+    /// (`prime`). Only a real AppKit reading ends that early: a popover reports Rune's
+    /// logical visibility while its new host window may still be occluded.
     #[cfg(target_os = "macos")]
     pub(in crate::overlay) fn occlusion_reading(&mut self, occluded: bool) -> bool {
-        if !occluded { self.prime.stop(); }
+        if !occluded && self.options.popover.is_none() { self.prime.stop(); }
         occluded && !self.prime.presumes()
     }
 

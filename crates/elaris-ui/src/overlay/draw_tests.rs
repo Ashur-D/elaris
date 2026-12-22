@@ -64,6 +64,27 @@ fn a_shown_overlay_draws_through_the_occluded_reading_right_after_its_order_in()
     assert!(overlay.occlusion_reading(true), "after its two frames, a covered panel reads as covered");
 }
 
+#[cfg(target_os = "macos")]
+#[test]
+fn popover_logical_visibility_preserves_the_first_two_drawable_acquires() {
+    use super::super::{AppSpec, Overlay, OverlaySpec, Presence};
+    fn view(_: &(), _: &mut Cx<()>) -> El { el() }
+    let app = AppSpec::new("popover", (240.0, 380.0), || (), view);
+    let (mut overlay, _) = Overlay::new(OverlaySpec::new("popover", app.size, view), (), &app);
+    overlay.options.popover = Some(crate::NativePopover::new([10.0, 10.0, 24.0, 24.0]));
+    for _ in 0..2 {
+        overlay.presence = Presence::Shown { occluded: false };
+        overlay.prime.arm();
+        for _ in 0..2 {
+            assert!(!overlay.occlusion_reading(false));
+            assert!(overlay.prime.presumes());
+            overlay.prime.spend();
+        }
+        assert!(!overlay.prime.presumes());
+        overlay.hide();
+    }
+}
+
 #[test]
 fn layer_shell_ime_routes_preedit_commit_and_cursor_rect_through_ime_sync() {
     use crate::input::host_events::ImeSync;
