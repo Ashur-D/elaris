@@ -4,7 +4,7 @@
 
 use super::page_undo::{primary, send, window};
 use super::*;
-use crate::engine::{Command, FakeEngine, ViewCommand};
+use crate::engine::{Command, FakeEngine, Update, ViewCommand};
 use elaris::engine_api::{Edit, PastedContent};
 use elaris_ui::{ClipboardContent, ClipboardImage, Key, PhysicalKeyCode};
 
@@ -32,6 +32,43 @@ fn press_paste(runtime: &mut elaris_ui::Runtime<AppState>, shift: bool) {
     for step in 0..5 {
         runtime.frame(0.3 + f64::from(step) * 0.016);
     }
+}
+
+#[test]
+fn extension_copy_survives_dismissing_the_popup_and_pastes_into_the_page() {
+    let (mut runtime, fake) = window();
+    let clipboard = elaris_ui::clipboard::memory();
+    runtime.use_clipboard(&clipboard);
+    runtime.poll = Some(crate::app::poll);
+    let tab = runtime.state.browser.input_page().unwrap();
+    fake.updates
+        .send(Update::ExtensionPopup(tab, 1, "Fixture".into()))
+        .unwrap();
+    runtime.frame(0.12);
+    let popup = runtime.state.browser.input_page().unwrap();
+    assert_ne!(tab, popup);
+
+    let copy = Update::Clipboard(
+        popup,
+        elaris::ladybird::ClipboardText {
+            text: "fixture-π".into(),
+            from_extension: true,
+        },
+    );
+    assert!(!format!("{copy:?}").contains("fixture-π"));
+    fake.updates.send(copy).unwrap();
+    fake.updates.send(Update::PopupClosed(popup)).unwrap();
+    runtime.frame(0.14);
+    assert_eq!(runtime.state.browser.input_page(), Some(tab));
+    assert_eq!(
+        clipboard.text().as_deref().map(String::as_str),
+        Some("fixture-π")
+    );
+
+    runtime.update(|state, tx| tx.focus(crate::ui::viewport::focus_key(&state.browser), false));
+    runtime.frame(0.16);
+    press_paste(&mut runtime, false);
+    assert_eq!(pastes(&fake)[0].text, "fixture-π");
 }
 
 #[test]

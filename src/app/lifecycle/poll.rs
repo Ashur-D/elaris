@@ -655,10 +655,14 @@ fn copy_ready_image(state: &mut AppState, tx: &mut Tx) {
 }
 
 fn apply_page_updates(state: &mut AppState, polled: &mut crate::browser::Polled, tx: &mut Tx) {
-    if let Some(text) = polled.clipboard.take() {
+    if let Some(copy) = polled.clipboard.take() {
         // A newer text copy wins over an image still being prepared.
         state.copying_image = None;
-        tx.copy(text);
+        if copy.from_extension {
+            tx.copy_secret(copy.text, std::time::Duration::from_secs(60));
+        } else {
+            tx.copy(copy.text);
+        }
     }
     if let Some(image) = polled.clipboard_image.take() {
         state.copying_image = Some(state.images.rgba(image.width, image.height, image.rgba));

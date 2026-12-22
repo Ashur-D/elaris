@@ -140,6 +140,37 @@ impl ManagedPrompt {
     }
 }
 
+#[derive(Clone, PartialEq, Eq)]
+pub struct ClipboardText {
+    pub text: String,
+    pub from_extension: bool,
+}
+
+impl std::fmt::Debug for ClipboardText {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ClipboardText")
+            .field("from_extension", &self.from_extension)
+            .finish_non_exhaustive()
+    }
+}
+
+impl From<&str> for ClipboardText {
+    fn from(text: &str) -> Self {
+        Self {
+            text: text.into(),
+            from_extension: false,
+        }
+    }
+}
+
+impl std::ops::Deref for ClipboardText {
+    type Target = str;
+
+    fn deref(&self) -> &str {
+        &self.text
+    }
+}
+
 /// What a view raised, delivered with the id it was created with.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Event {
@@ -248,7 +279,7 @@ pub enum Event {
     CloseDecision(bool),
     FormPicker(Option<(u64, FormPicker)>),
     ContextMenu(PageMenu),
-    Clipboard(String),
+    Clipboard(ClipboardText),
     ImeCaret(Option<[i32; 4]>),
     /// The page asked for the pointer, or its lock ended.
     PointerLock(bool),

@@ -560,7 +560,7 @@ class ElarisWebView final : public WebView::HeadlessWebView {
     // Called when whether the view can go back or forward changes.
     AK::Function<void()> on_navigation_state_change;
     AK::Function<void(WebView::ContextMenuRequest)> on_menu;
-    AK::Function<void(ByteString const&)> on_copy;
+    AK::Function<void(ByteString const&, bool)> on_copy;
     AK::Function<void(Web::HTML::PreparedNavigationDescriptor, Web::HTML::ActivateTab)> on_open_tab;
     // Called on the owner thread each time the view presents a frame.
     AK::Function<void()> on_presented;
@@ -601,15 +601,21 @@ class ElarisWebView final : public WebView::HeadlessWebView {
             page.async_set_force_dark_settings(m_force_dark_enabled, m_force_dark_overrides);
     }
 
-    // Forward only plain text from the focused page's Copy or Cut command to the host.
-    // Other clipboard writes stay in Ladybird's in-memory clipboard as before.
+    bool is_extension_copy(Web::Clipboard::SystemClipboardItem const& item) const {
+        auto& page = focused_navigable_host();
+        auto extension = page.client().hosted_extension();
+        return extension && traversable().has_system_focus() && page.has_transient_user_activation() &&
+               is_clipboard_data_written_by(item, extension->base_url().origin());
+    }
+
     void insert_clipboard_item(Web::Clipboard::SystemClipboardItem item) override {
-        if (on_copy && is_running_clipboard_command_on(focused_navigable_host())) {
+        bool extension_copy = is_extension_copy(item);
+        if (on_copy && (extension_copy || is_running_clipboard_command_on(focused_navigable_host()))) {
             for (auto const& representation : item.system_clipboard_representations) {
                 if (representation.name != "text/plain"sv)
                     continue;
                 if (auto const* text = representation.data.get_pointer<ByteString>(); text && !text->is_empty())
-                    on_copy(*text);
+                    on_copy(*text, extension_copy);
                 break;
             }
         }
@@ -2749,8 +2755,8 @@ static int32_t create_view(ElarisLadybird* bridge, uint64_t view_id, WebView::Br
         event.value = activate == Web::HTML::ActivateTab::Yes;
         handle->bridge->callback(handle->bridge->context, &event);
     };
-    handle->view->on_copy = [handle](ByteString const& selection) {
-        emit(handle, ELARIS_LADYBIRD_CLIPBOARD, {selection.characters(), selection.length()});
+    handle->view->on_copy = [handle](ByteString const& selection, bool extension_copy) {
+        emit(handle, ELARIS_LADYBIRD_CLIPBOARD, {selection.characters(), selection.length()}, extension_copy);
     };
     handle->view->on_menu = [handle](WebView::ContextMenuRequest menu) {
         if (!handle->bridge->callback)

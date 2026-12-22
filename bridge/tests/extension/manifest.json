@@ -2,6 +2,16 @@
   "manifest_version": 3,
   "name": "Elaris fixture",
   "version": "1",
+  "background": {
+    "scripts": ["background.js"]
+  },
+  "content_scripts": [
+    {
+      "matches": ["file:///*/login.html"],
+      "js": ["login.js"],
+      "run_at": "document_end"
+    }
+  ],
   "browser_specific_settings": {
     "gecko": {
       "id": "toolbar@example.com"
@@ -14,6 +24,7 @@
   "web_accessible_resources": [
     {
       "resources": [
+        "popup.html",
         "frame.html",
         "inner.html"
       ],

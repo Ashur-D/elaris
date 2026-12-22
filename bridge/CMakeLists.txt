@@ -304,8 +304,12 @@ function(elaris_add_ladybird_bridge)
             target_link_options(elaris_ladybird_engine_features PRIVATE "-Wl,-rpath,${ELARIS_VCPKG_PREFIX}/lib")
         endif()
         set(extension_fixture "${CMAKE_BINARY_DIR}/elaris-fixture.xpi")
+        set(extension_files manifest.json popup.html popup.js frame.html frame.js inner.html inner.js icon.png background.js login.js)
+        foreach(file IN LISTS extension_files)
+            set_property(TARGET elaris_ladybird_engine_features APPEND PROPERTY LINK_DEPENDS "${ELARIS_BRIDGE_DIR}/tests/extension/${file}")
+        endforeach()
         add_custom_command(TARGET elaris_ladybird_engine_features POST_BUILD
-            COMMAND "${CMAKE_COMMAND}" -E tar cf "${extension_fixture}" --format=zip manifest.json popup.html popup.js frame.html frame.js inner.html inner.js icon.png
+            COMMAND "${CMAKE_COMMAND}" -E tar cf "${extension_fixture}" --format=zip ${extension_files}
             WORKING_DIRECTORY "${ELARIS_BRIDGE_DIR}/tests/extension")
         add_test(NAME elaris_ladybird_engine_features
             COMMAND elaris_ladybird_engine_features

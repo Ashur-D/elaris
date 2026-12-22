@@ -145,7 +145,10 @@ pub(super) unsafe extern "C" fn dispatch(context: *mut c_void, raw: *const RawEv
                         .into_owned()
                 },
             }),
-            9 => Event::Clipboard(text),
+            9 => Event::Clipboard(crate::ladybird::ClipboardText {
+                text,
+                from_extension: raw.value != 0,
+            }),
             10 => Event::ImeCaret((raw.value != 0).then_some(raw.caret)),
             45 | 46 => match extension_event(raw, text) {
                 Some(event) => event,

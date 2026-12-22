@@ -35,6 +35,12 @@ The host presents Ladybird's install and permission text as plain text. Toolbar 
 load serials so a stale menu cannot remove a reloaded package. The engine-features test packs
 a local extension, installs it, restores legacy metadata, declines then accepts review, restarts,
 checks isolation, opens its popup and removes it.
+The same test clicks a clipboard button in the popup and in an inline login picker, then checks
+that both form fields receive the selected fixture login through extension messaging.
+Elaris forwards plain text from a focused, user-activated extension document only when Ladybird
+attributes the write to that extension's origin. The host treats these copies as sensitive, asks
+clipboard managers not to retain them and clears them after one minute if unchanged. Background
+scripts cannot overwrite the system clipboard, and the bridge does not grant new clipboard reads.
 The `extension-frame-canvas` patch keeps the frames of an extension transparent over a page of another
 color scheme: without it Ladybird paints an opaque backdrop behind the overlays a password manager injects.
 Drop it once upstream stops giving those frames one.

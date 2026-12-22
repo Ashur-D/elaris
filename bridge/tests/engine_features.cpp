@@ -44,6 +44,11 @@ struct Events {
     bool popup_loaded{};
     bool popup_sized{};
     bool expanded{};
+    bool popup_copied{};
+    bool picker_ready{};
+    bool picker_copied{};
+    bool login_filled{};
+    bool page_wrote{};
     bool isolated_event{};
     int peeks{};
 };
@@ -78,6 +83,13 @@ void on_event(void* context, ElarisLadybirdEvent const* event) {
         events.popup_sized = event->value >= 240 && event->request_id >= 128;
     if (event->kind == ELARIS_LADYBIRD_EXTENSION_SIZE && event->view_id == 3 && event->request_id == 240)
         events.expanded = true;
+    if (event->kind == ELARIS_LADYBIRD_CLIPBOARD) {
+        bool expected = event->value == 1 && std::string_view(event->text) == "fixture-π";
+        if (event->view_id == 3)
+            events.popup_copied = expected;
+        if (event->view_id == 2)
+            events.picker_copied = expected;
+    }
     if (event->kind == ELARIS_LADYBIRD_DOWNLOAD)
         events.downloaded = true;
     if (event->kind == ELARIS_LADYBIRD_PEEK)
@@ -86,6 +98,9 @@ void on_event(void* context, ElarisLadybirdEvent const* event) {
         return;
     events.title = event->text ? event->text : "";
     events.popup_loaded |= events.title == "Extension popup";
+    events.picker_ready |= events.title == "Picker ready";
+    events.login_filled |= events.title == "Login filled";
+    events.page_wrote |= events.title == "Page wrote";
     events.saw_viewer_title = events.saw_viewer_title || events.title == "PDF.js viewer";
 }
 
@@ -499,7 +514,8 @@ bool extension_lifecycle(ElarisLadybird*& bridge, Events& events, char const* pa
     release.buttons = 0;
     if (!check(elaris_ladybird_set_focus(popup, 1), "focus popup") ||
         !check(elaris_ladybird_mouse_event(popup, &press), "press") ||
-        !check(elaris_ladybird_mouse_event(popup, &release), "release") || !wait(events.expanded, "resize after click"))
+        !check(elaris_ladybird_mouse_event(popup, &release), "release") ||
+        !wait(events.expanded, "resize after click") || !wait(events.popup_copied, "extension popup clipboard write"))
         return false;
     // A background page has no related view. Focus is still on the popup.
     auto& app = WebView::Application::the();
@@ -520,6 +536,32 @@ bool extension_lifecycle(ElarisLadybird*& bridge, Events& events, char const* pa
         events.notice == first || elaris_ladybird_extension(tab, ELARIS_EXTENSION_DISMISS, events.notice))
         return false;
     elaris_ladybird_destroy_view(popup);
+    auto login = fs::path(profile) / "login.html";
+    std::ofstream(login) << R"(<form><input name="username"><input name="password" type="password"></form>
+        <script>
+            const values = {};
+            document.addEventListener("input", ({target}) => values[target.name] = target.value);
+            document.addEventListener("change", () => {
+                if (values.username === "example" && values.password === "fixture")
+                    document.title = "Login filled";
+            });
+            document.addEventListener("click", async () => {
+                await navigator.clipboard.writeText("web page");
+                document.title = "Page wrote";
+            });
+        </script>)";
+    if (!check(elaris_ladybird_set_focus(tab, 1), "focus login tab") ||
+        !check(elaris_ladybird_resize(tab, 400, 300, 1), "resize login tab") ||
+        !check(elaris_ladybird_load(tab, ("file://" + login.string()).c_str()), "load login") ||
+        !wait(events.picker_ready, "inline login picker") ||
+        !check(elaris_ladybird_mouse_event(tab, &press), "press login") ||
+        !check(elaris_ladybird_mouse_event(tab, &release), "choose login") ||
+        !wait(events.picker_copied, "inline extension clipboard write") ||
+        !wait(events.login_filled, "fill username and password") ||
+        !check(elaris_ladybird_mouse_event(tab, &press), "press page") ||
+        !check(elaris_ladybird_mouse_event(tab, &release), "click page") ||
+        !wait(events.page_wrote, "ordinary page clipboard write") || !events.picker_copied)
+        return false;
     if (!extension_frame_is_transparent(bridge, tab) || !shift_click_peeks_without_following(bridge, events, tab))
         return false;
     auto removed = check(elaris_ladybird_extension(tab, ELARIS_EXTENSION_REMOVE, events.serial), "remove extension") &&

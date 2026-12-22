@@ -37,7 +37,7 @@ pub(crate) enum Update {
     ContextImage(TabId, Favicon),
     Peek(TabId, String, u64),
     ContextMenu(TabId, elaris::engine_api::PageMenu),
-    Clipboard(TabId, String),
+    Clipboard(TabId, elaris::ladybird::ClipboardText),
     /// The page asked for the pointer (`true`), or its lock ended (`false`).
     PointerLock(TabId, bool),
     CloseDecision(TabId, bool),
