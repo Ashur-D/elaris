@@ -26,6 +26,8 @@ struct Page {
     edge_labels: bool,
     /// Cut labels about a pixel from their cards' corners, in place of the cards.
     corner_labels: bool,
+    /// Rows with a square clip each, many of them out of sight, in place of the cards.
+    clipped_rows: bool,
 }
 
 fn grey(v: f32) -> Color {
@@ -79,6 +81,16 @@ fn corner_labels() -> El {
     col().key("scroll").size(SIZE.0, SIZE.1).scroll(ScrollSpec { stick_bottom: false }).child(rows)
 }
 
+/// A small rounded scroll area of clipped rows, each with a filled box that holds another.
+fn clipped_rows() -> El {
+    let rows = (0..60).fold(col().w_full(), |rows, _| {
+        let filled = el().size(20.0, 8.0).fill(grey(0.4)).child(el().size(4.0, 4.0).fill(grey(0.8)));
+        rows.child(el().w_full().h(24.0).clip_soft(0.0).child(filled))
+    });
+    let scroll = col().key("scroll").size(200.0, 200.0).scroll(ScrollSpec { stick_bottom: false }).child(rows);
+    el().size(200.0, 200.0).clip_rounded(8.0).child(scroll)
+}
+
 /// Rounded cards of rows in a rounded scroll area, as in Settings. Each row holds a rounded key
 /// cap and a button only its hover shows, as a tab does.
 fn cards(page: &Page, _: &mut Cx<Page>) -> El {
@@ -91,6 +103,9 @@ fn cards(page: &Page, _: &mut Cx<Page>) -> El {
     }
     if page.corner_labels {
         return corner_labels();
+    }
+    if page.clipped_rows {
+        return clipped_rows();
     }
     let line = |card: usize, line: usize| {
         let hidden = el().key("close").size(16.0, 16.0).fill(grey(0.6)).on_press(|_: &mut Page| {});
@@ -317,5 +332,55 @@ fn a_cut_label_that_scrolls_into_a_still_corner_gets_its_layer() {
 fn a_cut_label_close_to_its_cards_corner_matches_through_parts_of_a_pixel() {
     for scale in [1.0, 1.25, 2.0] {
         scroll_both(Page { corner_labels: true, ..Page::default() }, scale, (0..120).map(|step| 100.0 + 0.265625 * step as f32));
+    }
+}
+
+#[test]
+fn a_node_out_of_sight_may_hand_down_what_only_a_paint_resets() {
+    for scale in [1.0, 1.25, 2.0] {
+        let mut rt = Runtime::new(Page { clipped_rows: true, ..Page::default() }, cards, SIZE, Env::new(true, scale));
+        for _ in 0..4 {
+            rt.frame(1.0 / 60.0);
+        }
+        // A test build panics on a copy that the check says differs.
+        for step in 1..60 {
+            rt.update_if(|_, tx| {
+                tx.scroll_to_instant("scroll", 0.0, 2.0 * step as f32);
+                false
+            });
+            rt.frame(1.0 / 60.0);
+            assert!(rt.paint.keep.last_kept > 0, "scale {scale}, step {step}: nothing was checked");
+        }
+        assert_eq!(rt.paint.keep.verify_mismatches, 0, "scale {scale}");
+    }
+}
+
+#[test]
+fn a_wrong_clip_handed_down_by_a_copy_is_caught() {
+    for scale in [2.0, 1.25] {
+        let mut rt = Runtime::new(Page::default(), cards, SIZE, Env::new(true, scale));
+        for _ in 0..4 {
+            rt.frame(1.0 / 60.0);
+        }
+        rt.paint.keep.allow_check_mismatch = true;
+        let scroll = |rt: &mut Runtime<Page>, to: f32| {
+            rt.update_if(|_, tx| {
+                tx.scroll_to_instant("scroll", 0.0, to);
+                false
+            });
+            rt.frame(1.0 / 60.0);
+        };
+        scroll(&mut rt, 9.0);
+        scroll(&mut rt, 18.0);
+        assert_eq!(rt.paint.keep.verify_mismatches, 0, "scale {scale}: an honest copy");
+        // The next paint copies from what each node last inherited: spoil that for every leaf.
+        let count = rt.tree.nodes.len();
+        for i in 0..count {
+            if rt.tree.nodes.get(i + 1).is_none_or(|next| next.parent != Some(i)) {
+                rt.paint.inh_scratch[i].clip[0] += 1.0;
+            }
+        }
+        scroll(&mut rt, 27.0);
+        assert!(rt.paint.keep.verify_mismatches > 0, "scale {scale}: the wrong clip went unnoticed");
     }
 }
