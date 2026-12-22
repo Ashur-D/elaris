@@ -259,6 +259,20 @@ impl Storage {
             .map_err(|_| "passport storage worker has stopped".to_owned())
     }
 
+    pub(crate) fn record_launch(
+        &self,
+        version: &'static str,
+        on_upgrade: impl FnOnce() + Send + 'static,
+    ) {
+        let command = Command::RecordLaunch(version, Box::new(on_upgrade));
+        if self.metrics.enqueue(&self.commands, command).is_err() {
+            elaris_core::log::warn!(
+                "storage",
+                "cannot record launch: storage worker has stopped"
+            );
+        }
+    }
+
     pub(crate) fn take_sessions(&self) -> Option<Vec<Session>> {
         self.session.lock().expect("session lock poisoned").take()
     }

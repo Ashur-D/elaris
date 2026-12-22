@@ -59,6 +59,7 @@ pub(super) enum Command {
     ReloadBookmarks(Box<Bookmarks>, Sender<Result<Bookmarks, String>>),
     /// The Passport as `Passport::encode` wrote it.
     SavePassport(String),
+    RecordLaunch(&'static str, Box<dyn FnOnce() + Send>),
     MeasureBrowsingData,
     ReloadConfig,
     ClearOnQuit(bool, bool, Sender<Result<(), String>>),
@@ -137,6 +138,7 @@ pub(super) fn run_worker(
             BookmarkFile::open_with_error(&paths, bookmarks_save_error)
         });
     let Paths {
+        application_dir,
         history_file,
         profile_dir,
         session_file,
@@ -157,6 +159,8 @@ pub(super) fn run_worker(
     });
     let passport =
         crate::startup_perf::measure_once("passport_loading", || load_passport(&passport_file));
+    let original_version =
+        (!passport.created).then(|| passport.passport.created().app_version.clone());
     *startup_data
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(StartupData {
@@ -382,6 +386,15 @@ pub(super) fn run_worker(
                     elaris_core::log::error!("storage", "could not save the Passport: {error}");
                 }
             }
+            Command::RecordLaunch(version, on_upgrade) => {
+                match record_launch(&application_dir, original_version.as_deref(), version) {
+                    Ok(true) => on_upgrade(),
+                    Ok(false) => {}
+                    Err(error) => {
+                        elaris_core::log::warn!("storage", "cannot record launch: {error}")
+                    }
+                }
+            }
             Command::SaveDownloads(encoded) => {
                 if let Err(error) = session::write_private_atomic(
                     &download_history_file,
@@ -473,4 +486,31 @@ pub(super) fn run_worker(
             Command::Shutdown => break,
         }
     }
+}
+
+fn record_launch(
+    directory: &std::path::Path,
+    original: Option<&str>,
+    version: &str,
+) -> std::io::Result<bool> {
+    use elaris_updater::Version;
+    use std::io;
+
+    let current = Version::parse(version).map_err(io::Error::other)?;
+    let path = directory.join("last-launched-version");
+    let previous = match std::fs::read_to_string(&path) {
+        Ok(saved) => Version::parse(saved.trim()).ok(),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            original.and_then(|v| Version::parse(v).ok())
+        }
+        Err(error) => return Err(error),
+    };
+    if previous
+        .as_ref()
+        .is_some_and(|seen| !current.cmp_precedence(seen).is_gt())
+    {
+        return Ok(false);
+    }
+    session::write_private_atomic(&path, version.as_bytes(), "version")?;
+    Ok(previous.is_some())
 }

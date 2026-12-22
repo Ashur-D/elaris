@@ -32,6 +32,43 @@ impl Drop for TempDir {
 }
 
 #[test]
+fn release_notes_only_fire_once_per_newer_launch() {
+    let temp = TempDir::new();
+    let paths = Paths::for_profile_root(&temp.0);
+    let launch = |version| {
+        let storage = Storage::open(paths.clone()).unwrap();
+        let (send, receive) = mpsc::channel();
+        storage.record_launch(version, move || send.send(()).unwrap());
+        storage.flush_on_close().unwrap();
+        receive.try_recv().is_ok()
+    };
+    assert!(!launch("0.1.0"));
+    assert!(!launch("0.1.0"));
+    assert!(launch("0.1.1"));
+    assert!(!launch("0.1.1+rebuild"));
+    assert!(!launch("0.1.0"));
+    assert!(!launch("0.1.1"));
+    assert!(launch("0.2.0-beta.2"));
+    assert!(launch("0.2.0-beta.10"));
+    assert!(launch("0.2.0"));
+}
+
+#[test]
+fn release_notes_recognize_upgrades_from_before_launch_tracking() {
+    use elaris_core::passport::{Passport, PassportId};
+
+    let temp = TempDir::new();
+    let paths = Paths::for_profile_root(&temp.0);
+    let passport = Passport::new(PassportId::generate(), 1, "0.1.0");
+    fs::write(&paths.passport_file, passport.encode()).unwrap();
+    let storage = Storage::open(paths).unwrap();
+    let (send, receive) = mpsc::channel();
+    storage.record_launch("0.1.1", move || send.send(()).unwrap());
+    storage.flush_on_close().unwrap();
+    receive.try_recv().unwrap();
+}
+
+#[test]
 fn quit_cleanup_clears_selected_records_after_writes_without_removing_files() {
     let temp = TempDir::new();
     let paths = Paths::resolve_with(

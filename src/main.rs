@@ -118,6 +118,10 @@ fn main() {
             });
         }
         start_window_workers(app_handle.clone());
+        if matches!(env!("ELARIS_CHANNEL"), "beta" | "stable") && !elaris_ui::is_headless() {
+            let window = app_handle.clone();
+            app_handle.update(move |state, _| state.check_for_upgrade(window));
+        }
         #[cfg(any(target_os = "linux", target_os = "macos"))]
         {
             let wake_handle = app_handle.clone();

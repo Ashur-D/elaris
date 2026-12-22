@@ -5,6 +5,31 @@ use crate::omnibox;
 use elaris_ui::Mods;
 
 #[test]
+fn release_notes_open_in_front_without_replacing_or_duplicating_restored_tabs() {
+    let saved = AppState::new(Some("https://example.test/")).session_snapshot();
+    let mut state = AppState::new(None);
+    state.settings.set_startup(StartupMode::RestoreSession);
+    state.open_start_page(None, Some(&saved));
+    let restored = state.browser.active_tab().unwrap().id();
+    let (engine, _fake) = crate::engine::Engine::fake();
+    state.browser.connect(engine);
+    state.open_release_notes(&mut Tx::default());
+    assert_eq!(
+        active_url(&state),
+        format!(
+            "https://www.elarisbrowser.com/changelog#v{}",
+            env!("ELARIS_BUILD_VERSION")
+        )
+    );
+    let notes = state.browser.active_tab().unwrap().id();
+    state.activate(restored);
+    assert_eq!(active_url(&state), "https://example.test/");
+    state.open_release_notes(&mut Tx::default());
+    assert_eq!(state.browser.active_tab().unwrap().id(), notes);
+    assert_eq!(state.browser.tabs().len(), 2);
+}
+
+#[test]
 fn starts_with_an_empty_window_without_an_about_blank_tab() {
     let state = AppState::new(None);
     assert!(state.browser.tabs().is_empty());
