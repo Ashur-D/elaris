@@ -71,6 +71,7 @@ Requires: libXcursor%{{?_isa}}
 Requires: libXi%{{?_isa}}
 Requires: libXrandr%{{?_isa}}
 Requires: libxkbcommon-x11%{{?_isa}}
+Recommends: libavcodec.so.62()(64bit)
 
 %description
 A desktop web browser powered by Ladybird.

@@ -81,7 +81,9 @@ def build(prefix: Path, output: Path, version: str, arch: str) -> Path:
         (metadata / "control").write_text(
             f"Package: elaris\nVersion: {package_version}\nArchitecture: {deb_arch}\n"
             "Section: web\nPriority: optional\nMaintainer: Elaris Browser <info@elarisbrowser.com>\n"
-            f"Depends: {', '.join(deps)}\nHomepage: https://elarisbrowser.com\n"
+            f"Depends: {', '.join(deps)}\n"
+            "Recommends: libavcodec60 | libavcodec61 | libavcodec62 | libavcodec63\n"
+            "Homepage: https://elarisbrowser.com\n"
             "Description: Elaris web browser\n A desktop web browser powered by Ladybird.\n",
             encoding="utf-8",
         )

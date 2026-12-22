@@ -52,6 +52,23 @@ same install command with the newer file to upgrade. If you've configured the
 `sudo apt update && sudo apt install --only-upgrade elaris` or `sudo dnf upgrade elaris`. Automatic scheduling follows
 your system's update settings. The AppImage updater never replaces these installs.
 
+### MP4 video playback
+
+If WebM plays but an MP4 video won’t start, check the system codecs. Elaris includes VP9 and AV1
+decoders but uses the system FFmpeg library (`libavcodec` 60–63) for H.264 video and AAC audio.
+The `.deb` and `.rpm` recommend this library, so APT and DNF normally install it automatically.
+
+For an AppImage, tarball, older release or install without recommended packages, run the command
+for your distribution, then quit and reopen Elaris:
+
+```sh
+# Ubuntu 24.04
+sudo apt install libavcodec60
+
+# Fedora 44
+sudo dnf install libavcodec-free
+```
+
 ### Guided AppImage install (public beta and stable)
 
 > **For v0.1.0, [install the AppImage manually](#appimage).** The guided installer
