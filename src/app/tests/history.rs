@@ -192,6 +192,32 @@ fn a_private_history_page_neither_shows_nor_clears_saved_visits() {
 }
 
 #[test]
+fn the_clear_data_shortcut_answers_in_a_private_window() {
+    let mut runtime = elaris_ui::Runtime::new(
+        AppState::new_private_window(),
+        crate::ui::view,
+        (880.0, 600.0),
+        elaris_ui::Env::default(),
+    );
+    let shows = |runtime: &elaris_ui::Runtime<AppState>, wanted: &str| {
+        runtime.elements().iter().any(|element| {
+            element
+                .text
+                .as_deref()
+                .is_some_and(|text| text.starts_with(wanted))
+        })
+    };
+    runtime.update(|state, tx| {
+        crate::shortcuts::dispatch(state, crate::shortcuts::Shortcut::OpenClearData, tx);
+    });
+    runtime.frame(0.0);
+    assert!(shows(&runtime, "Clear Data"), "the dialog opens");
+    runtime.update(|state, tx| state.confirm_clear_data(tx));
+    runtime.frame(1.0);
+    assert!(shows(&runtime, "Nothing was cleared"), "the page says why");
+}
+
+#[test]
 fn history_shortcut_restores_native_tab_and_keyboard_opens_a_result() {
     use crate::engine::Command;
 

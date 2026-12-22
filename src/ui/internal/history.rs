@@ -48,6 +48,9 @@ pub(super) const ACTIONS: &[PageAction] = &[
 
 pub(super) fn view(cx: &mut PageContext) -> PageLayout {
     let (state, theme) = (cx.state, cx.theme);
+    if let Some(dialog) = state.clear_data {
+        clear_data::dialog(dialog, cx);
+    }
     if state.browser.private {
         return PageLayout::new(
             HISTORY_SCROLL,
@@ -55,7 +58,10 @@ pub(super) fn view(cx: &mut PageContext) -> PageLayout {
             empty(
                 &icons::HISTORY,
                 "Private windows don’t save history",
-                "To see your saved history, open a regular window.",
+                state
+                    .clear_data_status
+                    .as_deref()
+                    .unwrap_or("To see your saved history, open a regular window."),
                 theme,
             ),
         );
@@ -63,9 +69,6 @@ pub(super) fn view(cx: &mut PageContext) -> PageLayout {
     let history = &state.history_page;
     if let Some(confirm) = history.confirming {
         confirmation(confirm, history.archive, theme, cx.overlays);
-    }
-    if let Some(dialog) = state.clear_data {
-        clear_data::dialog(dialog, cx);
     }
     let kit = &cx.kit;
     let has_entries = history
