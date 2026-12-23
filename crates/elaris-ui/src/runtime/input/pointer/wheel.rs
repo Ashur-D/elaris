@@ -43,20 +43,21 @@ impl RuntimeCore {
                 if self.overscroll_policy(i, horizontal) != crate::OverscrollBehavior::Auto { return None; }
             }
             let hand = (!handed).then(|| self.tree.nodes[i].wheel_scrolls.as_deref()).flatten()
-                .and_then(|key| self.wheel_scroll_viewport(i, key)).filter(|&j| j != i);
+                .and_then(|key| self.named_viewport(i, key)).filter(|&j| j != i);
             handed |= hand.is_some();
             at = hand.or_else(|| self.tree.nodes[i].parent);
         }
         None
     }
 
-    /// The element keyed `key` that a wheel over element `from` naming it (`El::wheel_scrolls`)
-    /// scrolls: `key` looked up inside `from` itself, then inside each of its ancestors, innermost
-    /// first, so a wheel over a bar finds the viewport beside it rather than the first element
-    /// keyed alike elsewhere (two panes, or every wide markdown table, can key their viewport
-    /// `scroll`). The first scope that holds one decides: a match on its way out or inert hands
-    /// the wheel nowhere rather than to another pane's. Named as `Tx::scroll_into_view` names one.
-    fn wheel_scroll_viewport(&self, from: usize, key: &str) -> Option<usize> {
+    /// The element keyed `key` that a wheel over element `from` naming it (`El::wheel_scrolls`),
+    /// or a key with focus in it (`El::keys_scroll`), scrolls: `key` looked up inside `from`
+    /// itself, then inside each of its ancestors, innermost first, so a wheel over a bar finds
+    /// the viewport beside it rather than the first element keyed alike elsewhere (two panes, or
+    /// every wide markdown table, can key their viewport `scroll`). The first scope that holds
+    /// one decides: a match on its way out or inert hands the wheel nowhere rather than to
+    /// another pane's. Named as `Tx::scroll_into_view` names one.
+    pub(in crate::runtime) fn named_viewport(&self, from: usize, key: &str) -> Option<usize> {
         let mut at = Some(from);
         while let Some(a) = at {
             let scope = &self.tree.nodes[a].path;

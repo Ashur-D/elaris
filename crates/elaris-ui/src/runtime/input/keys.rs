@@ -269,11 +269,14 @@ impl RuntimeCore {
 
     /// Page Up and Page Down scroll by most of a viewport, and Home and End to the top and
     /// bottom, as an NSScrollView does, when nothing else took the key. The scroll view is the
-    /// nearest one around the focused element, else around the pointer, else the first in the
-    /// tree, skipping any whose content fits (nothing to scroll): a chat's short composer passes
-    /// the keys to the message list beside it. A view that overflows keeps them even at the edge
-    /// a key moves toward, where it does nothing, as an NSTextView does; an app that wants
-    /// another view paged there routes the key itself with `Tx::scroll_page`.
+    /// nearest one around the focused element, or the one an element around it names
+    /// (`El::keys_scroll`, see [`Self::keyed_views`]), else the one around the pointer, else,
+    /// with none named, the one the root names, else the first in the tree, skipping any whose
+    /// content fits (nothing to scroll): a chat's short composer passes the keys to the message
+    /// list beside it. A view
+    /// that overflows keeps them even at the edge a key moves toward, where it does nothing, as
+    /// an NSTextView does; an app that wants another view paged there routes the key itself with
+    /// `Tx::scroll_page`.
     pub(in crate::runtime) fn page_scroll(&mut self, app: &dyn AppDriver, ev: &KeyEvent) -> bool {
         use crate::Key::*;
         if ev.mods.cmd || ev.mods.alt || ev.mods.ctrl { return false; }
@@ -282,43 +285,116 @@ impl RuntimeCore {
             std::iter::successors(Some(path), |p| p.rsplit_once('/').map(|(head, _)| head))
                 .find_map(|p| self.tree.find_path(p, |_| true))
         });
-        if let Some(f) = focused && self.kbd.focus.is(&self.tree.nodes[f].path) && self.pageable(f) && self.scroller_key(f, ev) { return true; }
+        if let Some(f) = focused && self.kbd.focus.is(&self.tree.nodes[f].path) && self.scroller_key(f, ev) { return true; }
         if !matches!(ev.key, PageUp | PageDown | Home | End) { return false; }
         // A step's key (`Play::press`) pages only the stage, never the playground around it.
         let staged = app.playground().is_some_and(|p| p.pressing());
         let pageable = |i: usize| self.pageable(i) && (!staged || self.under(i, crate::playground::is_stage));
         let around = |from: usize| std::iter::successors(Some(from), |&i| self.tree.nodes[i].parent).find(|&i| pageable(i));
-        let i = focused.and_then(around)
-            .or_else(|| self.pointer.pos.and_then(|(x, y)| self.scroll_at(x, y)).and_then(|id| self.tree.node_index.get(&id).copied()).and_then(around))
-            .or_else(|| (0..self.tree.nodes.len()).find(|&i| pageable(i)));
-        let Some(i) = i else { return false };
-        if !self.page_to(i, |offset, max, page| match ev.key { PageUp => offset - page, PageDown => offset + page, Home => 0.0, _ => max }) { return false; }
-        log_event!(self, "page {:?}", ev.key);
-        true
+        let (mut views, mut named) = focused.map_or_else(Default::default, |f| self.keyed_views(f, &pageable));
+        if views.is_empty() {
+            views.extend(self.pointer.pos.and_then(|(x, y)| self.scroll_at(x, y)).and_then(|id| self.tree.node_index.get(&id).copied()).and_then(around));
+        }
+        if views.is_empty() && !named && !self.tree.nodes.is_empty() {
+            (views, named) = self.keyed_views(0, &pageable);
+        }
+        if views.is_empty() && !named {
+            views.extend((0..self.tree.nodes.len()).find(|&i| pageable(i)));
+        }
+        let moved = match ev.key {
+            PageUp => self.page_along(&views, false, |offset, page| offset - page),
+            PageDown => self.page_along(&views, true, |offset, page| offset + page),
+            _ => {
+                let mut moved = false;
+                for &i in &views { moved |= self.page_to(i, |_, max, _| if ev.key == Home { 0.0 } else { max }); }
+                moved
+            }
+        };
+        if moved { log_event!(self, "page {:?}", ev.key); }
+        moved
+    }
+
+    /// The scroll views a key moves while focus is at node `from`, innermost first, of those
+    /// `pageable`: the nearest around it, or, where an element around it names one
+    /// (`El::keys_scroll`), that one and those around it up to the naming element, unless another
+    /// lies nearer the focus. A named element that is no scroll view stands for the one it names in
+    /// turn. Also whether one was named, with or without something to scroll.
+    /// An element behind a modal names nothing for the focus inside it, and what the root names is
+    /// its own: for an element inside it the pointer comes first.
+    fn keyed_views(&self, from: usize, pageable: &dyn Fn(usize) -> bool) -> (Vec<usize>, bool) {
+        let nodes = &self.tree.nodes;
+        let up = |i: usize| std::iter::successors(Some(i), move |&i| nodes[i].parent);
+        let around = up(from).find(|&i| pageable(i));
+        let named = up(from).filter(|&i| self.allowed(i) && (i > 0 || from == 0)).find_map(|i| Some((i, nodes[i].keys_scroll.as_deref()?)));
+        let Some((owner, key)) = named else { return (Vec::from_iter(around), false) };
+        let mut views = Vec::new();
+        let list = |pane: usize| {
+            let key = nodes[pane].keys_scroll.as_deref().filter(|_| nodes[pane].scroll.is_none())?;
+            self.named_viewport(pane, key)
+        };
+        if let Some(view) = self.named_viewport(owner, key).map(|named| list(named).unwrap_or(named)) {
+            let inside = up(view).any(|i| i == owner);
+            for i in up(view) {
+                if pageable(i) { views.push(i); }
+                if !inside || i == owner { break; }
+            }
+        }
+        // One nearer the focus keeps the key. One around the element that names a view gets it
+        // only when that view has nothing to scroll.
+        if let Some(i) = around && !views.contains(&i) && (views.is_empty() || up(i).any(|a| a == owner)) {
+            views = vec![i];
+        }
+        (views, true)
+    }
+
+    /// Moves one of `views`, innermost first, to `to(offset, page)`, as one long page of them
+    /// would: `down`, the outermost that still can; up, the innermost. With none left to move, the
+    /// last to have moved keeps the key.
+    fn page_along(&mut self, views: &[usize], down: bool, to: impl FnOnce(f64, f64) -> f64) -> bool {
+        let room = |i: usize| self.scroll.scrolls.get(&self.tree.nodes[i].id).is_some_and(|st| if down { st.max - st.offset > 0.5 } else { st.offset > 0.5 });
+        let next = if down { views.iter().rev().find(|&&i| room(i)).or(views.first()) } else { views.iter().find(|&&i| room(i)).or(views.last()) };
+        let Some(&i) = next else { return false };
+        self.page_to(i, |offset, _, page| to(offset, page))
     }
 
     /// Up and Down by a line of 40 points, and Space (Shift+Space back) by a page, on a scroll
     /// view that has focus itself, as a browser scrolls a focused scroller (`tabindex` on an
-    /// `overflow: auto` region) when nothing in it took the key.
+    /// `overflow: auto` region) when nothing in it took the key, or on the view the focused
+    /// element names (`El::keys_scroll`).
     fn scroller_key(&mut self, i: usize, ev: &KeyEvent) -> bool {
         use crate::Key::*;
         const LINE: f64 = 40.0;
         let space = ev.key == Text(" ".into());
-        if ev.mods.shift && !space { return false; }
+        if !space && (ev.mods.shift || !matches!(ev.key, Up | Down)) { return false; }
+        let views = self.own_views(i);
         let moved = match ev.key {
-            Up => self.page_to(i, |offset, _, _| offset - LINE),
-            Down => self.page_to(i, |offset, _, _| offset + LINE),
-            _ if space && ev.mods.shift => self.page_to(i, |offset, _, page| offset - page),
-            _ if space => self.page_to(i, |offset, _, page| offset + page),
-            _ => return false,
+            Up => self.page_along(&views, false, |offset, _| offset - LINE),
+            Down => self.page_along(&views, true, |offset, _| offset + LINE),
+            _ if ev.mods.shift => self.page_along(&views, false, |offset, page| offset - page),
+            _ => self.page_along(&views, true, |offset, page| offset + page),
         };
         if moved { log_event!(self, "scroll {:?}", ev.key); }
         moved
     }
 
-    /// A focused scroll view that presses nothing passes Space on to scroll itself.
+    /// The scroll views that Space, Up and Down move while node `i` itself has focus: it is one, or
+    /// it names one and isn't a text field, whose own keys these are.
+    fn own_views(&self, i: usize) -> Vec<usize> {
+        let n = &self.tree.nodes[i];
+        if !self.pageable(i) && (n.keys_scroll.is_none() || n.input.is_some()) { return Vec::new(); }
+        self.keyed_views(i, &|i| self.pageable(i)).0
+    }
+
+    /// A focused scroll view that presses nothing, or an element that names one, passes Space on
+    /// to scroll it.
     pub(in crate::runtime) fn scrolls_on_space(&self, i: usize) -> bool {
-        self.tree.nodes[i].handlers.on_press.is_none() && self.pageable(i)
+        self.tree.nodes[i].handlers.on_press.is_none() && !self.own_views(i).is_empty()
+    }
+
+    /// A focused scroll view, or an element that names one, scrolls on Up and Down before they
+    /// move focus.
+    pub(in crate::runtime) fn scrolls_on_arrows(&self, i: usize) -> bool {
+        !self.own_views(i).is_empty()
     }
 
     /// Whether node `i` is a live scroll view whose content overflows it.
@@ -803,3 +879,7 @@ mod key_preview_tests;
 #[cfg(test)]
 #[path = "key_scroll_tests.rs"]
 mod key_scroll_tests;
+
+#[cfg(test)]
+#[path = "named_view_key_tests.rs"]
+mod named_view_key_tests;

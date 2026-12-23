@@ -235,6 +235,39 @@ impl El {
         self.cold_mut().wheel_scrolls = Some(key.into().into_boxed_str());
         self
     }
+    /// While focus is on this element or in it, Page Up, Page Down, Home and End scroll the
+    /// viewport keyed `key`, as they do one that has focus inside it: a pane whose list lies
+    /// beside its search field, or a pane that takes focus itself around the list it shows. While
+    /// this element itself has focus, Up, Down and Space scroll it too, as they scroll a viewport
+    /// that has focus, unless this is a text field; Space still presses an element that presses.
+    /// A handler that takes the key comes first, and so does a viewport nearer the focus whose
+    /// content overflows, a long note's own.
+    ///
+    /// A viewport around the named one, up to this element, scrolls with it as one long page
+    /// would: going down it runs out first, going up it waits for the inner one, and Home and End
+    /// move both. A pane too short for its header and its list is such a page.
+    ///
+    /// Where `key` has nothing to scroll, the keys go to the viewport around this element or under
+    /// the pointer, if there is one, and not to the first elsewhere in the window as they do with
+    /// nothing named. `key` is resolved as in [`El::wheel_scrolls`], so two panes that key their
+    /// lists alike each scroll their own.
+    ///
+    /// `key` may be an element that scrolls nothing itself and names a viewport in turn: a window
+    /// names its page, and the page its list.
+    ///
+    /// The root of the tree names the window's own viewport: the one the page keys scroll when
+    /// neither the focus nor the pointer picks one, in place of the first in the tree.
+    #[cfg_attr(debug_assertions, track_caller)]
+    #[inline]
+    pub fn keys_scroll(mut self, key: impl Into<String>) -> Self {
+        self.set_keys_scroll(key);
+        self
+    }
+    /// [`El::keys_scroll`] in place.
+    pub fn set_keys_scroll(&mut self, key: impl Into<String>) -> &mut Self {
+        self.cold_mut().keys_scroll = Some(key.into().into_boxed_str());
+        self
+    }
 }
 
 /// How a scroll viewport's edges fade with the content hidden under them ([`El::scroll_fade`]).
