@@ -31,8 +31,7 @@ impl WindowSessions {
     }
 
     pub fn take_closed_with_pins(&mut self) -> Option<Session> {
-        let session = self.get(self.last_closed?)?;
-        if session.pinned.is_empty() && session.favourites.is_empty() {
+        if !self.get(self.last_closed?)?.has_pins() {
             return None;
         }
         self.take_closed()

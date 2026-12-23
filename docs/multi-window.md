@@ -16,11 +16,18 @@ a later window that never saves tabs, one holding only an automatic New Tab, and
 final window that closes without tabs do not evict it.
 Older snapshots explicitly marked not to restore stay closed.
 Dock activation creates a fresh window in the still-running process, with the final window's
-Favourites and pinned tabs beside New Tab. Launching with a URL also keeps those sidebar tabs
-and shows the requested page in front. Quitting with windows open
+Favourites and pinned tabs beside New Tab. A full window opened from a mini window that outlived
+the final window brings them back too. Launching with a URL opens one window, with the first saved
+window's Favourites and pinned tabs and the requested page in front; the other saved windows stay
+in the collection for the next launch. Quitting with windows open
 marks the collection for normal startup restoration. Private and mini windows never count toward
 "several": closing the last normal window takes the final-window path even while a private window
 stays open (see [Private browsing](private-browsing.md)).
+
+Favourites and pinned tabs come back whichever way **When Elaris opens** is set. With **Open a
+blank window**, the first saved window opens with only those tabs, and each other window that has
+any does the same. **Open pinned pages on launch** decides whether they open on their pinned page
+or on the page they were last on.
 
 ## Mini windows
 
@@ -51,11 +58,12 @@ session or window count, and closes with its last page.
 - Open the site controls popover and native File menu in each window; close one window and repeat
   in the remaining window.
 - For the relaunch checks below, set Settings → General → **When Elaris opens** to **Restore
-  previous session** (the default). With **Open a blank window**, only persistent sidebar
-  tabs (Favourites and Pinned) come back.
+  previous session** (the default).
 - Close the final window while it still has tabs, then quit and launch again: that window's tabs
   should restore. On macOS also activate Elaris from the Dock, open a new window with a page, then
   quit with Cmd+Q: only the new window should restore.
 - Close a final window that has no tabs, or only the automatic blank tab, then quit and launch
   again: it restores nothing new and keeps any earlier last-closed window.
 - Quit with multiple windows open and launch again to verify each window and its active tab restore.
+- Pin a tab in each of two windows, choose **Open a blank window**, then quit and launch again: both
+  windows should open with only their pinned tabs.

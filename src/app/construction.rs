@@ -42,6 +42,21 @@ impl AppState {
         Self::build_state(start, true, Some(Arc::clone(shared)), None, None)
     }
 
+    /// Every window a launch with `start` opens, as `main` opens them.
+    #[cfg(test)]
+    pub(crate) fn launch(
+        services: Arc<crate::profiles::ProfileServices>,
+        start: Option<&str>,
+    ) -> Vec<Self> {
+        let mut first = Self::build_state(start, true, None, Some(Ok(services)), None);
+        let others: Vec<_> = first
+            .take_restored_windows()
+            .into_iter()
+            .filter_map(|session| first.new_window_from_session(session))
+            .collect();
+        std::iter::once(first).chain(others).collect()
+    }
+
     pub(super) fn build(start: Option<&str>, restore: bool) -> Self {
         crate::startup_perf::measure_once("application_state_construction", || {
             Self::build_inner(start, restore)
@@ -144,12 +159,10 @@ impl AppState {
             .and_then(super::mini::web_address);
         let start = start.filter(|_| launch_link.is_none());
         let initial_session = sessions.first().cloned();
-        let restored_windows =
-            if restore && start.is_none() && settings.startup != StartupMode::BlankWindow {
-                sessions.into_iter().skip(1).collect()
-            } else {
-                Vec::new()
-            };
+        let mut restored_windows: Vec<_> = sessions.into_iter().skip(1).collect();
+        if start.is_none() && settings.startup == StartupMode::BlankWindow {
+            restored_windows.retain(Session::has_pins);
+        }
         let default_download_directory = storage::default_download_directory();
         #[cfg_attr(test, allow(unused_mut))]
         let mut download_directory_override = None;
@@ -357,9 +370,13 @@ impl AppState {
                 super::passport::PassportState::with_shared(state.shared.passport(has_storage));
         }
         state.open_start_page(start, initial_session.as_ref());
-        if start.is_none()
-            && let Some(session) = initial_session
-        {
+        if start.is_some() {
+            // The page opens in one window. The others stay saved for the next launch.
+            for session in state.take_restored_windows() {
+                let id = NEXT_WINDOW_ID.fetch_add(1, Ordering::Relaxed);
+                seed_window_session(&state.shared, id, session);
+            }
+        } else if let Some(session) = initial_session {
             seed_window_session(&state.shared, state.window_id, session);
         }
         super::registry::note_window_profile(state.window_id, state.engine_owner().profile);
@@ -396,10 +413,7 @@ impl AppState {
 
     pub(crate) fn new_window() -> Self {
         let mut state = Self::build(None, false);
-        let closed = state.shared.sessions().take_closed_with_pins();
-        if let Some(session) = closed {
-            state.restore_persistent_tabs(&session);
-        }
+        state.adopt_closed_pins();
         if !state
             .browser
             .active_tab()
@@ -411,6 +425,19 @@ impl AppState {
         }
         state.open_omnibox(omnibox::Mode::New);
         state
+    }
+
+    /// Brings in the pins of the profile's last window if it has closed. That window's session
+    /// stays saved under this one until this window's first save replaces it.
+    fn adopt_closed_pins(&mut self) {
+        if self.browser.private {
+            return;
+        }
+        let closed = self.shared.sessions().take_closed_with_pins();
+        if let Some(session) = closed {
+            self.restore_persistent_tabs(&session);
+            seed_window_session(&self.shared, self.window_id, session);
+        }
     }
 
     pub(crate) fn open_related_window(
@@ -432,6 +459,7 @@ impl AppState {
         if private && !state.browser.private {
             state.make_private();
         }
+        state.adopt_closed_pins();
         if let Some(url) = url {
             if let Err(error) = state.browser.open_tab(url) {
                 state.open_omnibox(omnibox::Mode::New);
@@ -530,7 +558,7 @@ impl AppState {
             return None;
         }
         state.omnibox.close();
-        state.restore_session(&session);
+        state.open_start_page(None, Some(&session));
         state.last_saved_session = Some(session.clone());
         seed_window_session(&state.shared, state.window_id, session);
         Some(state)
