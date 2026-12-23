@@ -135,7 +135,8 @@ fn build(
                     tx.live_only();
                 }
             };
-            row.on_hover_change(highlight)
+            // As in the omnibox, only a pointer that moves picks a row.
+            row.on_pointer_move_local(move |state: &mut AppState, _, tx| highlight(state, true, tx))
                 .on_focus_within_change(highlight)
         }
     };

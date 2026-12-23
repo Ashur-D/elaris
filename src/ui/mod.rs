@@ -77,6 +77,7 @@ pub(crate) use window::view;
 
 /// The focus key of the page viewport.
 pub(crate) const VIEWPORT: &str = "viewport";
+pub(crate) const OMNIBOX_RESULTS: &str = "omnibox-results";
 pub(crate) const HISTORY_SEARCH: &str = "history-search";
 pub(crate) const HISTORY_SCROLL: &str = "history-scroll";
 pub(crate) const TASK_MANAGER_SEARCH: &str = "task-manager-search";

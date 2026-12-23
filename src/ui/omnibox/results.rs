@@ -51,7 +51,7 @@ pub(super) fn results(
         theme::OMNIBOX_ROW_HEIGHT
     };
     let results = col()
-        .key("omnibox-results")
+        .key(crate::ui::OMNIBOX_RESULTS)
         .w_full()
         .max_h(list_height(results_limit, height))
         .scroll(ScrollSpec {
@@ -129,8 +129,10 @@ fn result_row(
         })
         .role("option")
         .hover_group()
-        .on_hover_change(move |state: &mut AppState, inside, tx| {
-            if inside && (state.omnibox.selected != index || !state.omnibox.armed()) {
+        // A pointer picks the row it moves over. Resting, it leaves the choice to the keys as
+        // typing brings other rows under it or the arrows scroll them past.
+        .on_pointer_move_local(move |state: &mut AppState, _, tx| {
+            if state.omnibox.selected != index || !state.omnibox.armed() {
                 state.omnibox.selected = index;
                 state.omnibox.selection_moved = true;
                 tx.animated();

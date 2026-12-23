@@ -56,6 +56,7 @@ mod passport;
 mod pinned_tabs;
 mod pointer_lock;
 mod profiles;
+mod resting_pointer;
 mod session;
 mod settings;
 mod settings_shots;
