@@ -95,26 +95,27 @@ impl paint_state::PaintState {
 
     #[inline]
     pub(super) fn close_all_layers(&mut self, sink: &mut LayerSink<'_>) {
-        while let Some((_, start, surface_start)) = sink.layers.pop() {
-            self.close_one_layer(sink, start, surface_start);
+        while let Some(layer) = sink.layers.pop() {
+            self.close_one_layer(sink, layer);
         }
     }
 
     #[inline(always)]
     pub(super) fn close_layers_to_parent(&mut self, sink: &mut LayerSink<'_>, node_parent: Option<usize>) {
-        while let Some(&(ancestor, start, surface_start)) = sink.layers.last() {
+        while let Some(&layer) = sink.layers.last() {
+            let (ancestor, ..) = layer;
             let mut parent = node_parent;
             while parent.is_some_and(|p| p != ancestor) { parent = sink.nodes[parent.unwrap()].parent; }
             if parent == Some(ancestor) { break; }
-            self.close_one_layer(sink, start, surface_start);
+            self.close_one_layer(sink, layer);
             sink.layers.pop();
         }
     }
 
-    /// Ends the layer opened at instance `start`: rasterized into its `El::cache` when it is the
-    /// open cache's, else closed in the stream.
+    /// Ends node `owner`'s layer, opened at instance `start`: rasterized into its `El::cache` when
+    /// it is the open cache's, else closed in the stream.
     #[inline(always)]
-    fn close_one_layer(&mut self, sink: &mut LayerSink<'_>, start: usize, surface_start: usize) {
+    fn close_one_layer(&mut self, sink: &mut LayerSink<'_>, (owner, start, surface_start): (usize, usize, usize)) {
         if sink.active_cache.is_some_and(|ac| ac.instance_start == start) {
             let ac = sink.active_cache.take().unwrap();
             self.close_cached_layer(
@@ -122,15 +123,29 @@ impl paint_state::PaintState {
                 sink.commit_gen, ac, start, surface_start, sink.glyph_count,
             );
         } else {
-            let before = sink.instances.len();
-            let opacity = sink.instances[start].fill[3];
-            crate::render::end_layer(sink.instances, sink.surfaces, sink.marks, start, surface_start);
-            if sink.instances.len() < before {
-                self.keep.cycles.layer_folded(start, opacity);
-            }
+            self.end_scope(sink.nodes, sink.instances, sink.surfaces, sink.marks, (owner, start, surface_start));
         }
     }
 
+    /// Ends the scope node `owner` opened at instance `start` in the stream, folded into what it
+    /// drew where that looks the same (`render::end_layer`).
+    pub(in crate::runtime::paint) fn end_scope(
+        &mut self,
+        nodes: &[Node],
+        instances: &mut Vec<Instance>,
+        surfaces: &mut [crate::native_surface::SurfaceDraw],
+        marks: &mut Vec<u32>,
+        (owner, start, surface_start): (usize, usize, usize),
+    ) {
+        let (before, opacity) = (instances.len(), instances[start].fill[3]);
+        // A dissolve adds up what its children draw, so each child comes as one picture.
+        let adds_up = nodes[owner].parent.is_some_and(|p| self.dissolve_scratch.get(p) == Some(&true));
+        let several = !adds_up && !self.keep.cycles.redraws_after(start);
+        crate::render::end_layer(instances, surfaces, marks, start, surface_start, several);
+        if instances.len() < before {
+            self.keep.cycles.layer_folded(start, opacity);
+        }
+    }
 }
 
 impl RuntimeCore {

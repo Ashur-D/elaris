@@ -149,6 +149,7 @@ impl TextSystem {
             paths: Default::default(),
             masks: Default::default(),
             face_kinds: Default::default(),
+            letter_spaces: Default::default(),
         }
     }
 

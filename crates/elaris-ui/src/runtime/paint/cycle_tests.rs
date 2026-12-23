@@ -327,12 +327,20 @@ fn rotation_spinner_in_faded_parent_steps_when_layer_folds_and_when_it_stays_ope
         )
     }
 
+    // Clear of the spinner now, but the spinner turns after paint compared them.
+    fn beside_another_draw_in_faded_parent(_: &(), _: &mut Cx<()>) -> El {
+        el().size(160.0, 120.0).opacity(0.5)
+            .child(icon(&ARC, 16.0).absolute(10.0, 10.0).color(Color::WHITE).looping(elaris_ui_motion::LoopSpec::rotation(1.0)))
+            .child(el().absolute(60.0, 10.0).size(16.0, 16.0).fill(Color::WHITE))
+    }
+
     type ViewFn = fn(&(), &mut Cx<()>) -> El;
     let cases: &[(&str, ViewFn, bool)] = &[
         ("alone_folded", alone_in_faded_parent, false),
         ("nested_folded", nested_faded_parents, false),
         ("raised_folded", faded_with_raised_sibling, false),
         ("beside_fill_open_layer", beside_fill_in_faded_parent, true),
+        ("beside_another_draw_open_layer", beside_another_draw_in_faded_parent, true),
     ];
 
     for &(label, view, expect_layer) in cases {
@@ -656,12 +664,27 @@ fn single_primitive_slide_in_faded_box_steps_when_layer_folds() {
             .child(el().size(4.0, 4.0).raise())
     }
 
-    for (label, view) in [("plain", plain as fn(&(), &mut Cx<()>) -> El), ("raised", with_raised_sibling)] {
+    // Clear of the band now, but the band slides after paint compared them.
+    fn beside_another_draw(_: &(), _: &mut Cx<()>) -> El {
+        el().size(100.0, 40.0).child(
+            el().absolute(10.0, 10.0).size(80.0, 12.0).opacity(0.5)
+                .child(shimmer_box())
+                .child(el().absolute(60.0, 0.0).size(12.0, 12.0).fill(Color::WHITE)),
+        )
+    }
+
+    let cases = [
+        ("plain", plain as fn(&(), &mut Cx<()>) -> El, false),
+        ("raised", with_raised_sibling, false),
+        ("beside", beside_another_draw, true),
+    ];
+    for (label, view, layer) in cases {
         let mut rt = Runtime::new((), view, (100.0, 40.0), Env::new(true, 1.0));
         assert!(rt.frame(0.0));
-        assert!(
-            !rt.instances.iter().any(|q| q.params[1] == crate::render::KIND_LAYER),
-            "{label}: single-primitive slide inside faded box should fold its layer"
+        assert_eq!(
+            rt.instances.iter().any(|q| q.params[1] == crate::render::KIND_LAYER),
+            layer,
+            "{label}: a slide alone in a faded box folds its layer"
         );
         // Settle anchor on a second frame, then check loop_step_checked parity.
         assert!(rt.frame(1.0 / 60.0));
@@ -676,7 +699,7 @@ fn single_primitive_slide_in_faded_box_steps_when_layer_folds() {
                 checked += 1;
             }
         }
-        assert!(checked > 0, "{label}: expected at least one checked slide step");
+        assert!(checked > 0 || layer, "{label}: expected at least one checked slide step");
     }
 }
 

@@ -29,4 +29,6 @@ pub(super) mod tracks;
 pub(super) mod web_image;
 
 #[cfg(test)]
+mod faded_group_tests;
+#[cfg(test)]
 mod rigid_snap_tests;

@@ -676,24 +676,16 @@ impl RuntimeCore {
                 if owner < r { break; }
                 layers.pop();
                 let before = self.instances.len();
-                let mut folded_opacity = None;
                 if active_cache.is_some_and(|ac| ac.instance_start == start) {
                     let ac = active_cache.take().unwrap();
                     self.paint.close_cached_layer(&self.tree.nodes, &mut self.instances, &mut self.surfaces, &mut self.marks, self.track_marks, &mut self.text, self.commit.commit_gen(), ac, start, surface_start, glyph_count);
                 } else {
-                    let opacity = self.instances[start].fill[3];
-                    crate::render::end_layer(&mut self.instances, &mut self.surfaces, &mut self.marks, start, surface_start);
-                    if self.instances.len() < before {
-                        folded_opacity = Some(opacity);
-                    }
+                    self.paint.end_scope(&self.tree.nodes, &mut self.instances, &mut self.surfaces, &mut self.marks, (owner, start, surface_start));
                 }
-                // A scope folded into its one primitive took its marker out: what its subtree
-                // recorded after the marker moved down one.
+                // A scope folded into what it drew took its marker out: what its subtree recorded
+                // after the marker moved down one.
                 if self.instances.len() < before {
-                    scan::unmark_after(&mut self.paint.keep, owner, start);
-                    if let Some(opacity) = folded_opacity {
-                        self.paint.keep.cycles.layer_folded(start, opacity);
-                    }
+                    scan::unmark_after(&mut self.paint.keep, owner, start, self.instances.len());
                 } else if self.instances.len() != before + 1 {
                     // A cached scope elided or replaced what it drew.
                     self.paint.keep.recs[owner].keep = false;
