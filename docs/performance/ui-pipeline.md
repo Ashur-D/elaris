@@ -120,6 +120,20 @@ The follow-up does not reproduce the original 165-of-193 (~85.5%) one-refresh of
 
 The first recorded frame contains five active animation sources; the second completes them. Later activity is interleaved with pointer and keyboard input. Across the capture, source observations include hover, loading, viewport, tabs, and panels. Active frames rendered at about 59.6 frames/s when measured between adjacent active samples. Because this run contains inspector actions, it cannot identify which later bursts would occur in steady-state idle. The untouched Phase 2C static capture still provides the cleanest idle evidence: its animation-attributed requests end within the first 1.952 seconds, followed by 136.9 seconds with no animation-attributed redraws.
 
+### Why frames arrive a refresh late
+
+The captures above could not say why frames arrive one refresh after their target. Twelve later ones can. A script replayed the same scrolling or hovering in a browser window, so no one touched the machine while it recorded. These are of `main` at `c1e8209e`, UI only, on a Mac mini (Apple M4) with a 100 Hz display: three runs of each scene in [renderer performance](../benchmarks/renderer-performance.md#presentation-in-a-window), six seconds each, 7,143 frames with feedback.
+
+- **A window falls one refresh behind and stays there.** 2,523 frames (35%) reached the screen one refresh after their target and none later than that. They come in long stretches: four of the twelve runs had none, one had nothing else.
+- **One refresh that shows no new frame starts it.** In all nine changes from on time to late, the frame before stayed on screen for a second refresh. The late frame had started on time and had to wait behind it.
+- **Nothing ends it while the window draws on every refresh.** The display takes one queued frame per refresh, in order, so the queue stays one frame longer. Of the 2,511 late frames that followed the one before without a pause, none was on time again. The window caught up only after a refresh for which it drew nothing: eight times out of nine.
+- **It isn't drawing time.** A late frame takes 1.0 ms of CPU time at the median and an on-time one 0.8 ms, both take 0.9 ms of GPU time, and both get their drawable in 0.03 ms. The refresh between two frames is 10 ms.
+- **It adds delay, not stutter.** A late frame reaches the screen 24 ms after it starts instead of 14 ms, and 30 ms after the first request for it instead of 20 ms. In both groups 99% of the intervals on screen are one refresh.
+
+The Phase 2B capture looks the same: 165 of 193 frames one refresh late, a median interval of one refresh and short CPU times. Phase 2C recorded a mostly quiet page, and none of its frames was a full refresh late.
+
+Compare builds on CPU and GPU times, not on the share of late frames: which run falls behind, and when, is chance. Drawing faster cannot bring a window back once it is behind; leaving out one frame would. Elaris UI does not do that. Rune does since [#4125](https://github.com/anomalyco/rune/pull/4125), with later corrections for displays that show every frame one refresh late, where leaving frames out only adds stutter.
+
 ## Capture format and local conversion
 
 The runtime recorder writes schema version 4 JSON. Schema versions 1 through 3 remain readable. Version 2 adds request delay, per-cause counts and rates, per-window invalidation aggregates, active animation counts and update time, signed presentation offset, observed presentation interval, a classification string, and allow-listed animation source ids and lifecycle counters. Version 3 adds asynchronous GPU render-pass duration, shared-device resource counters, and per-frame per-window layer-target pool metrics. Version 4 adds the separately capability-gated GPU command-buffer span. Unsupported values stay `null`. Frame slot size is recorded in capture metadata as `frame_record_slot_bytes`; total reserved history is bounded by 16 windows × 600 records.
