@@ -157,7 +157,7 @@ pub(super) fn note_painted(rt: &mut RuntimeCore, i: usize, info: ShiftNode) {
         && !n.cold.get().is_some_and(|c| c.help_open)
         && !matches!(n.text_layout.as_ref(), Some(TextLayout::Paragraphs(p)) if p.waiting())
         && !n.vis_flags.hit();
-    let shift_off = common_ok && !info.isolate;
+    let shift_off = common_ok;
 
     if info.visible
         && let (Some(spec), Some(laid)) = (&n.text, &n.text_layout)
@@ -593,7 +593,8 @@ fn drawn_px([x, y, w, h]: [f32; 4], snap_off: bool, s: f32) -> [f32; 4] {
 }
 
 /// Moves a rounded clip handed down in the subtree. One from inside it is there only when the
-/// subtree is seen: see `clear` in `plan`.
+/// subtree is seen: see `clear` in `plan`. That of an element out of sight may lie between whole
+/// pixels, which a copy doesn't keep: nothing is drawn by it (see `same_inherited`).
 #[inline(always)]
 fn shift_mask(cold: &mut InhCold, plan: &ShiftPlan) {
     if cold.rounded == plan.was_rounded {
@@ -846,14 +847,15 @@ fn near_rect(a: [f32; 4], b: [f32; 4], ref_r: [f32; 4], pow2: bool) -> bool {
 /// Whether a node hands down the same from a copy as from a paint. Exact at whole display scales.
 /// At fractional ones points round a little differently each time they move, so offsets and rects
 /// may be a few ULPs apart. An empty clip cuts everything, wherever its edges are. A node out of
-/// sight draws nothing by its paint clip or snap parent, and a paint may reset either.
+/// sight draws nothing by its paint clip, rounded mask or snap parent, and a paint may reset them
+/// or leave them between whole pixels.
 fn same_inherited(painted: (&Inh, &InhCold), copied: (&Inh, &InhCold), seen: bool, pow2: bool) -> bool {
     let shown = |(h, c): (&Inh, &InhCold)| {
         let area = |c: [f32; 4]| if c[2] <= c[0] || c[3] <= c[1] { [0.0; 4] } else { c };
         let (mut h, mut c) = (*h, *c);
         (h.clip, h.paint_clip) = (area(h.clip), area(h.paint_clip));
         if !seen {
-            (h.paint_clip, c.snap_parent) = ([0.0; 4], None);
+            (h.paint_clip, c.rounded, c.snap_parent) = ([0.0; 4], None, None);
         }
         (h, c)
     };

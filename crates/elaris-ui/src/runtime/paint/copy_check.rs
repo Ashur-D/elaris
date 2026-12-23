@@ -33,9 +33,10 @@ impl RuntimeCore {
             let cold = self.paint.inh_cold_of(inh);
             // An empty clip cuts everything, wherever its edges are.
             let cut = |c: [f32; 4]| if c[2] <= c[0] || c[3] <= c[1] { [0.0; 4] } else { c };
-            // Out of sight, a node draws nothing by its paint clip, and a paint may reset it.
-            let paint_clip = if self.paint.seen[i] { cut(inh.paint_clip) } else { [0.0; 4] };
-            Handed { cut: (cut(inh.clip), paint_clip, inh.opacity, cold.rounded, cold.group_hidden), group: cold.group_rect }
+            // Out of sight, a node draws nothing by its paint clip or rounded mask, and a paint may
+            // reset them or leave them between whole pixels.
+            let (paint_clip, rounded) = if self.paint.seen[i] { (cut(inh.paint_clip), cold.rounded) } else { ([0.0; 4], None) };
+            Handed { cut: (cut(inh.clip), paint_clip, inh.opacity, rounded, cold.group_hidden), group: cold.group_rect }
         });
         Painted {
             instances: self.instances.clone(),

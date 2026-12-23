@@ -1,5 +1,5 @@
 //! Rows that composite as one, scrolled: a copy moves their layers along, matches a full paint,
-//! and copies about as much as it would of rows that don't fade.
+//! and copies about as much as it would of rows that don't fade, in sight and out of it.
 
 use crate::render::Kind;
 use crate::{Color, Cx, El, Env, Runtime, ScrollSpec, TextStyle, col, el, row, text};
@@ -82,9 +82,9 @@ fn page(&Page { rows, faded }: &Page, _: &mut Cx<Page>) -> El {
 
 /// Scrolls a window that draws what it can from copies along with one that paints everything, and
 /// compares each frame. A third checks each copy it would make, and panics where one is wrong.
-/// Returns how many elements in sight the first copied.
+/// Returns how many elements the first copied: moved in sight, and any others.
 #[track_caller]
-fn scroll(rows: Rows, faded: bool, scale: f32) -> usize {
+fn scroll(rows: Rows, faded: bool, scale: f32) -> [usize; 2] {
     let mut rts = [(); 3].map(|_| {
         let mut rt = Runtime::new(Page { rows, faded }, page, SIZE, Env::new(true, scale));
         for _ in 0..4 {
@@ -95,7 +95,7 @@ fn scroll(rows: Rows, faded: bool, scale: f32) -> usize {
     rts[0].paint.keep.force_copy = true;
     // A mouse wheel's whole points, and a trackpad's parts of a pixel.
     let steps = [4.0f32, 3.640625].into_iter().flat_map(|by| (0..16u8).map(move |step| 60.0 + by * f32::from(step.min(16 - step))));
-    let mut copied = 0;
+    let mut copied = [0; 2];
     for to in steps {
         for (rt, full) in rts.iter_mut().zip([false, true, false]) {
             rt.update_if(|_, tx| {
@@ -106,7 +106,9 @@ fn scroll(rows: Rows, faded: bool, scale: f32) -> usize {
             rt.frame(1.0 / 60.0);
         }
         assert_eq!(rts[1].core().differs_from(&rts[0].core().painted()), None, "{rows:?} at {scale}x, scrolled to {to}");
-        copied += rts[0].paint.keep.last_shifted;
+        let keep = &rts[0].paint.keep;
+        copied[0] += keep.last_shifted;
+        copied[1] += keep.last_kept - keep.last_shifted;
     }
     copied
 }
@@ -116,8 +118,8 @@ fn scroll(rows: Rows, faded: bool, scale: f32) -> usize {
 #[track_caller]
 fn copies_as_solid_rows_do(rows: Rows, scale: f32) {
     let [faded, solid] = [true, false].map(|faded| scroll(rows, faded, scale));
-    assert!(solid > 0, "{rows:?} at {scale}x: solid rows aren't copied");
-    assert!(10 * faded >= 9 * solid, "{rows:?} at {scale}x: {faded} elements copied, {solid} of solid rows");
+    let enough = |at: usize| solid[at] > 0 && 10 * faded[at] >= 9 * solid[at];
+    assert!(enough(0) && enough(1), "{rows:?} at {scale}x: {faded:?} elements copied in sight and out of it, {solid:?} of solid rows");
 }
 
 #[test]
