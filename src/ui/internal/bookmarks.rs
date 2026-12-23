@@ -50,7 +50,7 @@ pub(super) fn view(cx: &mut PageContext) -> PageLayout {
     {
         edit_dialog(state, theme, cx.overlays);
     }
-    let bookmarks = state.bookmarks().clone();
+    let bookmarks = state.bookmarks();
     let page = &state.bookmarks.page;
     let folder = bookmarks
         .get(page.folder)

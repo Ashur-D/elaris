@@ -1174,13 +1174,16 @@ impl Browser {
     /// in the list, too deep, or in another section goes to the root; a folder's tabs that sit
     /// apart in flat order leave it after its first run, so flat order always survives.
     pub(crate) fn restore_folders(&mut self, saved: &[SavedFolder], keep_regular: bool) {
+        let eligible: HashMap<_, _> = self
+            .tabs
+            .iter()
+            .filter(|tab| tab.section() != TabSection::Favourite)
+            .map(|tab| (tab.id(), tab))
+            .collect();
         let mut owner: HashMap<TabId, usize> = HashMap::new();
         for (index, folder) in saved.iter().enumerate() {
             for tab in &folder.tabs {
-                if self
-                    .tab(*tab)
-                    .is_some_and(|tab| tab.section() != TabSection::Favourite)
-                {
+                if eligible.contains_key(tab) {
                     owner.entry(*tab).or_insert(index);
                 }
             }
@@ -1195,7 +1198,7 @@ impl Browser {
                     .tabs
                     .iter()
                     .find(|tab| owner.get(tab) == Some(&index))
-                    .and_then(|tab| self.tab(*tab))
+                    .and_then(|tab| eligible.get(tab).copied())
                     .map(Tab::space)
                     .or_else(|| folder.space.filter(|space| self.spaces.contains(*space)))
                     .unwrap_or(first)
@@ -1211,7 +1214,7 @@ impl Browser {
                     .tabs
                     .iter()
                     .find(|tab| owner.get(tab) == Some(&index))
-                    .and_then(|tab| self.tab(*tab))
+                    .and_then(|tab| eligible.get(tab).copied())
                     .map(Tab::section),
             };
             let section = section.filter(|section| {

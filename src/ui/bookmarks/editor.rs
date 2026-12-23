@@ -276,7 +276,11 @@ fn folder_picker(
                 editor.folder_menu_open = false;
             }
         });
-    for (depth, folder) in bookmarks.folders_except(&[editing].into()) {
+    if !open {
+        drop(bookmarks);
+        return menu.build(state, theme, overlays);
+    }
+    for (depth, folder) in bookmarks.folders_excluding(Some(editing)) {
         let id = folder.id;
         let indent = "    ".repeat(depth);
         menu = menu.item(

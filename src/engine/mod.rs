@@ -625,6 +625,9 @@ impl Engine {
         .key();
         let mut owned = Vec::new();
         let mut retained = VecDeque::new();
+        // The window's tab list is fixed for this batch. Page events often
+        // arrive together, so only scan it once per run of the same tab.
+        let mut last_owned = None;
         while let Some(update) = pending.pop_front() {
             if let Update::ExtensionBindings(bindings) = update {
                 *self
@@ -674,7 +677,10 @@ impl Engine {
             }
             match update_tab(&update) {
                 Some(id) if !id.is_live() => {}
-                Some(id) if tabs.contains(&id) => owned.push(update),
+                Some(id) if last_owned == Some(id) || tabs.contains(&id) => {
+                    last_owned = Some(id);
+                    owned.push(update);
+                }
                 Some(_) => retained.push_back(update),
                 None => owned.push(update),
             }

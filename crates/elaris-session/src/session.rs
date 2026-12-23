@@ -376,11 +376,22 @@ impl Session {
                 icon: space.icon.clone(),
                 search_engine: space.search_engine.clone(),
                 theme: space.theme.clone(),
-                tabs: (0..self.tabs.len())
-                    .filter(|&index| tab_space(index) == Some(space.id))
-                    .collect(),
+                tabs: Vec::new(),
             })
             .collect();
+        // Tabs normally arrive grouped by space. Resolve a space's position
+        // once per run and read each tab assignment only once.
+        let mut position = 0;
+        for index in 0..self.tabs.len() {
+            let Some(id) = tab_space(index) else { continue };
+            if self.spaces[position].id != id {
+                let Some(next) = spaces.index_of(id) else {
+                    continue;
+                };
+                position = next;
+            }
+            self.spaces[position].tabs.push(index);
+        }
         self.active_space = (active != spaces.first()).then_some(active);
         self.version = SPACES_VERSION;
     }
@@ -679,6 +690,37 @@ mod tests {
         assert!(legacy.spaces.is_empty());
         assert_eq!(legacy.saved_spaces(), Spaces::default());
         assert_eq!(legacy.space_of(0, &saved), saved.first());
+    }
+
+    #[test]
+    fn saving_spaces_reads_each_assignment_once_and_skips_missing_spaces() {
+        let mut spaces = Spaces::default();
+        let removed = spaces.create("Gone", None, None).unwrap();
+        let work = spaces.create("Work", None, None).unwrap();
+        spaces.remove(removed);
+        let assignments = [
+            Some(work),
+            None,
+            Some(spaces.first()),
+            Some(removed),
+            Some(work),
+        ];
+        let tab = SessionTab {
+            url: "https://example.org/".into(),
+            title: String::new(),
+            favicon: None,
+            pinned_page: None,
+            custom_title: None,
+        };
+        let mut session = Session::new(vec![tab; assignments.len()], 0);
+        let reads = std::cell::Cell::new(0);
+        session.set_spaces(&spaces, work, |index| {
+            reads.set(reads.get() + 1);
+            assignments[index]
+        });
+        assert_eq!(reads.get(), assignments.len());
+        assert_eq!(session.spaces[0].tabs, [2]);
+        assert_eq!(session.spaces[1].tabs, [0, 4]);
     }
 
     #[test]
