@@ -137,6 +137,7 @@ pub(crate) struct Tab {
     pub(crate) url: String,
     /// Last top-level URL Ladybird confirmed as committed.
     pub(crate) committed_url: String,
+    pub(crate) omnibox_navigation: Option<crate::omnibox::Navigation>,
     /// The page's own title, which history, bookmarks and the session keep.
     pub(crate) title: String,
     /// The name the user gave the tab, shown in place of `title`. Navigating keeps it.
@@ -151,6 +152,8 @@ pub(crate) struct Tab {
     pub(crate) tooltip: String,
     pub(crate) page_cursor: elaris_ui::Cursor,
     pub(crate) page_dialog: Option<PageDialog>,
+    pub(crate) authentication: Option<Box<AuthenticationDialog>>,
+    pub(crate) page_covered: bool,
     pub(crate) permission_prompt: Option<elaris::engine_api::PermissionPrompt>,
     /// Read-back for the open private Site Control Centre, never written to storage.
     pub(crate) private_site_permissions: Option<[PermissionState; PermissionKind::ALL.len()]>,
@@ -255,6 +258,12 @@ pub(crate) struct Applied {
 pub(crate) struct PageDialog {
     pub(crate) request: elaris::engine_api::PageDialog,
     pub(crate) response: elaris_ui::TextEdit,
+}
+
+pub(crate) struct AuthenticationDialog {
+    pub(crate) request: elaris::engine_api::AuthenticationRequest,
+    pub(crate) username: elaris_ui::TextEdit,
+    pub(crate) password: elaris_ui::TextEdit,
 }
 
 impl Tab {
@@ -391,6 +400,7 @@ impl Tab {
             awaiting_pinned_landing: false,
             url,
             committed_url: String::new(),
+            omnibox_navigation: None,
             title: String::new(),
             custom_title: None,
             loading: false,
@@ -402,6 +412,8 @@ impl Tab {
             tooltip: String::new(),
             page_cursor: elaris_ui::Cursor::Default,
             page_dialog: None,
+            authentication: None,
+            page_covered: false,
             permission_prompt: None,
             private_site_permissions: None,
             private_site_force_dark: SiteForceDark::FollowGlobal,
@@ -676,7 +688,28 @@ impl Tab {
     }
 
     pub(crate) fn update(&mut self, update: TabUpdate) -> bool {
+        use crate::omnibox::Navigation;
+        let lookup = self
+            .omnibox_navigation
+            .as_ref()
+            .is_some_and(Navigation::lookup_started);
+        let invalidated = match &update {
+            TabUpdate::LoadError(_) | TabUpdate::Crashed(Some(_)) | TabUpdate::Error(_) => true,
+            TabUpdate::Navigation(url) => lookup && url != &self.committed_url,
+            TabUpdate::NavigationCommitted(_) | TabUpdate::Loading(true) => lookup,
+            _ => false,
+        };
+        if invalidated {
+            self.omnibox_navigation = None;
+        }
         match update {
+            TabUpdate::SearchHost { request, url } => {
+                if !matches!(self.omnibox_navigation, Some(Navigation::Checking(id)) if id == request)
+                {
+                    return false;
+                }
+                self.omnibox_navigation = Some(Navigation::Resolved(request, url));
+            }
             TabUpdate::FindResult { request_id, result } => {
                 return self.find.apply_result(request_id, result);
             }
@@ -715,6 +748,10 @@ impl Tab {
             // The browser takes these before they reach a tab.
             TabUpdate::Slept { .. } => return false,
             TabUpdate::Crashed(crash) => {
+                if crash.is_some() {
+                    self.authentication = None;
+                    self.page_covered = false;
+                }
                 self.thumbnail = None;
                 self.loading = false;
                 self.load_progress = LoadProgress::default();
@@ -762,6 +799,16 @@ impl Tab {
                 return std::mem::replace(&mut self.permissions_in_use[kind.index()], visible)
                     != visible;
             }
+            TabUpdate::Authentication(request) => {
+                self.authentication = request.map(|request| {
+                    Box::new(AuthenticationDialog {
+                        request,
+                        username: elaris_ui::TextEdit::default(),
+                        password: elaris_ui::TextEdit::default().secure(),
+                    })
+                });
+            }
+            TabUpdate::PageCover(covered) => self.page_covered = covered,
             TabUpdate::PageDialog(dialog) => {
                 self.page_dialog = dialog.map(|request| {
                     let mut response = elaris_ui::TextEdit::default();
@@ -812,6 +859,7 @@ impl Tab {
                 self.error = None;
             }
             TabUpdate::NavigationCommitted(url) => {
+                self.authentication = None;
                 if std::mem::take(&mut self.awaiting_pinned_landing)
                     && let Some(pinned) = &mut self.pinned_page
                 {

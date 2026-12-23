@@ -209,6 +209,14 @@ impl super::AppState {
         if !dialog.has_selection() {
             return;
         }
+        // Everything here is saved data, which isn't a private window's to clear. The
+        // engine refuses its part, so clearing the rest would only look complete.
+        if self.browser.private {
+            self.clear_data_status = Some(
+                "Nothing was cleared. Private browsing data is cleared when the last private window closes. To clear saved data, use a regular window.".into(),
+            );
+            return;
+        }
         let since = dialog.range.since(SystemTime::now());
         if dialog.engine.download_history
             && let Some(storage) = &self.storage

@@ -1,6 +1,6 @@
 --- a/Libraries/LibWebView/ViewImplementation.h
 +++ b/Libraries/LibWebView/ViewImplementation.h
-@@ -848,6 +848,9 @@
+@@ -862,6 +862,9 @@
      // Takes away what the user is being shown or asked for a WebAuthn ceremony, when it went on or ended without the
      // user. A question that is open then has no answer. A message stays.
      Function<void()> on_dismiss_passkey_prompt;
@@ -12,7 +12,7 @@
      Function<void(PinPromptReason, String const& rp_id, Function<void(Optional<String>)> on_pin)> on_request_pin;
 --- a/Libraries/LibWebView/WebContentPage.cpp
 +++ b/Libraries/LibWebView/WebContentPage.cpp
-@@ -3061,6 +3061,16 @@
+@@ -3113,6 +3113,16 @@
          return;
      if (view->on_dismiss_passkey_prompt)
          view->on_dismiss_passkey_prompt();
@@ -29,7 +29,7 @@
  }
  
  // What the browser process itself knows about a document that asks for a WebAuthn ceremony. A renderer is not asked:
-@@ -3148,7 +3158,7 @@
+@@ -3200,7 +3210,7 @@
          // NB: A request that was taken back has its answer, and its ID can be that of another request by now.
          if (cancellation->is_cancelled())
              return;
@@ -38,7 +38,7 @@
          page->end_web_authentication_request(request_id);
          page->async_make_credential_completed(request_id, move(result));
      });
-@@ -3222,7 +3232,7 @@
+@@ -3274,7 +3284,7 @@
          // NB: A request that was taken back has its answer, and its ID can be that of another request by now.
          if (cancellation->is_cancelled())
              return;

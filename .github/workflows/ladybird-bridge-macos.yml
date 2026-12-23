@@ -156,6 +156,12 @@ jobs:
         timeout-minutes: 15
         run: ctest --test-dir build/cpp-ladybird --output-on-failure --timeout 180 --no-tests=error -R '^elaris_ladybird_(admission|smoke|session_tls|download_smoke|engine_features)$'
 
+      - name: Test HTTP authentication, datalist and session cookies
+        timeout-minutes: 10
+        env:
+          ELARIS_LADYBIRD_LIB_DIR: ${{ github.workspace }}/build/cpp-ladybird/lib
+        run: cargo test --locked -p elaris --features ladybird-bridge --test ladybird_forms
+
       - name: Test Rust persistent session leases
         timeout-minutes: 10
         env:

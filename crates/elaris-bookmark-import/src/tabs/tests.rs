@@ -3,6 +3,7 @@
 use super::*;
 use super::{ardia::parse as ardia, firefox::parse as firefox, safari::parse as safari};
 use crate::source::chromium_profile;
+use elaris_session::folder_style::FolderColor;
 use std::fs;
 
 #[test]
@@ -17,8 +18,212 @@ fn ardia_follows_main_window_order_and_excludes_private_or_orphaned_tabs() {
     )
     .unwrap();
     assert_eq!(tabs.len(), 2);
-    assert_eq!(tabs[0].title, "Notes");
+    assert_eq!(tabs[0].custom_title.as_deref(), Some("Notes"));
     assert_eq!(tabs[1].url, "https://one.test/");
+}
+
+#[test]
+fn ardia_keeps_tiles_rows_folders_and_where_each_was_pinned() {
+    let tabs = ardia(
+        br#"{"windows":[{"id":"w","kind":"main","tabIds":["app","tile","app2","top","deep","row","loose","open"]}],
+        "tabs":[
+        {"id":"app","windowId":"w","url":"https://a.test/","pin":{"as":"tile","folder":{"id":"f","name":"Apps"}}},
+        {"id":"app2","windowId":"w","url":"https://b.test/","pin":{"as":"tile","folder":{"id":"f","name":"Apps"}}},
+        {"id":"tile","windowId":"w","url":"https://mail.test/inbox/7","title":"Inbox",
+         "pin":{"as":"tile"},"pinnedUrl":"https://mail.test/"},
+        {"id":"top","windowId":"w","url":"https://top.test/","pin":null},
+        {"id":"deep","windowId":"w","url":"ardia://newtab","pinnedUrl":"https://deep.test/"},
+        {"id":"row","windowId":"w","url":"https://row.test/","pin":{"as":"row"},"pinnedUrl":"https://row.test/"},
+        {"id":"loose","windowId":"w","url":"https://loose.test/"},
+        {"id":"open","windowId":"w","url":"https://open.test/","pinnedUrl":"https://old.test/"}],
+        "groups":[
+        {"id":"inner","name":"Docs","icon":"\ud83e\udd16","parentId":"outer","pinned":true,"collapsed":false,"tabIds":["deep"]},
+        {"id":"outer","name":"Work","color":"cyan","pinned":true,"collapsed":true,"tabIds":["top","deep"]},
+        {"id":"group","name":"","color":"none","pinned":false,"tabIds":["loose"]}]}"#,
+    )
+    .unwrap();
+    let kinds: Vec<_> = tabs.iter().map(|tab| tab.kind).collect();
+    use TabKind::{Favourite, Pinned, Regular};
+    assert_eq!(kinds[..3], [Pinned, Pinned, Favourite]);
+    assert_eq!(kinds[3..], [Pinned, Pinned, Pinned, Regular, Regular]);
+    let folders: Vec<Vec<_>> = tabs
+        .iter()
+        .map(|tab| tab.folders.iter().map(|f| f.name.as_str()).collect())
+        .collect();
+    assert_eq!(
+        folders,
+        [
+            // A folder of tiles becomes a pinned one, its tiles together.
+            vec!["Apps"],
+            vec!["Apps"],
+            vec![],
+            vec!["Work"],
+            vec!["Work", "\u{1F916} Docs"],
+            vec![],
+            vec![""],
+            vec![]
+        ]
+    );
+    let work = &tabs[3].folders[0];
+    assert!(work.collapsed);
+    assert_eq!(work.color, Some(FolderColor::Teal));
+    assert_eq!(tabs[4].folders[0], *work);
+    assert_eq!(tabs[2].pinned_url.as_deref(), Some("https://mail.test/"));
+    // A pin on a page Elaris can't open comes over as the page it was pinned on.
+    assert_eq!(tabs[4].url, "https://deep.test/");
+    assert!(tabs[4..].iter().all(|tab| tab.pinned_url.is_none()));
+}
+
+#[test]
+fn ardia_reads_keyed_rows_and_brings_pins_shown_in_every_window_once() {
+    let tabs = ardia(
+        br#"{"windows":{"a":{"id":"a","kind":"main","tabIds":["1","2"]},"b":{"id":"b","kind":"main","tabIds":["3","4"]}},
+        "tabs":{"1":{"id":"1","windowId":"a","profileId":"p","url":"https://pin.test/","pin":{"as":"row"}},
+        "2":{"id":"2","windowId":"a","profileId":"p","url":"https://open.test/"},
+        "3":{"id":"3","windowId":"b","profileId":"p","url":"https://pin.test/","pin":{"as":"row"},"pinKey":"1"},
+        "4":{"id":"4","windowId":"b","profileId":"p","url":"https://open.test/"}},
+        "groups":{"x":{"id":"x","parentId":"y","tabIds":["2"]},"y":{"id":"y","parentId":"x","tabIds":[]}}}"#,
+    )
+    .unwrap();
+    let urls: Vec<_> = tabs.iter().map(|tab| tab.url.as_str()).collect();
+    assert_eq!(
+        urls,
+        [
+            "https://pin.test/",
+            "https://open.test/",
+            "https://open.test/"
+        ]
+    );
+}
+
+#[test]
+fn ardia_shares_tabs_and_tiles_without_bringing_them_twice() {
+    let tabs = ardia(
+        br#"{"lastProfileId":"me","windowOrder":["b","a"],
+        "windows":{"a":{"id":"a","tabIds":["1","2"]},"b":{"id":"b","tabIds":["3","4","5"]}},
+        "tabs":[
+        {"id":"1","windowId":"a","profileId":"me","url":"https://open.test/","pinKey":"3"},
+        {"id":"2","windowId":"a","profileId":"me","url":"https://last.test/"},
+        {"id":"3","windowId":"b","profileId":"me","url":"https://open.test/"},
+        {"id":"4","windowId":"b","profileId":"me","url":"https://tile.test/","pin":{"as":"tile"}},
+        {"id":"5","windowId":"b","profileId":"me","url":"https://open.test/"}]}"#,
+    )
+    .unwrap();
+    let urls: Vec<_> = tabs.iter().map(|tab| tab.url.as_str()).collect();
+    assert_eq!(
+        urls,
+        [
+            "https://tile.test/",
+            "https://open.test/",
+            "https://open.test/",
+            "https://last.test/"
+        ]
+    );
+}
+
+#[test]
+fn ardia_reads_pins_as_older_versions_wrote_them() {
+    let tabs = ardia(
+        br#"{"version":2,"lastProfileId":"me","windows":[{"id":"w","tabIds":["1","2","3","4","5"]}],"tabs":[
+        {"id":"1","windowId":"w","profileId":"me","url":"https://row.test/","pinned":true,"pinnedAsRow":true},
+        {"id":"2","windowId":"w","profileId":"me","url":"https://in.test/","pinned":true,"tileFolder":{"id":"f","name":"Work"}},
+        {"id":"3","windowId":"w","profileId":"me","url":"https://tile.test/","pinned":true},
+        {"id":"4","windowId":"w","profileId":"me","url":"https://open.test/","pinned":false},
+        {"id":"5","windowId":"w","profileId":"me","url":"https://symbol.test/"}],
+        "groups":[{"id":"g","name":"Star","icon":"symbol:star","pinned":true,"tabIds":["5"]}]}"#,
+    )
+    .unwrap();
+    let found: Vec<_> = tabs
+        .iter()
+        .map(|tab| {
+            let folder = tab.folders.first().map(|folder| folder.name.as_str());
+            (tab.url.as_str(), tab.kind, folder)
+        })
+        .collect();
+    use TabKind::{Favourite, Pinned, Regular};
+    assert_eq!(
+        found,
+        [
+            ("https://in.test/", Pinned, Some("Work")),
+            ("https://tile.test/", Favourite, None),
+            ("https://row.test/", Pinned, None),
+            ("https://open.test/", Regular, None),
+            ("https://symbol.test/", Pinned, Some("Star")),
+        ]
+    );
+}
+
+#[test]
+fn icons_come_from_the_page_or_else_its_site_and_a_bad_one_is_left_out() {
+    let png = |side: u32, red: u8| {
+        let mut bytes = std::io::Cursor::new(Vec::new());
+        image::RgbaImage::from_pixel(side, side, image::Rgba([red, 0, 0, 255]))
+            .write_to(&mut bytes, image::ImageFormat::Png)
+            .unwrap();
+        bytes.into_inner()
+    };
+    let data = tempfile::tempdir().unwrap();
+    for profile in ["Default", "Other"] {
+        fs::create_dir(data.path().join(profile)).unwrap();
+    }
+    fs::write(data.path().join("Other/Favicons"), b"not a database").unwrap();
+    let database = rusqlite::Connection::open(data.path().join("Default/Favicons")).unwrap();
+    database
+        .execute_batch(
+            "CREATE TABLE icon_mapping(id INTEGER PRIMARY KEY, page_url TEXT, icon_id INTEGER);
+             CREATE TABLE favicon_bitmaps(id INTEGER PRIMARY KEY, icon_id INTEGER,
+                                          image_data BLOB, width INTEGER);
+             INSERT INTO icon_mapping(page_url, icon_id) VALUES
+             ('https://a.test/page', 1), ('https://a.test/', 2),
+             ('https://bad.test/', 3), ('https://a.test.evil/', 4);",
+        )
+        .unwrap();
+    for (icon, width, bytes) in [
+        (1, 16, png(16, 1)),
+        (1, 32, png(32, 1)),
+        (2, 32, png(32, 2)),
+        (3, 32, b"broken".to_vec()),
+        (3, 16, png(400, 3)),
+        (4, 32, png(32, 4)),
+    ] {
+        database
+            .execute(
+                "INSERT INTO favicon_bitmaps(icon_id, width, image_data) VALUES (?1, ?2, ?3)",
+                rusqlite::params![icon, width, bytes],
+            )
+            .unwrap();
+    }
+    // Another profile's icon for the page itself comes before this one's for the site.
+    fs::create_dir(data.path().join("Second")).unwrap();
+    fs::copy(
+        data.path().join("Default/Favicons"),
+        data.path().join("Second/Favicons"),
+    )
+    .unwrap();
+    rusqlite::Connection::open(data.path().join("Second/Favicons"))
+        .unwrap()
+        .execute_batch(
+            "INSERT INTO icon_mapping(page_url, icon_id) VALUES ('https://a.test/sheet', 4)",
+        )
+        .unwrap();
+    let tab = |url| OpenTab::new(url, "", TabKind::Pinned, "").unwrap();
+    let mut tabs = [
+        tab("https://a.test/page"),
+        tab("https://a.test/unseen"),
+        tab("https://bad.test/"),
+        tab("https://unknown.test/"),
+        tab("https://a.test/sheet"),
+    ];
+    tabs[3].pinned_url = Some("https://a.test/page".into());
+    icons::add(&mut tabs, data.path());
+    let look =
+        |icon: &Option<Arc<SessionFavicon>>| icon.as_ref().map(|icon| (icon.width, icon.rgba()[0]));
+    assert_eq!(
+        tabs.each_ref().map(|tab| look(&tab.favicon)),
+        [Some((32, 1)), Some((32, 2)), None, None, Some((32, 4))]
+    );
+    assert_eq!(look(&tabs[3].pinned_favicon), Some((32, 1)));
+    icons::add(&mut tabs, &data.path().join("missing"));
 }
 
 #[test]
@@ -43,7 +248,7 @@ fn dia_tabs_without_bookmarks_keep_favourites_and_split_pages_but_not_stale_sess
     assert_eq!(tabs.len(), 3);
     assert_eq!(tabs[0].kind, TabKind::Favourite);
     assert_eq!(tabs[1].title, "Left");
-    assert_eq!(tabs[2].group, "Profile 7");
+    assert_eq!(tabs[2].folders[0].name, "Profile 7");
     fs::write(data.join("Profile 7/tabs.db"), b"").unwrap();
     assert_eq!(dia::session(&data), None);
     assert_eq!(fs::read_to_string(path).unwrap(), json);
@@ -59,7 +264,7 @@ fn dia_markdown_preserves_group_names_pins_and_titles_and_only_brings_web_pages(
     assert_eq!(tabs[0].title, "Rust docs");
     assert_eq!(tabs[0].url, "https://docs.test/a_(b)");
     assert_eq!(tabs[1].kind, TabKind::Regular);
-    assert_eq!(tabs[1].group, "Design");
+    assert_eq!(tabs[1].folders[0].name, "Design");
 }
 
 #[test]
@@ -162,7 +367,7 @@ fn arc_keeps_favourites_pins_and_unpinned_tabs_separate() {
         tabs.iter().map(|t| t.kind).collect::<Vec<_>>(),
         [TabKind::Favourite, TabKind::Pinned, TabKind::Regular]
     );
-    assert_eq!(tabs[2].group, "Work");
+    assert_eq!(tabs[2].folders[0].name, "Work");
 }
 
 #[test]
@@ -174,4 +379,21 @@ fn safari_uses_web_tabs_from_session_windows() {
         </dict></plist>"#).unwrap();
     assert_eq!(tabs.len(), 1);
     assert_eq!(tabs[0].title, "Example");
+}
+
+#[test]
+fn an_ardia_copy_on_a_page_that_cannot_open_does_not_hide_the_others() {
+    let session = br#"{"lastProfileId":"me","windows":[{"id":"a","tabIds":["1","3"]},{"id":"b","tabIds":["2"]}],"tabs":[
+        {"id":"1","windowId":"a","profileId":"me","url":"ardia://settings"},
+        {"id":"2","windowId":"b","profileId":"me","pinKey":"1","url":"https://open.test/"},
+        {"id":"3","windowId":"a","profileId":"me","url":"ardia://newtab","title":"New Tab","pin":{"as":"row"},"pinnedUrl":"https://pin.test/"}
+    ]}"#;
+    let tabs = ardia::parse(session).unwrap();
+    let mut found: Vec<_> = tabs.iter().map(|tab| (&*tab.url, &*tab.title)).collect();
+    found.sort_unstable();
+    // A pin brought back to its own page doesn't keep the name of the one it was on.
+    assert_eq!(
+        found,
+        [("https://open.test/", ""), ("https://pin.test/", "")]
+    );
 }

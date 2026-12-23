@@ -157,25 +157,33 @@ impl Backend for Runtime {
         waker.wake();
     }
 
-    fn start(
-        profile: PathBuf,
-        download_directory: Option<PathBuf>,
-    ) -> Result<(Self, Option<String>), String> {
+    fn launch(startup: &super::backend::Startup) -> Result<(Self, Option<String>), String> {
+        let super::backend::Startup {
+            profile,
+            download_directory,
+            restore_session_cookies,
+        } = startup;
         // Ladybird finds its resources beside its helper processes unless a path overrides them.
         let resources = std::env::var_os("ELARIS_LADYBIRD_RESOURCE_DIR").map(PathBuf::from);
-        std::fs::create_dir_all(&profile).map_err(|e| {
+        std::fs::create_dir_all(profile).map_err(|e| {
             format!(
                 "cannot create profile {}: {e}",
-                crate::storage::display_path(&profile)
+                crate::storage::display_path(profile)
             )
         })?;
         let events = Rc::new(RefCell::new(Vec::new()));
         let sink = Rc::clone(&events);
         #[cfg(target_os = "linux")]
         elaris::ladybird::request_gpu_frames(super::gpu::enabled());
-        let mut ladybird = Ladybird::new(resources.as_deref(), &profile, move |view, event| {
-            sink.borrow_mut().push((view, event));
-        })?;
+        let mut ladybird = Ladybird::new_with_session(
+            resources.as_deref(),
+            profile,
+            *restore_session_cookies,
+            move |view, event| {
+                sink.borrow_mut().push((view, event));
+            },
+        )?;
+        ladybird.watch_extension_bindings();
         let download_directory_error =
             configure_download_directory(&mut ladybird, download_directory.as_deref()).err();
         Ok((
@@ -256,6 +264,11 @@ impl Backend for Runtime {
                 .map(|error| {
                     Update::DownloadActionFailed(id, error, self.engine_download_origin(private))
                 }),
+            Command::SetSpareRenderer(enabled) => self
+                .ladybird
+                .set_spare_renderer(enabled)
+                .err()
+                .map(Update::Failed),
             Command::SetAutoplay(default, sites) => {
                 let sites = sites
                     .iter()
@@ -622,6 +635,32 @@ impl Runtime {
                 }
                 return None;
             }
+            Command::AdoptExtensionSidebar {
+                source,
+                request,
+                tab,
+                surface,
+                display,
+            } => {
+                let Some(opener) = self.views.get(&source) else {
+                    return Some(Update::ExtensionSidebarClosed(tab));
+                };
+                match self.ladybird.adopt_extension_sidebar(
+                    &opener.view,
+                    request,
+                    tab.raw(),
+                    display,
+                ) {
+                    Ok(Some(view)) => {
+                        if let Err(error) = self.insert_view(tab, view, surface, 0) {
+                            return Some(Update::Tab(tab, TabUpdate::Error(error)));
+                        }
+                    }
+                    Ok(None) => return Some(Update::ExtensionSidebarClosed(tab)),
+                    Err(error) => return Some(Update::Tab(tab, TabUpdate::Error(error))),
+                }
+                return None;
+            }
             Command::PreflightClose(tab) => {
                 return match self.views.get_mut(&tab) {
                     Some(view) => view
@@ -699,6 +738,7 @@ impl Runtime {
             | Command::InSession(..)
             | Command::DownloadAction(..)
             | Command::SetDownloadDirectory(_)
+            | Command::SetSpareRenderer(_)
             | Command::ClearBrowsingData(..)
             | Command::ClearOnQuit(..)
             | Command::SetAutoplay(..)
@@ -786,7 +826,10 @@ impl Runtime {
         if open {
             return Ok(key);
         }
-        self.ladybird.open_context(key, &roots)?;
+        let settings = self.session_settings.entry(key).or_default();
+        self.ladybird
+            .open_context_with_session(key, &roots, settings.restore_session_cookies)?;
+        settings.restore_session_cookies = true;
         // A session never runs without what its profile chose for it. One that cannot be set up
         // is closed again rather than left to run on the engine's own defaults.
         self.sessions.insert(key, lease);
@@ -809,6 +852,10 @@ impl Runtime {
             };
             let id = BrowsingContextId::Persistent(profile, container);
             self.views.values().any(|view| view.view.context() == id)
+                || self
+                    .native_download_ids
+                    .keys()
+                    .any(|(session, _)| *session == Some(key))
                 || self
                     .bindings
                     .values()
@@ -995,6 +1042,10 @@ impl Runtime {
         let mut painted: Vec<(TabId, bool)> = Vec::new();
         let mut surface_size_changed = false;
         for (id, event) in events {
+            if let Event::ExtensionBindings(bindings) = event {
+                updates.push(Update::ExtensionBindings(bindings));
+                continue;
+            }
             if id == 0
                 && let Event::Extension(button) = event
             {
@@ -1133,6 +1184,8 @@ impl Runtime {
                 Event::Tooltip(text) => TabUpdate::Tooltip(text),
                 Event::Cursor(name) => TabUpdate::Cursor(name),
                 Event::PageDialog(dialog) => TabUpdate::PageDialog(dialog),
+                Event::Authentication(request) => TabUpdate::Authentication(request),
+                Event::PageCover(covered) => TabUpdate::PageCover(covered),
                 Event::Popup { request, activate } => {
                     updates.push(Update::Popup(tab, request, activate));
                     continue;
@@ -1155,6 +1208,18 @@ impl Runtime {
                 }
                 Event::ExtensionPopup { request, name } => {
                     updates.push(Update::ExtensionPopup(tab, request, name));
+                    continue;
+                }
+                Event::ExtensionSidebarOpen { request, name } => {
+                    updates.push(Update::ExtensionSidebarOpen(tab, request, name));
+                    continue;
+                }
+                Event::ExtensionSidebarVisibility(visible) => {
+                    updates.push(Update::ExtensionSidebarVisibility(tab, visible));
+                    continue;
+                }
+                Event::ExtensionSidebarClosed => {
+                    updates.push(Update::ExtensionSidebarClosed(tab));
                     continue;
                 }
                 Event::Activate => {
@@ -1252,6 +1317,7 @@ impl Runtime {
                         _ => unreachable!(),
                     }
                 }
+                Event::SearchHost { request, url } => TabUpdate::SearchHost { request, url },
                 Event::Title(title) => TabUpdate::Title(title),
                 Event::Loading(loading) => {
                     if !loading {
@@ -1294,7 +1360,9 @@ impl Runtime {
                 Event::Download(_) | Event::SessionCommand(..) => {
                     unreachable!("download events are handled above")
                 }
-                Event::PermissionSaved { .. } | Event::BrowsingDataCleared { .. } => {
+                Event::PermissionSaved { .. }
+                | Event::BrowsingDataCleared { .. }
+                | Event::ExtensionBindings(_) => {
                     unreachable!("browser-level events are handled above")
                 }
                 Event::ReadyToPaint => {
@@ -1546,6 +1614,11 @@ fn apply_to_view(view: &mut View, command: ViewCommand) -> Result<(), String> {
         ViewCommand::AccessibilitySetValue { node, value } => {
             web.accessibility_set_value(node, value)
         }
+        ViewCommand::AccessibilitySetText {
+            node,
+            text,
+            replace_selection,
+        } => web.accessibility_set_text(node, &text, replace_selection),
         ViewCommand::AccessibilitySelect { node, start, end } => {
             web.accessibility_select(node, start, end)
         }
@@ -1565,6 +1638,10 @@ fn apply_to_view(view: &mut View, command: ViewCommand) -> Result<(), String> {
             request_id,
             response,
         } => web.reply_to_dialog(request_id, response.as_deref()),
+        ViewCommand::ReplyToAuthentication {
+            request_id,
+            credentials,
+        } => web.reply_to_authentication(request_id, credentials.as_ref()),
         ViewCommand::SelectedText { request_id } => web.selected_text(request_id),
         ViewCommand::Screenshot { full } => web.take_screenshot(full),
         ViewCommand::Sleep {
@@ -1578,7 +1655,12 @@ fn apply_to_view(view: &mut View, command: ViewCommand) -> Result<(), String> {
         ViewCommand::Translate { language, download } => web.translate(&language, download),
         ViewCommand::Edit(edit) => web.edit(&edit),
         ViewCommand::Load(url) => web.load(&url),
+        ViewCommand::CheckSearchHost { input, request } => {
+            web.check_search_host(&input, request);
+            Ok(())
+        }
         ViewCommand::Extension(command) => web.extension(command),
+        ViewCommand::ExtensionShortcut(key) => web.extension_command(&key),
         ViewCommand::Reload => web.reload(),
         ViewCommand::ReloadBypassingCache => web.reload_bypassing_cache(),
         ViewCommand::ViewSource => web.view_source(),

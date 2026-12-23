@@ -7,6 +7,7 @@ mod bookmarks;
 pub(crate) mod components;
 pub(crate) mod customize;
 mod downloads;
+pub(crate) mod extension_sidebar;
 pub(crate) mod extensions;
 mod feedback;
 mod find;

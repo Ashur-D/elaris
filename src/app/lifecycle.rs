@@ -14,6 +14,10 @@ pub(crate) use poll::poll;
 /// Connect worker notifications once Rune can schedule a poll.
 pub(crate) fn start_workers(state: &mut AppState, waker: elaris_ui::Waker) {
     crate::engine::register_window_waker(state.window_id, waker.clone());
+    #[cfg(target_os = "linux")]
+    if !elaris_ui::is_headless() {
+        crate::platform::linux::appearance::start();
+    }
     #[cfg(all(feature = "update-preview", debug_assertions))]
     crate::ui::updates::start_preview();
     #[cfg(all(
@@ -87,6 +91,8 @@ fn start_engine(state: &mut AppState) {
         std::sync::Arc::new(crate::engine::wake_all_windows),
         profile_dir,
         state.engine_download_directory(),
+        state.restored_session_tabs
+            && state.engine_owner().key() == elaris_core::context::ContextKey::DEFAULT,
     ) {
         Ok(engine) => {
             // The window's views belong to its profile and browsing mode, whichever others share
@@ -94,6 +100,14 @@ fn start_engine(state: &mut AppState) {
             let owner = state.engine_owner();
             let lease = state._profile.as_ref().map(|profile| profile.lease());
             let engine = engine.owned_by(owner).leased_by(lease);
+            if state.restored_session_tabs
+                && let Some(scope) = engine.session_scope()
+            {
+                engine.send(crate::engine::Command::InSession(
+                    scope,
+                    crate::engine::SessionCommand::RestoreSessionCookies,
+                ));
+            }
             engine.send(crate::engine::Command::SetPermissions(
                 state.permission_store.clone(),
             ));
@@ -113,6 +127,7 @@ fn start_engine(state: &mut AppState) {
             // The engine starts from its own saved settings, so hand it the configured ones.
             state.sync_engine_content_blocking();
             state.sync_engine_force_dark();
+            state.sync_engine_spare_renderer();
         }
         Err(error) => state.browser.fail(error),
     }
@@ -152,9 +167,13 @@ pub(crate) fn open_from_launcher(state: &mut AppState, tx: &mut Tx) {
     tx.focus("omnibox-input", false);
 }
 
-/// Opens the new-tab omnibox over the current page without creating a tab yet.
+/// An extension's New Tab page needs a tab immediately; the native omnibox can wait.
 pub(crate) fn open_new_tab_omnibox(state: &mut AppState, tx: &mut Tx) {
     if state.mini {
+        return;
+    }
+    if state.browser.extension_new_tab().is_some() {
+        new_tab(state, tx);
         return;
     }
     state.open_omnibox(omnibox::Mode::New);
@@ -166,7 +185,7 @@ pub(crate) fn search_bookmarks(state: &mut AppState, tx: &mut Tx) {
     tx.focus("omnibox-input", false);
 }
 
-/// A new tab starts on Elaris's native blank page, with the omnibox ready to type.
+/// Opens the configured New Tab page.
 pub(crate) fn new_tab(state: &mut AppState, tx: &mut Tx) {
     if state.mini {
         return;
@@ -182,7 +201,11 @@ pub(crate) fn new_tab(state: &mut AppState, tx: &mut Tx) {
     tx.animated();
     // The New Tab carries the omnibox with it, so it shows in this very call.
     state.sync_omnibox_tab();
-    tx.focus("omnibox-input", false);
+    if state.omnibox.open {
+        tx.focus("omnibox-input", false);
+    } else {
+        tx.focus(focus_key(&state.browser), false);
+    }
 }
 
 /// Opens the existing settings tab, or creates it once, and returns focus to the native page.

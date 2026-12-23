@@ -411,6 +411,9 @@ pub fn write_change(path: &Path, change: &SettingsChange) -> Result<(), String> 
         SettingsChange::Grain(value) => ("appearance", "grain", value.to_string()),
         SettingsChange::ForceDark(value) => ("pages", "force_dark", value.to_string()),
         SettingsChange::ReduceMotion(value) => ("performance", "reduce_motion", value.to_string()),
+        SettingsChange::KeepSpareRenderer(value) => {
+            ("performance", "keep_spare_renderer", value.to_string())
+        }
         SettingsChange::MemorySaver(value) => {
             ("performance", "memory_saver", value.config_key().to_owned())
         }
@@ -425,6 +428,7 @@ pub fn write_change(path: &Path, change: &SettingsChange) -> Result<(), String> 
         || key == "glass"
         || key == "grain_enabled"
         || key == "reduce_motion"
+        || key == "keep_spare_renderer"
         || key == "force_dark"
         || key == "sidebar_collapsed"
         || key == "show_feedback_bar"

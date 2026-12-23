@@ -8,13 +8,58 @@ use super::Error;
 use crate::engine::{Command, ViewCommand};
 use crate::tab::{Tab, TabId, TabSection};
 use elaris_core::address::url_for_address;
-use elaris_session::internal::InternalRoute;
+use elaris_session::internal::{InternalPage, InternalRoute};
 use elaris_session::spaces::SpaceId;
 use elaris_session::{PinnedPage, Restore, Session, SessionTab};
 
 impl Browser {
+    pub(crate) fn awaiting_extension_bindings(&self) -> bool {
+        !self.private
+            && self.engine_error.is_none()
+            && self
+                .engine
+                .as_ref()
+                .is_none_or(|engine| !engine.extension_bindings_ready())
+    }
+
+    pub(crate) fn extension_new_tab(&self) -> Option<String> {
+        self.engine
+            .as_ref()
+            .filter(|_| !self.private && self.engine_error.is_none())?
+            .extension_new_tab()
+    }
+
+    pub(crate) fn finish_initial_new_tab(&mut self, id: TabId) -> bool {
+        let Some(url) = self.extension_new_tab() else {
+            return false;
+        };
+        let Some(tab) = self.active_tab().filter(|tab| {
+            tab.id() == id
+                && tab.internal.as_ref().is_some_and(InternalRoute::is_new_tab)
+                && tab.section() == TabSection::Regular
+                && !tab.can_go_back
+                && !tab.can_go_forward
+        }) else {
+            return false;
+        };
+        self.decline_pending_install(tab);
+        let mut page = Tab::new(id, url);
+        page.set_space(tab.space());
+        page.set_folder(tab.folder());
+        *self.tab_mut(id).unwrap() = page;
+        self.bump_tabs_revision();
+        self.mark_session_changed();
+        self.sync_engine();
+        true
+    }
+
     /// Opens a tab at the end of the list loading `address`, and makes it active if no tab is.
     pub(crate) fn open_tab(&mut self, address: &str) -> Result<TabId, Error> {
+        if address == InternalPage::NewTab.address()
+            && let Some(url) = self.extension_new_tab()
+        {
+            return Ok(self.insert_tab(url));
+        }
         if let Some(route) = InternalRoute::parse(address)
             && let Some(id) = self.settings_for_route(&route)
         {
@@ -381,6 +426,7 @@ impl Browser {
     /// shared with the other live windows.
     pub(crate) fn close_window_views(&mut self) {
         self.suspend_window();
+        self.close_all_sidebars();
         self.dismiss_peek();
         for fetch in std::mem::take(&mut self.fetches) {
             fetch.close(self.engine.as_ref());

@@ -107,6 +107,23 @@ fn the_browser_window_names_every_control() {
 }
 
 #[test]
+fn authentication_suggestions_and_extension_sidebars_name_their_controls() {
+    for (key, name) in [
+        ("http-authentication", "Sign in"),
+        ("form-suggestions", "London"),
+        ("extension-sidebar", "Close extension sidebar"),
+    ] {
+        let runtime = scene(super::settings_shots::fixture(key), (1080.0, 720.0));
+        assert_named(key, &runtime);
+        let mut found = false;
+        walk(&runtime.accessibility_json(), &mut |node| {
+            found |= node["name"] == name;
+        });
+        assert!(found, "{key} did not expose {name}");
+    }
+}
+
+#[test]
 fn the_omnibox_names_its_input_and_suggestions() {
     let mut state = AppState::new(Some("example.com"));
     for address in ["example.org", "example.net"] {

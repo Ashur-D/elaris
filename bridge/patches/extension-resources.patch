@@ -1,61 +1,67 @@
 --- a/Libraries/LibWebView/WebContentPage.cpp
 +++ b/Libraries/LibWebView/WebContentPage.cpp
-@@ -1912,7 +1912,7 @@
+@@ -1921,7 +1921,7 @@
  {
      auto extension = Application::extension_registry().extension_for_url(url);
-     // FIXME: Let extensions run in private sessions once the user can allow them to.
--    if (!extension || !HTTP::is_method(method) || client().is_private() == IsPrivate::Yes) {
-+    if (!extension || !HTTP::is_method(method) || &client().session() != &Application::default_session()) {
+     // NB: A page of a private session loads only the files of extensions that run in private sessions.
+-    if (!extension || !HTTP::is_method(method) || !extension->may_run_in(client().is_private())) {
++    if (!extension || !HTTP::is_method(method) || !client().session().extensions_enabled() || !extension->may_run_in(client().is_private())) {
          async_handle_extension_resource_return(request_id, {}, {});
          return;
      }
-@@ -4393,7 +4393,7 @@
+@@ -2066,7 +2066,7 @@
+ 
+     // NB: The process of a page of an extension in a private session is private only for one that runs there. A page
+     //     that claims otherwise speaks for no such extension.
+-    if (!extension->may_run_in(client().is_private())) {
++    if (!client().session().extensions_enabled() || !extension->may_run_in(client().is_private())) {
+         async_deliver_extension_api_response(document_id, {}, request_id, "The extension does not run in private browsing"_string, {});
+         return;
+     }
+@@ -4419,6 +4419,8 @@
  {
      using Scope = ExtensionNavigationAccess::Scope;
-     // FIXME: Let extensions run in private sessions once the user can allow them to.
--    if (requesting_client.is_private() == IsPrivate::Yes)
-+    if (&requesting_client.session() != &Application::default_session())
-         return { Scope::None, {}, {}, {}, {} };
+     // NB: A navigation in a private session loads the files only of the extensions that run in private sessions.
++    if (!requesting_client.session().extensions_enabled())
++        return {};
+     auto is_private = requesting_client.is_private();
      if (started_in_browser_ui == StartedInBrowserUI::Yes)
-         return { Scope::EveryExtension, {}, {}, {}, {} };
-@@ -4403,8 +4403,12 @@
+         return { Scope::EveryExtension, {}, {}, {}, {}, is_private };
+@@ -4428,8 +4430,10 @@
      if (held_extension_uuid.has_value())
-         return { Scope::OneExtension, *held_extension_uuid, move(requester), {}, {} };
+         return { Scope::OneExtension, *held_extension_uuid, move(requester), {}, {}, is_private };
      if (source.has_value()) {
 -        if (auto extension = source->page->client().hosted_extension())
--            return { Scope::OneExtension, extension->uuid(), move(requester), {}, {} };
-+        // NB: The page that started the navigation may have lost its process, as when its tab closed, which leaves it
-+        //     no connection to ask. It hosts no extension then.
+-            return { Scope::OneExtension, extension->uuid(), move(requester), {}, {}, is_private };
 +        if (auto* source_client = source->page->routed_connection()) {
 +            if (auto extension = source_client->hosted_extension())
-+                return { Scope::OneExtension, extension->uuid(), move(requester), {}, {} };
++                return { Scope::OneExtension, extension->uuid(), move(requester), {}, {}, is_private };
 +        }
      }
-     return { Scope::WebAccessibleResources, {}, move(requester), {}, {} };
+     return { Scope::WebAccessibleResources, {}, move(requester), {}, {}, is_private };
  }
-@@ -4463,6 +4467,14 @@
+@@ -4487,6 +4491,12 @@
+     auto* checking = ongoing_navigation ? ongoing_navigation->state.get_pointer<CanonicalNavigation::CheckingIfUnloadingIsCanceled>() : nullptr;
      if (!checking || ongoing_navigation->worker() != this)
          return;
- 
-+    // NB: The process that hosts this page may have gone while the unload check ran, and a page without a connection
-+    //     cannot create navigation params, so the navigation is canceled as when the check does not continue.
++
 +    if (!m_client) {
 +        ongoing_navigation->page = nullptr;
 +        navigable->did_cancel_navigation(move(navigation_id));
 +        return;
 +    }
-+
+ 
      // https://html.spec.whatwg.org/multipage/browsing-the-web.html#navigate
      // 25.2. If unloadPromptCanceled is not "continue", or navigable's ongoing navigation is no longer navigationId:
-     if (!should_continue) {
 --- a/Libraries/LibWebView/WebWorkerClient.cpp
 +++ b/Libraries/LibWebView/WebWorkerClient.cpp
-@@ -277,7 +277,7 @@
+@@ -281,7 +281,8 @@
  
      auto extension = Application::extension_registry().extension_for_url(url);
-     // FIXME: Let extensions run in private sessions once the user can allow them to.
--    if (!extension || !HTTP::is_method(method) || is_private() == IsPrivate::Yes) {
-+    if (!extension || !HTTP::is_method(method) || session().ptr() != &Application::default_session()) {
+     // NB: A worker of a private session loads only the files of extensions that run in private sessions.
+-    if (!extension || !HTTP::is_method(method) || !extension->may_run_in(is_private())) {
++    auto owner = session();
++    if (!extension || !HTTP::is_method(method) || !owner || !owner->extensions_enabled() || !extension->may_run_in(is_private())) {
          async_handle_extension_resource_return(request_id, {}, {});
          return;
      }

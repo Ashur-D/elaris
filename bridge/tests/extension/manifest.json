@@ -2,6 +2,12 @@
   "manifest_version": 3,
   "name": "Elaris fixture",
   "version": "1",
+  "sidebar_action": {
+    "default_panel": "sidebar.html"
+  },
+  "commands": {
+    "_execute_sidebar_action": { "suggested_key": { "default": "Alt+Shift+Y" } }
+  },
   "background": {
     "scripts": ["background.js"]
   },

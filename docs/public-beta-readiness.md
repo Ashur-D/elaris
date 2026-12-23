@@ -9,6 +9,38 @@ evidence that a gate has passed. Record a dated result and the tested commit or 
 each gate before changing its status. `Open` means evidence is missing; it does not mean the
 feature is absent. This checklist is maintained here while the Linear workspace is at capacity.
 
+## Ladybird 2026.52.0 integration — 2026-12-22
+
+Tested Elaris `9fa1d2e6aa0126e16f9f6c0ec19158b2e92ca312` on Apple Silicon macOS 27.3.
+The [release](https://github.com/LadybirdBrowser/ladybird/releases/tag/2026.52.0)
+pins Ladybird `839165a3e293f736395ac4268ce3c5ea1f489e99`. Elaris `v0.1.0` pinned
+`6ba5e96cb7fbc75ae4035f74a63fa1b402059fb9` (2026.51.2); no published Elaris tag yet
+contains this update. This is a source comparison, not an advisory impact determination.
+
+- **Pin decision:** take the tag, not `master` (`8567481dec5630b30fdd26c4fc8f043dad6718ca`)
+  or `release/2026.52` (`4578cd4e234b019404a7cc037a9f47a10a671c6e`). The latter was
+  three Python dependency and CI changes ahead. All 27 build-tree patches apply cleanly;
+  upstream now supplies the selection IPC and sandboxed extension resource handling.
+- **Security-sensitive changes:** the Hub creates and resolves blob URLs (`66c71257aec`,
+  `5661120192d`), cookie change notifications respect document access (`4a7db4703ff`),
+  and fetch directives cover prefetches (`dd41535266b`). Session cookies now depend on
+  restoring tabs (`9aeebc8d934`). Elaris keeps private extension access opt-in and limited
+  to the owning default profile. Native messaging relies on Ladybird's host checks.
+- **Inputs:** mimalloc 2.2.7#2 → #5, Skia 148#3 → #4, FFmpeg overlay changes, and Rust
+  allocator and service changes. The Linux emoji font and licence are revision- and
+  checksum-pinned. The release cache still keys the downloaded Chromium HSTS list.
+- **Local checks:** `./elaris check --ci`, `./elaris patches check --ref 839165a3e293f736395ac4268ce3c5ea1f489e99`,
+  native Clippy, `cargo test --locked --features ladybird-bridge --test ladybird_forms`,
+  and the [bridge checks](../bridge/README.md). The form fixture tests a loopback sign-in,
+  datalist selection and immediate restarts with and without restored tabs. With
+  `ELARIS_SESSION_PROBES=1`, the `native_session_leases`, `two_profiles_keep` and
+  `two_profiles --include-ignored` tests covered profile isolation, renderer loss, downloads
+  and reopening. The `requestserver_service-test` binary ran directly with the native
+  library path (176 passed), replacing the historical `TestRequestServer` invocation below.
+- **Limits:** no independent security audit, private advisory assessment, signed release
+  test, Linux desktop run, live third-party sign-in or screen-reader listening test. The
+  existing gate statuses remain unchanged.
+
 ## Security and privacy audit — 2026-12-04
 
 Audit baseline: commit `211a51836df259157c81c970ef5f668c1a8b59ff` plus the focused test and documentation changes in

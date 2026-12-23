@@ -50,6 +50,10 @@ impl super::AppState {
             Restore::All,
             self.settings.pinned_restore_home,
         );
+        #[cfg(feature = "ladybird-bridge")]
+        {
+            self.restored_session_tabs = restored.iter().any(Option::is_some);
+        }
         let active = restored
             .get(session.active_tab)
             .copied()

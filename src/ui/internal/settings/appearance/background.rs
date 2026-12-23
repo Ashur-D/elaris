@@ -4,6 +4,7 @@
 //! code editor are the same controls and edits as in the Customize popover.
 
 use elaris_core::appearance::AccentColor;
+use elaris_core::theme::Accent;
 use elaris_ui::tok::{space, type_};
 use elaris_ui::{El, TextEdit, Tx, col, el, row, text};
 use elaris_ui_kit::{Button, ButtonVariant};
@@ -33,7 +34,7 @@ pub(super) fn rows(cx: &PageContext) -> Vec<El> {
         setting(
             cx,
             &ACCENT,
-            accent_color_control(cx.state.settings.accent_color, cx.theme),
+            accent_color_control(cx.state.settings.accent(), cx.theme),
         ),
     ]
 }
@@ -130,7 +131,7 @@ const ACCENT_SWATCH_SIZE: f32 = (theme::PAGE_CONTROL_WIDTH
 const ACCENT_DOT_SIZE: f32 = 20.0;
 const ACCENT_GAP: f32 = space::S1;
 
-fn accent_color_control(selected: AccentColor, theme: &Theme) -> El {
+fn accent_color_control(selected: Accent, theme: &Theme) -> El {
     let mut choices = row()
         .key("accent-colour-options")
         .role("radiogroup")
@@ -141,7 +142,7 @@ fn accent_color_control(selected: AccentColor, theme: &Theme) -> El {
         .center_y();
 
     for (index, accent) in AccentColor::ALL.into_iter().enumerate() {
-        let is_selected = selected == accent;
+        let is_selected = selected == Accent::Named(accent);
         let mut choice = el()
             .key(format!("accent-colour-{}", accent.config_key()))
             .role("radio")

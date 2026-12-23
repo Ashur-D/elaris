@@ -51,6 +51,7 @@ impl Browser {
             }
         }
         tab.thumbnail = None;
+        tab.omnibox_navigation = None;
         tab.url.clone_from(&url);
         tab.error = None;
         // A tab the engine has not laid out yet loads once it has.

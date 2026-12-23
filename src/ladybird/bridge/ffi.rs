@@ -122,6 +122,8 @@ pub(super) struct RawKeyEvent {
 #[cfg_attr(elaris_session_probes, link(name = "elaris_session_probes"))]
 #[cfg_attr(not(elaris_session_probes), link(name = "elaris_ladybird"))]
 unsafe extern "C" {
+    pub(super) fn elaris_ladybird_set_browser_shortcuts(shortcuts: *const c_char);
+    pub(super) fn elaris_ladybird_watch_extension_bindings(bridge: *mut RawBridge);
     pub(super) fn elaris_ladybird_set_dev_options(options: u32);
     pub(super) fn elaris_ladybird_request_gpu_frames(requested: i32);
     pub(super) fn elaris_ladybird_set_presentation_device(
@@ -129,9 +131,10 @@ unsafe extern "C" {
         modifiers: *const u64,
         count: usize,
     );
-    pub(super) fn elaris_ladybird_create(
+    pub(super) fn elaris_ladybird_create_with_session(
         resource_dir: *const c_char,
         profile_dir: *const c_char,
+        restore_session_cookies: i32,
         callback: Option<EventCallback>,
         context: *mut c_void,
         out_bridge: *mut *mut RawBridge,
@@ -171,6 +174,12 @@ unsafe extern "C" {
         refresh_rate: f64,
     ) -> i32;
     pub(super) fn elaris_ladybird_load(view: *mut RawView, url: *const c_char) -> i32;
+    pub(super) fn elaris_ladybird_display_address(url: *const c_char, compact: i32) -> *mut c_char;
+    pub(super) fn elaris_ladybird_check_search_host(
+        view: *mut RawView,
+        input: *const c_char,
+        request: u64,
+    );
     pub(super) fn elaris_ladybird_navigation_items(
         view: *mut RawView,
         direction: i32,
@@ -178,6 +187,10 @@ unsafe extern "C" {
     ) -> i32;
     pub(super) fn elaris_ladybird_traverse_to_step(view: *mut RawView, step: i32) -> i32;
     pub(super) fn elaris_ladybird_extension(view: *mut RawView, action: i32, token: u64) -> i32;
+    pub(super) fn elaris_ladybird_extension_command(
+        view: *mut RawView,
+        shortcut: *const c_char,
+    ) -> i32;
     pub(super) fn elaris_ladybird_reload(view: *mut RawView) -> i32;
     pub(super) fn elaris_ladybird_reload_bypassing_cache(view: *mut RawView) -> i32;
     pub(super) fn elaris_ladybird_view_source(view: *mut RawView) -> i32;
@@ -266,13 +279,26 @@ unsafe extern "C" {
         id: u64,
         view: *mut *mut RawView,
     ) -> i32;
+    pub(super) fn elaris_ladybird_adopt_extension_sidebar(
+        bridge: *mut RawBridge,
+        source: u64,
+        request_id: u64,
+        id: u64,
+        view: *mut *mut RawView,
+    ) -> i32;
     pub(super) fn elaris_ladybird_exit_web_fullscreen(view: *mut RawView) -> i32;
     pub(super) fn elaris_ladybird_create_private_view(
         bridge: *mut RawBridge,
         id: u64,
         view: *mut *mut RawView,
     ) -> i32;
+    pub(super) fn elaris_ladybird_create_default_private_view(
+        bridge: *mut RawBridge,
+        id: u64,
+        view: *mut *mut RawView,
+    ) -> i32;
     pub(super) fn elaris_ladybird_reset_private_session(bridge: *mut RawBridge) -> i32;
+    pub(super) fn elaris_ladybird_set_spare_renderer(bridge: *mut RawBridge, enabled: i32) -> i32;
     pub(super) fn elaris_ladybird_set_autoplay(
         bridge: *mut RawBridge,
         default_policy: i32,
@@ -359,6 +385,12 @@ unsafe extern "C" {
         node: i64,
         value: f64,
     ) -> i32;
+    pub(super) fn elaris_ladybird_accessibility_set_text(
+        view: *mut RawView,
+        node: i64,
+        text: *const c_char,
+        replace_selection: i32,
+    ) -> i32;
     pub(super) fn elaris_ladybird_accessibility_select(
         view: *mut RawView,
         node: i64,
@@ -391,6 +423,14 @@ unsafe extern "C" {
         origin: *const c_char,
         key: *const c_char,
         choice: i32,
+    ) -> i32;
+    pub(super) fn elaris_ladybird_reply_to_authentication(
+        view: *mut RawView,
+        request_id: u64,
+        username: *const u8,
+        username_size: usize,
+        password: *const u8,
+        password_size: usize,
     ) -> i32;
     pub(super) fn elaris_ladybird_reply_to_dialog(
         view: *mut RawView,

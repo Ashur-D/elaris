@@ -208,6 +208,33 @@ pub struct ExternalUrl {
     pub unavailable: bool,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AuthenticationRequest {
+    pub request_id: u64,
+    pub origin: String,
+    pub cross_site: bool,
+}
+
+#[derive(PartialEq, Eq)]
+pub struct AuthenticationCredentials {
+    pub username: String,
+    pub password: String,
+}
+
+impl std::fmt::Debug for AuthenticationCredentials {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("AuthenticationCredentials([redacted])")
+    }
+}
+
+impl Drop for AuthenticationCredentials {
+    fn drop(&mut self) {
+        use zeroize::Zeroize;
+        self.username.zeroize();
+        self.password.zeroize();
+    }
+}
+
 /// A page-owned dialog awaiting a response from the browser.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PageDialog {
@@ -249,6 +276,21 @@ pub enum FormPicker {
         minimum_width: i32,
         rows: Vec<SelectRow>,
     },
+    Datalist {
+        x: i32,
+        y: i32,
+        minimum_width: i32,
+        height: i32,
+        rows: Vec<DatalistSuggestion>,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize)]
+pub struct DatalistSuggestion {
+    pub id: u32,
+    pub value: String,
+    pub label: String,
+    pub highlighted: bool,
 }
 
 /// One row in a page's select menu.

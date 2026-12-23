@@ -46,7 +46,7 @@
  }
 --- a/Libraries/LibWebView/Settings.h
 +++ b/Libraries/LibWebView/Settings.h
-@@ -395,7 +395,9 @@
+@@ -401,7 +401,9 @@
      GlobalPrivacyControl global_privacy_control() const { return m_global_privacy_control; }
      void set_global_privacy_control(GlobalPrivacyControl);
  

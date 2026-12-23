@@ -316,6 +316,7 @@ pub(crate) type ExtensionIcons = Arc<HashMap<String, Pixels>>;
 
 struct SharedUpdates {
     extension_icons: Mutex<ExtensionIcons>,
+    extension_bindings: Mutex<Option<elaris::ladybird::ExtensionBindings>>,
     receiver: Mutex<Receiver<Update>>,
     pending: Mutex<VecDeque<Update>>,
     /// How many times the engine has been restarted after failing. Every window compares it with
@@ -328,18 +329,36 @@ struct SharedUpdates {
 impl Engine {
     /// Starts the engine thread, which calls `notify` when there are updates to read. Returns at
     /// once; starting Ladybird happens on the thread.
+    #[cfg(test)]
     pub(crate) fn start(
         notify: Notify,
         profile: std::path::PathBuf,
         download_directory: Option<std::path::PathBuf>,
     ) -> Result<Self, String> {
+        Self::launch(notify, profile, download_directory, false)
+    }
+
+    fn launch(
+        notify: Notify,
+        profile: std::path::PathBuf,
+        download_directory: Option<std::path::PathBuf>,
+        restore_session_cookies: bool,
+    ) -> Result<Self, String> {
         #[cfg(feature = "ladybird-bridge")]
-        return thread::start::<runtime::Runtime>(notify, profile, download_directory);
+        return thread::start::<runtime::Runtime>(
+            notify,
+            backend::Startup {
+                profile,
+                download_directory,
+                restore_session_cookies,
+            },
+        );
         #[cfg(not(feature = "ladybird-bridge"))]
         {
             let _ = notify;
             let _ = profile;
             let _ = download_directory;
+            let _ = restore_session_cookies;
             Err("This build has no web engine. Rebuild with --features ladybird-bridge.".to_owned())
         }
     }
@@ -350,10 +369,16 @@ impl Engine {
         notify: Notify,
         profile: std::path::PathBuf,
         download_directory: Option<std::path::PathBuf>,
+        restore_session_cookies: bool,
     ) -> Result<Self, String> {
         match PROCESS_ENGINE.get_or_init(|| {
-            Self::start(notify, profile.clone(), download_directory)
-                .map(|engine| (profile.clone(), engine))
+            Self::launch(
+                notify,
+                profile.clone(),
+                download_directory,
+                restore_session_cookies,
+            )
+            .map(|engine| (profile.clone(), engine))
         }) {
             Ok((owner, engine)) if owner == &profile => Ok(engine.clone()),
             Ok(_) => Err("engine already bound to another profile directory".into()),
@@ -478,6 +503,47 @@ impl Engine {
             .clone()
     }
 
+    pub(crate) fn extension_bindings_ready(&self) -> bool {
+        self.updates
+            .extension_bindings
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .is_some()
+    }
+
+    pub(crate) fn extension_new_tab(&self) -> Option<String> {
+        if !self.owner.default_session() {
+            return None;
+        }
+        self.updates
+            .extension_bindings
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .as_ref()?
+            .new_tab
+            .clone()
+    }
+
+    pub(crate) fn has_extension_shortcut(&self, key: &str) -> bool {
+        if !self.owner.is_engine_default() {
+            return false;
+        }
+        let bindings = self
+            .updates
+            .extension_bindings
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let Some(bindings) = bindings.as_ref() else {
+            return false;
+        };
+        let keys = if self.owner.private {
+            &bindings.private
+        } else {
+            &bindings.normal
+        };
+        keys.iter().any(|shortcut| shortcut == key)
+    }
+
     /// Whether this handle's window may manage the installed extensions.
     pub(crate) fn manages_extensions(&self) -> bool {
         self.owner.default_session()
@@ -563,6 +629,14 @@ impl Engine {
         // arrive together, so only scan it once per run of the same tab.
         let mut last_owned = None;
         while let Some(update) = pending.pop_front() {
+            if let Update::ExtensionBindings(bindings) = update {
+                *self
+                    .updates
+                    .extension_bindings
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(bindings);
+                continue;
+            }
             if let Update::ExtensionIcon(button) = update {
                 let mut icons = self
                     .updates
@@ -731,6 +805,7 @@ impl Engine {
             application: false,
             updates: Arc::new(SharedUpdates {
                 extension_icons: Mutex::default(),
+                extension_bindings: Mutex::default(),
                 receiver: Mutex::new(updates),
                 pending: Mutex::new(VecDeque::new()),
                 restarts: AtomicU64::new(0),

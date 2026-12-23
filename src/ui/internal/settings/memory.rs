@@ -8,7 +8,7 @@ use elaris_ui_kit::Button;
 
 use crate::app::AppState;
 use crate::ui::components::controls;
-use crate::ui::components::widgets::{row_title, setting};
+use crate::ui::components::widgets::{inline_preference, row_title};
 use crate::ui::icons;
 use crate::ui::internal::PageContext;
 use crate::ui::theme;
@@ -31,13 +31,20 @@ const KEEP_AWAKE: Entry = Entry::new(
 )
 .keywords(&["exclude", "allow list", "memory saver"])
 .when(saver_on);
+const SPARE_RENDERER: Entry = Entry::new(
+    "keep-spare-renderer",
+    "Keep a spare renderer",
+    "Keeps an extra process ready so new tabs can open faster. Uses more memory.",
+)
+.keywords(&["prewarm", "web content", "performance"])
+.when(AppState::can_set_spare_renderer);
 
 /// With Memory Saver off no tab sleeps, so there is nothing to keep awake.
 fn saver_on(state: &AppState) -> bool {
     state.settings.memory_saver != MemorySaver::Off
 }
 
-pub(super) const ENTRIES: &[&Entry] = &[&MEMORY_SAVER, &KEEP_AWAKE];
+pub(super) const ENTRIES: &[&Entry] = &[&MEMORY_SAVER, &KEEP_AWAKE, &SPARE_RENDERER];
 
 const SITE_FIELD: &str = "keep-awake-site";
 
@@ -51,6 +58,28 @@ pub(super) fn sections(cx: &mut PageContext) -> Vec<El> {
             rows.push(kept_site(site, cx));
         }
         sections.push(section("Never hibernate", cx.theme, rows));
+    }
+    if cx.state.can_set_spare_renderer() {
+        let switch = cx.switch(
+            SPARE_RENDERER.id,
+            SPARE_RENDERER.title,
+            |s| s.settings.keep_spare_renderer,
+            |s, next, _| s.set_keep_spare_renderer(next),
+        );
+        sections.push(section(
+            "New tabs",
+            cx.theme,
+            [marked(
+                cx,
+                SPARE_RENDERER.key(),
+                inline_preference(
+                    cx,
+                    SPARE_RENDERER.title,
+                    SPARE_RENDERER.description,
+                    switch.description(SPARE_RENDERER.description),
+                ),
+            )],
+        ));
     }
     sections
 }
@@ -116,7 +145,7 @@ fn modes(mode: MemorySaver, cx: &PageContext) -> Vec<El> {
             .size(theme::ICON, theme::ICON)
             .opacity(if selected { 1.0 } else { 0.0 })
             .a11y_hidden();
-            setting(cx, choice.label(), choice.description(), tick)
+            inline_preference(cx, choice.label(), choice.description(), tick)
                 .key(format!("memory-saver-{}", choice.label().to_lowercase()))
                 .role("radio")
                 .label(choice.label())
@@ -191,12 +220,15 @@ fn keep_awake(cx: &mut PageContext) -> El {
         .disabled(input.text.trim().is_empty())
         .on_press(|state: &mut AppState| state.add_keep_awake_site())
         .build(&cx.kit);
-    let control = row()
-        .w(theme::PAGE_CONTROL_WIDTH)
-        .gap(space::S2)
-        .center_y()
-        .child(field)
-        .child(add);
+    let control = if cx.compact {
+        row().w_full()
+    } else {
+        row().w(theme::PAGE_CONTROL_WIDTH)
+    }
+    .gap(space::S2)
+    .center_y()
+    .child(field)
+    .child(add);
     let detail = cx.state.memory_saver.site_error.map_or_else(
         || {
             text(KEEP_AWAKE.description)

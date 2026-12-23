@@ -102,6 +102,13 @@ impl Browser {
             return false;
         };
         match update {
+            TabUpdate::Authentication(Some(request)) => self.send_engine(Command::View(
+                id,
+                ViewCommand::ReplyToAuthentication {
+                    request_id: request.request_id,
+                    credentials: None,
+                },
+            )),
             TabUpdate::Title(title) => fetch.title = Some(title.clone()),
             TabUpdate::Favicon(Some(favicon)) => {
                 fetch.favicon = Favicon::new(favicon.width, favicon.height, &favicon.rgba);

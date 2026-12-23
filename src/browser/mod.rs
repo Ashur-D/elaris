@@ -23,6 +23,7 @@ mod display;
 mod downloads;
 mod engine_sync;
 mod error;
+mod extension_sidebar;
 mod fetch;
 mod find;
 pub(crate) mod folders;

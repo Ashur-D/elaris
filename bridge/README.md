@@ -12,15 +12,20 @@ Start with [development setup](../SETUP.md):
 The bridge is Elaris's C ABI over the pinned `vendor/ladybird` checkout. Ladybird stays the top-level
 CMake project because its Rust rules use `CMAKE_SOURCE_DIR`; Elaris adds its bridge target after
 Ladybird's libraries are declared. Patches are applied in the build tree, not to the source checkout.
-Elaris leaves the spare WebContent process off to reduce idle memory. Set
-`ELARIS_PREWARM_WEB_CONTENT=1` to keep one ready for faster new tabs in development.
+Elaris leaves the spare WebContent process off to reduce idle memory. Enable **Keep a spare
+renderer** in the default profile or force it on with `ELARIS_PREWARM_WEB_CONTENT=1` in development.
 
-## Ladybird 2026.51.2
+## Ladybird 2026.52.0
 
 The default profile owns Ladybird's installed extensions. Its ordinary Spaces share the engine's
-default session and registry. Private windows and additional persistent sessions (including other
-profiles) have no extension host. Ladybird has a single application-wide registry, so do not
-enable it in another session without giving that session its own registry and storage.
+default session and registry. Only the default profile's ordinary windows can manage it.
+`elaris_ladybird_create_default_private_view` allows extensions with an explicit private-window
+grant. Other profiles, their private windows and `elaris_ladybird_create_private_view` stay
+isolated. Native messaging uses Ladybird's permission and host manifest checks. Elaris reserves
+browser shortcuts before dispatching extension commands and uses new-tab overrides only in
+ordinary windows of the default profile.
+An extension sidebar has its own view alongside the active page. It stays open across tab
+switches and can be resized without adding a tab to the user's session.
 
 The build-tree `extension-registry` patch selects profile ownership in manual mode. The
 `extension-sessions` and `extension-resources` patches restrict the manager, content scripts,
@@ -44,12 +49,20 @@ scripts cannot overwrite the system clipboard, and the bridge does not grant new
 The `extension-frame-canvas` patch keeps the frames of an extension transparent over a page of another
 color scheme: without it Ladybird paints an opaque backdrop behind the overlays a password manager injects.
 Drop it once upstream stops giving those frames one.
-The `extension-sandboxed-resources` patch lets a sandboxed page that the Hub made from a file of an extension load
-the other files of that extension. Bitwarden's inline menu frames are sandboxed (opaque origin) and load their own
-scripts and styles, which Ladybird refused. Drop it once upstream lets such a page load its extension's files.
+Upstream now handles sandboxed extension resources and the accessibility selection IPC.
+The remaining accessibility patch supports selection in documents outside editable controls.
 
-This release handles closing and dismissing colour pickers upstream. The form-picker smoke test
-still covers cancelling, reopening and choosing a colour.
+Elaris tells the engine whether it is restoring tabs when opening each persistent session.
+On shutdown the bridge releases the disk-backed cookie jars before deferred session cleanup,
+so even a restart within the 30-second write interval sees the latest cookies.
+On a fresh start the cookie jar discards session cookies, not persistent cookies. The native
+`cargo test --locked --features ladybird-bridge --test ladybird_forms` fixture uses a loopback
+server to exercise HTTP authentication, datalist selection and both restart paths.
+
+The runtime keeps a profile's session until its last download completion has reached Rust.
+Retirement asks only that session's RequestServer children to quit gracefully. Closing the
+control connection alone can leave a child waiting for another client after a renderer crash.
+The bridge still waits for those children to exit before releasing or clearing the profile.
 
 ## Focused local C++ checks
 

@@ -296,8 +296,7 @@ impl Session {
     /// An automatic blank tab alone should not replace the last closed window. Keep persistent
     /// tabs even when their current page is blank, and folders, even empty ones.
     pub fn has_restorable_tabs(&self) -> bool {
-        !self.favourites.is_empty()
-            || !self.pinned.is_empty()
+        self.has_pins()
             || !self.folders.is_empty()
             || !self.spaces.is_empty()
             || self.tabs.iter().any(|tab| {
@@ -305,6 +304,11 @@ impl Session {
                     && tab.url != "about:blank"
                     && tab.url != InternalPage::NewTab.address()
             })
+    }
+
+    /// Holds a favourite or pinned tab, which come back whatever the startup setting.
+    pub fn has_pins(&self) -> bool {
+        !self.favourites.is_empty() || !self.pinned.is_empty()
     }
 
     /// Holds no tab and no folder, as a window whose last tab moved away.

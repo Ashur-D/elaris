@@ -7,7 +7,8 @@ use std::collections::{HashMap, HashSet};
 
 use crate::engine_api::{AccessibilityEvent, AccessibilityNode};
 use elaris_ui::accesskit::{
-    Action, ActionData, Live, Node, NodeId, Rect, Role, Toggled, TreeId, TreeInfo, TreeUpdate, Uuid,
+    Action, ActionData, Live, Node, NodeId, Rect, Role, TextPosition, TextSelection, Toggled,
+    TreeId, TreeInfo, TreeUpdate, Uuid,
 };
 
 /// High bits of every page tree's id, so page trees never collide with other grafted trees.
@@ -137,6 +138,27 @@ impl PageAccessibility {
         Applied::Done
     }
 
+    pub fn can_edit_text(&self, id: i64) -> bool {
+        self.nodes.get(&id).is_some_and(|node| {
+            node.editable
+                && node.text_control_selection_utf16.is_some()
+                && !node.password
+                && !node.disabled
+                && !node.read_only
+        })
+    }
+
+    pub fn selection_target(&self, id: i64, position: NodeId) -> Option<i64> {
+        let owner = if position == control_run_id(id) {
+            self.nodes.get(&id)?.text_control_selection_utf16?;
+            id
+        } else {
+            position.0 as i64
+        };
+        let node = self.nodes.get(&owner)?;
+        (!node.password && !node.disabled).then_some(owner)
+    }
+
     /// The value a slider would take after `action`, kept inside its range. `None` when the node
     /// isn't a slider holding a value, or the action isn't one that changes it.
     pub fn slider_value(
@@ -225,11 +247,22 @@ impl PageAccessibility {
 
     fn push(&mut self, tree: TreeId, ids: &[i64], whole: bool) {
         let Some(root) = self.root else { return };
-        let nodes = ids
-            .iter()
-            .filter_map(|id| self.nodes.get(id))
-            .map(|node| (node_id(node.id), self.node(node)))
-            .collect();
+        let mut nodes = Vec::with_capacity(ids.len());
+        for page in ids.iter().filter_map(|id| self.nodes.get(id)) {
+            let mut node = self.node(page);
+            if let Some(range) = page.text_control_selection_utf16
+                && !page.password
+                && !page.disabled
+            {
+                node.add_action(Action::SetTextSelection);
+                if self.can_edit_text(page.id) {
+                    node.add_action(Action::SetValue);
+                    node.add_action(Action::ReplaceSelectedText);
+                }
+                nodes.push(control_run(page, &mut node, range));
+            }
+            nodes.push((node_id(page.id), node));
+        }
         self.pending.push(TreeUpdate {
             nodes,
             tree: whole.then(|| TreeInfo {
@@ -397,7 +430,6 @@ impl PageAccessibility {
             if presses(role) {
                 node.add_action(Action::Click);
             }
-            // Ladybird sets a value for range inputs only, so only a slider offers to be set.
             if role == Role::Slider && page.value_numeric.is_some() {
                 node.add_action(Action::SetValue);
                 node.add_action(Action::Increment);
@@ -439,6 +471,41 @@ fn node_id(id: i64) -> NodeId {
     NodeId(id as u64)
 }
 
+/// Ladybird's DOM IDs use 53 bits. Keep the field's synthetic text run outside that space.
+fn control_run_id(id: i64) -> NodeId {
+    NodeId(id as u64 | (1 << 63))
+}
+
+fn control_run(page: &AccessibilityNode, node: &mut Node, range: [u32; 2]) -> (NodeId, Node) {
+    let run = control_run_id(page.id);
+    let mut text = Node::new(Role::TextRun);
+    text.set_value(page.value.as_str());
+    if let Some(bounds) = node.bounds() {
+        text.set_bounds(bounds);
+    }
+    let mut utf16 = 0;
+    let mut indices = [0; 2];
+    let mut lengths = Vec::new();
+    for ch in page.value.chars() {
+        utf16 += ch.len_utf16();
+        for (index, end) in indices.iter_mut().zip(range) {
+            *index += usize::from(utf16 <= end as usize);
+        }
+        lengths.push(ch.len_utf8() as u8);
+    }
+    text.set_character_lengths(lengths);
+    node.push_child(run);
+    let at = |character_index| TextPosition {
+        node: run,
+        character_index,
+    };
+    node.set_text_selection(TextSelection {
+        anchor: at(indices[0]),
+        focus: at(indices[1]),
+    });
+    (run, text)
+}
+
 /// Roles a click activates, as a pointer press on the element would.
 fn presses(role: Role) -> bool {
     matches!(
@@ -461,7 +528,7 @@ fn presses(role: Role) -> bool {
 
 /// AccessKit's role for a page node's ARIA role.
 fn role(node: &AccessibilityNode) -> Role {
-    if node.editable {
+    if node.editable || node.text_control_selection_utf16.is_some() {
         return if node.password {
             Role::PasswordInput
         } else if node.multiline {
@@ -767,6 +834,60 @@ mod tests {
         assert_eq!(role(&field), Role::PasswordInput);
         assert_eq!(role(&node(2, "text leaf", &[])), Role::Label);
         assert_eq!(role(&node(3, "made-up", &[])), Role::GenericContainer);
+    }
+
+    #[test]
+    fn field_selection_maps_utf16_to_run_characters_and_back_to_the_control() {
+        let mut field = node(2, "textbox", &[]);
+        field.editable = true;
+        field.value = "a🦊é".into();
+        field.text_control_selection_utf16 = Some([1, 3]);
+        let mut page = PageAccessibility::default();
+        let nodes = vec![node(1, "document", &[2, 3]), field, text(3, "body")];
+        page.apply(tree_id(1), AccessibilityEvent::Tree { seq: 1, nodes }, 1.0);
+        let nodes: HashMap<_, _> = page
+            .take_updates()
+            .pop()
+            .unwrap()
+            .nodes
+            .into_iter()
+            .collect();
+        let field = &nodes[&node_id(2)];
+        let run = field.children()[0];
+        assert_eq!(nodes[&run].role(), Role::TextRun);
+        assert_eq!(nodes[&run].character_lengths(), &[1, 4, 2]);
+        let selection = field.text_selection().unwrap();
+        assert_eq!(selection.anchor.character_index, 1);
+        assert_eq!(selection.focus.character_index, 2);
+        assert_eq!(selection.focus.node, run);
+        assert_eq!(page.selection_target(2, run), Some(2));
+        assert_eq!(page.selection_target(1, node_id(3)), Some(3));
+        assert!(field.supports_action(Action::SetTextSelection));
+        assert!(field.supports_action(Action::SetValue));
+        assert!(field.supports_action(Action::ReplaceSelectedText));
+    }
+
+    #[test]
+    fn protected_controls_do_not_offer_edits_or_expose_password_text() {
+        let mut field = node(1, "textbox", &[]);
+        field.editable = true;
+        field.text_control_selection_utf16 = Some([0, 0]);
+        field.read_only = true;
+        let readonly = held(vec![field.clone()]);
+        assert!(readonly[&node_id(1)].supports_action(Action::SetTextSelection));
+        assert!(!readonly[&node_id(1)].supports_action(Action::SetValue));
+        field.read_only = false;
+        field.disabled = true;
+        let disabled = held(vec![field.clone()]);
+        assert!(!disabled[&node_id(1)].supports_action(Action::SetTextSelection));
+        assert!(!disabled[&node_id(1)].supports_action(Action::ReplaceSelectedText));
+        field.disabled = false;
+        field.password = true;
+        field.value = "secret".into();
+        let password = held(vec![field]);
+        assert_eq!(password.len(), 1);
+        assert_eq!(password[&node_id(1)].value(), None);
+        assert!(!password[&node_id(1)].supports_action(Action::SetValue));
     }
 
     fn text(id: i64, name: &str) -> AccessibilityNode {

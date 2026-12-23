@@ -432,11 +432,12 @@ pub(crate) fn height(site: &SiteControlPresentation, page: SiteControlsPage) -> 
         count as f32 * row_height + count.saturating_sub(1) as f32 * design::ROW_GAP
     };
     let extensions = site.extensions.as_ref().map_or(0.0, |buttons| {
-        let rows = (buttons.len() + 1).div_ceil(design::EXTENSION_COLUMNS);
+        let count = buttons.len() + usize::from(!site.private);
+        let rows = count.div_ceil(design::EXTENSION_COLUMNS);
         design::SECTION_GAP / 2.0
             + design::CAPTION_HEIGHT
             + rows as f32 * design::EXTENSION_HEIGHT
-            + (rows - 1) as f32 * design::ACTION_GAP
+            + rows.saturating_sub(1) as f32 * design::ACTION_GAP
     });
     let rule = HAIRLINE + design::SECTION_GAP;
     let subpage = |body: f32| design::HEADER_HEIGHT + rule + body;
@@ -914,28 +915,37 @@ fn extensions<S: 'static>(
                 .color(theme.text),
         };
         let item = tile(&button.name).key(key.clone()).child(glyph);
-        let page = if installed {
-            SiteControlsPage::InstalledExtension(button.id.clone())
+        let item = if site.private {
+            item
         } else {
-            SiteControlsPage::Extension(serial)
+            let page = if installed {
+                SiteControlsPage::InstalledExtension(button.id.clone())
+            } else {
+                SiteControlsPage::Extension(serial)
+            };
+            let choices = extension_choices(site, &page);
+            item.on_secondary_press(move |state: &mut S, _, tx| {
+                if cfg!(test) || !elaris_ui::popup_menu_supported() {
+                    apply(state, SiteControlEvent::Page(page.clone()), tx);
+                    return;
+                }
+                popup_choices(tx, &key, [choices.clone()], apply);
+            })
         };
-        let choices = extension_choices(site, &page);
-        let item = item.on_secondary_press(move |state: &mut S, _, tx| {
-            if cfg!(test) || !elaris_ui::popup_menu_supported() {
-                apply(state, SiteControlEvent::Page(page.clone()), tx);
-                return;
-            }
-            popup_choices(tx, &key, [choices.clone()], apply);
-        });
         tiles = tiles.child(if button.enabled {
             press(item, apply, SiteControlEvent::OpenExtension(serial))
         } else {
             item.opacity(theme.disabled_opacity)
         });
-        if (index + 1).is_multiple_of(design::EXTENSION_COLUMNS) {
+        if (index + 1).is_multiple_of(design::EXTENSION_COLUMNS)
+            && (!site.private || index + 1 < buttons.len())
+        {
             section = section.child(tiles);
             tiles = row().gap(design::ACTION_GAP).mt(design::ACTION_GAP);
         }
+    }
+    if site.private {
+        return section.child(tiles);
     }
     section.child(
         tiles.child(press(

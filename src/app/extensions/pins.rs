@@ -165,7 +165,7 @@ impl AppState {
     /// on the page being shown, or the Extensions page when that page has none to press.
     pub(crate) fn press_pinned_extension(&mut self, index: usize, tx: &mut Tx) {
         use elaris::ladybird::ExtensionCommand;
-        if !self.extension_controls_allowed() {
+        if !self.extension_actions_allowed() {
             return;
         }
         if self
@@ -182,7 +182,8 @@ impl AppState {
                 crate::engine::ViewCommand::Extension(ExtensionCommand::Click(button.serial)),
             ),
             Some(_) => {}
-            None => open_extensions(self, tx),
+            None if self.extension_controls_allowed() => open_extensions(self, tx),
+            None => {}
         }
     }
 }

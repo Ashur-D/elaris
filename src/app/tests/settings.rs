@@ -511,6 +511,32 @@ fn private_site_controls_use_the_view_without_changing_saved_site_settings() {
 }
 
 #[test]
+fn spare_renderer_changes_reach_the_engine_only_from_regular_windows() {
+    use crate::engine::{Command, Engine};
+
+    let mut state = AppState::new(None);
+    let (engine, fake) = Engine::fake();
+    state.browser.connect(engine);
+    fake.commands.try_iter().for_each(drop);
+
+    state.sync_engine_spare_renderer();
+    state.set_keep_spare_renderer(true);
+    state.set_keep_spare_renderer(true);
+    assert_eq!(
+        fake.commands.try_iter().collect::<Vec<_>>(),
+        [
+            Command::SetSpareRenderer(false),
+            Command::SetSpareRenderer(true)
+        ]
+    );
+    state.browser.private = true;
+    state.set_keep_spare_renderer(false);
+    state.sync_engine_spare_renderer();
+    assert!(state.settings.keep_spare_renderer);
+    assert!(fake.commands.try_recv().is_err());
+}
+
+#[test]
 fn site_force_dark_persists_by_host_and_keeps_other_overrides() {
     use crate::engine::{Command, Engine, TabUpdate};
     use elaris_core::settings::SiteForceDark;

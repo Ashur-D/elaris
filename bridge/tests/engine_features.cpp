@@ -36,6 +36,9 @@ struct Events {
     bool downloaded = false;
     uint64_t serial{};
     uint64_t popup{};
+    uint64_t sidebar{};
+    bool sidebar_loaded{};
+    bool sidebar_closed{};
     uint64_t source_request{};
     uint64_t activated{};
     uint64_t notice{};
@@ -59,6 +62,10 @@ void on_event(void* context, ElarisLadybirdEvent const* event) {
         events.source_request = event->request_id;
     if (event->kind == ELARIS_LADYBIRD_ACTIVATE)
         events.activated = event->view_id;
+    if (event->kind == ELARIS_LADYBIRD_EXTENSION_SIDEBAR_OPEN && event->view_id == 2)
+        events.sidebar = event->request_id;
+    if (event->kind == ELARIS_LADYBIRD_EXTENSION_SIDEBAR_CLOSED && event->view_id == 7)
+        events.sidebar_closed = true;
     if (event->kind == ELARIS_LADYBIRD_EXTENSION_PROMPT && event->value == ELARIS_EXTENSION_NOTICE &&
         event->view_id == 2)
         events.notice = event->request_id;
@@ -98,6 +105,7 @@ void on_event(void* context, ElarisLadybirdEvent const* event) {
         return;
     events.title = event->text ? event->text : "";
     events.popup_loaded |= events.title == "Extension popup";
+    events.sidebar_loaded |= event->view_id == 7 && events.title == "Extension sidebar";
     events.picker_ready |= events.title == "Picker ready";
     events.login_filled |= events.title == "Login filled";
     events.page_wrote |= events.title == "Page wrote";
@@ -494,6 +502,16 @@ bool extension_lifecycle(ElarisLadybird*& bridge, Events& events, char const* pa
         elaris_ladybird_extension(other, ELARIS_EXTENSION_REMOVE, events.serial) == 0)
         return false;
     elaris_ladybird_destroy_view(private_tab);
+    ElarisLadybirdView* sidebar{};
+    if (!check(elaris_ladybird_set_focus(tab, 1), "focus sidebar owner") ||
+        !check(elaris_ladybird_extension_command(tab, "Alt+Shift+Y"), "open sidebar") || !events.sidebar ||
+        !check(elaris_ladybird_adopt_extension_sidebar(bridge, 2, events.sidebar, 7, &sidebar), "adopt sidebar") ||
+        !sidebar || !check(elaris_ladybird_resize(sidebar, 360, 400, 1), "resize sidebar") ||
+        !wait(events.sidebar_loaded, "sidebar content") ||
+        !check(elaris_ladybird_extension_command(tab, "Alt+Shift+Y"), "close sidebar") ||
+        !wait(events.sidebar_closed, "sidebar closed"))
+        return false;
+    elaris_ladybird_destroy_view(sidebar);
     elaris_ladybird_destroy_view(other);
 
     ElarisLadybirdView* popup{};

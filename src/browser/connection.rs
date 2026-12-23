@@ -97,6 +97,12 @@ impl Browser {
                 .iter()
                 .filter(|tab| tab.engine.opened)
                 .chain(self.peek.as_ref().map(|peek| &peek.page))
+                .chain(
+                    self.extension_sidebar
+                        .iter()
+                        .chain(&self.hidden_sidebars)
+                        .map(|p| &p.page),
+                )
                 .map(|tab| tab.id())
                 .collect();
             self.send_engine(Command::SetDisplay(tabs, display));
@@ -154,10 +160,13 @@ impl Browser {
 
     /// Records that the engine cannot run, which every tab shows.
     pub(crate) fn fail(&mut self, error: String) {
+        self.close_all_sidebars();
         for tab in &mut self.tabs {
             tab.error = Some(error.clone());
             tab.awaiting_close = false;
             tab.page_dialog = None;
+            tab.authentication = None;
+            tab.page_covered = false;
             tab.extension_prompt = None;
             tab.extension_review = None;
             tab.permission_prompt = None;
@@ -168,6 +177,8 @@ impl Browser {
         }
         if let Some(peek) = &mut self.peek {
             peek.page.error = Some(error.clone());
+            peek.page.authentication = None;
+            peek.page.page_covered = false;
             peek.page.permission_prompt = None;
             peek.page.passkey = None;
         }

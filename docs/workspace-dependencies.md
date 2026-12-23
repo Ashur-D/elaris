@@ -1,6 +1,6 @@
 # Workspace dependencies
 
-This graph covers all 24 Cargo workspace packages and 45 direct workspace dependencies across
+This graph covers all 24 Cargo workspace packages and 46 direct workspace dependencies across
 supported targets. Solid arrows point from consumer to dependency. Dashed arrows indicate
 optional dependencies. Development-only edges, external packages, vendored patches and the
 separately built Ladybird bridge are excluded.
@@ -16,6 +16,7 @@ flowchart LR
     elaris --> elaris-ui-kit
     elaris --> elaris-updater
     elaris-bookmark-import --> elaris-core
+    elaris-bookmark-import --> elaris-session
     elaris-commands --> elaris-core
     elaris-core --> elaris-memory-saver
     elaris-core --> elaris-migrator

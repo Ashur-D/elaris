@@ -16,10 +16,10 @@
  #include <AK/Weakable.h>
  #include <LibRequests/CertificateError.h>
 +#include <LibWebCommon/HTML/AutoplayPolicy.h>
+ #include <LibWebView/AuthenticationStore.h>
  #include <LibWebView/Export.h>
  #include <LibWebView/Forward.h>
- 
-@@ -80,6 +83,19 @@
+@@ -82,6 +85,19 @@
      };
      HashMap<ByteString, Vector<RejectedCertificate>> rejected_certificates;
  
@@ -41,7 +41,7 @@
      NonnullOwnPtr<ServiceWorkerRegistry> service_worker_registry;
 --- a/Libraries/LibWebView/Application.h
 +++ b/Libraries/LibWebView/Application.h
-@@ -305,6 +305,10 @@
+@@ -332,6 +332,10 @@
      void permissions_changed(Badge<ApplicationPermissionManagerObserver>, PermissionManager const&);
  
      bool content_blocking_enabled() const;
@@ -54,7 +54,7 @@
      bool has_content_blocking_rules() const;
 --- a/Libraries/LibWebView/Application.cpp
 +++ b/Libraries/LibWebView/Application.cpp
-@@ -4373,14 +4373,56 @@
+@@ -4691,14 +4691,56 @@
  bool Application::has_content_blocking_rules() const
  {
      return m_content_blocker_list_buffer.has_value() && m_content_blocker_list_buffer->size() > 0;
@@ -113,7 +113,7 @@
  void Application::content_blocker_settings_changed(Badge<ApplicationSettingsObserver>)
  {
      apply_content_blocker_settings();
-@@ -4400,10 +4442,13 @@
+@@ -4718,10 +4760,13 @@
      auto disabled_sites = m_settings->content_blocker_disabled_sites().values();
  
      WebContentClient::for_each_client([&](WebContentClient& client) {

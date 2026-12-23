@@ -15,6 +15,9 @@ use crate::tab::{TabId, TabSection};
 use elaris_core::bookmarks::{Bookmark, BookmarkId, Bookmarks, Error, Favicon};
 use elaris_session::internal::InternalPage;
 
+mod selection;
+pub(crate) use selection::{DropPosition, SelectionDialog};
+
 pub(crate) type SharedBookmarks = Arc<BookmarkList>;
 
 pub(crate) struct BookmarkList {
@@ -93,6 +96,8 @@ pub(crate) struct Editor {
 pub(crate) struct Page {
     pub(crate) folder: BookmarkId,
     pub(crate) search: TextEdit,
+    pub(crate) editing_multiple: bool,
+    pub(crate) drop_mark: Option<(BookmarkId, bool, DropPosition)>,
     list: std::cell::RefCell<RowList>,
 }
 
@@ -102,6 +107,9 @@ pub(crate) struct Page {
 struct RowList {
     key: Option<(BookmarkId, String, u64)>,
     ids: Vec<BookmarkId>,
+    selected: std::collections::HashSet<BookmarkId>,
+    anchor: Option<BookmarkId>,
+    dialog: Option<SelectionDialog>,
 }
 
 impl Page {
@@ -120,8 +128,9 @@ impl Page {
             list.ids = if query.is_empty() {
                 folder.children().iter().map(|child| child.id).collect()
             } else {
-                bookmarks.search(query).iter().map(|link| link.id).collect()
+                bookmarks.search(query).iter().map(|item| item.id).collect()
             };
+            list.prune_selection();
             list.key = Some(key);
         }
         list.ids.len()
@@ -137,6 +146,8 @@ impl Default for Page {
         Self {
             folder: BookmarkId::BAR,
             search: TextEdit::default(),
+            editing_multiple: false,
+            drop_mark: None,
             list: Default::default(),
         }
     }
@@ -213,6 +224,8 @@ impl AppState {
             self.bookmarks.sidebar_menu = false;
             self.bookmarks.row_menu = None;
             self.bookmarks.page.folder = BookmarkId::BAR;
+            self.bookmarks.page.clear_selection();
+            self.bookmarks.page.drop_mark = None;
             self.bookmarks.icons.get_mut().clear();
             self.bookmarks.error = None;
         }
@@ -589,7 +602,7 @@ impl AppState {
         };
         self.toasts.show(tx, message);
         open_bookmarks(self, tx);
-        self.bookmarks.page.folder = BookmarkId::OTHER;
+        self.bookmarks.page.open_folder(BookmarkId::OTHER);
         self.edit_bookmark(folder, BookmarkEditorOrigin::Page);
     }
 

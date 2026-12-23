@@ -31,29 +31,44 @@ const DIALOG_WIDTH: f32 = theme::PAGE_DIALOG_WIDTH;
 pub(super) const ACTIONS: &[PageAction] = &[
     PageAction {
         label: "Refresh",
-        enabled: |state| !state.history_page.loading,
+        enabled: |state| !state.browser.private && !state.history_page.loading,
         run: |state, _| state.request_history_page(),
     },
     PageAction {
         label: "Clear History…",
-        enabled: |state| !state.history_page.writing,
+        enabled: |state| !state.browser.private && !state.history_page.writing,
         run: |state, _| state.history_page.confirming = Some(HistoryConfirm::Clear),
     },
     PageAction {
         label: "Clear Browsing Data…",
-        enabled: |_| true,
+        enabled: |state| !state.browser.private,
         run: |state, _| state.open_clear_data(),
     },
 ];
 
 pub(super) fn view(cx: &mut PageContext) -> PageLayout {
     let (state, theme) = (cx.state, cx.theme);
+    if let Some(dialog) = state.clear_data {
+        clear_data::dialog(dialog, cx);
+    }
+    if state.browser.private {
+        return PageLayout::new(
+            HISTORY_SCROLL,
+            &icons::HISTORY,
+            empty(
+                &icons::HISTORY,
+                "Private windows don’t save history",
+                state
+                    .clear_data_status
+                    .as_deref()
+                    .unwrap_or("To see your saved history, open a regular window."),
+                theme,
+            ),
+        );
+    }
     let history = &state.history_page;
     if let Some(confirm) = history.confirming {
         confirmation(confirm, history.archive, theme, cx.overlays);
-    }
-    if let Some(dialog) = state.clear_data {
-        clear_data::dialog(dialog, cx);
     }
     let kit = &cx.kit;
     let has_entries = history
@@ -65,21 +80,19 @@ pub(super) fn view(cx: &mut PageContext) -> PageLayout {
         .center_y()
         .justify_end()
         .children(actions(state, theme, kit, has_entries));
-    let switch = (!state.browser.private).then(|| {
-        SegmentedControl::new(
-            &["Visits", "Tab archive"],
-            Some(usize::from(history.archive)),
-        )
-        .label("History view")
-        .width(Some(210.0))
-        .on_pick(|state: &mut AppState, index, tx| {
-            if state.history_page.archive != (index == 1) {
-                state.toggle_archive(tx);
-            }
-        })
-        .build(kit)
-        .key("history-archive-toggle")
-    });
+    let switch = SegmentedControl::new(
+        &["Visits", "Tab archive"],
+        Some(usize::from(history.archive)),
+    )
+    .label("History view")
+    .width(Some(210.0))
+    .on_pick(|state: &mut AppState, index, tx| {
+        if state.history_page.archive != (index == 1) {
+            state.toggle_archive(tx);
+        }
+    })
+    .build(kit)
+    .key("history-archive-toggle");
     let tools = if cx.compact {
         col()
             .w_full()
@@ -98,7 +111,7 @@ pub(super) fn view(cx: &mut PageContext) -> PageLayout {
         .key("history-header")
         .w_full()
         .gap(space::S3)
-        .children(switch)
+        .child(switch)
         .child(tools);
     let mut results = col()
         .key("history-results")

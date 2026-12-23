@@ -88,6 +88,8 @@ fn destination(cx: &PageContext, item: &NavItem, selected: bool) -> El {
             .continuous_corners()
             .fill(theme.tab_active)
             .border(1.0, theme.separator)
+            // This covers the row's own ring, so it draws the ring again on top.
+            .focus_ring(theme::FOCUS_WIDTH, -theme::FOCUS_WIDTH, theme.focus)
             .paint_order(-2)
             .motion(Spring::NONE)
             .inert()
@@ -106,7 +108,8 @@ fn destination(cx: &PageContext, item: &NavItem, selected: bool) -> El {
         .help(item.title)
         .checked(selected)
         .focusable(true)
-        .focus_ring(theme::FOCUS_WIDTH, 0.0, theme.focus)
+        // Drawn inside the row, since the press ripple clips the row at its edges.
+        .focus_ring(theme::FOCUS_WIDTH, -theme::FOCUS_WIDTH, theme.focus)
         .hover(if selected {
             Color::TRANSPARENT
         } else {

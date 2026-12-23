@@ -98,6 +98,9 @@ pub(super) fn page(
     let focused = state.browser.focused_side() == side;
     let mut internal = false;
     if let Some(tab) = id.and_then(|id| state.browser.tab(id)) {
+        if tab.page_covered {
+            return page.w_full().h_full().inert().a11y_hidden();
+        }
         if let Some(route) = &tab.internal {
             internal = true;
             page = page.child(crate::ui::internal::view(
@@ -252,6 +255,12 @@ pub(super) fn page(
                 // Ctrl + wheel is page zoom, as Ctrl + and Ctrl - are: kept for the site and
                 // across navigations. A trackpad pinch magnifies the page's own viewport.
                 if magnify.wheel {
+                    // It focuses its pane, as a press does: the zoom shows only for the focused
+                    // tab, and notches turned over another pane don't count toward this one.
+                    if state.browser.active_tab().map(crate::tab::Tab::id) != Some(id) {
+                        state.activate(id);
+                        tx.focus(pane_key(side), false);
+                    }
                     if let Some(step) = state.browser.wheel_zoom_step(magnify) {
                         state.change_page_zoom(id, step);
                     }

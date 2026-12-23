@@ -17,6 +17,6 @@ Markdown links become tabs. Named sections can become folders, and headings such
 ## What transfers
 
 - Chromium browsers and Firefox variants use the most recent profile and a saved session. Encrypted or missing sessions can’t be read. The last saved session may differ from the windows currently on screen.
-- [Arc](arc-migration.md) uses its sidebar, Safari uses `LastSession.plist` when available, and Ardia uses saved main windows. Ardia history isn’t supported.
-- Tabs are HTTP and HTTPS pages, not internal pages, local files or navigation history. Where available, Elaris keeps titles, pin state and group names. It doesn’t recreate separate windows, nested groups, isolated profiles, split layouts, cookies, passwords, extensions or browser settings.
+- [Arc](arc-migration.md) uses its sidebar, Safari uses `LastSession.plist` when available, and Ardia uses saved main windows, with its top tiles as favourites and its pinned folders. Favourites can’t hold folders, so a folder of top tiles becomes a pinned folder. Every Ardia profile’s tabs go in your current space. Ardia history isn’t supported.
+- Tabs are HTTP and HTTPS pages, not internal pages, local files or navigation history. Where available, Elaris keeps titles, pin state and group names. From Ardia it also keeps nested folders with their colours, names you gave tabs, the page each tab was pinned on, and site icons it has saved. A folder’s emoji goes in front of its name. It doesn’t recreate separate windows, isolated profiles, split layouts, cookies, passwords, extensions or browser settings.
 - If a browser isn’t detected, a bookmarks HTML export still works under **Import from a file**. It won’t restore open tabs.

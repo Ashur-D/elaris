@@ -43,7 +43,8 @@ Two trees reach the operating system as one.
   and headings. Page trees are requested only while an AT client is reading the window
   (`Browser::set_accessibility`), and sleeping and internal tabs have none.
 - **AT actions on page nodes** arrive in `Browser::accessibility_action` and become engine commands:
-  press, focus, scroll into view and a text selection within one node. Nothing else is forwarded.
+  press, focus, scroll into view, single-node selection, editing supported text fields and setting
+  a range input's value.
 - **Moving between the two.** Tab walks the chrome's controls in tree order, then the page. Once
   the page has focus, Tab belongs to the page, so **F6 / Shift+F6** cycle focus between the
   tabs, the toolbar and the page from anywhere, including from inside a page or a text field
@@ -111,16 +112,16 @@ Ordered roughly by impact on a screen-reader user. "Elaris" means fixable in thi
 
 **Web content**
 
-1. **A page's text fields are not followable by caret.** The bridge sends caret and selection,
-   but `page_accessibility.rs` builds no text runs and no AccessKit text selection, so a screen
-   reader cannot be expected to track editing in a page's text field (it reads the value). The
-   engine also holds per-character geometry and text style that the bridge does not send.
+1. **Caret tracking still needs screen-reader checks.** For enabled, non-password text controls
+   with a selection, `page_accessibility.rs` builds a text run and maps Ladybird's UTF-16 offsets
+   to AccessKit character positions. The run uses the field's bounds, not per-character geometry.
+   The engine also holds text style that the bridge does not send.
    Header ids, the table caption id and summary are not forwarded either (the caption is mapped
-   from its role). *Owner: Elaris; needs synthetic text-run nodes and a mapping back to field
-   offsets.*
+   from its role). *Owner: Elaris.*
 2. **Page AT actions are limited** to press, focus, scroll into view, a single-node text
-   selection and setting a range input's value (which sliders offer as set, increment and
-   decrement). Expand, collapse, scroll and context menu requests return unhandled; ARIA sliders
+   selection, replacing selected text or the value of an editable field, and setting a range
+   input's value (which sliders offer as set, increment and decrement). Expand, collapse,
+   scroll and context menu requests return unhandled; ARIA sliders
    that are not `<input type=range>` are ignored by the engine. *Upstream: `perform_accessibility_action`
    handles only those.*
    **Position in set, size of set and relationships** (`aria-controls`, `labelledby`,

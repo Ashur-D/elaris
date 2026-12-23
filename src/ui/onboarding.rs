@@ -226,7 +226,7 @@ fn app_icon(width: f32) -> El {
 
 fn layout_option(state: &AppState, side: SidebarSide, name: &str) -> El {
     let active = state.settings.sidebar_side == side;
-    let chosen = theme::accent_color(state.settings.accent_color);
+    let chosen = theme::accent_of(state.settings.accent());
     let rail = col()
         .w(58.)
         .gap(7.)
@@ -390,7 +390,7 @@ fn accent_swatches(state: &AppState) -> El {
     use elaris_core::appearance::AccentColor;
     let mut swatches = row().role("radiogroup").label("Accent colour").gap(10.);
     for accent in AccentColor::ALL {
-        let selected = state.settings.accent_color == accent;
+        let selected = state.settings.accent() == elaris_core::theme::Accent::Named(accent);
         let swatch = theme::accent_color(accent);
         swatches = swatches.child(
             control(accent.label(), move |s, tx| {

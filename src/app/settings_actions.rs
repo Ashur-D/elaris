@@ -130,8 +130,7 @@ impl super::AppState {
     }
 
     pub(crate) fn set_font(&mut self, font: &str) {
-        if self.settings.font != font {
-            self.settings.font = font.to_owned();
+        if self.settings.set_font(font) {
             self.save_setting(SettingsChange::Font(font.to_owned()));
         }
     }
@@ -378,11 +377,10 @@ impl super::AppState {
     }
 
     pub(crate) fn set_accent_color(&mut self, accent_color: AccentColor) {
-        if self.settings.accent_color == accent_color {
+        if !self.settings.set_accent_color(accent_color) {
             return;
         }
         self.release_theme(ThemeField::Accent);
-        self.settings.set_accent_color(accent_color);
         self.save_setting(SettingsChange::AccentColor(accent_color));
     }
 
@@ -739,6 +737,26 @@ impl super::AppState {
         self.save_setting(SettingsChange::MemorySaver(mode));
     }
 
+    pub(crate) fn can_set_spare_renderer(&self) -> bool {
+        self.engine_owner() == crate::engine::Owner::DEFAULT
+    }
+
+    pub(crate) fn set_keep_spare_renderer(&mut self, enabled: bool) {
+        if !self.can_set_spare_renderer() || self.settings.keep_spare_renderer == enabled {
+            return;
+        }
+        self.settings.keep_spare_renderer = enabled;
+        self.sync_engine_spare_renderer();
+        self.save_setting(SettingsChange::KeepSpareRenderer(enabled));
+    }
+
+    pub(super) fn sync_engine_spare_renderer(&self) {
+        if self.can_set_spare_renderer() {
+            self.browser
+                .send_application(Command::SetSpareRenderer(self.settings.keep_spare_renderer));
+        }
+    }
+
     pub(crate) fn set_page_zoom(&mut self, zoom: u16) {
         self.sync_shared_settings();
         if self.settings.page_zoom != zoom {
@@ -1012,6 +1030,7 @@ impl super::AppState {
         self.sync_engine_autoplay();
         self.sync_engine_content_blocking();
         self.sync_engine_force_dark();
+        self.sync_engine_spare_renderer();
         let download_directory = self.engine_download_directory();
         if previous_download_directory != download_directory {
             self.browser.set_download_directory(download_directory);

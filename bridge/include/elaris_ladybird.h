@@ -24,6 +24,8 @@ typedef enum {
     ELARIS_LADYBIRD_CLIPBOARD, /* value: 1 for potentially sensitive text from an extension. */
     ELARIS_LADYBIRD_IME_CARET,
     ELARIS_LADYBIRD_NAVIGATION_COMMITTED = 11,
+    /* A single-word search resolved to the local HTTP URL in text; request_id echoes the lookup. */
+    ELARIS_LADYBIRD_SEARCH_HOST = 250,
     ELARIS_LADYBIRD_DOWNLOAD = 12,
     ELARIS_LADYBIRD_FIND_RESULT = 13,
     ELARIS_LADYBIRD_SELECTED_TEXT = 14,
@@ -101,6 +103,19 @@ typedef enum {
     ELARIS_LADYBIRD_EXTENSION_MEASURE = 50,
     ELARIS_LADYBIRD_PLAYBACK = 51,
     ELARIS_LADYBIRD_ARTWORK = 52,
+    /* Challenge origin in text, reply token in request_id. Value 1 for this site, 2 for another, 0 to close. */
+    ELARIS_LADYBIRD_AUTHENTICATION = 200,
+    /* Hide the previous page while authenticating a top-level navigation. */
+    ELARIS_LADYBIRD_PAGE_COVER = 201,
+    ELARIS_LADYBIRD_DATALIST = 210,
+    /* An extension side panel was opened. `view_id` is the active tab, `request_id` names the
+     * pending side-panel view and text is the extension name. Adopt it before using the view. */
+    ELARIS_LADYBIRD_EXTENSION_SIDEBAR_OPEN = 220,
+    /* The side panel was shown or hidden while its tab-specific state persisted. */
+    ELARIS_LADYBIRD_EXTENSION_SIDEBAR_VISIBILITY = 221,
+    /* The side panel's native view was closed by Ladybird or the extension page. */
+    ELARIS_LADYBIRD_EXTENSION_SIDEBAR_CLOSED = 222,
+    ELARIS_LADYBIRD_EXTENSION_BINDINGS = 230,
 } ElarisLadybirdEventKind;
 
 typedef enum {
@@ -118,6 +133,7 @@ typedef enum {
 
 /* A click or removal names a load serial. A prompt reply names the prompt token. */
 int32_t elaris_ladybird_extension(ElarisLadybirdView*, int32_t action, uint64_t token);
+int32_t elaris_ladybird_extension_command(ElarisLadybirdView*, const char* shortcut);
 
 typedef enum {
     ELARIS_EXTENSION_LIST = 0,
@@ -129,11 +145,13 @@ typedef enum {
     ELARIS_EXTENSION_ANSWER_ACCEPT = 6,
     ELARIS_EXTENSION_ANSWER_DECLINE = 7,
     ELARIS_EXTENSION_REVIEW = 8,
+    ELARIS_EXTENSION_ALLOW_PRIVATE = 240,
+    ELARIS_EXTENSION_DENY_PRIVATE = 241,
 } ElarisExtensionManagement;
 
 /* The extensions page's one door to the installed extensions. It does the action, then writes the installed list to
  * *out_json as {"extensions": [{"id", "name", "version", "enabled", "loaded", "can_review", "load_error",
- * "update_pending", "removal_pending",
+ * "update_pending", "removal_pending", "private_browsing_allowed", "private_browsing_refused",
  * "has_options", "permissions": [{"heading", "lines"}]}], "prompt": {"kind", "request", "message"}}. "permissions" is
  * missing for an extension whose package can't be read. "prompt" is there when the action needs the user: kind
  * "install" is an install to answer with ANSWER_ACCEPT or ANSWER_DECLINE and the request; kind "notice" is what went
@@ -156,6 +174,9 @@ int32_t elaris_ladybird_set_permission_default(ElarisLadybird*, char const* key,
 /* Bind a popup opened by source to a host view id. */
 int32_t elaris_ladybird_adopt_popup(ElarisLadybird*, uint64_t source, uint64_t request_id, uint64_t view_id,
                                     ElarisLadybirdView**);
+/* Binds a pending extension side panel to the host tab id and surface. */
+int32_t elaris_ladybird_adopt_extension_sidebar(ElarisLadybird*, uint64_t source, uint64_t request_id, uint64_t view_id,
+                                                ElarisLadybirdView**);
 int32_t elaris_ladybird_exit_web_fullscreen(ElarisLadybirdView*);
 /* Starts or stops reporting the page's accessibility tree as ACCESSIBILITY events. Starting asks for
  * the whole tree again, which also recovers from a change that did not apply. */
@@ -164,6 +185,9 @@ int32_t elaris_ladybird_set_accessibility(ElarisLadybirdView*, int32_t enabled);
 int32_t elaris_ladybird_accessibility_action(ElarisLadybirdView*, int64_t node_id, char const* action);
 // Sets a range input's value. Ladybird honours it for `<input type=range>` only and ignores other nodes.
 int32_t elaris_ladybird_accessibility_set_value(ElarisLadybirdView*, int64_t node_id, double value);
+/* Sets a text control's entire value or replaces just the current selection. */
+int32_t elaris_ladybird_accessibility_set_text(ElarisLadybirdView*, int64_t node_id, char const* text,
+                                               int32_t replace_selection);
 /* Sets the caret or selection in a text node, in Unicode character offsets. */
 int32_t elaris_ladybird_accessibility_select(ElarisLadybirdView*, int64_t node_id, int32_t start, int32_t end);
 /* Answers the view's current EXTERNAL_URL event; stale request ids are ignored. */
@@ -397,6 +421,8 @@ typedef struct {
 #define ELARIS_LADYBIRD_DEV_GPU_FRAMES 8u
 /* Call before elaris_ladybird_create. */
 void elaris_ladybird_set_dev_options(uint32_t options);
+void elaris_ladybird_set_browser_shortcuts(const char* shortcuts);
+void elaris_ladybird_watch_extension_bindings(ElarisLadybird* bridge);
 /* Whether the host shows frames from GPU memory (Linux: as dmabufs it reads in place, or hands to the window system),
  * as ELARIS_LADYBIRD_DEV_GPU_FRAMES also asks. Call before elaris_ladybird_create. */
 void elaris_ladybird_request_gpu_frames(int32_t requested);
@@ -407,6 +433,9 @@ void elaris_ladybird_set_presentation_device(uint64_t device, const uint64_t* mo
  * the resources Ladybird finds beside its helper processes. */
 int32_t elaris_ladybird_create(const char* resource_dir, const char* profile_dir, ElarisLadybirdEventCallback callback,
                                void* context, ElarisLadybird** out_bridge);
+int32_t elaris_ladybird_create_with_session(const char* resource_dir, const char* profile_dir,
+                                            int32_t restore_session_cookies, ElarisLadybirdEventCallback callback,
+                                            void* context, ElarisLadybird** out_bridge);
 /* An optional per-application destination override. NULL restores the operating system Downloads directory. */
 int32_t elaris_ladybird_set_download_directory(ElarisLadybird* bridge, const char* path);
 /* Starts an HTTP(S) URL through Ladybird's request server and returns its Ladybird-side ID. */
@@ -425,11 +454,15 @@ int32_t elaris_ladybird_pause_download(ElarisLadybird* bridge, uint64_t download
 int32_t elaris_ladybird_suspend_downloads(ElarisLadybird* bridge);
 /* Creates a view; every event it raises carries view_id, which the host chooses. */
 int32_t elaris_ladybird_create_view(ElarisLadybird* bridge, uint64_t view_id, ElarisLadybirdView** out_view);
-/* Creates a view in the shared private session. Its cookies, storage and cache never reach disk. */
+/* Creates a view in the shared private session, without extensions. */
 int32_t elaris_ladybird_create_private_view(ElarisLadybird*, uint64_t view_id, ElarisLadybirdView** out_view);
+/* Only for the default profile. Extensions require individual private browsing permission. */
+int32_t elaris_ladybird_create_default_private_view(ElarisLadybird*, uint64_t view_id, ElarisLadybirdView** out_view);
 /* Opens a native session in the data and cache roots a profile owns, both absolute. The roots must belong to this user
  * and not be in use; a busy or replaced one is refused. Returns the session's number in id. */
 int32_t elaris_ladybird_open_session_at(ElarisLadybird*, char const* data, char const* cache, uint64_t* id);
+int32_t elaris_ladybird_open_session_with_cookies(ElarisLadybird*, char const* data, char const* cache,
+                                                  int32_t restore_session_cookies, uint64_t* id);
 /* Creates a view in a native session, with the host's view_id on every event it raises. */
 int32_t elaris_ladybird_session_view(ElarisLadybird*, uint64_t id, uint64_t view_id, ElarisLadybirdView** out_view);
 /* Closes a session once no view or transfer uses it. Returns 1 while its helpers are still stopping; call again after
@@ -473,6 +506,7 @@ int32_t elaris_ladybird_processes(ElarisLadybird*, char** out_json);
 /* Ends the process with this child ID; a process that is already gone counts as ended. */
 int32_t elaris_ladybird_end_process(ElarisLadybird*, uint64_t child_id);
 void elaris_ladybird_free_string(char*);
+int32_t elaris_ladybird_set_spare_renderer(ElarisLadybird*, int32_t enabled);
 /* Replaces the autoplay default and site exceptions. Policies are 0 allow, 1 block audio, 2 block all;
  * json is an array of [origin, policy] rows. */
 int32_t elaris_ladybird_set_autoplay(ElarisLadybird*, int32_t default_policy, char const* json);
@@ -500,6 +534,9 @@ int32_t elaris_ladybird_set_display_refresh_rate(ElarisLadybirdView* view, doubl
 /* A display ID of zero uses timer-based pacing. */
 int32_t elaris_ladybird_set_display_metadata(ElarisLadybirdView* view, uint32_t display_id, double refresh_rate);
 int32_t elaris_ladybird_load(ElarisLadybirdView* view, const char* url);
+/* Formats an HTTP(S) URL with Ladybird's spoof checks. Free the result with elaris_ladybird_free_string(). */
+char* elaris_ladybird_display_address(const char* url, int32_t compact);
+void elaris_ladybird_check_search_host(ElarisLadybirdView*, const char* input, uint64_t request_id);
 int32_t elaris_ladybird_navigation_items(ElarisLadybirdView* view, int32_t direction, uint64_t request);
 int32_t elaris_ladybird_traverse_to_step(ElarisLadybirdView* view, int32_t step);
 int32_t elaris_ladybird_reload(ElarisLadybirdView* view);
@@ -618,6 +655,9 @@ int32_t elaris_ladybird_set_muted(ElarisLadybirdView*, int32_t muted);
 int32_t elaris_ladybird_find(ElarisLadybirdView*, const char* query, uint64_t request_id);
 int32_t elaris_ladybird_find_next(ElarisLadybirdView*, uint64_t request_id);
 int32_t elaris_ladybird_find_previous(ElarisLadybirdView*, uint64_t request_id);
+/* Borrowed UTF-8 credentials. A null username cancels; an empty username may be submitted. */
+int32_t elaris_ladybird_reply_to_authentication(ElarisLadybirdView*, uint64_t request_id, const uint8_t* username,
+                                                size_t username_size, const uint8_t* password, size_t password_size);
 /* PAGE_DIALOG events carry the dialog kind in value and prompt default in selection. */
 int32_t elaris_ladybird_reply_to_dialog(ElarisLadybirdView*, uint64_t request_id, int32_t accepted,
                                         const uint8_t* response, size_t response_size);
