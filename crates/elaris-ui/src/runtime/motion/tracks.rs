@@ -43,6 +43,9 @@ pub(crate) struct MotionState {
     pub(super) launches: flights::Launches,
     pub(in crate::runtime) grows: HashMap<NodeId, GrowTrack>,
     pub(in crate::runtime) stacks: HashMap<NodeId, Stack>,
+    /// What a commit left sliding to its new place by its offset (`slide_reordered`), unlike an
+    /// `El::offset` that the app animates.
+    pub(in crate::runtime) sliding: HashSet<NodeId>,
     /// The header each lifted fold shuts under, by the fold's id, which draws where it's laid out.
     pub(super) fold_headers: HashMap<NodeId, String>,
     /// What this frame's commits held at their landing width (`El::hold_landing_width`).
@@ -89,6 +92,7 @@ impl MotionState {
             launches: Default::default(),
             grows: HashMap::default(),
             stacks: HashMap::default(),
+            sliding: HashSet::default(),
             fold_headers: HashMap::default(),
             landing_holds: Default::default(),
             reveals: HashMap::default(),
@@ -561,6 +565,7 @@ impl MotionState {
                 keep
             });
         }
+        self.sliding.retain(|id| scene.store().is_animating(*id, prop::OFFSET));
         // A flight that left the tree stays lifted and covered while it exits, so it doesn't pop.
         self.flying.retain(|(id, _)| node_index.contains_key(id));
         self.launches.keep(&self.flying);
