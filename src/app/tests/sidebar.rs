@@ -6,6 +6,7 @@ use elaris_ui::Mods;
 
 mod close_motion;
 mod panels;
+mod reveal;
 mod tab_choices;
 mod windowing;
 

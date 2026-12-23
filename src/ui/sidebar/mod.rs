@@ -6,6 +6,7 @@
 //! - `header`: the titlebar row, its sidebar toggle and navigation buttons. The window draws it
 //!   over the sidebar, so it stays when the sidebar collapses.
 //! - `tabs`: the tab list and the new-tab button.
+//! - `reveal`: scrolling the tab list to the active tab.
 //! - `resize`: dragging the sidebar's edge.
 
 pub(crate) mod drag;
@@ -14,6 +15,7 @@ pub(crate) mod header;
 pub(crate) mod hover;
 mod player;
 pub(crate) mod resize;
+pub(crate) mod reveal;
 pub(crate) mod spaces;
 pub(super) mod tabs;
 
@@ -42,6 +44,7 @@ pub(crate) struct SidebarState {
     tab_navigation: elaris_ui_kit::RovingFocus,
     pub(crate) pending_background_rows: Vec<crate::tab::TabId>,
     scrub: Option<(crate::tab::TabId, f64)>,
+    reveal: reveal::Reveal,
     /// Collapsed, but floating over the page while the pointer is on it.
     pub(in crate::ui) peeking: bool,
     /// The floating sidebar is sliding out and still owns its native glass surface.
@@ -88,6 +91,7 @@ impl Default for SidebarState {
             tab_navigation: elaris_ui_kit::RovingFocus::both(),
             pending_background_rows: Vec::new(),
             scrub: None,
+            reveal: reveal::Reveal::default(),
             peeking: false,
             peek_closing: false,
             close_revision: 0,

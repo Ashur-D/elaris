@@ -358,6 +358,8 @@ pub(crate) fn poll(state: &mut AppState, clock: f64, tx: &mut Tx) -> bool {
         tx.instant();
     }
     let swipe_interrupted = std::mem::take(&mut state.spaces_ui.settle_pending);
+    // After every tab change above, so a tab opened this frame has its row in this frame's commit.
+    let tab_revealed = crate::ui::reveal_active_tab(state, tx);
     let changed = deactivated_drag
         || swipe_interrupted
         || startup_data_changed
@@ -408,7 +410,8 @@ pub(crate) fn poll(state: &mut AppState, clock: f64, tx: &mut Tx) -> bool {
         || switcher_changed
         || page_ui_closed
         || tab_drag_changed;
-    idle_changed || (changed && state.window_active != Some(false))
+    // A reveal needs that commit even in an inactive window: it finds the row in what was built.
+    idle_changed || tab_revealed || (changed && state.window_active != Some(false))
 }
 
 fn update_browsing_data_size(state: &mut AppState, clock: f64, tx: &mut Tx) -> bool {

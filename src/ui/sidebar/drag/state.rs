@@ -365,6 +365,22 @@ impl TabDragState {
         (top..top + height).contains(&(y + h / 2.0))
     }
 
+    /// How tall the list is.
+    pub(crate) fn list_height(&self) -> f32 {
+        self.viewport.map_or(0.0, |[_, _, _, height]| height)
+    }
+
+    /// Whether all of `tab`'s row, or of the header of the collapsed `folder` it is in, shows in
+    /// the list, once both have been laid out.
+    pub(crate) fn row_whole(&self, tab: TabId, folder: Option<FolderId>) -> Option<bool> {
+        let [_, top, _, height] = self.viewport?;
+        let [_, y, _, h] = match folder {
+            Some(folder) => *self.folder_rects.get(&folder)?,
+            None => self.tab_rect(tab)?,
+        };
+        Some(y >= top - 0.5 && y + h <= top + height + 0.5)
+    }
+
     pub(crate) fn record_placeholder(&mut self, section: TabSection, rect: [f32; 4]) {
         if valid_rect(rect) {
             self.placeholder = Some((section, rect));

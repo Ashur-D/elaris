@@ -545,6 +545,49 @@ mod tests {
         }
     }
 
+    /// The sidebar is not there during setup, so its list has yet to scroll when setup ends.
+    #[test]
+    fn the_tab_list_opens_at_the_active_tab_after_setup() {
+        for reduce_motion in [false, true] {
+            let mut state = crate::app::AppState::new(Some("tab-0.example"));
+            state.settings.reduce_motion = reduce_motion;
+            for index in 1..40 {
+                let url = format!("tab-{index}.example");
+                state.browser.open_tab(&url).unwrap();
+            }
+            let last = state.browser.space_tabs().last().unwrap().id();
+            state.activate(last);
+            state.setup = Some(Setup {
+                make_default: false,
+                ..setup_at(Step::Look)
+            });
+            let mut ui = elaris_ui::Runtime::new(
+                state,
+                crate::ui::view,
+                (960., 640.),
+                elaris_ui::Env::new(false, 1.),
+            );
+            ui.poll = Some(crate::app::poll);
+            for _ in 0..10 {
+                ui.frame(0.016);
+            }
+            assert!(ui.presented("tabs-scroll").is_none());
+
+            ui.update(|state, tx| state.setup_step(None, tx));
+            for frame in 0..120 {
+                ui.update(|state, tx| {
+                    state.poll_setup(f64::from(frame) * 0.016, tx);
+                });
+                ui.frame(0.016);
+            }
+            assert!(ui.state.setup.is_none());
+            let [_, top, _, height] = ui.presented("tabs-scroll").unwrap().0;
+            let row = format!("tab-{}", last.raw());
+            let [_, y, _, h] = ui.presented(&row).unwrap().0;
+            assert!(y >= top - 0.5 && y + h <= top + height + 0.5);
+        }
+    }
+
     #[test]
     fn setup_tab_import_can_be_disabled_without_enabling_history() {
         let mut state =
