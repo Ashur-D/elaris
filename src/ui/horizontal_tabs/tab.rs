@@ -16,8 +16,8 @@ use crate::ui::components::surface;
 use crate::ui::sidebar::drag::PreviewItem;
 use crate::ui::sidebar::hover;
 use crate::ui::sidebar::tabs::{
-    activate_pressed, close_pressed, dim_if_asleep, end_button, open_tab_menu, tab_drag_handler,
-    tab_icon, with_audio,
+    Speaker, activate_pressed, close_pressed, dim_if_asleep, end_button, open_tab_menu,
+    tab_drag_handler, tab_icon, with_audio,
 };
 use crate::ui::split_tabs::{self, SplitItem, Unit, units};
 use crate::ui::tab_name;
@@ -289,13 +289,13 @@ fn split_view(
             let end = if folded {
                 split_tabs::folded_close(state, tab, theme)
             } else if width >= theme::HORIZONTAL_TAB_MIN {
-                end_button(state, tab, section, active, true, theme)
+                end_button(state, tab, section, active, theme)
             } else {
                 None
             };
             row_button_titled(
                 &key(id),
-                with_audio(icon, tab, active, theme),
+                with_audio(icon, Speaker::of(tab), id, active, theme),
                 tab.label(),
                 title,
                 theme,
@@ -403,14 +403,14 @@ fn tab_view(state: &AppState, tab: &Tab, width: f32, theme: &Theme) -> El {
         };
         row_button_titled(
             &key(id),
-            with_audio(icon, tab, active, theme),
+            with_audio(icon, Speaker::of(tab), id, active, theme),
             label,
             title,
             theme,
         )
         .hover_group()
         .children(if width >= theme::HORIZONTAL_TAB_MIN {
-            end_button(state, tab, section, active, true, theme)
+            end_button(state, tab, section, active, theme)
         } else {
             split_tabs::folded_close(state, tab, theme)
         })

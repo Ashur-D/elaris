@@ -4,13 +4,58 @@
 //! greyscale favicon when available; favourites always keep theirs in colour. The speaker button
 //! sits beside the mark.
 
-use elaris_ui::{El, el, icon, row};
+use elaris_ui::{El, Icon, Pixels, el, icon, row};
 
 use crate::app::AppState;
-use crate::tab::{Tab, TabSection};
+use crate::tab::{Tab, TabId, TabSection};
 use crate::ui::components::controls::icon_button_frame;
 use crate::ui::icons;
 use crate::ui::theme::{self, Theme};
+
+/// What a tab's leading mark shows.
+pub(super) enum Mark<'a> {
+    Picture(&'a Pixels),
+    Sleeping,
+    Loading { spins: bool },
+    Page(&'static Icon),
+}
+
+impl<'a> Mark<'a> {
+    pub(super) fn of(state: &AppState, tab: &'a Tab) -> Self {
+        if looks_asleep(tab) {
+            return tab.sleeping_favicon().map_or(Self::Sleeping, Self::Picture);
+        }
+        if tab.loading {
+            let spins = !state.reduced_motion();
+            return Self::Loading { spins };
+        }
+        match &tab.favicon {
+            Some(favicon) => Self::Picture(favicon),
+            None => Self::Page(crate::ui::internal::page_icon(tab.internal.as_ref())),
+        }
+    }
+
+    pub(super) fn show(&self, active: bool, size: f32, theme: &Theme) -> El {
+        let glyph = |glyph| icon(glyph, size).color(ink(active, theme));
+        match *self {
+            Self::Picture(favicon) => el().size(size, size).center().pixels(favicon),
+            Self::Sleeping => glyph(&icons::BED).label("Hibernated"),
+            Self::Loading { spins } => {
+                let mark = glyph(&icons::LOADING).label("Loading");
+                if spins {
+                    mark.looping(elaris_ui::LoopSpec::rotation(theme::LOADING_PERIOD))
+                } else {
+                    mark
+                }
+            }
+            Self::Page(page) => glyph(page),
+        }
+    }
+}
+
+fn ink(active: bool, theme: &Theme) -> elaris_ui::Color {
+    if active { theme.text } else { theme.text_muted }
+}
 
 pub(in crate::ui) fn tab_icon(
     state: &AppState,
@@ -19,63 +64,66 @@ pub(in crate::ui) fn tab_icon(
     size: f32,
     theme: &Theme,
 ) -> El {
-    let color = if active { theme.text } else { theme.text_muted };
-    if looks_asleep(tab) {
-        if let Some(favicon) = tab.sleeping_favicon() {
-            return el().size(size, size).center().pixels(favicon);
-        }
-        return icon(&icons::BED, size).color(color).label("Hibernated");
-    }
-    if tab.loading {
-        let mark = icon(&icons::LOADING, size).color(color).label("Loading");
-        return if state.reduced_motion() {
-            mark
+    Mark::of(state, tab).show(active, size, theme)
+}
+
+/// The speaker button of a tab that plays sound or is muted.
+#[derive(Clone, Copy)]
+pub(in crate::ui) enum Speaker {
+    Playing,
+    Muted,
+}
+
+impl Speaker {
+    pub(in crate::ui) fn of(tab: &Tab) -> Option<Self> {
+        if tab.muted {
+            Some(Self::Muted)
         } else {
-            mark.looping(elaris_ui::LoopSpec::rotation(theme::LOADING_PERIOD))
+            tab.playing_audio.then_some(Self::Playing)
+        }
+    }
+
+    pub(super) fn label(self) -> &'static str {
+        match self {
+            Self::Muted => "Unmute tab",
+            Self::Playing => "Mute tab",
+        }
+    }
+
+    /// Pressing it mutes or unmutes tab `id`.
+    fn button(self, id: TabId, active: bool, theme: &Theme) -> El {
+        let glyph = match self {
+            Self::Muted => &icons::MUTED,
+            Self::Playing => &icons::AUTOPLAY,
         };
-    }
-    if let Some(favicon) = &tab.favicon {
-        return el().size(size, size).center().pixels(favicon);
-    }
-    let glyph = crate::ui::internal::page_icon(tab.internal.as_ref());
-    icon(glyph, size).color(color)
-}
-
-pub(super) fn audio_label(tab: &Tab) -> Option<&'static str> {
-    if tab.muted {
-        Some("Unmute tab")
-    } else {
-        tab.playing_audio.then_some("Mute tab")
+        icon_button_frame(
+            &format!("audio-{}", id.raw()),
+            self.label(),
+            theme::AUDIO_BUTTON,
+            theme,
+        )
+        .hover(theme.hover)
+        .child(icon(glyph, theme::AUDIO_ICON).color(ink(active, theme)))
+        .on_press(move |state: &mut AppState| state.browser.toggle_muted(id))
     }
 }
 
-/// `leading`, followed by a speaker button while the tab plays sound or is muted. Pressing it mutes
-/// or unmutes the tab.
-pub(in crate::ui) fn with_audio(leading: El, tab: &Tab, active: bool, theme: &Theme) -> El {
-    let Some(label) = audio_label(tab) else {
+/// `leading`, followed by the button of tab `id`'s `speaker`.
+pub(in crate::ui) fn with_audio(
+    leading: El,
+    speaker: Option<Speaker>,
+    id: TabId,
+    active: bool,
+    theme: &Theme,
+) -> El {
+    let Some(speaker) = speaker else {
         return leading;
     };
-    let id = tab.id();
-    let glyph = if tab.muted {
-        &icons::MUTED
-    } else {
-        &icons::AUTOPLAY
-    };
-    let color = if active { theme.text } else { theme.text_muted };
-    let button = icon_button_frame(
-        &format!("audio-{}", id.raw()),
-        label,
-        theme::AUDIO_BUTTON,
-        theme,
-    )
-    .hover(theme.hover)
-    .child(icon(glyph, theme::AUDIO_ICON).color(color))
-    .on_press(move |state: &mut AppState| state.browser.toggle_muted(id));
     row()
         .center_y()
         .gap(theme::AUDIO_GAP)
         .child(leading)
-        .child(button)
+        .child(speaker.button(id, active, theme))
 }
 
 /// Fades a sleeping tab, so the tabs still holding memory stand out.
@@ -88,7 +136,7 @@ pub(in crate::ui) fn dim_if_asleep(element: El, tab: &Tab) -> El {
 }
 
 /// Whether the tab shows that it sleeps. Favourites never do: people find them by their icons.
-fn looks_asleep(tab: &Tab) -> bool {
+pub(super) fn looks_asleep(tab: &Tab) -> bool {
     tab.asleep && tab.section() != TabSection::Favourite
 }
 
