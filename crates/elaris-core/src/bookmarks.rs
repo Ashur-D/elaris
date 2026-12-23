@@ -166,8 +166,15 @@ mod hex {
     use serde::{Deserialize, Deserializer, Serializer, de::Error};
     use std::sync::Arc;
 
+    /// Every save encodes every icon again, so this allocates once, not once per byte.
     pub(super) fn encode(bytes: &[u8]) -> String {
-        bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+        const DIGITS: &[u8; 16] = b"0123456789abcdef";
+        let mut text = String::with_capacity(bytes.len() * 2);
+        for byte in bytes {
+            text.push(char::from(DIGITS[usize::from(byte >> 4)]));
+            text.push(char::from(DIGITS[usize::from(byte & 0xf)]));
+        }
+        text
     }
 
     pub(super) fn decode(text: &str) -> Result<Vec<u8>, &'static str> {
@@ -807,6 +814,14 @@ mod tests {
         );
         assert_eq!(Favicon::new(2, 2, &[0; 3]), None);
         assert_eq!(Favicon::new(0, 2, &[]), None);
+    }
+
+    #[test]
+    fn every_icon_byte_is_saved_as_two_lowercase_hex_digits() {
+        let bytes: Vec<u8> = (0..=255).collect();
+        let text: String = bytes.iter().map(|byte| format!("{byte:02x}")).collect();
+        assert_eq!(hex::encode(&bytes), text);
+        assert_eq!(hex::decode(&text).unwrap(), bytes);
     }
 
     #[test]
