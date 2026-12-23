@@ -1125,3 +1125,68 @@ fn a_configuration_reload_belongs_to_one_profile_and_survives_another_closing() 
         elaris_core::address::SearchEngine::Bing
     );
 }
+
+#[test]
+fn a_ticking_title_does_not_rewrite_the_session_each_time() {
+    let temp = TempDir::new();
+    let paths = Paths::resolve_with(
+        Platform::Linux,
+        Some(&temp.0),
+        None,
+        None,
+        None,
+        None,
+        false,
+    )
+    .expect("resolve isolated storage paths");
+    let session_file = paths.session_file.clone();
+    let storage = Storage::open(paths).expect("open isolated storage");
+    let titled = |title: String| {
+        Session::new(
+            vec![SessionTab {
+                url: "https://timer.example/".into(),
+                title,
+                custom_title: None,
+                pinned_page: None,
+                favicon: None,
+            }],
+            0,
+        )
+    };
+    let history_barrier = || {
+        let revision = storage.history().revision();
+        storage
+            .history()
+            .record_visit("https://timer.example/", "Timer")
+            .expect("queue history visit");
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+        while storage.history().revision() == revision {
+            assert!(std::time::Instant::now() < deadline, "worker stalled");
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+    };
+
+    history_barrier();
+    storage.save_session(titled("0".into())).expect("queue");
+    history_barrier();
+    // The first change after a quiet spell lands at once.
+    assert_eq!(
+        load_session(&session_file).unwrap(),
+        Some(titled("0".into()))
+    );
+    for tick in 1..=20 {
+        storage
+            .save_session(titled(tick.to_string()))
+            .expect("queue");
+        history_barrier();
+    }
+    assert_eq!(storage.queue_metrics().session_writes, 1);
+
+    // Closing never loses the change still waiting.
+    storage.flush_on_close().expect("flush");
+    assert_eq!(storage.queue_metrics().session_writes, 2);
+    assert_eq!(
+        load_session(&session_file).unwrap(),
+        Some(titled("20".into()))
+    );
+}

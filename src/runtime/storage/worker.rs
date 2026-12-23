@@ -3,7 +3,7 @@
 //! The storage worker thread: its command protocol, registry, and command loop.
 
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{self, Sender};
+use std::sync::mpsc::{self, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, Once};
 use std::thread::JoinHandle;
 
@@ -21,7 +21,8 @@ use super::history_cache::{
     SharedHistory, notify, publish_history, refresh_history, update_search_cache,
 };
 use super::queue::QueueMetrics;
-use super::session::{self, write_sessions_atomic};
+use super::session;
+use super::session_saves::SessionSaves;
 use super::store::{ConfigEvent, StartupData, load_passport};
 use elaris_session::Session;
 
@@ -187,19 +188,21 @@ pub(super) fn run_worker(
     if let Some(history) = &history {
         refresh_history(history, &shared);
     }
-    let mut pending_command = None;
+    let mut session_saves = SessionSaves::new(session_file, Arc::clone(&metrics));
     loop {
-        let command = if let Some(command) = pending_command.take() {
-            metrics.dequeued();
-            command
-        } else {
-            match receiver.recv() {
-                Ok(command) => {
-                    metrics.dequeued();
-                    command
-                }
-                Err(_) => break,
+        // Checked before every command, so a busy queue cannot keep a due save waiting.
+        session_saves.write_if_due();
+        let received = match session_saves.due_in() {
+            Some(wait) => receiver.recv_timeout(wait),
+            None => receiver.recv().map_err(RecvTimeoutError::from),
+        };
+        let command = match received {
+            Ok(command) => {
+                metrics.dequeued();
+                command
             }
+            Err(RecvTimeoutError::Timeout) => continue,
+            Err(RecvTimeoutError::Disconnected) => break,
         };
         match command {
             Command::RecordVisit(url, title) => {
@@ -329,34 +332,11 @@ pub(super) fn run_worker(
                 }
             }
             Command::SaveSessions(sessions, restore_on_launch, None, queued_at) => {
-                // Ordinary snapshots supersede adjacent snapshots. Keep the latest complete
-                // multi-window state, but stop at every other storage command and at explicit
-                // acknowledgements so ordering and transfer commit semantics remain intact.
-                let mut latest = (sessions, restore_on_launch, queued_at);
-                while let Ok(command) = receiver.try_recv() {
-                    match command {
-                        Command::SaveSessions(sessions, restore_on_launch, None, queued_at) => {
-                            metrics.dequeued();
-                            latest = (sessions, restore_on_launch, queued_at);
-                        }
-                        command => {
-                            pending_command = Some(command);
-                            break;
-                        }
-                    }
-                }
-                if let Err(error) = write_sessions_atomic(&session_file, &latest.0, latest.1)
-                    .map_err(|error| format!("cannot save session: {error}"))
-                {
-                    elaris_core::log::error!("storage", "{error}");
-                }
-                metrics.session_write_finished(latest.2);
+                session_saves.hold(sessions, restore_on_launch, queued_at);
             }
             Command::SaveSessions(sessions, restore_on_launch, Some(finished), queued_at) => {
-                let result = write_sessions_atomic(&session_file, &sessions, restore_on_launch)
-                    .map_err(|error| format!("cannot save session: {error}"));
-                metrics.session_write_finished(queued_at);
-                let _ = finished.send(result);
+                let _ =
+                    finished.send(session_saves.commit(&sessions, restore_on_launch, queued_at));
             }
             Command::SaveSetting(change) => {
                 let result = config::write_change(&config_file, &change);
@@ -480,12 +460,14 @@ pub(super) fn run_worker(
                 let _ = finished.send(result);
             }
             Command::Flush(finished) => {
+                session_saves.write_held();
                 let _ = finished.send(());
             }
-            Command::FlushBarrier => {}
+            Command::FlushBarrier => session_saves.write_held(),
             Command::Shutdown => break,
         }
     }
+    session_saves.write_held();
 }
 
 fn record_launch(
