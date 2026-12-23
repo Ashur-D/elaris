@@ -130,6 +130,7 @@ fn an_open_history_page_follows_changes_from_another_window() {
     assert_eq!(shown(&state), 1);
 
     state.toggle_history_selection(url);
+    state.history_page.confirming = Some(crate::app::HistoryConfirm::Delete);
     let other = state.window_id + 1;
     store
         .history()
@@ -139,6 +140,10 @@ fn an_open_history_page_follows_changes_from_another_window() {
     settle(&mut state);
     assert_eq!(shown(&state), 0);
     assert!(state.history_page.selected.is_empty());
+    assert_eq!(
+        state.history_page.confirming, None,
+        "nothing left to delete"
+    );
 }
 
 #[test]
