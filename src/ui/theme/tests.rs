@@ -451,3 +451,19 @@ fn default_theme_follows_the_system_appearance() {
         assert_eq!(for_settings(&settings, system_dark).dark, system_dark);
     }
 }
+
+#[test]
+fn a_dark_page_selects_in_the_accent_the_window_shows() {
+    let accent = Accent::Named(AccentColor::Blue);
+    let (_, dark) = page_selection_colors(accent);
+    // The same sRGB colour the window draws the accent in, as `#rrggbb`.
+    let shown = &accent_of(accent).hex()[1..7];
+    assert_eq!(format!("{:06x}", dark & 0x00ff_ffff), shown);
+}
+
+#[test]
+fn a_dark_page_selects_in_the_exact_accent_of_a_theme_file() {
+    let accent = Accent::Custom(Rgba::rgb(0x3b, 0x82, 0xf6));
+    let (_, dark) = page_selection_colors(accent);
+    assert_eq!(dark & 0x00ff_ffff, 0x003b_82f6);
+}

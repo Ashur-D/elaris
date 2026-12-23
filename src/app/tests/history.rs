@@ -107,6 +107,117 @@ fn auto_archive_waits_for_storage_and_rechecks_visible_and_busy_tabs() {
 }
 
 #[test]
+fn clearing_browsing_data_in_a_private_window_keeps_saved_data() {
+    let root = tempfile::tempdir().unwrap();
+    let paths = storage::Paths::for_profile_root(root.path());
+    let store = std::sync::Arc::new(Storage::open(paths.clone()).unwrap());
+    let db = elaris_core::history::History::open(&paths.history_file).unwrap();
+    db.record_visit("https://saved.example/", "Saved").unwrap();
+    // Clears history and downloads for all time, then says what is left of each.
+    let clear = |private: bool| {
+        let mut state = AppState::new_in(&crate::profiles::ProfileShared::detached(), None);
+        state.storage = Some(store.clone());
+        state
+            .browser
+            .add_saved_file(TabId::next(), Ok("saved.bin".into()));
+        if private {
+            state.discard_startup_tab();
+            state.make_private();
+        }
+        state.open_clear_data();
+        state.update_clear_data(|dialog| {
+            dialog.range = ClearRange::AllTime;
+            dialog.history = true;
+            dialog.engine.download_history = true;
+        });
+        state.confirm_clear_data(&mut Tx::default());
+        assert!(state.clear_data.is_none());
+        store.flush_on_close().unwrap();
+        let visits = db.list_page("", None, false).unwrap().entries.len();
+        let downloads = state.browser.encoded_download_history();
+        (
+            visits,
+            downloads.contains("saved.bin"),
+            state.clear_data_status.is_some(),
+        )
+    };
+    assert_eq!(clear(true), (1, true, true));
+    assert_eq!(clear(false), (0, false, false));
+}
+
+#[test]
+fn a_private_history_page_neither_shows_nor_clears_saved_visits() {
+    let root = tempfile::tempdir().unwrap();
+    let paths = storage::Paths::for_profile_root(root.path());
+    let store = std::sync::Arc::new(Storage::open(paths.clone()).unwrap());
+    let db = elaris_core::history::History::open(&paths.history_file).unwrap();
+    db.record_visit("https://saved.example/", "Saved").unwrap();
+    // Whether the page loaded the visit and offers to clear it, and what is left once cleared.
+    let clear = |private: bool| {
+        let mut state = if private {
+            AppState::new_private_window()
+        } else {
+            AppState::new(None)
+        };
+        state.storage = Some(store.clone());
+        state.omnibox.close();
+        state.open_tab_in_front("elaris://history").unwrap();
+        for _ in 0..2 {
+            crate::app::poll(&mut state, 0.0, &mut Tx::default());
+            store.flush_on_close().unwrap();
+        }
+        crate::app::poll(&mut state, 0.0, &mut Tx::default());
+        let mut runtime = elaris_ui::Runtime::new(
+            state,
+            crate::ui::view,
+            (880.0, 600.0),
+            elaris_ui::Env::default(),
+        );
+        runtime.frame(0.0);
+        let offered = runtime
+            .elements()
+            .iter()
+            .any(|element| element.key.as_deref() == Some("history-clear"));
+        let loaded = runtime.state.history_page.page.is_some();
+        runtime.update(|state, _| {
+            state.history_page.confirming = Some(crate::app::HistoryConfirm::Clear);
+            state.mutate_history(HistoryMutation::Clear);
+        });
+        store.flush_on_close().unwrap();
+        let left = db.list_page("", None, false).unwrap().entries.len();
+        (loaded, offered, left)
+    };
+    assert_eq!(clear(true), (false, false, 1));
+    assert_eq!(clear(false), (true, true, 0));
+}
+
+#[test]
+fn the_clear_data_shortcut_answers_in_a_private_window() {
+    let mut runtime = elaris_ui::Runtime::new(
+        AppState::new_private_window(),
+        crate::ui::view,
+        (880.0, 600.0),
+        elaris_ui::Env::default(),
+    );
+    let shows = |runtime: &elaris_ui::Runtime<AppState>, wanted: &str| {
+        runtime.elements().iter().any(|element| {
+            element
+                .text
+                .as_deref()
+                .is_some_and(|text| text.starts_with(wanted))
+        })
+    };
+    runtime.update(|state, tx| {
+        crate::shortcuts::dispatch(state, crate::shortcuts::Shortcut::OpenClearData, tx);
+    });
+    runtime.frame(0.0);
+    assert!(shows(&runtime, "Clear Data"), "the dialog opens");
+    runtime.update(|state, tx| state.confirm_clear_data(tx));
+    runtime.frame(1.0);
+    assert!(shows(&runtime, "Nothing was cleared"), "the page says why");
+}
+
+#[test]
 fn history_shortcut_restores_native_tab_and_keyboard_opens_a_result() {
     use crate::engine::Command;
 

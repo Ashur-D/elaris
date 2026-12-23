@@ -20,7 +20,6 @@ Example: “Fix keyboard focus after closing the active tab. Include a regressio
 
 - Prefer one commit per focused change. Use a small set of logical commits only when needed for review. Don't commit every edit or experiment, and don't push or open a PR unless asked.
 - Follow the [contributing guidelines](CONTRIBUTING.md#pull-request-volume-and-ai-assisted-work). Check for existing issues and PRs first. Never open duplicate PRs or split one fix into many PRs.
-- Open at most one focused PR at a time unless an upstream maintainer with write access explicitly approves a batch. If you cannot verify that authority, stop after one PR and wait for feedback. Write access to a fork does not count. This limit applies to the whole task, including any agents you delegate to.
 
 ## Commit attribution
 
