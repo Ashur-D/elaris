@@ -88,18 +88,16 @@ pub(crate) fn dock(state: &AppState, theme: &Theme) -> Option<El> {
     } else {
         theme::SPACE_SETTLE
     };
-    let mut dock = row()
-        .key(DOCK)
+    let mut radios = row()
+        .key("space-dock-radios")
         .role("radiogroup")
         .label("Spaces")
         .focus_group()
-        .directional_focus()
-        .h(theme::ICON_BUTTON)
-        .center_y();
+        .directional_focus();
     for (at, (entry, width)) in spaces.all().iter().zip(widths).enumerate() {
         let id = entry.id;
         let lit = ink(at, open, spaces.len(), ui.position);
-        dock = dock.child(
+        radios = radios.child(
             el().key(tab_key(id))
                 .role("radio")
                 .label(entry.name.clone())
@@ -148,8 +146,14 @@ pub(crate) fn dock(state: &AppState, theme: &Theme) -> Option<El> {
     )
     .disabled(!spaces.can_create())
     .on_press_tx(|state: &mut AppState, tx| state.open_space_editor(None, tx));
-    dock = dock.child(new_space);
-    Some(dock)
+    Some(
+        row()
+            .key(DOCK)
+            .h(theme::ICON_BUTTON)
+            .center_y()
+            .child(radios)
+            .child(new_space),
+    )
 }
 
 /// What a cell draws: the space's icon, or a dot when it has none or the dock is squeezed, in its
