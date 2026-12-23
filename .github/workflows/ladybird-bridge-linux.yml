@@ -263,11 +263,12 @@ jobs:
       - name: Run Rust FFI boundary tests
         timeout-minutes: 10
         env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
           ELARIS_LADYBIRD_LIB_DIR: ${{ github.workspace }}/build/cpp-ladybird/lib
           LD_LIBRARY_PATH: ${{ github.workspace }}/build/cpp-ladybird/lib:${{ github.workspace }}/vendor/ladybird/Build/release/vcpkg_installed/x64-linux-dynamic/lib
         # CI already tests the other default members. Keep the app, core and
         # their dependents that compile against the native feature set.
-        run: cargo test --locked -p elaris -p elaris-core -p elaris-commands -p elaris-bookmark-import --features ladybird-bridge,linux-updates
+        run: xvfb-run --auto-servernum cargo test --locked -p elaris -p elaris-core -p elaris-commands -p elaris-bookmark-import --features ladybird-bridge,linux-updates
 
       - name: Test Rust persistent session leases
         timeout-minutes: 10

@@ -2,11 +2,12 @@
 // Included after create_view so extension popups can use the same adoption path as web popups.
 
 static bool extension_session(ElarisLadybirdView const& handle) {
-    return &handle.view->session() == &WebView::Application::default_session();
+    return handle.view->session().extensions_enabled();
 }
 
 static bool extension_eligible(ElarisLadybirdView const* handle) {
-    return handle && handle->id && extension_session(*handle) && !handle->view->is_extension_popup();
+    return handle && handle->id && extension_session(*handle) && !handle->view->is_extension_popup() &&
+           !handle->view->extension_sidebar_window().has_value();
 }
 
 void ElarisApplication::send_extensions(ElarisLadybirdView& handle) {
@@ -15,7 +16,7 @@ void ElarisApplication::send_extensions(ElarisLadybirdView& handle) {
     handle.extensions_dirty = false;
     emit(&handle, ELARIS_LADYBIRD_EXTENSION);
     for (auto const& extension : extension_registry().extensions()) {
-        if (!extension->is_loaded())
+        if (!extension->is_loaded() || !extension->may_run_in(handle.view->is_private()))
             continue;
         auto state = extension->action_state(handle.view->view_id());
         auto name = extension->name().to_byte_string();
@@ -37,7 +38,10 @@ void ElarisApplication::send_extensions(ElarisLadybirdView& handle) {
         }
         auto icon = extension_icons.icon_of(*extension);
         emit_bitmap(&handle, ELARIS_LADYBIRD_EXTENSION, icon.has_value() ? icon->bitmap() : nullptr, serial,
-                    name.characters(), state.has_value() ? state->enabled : extension->options_url().has_value(),
+                    name.characters(),
+                    state.has_value() ? state->enabled
+                                      : extension->options_url().has_value() ||
+                                            can_toggle_extension_sidebar(*extension, handle.view->view_id()),
                     extension_id.characters());
     }
 }
@@ -56,9 +60,48 @@ void ElarisApplication::publish_extension_icons() {
     }
 }
 
+void ElarisApplication::publish_extension_bindings() {
+    if (!reports_extension_bindings || !host->callback || !has_extension_registry())
+        return;
+    auto keys = extension_registry().shortcuts();
+    auto as_array = [](Vector<String> const& keys) {
+        AK::JsonArray array;
+        for (auto const& key : keys)
+            array.must_append(key);
+        return array;
+    };
+    AK::JsonObject bindings;
+    bindings.set("normal"sv, as_array(keys.normal));
+    bindings.set("private"sv, as_array(keys.private_windows));
+    auto const& configured = settings().new_tab_page_url();
+    auto url = extension_registry().new_tab_page_url(WebView::IsPrivate::No, configured);
+    if (url != configured)
+        bindings.set("new_tab"sv, url.serialize());
+    auto json = bindings.serialized().to_byte_string();
+    ElarisLadybirdEvent event{};
+    event.kind = ELARIS_LADYBIRD_EXTENSION_BINDINGS;
+    event.text = json.characters();
+    host->callback(host->context, &event);
+}
+
+extern "C" void elaris_ladybird_watch_extension_bindings(ElarisLadybird* bridge) {
+    if (bridge && on_owner_thread(bridge) && s_application && s_application->host == bridge) {
+        s_application->reports_extension_bindings = true;
+        s_application->publish_extension_bindings();
+    }
+}
+
+extern "C" int32_t elaris_ladybird_extension_command(ElarisLadybirdView* handle, char const* shortcut) {
+    if (!handle || !on_owner_thread(handle->bridge) || !shortcut || !extension_session(*handle))
+        return fail("invalid extension shortcut");
+    WebView::ExtensionActions::dispatch_command(*handle->view, StringView{shortcut, strlen(shortcut)});
+    return succeed();
+}
+
 void ElarisApplication::extensions_did_change() {
     if (!host)
         return;
+    publish_extension_bindings();
     Vector<u64> loads;
     for (auto const& extension : extension_registry().extensions())
         if (extension->is_loaded())
@@ -83,12 +126,15 @@ void ElarisApplication::extensions_did_change() {
 ElarisLadybirdView* ElarisApplication::extension_target() const {
     if (!host)
         return nullptr;
-    if (extension_eligible(host->focused_view))
+    auto ordinary = [](auto* handle) {
+        return extension_eligible(handle) && handle->view->is_private() == WebView::IsPrivate::No;
+    };
+    if (ordinary(host->focused_view))
         return host->focused_view;
-    if (extension_eligible(host->last_active_extension_view))
+    if (ordinary(host->last_active_extension_view))
         return host->last_active_extension_view;
     for (auto* handle : host->views)
-        if (extension_eligible(handle))
+        if (ordinary(handle))
             return handle;
     return nullptr;
 }
@@ -224,6 +270,9 @@ AK::OwnPtr<WebView::ExtensionPopup> ElarisApplication::create_extension_popup(We
                                                                               String id) {
     if (!host || !host->callback)
         return {};
+    auto extension = extension_registry().find_by_id(id);
+    if (!extension || !extension->may_run_in(owner.is_private()))
+        return {};
     for (auto* handle : host->views) {
         if (handle->view.ptr() != &owner || !handle->id || !extension_session(*handle))
             continue;
@@ -232,9 +281,7 @@ AK::OwnPtr<WebView::ExtensionPopup> ElarisApplication::create_extension_popup(We
             return {};
         child->popup_source = handle;
         child->popup_request = ++host->next_request;
-        auto extension = extension_registry().find_by_id(id);
-        emit(handle, ELARIS_LADYBIRD_POPUP, extension ? extension->name().to_byte_string().characters() : "", 2,
-             child->popup_request);
+        emit(handle, ELARIS_LADYBIRD_POPUP, extension->name().to_byte_string().characters(), 2, child->popup_request);
         return AK::make<ElarisExtensionPopup>(*child, owner.view_id(), AK::move(id));
     }
     return {};
@@ -243,11 +290,15 @@ AK::OwnPtr<WebView::ExtensionPopup> ElarisApplication::create_extension_popup(We
 extern "C" int32_t elaris_ladybird_extension(ElarisLadybirdView* handle, int32_t action, uint64_t token) {
     if (!handle || !on_owner_thread(handle->bridge) || !extension_session(*handle))
         return fail("invalid extension session");
+    if (handle->view->is_private() == WebView::IsPrivate::Yes && action != ELARIS_EXTENSION_CLICK)
+        return fail("cannot manage extensions in private windows");
     auto& app = *s_application;
     if (action == ELARIS_EXTENSION_CLICK || action == ELARIS_EXTENSION_REMOVE) {
         for (auto const& extension : app.extension_registry().extensions()) {
             if (!extension->is_loaded() || extension->load_serial() != token)
                 continue;
+            if (!extension->may_run_in(handle->view->is_private()))
+                return fail("extension not allowed in private windows");
             auto id = extension->id();
             if (action == ELARIS_EXTENSION_REMOVE) {
                 app.remove_installed_extension(id);
@@ -256,8 +307,9 @@ extern "C" int32_t elaris_ladybird_extension(ElarisLadybirdView* handle, int32_t
             if (extension_eligible(handle))
                 handle->bridge->last_active_extension_view = handle;
             auto& tab = *handle->view;
-            auto result = extension->action_state(tab.view_id()).has_value()
-                              ? WebView::ExtensionActions::click(tab, id)
+            auto result = extension->action_state(tab.view_id()).has_value() ? WebView::ExtensionActions::click(tab, id)
+                          : app.can_toggle_extension_sidebar(*extension, tab.view_id())
+                              ? WebView::ExtensionActions::toggle_sidebar(tab, id)
                               : WebView::ExtensionActions::open_options_page(tab, id);
             if (result.is_error())
                 app.show_extension_notice(extension->name(), result.error());
@@ -293,6 +345,8 @@ AK::JsonArray ElarisApplication::installed_extensions_json() {
         object.set("name"sv, extension.name);
         object.set("version"sv, extension.version);
         object.set("enabled"sv, extension.enabled);
+        object.set("private_browsing_allowed"sv, extension.private_browsing_allowed);
+        object.set("private_browsing_refused"sv, extension.private_browsing_refused);
         object.set("loaded"sv, extension.is_loaded);
         object.set("can_review"sv, extension.can_review);
         if (extension.load_error.has_value())
@@ -345,6 +399,10 @@ extern "C" int32_t elaris_ladybird_manage_extensions(ElarisLadybird* bridge, int
     case ELARIS_EXTENSION_ENABLE:
     case ELARIS_EXTENSION_DISABLE:
         app.set_installed_extension_enabled(target, action == ELARIS_EXTENSION_ENABLE);
+        break;
+    case ELARIS_EXTENSION_ALLOW_PRIVATE:
+    case ELARIS_EXTENSION_DENY_PRIVATE:
+        (void)app.set_installed_extension_private_browsing_allowed(target, action == ELARIS_EXTENSION_ALLOW_PRIVATE);
         break;
     case ELARIS_EXTENSION_UNINSTALL:
         app.permission_cache.clear();

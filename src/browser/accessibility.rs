@@ -112,15 +112,30 @@ impl Browser {
             (Action::SetTextSelection, Some(ActionData::SetTextSelection(selection)))
                 if selection.anchor.node == selection.focus.node =>
             {
+                let Some(node) = tab
+                    .accessibility
+                    .selection_target(node, selection.anchor.node)
+                else {
+                    return false;
+                };
                 let offset = |index: usize| i32::try_from(index).unwrap_or(i32::MAX);
                 let (a, b) = (
                     offset(selection.anchor.character_index),
                     offset(selection.focus.character_index),
                 );
                 ViewCommand::AccessibilitySelect {
-                    node: selection.anchor.node.0 as i64,
+                    node,
                     start: a.min(b),
                     end: a.max(b),
+                }
+            }
+            (Action::SetValue | Action::ReplaceSelectedText, Some(ActionData::Value(value)))
+                if tab.accessibility.can_edit_text(node) =>
+            {
+                ViewCommand::AccessibilitySetText {
+                    node,
+                    text: value.to_string(),
+                    replace_selection: request.action == Action::ReplaceSelectedText,
                 }
             }
             (Action::SetValue | Action::Increment | Action::Decrement, data) => {

@@ -74,7 +74,11 @@ fn settings_screenshots() {
                 "peek",
                 "extension-popup",
                 "extension-install",
+                "http-authentication",
+                "form-suggestions",
+                "extension-sidebar",
                 "library",
+                "library-selection",
                 "visits",
                 "tab-archive",
                 "tab-routing",
@@ -225,7 +229,7 @@ fn settings_screenshots() {
     assert!(changes.is_empty(), "changed screenshots: {changes:?}");
 }
 
-fn fixture(key: &'static str) -> AppState {
+pub(super) fn fixture(key: &'static str) -> AppState {
     if key == "mini-private" {
         let opener = AppState::new_private_window();
         let mut state = opener
@@ -241,7 +245,7 @@ fn fixture(key: &'static str) -> AppState {
         return state;
     }
     let route = match key {
-        "library" | "library-empty" => "elaris://bookmarks",
+        "library" | "library-empty" | "library-selection" => "elaris://bookmarks",
         "tab-archive" | "visits" | "visits-empty" | "confirm" | "clear-data" => "elaris://history",
         "page-downloads-empty" | "page-downloads" => "elaris://downloads",
         "page-downloads-filtered" => "elaris://downloads?q=report",
@@ -254,6 +258,8 @@ fn fixture(key: &'static str) -> AppState {
         "page-privacy" => "elaris://privacy",
         "page-unknown" => "elaris://nothing-here",
         "sidebar-address-idle" => "google.com",
+        "http-authentication" => "https://accounts.example.com/",
+        "form-suggestions" | "extension-sidebar" => "example.com",
         "peek" | "extension-popup" | "extension-install" | "address-idle" | "address-loading" => {
             "example.com"
         }
@@ -330,6 +336,58 @@ fn fixture(key: &'static str) -> AppState {
         "gallery" => state.settings_search.insert("tabs"),
         "cheatsheet" => state.shortcut_cheatsheet_open = true,
         "quit" => state.quit_confirmation = true,
+        "extension-sidebar" => {
+            let id = state.browser.active_tab().unwrap().id();
+            let (engine, fake) = crate::engine::Engine::fake();
+            state.browser.connect(engine);
+            fake.updates
+                .send(crate::engine::Update::ExtensionSidebarOpen(
+                    id,
+                    1,
+                    "Reading list".into(),
+                ))
+                .unwrap();
+            state.browser.poll();
+        }
+        "form-suggestions" => {
+            use elaris::engine_api::{DatalistSuggestion, FormPicker};
+            let id = state.browser.active_tab().unwrap().id();
+            state.browser.set_window_focus(true);
+            state.browser.set_viewport_focus(true);
+            let picker = FormPicker::Datalist {
+                x: 36,
+                y: 80,
+                minimum_width: 220,
+                height: 32,
+                rows: ["London", "Lisbon", "Lyon"]
+                    .into_iter()
+                    .enumerate()
+                    .map(|(index, city)| DatalistSuggestion {
+                        id: index as u32,
+                        value: city.into(),
+                        label: String::new(),
+                        highlighted: index == 0,
+                    })
+                    .collect(),
+            };
+            let mut polled = crate::browser::Polled::default();
+            polled.form_pickers.push((id, Some((1, picker))));
+            crate::ui::form_picker::poll(&mut state, &mut polled, &mut elaris_ui::Tx::default());
+        }
+        "http-authentication" => {
+            let id = state.browser.active_tab().unwrap().id();
+            state
+                .browser
+                .page_mut(id)
+                .unwrap()
+                .update(crate::engine::TabUpdate::Authentication(Some(
+                    elaris::engine_api::AuthenticationRequest {
+                        request_id: 1,
+                        origin: "https://accounts.example.com".into(),
+                        cross_site: false,
+                    },
+                )));
+        }
         "extension-install" => {
             let id = state.browser.active_tab().expect("a tab").id();
             state.browser.page_mut(id).expect("the tab").extension_prompt =
@@ -474,6 +532,18 @@ fn fixture(key: &'static str) -> AppState {
             }
         }
         "library" => seed_bookmarks(&mut state),
+        "library-selection" => {
+            seed_bookmarks(&mut state);
+            let bookmarks = state.bookmarks();
+            state.bookmarks.page.refresh(
+                &bookmarks,
+                state.bookmarks_revision(),
+                bookmarks.roots()[0],
+                "",
+            );
+            drop(bookmarks);
+            state.bookmarks.page.select_all();
+        }
         "visits" => seed_history(&mut state),
         "tab-archive" => {
             seed_history(&mut state);
@@ -922,6 +992,8 @@ fn seed_extensions(state: &mut AppState, key: &str) {
         update_pending: false,
         removal_pending: false,
         has_options: true,
+        private_browsing_allowed: false,
+        private_browsing_refused: false,
         load_error: None,
         can_review: false,
         permissions: Some(vec![

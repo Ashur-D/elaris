@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+mod datalist;
 mod date;
 
 use std::path::PathBuf;
@@ -28,10 +29,19 @@ pub(crate) struct ActivePicker {
     files: Vec<PathBuf>,
 }
 
+pub(super) fn datalist_open(state: &AppState) -> bool {
+    state.form_picker.as_ref().is_some_and(|active| {
+        matches!(active.picker, FormPicker::Datalist { .. })
+            && Some(active.tab) == state.browser.input_page()
+    })
+}
+
 pub(crate) fn poll(state: &mut AppState, polled: &mut Polled, tx: &mut Tx) {
     let active = state.browser.input_page();
     if let Some(picker) = &state.form_picker
         && (Some(picker.tab) != active
+            || (matches!(picker.picker, FormPicker::Datalist { .. })
+                && !state.browser.page_focused())
             || state
                 .browser
                 .page(picker.tab)
@@ -51,7 +61,11 @@ pub(crate) fn poll(state: &mut AppState, polled: &mut Polled, tx: &mut Tx) {
             }
             continue;
         };
-        if Some(tab) != active || state.form_picker.is_some() {
+        let datalist = matches!(picker, FormPicker::Datalist { .. });
+        if Some(tab) != active
+            || (datalist && !state.browser.page_focused())
+            || (state.form_picker.is_some() && !(datalist && datalist_open(state)))
+        {
             state.browser.send(
                 tab,
                 ViewCommand::ReplyToPicker {
@@ -73,7 +87,7 @@ pub(crate) fn poll(state: &mut AppState, polled: &mut Polled, tx: &mut Tx) {
                 choose_file(tx, tab, request_id, extensions.clone(), false);
             }
             FormPicker::File { multiple: true, .. } => {}
-            FormPicker::Select { .. } => {}
+            FormPicker::Select { .. } | FormPicker::Datalist { .. } => {}
         }
         state.form_picker = Some(ActivePicker {
             tab,
@@ -139,6 +153,20 @@ fn reply(state: &mut AppState, tab: TabId, request_id: u64, response: Option<Vec
     true
 }
 
+fn page_point(state: &AppState, x: i32, y: i32, reduced_motion: bool) -> [f32; 2] {
+    let point = [x, y].map(|v| v as f32 / state.browser.scale());
+    if let Some(panel) = &state.browser.extension_sidebar
+        && state.browser.input_page() == Some(panel.page.id())
+        && let Some([left, top, _, _]) = panel.bounds
+    {
+        return [left + point[0], top + point[1]];
+    }
+    super::peek::page_point(state, point, reduced_motion).unwrap_or_else(|| {
+        let [left, top] = viewport::page_origin(state);
+        [left + point[0], top + point[1]]
+    })
+}
+
 pub(super) fn view(
     state: &AppState,
     theme: &Theme,
@@ -149,6 +177,31 @@ pub(super) fn view(
     let Some(active) = &state.form_picker else {
         return;
     };
+    if let FormPicker::Datalist {
+        x,
+        y,
+        minimum_width,
+        height,
+        rows,
+    } = &active.picker
+    {
+        let [left, top] = page_point(state, *x, *y, reduced_motion);
+        let [right, bottom] = page_point(
+            state,
+            x.saturating_add(*minimum_width),
+            y.saturating_add(*height),
+            reduced_motion,
+        );
+        datalist::view(
+            state,
+            active,
+            rows,
+            [left, top, right - left, bottom - top],
+            theme,
+            overlays,
+        );
+        return;
+    }
     let tab = active.tab;
     let request_id = active.request_id;
     let cancel = move |state: &mut AppState| {
@@ -162,15 +215,10 @@ pub(super) fn view(
         rows,
     } = &active.picker
     {
-        let point = [*x as f32, *y as f32];
-        let [anchor_x, anchor_y] = super::peek::page_point(state, point, reduced_motion)
-            .unwrap_or_else(|| {
-                let [left, top] = viewport::page_origin(state);
-                [left + point[0], top + point[1]]
-            });
+        let [anchor_x, anchor_y] = page_point(state, *x, *y, reduced_motion);
         let mut menu = context_menu("page-select", el(), None, window_height)
             .at(anchor_x, anchor_y)
-            .min_width((*minimum_width as f32).clamp(120.0, 480.0))
+            .min_width((*minimum_width as f32 / state.browser.scale()).clamp(120.0, 480.0))
             .open(true)
             .on_close(cancel);
         for item in rows {

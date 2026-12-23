@@ -6,6 +6,7 @@
 //! horizontal layout shows in its bar, and Other Bookmarks. Every node has an ID that is never
 //! reused, so a stale ID can only miss.
 
+use std::collections::HashSet;
 use std::io;
 use std::path::Path;
 use std::sync::Arc;
@@ -287,12 +288,15 @@ impl Bookmarks {
 
     /// Every link, depth first, as they are listed.
     pub fn links(&self) -> impl Iterator<Item = &Bookmark> {
+        self.items().filter(|item| !item.is_folder())
+    }
+
+    fn items(&self) -> impl Iterator<Item = &Bookmark> {
         let mut stack: Vec<&Bookmark> = vec![&self.other, &self.bar];
         std::iter::from_fn(move || {
             while let Some(node) = stack.pop() {
-                if node.is_folder() {
-                    stack.extend(node.children().iter().rev());
-                } else {
+                stack.extend(node.children().iter().rev());
+                if !node.id.is_root() {
                     return Some(node);
                 }
             }
@@ -302,35 +306,60 @@ impl Bookmarks {
 
     /// Every folder, each with how deep it sits, for a folder picker.
     pub fn folders(&self) -> Vec<(usize, &Bookmark)> {
-        fn walk<'a>(folder: &'a Bookmark, depth: usize, out: &mut Vec<(usize, &'a Bookmark)>) {
+        self.folders_except(&HashSet::new())
+    }
+
+    /// A move cannot target a selected folder or one of its descendants.
+    pub fn folders_except(&self, ids: &HashSet<BookmarkId>) -> Vec<(usize, &Bookmark)> {
+        fn walk<'a>(
+            folder: &'a Bookmark,
+            depth: usize,
+            out: &mut Vec<(usize, &'a Bookmark)>,
+            ids: &HashSet<BookmarkId>,
+        ) {
+            if ids.contains(&folder.id) {
+                return;
+            }
             out.push((depth, folder));
             for child in folder.children().iter().filter(|child| child.is_folder()) {
-                walk(child, depth + 1, out);
+                walk(child, depth + 1, out, ids);
             }
         }
         let mut folders = Vec::new();
         for root in self.roots() {
-            walk(root, 0, &mut folders);
+            walk(root, 0, &mut folders, ids);
         }
         folders
     }
 
-    /// Links whose title or address contains every word of `query`, ignoring case.
+    /// Links and folders whose title or address contains every word of `query`, ignoring case.
     pub fn search(&self, query: &str) -> Vec<&Bookmark> {
         let words: Vec<String> = query.split_whitespace().map(str::to_lowercase).collect();
         if words.is_empty() {
             return Vec::new();
         }
-        self.links()
-            .filter(|link| {
+        self.items()
+            .filter(|item| {
                 let haystack = format!(
                     "{} {}",
-                    link.title.to_lowercase(),
-                    link.url().unwrap_or_default().to_lowercase()
+                    item.title.to_lowercase(),
+                    item.url().unwrap_or_default().to_lowercase()
                 );
                 words.iter().all(|word| haystack.contains(word))
             })
             .collect()
+    }
+
+    /// Selected links and immediate links in selected folders, once per bookmark.
+    pub fn selected_urls<'a>(
+        &'a self,
+        ids: &'a HashSet<BookmarkId>,
+    ) -> impl Iterator<Item = &'a str> {
+        let mut seen = HashSet::new();
+        self.items()
+            .filter(move |item| ids.contains(&item.id))
+            .flat_map(|item| std::iter::once(item).chain(item.children()))
+            .filter_map(move |item| item.url().filter(|_| seen.insert(item.id)))
     }
 
     /// Adds a link at the end of `folder`.
@@ -458,6 +487,81 @@ impl Bookmarks {
             .and_then(Bookmark::children_mut)
             .ok_or(Error::NotFound)?;
         Ok(children.remove(index))
+    }
+
+    pub fn remove_many(&mut self, ids: &HashSet<BookmarkId>) -> Result<(), Error> {
+        self.take_selected(ids, None).map(drop)
+    }
+
+    /// A drag uses the index before removal. A folder picker appends only newcomers.
+    pub fn move_many(
+        &mut self,
+        ids: &HashSet<BookmarkId>,
+        folder: BookmarkId,
+        index: Option<usize>,
+    ) -> Result<(), Error> {
+        let target = self.get(folder).ok_or(Error::NotFound)?;
+        if !target.is_folder() {
+            return Err(Error::NotAFolder);
+        }
+        if ids.contains(&folder) || self.path(folder).iter().any(|item| ids.contains(&item.id)) {
+            return Err(Error::IntoItself);
+        }
+        let at = index.map_or(target.children().len(), |index| {
+            target
+                .children()
+                .iter()
+                .take(index)
+                .filter(|child| !ids.contains(&child.id))
+                .count()
+        });
+        let moved = self.take_selected(ids, index.is_none().then_some(folder))?;
+        let children = self
+            .get_mut(folder)
+            .and_then(Bookmark::children_mut)
+            .ok_or(Error::NotFound)?;
+        children.splice(at..at, moved);
+        Ok(())
+    }
+
+    fn take_selected(
+        &mut self,
+        ids: &HashSet<BookmarkId>,
+        keep_in: Option<BookmarkId>,
+    ) -> Result<Vec<Bookmark>, Error> {
+        fn take(
+            folder: &mut Bookmark,
+            ids: &HashSet<BookmarkId>,
+            keep_in: Option<BookmarkId>,
+            out: &mut Vec<Bookmark>,
+        ) {
+            let keep = keep_in == Some(folder.id);
+            if let Some(children) = folder.children_mut() {
+                let mut remaining = Vec::with_capacity(children.len());
+                for mut item in std::mem::take(children) {
+                    if ids.contains(&item.id) {
+                        if !keep {
+                            out.push(item);
+                            continue;
+                        }
+                    } else {
+                        take(&mut item, ids, keep_in, out);
+                    }
+                    remaining.push(item);
+                }
+                *children = remaining;
+            }
+        }
+        if ids.iter().any(|id| id.is_root()) {
+            return Err(Error::Root);
+        }
+        if self.items().filter(|item| ids.contains(&item.id)).count() != ids.len() {
+            return Err(Error::NotFound);
+        }
+        let mut out = Vec::new();
+        take(&mut self.bar, ids, keep_in, &mut out);
+        take(&mut self.other, ids, keep_in, &mut out);
+        Ok(out)
     }
 
     /// Moves a bookmark into `folder` at `index`, which counts the folder's items without it.

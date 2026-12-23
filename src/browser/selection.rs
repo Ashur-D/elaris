@@ -72,6 +72,7 @@ impl Browser {
     }
 
     pub(super) fn set_active(&mut self, id: TabId) {
+        self.focus_extension_sidebar(false);
         if self.selection.active() != Some(id) {
             self.leave_fullscreen_tab();
         }

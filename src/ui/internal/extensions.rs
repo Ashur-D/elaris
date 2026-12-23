@@ -27,8 +27,8 @@ pub(super) fn view(cx: &mut PageContext) -> PageLayout {
             &icons::EXTENSION,
             widgets::message(
                 &icons::INFO,
-                "Extensions unavailable",
-                "Extensions are only available in regular windows of the default profile.",
+                "Extension management unavailable",
+                "Manage extensions in a non-private window of the default profile.",
                 theme,
             ),
         );

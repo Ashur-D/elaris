@@ -11,7 +11,7 @@ use super::sidebar::header;
 use super::theme::{self, Theme};
 use super::{icons, page_dialog, peek, permission_prompt, viewport};
 use crate::app::{AppState, open_in_browser};
-use elaris_core::address::compact_address;
+use crate::omnibox::compact_address;
 
 pub(super) fn view(
     state: &AppState,
@@ -60,7 +60,8 @@ fn toolbar(state: &AppState, theme: &Theme, _cx: &mut Cx<AppState>) -> El {
     let site = state
         .browser
         .active_tab()
-        .map_or("", |tab| compact_address(&tab.url));
+        .map(|tab| compact_address(&tab.url))
+        .unwrap_or_default();
     let mut bar = row()
         .key("mini-header")
         .absolute(0.0, 0.0)

@@ -98,6 +98,9 @@ pub(super) fn page(
     let focused = state.browser.focused_side() == side;
     let mut internal = false;
     if let Some(tab) = id.and_then(|id| state.browser.tab(id)) {
+        if tab.page_covered {
+            return page.w_full().h_full().inert().a11y_hidden();
+        }
         if let Some(route) = &tab.internal {
             internal = true;
             page = page.child(crate::ui::internal::view(

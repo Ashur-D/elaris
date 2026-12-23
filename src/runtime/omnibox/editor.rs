@@ -55,6 +55,7 @@ pub(crate) struct State {
     pub(crate) input: TextEdit,
     pub(crate) selected: usize,
     pub(crate) selection_moved: bool,
+    pub(crate) local_offer: Option<(crate::tab::TabId, u64, u64)>,
     /// The keyword that led to [`Scope::Engine`], as it was typed.
     keyword: String,
     /// That keyword's engine, which stays the one searched if the keyword moves.

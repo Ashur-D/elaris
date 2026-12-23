@@ -128,17 +128,12 @@ pub(in crate::ui) fn area(
     let items = state.settings.toolbar.area(area);
     let reserved = reserved(state, area);
     let Some(customizing) = &state.toolbar_customize else {
-        let mut pins = state
-            .settings
-            .pinned_extensions
-            .iter()
-            .enumerate()
-            .filter(|(_, pin)| !pin.address_bar);
+        let mut pins = visible_pins(state, false);
         let parts: Vec<_> = shown(state, items, bar)
             .into_iter()
             .map(|(index, item)| {
                 if item == ToolbarItem::Extensions {
-                    let (index, _) = pins.next().expect("visible toolbar pin");
+                    let index = pins.next().expect("visible toolbar pin");
                     return (item, pinned_extension_button(state, theme, index));
                 }
                 (item, button(state, theme, item, area, bar, index, layer))
@@ -291,14 +286,7 @@ fn visible_items<'a>(
                 !state.compact_toolbar()
             }
             ToolbarItem::Downloads => crate::ui::downloads::trigger_visible(state),
-            ToolbarItem::Extensions => {
-                state.extension_controls_allowed()
-                    && state
-                        .settings
-                        .pinned_extensions
-                        .iter()
-                        .any(|pin| !pin.address_bar)
-            }
+            ToolbarItem::Extensions => visible_pins(state, false).next().is_some(),
             _ => true,
         })
 }
@@ -308,12 +296,7 @@ fn shown(state: &AppState, items: &[ToolbarItem], bar: Bar) -> Vec<(usize, Toolb
     let mut shown: Vec<_> = visible_items(state, items, bar)
         .flat_map(|(index, item)| {
             let copies = match item {
-                ToolbarItem::Extensions => state
-                    .settings
-                    .pinned_extensions
-                    .iter()
-                    .filter(|pin| !pin.address_bar)
-                    .count(),
+                ToolbarItem::Extensions => visible_pins(state, false).count(),
                 _ => 1,
             };
             std::iter::repeat_n((index, item), copies)
@@ -854,17 +837,25 @@ fn ghost(theme: &Theme, item: ToolbarItem, x: f32, y: f32) -> El {
     }
 }
 
-pub(super) fn address_pins<'a>(
-    state: &'a AppState,
-    theme: &'a Theme,
-) -> impl Iterator<Item = El> + 'a {
+fn visible_pins(state: &AppState, address_bar: bool) -> impl Iterator<Item = usize> + '_ {
     state
         .settings
         .pinned_extensions
         .iter()
         .enumerate()
-        .filter(move |(_, pin)| state.extension_controls_allowed() && pin.address_bar)
-        .map(move |(index, _)| pinned_extension_button(state, theme, index))
+        .filter(move |(index, pin)| {
+            pin.address_bar == address_bar
+                && state.extension_actions_allowed()
+                && (!state.browser.private || state.pinned_extension_target(*index).is_some())
+        })
+        .map(|(index, _)| index)
+}
+
+pub(super) fn address_pins<'a>(
+    state: &'a AppState,
+    theme: &'a Theme,
+) -> impl Iterator<Item = El> + 'a {
+    visible_pins(state, true).map(move |index| pinned_extension_button(state, theme, index))
 }
 
 fn pinned_extension_button(state: &AppState, theme: &Theme, index: usize) -> El {

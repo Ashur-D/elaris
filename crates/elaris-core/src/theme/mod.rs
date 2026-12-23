@@ -57,7 +57,7 @@ impl Look {
             .or(settings.background_color);
         Self {
             mode: spec.mode.unwrap_or(Mode::Auto),
-            accent: spec.accent.unwrap_or(Accent::Named(settings.accent_color)),
+            accent: spec.accent.unwrap_or_else(|| settings.accent()),
             glass_enabled: spec.glass.unwrap_or(settings.glass_enabled),
             glass_style: spec.glass_style.unwrap_or(settings.glass_style),
             tint_opacity: spec.tint.unwrap_or(settings.tint_opacity),
@@ -88,6 +88,14 @@ impl Look {
 }
 
 impl Settings {
+    pub fn accent(&self) -> Accent {
+        #[cfg(target_os = "linux")]
+        if let Some(rgb) = self.desktop_accent {
+            return Accent::Custom(rgb);
+        }
+        Accent::Named(self.accent_color)
+    }
+
     /// The look in a space that picked `space_theme` (or in the window, with `None`).
     pub fn look(&self, space_theme: Option<&str>) -> Look {
         Look::new(self, &self.themes.effective(space_theme))

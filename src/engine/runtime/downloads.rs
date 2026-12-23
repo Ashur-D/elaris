@@ -101,7 +101,8 @@ impl Runtime {
                 .and_then(|_| self.ladybird.clear_context_data(key, since, data, 0))
                 .err()
                 .map(Update::Failed),
-            setting @ (SessionCommand::ForceDark(..)
+            setting @ (SessionCommand::RestoreSessionCookies
+            | SessionCommand::ForceDark(..)
             | SessionCommand::Autoplay(..)
             | SessionCommand::ContentBlocking(_)
             | SessionCommand::PermissionDefault(..)

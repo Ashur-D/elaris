@@ -2,6 +2,7 @@
 
 //! Linux integration: desktop-file default browser handling and X11 window placement.
 
+pub(crate) mod appearance;
 pub(crate) mod default_browser;
 pub(crate) mod x11;
 

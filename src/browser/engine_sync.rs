@@ -38,6 +38,12 @@ impl Browser {
                     if let Some(peek) = &self.peek {
                         tab_ids.push(peek.page.id());
                     }
+                    tab_ids.extend(
+                        self.extension_sidebar
+                            .iter()
+                            .chain(&self.hidden_sidebars)
+                            .map(|p| p.page.id()),
+                    );
                     tab_ids.extend(self.fetch_ids());
                     tab_ids
                 },
@@ -102,18 +108,29 @@ impl Browser {
                     if matches!(update, crate::engine::TabUpdate::FullscreenAsked(true)) {
                         self.window.fullscreen_resize_deadline = None;
                     }
-                    if let Some(peek) = self.peek.as_mut().filter(|peek| peek.page.id() == id) {
+                    if let Some(page) = self
+                        .peek
+                        .iter_mut()
+                        .map(|p| &mut p.page)
+                        .chain(
+                            self.extension_sidebar
+                                .iter_mut()
+                                .chain(&mut self.hidden_sidebars)
+                                .map(|p| &mut p.page),
+                        )
+                        .find(|page| page.id() == id)
+                    {
                         if !matches!(&update,
                             crate::engine::TabUpdate::Navigation(url)
                             | crate::engine::TabUpdate::NavigationCommitted(url)
                             if InternalRoute::is_internal_address(url))
                         {
                             if let crate::engine::TabUpdate::LoadError(error) = update {
-                                peek.page.error = Some(error);
-                                peek.page.loading = false;
+                                page.error = Some(error);
+                                page.loading = false;
                                 polled.changed = true;
                             } else {
-                                polled.changed |= peek.page.update(update);
+                                polled.changed |= page.update(update);
                             }
                         }
                         continue;
@@ -247,6 +264,18 @@ impl Browser {
                 Update::ExtensionPopup(source, request, name) => {
                     polled.changed |= self.open_extension_popup(source, request, name);
                 }
+                Update::ExtensionSidebarOpen(source, request, name) => {
+                    self.open_extension_sidebar(source, request, name);
+                    polled.changed = true;
+                }
+                Update::ExtensionSidebarVisibility(id, visible) => {
+                    self.set_sidebar_visible(id, visible);
+                    polled.changed = true;
+                }
+                Update::ExtensionSidebarClosed(id) => {
+                    self.sidebar_closed(id);
+                    polled.changed = true;
+                }
                 Update::ExtensionMeasure(id, size) | Update::ExtensionSize(id, size) => {
                     if let Some(popup) = self
                         .peek
@@ -360,7 +389,9 @@ impl Browser {
                 Update::EndProcessFailed(id, error) => {
                     polled.processes_error = Some((id, error));
                 }
-                Update::ExtensionIcon(_) => unreachable!("shared by the engine"),
+                Update::ExtensionIcon(_) | Update::ExtensionBindings(_) => {
+                    unreachable!("shared by the engine")
+                }
                 Update::Extensions(id, generation, visit, list) => {
                     if generation == self.engine_restarts {
                         polled.extensions.push((id, visit, list));
@@ -390,9 +421,14 @@ impl Browser {
                 polled.animating |= std::mem::replace(&mut tab.engine.frames, frames) != frames;
             }
         }
-        if let Some(peek) = &mut self.peek {
-            let frames = peek.page.surface.frames();
-            polled.animating |= std::mem::replace(&mut peek.page.engine.frames, frames) != frames;
+        for page in self.peek.iter_mut().map(|p| &mut p.page).chain(
+            self.extension_sidebar
+                .iter_mut()
+                .filter(|p| p.visible)
+                .map(|p| &mut p.page),
+        ) {
+            let frames = page.surface.frames();
+            polled.animating |= std::mem::replace(&mut page.engine.frames, frames) != frames;
         }
         if self.take_download_change() {
             polled.changed = true;
@@ -446,7 +482,7 @@ impl Browser {
     }
 
     /// Whether this window's engine handle may manage extensions: the default profile's ordinary
-    /// windows only, as no other session has any.
+    /// windows only.
     pub(crate) fn manages_extensions(&self) -> bool {
         self.engine
             .as_ref()
@@ -492,6 +528,17 @@ impl Browser {
         let selected = self.selection.active();
         let input_page = self.input_page();
         let peek_id = self.peek.as_ref().map(|peek| peek.page.id());
+        let panel = self
+            .extension_sidebar
+            .as_ref()
+            .filter(|p| p.visible && self.fullscreen_tab().is_none())
+            .map(|p| {
+                (
+                    p.page.id(),
+                    p.bounds
+                        .map_or([p.width, window.viewport[1]], |[_, _, w, h]| [w, h]),
+                )
+            });
         let popup_size = self
             .extension_popup()
             .map(|popup| popup.size(window.viewport));
@@ -501,6 +548,12 @@ impl Browser {
             .tabs
             .iter_mut()
             .chain(self.peek.iter_mut().map(|peek| &mut peek.page))
+            .chain(
+                self.extension_sidebar
+                    .iter_mut()
+                    .chain(&mut self.hidden_sidebars)
+                    .map(|p| &mut p.page),
+            )
         {
             if tab.engine.focused && input_page != Some(tab.id()) {
                 tab.engine.focused = false;
@@ -514,6 +567,12 @@ impl Browser {
             .tabs
             .iter_mut()
             .chain(self.peek.iter_mut().map(|peek| &mut peek.page))
+            .chain(
+                self.extension_sidebar
+                    .iter_mut()
+                    .chain(&mut self.hidden_sidebars)
+                    .map(|p| &mut p.page),
+            )
         {
             if tab.is_internal() {
                 continue;
@@ -525,7 +584,11 @@ impl Browser {
                 None => (selected == Some(id)).then_some(0),
             };
             let is_peek = peek_id == Some(id);
-            let on_screen = !window.suspended && (is_peek || side.is_some());
+            let panel_size = panel
+                .filter(|(owner, _)| *owner == id)
+                .map(|(_, size)| size);
+            let on_screen =
+                !window.suspended && (is_peek || side.is_some() || panel_size.is_some());
             if on_screen {
                 tab.last_seen = now;
                 tab.kept_awake.clear();
@@ -545,7 +608,7 @@ impl Browser {
             // to a tab, the page moves to one.
             let hosted = should_host_layer(
                 hosted_pages_allowed,
-                is_peek,
+                is_peek || panel_size.is_some(),
                 tab.surface.hosts_layer(),
                 window.suspended,
             );
@@ -564,6 +627,8 @@ impl Browser {
                     size
                 } else if entering {
                     window.size
+                } else if let Some(size) = panel_size {
+                    size
                 } else if is_peek {
                     popup_size.unwrap_or_else(|| peek::geometry(window.viewport).page_size())
                 } else {

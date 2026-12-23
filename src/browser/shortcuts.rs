@@ -37,6 +37,83 @@ pub(crate) fn shortcut(event: &KeyEvent) -> Option<Shortcut> {
     elaris_commands::shortcut(command_chord(event)?)
 }
 
+pub(crate) fn extension_shortcut(browser: &Browser, event: &KeyEvent, tx: &Tx) -> bool {
+    let Some(engine) = browser
+        .engine
+        .as_ref()
+        .filter(|_| browser.engine_error().is_none())
+    else {
+        return false;
+    };
+    let Some(id) = browser
+        .input_page()
+        .filter(|id| browser.page(*id).is_some_and(|page| page.engine.opened))
+    else {
+        return false;
+    };
+    let mods = event.mods;
+    if !cfg!(target_os = "macos") && mods.logo {
+        return false;
+    }
+    if !mods.cmd && !mods.ctrl && !mods.alt && !matches!(event.key, Key::Function(_)) {
+        return false;
+    }
+    let mut key = String::new();
+    if mods.alt {
+        key.push_str("Alt+");
+    }
+    if mods.cmd {
+        key.push_str("Ctrl+");
+    }
+    if cfg!(target_os = "macos") && mods.ctrl {
+        key.push_str("MacCtrl+");
+    }
+    if mods.shift {
+        key.push_str("Shift+");
+    }
+    let typed = match &event.key {
+        Key::Command(c) => Some(*c),
+        Key::Text(s) if s.chars().count() == 1 => s.chars().next(),
+        _ => None,
+    };
+    if let Some(typed) = typed {
+        let chord = elaris_commands::typed_chord(
+            tx.key_base().filter(char::is_ascii).unwrap_or(typed),
+            mods.shift,
+            mods.alt,
+        );
+        if mods.cmd && (owner(chord).is_some() || reserved_by(chord).is_some()) {
+            return false;
+        }
+        let Some(k) = elaris::ladybird::extension_character(chord.key) else {
+            return false;
+        };
+        key.push_str(&k);
+    } else {
+        match event.key {
+            Key::Function(n) => key.push_str(&format!("F{n}")),
+            Key::Home => key.push_str("Home"),
+            Key::End => key.push_str("End"),
+            Key::PageUp => key.push_str("PageUp"),
+            Key::PageDown => key.push_str("PageDown"),
+            Key::Insert => key.push_str("Insert"),
+            Key::Delete => key.push_str("Delete"),
+            Key::Left => key.push_str("Left"),
+            Key::Right => key.push_str("Right"),
+            Key::Up => key.push_str("Up"),
+            Key::Down => key.push_str("Down"),
+            _ => return false,
+        }
+    }
+    if !engine.has_extension_shortcut(&key) {
+        return false;
+    }
+    if !tx.key_repeat() {
+        browser.send(id, crate::engine::ViewCommand::ExtensionShortcut(key));
+    }
+    true
+}
+
 /// Makes `overrides` the process's keymap and updates the menu bar's key equivalents. Returns
 /// a message for each override that could not be used.
 pub(crate) fn apply_keybindings(overrides: &KeyBindings) -> Vec<String> {
@@ -127,7 +204,7 @@ pub(crate) fn on_key(state: &mut AppState, event: &KeyEvent, tx: &mut Tx) -> boo
         return true;
     }
     let Some(shortcut) = shortcut(event) else {
-        return false;
+        return extension_shortcut(&state.browser, event, tx);
     };
     dispatch(state, shortcut, tx);
     true
@@ -467,15 +544,13 @@ fn target(browser: &Browser, shortcut: Shortcut) -> Option<TabId> {
     }
 }
 
-/// Cmd+T shows the omnibox for a new tab, or hides it again, without making a tab: the tab is
-/// created when an address is committed.
+/// Cmd+T toggles the native omnibox unless an extension provides the New Tab page.
 fn toggle_new_tab_omnibox(state: &mut AppState, tx: &mut Tx) {
-    if state.omnibox.open {
+    if state.omnibox.open && state.browser.extension_new_tab().is_none() {
         state.omnibox.close();
         tx.focus(ui::viewport::focus_key(&state.browser), false);
     } else {
-        state.open_omnibox(crate::omnibox::Mode::New);
-        tx.focus("omnibox-input", false);
+        app::open_new_tab_omnibox(state, tx);
     }
 }
 
@@ -498,6 +573,9 @@ fn copy_address(state: &mut AppState, tx: &mut Tx) {
         None => state.toasts.show(tx, "No address to copy"),
     }
 }
+
+#[cfg(test)]
+mod extension_tests;
 
 #[cfg(test)]
 mod tests {

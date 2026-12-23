@@ -298,6 +298,8 @@ impl AppState {
             #[cfg(feature = "ladybird-bridge")]
             storage_error: _storage_error,
             last_saved_session: initial_session.clone(),
+            #[cfg(feature = "ladybird-bridge")]
+            restored_session_tabs: false,
             restored_windows,
             history_revision: 0,
             history_page: HistoryPage::default(),

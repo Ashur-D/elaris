@@ -6,10 +6,11 @@ use elaris_core::context::{BrowsingContextId, ContainerId, NativeSessionId};
 use std::time::Instant;
 
 unsafe extern "C" {
-    fn elaris_ladybird_open_session_at(
+    fn elaris_ladybird_open_session_with_cookies(
         bridge: *mut RawBridge,
         data: *const std::ffi::c_char,
         cache: *const std::ffi::c_char,
+        restore_session_cookies: i32,
         id: *mut u64,
     ) -> i32;
     fn elaris_ladybird_session_view(
@@ -87,6 +88,15 @@ unsafe extern "C" {
 impl Ladybird {
     /// Opens the native session of a persistent context in the roots its profile owns.
     pub fn open_context(&mut self, key: ContextKey, roots: &ContextRoots) -> Result<(), String> {
+        self.open_context_with_session(key, roots, false)
+    }
+
+    pub fn open_context_with_session(
+        &mut self,
+        key: ContextKey,
+        roots: &ContextRoots,
+        restore_session_cookies: bool,
+    ) -> Result<(), String> {
         let ContextKey::Persistent(profile, container) = key else {
             return Err("only persistent contexts have roots".into());
         };
@@ -96,10 +106,11 @@ impl Ladybird {
             let mut native = 0;
             // SAFETY: Owner thread, live bridge, borrowed paths and a writable ID.
             status_result(unsafe {
-                elaris_ladybird_open_session_at(
+                elaris_ladybird_open_session_with_cookies(
                     self.owner.raw.as_ptr(),
                     data.as_ptr(),
                     cache.as_ptr(),
+                    restore_session_cookies.into(),
                     &mut native,
                 )
             })?;

@@ -267,24 +267,6 @@ fn folder_picker(
                 editor.folder_menu_open = !editor.folder_menu_open;
             }
         });
-    let excluded: Vec<BookmarkId> = bookmarks
-        .get(editing)
-        .filter(|bookmark| bookmark.is_folder())
-        .map(|_| {
-            bookmarks
-                .folders()
-                .into_iter()
-                .filter(|(_, folder)| {
-                    folder.id == editing
-                        || bookmarks
-                            .path(folder.id)
-                            .iter()
-                            .any(|ancestor| ancestor.id == editing)
-                })
-                .map(|(_, folder)| folder.id)
-                .collect()
-        })
-        .unwrap_or_default();
     let mut menu = Menu::new("bookmark-editor-folder")
         .trigger(field)
         .open(open)
@@ -294,10 +276,7 @@ fn folder_picker(
                 editor.folder_menu_open = false;
             }
         });
-    for (depth, folder) in bookmarks.folders() {
-        if excluded.contains(&folder.id) {
-            continue;
-        }
+    for (depth, folder) in bookmarks.folders_except(&[editing].into()) {
         let id = folder.id;
         let indent = "    ".repeat(depth);
         menu = menu.item(

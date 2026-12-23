@@ -707,6 +707,16 @@ pub fn reserved_by(chord: Chord) -> Option<&'static str> {
         .map(|(_, owner)| *owner)
 }
 
+pub fn browser_chords() -> Vec<Chord> {
+    with_keymap(|keymap| {
+        keymap
+            .iter()
+            .map(|binding| binding.chord)
+            .chain(RESERVED.iter().map(|(chord, _)| *chord))
+            .collect()
+    })
+}
+
 /// The action `chord` runs now, if any.
 pub fn owner(chord: Chord) -> Option<Shortcut> {
     with_keymap(|keymap| binding_owner(keymap, chord))

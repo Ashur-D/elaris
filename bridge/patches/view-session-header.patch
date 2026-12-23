@@ -1,6 +1,6 @@
 --- a/Libraries/LibWebView/ViewImplementation.h
 +++ b/Libraries/LibWebView/ViewImplementation.h
-@@ -969,6 +969,7 @@
+@@ -981,6 +981,7 @@
      virtual Optional<ScreenRects> screen_rects() const { return {}; }
      void update_compositor_display_metadata(WebContentPage&);
  

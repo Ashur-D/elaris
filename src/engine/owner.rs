@@ -36,7 +36,7 @@ impl Owner {
     }
 
     /// Whether the engine's own sessions serve this owner without being told which to use.
-    pub(super) fn is_engine_default(self) -> bool {
+    pub(crate) fn is_engine_default(self) -> bool {
         self.profile == ProfileId::DEFAULT && self.container == ContainerId::DEFAULT
     }
 
@@ -66,9 +66,8 @@ enum Scope {
     /// Reads or ends engine processes for the Task Manager, or stops the engine. Needs the
     /// application's authority; a private window may hold it, since nothing here is stored.
     Diagnostic,
-    /// The extensions the default profile installed. Needs the application's authority and the
-    /// default profile's ordinary window, since no other session has extensions.
-    Extensions,
+    /// Application controls exclusive to the default profile's ordinary windows.
+    DefaultApplication,
     /// A setting, permission or data of the default profile's own session. Only that profile's
     /// ordinary windows may change it.
     DefaultSession,
@@ -92,7 +91,7 @@ impl Command {
             #[cfg(feature = "ladybird-bridge")]
             Self::ClearOnQuit(..) => Scope::Application,
             Self::Processes(_) | Self::EndProcess(..) | Self::Shutdown => Scope::Diagnostic,
-            Self::Extensions(..) => Scope::Extensions,
+            Self::Extensions(..) | Self::SetSpareRenderer(_) => Scope::DefaultApplication,
             Self::StartDownload(..) | Self::DownloadAction(..) => Scope::Transfer,
             Self::SetDownloadDirectory(_)
             | Self::SetAutoplay(..)
@@ -215,7 +214,8 @@ impl Ownership {
                 }
                 admitted
             }
-            Command::AdoptPopup { source, tab, .. } => {
+            Command::AdoptPopup { source, tab, .. }
+            | Command::AdoptExtensionSidebar { source, tab, .. } => {
                 // A popup joins its opener's session, so the opener has to be this owner's, and
                 // the popup's identity must be a new one.
                 let admitted = registry.owners.get(source) == Some(&owner)
@@ -226,6 +226,11 @@ impl Ownership {
                 }
                 admitted
             }
+            Command::View(tab, super::ViewCommand::ExtensionShortcut(key)) => {
+                owner.is_engine_default()
+                    && registry.owners.get(tab) == Some(&owner)
+                    && !key.is_empty()
+            }
             Command::Close(tab) => {
                 if !registry.owns(owner, tab) {
                     return false;
@@ -234,6 +239,12 @@ impl Ownership {
                 true
             }
             Command::SetDisplay(many, _) => many.iter().all(|tab| registry.owns(owner, tab)),
+            Command::View(tab, super::ViewCommand::Extension(action)) => {
+                owner.is_engine_default()
+                    && registry.owns(owner, tab)
+                    && (!owner.private
+                        || matches!(action, elaris::ladybird::ExtensionCommand::Click(_)))
+            }
             _ => match command.scope() {
                 Scope::Appearance => true,
                 // Held by a handle for the application's own interface, never by default.
@@ -248,7 +259,7 @@ impl Ownership {
                         // cannot name another.
                         && !matches!(command, Command::SetCustomContentBlockerFilters(_, key) if *key != owner.key())
                 }
-                Scope::Extensions => {
+                Scope::DefaultApplication => {
                     application
                         && owner.default_session()
                         && command.tab().is_none_or(|tab| registry.owns(owner, &tab))

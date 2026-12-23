@@ -6,8 +6,7 @@
 //! own keys (`color-scheme`, reduced motion, the double-click interval). This is for the rest,
 //! such as `org.gnome.desktop.interface` `text-scaling-factor` or `cursor-blink-time`.
 
-/// A value from the desktop's settings ([`desktop_setting`]). Values of other D-Bus types
-/// (structures, arrays) are not delivered.
+/// A value from the desktop's settings ([`desktop_setting`]). Other D-Bus types are not delivered.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub enum DesktopSetting {
@@ -17,6 +16,8 @@ pub enum DesktopSetting {
     /// An unsigned integer (`y`, `q`, `u`, `t`).
     Uint(u64),
     Double(f64),
+    /// A `(ddd)` structure, such as `org.freedesktop.appearance` `accent-color`.
+    DoubleTriple([f64; 3]),
     Str(String),
 }
 
@@ -201,10 +202,22 @@ mod dbus {
             Value::U32(x) => DesktopSetting::Uint(u64::from(*x)),
             Value::U64(x) => DesktopSetting::Uint(*x),
             Value::F64(x) => DesktopSetting::Double(*x),
+            Value::Structure(s) => match s.fields() {
+                [Value::F64(x), Value::F64(y), Value::F64(z)] => DesktopSetting::DoubleTriple([*x, *y, *z]),
+                _ => return None,
+            },
             Value::Str(s) => DesktopSetting::Str(s.to_string()),
             Value::Value(inner) => return decode(inner),
             _ => return None,
         })
+    }
+
+    #[test]
+    fn decodes_only_three_doubles_as_a_triple() {
+        let rgb = Value::from((0.0_f64, 0.5_f64, 1.0_f64));
+        assert_eq!(decode(&Value::Value(Box::new(rgb))), Some(DesktopSetting::DoubleTriple([0.0, 0.5, 1.0])));
+        assert_eq!(decode(&Value::from((0.0_f64, 0.5_f64, 1_u32))), None);
+        assert_eq!(decode(&Value::from((0.0_f64, 0.5_f64))), None);
     }
 
     pub(super) fn watch(namespace: &str, key: &str, on_change: Box<dyn FnMut(DesktopSetting) + Send>) -> u64 {

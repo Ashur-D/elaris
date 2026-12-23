@@ -758,6 +758,8 @@ pub struct Settings {
     pub address_bar: AddressBarPosition,
     /// The interface's font family: a CSS family list naming installed or bundled fonts.
     pub font: String,
+    #[cfg(target_os = "linux")]
+    pub follow_desktop_font: bool,
     /// A hidden vertical sidebar leaves a toolbar above the page. Off, with the address bar in the
     /// sidebar, the page fills the window and the sidebar floats in with the address bar.
     pub collapsed_toolbar: bool,
@@ -789,6 +791,10 @@ pub struct Settings {
     /// Whether every pane of a split shows its title; otherwise only the focused pane does.
     pub split_all_titles: bool,
     pub accent_color: AccentColor,
+    #[cfg(target_os = "linux")]
+    pub follow_desktop_accent: bool,
+    #[cfg(target_os = "linux")]
+    pub desktop_accent: Option<crate::theme::Rgba>,
     /// The themes `theme.toml` and the presets offer, and which one is the default.
     pub themes: crate::theme::ThemeBook,
     pub search_engine: SearchEngine,
@@ -821,6 +827,7 @@ pub struct Settings {
     pub memory_saver: elaris_memory_saver::MemorySaver,
     /// Sites whose tabs Memory Saver never puts to sleep, as [`elaris_memory_saver::site_of`] names them.
     pub keep_awake_sites: Vec<String>,
+    pub keep_spare_renderer: bool,
     pub content_blocking: ContentBlocking,
     /// Keyboard shortcut overrides from `[keybindings]`; actions not listed keep their defaults.
     pub keybindings: crate::keybindings::KeyBindings,
@@ -842,6 +849,8 @@ impl Default for Settings {
             force_dark: false,
             address_bar: AddressBarPosition::default(),
             font: DEFAULT_FONT.to_owned(),
+            #[cfg(target_os = "linux")]
+            follow_desktop_font: true,
             collapsed_toolbar: true,
             sidebar_side: SidebarSide::default(),
             new_tab_position: NewTabPosition::default(),
@@ -862,6 +871,10 @@ impl Default for Settings {
             split_view_limit: 2,
             split_all_titles: true,
             accent_color: AccentColor::Blue,
+            #[cfg(target_os = "linux")]
+            follow_desktop_accent: true,
+            #[cfg(target_os = "linux")]
+            desktop_accent: None,
             themes: crate::theme::ThemeBook::default(),
             search_engine: SearchEngine::Google,
             custom_search_engines: Vec::new(),
@@ -882,6 +895,7 @@ impl Default for Settings {
             pinned_extensions: Default::default(),
             memory_saver: elaris_memory_saver::MemorySaver::default(),
             keep_awake_sites: Vec::new(),
+            keep_spare_renderer: false,
             content_blocking: ContentBlocking::default(),
             keybindings: Default::default(),
         }
@@ -889,8 +903,25 @@ impl Default for Settings {
 }
 
 impl Settings {
-    pub fn set_accent_color(&mut self, accent_color: AccentColor) {
+    pub fn set_font(&mut self, font: &str) -> bool {
+        let changed = self.font != font;
+        #[cfg(target_os = "linux")]
+        let changed = std::mem::take(&mut self.follow_desktop_font) || changed;
+        if changed {
+            font.clone_into(&mut self.font);
+        }
+        changed
+    }
+
+    pub fn set_accent_color(&mut self, accent_color: AccentColor) -> bool {
+        let changed = self.accent_color != accent_color;
+        #[cfg(target_os = "linux")]
+        let changed = {
+            self.desktop_accent = None;
+            std::mem::take(&mut self.follow_desktop_accent) || changed
+        };
         self.accent_color = accent_color;
+        changed
     }
 
     pub fn set_search_engine(&mut self, search_engine: SearchEngine) {
@@ -1187,6 +1218,7 @@ pub enum SettingsChange {
     SiteForceDark(String, SiteForceDark),
     MemorySaver(elaris_memory_saver::MemorySaver),
     KeepAwakeSites(Vec<String>),
+    KeepSpareRenderer(bool),
     SplitViewLimit(usize),
     SplitAllTitles(bool),
     ContentBlocking(bool),

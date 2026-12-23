@@ -1,6 +1,6 @@
 --- a/Libraries/LibWebView/Application.h
 +++ b/Libraries/LibWebView/Application.h
-@@ -355,14 +355,14 @@
+@@ -384,14 +384,14 @@
  
      TabProcesses tab_processes() const;
      bool tabs_may_share_processes() const;
@@ -19,7 +19,7 @@
      virtual OwnPtr<MediaSessionPlatformBackend> create_media_session_platform_backend();
 --- a/Libraries/LibWebView/Application.cpp
 +++ b/Libraries/LibWebView/Application.cpp
-@@ -2531,14 +2531,14 @@
+@@ -2747,14 +2747,14 @@
          && tab_processes() != TabProcesses::PerTab;
  }
  
@@ -37,7 +37,7 @@
      } else if (m_spare_web_content_process) {
          web_content_client = m_spare_web_content_process.release_nonnull();
          launch_spare_web_content_process();
-@@ -2554,11 +2554,11 @@
+@@ -2770,11 +2770,11 @@
      return create_web_content_client(session, allocate_page_id());
  }
  
@@ -53,7 +53,7 @@
          .page_id = page_id,
 --- a/Libraries/LibWebView/CanonicalNavigable.cpp
 +++ b/Libraries/LibWebView/CanonicalNavigable.cpp
-@@ -1329,7 +1329,7 @@
+@@ -1412,7 +1412,7 @@
          host->register_embedded_page(page_id, traversable);
          traversable.represent_group_in(*host);
      } else {
@@ -64,7 +64,7 @@
          host->register_embedded_page(page_id, traversable);
 --- a/Libraries/LibWebView/CanonicalTraversable.cpp
 +++ b/Libraries/LibWebView/CanonicalTraversable.cpp
-@@ -502,7 +502,7 @@
+@@ -589,7 +589,7 @@
          host->register_embedded_page(page_id, *this);
          represent_group_in(*host);
      } else {

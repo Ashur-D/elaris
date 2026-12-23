@@ -22,6 +22,7 @@ use crate::tab::TabId;
 
 #[derive(Default)]
 pub(crate) struct ExtensionsPage {
+    pub(super) pending_new_tab: Option<TabId>,
     pub(crate) catalog: catalog::Catalog,
     /// The installed extensions, once the engine has listed them.
     pub(crate) list: Option<Vec<InstalledExtension>>,
@@ -47,8 +48,11 @@ impl AppState {
         self.engine_owner().key() == elaris_core::context::ContextKey::DEFAULT
     }
 
-    /// Whether this window may manage extensions: only the default profile's ordinary windows
-    /// can, as no other session has any.
+    pub(crate) fn extension_actions_allowed(&self) -> bool {
+        self.engine_owner().is_engine_default()
+    }
+
+    /// Only the default profile's ordinary windows can manage extensions.
     pub(crate) fn extensions_manageable(&self) -> bool {
         self.extension_controls_allowed() && self.browser.manages_extensions()
     }
@@ -162,11 +166,8 @@ impl AppState {
             return;
         };
         if !self.extensions_manageable() {
-            self.extensions_page.load_error = Some(if self.browser.private {
-                "Extensions are not available in private windows.".into()
-            } else {
-                "Extensions are managed in the windows of the default profile.".into()
-            });
+            self.extensions_page.load_error =
+                Some("Manage extensions in a non-private window of the default profile.".into());
             return;
         }
         self.request_extensions(tab, action);
@@ -189,6 +190,13 @@ impl AppState {
 
     pub(crate) fn set_extension_enabled(&mut self, id: &str, enabled: bool) {
         self.send_extension_action(ExtensionManagement::SetEnabled(id.to_owned(), enabled));
+    }
+
+    pub(crate) fn set_extension_private_browsing_allowed(&mut self, id: &str, allowed: bool) {
+        self.send_extension_action(ExtensionManagement::SetPrivateBrowsingAllowed(
+            id.to_owned(),
+            allowed,
+        ));
     }
 
     pub(crate) fn remove_extension(&mut self, id: &str) {

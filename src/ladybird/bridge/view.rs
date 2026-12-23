@@ -109,6 +109,24 @@ impl WebView {
         })
     }
 
+    pub fn accessibility_set_text(
+        &mut self,
+        node: i64,
+        text: &str,
+        replace_selection: bool,
+    ) -> Result<(), String> {
+        let text = CString::new(text).map_err(|error| error.to_string())?;
+        // SAFETY: The view is live on its owner thread and borrows the string for this call.
+        status_result(unsafe {
+            elaris_ladybird_accessibility_set_text(
+                self.raw.as_ptr(),
+                node,
+                text.as_ptr(),
+                replace_selection.into(),
+            )
+        })
+    }
+
     /// Sets the caret (`start == end`) or selection in a text node, in character offsets.
     pub fn accessibility_select(&mut self, node: i64, start: i32, end: i32) -> Result<(), String> {
         // SAFETY: The view is live on its owner thread.
@@ -201,6 +219,33 @@ impl WebView {
             1 => Some(PermissionState::Allow),
             2 => Some(PermissionState::Block),
             _ => None,
+        })
+    }
+
+    pub fn reply_to_authentication(
+        &mut self,
+        request_id: u64,
+        credentials: Option<&crate::engine_api::AuthenticationCredentials>,
+    ) -> Result<(), String> {
+        let (username, username_size, password, password_size) = match credentials {
+            Some(value) => (
+                value.username.as_ptr(),
+                value.username.len(),
+                value.password.as_ptr(),
+                value.password.len(),
+            ),
+            None => (std::ptr::null(), 0, std::ptr::null(), 0),
+        };
+        // SAFETY: Both UTF-8 buffers live through the owner-thread call. Only cancellation passes a null username.
+        status_result(unsafe {
+            elaris_ladybird_reply_to_authentication(
+                self.raw.as_ptr(),
+                request_id,
+                username,
+                username_size,
+                password,
+                password_size,
+            )
         })
     }
 
@@ -304,6 +349,13 @@ impl WebView {
         status_result(unsafe { elaris_ladybird_load(self.raw.as_ptr(), url.as_ptr()) })
     }
 
+    pub fn check_search_host(&mut self, input: &str, request: u64) {
+        if let Ok(input) = CString::new(input) {
+            // SAFETY: The owner-thread call borrows the input only to start the lookup.
+            unsafe { elaris_ladybird_check_search_host(self.raw.as_ptr(), input.as_ptr(), request) }
+        }
+    }
+
     pub fn extension(&mut self, command: crate::ladybird::ExtensionCommand) -> Result<(), String> {
         use crate::ladybird::ExtensionCommand::*;
         let (action, token) = match command {
@@ -313,6 +365,14 @@ impl WebView {
         };
         // SAFETY: The view is live on its owner thread.
         status_result(unsafe { elaris_ladybird_extension(self.raw.as_ptr(), action, token) })
+    }
+
+    pub fn extension_command(&mut self, shortcut: &str) -> Result<(), String> {
+        let shortcut = CString::new(shortcut).map_err(|_| "invalid extension shortcut")?;
+        // SAFETY: The view and shortcut live through this call on the engine thread.
+        status_result(unsafe {
+            elaris_ladybird_extension_command(self.raw.as_ptr(), shortcut.as_ptr())
+        })
     }
 
     pub fn reload(&mut self) -> Result<(), String> {

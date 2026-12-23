@@ -14,6 +14,7 @@ use crate::engine::{SessionCommand, Update};
 
 #[derive(Default)]
 pub(super) struct SessionSettings {
+    pub(super) restore_session_cookies: bool,
     /// Permissions blocked for sites with no decision. Meaningful once `permissions_chosen`, and
     /// until then the session blocks every prompt.
     blocked: BTreeSet<&'static str>,
@@ -42,6 +43,7 @@ impl Runtime {
         let open = self.sessions.contains_key(&key);
         let settings = self.session_settings.entry(key).or_default();
         match setting {
+            SessionCommand::RestoreSessionCookies => settings.restore_session_cookies = true,
             SessionCommand::PermissionDefault(kind, blocked) => {
                 settings.permissions_chosen = true;
                 if blocked {

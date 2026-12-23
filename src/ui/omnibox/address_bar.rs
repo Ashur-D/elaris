@@ -173,8 +173,8 @@ fn launcher(bar: El, state: &AppState, theme: &Theme, reduced: bool, overlays: &
     let tab = state.browser.active_tab();
     let address = tab.and_then(crate::tab::Tab::display_address);
     let label = address
-        .map(elaris_core::address::compact_address)
-        .unwrap_or("Search or type a URL");
+        .map(crate::omnibox::compact_address)
+        .unwrap_or("Search or type a URL".into());
     let zoom = sidebar::header::zoom_indicator(state, theme, overlays);
     let activity = tab
         .map(|tab| permission_prompt::address_indicators(tab, theme))

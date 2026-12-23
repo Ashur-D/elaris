@@ -14,16 +14,19 @@ use crate::ui::viewport;
 use super::{PAGE, dismiss};
 
 pub(super) fn webpage(id: TabId) -> El {
-    el().key(PAGE)
+    page_input(id, PAGE).label("Preview webpage")
+}
+
+pub(in crate::ui) fn page_input(id: TabId, key: &'static str) -> El {
+    el().key(key)
         .w_full()
         .h_full()
         .focusable(true)
         .no_focus_ring()
-        .label("Preview webpage")
         .pointer_buttons([PointerButton::Middle])
         .on_drag(move |state: &mut AppState, drag, tx| {
             if drag.phase == Phase::Down {
-                tx.focus(PAGE, false);
+                tx.focus(key, false);
             }
             if state.browser.drag_page(
                 id,

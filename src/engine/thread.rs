@@ -86,14 +86,14 @@ fn request_shutdown(commands: &Sender<Command>, wake_handle: &Wake) {
 
 pub(super) fn start<B: Backend>(
     notify: Notify,
-    profile: std::path::PathBuf,
-    download_directory: Option<std::path::PathBuf>,
+    startup: super::backend::Startup,
 ) -> Result<Engine, String> {
     let (commands, received) = channel();
     let (sender, updates) = channel();
     let wake = Wake::default();
     let updates = Arc::new(super::SharedUpdates {
         extension_icons: Mutex::default(),
+        extension_bindings: Mutex::default(),
         receiver: Mutex::new(updates),
         pending: Mutex::new(VecDeque::new()),
         restarts: AtomicU64::new(0),
@@ -111,8 +111,7 @@ pub(super) fn start<B: Backend>(
                     &updates.restarts,
                     &wake,
                     &*notify,
-                    profile,
-                    download_directory,
+                    startup,
                 )
             })
             .map_err(|e| format!("cannot start the engine thread: {e}"))?
@@ -148,8 +147,7 @@ fn run<B: Backend>(
     restarts: &AtomicU64,
     wake: &Wake,
     notify: &(dyn Fn() + Send + Sync),
-    profile: std::path::PathBuf,
-    download_directory: Option<std::path::PathBuf>,
+    mut startup: super::backend::Startup,
 ) {
     let report = |update| {
         if updates.send(update).is_ok() {
@@ -162,7 +160,7 @@ fn run<B: Backend>(
     loop {
         let started = Instant::now();
         let failure = match crate::startup_perf::measure_once("ladybird_runtime_start", || {
-            start_runtime::<B>(&profile, download_directory.clone())
+            start_runtime::<B>(&startup)
         }) {
             Ok((mut runtime, download_directory_error)) => {
                 crate::startup_perf::mark_once("ladybird_runtime_ready");
@@ -187,8 +185,10 @@ fn run<B: Backend>(
                     }
                     restarts.fetch_add(1, Ordering::AcqRel);
                     report(Update::ExtensionIcon(None));
+                    report(Update::ExtensionBindings(Default::default()));
                 }
                 first = false;
+                startup.restore_session_cookies = true;
                 let outcome = catch_unwind(AssertUnwindSafe(|| {
                     serve(
                         &mut runtime,
@@ -229,13 +229,9 @@ fn run<B: Backend>(
 
 /// Starts the backend, turning a panic while it starts into an error.
 fn start_runtime<B: Backend>(
-    profile: &std::path::Path,
-    download_directory: Option<std::path::PathBuf>,
+    startup: &super::backend::Startup,
 ) -> Result<(B, Option<String>), String> {
-    catch_unwind(AssertUnwindSafe(|| {
-        B::start(profile.to_path_buf(), download_directory)
-    }))
-    .unwrap_or_else(|panic| {
+    catch_unwind(AssertUnwindSafe(|| B::launch(startup))).unwrap_or_else(|panic| {
         Err(format!(
             "the web engine panicked while starting: {}",
             panic_message(&*panic)
