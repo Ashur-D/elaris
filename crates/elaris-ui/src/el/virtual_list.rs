@@ -28,6 +28,9 @@ pub(crate) struct VirtualList {
     born: Vec<u64>,
     /// `keys` changed since the frame began ([`VirtualList::frame_begins`]).
     keys_fresh: bool,
+    /// Set by the runtime around a commit that mounts rows the frame's scroll step reached: they
+    /// were scrolled to, whatever changed in the frame, so none enters.
+    pub scrolled_to: bool,
     /// The last change to `keys` kept a row the reader could see.
     held: bool,
     /// Rows mounted with their insertion transition and not yet drawn; the runtime lands the
@@ -234,7 +237,8 @@ impl VirtualList {
     /// replaces leave with their exits. Rows mounting with their transition are noted in
     /// `entering`, and the runtime lands the ones that drew out of view, so only what shows fades.
     pub fn mounts_quietly(&mut self, i: usize, commit: u64) -> bool {
-        let quiet = self.born[i] < commit && !(self.keys_fresh && !self.shown.contains(&self.keys[i]));
+        let entering = self.keys_fresh && !self.scrolled_to && !self.shown.contains(&self.keys[i]);
+        let quiet = self.born[i] < commit && !entering;
         if !quiet { self.entering.insert(self.keys[i].clone()); }
         quiet
     }

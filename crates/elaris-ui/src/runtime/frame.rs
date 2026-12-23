@@ -696,6 +696,14 @@ impl RuntimeCore {
         let dt = if self.fit_frame_holds() { 0.0 } else { dt };
         let instant_scroll = tx.commit.snaps() || self.settled;
         let mut animating = self.step_motion(app, dt, instant_scroll) || live_animating;
+        // Rows were picked before that step scrolled, from heights not all measured: a viewport
+        // it left partly blank gets its rows now, and is drawn again.
+        if self.virtual_viewport_uncovered() {
+            for v in self.commit.virtuals.values_mut() { v.scrolled_to = true; }
+            self.commit_virtual_scroll(app, &Tx::default());
+            for v in self.commit.virtuals.values_mut() { v.scrolled_to = false; }
+            animating |= self.step_motion(app, 0.0, instant_scroll);
+        }
         if self.deliver_popup_menu_fallback_after_paint(app, &mut tx, Some(&mut end_of_frame)) {
             animating |= self.step_motion(app, 0.0, true);
         }
