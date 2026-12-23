@@ -417,7 +417,7 @@ impl Measurement<'_> {
         v.anchor = anchor;
         let owned = self.scroll_requests.owns(scroll_path);
         let delta = if held || owned { 0.0 } else { v.anchor_delta() };
-        offset = v.window_offset(offset + delta, pinned);
+        offset += delta;
         if !held && !owned
             && let Some(&scroll_id) = self.path_ids.get(scroll_path)
         {

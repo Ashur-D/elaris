@@ -305,7 +305,7 @@ impl Measurement<'_> {
             let held = if v.horizontal { false } else { scroll.map_or_else(sticky, |s| s.pinned()) };
             let raw = if v.horizontal { scroll.map_or(0.0, |s| s.x.offset as f32) } else { scroll.map_or(0.0, |s| s.offset as f32) };
             let (offset, pinned) = v.locate(raw, held);
-            v.anchor = if pinned || v.passed() || v.no_anchor { None } else { v.first_visible(v.window_offset(offset, false), |_| true) };
+            v.anchor = if pinned || v.passed() || v.no_anchor { None } else { v.first_visible(offset, |_| true).or_else(|| v.first_visible(v.window_offset(offset, false), |_| true)) };
         }
     }
 

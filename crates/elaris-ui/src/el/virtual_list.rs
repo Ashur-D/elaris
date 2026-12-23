@@ -672,6 +672,7 @@ impl VirtualList {
     /// keys shown last commit), at most [`INDEXED_BUDGET`] of rows not among them mount per
     /// side beyond the viewport.
     pub fn select(&mut self, offset: f32, pinned: bool, budget: Option<&HashSet<String>>) {
+        let stands = offset;
         let offset = self.window_offset(offset, pinned);
         let rows = self.row_count();
         let cols = self.grid_cols.max(1);
@@ -726,8 +727,9 @@ impl VirtualList {
         // A row still at its estimate grows or shrinks once measured; anchoring to it would move
         // the measured rows below, such as the reader's row under a page that just landed.
         let disable = pinned || self.passed || self.no_anchor;
-        self.anchor_offset = (!disable).then_some(offset);
-        self.anchor = if disable { None } else { self.anchor_at(offset) };
+        // Stretched past the end, the reader's rows are those where the viewport stands.
+        self.anchor_offset = (!disable).then_some(stands.max(offset));
+        self.anchor = self.anchor_offset.and_then(|o| self.anchor_at(o));
         if pinned {
             let floor = self.pinned_rows();
             if floor > 0 { start = start.min(end.saturating_sub(floor)); }
@@ -739,10 +741,10 @@ impl VirtualList {
     /// Keeps the items mounted now (clamped to the list), sets the anchor for `offset` as
     /// [`select`](Self::select) does, and re-derives the space before and after them.
     pub fn hold(&mut self, offset: f32, pinned: bool) {
-        let offset = self.window_offset(offset, pinned);
+        let offset = if pinned { self.max_offset() } else { offset };
         let disable = pinned || self.passed || self.no_anchor;
         self.anchor_offset = (!disable).then_some(offset);
-        self.anchor = if disable { None } else { self.anchor_at(offset) };
+        self.anchor = self.anchor_offset.and_then(|o| self.anchor_at(o));
         let rows = self.row_count();
         let cur = self.mounted_row_range();
         self.place(cur.start.min(rows)..cur.end.min(rows));
@@ -766,6 +768,8 @@ impl VirtualList {
         range.into_iter().find(|&i| !self.is_row_no_anchor(i) && self.measured[self.row_of_item(i)].is_some())
             .map(|i| (self.keys[i].clone(), pad + sums[self.row_of_item(i)]))
             .or_else(|| self.first_visible(offset, |_| true))
+            // Past the last row, the anchor is one in view at the end.
+            .or_else(|| self.first_visible(self.window_offset(offset, false), |_| true))
     }
 
     /// The rows within the overscan around `offset`: rows ending at or before its start go,

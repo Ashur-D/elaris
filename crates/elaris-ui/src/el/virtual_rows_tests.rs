@@ -713,6 +713,38 @@ fn a_focused_controls_row_goes_once_focus_moves_beside_the_list() {
 }
 
 #[test]
+fn a_row_wrapping_above_a_reader_past_the_lists_end_leaves_the_rows_in_view() {
+    // 40 rows above 200 points of other content. Row 33 wraps onto more lines when narrow.
+    fn view(_: &(), _: &mut Cx<()>) -> El {
+        let rows = col().key("rows").w_full().growth(GrowthSpec::default()).virtual_rows(
+            40, 30.0, |_: &(), i| format!("row-{i}").into(),
+            |_: &(), i| if i == 33 { col().w_full().child(text("word ".repeat(24)).wrap()) } else { el().w_full().h(30.0) },
+        );
+        col().w_full().h_full().child(
+            col().key("scroll").w_full().h_full().scroll(ScrollSpec { stick_bottom: false })
+                .child(rows).child(el().key("foot").w_full().h(200.0)),
+        )
+    }
+    let mut rt = Runtime::new((), view, (900.0, 300.0), Env::new(true, 2.0));
+    rt.frame(0.0);
+    for y in [1.0e8, 1_085.0] {
+        rt.update(move |_, tx| tx.scroll_to_instant("scroll", 0.0, y));
+        for _ in 0..40 {
+            rt.frame(1.0 / 60.0);
+        }
+    }
+    let top = |rt: &Runtime<()>, key: &str| rt.elements().into_iter().find(|e| e.key.as_deref() == Some(key)).expect("mounted").rect[1];
+    let was = top(&rt, "row-37");
+    assert!((0.0..300.0).contains(&was) && top(&rt, "foot") < 300.0, "row 37 and what follows the list show: {was}");
+    rt.set_viewport((300.0, 300.0), 2.0);
+    for frame in 0..40 {
+        rt.frame(1.0 / 60.0);
+        let now = top(&rt, "row-37");
+        assert!((now - was).abs() <= 0.5, "frame {frame}: row 37 went from {was} to {now}");
+    }
+}
+
+#[test]
 fn a_version_skips_checking_every_key_until_it_changes() {
     thread_local! { static KEYS: Cell<usize> = const { Cell::new(0) }; }
     // (tick, version, key prefix, count)
