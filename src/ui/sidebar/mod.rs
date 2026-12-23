@@ -584,6 +584,7 @@ fn body(
 ) -> El {
     let mut body = col()
         .key("sidebar-body")
+        .keys_scroll("tabs-scroll")
         .w(state.sidebar.width)
         .grow(1.0)
         .min_h(0.0)

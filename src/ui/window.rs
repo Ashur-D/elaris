@@ -106,7 +106,9 @@ pub(crate) fn view(state: &AppState, cx: &mut Cx<AppState>) -> El {
         window = window.child(panel);
     }
     overlays.extend(onboarding);
-    root(window, overlays, reduced_motion)
+    // With focus in the toolbar, or nowhere, the page keys are the page's, as they are in the page
+    // itself: they never page the tab list.
+    root(window, overlays, reduced_motion).keys_scroll(viewport::focus_key(&state.browser))
 }
 
 pub(super) fn root(window: El, overlays: Vec<El>, reduced_motion: bool) -> El {

@@ -10,7 +10,7 @@ use crate::ui::theme::{self, Theme};
 /// What a page renderer returns; the frame supplies the title, alignment and scrolling.
 pub(super) struct PageLayout {
     /// A stable key for the scroll region, so scroll position survives re-renders.
-    scroll_key: &'static str,
+    pub(super) scroll_key: &'static str,
     icon: &'static Icon,
     /// Controls that stay pinned under the title while the content scrolls.
     toolbar: Option<El>,

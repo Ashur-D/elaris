@@ -92,8 +92,12 @@ come from `ui::theme` tokens, never literals.
 - `Frame::Standard(render)` returns a `PageLayout`; the framework adds the title row, description,
   toolbar, section navigation and scroll region. Use it for lists and documents (History,
   Bookmarks, Downloads, Task Manager, About, Privacy).
-- `Frame::Custom(render)` returns an `El` and owns its whole layout. Use it when the page is not a
-  title-plus-content page: New Tab (a launch surface) and Settings (its own master-detail shell).
+- `Frame::Custom(render, region)` returns an `El` and owns its whole layout; `region` is the key of
+  its scroll region, if it has one. Use it when the page is not a title-plus-content page: New Tab
+  (a launch surface) and Settings (its own master-detail shell).
+
+The pane names the page's scroll region (`El::keys_scroll`), which is how Page Up, Page Down, Home, End,
+Space and the arrows reach it from the pane, and Page Up and Page Down from the page's search field.
 
 `Custom` is a supported choice, not an escape from the framework. A custom page is still routed
 through `internal_pages!`, gets its title and icon from the registry, is reachable only from trusted

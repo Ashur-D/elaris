@@ -101,6 +101,7 @@ pub(super) fn editor(state: &AppState, suggestions: &[Suggestion], theme: &Theme
         .selection_style(SelectionStyle::new(theme.selection).ink(theme.text))
         .placeholder(placeholder.as_str(), theme.text_muted)
         .label(placeholder)
+        .keys_scroll("omnibox-results")
         .autofocus()
         .on_edit(|state: &mut AppState| &mut state.omnibox.input)
         .on_input_change(app::omnibox_input_change)
