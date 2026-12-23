@@ -158,4 +158,53 @@ mod tests {
             .unwrap();
         assert_eq!(opacity, theme::ASLEEP_OPACITY);
     }
+
+    #[test]
+    fn a_sleeping_tab_is_composited_apart_only_under_the_pointer() {
+        let mut state = AppState::new(Some("https://active.example/"));
+        let active = state.browser.active_tab().unwrap().id();
+        let tabs = (0..8)
+            .map(|index| {
+                let id = state
+                    .browser
+                    .open_tab(&format!("https://site-{index}.example/"))
+                    .unwrap();
+                let tab = state.browser.tab_mut(id).unwrap();
+                tab.update(favicon());
+                // Some titles fit their row and some are cut.
+                tab.update(TabUpdate::Title(
+                    "Weekly planning ".repeat(1 + index % 2 * 6),
+                ));
+                id
+            })
+            .collect::<Vec<_>>();
+        state.browser.activate_tab(active);
+        let mut window = Runtime::new(state, crate::ui::view, (1000.0, 640.0), Env::new(true, 2.0));
+        window.set_system_reduced_motion(true);
+        let layers = |window: &mut Runtime<AppState>| {
+            for _ in 0..30 {
+                window.frame(1.0 / 60.0);
+            }
+            window
+                .instances
+                .iter()
+                .filter(|draw| draw.kind() == Some(elaris_ui::render::Kind::Layer))
+                .count()
+        };
+        let awake = layers(&mut window);
+        window.update(|state, _| {
+            for &tab in &tabs {
+                state.browser.tab_mut(tab).unwrap().asleep = true;
+            }
+        });
+        assert_eq!(layers(&mut window), awake, "sleeping tabs at rest");
+        for tab in &tabs {
+            let ([x, y, w, h], opacity) = window.presented(&format!("tab-{}", tab.raw())).unwrap();
+            assert_eq!(opacity, theme::ASLEEP_OPACITY);
+            window.pointer_move(x + w / 2.0, y + h / 2.0);
+            assert_eq!(layers(&mut window), awake + 1, "only the row with a fill");
+        }
+        window.pointer_leave();
+        assert_eq!(layers(&mut window), awake);
+    }
 }
