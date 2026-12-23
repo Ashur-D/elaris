@@ -126,7 +126,7 @@ impl Source {
         let support = support_dir(&home);
         match self {
             Self::Arc => existing(support.join("Arc/StorableSidebar.json")),
-            Self::Ardia => existing(support.join("com.ardia.browser/bookmarks-cache.json")),
+            Self::Ardia => existing(ardia_dir(&home).join("bookmarks-cache.json")),
             Self::Safari => {
                 // Newer macOS keeps it in Safari's container. Both are hidden from apps without
                 // Full Disk Access, so with Safari installed, offer the import and say why it fails.
@@ -202,6 +202,18 @@ impl Source {
             ],
         )
     }
+}
+
+/// Where Ardia keeps its data, which on Linux is under another name.
+pub(crate) fn ardia_dir(home: &Path) -> PathBuf {
+    if cfg!(target_os = "macos") {
+        return support_dir(home).join("com.ardia.browser");
+    }
+    std::env::var_os("XDG_DATA_HOME")
+        .filter(|dir| !dir.is_empty())
+        .map(PathBuf::from)
+        .unwrap_or_else(|| home.join(".local/share"))
+        .join("ardia-gpui")
 }
 
 /// Where browsers keep their data: Application Support on macOS, the XDG config home on Linux.

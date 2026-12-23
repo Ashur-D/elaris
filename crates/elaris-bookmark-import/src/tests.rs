@@ -140,6 +140,29 @@ fn ardia_reads_links_under_its_bar() {
 }
 
 #[test]
+fn ardia_follows_children_named_by_id_in_every_profile_and_ends_a_loop() {
+    let json = r#"{"trees":{"":[
+        {"kind":"folder","id":"bar@default","parentId":null,"title":"Bar","children":["f","a"]},
+        {"kind":"folder","id":"other@default","parentId":null,"title":"Other","children":["b"]},
+        {"kind":"url","id":"b","parentId":"other@default","title":"B","url":"https://b.test"},
+        {"kind":"url","id":"a","parentId":"bar@default","title":"A","url":"https://a.test","addedAt":5000},
+        {"kind":"folder","id":"f","parentId":"bar@default","title":"F","children":["c","f","gone"]},
+        {"kind":"url","id":"c","parentId":"f","title":"C","url":"https://c.test"}],
+        "work":[{"kind":"folder","id":"bar@work","parentId":null,"children":["w"]},
+        {"kind":"url","id":"w","parentId":"bar@work","title":"W","url":"https://w.test"}]},"version":1}"#;
+    let import = crate::ardia::parse(json.as_bytes()).unwrap();
+    assert_eq!(
+        import.bar,
+        vec![
+            Node::folder("F", 0, vec![Node::link("C", "https://c.test", 0)]),
+            Node::link("A", "https://a.test", 5),
+            Node::link("W", "https://w.test", 0),
+        ]
+    );
+    assert_eq!(import.other, vec![Node::link("B", "https://b.test", 0)]);
+}
+
+#[test]
 fn excessive_html_nesting_does_not_import_a_partial_backup() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("backup.html");

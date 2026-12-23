@@ -10,7 +10,9 @@
 
 use std::collections::{HashMap, HashSet};
 
+use elaris_bookmark_import::OpenTab;
 use elaris_core::permissions::PermissionStore;
+use elaris_session::PinnedPage;
 use elaris_session::folder_style::{FolderColor, FolderIcon};
 use elaris_session::spaces::SpaceId;
 
@@ -115,11 +117,10 @@ fn root_index(section: TabSection) -> Option<usize> {
 
 const TREE_SECTIONS: [TabSection; 2] = [TabSection::Pinned, TabSection::Regular];
 
+/// A tab brought in from another browser.
 pub(crate) struct IncomingTab {
-    pub(crate) url: String,
-    pub(crate) title: String,
     pub(crate) section: TabSection,
-    pub(crate) group: String,
+    pub(crate) page: OpenTab,
 }
 
 impl Browser {
@@ -138,39 +139,73 @@ impl Browser {
         id
     }
 
+    /// Adds `pages` after the tabs their sections hold, none of them loaded yet. Neighbours in
+    /// the same folder share it; a folder deeper than [`MAX_FOLDER_DEPTH`] empties into the
+    /// deepest one allowed.
     pub(crate) fn append_deferred_tabs(&mut self, mut pages: Vec<IncomingTab>) {
         if pages.is_empty() {
             return;
         }
         pages.sort_by_key(|page| page.section);
-        for group in pages.chunk_by(|a, b| a.section == b.section && a.group == b.group) {
-            let section = group[0].section;
-            let mut tabs = Vec::with_capacity(group.len());
-            let mut children = Vec::with_capacity(group.len());
-            for page in group {
-                let id = TabId::next();
-                let mut tab = Tab::new(id, page.url.clone());
-                tab.title.clone_from(&page.title);
-                tab.engine.deferred_load = true;
-                tab.error.clone_from(&self.engine_error);
-                tab.set_section(section);
-                tab.set_space(self.active_space);
+        for block in pages.chunk_by(|a, b| a.section == b.section) {
+            let section = block[0].section;
+            let mut tabs = Vec::with_capacity(block.len());
+            // The folders around the last tab, outermost first.
+            let mut open: Vec<(&str, FolderId)> = Vec::new();
+            for IncomingTab { page, .. } in block {
+                let tab = self.incoming_tab(section, page);
+                if root_index(section).is_some() {
+                    let path = &page.folders[..page.folders.len().min(MAX_FOLDER_DEPTH)];
+                    let shared = open
+                        .iter()
+                        .zip(path)
+                        .take_while(|((key, _), folder)| *key == folder.key)
+                        .count();
+                    open.truncate(shared);
+                    for folder in &path[shared..] {
+                        let id = self.push_folder(section, &folder.name, Vec::new());
+                        if let Some(added) = self.folder_mut(id) {
+                            added.collapsed = folder.collapsed;
+                            added.color = folder.color;
+                        }
+                        let parent = open.last().map(|(_, id)| *id);
+                        self.container_mut(section, parent).push(Node::Folder(id));
+                        open.push((&folder.key, id));
+                    }
+                    let parent = open.last().map(|(_, id)| *id);
+                    self.container_mut(section, parent)
+                        .push(Node::Tab(tab.id()));
+                }
                 tabs.push(tab);
-                children.push(Node::Tab(id));
             }
             let at = self.block_end(section, self.active_space);
             self.tabs.splice(at..at, tabs);
-            if let Some(root) = root_index(section) {
-                if group[0].group.is_empty() {
-                    self.folder_roots[root].extend(children);
-                } else {
-                    let id = self.push_folder(section, &group[0].group, children);
-                    self.folder_roots[root].push(Node::Folder(id));
-                }
-            }
         }
         self.bump_tab_membership_revision();
         self.mark_session_changed();
+    }
+
+    fn incoming_tab(&self, section: TabSection, page: &OpenTab) -> Tab {
+        let mut tab = Tab::new(TabId::next(), page.url.clone());
+        tab.title.clone_from(&page.title);
+        tab.set_custom_title(page.custom_title.as_deref());
+        tab.set_favicon(page.favicon.clone());
+        tab.engine.deferred_load = true;
+        tab.error.clone_from(&self.engine_error);
+        if section != TabSection::Regular
+            && let Some(url) = &page.pinned_url
+        {
+            // Its title isn't known, so the tab goes by its address there until it loads.
+            tab.set_pinned_page(Some(PinnedPage {
+                url: url.clone(),
+                title: String::new(),
+                favicon: page.pinned_favicon.clone(),
+                landing: None,
+            }));
+        }
+        tab.set_section(section);
+        tab.set_space(self.active_space);
+        tab
     }
 
     pub(crate) fn folders(&self) -> &[Folder] {

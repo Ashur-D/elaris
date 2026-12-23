@@ -27,7 +27,7 @@ pub use history::{MAX_VISITS, Visit};
 pub use merge::{Summary, merge};
 pub use netscape::export_html;
 pub use source::Source;
-pub use tabs::{OpenTab, TabKind, read_dia_export};
+pub use tabs::{OpenTab, TabFolder, TabKind, read_dia_export};
 
 use std::path::Path;
 

@@ -8,6 +8,8 @@ publish = false
 
 [dependencies]
 elaris-core = { path = "../elaris-core" }
+elaris-session = { path = "../elaris-session" }
+image = { workspace = true, features = ["png"] }
 lz4_flex = { version = "0.14", default-features = false, features = ["std", "safe-decode", "checked-decode"] }
 plist = "1"
 pulldown-cmark = { version = "0.13", default-features = false }

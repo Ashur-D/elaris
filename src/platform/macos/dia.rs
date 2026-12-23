@@ -98,7 +98,7 @@ mod tests {
         "#)
         .unwrap();
         assert_eq!(tabs.len(), 2);
-        assert_eq!(tabs[0].group, "Work");
+        assert_eq!(tabs[0].folders[0].name, "Work");
         assert_eq!(tabs[0].kind, TabKind::Pinned);
     }
 
@@ -108,7 +108,7 @@ mod tests {
             {"url":"dia://settings"},{"url":"file:///tmp/private"},{"url":"https://regular.test"}]"#).unwrap();
         assert_eq!(tabs.len(), 2);
         assert_eq!(tabs[0].kind, TabKind::Pinned);
-        assert_eq!(tabs[0].group, "Work");
+        assert_eq!(tabs[0].folders[0].name, "Work");
         assert_eq!(tabs[1].kind, TabKind::Regular);
         assert!(parse(b"not JSON").is_none());
     }

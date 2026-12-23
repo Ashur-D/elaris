@@ -12,7 +12,7 @@ use report::imported_message;
 use elaris_bookmark_import::{Error, OpenTab, Source, TabKind};
 use elaris_ui::{Latest, Tx};
 use std::cell::OnceCell;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use super::AppState;
 use crate::browser::folders::IncomingTab;
@@ -168,31 +168,43 @@ impl AppState {
         if tabs.is_empty() {
             return (0, 0);
         }
-        let mut existing = HashMap::new();
+        // Counted by address, apart for tabs that are pinned: an ordinary tab on the same page
+        // doesn't stand in for a pin. A pin counts as where it was pinned, not where it is now.
+        let mut existing: HashMap<(bool, String), usize> = HashMap::new();
         for tab in self.browser.space_tabs() {
-            *existing.entry(tab.url.clone()).or_insert(0usize) += 1;
+            let home = tab.pinned_page().map_or(&tab.url, |page| &page.url);
+            let key = (tab.section() != TabSection::Regular, home.clone());
+            *existing.entry(key).or_default() += 1;
         }
+        let pins: HashSet<String> = existing
+            .keys()
+            .filter(|(pinned, _)| *pinned)
+            .map(|(_, home)| home.clone())
+            .collect();
+        let mut take = |pinned: bool, url: &str| match existing.get_mut(&(pinned, url.to_owned())) {
+            Some(count) if *count > 0 => {
+                *count -= 1;
+                true
+            }
+            _ => false,
+        };
         let mut pages = Vec::with_capacity(tabs.len());
         let mut skipped = 0;
-        for tab in tabs {
-            if let Some(count) = existing.get_mut(&tab.url)
-                && *count > 0
-            {
-                *count -= 1;
-                skipped += 1;
-                continue;
-            }
-            let section = match tab.kind {
+        for page in tabs {
+            let section = match page.kind {
                 TabKind::Favourite => TabSection::Favourite,
                 TabKind::Pinned => TabSection::Pinned,
                 TabKind::Regular => TabSection::Regular,
             };
-            pages.push(IncomingTab {
-                url: tab.url,
-                title: tab.title,
-                section,
-                group: tab.group,
-            });
+            let home = page.pinned_url.as_ref().unwrap_or(&page.url);
+            let pinned = section != TabSection::Regular;
+            // An ordinary tab isn't needed where its page is pinned, and leaves that pin to match
+            // the pin it came from.
+            if take(pinned, home) || !pinned && pins.contains(home) {
+                skipped += 1;
+                continue;
+            }
+            pages.push(IncomingTab { section, page });
         }
         let added = pages.len();
         self.browser.append_deferred_tabs(pages);

@@ -65,7 +65,7 @@ impl Source {
 }
 
 /// Copies a database and its write-ahead log aside and opens the copy read-only.
-fn open_copy(path: &Path, dir: &Path) -> Result<Connection, Error> {
+pub(crate) fn open_copy(path: &Path, dir: &Path) -> Result<Connection, Error> {
     let name = path
         .file_name()
         .ok_or_else(|| Error::invalid("no file name"))?;
