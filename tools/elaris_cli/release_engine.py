@@ -47,9 +47,9 @@ NATIVE_TOOL_FILES = (
     "tools/elaris_cli/common.py", "tools/elaris_cli/cpp.py", "tools/elaris_cli/dependencies.py",
     "tools/elaris_cli/engine.py", "tools/elaris_cli/patches.py", "tools/elaris_cli/version.py",
     "elaris", "tools/cli.py", "tools/elaris_cli/project.py", "rust-toolchain.toml",
-    ".github/workflows/release-engine.yml", ".github/fetch-engine.sh",
+    ".github/workflows/release-engine.yml", ".github/fetch-engine.sh", "tools/pgo",
 )
-TOOLS = ("cc", "c++", "clang", "clang++", "clang-22", "clang++-22", "cmake", "ninja", "ccache", "rustc", "pkg-config", "ld", "ld.lld")
+TOOLS = ("cc", "c++", "clang", "clang++", "clang-22", "clang++-22", "cmake", "ninja", "ccache", "rustc", "pkg-config", "ld", "ld.lld", "ld.lld-22")
 SERVICE_BY_HELPER = {
     "ladybird-render": "WebContent",
     "ladybird-net": "RequestServer",

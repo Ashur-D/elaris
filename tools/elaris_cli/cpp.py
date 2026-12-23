@@ -81,6 +81,28 @@ def configured_version_is_current() -> bool:
     return False
 
 
+def optimization_flags() -> list[str]:
+    profile = os.environ.get("ELARIS_RELEASE_PGO_PROFILE")
+    if not profile:
+        return [
+            "-DCMAKE_BUILD_TYPE=RelWithDebInfo",
+            "-ULADYBIRD_ENABLE_LTO", "-ULADYBIRD_GENERATE_SYMBOL_FILES",
+            "-ULADYBIRD_PGO_PROFILE", "-ULAGOM_LINK_POOL_SIZE", "-ULAGOM_USE_LINKER",
+        ]
+    if not Path(profile).is_file() or not Path(profile).stat().st_size:
+        raise SystemExit(f"elaris: missing or empty Ladybird PGO profile: {profile}")
+    flags = [
+        "-DCMAKE_BUILD_TYPE=Release",
+        "-DLADYBIRD_ENABLE_LTO=ON",
+        "-DLADYBIRD_GENERATE_SYMBOL_FILES=ON",
+        f"-DLADYBIRD_PGO_PROFILE={Path(profile).resolve()}",
+        "-DLAGOM_LINK_POOL_SIZE=1",
+    ]
+    if platform.system() == "Linux":
+        flags.append("-DLAGOM_USE_LINKER=lld")
+    return flags
+
+
 def configure_command() -> list[str]:
     """Resolve the same native build inputs for setup and the read-only freshness check."""
     triplet = vcpkg_triplet()
@@ -119,8 +141,7 @@ def configure_command() -> list[str]:
     hsts_input = [f"-DHSTS_PRELOAD_PATH={hsts}"] if hsts else []
     return [
         "cmake", "-S", str(ENGINE), "-B", str(CPP_BUILD_DIR), "-G", "Ninja",
-        # Ladybird's own Release preset; without a build type everything compiles unoptimised.
-        "-DCMAKE_BUILD_TYPE=RelWithDebInfo",
+        *optimization_flags(),
         # GNUInstallDirs picks lib64 on Fedora and openSUSE; bridge lookup, packaging and caches expect lib.
         "-DCMAKE_INSTALL_LIBDIR=lib",
         "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON", "-DENABLE_GUI_TARGETS=ON",
