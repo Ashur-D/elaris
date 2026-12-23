@@ -198,6 +198,21 @@ fn a_deleted_space_does_not_leak_its_tabs_into_the_active_space() {
 }
 
 #[test]
+fn a_space_made_after_a_delete_does_not_take_the_deleted_spaces_tabs() {
+    let (mut state, _) = window();
+    let work = state.browser.create_space("Work", None, None).unwrap();
+    state.switch_space(work, &mut Tx::default());
+    state.browser.open_tab("work.test").unwrap();
+    state.clear_regular_tabs();
+    state.browser.delete_space(work).unwrap();
+    let home = state.browser.create_space("Home", None, None).unwrap();
+    assert_ne!(home, work, "a deleted space's id stays unused");
+    // Reopening the Work tab finds its space gone, rather than putting it in Home.
+    rescue(&mut state);
+    assert!(state.browser.tabs().iter().all(|tab| tab.space() != home));
+}
+
+#[test]
 fn undo_is_local_to_one_window_and_never_serializes_private_history() {
     let mut private = AppState::new_private_window_with_url("https://secret.test/");
     private.browser.open_tab("https://more.test/").unwrap();

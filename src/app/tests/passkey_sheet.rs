@@ -66,3 +66,69 @@ fn the_page_has_the_keyboard_again_when_the_engine_ends_the_step() {
         assert_eq!(tx.focused(), Some(page), "focus is back on the page");
     });
 }
+
+fn escape(runtime: &mut elaris_ui::Runtime<super::AppState>) {
+    runtime.key(elaris_ui::KeyEvent {
+        key: elaris_ui::Key::Escape,
+        mods: elaris_ui::Mods::default(),
+    });
+    settle(runtime);
+}
+
+#[test]
+fn escape_in_the_pin_field_cancels_the_step() {
+    let (mut runtime, tab) = runtime(false);
+    deliver(&mut runtime, tab, 0.0, Some(Some(pin())));
+    // Past the guard's arming, so the sheet takes answers.
+    deliver(&mut runtime, tab, 1.0, None);
+    settle(&mut runtime);
+    runtime.update(|state, tx| {
+        let page = crate::ui::viewport::focus_key(&state.browser);
+        assert_ne!(tx.focused(), Some(page), "the PIN field has the keyboard");
+        assert!(tx.focused().is_some());
+    });
+    escape(&mut runtime);
+    let page = runtime.state.browser.page_mut(tab).unwrap();
+    assert!(
+        page.passkey
+            .as_ref()
+            .is_some_and(|passkey| passkey.answered),
+        "Escape answered the step"
+    );
+}
+
+#[test]
+fn escape_takes_away_a_sheet_that_shows_success() {
+    let (mut runtime, tab) = runtime(false);
+    deliver(&mut runtime, tab, 0.0, Some(Some(pin())));
+    deliver(&mut runtime, tab, 1.0, None);
+    settle(&mut runtime);
+    deliver(
+        &mut runtime,
+        tab,
+        1.5,
+        Some(Some(step(1, r#""step":"succeeded""#))),
+    );
+    runtime.frame(0.016);
+    assert!(
+        runtime
+            .state
+            .browser
+            .page_mut(tab)
+            .unwrap()
+            .passkey
+            .as_ref()
+            .is_some_and(|passkey| passkey.succeeded()),
+        "the sheet shows its success"
+    );
+    escape(&mut runtime);
+    assert!(
+        runtime
+            .state
+            .browser
+            .page_mut(tab)
+            .unwrap()
+            .passkey
+            .is_none()
+    );
+}
