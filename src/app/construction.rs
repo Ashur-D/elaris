@@ -184,6 +184,8 @@ impl AppState {
             suggestion_cache: std::cell::RefCell::new(None),
             page_guards: Default::default(),
             fullscreen: Default::default(),
+            #[cfg(target_os = "linux")]
+            requested_backdrop: None,
             clear_data: None,
             clear_data_status: None,
             clear_data_pending: false,

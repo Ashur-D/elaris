@@ -3,6 +3,41 @@
 use crate::engine::{Command, TabUpdate, Update, ViewCommand};
 use elaris_ui::{Key, KeyEvent, Mods};
 
+#[cfg(target_os = "linux")]
+#[test]
+fn compositor_blur_follows_window_glass_and_page_fullscreen() {
+    use elaris_ui::WindowBackdrop;
+
+    let (mut runtime, fake) = super::page_undo::window();
+    runtime.set_window_backdrop_supported(WindowBackdrop::Blur, true);
+    runtime.poll = Some(crate::app::poll);
+    let id = runtime.state.browser.active_tab().unwrap().id();
+    for (glass, full, expected) in [
+        (false, false, WindowBackdrop::None),
+        (true, false, WindowBackdrop::Blur),
+        (false, false, WindowBackdrop::None),
+        (true, false, WindowBackdrop::Blur),
+        (true, true, WindowBackdrop::None),
+        (true, false, WindowBackdrop::Blur),
+        (true, true, WindowBackdrop::None),
+        (false, true, WindowBackdrop::None),
+        (false, false, WindowBackdrop::None),
+    ] {
+        runtime.update(|state, _| state.set_glass_enabled(glass));
+        if runtime.state.browser.fullscreen_tab().is_some() != full {
+            fake.updates
+                .send(Update::Tab(id, TabUpdate::WebFullscreen(full)))
+                .unwrap();
+        }
+        runtime.frame(0.016);
+        assert_eq!(
+            runtime.state.requested_backdrop,
+            Some(expected),
+            "glass={glass} fullscreen={full}"
+        );
+    }
+}
+
 #[test]
 fn fullscreen_reentry_keeps_page_keys() {
     for split in [false, true] {

@@ -345,19 +345,21 @@ pub(super) fn surface(state: &AppState, theme: &theme::Theme, scale: f32, system
             elaris_ui::Anim::INSTANT
         }),
     );
-    window = window.child(
-        elaris_ui::el()
-            .key("window-frost")
-            .absolute(0.0, 0.0)
-            .w_full()
-            .h_full()
-            .opacity(if glass_enabled && theme::frosts(&look) {
-                f32::from(look.tint_opacity) / 100.0
-            } else {
-                0.0
-            })
-            .system_material(SystemMaterial::Popover),
-    );
+    if cfg!(elaris_ui = "macos") {
+        window = window.child(
+            elaris_ui::el()
+                .key("window-frost")
+                .absolute(0.0, 0.0)
+                .w_full()
+                .h_full()
+                .opacity(if theme::frosts(&look) {
+                    f32::from(look.tint_opacity) / 100.0
+                } else {
+                    0.0
+                })
+                .system_material(SystemMaterial::Popover),
+        );
+    }
     window = if backdrop.is_empty() {
         window.child(tint_layer("window-tint", theme, glass_enabled))
     } else {

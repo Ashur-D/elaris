@@ -144,6 +144,8 @@ pub(crate) struct AppState {
     /// Clock guards for website permission prompts and fullscreen.
     pub(crate) page_guards: crate::ui::permission_prompt::Guards,
     pub(super) fullscreen: super::fullscreen::PageFullscreen,
+    #[cfg(target_os = "linux")]
+    pub(super) requested_backdrop: Option<elaris_ui::WindowBackdrop>,
     /// Whether the floating Find in Page bar is mounted.
     pub(crate) find_open: bool,
     pub(crate) tab_switcher: Option<crate::ui::tab_switcher::Switcher>,

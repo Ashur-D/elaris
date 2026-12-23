@@ -234,14 +234,6 @@ pub(crate) fn poll(state: &mut AppState, clock: f64, tx: &mut Tx) -> bool {
     }
     #[cfg(target_os = "linux")]
     state.browser.answer_fullscreen_resize();
-    // Rectangular Wayland subsurfaces show through rounded pages under translucent chrome.
-    // A page leaving fullscreen goes back to the window's own drawing while it still looks the same.
-    let rounded_pages = !(page_fullscreen && wants_fullscreen) && state.page_radius() > 0.0;
-    let translucent_chrome = crate::ui::theme::window_alpha(&state.look()) < 1.0;
-    state.browser.set_hosted_pages_allowed(
-        cfg!(target_os = "macos")
-            || (!state.settings.rune_compositor && (!rounded_pages || !translucent_chrome)),
-    );
     crate::ui::form_picker::poll(state, &mut polled, tx);
     let peek_changed = update_peek(state, previous_peek, clock, tx);
     close_site_controls_after_navigation(state, &polled);
@@ -264,6 +256,26 @@ pub(crate) fn poll(state: &mut AppState, clock: f64, tx: &mut Tx) -> bool {
     let configuration_changed = update_configuration(state, &polled, tx);
     let browsing_data_changed = update_browsing_data_size(state, clock, tx);
     let shared_settings_changed = state.sync_shared_settings();
+    let look = state.active_look();
+    #[cfg(target_os = "linux")]
+    {
+        use elaris_ui::WindowBackdrop;
+
+        let backdrop = if look.glass_enabled && !page_fullscreen {
+            WindowBackdrop::Blur
+        } else {
+            WindowBackdrop::None
+        };
+        if state.requested_backdrop != Some(backdrop) {
+            tx.set_window_backdrop(backdrop);
+            state.requested_backdrop = Some(backdrop);
+        }
+    }
+    // A page leaving fullscreen goes back to the window's own drawing while it still looks the same.
+    let can_host = !crate::ui::theme::glass(&look) || (page_fullscreen && wants_fullscreen);
+    state.browser.set_hosted_pages_allowed(
+        cfg!(target_os = "macos") || (!state.settings.rune_compositor && can_host),
+    );
     #[cfg(target_os = "linux")]
     let font_changed =
         crate::platform::linux::appearance::sync(&mut state.settings) | state.sync_font(tx);

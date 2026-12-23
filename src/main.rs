@@ -186,8 +186,6 @@ fn configure_app(app: App<app::AppState>, onboarding: bool) -> App<app::AppState
     };
     #[cfg(elaris_ui = "macos")]
     let app = app.titlebar(ui::theme::native_titlebar(ui::theme::HEADER_HEIGHT, 0.0));
-    #[cfg(target_os = "linux")]
-    let app = app.window_backdrop(elaris_ui::WindowBackdrop::Blur);
     // The Win32 custom frame retains resizing and Snap. Elaris draws the buttons itself.
     #[cfg(target_os = "windows")]
     let app = if app::LinuxDecorations::current() == app::LinuxDecorations::Elaris {
