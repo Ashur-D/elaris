@@ -206,6 +206,55 @@ fn scroll_offset_participates_in_edge_autoscroll() {
 }
 
 #[test]
+fn a_drag_over_the_page_does_not_scroll_the_list() {
+    let tabs = tabs(4);
+    let mut state = TabDragState::default();
+    begin(&mut state, &tabs, 0);
+    state.scroll.set([100.0, 400.0]);
+    for y in [105.0, 395.0] {
+        state.move_to(&tabs, [320.0, y]);
+        assert_eq!(state.scroll_target(1.0), None, "at {y}");
+    }
+    // Just below the list, still in its column.
+    state.move_to(&tabs, [20.0, 420.0]);
+    assert!(state.scroll_target(1.0).is_some_and(|y| y > 100.0));
+}
+
+#[test]
+fn a_drag_over_or_above_the_favourites_does_not_scroll_the_list() {
+    let tabs = tabs(4);
+    let mut state = TabDragState::default();
+    begin(&mut state, &tabs, 0);
+    state.set_section_rect(TabSection::Favourite, [0.0, 20.0, 220.0, 70.0]);
+    state.set_favourite_grid([0.0, 35.0, 220.0, 40.0]);
+    state.scroll.set([100.0, 400.0]);
+    for y in [60.0, 5.0] {
+        state.move_to(&tabs, [20.0, y]);
+        assert!(state.is_dragging());
+        assert_eq!(state.scroll_target(1.0), None, "at {y}");
+    }
+    // The gap between them and the list.
+    state.move_to(&tabs, [20.0, 95.0]);
+    assert!(state.scroll_target(1.0).is_some_and(|y| y < 100.0));
+}
+
+#[test]
+fn a_drag_over_the_first_favourites_preview_does_not_scroll_the_list() {
+    let tabs = tabs(4);
+    let mut state = TabDragState::default();
+    state.set_empty_favourites_anchor([0.0, 100.0, 220.0, 300.0]);
+    begin(&mut state, &tabs, 0);
+    state.scroll.set([100.0, 400.0]);
+    state.move_to(&tabs, [20.0, 80.0]);
+    assert_eq!(state.scroll_target(1.0), None);
+    // The preview takes the list's old top and pushes the list down.
+    state.set_section_rect(TabSection::Favourite, [0.0, 100.0, 220.0, 48.0]);
+    state.set_viewport([0.0, 164.0, 220.0, 236.0]);
+    state.move_to(&tabs, [20.0, 124.0]);
+    assert_eq!(state.scroll_target(1.0), None);
+}
+
+#[test]
 fn cancellation_or_a_changed_tab_order_cannot_commit_a_drop() {
     let mut tabs = tabs(3);
     let mut state = TabDragState::default();
@@ -934,6 +983,25 @@ fn a_dragged_folder_nests_between_another_folders_tabs() {
         (drop.target.index, drop.target.folder, drop.target.slot),
         (2, Some(other), Some(1))
     );
+}
+
+#[test]
+fn a_folder_dragged_over_the_favourites_still_scrolls_the_list() {
+    let (tabs, folder, mut state) = folder_list(false);
+    state.set_section_rect(TabSection::Favourite, [0.0, 20.0, 220.0, 70.0]);
+    state.scroll.set([100.0, 400.0]);
+    state.press_folder(
+        folder,
+        TabSection::Regular,
+        vec![tabs[1].id(), tabs[2].id()],
+        &tabs,
+        [20.0, 155.0],
+        [10.0, 17.0],
+        [200.0, 34.0],
+    );
+    state.move_to(&tabs, [20.0, 60.0]);
+    assert_eq!(state.dragged_folder(), Some(folder));
+    assert!(state.scroll_target(1.0).is_some_and(|y| y < 100.0));
 }
 
 #[test]

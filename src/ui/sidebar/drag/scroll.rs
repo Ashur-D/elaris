@@ -2,8 +2,10 @@
 
 //! Edge auto-scroll: how fast the list scrolls while a dragged tab rests near its edge.
 
+use crate::tab::TabSection;
 use crate::ui::theme;
 
+use super::geometry::section_index;
 use super::state::{Gesture, TabDragState};
 
 impl TabDragState {
@@ -22,6 +24,24 @@ impl TabDragState {
 
     pub(crate) fn edge_scroll_target(&mut self, now: f64, pointer: [f32; 2]) -> Option<f32> {
         let viewport = self.viewport?;
+        // Above and below the list count, but only in the sidebar's own column: the page is not
+        // the list. A tab can drop on the favourites above it, so from their bottom edge up it
+        // stops; a folder can't. The first favourite's preview shows below their empty area.
+        let side = theme::SIDEBAR_PAGE_PADDING;
+        let column = viewport[0] - side..=viewport[0] + viewport[2] + side;
+        let favourites = [
+            self.empty_favourite_area,
+            self.section_rects[section_index(TabSection::Favourite)],
+        ];
+        let at_favourites = self.dragged_folder().is_none()
+            && favourites
+                .into_iter()
+                .flatten()
+                .any(|rect| pointer[1] <= rect[1] + rect[3]);
+        if !column.contains(&pointer[0]) || at_favourites {
+            self.last_scroll_tick = None;
+            return None;
+        }
         let start = viewport[1];
         let end = start + viewport[3];
         let position = pointer[1];
