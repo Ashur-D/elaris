@@ -60,9 +60,13 @@ impl Scene {
 
     /// Sets a property immediately (direct manipulation).
     pub fn set<T: Animatable>(&mut self, id: NodeId, prop: Prop<T>, value: T) {
-        if self.in_flight_to(id, prop, value) {
-            return;
+        if !self.in_flight_to(id, prop, value) {
+            self.land(id, prop, value);
         }
+    }
+
+    /// Puts a property at `value` now, ending a motion [`Scene::keep_flights`] would leave.
+    pub fn land<T: Animatable>(&mut self, id: NodeId, prop: Prop<T>, value: T) {
         if let Some(i) = self.slot(id)
             && !self.at_base(i, prop, value)
         {

@@ -121,7 +121,11 @@ pub(in crate::runtime) fn set_group_rest(
         return group.is_none();
     }
     if group.is_none() && (!had || quiet || settled) {
-        if had { scene.store_mut().remove(id, P_GROUP_REST); }
+        if had {
+            // Landing a cut fade has the element painted again: a kept row isn't built anew.
+            scene.land(id, P_GROUP_REST, 1.0);
+            scene.store_mut().remove(id, P_GROUP_REST);
+        }
         return false;
     }
     if quiet {

@@ -16,6 +16,10 @@ fn view(s: &S, cx: &mut Cx<S>) -> El {
 }
 
 fn alpha(rt: &Runtime<S>, key: &str) -> f32 {
+    alpha_of(rt, key)
+}
+
+fn alpha_of<T: 'static>(rt: &Runtime<T>, key: &str) -> f32 {
     rt.elements().into_iter().find(|e| e.key.as_deref() == Some(key)).map_or(-1.0, |e| e.opacity)
 }
 
@@ -167,4 +171,38 @@ fn quiet_refresh_keeps_the_opacity_and_dropped_group_rest_curves() {
     let reference = run(false);
     assert!(reference[8] > 0.1 && reference[8] < 0.95);
     assert_eq!(run(true), reference);
+}
+
+/// A change that ends a dropped group opacity's fade draws it at full from then on, also in a
+/// row that `memo` keeps: nothing in the row is built again to say so.
+#[test]
+fn a_fade_cut_short_in_a_kept_row_is_drawn_at_full() {
+    fn view(s: &(bool, u32), _: &mut Cx<(bool, u32)>) -> El {
+        let shown = s.0;
+        let kept = crate::memo("kept", shown, move || {
+            let act = el().key("act").size(10.0, 10.0).fill(Color::WHITE);
+            let act = if shown { act } else { act.group_opacity(0.0, 1.0) };
+            crate::row().size(200.0, 40.0).hover_group().child(act)
+        });
+        col().size(200.0, 100.0).child(kept).child(crate::text(format!("report {}", s.1)))
+    }
+    type Cut = fn(&mut Runtime<(bool, u32)>);
+    let settle: Cut = |rt| rt.update(|s, tx| { s.1 += 1; tx.settle(); });
+    let reduce: Cut = |rt| {
+        rt.set_system_reduced_motion(true);
+        rt.update(|s, tx| { s.1 += 1; tx.instant(); });
+    };
+    for (how, cut) in [("settled", settle), ("reduced", reduce)] {
+        let mut rt = Runtime::new((false, 0), view, (200.0, 100.0), Env::new(true, 1.0));
+        rt.set_paint_keep_strict(true);
+        rt.frame(0.0);
+        rt.update(|s, _| s.0 = true);
+        for _ in 0..4 { rt.frame(1.0 / 120.0); }
+        let fading = alpha_of(&rt, "act");
+        assert!(fading > 0.0 && fading < 0.95, "{how}: it is fading: {fading}");
+        cut(&mut rt);
+        rt.frame(1.0 / 120.0);
+        assert_eq!(alpha_of(&rt, "act"), 1.0, "{how}: the change lands it");
+        assert_eq!(rt.paint_keep_mismatches(), 0, "{how}: and it is painted so");
+    }
 }
