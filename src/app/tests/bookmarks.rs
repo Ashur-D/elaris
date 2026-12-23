@@ -174,6 +174,43 @@ fn every_web_page_is_saved_to_a_new_folder_named_on_the_bookmarks_page() {
 }
 
 #[test]
+#[ignore = "UI-only timing probe, run with --nocapture"]
+fn bookmark_details_timings() {
+    let mut state = AppState::new(Some("elaris://bookmarks"));
+    let (engine, _fake) = crate::engine::Engine::fake();
+    state.browser.connect(engine);
+    state
+        .change_bookmarks(|bookmarks| {
+            for i in 0..5_000 {
+                bookmarks.add_link(
+                    BookmarkId::BAR,
+                    "Reading list",
+                    &format!("https://example.com/{i}"),
+                    0,
+                )?;
+            }
+            Ok(())
+        })
+        .unwrap();
+    state.bookmarks.page.search.text = "reading example".into();
+    let mut tx = Tx::default();
+    let polled = crate::browser::Polled::default();
+    state.poll_bookmark_details(&polled, &mut tx);
+    assert!(state.browser.fetching());
+    let mut samples = Vec::new();
+    for _ in 0..101 {
+        let start = std::time::Instant::now();
+        std::hint::black_box(state.poll_bookmark_details(&polled, &mut tx));
+        samples.push(start.elapsed());
+    }
+    samples.sort_unstable();
+    eprintln!(
+        "busy bookmark fetches median {:?} p95 {:?}",
+        samples[50], samples[95]
+    );
+}
+
+#[test]
 fn fetched_pages_and_open_tabs_fill_in_what_bookmarks_lack() {
     let mut state = AppState::new(Some("https://example.com/"));
     let (engine, fake) = crate::engine::Engine::fake();

@@ -297,21 +297,24 @@ impl super::AppState {
             path: &mut String,
             hints: &mut Vec<omnibox::BookmarkHint>,
         ) {
-            if let Some(url) = node.url() {
-                hints.push(omnibox::BookmarkHint {
-                    title: node.title.clone(),
-                    url: url.to_owned(),
-                    folders: path.clone(),
-                });
-                return;
-            }
             let length = path.len();
             if length > 0 {
                 path.push(' ');
             }
             path.push_str(node.label());
+            let mut folders = None;
             for child in node.children() {
-                walk(child, path, hints);
+                if let Some(url) = child.url() {
+                    let folders =
+                        folders.get_or_insert_with(|| omnibox::BookmarkPath::new(path.clone()));
+                    hints.push(omnibox::BookmarkHint::new(
+                        &child.title,
+                        url,
+                        folders.clone(),
+                    ));
+                } else {
+                    walk(child, path, hints);
+                }
             }
             path.truncate(length);
         }
@@ -612,15 +615,19 @@ mod tests {
             let bookmarks = state.bookmarks();
             bookmarks
                 .links()
-                .map(|link| omnibox::BookmarkHint {
-                    title: link.title.clone(),
-                    url: link.url().unwrap().to_owned(),
-                    folders: bookmarks
-                        .path(link.id)
-                        .iter()
-                        .map(|folder| folder.label())
-                        .collect::<Vec<_>>()
-                        .join(" "),
+                .map(|link| {
+                    omnibox::BookmarkHint::new(
+                        &link.title,
+                        link.url().unwrap(),
+                        omnibox::BookmarkPath::new(
+                            bookmarks
+                                .path(link.id)
+                                .iter()
+                                .map(|folder| folder.label())
+                                .collect::<Vec<_>>()
+                                .join(" "),
+                        ),
+                    )
                 })
                 .collect()
         };

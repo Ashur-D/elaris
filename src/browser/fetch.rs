@@ -50,13 +50,15 @@ impl Fetch {
 }
 
 impl Browser {
+    /// Whether there is room to start a background page this poll.
+    pub(crate) fn can_fetch_page(&self) -> bool {
+        !self.private && self.engine.is_some() && self.fetches.len() < MAX_FETCHES
+    }
+
     /// Starts loading `url` in a hidden view, unless it is loading already, too many are, or there
     /// is no engine. Private windows fetch nothing, as their pages leave no trace.
     pub(crate) fn fetch_page(&mut self, url: &str) -> bool {
-        if self.private
-            || self.fetches.len() >= MAX_FETCHES
-            || self.fetches.iter().any(|fetch| fetch.url == url)
-        {
+        if !self.can_fetch_page() || self.fetches.iter().any(|fetch| fetch.url == url) {
             return false;
         }
         let Some(engine) = &self.engine else {

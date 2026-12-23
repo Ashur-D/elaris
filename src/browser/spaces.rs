@@ -280,19 +280,40 @@ impl Browser {
         self.folder_roots = Default::default();
     }
 
-    /// Puts a freshly restored tab in `space`, which the tab list and trees then reflect.
-    pub(crate) fn assign_restored_space(&mut self, id: TabId, space: SpaceId) {
-        let Some(at) = self.tabs.iter().position(|tab| tab.id() == id) else {
-            return;
-        };
-        if self.tabs[at].space() == space || self.tabs[at].section() == TabSection::Favourite {
-            return;
+    /// The appended tabs are still in session order, with omitted entries skipped.
+    /// Apply the first saved assignment for each index, as in Session::space_of.
+    pub(super) fn order_restored_tabs(
+        &mut self,
+        session: &elaris_session::Session,
+        restored: &[Option<TabId>],
+        start: usize,
+    ) {
+        if self.spaces.len() > 1 {
+            let first = self.spaces.first();
+            let mut spaces = vec![first; restored.len()];
+            for space in session.spaces.iter().rev() {
+                let id = if self.spaces.contains(space.id) {
+                    space.id
+                } else {
+                    first
+                };
+                for &index in &space.tabs {
+                    if let Some(slot) = spaces.get_mut(index) {
+                        *slot = id;
+                    }
+                }
+            }
+            let assigned = restored
+                .iter()
+                .zip(spaces)
+                .filter_map(|(id, space)| id.map(|_| space));
+            for (tab, space) in self.tabs[start..].iter_mut().zip(assigned) {
+                if tab.section() != TabSection::Favourite {
+                    tab.set_space(space);
+                }
+            }
         }
-        let mut tab = self.tabs.remove(at);
-        tab.set_space(space);
-        let end = self.block_end(tab.section(), space);
-        self.tabs.insert(end, tab);
-        self.bump_tab_membership_revision();
+        self.resort();
     }
 
     /// The nodes of the pinned or regular root of `space`, wherever it is kept.
