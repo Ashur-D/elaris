@@ -13,6 +13,8 @@ struct Pan {
     id: NodeId,
     horizontal: bool,
     excess: f64,
+    /// How far past an edge it left the viewport (points), negative past the start.
+    past: f64,
     last: f64,
     velocity: f64,
     returning: bool,
@@ -113,7 +115,7 @@ impl RuntimeCore {
                 self.interrupt_scroll_coast(Some((id, horizontal)));
             }
             self.scroll.host.suppress_tail = false;
-            self.scroll.host.pan = Some(Pan { id, horizontal, excess: 0.0, last: now, velocity: 0.0, returning: false });
+            self.scroll.host.pan = Some(Pan { id, horizontal, excess: 0.0, past: 0.0, last: now, velocity: 0.0, returning: false });
         }
         self.scroll_input_begins();
         let elastic = self.allows_rubber_band(id, horizontal) && !self.reduced_motion && !self.settled;
@@ -137,7 +139,8 @@ impl RuntimeCore {
         } else {
             (before + travel).clamp(0.0, max)
         };
-        let hit = *offset < 0.0 || *offset > max;
+        pan.past = *offset - offset.clamp(0.0, max);
+        let hit = pan.past != 0.0;
         if *offset != before {
             st.moved();
             st.note_source(if ev.momentum { crate::ScrollSource::Momentum } else { crate::ScrollSource::Direct });
@@ -146,19 +149,29 @@ impl RuntimeCore {
         if ev.momentum && hit { self.host_end(); }
     }
 
+    /// Steps the viewport a trackpad pan holds or lets return, whose content now reaches
+    /// `overflow` past it. Rows that joined or left above the reader have moved the offset
+    /// already (`ScrollState::shift_anchor`), so only what is left past an edge counts here.
     pub(super) fn step_host_scroll(&mut self, id: NodeId, horizontal: bool, overflow: f64, dt: f32) -> Option<bool> {
         let pan = self.scroll.host.pan.as_ref()?;
         if pan.id != id || pan.horizontal != horizontal { return None; }
         let elastic = self.allows_rubber_band(id, horizontal) && !self.reduced_motion && !self.settled && overflow > 0.0;
+        let sticks = !horizontal && self.tree.node_index.get(&id)
+            .and_then(|&i| self.tree.nodes[i].scroll).is_some_and(|s| s.stick_bottom);
         let st = self.scroll.scrolls.get_mut(&id)?;
         let pan = self.scroll.host.pan.as_mut()?;
         let max = overflow.max(0.0);
+        let pinned = sticks && st.pinned();
         let (offset, old_max) = st.axis(horizontal);
         let before = *offset;
-        if before > old_max { *offset += max - old_max; }
+        // An end that came closer takes the viewport with it, as far past it as the pan had it,
+        // and so does any end the viewport follows. Rows that join below leave it where it is,
+        // as they do under a finger (`TouchEffect::Hold`).
+        let end = max + pan.past.max(0.0);
+        if before > end || (pinned && before >= old_max) { *offset = end; }
         let edge = offset.clamp(0.0, max);
         let displacement = *offset - edge;
-        if !elastic || (before <= old_max && before > max) {
+        if !elastic || (displacement == 0.0 && (pan.returning || *offset < before)) {
             *offset = edge;
             pan.velocity = 0.0;
         } else if pan.returning && dt > 0.0 {
@@ -167,8 +180,12 @@ impl RuntimeCore {
             let decay = (-12.5 * t).exp();
             *offset = edge + (displacement + b * t) * decay;
             pan.velocity = (pan.velocity - 12.5 * b * t) * decay;
-            if (*offset - edge).abs() < 0.1 && pan.velocity.abs() < 1.0 { *offset = edge; }
+            let left = *offset - edge;
+            // Rows that joined under a return leave it less to cover than its speed was for: it
+            // ends at the edge.
+            if left * displacement <= 0.0 || (left.abs() < 0.1 && pan.velocity.abs() < 1.0) { *offset = edge; }
         }
+        pan.past = *offset - edge;
         let moving = pan.returning && *offset != edge;
         let moved = *offset != before;
         if horizontal { st.x.max = max; } else { st.max = max; }
@@ -182,3 +199,7 @@ impl RuntimeCore {
         Some(moving)
     }
 }
+
+#[cfg(test)]
+#[path = "host_tests.rs"]
+mod tests;

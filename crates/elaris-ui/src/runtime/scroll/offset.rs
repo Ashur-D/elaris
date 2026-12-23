@@ -369,7 +369,8 @@ impl ScrollState {
                 scroll_touch::rubber_band(to, next_max)
             }
             scroll_touch::TouchHold::Coasting if before < 0.0 => before + delta,
-            scroll_touch::TouchHold::Coasting | scroll_touch::TouchHold::None => (before + delta).max(0.0),
+            // Past the start only while a trackpad pan stretches it there (`HostScroll`).
+            scroll_touch::TouchHold::Coasting | scroll_touch::TouchHold::None => (before + delta).max(before.min(0.0)),
         };
         let actual = self.offset - before;
         if actual.abs() > 1e-6 {
@@ -395,7 +396,7 @@ impl ScrollState {
                 scroll_touch::rubber_band(to, next_max)
             }
             scroll_touch::TouchHold::Coasting if before < 0.0 => before + delta,
-            scroll_touch::TouchHold::Coasting | scroll_touch::TouchHold::None => (before + delta).max(0.0),
+            scroll_touch::TouchHold::Coasting | scroll_touch::TouchHold::None => (before + delta).max(before.min(0.0)),
         };
         if (self.x.offset - before).abs() > 1e-6 {
             self.note_source(crate::ScrollSource::Programmatic);
