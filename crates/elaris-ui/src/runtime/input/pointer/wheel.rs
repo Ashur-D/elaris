@@ -28,7 +28,8 @@ impl RuntimeCore {
     }
 
     /// Walks up from `start` through ancestors to the first live, reachable scroll viewport on
-    /// `horizontal` whose scroll state satisfies `has_room`.
+    /// `horizontal` whose scroll state satisfies `has_room`. One without that keeps its gestures
+    /// to itself (`OverscrollBehavior::Contain` or `None`) ends the walk with nothing to scroll.
     ///
     /// An element that names the viewport it scrolls (`El::wheel_scrolls`, an overlay scroll bar's
     /// track beside the viewport it follows) hands the wheel to that viewport first, then chains on
@@ -36,12 +37,10 @@ impl RuntimeCore {
     fn scroll_in_chain(&self, mut at: Option<usize>, horizontal: bool, has_room: impl Fn(&ScrollState) -> bool) -> Option<NodeId> {
         let mut handed = false;
         while let Some(i) = at {
-            if self.is_scroll_viewport(i, horizontal)
-                && self.scroll.scrolls.get(&self.tree.nodes[i].id).is_some_and(|st| {
-                    has_room(st) || self.overscroll_policy(i, horizontal) != crate::OverscrollBehavior::Auto
-                })
-            {
-                return Some(self.tree.nodes[i].id);
+            if self.is_scroll_viewport(i, horizontal) {
+                let id = self.tree.nodes[i].id;
+                if self.scroll.scrolls.get(&id).is_some_and(&has_room) { return Some(id); }
+                if self.overscroll_policy(i, horizontal) != crate::OverscrollBehavior::Auto { return None; }
             }
             let hand = (!handed).then(|| self.tree.nodes[i].wheel_scrolls.as_deref()).flatten()
                 .and_then(|key| self.wheel_scroll_viewport(i, key)).filter(|&j| j != i);
@@ -78,7 +77,8 @@ impl RuntimeCore {
     /// walking up from [`Self::chain_start`] so raised/anchored overlays occlude viewports beneath.
     /// One whose content fits on that axis is passed over for the one around it, as Chromium
     /// skips a scroller with nothing to scroll: a list of sections, each its own viewport as
-    /// tall as its rows, scrolls from over any row.
+    /// tall as its rows, scrolls from over any row. One that keeps its gestures to itself
+    /// (`OverscrollBehavior::Contain` or `None`) isn't: over it, nothing scrolls.
     pub(in crate::runtime) fn scroll_at_axis(&self, x: f32, y: f32, horizontal: bool) -> Option<NodeId> {
         self.scroll_at_axis_from(x, y, horizontal, crate::runtime::gesture_dispatch::WheelStart::Unknown)
     }

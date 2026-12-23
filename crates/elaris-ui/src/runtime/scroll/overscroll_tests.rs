@@ -392,6 +392,63 @@ fn phased_trackpad_contain_rubber_bands_locally_while_none_suppresses_both() {
     assert_eq!(scroll_offset(&rt_none, "outer").0, 0.0);
 }
 
+/// A viewport that keeps its gestures to itself, with a square of the state's side in it, inside
+/// one scrolled part of the way.
+fn contained_square(side: f32) -> Runtime<f32> {
+    fn view(side: &f32, _: &mut Cx<f32>) -> El {
+        let square = |side: f32| el().size(side, side).min_w(side).min_h(side);
+        col()
+            .key("outer")
+            .size(300.0, 300.0)
+            .scroll_xy()
+            .child(
+                col()
+                    .key("inner")
+                    .size(200.0, 200.0)
+                    .scroll_xy()
+                    .overscroll_behavior(OverscrollBehavior::Contain)
+                    .child(square(*side)),
+            )
+            .child(square(1000.0))
+    }
+    let mut rt = Runtime::new(side, view, (300.0, 300.0), Env::new(true, 1.0));
+    rt.frame(0.0);
+    rt.update(|_, tx| tx.scroll_to_instant("outer", 40.0, 40.0));
+    rt.frame(DT);
+    rt
+}
+
+const PULLS: [(f32, f32); 4] = [(0.0, 60.0), (0.0, -60.0), (60.0, 0.0), (-60.0, 0.0)];
+
+#[test]
+fn a_phased_trackpad_does_not_stretch_a_viewport_whose_content_fits() {
+    let event = |dx: f32, dy: f32, phase| {
+        WheelEvent::new(dx, dy).at(80.0, 80.0).phase(phase).precise(true)
+    };
+    let mut rt = contained_square(100.0);
+    rt.set_trackpad_momentum(true);
+    for (dx, dy) in PULLS {
+        for phase in [GesturePhase::Began, GesturePhase::Moved] {
+            rt.wheel_event(event(dx, dy, phase));
+            rt.frame(DT);
+            assert_eq!(scroll_offset(&rt, "inner"), (0.0, 0.0), "pulled by ({dx}, {dy})");
+        }
+        rt.wheel_event(event(0.0, 0.0, GesturePhase::Ended));
+        settle(&mut rt, 2);
+        assert_eq!(scroll_offset(&rt, "outer"), (40.0, 40.0), "the gesture stays inside");
+    }
+
+    // More content arriving under the fingers scrolls with the rest of the gesture.
+    rt.wheel_event(event(0.0, -30.0, GesturePhase::Began));
+    rt.update(|side, _| *side = 500.0);
+    rt.frame(DT);
+    rt.wheel_event(event(0.0, -30.0, GesturePhase::Moved));
+    assert_eq!(scroll_offset(&rt, "inner"), (30.0, 0.0));
+    rt.wheel_event(event(0.0, 0.0, GesturePhase::Ended));
+    settle(&mut rt, 180);
+    assert_eq!(scroll_offset(&rt, "outer"), (40.0, 40.0));
+}
+
 #[test]
 fn touch_pan_and_fling_respect_overscroll_behavior_contain_and_none() {
     fn single(behavior: &OverscrollBehavior, _: &mut Cx<OverscrollBehavior>) -> El {
