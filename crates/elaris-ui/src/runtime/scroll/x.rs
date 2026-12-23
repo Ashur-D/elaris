@@ -784,6 +784,8 @@ impl RuntimeCore {
             let offset = scroll_edge::reveal(st.x.offset, left, width, viewport, margin).clamp(0.0, max);
             if (offset - st.x.offset).abs() < 1e-6 && pass > 0 { return; }
             if offset != st.x.offset {
+                self.interrupt_scroll_coast(Some((id, true)));
+                let Some(st) = self.scroll.scrolls.get_mut(&id) else { return };
                 st.x.offset = offset;
                 st.x.motion = XMotion::Rest;
                 st.moved();

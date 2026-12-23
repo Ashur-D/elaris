@@ -188,6 +188,7 @@ impl RuntimeCore {
         for (key, animated) in requests {
             let Some(i) = self.scroll_viewport(&key) else { continue };
             let (id, sticky, view_h) = (self.tree.nodes[i].id, self.tree.nodes[i].scroll.is_some_and(|s| s.stick_bottom), f64::from(self.tree.nodes[i].local.h));
+            self.interrupt_scroll_coast(Some((id, false)));
             let Some(st) = self.scroll.scrolls.get_mut(&id) else { continue };
             targets.push((id, animated, sticky, view_h, st.offset, st.glide()));
             // Stand at the bottom first so a virtual list mounts and measures its tail rows,

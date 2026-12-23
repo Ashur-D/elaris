@@ -62,6 +62,15 @@ impl RuntimeCore {
         }
     }
 
+    /// A request to show something found viewport `id` where it wants it. The fingers of a flick
+    /// that are off the trackpad already can't say otherwise, so what is left of it ends there
+    /// rather than carrying the list on. A swipe under way goes on.
+    pub(super) fn end_host_tail(&mut self, id: NodeId) {
+        if self.scroll.host.released == Some((id, false)) || self.scroll.wheel_momentum() {
+            self.interrupt_host_scroll(Some((id, false)));
+        }
+    }
+
     pub(super) fn host_begin(&mut self, momentum: bool) {
         if !momentum {
             self.scroll.host.released = None;

@@ -345,6 +345,7 @@ impl RuntimeCore {
         self.release_hover_hold();
         self.drop_scroll_holds();
         let (id, page, stick) = (self.tree.nodes[i].id, f64::from(self.tree.nodes[i].local.h * 0.9), self.tree.nodes[i].scroll.is_some_and(|s| s.stick_bottom));
+        self.interrupt_scroll_coast(Some((id, false)));
         let Some(st) = self.scroll.scrolls.get_mut(&id) else { return false };
         st.fold_slack();
         let before = st.offset;
