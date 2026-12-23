@@ -592,9 +592,11 @@ impl RuntimeCore {
                 inherit_fade(&mut fade, &mut fade_origin, [r[0] + ins[0], r[1] + ins[1], r[2] - ins[2], r[3] - ins[3]], fea);
             }
             let m = filter_margin + 2.0;
+            // What a layer holds draws unclipped (`NO_CLIP`), and the clips above cut the layer when
+            // it composites: outside them it doesn't show either.
+            let vis_clip = intersect(pinh.clip, clip);
             let visible = match node_turn {
                 None => {
-                    let vis_clip = if pinh.in_cache() { intersect(pinh.clip, clip) } else { clip };
                     // Under a clip with no area nothing draws, however near its edge.
                     vis_clip[2] > vis_clip[0] && vis_clip[3] > vis_clip[1]
                         && screen_r[2] >= vis_clip[0].max(vp[0]) - m
@@ -603,7 +605,7 @@ impl RuntimeCore {
                         && screen_r[1] <= vis_clip[3].min(vp[3]) + m
                 }
                 Some(t) => {
-                    let lc = if direct_shape_turn.is_some() { NO_CLIP } else { intersect(pinh.clip, clip) };
+                    let lc = if direct_shape_turn.is_some() { NO_CLIP } else { vis_clip };
                     let oc = t.outer_clip;
                     r[2] >= lc[0] - m && r[0] <= lc[2] + m && r[3] >= lc[1] - m && r[1] <= lc[3] + m
                         && screen_r[2] >= oc[0].max(vp[0]) - m
@@ -624,10 +626,10 @@ impl RuntimeCore {
             };
             // A loop at its brightest under one 8-bit step can't be seen: let it sleep.
             let loop_vis = match node_turn {
-                None => home[2] > clip[0].max(vp[0] - filter_margin) && home[0] < clip[2].min(vp[2] + filter_margin)
-                    && home[3] > clip[1].max(vp[1] - filter_margin) && home[1] < clip[3].min(vp[3] + filter_margin),
+                None => home[2] > vis_clip[0].max(vp[0] - filter_margin) && home[0] < vis_clip[2].min(vp[2] + filter_margin)
+                    && home[3] > vis_clip[1].max(vp[1] - filter_margin) && home[1] < vis_clip[3].min(vp[3] + filter_margin),
                 Some(t) => {
-                    let lc = if direct_shape_turn.is_some() { NO_CLIP } else { intersect(pinh.clip, clip) };
+                    let lc = if direct_shape_turn.is_some() { NO_CLIP } else { vis_clip };
                     let sh = t.bbox(home);
                     let oc = t.outer_clip;
                     home[2] > lc[0] - filter_margin && home[0] < lc[2] + filter_margin

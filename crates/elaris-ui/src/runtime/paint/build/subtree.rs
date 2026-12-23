@@ -781,22 +781,23 @@ impl RuntimeCore {
                 inherit_fade(&mut fade, &mut fade_origin, [r[0] + ins[0], r[1] + ins[1], r[2] - ins[2], r[3] - ins[3]], fea);
             }
             let m = filter_margin + 2.0;
+            // As in `build`: the clips above cut what a layer holds too.
+            let vis_clip = intersect(pinh.clip, clip);
             let visible = match node_turn {
                 None => {
-                    clip[2] > clip[0]
-                        && clip[3] > clip[1]
-                        && screen_r[2] >= clip[0].max(vp[0]) - m
-                        && screen_r[0] <= clip[2].min(vp[2]) + m
-                        && screen_r[3] >= clip[1].max(vp[1]) - m
-                        && screen_r[1] <= clip[3].min(vp[3]) + m
+                    vis_clip[2] > vis_clip[0]
+                        && vis_clip[3] > vis_clip[1]
+                        && screen_r[2] >= vis_clip[0].max(vp[0]) - m
+                        && screen_r[0] <= vis_clip[2].min(vp[2]) + m
+                        && screen_r[3] >= vis_clip[1].max(vp[1]) - m
+                        && screen_r[1] <= vis_clip[3].min(vp[3]) + m
                 }
                 Some(t) => {
-                    let lc = intersect(pinh.clip, clip);
                     let oc = t.outer_clip;
-                    r[2] >= lc[0] - m
-                        && r[0] <= lc[2] + m
-                        && r[3] >= lc[1] - m
-                        && r[1] <= lc[3] + m
+                    r[2] >= vis_clip[0] - m
+                        && r[0] <= vis_clip[2] + m
+                        && r[3] >= vis_clip[1] - m
+                        && r[1] <= vis_clip[3] + m
                         && screen_r[2] >= oc[0].max(vp[0]) - m
                         && screen_r[0] <= oc[2].min(vp[2]) + m
                         && screen_r[3] >= oc[1].max(vp[1]) - m

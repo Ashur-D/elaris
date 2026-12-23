@@ -197,7 +197,8 @@ pub(super) fn note_painted(rt: &mut RuntimeCore, i: usize, info: ShiftNode) {
     if info.hover_owner { flags |= INNER_HOVER; }
     if info.group_hidden { flags |= INNER_GROUP_HIDDEN; }
     if n.parent.is_some_and(|p| {
-        let clip = rt.paint.inh_scratch[p].paint_clip;
+        let above = &rt.paint.inh_scratch[p];
+        let clip = intersect(above.clip, above.paint_clip);
         (0..2).any(|axis| (cull[axis] - clip[axis + 2]).abs() <= 1.0 || (cull[axis + 2] - clip[axis]).abs() <= 1.0)
     }) || info.text_near_corner {
         // Snapped and unsnapped edges meet in where its ink can be, and a copy moves only the

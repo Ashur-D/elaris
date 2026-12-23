@@ -346,3 +346,68 @@ fn copies_of_faded_rows_match_a_fresh_paint() {
         assert!(seen.iter().all(|&frames| frames > 0), "scale={scale}: frames with and without a layer, {seen:?}");
     }
 }
+
+/// A window with room above and below its list of rows, scrolled by `to` points.
+fn scrolled<S: 'static>(state: S, view: fn(&S, &mut Cx<S>) -> El, to: f32) -> Runtime<S> {
+    let mut rt = Runtime::new(state, view, (200.0, 300.0), Env::new(true, 1.0));
+    rt.frame(0.0);
+    rt.update_if(|_, tx| {
+        tx.scroll_to_instant("list", 0.0, to);
+        false
+    });
+    rt.frame(DT);
+    rt
+}
+
+fn list_between(rows: impl Iterator<Item = El>) -> El {
+    let list = col().key("list").absolute(0.0, 100.0).size(200.0, 100.0).scroll(ScrollSpec { stick_bottom: false });
+    el().size(200.0, 300.0).child(list.children(rows))
+}
+
+#[test]
+fn a_faded_row_draws_only_where_its_list_shows() {
+    // Every other row has a fill, and so a layer.
+    fn view(opacity: &f32, _: &mut Cx<f32>) -> El {
+        let opacity = *opacity;
+        list_between((0..30).map(move |k| {
+            let row = row().w_full().h(20.0).gap(8.0).center_y().opacity(opacity)
+                .child(icon(&MOON, 16.0).color(Color::WHITE))
+                .child(text("Sleeping").font(LABEL).color(Color::WHITE));
+            if k % 2 == 0 { row } else { row.fill(Color::WHITE.alpha(0.1)) }
+        }))
+    }
+    let rects = |draws: &[Instance]| {
+        let shown = draws.iter().filter(|draw| !matches!(draw.kind(), Some(Kind::Layer | Kind::LayerEnd)));
+        shown.map(|draw| draw.rect).collect::<Vec<_>>()
+    };
+    // What the window draws, which elements count as in sight, and what a picture of the list holds.
+    let drawn = |opacity: f32| {
+        // The list's ends cut a row in half, through all its letters: past them, one that draws
+        // straight to the window leaves out each letter, and one in a layer only all of them.
+        let mut rt = scrolled(opacity, view, 210.0);
+        let (draws, seen) = (rects(&rt.instances), rt.core().paint.seen.clone());
+        let picture = rt.core_mut().prepare_subtree_capture("list").unwrap();
+        (draws, seen, rects(&picture.instances))
+    };
+    let awake = drawn(1.0);
+    assert!(awake.0.len() > 5 * (1 + "Sleeping".len()), "four rows and two halves show: {}", awake.0.len());
+    assert!(awake.0.iter().all(|r| r[1] + r[3] > 80.0 && r[1] < 220.0), "and no others: {:?}", awake.0);
+    assert_eq!(drawn(0.5), awake);
+}
+
+#[test]
+fn a_loop_in_a_faded_row_rests_once_its_list_scrolls_it_away() {
+    fn view(_: &(), _: &mut Cx<()>) -> El {
+        let pulse = elaris_ui_motion::LoopSpec::opacity(1.0, 0.0, 0.4, 1.0);
+        list_between((0..30).map(move |k| {
+            let row = row().w_full().h(20.0).opacity(0.5);
+            if k == 0 { row.child(el().size(12.0, 12.0).fill(Color::WHITE).looping(pulse)) } else { row }
+        }))
+    }
+    // Both places are inside the window.
+    for (to, moves) in [(0.0, true), (60.0, false)] {
+        let mut rt = scrolled((), view, to);
+        (0..120).for_each(|_| { rt.frame(DT); });
+        assert_eq!(rt.frame(DT), moves, "scrolled by {to}");
+    }
+}
