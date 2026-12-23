@@ -34,6 +34,8 @@ pub(crate) struct TabDragState {
     pub(super) empty_favourite_area: Option<[f32; 4]>,
     pub(super) placeholder: Option<(TabSection, [f32; 4])>,
     pub(super) viewport: Option<[f32; 4]>,
+    /// Where the sidebar ends, below the list and its foot.
+    pub(super) sidebar_end: Option<f32>,
     /// The scroll viewport publishes its current offset and range without rebuilding the view.
     pub(super) scroll: Live<[f32; 2]>,
     pub(super) last_scroll_tick: Option<f64>,
@@ -59,6 +61,7 @@ impl Default for TabDragState {
             empty_favourite_area: None,
             placeholder: None,
             viewport: None,
+            sidebar_end: None,
             scroll: Live::new([0.0; 2]),
             last_scroll_tick: None,
         }
@@ -119,6 +122,12 @@ impl TabDragState {
 
     pub(crate) fn set_viewport(&mut self, rect: [f32; 4]) {
         self.viewport = Some(rect);
+    }
+
+    pub(crate) fn set_sidebar_rect(&mut self, rect: [f32; 4]) {
+        if valid_rect(rect) {
+            self.sidebar_end = Some(rect[1] + rect[3]);
+        }
     }
 
     pub(crate) fn set_section_rect(&mut self, section: TabSection, rect: [f32; 4]) {

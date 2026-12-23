@@ -783,6 +783,48 @@ fn escape_cancels_a_live_tab_preview_without_persisting_an_order_change() {
 }
 
 #[test]
+fn a_tab_dropped_under_the_tab_list_lands_last() {
+    use elaris_ui::{Env, Runtime};
+
+    // In the blank space of the list, then on the sidebar's foot below it.
+    for on_foot in [false, true] {
+        let mut state = AppState::new(Some("one.example"));
+        let first = state.browser.active_tab().unwrap().id();
+        let second = state.browser.open_tab("two.example").unwrap();
+        let mut runtime =
+            Runtime::new(state, crate::ui::view, (960.0, 640.0), Env::new(false, 1.0));
+        settle(&mut runtime);
+        let row = element_rect(&runtime, &format!("tab-{}", first.raw())).unwrap();
+        let list = element_rect(&runtime, "tabs-scroll").unwrap();
+        let sidebar = element_rect(&runtime, "sidebar-body").unwrap();
+        let (x, y) = (row[0] + 24.0, row[1] + row[3] / 2.0);
+        let end = if on_foot { sidebar } else { list };
+        let drop_y = end[1] + end[3] - 4.0;
+        assert_eq!(drop_y > list[1] + list[3], on_foot);
+
+        runtime.pointer_move(x, y);
+        runtime.pointer_down(x, y);
+        runtime.frame(0.0);
+        runtime.pointer_move(x, drop_y);
+        runtime.frame(1.0 / 60.0);
+        runtime.pointer_up(x, drop_y);
+        settle(&mut runtime);
+
+        assert_eq!(
+            runtime
+                .state
+                .browser
+                .tabs()
+                .iter()
+                .map(Tab::id)
+                .collect::<Vec<_>>(),
+            [second, first],
+            "on the foot: {on_foot}"
+        );
+    }
+}
+
+#[test]
 fn new_tab_at_top_lands_below_the_button_and_pushes_tabs_down() {
     use elaris_ui::{Env, Key, KeyEvent, Mods, Runtime};
 

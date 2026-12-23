@@ -597,6 +597,11 @@ fn body(
         .on_wheel({
             let width = state.sidebar.width;
             move |state: &mut AppState, wheel, tx| state.space_swipe(&wheel, width, tx)
+        })
+        // A tab dropped anywhere in the sidebar under the list lands in the list.
+        .on_layout_tx(|state: &mut AppState, rect, tx| {
+            state.tab_drag.set_sidebar_rect(rect);
+            tx.live_only();
         });
     body = body.children(spaces::edge(state, theme));
     // The page that makes a space takes the sidebar over: what is under it fades out rather than
