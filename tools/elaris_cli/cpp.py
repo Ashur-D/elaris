@@ -88,6 +88,7 @@ def optimization_flags() -> list[str]:
             "-DCMAKE_BUILD_TYPE=RelWithDebInfo",
             "-ULADYBIRD_ENABLE_LTO", "-ULADYBIRD_GENERATE_SYMBOL_FILES",
             "-ULADYBIRD_PGO_PROFILE", "-ULAGOM_LINK_POOL_SIZE", "-ULAGOM_USE_LINKER",
+            "-UJOB_POOLS", "-UCMAKE_JOB_POOL_LINK",
         ]
     if not Path(profile).is_file() or not Path(profile).stat().st_size:
         raise SystemExit(f"elaris: missing or empty Ladybird PGO profile: {profile}")
@@ -97,6 +98,8 @@ def optimization_flags() -> list[str]:
         "-DLADYBIRD_GENERATE_SYMBOL_FILES=ON",
         f"-DLADYBIRD_PGO_PROFILE={Path(profile).resolve()}",
         "-DLAGOM_LINK_POOL_SIZE=1",
+        # Ladybird's rust_crate.cmake rebuilds JOB_POOLS from this variable.
+        "-DJOB_POOLS=link_pool=1",
     ]
     if platform.system() == "Linux":
         flags.append("-DLAGOM_USE_LINKER=lld")
