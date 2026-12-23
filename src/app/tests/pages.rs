@@ -541,6 +541,172 @@ fn thousands_of_bookmarks_mount_a_window_of_rows_and_the_open_menu_stays_anchore
     );
 }
 
+fn add_links(
+    bookmarks: &mut elaris_core::bookmarks::Bookmarks,
+    folder: elaris_core::bookmarks::BookmarkId,
+) -> Result<(), elaris_core::bookmarks::Error> {
+    for index in 0..500u64 {
+        let url = format!("https://example.com/{index}");
+        bookmarks.add_link(folder, &format!("Link {index}"), &url, index)?;
+    }
+    Ok(())
+}
+
+/// Draws frames until nothing moves, for two thirds of a second at most.
+fn settle(runtime: &mut elaris_ui::Runtime<AppState>) {
+    let mut still = 0;
+    for _ in 0..20 {
+        let moving = runtime.frame(1.0 / 30.0);
+        still = if moving { 0 } else { still + 1 };
+        if still == 3 {
+            return;
+        }
+    }
+}
+
+fn scroll_bookmarks_to_the_end(runtime: &mut elaris_ui::Runtime<AppState>) {
+    runtime.update(|_, tx| tx.scroll_to_instant(crate::ui::BOOKMARKS_SCROLL, 0.0, 1.0e6));
+    settle(runtime);
+}
+
+fn bookmark_on_screen(
+    runtime: &elaris_ui::Runtime<AppState>,
+    id: elaris_core::bookmarks::BookmarkId,
+) -> bool {
+    runtime
+        .presented(&format!("bookmarks-row-{}", id.get()))
+        .is_some_and(|([_, y, _, height], _)| y >= 0.0 && y + height <= 860.0)
+}
+
+fn focused_key(runtime: &elaris_ui::Runtime<AppState>) -> Option<String> {
+    let mut elements = runtime.elements().into_iter();
+    elements.find(|element| element.focused)?.key
+}
+
+#[test]
+fn the_keyboard_goes_on_inside_a_bookmark_folder_it_opens() {
+    use elaris_core::bookmarks::BookmarkId;
+    use elaris_ui::{Env, Key, KeyEvent, Runtime};
+
+    let mut state = AppState::new(Some("elaris://bookmarks"));
+    let (full, empty) = state
+        .change_bookmarks(|bookmarks| {
+            add_links(bookmarks, BookmarkId::BAR)?;
+            let full = bookmarks.add_folder(BookmarkId::BAR, "Reading", 0)?;
+            add_links(bookmarks, full)?;
+            Ok((full, bookmarks.add_folder(BookmarkId::BAR, "Later", 0)?))
+        })
+        .unwrap();
+    let first = state.bookmarks().get(full).unwrap().children()[0].id;
+    let row = |id: BookmarkId| format!("bookmarks-row-{}", id.get());
+    let mut runtime = Runtime::new(state, crate::ui::view, (1280.0, 860.0), Env::default());
+    for (folder, next) in [
+        (full, row(first)),
+        (empty, format!("bookmarks-folder-{}", empty.get())),
+    ] {
+        runtime.update(|state, _| state.bookmarks.page.open_folder(BookmarkId::BAR));
+        settle(&mut runtime);
+        // The folders' own rows are the last ones in the bar.
+        scroll_bookmarks_to_the_end(&mut runtime);
+        runtime.update(|_, tx| tx.focus(row(folder), true));
+        settle(&mut runtime);
+        assert_eq!(focused_key(&runtime), Some(row(folder)));
+        runtime.key(KeyEvent {
+            key: Key::Enter,
+            mods: Default::default(),
+        });
+        settle(&mut runtime);
+        assert_eq!(runtime.state.bookmarks.page.folder, folder);
+        assert_eq!(focused_key(&runtime), Some(next));
+    }
+}
+
+#[test]
+fn bookmarking_all_tabs_shows_the_new_folder() {
+    use elaris_core::bookmarks::BookmarkId;
+
+    let mut state = AppState::new(Some("https://example.com/"));
+    state
+        .change_bookmarks(|bookmarks| {
+            add_links(bookmarks, BookmarkId::BAR)?;
+            add_links(bookmarks, BookmarkId::OTHER)
+        })
+        .unwrap();
+    let mut runtime = elaris_ui::Runtime::new(
+        state,
+        crate::ui::view,
+        (1280.0, 860.0),
+        elaris_ui::Env::default(),
+    );
+    settle(&mut runtime);
+    let save = |runtime: &mut elaris_ui::Runtime<AppState>, when: &str| {
+        runtime.update(|state, tx| state.bookmark_all_tabs(tx));
+        settle(runtime);
+        let folder = runtime.state.bookmarks.editor.take().expect("naming it").id;
+        assert!(bookmark_on_screen(runtime, folder), "{when}");
+    };
+    // The folder goes after the 500 links already there.
+    save(&mut runtime, "on a page just opened");
+
+    runtime.update(|state, tx| {
+        state.bookmarks.page.folder = BookmarkId::BAR;
+        state.bookmarks.page.search.replace_text("Link");
+        tx.scroll_to_instant(crate::ui::BOOKMARKS_SCROLL, 0.0, 0.0);
+    });
+    settle(&mut runtime);
+    save(&mut runtime, "during a search");
+    assert!(runtime.state.bookmarks.page.search.text.is_empty());
+}
+
+#[test]
+fn the_new_folder_button_shows_the_folder_it_made() {
+    let bar = elaris_core::bookmarks::BookmarkId::BAR;
+    let mut state = AppState::new(Some("elaris://bookmarks"));
+    state
+        .change_bookmarks(|bookmarks| add_links(bookmarks, bar))
+        .unwrap();
+    let mut runtime = elaris_ui::Runtime::new(
+        state,
+        crate::ui::view,
+        (1280.0, 860.0),
+        elaris_ui::Env::default(),
+    );
+    settle(&mut runtime);
+    let press_new_folder = |runtime: &mut elaris_ui::Runtime<AppState>, when: &str| {
+        let [x, y, width, height] = runtime
+            .elements()
+            .into_iter()
+            .find(|element| {
+                element.role == "button" && element.label.as_deref() == Some("New Folder")
+            })
+            .expect("the New Folder button")
+            .rect;
+        runtime.pointer_down(x + width / 2.0, y + height / 2.0);
+        runtime.pointer_up(x + width / 2.0, y + height / 2.0);
+        settle(runtime);
+        let folder = runtime
+            .state
+            .bookmarks
+            .editor
+            .as_ref()
+            .expect("naming it")
+            .id;
+        assert!(bookmark_on_screen(runtime, folder), "{when}");
+        runtime.update(|state, _| state.close_bookmark_editor());
+        settle(runtime);
+    };
+    // The folder goes after the 500 links already there.
+    press_new_folder(&mut runtime, "in a long folder");
+
+    runtime.update(|state, tx| {
+        state.bookmarks.page.search.replace_text("Link");
+        tx.scroll_to_instant(crate::ui::BOOKMARKS_SCROLL, 0.0, 0.0);
+    });
+    settle(&mut runtime);
+    press_new_folder(&mut runtime, "during a search");
+    assert!(runtime.state.bookmarks.page.search.text.is_empty());
+}
+
 #[test]
 fn compact_toolbar_replaces_the_previous_pane_on_the_first_frame() {
     use elaris_core::settings::{AddressBarPosition, CompactToolbarStyle};

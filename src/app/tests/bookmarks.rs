@@ -107,7 +107,7 @@ fn bookmarks_open_in_place_or_in_a_new_tab_and_join_the_favourites() {
 #[test]
 fn a_new_folder_opens_its_editor_to_be_named() {
     let mut state = AppState::new(Some("https://example.com/"));
-    state.add_bookmark_folder(BookmarkId::OTHER);
+    state.add_bookmark_folder(BookmarkId::OTHER, &mut Tx::default());
     let editor = state.bookmarks.editor.as_ref().unwrap();
     assert_eq!(editor.origin, BookmarkEditorOrigin::Page);
     assert_eq!(editor.folder, BookmarkId::OTHER);

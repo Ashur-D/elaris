@@ -75,7 +75,9 @@ pub(super) fn view(cx: &mut PageContext) -> PageLayout {
                 Button::new("New Folder")
                     .variant(ButtonVariant::Ghost)
                     .disabled(!state.bookmarks_ready())
-                    .on_press(move |state: &mut AppState| state.add_bookmark_folder(open))
+                    .on_press_tx(move |state: &mut AppState, tx| {
+                        state.add_bookmark_folder(open, tx)
+                    })
                     .build(kit),
             )
             .child(
@@ -389,6 +391,17 @@ fn bookmark_row(
             if folder {
                 select_folder(state, id, tx);
                 tx.scroll_into_view(format!("bookmarks-folder-{}", id.get()));
+                // The row goes with the list it was in, so the keyboard goes on from the folder's
+                // first bookmark, or from the folder in the tree when nothing is in it.
+                if tx.by_keys() {
+                    let first = state
+                        .bookmarks()
+                        .get(id)
+                        .and_then(|folder| folder.children().first())
+                        .map(|bookmark| format!("bookmarks-row-{}", bookmark.id.get()));
+                    let next = first.unwrap_or_else(|| format!("bookmarks-folder-{}", id.get()));
+                    tx.focus_when_shown(next, true);
+                }
             } else {
                 state.open_bookmark(id, false, tx);
             }
