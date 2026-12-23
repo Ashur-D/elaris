@@ -88,7 +88,7 @@ fn count_in(name: &str, usual: usize) -> usize {
     name.rsplit('-').next().unwrap().parse().unwrap_or(usual)
 }
 
-fn screen(name: &str) -> AppState {
+pub(super) fn screen(name: &str) -> AppState {
     use elaris_core::bookmarks::BookmarkId;
     let kind = name.split('-').next().unwrap();
     let route = match kind {
@@ -134,7 +134,11 @@ fn screen(name: &str) -> AppState {
             .unwrap();
     }
     match kind {
-        "omnibox" if name.contains("typing") => state.open_omnibox(crate::omnibox::Mode::New),
+        "omnibox" if name.contains("typing") => {
+            // A window that polls would take the tab for one just arrived at, and close the bar.
+            state.sync_omnibox_tab();
+            state.open_omnibox(crate::omnibox::Mode::New);
+        }
         "downloads" => {
             for index in 0..count_in(name, 5_000) {
                 let path = format!("/tmp/file-{index}.bin");
@@ -152,7 +156,7 @@ fn screen(name: &str) -> AppState {
 }
 
 /// The input of one frame of a screen.
-fn drive(name: &str, runtime: &mut elaris_ui::Runtime<AppState>, frame: usize) {
+pub(super) fn drive(name: &str, runtime: &mut elaris_ui::Runtime<AppState>, frame: usize) {
     // Down for a second, then back up.
     let down = (frame / 60).is_multiple_of(2);
     let sweep = if down { frame % 60 } else { 59 - frame % 60 } as f32;
@@ -200,7 +204,7 @@ fn drive(name: &str, runtime: &mut elaris_ui::Runtime<AppState>, frame: usize) {
 }
 
 /// Does the action `name` for the `round`th time. Every other one takes the one before it back.
-fn act(name: &str, state: &mut AppState, round: usize) {
+pub(super) fn act(name: &str, state: &mut AppState, round: usize) {
     let back = !round.is_multiple_of(2);
     match name.split('-').nth(1).unwrap() {
         "switch" => {
