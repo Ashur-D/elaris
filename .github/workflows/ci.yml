@@ -122,6 +122,8 @@ jobs:
     runs-on: ubuntu-26.04
     env:
       CARGO_PROFILE_DEV_DEBUG: "line-tables-only"
+      # As `./elaris check` does: fail when what a frame copies from the last one differs from a fresh paint.
+      RUNE_PAINT_KEEP_STRICT: "1"
     steps:
       - uses: actions/checkout@v4
         with:

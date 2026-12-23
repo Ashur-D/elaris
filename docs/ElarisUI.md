@@ -114,6 +114,10 @@ changes, not a new baseline. The source revisions below identify the original pa
 
 - Change the framework in its own commit, with tests, and keep it free of browser concepts.
 - **Refresh-rate independence is permanent.** Each window follows the presentation cadence of its associated display where the platform exposes it. Do not add an application-wide 60 Hz cap or infer a refresh rate when timing is unavailable. Animation progress uses monotonic elapsed time, and settled windows remain idle until invalidated.
+- **A frame copies what it painted before and would paint again.** Debug builds paint it anyway and print where the two differ.
+  With `RUNE_PAINT_KEEP_STRICT=1`, which `./elaris check` and CI set for the browser tests, a difference fails the test.
+  `RUNE_PAINT_KEEP=0` turns copying off, to see whether a drawing bug comes from it. `RUNE_PAINT_KEEP_LOG=1` prints how many
+  nodes each frame copied and why it couldn't copy the others.
 - `vendor/*.patch` files are the source of truth for patched crates. Regenerate with the matching script rather than
   editing `vendor/<crate>` by hand.
 - Formatting, lints and the `unwrap`/`expect` ratchet follow the quality policy below.
