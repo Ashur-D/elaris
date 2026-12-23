@@ -79,6 +79,8 @@ mod image_tests;
 mod native_surface;
 #[cfg(test)]
 mod opacity_tests;
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod paint_order_tests;
 #[cfg(test)]
 mod prewarm_tests;
 #[cfg(test)]
