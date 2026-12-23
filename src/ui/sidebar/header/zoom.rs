@@ -467,6 +467,60 @@ mod tests {
         assert!(runtime.presented("zoom-hud").is_some(), "the zoom shows");
     }
 
+    /// Ctrl + wheel over the pane of a split that isn't focused zooms that pane alone, counts its
+    /// notches from nothing and shows the zoom it changed.
+    #[test]
+    fn ctrl_wheel_over_an_unfocused_pane_zooms_and_focuses_it() {
+        let mut state = AppState::new(Some("https://left.example"));
+        let left = state.browser.active_tab().unwrap().id();
+        let right = state.browser.open_tab("https://right.example").unwrap();
+        for (id, url) in [
+            (left, "https://left.example/"),
+            (right, "https://right.example/"),
+        ] {
+            state.browser.tab_mut(id).unwrap().committed_url = url.into();
+        }
+        state.tab_selection = vec![left, right];
+        state.split_selected_tabs();
+        assert_eq!(state.browser.active_tab().map(|tab| tab.id()), Some(left));
+        let mut runtime = Runtime::new(
+            state,
+            crate::ui::view,
+            (1080.0, 720.0),
+            Env::new(false, 1.0),
+        );
+        runtime.frame(0.0);
+        // Half a notch of a precise scroll.
+        let half_notch_over = |runtime: &mut Runtime<AppState>, key: &str| {
+            let [x, y, w, h] = runtime.presented(key).unwrap().0;
+            runtime.magnify_event(
+                elaris_ui::MagnifyEvent::new(0.1)
+                    .at(x + w / 2.0, y + h / 2.0)
+                    .wheel(true),
+            );
+            runtime.frame(1.0 / 60.0);
+        };
+        let zoom = |runtime: &Runtime<AppState>, id| {
+            let browser = &runtime.state.browser;
+            browser.page_zoom(browser.tab(id).unwrap())
+        };
+
+        half_notch_over(&mut runtime, crate::ui::VIEWPORT);
+        half_notch_over(&mut runtime, "right-page-viewport");
+        assert_eq!(
+            [zoom(&runtime, left), zoom(&runtime, right)],
+            [100, 100],
+            "half a notch over each pane zooms neither"
+        );
+        half_notch_over(&mut runtime, "right-page-viewport");
+        assert_eq!([zoom(&runtime, left), zoom(&runtime, right)], [100, 110]);
+        runtime.update(|state, tx| {
+            crate::app::poll(state, 0.0, tx);
+        });
+        runtime.frame(1.0);
+        assert!(runtime.presented("zoom-hud").is_some(), "the zoom shows");
+    }
+
     #[test]
     fn zoom_hud_yields_to_the_address_bar_unless_its_stepper_is_open() {
         let mut runtime = flashing(AppState::new(Some("https://example.org")));
