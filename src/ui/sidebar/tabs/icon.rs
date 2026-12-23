@@ -4,6 +4,8 @@
 //! greyscale favicon when available; favourites always keep theirs in colour. The speaker button
 //! sits beside the mark.
 
+use std::hash::{Hash, Hasher};
+
 use elaris_ui::{El, Icon, Pixels, el, icon, row};
 
 use crate::app::AppState;
@@ -53,6 +55,20 @@ impl<'a> Mark<'a> {
     }
 }
 
+/// Two marks hash alike when they show the same: a picture is told by its handle, and a glyph by
+/// its address.
+impl Hash for Mark<'_> {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        std::mem::discriminant(self).hash(state);
+        match *self {
+            Self::Picture(favicon) => favicon.signature().hash(state),
+            Self::Sleeping => {}
+            Self::Loading { spins } => spins.hash(state),
+            Self::Page(glyph) => std::ptr::hash(glyph, state),
+        }
+    }
+}
+
 fn ink(active: bool, theme: &Theme) -> elaris_ui::Color {
     if active { theme.text } else { theme.text_muted }
 }
@@ -68,7 +84,7 @@ pub(in crate::ui) fn tab_icon(
 }
 
 /// The speaker button of a tab that plays sound or is muted.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Hash)]
 pub(in crate::ui) enum Speaker {
     Playing,
     Muted,

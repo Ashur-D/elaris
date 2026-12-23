@@ -113,7 +113,7 @@ pub(super) fn view(
             continue;
         };
         let folded = fold.folds(id, item.focus) && state.renaming_tab != Some(id);
-        let look = TabLook::of(state, tab, section, Some(id) == active, offset, n);
+        let look = TabLook::of(state, tab, section, Some(id) == active);
         let mut pane = pane_row(
             state,
             tab,
@@ -128,6 +128,7 @@ pub(super) fn view(
         .h(theme::ROW_HEIGHT - 2.0 * theme::SPLIT_INSET)
         .radius(theme::ROW_RADIUS - theme::SPLIT_INSET)
         .min_w(0.0)
+        .position_in_set(offset + 1, n)
         .motion(reorder)
         .animate_layout();
         pane = if folded {

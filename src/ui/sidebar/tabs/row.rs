@@ -136,7 +136,7 @@ fn end_buttons(
 }
 
 /// What the action button at the end of a tab does.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 enum EndAction {
     /// Closes as the pinned close setting says, which for this tab closes it.
     Close,
@@ -363,14 +363,14 @@ pub(super) fn favourite_split_tile(
     tile
 }
 
-/// Everything a tab's row in the pinned or regular list shows, apart from the theme.
+/// Everything a tab's row in the pinned or regular list shows, apart from the theme. The list
+/// keeps a row it has drawn while this stays the same, so [`TabLook::row`] gets nothing else to
+/// draw from: what a row shows has to be compared here first.
+#[derive(Hash)]
 pub(super) struct TabLook<'a> {
     pub(super) id: TabId,
     section: TabSection,
     pub(super) active: bool,
-    /// Its place in the list, or among a split's panes, for screen readers.
-    index: usize,
-    count: usize,
     label: &'a str,
     title: &'a str,
     mark: Mark<'a>,
@@ -387,21 +387,12 @@ pub(super) struct TabLook<'a> {
 }
 
 impl<'a> TabLook<'a> {
-    pub(super) fn of(
-        state: &AppState,
-        tab: &'a Tab,
-        section: TabSection,
-        active: bool,
-        index: usize,
-        count: usize,
-    ) -> Self {
+    pub(super) fn of(state: &AppState, tab: &'a Tab, section: TabSection, active: bool) -> Self {
         let id = tab.id();
         Self {
             id,
             section,
             active,
-            index,
-            count,
             label: tab.label(),
             title: tab.sidebar_title(),
             mark: Mark::of(state, tab),
@@ -472,7 +463,6 @@ impl<'a> TabLook<'a> {
             .focus_selected(self.active)
             .hover_group()
             .children(end)
-            .position_in_set(self.index + 1, self.count)
             .on_middle_press(move |state: &mut AppState, tx| close_pressed(state, id, tx))
             .on_secondary_press(move |state: &mut AppState, press, tx| {
                 open_tab_menu(state, id, press, &key, tx);
