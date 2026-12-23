@@ -168,7 +168,7 @@ impl RuntimeCore {
                 let (i, [_, y0, _, y1]) = self.highlight_target_in(&self.tree.nodes, scope, key)?;
                 (!self.subtree_exiting(i)).then_some((i, y0, (y1 - y0).max(0.0), false))
             });
-        let geometry = target_node.and_then(|(i, target_top, target_h, is_whole_node)| {
+        let built = target_node.and_then(|(i, target_top, target_h, is_whole_node)| {
             let s = self.viewport_of(i).filter(|&s| in_scope(&self.tree.nodes[s].path, scope))?;
             let parent = &self.tree.nodes[s];
             let (laid_top, laid_h) = (target_top - parent.target[1], target_h);
@@ -197,7 +197,9 @@ impl RuntimeCore {
                 .unwrap_or((laid_top, laid_h));
             let laid_end = self.scroll_children(s).map(|c| self.tree.nodes[c].target[3] - parent.target[1]).reduce(f32::max).unwrap_or(0.0);
             Some((parent.path.clone(), f64::from(top), f64::from(height), f64::from(parent.local.h), f64::from(laid_top), f64::from(laid_h), f64::from(laid_end)))
-        }).or_else(|| {
+        });
+        let on_screen = built.is_some();
+        let geometry = built.or_else(|| {
             let (v, index) = self.resolve_virtual_row(scope, key)?;
             if v.horizontal { return None; }
             let top = f64::from(v.top + v.pad_top + v.item_offset(index));
@@ -215,14 +217,29 @@ impl RuntimeCore {
         let Some(&s_idx) = self.tree.node_index.get(&id) else { return (false, None) };
         let stick = self.tree.nodes[s_idx].scroll.is_some_and(|s| s.stick_bottom);
         let max = self.scroll_overflow(s_idx).max(0.0);
+        // Rows of a virtual list go on to new heights through later commits only while a request
+        // is kept (`apply_growth_stack`).
+        let resizing = first && on_screen && self.virtual_rows_resizing(&path);
         let Some(scroll) = self.scroll.scrolls.get_mut(&id) else { return (false, None) };
         let was = first.then_some(Was { id, offset: scroll.offset, glide: scroll.glide(), viewport });
         scroll.max = max;
-        if first { scroll.halt(); }
-        let offset = place(center, scroll.offset, top, height, viewport, margin).clamp(0.0, scroll.max);
         let laid_max = (laid_end - viewport).max(0.0);
-        let laid_to = place(center, scroll.offset, laid_top, laid_h, viewport, margin).clamp(0.0, laid_max);
-        let at_end = stick && (scroll.pinned() || offset >= scroll.max - 0.5) && laid_to >= laid_max - 0.5;
+        let laid_to = place(center, scroll.offset, laid_top, laid_h, viewport, margin);
+        let drawn_to = place(center, scroll.offset, top, height, viewport, margin);
+        let at_end = stick && (scroll.pinned() || drawn_to.clamp(0.0, max) >= max - 0.5) && laid_to.clamp(0.0, laid_max) >= laid_max - 0.5;
+        // The content now ends above where the viewport stands, which glides to that end
+        // (`ease_to_shrunk_end`). A row that shows already, both where it is drawn and where the
+        // layout puts it, stays in view on the way. A request kept for it would hold the
+        // viewport and stop the glide.
+        let shows = |to: f64| (to.clamp(0.0, laid_max.max(max)) - scroll.offset).abs() < 0.5;
+        if first && on_screen && scroll.offset - laid_max > 0.5 && !at_end && !resizing && shows(drawn_to) && shows(laid_to) {
+            if !matches!(scroll.mode, ScrollMode::Glide { to: GlideTo::ShrunkEnd(_), .. }) { scroll.mode = scroll.mode.to_rest(); }
+            self.scroll.requests.step(requests::Event::Stop { viewport: &path });
+            self.end_host_tail(id);
+            return (false, was);
+        }
+        if first { scroll.halt(); }
+        let offset = drawn_to.clamp(0.0, max);
         let effects = self.scroll.requests.step(requests::Event::Place { first, scope, key, viewport: &path,
             center, at_end, from: scroll.offset, to: offset });
         let Some(effect) = effects.into_iter().next() else { return (false, was) };
@@ -260,6 +277,16 @@ impl RuntimeCore {
 }
 
 impl RuntimeCore {
+    /// Whether a row that stays in a virtual list of viewport `path` is on its way to another
+    /// height.
+    fn virtual_rows_resizing(&self, path: &str) -> bool {
+        self.commit.virtuals.iter().filter(|(_, v)| v.scroll_path == path)
+            .filter_map(|(list, _)| self.motion.stacks.get(self.tree.path_ids.get(list)?))
+            .any(|stack| !stack.pending_heights.is_empty() || stack.order.iter().any(|id| {
+                !stack.closing.contains_key(id) && self.motion.grows.get(id).is_some_and(|g| g.moving())
+            }))
+    }
+
     /// Resolves a scroll selector `key` (within optional ancestor `scope`) to an unmounted
     /// virtual list and row index in tree order.
     pub(super) fn resolve_virtual_row(&self, scope: Option<&str>, key: &str) -> Option<(&VirtualList, usize)> {
