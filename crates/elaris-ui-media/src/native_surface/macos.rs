@@ -204,6 +204,63 @@ impl PixelBuffer {
     }
 }
 
+impl Frame {
+    pub fn with_bgra_rows<R>(&self, read: impl for<'a> FnOnce(&'a dyn Fn(usize) -> &'a [u8]) -> R) -> Option<R> {
+        if self.format != Format::Bgra || self.orient != Orient::UP {
+            return None;
+        }
+        let [w, h] = self.size.map(|v| v as usize);
+        let row_bytes = w.checked_mul(4)?;
+        let buffer = match &self.source {
+            Source::Bytes(bytes) | Source::Preview(bytes) => {
+                if bytes.format != Format::Bgra || [bytes.width, bytes.height] != self.size {
+                    return None;
+                }
+                return Some(read(&|y| {
+                    assert!(y < h);
+                    &bytes.planes[0][y * row_bytes..][..row_bytes]
+                }));
+            }
+            Source::PixelBuffer(pixel) => &*pixel.0,
+        };
+        if CVPixelBufferGetPixelFormatType(buffer) != kCVPixelFormatType_32BGRA
+            || CVPixelBufferGetWidth(buffer) != w
+            || CVPixelBufferGetHeight(buffer) != h
+        {
+            return None;
+        }
+        struct Locked<'a>(&'a CVPixelBuffer);
+        impl Drop for Locked<'_> {
+            fn drop(&mut self) {
+                // SAFETY: every successful read lock has exactly one guard with the same flags.
+                unsafe {
+                    CVPixelBufferUnlockBaseAddress(self.0, CVPixelBufferLockFlags::ReadOnly);
+                }
+            }
+        }
+        // SAFETY: the immutable frame retains this pixel buffer through the read and unlock.
+        if unsafe { CVPixelBufferLockBaseAddress(buffer, CVPixelBufferLockFlags::ReadOnly) } != 0 {
+            return None;
+        }
+        let _lock = Locked(buffer);
+        let data = CVPixelBufferGetBaseAddress(buffer).cast::<u8>();
+        let stride = CVPixelBufferGetBytesPerRow(buffer);
+        let extent = stride.checked_mul(h)?;
+        if data.is_null()
+            || stride < row_bytes
+            || extent > CVPixelBufferGetDataSize(buffer)
+            || extent > isize::MAX as usize
+        {
+            return None;
+        }
+        Some(read(&|y| {
+            assert!(y < h);
+            // SAFETY: the lock outlives the visitor, and the checked row excludes any uninitialized padding.
+            unsafe { std::slice::from_raw_parts(data.add(y * stride), row_bytes) }
+        }))
+    }
+}
+
 pub(crate) struct Importer {
     cache: CFRetained<CVMetalTextureCache>,
     device: wgpu::Device,

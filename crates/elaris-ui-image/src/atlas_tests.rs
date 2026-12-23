@@ -1,6 +1,50 @@
 use super::*;
 
 #[test]
+fn gpu_icon_batch_uploads_each_current_rectangle_once() {
+    let mut atlas = ImageAtlas::default();
+    atlas.set_backing(Backing::Gpu);
+    let mut icons = Vec::new();
+    let mut expected = HashMap::new();
+    for id in 0..1024_u32 {
+        let image = Pixels::new();
+        let color = [id as u8, (id >> 8) as u8, 13, 255];
+        image.set(32, 32, color.repeat(32 * 32));
+        let placed = atlas.place(&image, [32.0; 2]).unwrap();
+        assert_eq!(placed.page, 0);
+        assert!(expected.insert(placed.rect, color).is_none());
+        icons.push(image);
+    }
+    atlas.end_frame();
+    let last = icons.pop().unwrap();
+    let old = atlas.place(&last, [32.0; 2]).unwrap();
+    drop(last);
+    atlas.end_frame();
+    atlas.end_frame();
+    assert!(!atlas.pages[0].has_pending(old.rect[0], old.rect[1], 32, 32));
+    expected.remove(&old.rect);
+
+    let replacement = Pixels::new();
+    for color in [[3, 2, 1, 255], [7, 6, 5, 255]] {
+        replacement.set(32, 32, color.repeat(32 * 32));
+        let placed = atlas.place(&replacement, [32.0; 2]).unwrap();
+        assert_eq!(placed.rect, old.rect);
+        expected.insert(placed.rect, color);
+    }
+    let rgba = atlas.read_page_rgba(0);
+    let stride = atlas.pages[0].width;
+    atlas.drain_page_uploads(0, true, |x, y, w, h, bytes| {
+        let color = expected.remove(&[x, y, w, h]).unwrap();
+        let offset = ((y * stride + x) * 4) as usize;
+        assert_eq!(&rgba[offset..offset + 4], &color);
+        assert_eq!(&bytes[..4], &color);
+    });
+    assert!(expected.is_empty());
+    assert_eq!(atlas.cpu_bytes(), 0);
+    atlas.drain_page_uploads(0, false, |_, _, _, _, _| panic!("already uploaded"));
+}
+
+#[test]
 fn rest_compacts_live_shelves_and_keeps_the_last_row_uploadable() {
     let (width, height) = (1024, 513);
     let pixel = [10, 20, 30, 255];

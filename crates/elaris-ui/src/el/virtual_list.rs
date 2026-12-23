@@ -88,11 +88,9 @@ pub(crate) struct VirtualList {
     /// places it ([`VirtualList::top`]), and only that viewport, not this list, is pinned to its
     /// end ([`VirtualList::locate`]).
     pub nested: bool,
-    /// How far the viewport's content runs on under a nested list, as last laid out: where its
-    /// window stands while the viewport is pinned to its end.
+    /// How far the viewport's content runs on below this list, as last laid out.
     pub tail: f32,
-    /// A nested list wholly above the viewport's top holds no reader, so it anchors nothing:
-    /// its rows changing height move the rows under it, which the list around it anchors.
+    /// A section wholly outside the viewport holds no reader, so it anchors nothing.
     passed: bool,
     pub pad_top: f32,
     pub pad_bottom: f32,
@@ -103,6 +101,7 @@ pub(crate) struct VirtualList {
     /// The out-of-window sticky header row mounted alongside `range` (always `< range.start`),
     /// if any.
     pub pinned_header: Option<usize>,
+    pub keep_row: Option<usize>,
     gap: f32,
     /// `El::no_scroll_anchor` on the virtual list or its scroll viewport: disables anchoring.
     pub no_anchor: bool,
@@ -125,12 +124,38 @@ pub(crate) struct VirtualList {
     pub append_source: Option<&'static std::panic::Location<'static>>,
 }
 
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct RowWindow {
+    range: Range<usize>,
+    header: Option<(usize, f32)>,
+    kept: Option<(usize, f32)>,
+}
+
+impl RowWindow {
+    pub(crate) fn len(&self) -> usize {
+        self.range.len() + usize::from(self.header.is_some()) + usize::from(self.kept.is_some())
+    }
+
+    pub(crate) fn indices(&self) -> impl Iterator<Item = usize> + Clone + use<> {
+        let header = self.header.map(|(i, _)| i);
+        let (above, below) = match self.kept {
+            Some((i, _)) if i < self.range.start => (Some(i), None),
+            Some((i, _)) => (None, Some(i)),
+            None => (None, None),
+        };
+        let before = if above < header { [above, header] } else { [header, above] };
+        before.into_iter().flatten().chain(self.range.clone()).chain(below)
+    }
+
+    pub(crate) fn outside_top(&self, index: usize) -> Option<f32> {
+        self.header.filter(|&(i, _)| i == index).or_else(|| self.kept.filter(|&(i, _)| i == index)).map(|(_, y)| y)
+    }
+}
+
 /// The rows a virtual list mounted and the padding standing in for the rest.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Mounted {
-    range: Range<usize>,
-    pinned_header: Option<usize>,
-    pinned_top: Option<f32>,
+    window: RowWindow,
     before: f32,
     after: f32,
     pad_start: f32,
@@ -142,9 +167,7 @@ pub(crate) struct Mounted {
 impl Mounted {
     pub(crate) fn of(v: &VirtualList) -> Self {
         Mounted {
-            range: v.range.clone(),
-            pinned_header: v.pinned_header,
-            pinned_top: v.pinned_header.map(|h| v.pad_top + v.prefix(h)),
+            window: v.row_window(),
             before: v.before,
             after: v.after,
             pad_start: v.pad_start(),
@@ -420,14 +443,21 @@ impl VirtualList {
 
     #[inline]
     pub(crate) fn is_mounted(&self, index: usize) -> bool {
-        self.range.contains(&index) || self.pinned_header == Some(index)
+        self.range.contains(&index) || self.pinned_header == Some(index) || self.keep_row == Some(index) && index < self.keys.len()
     }
 
-    /// Every mounted row index in strictly ascending order (`pinned_header` first if present,
-    /// followed by `range`).
+    pub(crate) fn row_window(&self) -> RowWindow {
+        let at = |index| (index, self.pad_top + self.prefix(index));
+        RowWindow {
+            range: self.range.clone(),
+            header: self.pinned_header.map(at),
+            kept: self.keep_row.filter(|&i| i < self.keys.len() && !self.range.contains(&i) && self.pinned_header != Some(i)).map(at),
+        }
+    }
+
     #[inline]
     pub(crate) fn mounted_indices(&self) -> impl Iterator<Item = usize> + Clone + use<> {
-        self.pinned_header.into_iter().chain(self.range.clone())
+        self.row_window().indices()
     }
 
     #[inline]
@@ -571,6 +601,18 @@ impl VirtualList {
         (self.pad_start() + self.prefix(self.row_count()) + self.pad_end() - self.viewport).max(0.0)
     }
 
+    pub(crate) fn window_offset(&self, offset: f32, pinned: bool) -> f32 {
+        if pinned { return self.max_offset(); }
+        if self.indexed && !self.horizontal && !self.nested {
+            let start = offset.max(-self.top);
+            if start + self.viewport <= 0.0 { return start; }
+            if start >= self.extent() && self.tail >= self.viewport {
+                return start.min(self.extent() + self.tail - self.viewport);
+            }
+        }
+        offset.clamp(0.0, self.max_offset())
+    }
+
     /// The item index whose row span contains `pos_in_list` (points from the list's start,
     /// including `pad_start`), clamped to `0..keys.len()`. `None` when the list is empty.
     pub fn row_at(&self, pos_in_list: f32) -> Option<usize> {
@@ -590,7 +632,7 @@ impl VirtualList {
         if rows == 0 {
             return 0..0;
         }
-        let offset = if pinned { self.max_offset() } else { offset.clamp(0.0, self.max_offset()) };
+        let offset = if pinned { self.max_offset() } else { offset };
         let pad = self.pad_start();
         let sums = self.sums();
         let start = sums[1..].partition_point(|&s| pad + (s - self.gap) <= offset);
@@ -602,7 +644,7 @@ impl VirtualList {
     /// keys shown last commit), at most [`INDEXED_BUDGET`] of rows not among them mount per
     /// side beyond the viewport.
     pub fn select(&mut self, offset: f32, pinned: bool, budget: Option<&HashSet<String>>) {
-        let offset = if pinned { self.max_offset() } else { offset.clamp(0.0, self.max_offset()) };
+        let offset = self.window_offset(offset, pinned);
         let rows = self.row_count();
         let cols = self.grid_cols.max(1);
         let pad = self.pad_start();
@@ -669,7 +711,7 @@ impl VirtualList {
     /// Keeps the items mounted now (clamped to the list), sets the anchor for `offset` as
     /// [`select`](Self::select) does, and re-derives the space before and after them.
     pub fn hold(&mut self, offset: f32, pinned: bool) {
-        let offset = if pinned { self.max_offset() } else { offset.min(self.max_offset()) };
+        let offset = self.window_offset(offset, pinned);
         let disable = pinned || self.passed || self.no_anchor;
         self.anchor_offset = (!disable).then_some(offset);
         self.anchor = if disable { None } else { self.anchor_at(offset) };
@@ -716,7 +758,7 @@ impl VirtualList {
     pub(crate) fn spare(&self, offset: f32, pinned: bool) -> f32 {
         if pinned || self.keys.is_empty() { return 0.0; }
         let cur = self.mounted_row_range();
-        let (start, end) = self.overscan(offset.min(self.max_offset()));
+        let (start, end) = self.overscan(self.window_offset(offset, false));
         let above = self.prefix(start.min(cur.end)) - self.prefix(cur.start.min(start));
         let below = self.row_end(cur.end) - self.row_end(end.max(cur.start).min(cur.end));
         above.max(0.0) + below.max(0.0)
@@ -733,6 +775,11 @@ impl VirtualList {
         if rows == 0 { return false; }
         let cur = self.mounted_row_range();
         if pinned { return cur.end != rows; }
+        let offset = self.window_offset(offset, false);
+        let overscan = self.viewport * self.overscan_vp();
+        if offset + self.viewport + overscan <= 0.0 || offset >= self.extent() + overscan {
+            return !cur.is_empty();
+        }
         let pad = self.pad_start();
         let edge = self.viewport * self.edge_vp();
         let top = pad + self.row_end(cur.start.min(rows));
@@ -747,7 +794,8 @@ impl VirtualList {
         let rows = self.row_count();
         if rows == 0 { return false; }
         let cur = self.mounted_row_range();
-        let offset = if pinned { self.max_offset() } else { offset.min(self.max_offset()) };
+        let offset = self.window_offset(offset, pinned);
+        if offset + self.viewport <= 0.0 || offset >= self.extent() { return false; }
         let pad = self.pad_start();
         let prev_end = pad + self.row_end(cur.start.min(rows));
         (cur.start > 0 && offset < prev_end)
@@ -768,7 +816,7 @@ impl VirtualList {
             let floor = self.pinned_rows();
             (if floor > 0 { start.min(end.saturating_sub(floor)) } else { start }, end)
         } else {
-            self.overscan(offset.min(self.max_offset()))
+            self.overscan(self.window_offset(offset, false))
         };
         let mounted = cur.end.min(end).saturating_sub(cur.start.max(start));
         end.saturating_sub(start) - mounted

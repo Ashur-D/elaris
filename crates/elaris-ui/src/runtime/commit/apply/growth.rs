@@ -85,12 +85,11 @@ impl RuntimeCore {
         let reading = reader && !revealed_now;
         let list = self.commit.virtuals.get(&nodes[c].path);
         let is_virtual = list.is_some();
-        let mut pinned_id = None;
         scratch.rows.clear();
         for (j, node) in nodes.iter().enumerate().skip(c + 1) {
             if node.parent != Some(c) { continue; }
             if is_virtual && !node.in_flow {
-                pinned_id = Some(node.id);
+                self.motion.grows.remove(&node.id);
                 continue;
             }
             scratch.rows.push(j);
@@ -153,7 +152,7 @@ impl RuntimeCore {
                     order.push(old);
                 }
                 ni += 1;
-            } else if let Some(g) = self.motion.grows.get(&old).filter(|g| g.h > 0.01) && existed && (!cut || live_rows.is_some()) && !replaced && pinned_id != Some(old) && !(is_virtual && unseen_ids.contains(&old)) {
+            } else if let Some(g) = self.motion.grows.get(&old).filter(|g| g.h > 0.01) && existed && (!cut || live_rows.is_some()) && !replaced && !(is_virtual && unseen_ids.contains(&old)) {
                 // A row fades in place before its space closes, except a fold, which shuts
                 // at once on its own spring under its feather, as it would fold shut in place.
                 // An inked live tail keeps the faded row's visual on its parent so the hold has

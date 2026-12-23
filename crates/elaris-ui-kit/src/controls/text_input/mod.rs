@@ -223,6 +223,10 @@ macro_rules! rich_forwarders {
             self.edits.visual(move |e| e.caret_blink(on));
             self
         }
+        pub fn autofocus(mut self) -> Self {
+            self.edits.visual(El::autofocus);
+            self
+        }
         /// The text selection highlight colour, keeping the caret colour
         /// ([`El::selection_color`](elaris_ui::El::selection_color)). Defaults to [`Kit::selection`].
         pub fn selection_color(mut self, color: Color) -> Self {

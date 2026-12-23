@@ -392,6 +392,15 @@ impl Renderer {
             self.clear_images();
             self.release_damage_retained();
             self.uploads.give_back_rect();
+            #[cfg(all(target_vendor = "apple", feature = "metal-backend"))]
+            {
+                use crate::gpu::metal::release_buffer_spares;
+                release_buffer_spares(self.instances.buffer());
+                release_buffer_spares(&self.globals);
+                if let variant::Uber::Windfoil { fill, .. } = &self.uber {
+                    release_buffer_spares(fill.instances.buffer());
+                }
+            }
         } else {
             self.prune_images(images);
         }

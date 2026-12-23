@@ -102,6 +102,7 @@ impl WebVideoFrame {
 
 pub(crate) enum Source {
     Bytes(ByteFrame),
+    Preview(ByteFrame),
     #[cfg(target_os = "macos")]
     PixelBuffer(macos::PixelBuffer),
     #[cfg(target_os = "windows")]
@@ -360,7 +361,20 @@ impl NativeSurface {
     pub fn push_bytes(&self, frame: ByteFrame, frame_id: u64) -> Result<(), String> {
         self.push_bytes_oriented(frame, frame_id, Orient::UP)
     }
+    /// A reduced copy uses the view's fit even when ordinary frames draw one texel per pixel.
+    pub fn push_preview(&self, frame: ByteFrame, frame_id: u64) -> Result<(), String> {
+        self.publish_bytes(frame, frame_id, Orient::UP, Source::Preview)
+    }
     pub(crate) fn push_bytes_oriented(&self, frame: ByteFrame, frame_id: u64, orient: Orient) -> Result<(), String> {
+        self.publish_bytes(frame, frame_id, orient, Source::Bytes)
+    }
+    fn publish_bytes(
+        &self,
+        frame: ByteFrame,
+        frame_id: u64,
+        orient: Orient,
+        source: fn(ByteFrame) -> Source,
+    ) -> Result<(), String> {
         let [w, h] = [frame.width, frame.height];
         if w == 0 || h == 0 || w > 16384 || h > 16384 {
             return Err("video size must be 1..16384".into());
@@ -384,7 +398,7 @@ impl NativeSurface {
             format: frame.format,
             color: frame.color,
             orient,
-            source: Source::Bytes(frame),
+            source: source(frame),
         });
         Ok(())
     }

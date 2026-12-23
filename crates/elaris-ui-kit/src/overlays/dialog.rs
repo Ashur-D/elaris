@@ -8,7 +8,9 @@ use elaris_ui::{El, TextStyle, col, el, row, text};
 
 pub struct Dialog {
     key: String,
+    layer_key: Option<String>,
     title: String,
+    truncate_title: bool,
     description: Option<String>,
     body: Vec<El>,
     open: bool,
@@ -26,7 +28,9 @@ impl Dialog {
     pub fn new(key: impl Into<String>, title: impl Into<String>) -> Self {
         Self {
             key: key.into(),
+            layer_key: None,
             title: title.into(),
+            truncate_title: false,
             description: None,
             body: Vec::new(),
             open: false,
@@ -45,6 +49,10 @@ impl Dialog {
         self.open = open;
         self
     }
+    pub fn instance(mut self, instance: impl std::fmt::Display) -> Self {
+        self.layer_key = Some(format!("{}-layer-{instance}", self.key));
+        self
+    }
     pub fn description(mut self, description: impl Into<String>) -> Self {
         self.description = Some(description.into());
         self
@@ -55,6 +63,10 @@ impl Dialog {
     }
     pub fn width(mut self, width: f32) -> Self {
         self.width = width;
+        self
+    }
+    pub fn truncate_title(mut self) -> Self {
+        self.truncate_title = true;
         self
     }
     /// Sizes the panel to its header and body instead of the standard 368 point height, for
@@ -147,11 +159,12 @@ impl Dialog {
         });
         // The title wraps, as the description does: a long one (a translation, a file's name) takes
         // a second line instead of running under the close button beside it.
-        let mut title = col()
-            .grow(1.0)
-            .shrink()
-            .gap(4.0)
-            .child(text(self.title.clone()).font(title_font).color(k.c.text_base).wrap().w_full());
+        let heading = text(self.title.clone()).font(title_font).color(k.c.text_base).w_full();
+        let mut title = col().grow(1.0).shrink().gap(4.0).child(if self.truncate_title {
+            heading.truncate_middle().help_when_truncated(self.title.clone())
+        } else {
+            heading.wrap()
+        });
         if let Some(description) = self.description.clone() {
             title = title.child(text(description).font(k.ty.ui.lh(20.0)).color(k.c.text_muted).wrap().w_full());
         }
@@ -210,7 +223,7 @@ impl Dialog {
         );
         layer.push(
             col()
-                .key(format!("{}-layer", self.key))
+                .key(self.layer_key.unwrap_or_else(|| format!("{}-layer", self.key)))
                 .absolute(0.0, 0.0)
                 .w_full()
                 .h_full()

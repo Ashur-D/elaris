@@ -147,7 +147,8 @@ impl SurfaceRenderer {
             };
             let f = &imported.frame;
             let upright = f.orient.upright(f.size);
-            let image = super::super::place::image_rect(d.rect, upright, d.fit, d.surface.place());
+            let place = d.surface.place().for_frame(matches!(f.source, super::super::Source::Preview(_)));
+            let image = super::super::place::image_rect(d.rect, upright, d.fit, place);
             // A surface shown by its own layer covers its whole place, all of which is punched.
             let layered = d.surface.has_layer();
             let image = if layered { d.rect } else { image };

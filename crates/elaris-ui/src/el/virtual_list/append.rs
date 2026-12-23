@@ -168,21 +168,25 @@ impl VirtualList {
     /// is never pinned itself: it stands where the viewport's end leaves it.
     pub fn at(&self, scroll: f32, pinned: bool) -> (f32, bool) {
         if !self.nested {
+            if self.indexed && !self.horizontal && !pinned {
+                return (scroll.max(0.0) - self.top, false);
+            }
             return ((scroll - self.top).max(0.0), pinned);
         }
         let offset = if pinned { self.extent() + self.tail - self.viewport } else { scroll - self.top };
         (offset.max(0.0), false)
     }
 
-    /// [`VirtualList::at`], noting whether a nested list lies wholly above the viewport's top
+    /// [`VirtualList::at`], noting whether a section lies wholly outside the viewport
     /// and so anchors nothing (`select`, `hold` and the commits that anchor the reader).
     pub fn locate(&mut self, scroll: f32, pinned: bool) -> (f32, bool) {
         let at = self.at(scroll, pinned);
-        self.passed = self.nested && at.0 >= self.extent();
+        self.passed = !at.1 && (self.nested || (self.indexed && !self.horizontal))
+            && (at.0 >= self.extent() || at.0 + self.viewport <= 0.0);
         at
     }
 
-    /// Whether the list is nested and wholly above the viewport's top, so it anchors nothing
+    /// Whether the list lies outside the viewport, so it anchors nothing
     /// ([`VirtualList::locate`]).
     pub fn passed(&self) -> bool {
         self.passed

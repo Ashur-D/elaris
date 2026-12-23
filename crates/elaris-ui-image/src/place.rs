@@ -72,6 +72,10 @@ pub struct SurfacePlace {
 
 impl SurfacePlace {
     pub const CENTRED: SurfacePlace = SurfacePlace { anchor: [Align::Center; 2], unscaled: false };
+
+    pub fn for_frame(self, preview: bool) -> Self {
+        Self { unscaled: self.unscaled && !preview, ..self }
+    }
 }
 
 impl Default for SurfacePlace {

@@ -24,6 +24,49 @@ macro_rules! on_each_backend {
     };
 }
 
+on_each_backend!(
+    previews_fill_both_frame_paths_without_stretching_real_frames,
+    previews_fill_both_frame_paths_without_stretching_real_frames_on_metal,
+    preview_placement_on
+);
+fn preview_placement_on(gpu: Gpu) {
+    type State = (NativeSurface, crate::Pixels);
+    fn view(s: &State, _: &mut Cx<State>) -> El {
+        let pane = || el().size(16.0, 8.0).surface_anchor(Align::Start, Align::Start).surface_unscaled(true);
+        row().size(32.0, 8.0).fill(crate::Color::BLACK)
+            .child(pane().native_surface(&s.0, SurfaceFit::Fill))
+            .child(pane().pixels_fit(&s.1, SurfaceFit::Fill))
+    }
+    let surface = NativeSurface::new();
+    let pixels = crate::Pixels::new();
+    let mut rt = Runtime::new((surface.clone(), pixels.clone()), view, (32.0, 8.0), Env::new(true, 2.0));
+    let mut renderer = Renderer::new(&gpu.device, OFFSCREEN_FORMAT);
+    let target = Offscreen::new(&gpu.device, 64, 16);
+    for preview in [false, true, false] {
+        let bytes = || vec![255; 8 * 4 * 4];
+        let frame = ByteFrame {
+            width: 8, height: 4, format: Format::Bgra, color: ColorInfo::default(),
+            planes: [bytes(), vec![]],
+        };
+        if preview {
+            pixels.set_preview(8, 4, bytes());
+        } else {
+            pixels.set(8, 4, bytes());
+        }
+        rt.frame(0.016);
+        if preview {
+            surface.push_preview(frame, 0).unwrap();
+        } else {
+            surface.push_bytes(frame, 0).unwrap();
+        }
+        renderer.render_runtime_to_offscreen(&gpu.device, &gpu.queue, &target, &mut rt);
+        let rgba = target.read(&gpu.device);
+        let red = |x: usize, y: usize| rgba[(y * 64 + x) * 4];
+        assert_eq!([red(2, 2), red(34, 2)], [255; 2]);
+        assert_eq!([red(30, 14), red(62, 14)], [if preview { 255 } else { 0 }; 2], "preview={preview}");
+    }
+}
+
 #[test]
 fn the_element_carries_its_placement_to_the_draw() {
     type State = (NativeSurface, bool);

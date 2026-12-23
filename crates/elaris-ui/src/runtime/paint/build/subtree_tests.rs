@@ -6,6 +6,96 @@ use crate::render::cpu_boot::{CpuPainter, Scene, Target};
 use crate::{Color, Cx, El, Env, Pixels, Runtime, el, text};
 
 #[test]
+fn hosted_nodes_keep_tree_order_during_exits_and_after_removal() {
+    let mut rt = Runtime::new(true, |&show, _| {
+        el().size(320.0, 240.0)
+            .child(el().key("before"))
+            .child(el().key("host").size(120.0, 80.0)
+                .children(show.then(|| el().key("leaving").transition(crate::Transition::opacity())))
+                .child(el().key("middle").child(el().key("last"))))
+            .child(el().key("sibling"))
+    }, (320.0, 240.0), Env::new(true, 2.0));
+    for step in 0..3 {
+        if step == 1 { rt.update(|show, tx| { *show = false; tx.animated(); }); }
+        rt.frame(if step == 1 { 0.016 } else { 1.0 });
+        let core = rt.core();
+        let root = core.live_named(None, "host").unwrap();
+        let expected: Vec<_> = core.tree.nodes.iter().enumerate()
+            .filter(|&(i, _)| core.tree.is_descendant(i, root)).map(|(_, node)| node.id).collect();
+        assert_eq!(core.native_view_subtree("host"), expected);
+        assert!(core.native_view_subtree("missing").is_empty());
+    }
+}
+
+#[test]
+fn isolated_passes_follow_nested_lifts_and_exits_even_after_releasing_scratch() {
+    let mut rt = Runtime::new(true, |&show, _| {
+        el().size(640.0, 480.0)
+            .child(el().key("before").raise().size(30.0, 30.0))
+            .child(el().key("panel").size(320.0, 200.0).raise()
+                .child(el().key("first").size(120.0, 20.0).paint_order(5))
+                .children(show.then(|| el().key("leaving").size(120.0, 20.0)
+                    .fill(Color::WHITE).transition(crate::Transition::opacity())
+                    .child(el().key("inside").size(8.0, 8.0).fill(Color::BLACK))))
+                .child(el().key("nested").size(120.0, 20.0).raise()
+                    .child(el().key("top").size(20.0, 20.0).raise()))
+                .child(el().key("last").size(120.0, 20.0)))
+            .child(el().key("after").raise().size(30.0, 30.0))
+    }, (640.0, 480.0), Env::new(true, 2.0));
+    rt.frame(0.0);
+    for step in 0..3 {
+        if step == 1 { rt.update(|show, tx| { *show = false; tx.animated(); }); }
+        rt.frame(if step == 1 { 0.016 } else { 1.0 });
+        if step == 1 { assert!(!rt.core().scene.exiting().is_empty()); }
+        for release in [false, true] {
+            if release { rt.core_mut().rest(); }
+            let core = rt.core();
+            assert!(!core.paint.layer_paint_order.is_empty());
+            for root in 0..core.tree.nodes.len() {
+                let expected = super::collect_subtree_order(&core.tree.nodes, &core.paint.layer_paint_order, root);
+                assert_eq!(core.capture_order(root), expected, "step {step}, released {release}, root {root}");
+            }
+        }
+    }
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn repeated_glass_captures_reuse_storage_without_reusing_paint() {
+    let mut rt = Runtime::new(true, |&show, cx| {
+        let mut body = el().size(640.0, 480.0)
+            .children(show.then(|| el().key("leaving").size(20.0, 20.0)
+                .fill(Color::BLACK).transition(crate::Transition::opacity())));
+        for (key, color) in [("light", Color::WHITE), ("dark", Color::BLACK)] {
+            body = body.child(cx.native_glass(key, 12, el().size(120.0, 40.0)
+                .child(el().size(32.0, 18.0).fill(color).paint_order(1))
+                .child(el().size(16.0, 12.0).fill(color))));
+        }
+        body
+    }, (640.0, 480.0), Env::new(true, 2.0));
+    rt.frame(0.0);
+    rt.frame(1.0);
+    rt.update(|show, tx| { *show = false; tx.animated(); });
+    rt.frame(0.016);
+    let core = rt.core_mut();
+    assert!(!core.scene.exiting().is_empty());
+    let mut scratch = super::CaptureScratch::default();
+    let light = core.prepare_subtree_capture("light").unwrap();
+    let dark = core.prepare_subtree_capture("dark").unwrap();
+    assert_ne!(bytemuck::cast_slice::<_, u8>(&light.instances), bytemuck::cast_slice::<_, u8>(&dark.instances));
+    let warm = core.capture_with_scratch("light", &mut scratch).unwrap();
+    scratch.recycle(warm);
+    let start = crate::tooling::test_alloc::allocs();
+    for (key, expected) in [("dark", &dark), ("light", &light)] {
+        let next = core.capture_with_scratch(key, &mut scratch).unwrap();
+        assert_eq!(next.origin_px, expected.origin_px);
+        assert_eq!(bytemuck::cast_slice::<_, u8>(&expected.instances), bytemuck::cast_slice::<_, u8>(&next.instances));
+        scratch.recycle(next);
+    }
+    assert_eq!(crate::tooling::test_alloc::allocs() - start, 0);
+}
+
+#[test]
 fn panel_order_matches_full_walk_during_removal_and_reordering() {
     for reordered in [false, true] {
         let mut rt = Runtime::new((true, reordered), |&(show, reordered), _| {
@@ -592,6 +682,33 @@ fn captured_focused_field_paints_its_caret() {
         .filter(|q| q.fill.iter().zip([1.0, 0.0, 0.0, 1.0]).all(|(a, b)| (a - b).abs() < 0.02))
         .count();
     assert_eq!(carets, 1);
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn a_second_glass_panel_does_not_drop_the_first_panels_caret() {
+    use crate::{TextEdit, TextStyle, text_input};
+    let mut edit = TextEdit::new("");
+    edit.focused = true;
+    let mut rt = Runtime::new(edit, |edit: &TextEdit, cx| {
+        let field = text_input(edit, TextStyle::new(14.0, 400.0))
+            .key("field").label("field").size(120.0, 40.0)
+            .on_edit(|edit: &mut TextEdit| edit);
+        let first = cx.native_glass("first", 8, el().size(150.0, 45.0).child(field));
+        let last = cx.native_glass("last", 8, el().size(150.0, 45.0).fill(Color::BLACK));
+        crate::col().size(150.0, 90.0).child(first).child(last)
+    }, (150.0, 90.0), Env::new(true, 1.0));
+    rt.window_focus(true);
+    rt.frame(0.0);
+    let core = rt.core_mut();
+    core.repaint_hosted_glass(vec![core.native_glass_node("first").unwrap(), core.native_glass_node("last").unwrap()]);
+    core.prepare_subtree_capture("first").unwrap();
+    assert!(core.paint.caret_blink_captured);
+    core.prepare_subtree_capture("last").unwrap();
+    assert!(core.paint.caret_blink_captured);
+    core.begin_glass_captures();
+    core.prepare_subtree_capture("last").unwrap();
+    assert!(!core.paint.caret_blink_captured);
 }
 
 #[cfg(target_os = "macos")]

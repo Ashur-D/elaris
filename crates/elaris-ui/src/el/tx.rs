@@ -65,6 +65,7 @@ pub struct Tx {
     pub(crate) focused: Option<String>,
     /// `Tx::text_focused`.
     pub(crate) text_focused: bool,
+    pub(crate) window_modal: bool,
     /// Full tree path of the focused element, for [`Tx::focus_within`].
     pub(crate) focused_path: Option<String>,
     /// Focused inline link id (when focus sits on a [`Link`](crate::Link)), for [`Tx::focus_within`].
@@ -121,6 +122,7 @@ pub struct Tx {
     pub(crate) blur: bool,
     /// `Tx::focus_visible`.
     pub(crate) focus_visible: bool,
+    pub(crate) focus_in_view: bool,
     /// `Tx::assistive_technology`.
     pub(crate) assistive: bool,
     pub(crate) screen_reader: bool,

@@ -375,7 +375,20 @@ impl El {
         let mut indices: Vec<usize> = headers.into_iter().collect();
         indices.sort_unstable();
         indices.dedup();
-        self.cold_mut().virtual_sticky_headers = (!indices.is_empty()).then(|| Rc::from(indices));
+        let pins = self.cold_mut().virtual_pins.get_or_insert_with(Default::default);
+        Rc::make_mut(pins).headers = (!indices.is_empty()).then(|| Rc::from(indices));
+        self
+    }
+
+    /// Keeps one row of a vertical [`El::virtual_rows`] list mounted at its logical position
+    /// outside the viewport, for example while it holds a drag. This neither scrolls the list
+    /// nor pins the row to the screen. Pass the current row index after a reorder; `None` or an
+    /// out-of-range index keeps no extra row.
+    pub fn virtual_keep_row(mut self, index: Option<usize>) -> Self {
+        if index.is_some() || self.cold.virtual_pins.is_some() {
+            let pins = self.cold_mut().virtual_pins.get_or_insert_with(Default::default);
+            Rc::make_mut(pins).keep = index;
+        }
         self
     }
 
@@ -397,6 +410,12 @@ impl El {
         { self.handlers.sites.visible_rows = Some(std::panic::Location::caller()); }
         self
     }
+}
+
+#[derive(Clone, Default, PartialEq)]
+pub(crate) struct RowPins {
+    pub(crate) headers: Option<Rc<[usize]>>,
+    pub(crate) keep: Option<usize>,
 }
 
 type RowSetPosFn = dyn Fn(usize) -> Option<(usize, Option<usize>)>;
@@ -579,15 +598,17 @@ pub(crate) fn note_selected_row(v: &mut crate::el::virtual_list::VirtualList, el
     }
 }
 
-/// Prepares a virtual row marked by [`El::virtual_sticky_headers`]: ensures it carries
+/// A virtual row marked by [`El::virtual_sticky_headers`] carries
 /// `StickyEdge::Top` (preserving any explicit `.sticky_top(inset)` / `stuck_shadow` / `stuck_fade`
 /// / `stuck_reveal` on the row), and when `pinned_out_of_window` is `Some((top, pad_left, pad_right))`,
 /// places it out of flow at its exact logical `top` inside the virtual list so `v.range` layout,
 /// `v.before` padding and flex gaps remain unchanged.
-pub(crate) fn prepare_sticky_row(row: &mut El, pinned_out_of_window: Option<(f32, f32, f32)>) {
-    let sticky = row.cold_mut().sticky.get_or_insert_with(Default::default);
-    if sticky.edge.is_none() {
-        sticky.edge = Some(crate::el::StickyEdge::Top);
+pub(crate) fn prepare_row(row: &mut El, header: bool, pinned_out_of_window: Option<(f32, f32, f32)>) {
+    if header {
+        let sticky = row.cold_mut().sticky.get_or_insert_with(Default::default);
+        if sticky.edge.is_none() {
+            sticky.edge = Some(crate::el::StickyEdge::Top);
+        }
     }
     if let Some((top, pad_left, pad_right)) = pinned_out_of_window {
         row.set_pin(Some(pad_left), Some(top), Some(pad_right), None);

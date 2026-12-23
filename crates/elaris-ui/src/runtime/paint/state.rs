@@ -595,6 +595,7 @@ impl PaintState {
     #[inline]
     pub(in crate::runtime) fn clear_layer_paint_order(&mut self) {
         self.layer_paint_order.clear();
+        self.order_first.clear();
         self.lifted_anchors.clear();
     }
 
@@ -727,13 +728,27 @@ impl PaintState {
                 self.lifted_anchors.dedup();
             }
         }
-        self.layer_paint_order.clear();
-        for top in std::iter::once(None).chain(self.order_lifted.iter().map(|&r| Some(r))) {
+        let mut order = std::mem::take(&mut self.layer_paint_order);
+        order.clear();
+        self.append_layer_passes(tree, None, &mut order);
+        if order.iter().copied().eq(0..n) {
+            order.clear();
+            self.lifted_anchors.clear();
+        }
+        self.layer_paint_order = order;
+    }
+
+    pub(super) fn append_layer_passes(&self, tree: &types::TreeState, root: Option<usize>, order: &mut Vec<usize>) {
+        let n = tree.nodes.len();
+        let lifted = self.order_lifted.iter().copied().filter(|&i| {
+            root.is_none_or(|r| i != r && tree.is_descendant(i, r))
+        });
+        for top in std::iter::once(root).chain(lifted.map(Some)) {
             let mut i = top.unwrap_or(self.order_first[0]);
             while i < n {
                 // A flying, raised or lifted-anchor subtree paints in its own pass, not where the tree reaches it.
                 if top == Some(i) || self.order_lifted_pos.get(i).copied().unwrap_or(0) == 0 {
-                    self.layer_paint_order.push(i);
+                    order.push(i);
                     if self.order_first[i + 1] < n { i = self.order_first[i + 1]; continue; }
                 }
                 loop {
@@ -742,10 +757,6 @@ impl PaintState {
                     match tree.nodes[i].parent { Some(parent) => i = parent, None => { i = n; break; } }
                 }
             }
-        }
-        if self.layer_paint_order.iter().copied().eq(0..n) {
-            self.layer_paint_order.clear();
-            self.lifted_anchors.clear();
         }
     }
 

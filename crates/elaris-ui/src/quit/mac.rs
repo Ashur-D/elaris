@@ -187,6 +187,7 @@ pub(super) fn finish_quit_request(allow: bool) {
 }
 
 pub(super) fn programmatic_quit() -> bool {
+    prepare_modal_children_for_exit();
     let mut suppress_exit = false;
     for effect in request::send(RequestEvent::ProgrammaticQuit) {
         match effect {
@@ -196,6 +197,19 @@ pub(super) fn programmatic_quit() -> bool {
         }
     }
     suppress_exit
+}
+
+fn prepare_modal_children_for_exit() {
+    let Some(mtm) = MainThreadMarker::new() else { return };
+    let Some(modal) = NSApplication::sharedApplication(mtm).modalWindow() else { return };
+    let Some(children) = modal.childWindows() else { return };
+    for child in children {
+        if child.isReleasedWhenClosed() {
+            // SAFETY: On the main thread, the modal owns its glass children until teardown.
+            // winit closes every window separately; close must not consume the modal's retain.
+            unsafe { child.setReleasedWhenClosed(false); }
+        }
+    }
 }
 
 pub(super) fn on_loop_idle() {

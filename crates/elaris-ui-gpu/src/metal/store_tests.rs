@@ -267,6 +267,26 @@ fn a_queue_write_behind_submitted_work_swaps_rather_than_stages() {
 }
 
 #[test]
+fn waiting_for_a_frame_readback_keeps_spares_warm_until_an_idle_drain() {
+    use wgpu::BufferUsages as B;
+    let (device, queue) = gpu();
+    let source = buffer(&device, 16, B::COPY_SRC | B::COPY_DST);
+    let out = buffer(&device, 32, B::COPY_DST | B::MAP_READ);
+    for frame in 0..4u8 {
+        let mut encoder = device.create_command_encoder(&Default::default());
+        assert!(write_in_place(&source, 0, &[frame; 16]));
+        encoder.copy_buffer_to_buffer(&source, 0, &out, 0, 16);
+        assert!(write_in_place(&source, 0, &[frame + 1; 16]));
+        encoder.copy_buffer_to_buffer(&source, 0, &out, 16, 16);
+        queue.submit([encoder.finish()]);
+        assert_eq!(read(&device, &out), [[frame; 16], [frame + 1; 16]].concat());
+        assert_eq!(swaps(&source).0, 1);
+    }
+    device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+    assert_eq!(swaps(&source).0, 0);
+}
+
+#[test]
 fn spare_trim_preserves_current_and_gpu_held_storage() {
     use wgpu::BufferUsages as B;
 

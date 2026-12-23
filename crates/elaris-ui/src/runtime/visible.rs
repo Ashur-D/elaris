@@ -37,6 +37,18 @@ pub(crate) fn on_screen_clipped(rect: [f32; 4], clip: [f32; 4], view: (f32, f32)
 }
 
 impl RuntimeCore {
+    pub(super) fn drawn_in_view(&self, i: usize, drawn: [f32; 4]) -> bool {
+        let (top, view) = self.page_window();
+        let s = self.env.scale;
+        let raw = self.screen_clip_of_parent(self.tree.nodes[i].parent);
+        let clip = [raw[0] / s, raw[1] / s - top, raw[2] / s, raw[3] / s - top];
+        on_screen_clipped(
+            [drawn[0], drawn[1] - top, drawn[2], drawn[3]],
+            clip,
+            (self.viewport.0, view),
+        )
+    }
+
     /// Queues `on_visible` for elements that came on screen or left it since the last frame.
     /// True when it queued any.
     pub(super) fn report_visible(&mut self) -> bool {
@@ -45,10 +57,6 @@ impl RuntimeCore {
         if observers.on_visible.is_empty() && self.commit.visible_fired_empty() { return false; }
         let (last, mut seen) = self.commit.take_visible_fired();
         let mut queued = false;
-        // A page draws a band that starts above the window and ends below it; what's on screen is
-        // the window inside the band, not the band.
-        let (top, view) = self.page_window();
-        let s = self.env.scale;
         for &i in &observers.on_visible {
             let n = &self.tree.nodes[i];
             if self.subtree_exiting(i) { continue; }
@@ -56,15 +64,7 @@ impl RuntimeCore {
             let opacity = self.paint.inh_scratch.get(i).map_or(0.0, |h| h.opacity);
             let on = opacity > 0.0
                 && self.tree.effective_layer_opacity(i) > 0.0
-                && {
-                    let raw = self.screen_clip_of_parent(n.parent);
-                    let clip = [raw[0] / s, raw[1] / s - top, raw[2] / s, raw[3] / s - top];
-                    on_screen_clipped(
-                        [drawn[0], drawn[1] - top, drawn[2], drawn[3]],
-                        clip,
-                        (self.viewport.0, view),
-                    )
-                };
+                && self.drawn_in_view(i, drawn);
             seen.insert(n.id, on);
             if last.get(&n.id).copied().unwrap_or(false) != on {
                 let path = n.path.clone();

@@ -101,6 +101,7 @@ impl Host {
             if let Some(w) = self.win.as_mut() {
                 #[cfg(target_os = "macos")]
                 if occluded {
+                    w.native.embedded.forget_presented();
                     if w.native.embedded.is_empty() {
                         w.shrink_hidden_drawable_event(crate::window::HiddenDrawableEvent::Unseen);
                     }

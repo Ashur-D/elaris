@@ -281,9 +281,10 @@ impl RuntimeCore {
     pub(in crate::runtime) fn transaction(&self, app: &dyn ViewDriver) -> Tx {
         let focused_at = self.focused_index();
         let focused_link = focused_at.and_then(|i| self.edit.focused_link_id(&self.tree.nodes[i]));
+        let focus_in_view = focused_at.is_some_and(|i| self.paint.drawn.get(i).is_some_and(|&rect| self.drawn_in_view(i, rect)));
         let mut tx = Tx { mods: self.kbd.held_mods, key_modifier_state: self.kbd.key_modifier_state, selection: self.selection_snapshot(app),
             input_time: crate::input::time::current(), clock: self.polled_at(), scale: self.env.scale, focus_visible: self.kbd.focus.keyboard(),
-            focused: self.focused_key_at(focused_at), focused_path: self.kbd.focus.owned(), focused_link, hover: self.hover_snapshot(),
+            focused: self.focused_key_at(focused_at), focused_path: self.kbd.focus.owned(), focused_link, focus_in_view, hover: self.hover_snapshot(),
             screen_reader: self.host.system_screen_reader,
             assistive: self.host.a11y.is_some() || cfg!(target_arch = "wasm32"), window_hidden: !self.live_visible(), window_maximized: self.host.maximized, pointer_mode: self.pointer_mode(), raw_pointer: self.share_raw_pointer(), ..Tx::default() };
         if self.tracing() { tx.cold_mut().trace = Some(crate::el::TraceCalls::default()); }

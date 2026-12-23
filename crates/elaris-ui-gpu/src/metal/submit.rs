@@ -516,10 +516,11 @@ impl Shared {
             let idle = done >= st.last && st.queue_empty();
             return Ok(if idle { wgpu::PollStatus::QueueEmpty } else { wgpu::PollStatus::Poll });
         };
-        let last = {
+        let (last, drain) = {
             let mut st = self.lock();
             self.flush_held(&mut st);
-            st.last
+            let mapping = st.callbacks.iter().any(|(_, callback)| matches!(callback, Callback::Map(_)));
+            (st.last, submission_index.is_none() && !mapping)
         };
         let target = submission_index.unwrap_or(last);
         if target > last {
@@ -531,7 +532,7 @@ impl Shared {
                 if done < target {
                     return Err(wgpu::PollError::Timeout);
                 }
-                self.trim_spares(submission_index.is_none());
+                self.trim_spares(drain);
                 let st = self.lock();
                 return Ok(if st.queue_empty() {
                     wgpu::PollStatus::QueueEmpty
@@ -556,7 +557,7 @@ impl Shared {
             cb.waitUntilCompleted();
         }
         self.retire_inner(true, true);
-        self.trim_spares(submission_index.is_none());
+        self.trim_spares(drain);
         let st = self.lock();
         Ok(if st.queue_empty() { wgpu::PollStatus::QueueEmpty } else { wgpu::PollStatus::WaitSucceeded })
     }

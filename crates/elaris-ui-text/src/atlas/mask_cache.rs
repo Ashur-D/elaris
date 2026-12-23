@@ -21,7 +21,7 @@ use elaris_ui_core::machine::Effects;
 use elaris_ui_core::time::Instant;
 
 /// The encoding's version: bump it whenever what's stored changes shape.
-const FORMAT: u32 = 2;
+const FORMAT: u32 = 3;
 const MAGIC: [u8; 8] = *b"RUNEMSK1";
 /// Mask bytes a cache keeps: the masks in use when it's written, then earlier ones, most recent
 /// first. A session's first screen at 2880x1800 is about 112 KB.

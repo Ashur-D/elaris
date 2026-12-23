@@ -425,6 +425,32 @@ fn rectangle_uploads_leave_the_same_texels_as_full_width_rows() {
 }
 
 #[test]
+fn uploading_a_narrow_glyph_rect_only_refills_overlapping_outlines_and_their_borders() {
+    let mut atlas = Atlas::new();
+    let masks: Vec<_> = (0..128).map(|i| atlas.reserve(key(i), 8, 8, 0, 0, fill()).unwrap()).collect();
+    let first = masks[0];
+    assert!(masks.iter().all(|g| g.y == first.y && g.page == first.page));
+    assert_eq!(atlas.take_fills()[0].1.len(), masks.len());
+    for x in [first.x - 1, first.x, first.x + first.w - 1] {
+        let rect = (x, first.y, x + 1, first.y + first.h);
+        atlas.rect_uploaded(0, rect);
+        let refills = atlas.take_fills();
+        assert_eq!(refills[0].1.len(), 1);
+        assert_eq!(refills[0].1[0].rect, [first.x, first.y, first.w, first.h]);
+    }
+    let shared = first.x + first.w;
+    assert_eq!(shared, masks[1].x - 1);
+    atlas.rect_uploaded(0, (shared, first.y, shared + 1, first.y + 1));
+    let mut xs: Vec<_> = atlas.take_fills()[0].1.iter().map(|f| f.rect[0]).collect();
+    xs.sort_unstable();
+    assert_eq!(xs, [first.x, masks[1].x]);
+    atlas.resend_page(0);
+    let rect = atlas.take_dirty_rect(0).unwrap();
+    atlas.rect_uploaded(0, rect);
+    assert_eq!(atlas.take_fills()[0].1.len(), masks.len());
+}
+
+#[test]
 fn cpu_row_uploads_skip_the_scan_until_a_mask_is_gpu_filled() {
     let mut atlas = Atlas::new();
     let a = atlas.put(8, 8, &[7; 64], 0, 0).unwrap();

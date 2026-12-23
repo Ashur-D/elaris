@@ -65,6 +65,48 @@ fn shown_elements<S>(rt: &Runtime<S>) -> Vec<(String, [i32; 4], Option<String>)>
 }
 
 #[test]
+fn kept_virtual_row_enters_and_leaves_flow_without_moving_its_neighbours() {
+    fn view(keep: &Option<usize>, _: &mut Cx<Option<usize>>) -> El {
+        col().key("scroll").w_full().h_full().scroll(ScrollSpec { stick_bottom: false }).child(
+            col().key("rows").w_full().px(8.0).gap(4.0).growth(GrowthSpec::default())
+                .virtual_rows(200, 20.0, |_: &Option<usize>, i| format!("r{i}").into(), |_: &Option<usize>, _| row().w_full().h(20.0))
+                .virtual_overscan(0.5, 0.25)
+                .virtual_sticky_headers([0, 100])
+                .virtual_keep_row(*keep),
+        )
+    }
+    let make = |keep| Runtime::new(keep, view, (320.0, 200.0), Env::new(false, 1.0));
+    let mut saved = make(Some(30));
+    let mut plain = make(None);
+    for rt in [&mut saved, &mut plain] {
+        rt.frame(0.0);
+        rt.frame(1.0);
+    }
+    let rebuilds = saved.stats.rebuilds;
+    let mut seen_in_flow = false;
+    for dy in [-72.0; 22].into_iter().chain([72.0; 22]) {
+        for rt in [&mut saved, &mut plain] {
+            rt.wheel(160.0, 100.0, dy);
+            rt.frame(1.0 / 60.0);
+        }
+        assert_eq!(shown_elements(&saved), shown_elements(&plain));
+        let list = &saved.commit.virtuals["scroll/rows"];
+        seen_in_flow |= list.range.contains(&30);
+        let row = saved.presented("r30").expect("the held row stays mounted").0;
+        let scroll = saved.scroll.scrolls.values().next().unwrap();
+        assert_eq!(scroll.max, plain.scroll.scrolls.values().next().unwrap().max);
+        assert!((row[1] + scroll.offset as f32 - 30.0 * 24.0).abs() < 0.5, "held {row:?}, offset {}", scroll.offset);
+        assert_eq!([row[0], row[2]], [8.0, 304.0]);
+    }
+    assert!(seen_in_flow);
+    assert_eq!(saved.stats.rebuilds, rebuilds);
+    saved.update(|keep, _| *keep = None);
+    saved.frame(1.0);
+    assert!(saved.presented("r30").is_none());
+    assert_eq!(shown_elements(&saved), shown_elements(&plain));
+}
+
+#[test]
 fn virtual_sticky_headers_use_remount_fast_path_and_reuse_pinned_header() {
     let mut rt = Runtime::new((), sticky_remount_view, (320.0, 200.0), Env::new(true, 1.0));
     let mut full = Runtime::new((), sticky_remount_view, (320.0, 200.0), Env::new(true, 1.0));

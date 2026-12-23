@@ -65,7 +65,7 @@ impl Residency {
             }
             // The rows hold the CPU copy's zeros over its texels (and their one-texel border).
             (Residency::Filled(g, f), ResidencyEvent::RowsUploaded { page, rows: (y0, y1) })
-                if g.page == page && g.y < y1 + 1 && g.y + g.h + 1 > y0 =>
+                if g.page == page && g.y.saturating_sub(1) < y1 && g.y + g.h + 1 > y0 =>
             {
                 *self = Residency::Pending(g, f);
                 Effects::one(ResidencyEffect::Queue)
@@ -131,19 +131,27 @@ impl Atlas {
         self.fills[page].push(key);
     }
 
-    /// Steps every entry on `page` with `event`, queueing those it asks to. Only a mask filled
-    /// from its outline steps, so with none in the atlas the entries aren't visited.
     #[doc(hidden)]
     pub fn rows_uploaded(&mut self, page: usize, rows: (u32, u32)) {
+        self.rect_uploaded(page, (0, rows.0, ATLAS_SIZE, rows.1));
+    }
+
+    #[doc(hidden)]
+    pub fn rect_uploaded(&mut self, page: usize, (x0, y0, x1, y1): (u32, u32, u32, u32)) {
+        if x0 >= x1 || y0 >= y1 {
+            return;
+        }
         self.upload_gen = self.upload_gen.wrapping_add(1).max(1);
         if !self.outline_fills {
             return;
         }
-        let event = ResidencyEvent::RowsUploaded { page: page as u16, rows };
+        let event = ResidencyEvent::RowsUploaded { page: page as u16, rows: (y0, y1) };
         let mut queued = Vec::new();
         let mut any = false;
         for (key, entry) in self.map.iter_mut() {
-            if entry.step(event).into_iter().any(|e| e == ResidencyEffect::Queue) {
+            if matches!(entry, Residency::Filled(g, _) if g.x.saturating_sub(1) < x1 && g.x + g.w + 1 > x0)
+                && entry.step(event).into_iter().any(|e| e == ResidencyEffect::Queue)
+            {
                 queued.push(*key);
             }
             any |= entry.outline_filled();

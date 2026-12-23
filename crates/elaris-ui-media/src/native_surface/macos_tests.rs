@@ -2,6 +2,43 @@
 
 use super::*;
 
+#[test]
+fn bgra_reads_skip_padding_reject_yuv_and_unlock_after_an_interrupted_read() {
+    let surface = NativeSurface::new();
+    let pixels = ByteFrame {
+        width: 13,
+        height: 7,
+        format: Format::Bgra,
+        color: ColorInfo::default(),
+        planes: [(0..13 * 7 * 4).map(|i| (i % 251) as u8).collect(), Vec::new()],
+    };
+    let buffer = PixelBuffer::from_bytes(&pixels).unwrap();
+    assert!(CVPixelBufferGetBytesPerRow(&buffer.0) >= 13 * 4);
+    surface.push(buffer, 1).unwrap();
+    let held = surface.latest().unwrap();
+    let expected = pixels.planes[0].clone();
+    surface.push_bytes(pixels, 2).unwrap();
+    for frame in [&held, &surface.latest().unwrap()] {
+        assert!(
+            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| { frame.with_bgra_rows(|row| row(7).len()) }))
+                .is_err()
+        );
+        let bytes = frame
+            .with_bgra_rows(|row| {
+                let mut result = Vec::new();
+                for i in 0..7 {
+                    result.extend_from_slice(row(i));
+                }
+                result
+            })
+            .unwrap();
+        assert_eq!(bytes, expected);
+    }
+    let yuv = PixelBuffer::from_bytes(&synthetic(16, 16, 0)).unwrap();
+    surface.push(yuv, 3).unwrap();
+    assert!(surface.latest().unwrap().with_bgra_rows(|_| ()).is_none());
+}
+
 fn set_matrix(buffer: &PixelBuffer, value: Option<&CFString>) {
     // SAFETY: `buffer.0` is a uniquely owned `CVPixelBuffer` and `kCVImageBufferYCbCrMatrixKey`
     // is an immutable static `CFString` constant.

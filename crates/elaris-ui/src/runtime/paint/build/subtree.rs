@@ -21,6 +21,21 @@ pub(crate) struct SubtreeCapture {
     pub(crate) has_surfaces: bool,
 }
 
+#[derive(Default)]
+pub(crate) struct CaptureScratch {
+    order: Vec<usize>,
+    saved: Vec<(usize, Inh, [f32; 4], f32, bool)>,
+    instances: Vec<Instance>,
+}
+
+#[cfg(target_os = "macos")]
+impl CaptureScratch {
+    pub(crate) fn recycle(&mut self, mut capture: SubtreeCapture) {
+        capture.instances.clear();
+        self.instances = capture.instances;
+    }
+}
+
 /// Marks every node in `nodes` belonging to the subtree rooted at `root_idx` (including `root_idx`
 /// itself) in O(N) time, regardless of whether exiting children sit after their parent.
 fn mark_subtree(nodes: &[Node], root_idx: usize) -> Vec<bool> {
@@ -102,22 +117,35 @@ fn isolated_root_inh(core: &RuntimeCore, root_idx: usize) -> (Inh, InhCold) {
 
 impl RuntimeCore {
     fn capture_order(&self, root: usize) -> Vec<usize> {
+        let mut indices = Vec::new();
+        self.fill_capture_order(root, &mut indices);
+        indices
+    }
+
+    fn fill_capture_order(&self, root: usize, indices: &mut Vec<usize>) {
+        indices.clear();
         let order = &self.paint.layer_paint_order;
-        if !self.scene.exiting().is_empty() {
-            return collect_subtree_order(&self.tree.nodes, order, root);
-        }
         let nodes = &self.tree.nodes;
+        let exits = !self.scene.exiting().is_empty();
+        if (exits || !order.is_empty()) && self.paint.order_first.len() == nodes.len() + 1 {
+            self.paint.append_layer_passes(&self.tree, Some(root), indices);
+            return;
+        }
+        if exits {
+            *indices = collect_subtree_order(nodes, order, root);
+            return;
+        }
         let end = (root + 1..nodes.len())
             .find(|&i| nodes[i].parent.is_none_or(|p| p < root))
             .unwrap_or(nodes.len());
         let range = root..end;
         if order.is_empty() {
-            return range.collect();
+            indices.extend(range);
+            return;
         }
-        let mut indices = Vec::with_capacity(range.len());
+        indices.reserve(range.len());
         indices.push(root);
         indices.extend(order.iter().copied().filter(|&i| i != root && range.contains(&i)));
-        indices
     }
 
     #[cfg(target_os = "macos")]
@@ -147,7 +175,7 @@ impl RuntimeCore {
 
     #[cfg(target_os = "macos")]
     pub(crate) fn native_glass_ancestor_for_node(&self, id: NodeId) -> Option<&'static str> {
-        let mut index = self.tree.nodes.iter().position(|node| node.id == id)?;
+        let mut index = self.tree.index_of_id(id)?;
         loop {
             if self.tree.nodes[index].vis.cold.native_glass_root {
                 let root_key = self.tree.nodes[index].key.as_deref()?;
@@ -161,7 +189,7 @@ impl RuntimeCore {
 
     #[cfg(target_os = "macos")]
     pub(crate) fn native_glass_group_for_node(&self, id: NodeId) -> Option<(&str, f32)> {
-        let mut index = self.tree.nodes.iter().position(|node| node.id == id)?;
+        let mut index = self.tree.index_of_id(id)?;
         loop {
             if let Some((key, spacing)) = self.tree.nodes[index].vis.cold.native_glass_group.as_ref() {
                 return Some((key, *spacing));
@@ -188,14 +216,12 @@ impl RuntimeCore {
     #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     pub(crate) fn native_view_subtree(&self, key: &str) -> Vec<NodeId> {
         let Some(root) = self.live_named(None, key) else { return Vec::new() };
-        self.tree.nodes.iter().enumerate().filter_map(|(index, node)| {
-            let mut ancestor = Some(index);
-            while let Some(current) = ancestor {
-                if current == root { return Some(node.id); }
-                ancestor = self.tree.nodes[current].parent;
-            }
-            None
-        }).collect()
+        if self.scene.exiting().is_empty() {
+            return self.tree.nodes[root..=self.tree.subtree_end(root)].iter().map(|node| node.id).collect();
+        }
+        let mut indices = self.capture_order(root);
+        indices.sort_unstable();
+        indices.into_iter().map(|i| self.tree.nodes[i].id).collect()
     }
 
     #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
@@ -222,6 +248,11 @@ impl RuntimeCore {
 
     pub(crate) fn native_view_is_hosted(&self, id: NodeId) -> bool {
         self.paint.hosted_native_views.contains(&id)
+    }
+
+    #[cfg(target_os = "macos")]
+    pub(crate) fn begin_glass_captures(&mut self) {
+        self.paint.caret_blink_captured = false;
     }
 
     #[cfg(target_os = "macos")]
@@ -252,13 +283,18 @@ impl RuntimeCore {
     /// matching `key` without disturbing the live frame's instances, hit regions, caches, or
     /// paint-reuse state.
     pub(crate) fn prepare_subtree_capture(&mut self, key: &str) -> Result<SubtreeCapture, String> {
+        self.capture_with_scratch(key, &mut CaptureScratch::default())
+    }
+
+    pub(crate) fn capture_with_scratch(&mut self, key: &str, scratch: &mut CaptureScratch) -> Result<SubtreeCapture, String> {
         if !self.tree.built {
             return Err("frame has not been built yet; call Runtime::frame before capturing".into());
         }
         let Some(root_idx) = self.live_named(None, key) else {
             return Err(format!("no mounted element with key {key:?}"));
         };
-        let order = self.capture_order(root_idx);
+        let CaptureScratch { order, saved, instances } = scratch;
+        self.fill_capture_order(root_idx, order);
         if order.is_empty() {
             return Err(format!("no mounted element with key {key:?}"));
         }
@@ -267,7 +303,7 @@ impl RuntimeCore {
 
         // Save all mutable paint outputs touched during the isolated walk so the live frame stays
         // byte-for-byte untouched.
-        let saved_instances = std::mem::take(&mut self.instances);
+        let saved_instances = std::mem::replace(&mut self.instances, std::mem::take(instances));
         let saved_surfaces = std::mem::take(&mut self.surfaces);
         let saved_marks = std::mem::take(&mut self.marks);
         let saved_track_marks = std::mem::replace(&mut self.track_marks, false);
@@ -293,13 +329,13 @@ impl RuntimeCore {
         let saved_turn_len = self.paint.turn_scratch.len();
         let saved_unturned = std::mem::take(&mut self.paint.unturned_drawn);
         let saved_self_origin = std::mem::take(&mut self.paint.self_origin_delta);
-        let saved_nodes: Vec<_> = order.iter().map(|&idx| (idx, self.paint.inh_scratch[idx], self.paint.drawn[idx], self.paint.drawn_scale[idx], self.paint.seen[idx])).collect();
+        saved.extend(order.iter().map(|&idx| (idx, self.paint.inh_scratch[idx], self.paint.drawn[idx], self.paint.drawn_scale[idx], self.paint.seen[idx])));
 
         #[cfg(target_os = "macos")]
         let prior_glass_capture = self.paint.native_glass_capture.replace(self.tree.nodes[root_idx].id);
         let blink_seen = std::mem::replace(&mut self.paint.caret_blink_seen, false);
-        let result = self.paint_isolated_subtree(key, root_idx, &order, root_pinh, root_pcold);
-        self.paint.caret_blink_captured = std::mem::replace(&mut self.paint.caret_blink_seen, blink_seen);
+        let result = self.paint_isolated_subtree(key, root_idx, order, root_pinh, root_pcold);
+        self.paint.caret_blink_captured |= std::mem::replace(&mut self.paint.caret_blink_seen, blink_seen);
         #[cfg(target_os = "macos")]
         { self.paint.native_glass_capture = prior_glass_capture; }
 
@@ -328,7 +364,7 @@ impl RuntimeCore {
         self.paint.icon_anim_wake = saved_icon_anim_wake;
         self.paint.inh_cold.truncate(saved_inh_cold_len); self.paint.turn_scratch.truncate(saved_turn_len);
         self.paint.unturned_drawn = saved_unturned; self.paint.self_origin_delta = saved_self_origin;
-        for (idx, inh, drawn, drawn_scale, seen) in saved_nodes {
+        for (idx, inh, drawn, drawn_scale, seen) in saved.drain(..) {
             (self.paint.inh_scratch[idx], self.paint.drawn[idx], self.paint.drawn_scale[idx], self.paint.seen[idx]) = (inh, drawn, drawn_scale, seen);
         }
 

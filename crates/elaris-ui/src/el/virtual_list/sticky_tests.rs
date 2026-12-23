@@ -55,6 +55,28 @@ fn virtual_list_pinned_header_and_section_bounds() {
 }
 
 #[test]
+fn kept_row_merges_with_sticky_header_and_window_in_order_without_duplicates() {
+    let mut list = VirtualList::default();
+    list.set_estimate(20.0);
+    list.set_gap(4.0);
+    list.set_keys((0..100).map(|i| format!("r{i}")).collect(), 0, None);
+    list.set_sticky_headers(Some(Rc::from([0, 40, 80])));
+    list.place(50..65);
+    for kept in [None, Some(0), Some(2), Some(40), Some(45), Some(50), Some(64), Some(70), Some(99), Some(100)] {
+        list.keep_row = kept;
+        let window = list.row_window();
+        let expected: Vec<_> = (0..100).filter(|&i| i == 40 || (50..65).contains(&i) || kept == Some(i)).collect();
+        assert_eq!(list.mounted_indices().collect::<Vec<_>>(), expected);
+        assert_eq!(window.len(), expected.len());
+        for i in 0..=100 {
+            assert_eq!(list.is_mounted(i), expected.contains(&i));
+            let outside = expected.contains(&i) && !(50..65).contains(&i);
+            assert_eq!(window.outside_top(i), outside.then(|| list.prefix(i)));
+        }
+    }
+}
+
+#[test]
 fn memo_reuse_detects_virtual_sticky_headers_changes() {
     struct State {
         headers: Vec<usize>,

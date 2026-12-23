@@ -355,6 +355,9 @@ mod native_button_tests {
     }
 }
 
+mod content;
+use content::PresentedContent;
+
 struct Embedded {
     surface: wgpu::Surface<'static>,
     config: wgpu::SurfaceConfiguration,
@@ -365,7 +368,8 @@ struct Embedded {
     group: Option<String>,
     pending: Option<(wgpu::SurfaceTexture, crate::runtime::SubtreeCapture)>,
     /// Drawn this frame; presented by [`Hosts::present_drawn`] inside the window's transaction.
-    drawn: Option<wgpu::SurfaceTexture>,
+    drawn: Option<(wgpu::SurfaceTexture, Option<PresentedContent>)>,
+    presented: Option<PresentedContent>,
 }
 
 
@@ -392,13 +396,19 @@ impl Embedded {
         unsafe {
             let _: () = msg_send![&*parent, addSubview: panel.container(), positioned: 1isize, relativeTo: std::ptr::null::<AnyObject>()];
         }
-        Some(Self { surface, config, panel, device, srgb, geometry: None, group: None, pending: None, drawn: None })
+        Some(Self { surface, config, panel, device, srgb, geometry: None, group: None, pending: None, drawn: None, presented: None })
     }
 }
 
 impl Hosts {
     pub(crate) fn is_empty(&self) -> bool {
         self.by_key.is_empty() && self.native_by_key.is_empty()
+    }
+
+    pub(crate) fn forget_presented(&mut self) {
+        for host in self.by_key.values_mut() {
+            host.presented = None;
+        }
     }
 
     pub(crate) fn clear(&mut self) {
@@ -430,6 +440,7 @@ impl Hosts {
     ) {
         self.prepare_glass_groups(window, rt);
         self.prepare_native_views(window, rt, wake);
+        rt.begin_glass_captures();
         if gpu.is_lost() {
             self.by_key.clear();
             self.glass_groups.clear();
@@ -445,26 +456,32 @@ impl Hosts {
         }
         let count = rt.native_glass().len();
         let mut ready = Vec::with_capacity(count);
+        let mut scratch = crate::runtime::CaptureScratch::default();
         self.seen_glass.clear();
         for order in 0..count {
             let (key, radius, scheme) = rt.native_glass()[order];
             if !self.seen_glass.insert(key) { continue; }
-            let Some(node) = rt.native_glass_node(key) else { continue };
+            let Some(node) = rt.native_glass_node(key) else {
+                self.by_key.remove(key);
+                continue;
+            };
             let group = rt.native_glass_group_for_node(node).and_then(|(group_key, _)| {
                 self.glass_groups
                     .get(group_key)
                     .map(|host| (group_key.to_owned(), Retained::clone(&host.content)))
             });
-            if self.prepare_draw(key, radius, scheme, order, group, window, gpu, renderer, rt) {
-                ready.push((key, node));
+            if self.prepare_draw(key, radius, scheme, order, group, window, gpu, renderer, rt, &mut scratch) {
+                ready.push(node);
+            } else {
+                self.by_key.remove(key);
             }
         }
 
         // Failed and unmounted hosts release their swapchains and remove their views before
         // the parent drawable is encoded. Its normal paint pass covers all of those subtrees.
-        self.by_key.retain(|key, _| ready.iter().any(|(active, _)| active == key));
+        self.by_key.retain(|key, _| self.seen_glass.contains(key));
         self.sync_native_view_hierarchy(window, rt);
-        rt.repaint_hosted_glass(ready.into_iter().map(|(_, node)| node).collect());
+        rt.repaint_hosted_glass(ready);
     }
 
     fn prepare_glass_groups(&mut self, window: &winit::window::Window, rt: &RuntimeCore) {
@@ -490,9 +507,17 @@ impl Hosts {
     }
 
     fn prepare_native_views(&mut self, window: &winit::window::Window, rt: &mut RuntimeCore, wake: Waker) {
+        if rt.native_views().is_empty() {
+            if !self.native_by_key.is_empty() {
+                self.native_by_key.clear();
+                self.native_actions.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clear();
+            }
+            rt.repaint_hosted_native_views(Vec::new());
+            return;
+        }
         let mut seen = HashSet::with_capacity(rt.native_views().len());
         let mut declared = HashSet::with_capacity(rt.native_views().len());
-        let mut hosted = Vec::new();
+        let mut hosted = Vec::with_capacity(rt.native_views().len());
         let Some(parent) = super::content_view(window) else {
             self.native_by_key.clear();
             rt.repaint_hosted_native_views(Vec::new());
@@ -581,7 +606,10 @@ impl Hosts {
     }
 
     fn sync_native_view_hierarchy(&mut self, window: &winit::window::Window, rt: &RuntimeCore) {
+        if self.native_by_key.is_empty() { return; }
         let Some(parent) = super::content_view(window) else { return };
+        let bounds = parent.bounds();
+        let flipped = parent.isFlipped();
         for declaration in rt.native_views() {
             let Some(node) = rt.native_view_node(&declaration.key) else { continue };
             let Some(host) = self.native_by_key.get_mut(&declaration.key) else { continue };
@@ -612,7 +640,7 @@ impl Hosts {
                 host.glass = next_glass;
             }
 
-            let mut frame = frame_for_rect(parent.bounds(), parent.isFlipped(), rect);
+            let mut frame = frame_for_rect(bounds, flipped, rect);
             if let Some(content) = destination.as_ref() {
                 // Convert committed window-content geometry into the native parent. AppKit
                 // accounts for the surface origin and the destination view's flipped state.
@@ -653,9 +681,10 @@ impl Hosts {
         gpu: &Gpu,
         renderer: &mut Renderer,
         rt: &mut RuntimeCore,
+        scratch: &mut crate::runtime::CaptureScratch,
     ) -> bool {
         if gpu.is_lost() { return false; }
-        let Ok(capture) = rt.prepare_subtree_capture(key) else { return false };
+        let Ok(capture) = rt.capture_with_scratch(key, scratch) else { return false };
         if capture.has_surfaces || capture.size.0.max(capture.size.1) > gpu.device.limits().max_texture_dimension_2d {
             return false;
         }
@@ -679,6 +708,7 @@ impl Hosts {
         let Some(parent) = super::content_view(window) else { return false };
         let next_group = group.as_ref().map(|(key, _)| key.clone());
         if host.group != next_group {
+            host.presented = None;
             // SAFETY: these live views are moved between parent and group content on AppKit's main thread.
             unsafe {
                 let _: () = msg_send![host.panel.container(), removeFromSuperview];
@@ -705,6 +735,11 @@ impl Hosts {
         let style = rt.glass_style();
         let changed = host.geometry != Some(geometry) || host.panel.style() != style;
         let resize = (host.config.width, host.config.height) != capture.size;
+        if resize || host.panel.style() != style
+            || host.geometry.is_none_or(|(_, s, r, _, palette)| s != scale || r != radius || palette != scheme)
+        {
+            host.presented = None;
+        }
         let _guard = (changed || resize).then(NoActions::begin);
         if changed {
             if host.geometry.map_or(crate::ColorScheme::System, |previous| previous.4) != scheme {
@@ -722,6 +757,13 @@ impl Hosts {
             }
             host.config = config;
         }
+        if host.pending.is_none() && host.drawn.is_none()
+            && host.presented.as_ref().is_some_and(|content| content.matches(&capture, rt))
+        {
+            scratch.recycle(capture);
+            return true;
+        }
+        host.presented = None;
         // Presented with the window's own drawable (`present_drawn`), in one transaction with the
         // page layers and the main frame; wgpu reads this flag when it acquires the drawable.
         super::present_with_transaction(&host.surface, true);
@@ -748,7 +790,7 @@ impl Hosts {
             renderer.draw_subtree(&gpu.device, &gpu.queue, &mut rt.images, &mut rt.text.atlas, &capture, format, &target, &mut encoder);
             renderer.submit(&gpu.queue, encoder);
             if gpu.is_lost() { return; }
-            host.drawn = Some(drawable);
+            host.drawn = Some((drawable, PresentedContent::retain(capture, rt)));
         }
     }
 
@@ -756,9 +798,10 @@ impl Hosts {
     /// glass lands on screen on the same frame as the main layer and any page layers.
     pub(crate) fn present_drawn(&mut self, gpu: &Gpu) {
         for host in self.by_key.values_mut() {
-            if let Some(drawable) = host.drawn.take() {
+            if let Some((drawable, content)) = host.drawn.take() {
                 if gpu.is_lost() { return; }
                 gpu.queue.present(drawable);
+                host.presented = content;
             }
         }
     }

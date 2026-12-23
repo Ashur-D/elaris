@@ -541,10 +541,16 @@ impl RuntimeCore {
     pub(crate) fn live_named(&self, scope: Option<&str>, key: &str) -> Option<usize> {
         if key.is_empty() { return None; }
         let has_slash = key.contains('/');
-        (0..self.tree.nodes.len()).find(|&i| {
+        let matches = |&i: &usize| {
             self.live_node_matches(i, key, has_slash)
                 && self.tree.nodes[i].parent.is_none_or(|p| in_scope(&self.tree.nodes[p].path, scope))
-        })
+        };
+        if !element_path::key_needs_escape(key)
+            && let Some(index) = self.key_index_for(&self.tree.nodes)
+        {
+            return index.keyed(&self.tree.nodes, key).find(matches);
+        }
+        (0..self.tree.nodes.len()).find(matches)
     }
 
     /// Whether live (non-exiting, mounted) node `i` matches `key`: [`Node::named`] (key, full

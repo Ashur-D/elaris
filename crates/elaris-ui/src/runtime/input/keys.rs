@@ -26,8 +26,10 @@ impl RuntimeCore {
         // The window's keymap, before anything that has focus (`App::on_key_capture`).
         if app.has_on_key_capture() && !composing && !app.playground_typing() {
             one.text_focused = self.focused_input().is_some() && !self.focused_input_read_only() && !self.focused_input_disabled();
+            one.window_modal = self.has_window_modal();
             let took = Tx::took(app.on_key_capture(ev, one), one);
             one.text_focused = false;
+            one.window_modal = false;
             if took { return Handled; }
         }
         let active_layer = self.active_key_layer();

@@ -71,7 +71,17 @@ struct Frame {
     width: u32,
     height: u32,
     generation: u64,
+    preview: bool,
     data: FrameData,
+}
+
+impl Frame {
+    fn advance(&mut self, width: u32, height: u32, preview: bool) {
+        self.width = width;
+        self.height = height;
+        self.preview = preview;
+        self.generation += 1;
+    }
 }
 
 pub(crate) struct FrameInner {
@@ -125,9 +135,7 @@ fn store_mips_if_current_inner(
             drop(frame);
             return false;
         }
-        frame.width = width;
-        frame.height = height;
-        frame.generation += 1;
+        frame.advance(width, height, false);
         std::mem::replace(&mut frame.data, FrameData::Mips(mips))
     };
     drop(replaced);
@@ -183,7 +191,7 @@ impl Pixels {
     }
 
     pub fn new() -> Pixels {
-        Self::with_frame(Frame { width: 0, height: 0, generation: 0, data: FrameData::Empty })
+        Self::with_frame(Frame { width: 0, height: 0, generation: 0, preview: false, data: FrameData::Empty })
     }
 
     /// Creates a handle owning straight-alpha sRGB RGBA8 bytes (`width * height * 4` bytes,
@@ -195,7 +203,7 @@ impl Pixels {
         if Some(rgba.len()) != rgba_byte_len(width, height) || rgba.is_empty() {
             return Self::new();
         }
-        Self::with_frame(Frame { width, height, generation: 1, data: FrameData::Rgba(Arc::new(rgba)) })
+        Self::with_frame(Frame { width, height, generation: 1, preview: false, data: FrameData::Rgba(Arc::new(rgba)) })
     }
 
     /// Creates a handle sharing straight-alpha sRGB RGBA8 bytes (`width * height * 4` bytes,
@@ -208,7 +216,7 @@ impl Pixels {
         if Some(rgba.len()) != rgba_byte_len(width, height) || rgba.is_empty() {
             return Self::new();
         }
-        Self::with_frame(Frame { width, height, generation: 1, data: FrameData::SharedRgba(rgba) })
+        Self::with_frame(Frame { width, height, generation: 1, preview: false, data: FrameData::SharedRgba(rgba) })
     }
 
     pub(crate) fn from_url(url: Option<Arc<str>>, srcset: Option<Arc<str>>) -> Pixels {
@@ -247,6 +255,33 @@ impl Pixels {
         let _ = self.replace(width, height, rgba);
     }
 
+    /// A reduced copy uses the view's fit even when ordinary frames draw one texel per pixel.
+    pub fn set_preview(&self, width: u32, height: u32, rgba: Vec<u8>) {
+        let _ = self.replace_rgba(width, height, rgba, true);
+    }
+
+    /// Replaces the image with a shared straight-alpha sRGB RGBA8 buffer (`width * height * 4`
+    /// bytes, rows top first) without copying the bytes or allocating another backing buffer.
+    ///
+    /// Call from any thread: like [`Pixels::set`], it wakes windows and overlays showing this
+    /// handle, coalesces rapid updates, and uploads directly from the shared buffer in GPU-backed
+    /// atlases. A buffer whose length is not `width * height * 4` is dropped without publishing
+    /// a frame or displacing the previous one; passing an empty buffer clears the handle.
+    pub fn set_shared(&self, width: u32, height: u32, rgba: Arc<[u8]>) {
+        if Some(rgba.len()) != rgba_byte_len(width, height) {
+            return;
+        }
+        let data = if rgba.is_empty() { FrameData::Empty } else { FrameData::SharedRgba(rgba) };
+        let replaced = {
+            let mut frame = self.inner.frame.lock().unwrap_or_else(|e| e.into_inner());
+            self.advance_ticket();
+            frame.advance(width, height, false);
+            std::mem::replace(&mut frame.data, data)
+        };
+        drop(replaced);
+        self.source.notify();
+    }
+
     /// Replaces the image like [`Pixels::set`] and returns the buffer the previous frame held,
     /// so a streaming producer can refill and reuse it without allocating a new buffer every
     /// frame.
@@ -271,31 +306,11 @@ impl Pixels {
     /// let recycled = pixels.replace(2, 1, spare);
     /// assert_eq!(recycled.len(), 8);
     /// ```
-    /// Replaces the image with a shared straight-alpha sRGB RGBA8 buffer (`width * height * 4`
-    /// bytes, rows top first) without copying the bytes or allocating another backing buffer.
-    ///
-    /// Call from any thread: like [`Pixels::set`], it wakes windows and overlays showing this
-    /// handle, coalesces rapid updates, and uploads directly from the shared buffer in GPU-backed
-    /// atlases. A buffer whose length is not `width * height * 4` is dropped without publishing
-    /// a frame or displacing the previous one; passing an empty buffer clears the handle.
-    pub fn set_shared(&self, width: u32, height: u32, rgba: Arc<[u8]>) {
-        if Some(rgba.len()) != rgba_byte_len(width, height) {
-            return;
-        }
-        let data = if rgba.is_empty() { FrameData::Empty } else { FrameData::SharedRgba(rgba) };
-        let replaced = {
-            let mut frame = self.inner.frame.lock().unwrap_or_else(|e| e.into_inner());
-            self.advance_ticket();
-            frame.width = width;
-            frame.height = height;
-            frame.generation += 1;
-            std::mem::replace(&mut frame.data, data)
-        };
-        drop(replaced);
-        self.source.notify();
+    pub fn replace(&self, width: u32, height: u32, rgba: Vec<u8>) -> Vec<u8> {
+        self.replace_rgba(width, height, rgba, false)
     }
 
-    pub fn replace(&self, width: u32, height: u32, rgba: Vec<u8>) -> Vec<u8> {
+    fn replace_rgba(&self, width: u32, height: u32, rgba: Vec<u8>, preview: bool) -> Vec<u8> {
         if Some(rgba.len()) != rgba_byte_len(width, height) {
             return Vec::new();
         }
@@ -303,9 +318,7 @@ impl Pixels {
             let replaced = {
                 let mut frame = self.inner.frame.lock().unwrap_or_else(|e| e.into_inner());
                 self.advance_ticket();
-                frame.width = width;
-                frame.height = height;
-                frame.generation += 1;
+                frame.advance(width, height, false);
                 std::mem::replace(&mut frame.data, FrameData::Empty)
             };
             let old = reclaim_rgba(replaced);
@@ -321,9 +334,7 @@ impl Pixels {
             {
                 self.advance_ticket();
                 let old = std::mem::replace(slot, rgba);
-                frame.width = width;
-                frame.height = height;
-                frame.generation += 1;
+                frame.advance(width, height, preview);
                 (None, Some(old))
             } else {
                 (Some(rgba), None)
@@ -340,9 +351,7 @@ impl Pixels {
         let replaced = {
             let mut frame = self.inner.frame.lock().unwrap_or_else(|e| e.into_inner());
             self.advance_ticket();
-            frame.width = width;
-            frame.height = height;
-            frame.generation += 1;
+            frame.advance(width, height, preview);
             std::mem::replace(&mut frame.data, data)
         };
         let old = reclaim_rgba(replaced);
@@ -458,9 +467,7 @@ impl Pixels {
         let replaced = {
             let mut frame = self.inner.frame.lock().unwrap_or_else(|e| e.into_inner());
             self.advance_ticket();
-            frame.width = width;
-            frame.height = height;
-            frame.generation += 1;
+            frame.advance(width, height, false);
             std::mem::replace(&mut frame.data, FrameData::Mips(mips))
         };
         drop(replaced);
@@ -688,7 +695,19 @@ impl ImageAtlas {
         now: Option<f64>,
         filter: ImageFilter,
     ) -> Option<(Placed, Option<f64>)> {
-        self.place_at_inner(pixels, drawn, now, filter, |_| {})
+        self.place_at_inner(pixels, |_, _| drawn, now, filter, |_| {})
+    }
+
+    /// Measure the same frame the atlas will upload, after releasing the producer lock.
+    #[doc(hidden)]
+    pub fn place_at_measured(
+        &mut self,
+        pixels: &Pixels,
+        measure: impl FnOnce((u32, u32), bool) -> [f32; 2],
+        now: Option<f64>,
+        filter: ImageFilter,
+    ) -> Option<(Placed, Option<f64>)> {
+        self.place_at_inner(pixels, measure, now, filter, |_| {})
     }
 
     #[cfg(test)]
@@ -699,20 +718,20 @@ impl ImageAtlas {
         now: Option<f64>,
         on_copy_row: impl FnMut(usize),
     ) -> Option<(Placed, Option<f64>)> {
-        self.place_at_inner(pixels, drawn, now, ImageFilter::Linear, on_copy_row)
+        self.place_at_inner(pixels, |_, _| drawn, now, ImageFilter::Linear, on_copy_row)
     }
 
     fn place_at_inner(
         &mut self,
         pixels: &Pixels,
-        drawn: [f32; 2],
+        measure: impl FnOnce((u32, u32), bool) -> [f32; 2],
         now: Option<f64>,
         filter: ImageFilter,
         mut on_copy_row: impl FnMut(usize),
     ) -> Option<(Placed, Option<f64>)> {
         #[cfg(test)]
         let lock_start = elaris_ui_core::time::now();
-        let (frame_w, frame_h, generation, data) = {
+        let (frame_w, frame_h, generation, preview, data) = {
             let frame = pixels.inner.frame.lock().unwrap_or_else(|e| e.into_inner());
             if frame.width == 0 || frame.height == 0 || frame.width > crate::MAX_SIDE || frame.height > crate::MAX_SIDE
             {
@@ -722,12 +741,13 @@ impl ImageAtlas {
                 }
                 return None;
             }
-            (frame.width, frame.height, frame.generation, frame.data.clone())
+            (frame.width, frame.height, frame.generation, frame.preview, frame.data.clone())
         };
         #[cfg(test)]
         {
             self.last_lock_hold = lock_start.elapsed();
         }
+        let drawn = measure((frame_w, frame_h), preview);
         let (mut w, mut h) = (frame_w, frame_h);
         let mut level = 0;
         let mut shown = 0;
@@ -866,15 +886,10 @@ impl ImageAtlas {
                     let _ = stream_frame;
                     crate::shelf::PendingData::Frame(data)
                 };
-                page.queue_pending(crate::shelf::PendingWrite {
-                    x: slot.x,
-                    y: slot.y,
-                    w,
-                    h,
-                    level,
-                    frame: shown,
-                    data: pending_data,
-                });
+                page.pending.insert(
+                    (slot.x, slot.y, w),
+                    crate::shelf::PendingWrite { h, level, frame: shown, data: pending_data },
+                );
             }
             let (y0, y1) = (slot.y, slot.y + h);
             page.dirty = Some(page.dirty.map_or((y0, y1), |(a, b)| (a.min(y0), b.max(y1))));
@@ -1108,7 +1123,6 @@ impl ImageAtlas {
             return;
         }
         let need_full = force_full || page.full_upload || (page.dirty.is_some() && page.pending.is_empty());
-        let pending = std::mem::take(&mut page.pending);
         page.full_upload = false;
         page.dirty = None;
         if need_full {
@@ -1116,21 +1130,15 @@ impl ImageAtlas {
                 if slot.page != index || slot.x + slot.w > page_w || slot.y + slot.h > page_h {
                     continue;
                 }
-                if pending.iter().any(|p| p.x == slot.x && p.y == slot.y && p.w == slot.w && p.h == slot.h) {
+                if page.has_pending(slot.x, slot.y, slot.w, slot.h) {
                     continue;
                 }
                 let (sx, sy, sw, sh) = (slot.x, slot.y, slot.w, slot.h);
                 Self::upload_live_slot(slot, level, |bytes| upload(sx, sy, sw, sh, bytes));
             }
         }
-        for p in &pending {
-            if p.x + p.w <= page_w
-                && p.y + p.h <= page_h
-                && let Some(bytes) = p.data.slice(p.level, p.frame, p.w, p.h)
-            {
-                upload(p.x, p.y, p.w, p.h, bytes);
-            }
-        }
+        page.pending_pixels(upload);
+        page.pending = HashMap::new();
     }
 
     /// Reconstructs a full tightly packed RGBA8 buffer (`width * height * 4` bytes) for active
@@ -1158,19 +1166,12 @@ impl ImageAtlas {
             if slot.page != index || slot.x + slot.w > page.width || slot.y + slot.h > page.height {
                 continue;
             }
-            if page.pending.iter().any(|p| p.x == slot.x && p.y == slot.y && p.w == slot.w && p.h == slot.h) {
+            if page.has_pending(slot.x, slot.y, slot.w, slot.h) {
                 continue;
             }
             self.with_live_slot_bytes(slot, level, |bytes| blit(&mut out, slot.x, slot.y, slot.w, slot.h, bytes));
         }
-        for p in &page.pending {
-            if p.x + p.w <= page.width
-                && p.y + p.h <= page.height
-                && let Some(bytes) = p.data.slice(p.level, p.frame, p.w, p.h)
-            {
-                blit(&mut out, p.x, p.y, p.w, p.h, bytes);
-            }
-        }
+        page.pending_pixels(|x, y, w, h, bytes| blit(&mut out, x, y, w, h, bytes));
         out
     }
 

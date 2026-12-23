@@ -7,6 +7,8 @@ impl Measurement<'_> {
     /// above the viewport adjust the scroll offset by exactly the same amount.
     pub(in crate::runtime) fn measure_virtuals(&mut self, nodes: &[Node], pin_bottom: bool) -> bool {
         let mut retry = false;
+        let mut last_end = None;
+        let several = self.virtuals.len() > 1;
         for (path, v) in self.virtuals.iter_mut() {
             let Some(ci) = node_at(self.path_ids, self.node_index, nodes, path, |n| n.virtual_list) else { continue };
             if v.is_grid() {
@@ -56,9 +58,18 @@ impl Measurement<'_> {
             };
             v.viewport = vp_ext;
             v.top = (c_pos - s_pos).max(0.0);
-            if v.nested {
-                let end = children(nodes, si).map(|c| if v.horizontal { nodes[c].target[0] + nodes[c].local.w } else { nodes[c].target[1] + nodes[c].local.h }).fold(0.0f32, f32::max);
+            if v.nested || (several && v.indexed && !v.horizontal) {
+                let end = match last_end {
+                    Some((index, horizontal, end)) if index == si && horizontal == v.horizontal => end,
+                    _ => {
+                        let end = children(nodes, si).map(|c| if v.horizontal { nodes[c].target[0] + nodes[c].local.w } else { nodes[c].target[1] + nodes[c].local.h }).fold(0.0f32, f32::max);
+                        last_end = Some((si, v.horizontal, end));
+                        end
+                    }
+                };
                 v.tail = (end - c_pos - c_ext).max(0.0);
+            } else {
+                v.tail = 0.0;
             }
             let sticky = !v.horizontal && scroll_spec.stick_bottom;
             let kept = self.scroll_requests.keeps().any(|k| k.viewport == v.scroll_path);
@@ -313,7 +324,8 @@ impl Measurement<'_> {
         v.nested = nested;
         v.no_anchor = el.cold.scroll_edges.no_anchor || scroll_no_anchor;
         let overscan_changed = v.set_overscan(el.cold.virtual_overscan);
-        let sticky_changed = v.set_sticky_headers(el.cold.virtual_sticky_headers.clone());
+        let pins = el.cold.virtual_pins.as_deref();
+        let sticky_changed = v.set_sticky_headers(pins.and_then(|p| p.headers.clone()));
         // The viewport's own pin moves its offset; the list windows where that leaves it.
         let held = pinned;
         let (list_offset, pinned) = v.locate(offset, held);
@@ -399,11 +411,12 @@ impl Measurement<'_> {
         // Apply the new estimate and grid column count after finding the anchor against the
         // previous layout, so `anchor_delta` compensates the scroll offset for reflow.
         let grid_cols_changed = v.set_grid_cols(target_grid_cols);
+        v.keep_row = pins.and_then(|p| p.keep).filter(|_| v.indexed && v.uses_growth_rows());
         v.set_estimate(estimate);
         v.anchor = anchor;
         let owned = self.scroll_requests.owns(scroll_path);
         let delta = if held || owned { 0.0 } else { v.anchor_delta() };
-        offset = (offset + delta).max(0.0);
+        offset = v.window_offset(offset + delta, pinned);
         if !held && !owned
             && let Some(&scroll_id) = self.path_ids.get(scroll_path)
         {
@@ -423,7 +436,7 @@ impl Measurement<'_> {
             v.select(offset, pinned, budget.then_some(&shown));
         }
         if force_all { v.range = 0..v.keys.len(); v.before = 0.0; v.after = 0.0; v.pinned_header = None; }
-        // Keys are unique, so a key is mounted when its row's index is in the window or pinned header.
+        // Keys are unique, so a key is mounted when its row is in the window or kept outside it.
         for key in shown.iter().filter(|k| v.index_of(k).is_some_and(|i| !v.is_mounted(i))) {
             self.virtual_culled.insert(node_path(path, Some(key), 0));
         }
@@ -570,10 +583,8 @@ impl Measurement<'_> {
                     for i in v.mounted_indices() { v.check_append_row_key(path, i, self.commits, |i| (rows.key)(state, i)); }
                 }
                 let quiet: Vec<bool> = v.mounted_indices().map(|i| v.mounts_quietly(i, self.commits)).collect();
-                let pinned_header = v.pinned_header;
-                let pinned_top = pinned_header.map(|h| v.pad_top + v.prefix(h));
+                let window = v.row_window();
                 let (pad_left, pad_right) = (v.pad_left, v.pad_right);
-                let sticky_headers = v.sticky_headers.clone();
                 let key_warnings = &mut *self.key_warnings;
                 let keys = &v.keys;
                 let mut build = |i: usize| {
@@ -613,13 +624,10 @@ impl Measurement<'_> {
                         &mut v.selection.pins, &row, path, &v.keys[i], i, list_group.as_deref(), inert, selection_off,
                     );
                 }
-                el.children = v.mounted_indices().zip(quiet).map(|(i, quiet)| {
+                el.children = window.indices().zip(quiet).map(|(i, quiet)| {
                     let mut row = build(i);
-                    if pinned_header == Some(i) {
-                        crate::el::virtual_rows::prepare_sticky_row(&mut row, Some((pinned_top.unwrap(), pad_left, pad_right)));
-                    } else if sticky_headers.as_deref().is_some_and(|hs| hs.binary_search(&i).is_ok()) {
-                        crate::el::virtual_rows::prepare_sticky_row(&mut row, None);
-                    }
+                    let outside = window.outside_top(i).map(|top| (top, pad_left, pad_right));
+                    crate::el::virtual_rows::prepare_row(&mut row, v.is_sticky_header(i), outside);
                     row.flags.set(ElFlags::VIRTUAL_MOUNT, quiet);
                     row
                 }).collect();
@@ -650,8 +658,7 @@ impl Measurement<'_> {
                 v.set_row_no_anchor(i, child.cold.scroll_edges.no_anchor);
             }
             v.reanchor_if_excluded();
-            let pinned_header = v.pinned_header;
-            let pinned_top = pinned_header.map(|h| v.pad_top + v.prefix(h));
+            let window = v.row_window();
             let (pad_left, pad_right) = (v.pad_left, v.pad_right);
             // Dev installs the stored source before the children loop, releasing the old indexed
             // builder before the kept rows and copied texts it would overlap with.
@@ -667,11 +674,8 @@ impl Measurement<'_> {
                     v.selection.stored.insert(i, child);
                     return None;
                 }
-                if pinned_header == Some(i) {
-                    crate::el::virtual_rows::prepare_sticky_row(&mut child, Some((pinned_top.unwrap(), pad_left, pad_right)));
-                } else if v.is_sticky_header(i) {
-                    crate::el::virtual_rows::prepare_sticky_row(&mut child, None);
-                }
+                let outside = window.outside_top(i).map(|top| (top, pad_left, pad_right));
+                crate::el::virtual_rows::prepare_row(&mut child, v.is_sticky_header(i), outside);
                 child.flags.set(ElFlags::VIRTUAL_MOUNT, v.mounts_quietly(i, self.commits));
                 Some(child)
             }).collect();

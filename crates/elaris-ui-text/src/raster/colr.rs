@@ -84,9 +84,16 @@ pub(crate) fn rasterize_rgba(
         layers: vec![(vec![[0.0; 4]; (w * h) as usize], CompositeMode::SrcOver)],
     };
     color.paint(location, &mut painter).ok()?;
-    let rgba: Vec<u8> =
-        painter.layers.pop()?.0.iter().flat_map(|p| p.map(|c| (c.clamp(0.0, 1.0) * 255.0 + 0.5) as u8)).collect();
+    let rgba = painter.layers.pop()?.0.into_iter().flat_map(straight_rgba8).collect();
     Some((rgba, Placement { left, top, width: w, height: h }))
+}
+
+fn straight_rgba8([r, g, b, a]: [f32; 4]) -> [u8; 4] {
+    let byte = |v: f32| (v.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
+    match byte(a) {
+        0 => [0; 4],
+        alpha => [byte(r / a), byte(g / a), byte(b / a), alpha],
+    }
 }
 
 /// Computes the y-up pixel bounding box of a COLR glyph (used for COLR v0 and clip-box-less v1).
@@ -543,21 +550,18 @@ fn composite(mode: CompositeMode, src: [f32; 4], dst: [f32; 4]) -> [f32; 4] {
         CompositeMode::SrcOut => src.map(|c| c * (1.0 - da)),
         CompositeMode::DestOut => dst.map(|c| c * (1.0 - sa)),
         CompositeMode::SrcAtop => {
-            let mut o = [0, 1, 2].map(|i| src[i] * da + dst[i] * (1.0 - sa)).to_vec();
-            o.push(da);
-            [o[0], o[1], o[2], o[3]]
+            let [r, g, b] = [0, 1, 2].map(|i| src[i] * da + dst[i] * (1.0 - sa));
+            [r, g, b, da]
         }
         CompositeMode::DestAtop => {
-            let mut o = [0, 1, 2].map(|i| dst[i] * sa + src[i] * (1.0 - da)).to_vec();
-            o.push(sa);
-            [o[0], o[1], o[2], o[3]]
+            let [r, g, b] = [0, 1, 2].map(|i| dst[i] * sa + src[i] * (1.0 - da));
+            [r, g, b, sa]
         }
         CompositeMode::Xor => [0, 1, 2, 3].map(|i| src[i] * (1.0 - da) + dst[i] * (1.0 - sa)),
         CompositeMode::Plus => [0, 1, 2, 3].map(|i| (src[i] + dst[i]).min(1.0)),
         CompositeMode::Multiply => {
-            let mut o = [0, 1, 2].map(|i| src[i] * dst[i] + src[i] * (1.0 - da) + dst[i] * (1.0 - sa)).to_vec();
-            o.push(sa + da - sa * da);
-            [o[0], o[1], o[2], o[3]]
+            let [r, g, b] = [0, 1, 2].map(|i| src[i] * dst[i] + src[i] * (1.0 - da) + dst[i] * (1.0 - sa));
+            [r, g, b, sa + da - sa * da]
         }
         CompositeMode::Screen => [0, 1, 2, 3].map(|i| src[i] + dst[i] - src[i] * dst[i]),
         // The rest of the separable and non-separable blend modes are rare in emoji fonts:
@@ -637,5 +641,30 @@ impl ColorPainter for Painter<'_> {
         for (d, s) in under.iter_mut().zip(&top) {
             *d = composite(mode, *s, *d);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn partial_coverage_changes_the_atlas_alpha_not_the_glyph_colour() {
+        for coverage in [0.0, 0.001, 0.125, 0.5, 1.0] {
+            let mut pixel = [0.0; 4];
+            blend(&mut pixel, premul([1.0, 0.25, 0.0, 1.0]), coverage);
+            let alpha = (coverage * 255.0 + 0.5) as u8;
+            assert_eq!(straight_rgba8(pixel), if alpha == 0 { [0; 4] } else { [255, 64, 0, alpha] });
+        }
+    }
+
+    #[test]
+    fn colour_layers_are_composited_before_converting_to_straight_rgba() {
+        let src = premul([0.0, 0.0, 1.0, 0.5]);
+        let dst = premul([1.0, 0.0, 0.0, 0.5]);
+        assert_eq!(straight_rgba8(composite(CompositeMode::SrcOver, src, dst)), [85, 0, 170, 191]);
+        assert_eq!(straight_rgba8(composite(CompositeMode::SrcAtop, src, dst)), [128, 0, 128, 128]);
+        assert_eq!(straight_rgba8(composite(CompositeMode::DestAtop, src, dst)), [128, 0, 128, 128]);
+        assert_eq!(straight_rgba8(composite(CompositeMode::Multiply, src, dst)), [85, 0, 85, 191]);
     }
 }

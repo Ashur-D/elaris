@@ -72,6 +72,10 @@ impl Tx {
         self.focus_visible
     }
 
+    pub fn focus_in_view(&self) -> bool {
+        self.focus_in_view
+    }
+
     /// Whether a key brought this change: a key handler, or a control that Return or Space
     /// pressed. A menu that opens from it is a keyboard open (Kobalte's `keyboard` gesture),
     /// which lights its first row and hands focus back to its trigger with the ring, whatever

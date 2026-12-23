@@ -99,6 +99,10 @@ impl Tx {
         self.text_focused
     }
 
+    /// In [`App::on_key_capture`](crate::App::on_key_capture), whether a modal traps focus
+    /// across the window. A scoped modal does not block navigation outside its host.
+    pub fn has_window_modal(&self) -> bool { self.window_modal }
+
     /// Whether focus is on an element matching `key` or anywhere inside it (CSS `:focus-within`),
     /// as this event arrived (or after the transition inside [`El::on_focus_change`](crate::El::on_focus_change)
     /// and [`El::on_focus_within_change`](crate::El::on_focus_within_change)).

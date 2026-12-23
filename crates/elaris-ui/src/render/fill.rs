@@ -10,7 +10,7 @@ use crate::text::QueuedFill;
 pub(super) struct FillPass {
     pipeline: wgpu::RenderPipeline,
     projections: Vec<(wgpu::Buffer, wgpu::BindGroup)>,
-    instances: elaris_ui_staging::GrowBuffer,
+    pub(super) instances: elaris_ui_staging::GrowBuffer,
 }
 
 /// What a fill pass binds besides its own buffers.

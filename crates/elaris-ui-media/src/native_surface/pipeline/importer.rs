@@ -555,7 +555,7 @@ impl SurfaceImporter {
             _ if frame.size.iter().any(|v| *v > max_dim) => {
                 return Err("video dimensions exceed this GPU device's texture limit".into());
             }
-            Source::Bytes(b) => {
+            Source::Bytes(b) | Source::Preview(b) => {
                 let a = if b.format == Format::Bgra {
                     #[cfg(all(target_arch = "wasm32", feature = "web-video"))]
                     {

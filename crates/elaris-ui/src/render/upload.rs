@@ -116,6 +116,13 @@ const BLOCK: usize = 64;
 /// goes up instead: the scratch stays under a megabyte, and a page-sized update copies no more.
 const RECT_GATHER_MAX: usize = 1 << 20;
 
+fn atlas_upload_bounds((x0, y0, x1, y1): (u32, u32, u32, u32), width: u32, rows: u32, block: usize) -> Option<(u32, u32, u32, u32)> {
+    let (x1, y1) = (x1.min(width), y1.min(rows));
+    if x1 <= x0 || y1 <= y0 { return None; }
+    let bytes = (x1 - x0) as usize * block * (y1 - y0) as usize;
+    Some(if bytes > RECT_GATHER_MAX { (0, y0, width, y1) } else { (x0, y0, x1, y1) })
+}
+
 /// Whether two equally long instance lists hold the same bytes. Folds over words into one
 /// accumulator per word of an instance, which vectorizes, at about half the cost of a `memcmp`.
 /// Words are `u32`, `Instance`'s own alignment, so any list casts.
@@ -163,36 +170,33 @@ impl Renderer {
 
     /// Writes rows `y0..y1` of `texture` from its tightly packed CPU copy `data`.
     fn write_rows(staging: &Staging, texture: &wgpu::Texture, data: &[u8], (y0, y1): (u32, u32)) {
+        let stride = texture.width() as usize * texture.format().block_copy_size(None).unwrap_or(1) as usize;
+        let y1 = y1.min(texture.height()).min((data.len() / stride) as u32);
         if y1 <= y0 { return; }
-        let row = texture.width() * texture.format().block_copy_size(None).unwrap_or(1);
-        let max_y = (data.len() / row as usize) as u32;
-        let y1 = y1.min(max_y);
-        if y1 <= y0 { return; }
-        staging.write_texture_rows(texture, y0, &data[(y0 * row) as usize..(y1 * row) as usize]);
+        staging.write_texture_rows(texture, y0, &data[y0 as usize * stride..y1 as usize * stride]);
     }
 
-    /// Writes rectangle `(x0, y0, x1, y1)` of `texture` from its full-width CPU copy `data`. A
-    /// narrow rectangle's rows are gathered into `scratch` so only the changed texels go up;
-    /// full-width rows or a rectangle past [`RECT_GATHER_MAX`] copy the rows as they are.
-    fn write_rect(staging: &Staging, texture: &wgpu::Texture, data: &[u8], (x0, y0, x1, y1): (u32, u32, u32, u32), scratch: &mut Vec<u8>) {
+    fn upload_glyph_page(staging: &Staging, texture: &wgpu::Texture, atlas: &mut Atlas, page: usize, scratch: &mut Vec<u8>) {
+        let Some(dirty) = atlas.take_dirty_rect(page) else { return };
+        let data = if page == 0 { &atlas.data } else { &atlas.pages[page - 1].data };
         let width = texture.width();
         let block = texture.format().block_copy_size(None).unwrap_or(1) as usize;
         let stride = width as usize * block;
-        let (y0, y1) = (y0, y1.min((data.len() / stride) as u32));
-        let (x0, x1) = (x0.min(width), x1.min(width));
-        if y1 <= y0 || x1 <= x0 { return; }
-        let row = (x1 - x0) as usize * block;
-        let bytes = row * (y1 - y0) as usize;
-        if (x0 == 0 && x1 == width) || bytes > RECT_GATHER_MAX {
-            return Self::write_rows(staging, texture, data, (y0, y1));
+        let rows = texture.height().min((data.len() / stride) as u32);
+        let Some(rect @ (x0, y0, x1, y1)) = atlas_upload_bounds(dirty, width, rows, block) else { return };
+        if x0 == 0 && x1 == width {
+            Self::write_rows(staging, texture, data, (y0, y1));
+        } else {
+            let row = (x1 - x0) as usize * block;
+            scratch.clear();
+            scratch.reserve(row * (y1 - y0) as usize);
+            for y in y0..y1 {
+                let at = y as usize * stride + x0 as usize * block;
+                scratch.extend_from_slice(&data[at..at + row]);
+            }
+            staging.write_texture_rect(texture, x0, y0, x1 - x0, y1 - y0, scratch);
         }
-        scratch.clear();
-        scratch.reserve(bytes);
-        for y in y0..y1 {
-            let at = y as usize * stride + x0 as usize * block;
-            scratch.extend_from_slice(&data[at..at + row]);
-        }
-        staging.write_texture_rect(texture, x0, y0, x1 - x0, y1 - y0, scratch);
+        atlas.rect_uploaded(page, rect);
     }
 
     /// Uploads changed rectangles of the runtime's image atlas (`El::pixels`), creating its
@@ -409,7 +413,7 @@ impl Renderer {
         }
         // The first page's texture grows with what its shelves hold and its pending explicit rows;
         // a new one starts empty, so every placed row goes up again with those rows and every
-        // GPU-filled mask is filled again (rows_uploaded). Only this page's texture changed: pages
+        // GPU-filled mask is filled again (rect_uploaded). Only this page's texture changed: pages
         // 1..N keep theirs and everything they uploaded.
         let rows = atlas.page_rows(0);
         if rows > self.atlas.height() {
@@ -420,10 +424,7 @@ impl Renderer {
         }
         atlas.outlines.set_support(self.uber.support());
         self.lcd_frame = self.lcd_ready(device, atlas.lcd_wanted) && atlas.lcd;
-        if let Some(rect) = atlas.take_dirty_rect(0) {
-            atlas.rows_uploaded(0, (rect.1, rect.3));
-            Self::write_rect(&staging, &self.atlas, &atlas.data, rect, &mut self.uploads.atlas_rect);
-        }
+        Self::upload_glyph_page(&staging, &self.atlas, atlas, 0, &mut self.uploads.atlas_rect);
         let mut atlas_changed = self.atlas_pages.len() > atlas.pages.len();
         if atlas_changed {
             self.layers.truncate_glyph_bindings(atlas.pages.len());
@@ -437,10 +438,7 @@ impl Renderer {
                 self.atlas_pages.push((texture, bind));
                 atlas_changed = true;
             }
-            if let Some(rect) = atlas.take_dirty_rect(index + 1) {
-                atlas.rows_uploaded(index + 1, (rect.1, rect.3));
-                Self::write_rect(&staging, &self.atlas_pages[index].0, &atlas.pages[index].data, rect, &mut self.uploads.atlas_rect);
-            }
+            Self::upload_glyph_page(&staging, &self.atlas_pages[index].0, atlas, index + 1, &mut self.uploads.atlas_rect);
         }
         if atlas_changed { self.images_changed(); }
         self.upload_outlines(device, &staging, atlas);

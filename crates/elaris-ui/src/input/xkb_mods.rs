@@ -135,6 +135,11 @@ pub(crate) fn resolve_keymap_masks(keymap: &xkbcommon::xkb::Keymap) -> ResolvedM
         if idx < 8 {
             return Some(1u32 << idx);
         }
+        probe.update_mask(1u32.checked_shl(idx)?, 0, 0, 0, 0, 0);
+        let real = probe.serialize_mods(xkb::STATE_MODS_EFFECTIVE) & 0xff;
+        if real != 0 {
+            return Some(real);
+        }
         Some(probe_vmod_mask(|depressed| {
             probe.update_mask(depressed, 0, 0, 0, 0, 0);
             probe.mod_index_is_active(idx, xkb::STATE_MODS_EFFECTIVE)

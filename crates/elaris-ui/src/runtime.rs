@@ -85,6 +85,8 @@ mod node_index;
 mod node_lists;
 use node_index::NodeIndex;
 mod paint;
+#[cfg(target_os = "macos")]
+pub(crate) use paint::build::subtree::CaptureScratch;
 pub(crate) use paint::SubtreeCapture;
 mod paint_probe;
 pub(crate) mod panic_recovery;

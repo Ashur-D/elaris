@@ -4,6 +4,17 @@ const SIZE: (u32, u32) = (64, 32);
 const RED: [u8; 4] = [255, 0, 0, 255];
 const CLEAR: [u8; 4] = [0, 0, 0, 0];
 
+#[test]
+fn glyph_upload_bounds_match_gathered_and_full_row_writes() {
+    let bounds = |rect| atlas_upload_bounds(rect, 2048, 1200, 1);
+    assert_eq!(bounds((130, 24, 150, 37)), Some((130, 24, 150, 37)));
+    assert_eq!(bounds((1, 8, 1025, 1032)), Some((1, 8, 1025, 1032)));
+    assert_eq!(bounds((1, 8, 1025, 1033)), Some((0, 8, 2048, 1033)));
+    assert_eq!(bounds((2010, 1180, 2050, 1210)), Some((2010, 1180, 2048, 1200)));
+    assert_eq!(bounds((0, 1200, 2048, 1201)), None);
+    assert_eq!(bounds((35, 70, 35, 100)), None);
+}
+
 fn square(x: f32, y: f32) -> Instance {
     Instance { rect: [x, y, 8.0, 8.0], fill: [1.0, 0.0, 0.0, 1.0], clip: NO_CLIP, ..Zeroable::zeroed() }
 }
@@ -22,6 +33,56 @@ fn live_buffers(device: &wgpu::Device) -> isize {
 fn pixel(pixels: &[u8], x: u32, y: u32) -> [u8; 4] {
     let at = ((y * SIZE.0 + x) * 4) as usize;
     pixels[at..at + 4].try_into().unwrap()
+}
+
+#[cfg(all(target_os = "macos", feature = "metal-backend", feature = "test-gpu-counters"))]
+#[test]
+fn in_place_metal_writes_without_readers_allocate_no_swap_history() {
+    let Some(gpu) = Gpu::test_on(crate::gpu::metal::instance()) else { return };
+    let staging = Staging::new(&gpu.device, &gpu.queue);
+    let buffer = gpu.device.create_buffer(&wgpu::BufferDescriptor {
+        label: None, size: 64, usage: wgpu::BufferUsages::COPY_DST, mapped_at_creation: false,
+    });
+    assert_eq!(staging.stats().direct, 0);
+    let before = crate::tooling::test_alloc::allocs();
+    for i in 0..16 {
+        staging.write_buffer(&buffer, i * 4, &[42; 4]);
+    }
+    assert_eq!(crate::tooling::test_alloc::allocs() - before, 0);
+    assert_eq!(staging.stats().direct, 16);
+}
+
+#[cfg(all(target_os = "macos", feature = "metal-backend", feature = "test-gpu-counters"))]
+#[test]
+fn hiding_a_metal_renderer_releases_spare_instance_buffers_after_their_last_reader() {
+    let Some(gpu) = Gpu::test_on(crate::gpu::metal::instance()) else { return };
+    let (device, queue) = (&gpu.device, &gpu.queue);
+    let mut renderer = Renderer::new(device, OFFSCREEN_FORMAT);
+    let mut atlas = Atlas::new();
+    let images = ImageAtlas::default();
+    let target = Offscreen::new(device, SIZE.0, SIZE.1);
+    let mut instances = vec![square(-100.0, -100.0); 4096];
+    instances[0] = square(0.0, 0.0);
+    renderer.prepare(device, queue, &mut atlas, &instances, SIZE);
+    let mut previous = device.create_command_encoder(&Default::default());
+    renderer.draw(&mut previous, &target.view, [0.0; 4]);
+    let live = live_buffers(device);
+    instances[0] = square(16.0, 0.0);
+    renderer.prepare(device, queue, &mut atlas, &instances, SIZE);
+    assert_eq!(live_buffers(device), live + 1);
+    renderer.give_back(true, &mut atlas.resident_caches, &images);
+    assert_eq!(live_buffers(device), live + 1, "the previous draw still owns its bytes");
+    drop(previous);
+    device.poll(wgpu::PollType::Poll).unwrap();
+    assert_eq!(live_buffers(device), live, "the hidden window will not poll again after the cooldown");
+
+    let mut next = device.create_command_encoder(&Default::default());
+    renderer.draw(&mut next, &target.view, [0.0; 4]);
+    target.copy(&mut next);
+    renderer.submit(queue, next);
+    let pixels = target.read(device);
+    assert_eq!(pixel(&pixels, 4, 4), CLEAR);
+    assert_eq!(pixel(&pixels, 20, 4), RED);
 }
 
 #[cfg(feature = "test-gpu-counters")]

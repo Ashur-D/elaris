@@ -182,7 +182,13 @@ impl RuntimeCore {
         let paint_state_hash = self.prepare_cache_layers(&sel_ranges, &mark_ranges);
 
         self.place_growth_rows();
-        if self.tree.has_above { self.tree.prepare_key_index(self.commit.commit_gen(), 0); }
+        #[cfg(target_os = "macos")]
+        let native_reads = self.native_views().len() * 6 + self.native_glass().len() * 2;
+        #[cfg(not(target_os = "macos"))]
+        let native_reads = 0;
+        if self.tree.has_above || native_reads != 0 {
+            self.tree.prepare_key_index(self.commit.commit_gen(), native_reads);
+        }
 
         let flying = !self.motion.flying.is_empty();
         let tree_order = self.paint.needs_tree_order(&self.tree, &self.scene, flying);

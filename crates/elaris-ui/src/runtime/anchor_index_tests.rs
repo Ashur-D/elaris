@@ -59,6 +59,24 @@ fn indexed_anchor_lookups_find_what_scans_find() {
 }
 
 #[test]
+fn live_index_preserves_duplicate_order_scopes_and_full_paths() {
+    let mut rt = Runtime::new((), view, (400.0, 400.0), Env::new(true, 2.0));
+    rt.frame(0.0);
+    rt.frame(0.016);
+    let core = rt.core();
+    let nodes = &core.tree.nodes;
+    assert!(core.key_index_for(nodes).is_some());
+    let first = at(nodes, "dup", Some("g1"));
+    let second = at(nodes, "dup", Some("g2"));
+    assert_eq!(core.live_named(None, "dup"), Some(first));
+    assert_eq!(core.live_named(Some("g2"), "dup"), Some(second));
+    assert_eq!(core.live_named(None, "g2/dup"), Some(second));
+    assert_eq!(core.live_named(None, &nodes[0].path), Some(0));
+    assert_eq!(core.live_named(None, &nodes[second].path), Some(second));
+    assert_eq!(core.live_named(None, "not-mounted"), None);
+}
+
+#[test]
 fn painting_anchored_overlays_resolves_through_the_key_index() {
     let mut rt = Runtime::new((), view, (400.0, 400.0), Env::new(true, 2.0));
     rt.frame(0.0);

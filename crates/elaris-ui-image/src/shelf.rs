@@ -8,6 +8,8 @@
 //!   trailing empty bands pop, shrinking `used_rows` so bottom rows can be reclaimed at rest or
 //!   under memory pressure without moving any live slot.
 
+use std::collections::HashMap;
+
 use crate::pixels::{IMAGE_ATLAS_SIZE, IMAGE_PAGE_START_ROWS};
 
 struct Band {
@@ -197,9 +199,6 @@ impl PendingData {
 
 /// A dirty rectangle queued for direct GPU upload when no CPU page shadow buffer is retained.
 pub(crate) struct PendingWrite {
-    pub(crate) x: u32,
-    pub(crate) y: u32,
-    pub(crate) w: u32,
     pub(crate) h: u32,
     pub(crate) level: usize,
     pub(crate) frame: usize,
@@ -221,7 +220,7 @@ pub struct ImagePage {
     /// Whether the entire page needs re-upload from live slots on the next GPU upload.
     pub(crate) full_upload: bool,
     /// Dirty slot writes queued since the last GPU upload in GPU-backed mode.
-    pub(crate) pending: Vec<PendingWrite>,
+    pub(crate) pending: HashMap<(u32, u32, u32), PendingWrite>,
     /// Drawn from in the last completed frame.
     pub(crate) shown: bool,
     /// Drawn from in this frame so far; only ever set until the frame ends.
@@ -284,7 +283,7 @@ impl ImagePage {
             shelves: Shelves::default(),
             active: true,
             full_upload: true,
-            pending: Vec::new(),
+            pending: HashMap::new(),
             shown: false,
             touched: false,
             live_slots: 0,
@@ -295,20 +294,25 @@ impl ImagePage {
         self.data = Vec::new();
     }
 
-    pub(crate) fn queue_pending(&mut self, write: PendingWrite) {
-        if let Some(existing) =
-            self.pending.iter_mut().find(|p| p.x == write.x && p.y == write.y && p.w == write.w && p.h == write.h)
-        {
-            *existing = write;
-        } else {
-            self.pending.push(write);
+    pub(crate) fn has_pending(&self, x: u32, y: u32, w: u32, h: u32) -> bool {
+        self.pending.get(&(x, y, w)).is_some_and(|write| write.h == h)
+    }
+
+    pub(crate) fn pending_pixels(&self, mut upload: impl FnMut(u32, u32, u32, u32, &[u8])) {
+        for (&(x, y, w), write) in &self.pending {
+            if x + w <= self.width
+                && y + write.h <= self.height
+                && let Some(bytes) = write.data.slice(write.level, write.frame, w, write.h)
+            {
+                upload(x, y, w, write.h, bytes);
+            }
         }
     }
 
     pub(crate) fn free_rect(&mut self, x: u32, y: u32, w: u32) {
         if self.active {
             self.shelves.free(self.is_shelf(), x, y, w);
-            self.pending.retain(|p| !(p.x == x && p.y == y && p.w == w));
+            self.pending.remove(&(x, y, w));
         }
     }
 

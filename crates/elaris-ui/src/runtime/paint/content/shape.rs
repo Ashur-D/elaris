@@ -80,7 +80,9 @@ impl RuntimeCore {
         }
         let n = &self.tree.nodes[i];
         if w > 0.0 && h > 0.0 && let Some(pixels) = &n.vis.pixels {
-            let (rect, crop, border, wrap_param, mip_size, fit_radii) = if let Some(([rx, ry, rw, rh], wrap)) = n.vis.pixels_wrap {
+            let mut rect = [r[0], r[1], w, h];
+            let mut crop = [0.0, 0.0, 1.0, 1.0];
+            let (border, wrap_param, fit_radii, placed) = if let Some(([rx, ry, rw, rh], wrap)) = n.vis.pixels_wrap {
                 let (bx, by, bw, bh) = (r[0] + rx * k_px, r[1] + ry * k_px, rw * k_px, rh * k_px);
                 let ok = bw > 0.0 && bh > 0.0 && bx.is_finite() && by.is_finite() && bw.is_finite() && bh.is_finite();
                 let mode = match wrap {
@@ -88,24 +90,23 @@ impl RuntimeCore {
                     crate::PixelsWrap::Repeat => crate::render::shader_consts::IMAGE_WRAP_REPEAT as f32,
                     crate::PixelsWrap::Mirror => crate::render::shader_consts::IMAGE_WRAP_MIRROR as f32,
                 };
-                let span = if ok { [0.0, 0.0, 1.0, 1.0] } else { [0.0; 4] };
-                ([r[0], r[1], w, h], span, [bx, by, bw, bh], mode, [bw, bh], false)
+                if !ok { return; }
+                let placed = self.images.place_at_filtered(pixels, [bw, bh], Some(now), n.vis.image_filter);
+                ([bx, by, bw, bh], mode, false, placed)
             } else {
                 let snap_u = if snaps && cover.is_none() { (1.0 - (sc - 1.0).abs() * 32.0).clamp(0.0, 1.0) } else { 0.0 };
-                let (rect, crop) = crate::pixels::fit_in(n.vis.pixels_fit, n.vis.surface_place, [r[0], r[1], w, h], pixels.size(), snap_u);
-                let span = [crop[2] - crop[0], crop[3] - crop[1]];
-                // The mip covers the whole image's drawn size, not just its visible window.
-                let mip = if span[0] > 0.0 && span[1] > 0.0 { [rect[2] / span[0], rect[3] / span[1]] } else { [0.0; 2] };
-                (rect, crop, [0.0; 4], 1.0, mip, n.vis.pixels_fit.is_some())
+                let placed = self.images.place_at_measured(pixels, |size, preview| {
+                    let place = n.vis.surface_place.for_frame(preview);
+                    (rect, crop) = crate::pixels::fit_in(n.vis.pixels_fit, place, rect, size, snap_u);
+                    let span = [crop[2] - crop[0], crop[3] - crop[1]];
+                    // The mip covers the whole image's drawn size, not just its visible window.
+                    if span[0] > 0.0 && span[1] > 0.0 { [rect[2] / span[0], rect[3] / span[1]] } else { [0.0; 2] }
+                }, Some(now), n.vis.image_filter);
+                ([0.0; 4], 1.0, n.vis.pixels_fit.is_some(), placed)
             };
             let span = [crop[2] - crop[0], crop[3] - crop[1]];
             if rect[2] > 0.0 && rect[3] > 0.0 && span[0] > 0.0 && span[1] > 0.0
-                && let Some((image, next)) = self.images.place_at_filtered(
-                    pixels,
-                    mip_size,
-                    Some(now),
-                    n.vis.image_filter,
-                )
+                && let Some((image, next)) = placed
             {
                 let image_filter = n.vis.image_filter;
                 let pixels_tint = n.vis.pixels_tint;

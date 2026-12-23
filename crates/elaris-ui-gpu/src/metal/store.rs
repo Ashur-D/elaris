@@ -14,7 +14,7 @@ use objc2_metal::MTLResource;
 use parking_lot::Mutex;
 
 use super::Shared;
-use super::resource::BufferRaw;
+use super::resource::{BufferRaw, MetalBuffer};
 
 /// Spares a written buffer keeps: one per frame the GPU may still be reading.
 const SPARES: usize = 2;
@@ -24,6 +24,15 @@ const LOG: usize = 8;
 
 /// Swaps made in the process. A pass that sees it change rebinds its buffers' current storage.
 pub(super) static SWAPS: AtomicU64 = AtomicU64::new(0);
+
+#[doc(hidden)]
+pub fn release_buffer_spares(buffer: &wgpu::Buffer) {
+    if let Some(buffer) = buffer.as_custom::<MetalBuffer>() {
+        let mut slots = buffer.store.slots.lock();
+        slots.spares.clear();
+        slots.log = VecDeque::new();
+    }
+}
 
 #[derive(Debug)]
 pub(crate) struct Store {
@@ -62,10 +71,15 @@ impl Slots {
     fn write(&mut self, offset: u64, data: &[u8]) {
         self.current.write(offset, data);
         self.writes += 1;
-        self.log.push_back((self.writes, offset..offset + data.len() as u64));
-        if self.log.len() > LOG {
+        if self.spares.is_empty() {
+            return;
+        }
+        if self.log.is_empty() {
+            self.log.reserve_exact(LOG);
+        } else if self.log.len() == LOG {
             self.log.pop_front();
         }
+        self.log.push_back((self.writes, offset..offset + data.len() as u64));
     }
 
     /// The span written since a storage holding `held` writes: everything if the log has lost
@@ -207,6 +221,7 @@ impl Store {
         let keep_registered = !slots.spares.is_empty();
         if !keep_registered {
             slots.last_swap = None;
+            slots.log = VecDeque::new();
         }
         keep_registered
     }
@@ -246,7 +261,11 @@ impl Shared {
         // Never hold the registry lock while taking a store's lock.
         stores.retain(|weak| weak.upgrade().is_some_and(|store| store.trim_idle_spares(now, force_idle)));
         let mut registry = self.spare_stores.lock();
-        registry.extend(stores);
+        if registry.is_empty() {
+            *registry = stores;
+        } else {
+            registry.extend(stores);
+        }
         self.has_spares.store(!registry.is_empty(), Ordering::Release);
     }
 }
