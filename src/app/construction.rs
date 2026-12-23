@@ -425,8 +425,8 @@ impl AppState {
         state
     }
 
-    /// Brings in the pins of the profile's last window if it has closed. This window's first save
-    /// replaces that one, pins and all.
+    /// Brings in the pins of the profile's last window if it has closed. That window's session
+    /// stays saved under this one until this window's first save replaces it.
     fn adopt_closed_pins(&mut self) {
         if self.browser.private {
             return;
@@ -434,6 +434,7 @@ impl AppState {
         let closed = self.shared.sessions().take_closed_with_pins();
         if let Some(session) = closed {
             self.restore_persistent_tabs(&session);
+            seed_window_session(&self.shared, self.window_id, session);
         }
     }
 

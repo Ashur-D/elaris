@@ -168,6 +168,7 @@ mod tests {
     use crate::app::{AppState, is_mini_window};
     use crate::omnibox::Mode;
     use crate::tab::TabSection;
+    use elaris_session::Session;
     use elaris_session::internal::InternalPage;
 
     #[test]
@@ -245,6 +246,11 @@ mod tests {
             assert_eq!(full.browser.active_tab().unwrap().url, page);
             let later = open(&mini).unwrap();
             assert!(pins(&later).is_empty(), "only one window takes them");
+            // They stay saved even if another window saves before the one that took them.
+            shared
+                .sessions()
+                .store(later.window_id, later.session_snapshot());
+            assert!(shared.sessions().snapshot().iter().any(Session::has_pins));
             for window in [last, mini, private, full, later] {
                 crate::app::unregister_window(window.window_id);
             }
