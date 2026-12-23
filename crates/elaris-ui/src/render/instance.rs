@@ -536,6 +536,7 @@ pub(crate) fn unpack_u64_f32(a: [f32; 4]) -> u64 {
 pub(crate) fn end_layer(instances: &mut Vec<Instance>, surfaces: &mut [crate::native_surface::SurfaceDraw], marks: &mut Vec<u32>, start: usize, surface_start: usize, several: bool) {
     let primitives = instances.len() - start - 1;
     let videos = surfaces.len() - surface_start;
+    let empty = primitives + videos == 0;
     let scope = instances[start];
     if several && primitives > 1 && videos == 0 && fold::fold_group(&scope, &mut instances[start + 1..]) {
         instances.remove(start);
@@ -555,8 +556,8 @@ pub(crate) fn end_layer(instances: &mut Vec<Instance>, surfaces: &mut [crate::na
         && matches!(instances[start + 1].kind(), Some(Kind::Effect | Kind::BackdropBlur))
         && scope.fill[3] != 1.0;
     // A layer's `radii` hold its hole (`El::cutout_circle`), which only its composite can cut.
-    if !faded_effect && primitives + videos <= 1 && (primitives + videos == 0 || (scope.border[1] == 0.0 && scope.radii == [0.0; 4])) && scope.params[0] == 0.0 && scope.params[2] == 0.0 && scope.params[3] == 0.0
-        && (transfer_clip || (scope.clip == NO_CLIP && scope.fade == [0; 4])) {
+    if !faded_effect && primitives + videos <= 1 && (empty || (scope.border[1] == 0.0 && scope.radii == [0.0; 4])) && scope.params[0] == 0.0 && scope.params[2] == 0.0 && scope.params[3] == 0.0
+        && (empty || transfer_clip || (scope.clip == NO_CLIP && scope.fade == [0; 4])) {
         let opacity = scope.fill[3];
         if primitives == 1 {
             let i = &mut instances[start + 1];

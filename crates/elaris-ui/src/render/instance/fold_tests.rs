@@ -183,6 +183,23 @@ fn a_scope_that_does_more_than_fade_keeps_its_layer() {
 }
 
 #[test]
+fn a_scope_that_holds_nothing_goes_whatever_cuts_it() {
+    let gone = |scope: Instance| ended(scope, &[], false).is_empty();
+    let fade = pack_fade([0.0, 12.0, 0.0, 12.0], LIST, LIST);
+    let mut round = scope(0.5);
+    round.round_clip_corners([10.0, 4.0, 10.0, 4.0]);
+    for scope in [open(0.5), scope(0.5), Instance { fade, ..scope(0.5) }, round] {
+        assert!(gone(scope), "{scope:?}");
+        assert!(gone(scope.turned(0.3, [20.0, 20.0])), "turned: {scope:?}");
+    }
+    // One that is cached or shaded has more to it than its draws.
+    for composite in [1.0, LAYER_SHADER_PARAM] {
+        round.params[3] = composite;
+        assert!(!gone(round), "cached or shaded: {composite}");
+    }
+}
+
+#[test]
 fn draws_a_record_cannot_fade_or_clip_keep_their_layer() {
     let first = icon(8.0, 9.0, 16.0);
     for kind in [KIND_EFFECT, KIND_BACKDROP_BLUR, 99.0] {
