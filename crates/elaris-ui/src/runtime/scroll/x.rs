@@ -623,6 +623,8 @@ impl RuntimeCore {
         let queued = self.wheel_queued(Some(gesture));
         let pending = self.wheel_pending();
         self.scroll.wheel_began_at(now, queued, pending);
+        // New fingers end what an earlier flick left, whoever takes their deltas.
+        if !self.scroll.wheel_momentum() { self.host_begin(false); }
         if self.scroll.trackpad_momentum() {
             self.trackpad_began(now);
         }

@@ -111,6 +111,14 @@ impl RuntimeCore {
             ev.momentum && axis == horizontal
                 && self.tree.node_index.get(&id).is_some_and(|&i| self.is_scroll_viewport(i, axis))
         });
+        if ev.momentum && held.is_none() && released.is_none() {
+            // What is left of a flick belongs to the list the fingers scrolled. Once that is gone,
+            // it moves nothing that takes its place under the pointer.
+            if self.scroll.host.pan.as_ref().is_some_and(|pan| !pan.returning) { self.scroll.host.pan = None; }
+            self.scroll.host.released = None;
+            self.scroll.host.suppress_tail = true;
+            return;
+        }
         let target = held.or_else(|| released.map(|(id, _)| id)).or_else(|| if horizontal {
             self.wheel_x_target(ev.x, ev.y, delta, start)
         } else {
