@@ -261,6 +261,32 @@ fn a_small_native_switch_keeps_its_fallback_frame_and_accessible_label() {
 }
 
 #[test]
+fn an_anchored_menu_keeps_only_overlapping_switches_in_the_fallback_layer() {
+    let view = |open: &bool, cx: &mut Cx<bool>| {
+        el().w_full().h_full()
+            .child(el().key("font").absolute(20.0, 10.0).size(120.0, 24.0))
+            .child(cx.native_view("dark", crate::NativeSwitch::new(false)).absolute(130.0, 50.0).size(44.0, 20.0)
+                .on_native_value_change(|_: &mut bool, _| {}))
+            .child(cx.native_view("other", crate::NativeSwitch::new(false)).absolute(200.0, 50.0).size(44.0, 20.0))
+            .children(open.then(|| el().key("menu").size(120.0, 80.0)
+                .anchored_fit("font", crate::Side::Bottom, crate::Align::Start, 4.0)))
+    };
+    let mut rt = Runtime::new(false, view, (360.0, 180.0), crate::Env::default());
+    rt.frame(0.0);
+    assert!(rt.core().native_view_visible("dark"));
+    rt.update(|open, _| *open = true);
+    rt.frame(0.02);
+    assert!(!rt.core().native_view_visible("dark"));
+    assert!(!rt.core_mut().queue_native_value("dark", crate::NativeValue::Boolean(true)));
+    assert!(rt.core().native_view_visible("other"));
+    rt.update(|open, _| *open = false);
+    rt.frame(0.02);
+    assert!(!rt.core().native_view_visible("dark"), "the menu still covers the switch during its exit");
+    for _ in 0..120 { rt.frame(1.0 / 120.0); }
+    assert!(rt.core().native_view_visible("dark"));
+}
+
+#[test]
 fn a_modal_keeps_background_switches_in_the_fallback_layer() {
     let view = |state: &ValueState, cx: &mut Cx<ValueState>| {
         crate::col().child(value_view(state, cx)).children(state.switch.then(|| {

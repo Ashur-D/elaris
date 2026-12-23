@@ -232,8 +232,28 @@ impl RuntimeCore {
         let [x, y, w, h] = rect;
         let [left, top, right, bottom] = inherited.clip.map(|px| px / self.env.scale);
         (self.allowed(index) && inherited.opacity > 0.001 && w > 0.0 && h > 0.0
-            && x >= left && y >= top && x + w <= right && y + h <= bottom)
+            && x >= left && y >= top && x + w <= right && y + h <= bottom
+            && !self.native_view_covered_by_overlay(index, [x, y, x + w, y + h]))
             .then_some((rect, inherited.opacity))
+    }
+
+    fn native_view_covered_by_overlay(&self, index: usize, bounds: [f32; 4]) -> bool {
+        if !self.tree.has_above { return false; }
+        let covers = |i: usize| {
+            if self.tree.nodes[i].above.is_none() { return false; }
+            let Some(inherited) = self.paint.inh_scratch.get(i) else { return false };
+            if inherited.opacity <= 0.001 { return false; }
+            let Some(&[x, y, w, h]) = self.paint.drawn.get(i) else { return false };
+            let clip = inherited.clip.map(|px| px / self.env.scale);
+            let [left, top, right, bottom] = intersect(bounds, intersect(clip, [x, y, x + w, y + h]));
+            left < right && top < bottom
+        };
+        let order = self.paint.layer_paint_order();
+        if order.is_empty() {
+            (index + 1..self.tree.nodes.len()).any(covers)
+        } else {
+            order.iter().rev().copied().take_while(|&i| i != index).any(covers)
+        }
     }
 
     #[cfg(test)]
