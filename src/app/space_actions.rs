@@ -153,10 +153,13 @@ impl AppState {
     /// on `id`, so it carries on from where the swipe let go and the old page leaves beside it.
     fn switch_space_from(&mut self, id: SpaceId, tx: &mut Tx) {
         let left = self.browser.active_space();
+        let [scrolled, _] = self.tab_drag.scroll_live().get();
         if !self.browser.focus_space(id) {
             return;
         }
         self.refresh_active_page();
+        // The list being left keeps its place while it slides away; folders show flat there.
+        tx.scroll_to_instant("space-trail", 0.0, scrolled);
         self.spaces_ui.menu_open = false;
         self.spaces_ui.trail = Some(left).filter(|left| *left != id);
         self.spaces_ui.ghost = 0;
@@ -244,11 +247,18 @@ impl AppState {
                     haptics::play(Haptic::Tap);
                 }
                 self.spaces_ui.filled = filled;
-                self.spaces_ui.ghost = if position == 0.0 {
-                    self.spaces_ui.ghost
-                } else {
-                    position.signum() as isize
-                };
+                let side = position.signum() as isize;
+                // Ask once per gesture too: another space may be on this side since the last one.
+                if position != 0.0 && (!was_swiping || side != self.spaces_ui.ghost) {
+                    self.spaces_ui.ghost = side;
+                    // The space's own list opens at the same tab, so nothing jumps as it lands.
+                    if let Some(tab) = self
+                        .neighbour_space(side)
+                        .and_then(|id| self.browser.remembered_tab(id))
+                    {
+                        tx.scroll_into_view_in("space-ghost", format!("ghost-{}", tab.raw()));
+                    }
+                }
                 // No `tx.instant()`: it would win a frame that also holds the lift, and snap it.
                 // The strip follows the fingers on its own instant `offset_motion`.
                 true

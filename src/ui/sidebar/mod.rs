@@ -196,7 +196,6 @@ pub(crate) fn view(
                 theme,
                 overlays,
                 reduced_motion,
-                cx.window_size().1,
                 native_address_glass,
                 (!theme::glass(&state.look())).then_some(cx),
             ));
@@ -422,7 +421,6 @@ pub(crate) fn peek(
         theme,
         overlays,
         reduced_motion,
-        height,
         false,
         Some(cx),
     )))
@@ -582,7 +580,6 @@ fn body(
     theme: &Theme,
     overlays: &mut Vec<El>,
     reduced_motion: bool,
-    height: f32,
     native_address_glass: bool,
     native_glass_cx: Option<&mut Cx<AppState>>,
 ) -> El {
@@ -636,39 +633,33 @@ fn body(
                 .truncate(),
         );
     }
-    body.child(fade(tabs::view(
-        state,
-        theme,
-        reduced_motion,
-        height,
-        overlays,
-    )))
-    .children(super::downloads::strip(state, theme, reduced_motion))
-    .children(super::updates::indicator(
-        theme,
-        reduced_motion,
-        &state.update_outline_trim,
-    ))
-    .children(super::feedback::trigger(state, theme).map(fade))
-    .children(player::view(state, theme).map(fade))
-    .child(
-        elaris_ui::row()
-            .key("sidebar-bottom-controls")
-            .w_full()
-            .px(theme::ICON_BUTTON_INSET)
-            .py(theme::SIDEBAR_FOOT_PADDING)
-            .center_y()
-            .children(
-                super::toolbar::area(
-                    state,
-                    theme,
-                    ToolbarArea::End,
-                    super::toolbar::Bar::Vertical,
-                    overlays,
-                )
-                .map(|row| super::toolbar::measure(row, ToolbarArea::End)),
-            ),
-    )
+    body.child(fade(tabs::view(state, theme, reduced_motion, overlays)))
+        .children(super::downloads::strip(state, theme, reduced_motion))
+        .children(super::updates::indicator(
+            theme,
+            reduced_motion,
+            &state.update_outline_trim,
+        ))
+        .children(super::feedback::trigger(state, theme).map(fade))
+        .children(player::view(state, theme).map(fade))
+        .child(
+            elaris_ui::row()
+                .key("sidebar-bottom-controls")
+                .w_full()
+                .px(theme::ICON_BUTTON_INSET)
+                .py(theme::SIDEBAR_FOOT_PADDING)
+                .center_y()
+                .children(
+                    super::toolbar::area(
+                        state,
+                        theme,
+                        ToolbarArea::End,
+                        super::toolbar::Bar::Vertical,
+                        overlays,
+                    )
+                    .map(|row| super::toolbar::measure(row, ToolbarArea::End)),
+                ),
+        )
 }
 
 fn search_launcher(

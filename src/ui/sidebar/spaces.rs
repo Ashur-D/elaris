@@ -424,7 +424,7 @@ pub(crate) fn settle(state: &AppState) -> Spring {
 /// The tab lists of the spaces as one strip, a page wide each, which a swipe slides along and a
 /// switch settles onto the new space: the page being left stays beside it until it is out of
 /// sight, so the two move as one surface instead of one replacing the other.
-pub(super) fn pager(state: &AppState, theme: &Theme, height: f32, content: El) -> El {
+pub(super) fn pager(state: &AppState, theme: &Theme, content: El) -> El {
     if !state.has_spaces() {
         return content;
     }
@@ -457,17 +457,13 @@ pub(super) fn pager(state: &AppState, theme: &Theme, height: f32, content: El) -
             Anim::from(theme::SPACE_SETTLE)
         })
         .child(page(active, content));
-    let mut beside = vec![];
-    for id in [state.neighbour_space(ui.ghost), ui.trail]
-        .into_iter()
-        .flatten()
-    {
-        if id != active && !beside.contains(&id) {
-            beside.push(id);
+    let pulled = state.neighbour_space(ui.ghost).filter(|id| *id != active);
+    let left = ui.trail.filter(|id| *id != active && Some(*id) != pulled);
+    // Two keys, so a space pulled back in starts from the top as its own list will.
+    for (id, key) in [(pulled, "space-ghost"), (left, "space-trail")] {
+        if let Some(id) = id {
+            strip = strip.child(page(id, super::tabs::ghost_page(state, theme, id, key)));
         }
-    }
-    for id in beside {
-        strip = strip.child(page(id, super::tabs::ghost_page(state, theme, id, height)));
     }
     strip
 }
