@@ -632,3 +632,26 @@ fn threaded_pixels_updates_produce_zero_paint_keep_mismatches() {
     }
     assert_eq!(rt.paint_keep_mismatches(), 0);
 }
+
+#[test]
+fn a_wrapped_picture_that_starts_between_pixels_scrolls_without_a_false_alarm() {
+    fn view(picture: &Pixels, _: &mut Cx<Pixels>) -> El {
+        let rows = (0..40).map(|i| {
+            let tiles = el().size(40.0, 20.0).pixels_wrap(picture, [2.2, 1.1, 8.0, 8.0], PixelsWrap::Repeat);
+            row().key(format!("r{i}")).w_full().h(28.0).child(tiles)
+        });
+        col().key("list").w_full().h(300.0).scroll(ScrollSpec { stick_bottom: false }).children(rows)
+    }
+    for scale in [1.0_f32, 1.25, 2.0] {
+        let mut rt = Runtime::new(solid_pixels(8, 8, [9, 8, 7, 255]), view, (300.0, 300.0), Env::new(true, scale));
+        rt.set_paint_keep_strict(true);
+        rt.frame(0.0);
+        rt.frame(1.0 / 60.0);
+        for step in 0..120 {
+            rt.wheel(150.0, 120.0, -1.0);
+            rt.frame(1.0 / 60.0);
+            assert_eq!(rt.paint_keep_mismatches(), 0, "scale {scale}, step {step}");
+        }
+        assert!(rt.core().paint.keep.last_kept > 10, "scale {scale}: the rows are ones a copy could move");
+    }
+}

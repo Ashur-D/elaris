@@ -717,6 +717,11 @@ pub(super) fn check_shifted(rt: &mut RuntimeCore, r: usize, o: usize, plan: Shif
         let same = painted.len() == kept.len() && painted.iter().zip(kept).all(|(p, q)| {
             let mut expected = *q;
             shift_instance(&mut expected, &plan);
+            // Where a wrapped picture's tile starts is its box's corner plus a part of the tile:
+            // moving that sum rounds unlike adding the part to the moved corner.
+            if p.params[1] == KIND_IMAGE && (0..2).all(|e| near_coord(p.border[e], expected.border[e], q.border[e])) {
+                (expected.border[0], expected.border[1]) = (p.border[0], p.border[1]);
+            }
             bytes(std::slice::from_ref(p)) == bytes(std::slice::from_ref(&expected))
         });
         if !same { differ.push("instances"); }
