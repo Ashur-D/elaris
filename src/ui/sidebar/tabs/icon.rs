@@ -41,17 +41,25 @@ pub(in crate::ui) fn tab_icon(
     icon(glyph, size).color(color)
 }
 
+pub(super) fn audio_label(tab: &Tab) -> Option<&'static str> {
+    if tab.muted {
+        Some("Unmute tab")
+    } else {
+        tab.playing_audio.then_some("Mute tab")
+    }
+}
+
 /// `leading`, followed by a speaker button while the tab plays sound or is muted. Pressing it mutes
 /// or unmutes the tab.
 pub(in crate::ui) fn with_audio(leading: El, tab: &Tab, active: bool, theme: &Theme) -> El {
-    if !tab.playing_audio && !tab.muted {
+    let Some(label) = audio_label(tab) else {
         return leading;
-    }
+    };
     let id = tab.id();
-    let (glyph, label) = if tab.muted {
-        (&icons::MUTED, "Unmute tab")
+    let glyph = if tab.muted {
+        &icons::MUTED
     } else {
-        (&icons::AUTOPLAY, "Mute tab")
+        &icons::AUTOPLAY
     };
     let color = if active { theme.text } else { theme.text_muted };
     let button = icon_button_frame(

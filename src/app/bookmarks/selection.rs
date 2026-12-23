@@ -41,11 +41,11 @@ impl DropPosition {
 }
 
 impl RowList {
-    pub(super) fn prune_selection(&mut self) {
+    pub(super) fn prune_selection(&mut self, ids: &[BookmarkId]) {
         if self.selected.is_empty() && self.anchor.is_none() {
             return;
         }
-        let visible: HashSet<_> = self.ids.iter().copied().collect();
+        let visible: HashSet<_> = ids.iter().copied().collect();
         let count = self.selected.len();
         self.selected.retain(|id| visible.contains(id));
         self.anchor = self.anchor.filter(|id| visible.contains(id));
@@ -88,7 +88,9 @@ impl Page {
 
     pub(crate) fn select_all(&mut self) {
         let list = self.list.get_mut();
-        list.selected.extend(list.ids.iter().copied());
+        if let Some(rows) = &list.rows {
+            list.selected.extend(rows.ids.iter().copied());
+        }
     }
 
     pub(crate) fn select_row(&mut self, id: BookmarkId, mods: Mods) -> bool {
@@ -102,12 +104,13 @@ impl Page {
             list.selected.clear();
         }
         if mods.shift
+            && let Some(rows) = &list.rows
             && let Some(anchor) = list.anchor
-            && let Some(start) = list.ids.iter().position(|&item| item == anchor)
-            && let Some(end) = list.ids.iter().position(|&item| item == id)
+            && let Some(start) = rows.ids.iter().position(|&item| item == anchor)
+            && let Some(end) = rows.ids.iter().position(|&item| item == id)
         {
             list.selected
-                .extend(&list.ids[start.min(end)..=start.max(end)]);
+                .extend(&rows.ids[start.min(end)..=start.max(end)]);
         } else {
             if !list.selected.insert(id) {
                 list.selected.remove(&id);

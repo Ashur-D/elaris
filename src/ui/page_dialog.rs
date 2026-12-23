@@ -4,20 +4,20 @@ mod authentication;
 
 use elaris::engine_api::PageDialogKind;
 use elaris_ui::tok::{space, type_};
-use elaris_ui::{El, ScrollSpec, col, row, text, text_input};
-use elaris_ui_kit::{ButtonVariant, Dialog};
+use elaris_ui::{El, ScrollSpec, col, text};
+use elaris_ui_kit::{ButtonVariant, Dialog, ScrollBar};
 
 use crate::app::AppState;
 use crate::engine::ViewCommand;
 use crate::tab::{Tab, TabId};
-use crate::ui::components::controls;
+use crate::ui::components::{controls, widgets};
 use crate::ui::theme::{self, Theme};
 
 /// The Peek page's prompt, over the whole window as Peek is. A tab's own prompt sits in its
 /// page instead: see [`pane`].
 pub(super) fn view(state: &AppState, theme: &Theme, overlays: &mut Vec<El>) {
     if let Some(peek) = &state.browser.peek {
-        build(&peek.page, theme, None, overlays);
+        build(state, &peek.page, theme, None, overlays);
     } else if let Some(panel) = state
         .browser
         .extension_sidebar
@@ -25,6 +25,7 @@ pub(super) fn view(state: &AppState, theme: &Theme, overlays: &mut Vec<El>) {
         .filter(|p| p.visible)
     {
         build(
+            state,
             &panel.page,
             theme,
             Some(super::extension_sidebar::PAGE),
@@ -38,12 +39,12 @@ pub(super) fn view(state: &AppState, theme: &Theme, overlays: &mut Vec<El>) {
 pub(super) fn pane(state: &AppState, tab: &Tab, theme: &Theme, pane: &str) -> Vec<El> {
     let mut layer = Vec::new();
     if state.browser.peek.is_none() {
-        build(tab, theme, Some(pane), &mut layer);
+        build(state, tab, theme, Some(pane), &mut layer);
     }
     layer
 }
 
-fn build(tab: &Tab, theme: &Theme, scope: Option<&str>, layer: &mut Vec<El>) {
+fn build(state: &AppState, tab: &Tab, theme: &Theme, scope: Option<&str>, layer: &mut Vec<El>) {
     if let Some(prompt) = &tab.extension_prompt {
         super::extensions::dialog(tab, prompt, theme, scope, layer);
         return;
@@ -63,18 +64,21 @@ fn build(tab: &Tab, theme: &Theme, scope: Option<&str>, layer: &mut Vec<El>) {
     let title = if before_unload {
         "Leave this page?".to_owned()
     } else {
-        elaris_core::permissions::PermissionStore::origin(&tab.committed_url).map_or_else(
-            || "This page says".into(),
-            |origin| format!("{origin} says"),
-        )
+        elaris_core::permissions::PermissionStore::origin(&tab.committed_url)
+            .unwrap_or_else(|| "This page says".into())
     };
-    let kit = theme.kit(theme.overlay_panel);
+    let compact = state.is_mini()
+        || scope == Some(super::extension_sidebar::PAGE)
+        || (scope.is_some() && state.browser.displayed_split().is_some());
+    let kit = widgets::dialog_kit(theme, compact);
     // A long message scrolls, so the buttons stay on screen in a short page.
     let message = col()
         .w_full()
         .shrink()
         .min_h(0.0)
-        .scroll(ScrollSpec::default())
+        .scroll(ScrollSpec {
+            stick_bottom: false,
+        })
         .child(
             text(if before_unload {
                 "Changes you made may not be saved."
@@ -83,46 +87,48 @@ fn build(tab: &Tab, theme: &Theme, scope: Option<&str>, layer: &mut Vec<El>) {
             })
             .font(type_::BODY)
             .color(theme.text)
-            .wrap(),
-        );
+            .wrap_anywhere(),
+        )
+        .scroll_bar(&kit);
     let mut body = col()
         .w_full()
         .shrink()
         .min_h(0.0)
-        .px(theme::DIALOG_INSET)
-        .pb(theme::DIALOG_INSET)
-        .gap(space::S3)
+        .px(widgets::dialog_inset(&kit))
+        .gap(space::S2)
         .child(message);
     if prompt {
-        body = body.child(
-            text_input(&dialog.response, type_::BODY)
-                .key("page-dialog-response")
-                .label("Response")
-                .color(theme.text)
-                .caret(theme.text, theme.selection)
-                .single_line()
-                .autofocus()
-                .on_edit(move |state: &mut AppState| {
-                    &mut state
-                        .browser
-                        .page_mut(id)
-                        .expect("displayed dialog tab must exist")
-                        .page_dialog
-                        .as_mut()
-                        .expect("dialog input belongs to the displayed request")
-                        .response
-                })
-                .on_input_key(move |state: &mut AppState, event, _| {
-                    if event.key == elaris_ui::Key::Enter {
-                        answer(state, id, request_id, true);
-                        true
-                    } else {
-                        false
-                    }
-                }),
-        );
+        let response = widgets::editor(
+            theme,
+            &dialog.response,
+            "page-dialog-response",
+            "Response",
+            "",
+            move |state| {
+                &mut state
+                    .browser
+                    .page_mut(id)
+                    .expect("displayed dialog tab must exist")
+                    .page_dialog
+                    .as_mut()
+                    .expect("dialog input belongs to the displayed request")
+                    .response
+            },
+        )
+        .autofocus()
+        .on_input_key(move |state: &mut AppState, event, tx| {
+            if event.key == elaris_ui::Key::Enter {
+                if !tx.key_repeat() {
+                    answer(state, id, request_id, true);
+                }
+                true
+            } else {
+                false
+            }
+        });
+        body = body.child(widgets::field_frame(theme, response).h(theme::TOOLBAR_FIELD_HEIGHT));
     }
-    let mut actions = row().w_full().justify_end().gap(space::S2);
+    let mut actions = widgets::dialog_footer(&kit);
     if !alert {
         let cancel = controls::settings_button(if before_unload { "Stay" } else { "Cancel" })
             .on_press(move |state: &mut AppState| answer(state, id, request_id, false))
@@ -134,9 +140,7 @@ fn build(tab: &Tab, theme: &Theme, scope: Option<&str>, layer: &mut Vec<El>) {
         .on_press(move |state: &mut AppState| answer(state, id, request_id, true))
         .build(&kit);
     actions = actions.child(if alert { accept.autofocus() } else { accept });
-    // Keyed by tab, so a press held on one tab's button never lands on another tab's prompt
-    // that replaces it.
-    let dialog = Dialog::new(format!("page-dialog-{}", id.raw()), title);
+    let dialog = Dialog::new(format!("page-dialog-{}", id.raw()), title).instance(request_id);
     let dialog = match scope {
         Some(host) => dialog.scope(host),
         None => dialog,
@@ -144,10 +148,12 @@ fn build(tab: &Tab, theme: &Theme, scope: Option<&str>, layer: &mut Vec<El>) {
     dialog
         .open(true)
         .fit()
+        .truncate_title()
         .width(440.0)
         .click_outside(false)
         .on_close(move |state: &mut AppState| answer(state, id, request_id, false))
-        .child(body.child(actions))
+        .child(body)
+        .child(actions)
         .build(&kit, layer);
 }
 

@@ -68,6 +68,42 @@ fn typing_invalidates_and_the_next_frame_reuses() {
 }
 
 #[test]
+fn command_queries_skip_history_until_the_scope_changes() {
+    use elaris_ui::{Key, KeyEvent, Mods, Tx};
+
+    let paths = temp_paths();
+    let data = paths.application_dir.clone();
+    let storage = std::sync::Arc::new(Storage::open(paths).unwrap());
+    let mut state = AppState::new(None);
+    state.storage = Some(storage.clone());
+    state.open_omnibox(omnibox::Mode::New);
+    let mut tx = Tx::default();
+    for input in [">", "zzzz"] {
+        state.omnibox.input.replace_text(input.to_owned());
+        crate::app::omnibox_input_change(&mut state, &mut tx);
+    }
+    assert_eq!(state.omnibox.scope, omnibox::Scope::Commands);
+    storage.flush_on_close().unwrap();
+    assert!(!storage.history().has_search("zzzz"));
+    let results = state.suggestions();
+    state.browser.open_tab("https://one.example/").unwrap();
+    state.sidebar.collapsed = !state.sidebar.collapsed;
+    assert!(Rc::ptr_eq(&results, &state.suggestions()));
+
+    let tab = KeyEvent {
+        key: Key::Tab,
+        mods: Mods::default(),
+    };
+    assert!(crate::app::omnibox_input_key(&mut state, &tab, &mut tx));
+    assert_eq!(state.omnibox.scope, omnibox::Scope::All);
+    storage.flush_on_close().unwrap();
+    assert!(storage.history().has_search("zzzz"));
+    drop(state);
+    drop(storage);
+    std::fs::remove_dir_all(data).unwrap();
+}
+
+#[test]
 fn switching_scope_invalidates() {
     let mut state = AppState::new(None);
     state.open_omnibox(omnibox::Mode::New);

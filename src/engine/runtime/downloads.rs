@@ -134,21 +134,32 @@ impl Runtime {
         update: elaris_core::downloads::Update,
     ) -> Option<Update> {
         let key = self.ladybird.context_of(session)?;
-        let native = (Some(key), update.native_id());
+        self.download_update(Some(key), key, update)
+    }
+
+    pub(super) fn download_update(
+        &mut self,
+        session: Option<ContextKey>,
+        origin: ContextKey,
+        update: elaris_core::downloads::Update,
+    ) -> Option<Update> {
+        let native = (session, update.native_id());
         let id = match self.native_download_ids.get(&native) {
             Some(id) => *id,
-            None => DownloadId::next().ok()?,
+            None if update.announced || update.status.is_active() => DownloadId::next().ok()?,
+            None => return None,
         };
         if update.status.is_active() {
             self.native_download_ids.insert(native, id);
             self.native_ids_by_download.insert(id, native);
+            self.downloads.insert(id, update.clone().into_download(id));
         } else {
             // Finished: nothing of it needs the session any more.
             self.native_download_ids.remove(&native);
             self.native_ids_by_download.remove(&id);
+            self.downloads.remove(&id);
         }
-        self.downloads.insert(id, update.clone().into_download(id));
-        Some(Update::Download(id, update, key))
+        Some(Update::Download(id, update, origin))
     }
 }
 

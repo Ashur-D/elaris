@@ -19,9 +19,11 @@ impl AppState {
     /// focus back to the tab with its ring when the field closes, one the pointer started doesn't.
     pub(crate) fn start_tab_rename(&mut self, tab: TabId, tx: &mut Tx) {
         self.commit_tab_rename();
-        let Some(name) = self.browser.tab(tab).map(|found| found.label().to_owned()) else {
+        let Some(found) = self.browser.tab(tab) else {
             return;
         };
+        crate::ui::reveal_tab(self, found, tx);
+        let name = found.label().to_owned();
         let mut input = TextEdit::new(name.clone());
         input.anchor = 0;
         input.focus = input.text.len();
@@ -29,7 +31,7 @@ impl AppState {
         self.tab_name_start = name;
         self.renaming_tab = Some(tab);
         let ring = tx.by_keys();
-        tx.focus(rename_key(tab), ring);
+        tx.focus_when_shown(rename_key(tab), ring);
     }
 
     /// Names the tab being renamed from its field. A blank name gives the tab back its page's

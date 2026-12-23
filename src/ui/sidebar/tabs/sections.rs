@@ -3,17 +3,15 @@
 //! Section rendering for the sidebar: the favourites grid, the pinned and regular tab lists, and their dividers and new-tab button.
 
 use elaris_ui::tok::type_;
-use elaris_ui::{El, GrowthSpec, MotionSource, Transition, col, el, icon, row, text};
+use elaris_ui::{El, GrowthSpec, MotionSource, col, el, icon, row, text};
 
-use super::folder::{folder_header, folder_key, folder_slot};
-use super::placeholder::{drop_placeholder, pin_spot, source_placeholder};
-use super::row::{favourite_split_tile, favourite_tile, tab_row};
-use super::split::{TabRowStyle, view as split_tab_group};
+use super::line_view;
+use super::placeholder::{drop_placeholder, outgoing_slot, pin_spot, source_placeholder};
+use super::row::{favourite_split_tile, favourite_tile};
 use crate::app;
 use crate::app::AppState;
 use crate::tab::{FolderId, TabId, TabSection};
 use crate::ui::components::controls::{CommandHint, row_button};
-use crate::ui::components::hover_highlight::hovered;
 use crate::ui::components::rule::hairline;
 use crate::ui::icons;
 use crate::ui::sidebar::drag::{
@@ -37,12 +35,22 @@ pub(super) fn favourites(
     let columns = favourite_columns(content_width);
     let tabs: std::collections::HashMap<_, _> = state
         .browser
-        .tabs()
-        .iter()
+        .section_tabs(TabSection::Favourite)
         .map(|tab| (tab.id(), tab))
         .collect();
     let units = units(state, TabSection::Favourite, items);
     let ranges = favourite_row_ranges(units.len(), columns);
+    let mut outgoing = state
+        .tab_drag
+        .outgoing_tab(TabSection::Favourite)
+        .map(|tab| outgoing_slot(state, tab, TabSection::Favourite));
+    if units.is_empty() {
+        return el()
+            .key("favourites-section")
+            .absolute(0.0, 0.0)
+            .a11y_hidden()
+            .child(el().key("favourites-grid").children(outgoing));
+    }
     let mut grid = col()
         .key("favourites-grid")
         .w_full()
@@ -55,11 +63,11 @@ pub(super) fn favourites(
             state.tab_drag.set_favourite_grid(rect);
             tx.live_only();
         });
-    for (row_index, range) in ranges.iter().enumerate() {
+    for range in &ranges {
         let row_count = range.len();
         let width = favourite_tile_width(content_width, row_count);
         let mut tile_row = row()
-            .key(format!("favourites-row-{row_index}"))
+            .children(outgoing.take())
             .w_full()
             .gap(theme::FAVOURITE_GAP)
             .motion(motion)
@@ -190,13 +198,6 @@ pub(super) fn shows_pin_spot(state: &AppState) -> bool {
         && state.browser.section_root(TabSection::Pinned).is_empty()
 }
 
-/// How far each folder level steps rows in when the list goes `deepest` levels down. All the
-/// levels together take at most a share of the width, so deep rows on a narrow sidebar keep room
-/// for their titles.
-fn folder_indent_step(deepest: usize, width: f32) -> f32 {
-    theme::FOLDER_INDENT.min(width * theme::FOLDER_INDENT_SHARE / deepest.max(1) as f32)
-}
-
 /// The key of the growth row that holds one line of a pinned or regular list. A tab or folder
 /// keeps its line while it turns into its drag slot, so the held press keeps its place in the
 /// tree. A slot for something from the other section is the section's own, as its source keeps
@@ -243,10 +244,9 @@ pub(super) fn section_rows(
         TabSection::Regular | TabSection::Favourite => ("regular-rows", "regular-section", "Tabs"),
     };
     let motion = theme::spatial_motion(reduced_motion, theme::TAB_REORDER_MOTION);
-    let fold = theme::spatial_motion(reduced_motion, theme::TAB_FOLD_MOTION);
     let section_holder = col().key(section_key).w_full();
     // Measure the actual rows for drops, not the spacing the holder folds with.
-    let mut rows = col()
+    let rows = col()
         .key(rows_key)
         .folds_from_bottom()
         .role("tablist")
@@ -269,198 +269,12 @@ pub(super) fn section_rows(
             .is_empty();
         return section_holder.child(rows.child(pin_spot(targeted, motion, theme).arrives_whole()));
     }
-    let tabs: std::collections::HashMap<_, _> = state
-        .browser
-        .tabs()
-        .iter()
-        .map(|tab| (tab.id(), tab))
-        .collect();
-    let lines = state
-        .tab_drag
-        .preview_rows(section, &state.folder_outline(section));
-    let items: Vec<PreviewItem> = lines
-        .iter()
-        .filter_map(|line| match line.kind {
-            RowKind::Item(item) => Some(item),
-            RowKind::Header(_) => None,
-        })
-        .collect();
-    let units = units(state, section, &items);
-    // Each unit shows at the row of its first item; a split's other panes add no row. A split's
-    // panes need not sit next to each other, so each unit finds its own row. A split shows at
-    // its first visible pane, since a closed folder can hide one pane and peek the other.
-    let mut unit_at: std::collections::HashMap<PreviewItem, usize> = Default::default();
-    for (index, unit) in units.iter().enumerate() {
-        let first = match unit {
-            Unit::Item(item) => Some(*item),
-            Unit::Split(split) => {
-                lines
-                    .iter()
-                    .filter(|line| !line.hidden)
-                    .find_map(|line| match line.kind {
-                        RowKind::Item(item @ PreviewItem::Tab(id)) if split.panes.contains(&id) => {
-                            Some(item)
-                        }
-                        _ => None,
-                    })
-            }
-        };
-        if let Some(first) = first {
-            unit_at.insert(first, index);
-        }
-    }
-    let dragged_folder = state.tab_drag.dragged_folder();
-    let content_width = (state.sidebar.width
-        - crate::ui::sidebar::leading_padding(state)
-        - crate::ui::sidebar::trailing_padding(state))
-    .max(0.0);
-    // Only lines that draw a row, so a folder's last row is the last one shown.
-    let visible: Vec<_> = lines
-        .iter()
-        .filter(|line| match line.kind {
-            RowKind::Header(_) => !line.hidden,
-            RowKind::Item(item) => !line.hidden && unit_at.contains_key(&item),
-        })
-        .collect();
-    let count = visible
-        .iter()
-        .filter(|line| match line.kind {
-            RowKind::Header(_) => true,
-            RowKind::Item(item) => unit_at.contains_key(&item),
-        })
-        .count();
-    let deepest = visible.iter().map(|line| line.depth).max().unwrap_or(0);
-    let step = folder_indent_step(deepest, content_width);
-    let mut index = 0;
-    let mut visible = visible.into_iter().peekable();
-    // The folders the current line sits in, outermost first, with their depths.
-    let mut folders: Vec<(FolderId, usize)> = Vec::new();
-    while let Some(line) = visible.next() {
-        let indent = line.depth as f32 * step;
-        let row_width = (content_width - indent).max(0.0);
-        while folders
-            .last()
-            .is_some_and(|&(_, depth)| depth >= line.depth)
-        {
-            folders.pop();
-        }
-        if let RowKind::Header(folder) = line.kind {
-            folders.push((folder, line.depth));
-        }
-        let element = match line.kind {
-            RowKind::Header(folder) => {
-                let Some(folder) = state.browser.folder(folder) else {
-                    continue;
-                };
-                let showing_children = visible.peek().is_some_and(|next| next.depth > line.depth);
-                folder_header(state, folder, showing_children, index, count, theme)
-            }
-            RowKind::Item(item) => {
-                let Some(unit) = unit_at.get(&item).map(|at| &units[*at]) else {
-                    continue;
-                };
-                match unit {
-                    Unit::Split(split) => {
-                        split_tab_group(state, section, split, index, count, row_width, theme)
-                    }
-                    Unit::Item(item) => match (*item, dragged_folder) {
-                        (PreviewItem::Tab(id), _) => tabs.get(&id).map_or_else(el, |tab| {
-                            tab_row(
-                                state,
-                                tab,
-                                section,
-                                Some(id) == active,
-                                index,
-                                count,
-                                theme,
-                                TabRowStyle::Standalone,
-                            )
-                        }),
-                        (PreviewItem::SourceSlot(_), Some(dragged)) => {
-                            folder_slot(dragged, false, index, count, motion, theme)
-                        }
-                        (PreviewItem::DropSlot(_, true), Some(dragged)) => {
-                            folder_slot(dragged, true, index, count, motion, theme)
-                        }
-                        (PreviewItem::SourceSlot(id), None) => source_placeholder(
-                            id,
-                            state.tab_drag.members(id),
-                            section,
-                            index,
-                            count,
-                            0.0,
-                        ),
-                        (PreviewItem::DropSlot(id, same_section), _) => drop_placeholder(
-                            id,
-                            state.tab_drag.members(id),
-                            same_section,
-                            section,
-                            index,
-                            count,
-                            0.0,
-                            motion,
-                            theme,
-                        ),
-                    },
-                }
-            }
-        };
-        let element = if indent > 0.0 {
-            element.w(row_width).ml(indent)
-        } else {
-            element
-        };
-        // Each row carries the gap above it, so a row folding shut takes its gap along and the
-        // rows below never jump by it. The partial row slides behind the top of its holder.
-        let element = if line.depth > 0 {
-            element.ride_bottom(f32::NEG_INFINITY)
-        } else {
-            element
-        };
-        let key = line_key(state, section, line.kind, dragged_folder, "");
-        let gap = if index == 0 { 0.0 } else { theme::TAB_GAP };
-        let next_depth = visible.peek().map(|next| next.depth);
-        // Each folder the row sits in paints its part of that folder's block under the row: from
-        // the folder's indent, over the gap above (except at the header), rounded at the block's
-        // ends. It takes no layout, so hovering moves nothing, and only its colour changes.
-        let tints = folders.iter().map(|&(folder, depth)| {
-            let header = line.kind == RowKind::Header(folder);
-            let last = next_depth.is_none_or(|next| next <= depth);
-            let r = theme::ROW_RADIUS;
-            let (top, bottom) = (if header { r } else { 0.0 }, if last { r } else { 0.0 });
-            let lit = !state.tab_drag.is_dragging() && hovered(state, &folder_key(folder));
-            let tint = theme
-                .hover
-                .alpha(if lit { theme.hover.a * 0.75 } else { 0.0 });
-            el().key(format!("{key}-tint-{}", folder.raw()))
-                .pin(
-                    Some(depth as f32 * step),
-                    Some(if header { gap } else { 0.0 }),
-                    Some(0.0),
-                    Some(0.0),
-                )
-                .fill(tint)
-                .corners([top, top, bottom, bottom])
-                .continuous_corners()
-        });
-        let tints: Vec<_> = tints.collect();
-        let holder = col()
-            .key(key)
-            .w_full()
-            .pt(gap)
-            .children(tints)
-            .child(element)
-            .fold_glide(fold);
-        let holder = if line.depth > 0 && !reduced_motion {
-            holder
-                .fold_feather(0.0)
-                .clip_soft(0.0)
-                .transition(Transition::identity().fade_last(0.01))
-        } else {
-            holder
-        };
-        index += 1;
-        rows = rows.child(holder);
-    }
-    section_holder.child(rows)
+    section_holder.child(line_view::populate(
+        rows,
+        state,
+        section,
+        active,
+        theme,
+        reduced_motion,
+    ))
 }

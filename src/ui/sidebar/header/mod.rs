@@ -44,7 +44,7 @@ pub(crate) fn view(
         // Revealing the row only adds Elaris's window controls.
         let visible = header_revealed(state);
         let header = header_content(state, theme, cx, visible, overlays, reduced);
-        if visible {
+        if visible && !crate::ui::viewport::floating_toolbar(state) {
             header.on_hover_change(|state: &mut AppState, inside, tx| {
                 if state.titlebar.set_toolbar_hovered(inside) {
                     titlebar_visibility_changed(tx);
@@ -211,12 +211,17 @@ mod tests {
     }
 }
 
-/// Notes a window pointer move at height `y` for the strip along the top edge that reveals the
-/// header.
+fn compact_height(state: &AppState) -> f32 {
+    state.page_inset() + theme::COMPACT_TOOLBAR_HEIGHT
+}
+
 #[cfg(elaris_ui = "linux")]
-pub(super) fn note_top_edge(state: &mut AppState, y: f32, tx: &mut elaris_ui::Tx) {
-    let in_reveal_strip = (0.0..theme::TITLEBAR_HOT_ZONE).contains(&y);
-    update_top_hover(state, in_reveal_strip, tx);
+pub(super) fn reveal_height(state: &AppState) -> f32 {
+    if crate::ui::viewport::floating_toolbar(state) {
+        compact_height(state)
+    } else {
+        theme::TITLEBAR_HOT_ZONE
+    }
 }
 
 /// Hides the header revealed from the top edge once the pointer leaves the window.
@@ -232,7 +237,7 @@ pub(super) fn observe_top_leave(window: El) -> El {
 }
 
 #[cfg(elaris_ui = "linux")]
-fn update_top_hover(state: &mut AppState, hovered: bool, tx: &mut elaris_ui::Tx) {
+pub(super) fn update_top_hover(state: &mut AppState, hovered: bool, tx: &mut elaris_ui::Tx) {
     if state.titlebar.set_top_hovered(hovered) {
         titlebar_visibility_changed(tx);
     } else {
@@ -251,7 +256,7 @@ pub(in crate::ui) fn private_label(state: &AppState, theme: &Theme) -> Option<El
         text("Private")
             .key("private-window")
             .font(elaris_ui::tok::type_::LABEL)
-            .color(theme.accent)
+            .color(theme.window_accent_ink())
             .label("Private window")
             .single_line()
     })
@@ -346,7 +351,7 @@ fn header_content(
         // begins immediately below the standard window controls.
         header = header
             .w_full()
-            .h(inset + theme::COMPACT_TOOLBAR_HEIGHT)
+            .h(compact_height(state))
             .gap(0.0)
             .pr(trailing)
             .child(draggable(lead.h(theme::HEADER_HEIGHT).self_start()))

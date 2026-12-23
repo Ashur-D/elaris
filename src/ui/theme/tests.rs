@@ -3,6 +3,58 @@
 use super::*;
 
 #[test]
+fn selected_page_rows_keep_notes_metrics_and_actions_readable() {
+    for dark in [false, true] {
+        for accent in AccentColor::ALL {
+            let t = palette(dark, true, 100, accent);
+            let surface = paint(t.settings_surface, paint(t.internal_page, t.window));
+            let selected = paint(t.overlay_selected, surface);
+            for background in [selected, paint(t.hover, selected)] {
+                for (ink, minimum) in [
+                    (t.text, 4.5),
+                    (t.text_muted, 4.5),
+                    (t.icon, 3.0),
+                    (t.focus, 3.0),
+                ] {
+                    let ratio = contrast(ink, background);
+                    assert!(ratio >= minimum, "{dark}, {accent:?}: {ratio} < {minimum}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn private_labels_and_find_status_keep_text_contrast() {
+    for (id, spec) in elaris_core::theme::presets::all() {
+        for dark in [false, true] {
+            let t = solid(spec, dark);
+            for background in [Some(t.window), t.window_to].into_iter().flatten() {
+                let ratio = contrast(t.window_accent_ink(), background);
+                assert!(ratio >= 4.5, "{id}: {ratio}");
+            }
+        }
+    }
+    for page in [Color::BLACK, Color::WHITE] {
+        let surface = paint(find_surface().alpha(FIND_GLASS_ALPHA), page);
+        assert!(contrast(find_secondary_ink(), surface) >= 4.5);
+    }
+}
+
+#[test]
+fn sleeping_tabs_keep_both_lines_readable_in_the_panel_and_sidebar() {
+    for dark in [false, true] {
+        let t = palette(dark, true, 100, AccentColor::Blue);
+        for background in [t.window, t.overlay_panel, t.settings_surface] {
+            for ink in [t.text, t.text_muted] {
+                let ratio = contrast(ink.alpha(ink.a * ASLEEP_OPACITY), background);
+                assert!(ratio >= 4.5, "{dark}: {ratio}");
+            }
+        }
+    }
+}
+
+#[test]
 fn overlay_rows_start_promptly_and_skip_delays_with_reduced_motion() {
     assert_eq!(overlay_row_delay(0, false), 0.0);
     assert_eq!(overlay_row_delay(200, false), OVERLAY_ROW_MAX_DELAY);

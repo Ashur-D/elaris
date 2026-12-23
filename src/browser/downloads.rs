@@ -16,13 +16,20 @@ impl Browser {
     }
 
     pub(crate) fn has_unfinished_downloads(&self) -> bool {
-        self.download_list()
-            .visible(self.private)
-            .any(|item| item.status.is_active())
+        self.download_list().counts(self.private).active != 0
     }
 
+    #[cfg(test)]
     pub(crate) fn download_rows(&self, limit: usize) -> (Vec<Download>, usize) {
         self.download_list().rows(self.private, limit)
+    }
+
+    pub(crate) fn map_download_rows<T>(
+        &self,
+        limit: usize,
+        map: impl FnMut(&Download) -> T,
+    ) -> (Vec<T>, usize) {
+        self.download_list().map_rows(self.private, limit, map)
     }
 
     /// Lists `download` as is, for fixtures that need transfers in a given state.
@@ -31,14 +38,20 @@ impl Browser {
         self.download_list().push(download);
     }
 
-    /// Changes whenever a download in this window's mode is added, changed or removed.
-    pub(crate) fn download_revision(&self) -> u64 {
-        self.download_list().revision(self.private)
+    pub(crate) fn download_index_revision(&self) -> u64 {
+        self.download_list().index_revision(self.private)
     }
 
-    /// The downloads page's rows: those matching `query`, up to `limit`.
-    pub(crate) fn search_downloads(&self, query: &str, limit: usize) -> downloads::Search {
-        self.download_list().search(self.private, query, limit)
+    pub(crate) fn download_index(&self, query: &str) -> (Vec<downloads::DownloadRef>, usize) {
+        self.download_list().index(self.private, query)
+    }
+
+    pub(crate) fn with_download<T>(
+        &self,
+        row: downloads::DownloadRef,
+        read: impl FnOnce(&Download) -> T,
+    ) -> Option<T> {
+        self.download_list().resolve(self.private, row).map(read)
     }
 
     #[cfg(test)]
@@ -50,9 +63,7 @@ impl Browser {
     }
 
     pub(crate) fn has_session_downloads(&self) -> bool {
-        self.download_list()
-            .visible(self.private)
-            .any(|item| !item.from_previous_session)
+        self.download_list().counts(self.private).this_session
     }
 
     pub(super) fn take_download_change(&mut self) -> bool {
@@ -61,10 +72,7 @@ impl Browser {
     }
 
     pub(crate) fn active_download_count(&self) -> usize {
-        self.download_list()
-            .visible(self.private)
-            .filter(|item| item.status.is_running())
-            .count()
+        self.download_list().counts(self.private).running
     }
 
     pub(crate) fn encoded_download_history(&self) -> String {
@@ -73,10 +81,8 @@ impl Browser {
 
     #[cfg(all(target_os = "linux", feature = "linux-updates"))]
     pub(crate) fn any_unfinished_downloads(&self) -> bool {
-        self.download_list()
-            .all()
-            .iter()
-            .any(|item| item.status.is_active())
+        let list = self.download_list();
+        list.counts(false).active != 0 || list.counts(true).active != 0
     }
 
     /// Forgets private downloads once the private session they belonged to has ended, with any
@@ -88,7 +94,6 @@ impl Browser {
         self.download_list().retain(|download| !download.private);
     }
 
-    #[cfg(not(test))]
     pub(crate) fn share_downloads(
         &mut self,
         downloads: std::sync::Arc<std::sync::Mutex<DownloadList>>,
@@ -150,8 +155,7 @@ impl Browser {
 
     /// Pauses a running download the server lets resume.
     pub(crate) fn pause_download(&self, id: DownloadId) -> Result<(), Error> {
-        let download = self.download(id)?;
-        if download.status != DownloadStatus::Downloading || !download.can_resume {
+        if !self.download(id)?.can_pause() {
             return Err(Error::Download(downloads::Error::InvalidState));
         }
         self.send_download_action(id, DownloadAction::Pause)
@@ -168,10 +172,7 @@ impl Browser {
     /// Starts a failed or cancelled download again from its address, in place of the old record.
     pub(crate) fn retry_download(&mut self, id: DownloadId) -> Result<DownloadId, Error> {
         let download = self.download(id)?;
-        if !matches!(
-            download.status,
-            DownloadStatus::Failed | DownloadStatus::Cancelled
-        ) {
+        if !download.can_retry() {
             return Err(Error::Download(downloads::Error::InvalidState));
         }
         let request =

@@ -2,8 +2,10 @@
 
 //! Per-frame view helpers: the displayed order of each section and the floating drag visual.
 
+use std::borrow::Cow;
+
 use crate::browser::folders::{Line, LineKind};
-use crate::tab::{Tab, TabSection};
+use crate::tab::{Tab, TabId, TabSection};
 
 use super::outline;
 use super::state::{Gesture, TabDragState};
@@ -36,11 +38,17 @@ fn slot_row(lines: &[Line], target: TabDropTarget, item: PreviewItem) -> (usize,
 }
 
 impl TabDragState {
+    pub(crate) fn outgoing_tab(&self, section: TabSection) -> Option<TabId> {
+        let Some(Gesture::Dragging(drag)) = &self.gesture else {
+            return None;
+        };
+        (self.outside && drag.pressed.source.section == section).then_some(drag.pressed.tab)
+    }
+
     /// The displayed order for a sidebar section, with distinct source and destination slots.
     pub(crate) fn preview_items(&self, tabs: &[Tab], section: TabSection) -> Vec<PreviewItem> {
-        let mut items: Vec<_> = tabs
+        let mut items: Vec<_> = tabs[section.range(tabs, Tab::section)]
             .iter()
-            .filter(|tab| tab.section() == section)
             .map(|tab| PreviewItem::Tab(tab.id()))
             .collect();
         let Some(Gesture::Dragging(dragging)) = &self.gesture else {
@@ -94,13 +102,13 @@ impl TabDragState {
     /// The displayed rows of a pinned or regular list: `lines`, its folder outline, without what
     /// is dragged, plus distinct source and destination slots.
     pub(crate) fn preview_rows(&self, section: TabSection, lines: &[Line]) -> Vec<PreviewRow> {
-        let mut lines = lines.to_vec();
+        let mut lines = Cow::Borrowed(lines);
         let slot = match &self.gesture {
             Some(Gesture::Dragging(dragging)) => {
                 let pressed = &dragging.pressed;
                 let same = pressed.source.section == section;
                 if same {
-                    lines = outline::prune(&lines, &pressed.members, pressed.folder);
+                    lines = Cow::Owned(outline::prune(&lines, &pressed.members, pressed.folder));
                 }
                 let target = dragging
                     .shown
@@ -120,7 +128,9 @@ impl TabDragState {
                 if self.outside
                     && let Some(settling) = &self.settling
                 {
-                    lines.retain(|line| line.kind != LineKind::Tab(settling.tab));
+                    lines
+                        .to_mut()
+                        .retain(|line| line.kind != LineKind::Tab(settling.tab));
                 }
                 self.incoming
                     .filter(|(_, target)| target.section == section)
@@ -141,6 +151,12 @@ impl TabDragState {
         if let Some((target, item)) = slot {
             let (at, row) = slot_row(&lines, target, item);
             rows.insert(at, row);
+        } else if let Some(id) = self.outgoing_tab(section) {
+            rows.push(PreviewRow {
+                kind: RowKind::Item(PreviewItem::SourceSlot(id)),
+                depth: 0,
+                hidden: false,
+            });
         }
         rows
     }

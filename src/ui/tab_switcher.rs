@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use elaris_ui::tok::{radius, space, type_};
+use elaris_ui::tok::{radius, space};
 use elaris_ui::{
-    Cx, El, Key, KeyEvent, PhysicalInput, ScrollSpec, Spring, Transition, Tx, col, el, icon, text,
+    Cx, El, Key, KeyEvent, PhysicalInput, ScrollSpec, Spring, Transition, Tx, col, el,
 };
 
 use crate::app::AppState;
 use crate::tab::{Tab, TabId};
 use crate::ui::components::frosted::Frosted;
+use crate::ui::components::tab_panel::{ROW, TabRows, tab_panel};
 use crate::ui::{
     VIEWPORT,
     theme::{self, Theme},
@@ -15,8 +16,6 @@ use crate::ui::{
 
 const PANEL: &str = "quick-tab-switcher";
 const LIST: &str = "quick-tab-list";
-pub(in crate::ui) const ROW: f32 = 46.0;
-const WIDTH: f32 = 384.0;
 const VISIBLE_ROWS: usize = 6;
 
 pub(crate) struct Switcher {
@@ -191,18 +190,13 @@ pub(crate) fn view(
         return None;
     }
     let motion = Spring::NONE;
-    let mut items = col().key("quick-tab-items").w_full();
-    let tabs: std::collections::HashMap<_, _> = state
-        .browser
-        .tabs()
-        .iter()
-        .map(|tab| (tab.id(), tab))
-        .collect();
-    for &id in &switcher.candidates {
-        if let Some(tab) = tabs.get(&id) {
-            items = items.child(entry(tab, id == switcher.selected, theme));
-        }
+    let items = TabRows {
+        key: "quick-tab-items",
+        tabs: &switcher.candidates,
+        selected: Some(switcher.selected),
+        option_key: entry_key,
     }
+    .build(state, theme, entry);
     let list_height = (switcher.candidates.len().min(VISIBLE_ROWS) as f32 * ROW)
         .min((height - 3.0 * space::S6).max(0.0));
 
@@ -236,7 +230,7 @@ pub(crate) fn view(
                 .child(items),
         );
 
-    let panel = theme::native_glass_panel(cx, native_glass, PANEL, radius::LG, panel);
+    let panel = theme.native_glass_panel(cx, native_glass, PANEL, radius::LG, panel);
 
     Some(
         col()
@@ -260,17 +254,8 @@ pub(crate) fn view(
     )
 }
 
-pub(in crate::ui) fn tab_panel(key: &str, theme: &Theme) -> El {
-    crate::ui::components::surface::popover(col(), radius::LG, theme.overlay_panel, theme)
-        .key(key)
-        .w_full()
-        .max_w(WIDTH)
-        .padding(space::S2)
-}
-
-fn entry(tab: &Tab, selected: bool, theme: &Theme) -> El {
+fn entry(entry: El, tab: &Tab) -> El {
     let id = tab.id();
-    let entry = tab_entry(entry_key(id), tab, selected, theme);
     entry
         .on_pointer_move_local(move |state: &mut AppState, _, tx| {
             if let Some(switcher) = &mut state.tab_switcher
@@ -281,68 +266,6 @@ fn entry(tab: &Tab, selected: bool, theme: &Theme) -> El {
             }
         })
         .on_press_tx(move |state: &mut AppState, tx| finish(state, Some(id), tx))
-}
-
-/// A tab's title, falling back to its address, and the address shown beneath it.
-pub(in crate::ui) fn tab_labels(tab: &Tab) -> (&str, &str) {
-    let address = if tab.is_internal() {
-        &tab.url
-    } else {
-        elaris_core::address::host_for_address(&tab.url)
-    };
-    let title = if !tab.display_title().trim().is_empty() {
-        tab.display_title()
-    } else if address.is_empty() {
-        "Untitled tab"
-    } else {
-        address
-    };
-    (title, address)
-}
-
-/// A tab's favicon, or the glyph of its internal page.
-pub(in crate::ui) fn tab_symbol(tab: &Tab, size: f32, theme: &Theme) -> El {
-    let glyph = crate::ui::internal::page_icon(tab.internal.as_ref());
-    tab.favicon.as_ref().map_or_else(
-        || icon(glyph, size).color(theme.icon),
-        |pixels| el().size(size, size).pixels(pixels),
-    )
-}
-
-pub(in crate::ui) fn tab_entry(key: String, tab: &Tab, selected: bool, theme: &Theme) -> El {
-    let (title, address) = tab_labels(tab);
-    let symbol = tab_symbol(tab, 18.0, theme);
-    let mut labels = col().min_w(0.0).grow(1.0).child(
-        text(title)
-            .font(theme::row_type(selected))
-            .color(theme.text)
-            .single_line()
-            .truncate(),
-    );
-    if !address.is_empty() && address != title {
-        labels = labels.child(
-            text(address)
-                .font(type_::LABEL)
-                .color(theme.text_muted)
-                .single_line()
-                .truncate(),
-        );
-    }
-    crate::ui::components::controls::result_row(theme, selected, radius::MD)
-        .key(key)
-        .h(ROW)
-        .min_h(ROW)
-        .px(space::S3)
-        .gap(space::S3)
-        .role("option")
-        .label(if selected {
-            format!("{title}, selected")
-        } else {
-            title.to_owned()
-        })
-        .preserve_focus_on_press(true)
-        .child(symbol)
-        .child(labels)
 }
 
 #[cfg(test)]

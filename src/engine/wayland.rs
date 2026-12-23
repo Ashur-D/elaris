@@ -292,7 +292,7 @@ struct Page {
 impl Page {
     fn released(&self, buffer: &Arc<Buffer>) {
         let completed = self.completion.completed();
-        let freed = {
+        let (freed, inactive) = {
             let mut held = self.held.lock().unwrap_or_else(PoisonError::into_inner);
             let freed = held
                 .buffers
@@ -315,8 +315,14 @@ impl Page {
                 None => held.newest,
             };
             self.completion.wayland_finished(done);
-            freed
+            (freed, !held.mapped || held.current.is_none())
         };
+        if freed
+            && inactive
+            && let Some(surface) = self.surface.upgrade()
+        {
+            surface.trim_buffers();
+        }
         // A freed buffer can be attached again even when the shown frame holds every serial, and a
         // frame waiting for it must hear so.
         if freed || self.completion.completed() > completed {
@@ -419,41 +425,39 @@ impl PageSurface {
         let Some(presenter) = PRESENTER.get().and_then(Option::as_ref) else {
             return Presented::Failed;
         };
-        let buffer = {
-            let mut buffers = self.buffers.lock().unwrap_or_else(PoisonError::into_inner);
-            match buffers.get(&frame.key) {
-                Some(buffer) => Arc::clone(buffer),
-                None => {
-                    if buffers.len() >= KEPT_BUFFERS {
-                        self.forget_unheld(&mut buffers);
-                    }
-                    let (format, modifier) = buffer_format(frame.format, frame.modifier);
-                    let buffer = Arc::new(Buffer {
-                        key: frame.key,
-                        made: Mutex::new(Made::Pending),
-                        page: Arc::downgrade(&self.page),
-                    });
-                    let params = presenter
-                        .dmabuf
-                        .create_params(&presenter.queue, buffer.clone());
-                    params.add(
-                        frame.fd.as_fd(),
-                        0,
-                        frame.offset,
-                        frame.stride,
-                        (modifier >> 32) as u32,
-                        modifier as u32,
-                    );
-                    params.create(
-                        frame.buffer_size[0] as i32,
-                        frame.buffer_size[1] as i32,
-                        format,
-                        zwp_linux_buffer_params_v1::Flags::empty(),
-                    );
-                    let _ = presenter.conn.flush();
-                    buffers.insert(frame.key, buffer);
-                    return Presented::Pending;
+        let mut buffers = self.buffers.lock().unwrap_or_else(PoisonError::into_inner);
+        let buffer = match buffers.get(&frame.key) {
+            Some(buffer) => Arc::clone(buffer),
+            None => {
+                if buffers.len() >= KEPT_BUFFERS {
+                    self.forget_unheld(&mut buffers, false);
                 }
+                let (format, modifier) = buffer_format(frame.format, frame.modifier);
+                let buffer = Arc::new(Buffer {
+                    key: frame.key,
+                    made: Mutex::new(Made::Pending),
+                    page: Arc::downgrade(&self.page),
+                });
+                let params = presenter
+                    .dmabuf
+                    .create_params(&presenter.queue, buffer.clone());
+                params.add(
+                    frame.fd.as_fd(),
+                    0,
+                    frame.offset,
+                    frame.stride,
+                    (modifier >> 32) as u32,
+                    modifier as u32,
+                );
+                params.create(
+                    frame.buffer_size[0] as i32,
+                    frame.buffer_size[1] as i32,
+                    format,
+                    zwp_linux_buffer_params_v1::Flags::empty(),
+                );
+                let _ = presenter.conn.flush();
+                buffers.insert(frame.key, buffer);
+                return Presented::Pending;
             }
         };
         let made = buffer.made.lock().unwrap_or_else(PoisonError::into_inner);
@@ -468,6 +472,7 @@ impl PageSurface {
             .held
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
+        drop(buffers);
         if !held.can_reattach(&buffer) {
             return Presented::Pending;
         }
@@ -539,6 +544,9 @@ impl PageSurface {
             .unwrap_or_else(PoisonError::into_inner);
         held.place_pending = false;
         held.current = None;
+        drop(held);
+        let mut buffers = self.buffers.lock().unwrap_or_else(PoisonError::into_inner);
+        self.forget_unheld(&mut buffers, false);
     }
 
     /// Attaches `current` and cuts it to `place`, for the caller to commit.
@@ -599,18 +607,31 @@ impl PageSurface {
         held.unmap();
         self.surface.attach(None, 0, 0);
         self.surface.commit();
+        drop(held);
+        self.trim_buffers();
+    }
+
+    pub(super) fn trim_buffers(&self) {
+        let mut buffers = self.buffers.lock().unwrap_or_else(PoisonError::into_inner);
+        self.forget_unheld(&mut buffers, true);
     }
 
     /// Lets go of the buffers the compositor no longer holds, but the last one shown.
-    fn forget_unheld(&self, buffers: &mut HashMap<BufferKey, Arc<Buffer>>) {
+    fn forget_unheld(&self, buffers: &mut HashMap<BufferKey, Arc<Buffer>>, keep_pending: bool) {
         let held = self
             .page
             .held
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
         let current = held.current.as_ref().map(|current| current.owner.key);
-        buffers.retain(|key, _| {
-            held.buffers.values().any(|held| held.buffer.key == *key) || current == Some(*key)
+        buffers.retain(|key, buffer| {
+            current == Some(*key)
+                || held.buffers.values().any(|held| held.buffer.key == *key)
+                || (keep_pending
+                    && matches!(
+                        *buffer.made.lock().unwrap_or_else(PoisonError::into_inner),
+                        Made::Pending
+                    ))
         });
     }
 }
@@ -908,6 +929,60 @@ mod tests {
             assert_eq!(replay.surface.place_timeout(deadline), None);
             assert!(replay.attachments().is_empty());
         }
+    }
+
+    #[test]
+    fn unmapping_discards_old_imports_without_losing_the_buffer_for_replay() {
+        let mut replay = Replay::new();
+        let mut key = replay.buffer.key;
+        key.0 += 1;
+        let old = Arc::new(Buffer {
+            key,
+            made: Mutex::new(Made::Failed),
+            page: Arc::downgrade(&replay.surface.page),
+        });
+        let stale = Arc::downgrade(&old);
+        replay
+            .surface
+            .buffers
+            .lock()
+            .unwrap()
+            .extend([(replay.buffer.key, replay.buffer.clone()), (old.key, old)]);
+        replay.surface.unmap();
+        assert!(stale.upgrade().is_none());
+        assert_eq!(replay.attachments(), [0]);
+        replay.surface.page.released(&replay.buffer);
+        replay.surface.resize((800, 600));
+        assert_eq!(replay.attachments(), [replay.buffer_id]);
+        replay.surface.release();
+        replay.surface.page.released(&replay.buffer);
+        assert!(replay.surface.buffers.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn pending_import_survives_a_temporary_unmap_but_not_a_renderer_handoff() {
+        let replay = Replay::new();
+        let mut key = replay.buffer.key;
+        key.0 += 1;
+        let pending = Arc::new(Buffer {
+            key,
+            made: Mutex::new(Made::Pending),
+            page: Arc::downgrade(&replay.surface.page),
+        });
+        let surface = &replay.surface;
+        surface.buffers.lock().unwrap().extend([
+            (replay.buffer.key, replay.buffer.clone()),
+            (key, pending.clone()),
+        ]);
+        surface.unmap();
+        assert!(surface.buffer_pending(key));
+        surface.release();
+        assert!(!surface.buffer_pending(key));
+        assert_eq!(surface.buffers.lock().unwrap().len(), 1);
+        assert!(!replay.held().can_reattach(&replay.buffer));
+        surface.page.released(&replay.buffer);
+        assert!(surface.buffers.lock().unwrap().is_empty());
+        assert!(replay.held().can_reattach(&replay.buffer));
     }
 
     #[test]

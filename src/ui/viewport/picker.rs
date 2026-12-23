@@ -8,71 +8,75 @@ use elaris_ui::{
 use super::focus_key;
 use crate::{
     app::AppState,
-    tab::{Tab, TabSection},
+    tab::{Tab, TabId, TabSection},
     ui::{
-        tab_switcher::{ROW, tab_entry, tab_panel},
+        components::tab_panel::{ROW, TabRows, tab_panel},
         theme::{self, Theme},
     },
 };
 
 pub(crate) const PICKER: &str = "split-tab-picker";
+const RESULTS: &str = "split-picker-results";
 /// The narrowest pane whose picker footer fits its key hints; narrower ones show only buttons.
 const HINTS_WIDTH: f32 = 440.0;
 
-fn candidates(state: &AppState) -> Vec<&Tab> {
-    let visible = state.browser.visible_tabs();
-    state
-        .browser
-        .space_tabs()
-        .filter(|tab| !visible.contains(&Some(tab.id())))
-        .collect()
-}
-
-fn choice_key(tab: &Tab) -> String {
-    format!("split-choice-{}", tab.id().raw())
+fn choice_key(id: TabId) -> String {
+    format!("split-choice-{}", id.raw())
 }
 
 pub(super) fn view(state: &AppState, theme: &Theme, side: usize) -> El {
-    let tabs = candidates(state);
+    let tabs: Vec<_> = state.split_candidates().collect();
     let mut list = col()
-        .key("split-picker-results")
+        .key(RESULTS)
+        .shrink()
         .w_full()
         .min_h(0.0)
         .scroll(ScrollSpec {
             stick_bottom: false,
         });
-    let mut previous = None;
-    let mut groups = 0;
+    let selected = state
+        .split_selection
+        .filter(|&id| tabs.iter().any(|tab| tab.id() == id));
     let count = tabs.len();
-    for (index, tab) in tabs.into_iter().enumerate() {
-        let section = tab.section();
-        if previous != Some(section) {
-            previous = Some(section);
-            groups += 1;
-            let name = match section {
-                TabSection::Favourite => "Favourites",
-                TabSection::Pinned => "Pinned Tabs",
-                TabSection::Regular => "Tabs",
-            };
-            list = list.child(
+    let mut groups = 0;
+    for group in tabs.chunk_by(|a, b| a.section() == b.section()) {
+        groups += 1;
+        let (name, key) = match group[0].section() {
+            TabSection::Favourite => ("Favourites", "split-favourites"),
+            TabSection::Pinned => ("Pinned Tabs", "split-pinned"),
+            TabSection::Regular => ("Tabs", "split-regular"),
+        };
+        let ids: Vec<_> = group.iter().map(|tab| tab.id()).collect();
+        let choices = TabRows {
+            key,
+            tabs: &ids,
+            selected,
+            option_key: choice_key,
+        }
+        .build(state, theme, move |entry, tab| {
+            let id = tab.id();
+            entry
+                .on_pointer_move_local(move |state: &mut AppState, _, tx| {
+                    if state.split_selection == Some(id) {
+                        tx.live_only();
+                    } else {
+                        state.split_selection = Some(id);
+                    }
+                })
+                .on_press_tx(move |state: &mut AppState, tx| {
+                    state.place_split_tab(id, side);
+                    tx.focus(focus_key(&state.browser), false);
+                })
+        });
+        list = list
+            .child(
                 text(name)
                     .font(type_::LABEL)
                     .color(theme.text_muted)
                     .px(space::S3)
                     .h(theme::ROW_HEIGHT / 2.0),
-            );
-        }
-        let id = tab.id();
-        let selected = state.split_selection == index;
-        let entry = tab_entry(choice_key(tab), tab, selected, theme).on_pointer_move_local(
-            move |state: &mut AppState, _, _| {
-                state.split_selection = index;
-            },
-        );
-        list = list.child(entry.on_press_tx(move |state: &mut AppState, tx| {
-            state.place_split_tab(id, side);
-            tx.focus(focus_key(&state.browser), false);
-        }));
+            )
+            .child(choices);
     }
     let key = if state.split_picker_side() == Some(side) {
         PICKER.to_owned()
@@ -80,6 +84,8 @@ pub(super) fn view(state: &AppState, theme: &Theme, side: usize) -> El {
         format!("{PICKER}-{side}")
     };
     let mut panel = tab_panel(&key, theme)
+        .min_h(0.0)
+        .shrink()
         .gap(space::S2)
         .focusable(true)
         .no_focus_ring()
@@ -91,24 +97,34 @@ pub(super) fn view(state: &AppState, theme: &Theme, side: usize) -> El {
                     tx.focus(focus_key(&state.browser), false);
                     tx.animated();
                 }
-                Key::Up | Key::Down => {
-                    let tabs = candidates(state);
+                Key::Up | Key::Down | Key::Home | Key::End => {
+                    let tabs: Vec<_> = state.split_candidates().map(Tab::id).collect();
                     if !tabs.is_empty() {
-                        let index = if event.key == Key::Up {
-                            state.split_selection.saturating_sub(1).min(tabs.len() - 1)
-                        } else {
-                            (state.split_selection + 1).min(tabs.len() - 1)
+                        let last = tabs.len() - 1;
+                        let current = tabs
+                            .iter()
+                            .position(|&id| state.split_selection == Some(id));
+                        let index = match event.key {
+                            Key::Home => 0,
+                            Key::End => last,
+                            Key::Up => current.map_or(last, |i| i.saturating_sub(1)),
+                            _ => current.map_or(0, |i| (i + 1).min(last)),
                         };
-                        tx.scroll_into_view(choice_key(tabs[index]));
-                        state.split_selection = index;
+                        tx.scroll_into_view_in(RESULTS, choice_key(tabs[index]));
+                        state.split_selection = Some(tabs[index]);
                     }
                 }
                 Key::Enter => {
-                    let tabs = candidates(state);
-                    if let Some(tab) = tabs.get(state.split_selection) {
-                        state.place_split_tab(tab.id(), side);
+                    if tx.key_repeat() {
+                        return true;
+                    }
+                    if let Some(id) = state.split_selection {
+                        if !state.split_candidates().any(|tab| tab.id() == id) {
+                            return true;
+                        }
+                        state.place_split_tab(id, side);
                         tx.focus(focus_key(&state.browser), false);
-                    } else if tabs.is_empty() {
+                    } else if state.split_candidates().next().is_none() {
                         crate::app::new_tab(state, tx);
                     }
                 }
@@ -116,6 +132,9 @@ pub(super) fn view(state: &AppState, theme: &Theme, side: usize) -> El {
             }
             true
         });
+    if let Some(selected) = selected {
+        panel = panel.active_descendant(choice_key(selected));
+    }
     if count > 0 {
         let height =
             (count as f32 * ROW + groups as f32 * (theme::ROW_HEIGHT / 2.0)).min(6.0 * ROW);
@@ -151,7 +170,7 @@ pub(super) fn view(state: &AppState, theme: &Theme, side: usize) -> El {
             button(
                 "New Tab",
                 theme.text,
-                (hints && count == 0).then_some(&["Enter"][..]),
+                (hints && count == 0 && state.split_selection.is_none()).then_some(&["Enter"][..]),
             )
             .on_press_tx(crate::app::new_tab),
         )
@@ -164,7 +183,7 @@ pub(super) fn view(state: &AppState, theme: &Theme, side: usize) -> El {
                 },
             ),
         );
-    if hints && count > 0 {
+    if hints && selected.is_some() {
         footer = footer.child(el().grow(1.0)).child(
             row()
                 .gap(space::S2)

@@ -55,15 +55,16 @@ pub(super) fn view(cx: &mut PageContext) -> PageLayout {
         return PageLayout::new(
             HISTORY_SCROLL,
             &icons::HISTORY,
-            empty(
+            widgets::list_message(
                 &icons::HISTORY,
                 "Private windows don’t save history",
                 state
                     .clear_data_status
                     .as_deref()
                     .unwrap_or("To see your saved history, open a regular window."),
-                theme,
-            ),
+                cx,
+            )
+            .key("history-empty"),
         );
     }
     let history = &state.history_page;
@@ -75,24 +76,30 @@ pub(super) fn view(cx: &mut PageContext) -> PageLayout {
         .page
         .as_ref()
         .is_some_and(|page| !page.entries.is_empty());
-    let actions = row()
-        .gap(space::S2)
-        .center_y()
-        .justify_end()
-        .children(actions(state, theme, kit, has_entries));
-    let switch = SegmentedControl::new(
-        &["Visits", "Tab archive"],
-        Some(usize::from(history.archive)),
-    )
-    .label("History view")
-    .width(Some(210.0))
-    .on_pick(|state: &mut AppState, index, tx| {
-        if state.history_page.archive != (index == 1) {
-            state.toggle_archive(tx);
-        }
-    })
-    .build(kit)
-    .key("history-archive-toggle");
+    let actions = if cx.narrow() {
+        row().justify_center()
+    } else {
+        row().justify_end()
+    }
+    .flex_wrap()
+    .gap(space::S2)
+    .center_y()
+    .children(actions(state, theme, kit, has_entries));
+    let archive = if cx.narrow() {
+        "Archive"
+    } else {
+        "Tab archive"
+    };
+    let switch = SegmentedControl::new(&["Visits", archive], Some(usize::from(history.archive)))
+        .label("History view")
+        .width((!cx.narrow()).then_some(210.0))
+        .on_pick(|state: &mut AppState, index, tx| {
+            if state.history_page.archive != (index == 1) {
+                state.toggle_archive(tx);
+            }
+        })
+        .build(kit)
+        .key("history-archive-toggle");
     let tools = if cx.compact {
         col()
             .w_full()
@@ -135,6 +142,9 @@ pub(super) fn view(cx: &mut PageContext) -> PageLayout {
                 .role("status"),
         );
     }
+    let empty = |glyph, title: &str, detail: &str| {
+        widgets::list_message(glyph, title, detail, cx).key("history-empty")
+    };
     if let Some(error) = &history.load_error {
         results = results.child(
             empty(
@@ -145,7 +155,6 @@ pub(super) fn view(cx: &mut PageContext) -> PageLayout {
                     "History unavailable"
                 },
                 error,
-                theme,
             )
             .child(
                 Button::new("Try Again")
@@ -173,7 +182,6 @@ pub(super) fn view(cx: &mut PageContext) -> PageLayout {
                     "No matching history"
                 },
                 "Try another search.",
-                theme,
             )
             .child(
                 Button::new("Clear Search")
@@ -186,25 +194,22 @@ pub(super) fn view(cx: &mut PageContext) -> PageLayout {
                 &icons::HISTORY,
                 "No older entries",
                 "Go back to see more recent history.",
-                theme,
             )
         } else if history.archive {
             empty(
                 &icons::HISTORY,
                 "No archived tabs yet",
                 "Close a regular web tab to find it here. Private tabs aren’t saved.",
-                theme,
             )
         } else {
             empty(
                 &icons::HISTORY,
                 "No browsing history yet",
                 "Pages you visit will appear here.",
-                theme,
             )
         });
     }
-    results = results.child(entries(state, theme, kit, cx.reduced_motion, cx.compact));
+    results = results.child(entries(cx));
     PageLayout::new(
         HISTORY_SCROLL,
         &icons::HISTORY,
@@ -310,8 +315,9 @@ fn search(state: &AppState, theme: &Theme) -> El {
     .shrink()
 }
 
-fn entries(state: &AppState, theme: &Theme, kit: &Kit, reduced_motion: bool, compact: bool) -> El {
-    let quiet = reduced_motion || !state.history_page.input.text.trim().is_empty();
+fn entries(cx: &PageContext) -> El {
+    let (state, theme) = (cx.state, cx.theme);
+    let quiet = cx.reduced_motion || !state.history_page.input.text.trim().is_empty();
     let motion = |list: El| {
         if quiet {
             list.child_exit(Transition::none()).instant_changes()
@@ -327,15 +333,7 @@ fn entries(state: &AppState, theme: &Theme, kit: &Kit, reduced_motion: bool, com
         let date = &day[0].date;
         let mut rows = motion(widgets::group(theme));
         for (index, entry) in day.iter().enumerate() {
-            rows = rows.child(entry_row(
-                state,
-                entry,
-                index == 0,
-                theme,
-                kit,
-                quiet,
-                compact,
-            ));
+            rows = rows.child(entry_row(cx, entry, index == 0, quiet));
         }
         list = list.child({
             let section = widgets::section(
@@ -463,15 +461,8 @@ fn navigate_entries(state: &mut AppState, url: &str, key: &Key, tx: &mut elaris_
     true
 }
 
-fn entry_row(
-    state: &AppState,
-    row_entry: &PageEntry,
-    first: bool,
-    theme: &Theme,
-    kit: &Kit,
-    quiet: bool,
-    compact: bool,
-) -> El {
+fn entry_row(cx: &PageContext, row_entry: &PageEntry, first: bool, quiet: bool) -> El {
+    let (state, theme, kit) = (cx.state, cx.theme, &cx.kit);
     let entry = &row_entry.entry;
     let title = if entry.title.trim().is_empty() {
         &entry.url
@@ -485,16 +476,20 @@ fn entry_row(
         .map(|name| format!("{name} · {address}"));
     let address = with_space.as_deref().unwrap_or(address);
     let selected = state.history_page.selected.contains(&entry.url);
-    let favicon = state
-        .browser
-        .tabs()
-        .iter()
-        .find(|tab| tab.committed_url == entry.url && tab.url == entry.url && tab.favicon.is_some())
-        .and_then(|tab| tab.favicon.as_ref())
-        .map_or_else(
-            || icon(&icons::PAGE, theme::ICON).color(theme.icon),
-            |pixels| el().size(theme::ICON, theme::ICON).pixels(pixels),
-        );
+    let favicon = || {
+        state
+            .browser
+            .tabs()
+            .iter()
+            .find(|tab| {
+                tab.committed_url == entry.url && tab.url == entry.url && tab.favicon.is_some()
+            })
+            .and_then(|tab| tab.favicon.as_ref())
+            .map_or_else(
+                || icon(&icons::PAGE, theme::ICON).color(theme.icon),
+                |pixels| el().size(theme::ICON, theme::ICON).pixels(pixels),
+            )
+    };
     let (open_url, middle_url, delete_url, toggle_url) = (
         entry.url.clone(),
         entry.url.clone(),
@@ -508,6 +503,7 @@ fn entry_row(
         .disabled(state.history_page.writing)
         .on_toggle(move |state: &mut AppState| state.toggle_history_selection(&toggle_url))
         .build(kit)
+        .min_h(theme::ICON_BUTTON)
         .key(format!("history-select:{}", entry.url));
     let open = row()
         .key(entry_key(&entry.url))
@@ -543,15 +539,15 @@ fn entry_row(
         .on_middle_press(move |state: &mut AppState, tx| {
             state.open_history_entry(&middle_url, true, tx)
         })
-        .children((!compact).then(|| {
+        .children((!cx.compact).then(|| {
             text(clock_time(&row_entry.time))
                 .font(type_::BODY)
                 .color(theme.text_muted)
                 .single_line()
                 .w(TIME_WIDTH)
         }))
-        .child(el().child(favicon).a11y_hidden())
-        .child(copy(title, address, &row_entry.time, compact, theme));
+        .children((!cx.narrow()).then(|| el().child(favicon()).a11y_hidden()))
+        .child(copy(title, address, &row_entry.time, cx.compact, theme));
     let help = if state.history_page.archive {
         "Remove from tab archive"
     } else {
@@ -576,12 +572,17 @@ fn entry_row(
     .on_press(move |state: &mut AppState| {
         state.mutate_history(HistoryMutation::Remove(vec![delete_url.clone()]))
     });
+    let inset = if cx.narrow() {
+        space::S1
+    } else {
+        theme::PAGE_GROUP_PADDING
+    };
     let content = row()
         .w_full()
         .h(ROW_HEIGHT)
         .center_y()
-        .px(theme::PAGE_GROUP_PADDING)
-        .gap(theme::PAGE_GROUP_PADDING)
+        .px(inset)
+        .gap(inset)
         .radius(theme::ROW_RADIUS)
         .continuous_corners()
         .hover_group()
@@ -589,14 +590,10 @@ fn entry_row(
         .child(check)
         .child(open)
         .child(remove);
+    let content = controls::row_selection(content, theme, selected);
     let row = col()
         .key(format!("history-entry:{}", entry.url))
         .w_full()
-        .fill(if selected {
-            theme.selection
-        } else {
-            elaris_ui::Color::TRANSPARENT
-        })
         .transition(if quiet {
             Transition::none()
         } else {
@@ -623,6 +620,7 @@ fn pagination(state: &AppState, kit: &Kit) -> Option<El> {
         row()
             .key("history-pagination")
             .w_full()
+            .flex_wrap()
             .gap(space::S2)
             .child(
                 Button::new("Newer")
@@ -641,10 +639,6 @@ fn pagination(state: &AppState, kit: &Kit) -> Option<El> {
                     .key("history-older"),
             )
     })
-}
-
-fn empty(glyph: &'static elaris_ui::Icon, title: &str, detail: &str, theme: &Theme) -> El {
-    widgets::message(glyph, title, detail, theme).key("history-empty")
 }
 
 fn confirmation(confirm: HistoryConfirm, archive: bool, theme: &Theme, overlays: &mut Vec<El>) {
@@ -725,19 +719,7 @@ fn copy(title: &str, address: &str, time: &str, compact: bool, theme: &Theme) ->
         .shrink();
     if compact {
         let detail = format!("{} · {address}", clock_time(time));
-        return col()
-            .grow(1.0)
-            .min_w(0.0)
-            .gap(space::S1 / 2.0)
-            .child(title)
-            .child(
-                text(detail)
-                    .font(type_::LABEL)
-                    .color(theme.text_muted)
-                    .single_line()
-                    .truncate()
-                    .shrink(),
-            );
+        return widgets::stacked_copy(title, detail, theme).grow(1.0);
     }
     row()
         .grow(1.0)

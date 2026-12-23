@@ -10,7 +10,7 @@ pub(crate) const ACTION_SIZE: f32 = 32.0;
 pub(crate) const ACTION_GAP: f32 = 8.0;
 
 pub(crate) struct PeekState {
-    pub(crate) page: Tab,
+    pub(crate) page: Box<Tab>,
     pub(crate) extension: Option<ExtensionPopup>,
     /// The tab whose link opened this preview, kept when a link inside Peek replaces it.
     pub(crate) source: TabId,
@@ -86,13 +86,13 @@ impl Browser {
     pub(crate) fn page(&self, id: TabId) -> Option<&Tab> {
         self.peek
             .as_ref()
-            .map(|peek| &peek.page)
+            .map(|peek| peek.page.as_ref())
             .filter(|page| page.id() == id)
             .or_else(|| {
                 self.extension_sidebar
                     .as_ref()
                     .filter(|p| p.page.id() == id)
-                    .map(|p| &p.page)
+                    .map(|p| p.page.as_ref())
             })
             .or_else(|| self.tab(id))
     }
@@ -155,7 +155,7 @@ impl Browser {
             .filter(|(owner, _)| *owner == source)
             .map_or([width / 2.0, height / 2.0], |(_, point)| point);
         let id = TabId::next();
-        let mut page = Tab::new(id, url);
+        let mut page = Box::new(Tab::new(id, url));
         if request.is_some() {
             page.engine.pending_load = None;
         }
@@ -206,7 +206,7 @@ impl Browser {
         self.dismiss_peek();
         self.reset_input();
         let id = TabId::next();
-        let mut page = Tab::new(id, "about:blank".into());
+        let mut page = Box::new(Tab::new(id, "about:blank".into()));
         page.engine.pending_load = None;
         page.zoom_override = Some(100);
         if let Some(engine) = &self.engine {
@@ -295,7 +295,7 @@ impl Browser {
             self.promoted_visit = Some((id, page.committed_url.clone(), page.title.clone()));
         }
         let section = page.section();
-        self.insert_page_in(page, section, self.active_space);
+        self.insert_page_in(*page, section, self.active_space);
         self.join_source_folder(id, source);
         self.apply_committed_zoom(id);
         self.bump_tab_membership_revision();
@@ -440,6 +440,39 @@ mod tests {
         assert_eq!(browser.input_page(), Some(source));
         assert_eq!(browser.tabs()[0].url, SOURCE);
         assert_eq!(browser.recent_tabs(), [source]);
+    }
+
+    #[test]
+    fn promotion_keeps_the_latest_thumbnail_without_waiting_for_another_frame() {
+        use crate::engine::Thumbnail;
+        use std::sync::Arc;
+
+        let (mut browser, fake, source) = browser();
+        let preview = open(&mut browser, &fake, source, 1);
+        let page = browser
+            .page(preview)
+            .unwrap()
+            .surface
+            .preview_source
+            .clone();
+        let pixels = Arc::new(elaris_ui::Pixels::new());
+        let old = Arc::new(elaris_ui::Pixels::new());
+        for (revision, frame) in [(page.revision(), &pixels), (page.revision() + 1, &old)] {
+            fake.updates
+                .send(Update::Thumbnail(
+                    preview,
+                    Thumbnail {
+                        source: page.clone(),
+                        revision,
+                        pixels: Arc::downgrade(frame),
+                    },
+                ))
+                .unwrap();
+        }
+        browser.poll();
+        assert_eq!(browser.promote_peek(Destination::Tab), Some(preview));
+        assert!(Arc::ptr_eq(&browser.thumbnail(preview).unwrap(), &pixels));
+        assert!(browser.thumbnail(source).is_none());
     }
 
     #[test]

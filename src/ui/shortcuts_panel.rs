@@ -3,8 +3,9 @@
 //! The keyboard shortcut cheatsheet, presented on the shared omnibox panel surface.
 
 use elaris_ui::tok::{space, type_};
-use elaris_ui::{El, Key, ScrollSpec, col, row, text};
+use elaris_ui::{Cx, El, Key, ScrollSpec, col, row, text};
 
+use super::components::anchored_panel::{AnchoredPanel, move_selection};
 use super::components::{controls, keycap::keycaps};
 use crate::app::AppState;
 use crate::shortcuts;
@@ -25,14 +26,19 @@ fn close(state: &mut AppState, tx: &mut elaris_ui::Tx) {
     tx.focus(super::viewport::focus_key(&state.browser), false);
 }
 
-pub(crate) fn view(state: &AppState, theme: &Theme, height: f32, reduced: bool) -> Option<El> {
+pub(crate) fn view(
+    state: &AppState,
+    cx: &mut Cx<AppState>,
+    theme: &Theme,
+    frontmost: bool,
+) -> Option<El> {
     if !state.shortcut_cheatsheet_open {
         return None;
     }
     let list = shortcuts::settings_list();
-    let available =
-        (height - theme::OMNIBOX_TOP_OFFSET - theme::FIELD_PADDING).min(theme::OMNIBOX_MAX_HEIGHT);
-    let panel = super::omnibox::surface(state, theme, "shortcuts-panel", reduced)
+    let anchor = AnchoredPanel::new(state, cx, "shortcuts-panel", frontmost);
+    let panel = anchor
+        .surface(theme)
         .modal_tx(true, |state: &mut AppState, tx| close(state, tx))
         .focusable(true)
         .autofocus()
@@ -62,7 +68,7 @@ pub(crate) fn view(state: &AppState, theme: &Theme, height: f32, reduced: bool) 
                 .role("listbox")
                 .label("Commands")
                 .w_full()
-                .max_h((available - theme::DOWNLOADS_HEADER_HEIGHT).max(0.0))
+                .max_h(anchor.list_limit(theme::DOWNLOADS_HEADER_HEIGHT))
                 .scroll(ScrollSpec {
                     stick_bottom: false,
                 })
@@ -125,27 +131,24 @@ pub(crate) fn view(state: &AppState, theme: &Theme, height: f32, reduced: bool) 
                     rows
                 }),
         );
-    Some(super::omnibox::scrim("shortcuts-scrim", theme, panel))
+    Some(anchor.wrap(cx, theme, "shortcuts-scrim", panel))
 }
 
 fn on_key(state: &mut AppState, event: &elaris_ui::KeyEvent, tx: &mut elaris_ui::Tx) -> bool {
+    if tx.key_repeat() && matches!(event.key, Key::Enter | Key::Escape) {
+        return true;
+    }
     let rows = shortcuts::settings_list();
+    if let Some(next) = move_selection(event, Some(state.shortcut_cheatsheet_selected), rows.len())
+    {
+        state.shortcut_cheatsheet_selected = next;
+        tx.scroll_into_view_in("shortcuts-list", format!("shortcut-row-{next}"));
+        tx.animated();
+        return true;
+    }
     match event.key {
         Key::Escape => {
             close(state, tx);
-            true
-        }
-        Key::Up | Key::Down if !rows.is_empty() => {
-            let count = rows.len();
-            state.shortcut_cheatsheet_selected = match event.key {
-                Key::Up => (state.shortcut_cheatsheet_selected + count - 1) % count,
-                _ => (state.shortcut_cheatsheet_selected + 1) % count,
-            };
-            tx.scroll_into_view(format!(
-                "shortcut-row-{}",
-                state.shortcut_cheatsheet_selected
-            ));
-            tx.animated();
             true
         }
         Key::Enter => {

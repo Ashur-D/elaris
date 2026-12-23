@@ -38,7 +38,7 @@ def parser() -> argparse.ArgumentParser:
     bench.add_argument("workloads", nargs="*")
     bench.add_argument("--count", type=int, default=10)
     bench.add_argument("--runs", type=int, default=3)
-    bench.add_argument("--idle-seconds", type=float, default=60)
+    bench.add_argument("--idle-seconds", type=int, default=60)
     bench.add_argument("--output", type=Path, default=Path("target/native-bench"))
     bench.add_argument("--refresh-hz", type=float, help="display refresh rate used for captures")
     bench.set_defaults(handler=run_bench)

@@ -66,9 +66,7 @@ pub(crate) fn poll(state: &mut AppState, clock: f64, tx: &mut Tx) -> bool {
             .tab_drag
             .forget_empty_pinned(state.browser.shown_tabs());
     }
-    state
-        .tab_drag
-        .forget_closed(state.browser.shown_tabs(), state.browser.folders());
+    state.tab_drag.sync_membership(&state.browser);
     if state
         .renaming_tab
         .is_some_and(|tab| state.browser.tab(tab).is_none())
@@ -191,9 +189,28 @@ pub(crate) fn poll(state: &mut AppState, clock: f64, tx: &mut Tx) -> bool {
             tx.wake_after(std::time::Duration::ZERO);
         }
     }
+    let downloads_changed = polled.downloads_changed || !polled.screenshots.is_empty();
     for (tab, path) in std::mem::take(&mut polled.screenshots) {
+        let saved = path.is_ok();
         state.browser.add_saved_file(tab, path);
-        state.downloads_open = true;
+        if state.omnibox.open
+            || state.shortcut_cheatsheet_open
+            || state.tab_switcher.is_some()
+            || state.browser.peek.is_some()
+        {
+            let message = if saved {
+                "Screenshot saved"
+            } else {
+                "Could not save screenshot"
+            };
+            state.toasts.show(tx, message);
+            tx.announce(message, elaris_ui::LiveRegion::Polite);
+        } else if !state.downloads_open {
+            crate::ui::toggle_downloads(state, tx);
+        }
+    }
+    if downloads_changed && state.downloads_open {
+        crate::ui::reconcile_downloads_panel(state, tx);
     }
     announce_downloads(state, &mut polled, tx);
     recover_from_crashes(state, &mut polled, tx);

@@ -28,6 +28,33 @@ fn pinned_split_and_regular_tabs() -> (AppState, [TabId; 4]) {
 }
 
 #[test]
+fn the_folded_pinned_pane_back_badge_is_reachable_from_the_keyboard() {
+    let (mut state, [a, b, _, _]) = pinned_split_and_regular_tabs();
+    state.settings.split_all_titles = false;
+    state.activate(a);
+    state.browser.tab_mut(b).unwrap().url = "https://away.example/".into();
+    let mut runtime = Runtime::new(state, crate::ui::view, (960.0, 640.0), Env::default());
+    runtime.set_full_keyboard_access(true);
+    runtime.frame(0.0);
+    runtime.update(|_, tx| tx.focus(format!("tab-{}", a.raw()), true));
+    runtime.frame(1.0);
+    let badge = format!("pinned-back-{}", b.raw());
+    assert!(runtime.presented(&badge).is_some());
+    runtime.key(elaris_ui::KeyEvent {
+        key: elaris_ui::Key::End,
+        mods: elaris_ui::Mods::default(),
+    });
+    runtime.frame(1.0);
+    assert_eq!(focused(&runtime), Some(badge));
+    runtime.key(elaris_ui::KeyEvent {
+        key: elaris_ui::Key::Enter,
+        mods: elaris_ui::Mods::default(),
+    });
+    runtime.frame(1.0);
+    assert!(!runtime.state.browser.tab(b).unwrap().left_pinned_page());
+}
+
+#[test]
 fn selecting_a_visible_tab_dismisses_only_the_empty_pane() {
     let mut state = AppState::new(Some("one.example"));
     let first = state.browser.active_tab().unwrap().id();
@@ -180,6 +207,25 @@ fn a_config_reload_trimming_the_split_keeps_focus_on_the_page() {
         };
         assert_eq!(focused(&runtime).as_deref(), Some(expected));
     }
+}
+
+#[cfg(not(feature = "ladybird-bridge"))]
+#[test]
+fn the_ui_only_badge_is_only_on_the_pane_missing_a_web_engine() {
+    let mut state = AppState::new(Some("elaris://settings"));
+    let settings = state.browser.active_tab().unwrap().id();
+    let web = state.browser.open_tab("example.com").unwrap();
+    state.browser.split = Split::of(&[settings, web], 0.5);
+    state.activate(settings);
+    let mut runtime = Runtime::new(state, crate::ui::view, (1280.0, 860.0), Env::default());
+    runtime.frame(0.0);
+    let badges: Vec<_> = runtime
+        .elements()
+        .into_iter()
+        .filter(|node| node.key.as_deref() == Some("ui-only-mode") && !node.exiting)
+        .collect();
+    assert_eq!(badges.len(), 1);
+    assert!(badges[0].target[0] > 640.0);
 }
 
 #[test]

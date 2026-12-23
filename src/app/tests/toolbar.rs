@@ -658,6 +658,51 @@ fn internal_pages_always_float_the_compact_toolbar_over_a_band_above_the_page() 
 }
 
 #[test]
+fn compact_toolbar_buttons_fade_in_place_when_leaving_the_right_edge() {
+    for reduced in [false, true] {
+        let mut state = AppState::new(Some("https://example.org"));
+        state.settings.reduce_motion = reduced;
+        state.set_address_bar(elaris_core::settings::AddressBarPosition::CompactToolbar);
+        let mut window = runtime(state);
+        let [left, top, width, height] = rect(&window, "toolbar-address-bar").unwrap();
+        let y = top + height / 2.0;
+        for _ in 0..2 {
+            window.pointer_move(left + width / 2.0, y);
+            window.frame(0.5);
+            window.frame(0.5);
+            let buttons = ["bookmark-star", "copy-link", "site-controls"];
+            let positions = buttons.map(|key| window.presented(key).unwrap().0);
+            for key in ["copy-link", "site-controls", "reload"] {
+                let [x, y] = center(&window, key);
+                window.pointer_move(x, y);
+                window.frame(1.0 / 60.0);
+            }
+            window.pointer_move(left + width + 1.0, y);
+            for _ in 0..8 {
+                window.frame(1.0 / 60.0);
+                for (key, initial) in buttons.into_iter().zip(positions) {
+                    if let Some(([x, _, w, _], alpha)) = window.presented(key)
+                        && alpha > 0.001
+                    {
+                        assert!(
+                            x + w <= left + width + 0.5,
+                            "{key} escaped the field at {x}"
+                        );
+                        assert!(
+                            (x - initial[0]).abs() < 0.5,
+                            "{key} moved from {} to {x}",
+                            initial[0]
+                        );
+                    }
+                }
+            }
+        }
+        window.frame(1.0);
+        assert!(rect(&window, "omnibox-buttons").is_none());
+    }
+}
+
+#[test]
 fn compact_toolbar_reveals_address_actions_and_keeps_the_bookmark_anchor() {
     let mut state = AppState::new(Some("https://example.org"));
     state.set_address_bar(elaris_core::settings::AddressBarPosition::CompactToolbar);
@@ -686,6 +731,74 @@ fn floating_runtime() -> Runtime<AppState> {
     state.set_address_bar(elaris_core::settings::AddressBarPosition::CompactToolbar);
     state.set_compact_toolbar_style(elaris_core::settings::CompactToolbarStyle::Floating);
     runtime(state)
+}
+
+#[test]
+fn floating_toolbar_margins_pass_pointer_moves_and_wheels_to_the_page() {
+    use crate::engine::{Command, ViewCommand};
+    use elaris::engine_api::MouseKind;
+    use elaris_core::settings::{AddressBarPosition, CompactToolbarStyle};
+
+    let (mut window, fake) = super::page_undo::window();
+    window.update(|state, tx| {
+        state.set_address_bar(AddressBarPosition::CompactToolbar);
+        state.set_compact_toolbar_style(CompactToolbarStyle::Floating);
+        #[cfg(elaris_ui = "linux")]
+        {
+            state.titlebar = crate::app::LinuxTitlebar::hover_for_tests();
+        }
+        tx.instant();
+    });
+    window.frame(1.0);
+    let [left, top, width, height] = rect(&window, "toolbar-address-bar").unwrap();
+    let [page, _, page_width, _] = rect(&window, "page-layout").unwrap();
+    let middle = top + height / 2.0;
+    assert!(left - 10.0 > page && left + width + 10.0 < page + page_width);
+    for (x, y, on_page) in [
+        (left + width / 2.0, middle, false),
+        (left - 10.0, middle + 100.0, true),
+        (left - 10.0, middle, true),
+        (left + width + 10.0, middle, true),
+    ] {
+        fake.commands.try_iter().for_each(drop);
+        window.pointer_move(x, y);
+        window.frame(1.0);
+        window.wheel_event(
+            elaris_ui::WheelEvent::new(0.0, 2.0)
+                .at(x, y)
+                .phase(elaris_ui::GesturePhase::Began),
+        );
+        window.wheel_event(
+            elaris_ui::WheelEvent::new(0.0, 0.0)
+                .at(x, y)
+                .phase(elaris_ui::GesturePhase::Ended),
+        );
+        window.frame(0.02);
+        let events: Vec<_> = fake
+            .commands
+            .try_iter()
+            .filter_map(|command| match command {
+                Command::View(_, ViewCommand::Mouse(event)) => Some(event.kind),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            events.contains(&MouseKind::Move),
+            on_page,
+            "move at {x}, {y}: {events:?}"
+        );
+        assert_eq!(
+            events.contains(&MouseKind::Wheel),
+            on_page,
+            "wheel at {x}, {y}: {events:?}"
+        );
+        #[cfg(elaris_ui = "linux")]
+        assert_eq!(window.state.titlebar.is_visible(), y == middle);
+        window.pointer_leave();
+        window.frame(1.0);
+        #[cfg(elaris_ui = "linux")]
+        assert!(!window.state.titlebar.is_visible());
+    }
 }
 
 #[test]
@@ -762,6 +875,32 @@ fn scroll(window: &mut Runtime<AppState>, dy: f32) {
     );
     window.frame(2.0);
     window.frame(3.0);
+}
+
+#[test]
+fn floating_toolbar_keeps_the_bookmark_editor_anchor_when_the_pointer_leaves() {
+    let mut window = floating_runtime();
+    let width = rect(&window, "toolbar-address-bar").unwrap()[2];
+    scroll(
+        &mut window,
+        -crate::ui::theme::TOOLBAR_SCROLL.shrink_after * 2.0,
+    );
+    assert!(rect(&window, "toolbar-address-bar").unwrap()[2] < width);
+    let [x, y] = center(&window, "toolbar-address-bar");
+    window.pointer_move(x, y);
+    window.frame(0.5);
+    window.frame(0.5);
+    let [x, y] = center(&window, "bookmark-star");
+    window.pointer_move(x, y);
+    window.pointer_down(x, y);
+    window.pointer_up(x, y);
+    window.frame(0.5);
+    assert!(window.state.bookmarks.editor.is_some());
+    window.pointer_move(x, y + 100.0);
+    window.frame(0.5);
+    window.frame(0.5);
+    assert_eq!(rect(&window, "toolbar-address-bar").unwrap()[2], width);
+    assert!(rect(&window, "bookmark-star").is_some());
 }
 
 #[test]

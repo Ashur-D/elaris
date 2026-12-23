@@ -41,6 +41,7 @@ pub(super) fn reserved_height(state: &AppState) -> f32 {
 pub(in crate::ui) fn shrunk(state: &AppState) -> bool {
     floating(state)
         && !state.omnibox.open
+        && !crate::ui::sidebar::address_popover_open(state)
         && state
             .browser
             .active_tab()

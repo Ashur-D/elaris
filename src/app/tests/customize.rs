@@ -176,6 +176,33 @@ fn find(runtime: &elaris_ui::Runtime<AppState>, key: &str) -> Option<[f32; 4]> {
 }
 
 #[test]
+fn holding_a_conflicting_chord_does_not_confirm_reassignment() {
+    let mut state = AppState::new(Some("elaris://settings"));
+    state.show_settings_category("settings-keyboard");
+    state.toggle_recording(Shortcut::NewTab);
+    let mut runtime = elaris_ui::Runtime::new(
+        state,
+        crate::ui::view,
+        (1280.0, 800.0),
+        elaris_ui::Env::default(),
+    );
+    runtime.frame(0.0);
+    runtime.key(chord('w', false));
+    runtime.frame(0.0);
+    assert!(runtime.state.shortcut_recorder.pending.is_some());
+    runtime.repeat_key(chord('w', false));
+    runtime.frame(0.0);
+    assert!(runtime.state.settings.keybindings.is_empty());
+    assert!(runtime.state.shortcut_recorder.pending.is_some());
+    runtime.key(chord('w', false));
+    runtime.frame(0.0);
+    assert_eq!(
+        runtime.state.settings.keybindings["new_tab"],
+        [Chord::new('w', false, false)]
+    );
+}
+
+#[test]
 fn the_keyboard_page_records_a_chord_before_it_runs_as_a_shortcut() {
     let mut state = AppState::new(Some("elaris://settings"));
     state.show_settings_category("settings-keyboard");

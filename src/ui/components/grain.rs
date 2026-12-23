@@ -34,7 +34,7 @@ pub(crate) fn layer(enabled: bool, grain: u8, scale: f32) -> El {
         .h_full()
         .opacity(opacity)
         .a11y_hidden();
-    if enabled {
+    if opacity > 0.0 {
         let tile = TILE_PIXELS.with(|cell| cell.get_or_init(|| noise_pixels(TILE)).clone());
         let step = tile_size(scale);
         layer.pixels_tile(&tile, [step, step])
@@ -67,6 +67,14 @@ fn noise_pixels(side: u32) -> Pixels {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_zero_strength_layer_needs_no_pixel_tile() {
+        layer(true, 0, 2.0);
+        assert!(TILE_PIXELS.with(|tile| tile.get().is_none()));
+        layer(true, 1, 2.0);
+        assert!(TILE_PIXELS.with(|tile| tile.get().is_some()));
+    }
 
     #[test]
     fn tile_is_square_and_the_same_every_time() {

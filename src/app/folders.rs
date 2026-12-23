@@ -47,7 +47,8 @@ impl AppState {
         input.focus = input.text.len();
         self.folder_name_input = input;
         self.renaming_folder = Some(folder);
-        tx.focus(rename_key(folder), true);
+        crate::ui::reveal_folder(folder, tx);
+        tx.focus_when_shown(rename_key(folder), true);
     }
 
     /// Names the folder being renamed from its field. An empty name falls back to the default.

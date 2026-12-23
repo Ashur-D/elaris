@@ -39,7 +39,7 @@ impl AppState {
     /// Delete Folder: removes an empty `folder` at once, and asks before closing one with tabs
     /// while the setting says to.
     pub(crate) fn ask_delete_folder(&mut self, folder: FolderId, tx: &mut Tx) {
-        if self.folder_close_targets(folder).is_empty() {
+        if self.browser.folder_tabs(folder).next().is_none() {
             self.delete_empty_folder(folder);
         } else if self.settings.confirm_folder_delete {
             self.folder_close_prompt = Some(folder);
@@ -51,9 +51,7 @@ impl AppState {
 
     /// The tabs and subfolders at any depth Delete Folder would close with `folder`.
     pub(crate) fn folder_delete_counts(&self, folder: FolderId) -> (usize, usize) {
-        let tabs = self.folder_close_targets(folder).len();
-        let folders = self.browser.folders_within(folder).len().saturating_sub(1);
-        (tabs, folders)
+        self.browser.folder_counts(folder)
     }
 
     /// The folder the close confirmation is asking about, while it still holds tabs.

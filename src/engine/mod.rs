@@ -14,6 +14,8 @@
 
 #[cfg(feature = "ladybird-bridge")]
 mod backend;
+#[cfg(any(test, feature = "ladybird-bridge"))]
+mod bitmap;
 mod commands;
 mod frames;
 #[cfg(any(target_os = "macos", target_os = "linux"))]
@@ -131,6 +133,19 @@ impl Default for Surface {
 }
 
 impl Surface {
+    #[cfg(all(target_os = "linux", any(test, feature = "ladybird-bridge")))]
+    fn trim_hidden_buffers(&self) {
+        if let Some(gpu) = &self.gpu {
+            gpu.trim_buffers();
+            if self.pixels.size() != (0, 0)
+                && !gpu.shows_bitmap()
+                && (gpu.native().latest().is_some() || gpu.subsurface_shown())
+            {
+                self.pixels.set(0, 0, Vec::new());
+            }
+        }
+    }
+
     /// Whether the surface can show its frames in a layer the window server composites (macOS,
     /// unless `ELARIS_REMOTE_LAYERS=0`; a Wayland subsurface on Linux): each frame reaches the screen on the next refresh, with no
     /// copy and no redraw of the window's.

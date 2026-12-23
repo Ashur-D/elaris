@@ -96,12 +96,12 @@ impl Browser {
                 .tabs
                 .iter()
                 .filter(|tab| tab.engine.opened)
-                .chain(self.peek.as_ref().map(|peek| &peek.page))
+                .chain(self.peek.as_ref().map(|peek| peek.page.as_ref()))
                 .chain(
                     self.extension_sidebar
                         .iter()
                         .chain(&self.hidden_sidebars)
-                        .map(|p| &p.page),
+                        .map(|p| p.page.as_ref()),
                 )
                 .map(|tab| tab.id())
                 .collect();

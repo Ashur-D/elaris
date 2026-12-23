@@ -49,11 +49,11 @@ fn empty(cx: &PageContext) -> El {
         })
         .build(&cx.kit)
         .key("settings-empty-clear");
-    widgets::message(
+    widgets::list_message(
         &icons::SEARCH,
         "No matching settings",
         "Try “zoom”, “tabs” or “cookies”, or search for a keyboard shortcut.",
-        cx.theme,
+        cx,
     )
     .key("settings-search-empty")
     .child(clear)

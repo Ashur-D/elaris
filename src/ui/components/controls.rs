@@ -8,13 +8,28 @@ use elaris_ui::{
     Color, Cx, El, Icon, NativeControlSize, NativeSwitch, NativeValue, Transition, Tx, el, icon,
     row, text,
 };
-use elaris_ui_kit::{Button, ButtonVariant, Kit, Switch};
+use elaris_ui_kit::{Button, ButtonVariant, Kit, Switch, list_nav::NavStep};
 
 use super::hover_highlight;
 use crate::app::AppState;
 use crate::shortcuts::Shortcut;
 use crate::ui::icons;
 use crate::ui::theme::{self, Theme};
+
+pub(in crate::ui) fn list_step(event: &elaris_ui::KeyEvent) -> Option<NavStep> {
+    use elaris_ui::Key;
+
+    if event.mods != elaris_ui::Mods::default() {
+        return None;
+    }
+    match event.key {
+        Key::Up => Some(NavStep::Up),
+        Key::Down => Some(NavStep::Down),
+        Key::Home => Some(NavStep::Home),
+        Key::End => Some(NavStep::End),
+        _ => None,
+    }
+}
 
 pub(crate) trait CommandHint {
     fn command_hint(self, command: Shortcut) -> Self;
@@ -86,6 +101,10 @@ pub(crate) fn result_row(theme: &Theme, selected: bool, radius: f32) -> El {
         .radius(radius)
         .continuous_corners()
         .hover(theme.hover);
+    row_selection(entry, theme, selected)
+}
+
+pub(crate) fn row_selection(entry: El, theme: &Theme, selected: bool) -> El {
     if selected {
         // Define the edge rather than deepening the fill under muted text and keycaps.
         entry

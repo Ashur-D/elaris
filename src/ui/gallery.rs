@@ -47,7 +47,7 @@ pub(crate) fn view(state: &AppState, cx: &mut Cx<AppState>) -> El {
     if state.settings.reduce_motion {
         cx.reduced_motion(true);
     }
-    theme::follow_system_contrast(cx.system_increased_contrast());
+    theme::follow_system(cx);
     let dark = DARK.get().unwrap_or_else(|| cx.system_dark());
     let t = &theme::for_settings(&state.settings, dark);
     // Narrow windows stack each row's control under its label, as the settings pages do.
@@ -81,7 +81,7 @@ pub(crate) fn view(state: &AppState, cx: &mut Cx<AppState>) -> El {
         .w_full()
         .h_full()
         .justify_center()
-        .fill(t.internal_page)
+        .fill(t.internal_page.alpha(1.0))
         .child(
             col()
                 .key("gallery-scroll")
@@ -120,6 +120,7 @@ fn appearance(t: &theme::Theme, compact: bool, dark: bool) -> El {
     let kit = t.kit(t.settings_surface);
     let switch = Switch::new(dark)
         .label("Dark theme")
+        .hide_label()
         .on_toggle_tx(move |_: &mut AppState, _| DARK.set(Some(!dark)))
         .build(&kit)
         .key(THEME_SWITCH);
@@ -253,6 +254,7 @@ fn internal_pages(t: &theme::Theme) -> El {
         "History",
         Some("Pages you have visited, newest first."),
         t,
+        false,
     );
     widgets::section(
         "gallery-internal-pages",
@@ -349,7 +351,7 @@ fn switches(t: &theme::Theme, compact: bool) -> El {
             t,
             compact,
             caption,
-            Switch::new(on).label(caption).build(&kit),
+            Switch::new(on).label(caption).hide_label().build(&kit),
         )
     });
     section("gallery-switches", "Switches", t, rows)

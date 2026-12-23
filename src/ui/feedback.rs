@@ -8,7 +8,7 @@ use elaris_ui_kit::{
 
 use crate::app::{AppState, feedback};
 use crate::ui::{
-    components::controls,
+    components::{controls, widgets},
     icons,
     theme::{self, Theme},
 };
@@ -45,12 +45,12 @@ pub(super) fn view(state: &AppState, theme: &Theme, overlays: &mut Vec<El>) {
         return;
     }
     let kit = theme.kit(theme.overlay_panel);
-    let content = match &report.result {
+    let (content, actions) = match &report.result {
         Some(Ok(url)) => {
             let url = url.clone();
             let copy = url.clone();
             let link = url.clone();
-            col()
+            let content = col()
                 .w_full()
                 .gap(space::S3)
                 .child(
@@ -58,27 +58,23 @@ pub(super) fn view(state: &AppState, theme: &Theme, overlays: &mut Vec<El>) {
                         .color(theme.text)
                         .wrap(),
                 )
-                .child(text(url).color(theme.text_muted).wrap())
+                .child(text(url).color(theme.text_muted).wrap_anywhere());
+            let actions = widgets::dialog_footer(&kit)
                 .child(
-                    row()
-                        .w_full()
-                        .gap(space::S2)
-                        .justify_end()
-                        .child(
-                            Button::new("Copy link")
-                                .on_press_tx(move |_: &mut AppState, tx| tx.copy(&copy))
-                                .build(&kit),
-                        )
-                        .child(
-                            Button::new("View issue")
-                                .variant(ButtonVariant::Submit)
-                                .on_press(move |state: &mut AppState| {
-                                    let _ = state.open_tab_in_front(&link);
-                                    feedback::close(state);
-                                })
-                                .build(&kit),
-                        ),
+                    Button::new("Copy link")
+                        .on_press_tx(move |_: &mut AppState, tx| tx.copy(&copy))
+                        .build(&kit),
                 )
+                .child(
+                    Button::new("View issue")
+                        .variant(ButtonVariant::Submit)
+                        .on_press(move |state: &mut AppState| {
+                            let _ = state.open_tab_in_front(&link);
+                            feedback::close(state);
+                        })
+                        .build(&kit),
+                );
+            (content, actions)
         }
         _ => {
             let kind =
@@ -97,12 +93,14 @@ pub(super) fn view(state: &AppState, theme: &Theme, overlays: &mut Vec<El>) {
                 .width(None)
                 .read_only(report.sending)
                 .on_edit(|state: &mut AppState| &mut state.feedback.title)
+                .autofocus()
                 .build(&kit)
-                .key("feedback-title")
-                .autofocus();
+                .key("feedback-title");
             let description = TextArea::new(&report.description)
                 .label("Description")
-                .rows(4)
+                .auto_grow(4, 7)
+                .scroll_bar(true)
+                .reveal_caret_on_focus(true)
                 .placeholder(if report.suggestion {
                     "What would you change, and how would it help?"
                 } else {
@@ -111,6 +109,7 @@ pub(super) fn view(state: &AppState, theme: &Theme, overlays: &mut Vec<El>) {
                 .width(None)
                 .read_only(report.sending)
                 .on_edit(|state: &mut AppState| &mut state.feedback.description)
+                .on_submit(|state: &mut AppState, _| state.feedback.description.insert("\n"))
                 .build(&kit)
                 .key("feedback-description");
             let consent_row = Checkbox::new(report.consent)
@@ -120,7 +119,8 @@ pub(super) fn view(state: &AppState, theme: &Theme, overlays: &mut Vec<El>) {
                         state.feedback.consent = !state.feedback.consent;
                     }
                 })
-                .build(&kit);
+                .build(&kit)
+                .key("feedback-consent");
             let field = |label: &str, value: &str, min: usize, max: usize, input: El| {
                 let count = value.trim().encode_utf16().count();
                 let hint = if count < min && min > 1 {
@@ -182,10 +182,7 @@ pub(super) fn view(state: &AppState, theme: &Theme, overlays: &mut Vec<El>) {
                     .color(theme.text_muted)
                     .wrap(),
                 );
-            let actions = row()
-                .w_full()
-                .gap(space::S2)
-                .justify_end()
+            let actions = widgets::dialog_footer(&kit)
                 .child(
                     Button::new(if report.sending { "Close" } else { "Cancel" })
                         .variant(ButtonVariant::Neutral)
@@ -203,7 +200,7 @@ pub(super) fn view(state: &AppState, theme: &Theme, overlays: &mut Vec<El>) {
                     .on_press(feedback::submit)
                     .build(&kit),
                 );
-            col()
+            let content = col()
                 .w_full()
                 .gap(space::S3)
                 .child(kind)
@@ -223,8 +220,8 @@ pub(super) fn view(state: &AppState, theme: &Theme, overlays: &mut Vec<El>) {
                 ))
                 .child(privacy)
                 .child(consent_row)
-                .children(error)
-                .child(actions)
+                .children(error);
+            (content, actions)
         }
     };
     Dialog::new(
@@ -240,17 +237,7 @@ pub(super) fn view(state: &AppState, theme: &Theme, overlays: &mut Vec<El>) {
     .width(480.0)
     .click_outside(false)
     .on_close(feedback::close)
-    .child(
-        col()
-            .w_full()
-            .shrink()
-            .min_h(0.0)
-            .scroll(elaris_ui::ScrollSpec {
-                stick_bottom: false,
-            })
-            .px(theme::DIALOG_INSET)
-            .pt(space::S1)
-            .child(content.pb(theme::DIALOG_INSET)),
-    )
+    .child(widgets::dialog_fields("feedback-fields", content, &kit))
+    .child(actions)
     .build(&kit, overlays);
 }

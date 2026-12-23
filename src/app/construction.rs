@@ -254,7 +254,7 @@ impl AppState {
             pane_drag: None,
             divider_drag_start: None,
             pane_drag_card: elaris_ui::Live::new([0.0, 0.0]),
-            split_selection: 0,
+            split_selection: None,
             tab_selection: Vec::new(),
             tab_drag: crate::ui::TabDragState::default(),
             settings_search: TextEdit::default(),

@@ -2,7 +2,7 @@
 
 //! The shared frame around every native page: header, optional toolbar and scrolling content.
 
-use elaris_ui::tok::type_;
+use elaris_ui::tok::{space, type_};
 use elaris_ui::{El, Icon, ScrollSpec, Transition, col, icon, row, text};
 
 use crate::ui::theme::{self, Theme};
@@ -49,22 +49,37 @@ impl PageLayout {
         self
     }
 
-    pub(super) fn view(self, title: &str, theme: &Theme, side_nav: bool) -> El {
+    pub(super) fn view(self, title: &str, cx: &super::PageContext) -> El {
         let (side, top) = match self.nav {
-            Some(nav) if side_nav => (Some(nav), None),
+            Some(nav) if cx.side_nav => (Some(nav), None),
             nav => (None, nav),
+        };
+        let (inset, gap, top_padding) = if cx.narrow() {
+            (space::S2, space::S2, space::S3)
+        } else {
+            (
+                theme::PAGE_SECTION_GAP,
+                theme::PAGE_GROUP_PADDING,
+                theme::PAGE_TOP_PADDING,
+            )
         };
         let header = col()
             .key("internal-page-header")
             .w_full()
-            .gap(theme::PAGE_GROUP_PADDING)
-            .pt(theme::PAGE_TOP_PADDING)
-            .child(header(self.icon, title, self.description.as_deref(), theme))
+            .gap(gap)
+            .pt(top_padding)
+            .child(header(
+                self.icon,
+                title,
+                self.description.as_deref(),
+                cx.theme,
+                cx.narrow(),
+            ))
             .children(top)
             .children(self.toolbar);
         let body = col()
             .w_full()
-            .pt(theme::PAGE_SECTION_GAP)
+            .pt(inset)
             .pb(theme::PAGE_CATEGORY_GAP)
             // Swapping categories replaces the content outright rather than overlapping it.
             .child_exit(Transition::none())
@@ -89,8 +104,8 @@ impl PageLayout {
                 .scroll(ScrollSpec {
                     stick_bottom: false,
                 })
-                .child(centered(header, theme::PAGE_CONTENT_WIDTH))
-                .child(scroll(centered(body, theme::PAGE_CONTENT_WIDTH)));
+                .child(centered(header, inset))
+                .child(scroll(centered(body, inset)));
         };
         // Master-detail: the navigation stays put at the left from the top of the page, and the
         // title, filter and list share one column beside it.
@@ -142,53 +157,55 @@ pub(in crate::ui) fn header(
     title: &str,
     description: Option<&str>,
     theme: &Theme,
+    narrow: bool,
 ) -> El {
-    let size = theme::PAGE_HEADER_ICON + theme::PAGE_GROUP_PADDING;
-    row()
-        .w_full()
-        .center_y()
-        .gap(theme::PAGE_GROUP_PADDING)
-        .child(
-            row()
-                .size(size, size)
-                .center()
-                .radius(theme::PAGE_GROUP_RADIUS)
-                .continuous_corners()
-                .fill(theme.accent.alpha(theme::PAGE_HIGHLIGHT_ALPHA))
-                .child(
-                    icon(page_icon, theme::PAGE_HEADER_ICON)
-                        .color(theme.accent)
-                        .a11y_hidden(),
-                ),
+    let (glyph, gap, font) = if narrow {
+        (theme::ICON, space::S2, theme::PAGE_CATEGORY_TITLE)
+    } else {
+        (
+            theme::PAGE_HEADER_ICON,
+            theme::PAGE_GROUP_PADDING,
+            theme::PAGE_TITLE,
         )
-        .child(
-            col()
-                .grow(1.0)
-                .min_w(0.0)
-                .gap(theme::PAGE_ROW_COPY_GAP)
-                .child(
-                    text(title)
-                        .font(theme::PAGE_TITLE)
-                        .color(theme.text)
-                        .wrap()
-                        .role("heading"),
-                )
-                .children(description.map(|summary| {
-                    text(summary)
-                        .key("internal-page-description")
-                        .font(type_::BODY)
-                        .color(theme.text_muted)
-                        .wrap()
-                })),
-        )
+    };
+    let size = glyph + gap;
+    let line = row().w_full().center_y().gap(gap).child(
+        row()
+            .size(size, size)
+            .center()
+            .radius(theme::PAGE_GROUP_RADIUS)
+            .continuous_corners()
+            .fill(theme.accent.alpha(theme::PAGE_HIGHLIGHT_ALPHA))
+            .child(icon(page_icon, glyph).color(theme.accent).a11y_hidden()),
+    );
+    let title = text(title)
+        .font(font)
+        .color(theme.text)
+        .wrap()
+        .role("heading");
+    let summary = description.map(|summary| {
+        text(summary)
+            .key("internal-page-description")
+            .font(type_::BODY)
+            .color(theme.text_muted)
+            .wrap()
+    });
+    let copy = col().min_w(0.0).gap(theme::PAGE_ROW_COPY_GAP);
+    if narrow {
+        copy.w_full()
+            .child(line.child(title.shrink()))
+            .children(summary)
+    } else {
+        line.child(copy.grow(1.0).child(title).children(summary))
+    }
 }
 
-fn centered(content: El, width: f32) -> El {
+fn centered(content: El, inset: f32) -> El {
     row().w_full().justify_center().child(
         col()
             .w_full()
-            .max_w(width)
-            .px(theme::PAGE_SECTION_GAP)
+            .max_w(theme::PAGE_CONTENT_WIDTH)
+            .px(inset)
             .child(content),
     )
 }

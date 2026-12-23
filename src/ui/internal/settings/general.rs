@@ -108,6 +108,7 @@ pub(super) fn sections(cx: &mut PageContext) -> Vec<El> {
 fn startup(cx: &mut PageContext) -> El {
     const OPTIONS: [StartupMode; 2] = [StartupMode::RestoreSession, StartupMode::BlankWindow];
     let select = Dropdown::new("settings-startup", "Startup behavior")
+        .width(super::shell::control_width(cx))
         .options(OPTIONS.map(|option| (option, option.label())))
         .current(cx.state.settings.startup)
         .on_choose(AppState::set_startup)
@@ -117,6 +118,7 @@ fn startup(cx: &mut PageContext) -> El {
 
 pub(super) fn profile_switch(cx: &mut PageContext) -> Vec<El> {
     let select = Dropdown::new("settings-profile-switch", "Profile switching")
+        .width(super::shell::control_width(cx))
         .options(ProfileSwitchMode::ALL.map(|mode| (mode, mode.label())))
         .current(cx.state.settings.profile_switch_mode)
         .on_choose(AppState::set_profile_switch_mode)
@@ -172,7 +174,7 @@ fn downloads(cx: &mut PageContext) -> El {
         "Downloads",
         cx.theme,
         [
-            with_detail(cx, &DOWNLOADS, path, actions([change, restore])),
+            with_detail(cx, &DOWNLOADS, path, actions([change, restore]).flex_wrap()),
             preference(
                 cx,
                 &HIDE_IDLE_DOWNLOADS,

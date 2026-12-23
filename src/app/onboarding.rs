@@ -645,6 +645,30 @@ mod tests {
     }
 
     #[test]
+    fn holding_enter_advances_only_one_setup_step() {
+        use elaris_ui::{Env, Key, KeyEvent, Mods, Runtime};
+
+        let mut state = crate::app::AppState::new(None);
+        state.setup = Some(setup_at(Step::Welcome));
+        let mut ui = Runtime::new(state, crate::ui::view, (960.0, 640.0), Env::default());
+        ui.on_key = Some(crate::shortcuts::on_key);
+        let enter = || KeyEvent {
+            key: Key::Enter,
+            mods: Mods::default(),
+        };
+        ui.frame(0.0);
+        ui.key(enter());
+        ui.frame(1.0);
+        assert!(ui.state.setup.as_ref().unwrap().step == Step::Look);
+        ui.repeat_key(enter());
+        ui.frame(1.0);
+        assert!(ui.state.setup.as_ref().unwrap().step == Step::Look);
+        ui.key(enter());
+        ui.frame(1.0);
+        assert!(ui.state.setup.as_ref().unwrap().step == Step::Preferences);
+    }
+
+    #[test]
     fn tab_during_setup_reaches_focus_traversal() {
         let mut state = crate::app::AppState::new(None);
         state.setup = Some(setup_at(Step::Welcome));

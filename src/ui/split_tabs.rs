@@ -279,7 +279,7 @@ pub(crate) fn close_badge(state: &AppState, id: TabId, theme: &Theme) -> El {
 pub(crate) fn back_badge(state: &AppState, id: TabId, size: f32, theme: &Theme) -> El {
     let key = format!("pinned-back-{}", id.raw());
     let grown = part_hovered(state, &key);
-    let badge = el()
+    let badge = crate::ui::components::controls::keyboard_reachable(el())
         .key(key.clone())
         .pin(None, None, Some(-4.0), Some(-4.0))
         .size(size, size)
@@ -287,6 +287,7 @@ pub(crate) fn back_badge(state: &AppState, id: TabId, size: f32, theme: &Theme) 
         .radius(size / 2.0)
         .fill(theme.accent)
         .border(theme::SPLIT_BADGE_RING, theme.window)
+        .focus_ring(theme::FOCUS_WIDTH, 1.0, theme.focus)
         .child(icon(&icons::RETURN, size * 0.6).color(theme.window))
         .label("Back to pinned page")
         .help("Back to pinned page")

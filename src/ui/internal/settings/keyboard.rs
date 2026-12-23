@@ -10,7 +10,7 @@ use elaris_ui_kit::{Button, ButtonVariant};
 use crate::app::AppState;
 use crate::shortcuts::{self, Conflict, Shortcut};
 use crate::ui::components::controls;
-use crate::ui::components::widgets::{row_title, setting_with};
+use crate::ui::components::widgets::{inline_setting, row_title, setting_with};
 use crate::ui::icons;
 use crate::ui::internal::PageContext;
 use crate::ui::theme;
@@ -138,33 +138,28 @@ fn action(cx: &PageContext, shortcut: Shortcut, title: &str, conflict: Option<&C
         .focusable(true)
         .on_press(move |state: &mut AppState| state.reset_shortcut(shortcut))
     });
-    let line = row()
-        .w_full()
-        .gap(theme::PAGE_ROW_GAP)
-        .justify_between()
+    let copy = col()
+        .grow(1.0)
+        .min_w(0.0)
+        .gap(theme::PAGE_ROW_COPY_GAP)
+        .child(row_title(title, cx.theme).wrap())
+        .children(conflict.map(|conflict| {
+            let reason = conflict
+                .message
+                .split_once(": ")
+                .map_or(conflict.message.as_str(), |(_, reason)| reason);
+            problem(&format!("{reason}. Choose other keys or reset it."), cx)
+        }));
+    let keys = row()
+        .gap(space::S2)
         .center_y()
-        .child(
-            col()
-                .grow(1.0)
-                .min_w(0.0)
-                .gap(theme::PAGE_ROW_COPY_GAP)
-                .child(row_title(title, cx.theme))
-                .children(conflict.map(|conflict| {
-                    let reason = conflict
-                        .message
-                        .split_once(": ")
-                        .map_or(conflict.message.as_str(), |(_, reason)| reason);
-                    problem(&format!("{reason}. Choose other keys or reset it."), cx)
-                })),
-        )
-        .child(
-            row()
-                .gap(space::S2)
-                .center_y()
-                .children(reset)
-                .child(recorder(cx, shortcut, title, name, conflict.is_some())),
-        );
-    marked(cx, format!("shortcut-{name}"), line)
+        .children(reset)
+        .child(recorder(cx, shortcut, title, name, conflict.is_some()));
+    marked(
+        cx,
+        format!("shortcut-{name}"),
+        inline_setting(cx, copy, keys),
+    )
 }
 
 /// The action's keys as a field. Pressing it listens for new ones: the field holds focus as a
@@ -229,7 +224,7 @@ fn recorder(cx: &PageContext, shortcut: Shortcut, title: &str, name: &str, confl
         .child(content);
     if recording {
         field
-            .on_key(|state: &mut AppState, event, _| state.record_key(event))
+            .on_key(|state: &mut AppState, event, tx| tx.key_repeat() || state.record_key(event))
             .modal(true, |state: &mut AppState| state.stop_recording())
     } else {
         field

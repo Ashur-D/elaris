@@ -181,6 +181,75 @@ fn command_batches_wake_only_after_queuing_and_on_early_exit() {
 }
 
 #[test]
+fn the_first_native_frame_mounts_the_surface_without_rebuilding_for_every_paint() {
+    let (engine, _fake) = Engine::fake();
+    let mut browser = crate::browser::Browser::default();
+    let tab = browser.open_tab("example.com").unwrap();
+    browser.connect(engine);
+    browser.tab_mut(tab).unwrap().surface.gpu = Some(gpu::GpuSurface::new());
+    let surface = browser.tab(tab).unwrap().surface.clone();
+    browser.poll();
+    assert!(!browser.poll().changed);
+    surface.fake_frame();
+    let first = browser.poll();
+    assert!(first.animating && first.changed);
+    surface.fake_frame();
+    let next = browser.poll();
+    assert!(next.animating && !next.changed);
+    #[cfg(target_os = "linux")]
+    for bitmap in [true, false] {
+        surface.gpu.as_ref().unwrap().set_bitmap(bitmap);
+        assert!(browser.poll().changed);
+        surface.fake_frame();
+        let next = browser.poll();
+        assert!(next.animating && !next.changed);
+    }
+}
+
+#[test]
+fn an_idle_window_presents_the_first_page_frame_and_tracks_renderer_handoffs() {
+    let (engine, _fake) = Engine::fake();
+    let mut state = crate::app::AppState::new(Some("example.com"));
+    state.browser.connect(engine);
+    let tab = state.browser.active_tab().unwrap().id();
+    let surface = &mut state.browser.tab_mut(tab).unwrap().surface;
+    surface.gpu = Some(gpu::GpuSurface::new());
+    let surface = surface.clone();
+    let mut window = elaris_ui::Runtime::new(
+        state,
+        crate::ui::view,
+        (960.0, 640.0),
+        elaris_ui::Env::default(),
+    );
+    window.poll = Some(crate::app::poll);
+    window.frame(0.0);
+    window.frame(1.0);
+    window.frame(0.0);
+    assert!(window.surfaces.is_empty());
+    for _ in 0..2 {
+        surface.fake_frame();
+        window.frame(0.016);
+        assert_eq!(window.surfaces.len(), 1);
+        assert!(window.presented("page-pixels-surface").is_none());
+    }
+    #[cfg(target_os = "linux")]
+    {
+        surface.pixels.set(2, 2, vec![255; 16]);
+        for bitmap in [true, false] {
+            surface.gpu.as_ref().unwrap().set_bitmap(bitmap);
+            window.frame(0.016);
+            assert_eq!(window.surfaces.len(), usize::from(!bitmap));
+            let pixels = window.presented("page-pixels-surface");
+            assert_eq!(
+                pixels.map(|(_, opacity)| opacity),
+                bitmap.then_some(1.0),
+                "the outgoing frame must not fade over its replacement: {pixels:?}"
+            );
+        }
+    }
+}
+
+#[test]
 fn switching_tabs_wakes_once_and_preserves_command_order() {
     let (engine, fake) = Engine::fake();
     let mut browser = crate::browser::Browser::default();

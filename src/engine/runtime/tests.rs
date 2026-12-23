@@ -4,6 +4,77 @@ use std::path::Path;
 
 use super::*;
 
+mod frame_storage;
+mod previews;
+
+#[test]
+#[ignore = "requires a built Ladybird bridge and helper processes"]
+fn terminal_transfers_leave_no_native_records_or_session_mappings() {
+    use elaris_core::downloads::{Status, Update as Snapshot};
+
+    let profile = tempfile::tempdir().unwrap();
+    let (mut runtime, _) = Runtime::start(profile.path().to_owned(), None).unwrap();
+    let event = |native_id, private, status| Snapshot {
+        filename: "file".into(),
+        source_url: "https://example.invalid/file".into(),
+        destination: None,
+        status,
+        bytes_downloaded: 25,
+        total_bytes: Some(100),
+        error: None,
+        private,
+        can_resume: status == Status::Paused,
+        retrying: false,
+        announced: status == Status::Downloading,
+        native_id,
+    };
+    for native_id in 1..=96 {
+        let private = native_id % 2 == 0;
+        let terminal =
+            [Status::Completed, Status::Failed, Status::Cancelled][native_id as usize % 3];
+        let mut original = None;
+        for status in [Status::Downloading, Status::Paused, terminal] {
+            let update = event(native_id, private, status);
+            runtime
+                .events
+                .borrow_mut()
+                .push((0, Event::Download(update)));
+            let mut transfers =
+                runtime
+                    .collect_updates()
+                    .into_iter()
+                    .filter_map(|item| match item {
+                        Update::Download(id, snapshot, origin) => Some((id, snapshot, origin)),
+                        _ => None,
+                    });
+            let (id, snapshot, origin) = transfers.next().unwrap();
+            assert!(transfers.next().is_none());
+            assert_eq!(id, *original.get_or_insert(id));
+            assert_eq!(origin, runtime.engine_download_origin(private));
+            assert_eq!(snapshot.status, status);
+            assert_eq!(runtime.downloads.contains_key(&id), status.is_active());
+            assert_eq!(
+                runtime.native_download_ids.len(),
+                usize::from(status.is_active())
+            );
+            assert_eq!(
+                runtime.native_ids_by_download.len(),
+                usize::from(status.is_active())
+            );
+        }
+        let late = event(native_id, private, terminal);
+        runtime.events.borrow_mut().push((0, Event::Download(late)));
+        assert!(
+            !runtime
+                .collect_updates()
+                .iter()
+                .any(|item| matches!(item, Update::Download(..)))
+        );
+    }
+    assert!(runtime.downloads.is_empty());
+    runtime.close();
+}
+
 #[test]
 #[ignore = "requires a built Ladybird bridge and helper processes"]
 fn resetting_a_view_cancels_only_its_cache_reloads() {

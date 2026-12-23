@@ -34,6 +34,28 @@ fn begin(state: &mut TabDragState, tabs: &[Tab], index: usize) {
 }
 
 #[test]
+fn scrolled_drop_targets_count_unmounted_tabs_before_the_visible_rows() {
+    for count in [1_000, 2_000] {
+        let tabs = tabs(count);
+        let mut state = TabDragState::default();
+        let section = TabSection::Regular;
+        state.set_viewport([0.0, 100.0, 220.0, 300.0]);
+        state.set_section_rect(section, [0.0, 100.0, 220.0, count as f32 * 38.0]);
+        for (row, tab) in tabs[count - 6..].iter().enumerate() {
+            state.record_tab_rect(
+                section,
+                tab.id(),
+                [0.0, 100.0 + row as f32 * 38.0, 220.0, 34.0],
+            );
+        }
+        let target = state.incoming_target(&tabs, [40.0, 210.0]).unwrap();
+        assert_eq!(target.section, section);
+        assert_eq!(target.index, count - 3);
+        assert_eq!(target.slot, Some(count - 3));
+    }
+}
+
+#[test]
 fn a_click_does_not_start_a_preview() {
     let tabs = tabs(3);
     let mut state = TabDragState::default();
@@ -675,6 +697,49 @@ fn an_incoming_drop_lands_in_regular_where_the_last_pinned_tab_was() {
         state.incoming_target(&tabs, point).unwrap().section,
         TabSection::Regular
     );
+}
+
+#[test]
+fn replacing_a_folder_between_polls_forgets_the_old_header() {
+    let mut app = crate::app::AppState::new(Some("https://example.org"));
+    let section = TabSection::Regular;
+    let old = app
+        .browser
+        .create_empty_folder(section, None, "Old")
+        .unwrap();
+    app.tab_drag
+        .record_folder_rect(old, [0.0, 0.0, 220.0, 34.0]);
+    app.tab_drag.sync_membership(&app.browser);
+    assert!(app.browser.delete_empty_folder(old));
+    let new = app
+        .browser
+        .create_empty_folder(section, None, "New")
+        .unwrap();
+    app.tab_drag
+        .record_folder_rect(new, [0.0, 0.0, 220.0, 34.0]);
+    app.tab_drag.sync_membership(&app.browser);
+    assert!(!app.tab_drag.folder_rects.contains_key(&old));
+    assert!(app.tab_drag.folder_rects.contains_key(&new));
+}
+
+#[test]
+fn sparse_row_geometry_forgets_closed_tabs_before_the_cache_fills() {
+    let mut tabs = tabs(120);
+    let mut state = TabDragState::default();
+    let first = tabs[0].id();
+    let second = tabs[1].id();
+    state.record_tab_rect(TabSection::Regular, first, [0.0, 0.0, 220.0, 34.0]);
+    state.record_tab_rect(TabSection::Regular, second, [0.0, 38.0, 220.0, 34.0]);
+    state.record_group_rect(
+        TabSection::Regular,
+        &[first, second],
+        [0.0, 0.0, 220.0, 34.0],
+    );
+    tabs.remove(0);
+    state.forget_closed(&tabs, &[]);
+    assert!(state.tab_rect(first).is_none());
+    assert!(state.group_rect(first).is_none());
+    assert!(state.tab_rect(second).is_some());
 }
 
 #[test]

@@ -246,6 +246,8 @@ pub(crate) struct Applied {
     pub(crate) hosted: bool,
     /// The surface's frame count at the last poll.
     pub(crate) frames: u64,
+    #[cfg(target_os = "linux")]
+    pub(crate) bitmap: bool,
     /// Asked to sleep, and waiting for Ladybird's answer.
     pub(crate) sleep_requested: bool,
     /// The user asked for this sleep while Memory Saver's request was out, so it sleeps even if

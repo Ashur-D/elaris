@@ -13,6 +13,9 @@ mod context_menu;
 mod drag_handler;
 mod folder;
 mod icon;
+mod line_view;
+mod lines;
+mod navigation;
 mod overlay;
 mod placeholder;
 mod row;
@@ -27,6 +30,43 @@ pub(in crate::ui) use overlay::drag_overlay;
 pub(crate) use overlay::floating_drag_preview;
 pub(in crate::ui) use row::close_pressed;
 use sections::{divider, favourites, new_tab_button, section_rows, shows_pin_spot};
+
+pub(crate) fn reveal_tab(state: &AppState, tab: &Tab, tx: &mut elaris_ui::Tx) {
+    use super::drag::{PreviewItem, RowKind};
+
+    if tab.section() == TabSection::Favourite {
+        return;
+    }
+    let row = RowKind::Item(PreviewItem::Tab(tab.id()));
+    tx.scroll_into_view_in(
+        "tabs-scroll",
+        sections::line_key(state, tab.section(), row, None, ""),
+    );
+}
+
+pub(crate) fn reveal_folder(folder: crate::tab::FolderId, tx: &mut elaris_ui::Tx) {
+    tx.scroll_into_view_in("tabs-scroll", format!("folder-line-{}", folder.raw()));
+}
+
+pub(in crate::ui) fn covering_folder(state: &AppState, tab: &Tab) -> Option<crate::tab::FolderId> {
+    use crate::browser::folders::LineKind;
+
+    tab.folder()?;
+    let mut target = LineKind::Tab(tab.id());
+    for line in state.folder_outline(tab.section()).into_iter().rev() {
+        if line.kind != target {
+            continue;
+        }
+        if !line.hidden {
+            return match target {
+                LineKind::Header(id) => Some(id),
+                LineKind::Tab(_) => None,
+            };
+        }
+        target = LineKind::Header(line.parent?);
+    }
+    None
+}
 
 #[cfg(test)]
 pub(crate) fn folder_icon_open(
@@ -53,6 +93,7 @@ pub(super) fn ghost_page(
     state: &AppState,
     theme: &Theme,
     space: elaris_session::spaces::SpaceId,
+    height: f32,
 ) -> El {
     use crate::ui::components::controls::{current_row_title, row_button_titled};
     let tabs = |section| {
@@ -75,8 +116,12 @@ pub(super) fn ghost_page(
         .inert()
         .a11y_hidden()
     };
-    let pinned: Vec<_> = tabs(TabSection::Pinned).map(row_of).collect();
-    let regular: Vec<_> = tabs(TabSection::Regular).map(row_of).collect();
+    let limit = (height / (theme::ROW_HEIGHT + theme::TAB_GAP)).ceil() as usize + 1;
+    let pinned: Vec<_> = tabs(TabSection::Pinned).take(limit).map(row_of).collect();
+    let regular: Vec<_> = tabs(TabSection::Regular)
+        .take(limit - pinned.len())
+        .map(row_of)
+        .collect();
     let mut page = col()
         .key("space-ghost")
         .w_full()
@@ -123,6 +168,7 @@ pub(super) fn view(
     state: &AppState,
     theme: &Theme,
     reduced_motion: bool,
+    height: f32,
     overlays: &mut Vec<El>,
 ) -> El {
     let active = state.browser.active_tab().map(Tab::id);
@@ -199,6 +245,7 @@ pub(super) fn view(
     }
 
     let scroll_live = state.tab_drag.scroll_live();
+    let resume = scroll_live.get()[0];
     let scroll = col()
         .key("tabs-scroll")
         .w_full()
@@ -206,6 +253,11 @@ pub(super) fn view(
         .min_h(0.0)
         .scroll(ScrollSpec {
             stick_bottom: false,
+        })
+        .on_mount(move |_: &mut AppState, tx| {
+            if resume > 0.0 {
+                tx.scroll_to_instant("tabs-scroll", 0.0, resume);
+            }
         })
         .on_layout_tx(move |state: &mut AppState, rect, tx| {
             state.tab_drag.set_viewport(rect);
@@ -250,7 +302,9 @@ pub(super) fn view(
                 theme,
             ))
             .gap(theme::SIDEBAR_GAP);
+    } else if state.tab_drag.outgoing_tab(TabSection::Favourite).is_some() {
+        sidebar_tabs = sidebar_tabs.child(favourites(state, active, &[], theme, reduced_motion));
     }
-    sidebar_tabs = sidebar_tabs.child(super::spaces::pager(state, theme, scroll));
+    sidebar_tabs = sidebar_tabs.child(super::spaces::pager(state, theme, height, scroll));
     sidebar_tabs.diagnostic_animation_source(MotionSource::Tabs)
 }

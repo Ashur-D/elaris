@@ -359,6 +359,165 @@ fn f6_cycles_focus_between_tabs_toolbar_and_page() {
 }
 
 #[test]
+fn f6_reaches_an_offscreen_tab_and_a_favourite() {
+    use crate::browser::folders::IncomingTab;
+
+    let mut state = AppState::new(Some("https://one.example/"));
+    let first = state.browser.active_tab().unwrap().id();
+    state.browser.append_deferred_tabs(
+        (1..160)
+            .map(|i| {
+                IncomingTab::fixture(
+                    TabSection::Regular,
+                    &format!("https://one.example/{i}"),
+                    &format!("Tab {i}"),
+                    "",
+                )
+            })
+            .collect(),
+    );
+    let mut runtime = scene(state, (960.0, 640.0));
+    runtime.set_on_key_capture(Some(crate::ui::focus_regions::capture));
+    runtime.set_full_keyboard_access(true);
+    let tab = format!("tab-{}", first.raw());
+    runtime.update(|_, tx| {
+        tx.scroll_to_instant("tabs-scroll", 0.0, 1.0e6);
+        tx.focus("reload", true);
+    });
+    runtime.frame(1.0);
+    assert!(runtime.presented(&tab).is_none());
+    press(&mut runtime, elaris_ui::Key::Function(6), false);
+    runtime.frame(1.0);
+    runtime.frame(0.0);
+    assert_eq!(focused_key(&runtime).as_deref(), Some(tab.as_str()));
+    assert!(runtime.state.tab_drag.row_in_view(first));
+    let tree = runtime.accessibility_json();
+    let node = key_of(&tree, &tab);
+    assert_eq!(node["position"], 1);
+    assert_eq!(key_of(&tree, "regular-rows")["setSize"], 160);
+
+    runtime.update(|state, tx| {
+        state
+            .browser
+            .move_tab_to(first, TabSection::Favourite, 0)
+            .unwrap();
+        tx.focus("reload", true);
+    });
+    runtime.frame(1.0);
+    press(&mut runtime, elaris_ui::Key::Function(6), false);
+    assert_eq!(
+        focused_key(&runtime),
+        Some(format!("favourite-{}", first.raw()))
+    );
+}
+
+#[test]
+fn f6_uses_the_visible_header_of_a_hidden_tab_without_opening_its_folders() {
+    let mut state = AppState::new(Some("example.com"));
+    let active = state.browser.active_tab().unwrap().id();
+    let outer = state.browser.create_folder(&[active], "Outer").unwrap();
+    let inner = state
+        .browser
+        .create_empty_folder(TabSection::Regular, Some(outer), "Inner")
+        .unwrap();
+    state.move_tab_into_folder(active, inner);
+    state.browser.set_folder_collapsed(inner, true);
+    state.browser.set_folder_collapsed(outer, true);
+    let mut runtime = scene(state, (960.0, 640.0));
+    runtime.set_on_key_capture(Some(crate::ui::focus_regions::capture));
+    runtime.set_full_keyboard_access(true);
+    for folder in [outer, inner] {
+        runtime.update(|_, tx| tx.focus("reload", true));
+        runtime.frame(1.0);
+        press(&mut runtime, elaris_ui::Key::Function(6), false);
+        runtime.frame(1.0);
+        assert_eq!(
+            focused_key(&runtime),
+            Some(format!("folder-{}", folder.raw()))
+        );
+        assert!(runtime.state.browser.folder(folder).unwrap().collapsed);
+        assert!(
+            runtime
+                .presented(&format!("tab-{}", active.raw()))
+                .is_none()
+        );
+        press(&mut runtime, elaris_ui::Key::Function(6), false);
+        assert_eq!(
+            focused_key(&runtime).as_deref(),
+            Some(crate::ui::viewport::page_focus_key(&runtime.state.browser))
+        );
+        runtime.update(|state, _| state.toggle_folder(folder));
+        runtime.frame(1.0);
+    }
+}
+
+#[test]
+fn arrow_keys_reach_pinned_tab_actions_and_f6_leaves_them_for_the_page() {
+    use elaris_ui::Key;
+
+    let mut state = AppState::new(Some("https://home.example/"));
+    let active = state.browser.active_tab().unwrap().id();
+    state
+        .browser
+        .move_tab_to(active, TabSection::Pinned, 0)
+        .unwrap();
+    let tab = state.browser.tab_mut(active).unwrap();
+    tab.url = "https://away.example/".into();
+    tab.playing_audio = true;
+    let mut runtime = scene(state, (960.0, 640.0));
+    runtime.set_on_key_capture(Some(crate::ui::focus_regions::capture));
+    runtime.set_full_keyboard_access(true);
+    for (key, prefix) in [(Key::Down, "audio"), (Key::Up, "pinned-back")] {
+        runtime.update(|_, tx| tx.focus(format!("tab-{}", active.raw()), true));
+        runtime.frame(1.0);
+        press(&mut runtime, key, false);
+        assert_eq!(
+            focused_key(&runtime),
+            Some(format!("{prefix}-{}", active.raw()))
+        );
+        press(&mut runtime, Key::Function(6), false);
+        assert_eq!(
+            focused_key(&runtime).as_deref(),
+            Some(crate::ui::viewport::page_focus_key(&runtime.state.browser))
+        );
+    }
+}
+
+#[test]
+fn f6_leaves_focus_and_sidebar_scroll_alone_behind_a_panel() {
+    use crate::shortcuts::{Shortcut, dispatch};
+
+    for (shortcut, panel) in [
+        (Shortcut::OpenDownloads, "downloads-panel"),
+        (Shortcut::OpenShortcutCheatsheet, "shortcuts-panel"),
+    ] {
+        let mut state = AppState::new(Some("example.com"));
+        let first = state.browser.active_tab().unwrap().id();
+        for i in 1..25 {
+            state.browser.open_tab(&format!("example.com/{i}")).unwrap();
+        }
+        state.browser.activate_tab(first);
+        let mut runtime = scene(state, (960.0, 640.0));
+        runtime.set_on_key_capture(Some(crate::ui::focus_regions::capture));
+        runtime.set_full_keyboard_access(true);
+        runtime.update(|_, tx| tx.scroll_to_instant("tabs-scroll", 0.0, 1.0e6));
+        runtime.frame(1.0);
+        runtime.update(move |state, tx| dispatch(state, shortcut, tx));
+        runtime.frame(1.0);
+        let scroll = runtime.state.tab_drag.scroll_live();
+        let position = scroll.get();
+        assert!(!runtime.state.tab_drag.row_in_view(first));
+        assert_eq!(focused_key(&runtime).as_deref(), Some(panel));
+        for backward in [false, true] {
+            press(&mut runtime, elaris_ui::Key::Function(6), backward);
+            runtime.frame(1.0);
+            assert_eq!(focused_key(&runtime).as_deref(), Some(panel));
+            assert_eq!(scroll.get(), position, "{panel}, shift={backward}");
+        }
+    }
+}
+
+#[test]
 fn f6_skips_a_hidden_sidebar() {
     let mut state = AppState::new(Some("example.com"));
     state.sidebar.collapsed = true;

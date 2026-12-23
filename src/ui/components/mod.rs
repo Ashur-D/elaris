@@ -3,6 +3,7 @@
 //! Shared interface components. Native pages, the sidebar, the viewport and the menus build from these
 //! instead of styling their own controls, so the same control looks and behaves the same everywhere.
 
+pub(crate) mod anchored_panel;
 pub(crate) mod animated_icon;
 pub(crate) mod bookmark_import;
 pub(crate) mod browser_logo;
@@ -15,5 +16,6 @@ pub(crate) mod keycap;
 pub(crate) mod menu;
 pub(crate) mod rule;
 pub(crate) mod surface;
+pub(super) mod tab_panel;
 pub(crate) mod theme_tile;
 pub(crate) mod widgets;

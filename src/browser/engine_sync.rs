@@ -111,12 +111,12 @@ impl Browser {
                     if let Some(page) = self
                         .peek
                         .iter_mut()
-                        .map(|p| &mut p.page)
+                        .map(|p| p.page.as_mut())
                         .chain(
                             self.extension_sidebar
                                 .iter_mut()
                                 .chain(&mut self.hidden_sidebars)
-                                .map(|p| &mut p.page),
+                                .map(|p| p.page.as_mut()),
                         )
                         .find(|page| page.id() == id)
                     {
@@ -239,7 +239,7 @@ impl Browser {
                     }
                 }
                 Update::Thumbnail(id, thumbnail) => {
-                    if let Some(tab) = self.tab_mut(id)
+                    if let Some(tab) = self.page_mut(id)
                         && !tab.is_internal()
                         && thumbnail.get(&tab.surface).is_some()
                     {
@@ -413,22 +413,19 @@ impl Browser {
         polled.fetched = self.finish_fetches();
         polled.changed |= !polled.fetched.is_empty();
         for id in self.visible_tabs().into_iter().flatten() {
-            if let Some(tab) = self.tab_mut(id) {
-                let frames = tab.surface.frames();
-                if frames > 0 && tab.engine.frames == 0 {
-                    crate::startup_perf::mark_once("first_usable_webview_frame");
-                }
-                polled.animating |= std::mem::replace(&mut tab.engine.frames, frames) != frames;
+            if let Some(tab) = self.tab_mut(id)
+                && polled.poll_surface(tab)
+            {
+                crate::startup_perf::mark_once("first_usable_webview_frame");
             }
         }
-        for page in self.peek.iter_mut().map(|p| &mut p.page).chain(
+        for page in self.peek.iter_mut().map(|p| p.page.as_mut()).chain(
             self.extension_sidebar
                 .iter_mut()
                 .filter(|p| p.visible)
-                .map(|p| &mut p.page),
+                .map(|p| p.page.as_mut()),
         ) {
-            let frames = page.surface.frames();
-            polled.animating |= std::mem::replace(&mut page.engine.frames, frames) != frames;
+            polled.poll_surface(page);
         }
         if self.take_download_change() {
             polled.changed = true;
@@ -547,12 +544,12 @@ impl Browser {
         for tab in self
             .tabs
             .iter_mut()
-            .chain(self.peek.iter_mut().map(|peek| &mut peek.page))
+            .chain(self.peek.iter_mut().map(|peek| peek.page.as_mut()))
             .chain(
                 self.extension_sidebar
                     .iter_mut()
                     .chain(&mut self.hidden_sidebars)
-                    .map(|p| &mut p.page),
+                    .map(|p| p.page.as_mut()),
             )
         {
             if tab.engine.focused && input_page != Some(tab.id()) {
@@ -566,12 +563,12 @@ impl Browser {
         for tab in self
             .tabs
             .iter_mut()
-            .chain(self.peek.iter_mut().map(|peek| &mut peek.page))
+            .chain(self.peek.iter_mut().map(|peek| peek.page.as_mut()))
             .chain(
                 self.extension_sidebar
                     .iter_mut()
                     .chain(&mut self.hidden_sidebars)
-                    .map(|p| &mut p.page),
+                    .map(|p| p.page.as_mut()),
             )
         {
             if tab.is_internal() {
@@ -688,6 +685,25 @@ impl Browser {
                 send(ViewCommand::Focus(focused));
             }
         }
+    }
+}
+
+impl Polled {
+    fn poll_surface(&mut self, tab: &mut Tab) -> bool {
+        let frames = tab.surface.frames();
+        let previous = std::mem::replace(&mut tab.engine.frames, frames);
+        let first = previous == 0 && frames != 0;
+        self.animating |= previous != frames;
+        #[cfg(any(target_os = "macos", target_os = "linux"))]
+        if tab.surface.gpu.is_some() {
+            self.changed |= first;
+        }
+        #[cfg(target_os = "linux")]
+        if let Some(gpu) = &tab.surface.gpu {
+            let bitmap = gpu.shows_bitmap();
+            self.changed |= std::mem::replace(&mut tab.engine.bitmap, bitmap) != bitmap;
+        }
+        first
     }
 }
 

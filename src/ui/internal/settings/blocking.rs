@@ -2,12 +2,12 @@
 
 //! Content blocking: the ad and tracker blocker, its lists, and the user's own filters.
 
-use elaris_ui::tok::{space, type_};
-use elaris_ui::{El, Key, col, row, text, text_input};
-use elaris_ui_kit::{Button, ButtonVariant, Dialog};
+use elaris_ui::tok::type_;
+use elaris_ui::{El, Key, ScrollSpec, col, row, text, text_input};
+use elaris_ui_kit::{Button, ButtonVariant, Dialog, ScrollBar, TextArea};
 
 use crate::app::AppState;
-use crate::ui::components::widgets::{setting_with, switch_setting};
+use crate::ui::components::widgets::{dialog_footer, setting_with, switch_setting};
 use crate::ui::internal::PageContext;
 use crate::ui::theme;
 use elaris_core::settings::ContentBlockList;
@@ -145,10 +145,8 @@ fn subscription_dialog(cx: &mut PageContext) {
         .caret(theme.text, theme.selection)
         .placeholder("https://example.com/filters.txt", theme.text_muted)
         .label("Filter subscription URL")
-        .on_edit(|state: &mut AppState| {
-            state.content_blocking_error = None;
-            &mut state.content_blocking_url
-        })
+        .on_edit(|state: &mut AppState| &mut state.content_blocking_url)
+        .on_input_change(|state: &mut AppState, _| state.content_blocking_error = None)
         .on_input_key(|state: &mut AppState, event, tx| {
             if event.key == Key::Enter {
                 state.add_content_blocker_subscription(tx);
@@ -168,123 +166,112 @@ fn subscription_dialog(cx: &mut PageContext) {
         .border(1.0, theme.control_border)
         .focus_within_ring(theme::FOCUS_WIDTH, 1.0, theme.focus)
         .child(input);
-    let error = cx.state.content_blocking_error.as_ref().map(|error| {
-        text(error.as_str())
-            .font(type_::BODY)
-            .color(theme.danger)
-            .wrap()
-            .role("alert")
-    });
-    let actions = dialog_actions(
+    let submit = Button::new("Add Link")
+        .variant(ButtonVariant::Submit)
+        .disabled(cx.state.content_blocking_url.text.trim().is_empty())
+        .on_press_tx(|state: &mut AppState, tx| state.add_content_blocker_subscription(tx))
+        .build(&cx.kit);
+    filter_dialog(
         cx,
-        Button::new("Add Link")
-            .variant(ButtonVariant::Submit)
-            .disabled(cx.state.content_blocking_url.text.trim().is_empty())
-            .on_press_tx(|state: &mut AppState, tx| state.add_content_blocker_subscription(tx))
-            .build(&cx.kit),
+        Dialog::new("content-blocker-subscription", "Add filter subscription")
+            .width(theme::PAGE_DIALOG_WIDTH),
+        "Subscriptions use HTTP or HTTPS and download into Ladybird's filter storage.",
+        field,
+        submit,
     );
-    Dialog::new("content-blocker-subscription", "Add filter subscription")
-        .open(true)
-        .fit()
-        .width(theme::PAGE_DIALOG_WIDTH)
-        .click_outside(false)
-        .on_close(|state: &mut AppState| state.close_content_blocking_dialog())
-        .child(
-            col()
-                .w_full()
-                .px(theme::DIALOG_INSET)
-                .pb(theme::DIALOG_INSET)
-                .gap(theme::PAGE_ROW_GAP)
-                .child(
-                    text("Subscriptions use HTTP or HTTPS and download into Ladybird's filter storage.")
-                        .font(type_::BODY)
-                        .color(theme.text_muted)
-                        .wrap(),
-                )
-                .child(field)
-                .children(error)
-                .child(actions),
-        )
-        .build(&cx.kit, cx.overlays);
 }
 
 fn custom_rules_dialog(cx: &mut PageContext) {
-    let theme = cx.theme;
     let validating = cx.state.custom_filter_validation.is_pending();
-    let input = text_input(&cx.state.custom_content_blocker_filters, type_::BODY)
-        .key("custom-content-blocker-rules")
-        .w_full()
-        .h(CUSTOM_FILTER_EDITOR_HEIGHT)
-        .color(theme.text)
-        .caret(theme.text, theme.selection)
-        .placeholder("||ads.example^", theme.text_muted)
+    let editor = TextArea::new(&cx.state.custom_content_blocker_filters)
         .label("Custom content-blocking rules")
-        .on_edit(|state: &mut AppState| {
-            state.custom_filter_validation.cancel();
-            state.content_blocking_error = None;
-            &mut state.custom_content_blocker_filters
-        })
-        .autofocus();
-    let editor = col()
-        .w_full()
-        .h(CUSTOM_FILTER_EDITOR_HEIGHT)
-        .px(theme::FIELD_PADDING)
-        .py(theme::FIELD_PADDING)
-        .radius(theme::FIELD_RADIUS)
-        .fill(theme.address_field)
-        .border(1.0, theme.control_border)
-        .focus_within_ring(theme::FOCUS_WIDTH, 1.0, theme.focus)
-        .child(input);
-    let error = cx.state.content_blocking_error.as_ref().map(|error| {
-        text(error.as_str())
-            .font(type_::BODY)
-            .color(theme.danger)
-            .wrap()
-            .role("alert")
-    });
-    let actions = dialog_actions(
-        cx,
-        Button::new(if validating { "Checking…" } else { "Save" })
-            .variant(ButtonVariant::Submit)
-            .disabled(validating)
-            .on_press_tx(|state: &mut AppState, tx| state.save_custom_content_blocker_rules(tx))
-            .build(&cx.kit),
-    );
-    Dialog::new("custom-content-blocker-rules", "Custom filters")
-        .open(true)
-        .fit()
-        .width(CUSTOM_FILTER_DIALOG_WIDTH)
-        .click_outside(false)
-        .on_close(|state: &mut AppState| state.close_content_blocking_dialog())
-        .child(
-            col()
-                .w_full()
-                .px(theme::DIALOG_INSET)
-                .pb(theme::DIALOG_INSET)
-                .gap(theme::PAGE_ROW_GAP)
-                .child(
-                    text("Use supported Adblock-compatible rules, one per line. Elaris reports unsupported or invalid rules without replacing the current filters.")
-                        .font(type_::BODY)
-                        .color(theme.text_muted)
-                        .wrap(),
-                )
-                .child(editor)
-                .children(error)
-                .child(actions),
+        .placeholder("||ads.example^")
+        .width(None)
+        .rows(
+            if cx.rune.window_size().1 < 2.0 * CUSTOM_FILTER_EDITOR_HEIGHT {
+                4
+            } else {
+                8
+            },
         )
-        .build(&cx.kit, cx.overlays);
+        .max_height(CUSTOM_FILTER_EDITOR_HEIGHT)
+        .scroll_bar(true)
+        .reveal_caret_on_focus(true)
+        .invalid(cx.state.content_blocking_error.is_some())
+        .on_edit(|state: &mut AppState| &mut state.custom_content_blocker_filters)
+        .on_change(AppState::custom_filters_changed)
+        .on_submit(|state: &mut AppState, tx| {
+            state.custom_content_blocker_filters.insert("\n");
+            state.custom_filters_changed(tx);
+        })
+        .autofocus()
+        .build(&cx.kit)
+        .shrink()
+        .key("custom-content-blocker-rules");
+    let submit = Button::new(if validating { "Checking…" } else { "Save" })
+        .variant(ButtonVariant::Submit)
+        .disabled(validating)
+        .on_press_tx(|state: &mut AppState, tx| state.save_custom_content_blocker_rules(tx))
+        .build(&cx.kit);
+    filter_dialog(
+        cx,
+        Dialog::new("custom-content-blocker-rules", "Custom filters")
+            .width(CUSTOM_FILTER_DIALOG_WIDTH),
+        "Use supported Adblock-compatible rules, one per line. Elaris reports unsupported or invalid rules without replacing the current filters.",
+        editor,
+        submit,
+    );
 }
 
-fn dialog_actions(cx: &PageContext, submit: El) -> El {
-    row()
+fn filter_dialog(cx: &mut PageContext, dialog: Dialog, description: &str, field: El, submit: El) {
+    let message = if let Some(error) = &cx.state.content_blocking_error {
+        let line = type_::BODY.line_px();
+        let lines = (cx.rune.window_size().1 / (5.0 * line)).floor().max(1.0);
+        col()
+            .key("filter-error")
+            .w_full()
+            .max_h(lines * line)
+            .focusable(true)
+            .focus_ring(theme::FOCUS_WIDTH, 1.0, cx.theme.focus)
+            .scroll(ScrollSpec {
+                stick_bottom: false,
+            })
+            .child(
+                text(error.as_str())
+                    .font(type_::BODY)
+                    .color(cx.theme.danger)
+                    .wrap_anywhere()
+                    .role("alert"),
+            )
+            .scroll_bar(&cx.kit)
+    } else {
+        text(description)
+            .font(type_::BODY)
+            .color(cx.theme.text_muted)
+            .wrap()
+    };
+    let body = col()
         .w_full()
-        .gap(space::S2)
-        .justify_end()
+        .shrink()
+        .min_h(0.0)
+        .px(theme::DIALOG_INSET)
+        .gap(theme::PAGE_ROW_GAP)
+        .child(message)
+        .child(field);
+    let actions = dialog_footer(&cx.kit)
         .child(
             Button::new("Cancel")
                 .variant(ButtonVariant::Neutral)
                 .on_press(|state: &mut AppState| state.close_content_blocking_dialog())
                 .build(&cx.kit),
         )
-        .child(submit)
+        .child(submit);
+    dialog
+        .open(true)
+        .fit()
+        .click_outside(false)
+        .on_close(|state: &mut AppState| state.close_content_blocking_dialog())
+        .child(body)
+        .child(actions)
+        .build(&cx.kit, cx.overlays);
 }

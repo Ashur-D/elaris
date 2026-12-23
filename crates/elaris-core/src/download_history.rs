@@ -18,6 +18,8 @@ const LIMIT: usize = 200;
 struct Record {
     filename: String,
     source_url: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    browser_generated: bool,
     destination: Option<PathBuf>,
     status: RecordStatus,
     bytes_downloaded: u64,
@@ -68,6 +70,7 @@ fn record(download: &Download) -> Option<Record> {
     Some(Record {
         filename: download.filename.clone(),
         source_url: download.source_url.clone(),
+        browser_generated: download.browser_generated,
         destination: download.destination.clone(),
         status,
         bytes_downloaded: download.bytes_downloaded,
@@ -84,6 +87,7 @@ fn download(record: Record) -> Option<Download> {
     let id = DownloadId::next().ok()?;
     let mut download = Download::pending(id, &Request::new(&record.source_url), record.source_url);
     download.from_previous_session = true;
+    download.browser_generated = record.browser_generated;
     download.filename = record.filename;
     download.destination = record.destination;
     download.status = match record.status {
@@ -111,6 +115,27 @@ mod tests {
         download.destination = Some(PathBuf::from("/tmp/a.zip"));
         download.started_at = UNIX_EPOCH + Duration::from_secs(1_700_000_000);
         download
+    }
+
+    #[test]
+    fn failed_screenshots_keep_their_source_but_only_web_transfers_can_be_retried() {
+        let failed = finished(Status::Failed, false);
+        let capture = Download::saved(
+            DownloadId::next().unwrap(),
+            failed.source_url.clone(),
+            Err("Disk full".into()),
+            false,
+        );
+        let stored = encode(&[failed, capture]);
+        assert_eq!(stored.matches("browser_generated").count(), 1);
+        let mut records = serde_json::from_str::<Vec<Record>>(&stored)
+            .unwrap()
+            .into_iter();
+        let transfer = download(records.next().unwrap()).unwrap();
+        let screenshot = download(records.next().unwrap()).unwrap();
+        assert_eq!(screenshot.source_url, transfer.source_url);
+        assert!(transfer.can_retry());
+        assert!(!screenshot.can_retry());
     }
 
     #[test]

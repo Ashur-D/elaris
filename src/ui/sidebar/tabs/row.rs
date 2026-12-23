@@ -140,16 +140,19 @@ fn end_action(state: &AppState, tab: &Tab, section: TabSection) -> Option<EndAct
     Some(EndAction::Unload(label))
 }
 
+pub(super) fn pinned_back_label(tab: &Tab) -> String {
+    match tab.pinned_page() {
+        Some(page) if !page.title.is_empty() => format!("Back to {}", page.title),
+        _ => "Back to pinned page".to_owned(),
+    }
+}
+
 /// Takes a pinned tab back to its pinned page, named in the button's tooltip.
 pub(in crate::ui) fn pinned_back(tab: &Tab, theme: &Theme) -> El {
     let id = tab.id();
-    let label = match tab.pinned_page() {
-        Some(page) if !page.title.is_empty() => format!("Back to {}", page.title),
-        _ => "Back to pinned page".to_owned(),
-    };
     icon_button_style(
         &format!("pinned-back-{}", id.raw()),
-        &label,
+        &pinned_back_label(tab),
         &icons::RETURN,
         theme::CLOSE_BUTTON,
         theme,

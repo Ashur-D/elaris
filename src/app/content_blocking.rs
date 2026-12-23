@@ -117,6 +117,11 @@ impl AppState {
         true
     }
 
+    pub(crate) fn custom_filters_changed(&mut self, _tx: &mut Tx) {
+        self.custom_filter_validation.cancel();
+        self.content_blocking_error = None;
+    }
+
     pub(crate) fn save_custom_content_blocker_rules(&mut self, _tx: &mut Tx) {
         let filters = self.custom_content_blocker_filters.text.clone();
         if filters.len() > elaris_core::settings::MAX_CUSTOM_CONTENT_BLOCKER_FILTERS_BYTES {

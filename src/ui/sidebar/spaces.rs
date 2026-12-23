@@ -424,7 +424,7 @@ pub(crate) fn settle(state: &AppState) -> Spring {
 /// The tab lists of the spaces as one strip, a page wide each, which a swipe slides along and a
 /// switch settles onto the new space: the page being left stays beside it until it is out of
 /// sight, so the two move as one surface instead of one replacing the other.
-pub(super) fn pager(state: &AppState, theme: &Theme, content: El) -> El {
+pub(super) fn pager(state: &AppState, theme: &Theme, height: f32, content: El) -> El {
     if !state.has_spaces() {
         return content;
     }
@@ -467,7 +467,7 @@ pub(super) fn pager(state: &AppState, theme: &Theme, content: El) -> El {
         }
     }
     for id in beside {
-        strip = strip.child(page(id, super::tabs::ghost_page(state, theme, id)));
+        strip = strip.child(page(id, super::tabs::ghost_page(state, theme, id, height)));
     }
     strip
 }

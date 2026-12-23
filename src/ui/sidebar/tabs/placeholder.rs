@@ -127,6 +127,13 @@ pub(super) fn source_placeholder(
     held_slot(slot, tab, members, width)
 }
 
+pub(super) fn outgoing_slot(state: &AppState, tab: TabId, section: TabSection) -> El {
+    let slot = el().key(super::tab_key(tab, section)).size(0.0, 0.0);
+    held_slot(slot, tab, state.tab_drag.members(tab), Some(0.0))
+        .absolute(0.0, 0.0)
+        .a11y_hidden()
+}
+
 /// The slot that takes over the pressed row's drag. A split pair's slot stays inside the group's
 /// key, so the held press keeps its place in the tree and the drag goes on. That key is as wide
 /// as the slot: `width` for a favourite tile, else the full row.

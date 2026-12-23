@@ -3,6 +3,8 @@
 //! The engine's processes as Ladybird's Task Manager lists them: the browser's own processes first,
 //! then one group per site and privacy, then the spare processes kept ready for the next site.
 
+use std::collections::HashMap;
+
 use serde::Deserialize;
 
 /// One Ladybird process, as the bridge describes it.
@@ -94,8 +96,9 @@ impl Process {
         }
     }
 
-    fn matches(&self, query: &str) -> bool {
-        contains(&self.kind, query)
+    pub fn matches_lowercase(&self, query: &str) -> bool {
+        query.is_empty()
+            || contains(&self.kind, query)
             || self
                 .title
                 .as_deref()
@@ -122,10 +125,28 @@ pub struct Site {
 }
 
 impl Site {
+    pub fn matching<'a>(
+        &'a self,
+        lowercase_query: &'a str,
+    ) -> impl Iterator<Item = (usize, &'a Process)> + 'a {
+        let all = lowercase_query.is_empty() || contains(&self.name, lowercase_query);
+        self.processes
+            .iter()
+            .enumerate()
+            .filter(move |(_, process)| all || process.matches_lowercase(lowercase_query))
+    }
+
     /// How many tabs show the site and how many of its frames other pages embed.
     pub fn note(&self) -> String {
-        let tabs: usize = self.processes.iter().map(|p| p.tabs.len()).sum();
-        let frames: usize = self.processes.iter().map(|p| p.frames.len()).sum();
+        self.matching_note("")
+    }
+
+    pub fn matching_note(&self, lowercase_query: &str) -> String {
+        let (tabs, frames) = self
+            .matching(lowercase_query)
+            .fold((0, 0), |(tabs, frames), (_, p)| {
+                (tabs + p.tabs.len(), frames + p.frames.len())
+            });
         let mut note = Vec::new();
         if tabs > 0 {
             note.push(plural(tabs, "tab"));
@@ -149,6 +170,66 @@ pub struct Overview {
     pub count: usize,
 }
 
+enum Section {
+    Browser,
+    Site(usize),
+    Spare,
+}
+
+fn sections(processes: &[Process], sites: &mut Vec<Site>) -> Vec<Section> {
+    let mut owners = HashMap::new();
+    if processes.iter().any(|p| p.owner.is_some()) {
+        for process in processes {
+            owners.entry(process.id).or_insert(process);
+        }
+    }
+    let mut groups = HashMap::new();
+    let mut sections = Vec::with_capacity(processes.len());
+    for process in processes {
+        let mut root = process;
+        for _ in 0..processes.len() {
+            let Some(owner) = root.owner.filter(|_| root.site.is_empty()) else {
+                break;
+            };
+            let Some(parent) = owners.get(&owner) else {
+                break;
+            };
+            root = parent;
+        }
+        let section = if root.spare {
+            Section::Spare
+        } else if root.site.is_empty() {
+            Section::Browser
+        } else {
+            let slot = groups
+                .entry((process.private, root.site.as_str()))
+                .or_insert_with(|| {
+                    let slot = sites.len();
+                    let privacy = if process.private {
+                        "private"
+                    } else {
+                        "regular"
+                    };
+                    sites.push(Site {
+                        key: format!("{privacy}:{}", root.site),
+                        name: if process.private {
+                            format!("{} (Private)", root.site)
+                        } else {
+                            root.site.clone()
+                        },
+                        processes: Vec::new(),
+                        cpu: 0.0,
+                        memory: 0,
+                    });
+                    slot
+                });
+            Section::Site(*slot)
+        };
+        sections.push(section);
+    }
+    sections
+}
+
 impl Overview {
     /// Groups the bridge's snapshot. Sites and the processes in each are listed by memory, largest first.
     pub fn new(processes: Vec<Process>) -> Self {
@@ -158,60 +239,18 @@ impl Overview {
             count: processes.len(),
             ..Self::default()
         };
-        // A process listed with the one it works for, which may itself work for a third.
-        let section = |process: &Process| -> Process {
-            let mut section = process;
-            for _ in 0..processes.len() {
-                let Some(owner) = section.owner.filter(|_| section.site.is_empty()) else {
-                    break;
-                };
-                let Some(found) = processes.iter().find(|p| p.id == owner) else {
-                    break;
-                };
-                section = found;
-            }
-            section.clone()
-        };
-        for process in &processes {
-            let section = section(process);
-            if section.spare {
-                overview.spare.push(process.clone());
-                continue;
-            }
-            if section.site.is_empty() {
-                overview.browser.push(process.clone());
-                continue;
-            }
-            let key = format!(
-                "{}:{}",
-                if process.private {
-                    "private"
-                } else {
-                    "regular"
-                },
-                section.site
-            );
-            let site = match overview.sites.iter_mut().position(|site| site.key == key) {
-                Some(index) => &mut overview.sites[index],
-                None => {
-                    let name = if process.private {
-                        format!("{} (Private)", section.site)
-                    } else {
-                        section.site.clone()
-                    };
-                    overview.sites.push(Site {
-                        key,
-                        name,
-                        processes: Vec::new(),
-                        cpu: 0.0,
-                        memory: 0,
-                    });
-                    overview.sites.last_mut().expect("just pushed")
+        let sections = sections(&processes, &mut overview.sites);
+        for (process, section) in processes.into_iter().zip(sections) {
+            match section {
+                Section::Browser => overview.browser.push(process),
+                Section::Spare => overview.spare.push(process),
+                Section::Site(index) => {
+                    let site = &mut overview.sites[index];
+                    site.cpu += process.cpu;
+                    site.memory += process.memory;
+                    site.processes.push(process);
                 }
-            };
-            site.cpu += process.cpu;
-            site.memory += process.memory;
-            site.processes.push(process.clone());
+            }
         }
         let by_memory = |a: &Process, b: &Process| b.memory.cmp(&a.memory);
         // The browser leads its own processes, with the UI ahead of the Hub.
@@ -243,7 +282,7 @@ impl Overview {
         let keep = |processes: &[Process]| -> Vec<Process> {
             processes
                 .iter()
-                .filter(|p| p.matches(&query))
+                .filter(|p| p.matches_lowercase(&query))
                 .cloned()
                 .collect()
         };
@@ -251,13 +290,13 @@ impl Overview {
             .sites
             .iter()
             .filter_map(|site| {
-                if contains(&site.name, &query) {
-                    return Some(site.clone());
-                }
-                let processes = keep(&site.processes);
+                let processes: Vec<_> = site.matching(&query).map(|(_, p)| p.clone()).collect();
                 (!processes.is_empty()).then(|| Site {
+                    key: site.key.clone(),
+                    name: site.name.clone(),
                     processes,
-                    ..site.clone()
+                    cpu: site.cpu,
+                    memory: site.memory,
                 })
             })
             .collect();
@@ -265,7 +304,9 @@ impl Overview {
             browser: keep(&self.browser),
             sites,
             spare: keep(&self.spare),
-            ..self.clone()
+            cpu: self.cpu,
+            memory: self.memory,
+            count: self.count,
         }
     }
 
@@ -273,13 +314,16 @@ impl Overview {
         self.browser.is_empty() && self.sites.is_empty() && self.spare.is_empty()
     }
 
-    /// The process with this child ID.
-    pub fn process(&self, id: u64) -> Option<&Process> {
+    fn processes(&self) -> impl Iterator<Item = &Process> + Clone {
         self.browser
             .iter()
             .chain(self.sites.iter().flat_map(|site| &site.processes))
             .chain(&self.spare)
-            .find(|process| process.id == id)
+    }
+
+    /// The process with this child ID.
+    pub fn process(&self, id: u64) -> Option<&Process> {
+        self.processes().find(|process| process.id == id)
     }
 }
 
@@ -331,20 +375,31 @@ pub struct TabUsage {
 /// What each browser tab's page uses, by the tab's view ID. A process shared by several tabs of
 /// one site is split evenly between them, and the helpers it owns, such as its media server, count
 /// towards it.
-pub fn tab_usage(processes: &[Process]) -> std::collections::HashMap<u64, TabUsage> {
-    let mut usage = std::collections::HashMap::<u64, TabUsage>::new();
-    for process in processes.iter().filter(|process| !process.tabs.is_empty()) {
-        let helpers = processes
-            .iter()
-            .filter(|helper| helper.owner == Some(process.id));
-        let (cpu, memory) = helpers.fold((process.cpu, process.memory), |(cpu, memory), helper| {
-            (cpu + helper.cpu, memory + helper.memory)
-        });
+pub fn tab_usage(processes: &[Process]) -> HashMap<u64, TabUsage> {
+    usage_by_tab(processes.iter())
+}
+
+fn usage_by_tab<'a>(
+    processes: impl Iterator<Item = &'a Process> + Clone,
+) -> HashMap<u64, TabUsage> {
+    let mut helpers = HashMap::<u64, TabUsage>::new();
+    for process in processes.clone() {
+        if let Some(owner) = process.owner {
+            let total = helpers.entry(owner).or_default();
+            total.cpu += process.cpu;
+            total.memory += process.memory;
+        }
+    }
+    let mut usage = HashMap::<u64, TabUsage>::new();
+    for process in processes.filter(|process| !process.tabs.is_empty()) {
+        let extra = helpers.get(&process.id).copied().unwrap_or_default();
         let tabs = process.tabs.len();
+        let cpu = (process.cpu + extra.cpu) / tabs as f64;
+        let memory = (process.memory + extra.memory) / tabs as u64;
         for tab in process.tabs.iter().filter(|tab| tab.view != 0) {
             let entry = usage.entry(tab.view).or_default();
-            entry.cpu += cpu / tabs as f64;
-            entry.memory += memory / tabs as u64;
+            entry.cpu += cpu;
+            entry.memory += memory;
         }
     }
     usage
@@ -352,7 +407,7 @@ pub fn tab_usage(processes: &[Process]) -> std::collections::HashMap<u64, TabUsa
 
 /// The memory each browser tab's page holds, in bytes, by the tab's view ID, as [`tab_usage`]
 /// shares it out.
-pub fn tab_memory(processes: &[Process]) -> std::collections::HashMap<u64, u64> {
+pub fn tab_memory(processes: &[Process]) -> HashMap<u64, u64> {
     tab_usage(processes)
         .into_iter()
         .map(|(view, usage)| (view, usage.memory))
@@ -361,15 +416,8 @@ pub fn tab_memory(processes: &[Process]) -> std::collections::HashMap<u64, u64> 
 
 impl Overview {
     /// What each browser tab's page uses, by the tab's view ID.
-    pub fn tab_usage(&self) -> std::collections::HashMap<u64, TabUsage> {
-        let processes: Vec<Process> = self
-            .browser
-            .iter()
-            .chain(self.sites.iter().flat_map(|site| &site.processes))
-            .chain(&self.spare)
-            .cloned()
-            .collect();
-        tab_usage(&processes)
+    pub fn tab_usage(&self) -> HashMap<u64, TabUsage> {
+        usage_by_tab(self.processes())
     }
 }
 
@@ -432,6 +480,70 @@ mod tests {
             }
         );
         assert_eq!(usage.len(), 2);
+    }
+
+    #[test]
+    fn nested_helpers_follow_the_site_but_only_direct_costs_are_split_across_views() {
+        let mut page = process(1, "WebContent", "x.example", 100);
+        page.tabs = [0, 7]
+            .map(|view| ProcessTab {
+                view,
+                title: "News".into(),
+            })
+            .to_vec();
+        let mut media = process(2, "MediaServer", "", 30);
+        media.owner = Some(1);
+        let mut decoder = process(3, "Decoder", "", 10);
+        decoder.owner = Some(2);
+        let mut private = process(4, "PrivateWorker", "", 20);
+        private.private = true;
+        private.owner = Some(1);
+        let snapshot = vec![decoder, private, media, page];
+        let usage = tab_usage(&snapshot);
+        let overview = Overview::new(snapshot);
+        assert_eq!(usage, overview.tab_usage());
+        assert_eq!(usage.len(), 1);
+        assert_eq!(
+            usage[&7],
+            TabUsage {
+                cpu: 1.5,
+                memory: 75
+            }
+        );
+        assert_eq!(overview.sites[0].key, "regular:x.example");
+        assert_eq!(overview.sites[0].memory, 140);
+        assert_eq!(overview.sites[1].key, "private:x.example");
+        assert_eq!(overview.sites[1].memory, 20);
+        let filtered = overview.filtered("decoder");
+        assert_eq!(
+            (filtered.cpu, filtered.memory, filtered.count),
+            (4.0, 160, 4)
+        );
+        assert_eq!(filtered.sites.len(), 1);
+        assert_eq!(filtered.sites[0].memory, 140);
+        assert_eq!(
+            filtered.sites[0].processes,
+            [overview.process(3).unwrap().clone()]
+        );
+    }
+
+    #[test]
+    fn missing_and_cyclic_owners_stay_in_stable_browser_order() {
+        let orphan = |id, owner| Process {
+            owner: Some(owner),
+            ..process(id, "Worker", "", 300)
+        };
+        let overview = Overview::new(vec![
+            orphan(2, 3),
+            orphan(3, 2),
+            orphan(4, 99),
+            process(5, "Hub", "", 20),
+            process(1, "UI", "", 10),
+        ]);
+        assert_eq!(
+            overview.browser.iter().map(|p| p.id).collect::<Vec<_>>(),
+            [1, 5, 2, 3, 4]
+        );
     }
 
     #[test]

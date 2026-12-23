@@ -52,6 +52,13 @@ thread_local! {
     /// Whether the window's compositor blurs what is behind it (Wayland `ext_background_effect_v1`
     /// or KDE blur). It can change while running, so the view records it once per build.
     static COMPOSITOR_BLUR: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    static REDUCED_TRANSPARENCY: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+pub(super) fn follow_system(cx: &elaris_ui::Cx<crate::app::AppState>) {
+    follow_system_contrast(cx.system_increased_contrast());
+    follow_compositor_blur(cx.window_backdrop_supported(elaris_ui::WindowBackdrop::Blur));
+    REDUCED_TRANSPARENCY.set(cx.system_reduced_transparency());
 }
 
 /// Records the system's Increase Contrast (macOS), high contrast (Windows, GNOME) preference for
@@ -137,6 +144,11 @@ pub(crate) struct Theme {
 }
 
 impl Theme {
+    pub(crate) fn window_accent_ink(&self) -> Color {
+        let surfaces = [self.window, self.window_to.unwrap_or(self.window)];
+        ink_on(self.accent, &surfaces, 4.5)
+    }
+
     /// A folder icon's ink on the sidebar: its chosen colour, or the sidebar's muted icon colour.
     /// It keeps 3:1 on the window's own colour, under a row's hover and a hovered folder's tint.
     pub(crate) fn folder_ink(&self, color: Option<FolderColor>) -> Color {
@@ -144,7 +156,11 @@ impl Theme {
         let tinted = paint(self.hover.alpha(self.hover.a * 0.75), window);
         let surfaces = [window, paint(self.hover, window), paint(self.hover, tinted)];
         color.map_or(self.text_muted, |color| {
-            folder_ink_on(color, self.dark, &surfaces)
+            ink_on(
+                folder_color(color, self.dark),
+                &surfaces,
+                FOLDER_INK_CONTRAST,
+            )
         })
     }
 
@@ -157,7 +173,11 @@ impl Theme {
             paint(self.overlay_selected, panel),
         ];
         color.map_or(self.text_muted, |color| {
-            folder_ink_on(color, self.dark, &surfaces)
+            ink_on(
+                folder_color(color, self.dark),
+                &surfaces,
+                FOLDER_INK_CONTRAST,
+            )
         })
     }
 
@@ -398,29 +418,46 @@ pub(crate) fn glass_supported() -> bool {
 }
 
 pub(crate) fn glass(look: &Look) -> bool {
-    look.glass_enabled && glass_supported()
+    look.glass_enabled && glass_supported() && !REDUCED_TRANSPARENCY.get()
 }
 
 pub(crate) fn panel_glass(look: &Look) -> bool {
-    cfg!(elaris_ui = "macos") || glass(look)
+    !REDUCED_TRANSPARENCY.get() && (cfg!(elaris_ui = "macos") || glass(look))
 }
 
-/// Hosts `content` in a native glass surface when `enabled`. Only macOS has one; elsewhere the
-/// authored fill and blur stay, so callers need no platform check.
-pub(crate) fn native_glass_panel(
-    cx: &mut elaris_ui::Cx<crate::app::AppState>,
-    enabled: bool,
-    key: &'static str,
-    radius: f32,
-    content: elaris_ui::El,
-) -> elaris_ui::El {
+impl Theme {
     #[cfg(target_os = "macos")]
-    if enabled {
-        return cx.native_glass(key, radius.round() as u32, content);
+    pub(super) fn glass_scheme(&self) -> elaris_ui::ColorScheme {
+        if self.dark {
+            elaris_ui::ColorScheme::Dark
+        } else {
+            elaris_ui::ColorScheme::Light
+        }
     }
-    #[cfg(not(target_os = "macos"))]
-    let _ = (cx, enabled, key, radius);
-    content
+
+    /// Hosts `content` in a native glass surface when `enabled`. Only macOS has one; elsewhere the
+    /// authored fill and blur stay, so callers need no platform check.
+    pub(super) fn native_glass_panel(
+        &self,
+        cx: &mut elaris_ui::Cx<crate::app::AppState>,
+        enabled: bool,
+        key: &'static str,
+        radius: f32,
+        content: elaris_ui::El,
+    ) -> elaris_ui::El {
+        #[cfg(target_os = "macos")]
+        if enabled {
+            return cx.native_glass_with_scheme(
+                key,
+                radius.round() as u32,
+                self.glass_scheme(),
+                content,
+            );
+        }
+        #[cfg(not(target_os = "macos"))]
+        let _ = (cx, enabled, key, radius);
+        content
+    }
 }
 
 /// How much of the window's tint covers the glass behind it.
@@ -679,10 +716,14 @@ fn folder_color(color: FolderColor, dark: bool) -> Color {
     oklch(if dark { dark_lightness } else { light }, chroma, hue)
 }
 
-/// `color` at its appearance's lightness, moved away from `surfaces` until it keeps 3:1 on each
-/// of them, as a custom window colour can sit near it.
-fn folder_ink_on(color: FolderColor, dark: bool, surfaces: &[Color]) -> Color {
-    let [start, a, b, _] = folder_color(color, dark).to_oklab();
+fn ink_on(color: Color, surfaces: &[Color], minimum: f32) -> Color {
+    if surfaces
+        .iter()
+        .all(|&surface| contrast(color, surface) >= minimum)
+    {
+        return color;
+    }
+    let [start, a, b, _] = color.to_oklab();
     let (chroma, hue) = (a.hypot(b), b.atan2(a).to_degrees());
     let darken = surfaces.iter().all(|surface| surface.luminance() > 0.18);
     let mut lightness = start;
@@ -690,7 +731,7 @@ fn folder_ink_on(color: FolderColor, dark: bool, surfaces: &[Color]) -> Color {
         let ink = oklch(lightness, chroma, hue);
         let legible = surfaces
             .iter()
-            .all(|&surface| contrast(ink, surface) >= FOLDER_INK_CONTRAST);
+            .all(|&surface| contrast(ink, surface) >= minimum);
         if legible || !(0.0..=1.0).contains(&lightness) {
             return ink;
         }

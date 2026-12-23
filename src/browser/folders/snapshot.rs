@@ -99,14 +99,15 @@ impl Browser {
             .container(section, parent)
             .iter()
             .position(|node| *node == Node::Folder(folder))?;
+        let within = self.subtree(folder);
         let folders = self
             .folders
             .iter()
-            .filter(|candidate| self.folder_within(candidate.id, folder))
+            .filter(|candidate| within.contains(candidate.id))
             .cloned()
             .collect();
-        let tabs: Vec<(TabId, TabCopy)> = self
-            .folder_tabs(folder)
+        let tabs: Vec<(TabId, TabCopy)> = within
+            .tabs(&self.tabs)
             .map(|tab| {
                 let copy = TabCopy {
                     url: tab.url.clone(),
@@ -235,7 +236,7 @@ impl Browser {
             }
         }
         let id = FolderId::next();
-        self.folders.push(Folder {
+        self.append_folder(Folder {
             id,
             children,
             peeking: Vec::new(),

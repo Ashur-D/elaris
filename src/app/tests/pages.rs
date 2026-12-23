@@ -59,6 +59,25 @@ fn each_settings_tab_keeps_its_own_category() {
 }
 
 #[test]
+fn a_downloads_deep_link_shows_the_filter_on_the_first_frame_and_after_restore() {
+    let state = AppState::new(Some("elaris://downloads?q=annual%20report"));
+    let session = state.session_snapshot();
+    let mut restored = AppState::new(None);
+    restored.restore_session(&session);
+    for state in [state, restored] {
+        let mut runtime = elaris_ui::Runtime::new(
+            state,
+            crate::ui::view,
+            (900.0, 600.0),
+            elaris_ui::Env::default(),
+        );
+        runtime.frame(0.0);
+        assert_eq!(runtime.state.downloads_page.input.text, "annual report");
+        assert!(runtime.presented("downloads-search-clear").is_some());
+    }
+}
+
+#[test]
 fn the_downloads_filter_follows_the_route_both_ways() {
     let state = AppState::new(Some("elaris://downloads"));
     let tab = state.browser.active_tab().unwrap().id();
@@ -207,6 +226,73 @@ fn mounted_download_rows(runtime: &elaris_ui::Runtime<AppState>) -> Vec<String> 
                 .is_some_and(|id| id.chars().all(|c| c.is_ascii_digit()))
         })
         .collect()
+}
+
+#[test]
+fn the_downloads_panel_mounts_a_window_and_tracks_the_selected_transfer_across_insertions() {
+    use elaris_ui::{Env, Key, KeyEvent, Runtime};
+
+    let mut state = AppState::new(Some("files.example"));
+    let tab = state.browser.active_tab().unwrap().id();
+    for index in 0..300 {
+        state
+            .browser
+            .add_saved_file(tab, Ok(format!("/tmp/file-{index}.bin").into()));
+    }
+    let oldest = state.browser.downloads()[0].id;
+    let oldest_key = format!("download-row-{}", oldest.get());
+    let page = state
+        .browser
+        .open_tab("elaris://downloads?q=report")
+        .unwrap();
+    state.activate(page);
+    let mut runtime = Runtime::new(state, crate::ui::view, (900.0, 600.0), Env::default());
+    runtime.frame(0.0);
+    runtime.update(crate::ui::toggle_downloads);
+    for frame in 1..40 {
+        runtime.frame(f64::from(frame) * 0.016);
+    }
+    let mounted = runtime
+        .elements()
+        .into_iter()
+        .filter(|node| {
+            node.key
+                .as_deref()
+                .is_some_and(|key| key.starts_with("download-row-"))
+        })
+        .count();
+    assert!((1..60).contains(&mounted), "{mounted} mounted rows");
+    assert!(runtime.presented(&oldest_key).is_none());
+    assert!(mounted_download_rows(&runtime).is_empty());
+    runtime.key(KeyEvent {
+        key: Key::Up,
+        mods: Default::default(),
+    });
+    for frame in 40..100 {
+        runtime.frame(f64::from(frame) * 0.016);
+    }
+    let [_, top, _, height] = runtime.presented("downloads-list").unwrap().0;
+    let [_, y, _, h] = runtime.presented(&oldest_key).unwrap().0;
+    assert!(
+        y >= top - 0.5 && y + h <= top + height + 0.5,
+        "{top} {height} {y} {h}"
+    );
+    runtime.update(|state, tx| {
+        state
+            .browser
+            .add_saved_file(tab, Ok("/tmp/report.bin".into()));
+        tx.instant();
+    });
+    runtime.frame(2.0);
+    assert_eq!(mounted_download_rows(&runtime).len(), 1);
+    runtime.key(KeyEvent {
+        key: Key::Delete,
+        mods: Default::default(),
+    });
+    runtime.frame(3.0);
+    let files = runtime.state.browser.downloads();
+    assert_eq!(files.len(), 300);
+    assert!(!files.iter().any(|download| download.id == oldest));
 }
 
 #[test]

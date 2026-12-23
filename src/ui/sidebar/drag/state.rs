@@ -2,12 +2,12 @@
 
 //! The shared tab drag state, its gesture model, and the setters the sidebar writes each frame.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use elaris_ui::{Live, Tx};
 
 use super::geometry::{section_index, valid_rect};
-use super::types::{DragVisual, TabDropTarget};
+use super::types::{DragVisual, PreviewItem, RowKind, TabDropTarget};
 use std::borrow::Cow;
 
 use crate::browser::folders::{Folder, Line, LineKind};
@@ -23,6 +23,7 @@ pub(crate) struct TabDragState {
     pub(super) tab_rects: HashMap<TabId, [f32; 4]>,
     group_rects: HashMap<TabId, [f32; 4]>,
     pub(super) folder_rects: HashMap<FolderId, [f32; 4]>,
+    measured_membership: Option<(u64, u64)>,
     pub(super) collapsed: Vec<FolderId>,
     /// Each section's folder outline, synced when a drag starts or enters the window.
     pub(super) outlines: [Vec<Line>; TabSection::ORDER.len()],
@@ -49,6 +50,7 @@ impl Default for TabDragState {
             tab_rects: HashMap::new(),
             group_rects: HashMap::new(),
             folder_rects: HashMap::new(),
+            measured_membership: None,
             collapsed: Vec::new(),
             outlines: Default::default(),
             favourite_splits: Vec::new(),
@@ -108,6 +110,13 @@ pub(super) struct Settling {
 }
 
 impl TabDragState {
+    pub(crate) fn retain_rows(&mut self, keep: impl Fn(RowKind) -> bool) {
+        let tab = |id: &TabId, _: &mut _| keep(RowKind::Item(PreviewItem::Tab(*id)));
+        self.tab_rects.retain(tab);
+        self.group_rects.retain(tab);
+        self.folder_rects.retain(|id, _| keep(RowKind::Header(*id)));
+    }
+
     pub(crate) fn set_viewport(&mut self, rect: [f32; 4]) {
         self.viewport = Some(rect);
     }
@@ -138,25 +147,40 @@ impl TabDragState {
     /// this when the list keeps its size. A drag over the window shows the pin spot, which
     /// records its own place.
     pub(crate) fn forget_empty_pinned(&mut self, tabs: &[Tab]) {
-        if !self.drag_over() && !tabs.iter().any(|tab| tab.section() == TabSection::Pinned) {
+        if !self.drag_over() && TabSection::Pinned.range(tabs, Tab::section).is_empty() {
             self.forget_section_rect(TabSection::Pinned);
         }
+    }
+
+    pub(crate) fn sync_membership(&mut self, browser: &crate::browser::Browser) {
+        let membership = (browser.tab_membership_revision(), browser.tabs_revision());
+        if self
+            .measured_membership
+            .is_none_or(|(tabs, _)| tabs != membership.0)
+        {
+            self.forget_closed(browser.shown_tabs(), browser.folders());
+        } else if self.measured_membership != Some(membership) {
+            self.forget_closed_folders(browser.folders());
+        }
+        self.measured_membership = Some(membership);
     }
 
     /// Drops the places of tabs and folders that left the window. Ids are never reused, so
     /// without this the maps grow with every tab and folder the window ever held.
     pub(crate) fn forget_closed(&mut self, tabs: &[Tab], folders: &[Folder]) {
-        if self.tab_rects.len() <= tabs.len()
-            && self.group_rects.len() <= tabs.len()
-            && self.folder_rects.len() <= folders.len()
-        {
-            return;
+        if !self.tab_rects.is_empty() || !self.group_rects.is_empty() {
+            let open: HashSet<_> = tabs.iter().map(Tab::id).collect();
+            self.tab_rects.retain(|id, _| open.contains(id));
+            self.group_rects.retain(|id, _| open.contains(id));
         }
-        let open = |id: &TabId| tabs.iter().any(|tab| tab.id() == *id);
-        self.tab_rects.retain(|id, _| open(id));
-        self.group_rects.retain(|id, _| open(id));
-        self.folder_rects
-            .retain(|id, _| folders.iter().any(|folder| folder.id == *id));
+        self.forget_closed_folders(folders);
+    }
+
+    fn forget_closed_folders(&mut self, folders: &[Folder]) {
+        if !self.folder_rects.is_empty() {
+            let live_folders: HashSet<_> = folders.iter().map(|folder| folder.id).collect();
+            self.folder_rects.retain(|id, _| live_folders.contains(id));
+        }
     }
 
     /// Where `folder`'s header row last laid out.

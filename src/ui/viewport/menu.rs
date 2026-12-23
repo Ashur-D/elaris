@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use crate::ui::components::menu::{Menu, MenuItem, context_menu, native_menus};
+use crate::ui::components::tab_panel::{tab_labels, tab_symbol};
 use crate::ui::icons;
-use crate::ui::tab_switcher::{tab_labels, tab_symbol};
 use crate::ui::theme;
 use elaris::engine_api::{Edit, MediaAction, PageMenu};
 use elaris_ui::FileDialogOptions;

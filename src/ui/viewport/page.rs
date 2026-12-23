@@ -327,7 +327,7 @@ pub(super) fn page(
         });
 
     #[cfg(not(feature = "ladybird-bridge"))]
-    let page = page.child(ui_only_badge(theme));
+    let page = page.children((!internal).then(|| ui_only_badge(theme)));
 
     page
 }
@@ -358,37 +358,30 @@ fn ui_only_badge(theme: &Theme) -> El {
         )
 }
 
+fn frame_layer(key: &'static str) -> El {
+    el().key(key)
+        .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+        .inert()
+        .transition(elaris_ui::Transition::none())
+}
+
+pub(super) fn pixel_layer() -> El {
+    frame_layer("page-pixels-surface")
+}
+
 /// Shows the page's frames in `pane`: Rune's GPU samples Ladybird's own surface where it can,
 /// and otherwise the engine copies each frame into pixels.
 pub(in crate::ui) fn page_surface(pane: El, surface: &crate::engine::Surface) -> El {
-    #[cfg(any(target_os = "macos", target_os = "linux"))]
-    let page_surface = surface
-        .gpu
-        .as_ref()
-        .filter(|gpu| !gpu.shows_bitmap())
-        .map(|gpu| {
-            el().key("page-native-surface")
-                .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-                .inert()
-                .native_surface(gpu.native(), elaris_ui::SurfaceFit::Fill)
-        });
-    #[cfg(any(target_os = "macos", target_os = "linux"))]
-    let page_surface = page_surface.unwrap_or_else(|| {
-        el().key("page-pixels-surface")
-            .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-            .inert()
-            .pixels(&surface.pixels)
-    });
-    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
-    let page_surface = el()
-        .key("page-pixels-surface")
-        .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-        .inert()
-        .pixels(&surface.pixels);
-
     // Keep the surface directly under the interactive pane; the pane supplies the Rune clip,
     // while a hosted CALayerHost receives its mask above.
-    pane.child(page_surface)
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    if let Some(gpu) = surface.gpu.as_ref().filter(|gpu| !gpu.shows_bitmap()) {
+        return pane.child(
+            frame_layer("page-native-surface")
+                .native_surface(gpu.native(), elaris_ui::SurfaceFit::Fill),
+        );
+    }
+    pane.child(pixel_layer().pixels(&surface.pixels))
 }
 
 #[test]

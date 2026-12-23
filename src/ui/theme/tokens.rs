@@ -102,6 +102,7 @@ pub(crate) const DOWNLOADS_MAX_HEIGHT: f32 = 460.0;
 pub(crate) const DOWNLOADS_HEADER_HEIGHT: f32 = OMNIBOX_SEARCH_ICON + 2.0 * ROW_PADDING;
 pub(crate) const DOWNLOAD_ROW_HEIGHT: f32 = 60.0;
 pub(crate) const DOWNLOAD_TILE: f32 = 32.0;
+pub(crate) const DOWNLOAD_EXTENSION: elaris_ui::TextStyle = elaris_ui::TextStyle::new(10.0, 600.0);
 pub(crate) const DOWNLOAD_ACTION: f32 = 26.0;
 pub(crate) const DOWNLOAD_PROGRESS_HEIGHT: f32 = 3.0;
 pub(crate) const DOWNLOAD_PROGRESS_MOTION: Spring = Spring::new(0.4, 0.0);
@@ -233,7 +234,7 @@ pub(crate) const ICON_BUTTON_RADIUS: f32 = radius::MD;
 pub(crate) const LOADING_PERIOD: f64 = 1.0;
 pub(crate) const ICON: f32 = 16.0;
 /// How visible a sleeping tab is in the tab list.
-pub(crate) const ASLEEP_OPACITY: f32 = 0.5;
+pub(crate) const ASLEEP_OPACITY: f32 = 0.9;
 /// Rows for things that aren't on this device, which stay listed but recede.
 pub(crate) const UNAVAILABLE_OPACITY: f32 = 0.55;
 /// The bed beside a tab preview's Memory Saver status.
@@ -333,6 +334,9 @@ pub(crate) const PAGE_CONTENT_WIDTH: f32 = 760.0;
 pub(crate) const PAGE_READING_WIDTH: f32 = 640.0;
 pub(crate) const PAGE_MIN_WIDTH: f32 =
     PAGE_CONTROL_WIDTH + 2.0 * (PAGE_GROUP_PADDING + PAGE_SECTION_GAP);
+pub(crate) const PAGE_LIST_MIN_WIDTH: f32 = 176.0;
+pub(crate) const LIST_OVERSCAN: f32 = 1.0;
+pub(crate) const LIST_REMOUNT_EDGE: f32 = 0.4;
 pub(crate) const PAGE_COMPACT_BREAKPOINT: f32 = 560.0;
 /// The least height a native page's list keeps, so a short pane scrolls the header away instead of hiding the list.
 pub(crate) const PAGE_MIN_LIST_HEIGHT: f32 = 120.0;
@@ -384,6 +388,7 @@ pub(crate) const PAGE_CONTROL_WIDTH: f32 = 220.0;
 pub(crate) const PAGE_COLOR_AREA_HEIGHT: f32 = 132.0;
 /// Task Manager rows, and the width of each figure column after the name.
 pub(crate) const TASK_MANAGER_ROW_HEIGHT: f32 = 36.0;
+pub(crate) const TASK_MANAGER_NOTE_MIN_WIDTH: f32 = 96.0;
 pub(crate) const TASK_MANAGER_METRIC_WIDTH: f32 = 84.0;
 pub(crate) const TASK_MANAGER_PID_WIDTH: f32 = 64.0;
 /// How far a site's processes sit inside its row.
@@ -506,6 +511,9 @@ pub(crate) fn find_surface() -> Color {
 }
 pub(crate) const FIND_GLASS_ALPHA: f32 = 0.96;
 pub(crate) const FIND_INK: Color = Color::WHITE;
+pub(crate) fn find_secondary_ink() -> Color {
+    FIND_INK.alpha(0.8)
+}
 pub(crate) const FIND_ICON: f32 = 22.0;
 pub(crate) const FIND_COUNT_GAP: f32 = 8.0;
 pub(crate) const FIND_COUNT_RULE: f32 = 13.0;

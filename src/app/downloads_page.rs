@@ -4,9 +4,10 @@
 //! restores and differs per tab; the text field here only mirrors it for editing.
 
 use std::cell::RefCell;
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::rc::Rc;
 
-use elaris_core::downloads::Download;
+use elaris_core::downloads::DownloadRef;
 use elaris_session::internal::{InternalPage, InternalRoute};
 use elaris_ui::{TextEdit, Tx};
 
@@ -14,97 +15,101 @@ use super::AppState;
 use crate::browser::Browser;
 use crate::tab::Tab;
 
-/// Each row's place among the downloads and how many there are, for assistive technology; none
-/// for headings.
-pub(crate) type Positions = Vec<Option<(usize, Option<usize>)>>;
-
-/// One row of the page's list: a heading or a download.
-#[derive(Clone)]
-pub(crate) enum Item {
-    Heading(&'static str),
-    Download(Download),
+pub(crate) enum Row {
+    Active,
+    Finished,
+    Transfer(usize, DownloadRef),
 }
 
-/// The list as last built, which rows are addressed in by index. Rebuilt when the filter or the
-/// downloads change, from the view, so it never goes stale however the page was opened.
-#[derive(Default)]
-struct Cache {
-    key: Option<(String, u64, bool)>,
-    items: Vec<Item>,
-    total: usize,
-    active: usize,
-    /// Rows that are headings.
-    headings: Vec<usize>,
-    /// Each row's place among the downloads, for assistive technology; none for headings.
-    positions: Rc<Positions>,
+pub(crate) struct Rows {
+    filter: String,
+    revision: u64,
+    private: bool,
+    pub(crate) transfers: Vec<DownloadRef>,
+    pub(crate) active: usize,
+    pub(crate) version: u64,
+}
+
+impl Rows {
+    fn new(browser: &Browser, filter: &str, revision: u64) -> Self {
+        let (transfers, active) = browser.download_index(filter);
+        let mut keys = DefaultHasher::new();
+        (active, &transfers).hash(&mut keys);
+        Self {
+            filter: filter.to_owned(),
+            revision,
+            private: browser.private,
+            transfers,
+            active,
+            version: keys.finish(),
+        }
+    }
+
+    pub(crate) fn headings(&self) -> impl Iterator<Item = usize> + use<> {
+        let active = self.active > 0;
+        let finished = self.active < self.transfers.len();
+        active
+            .then_some(0)
+            .into_iter()
+            .chain(finished.then_some(self.active + usize::from(active)))
+    }
+
+    pub(crate) fn len(&self) -> usize {
+        self.transfers.len() + self.headings().count()
+    }
+
+    pub(crate) fn row(&self, index: usize) -> Row {
+        let first = usize::from(self.active > 0);
+        if index < first {
+            return Row::Active;
+        }
+        let offset = index - first;
+        if offset == self.active {
+            return Row::Finished;
+        }
+        let transfer = offset - usize::from(offset > self.active);
+        Row::Transfer(transfer, self.transfers[transfer])
+    }
 }
 
 #[derive(Default)]
 pub(crate) struct DownloadsPage {
     pub(crate) input: TextEdit,
-    cache: RefCell<Cache>,
+    all: RefCell<Option<Rc<Rows>>>,
+    filtered: RefCell<Option<Rc<Rows>>>,
 }
 
 impl DownloadsPage {
-    /// Brings the list up to date with `filter` and the downloads, and returns how many downloads
-    /// match and how many of those are in progress.
-    pub(crate) fn refresh(&self, browser: &Browser, filter: &str) -> (usize, usize) {
-        let key = (
-            filter.trim().to_owned(),
-            browser.download_revision(),
-            browser.private,
-        );
-        let mut cache = self.cache.borrow_mut();
-        if cache.key.as_ref() != Some(&key) {
-            let found = browser.search_downloads(filter, usize::MAX);
-            let finished = if browser.private {
-                "This session"
-            } else {
-                "Earlier"
-            };
-            let (active, rest) = found.rows.split_at(found.active.min(found.rows.len()));
-            cache.items.clear();
-            for (heading, rows) in [("In progress", active), (finished, rest)] {
-                if !rows.is_empty() {
-                    cache.items.push(Item::Heading(heading));
-                    cache.items.extend(rows.iter().cloned().map(Item::Download));
-                }
-            }
-            (cache.total, cache.active) = (found.total, found.active);
-            let mut place = 0;
-            let (mut headings, mut positions) = (Vec::new(), Vec::new());
-            for (index, item) in cache.items.iter().enumerate() {
-                positions.push(match item {
-                    Item::Heading(_) => {
-                        headings.push(index);
-                        None
-                    }
-                    Item::Download(_) => {
-                        place += 1;
-                        Some((place, Some(found.total)))
-                    }
-                });
-            }
-            (cache.headings, cache.positions) = (headings, Rc::new(positions));
-            cache.key = Some(key);
+    fn cache(&self, filter: &str) -> &RefCell<Option<Rc<Rows>>> {
+        if filter.is_empty() {
+            &self.all
+        } else {
+            &self.filtered
         }
-        (cache.total, cache.active)
     }
 
+    pub(crate) fn rows(&self, browser: &Browser, filter: &str) -> Rc<Rows> {
+        let filter = filter.trim();
+        let revision = browser.download_index_revision();
+        let mut cache = self.cache(filter).borrow_mut();
+        if let Some(rows) = cache.as_ref()
+            && rows.filter == filter
+            && rows.revision == revision
+            && rows.private == browser.private
+        {
+            return Rc::clone(rows);
+        }
+        let rows = Rc::new(Rows::new(browser, filter, revision));
+        *cache = Some(Rc::clone(&rows));
+        rows
+    }
+
+    #[cfg(test)]
     pub(crate) fn len(&self) -> usize {
-        self.cache.borrow().items.len()
-    }
-
-    pub(crate) fn item(&self, index: usize) -> Option<Item> {
-        self.cache.borrow().items.get(index).cloned()
-    }
-
-    pub(crate) fn heading_rows(&self) -> Vec<usize> {
-        self.cache.borrow().headings.clone()
-    }
-
-    pub(crate) fn positions(&self) -> Rc<Positions> {
-        Rc::clone(&self.cache.borrow().positions)
+        self.cache(self.input.text.trim())
+            .borrow()
+            .as_ref()
+            .map_or(0, |rows| rows.len())
     }
 }
 

@@ -147,12 +147,34 @@ pub(super) fn sample(width: u32, height: u32, rgba: &[u8]) -> Option<Sample> {
 
     // Frame the top of a tall page, centre a wide page, and reuse the source column
     // offsets for every row. Sampling work depends on thumbnail size alone.
+    let stride = width * 4;
+    let rgba = sample_region(
+        |y| &rgba[y * stride..][..stride],
+        left,
+        [crop_w, crop_h],
+        [w, h],
+    );
+    Some(Sample {
+        width: w as u32,
+        height: h as u32,
+        rgba,
+    })
+}
+
+pub(super) fn sample_region<'a>(
+    row: impl Fn(usize) -> &'a [u8],
+    left: usize,
+    [crop_w, crop_h]: [usize; 2],
+    [w, h]: [usize; 2],
+) -> Vec<u8> {
     let mut preview = Vec::with_capacity(w * h * 4);
-    let row_start = |y| (2 * y + 1) * crop_h / (2 * h) * width * 4 + left * 4;
+    let source = |y| {
+        let line = row((2 * y + 1) * crop_h / (2 * h));
+        &line[left * 4..][..crop_w * 4]
+    };
     if crop_w == w {
         for y in 0..h {
-            let start = row_start(y);
-            preview.extend_from_slice(&rgba[start..start + w * 4]);
+            preview.extend_from_slice(source(y));
         }
     } else {
         let mut columns = [0; MAX_WIDTH];
@@ -160,18 +182,13 @@ pub(super) fn sample(width: u32, height: u32, rgba: &[u8]) -> Option<Sample> {
             *column = (2 * x + 1) * crop_w / (2 * w) * 4;
         }
         for y in 0..h {
-            let row = row_start(y);
-            let source = &rgba[row..row + crop_w * 4];
+            let line = source(y);
             for &column in &columns[..w] {
-                preview.extend_from_slice(&source[column..column + 4]);
+                preview.extend_from_slice(&line[column..column + 4]);
             }
         }
     }
-    Some(Sample {
-        width: w as u32,
-        height: h as u32,
-        rgba: preview,
-    })
+    preview
 }
 
 #[cfg(test)]

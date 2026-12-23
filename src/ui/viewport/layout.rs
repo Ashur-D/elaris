@@ -351,11 +351,8 @@ fn pane_content(
             pane.child(child)
         }
         Some(surface) => {
-            let frame = el()
-                .key("page-pixels-surface")
-                .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-                .inert()
-                .pixels_fit(&surface.pixels, elaris_ui::SurfaceFit::Fill);
+            let frame =
+                super::page::pixel_layer().pixels_fit(&surface.pixels, elaris_ui::SurfaceFit::Fill);
             pane.fill(surface.background_or(theme.page))
                 .child(anchored_frame(frame))
                 .child(child)

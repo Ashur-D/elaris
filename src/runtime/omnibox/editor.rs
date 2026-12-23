@@ -26,6 +26,10 @@ pub(crate) enum Scope {
 }
 
 impl Scope {
+    pub(crate) fn searches_sites(self) -> bool {
+        matches!(self, Self::All | Self::Bookmarks)
+    }
+
     /// Tab swaps everything and bookmarks; other scopes go back to everything.
     pub(crate) fn toggled(self) -> Scope {
         match self {

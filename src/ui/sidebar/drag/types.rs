@@ -32,7 +32,7 @@ pub(crate) struct PreviewRow {
     pub(crate) hidden: bool,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum RowKind {
     Header(FolderId),
     Item(PreviewItem),

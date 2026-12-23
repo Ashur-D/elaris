@@ -548,9 +548,17 @@ impl WebView {
 
     /// Copies the frame `frame` described into a new RGBA buffer and clears its damage.
     pub fn copy_frame(&mut self, frame: &Frame) -> Result<Vec<u8>, String> {
+        self.copy_frame_into(frame, Vec::new())
+    }
+
+    pub fn copy_frame_into(&mut self, frame: &Frame, mut rgba: Vec<u8>) -> Result<Vec<u8>, String> {
         // Left uninitialised: zeroing a frame-sized buffer costs as much as a fast copy.
-        let length = frame.stride * frame.height as usize;
-        let mut rgba = Vec::<u8>::with_capacity(length);
+        let length = frame
+            .stride
+            .checked_mul(frame.height as usize)
+            .ok_or("Ladybird frame is too large")?;
+        rgba.clear();
+        rgba.try_reserve_exact(length).map_err(|e| e.to_string())?;
         // SAFETY: The buffer has room for `length` bytes; C++ checks it matches the frame.
         let status =
             unsafe { elaris_ladybird_copy_frame(self.raw.as_ptr(), rgba.as_mut_ptr(), length) };

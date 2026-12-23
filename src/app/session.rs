@@ -72,6 +72,7 @@ impl super::AppState {
         }
         if let Some(active) = active {
             self.browser.activate_tab(active);
+            self.sync_downloads_filter();
         }
     }
 

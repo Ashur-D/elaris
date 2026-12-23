@@ -16,23 +16,25 @@ use elaris::ladybird::{Event, Ladybird, Waker, WebView};
 use elaris_core::downloads::{Download, DownloadId};
 
 use super::backend::Backend;
+use super::bitmap::BitmapSpare;
 use super::frames::{FrameGate, Verdict};
 use super::thumbnails;
 
 mod downloads;
+mod hidden;
 mod presentation;
+mod preview;
 mod session_settings;
 use downloads::{NativeDownload, configure_download_directory};
-use presentation::{
-    RETAINED_HIDDEN_FRAMES, ThumbnailCapture, Timing, evict_frame, eviction_enabled, show_frame,
-};
+use presentation::{Timing, eviction_enabled, show_frame};
+use preview::{Previews, ThumbnailCapture};
 #[cfg(test)]
 mod tests;
 use super::{
     Command, FindResult, PrivateForceDarkChange, Surface, TabUpdate, Thumbnail, Update, ViewCommand,
 };
 use crate::tab::TabId;
-use elaris::engine_api::MouseKind;
+use elaris::engine_api::{Key, MouseKind};
 use elaris_core::perf::{self, Stage};
 
 /// How long closing keeps running Ladybird so helper processes see the views close.
@@ -96,7 +98,8 @@ pub(super) struct Runtime {
     /// What each profile chose for its own session, applied whenever that session opens.
     session_settings: HashMap<ContextKey, session_settings::SessionSettings>,
     downloads: HashMap<DownloadId, Download>,
-    thumbnails: thumbnails::Cache,
+    previews: Previews,
+    bitmap_spare: BitmapSpare,
     // Oldest hidden view first. Absent when the experiment is disabled.
     hidden_order: Option<Vec<TabId>>,
     hidden_frames_dirty: bool,
@@ -115,8 +118,8 @@ pub(super) struct Runtime {
 
 impl Runtime {
     fn apply_force_dark(&mut self) -> Option<String> {
-        for view in self.views.values_mut() {
-            view.thumbnail_capture.invalidate();
+        for (&tab, view) in &mut self.views {
+            self.previews.restart(tab, view);
         }
         let sites = self.force_dark_engine_sites();
         let private_sites = self.private_force_dark_engine_sites();
@@ -201,7 +204,8 @@ impl Backend for Runtime {
                 download_dirs: HashMap::new(),
                 session_settings: HashMap::new(),
                 downloads: HashMap::new(),
-                thumbnails: thumbnails::Cache::default(),
+                previews: Previews::default(),
+                bitmap_spare: BitmapSpare::default(),
                 hidden_order: eviction_enabled(
                     elaris_core::dev::var("ELARIS_EVICT_HIDDEN_FRAMES").as_deref(),
                 )
@@ -228,7 +232,13 @@ impl Backend for Runtime {
     /// only runs ready work then rather than blocking on unrelated activity.
     fn wait(&mut self) -> Result<(), String> {
         self.trim_hidden_frames();
-        let timeout = (!self.events.borrow().is_empty()).then_some(Duration::ZERO);
+        let timeout = (!self.events.borrow().is_empty())
+            .then_some(Duration::ZERO)
+            .or(self.bitmap_spare.idle_timeout());
+        let timeout = timeout
+            .into_iter()
+            .chain(self.previews.refresh_timeout())
+            .min();
         #[cfg(target_os = "linux")]
         let timeout = {
             let now = Instant::now();
@@ -443,12 +453,10 @@ impl Backend for Runtime {
                     {
                         return Some(Update::Tab(tab, TabUpdate::Error(error)));
                     }
-                    for view in self
-                        .views
-                        .values_mut()
-                        .filter(|view| view.view.is_private())
-                    {
-                        view.thumbnail_capture.invalidate();
+                    for (&tab, view) in &mut self.views {
+                        if view.view.is_private() {
+                            self.previews.restart(tab, view);
+                        }
                     }
                 }
                 let choice = self
@@ -560,13 +568,15 @@ impl Runtime {
             }
         }
         let hidden = self.views.len() - visible;
+        let spare_rgba_bytes = self.bitmap_spare.retained_bytes();
         eprintln!(
-            "[perf surfaces] visible={visible} hidden={hidden} visible_rgba_bytes={visible_rgba_bytes} hidden_rgba_bytes={hidden_rgba_bytes} fallback_rgba_bytes={fallback_rgba_bytes}"
+            "[perf surfaces] visible={visible} hidden={hidden} visible_rgba_bytes={visible_rgba_bytes} hidden_rgba_bytes={hidden_rgba_bytes} fallback_rgba_bytes={fallback_rgba_bytes} spare_rgba_bytes={spare_rgba_bytes}"
         );
     }
 
     /// Removes a view and its UI-owned callback events before its tab ID can be reused.
     fn close_view(&mut self, tab: TabId) {
+        self.bitmap_spare = BitmapSpare::default();
         self.bindings.remove(&tab);
         let closed_private = self
             .views
@@ -594,7 +604,7 @@ impl Runtime {
             order.retain(|id| *id != tab);
         }
         self.cache_reloads.retain(|_, reload| *reload != tab);
-        self.thumbnails.remove(tab);
+        self.previews.remove(tab);
     }
 
     fn apply_tab_command(&mut self, command: Command) -> Option<Update> {
@@ -685,12 +695,10 @@ impl Runtime {
             }
             Command::View(tab, command) => {
                 let view = self.views.get_mut(&tab)?;
-                if command.invalidates_preview() {
-                    self.thumbnails.remove(tab);
-                }
+                self.previews.before_command(tab, view, &command);
                 let was_visible = view.visible;
                 let sleep = matches!(command, ViewCommand::Sleep { .. });
-                let result = apply_to_view(view, command);
+                let result = apply_to_view(view, command, &mut self.bitmap_spare);
                 if sleep && let Err(error) = &result {
                     // Ladybird won't answer a request it failed, so the browser stops waiting.
                     elaris_core::log::warn!("engine", "could not put a tab to sleep: {error}");
@@ -710,10 +718,17 @@ impl Runtime {
                             self.hidden_frames_dirty = true;
                         }
                     }
+                    if !view.visible {
+                        return self.previews.hidden(tab, view);
+                    }
                     // Even an idle page has a displayed Ladybird frame. Restore it without
                     // waiting for a new paint.
-                    if view.visible && view.showing_fallback {
-                        let _ = perf::time(Stage::RestoreFrame, || show_frame(view, false));
+                    if view.showing_fallback
+                        && let Err(error) = perf::time(Stage::RestoreFrame, || {
+                            show_frame(view, false, &mut self.bitmap_spare)
+                        })
+                    {
+                        return Some(Update::Tab(tab, TabUpdate::Error(error)));
                     }
                 }
                 (tab, result)
@@ -892,8 +907,13 @@ impl Runtime {
         // A reopened session numbers its transfers again from the start.
         self.native_download_ids
             .retain(|(session, _), _| *session != Some(key));
-        self.native_ids_by_download
-            .retain(|_, (session, _)| *session != Some(key));
+        self.native_ids_by_download.retain(|id, (session, _)| {
+            if *session != Some(key) {
+                return true;
+            }
+            self.downloads.remove(id);
+            false
+        });
         Ok(())
     }
 
@@ -994,41 +1014,12 @@ impl Runtime {
             if std::mem::take(&mut view.gpu_waiting) {
                 #[cfg(target_os = "linux")]
                 view.gate.replay_current_frame();
-                if let Err(error) = show_frame(view, false) {
+                if let Err(error) = show_frame(view, false, &mut self.bitmap_spare) {
                     updates.push(Update::Tab(tab, TabUpdate::Error(error)));
                 }
             }
         }
         updates
-    }
-
-    /// Keeps full frames for the newest hidden views that have painted.
-    fn trim_hidden_frames(&mut self) {
-        if !std::mem::take(&mut self.hidden_frames_dirty) {
-            return;
-        }
-        let Some(order) = &self.hidden_order else {
-            return;
-        };
-        let mut retained = 0;
-        let mut changed = false;
-        for id in order.iter().rev() {
-            let Some(view) = self.views.get_mut(id) else {
-                continue;
-            };
-            if view.showing_fallback || view.surface.pixels.size() == (0, 0) {
-                continue;
-            }
-            retained += 1;
-            if retained > RETAINED_HIDDEN_FRAMES
-                && perf::time(Stage::EvictFrame, || evict_frame(view))
-            {
-                changed = true;
-            }
-        }
-        if changed && perf::enabled() {
-            self.report_surfaces();
-        }
     }
 
     /// Turns the events Ladybird raised into updates, showing each tab's new frame if it has
@@ -1053,20 +1044,8 @@ impl Runtime {
                 continue;
             }
             if let Event::Download(update) = event {
-                let native_id = (None, update.native_id());
-                let Some(id) = self
-                    .native_download_ids
-                    .get(&native_id)
-                    .copied()
-                    .or_else(|| DownloadId::next().ok())
-                else {
-                    continue;
-                };
-                self.native_download_ids.insert(native_id, id);
-                self.native_ids_by_download.insert(id, native_id);
-                self.downloads.insert(id, update.clone().into_download(id));
                 let origin = self.engine_download_origin(update.private);
-                updates.push(Update::Download(id, update, origin));
+                updates.extend(self.download_update(None, origin, update));
                 continue;
             }
             if let Event::SessionCommand(session, update) = event {
@@ -1076,7 +1055,7 @@ impl Runtime {
             if let Event::BrowsingDataCleared { request, cleared } = event {
                 if let Some(tab) = self.cache_reloads.remove(&request) {
                     if cleared {
-                        self.thumbnails.remove(tab);
+                        self.previews.remove(tab);
                         if let Some(view) = self.views.get_mut(&tab)
                             && let Err(error) = view.view.reload_bypassing_cache()
                         {
@@ -1146,10 +1125,7 @@ impl Runtime {
                     frame: snapshot,
                     edge_color,
                 } => {
-                    if !view.preview_committed
-                        || revision != view.preview_revision
-                        || revision != view.surface.preview_source.revision()
-                    {
+                    if !view.accepts_snapshot(revision) {
                         continue;
                     }
                     if let Some(color) = edge_color {
@@ -1162,22 +1138,13 @@ impl Runtime {
                         thumbnails::snapshot(frame.width, frame.height, frame.rgba)
                     });
                     view.thumbnail_capture.completed(sample.is_some());
-                    if let Some(pixels) =
-                        sample.and_then(|sample| self.thumbnails.store(tab, sample, &view.surface))
-                    {
-                        updates.push(Update::Thumbnail(
-                            tab,
-                            Thumbnail {
-                                source: view.surface.preview_source.clone(),
-                                revision,
-                                pixels,
-                            },
-                        ));
+                    if let Some(sample) = sample {
+                        updates.extend(self.previews.record(tab, view, sample));
                     }
                     continue;
                 }
                 Event::LoadError(error) => {
-                    view.thumbnail_capture.invalidate();
+                    self.previews.restart(tab, view);
                     TabUpdate::LoadError(error)
                 }
                 Event::HoveredLink(url) => TabUpdate::HoveredLink(url),
@@ -1246,7 +1213,7 @@ impl Runtime {
                         if let Some(gpu) = &view.surface.gpu {
                             gpu.await_place();
                         }
-                        if let Err(error) = show_frame(view, false) {
+                        if let Err(error) = show_frame(view, false, &mut self.bitmap_spare) {
                             updates.push(Update::Tab(tab, TabUpdate::Error(error)));
                         }
                     }
@@ -1299,8 +1266,7 @@ impl Runtime {
                 }
                 Event::ImeCaret(rect) => TabUpdate::ImeCaret(rect),
                 Event::Navigation(_) | Event::NavigationCommitted(_) => {
-                    self.thumbnails.remove(tab);
-                    view.thumbnail_capture.invalidate();
+                    self.previews.navigate(tab, view);
                     // A ready-to-paint notification earlier in this batch predates this event.
                     if let Some((_, sample)) = painted.iter_mut().find(|(id, _)| *id == tab) {
                         *sample = false;
@@ -1321,7 +1287,7 @@ impl Runtime {
                 Event::Title(title) => TabUpdate::Title(title),
                 Event::Loading(loading) => {
                     if !loading {
-                        view.thumbnail_capture.invalidate();
+                        self.previews.restart(tab, view);
                     }
                     TabUpdate::Loading(loading)
                 }
@@ -1383,28 +1349,23 @@ impl Runtime {
             let new_hidden_frame = self.hidden_order.is_some()
                 && !view.visible
                 && !view.showing_fallback
-                && view.surface.pixels.size() == (0, 0);
+                && !view.holds_full_frame();
             let previous_size = perf::enabled().then(|| view.surface.pixels.size());
-            match show_frame(view, sample) {
+            match show_frame(view, sample, &mut self.bitmap_spare) {
                 Ok(Some(sample)) => {
-                    if let Some(pixels) = self.thumbnails.store(tab, sample, &view.surface) {
-                        updates.push(Update::Thumbnail(
-                            tab,
-                            Thumbnail {
-                                source: view.surface.preview_source.clone(),
-                                revision: view.preview_revision,
-                                pixels,
-                            },
-                        ));
-                    }
+                    updates.extend(self.previews.record(tab, view, sample));
                 }
                 Ok(None) => {}
                 Err(error) => updates.push(Update::Tab(tab, TabUpdate::Error(error))),
             }
-            self.hidden_frames_dirty |= new_hidden_frame && view.surface.pixels.size() != (0, 0);
+            if sample && view.visible {
+                self.previews.after_paint(tab, view);
+            }
+            self.hidden_frames_dirty |= new_hidden_frame && view.holds_full_frame();
             surface_size_changed |=
                 previous_size.is_some_and(|size| size != view.surface.pixels.size());
         }
+        self.previews.refresh(&mut self.views, &mut updates);
         // With the page's first frame in its new layout, so the window switches to both at once.
         #[cfg(any(target_os = "macos", target_os = "linux"))]
         for (&tab, view) in &mut self.views {
@@ -1578,19 +1539,19 @@ impl Runtime {
     }
 }
 
-fn apply_to_view(view: &mut View, command: ViewCommand) -> Result<(), String> {
-    if command.invalidates_preview() {
-        // Count the applied requests, rather than reading the UI's counter, which can
-        // already include commands still in flight.
-        view.preview_revision += 1;
-        view.preview_committed = false;
-        view.thumbnail_capture.invalidate();
-    }
-    if matches!(
-        command,
-        ViewCommand::Resize { .. } | ViewCommand::SetZoom(_)
-    ) {
-        view.thumbnail_capture.invalidate();
+fn apply_to_view(
+    view: &mut View,
+    command: ViewCommand,
+    bitmap_spare: &mut BitmapSpare,
+) -> Result<(), String> {
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    if matches!(command, ViewCommand::Visible(false))
+        && view.visible
+        && view.preview_committed
+        && view.preview_revision == view.surface.preview_source.revision()
+        && view.uses_snapshots()
+    {
+        view.request_snapshot()?;
     }
     let web = &mut view.view;
     match command {
@@ -1683,7 +1644,7 @@ fn apply_to_view(view: &mut View, command: ViewCommand) -> Result<(), String> {
         ViewCommand::Mouse(event) => {
             view.timing.input();
             if event.kind == MouseKind::Wheel {
-                view.thumbnail_capture.scrolled();
+                view.thumbnail_capture.resample_edges();
             }
             web.mouse_event(event)
         }
@@ -1704,6 +1665,22 @@ fn apply_to_view(view: &mut View, command: ViewCommand) -> Result<(), String> {
         }
         ViewCommand::Key(event) => {
             view.timing.input();
+            if event.pressed
+                && matches!(
+                    event.key,
+                    Key::Home
+                        | Key::End
+                        | Key::PageUp
+                        | Key::PageDown
+                        | Key::Up
+                        | Key::Down
+                        | Key::Left
+                        | Key::Right
+                        | Key::Character(' ')
+                )
+            {
+                view.thumbnail_capture.resample_edges();
+            }
             web.key_event(event)
         }
         ViewCommand::ReplyToPicker {
@@ -1712,20 +1689,12 @@ fn apply_to_view(view: &mut View, command: ViewCommand) -> Result<(), String> {
         } => web.reply_to_picker(request_id, response.as_deref()),
         ViewCommand::Focus(focused) => web.set_focus(focused),
         ViewCommand::Visible(visible) => {
-            #[cfg(any(target_os = "macos", target_os = "linux"))]
-            if view.visible
-                && !visible
-                && view.preview_committed
-                && view.preview_revision == view.surface.preview_source.revision()
-                && view
-                    .surface
-                    .gpu
-                    .as_ref()
-                    .is_some_and(|gpu| !gpu.shows_bitmap())
-            {
-                web.request_snapshot(view.preview_revision)?;
-            }
             web.set_visible(visible)?;
+            if !visible {
+                *bitmap_spare = BitmapSpare::default();
+                #[cfg(target_os = "linux")]
+                view.surface.trim_hidden_buffers();
+            }
             view.visible = visible;
             Ok(())
         }
@@ -1754,7 +1723,7 @@ fn apply_to_view(view: &mut View, command: ViewCommand) -> Result<(), String> {
                 view.gate.replay_current_frame();
                 // Also while the page lays out for fullscreen, when frames otherwise wait.
                 let laying_out = view.laying_out.take();
-                let shown = show_frame(view, false);
+                let shown = show_frame(view, false, bitmap_spare);
                 view.laying_out = laying_out;
                 shown.map(drop)
             }

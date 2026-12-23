@@ -4,11 +4,12 @@
 //! the page, in the order Tab walks them. Tab only walks the page once the page has focus, so without this a keyboard user
 //! cannot leave a web page for the browser's own controls except through the address bar.
 //!
-//! The cycle never reaches a region that is not shown, and it leaves modal surfaces (the omnibox)
+//! The cycle never reaches a region that is not shown, and it leaves modal surfaces
 //! to their own keys. It is a fixed key, as in other browsers, not a rebindable shortcut.
 
 use elaris_ui::{Key, KeyEvent, Tx};
 
+use super::sidebar::tabs;
 use crate::app::AppState;
 
 /// The toolbar control focus lands on: always present, and always enabled.
@@ -31,13 +32,25 @@ fn cycle(state: &AppState, event: &KeyEvent, tx: &mut Tx) -> bool {
     if event.key != Key::Function(6) || event.mods.cmd || event.mods.alt || event.mods.ctrl {
         return false;
     }
-    if state.omnibox.open {
+    if state.omnibox.open || tx.has_window_modal() {
         return false;
     }
     let regions = regions(state);
     let here = tx.focused().map(|key| classify(state, key));
     let target = next(&regions, here, event.mods.shift);
     if let Some((region, key)) = target {
+        if *region == Region::Tabs
+            && let Some(tab) = state.browser.active_tab()
+        {
+            if let Some(folder) = tabs::covering_folder(state, tab) {
+                tabs::reveal_folder(folder, tx);
+                tx.focus_when_shown(tabs::folder_key(folder), true);
+            } else {
+                tabs::reveal_tab(state, tab, tx);
+                tx.focus_when_shown(key.clone(), true);
+            }
+            return true;
+        }
         // The ring shows for the chrome, where the keyboard has just arrived; a page draws its own.
         tx.focus(key.clone(), *region != Region::Page);
     }
@@ -53,7 +66,7 @@ fn regions(state: &AppState) -> Vec<(Region, String)> {
     if let Some(tab) = state.browser.active_tab()
         && !state.sidebar.collapsed
     {
-        regions.push((Region::Tabs, format!("tab-{}", tab.id().raw())));
+        regions.push((Region::Tabs, tabs::tab_key(tab.id(), tab.section())));
     }
     regions.push((
         Region::Page,
@@ -69,6 +82,9 @@ fn classify(state: &AppState, key: &str) -> Region {
         Region::Page
     } else if key.starts_with("tab-")
         || key.starts_with("favourite-")
+        || key.starts_with("folder-")
+        || key.starts_with("audio-")
+        || key.starts_with("pinned-back-")
         || key == "omnibox-launcher"
         || key == "new-tab"
     {

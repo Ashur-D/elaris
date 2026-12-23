@@ -15,10 +15,12 @@ never waits on it.
    Ladybird timer, or a command from the page wakes it (`elaris_ladybird_wake`, which any thread
    may call). Nothing polls.
 3. On `ReadyToPaint` it skips frames already shown (by serial) or laid out at a stale scale, then
-   `elaris_ladybird_copy_frame` converts the displayed BGRx bitmap into a new RGBA `Vec`.
-4. `Pixels::set`, which Rune allows from any thread, swaps the `Vec` in and wakes the window. Rune
-   copies the whole image into its atlas page and uploads it on its next frame. A frame of a new
-   size goes to the UI thread instead, which sets it together with its layout size.
+   `elaris_ladybird_copy_frame` converts the displayed BGRx bitmap into an owned RGBA `Vec`.
+4. `Pixels::replace` swaps in the complete frame and wakes the window. Rune copies the whole
+   image into its atlas page and uploads it on its next frame. If no reader holds the old
+   buffer, the engine can reuse it for the next bitmap of the same byte length. It keeps at
+   most one spare across all views, capped at 16 MiB, and releases it after 200 ms of bitmap
+   inactivity or when a view hides or closes. GPU frames need no spare or timer.
 5. The UI thread's `Page::poll`, at the start of each Rune frame, forwards viewport, focus and
    navigation as commands, and reads titles, URLs, loading state and errors back from a channel.
    While frames keep coming it asks Rune for the next display frame, so Rune draws at the
@@ -28,12 +30,13 @@ The view is not rebuilt for a new frame unless its size changed, so animation co
 
 ## GPU frames (macOS)
 
-On macOS no frame reaches the CPU. The bridge copies the displayed frame on the
+On macOS the CPU does not copy frames for display. The bridge copies the displayed frame on the
 GPU (`FrameBlitter`, a Metal blit) into one of three IOSurfaces of its own and returns that
 surface; the engine thread wraps it in a `PixelBuffer` and pushes it into the tab's Rune
 `NativeSurface` (`src/engine/gpu.rs`), which the viewport draws at one texel per device pixel. No
-RGBA conversion, `Pixels::set` or atlas upload remains; the CPU reads pixels back only for tab
-thumbnails and page edge colours. Captures follow page changes, a one-second follow-up after the
+RGBA conversion, `Pixels::set` or atlas upload is needed. Thumbnails and page edge colours come
+from asynchronous Compositor snapshots, not unsynchronized reads of a backing store while
+the GPU may still be drawing it. Captures follow page changes, a one-second follow-up after the
 first success, a 10-second visible fallback, one-second retries until success, and tab hiding,
 as for remote layers below. Each push wakes the windows, as `Pixels::set` does: without it the
 page redraws only when something else, such as the pointer, does.
@@ -45,6 +48,13 @@ frames, the number of distinct backing stores. Rune is given the bridge's three 
 and Ladybird's go back at once. A surface is reused once Rune reports, through the `NativeSurface`
 observer (`FrameTiming::completed_at`, keyed by frame serial), that it drew a newer frame. If all
 three are busy the frame waits, and the engine shows it when one is released.
+
+In runs without remote layers, the two most recently hidden pages keep full-size copies. The
+engine samples older hidden pages from the retained CoreVideo buffer under a read lock, using
+the actual row stride. It keeps a full-page preview at most 160 pixels on its longest side and
+releases the blitter. Outstanding readers keep their own references. Returning to the page
+restores its displayed frame without waiting for a new paint. This does not evict a live
+CoreAnimation context or a Linux dmabuf.
 
 Neither process waits for the GPU to finish a frame. GPU reads of an IOSurface wait for work already
 scheduled to write it, the guarantee Ladybird relies on for Core Animation. So the bridge returns the
@@ -71,6 +81,8 @@ frame that arrived just after Rune drew waited a whole refresh, and the next one
 
 - Peek cards scale their page, which the layer can't follow, so a Peek page keeps the GPU
   frames above and moves to a layer once promoted to a tab.
+- Headless runs also use GPU frames. Offscreen captures have no native window to host a remote
+  layer, so Rune composites the page into the image along with the browser controls.
 - Thumbnails and page edge colours come from Compositor snapshots (`elaris_ladybird_request_snapshot`).
   Visible tabs capture their first eligible frame after navigation, load completion or failure,
   resize, zoom, or a colour scheme or force-dark change. The first successful capture schedules
@@ -78,8 +90,18 @@ frame that arrived just after Rune drew waited a whole refresh, and the next one
   before the change does not leave the preview stale for 10 seconds. After that follow-up,
   refreshes wait for another change or a frame at least 10 seconds after the last attempt.
   A new change restarts this rule. Empty, failed, or dropped captures retry on a visible frame
-  after one second. Hiding a tab also captures it. The bridge sends at most 320 pixels across
-  to Rust.
+  after one second. For copied frames the first capture after a resize waits for the
+  requested size and scale. Each capture has its own generation, so a late snapshot cannot
+  replace a newer preview or restore the previous layout's colours. The bridge sends at
+  most 320 pixels across to Rust.
+- A paint after a wheel or scrolling key also refreshes the toolbar colour and preview. If the
+  previous capture is less than 200 ms old, the engine schedules one refresh for that tab at
+  the end of the interval. A static page needs no further paint. The first notification can
+  predate the input, so a subsequent paint permits one trailing refresh at the same rate.
+  Waiting for that paint schedules no wake. A remote layer supplies no bitmap dimensions,
+  so the first paint after a resize uses the same trailing check. Hiding a tab takes a final
+  Compositor snapshot or, in bitmap mode, samples any pending scroll from the displayed pixels.
+  Hiding, closing, navigating and layout changes cancel the old deadline.
 - Rune can't blur or sample what the layer shows: an overlay's backdrop blur over the page shows
   the page sharp.
 - `ELARIS_REMOTE_LAYERS=0` (development builds) goes back to the GPU frames above.
@@ -294,7 +316,7 @@ WebContent and its display ticks, changed little (0.85 to 0.57 per 100 draws).
 - **Ladybird stalls on heavy pages.** slaterlabs.dev pauses for 200–550 ms while it loads,
   with React errors (#425, #422) in the console. Elaris's own work in those windows is about 1 ms
   per frame; the pause is in Ladybird. Comparing with Ladybird's own browser would confirm it.
-- **No partial uploads.** `Pixels::set` replaces the whole image, and Rune's atlas copies and
+- **No partial uploads.** `Pixels::replace` replaces the whole image, and Rune's atlas copies and
   uploads it whole. Converting only Ladybird's damage rect would still need a full memory copy to
   hand Rune an owned buffer, so damage is not used. GPU texture sharing would remove the copies but
   is deliberately out of scope.

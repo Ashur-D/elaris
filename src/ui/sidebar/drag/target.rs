@@ -163,31 +163,30 @@ impl TabDragState {
         let fits = |container: Option<FolderId>| {
             outline::inner_depth(&lines, container) + height <= MAX_FOLDER_DEPTH
         };
-        let rows: Vec<(usize, [f32; 4])> = lines
-            .iter()
-            .enumerate()
-            .filter(|(_, line)| !line.hidden)
-            .filter_map(|(at, line)| {
-                let rect = match line.kind {
-                    LineKind::Header(folder) => self.folder_rects.get(&folder),
-                    LineKind::Tab(tab) => self.tab_rects.get(&tab),
-                }?;
-                Some((at, *rect))
-            })
-            .collect();
         let landing = |container: Option<FolderId>, slot: usize| {
             let at = outline::position(&lines, container, slot);
             (outline::tabs_before(&lines, at), container, Some(slot))
         };
-        let mut boundary: usize = 0;
-        for (at, rect) in &rows {
-            let before = outline::tabs_before(&lines, *at);
+        let mut above = None;
+        let mut below = None;
+        let mut tab_count = 0;
+        for (at, line) in lines.iter().enumerate() {
+            let before = tab_count;
+            tab_count += usize::from(matches!(line.kind, LineKind::Tab(_)));
+            if line.hidden {
+                continue;
+            }
+            let rect = match line.kind {
+                LineKind::Header(folder) => self.folder_rects.get(&folder),
+                LineKind::Tab(tab) => self.tab_rects.get(&tab),
+            };
+            let Some(rect) = rect else { continue };
             let moving_down = previous.is_some_and(|target| before >= target.index);
             let moving_up = previous.is_some_and(|target| before < target.index);
-            if let LineKind::Header(folder) = lines[*at].kind
+            if let LineKind::Header(folder) = line.kind
                 && !placement.top_level
-                && fits(Some(folder))
                 && contains(*rect, pointer)
+                && line.depth + 1 + height <= MAX_FOLDER_DEPTH
                 && pointer[1] >= rect[1] + rect[3] * 0.2
             {
                 // The lower edge of a closed or empty folder drops past its entire subtree,
@@ -195,8 +194,8 @@ impl TabDragState {
                 if pointer[1] > rect[1] + rect[3] * 0.8
                     && (self.collapsed.contains(&folder) || !outline::shows_inside(&lines, folder))
                 {
-                    let parent = lines[*at].parent;
-                    return landing(parent, outline::slot_after(&lines, parent, *at));
+                    let parent = line.parent;
+                    return landing(parent, outline::slot_after(&lines, parent, at));
                 }
                 // An open folder takes it at the top, where the slot shows right under the
                 // header; one that shows nothing inside takes it at the end.
@@ -208,17 +207,16 @@ impl TabDragState {
                 return landing(Some(folder), slot);
             }
             if rect_before_pointer(*rect, pointer, moving_down, moving_up) {
-                boundary += 1;
+                above = Some(at);
             } else {
+                below = Some(at);
                 break;
             }
         }
-        let Some(above) = boundary.checked_sub(1).map(|row| rows[row].0) else {
+        let Some(above) = above else {
             return landing(None, 0);
         };
-        let below = rows
-            .get(boundary)
-            .map_or_else(Vec::new, |(at, _)| outline::chain(&lines, *at, false));
+        let below = below.map_or_else(Vec::new, |at| outline::chain(&lines, at, false));
         let mut container = if placement.top_level {
             None
         } else {

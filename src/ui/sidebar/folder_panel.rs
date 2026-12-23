@@ -15,7 +15,7 @@ use super::tabs::{dim_if_asleep, folder_key};
 use crate::app::AppState;
 use crate::tab::{FolderId, Tab, TabId};
 use crate::ui::components::rule::hairline;
-use crate::ui::tab_switcher::{ROW, tab_entry, tab_panel};
+use crate::ui::components::tab_panel::{ROW, TabRows, tab_panel};
 use crate::ui::{icons, theme, theme::Theme};
 
 /// Long enough to cross from the header into the panel.
@@ -43,6 +43,8 @@ pub(crate) struct FolderPanel {
     previous_focus: Option<String>,
     query: TextEdit,
     selected: Option<TabId>,
+    found: Vec<TabId>,
+    revision: Option<(u64, Option<TabId>)>,
 }
 
 impl FolderPanel {
@@ -96,23 +98,12 @@ fn valid(state: &AppState, folder: FolderId, engaged: bool) -> bool {
 /// or address.
 fn matches(state: &AppState, folder: FolderId) -> Vec<TabId> {
     let query = state.sidebar.folder_panel.query.text.trim().to_lowercase();
-    let inside: std::collections::HashMap<TabId, &Tab> = state
-        .browser
-        .folder_tabs(folder)
-        .map(|tab| (tab.id(), tab))
-        .collect();
-    state
-        .browser
-        .recent_tabs()
-        .into_iter()
-        .filter(|id| {
-            inside.get(id).is_some_and(|tab| {
-                query.is_empty()
-                    || tab.title.to_lowercase().contains(&query)
-                    || tab.url.to_lowercase().contains(&query)
-            })
-        })
-        .collect()
+    state.browser.recent_folder_tabs(folder, |tab| {
+        query.is_empty()
+            || tab.display_title().to_lowercase().contains(&query)
+            || (tab.display_title() != tab.title && tab.title.to_lowercase().contains(&query))
+            || tab.url.to_lowercase().contains(&query)
+    })
 }
 
 fn entry_key(id: TabId) -> String {
@@ -191,9 +182,28 @@ pub(in crate::ui) fn header_moved(state: &mut AppState, folder: FolderId, tx: &m
     }
 }
 
-fn select_first(state: &mut AppState) {
-    let first = shown(state).and_then(|folder| matches(state, folder).first().copied());
-    state.sidebar.folder_panel.selected = first;
+fn refresh(state: &mut AppState, reset: bool) -> bool {
+    let Some(folder) = shown(state) else {
+        return false;
+    };
+    let revision = (
+        state.browser.tabs_revision(),
+        state.browser.active_tab().map(Tab::id),
+    );
+    if !reset && state.sidebar.folder_panel.revision == Some(revision) {
+        return false;
+    }
+    let found = matches(state, folder);
+    let panel = &mut state.sidebar.folder_panel;
+    let selected = panel
+        .selected
+        .filter(|id| !reset && found.contains(id))
+        .or_else(|| found.first().copied());
+    let changed = selected != panel.selected || found != panel.found;
+    panel.selected = selected;
+    panel.found = found;
+    panel.revision = Some(revision);
+    changed
 }
 
 fn pick(state: &mut AppState, tab: TabId, tx: &mut Tx) {
@@ -225,16 +235,7 @@ pub(crate) fn poll(state: &mut AppState, now: f64, tx: &mut Tx) -> bool {
             panel.due = None;
         }
     }
-    let mut changed = false;
-    if let Some(folder) = state.sidebar.folder_panel.shown {
-        let found = matches(state, folder);
-        let panel = &mut state.sidebar.folder_panel;
-        if panel.selected.is_none_or(|id| !found.contains(&id)) {
-            let first = found.first().copied();
-            changed |= panel.selected != first;
-            panel.selected = first;
-        }
-    }
+    let changed = refresh(state, false);
     let panel = &mut state.sidebar.folder_panel;
     if panel.due.is_none_or(|due| now < due) {
         return changed;
@@ -245,7 +246,7 @@ pub(crate) fn poll(state: &mut AppState, now: f64, tx: &mut Tx) -> bool {
     {
         let panel = &mut state.sidebar.folder_panel;
         panel.open(folder, tx.focused().map(str::to_owned));
-        select_first(state);
+        refresh(state, true);
         hover::dismiss(state);
         tx.animated();
         return true;
@@ -257,9 +258,10 @@ pub(crate) fn poll(state: &mut AppState, now: f64, tx: &mut Tx) -> bool {
 }
 
 fn input_key(state: &mut AppState, event: &KeyEvent, tx: &mut Tx) -> bool {
-    let Some(folder) = shown(state) else {
+    if shown(state).is_none() {
         return false;
-    };
+    }
+    refresh(state, false);
     match event.key {
         Key::Escape => {
             close(state, tx, true);
@@ -270,8 +272,8 @@ fn input_key(state: &mut AppState, event: &KeyEvent, tx: &mut Tx) -> bool {
             }
         }
         Key::Up | Key::Down => {
-            let found = matches(state, folder);
             let panel = &mut state.sidebar.folder_panel;
+            let found = &panel.found;
             if found.is_empty() {
                 return true;
             }
@@ -335,7 +337,7 @@ pub(in crate::ui) fn view(
     if middle < list[1] || middle > list[1] + list[3] {
         return None;
     }
-    let found = matches(state, folder.id);
+    let found = &panel.found;
     // The field, the rule, the panel's padding and the gaps between them.
     let chrome = theme::ROW_HEIGHT + 1.0 + 4.0 * space::S2;
     let rows = found.len().clamp(1, VISIBLE_ROWS) as f32 * ROW;
@@ -366,7 +368,7 @@ pub(in crate::ui) fn view(
         .no_focus_ring()
         .on_edit(|state: &mut AppState| &mut state.sidebar.folder_panel.query)
         .on_input_change(|state: &mut AppState, tx| {
-            select_first(state);
+            refresh(state, true);
             if let Some(first) = state.sidebar.folder_panel.selected {
                 tx.scroll_into_view_in(LIST, entry_key(first));
             }
@@ -394,32 +396,24 @@ pub(in crate::ui) fn view(
         )
         .child(field);
 
-    let tabs: std::collections::HashMap<_, _> = state
-        .browser
-        .tabs()
-        .iter()
-        .map(|tab| (tab.id(), tab))
-        .collect();
-    let mut items = col().key("folder-panel-items").w_full();
-    for id in &found {
-        let Some(tab) = tabs.get(id) else {
-            continue;
-        };
-        let id = *id;
-        let selected = panel.selected == Some(id);
-        let entry = tab_entry(entry_key(id), tab, selected, theme);
-        items = items.child(
-            dim_if_asleep(entry, tab)
-                .on_pointer_move_local(move |state: &mut AppState, _, tx| {
-                    let panel = &mut state.sidebar.folder_panel;
-                    if panel.selected != Some(id) {
-                        panel.selected = Some(id);
-                        tx.instant();
-                    }
-                })
-                .on_press_tx(move |state: &mut AppState, tx| pick(state, id, tx)),
-        );
+    let mut items = TabRows {
+        key: "folder-panel-items",
+        tabs: found,
+        selected: panel.selected,
+        option_key: entry_key,
     }
+    .build(state, theme, |entry, tab| {
+        let id = tab.id();
+        dim_if_asleep(entry, tab)
+            .on_pointer_move_local(move |state: &mut AppState, _, tx| {
+                let panel = &mut state.sidebar.folder_panel;
+                if panel.selected != Some(id) {
+                    panel.selected = Some(id);
+                    tx.instant();
+                }
+            })
+            .on_press_tx(move |state: &mut AppState, tx| pick(state, id, tx))
+    });
     if found.is_empty() {
         items = items.child(
             row()

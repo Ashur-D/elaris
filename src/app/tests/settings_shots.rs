@@ -402,10 +402,10 @@ pub(super) fn fixture(key: &'static str) -> AppState {
         "peek" => {
             state.browser.peek = Some(crate::browser::peek::PeekState {
                 extension: None,
-                page: crate::tab::Tab::new(
+                page: Box::new(crate::tab::Tab::new(
                     crate::tab::TabId::next(),
                     "https://preview.example/".into(),
-                ),
+                )),
                 source: state.browser.active_tab().unwrap().id(),
                 origin: [120., 100.],
             })
@@ -420,7 +420,7 @@ pub(super) fn fixture(key: &'static str) -> AppState {
                     bounds: None,
                     ready: true,
                 }),
-                page,
+                page: Box::new(page),
                 source: state.browser.active_tab().unwrap().id(),
                 origin: [0.0; 2],
             })

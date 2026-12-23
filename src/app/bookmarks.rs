@@ -15,7 +15,9 @@ use crate::tab::{TabId, TabSection};
 use elaris_core::bookmarks::{Bookmark, BookmarkId, Bookmarks, Error, Favicon};
 use elaris_session::internal::InternalPage;
 
+mod page;
 mod selection;
+pub(crate) use page::Rows;
 pub(crate) use selection::{DropPosition, SelectionDialog};
 
 pub(crate) type SharedBookmarks = Arc<BookmarkList>;
@@ -105,40 +107,10 @@ pub(crate) struct Page {
 /// from the view whenever the folder, search or bookmarks change.
 #[derive(Default)]
 struct RowList {
-    key: Option<(BookmarkId, String, u64)>,
-    ids: Vec<BookmarkId>,
+    rows: Option<std::rc::Rc<Rows>>,
     selected: std::collections::HashSet<BookmarkId>,
     anchor: Option<BookmarkId>,
     dialog: Option<SelectionDialog>,
-}
-
-impl Page {
-    /// Brings the list up to date with `folder` and `query` (a search when not blank) over
-    /// `bookmarks`, and returns how many rows it has.
-    pub(crate) fn refresh(
-        &self,
-        bookmarks: &Bookmarks,
-        revision: u64,
-        folder: &Bookmark,
-        query: &str,
-    ) -> usize {
-        let key = (folder.id, query.to_owned(), revision);
-        let mut list = self.list.borrow_mut();
-        if list.key.as_ref() != Some(&key) {
-            list.ids = if query.is_empty() {
-                folder.children().iter().map(|child| child.id).collect()
-            } else {
-                bookmarks.search(query).iter().map(|item| item.id).collect()
-            };
-            list.prune_selection();
-            list.key = Some(key);
-        }
-        list.ids.len()
-    }
-
-    pub(crate) fn id(&self, index: usize) -> Option<BookmarkId> {
-        self.list.borrow().ids.get(index).copied()
-    }
 }
 
 impl Default for Page {

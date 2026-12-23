@@ -51,7 +51,7 @@ fn prompt_tab(state: &AppState) -> Option<&Tab> {
         .browser
         .peek
         .as_ref()
-        .map(|peek| &peek.page)
+        .map(|peek| peek.page.as_ref())
         .or_else(|| state.browser.active_tab())
         .filter(|tab| tab.authentication.is_none() && !tab.page_covered)
         .filter(|tab| shown_request(tab).is_some())
@@ -191,6 +191,7 @@ fn card(state: &AppState, tab: &Tab, theme: &Theme, origin: [f32; 2]) -> Option<
         );
         return Some(
             PromptCard::new("website-permission", "Website permission", theme, origin)
+                .right_gap(crate::ui::viewport::pane_right_gap(state))
                 .mark(Mark::Glyph(permission_glyph(kind)))
                 .title(format!(
                     "System settings block {}",
@@ -236,6 +237,7 @@ fn card(state: &AppState, tab: &Tab, theme: &Theme, origin: [f32; 2]) -> Option<
     let actions = actions.child(col().w_full().child(block));
     Some(
         PromptCard::new("website-permission", "Website permission", theme, origin)
+            .right_gap(crate::ui::viewport::pane_right_gap(state))
             .mark(Mark::Tile(permission_glyph(kind)))
             .title(format!("{site} wants to {}", request_phrase(kind)))
             .detail("Your system may then ask you to let Elaris use this.")
@@ -297,6 +299,7 @@ fn external_url(state: &AppState, tab: &Tab, theme: &Theme, origin: [f32; 2]) ->
             theme,
             origin,
         )
+        .right_gap(crate::ui::viewport::pane_right_gap(state))
         .title(title)
         .detail(detail)
         .child(actions)

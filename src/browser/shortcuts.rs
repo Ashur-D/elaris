@@ -136,6 +136,9 @@ pub(crate) fn on_key(state: &mut AppState, event: &KeyEvent, tx: &mut Tx) -> boo
         if event.key == Key::Tab && !(event.mods.cmd || event.mods.ctrl || event.mods.alt) {
             return false;
         }
+        if tx.key_repeat() {
+            return true;
+        }
         if event.key == Key::Enter {
             state.setup_step(
                 match setup.step {
@@ -740,7 +743,7 @@ mod tests {
         let active = state.browser.active_tab().unwrap().id();
         state.browser.peek = Some(PeekState {
             extension: None,
-            page: Tab::new(TabId::next(), "https://example.org/".into()),
+            page: Box::new(Tab::new(TabId::next(), "https://example.org/".into())),
             source: active,
             origin: [0.0, 0.0],
         });

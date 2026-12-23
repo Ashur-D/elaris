@@ -244,7 +244,7 @@ pub(crate) struct AppState {
     pub(crate) divider_drag_start: Option<crate::browser::split::Split>,
     /// Where the card of a dragged pane sits in the window, moved without rebuilding the view.
     pub(crate) pane_drag_card: elaris_ui::Live<[f32; 2]>,
-    pub(crate) split_selection: usize,
+    pub(crate) split_selection: Option<TabId>,
     /// Tabs picked with Ctrl-click (Cmd-click on macOS), cleared by the next plain activation.
     pub(crate) tab_selection: Vec<TabId>,
     pub(crate) tab_drag: crate::ui::TabDragState,

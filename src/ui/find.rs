@@ -24,10 +24,8 @@ pub(crate) fn view(state: &AppState, reduced_motion: bool, page_origin: [f32; 2]
         .and_then(|id| state.browser.tab(id))
         .filter(|tab| Some(tab.id()) == state.browser.active_tab().map(Tab::id));
     let unavailable = match tab {
-        Some(tab) if tab.is_internal() => Some("Find is unavailable on Elaris pages"),
-        Some(_) if !cfg!(feature = "ladybird-bridge") => {
-            Some("Find requires the Ladybird web engine")
-        }
+        Some(tab) if tab.is_internal() => Some("Can’t search this Elaris page"),
+        Some(_) if !cfg!(feature = "ladybird-bridge") => Some("Find requires Ladybird"),
         None => Some("No page to search"),
         _ => None,
     };
@@ -81,7 +79,7 @@ pub(crate) fn view(state: &AppState, reduced_motion: bool, page_origin: [f32; 2]
             text(message)
                 .key("find-unavailable")
                 .font(type_::LABEL)
-                .color(theme.text_muted)
+                .color(theme::FIND_INK)
                 .single_line()
                 .truncate_fade()
                 .grow(1.0)
@@ -95,7 +93,7 @@ pub(crate) fn view(state: &AppState, reduced_motion: bool, page_origin: [f32; 2]
             .min_w(0.0)
             .color(theme::FIND_INK)
             .caret(theme::FIND_INK, theme.selection)
-            .placeholder("Search this page", theme.text_muted)
+            .placeholder("Search this page", theme::find_secondary_ink())
             .label("Find in page")
             .autofocus()
             .on_edit(|state: &mut AppState| &mut state.find_input)
@@ -238,12 +236,12 @@ fn counter(find: Option<&FindState>, theme: &Theme) -> El {
             .label(format!("{current} of {total}"))
             .child(value(current).color(theme::FIND_INK))
             .child(divider(theme::FIND_COUNT_RULE, theme))
-            .child(value(total).color(theme.text_muted))
+            .child(value(total).color(theme::find_secondary_ink()))
     } else if label.is_empty() {
         count.label("Search results")
     } else {
         count
-            .child(value(&label).color(theme.text_muted))
+            .child(value(&label).color(theme::find_secondary_ink()))
             .label(label)
     }
 }

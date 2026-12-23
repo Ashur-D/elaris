@@ -40,7 +40,8 @@ pub(in crate::ui) fn field(state: &AppState, tab: TabId, theme: &Theme) -> El {
             // shows only when the keys opened the field.
             if let Some(found) = state.browser.tab(tab) {
                 let key = crate::ui::sidebar::tabs::tab_key(tab, found.section());
-                tx.focus(key, tx.focus_visible());
+                crate::ui::reveal_tab(state, found, tx);
+                tx.focus_when_shown(key, tx.focus_visible());
             }
             true
         })

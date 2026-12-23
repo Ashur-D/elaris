@@ -7,8 +7,10 @@
 
 use elaris_ui::tok::{space, type_};
 use elaris_ui::{
-    Align, El, GrowthSpec, Icon, Key, TextEdit, Tx, col, el, icon, row, text, text_input,
+    Align, El, GrowthSpec, Icon, Key, ScrollSpec, TextEdit, Tx, col, el, icon, row, text,
+    text_input,
 };
+use elaris_ui_kit::{Kit, ScrollBar};
 
 use crate::app::AppState;
 use crate::ui::theme::{self, Theme};
@@ -176,6 +178,7 @@ pub(crate) fn inline_preference(
     control: El,
 ) -> El {
     inline_setting(
+        cx,
         setting_copy(cx, title, row_description(description, cx.theme)),
         control,
     )
@@ -185,16 +188,20 @@ pub(crate) fn inline_preference(
 pub(crate) fn switch_setting(cx: &PageContext, title: &str, description: &str, switch: El) -> El {
     let copy = row_title(title, cx.theme).grow(1.0).min_w(0.0).wrap();
     if description.is_empty() {
-        inline_setting(copy, switch)
+        inline_setting(cx, copy, switch)
     } else {
-        inline_setting(copy, switch.description(description)).help(description)
+        inline_setting(cx, copy, switch.description(description)).help(description)
     }
 }
 
-fn inline_setting(copy: El, control: El) -> El {
+pub(crate) fn inline_setting(cx: &PageContext, copy: El, control: El) -> El {
     row()
         .w_full()
-        .gap(theme::PAGE_ROW_GAP)
+        .gap(if cx.compact {
+            space::S2
+        } else {
+            theme::PAGE_ROW_GAP
+        })
         .justify_between()
         .center_y()
         .child(copy)
@@ -223,7 +230,7 @@ pub(crate) fn setting_with(cx: &PageContext, title: &str, detail: El, control: E
             .child(copy)
             .child(control)
     } else {
-        inline_setting(copy, control)
+        inline_setting(cx, copy, control)
     }
 }
 
@@ -231,13 +238,24 @@ pub(crate) fn row_title(title: &str, theme: &Theme) -> El {
     text(title).font(theme::PAGE_ROW_TITLE).color(theme.text)
 }
 
-fn editor(
+pub(crate) fn stacked_copy(title: El, detail: impl Into<String>, theme: &Theme) -> El {
+    col().min_w(0.0).gap(space::S1 / 2.0).child(title).child(
+        text(detail)
+            .font(type_::LABEL)
+            .color(theme.text_muted)
+            .single_line()
+            .truncate()
+            .shrink(),
+    )
+}
+
+pub(crate) fn editor(
     theme: &Theme,
     input: &TextEdit,
     key: &str,
     label: &str,
     placeholder: &str,
-    edit: fn(&mut AppState) -> &mut TextEdit,
+    edit: impl Fn(&mut AppState) -> &mut TextEdit + 'static,
 ) -> El {
     text_input(input, type_::BODY)
         .key(key)
@@ -348,6 +366,47 @@ pub(crate) fn actions(buttons: impl IntoIterator<Item = El>) -> El {
     row().gap(space::S2).center_y().children(buttons)
 }
 
+pub(crate) fn dialog_kit(theme: &Theme, compact: bool) -> Kit {
+    let mut kit = theme.kit(theme.overlay_panel);
+    if compact && let Some(dialog) = &mut kit.metrics.dialog {
+        dialog.padding = space::S3;
+    }
+    kit
+}
+
+pub(crate) fn dialog_inset(kit: &Kit) -> f32 {
+    kit.metrics
+        .dialog
+        .as_ref()
+        .map_or(theme::DIALOG_INSET, |dm| dm.padding)
+}
+
+pub(crate) fn dialog_fields(key: &str, content: El, kit: &Kit) -> El {
+    col()
+        .key(key)
+        .w_full()
+        .shrink()
+        .min_h(0.0)
+        .scroll(ScrollSpec {
+            stick_bottom: false,
+        })
+        .px(dialog_inset(kit))
+        .pt(space::S1)
+        .child(content)
+        .scroll_bar(kit)
+}
+
+pub(crate) fn dialog_footer(kit: &Kit) -> El {
+    let inset = dialog_inset(kit);
+    row()
+        .w_full()
+        .pt((inset - space::S1).max(0.0))
+        .px(inset)
+        .pb(inset)
+        .gap(space::S2)
+        .justify_end()
+}
+
 /// A centred inline state inside a page's content column: empty, unavailable or unknown.
 /// Append a button with `.child(..)` to offer a way forward.
 /// A page's loading state: one quiet line that screen readers announce.
@@ -361,13 +420,41 @@ pub(crate) fn loading(text_: &str, theme: &Theme) -> El {
 }
 
 pub(crate) fn message(glyph: &'static Icon, title: &str, detail: &str, theme: &Theme) -> El {
+    message_layout(glyph, title, detail, theme, false)
+}
+
+pub(crate) fn list_message(
+    glyph: &'static Icon,
+    title: &str,
+    detail: &str,
+    cx: &PageContext,
+) -> El {
+    message_layout(glyph, title, detail, cx.theme, cx.narrow())
+}
+
+fn message_layout(
+    glyph: &'static Icon,
+    title: &str,
+    detail: &str,
+    theme: &Theme,
+    narrow: bool,
+) -> El {
+    let (horizontal, vertical, font) = if narrow {
+        (space::S1, space::S2, theme::PAGE_SECTION_TITLE)
+    } else {
+        (
+            theme::PAGE_GROUP_PADDING,
+            theme::PAGE_SECTION_GAP,
+            theme::PAGE_CATEGORY_TITLE,
+        )
+    };
     col()
         .w_full()
         .items_center()
         .gap(space::S2)
-        .px(theme::PAGE_GROUP_PADDING)
-        .py(theme::PAGE_SECTION_GAP)
-        .child(
+        .px(horizontal)
+        .py(vertical)
+        .children((!narrow).then(|| {
             row()
                 .size(theme::PAGE_HEADER_ICON, theme::PAGE_HEADER_ICON)
                 .center()
@@ -375,11 +462,11 @@ pub(crate) fn message(glyph: &'static Icon, title: &str, detail: &str, theme: &T
                     icon(glyph, theme::PAGE_HEADER_ICON - space::S2)
                         .color(theme.accent)
                         .a11y_hidden(),
-                ),
-        )
+                )
+        }))
         .child(
             text(title)
-                .font(theme::PAGE_CATEGORY_TITLE)
+                .font(font)
                 .color(theme.text)
                 .align(Align::Center)
                 .w_full()

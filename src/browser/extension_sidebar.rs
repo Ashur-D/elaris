@@ -3,7 +3,7 @@
 use super::{Browser, Command, Tab, TabId};
 
 pub(crate) struct ExtensionSidebar {
-    pub(crate) page: Tab,
+    pub(crate) page: Box<Tab>,
     pub(crate) name: String,
     pub(crate) visible: bool,
     pub(crate) focused: bool,
@@ -17,7 +17,7 @@ impl Browser {
             return;
         }
         let id = TabId::next();
-        let mut page = Tab::new(id, "about:blank".into());
+        let mut page = Box::new(Tab::new(id, "about:blank".into()));
         page.engine.pending_load = None;
         page.engine.opened = true;
         page.zoom_override = Some(100);

@@ -2,9 +2,10 @@
 
 use elaris_ui::tok::{space, type_};
 use elaris_ui::{El, col, el, row, text};
-use elaris_ui_kit::{Button, ButtonVariant};
+use elaris_ui_kit::{Button, ButtonVariant, IconButton, IconButtonVariant, Kit};
 
 use super::{ActivePicker, AppState, Theme};
+use crate::ui::{icons, theme};
 
 fn days_in_month(year: u32, month: u32) -> u32 {
     match month {
@@ -44,33 +45,46 @@ fn adjacent_month(year: u32, month: u32, next: bool) -> (u32, u32) {
     }
 }
 
-pub(super) fn calendar(active: &ActivePicker, minimum: &str, maximum: &str, theme: &Theme) -> El {
+pub(super) fn calendar(
+    active: &ActivePicker,
+    minimum: &str,
+    maximum: &str,
+    theme: &Theme,
+    kit: &Kit,
+    compact: bool,
+) -> El {
     let (year, month) = active
         .calendar_month
         .or_else(|| month_of(&active.input.text))
         .or_else(|| month_of(minimum))
         .or_else(|| month_of(maximum))
         .unwrap_or_else(current_month);
-    let kit = theme.kit(theme.overlay_panel);
-    let mut header = row().w_full().center_y().gap(space::S2).child(
-        text(format!("{year:04}-{month:02}"))
-            .grow(1.0)
-            .font(type_::BODY)
-            .color(theme.text),
-    );
-    for (label, next) in [("Previous month", false), ("Next month", true)] {
+    let navigate = |label: &'static str, next| {
         let target = adjacent_month(year, month, next);
-        header = header.child(
-            Button::new(label)
-                .disabled(target == (year, month))
-                .on_press(move |state: &mut AppState| {
-                    if let Some(active) = state.form_picker.as_mut() {
-                        active.calendar_month = Some(target);
-                    }
-                })
-                .build(&kit),
-        );
-    }
+        IconButton::new(if next { &icons::FORWARD } else { &icons::BACK })
+            .variant(IconButtonVariant::Ghost)
+            .label(label)
+            .help(label)
+            .disabled(target == (year, month))
+            .on_press(move |state: &mut AppState| {
+                if let Some(active) = state.form_picker.as_mut() {
+                    active.calendar_month = Some(target);
+                }
+            })
+            .build(kit)
+    };
+    let header = row()
+        .w_full()
+        .center_y()
+        .child(navigate("Previous month", false))
+        .child(
+            el().grow(1.0).center().child(
+                text(format!("{year:04}-{month:02}"))
+                    .font(type_::BODY)
+                    .color(theme.text),
+            ),
+        )
+        .child(navigate("Next month", true));
     // Gregorian weekday of the first day, with Monday in the first column.
     let prior_year = u64::from(year - 1);
     let prior_months: u64 = (1..month)
@@ -79,7 +93,13 @@ pub(super) fn calendar(active: &ActivePicker, minimum: &str, maximum: &str, them
     let first =
         ((365 * prior_year + prior_year / 4 - prior_year / 100 + prior_year / 400 + prior_months)
             % 7) as u32;
-    let mut grid = col().w_full().gap(space::S1).child(header);
+    let gap = if compact { space::S1 / 2.0 } else { space::S1 };
+    let day_height = if compact {
+        space::S6
+    } else {
+        theme::ACTION_HEIGHT
+    };
+    let mut grid = col().w_full().gap(gap).child(header);
     let mut weekdays = row().w_full().gap(space::S1);
     for day in ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"] {
         weekdays = weekdays.child(
@@ -117,7 +137,10 @@ pub(super) fn calendar(active: &ActivePicker, minimum: &str, maximum: &str, them
                                 active.input.replace_text(value.clone());
                             }
                         })
-                        .build(&kit)
+                        .build(kit)
+                        .h(day_height)
+                        .w_full()
+                        .px(0.0)
                         .label(format!("{year:04}-{month:02}-{day:02}")),
                 ),
             );

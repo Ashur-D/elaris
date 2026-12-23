@@ -35,21 +35,26 @@ impl FrameGate {
         self.scale = Some(scale);
     }
 
+    pub(super) fn matches_scale(&self, scale: f64) -> bool {
+        self.scale
+            .is_none_or(|wanted| (scale - wanted).abs() <= SCALE_TOLERANCE)
+    }
+
     /// Whether to show the frame with `serial`, laid out at `scale`.
     pub(super) fn check(&self, serial: u64, scale: f64) -> Verdict {
         if self.serial == Some(serial) {
             Verdict::Duplicate
-        } else if !self.allow_stale_once
-            && self
-                .scale
-                .is_some_and(|wanted| (scale - wanted).abs() > SCALE_TOLERANCE)
-        {
+        } else if !self.allow_stale_once && !self.matches_scale(scale) {
             Verdict::Stale
         } else {
             Verdict::Show {
                 skipped: self.serial.map_or(0, |s| serial.saturating_sub(s + 1)),
             }
         }
+    }
+
+    pub(super) fn has_frame(&self) -> bool {
+        self.serial.is_some()
     }
 
     pub(super) fn forget_frame(&mut self) {

@@ -5,6 +5,9 @@ use elaris_core::settings::SidebarSide;
 use elaris_ui::Mods;
 
 mod close_motion;
+mod panels;
+mod tab_choices;
+mod windowing;
 
 #[test]
 fn layout_submenu_stays_open_across_parent_rows_until_the_pointer_turns_away() {
@@ -2696,6 +2699,22 @@ fn a_floating_sidebar_hides_its_address_buttons_once_the_pointer_leaves() {
     runtime.frame(0.05);
     assert!(element_rect(&runtime, "sidebar-peek").is_some());
     assert!(element_rect(&runtime, "copy-link").is_none());
+}
+
+#[test]
+fn a_bookmark_editor_keeps_its_floating_sidebar_anchor_past_the_hide_delay() {
+    let mut state = AppState::new(Some("https://one.example/"));
+    state.settings.collapsed_toolbar = false;
+    state.settings.reduce_motion = true;
+    state.sidebar.collapsed = true;
+    let mut runtime = peeking_runtime(state);
+    press_center(&mut runtime, "bookmark-star");
+    assert!(runtime.state.bookmarks.editor.is_some());
+    runtime.pointer_move(800.0, 320.0);
+    settle_peek(&mut runtime, 0.05);
+    settle_peek(&mut runtime, 1.0);
+    assert!(element_rect(&runtime, "sidebar-peek").is_some());
+    assert!(element_rect(&runtime, "bookmark-star").is_some());
 }
 
 #[test]

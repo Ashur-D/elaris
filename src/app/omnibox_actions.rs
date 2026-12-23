@@ -23,7 +23,7 @@ const HISTORY_SEARCH_LIMIT: usize = 100;
 /// revision counters and booleans, with only the query, the inline completion and the search
 /// engine label as small strings. The cache in [`AppState::suggestions`] compares these, so
 /// a frame that changed none of them reuses its result.
-#[derive(PartialEq, Eq)]
+#[derive(Default, PartialEq, Eq)]
 pub(crate) struct SuggestionCacheKey {
     query: String,
     scope: Scope,
@@ -37,19 +37,28 @@ pub(crate) struct SuggestionCacheKey {
 
 impl SuggestionCacheKey {
     fn of(state: &super::AppState) -> Self {
-        Self {
+        let mut key = Self {
             query: state.omnibox.query().to_owned(),
             scope: state.omnibox.scope,
-            completion: state.omnibox.site().cloned(),
-            history_revision: state
+            ..Self::default()
+        };
+        if matches!(key.scope, Scope::All | Scope::Engine) {
+            key.search_engine = state.omnibox_engine_name().to_owned();
+        }
+        if key.scope == Scope::All {
+            key.completion = state.omnibox.site().cloned();
+            key.sidebar_collapsed = state.sidebar.collapsed;
+        }
+        if key.scope.searches_sites() {
+            key.history_revision = state
                 .storage
                 .as_ref()
-                .map_or(0, |storage| storage.history().revision()),
-            bookmarks_revision: state.bookmarks_revision(),
-            tabs_revision: state.browser.tabs_revision(),
-            sidebar_collapsed: state.sidebar.collapsed,
-            search_engine: state.omnibox_engine_name().to_owned(),
+                .filter(|_| !state.browser.private)
+                .map_or(0, |storage| storage.history().revision());
+            key.bookmarks_revision = state.bookmarks_revision();
+            key.tabs_revision = state.browser.tabs_revision();
         }
+        key
     }
 }
 
@@ -112,6 +121,7 @@ impl super::AppState {
         self.dismiss_find();
         self.dismiss_page_menu();
         self.downloads_open = false;
+        self.shortcut_cheatsheet_open = false;
         self.omnibox.mode = mode;
         let use_active_url = mode == omnibox::Mode::Current;
         let query = if use_active_url {
@@ -262,17 +272,8 @@ impl super::AppState {
                 }
             });
         let bookmarks = self.bookmark_hints();
-        match key.scope {
-            Scope::Bookmarks => {
-                return omnibox::bookmark_suggestions(
-                    query,
-                    self.browser.tabs(),
-                    &bookmarks,
-                    &history,
-                );
-            }
-            Scope::Commands => return omnibox::command_suggestions(query),
-            Scope::All | Scope::Engine => {}
+        if key.scope == Scope::Bookmarks {
+            return omnibox::bookmark_suggestions(query, self.browser.tabs(), &bookmarks, &history);
         }
         omnibox::suggestions(
             query,
@@ -330,7 +331,7 @@ impl super::AppState {
 
     pub(crate) fn request_history_search(&self) {
         if !self.browser.private
-            && self.omnibox.scope != Scope::Engine
+            && self.omnibox.scope.searches_sites()
             && let Some(storage) = &self.storage
             && let Err(error) = storage.history().request_search(self.omnibox.query())
         {
@@ -589,6 +590,7 @@ impl super::AppState {
             self.browser.move_tab_to(tab, TabSection::Regular, 0)?;
         }
         self.browser.activate_tab(tab);
+        self.sync_downloads_filter();
         Ok(tab)
     }
 }

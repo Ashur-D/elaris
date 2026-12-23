@@ -4,6 +4,8 @@ use super::*;
 use crate::engine::{Command, Update};
 use elaris_core::processes::Process;
 
+mod interaction;
+
 fn process(id: u64, kind: &str, site: &str) -> Process {
     Process {
         id,
@@ -100,6 +102,67 @@ fn task_manager_reports_a_missing_engine() {
     runtime.poll = Some(crate::app::poll);
     runtime.frame(0.0);
     assert!(runtime.state.task_manager.load_error.is_some());
+}
+
+#[test]
+fn narrow_task_manager_keeps_the_tab_name_hibernate_and_metrics_apart() {
+    use crate::ui::theme;
+    use elaris_core::processes::{Overview, ProcessTab};
+    let mut state = AppState::new(Some("elaris://processes"));
+    state.sidebar.width = theme::SIDEBAR_MAX_WIDTH;
+    let page = state.browser.open_tab("https://one.example/").unwrap();
+    state.browser.rename_tab(page, "Example title");
+    let mut content = process(2, "WebContent", "one.example");
+    content.tabs.push(ProcessTab {
+        view: page.raw(),
+        title: "Example".into(),
+    });
+    state.task_manager.overview = Some(Overview::new(vec![content]));
+    let mut ui = elaris_ui::Runtime::new(
+        state,
+        crate::ui::view,
+        (theme::WINDOW_MIN_SIZE.0, 820.0),
+        elaris_ui::Env::default(),
+    );
+    ui.frame(0.0);
+    ui.frame(1.0);
+    ui.frame(0.0);
+    let [left, top, width, height] = ui
+        .presented(&format!("task-manager-tab:{}", page.raw()))
+        .unwrap()
+        .0;
+    let elements = ui.elements();
+    let in_row = |e: &&elaris_ui::ElementInfo| {
+        let [x, y, ..] = e.rect;
+        x >= left && y >= top && y < top + height
+    };
+    let hibernate = elements
+        .iter()
+        .filter(in_row)
+        .find(|e| e.label.as_deref() == Some("Hibernate"))
+        .unwrap()
+        .rect;
+    let title = elements
+        .iter()
+        .filter(in_row)
+        .find(|e| e.text.as_deref() == Some("Example title"))
+        .unwrap()
+        .rect;
+    let memory = elaris_core::processes::format_memory(1024 * 1024);
+    let metric = elements
+        .iter()
+        .filter(in_row)
+        .find(|e| e.text.as_deref() == Some(&memory))
+        .unwrap()
+        .rect;
+    assert!(
+        title[2] >= 50.0,
+        "title: {title:?}, Hibernate: {hibernate:?}, metric: {metric:?}"
+    );
+    assert!(title[0] + title[2] <= hibernate[0]);
+    assert!(hibernate[0] + hibernate[2] <= left + width);
+    assert!(metric[0] + metric[2] <= left + width);
+    assert!(hibernate[0] + hibernate[2] <= metric[0] || hibernate[1] + hibernate[3] <= metric[1]);
 }
 
 #[test]

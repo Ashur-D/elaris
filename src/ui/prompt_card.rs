@@ -4,7 +4,7 @@
 //! requests and links that open another application.
 
 use elaris_ui::tok::{space, type_};
-use elaris_ui::{El, Icon, col, row, text};
+use elaris_ui::{El, Icon, ScrollSpec, col, row, text};
 
 use crate::ui::components::surface;
 use crate::ui::components::widgets::block_pointer;
@@ -29,6 +29,7 @@ pub(super) struct PromptCard<'a> {
     body: Vec<El>,
     theme: &'a Theme,
     origin: [f32; 2],
+    right_gap: f32,
 }
 
 impl<'a> PromptCard<'a> {
@@ -49,7 +50,13 @@ impl<'a> PromptCard<'a> {
             body: Vec::new(),
             theme,
             origin,
+            right_gap: 0.0,
         }
+    }
+
+    pub(super) fn right_gap(mut self, gap: f32) -> Self {
+        self.right_gap = gap;
+        self
     }
 
     pub(super) fn mark(mut self, mark: Mark) -> Self {
@@ -76,7 +83,10 @@ impl<'a> PromptCard<'a> {
 
     pub(super) fn build(self) -> El {
         let theme = self.theme;
-        let heading = text(self.title).font(type_::TITLE).color(theme.text).wrap();
+        let heading = text(self.title)
+            .font(type_::TITLE)
+            .color(theme.text)
+            .wrap_anywhere();
         // The detail sits under the title, beside the mark, so the mark leads both lines.
         let mut words = col().grow(1.0).min_w(0.0).gap(space::S1).child(heading);
         if let Some(detail) = self.detail {
@@ -84,7 +94,7 @@ impl<'a> PromptCard<'a> {
                 text(detail)
                     .font(type_::LABEL)
                     .color(theme.text_muted)
-                    .wrap(),
+                    .wrap_anywhere(),
             );
         }
         let header = row().w_full().gap(space::S3);
@@ -112,19 +122,35 @@ impl<'a> PromptCard<'a> {
             theme,
         )
         .key(self.key)
-        .absolute(
-            self.origin[0] + theme::FIND_INSET,
-            self.origin[1] + theme::FIND_INSET,
-        )
-        .w(theme::FIND_WIDTH)
+        .w_full()
         .max_w(theme::FIND_WIDTH)
+        .shrink()
+        .min_h(0.0)
         .px(theme::PROMPT_PADDING)
         .py(theme::PROMPT_PADDING)
         .gap(space::S3)
         .role("group")
         .label(self.label)
-        .child(header);
-        self.body.into_iter().fold(card, El::child)
+        .child(
+            col()
+                .w_full()
+                .shrink()
+                .min_h(0.0)
+                .scroll(ScrollSpec {
+                    stick_bottom: false,
+                })
+                .child(header),
+        )
+        .children(self.body);
+        col()
+            .pin(
+                Some(self.origin[0] + theme::FIND_INSET),
+                Some(self.origin[1] + theme::FIND_INSET),
+                Some(self.right_gap + theme::FIND_INSET),
+                Some(theme::FIND_INSET),
+            )
+            .items_start()
+            .child(card)
     }
 }
 

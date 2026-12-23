@@ -47,6 +47,53 @@ fn drag(window: &mut Runtime<AppState>, deltas: &[(f32, f32)]) {
 }
 
 #[test]
+fn a_space_preview_builds_only_enough_rows_to_fill_the_window() {
+    let mut window = window();
+    let first = window.state.browser.active_space();
+    let second = window.state.neighbour_space(1).unwrap();
+    window.update(|state, _| {
+        state.browser.focus_space(second);
+        for _ in 0..280 {
+            state.browser.open_tab("elaris://history").unwrap();
+        }
+        state.browser.focus_space(first);
+    });
+    window.frame(0.0);
+    drag(&mut window, &[(-105.0, 0.0)]);
+    for height in [720.0, 1680.0, 460.0] {
+        window.set_viewport((1080.0, height), 1.0);
+        window.frame(0.0);
+        window.frame(1.0);
+        window.frame(0.0);
+        let preview = window.presented("space-ghost").unwrap().0;
+        let rows: Vec<_> = window
+            .elements()
+            .into_iter()
+            .filter(|e| {
+                !e.exiting
+                    && e.key.as_deref().is_some_and(|key| {
+                        key.strip_prefix("ghost-")
+                            .is_some_and(|suffix| suffix.parse::<u64>().is_ok())
+                    })
+            })
+            .collect();
+        let limit = (height / crate::ui::theme::ROW_HEIGHT).ceil() as usize + 1;
+        assert!(
+            rows.len() <= limit,
+            "{} rows for {height} points",
+            rows.len()
+        );
+        assert!(
+            rows.iter()
+                .any(|e| e.rect[1] + e.rect[3] >= preview[1] + preview[3] - 1.0)
+        );
+    }
+    window.wheel_event(pad(0.0, 0.0, GesturePhase::Ended));
+    window.frame(1.0);
+    assert_eq!(window.state.browser.active_space(), first);
+}
+
+#[test]
 fn new_space_indicator_stays_put_across_the_release_threshold() {
     let mut window = window();
     window.update(|state, _| {

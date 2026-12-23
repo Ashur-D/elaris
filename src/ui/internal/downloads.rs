@@ -3,17 +3,13 @@
 //! The Downloads page: every transfer, running ones first, with a filter. The sidebar panel stays
 //! the quick view; this is where a long list is searched and managed.
 
-use std::rc::Rc;
-
-use elaris_ui::tok::{space, type_};
-use elaris_ui::{El, GrowthSpec, Key, col, el, row, text};
+use elaris_ui::{El, Key};
 use elaris_ui_kit::{Button, ButtonVariant};
 
 use crate::app::AppState;
-use crate::app::downloads_page::Item;
 use crate::ui::components::widgets;
-use crate::ui::downloads::download_row;
-use crate::ui::theme::{self, Theme};
+use crate::ui::downloads::list;
+use crate::ui::theme::Theme;
 use crate::ui::{DOWNLOADS_SCROLL, DOWNLOADS_SEARCH, icons};
 
 use super::PageContext;
@@ -23,66 +19,19 @@ const SEARCH_WIDTH: f32 = 520.0;
 
 pub(super) fn view(cx: &mut PageContext) -> PageLayout {
     let (state, theme) = (cx.state, cx.theme);
-    let filter = state.downloads_route_filter().unwrap_or_default();
-    let (total, active) = state.downloads_page.refresh(&state.browser, filter);
+    let filter = cx.route.query().unwrap_or_default();
+    let rows = state.downloads_page.rows(&state.browser, filter);
+    let (total, active) = (rows.transfers.len(), rows.active);
     let filtering = !filter.trim().is_empty();
 
     let content = if total == 0 {
         empty(state, filtering, cx)
     } else {
-        list(state, theme, cx.reduced_motion)
+        widgets::group(theme).child(list::page(rows, theme, cx.reduced_motion, cx.narrow()))
     };
     PageLayout::new(DOWNLOADS_SCROLL, &icons::DOWNLOAD, content)
         .description(summary(state, total, active, filtering))
         .toolbar(search(state, theme))
-}
-
-/// Every match in one list that builds only the rows near the viewport, so thousands of downloads
-/// cost no more than a screenful. Headings are rows of the list, and stay pinned while their
-/// section scrolls.
-fn list(state: &AppState, theme: &Theme, reduced: bool) -> El {
-    let rows = Rc::new(theme.clone());
-    let headings = state.downloads_page.heading_rows();
-    let positions = state.downloads_page.positions();
-    let list = col()
-        .key("downloads-rows")
-        .w_full()
-        .growth(GrowthSpec::default())
-        .role("list")
-        .label("Downloads")
-        .virtual_rows(
-            state.downloads_page.len(),
-            theme::DOWNLOAD_ROW_HEIGHT,
-            |state: &AppState, index| match state.downloads_page.item(index) {
-                Some(Item::Download(download)) => format!("download-{}", download.id.get()).into(),
-                _ => format!("downloads-heading-{index}").into(),
-            },
-            move |state: &AppState, index| match state.downloads_page.item(index) {
-                Some(Item::Heading(title)) => heading(title, &rows),
-                Some(Item::Download(download)) => {
-                    download_row(state, &download, &rows, reduced, false)
-                }
-                None => el(),
-            },
-        )
-        .virtual_sticky_headers(headings)
-        .virtual_row_set_pos(move |index| positions.get(index).copied().flatten());
-    widgets::group(theme).child(list)
-}
-
-fn heading(title: &str, theme: &Theme) -> El {
-    row()
-        .w_full()
-        .h(theme::PAGE_NAV_ROW_HEIGHT + space::S2)
-        .px(theme::PAGE_GROUP_PADDING)
-        .center_y()
-        .fill(theme.settings_surface)
-        .child(
-            text(title.to_owned())
-                .font(type_::LABEL)
-                .color(theme.text_muted)
-                .role("heading"),
-        )
 }
 
 fn summary(state: &AppState, total: usize, active: usize, filtering: bool) -> String {
@@ -98,13 +47,12 @@ fn summary(state: &AppState, total: usize, active: usize, filtering: bool) -> St
 }
 
 fn empty(state: &AppState, filtering: bool, cx: &PageContext) -> El {
-    let theme = cx.theme;
     if filtering {
-        return widgets::message(
+        return widgets::list_message(
             &icons::SEARCH,
             "No matching downloads",
             "Try another name or site.",
-            theme,
+            cx,
         )
         .child(
             Button::new("Clear Filter")
@@ -118,7 +66,7 @@ fn empty(state: &AppState, filtering: bool, cx: &PageContext) -> El {
     } else {
         "Files you download appear here."
     };
-    widgets::message(&icons::DOWNLOAD, "No downloads yet", detail, theme).key("downloads-empty")
+    widgets::list_message(&icons::DOWNLOAD, "No downloads yet", detail, cx).key("downloads-empty")
 }
 
 fn search(state: &AppState, theme: &Theme) -> El {

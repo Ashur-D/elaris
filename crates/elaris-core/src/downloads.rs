@@ -50,15 +50,16 @@ pub struct Request {
     pub destination: Option<PathBuf>,
 }
 
+fn web(url: &str) -> bool {
+    ["http://", "https://"].iter().any(|scheme| {
+        url.get(..scheme.len())
+            .is_some_and(|prefix| prefix.eq_ignore_ascii_case(scheme))
+    })
+}
+
 impl Request {
     /// Direct downloads require an explicit web scheme, including after normalization.
     pub fn normalize(&mut self) -> Result<(), Error> {
-        fn web(url: &str) -> bool {
-            ["http://", "https://"].iter().any(|scheme| {
-                url.get(..scheme.len())
-                    .is_some_and(|prefix| prefix.eq_ignore_ascii_case(scheme))
-            })
-        }
         if !web(&self.url) {
             return Err(Error::InvalidAddress);
         }
@@ -133,6 +134,8 @@ pub struct Download {
     pub started_at: std::time::SystemTime,
     /// Started from a private window, so only private windows list it.
     pub private: bool,
+    /// A browser-generated file, such as a screenshot. Its URL identifies the page, not the file.
+    pub browser_generated: bool,
     /// Restored from a previous run and not yet resumed in this one.
     pub from_previous_session: bool,
     /// The server supports ranges, so a pause or restart can continue where it stopped.
@@ -153,6 +156,17 @@ impl Status {
 }
 
 impl Download {
+    pub fn can_pause(&self) -> bool {
+        self.status == Status::Downloading && self.can_resume
+    }
+
+    pub fn can_retry(&self) -> bool {
+        matches!(self.status, Status::Failed | Status::Cancelled)
+            && !self.private
+            && !self.browser_generated
+            && web(&self.source_url)
+    }
+
     /// Creates the initial state before Ladybird confirms a queued request.
     pub fn pending(id: DownloadId, request: &Request, url: String) -> Self {
         let filename = request
@@ -175,14 +189,13 @@ impl Download {
             error: None,
             started_at: std::time::SystemTime::now(),
             private: false,
+            browser_generated: false,
             from_previous_session: false,
             can_resume: false,
             retrying: false,
         }
     }
-}
 
-impl Download {
     /// A file the browser saved itself, such as a screenshot, already complete at `path`; or, without
     /// a path, one it could not save, and why.
     pub fn saved(
@@ -192,14 +205,13 @@ impl Download {
         private: bool,
     ) -> Self {
         let (filename, destination, status, error, bytes) = match path {
-            Ok(path) => (
-                path.file_name()
-                    .map_or_else(String::new, |name| name.to_string_lossy().into_owned()),
-                Some(path.clone()),
-                Status::Completed,
-                None,
-                std::fs::metadata(&path).map_or(0, |metadata| metadata.len()),
-            ),
+            Ok(path) => {
+                let bytes = std::fs::metadata(&path).map_or(0, |metadata| metadata.len());
+                let name = path
+                    .file_name()
+                    .map_or_else(String::new, |name| name.to_string_lossy().into_owned());
+                (name, Some(path), Status::Completed, None, bytes)
+            }
             Err(error) => (
                 "Screenshot".to_owned(),
                 None,
@@ -219,6 +231,7 @@ impl Download {
             error,
             started_at: std::time::SystemTime::now(),
             private,
+            browser_generated: true,
             from_previous_session: false,
             can_resume: false,
             retrying: false,
@@ -311,6 +324,7 @@ impl Update {
             error: self.error,
             started_at: std::time::SystemTime::now(),
             private: self.private,
+            browser_generated: false,
             from_previous_session: false,
             can_resume: self.can_resume,
             retrying: self.retrying,
@@ -318,21 +332,69 @@ impl Update {
     }
 }
 
+/// A stable transfer identity with a hint into the shared list, not a copy of its data.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct DownloadRef {
+    pub id: DownloadId,
+    slot: usize,
+}
+
+#[derive(Default, Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DownloadCounts {
+    pub active: usize,
+    pub running: usize,
+    pub this_session: bool,
+}
+
+#[derive(Default)]
+struct Mode {
+    revision: u64,
+    index_revision: u64,
+    counts: std::sync::OnceLock<DownloadCounts>,
+}
+
 /// One process-wide list. Windows retain only the last revision they observed.
 #[derive(Default)]
 pub struct DownloadList {
     items: Vec<Download>,
-    revisions: [u64; 2],
+    modes: [Mode; 2],
 }
 
 impl DownloadList {
     pub fn revision(&self, private: bool) -> u64 {
-        self.revisions[usize::from(private)]
+        self.modes[usize::from(private)].revision
+    }
+
+    pub fn index_revision(&self, private: bool) -> u64 {
+        self.modes[usize::from(private)].index_revision
+    }
+
+    pub fn counts(&self, private: bool) -> DownloadCounts {
+        *self.modes[usize::from(private)].counts.get_or_init(|| {
+            let mut counts = DownloadCounts::default();
+            for item in self.visible(private) {
+                counts.active += usize::from(item.status.is_active());
+                counts.running += usize::from(item.status.is_running());
+                counts.this_session |= !item.from_previous_session;
+            }
+            counts
+        })
+    }
+
+    fn progress_changed(&mut self, private: bool) {
+        let mode = &mut self.modes[usize::from(private)];
+        mode.revision = mode.revision.wrapping_add(1);
+    }
+
+    fn slots_changed(&mut self, private: bool) {
+        let mode = &mut self.modes[usize::from(private)];
+        mode.index_revision = mode.index_revision.wrapping_add(1);
     }
 
     fn changed(&mut self, private: bool) {
-        let revision = &mut self.revisions[usize::from(private)];
-        *revision = revision.wrapping_add(1);
+        self.progress_changed(private);
+        self.slots_changed(private);
+        self.modes[usize::from(private)].counts.take();
     }
 
     pub fn all(&self) -> &[Download] {
@@ -355,6 +417,9 @@ impl DownloadList {
         if history.is_empty() {
             return;
         }
+        if self.items.iter().any(|item| item.private) {
+            self.slots_changed(true);
+        }
         history.append(&mut self.items);
         self.items = history;
         self.changed(false);
@@ -362,16 +427,22 @@ impl DownloadList {
 
     pub fn retain(&mut self, keep: impl Fn(&Download) -> bool) {
         let mut removed = [false; 2];
+        let mut shifted = [false; 2];
         self.items.retain(|item| {
             let kept = keep(item);
-            if !kept {
-                removed[usize::from(item.private)] = true;
+            let mode = usize::from(item.private);
+            if kept {
+                shifted[mode] |= removed[1 - mode];
+            } else {
+                removed[mode] = true;
             }
             kept
         });
         for private in [false, true] {
             if removed[usize::from(private)] {
                 self.changed(private);
+            } else if shifted[usize::from(private)] {
+                self.slots_changed(private);
             }
         }
     }
@@ -390,17 +461,26 @@ impl DownloadList {
 
     /// Return the name only when a newly started transfer belongs to the observing window.
     pub fn apply(&mut self, id: DownloadId, update: Update, private: bool) -> Option<String> {
-        if let Some(item) = self.items.iter_mut().find(|item| item.id == id) {
+        if let Some(item) = self.items.iter_mut().rev().find(|item| item.id == id) {
             let mut next = update.into_download(id);
             next.started_at = item.started_at;
             next.from_previous_session = item.from_previous_session && !next.status.is_running();
             if *item != next {
                 let old_mode = item.private;
                 let new_mode = next.private;
+                let progress_only = old_mode == new_mode
+                    && item.status == next.status
+                    && item.from_previous_session == next.from_previous_session
+                    && item.filename == next.filename
+                    && item.source_url == next.source_url;
                 *item = next;
-                self.changed(old_mode);
-                if old_mode != new_mode {
-                    self.changed(new_mode);
+                if progress_only {
+                    self.progress_changed(old_mode);
+                } else {
+                    self.changed(old_mode);
+                    if old_mode != new_mode {
+                        self.changed(new_mode);
+                    }
                 }
             }
             return None;
@@ -421,45 +501,91 @@ impl DownloadList {
     /// blank), in [`Self::rows`] order. Returns at most `limit` of them, how many are in progress,
     /// and how many match in all.
     pub fn search(&self, private: bool, query: &str, limit: usize) -> Search {
-        let query = query.trim().to_lowercase();
-        let matches = |item: &&Download| {
-            query.is_empty()
-                || item.filename.to_lowercase().contains(&query)
-                || item.source_url.to_lowercase().contains(&query)
-        };
-        let visible = self.visible(private).rev().filter(matches);
-        let (active, finished): (Vec<_>, Vec<_>) =
-            visible.partition(|item| item.status.is_active());
-        let total = active.len() + finished.len();
+        let (rows, active, total) = self.matching_rows(private, query, limit);
         Search {
-            active: active.len(),
+            active,
             total,
-            rows: active
+            rows: rows
                 .into_iter()
-                .chain(finished)
-                .take(limit)
-                .cloned()
+                .map(|row| self.items[row.slot].clone())
                 .collect(),
         }
     }
 
-    /// Panel, shelf and keyboard navigation use the same active-first, newest-first order.
-    pub fn rows(&self, private: bool, limit: usize) -> (Vec<Download>, usize) {
-        let visible = self.visible(private).rev();
-        let mut rows = Vec::with_capacity(limit.min(self.items.len()));
-        let mut active = 0;
-        for item in visible.clone().filter(|item| item.status.is_active()) {
-            active += 1;
-            if rows.len() < limit {
-                rows.push(item.clone());
+    /// Matches in display order and the length of the active prefix.
+    pub fn index(&self, private: bool, query: &str) -> (Vec<DownloadRef>, usize) {
+        let (rows, active, _) = self.matching_rows(private, query, usize::MAX);
+        (rows, active)
+    }
+
+    fn matching_rows(
+        &self,
+        private: bool,
+        query: &str,
+        limit: usize,
+    ) -> (Vec<DownloadRef>, usize, usize) {
+        let query = query.trim().to_lowercase();
+        let mut running = Vec::new();
+        let mut finished = Vec::new();
+        let (mut active, mut total) = (0, 0);
+        for (slot, item) in self.items.iter().enumerate().rev() {
+            if item.private != private
+                || !(query.is_empty()
+                    || item.filename.to_lowercase().contains(&query)
+                    || item.source_url.to_lowercase().contains(&query))
+            {
+                continue;
+            }
+            total += 1;
+            let row = DownloadRef { id: item.id, slot };
+            if item.status.is_active() {
+                active += 1;
+                if active <= limit {
+                    running.push(row);
+                }
+            } else if total <= limit {
+                finished.push(row);
             }
         }
-        let remaining = limit - rows.len();
+        if running.is_empty() {
+            return (finished, active, total);
+        }
+        finished.truncate(limit - running.len());
+        running.append(&mut finished);
+        (running, active, total)
+    }
+
+    /// A retained row can outlive its slot. Never substitute the new occupant for the original ID.
+    pub fn resolve(&self, private: bool, row: DownloadRef) -> Option<&Download> {
+        self.items
+            .get(row.slot)
+            .filter(|item| item.private == private && item.id == row.id)
+            .or_else(|| self.visible(private).find(|item| item.id == row.id))
+    }
+
+    /// Panel, shelf and keyboard navigation use the same active-first, newest-first order.
+    pub fn rows(&self, private: bool, limit: usize) -> (Vec<Download>, usize) {
+        self.map_rows(private, limit, Download::clone)
+    }
+
+    /// Projects only the requested prefix, without copying URLs or paths for display.
+    pub fn map_rows<T>(
+        &self,
+        private: bool,
+        limit: usize,
+        map: impl FnMut(&Download) -> T,
+    ) -> (Vec<T>, usize) {
+        let visible = self.visible(private).rev();
+        let mut rows = Vec::with_capacity(limit.min(self.items.len()));
+        let active = self.counts(private).active;
         rows.extend(
             visible
-                .filter(|item| !item.status.is_active())
-                .take(remaining)
-                .cloned(),
+                .clone()
+                .filter(|item| item.status.is_active())
+                .take(active)
+                .chain(visible.filter(|item| !item.status.is_active()))
+                .take(limit)
+                .map(map),
         );
         (rows, active)
     }
@@ -535,6 +661,151 @@ mod progress_tests {
         download.total_bytes = length;
         download.bytes_downloaded = bytes;
         download
+    }
+
+    #[test]
+    fn progress_keeps_the_row_index_but_not_stale_bytes_or_badge_counts() {
+        let mut list = DownloadList::default();
+        let id = DownloadId::next().unwrap();
+        let mut event = Update {
+            filename: "first".into(),
+            source_url: "https://example.com/file".into(),
+            destination: None,
+            status: Status::Paused,
+            bytes_downloaded: 1,
+            total_bytes: Some(10),
+            error: None,
+            private: false,
+            can_resume: true,
+            retrying: false,
+            announced: false,
+            native_id: 1,
+        };
+        list.apply(id, event.clone(), false);
+        assert_eq!(
+            list.counts(false),
+            DownloadCounts {
+                active: 1,
+                running: 0,
+                this_session: false
+            }
+        );
+        event.status = Status::Downloading;
+        list.apply(id, event.clone(), false);
+        assert_eq!(
+            list.counts(false),
+            DownloadCounts {
+                active: 1,
+                running: 1,
+                this_session: true
+            }
+        );
+        let row = list.index(false, "first").0[0];
+        let index = list.index_revision(false);
+        let revision = list.revision(false);
+        event.bytes_downloaded += 2;
+        list.apply(id, event.clone(), false);
+        assert_ne!(list.revision(false), revision);
+        assert_eq!(list.index_revision(false), index);
+        assert_eq!(list.resolve(false, row).unwrap().bytes_downloaded, 3);
+        event.filename = "second".into();
+        list.apply(id, event.clone(), false);
+        assert_ne!(list.index_revision(false), index);
+        assert!(list.index(false, "first").0.is_empty());
+        event.status = Status::Completed;
+        list.apply(id, event, false);
+        assert_eq!(
+            list.counts(false),
+            DownloadCounts {
+                active: 0,
+                running: 0,
+                this_session: true
+            }
+        );
+        list.retain(|_| false);
+        assert_eq!(list.counts(false), DownloadCounts::default());
+    }
+
+    #[test]
+    fn badge_counts_follow_history_import_failure_and_private_cleanup() {
+        let mut list = DownloadList::default();
+        let mut private = download(None, 0);
+        private.private = true;
+        list.push(private);
+        assert_eq!(list.counts(true).running, 1);
+        assert_eq!(list.counts(false), DownloadCounts::default());
+        let mut history = download(None, 0);
+        history.from_previous_session = true;
+        let id = history.id;
+        list.prepend_history(vec![history]);
+        assert_eq!(list.counts(false).running, 1);
+        assert!(!list.counts(false).this_session);
+        list.record_error(id, "Could not start".into(), true);
+        assert_eq!(list.counts(false), DownloadCounts::default());
+        assert_eq!(list.counts(true).running, 1);
+        list.retain(|d| !d.private);
+        assert_eq!(list.counts(true), DownloadCounts::default());
+    }
+
+    #[test]
+    fn moving_slots_reindexes_only_affected_rows_without_broadcasting_private_changes() {
+        let mut list = DownloadList::default();
+        let mut private = download(None, 0);
+        private.private = true;
+        list.push(private);
+        let private_index = list.index_revision(true);
+        list.prepend_history(vec![download(None, 1)]);
+        assert_ne!(list.index_revision(true), private_index);
+        let public_index = list.index_revision(false);
+        list.retain(|item| !item.private);
+        assert_eq!(list.index_revision(false), public_index);
+        let mut private = download(None, 2);
+        private.private = true;
+        list.push(private);
+        list.push(download(None, 3));
+        let public_index = list.index_revision(false);
+        let public_revision = list.revision(false);
+        list.retain(|item| !item.private);
+        assert_ne!(list.index_revision(false), public_index);
+        assert_eq!(list.revision(false), public_revision);
+        let (rows, _) = list.index(false, "");
+        assert_eq!(rows[0].slot, 1);
+        assert_eq!(rows[1].slot, 0);
+    }
+
+    #[test]
+    fn limited_download_search_keeps_full_counts_and_active_first_order() {
+        let mut list = DownloadList::default();
+        for n in 0..60 {
+            let mut item = download(None, n);
+            if n % 3 != 0 {
+                item.status = Status::Completed;
+            }
+            list.push(item);
+        }
+        for limit in [0, 1, 12, 20, 21, 42, 100, usize::MAX] {
+            let found = list.search(false, "EXAMPLE", limit);
+            assert_eq!((found.total, found.active), (60, 20));
+            assert_eq!(found.rows, list.rows(false, limit).0);
+        }
+    }
+
+    #[test]
+    fn indexed_rows_never_resolve_a_replacement_or_another_modes_record() {
+        let mut list = DownloadList::default();
+        let mut private = download(None, 0);
+        private.private = true;
+        list.push(private);
+        list.push(download(None, 1));
+        list.push(download(None, 2));
+        let (rows, _) = list.index(false, "");
+        assert!(list.resolve(true, rows[1]).is_none());
+        list.retain(|item| !item.private);
+        assert_eq!(list.resolve(false, rows[1]).unwrap().bytes_downloaded, 1);
+        assert_eq!(list.resolve(false, rows[0]).unwrap().bytes_downloaded, 2);
+        list.retain(|item| item.id != rows[1].id);
+        list.push(download(None, 3));
+        assert!(list.resolve(false, rows[1]).is_none());
     }
 
     #[test]

@@ -28,7 +28,7 @@ pub(super) fn shell(cx: &mut PageContext, current: &'static Category) -> El {
     } else {
         results(cx, query)
     };
-    let mut content = content(body, cx.compact);
+    let mut content = content(body, inset(cx));
     if !cx.theme.dark {
         content = content.fill(cx.theme.settings_panel);
     }
@@ -70,6 +70,10 @@ pub(super) fn shell(cx: &mut PageContext, current: &'static Category) -> El {
             .child(sidebar)
             .child(content.grow(1.0).min_w(0.0).h_full())
     } else {
+        if cx.narrow() && query.is_empty() && current.nav.key != "settings-general" {
+            content = super::super::overflow(content.h_full(), theme::PAGE_MIN_WIDTH)
+                .key("settings-overflow");
+        }
         let strip = col()
             .key("settings-strip")
             .fill(cx.theme.overlay_control)
@@ -91,12 +95,7 @@ pub(super) fn shell(cx: &mut PageContext, current: &'static Category) -> El {
 }
 
 /// The scrolling column, its content centred and capped in width.
-fn content(body: El, compact: bool) -> El {
-    let inset = if compact {
-        space::S3
-    } else {
-        theme::PAGE_SECTION_GAP
-    };
+fn content(body: El, inset: f32) -> El {
     col()
         .key(SCROLL)
         .scroll(ScrollSpec {
@@ -113,6 +112,20 @@ fn content(body: El, compact: bool) -> El {
                     .child(body),
             ),
         )
+}
+
+fn inset(cx: &PageContext) -> f32 {
+    if cx.narrow() {
+        space::S2
+    } else if cx.compact {
+        space::S3
+    } else {
+        theme::PAGE_SECTION_GAP
+    }
+}
+
+pub(super) fn control_width(cx: &PageContext) -> f32 {
+    theme::PAGE_CONTROL_WIDTH.min(cx.width - 2.0 * (inset(cx) + theme::PAGE_GROUP_PADDING))
 }
 
 /// A page's heading and summary above its sections.

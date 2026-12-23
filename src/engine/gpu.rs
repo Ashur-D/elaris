@@ -117,12 +117,13 @@ fn drm_driver(device: u64) -> Option<String> {
 
 /// Whether the Compositor may show frames in a layer of its own (`Surface::hosts_layer`):
 /// on whenever `CALayerHost` exists, unless a development build sets `ELARIS_REMOTE_LAYERS=0`.
-/// Never in unit tests, whose fake engine has no Compositor.
+/// Never in unit tests or headless renders, which have no window to host the layer.
 #[cfg(target_os = "macos")]
 pub(super) fn remote_layers() -> bool {
     static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ENABLED.get_or_init(|| {
         !cfg!(test)
+            && !elaris_ui::is_headless()
             && elaris_core::dev::var(REMOTE_LAYERS_VARIABLE).is_none_or(|value| value != "0")
             && remote_layer::supported()
     })
@@ -446,13 +447,28 @@ impl GpuSurface {
             return;
         }
         if bitmap {
+            self.native.clear();
             self.set_hosted(false);
+            self.trim_buffers();
         } else {
             super::wake_all_windows();
         }
     }
 
-    #[cfg(all(target_os = "linux", feature = "ladybird-bridge"))]
+    #[cfg(all(target_os = "linux", any(test, feature = "ladybird-bridge")))]
+    pub(super) fn trim_buffers(&self) {
+        let linux = self.linux();
+        linux
+            .buffers
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clear();
+        if let Some(Some(page)) = linux.page.get() {
+            page.trim_buffers();
+        }
+    }
+
+    #[cfg(all(target_os = "linux", any(test, feature = "ladybird-bridge")))]
     pub(super) fn complete_bitmap(&self, serial: u64) {
         // The bitmap copy is finished, but older GPU frames can still have readers.
         self.linux().completion.rune_submitted(serial);
@@ -891,6 +907,123 @@ mod view_frames_tests {
 #[cfg(all(test, target_os = "linux"))]
 mod completion_tests {
     use super::Completion;
+
+    fn resized_surface() -> super::GpuSurface {
+        let gpu = super::GpuSurface::new();
+        send_frames(&gpu, 1..=20);
+        gpu
+    }
+
+    fn send_frames(gpu: &super::GpuSurface, serials: std::ops::RangeInclusive<u64>) {
+        for serial in serials {
+            let file = tempfile::tempfile().unwrap();
+            file.set_len(4096).unwrap();
+            let frame = super::GpuFrame {
+                dmabuf: elaris::ladybird::DmabufPlane {
+                    fd: file.into(),
+                    offset: 0,
+                    stride: 128,
+                    format: u32::from_le_bytes(*b"AR24"),
+                    modifier: 0,
+                    size: [32, 32],
+                },
+                bitmap_id: serial as i32,
+                width: 12 + serial as u32,
+                height: 32,
+                scale: 1.0,
+                serial,
+            };
+            assert!(matches!(gpu.show_dmabuf(frame), Ok(super::Shown::Rune)));
+        }
+    }
+
+    #[test]
+    fn hiding_releases_old_imports_but_keeps_the_last_frame_for_replay() {
+        let gpu = resized_surface();
+        let linux = gpu.linux();
+        let buffers: Vec<_> = linux
+            .buffers
+            .lock()
+            .unwrap()
+            .values()
+            .map(std::sync::Arc::downgrade)
+            .collect();
+        let current = gpu.native().latest().unwrap();
+        gpu.trim_buffers();
+        assert!(std::sync::Arc::ptr_eq(
+            &current,
+            &gpu.native().latest().unwrap()
+        ));
+        assert_eq!(buffers.iter().filter(|b| b.strong_count() != 0).count(), 1);
+        assert_eq!(gpu.completed(), 19);
+        drop(current);
+        assert_eq!(buffers.iter().filter(|b| b.strong_count() != 0).count(), 1);
+        gpu.begin_view();
+        assert!(buffers.iter().all(|b| b.strong_count() == 0));
+    }
+
+    #[test]
+    fn only_a_replaced_bitmap_is_discarded_on_hide_and_its_reader_can_finish() {
+        let surface = super::super::Surface {
+            gpu: Some(super::GpuSurface::new()),
+            ..Default::default()
+        };
+        let gpu = surface.gpu.as_ref().unwrap();
+        let size = (1920, 1080);
+        surface
+            .pixels
+            .set(size.0, size.1, vec![12; 1920 * 1080 * 4]);
+        surface.trim_hidden_buffers();
+        assert_eq!(surface.pixels.size(), size);
+        gpu.set_bitmap(true);
+        gpu.complete_bitmap(1);
+        surface.trim_hidden_buffers();
+        assert_eq!(surface.pixels.size(), size);
+        send_frames(gpu, 2..=20);
+        gpu.set_bitmap(false);
+        assert_eq!(surface.pixels.size(), size);
+        let current = gpu.native().latest().unwrap();
+        surface
+            .pixels
+            .with_rgba(|w, h, rgba| {
+                surface.trim_hidden_buffers();
+                assert_eq!(surface.pixels.size(), (0, 0));
+                assert_eq!((w, h), size);
+                assert_eq!(rgba.len(), 1920 * 1080 * 4);
+                assert_eq!(rgba[rgba.len() - 1], 12);
+            })
+            .unwrap();
+        assert!(std::sync::Arc::ptr_eq(
+            &current,
+            &gpu.native().latest().unwrap()
+        ));
+    }
+
+    #[test]
+    fn switching_to_bitmaps_drops_resize_buffers_and_waits_only_for_real_readers() {
+        for reading in [false, true] {
+            let gpu = resized_surface();
+            let reader = reading.then(|| gpu.native().latest().unwrap());
+            let buffers: Vec<_> = gpu
+                .linux()
+                .buffers
+                .lock()
+                .unwrap()
+                .values()
+                .map(std::sync::Arc::downgrade)
+                .collect();
+            gpu.set_bitmap(true);
+            gpu.complete_bitmap(21);
+            assert_eq!(gpu.completed(), if reading { 19 } else { 21 });
+            assert_eq!(
+                buffers.iter().filter(|b| b.strong_count() > 0).count(),
+                usize::from(reading)
+            );
+            drop(reader);
+            assert_eq!(gpu.completed(), 21);
+            assert!(buffers.iter().all(|b| b.strong_count() == 0));
+        }
+    }
 
     #[test]
     fn unhosted_tiled_frames_use_rune_and_validate_the_crop() {

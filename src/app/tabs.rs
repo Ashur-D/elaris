@@ -265,12 +265,22 @@ impl super::AppState {
         }
     }
 
+    pub(crate) fn split_candidates(&self) -> impl Iterator<Item = &Tab> {
+        let split = self.browser.displayed_split();
+        self.browser.space_tabs().filter(move |tab| {
+            split
+                .as_ref()
+                .is_some_and(|split| !split.panes().contains(&Some(tab.id())))
+        })
+    }
+
     pub(crate) fn begin_split_picker(&mut self, tab: TabId, side: usize) {
         self.cancel_tab_drag();
         self.dismiss_find();
         self.browser.begin_split(tab, side);
         self.refresh_active_page();
-        self.split_selection = 0;
+        let first = self.split_candidates().next().map(Tab::id);
+        self.split_selection = first;
     }
 
     /// Add Pane and Add Pane Below: an empty pane waits for a tab in the split on screen, at the
@@ -284,6 +294,8 @@ impl super::AppState {
             if !self.browser.add_split_pane(below) {
                 return;
             }
+            let first = self.split_candidates().next().map(Tab::id);
+            self.split_selection = first;
         } else if let Some(tab) = self.browser.active_tab().map(Tab::id) {
             self.begin_split_picker(tab, 0);
             if below && let Some(split) = &mut self.browser.split {
@@ -296,7 +308,6 @@ impl super::AppState {
         } else {
             return;
         }
-        self.split_selection = 0;
         tx.focus(crate::ui::viewport::PICKER, false);
         tx.animated();
     }

@@ -177,10 +177,10 @@ impl Browser {
             .as_ref()
             .is_some_and(|p| p.page.id() == id)
         {
-            return self.extension_sidebar.as_mut().map(|p| &mut p.page);
+            return self.extension_sidebar.as_mut().map(|p| p.page.as_mut());
         }
         if self.peek.as_ref().is_some_and(|peek| peek.page.id() == id) {
-            return self.peek.as_mut().map(|peek| &mut peek.page);
+            return self.peek.as_mut().map(|peek| peek.page.as_mut());
         }
         self.tab_mut(id)
     }
