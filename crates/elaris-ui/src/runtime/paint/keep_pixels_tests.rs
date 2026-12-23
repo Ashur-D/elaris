@@ -17,6 +17,19 @@ fn assert_same<S: 'static>(copy: &Runtime<S>, fresh: &Runtime<S>, label: &str) {
         bytemuck::cast_slice::<Instance, u8>(&fresh.core().instances),
         "{label}: instances differ",
     );
+    // A new picture can take the old one's place in the atlas, which the instances don't show.
+    let shown = |rt: &Runtime<S>| -> Vec<Vec<u8>> {
+        let core = rt.core();
+        let pictures = core.instances.iter().filter(|q| q.params[1] == KIND_IMAGE);
+        pictures
+            .map(|q| {
+                let page = &core.images.pages[q.params[0] as usize];
+                let at = (q.uv[1] as usize * page.width as usize + q.uv[0] as usize) * 4;
+                page.data[at..at + 4].to_vec()
+            })
+            .collect()
+    };
+    assert_eq!(shown(copy), shown(fresh), "{label}: pictures differ");
     assert_eq!(copy.core().marks, fresh.core().marks, "{label}: marks differ");
     assert_eq!(copy.core().hit.hits, fresh.core().hit.hits, "{label}: hits differ");
     assert_eq!(copy.core().paint.drawn, fresh.core().paint.drawn, "{label}: drawn rects differ");

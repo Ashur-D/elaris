@@ -309,7 +309,7 @@ fn a_hidden_button_cut_off_by_a_group_that_stays_put_is_painted_again() {
         let list = col()
             .w_full()
             .child(el().size(200.0, 70.0))
-            .child(button)
+            .child(row().key("holder").child(button))
             .child(el().key("plain").size(120.0, 20.0).fill(grey(0.3)))
             .child(el().size(200.0, 120.0));
         let scroll = col()
@@ -330,6 +330,7 @@ fn a_hidden_button_cut_off_by_a_group_that_stays_put_is_painted_again() {
                 trio.step(DT, &label, |rt| rt.wheel(130.0, 100.0, -5.0));
                 if cfg!(debug_assertions) {
                     assert!(trio.mode("button").is_none(), "{label}: more of the button is inside the card");
+                    assert!(trio.mode("holder").is_none(), "{label}: and so of what holds it");
                     assert!(trio.mode("plain").is_some(), "{label}: what isn't hidden still moves as one");
                 }
             }

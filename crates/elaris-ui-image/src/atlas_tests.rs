@@ -711,3 +711,25 @@ fn held_confirms_unchanged_still_and_rejects_updates_eviction_relocate_and_anima
     assert!(next_anim.is_some());
     assert_eq!(held_anim, None, "animated image must not return Held");
 }
+
+/// A page drawn from by copies alone isn't idle: the next new picture doesn't start it over.
+#[test]
+fn a_page_that_only_copies_draw_from_keeps_its_picture() {
+    let mut atlas = ImageAtlas::default();
+    let [held_image, other] = [[10u8, 20, 30, 255], [40, 50, 60, 255]].map(|colour| {
+        let image = Pixels::new();
+        image.set(1000, 1000, colour.repeat(1000 * 1000));
+        image
+    });
+    let (placed, _, held) =
+        atlas.place_at_filtered_held(&held_image, [1000.0; 2], Some(0.0), ImageFilter::Linear).unwrap();
+    let held = held.expect("a still image can be held");
+    atlas.end_frame();
+    for _ in 0..2 {
+        assert!(atlas.hold_all(&[held]));
+        atlas.end_frame();
+    }
+    assert!(atlas.hold_all(&[held]));
+    assert_ne!(atlas.place(&other, [1000.0; 2]).unwrap().page, placed.page);
+    assert!(atlas.can_hold(&held));
+}
