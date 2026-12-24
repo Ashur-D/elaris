@@ -93,8 +93,7 @@ pub(crate) struct Theme {
     pub(crate) build_badge_alpha_fill: Color,
     pub(crate) build_badge_alpha_text: Color,
     pub(crate) build_badge_edge: Color,
-    /// The window controls at rest, before the pointer fades the native ones in on macOS.
-    #[cfg(not(elaris_ui = "linux"))]
+    /// Resting window controls and the cross-platform tab-style preview.
     pub(crate) window_control: Color,
     /// Background of the sidebar address field.
     pub(crate) address_field: Color,
@@ -376,7 +375,6 @@ fn tinted(dark: bool, alpha: f32, glass: bool, choice: Accent) -> Theme {
             build_badge_alpha_fill: oklch(0.74, 0.14, 255.0),
             build_badge_alpha_text: oklch(0.22, 0.06, 255.0),
             build_badge_edge: oklch(1.0, 0.0, 0.0).alpha(0.5),
-            #[cfg(not(elaris_ui = "linux"))]
             window_control: oklcha(1.0, 0.0, 0.0, 0.16),
             address_field: neutral(0.262, 0.006).alpha(field_alpha),
             control_border: neutral(0.56, 0.015),
@@ -420,7 +418,6 @@ fn tinted(dark: bool, alpha: f32, glass: bool, choice: Accent) -> Theme {
             build_badge_alpha_fill: oklch(0.74, 0.14, 255.0),
             build_badge_alpha_text: oklch(0.22, 0.06, 255.0),
             build_badge_edge: oklch(1.0, 0.0, 0.0).alpha(0.5),
-            #[cfg(not(elaris_ui = "linux"))]
             window_control: neutral(0.2, 0.02).alpha(0.16),
             address_field: neutral(0.929, 0.006).alpha(field_alpha),
             control_border: neutral(0.55, 0.015),
