@@ -77,12 +77,6 @@ pub(crate) fn dock(state: &AppState, theme: &Theme) -> Option<El> {
     // crowding the buttons beside it. The New Space button at its end takes its share first.
     let room = (crate::ui::toolbar::dock_room(state) - theme::ICON_BUTTON).max(0.0);
     let widths = cell_widths(spaces.len(), open, room);
-    let squeezed = widths.first().is_some_and(|first| {
-        widths.len() > 1
-            && widths
-                .iter()
-                .any(|width| (width - first).abs() > f32::EPSILON)
-    });
     let motion = if ui.swiping() || reduced {
         Spring::NONE
     } else {
@@ -112,18 +106,8 @@ pub(crate) fn dock(state: &AppState, theme: &Theme) -> Option<El> {
                 .center()
                 .focus_ring(theme::FOCUS_WIDTH, 1.0, theme.focus)
                 .continuous_corners()
-                // Keep the active space legible even when two spaces use the same accent.
-                // A squeezed dock shows dots, which a fill would only crowd.
-                .fill(if squeezed || spaces.len() == 1 {
-                    elaris_ui::Color::TRANSPARENT
-                } else {
-                    theme.address_field.alpha(theme.address_field.a * lit)
-                })
-                .hover(if squeezed {
-                    elaris_ui::Color::TRANSPARENT
-                } else {
-                    theme.hover
-                })
+                .fill(elaris_ui::Color::TRANSPARENT)
+                .hover(elaris_ui::Color::TRANSPARENT)
                 .press(theme.press)
                 .on_press_tx(move |state: &mut AppState, tx| state.switch_space(id, tx))
                 .on_double_press_tx(move |state: &mut AppState, tx| {
@@ -132,7 +116,7 @@ pub(crate) fn dock(state: &AppState, theme: &Theme) -> Option<El> {
                 .on_secondary_press(move |state: &mut AppState, _, tx| {
                     state.open_space_editor(Some(id), tx);
                 })
-                .child(mark(entry, at, squeezed && at != open, lit, motion)),
+                .child(mark(entry, at, at != open, lit, motion)),
         );
     }
     // Keep creation discoverable for touch and pointer users. Swiping past the last space is a
