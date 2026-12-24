@@ -259,6 +259,11 @@ impl AppState {
         let events = self.storage.as_ref().map_or_else(Vec::new, |storage| {
             storage.history().take_events(self.window_id)
         });
+        if let Some(storage) = &self.storage {
+            changed |= self
+                .browser
+                .forget_cleared_downloads(&storage.history().cleared_downloads());
+        }
         for event in events {
             match event {
                 HistoryEvent::DataCleared {

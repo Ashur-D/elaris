@@ -9,6 +9,7 @@ use std::thread::JoinHandle;
 
 use elaris_core::bookmarks::Bookmarks;
 use elaris_core::config;
+use elaris_core::downloads::Download;
 use elaris_core::history::{Cursor, History};
 use elaris_core::paths::{Paths, display_path};
 use elaris_core::permissions::{PermissionKind, PermissionState};
@@ -53,8 +54,8 @@ pub(super) enum Command {
     SaveSetting(SettingsChange),
     SavePermission(String, PermissionKind, PermissionState),
     SaveAutoplay(String, Option<elaris_core::permissions::AutoplayPolicy>),
-    /// The download history as `download_history::encode` wrote it.
-    SaveDownloads(String),
+    /// The whole download list; only its finished ordinary downloads are written.
+    SaveDownloads(Vec<Download>),
     ClearData {
         target: ClearTarget,
         history: bool,
@@ -399,15 +400,12 @@ pub(super) fn run_worker(
                     }
                 }
             }
-            Command::SaveDownloads(encoded) => {
+            Command::SaveDownloads(mut downloads) => {
                 if downloads_protected {
                     continue;
                 }
-                if let Err(error) = session::write_private_atomic(
-                    &download_history_file,
-                    encoded.as_bytes(),
-                    "downloads",
-                ) {
+                forget_cleared(&mut downloads, &shared);
+                if let Err(error) = write_download_history(&download_history_file, &downloads) {
                     elaris_core::log::error!("storage", "could not save download history: {error}");
                 }
             }
@@ -487,7 +485,8 @@ pub(super) fn run_worker(
                         &download_history_file,
                         clear,
                         &mut downloads_protected,
-                        &mut startup_downloads,
+                        &startup_downloads,
+                        &shared,
                     )
                     .inspect_err(|error| {
                         elaris_core::log::error!(
@@ -535,39 +534,46 @@ pub(super) fn run_worker(
     }
 }
 
+fn write_download_history(path: &std::path::Path, downloads: &[Download]) -> std::io::Result<()> {
+    let encoded = elaris_core::download_history::encode(downloads)?;
+    session::write_private_atomic(path, encoded.as_bytes(), "downloads")
+}
+
+fn forget_cleared(downloads: &mut Vec<Download>, shared: &SharedHistory) {
+    let cleared = shared
+        .cleared_downloads
+        .lock()
+        .expect("cleared downloads lock poisoned");
+    downloads.retain(|download| !cleared.contains(&download.id));
+}
+
+/// Records what was cleared only once the file is written, so a failed clear loses nothing.
 fn clear_download_history(
     path: &std::path::Path,
     clear: DownloadClear,
     protected: &mut bool,
-    startup: &mut Arc<Vec<elaris_core::downloads::Download>>,
+    startup: &[Download],
+    shared: &SharedHistory,
 ) -> std::io::Result<()> {
-    match clear {
-        DownloadClear::All => {
-            session::write_private_atomic(path, b"[]", "downloads")?;
-            *protected = false;
-            *startup = Arc::default();
-        }
-        DownloadClear::Bounded {
-            mut retained,
-            since,
-        } => {
-            if *protected {
-                return Err(std::io::Error::other(
-                    "download history could not be loaded",
-                ));
-            }
-            retained.splice(
-                ..0,
-                startup
-                    .iter()
-                    .filter(|item| item.started_at < since)
-                    .cloned(),
-            );
-            let encoded = elaris_core::download_history::encode(&retained)?;
-            session::write_private_atomic(path, encoded.as_bytes(), "downloads")?;
-            Arc::make_mut(startup).retain(|item| item.started_at < since);
-        }
+    let DownloadClear { downloads, since } = clear;
+    if *protected && since.is_some() {
+        return Err(std::io::Error::other(
+            "download history could not be loaded",
+        ));
     }
+    let mut known = [startup, &downloads].concat();
+    forget_cleared(&mut known, shared);
+    let (cleared, retained): (Vec<_>, Vec<_>) = known.into_iter().partition(|download| {
+        !download.status.is_active() && since.is_none_or(|since| download.started_at >= since)
+    });
+    write_download_history(path, &retained)?;
+    *protected = false;
+    shared
+        .cleared_downloads
+        .lock()
+        .expect("cleared downloads lock poisoned")
+        .extend(cleared.iter().map(|download| download.id));
+    notify(shared);
     Ok(())
 }
 

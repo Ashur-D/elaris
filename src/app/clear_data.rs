@@ -218,23 +218,15 @@ impl super::AppState {
             return;
         }
         let since = dialog.range.since(SystemTime::now());
-        if dialog.engine.download_history
-            && let Some(storage) = &self.storage
-        {
-            storage.clear_startup_download_history(since);
-        }
         self.browser.clear_browsing_data(since, dialog.engine);
         if !dialog.history && !dialog.engine.download_history {
             self.toasts.show(tx, "Browsing data cleared");
             return;
         }
         let queued = self.storage.as_ref().is_some_and(|storage| {
-            let downloads = dialog.engine.download_history.then(|| match since {
-                None => DownloadClear::All,
-                Some(since) => DownloadClear::Bounded {
-                    retained: self.browser.downloads(),
-                    since,
-                },
+            let downloads = dialog.engine.download_history.then(|| DownloadClear {
+                downloads: self.browser.all_downloads(),
+                since,
             });
             storage
                 .history()
@@ -246,6 +238,10 @@ impl super::AppState {
                 )
                 .is_ok()
         });
+        // With no saved copy, no worker will confirm the clear.
+        if self.storage.is_none() && dialog.engine.download_history {
+            self.browser.remove_finished_downloads(since);
+        }
         if !queued {
             self.clear_data_status = Some("Could not clear browsing data.".into());
         }

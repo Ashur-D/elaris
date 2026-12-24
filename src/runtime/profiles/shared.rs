@@ -170,7 +170,7 @@ impl ProfileShared {
         if saved.as_deref() == Some(encoded.as_str()) {
             return;
         }
-        if let Err(error) = storage.save_download_history(encoded.clone()) {
+        if let Err(error) = storage.save_download_history(browser.all_downloads()) {
             elaris_core::log::error!("storage", "cannot save download history: {error}");
             return;
         }
