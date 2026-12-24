@@ -86,6 +86,9 @@ impl Frame {
 
 pub(crate) struct FrameInner {
     frame: Mutex<Frame>,
+    /// Mirror of `Frame::generation`, updated under `frame` so `ImageAtlas::can_hold` looks for
+    /// pixel updates without taking the frame lock.
+    generation: AtomicU64,
     /// Monotonic latest-wins ticket advanced by `Pixels::replace`/`set`, `store_mips`, and
     /// `ImageCache::rgba_into`, so an older off-thread mip build never overwrites a newer frame.
     ticket: AtomicU64,
@@ -136,6 +139,7 @@ fn store_mips_if_current_inner(
             return false;
         }
         frame.advance(width, height, false);
+        inner.generation.store(frame.generation, Ordering::Release);
         std::mem::replace(&mut frame.data, FrameData::Mips(mips))
     };
     drop(replaced);
@@ -180,9 +184,10 @@ impl Default for Pixels {
 impl Pixels {
     fn with_frame(frame: Frame) -> Pixels {
         static NEXT: AtomicU64 = AtomicU64::new(1);
+        let generation = AtomicU64::new(frame.generation);
         Pixels {
             id: NEXT.fetch_add(1, Ordering::Relaxed),
-            inner: Arc::new(FrameInner { frame: Mutex::new(frame), ticket: AtomicU64::new(0) }),
+            inner: Arc::new(FrameInner { frame: Mutex::new(frame), generation, ticket: AtomicU64::new(0) }),
             source: elaris_ui_core::live::Source::new(0),
             url: None,
             srcset: None,
@@ -276,6 +281,7 @@ impl Pixels {
             let mut frame = self.inner.frame.lock().unwrap_or_else(|e| e.into_inner());
             self.advance_ticket();
             frame.advance(width, height, false);
+            self.inner.generation.store(frame.generation, Ordering::Release);
             std::mem::replace(&mut frame.data, data)
         };
         drop(replaced);
@@ -319,6 +325,7 @@ impl Pixels {
                 let mut frame = self.inner.frame.lock().unwrap_or_else(|e| e.into_inner());
                 self.advance_ticket();
                 frame.advance(width, height, false);
+                self.inner.generation.store(frame.generation, Ordering::Release);
                 std::mem::replace(&mut frame.data, FrameData::Empty)
             };
             let old = reclaim_rgba(replaced);
@@ -335,6 +342,7 @@ impl Pixels {
                 self.advance_ticket();
                 let old = std::mem::replace(slot, rgba);
                 frame.advance(width, height, preview);
+                self.inner.generation.store(frame.generation, Ordering::Release);
                 (None, Some(old))
             } else {
                 (Some(rgba), None)
@@ -352,6 +360,7 @@ impl Pixels {
             let mut frame = self.inner.frame.lock().unwrap_or_else(|e| e.into_inner());
             self.advance_ticket();
             frame.advance(width, height, preview);
+            self.inner.generation.store(frame.generation, Ordering::Release);
             std::mem::replace(&mut frame.data, data)
         };
         let old = reclaim_rgba(replaced);
@@ -468,6 +477,7 @@ impl Pixels {
             let mut frame = self.inner.frame.lock().unwrap_or_else(|e| e.into_inner());
             self.advance_ticket();
             frame.advance(width, height, false);
+            self.inner.generation.store(frame.generation, Ordering::Release);
             std::mem::replace(&mut frame.data, FrameData::Mips(mips))
         };
         drop(replaced);
@@ -607,6 +617,17 @@ pub struct Placed {
     pub premultiplied: bool,
 }
 
+/// Confirmed placement of a still image in [`ImageAtlas`], passed back to [`ImageAtlas::can_hold`]
+/// or [`ImageAtlas::hold_all`] so paint keep can reuse an image instance without re-placing it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Held {
+    id: u64,
+    level: usize,
+    generation: u64,
+    limit: u32,
+    placed: Placed,
+}
+
 /// Whether `ImageAtlas` retains a full-page CPU copy (`ImagePage::data`) beside GPU textures.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Backing {
@@ -695,6 +716,19 @@ impl ImageAtlas {
         now: Option<f64>,
         filter: ImageFilter,
     ) -> Option<(Placed, Option<f64>)> {
+        self.place_at_inner(pixels, |_, _| drawn, now, filter, |_| {}).map(|(p, next, _)| (p, next))
+    }
+
+    /// [`Self::place_at_filtered`] also returning a [`Held`] token for still images (`None` for
+    /// animations) so paint keep can verify and touch the slot without re-placing.
+    #[doc(hidden)]
+    pub fn place_at_filtered_held(
+        &mut self,
+        pixels: &Pixels,
+        drawn: [f32; 2],
+        now: Option<f64>,
+        filter: ImageFilter,
+    ) -> Option<(Placed, Option<f64>, Option<Held>)> {
         self.place_at_inner(pixels, |_, _| drawn, now, filter, |_| {})
     }
 
@@ -706,7 +740,7 @@ impl ImageAtlas {
         measure: impl FnOnce((u32, u32), bool) -> [f32; 2],
         now: Option<f64>,
         filter: ImageFilter,
-    ) -> Option<(Placed, Option<f64>)> {
+    ) -> Option<(Placed, Option<f64>, Option<Held>)> {
         self.place_at_inner(pixels, measure, now, filter, |_| {})
     }
 
@@ -718,7 +752,7 @@ impl ImageAtlas {
         now: Option<f64>,
         on_copy_row: impl FnMut(usize),
     ) -> Option<(Placed, Option<f64>)> {
-        self.place_at_inner(pixels, |_, _| drawn, now, ImageFilter::Linear, on_copy_row)
+        self.place_at_inner(pixels, |_, _| drawn, now, ImageFilter::Linear, on_copy_row).map(|(p, next, _)| (p, next))
     }
 
     fn place_at_inner(
@@ -728,7 +762,7 @@ impl ImageAtlas {
         now: Option<f64>,
         filter: ImageFilter,
         mut on_copy_row: impl FnMut(usize),
-    ) -> Option<(Placed, Option<f64>)> {
+    ) -> Option<(Placed, Option<f64>, Option<Held>)> {
         #[cfg(test)]
         let lock_start = elaris_ui_core::time::now();
         let (frame_w, frame_h, generation, preview, data) = {
@@ -748,14 +782,17 @@ impl ImageAtlas {
             self.last_lock_hold = lock_start.elapsed();
         }
         let drawn = measure((frame_w, frame_h), preview);
+        let limit = max_side();
         let (mut w, mut h) = (frame_w, frame_h);
         let mut level = 0;
         let mut shown = 0;
         let mut next = None;
+        let mut animated = false;
         let mut stream_frame: Option<Arc<Vec<crate::Mip>>> = None;
         let premultiplied = matches!(data, FrameData::Mips(_));
         let bytes: &[u8] = match &data {
             FrameData::Mips(decoded) => {
+                animated = decoded.motion.is_some();
                 let mips: &[crate::Mip] = match (&decoded.motion, now) {
                     (Some(motion), Some(now)) => {
                         let start = self.starts.entry(pixels.id).or_insert_with(|| AnimTrack::new(now, motion)).start;
@@ -783,7 +820,6 @@ impl ImageAtlas {
                     }
                 }
                 // A level past the GPU's largest texture can't go up: draw from the largest that fits.
-                let limit = max_side();
                 while mips[level].width.max(mips[level].height) > limit && level + 1 < mips.len() {
                     level += 1;
                 }
@@ -795,7 +831,7 @@ impl ImageAtlas {
             FrameData::SharedRgba(rgba) => rgba,
             FrameData::Empty => return None,
         };
-        if w > max_side() || h > max_side() {
+        if w > limit || h > limit {
             return None;
         }
         let key = (pixels.id, level);
@@ -894,7 +930,58 @@ impl ImageAtlas {
             let (y0, y1) = (slot.y, slot.y + h);
             page.dirty = Some(page.dirty.map_or((y0, y1), |(a, b)| (a.min(y0), b.max(y1))));
         }
-        Some((Placed { rect: [slot.x, slot.y, w, h], page: slot.page, premultiplied }, next))
+        let placed = Placed { rect: [slot.x, slot.y, w, h], page: slot.page, premultiplied };
+        let held = (!animated).then_some(Held { id: pixels.id, level, generation, limit, placed });
+        Some((placed, next, held))
+    }
+
+    /// Whether placing the still image `held` describes would yield the same placement without
+    /// copying or relocating, without touching the slot.
+    #[doc(hidden)]
+    pub fn can_hold(&self, held: &Held) -> bool {
+        if max_side() != held.limit {
+            return false;
+        }
+        let Some(slot) = self.slots.get(&(held.id, held.level)) else {
+            return false;
+        };
+        slot.page == held.placed.page
+            && [slot.x, slot.y, slot.w, slot.h] == held.placed.rect
+            && slot.generation == held.generation
+            && slot.frame == 0
+            && !slot.relocate
+            && slot.live.upgrade().is_some_and(|i| i.generation.load(Ordering::Acquire) == held.generation)
+    }
+
+    /// Confirms `held` still sits unchanged in the atlas and marks its slot and page used this frame.
+    #[doc(hidden)]
+    pub fn hold(&mut self, held: &Held) -> bool {
+        if !self.can_hold(held) {
+            return false;
+        }
+        let Some(slot) = self.slots.get_mut(&(held.id, held.level)) else {
+            return false;
+        };
+        slot.touched = true;
+        slot.last_frame = self.frame;
+        self.pages[slot.page].touched = true;
+        true
+    }
+
+    /// Confirms every still image in `held` and marks all used this frame, or touches none if any fails.
+    #[doc(hidden)]
+    pub fn hold_all(&mut self, held: &[Held]) -> bool {
+        if !held.iter().all(|h| self.can_hold(h)) {
+            return false;
+        }
+        for h in held {
+            if let Some(slot) = self.slots.get_mut(&(h.id, h.level)) {
+                slot.touched = true;
+                slot.last_frame = self.frame;
+                self.pages[slot.page].touched = true;
+            }
+        }
+        true
     }
 
     /// Whether the atlas currently holds a slot for `pixels` at mip `level`.

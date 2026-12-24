@@ -2,63 +2,194 @@
 
 use super::*;
 
+/// Returns the device-pixel horizontal clip edges `(cx0, cx1)` when `layout` overflows `n`'s
+/// content width, or `None` when it fits.
+///
+/// Layout width already includes display scale `s`; the drawn box also includes the
+/// element/ancestor transform `sc`. A text overflows only when it runs past both its laid-out box
+/// and the box drawn now: snapping each edge to a whole pixel can leave the drawn box a sliver
+/// short, and a box springing to a new layout (`animate_layout`, a flight) is short until it lands.
+/// When negative `text_indent` outdents past the start inset, the start
+/// edge stays at the outer box edge (`r[0]` LTR / `r[2]` RTL) while the end edge remains inset.
+fn text_overflow_x(
+    n: &Node,
+    spec: &TextSpec,
+    layout: &parley::Layout<crate::text::Ink>,
+    (r, r_exact): ([f32; 4], [f32; 4]),
+    ins: [f32; 4],
+    sc: f32,
+    s: f32,
+) -> Option<(f32, f32)> {
+    let (x0, x1) = (r[0] + ins[0], r[2] - ins[2]);
+    let exact = r_exact[2] - r_exact[0] - ins[0] - ins[2];
+    let laid_out = (n.local.w - n.inset[0] - n.inset[2]).max(0.0) * s;
+    let has_neg = spec.cold.text_indent < 0.0;
+    let content_width = if has_neg {
+        layout.lines().map(|l| l.metrics().indent + l.metrics().advance).fold(0.0f32, f32::max)
+    } else {
+        layout.full_width()
+    };
+    let overflows = (laid_out <= 0.0 && content_width > 0.0)
+        || (content_width > laid_out + 0.5 && content_width * sc > (x1 - x0).max(exact) + 0.5 * sc);
+    overflows.then(|| {
+        if has_neg {
+            if layout.is_rtl() { (x0, r[2]) } else { (r[0], x1) }
+        } else {
+            (x0, x1)
+        }
+    })
+}
+
 impl RuntimeCore {
     /// The horizontal clip for a truncated or line-clamped text whose laid-out content still runs
     /// past its content box (for instance when the box is narrower than the ellipsis or first
-    /// grapheme). `None` when the cut fits.
+    /// grapheme). `None` when the cut fits. Leaves vertical bounds on the inherited `clip`.
     pub(in crate::runtime) fn truncate_clip(&self, i: usize, (r, r_exact): ([f32; 4], [f32; 4]), sc: f32, clip: [f32; 4]) -> Option<[f32; 4]> {
         let s = self.env.scale;
         let n = &self.tree.nodes[i];
         let (Some(spec), Some(layout)) = (&n.text, n.text_layout.as_ref().and_then(TextLayout::single)) else { return None };
         if !(spec.truncate || n.elided.is_some()) { return None; }
         let ins = n.inset.map(|v| v * sc * s);
-        let (x0, x1) = (r[0] + ins[0], r[2] - ins[2]);
-        let exact = r_exact[2] - r_exact[0] - ins[0] - ins[2];
-        let laid_out = (n.local.w - n.inset[0] - n.inset[2]).max(0.0) * s;
-        let content_width = if spec.cold.text_indent < 0.0 {
-            layout.lines().map(|l| l.metrics().indent + l.metrics().advance).fold(0.0f32, f32::max)
-        } else {
-            layout.full_width()
-        };
-        let overflows = (laid_out <= 0.0 && content_width > 0.0)
-            || (content_width > laid_out + 0.5 && content_width * sc > (x1 - x0).max(exact) + 0.5 * sc);
-        overflows.then(|| {
-            let (cx0, cx1) = if spec.cold.text_indent < 0.0 {
-                if layout.is_rtl() { (x0, r[2]) } else { (r[0], x1) }
-            } else {
-                (x0, x1)
-            };
-            [clip[0].max(cx0), clip[1], clip[2].min(cx1), clip[3]]
-        })
+        text_overflow_x(n, spec, layout, (r, r_exact), ins, sc, s)
+            .map(|(cx0, cx1)| [clip[0].max(cx0), clip[1], clip[2].min(cx1), clip[3]])
     }
 
-    /// The rectangle a live or truncated text clips its glyphs to (edges, device pixels), its
-    /// box, and whether it runs past that box; `None` for other text.
+    /// The rectangle an overflowing live or fade-truncated text clips its glyphs to (edges, device
+    /// pixels), its fade-origin box, and whether it overflows horizontally; `None` when the text
+    /// fits on every axis it is responsible for clipping (or for editable fields, which clip via
+    /// `single_line_scroll` / placeholder clipping).
+    ///
+    /// `truncate_fade` is strictly horizontal truncation (matching `truncate_clip`,
+    /// `single_line_scroll`, and CSS `overflow-x: clip; overflow-y: visible`) and always leaves
+    /// vertical bounds on the inherited `clip`. `live_text` likewise leaves single-line and
+    /// vertically fitting text unclipped vertically, clipping `y` only when a multi-line update
+    /// overflows its fixed box height or the box height itself is zero. This prevents shaving
+    /// ascenders, descenders, or AA skirts whose rounded baseline sits past a tight or
+    /// pixel-snapped line box at fractional DPI scales.
     pub(in crate::runtime) fn text_clip(&self, i: usize, (r, r_exact): ([f32; 4], [f32; 4]), sc: f32, clip: [f32; 4]) -> Option<([f32; 4], [f32; 4], bool)> {
         let s = self.env.scale;
         let n = &self.tree.nodes[i];
+        if n.input.is_some() { return None; }
         let (Some(spec), Some(layout)) = (&n.text, n.text_layout.as_ref().and_then(TextLayout::single)) else { return None };
-        if !(spec.truncate_fade || spec.cold.live.is_some()) { return None; }
+        let is_live = spec.cold.live.is_some();
+        if !(spec.truncate_fade || is_live) { return None; }
         let ins = n.inset.map(|v| v * sc * s);
-        let mut bounds = [r[0] + ins[0], r[1] + ins[1], r[2] - ins[2], r[3] - ins[3]];
-        // Layout width already includes display scale `s`; bounds also include the
-        // element/ancestor transform `sc`. Compare both after that transform. A text fades
-        // only when it runs past its laid-out box and the box drawn now: snapping each edge
-        // to a whole pixel can leave the drawn box a sliver short, and a box springing to a
-        // new layout (`animate_layout`, a flight) is short until it lands. A text that fits
-        // isn't clipped by either.
-        let exact = r_exact[2] - r_exact[0] - ins[0] - ins[2];
-        let laid_out = (n.local.w - n.inset[0] - n.inset[2]).max(0.0) * s;
-        let overflows = (laid_out <= 0.0 && layout.full_width() > 0.0)
-            || (layout.full_width() > laid_out + 0.5
-                && layout.full_width() * sc > (bounds[2] - bounds[0]).max(exact) + 0.5 * sc);
-        // A right-to-left paragraph runs out past its left edge.
-        match (overflows, crate::el::Flow::of_layout(layout)) {
-            (true, _) => {}
-            (false, crate::el::Flow::Ltr) => bounds[2] = bounds[2].max(bounds[0] + exact.max(layout.full_width() * sc)),
-            (false, crate::el::Flow::Rtl) => bounds[0] = bounds[0].min(bounds[2] - exact.max(layout.full_width() * sc)),
+        let x_cut = text_overflow_x(n, spec, layout, (r, r_exact), ins, sc, s);
+        let (y0, y1) = (r[1] + ins[1], r[3] - ins[3]);
+        let laid_out_h = (n.local.h - n.inset[1] - n.inset[3]).max(0.0) * s;
+        let overflows_y = if laid_out_h <= 0.0 {
+            text_height(spec, TextFlow::Single(layout), s) > 0.0
+        } else if is_live && layout.len() > 1 {
+            let content_h = text_height(spec, TextFlow::Single(layout), s);
+            let exact_h = r_exact[3] - r_exact[1] - ins[1] - ins[3];
+            content_h > laid_out_h + 0.5 && content_h * sc > (y1 - y0).max(exact_h) + 0.5 * sc
+        } else {
+            false
+        };
+        if x_cut.is_none() && !overflows_y {
+            return None;
         }
-        Some((intersect(clip, bounds), bounds, overflows))
+        let (bx0, bx1) = x_cut.unwrap_or((clip[0], clip[2]));
+        let (by0, by1) = if overflows_y { (y0, y1) } else { (clip[1], clip[3]) };
+        let bounds = [bx0, by0, bx1, by1];
+        Some((intersect(clip, bounds), bounds, x_cut.is_some()))
+    }
+
+    /// Conservative device-pixel bounds covering all ink a text leaf clipped to `tc` can paint.
+    /// Used by rounded-clip isolation to test whether a text leaf whose `text_clip` inherits
+    /// outer bounds on an unclipped axis still sits clear of an ancestor rounded clip's corners.
+    pub(in crate::runtime) fn text_ink_bounds(&self, i: usize, (r, r_exact): ([f32; 4], [f32; 4]), sc: f32, tc: [f32; 4]) -> [f32; 4] {
+        let s = self.env.scale;
+        let n = &self.tree.nodes[i];
+        let (Some(spec), Some(layout)) = (&n.text, n.text_layout.as_ref().and_then(TextLayout::single)) else {
+            return tc;
+        };
+        let ins = n.inset.map(|v| v * sc * s);
+        let fx_bleed = if spec.has_glyph_effects() { spec.effect_bleed_pt() * s * sc } else { 0.0 };
+        // Covers ±0.5 px baseline pixel-snapping, AA skirts, ClearType aprons, and stacked diacritics/emoji.
+        let font_size_px = spec.spans.iter().filter_map(|sp| sp.size).fold(spec.style.size, f32::max) * s * sc;
+        let pad = 2.0_f32.max(0.25 * font_size_px) + fx_bleed;
+        let flow = TextFlow::Single(layout);
+        let w = text_width(layout.full_width() * sc);
+        let h = text_height(spec, flow, s) * sc;
+        let ox_a = text_x(spec, r[0] + ins[0], r[2] - ins[2], w, flow.flow());
+        let ox_b = text_x(spec, r_exact[0] + ins[0], r_exact[2] - ins[2], w, flow.flow());
+        let (ox_lo, ox_hi) = (ox_a.min(ox_b), ox_a.max(ox_b));
+        let oy_a = text_y(spec, r[1] + ins[1], r[3] - ins[3], h);
+        let oy_b = text_y(spec, r_exact[1] + ins[1], r_exact[3] - ins[3], h);
+        let (oy_lo, oy_hi) = (oy_a.min(oy_b), oy_a.max(oy_b));
+        let mut min_x = (r[0].min(r_exact[0]) + ins[0]).min(ox_lo);
+        let mut max_x = (r[2].max(r_exact[2]) - ins[2]).max(ox_hi + w);
+        let mut min_y = r[1].min(r_exact[1]) + ins[1];
+        let mut max_y = r[3].max(r_exact[3]) - ins[3];
+        for line in layout.lines() {
+            let m = line.metrics();
+            min_x = min_x.min(ox_lo + m.inline_min_coord.min(m.indent) * sc);
+            max_x = max_x.max(ox_hi + m.inline_max_coord.max(m.inline_min_coord + m.indent + m.advance) * sc);
+            min_y = min_y.min(oy_lo + m.block_min_coord.min(m.content_block_min_coord) * sc);
+            max_y = max_y.max(oy_hi + m.block_max_coord.max(m.content_block_max_coord) * sc);
+        }
+        [
+            (min_x - pad).max(tc[0]),
+            (min_y - pad).max(tc[1]),
+            (max_x + pad).min(tc[2]),
+            (max_y + pad).min(tc[3]),
+        ]
+    }
+
+    /// Whether a `single_line` text input's horizontal clip (`[x0, x1]`) either leaves `clip`
+    /// unchanged or keeps all conservative text and placeholder ink strictly clear of the
+    /// ancestor rounded `mask`'s corners.
+    pub(in crate::runtime) fn single_line_clear_of_rounded(
+        &self,
+        i: usize,
+        (r, r_exact): ([f32; 4], [f32; 4]),
+        sc: f32,
+        clip: [f32; 4],
+        (mask, radii): ([f32; 4], [f32; 4]),
+    ) -> bool {
+        let s = self.env.scale;
+        let n = &self.tree.nodes[i];
+        let (Some(spec), Some(inp)) = (&n.text, &n.input) else {
+            return true;
+        };
+        if n.text_layout.is_none() {
+            return true;
+        }
+        if inp.geometry.is_some() {
+            return false;
+        }
+        let ins = n.inset.map(|v| v * sc * s);
+        let (rx0, rx1) = (r[0] + ins[0], r[2] - ins[2]);
+        if rx0 <= clip[0] && rx1 >= clip[2] {
+            return true;
+        }
+        let x0 = rx0.min(r_exact[0] + ins[0]);
+        let x1 = rx1.max(r_exact[2] - ins[2]);
+        let tc = [clip[0].max(x0), clip[1], clip[2].min(x1), clip[3]];
+        if tc[2] <= tc[0] || tc[3] <= tc[1] {
+            return true;
+        }
+        let mut ink = self.text_ink_bounds(i, (r, r_exact), sc, tc);
+        if inp.edit.text.is_empty() && inp.edit.preedit().is_none() && !inp.placeholder.is_empty() {
+            let pl_style = inp.placeholder_style.unwrap_or(spec.style);
+            // A code block's margin and padding push the placeholder down, as its text.
+            let pl_vgap = if spec.cold.blocks.first() == Some(&crate::edit::Block::Code) {
+                let code = spec.cold.code_block_style.layout();
+                (code.margin_y_px(s) + code.layout_pad_y_px(s)) * sc
+            } else {
+                0.0
+            };
+            let pl_h = pl_style.line_px().max(pl_style.size * 1.5) * s * sc;
+            let pl_pad = 2.0_f32.max(0.25 * pl_style.size * s * sc);
+            let y0 = r[1].min(r_exact[1]) + ins[1];
+            let y1 = r[3].max(r_exact[3]) - ins[3];
+            let oy_a = text_y(spec, r[1] + ins[1], r[3] - ins[3], pl_h) + pl_vgap;
+            let oy_b = text_y(spec, r_exact[1] + ins[1], r_exact[3] - ins[3], pl_h) + pl_vgap;
+            ink[1] = ink[1].min(y0.min(oy_a.min(oy_b)) - pl_pad).max(tc[1]);
+            ink[3] = ink[3].max(y1.max(oy_a.max(oy_b) + pl_h) + pl_pad).min(tc[3]);
+        }
+        inside_rounded(ink, mask, radii)
     }
 
     /// Text-only clipping leaves the box's fill/border and descendants untouched, while clipping
@@ -129,4 +260,163 @@ pub(super) fn band_line_range(layout: &parley::Layout<crate::text::Ink>, band: &
         a
     };
     (lo, hi)
+}
+
+#[inline(always)]
+fn corner_deltas(rect: [f32; 4], mask: [f32; 4], k: usize) -> (f32, f32) {
+    match k {
+        0 => (rect[0] - mask[0], rect[1] - mask[1]),
+        1 => (mask[2] - rect[2], rect[1] - mask[1]),
+        2 => (mask[2] - rect[2], mask[3] - rect[3]),
+        _ => (rect[0] - mask[0], mask[3] - rect[3]),
+    }
+}
+
+/// True when a sharp rectangular clip corner inset `(dx, dy)` inside a rounded mask corner with
+/// signed `radius` misses that corner's curve, including a `0.5` px AA band on both masks. For
+/// continuous corners (`radius < 0`), `sd_continuous`'s polynomial factor `g(u)` stays strictly
+/// above `1.0` across `[-1, 1]`, so `sd_continuous(p, -radius) < sd_circular(p, e)`.
+#[inline(always)]
+fn corner_point_clear(dx: f32, dy: f32, radius: f32) -> bool {
+    if !dx.is_finite() || !dy.is_finite() || dx < 0.0 || dy < 0.0 {
+        return false;
+    }
+    let e = crate::render::corner_extent(radius);
+    if e <= 0.0 || dx >= e || dy >= e {
+        return true;
+    }
+    let qx = (e - dx + 0.5).max(0.0);
+    let qy = (e - dy + 0.5).max(0.0);
+    qx.hypot(qy) <= e - 0.5
+}
+
+/// True when an inner rounded corner (`r_in`) inset `(dx, dy)` inside an outer rounded corner
+/// (`r_out`) stays clear of the outer corner's curve, including the `0.5` px AA band on both.
+#[inline(always)]
+fn corner_arc_clear(dx: f32, dy: f32, r_out: f32, r_in: f32) -> bool {
+    if corner_point_clear(dx, dy, r_out) {
+        return true;
+    }
+    if r_in <= 0.0 || dx < 1.0 || dy < 1.0 {
+        return false;
+    }
+    let e_out = crate::render::corner_extent(r_out);
+    if e_out < 1.0 {
+        return false;
+    }
+    // `sd_rounded` is monotonically non-decreasing in radius, so clamping `r_in` to `e_out - 1.0`
+    // covers pills (`r_in >= e_out`) strictly nested inside a smaller outer radius.
+    let r_eff = r_in.min(e_out - 1.0);
+    let cx = (e_out - dx - r_eff).max(0.0);
+    let cy = (e_out - dy - r_eff).max(0.0);
+    cx.hypot(cy) + r_eff + 0.5 <= e_out - 0.5
+}
+
+#[inline(always)]
+fn corner_fits_cut(cut: [f32; 4], src: [f32; 4], radius: f32) -> bool {
+    let half_w = (cut[2] - cut[0]) * 0.5;
+    let half_h = (cut[3] - cut[1]) * 0.5;
+    let abs_r = radius.abs();
+    if abs_r > half_w || abs_r > half_h {
+        return false;
+    }
+    let e = crate::render::corner_extent(radius);
+    (e <= half_w || (cut[0] == src[0] && cut[2] == src[2]))
+        && (e <= half_h || (cut[1] == src[1] && cut[3] == src[3]))
+}
+
+#[inline(always)]
+fn radii_pack_exact(rect: [f32; 4], radii: [f32; 4]) -> bool {
+    let has_pos = radii.iter().any(|&r| r > 0.0);
+    let has_neg = radii.iter().any(|&r| r < 0.0);
+    !(has_pos && has_neg)
+        && crate::render::unpack_clip_radii(crate::render::pack_clip_radii(rect, radii)) == radii
+}
+
+/// Simplifies `*round` against the rectangular `*clip`. Returns `true` when `*round` collapses to
+/// a plain rectangle (`*round = None`, `*clip = cut`). When only a subset of corners are cleared
+/// on integer-aligned trimmed edges, drops those corners to `0.0` in place; `narrow_on_trim` also
+/// tightens `*clip` to `cut`.
+#[inline(always)]
+pub(in crate::runtime::paint) fn trim_round_mask(
+    clip: &mut [f32; 4],
+    round: &mut Option<([f32; 4], [f32; 4])>,
+    narrow_on_trim: bool,
+) -> bool {
+    let Some((mask, radii)) = *round else { return false };
+    let cut = intersect(*clip, mask);
+    if cut[2] <= cut[0] || cut[3] <= cut[1] || radii == [0.0; 4] {
+        *clip = cut;
+        *round = None;
+        return true;
+    }
+    if cut == mask {
+        return false;
+    }
+    let q = crate::render::unpack_clip_radii(crate::render::pack_clip_radii(mask, radii));
+    if q == [0.0; 4] {
+        *clip = cut;
+        *round = None;
+        return true;
+    }
+    let mut next = [0.0f32; 4];
+    for (k, slot) in next.iter_mut().enumerate() {
+        let (dx, dy) = corner_deltas(cut, mask, k);
+        if corner_point_clear(dx, dy, q[k]) {
+            *slot = 0.0;
+        } else if dx == 0.0 && dy == 0.0 && corner_fits_cut(cut, mask, q[k]) {
+            *slot = q[k];
+        } else {
+            return false;
+        }
+    }
+    if next == [0.0; 4] {
+        *clip = cut;
+        *round = None;
+        return true;
+    }
+    // Keep newly trimmed straight edges integer-aligned so `sd_rounded` never squares fractional AA.
+    if (0..4).any(|e| cut[e] != mask[e] && cut[e].fract() != 0.0) || !radii_pack_exact(cut, next) {
+        return false;
+    }
+    *round = Some((cut, next));
+    if narrow_on_trim {
+        *clip = cut;
+    }
+    false
+}
+
+/// True when `inner` lies completely inside `outer` and every corner of `outer` is either cleared
+/// (including `0.5` px AA bands) or identically matched by `inner`, so `outer` can be dropped.
+pub(in crate::runtime::paint) fn rounded_contains(
+    (o_rect, o_r): ([f32; 4], [f32; 4]),
+    (i_rect, i_r): ([f32; 4], [f32; 4]),
+) -> bool {
+    if o_rect == i_rect && o_r == i_r {
+        return true;
+    }
+    if i_rect[2] <= i_rect[0]
+        || i_rect[3] <= i_rect[1]
+        || i_rect[0] < o_rect[0]
+        || i_rect[1] < o_rect[1]
+        || i_rect[2] > o_rect[2]
+        || i_rect[3] > o_rect[3]
+        || !o_rect.iter().all(|v| v.is_finite())
+        || !i_rect.iter().all(|v| v.is_finite())
+    {
+        return false;
+    }
+    if (0..4).any(|e| (i_rect[e] - o_rect[e]).abs() < 1.0 && o_rect[e].fract() != 0.0) {
+        return false;
+    }
+    let oq = crate::render::unpack_clip_radii(crate::render::pack_clip_radii(o_rect, o_r));
+    if oq == [0.0; 4] {
+        return true;
+    }
+    let iq = crate::render::unpack_clip_radii(crate::render::pack_clip_radii(i_rect, i_r));
+    (0..4).all(|k| {
+        let (dx, dy) = corner_deltas(i_rect, o_rect, k);
+        corner_arc_clear(dx, dy, oq[k], iq[k])
+            || (dx == 0.0 && dy == 0.0 && oq[k] == iq[k] && corner_fits_cut(i_rect, o_rect, oq[k]))
+    })
 }

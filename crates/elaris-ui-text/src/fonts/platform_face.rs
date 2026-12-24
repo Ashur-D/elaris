@@ -19,6 +19,8 @@ use parley::fontique::{Blob, Collection};
 use parley_engine::platform::{PlatformGlyph, PlatformText};
 use wasm_bindgen::prelude::*;
 
+use super::joins::joins;
+
 /// The family every stack ends in.
 pub(crate) const FAMILY: &[&str] = &["Rune Platform"];
 /// The family the browser draws with: its UI font, and its own fallback for every script.
@@ -145,15 +147,6 @@ fn shape(run: &PlatformText<'_>, out: &mut Vec<PlatformGlyph>) {
             out.push(PlatformGlyph { id: BLANK, advance: width, x_offset: 0.0 });
         }
     }
-}
-
-/// Whether `c` is in a script whose letters join, or stack and reorder across graphemes: Arabic,
-/// Syriac, N'Ko, Mandaic, Mongolian, Adlam, Hanifi Rohingya, the Indic scripts and Tibetan,
-/// Myanmar, Khmer and the other Brahmic scripts of Southeast Asia.
-fn joins(c: char) -> bool {
-    matches!(c as u32, 0x0600..=0x08FF | 0x0900..=0x0DFF | 0x0F00..=0x0FFF | 0x1000..=0x109F | 0x1780..=0x18AF
-        | 0x1A00..=0x1AAF | 0x1B00..=0x1C4F | 0xA800..=0xA8FF | 0xA980..=0xAAFF | 0xABC0..=0xABFF | 0xFB50..=0xFDFF
-        | 0xFE70..=0xFEFF | 0x10D00..=0x10D3F | 0x11000..=0x11FFF | 0x1E900..=0x1E95F)
 }
 
 /// A glyph's image at `size` device px, its pen `phase` px right of a whole pixel: `None` for

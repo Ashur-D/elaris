@@ -70,7 +70,7 @@ impl state::PaintState {
                 *glyph_count += d.glyphs;
                 continue;
             }
-            let (start, glyphs) = (instances.len(), *glyph_count);
+            let (start, glyphs, missed_before) = (instances.len(), *glyph_count, text.atlas.missed());
             let mut pages = Some(Vec::new());
             let laid = Self::laid_row(text, s, row, cols * cw, flow);
             if !laid.cached {
@@ -101,21 +101,16 @@ impl state::PaintState {
                 }
             }
 
-            // The line: a `rich` text clipped to its row (its truncate fade).
+            // The line: a `rich` text clipped horizontally when it overflows its row, matching
+            // `truncate_fade_width(0.0)` and leaving vertical bounds to the outer clip so tight
+            // cell heights at fractional DPI never shave ascenders or descenders.
             let line = &laid.line;
             let line_flow = crate::el::Flow::of_layout(line);
             let origin = [text_x(&row.line, row_r[0], row_r[2], text_width(line.full_width()), line_flow), row_r[1]];
             let exact_w = x1 - x0;
             let overflows = line.full_width() > cols * cw * s + 0.5 && line.full_width() > (row_r[2] - row_r[0]).max(exact_w) + 0.5;
-            let mut bounds = row_r;
-            if !overflows {
-                match line_flow {
-                    crate::el::Flow::Ltr => bounds[2] = bounds[2].max(bounds[0] + exact_w.max(line.full_width())),
-                    crate::el::Flow::Rtl => bounds[0] = bounds[0].min(bounds[2] - exact_w.max(line.full_width())),
-                }
-            }
-            let text_clip = intersect(clip, bounds);
-            self.paint_grid_text(s, text, images, instances, &row.line, line, origin, clip, Some(text_clip), fade, o, glyph_count, &mut pages);
+            let text_clip = overflows.then(|| [clip[0].max(row_r[0]), clip[1], clip[2].min(row_r[2]), clip[3]]);
+            self.paint_grid_text(s, text, images, instances, &row.line, line, origin, clip, text_clip, fade, o, glyph_count, &mut pages);
 
             // Pinned cells: a `text` each, at its column's left edge and the row's top.
             for (cell, layout) in row.cells.iter().zip(laid.cells.iter()) {
@@ -132,6 +127,9 @@ impl state::PaintState {
                 let at = [round(x0) + shift[0], round(y0) + shift[1]];
                 let rect_snap = paint::shape::RectSnap::Window { origin_pt: None, s, rigid: [0.0; 2] };
                 push_shape(instances, shape, at, [s, s], s, rect_snap, None, o, srgb, clip, fade);
+            }
+            if text.atlas.missed() != missed_before {
+                pages = None;
             }
             *row.drawn.borrow_mut() = pages.map(|pages| DrawnRow {
                 key: key(text.emit_key()),
