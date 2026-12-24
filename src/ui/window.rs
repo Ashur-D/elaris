@@ -201,7 +201,7 @@ fn layout(
             ));
         } else {
             let window_width = cx.layout_size("window").map_or(0.0, |size| size[0]);
-            window = window.child(sidebar::resize::handle(state, window_width));
+            window = window.child(sidebar::resize::handle(state, window_width, 0.0));
         }
     }
     if !fullscreen {

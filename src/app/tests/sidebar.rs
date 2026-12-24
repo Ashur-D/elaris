@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use super::*;
-use elaris_core::settings::SidebarSide;
+use elaris_core::settings::{PageStyle, SidebarSide};
 use elaris_ui::Mods;
 
 mod close_motion;
@@ -1156,6 +1156,99 @@ fn a_floating_sidebar_stays_while_something_it_opened_is_open() {
     settle_peek(&mut runtime, 0.0);
     settle_peek(&mut runtime, 0.2);
     assert!(element_rect(&runtime, "sidebar-peek").is_none());
+}
+
+#[test]
+fn dragging_the_floating_sidebars_edge_resizes_it_like_the_docked_one() {
+    for side in [SidebarSide::Left, SidebarSide::Right] {
+        for page_style in [PageStyle::Card, PageStyle::EdgeToEdge] {
+            let mut state = AppState::new(Some("one.example"));
+            state.settings.sidebar_side = side;
+            state.settings.page_style = page_style;
+            state.sidebar.collapsed = true;
+            let mut runtime = peeking_runtime(state);
+            let start = runtime.state.sidebar.width;
+            let right = side == SidebarSide::Right;
+            // The panel's edge facing the page, and the way that widens it.
+            let inner_edge = |[x, _, width, _]: [f32; 4]| if right { x } else { x + width };
+            let grow = if right { -1.0 } else { 1.0 };
+            let edge = inner_edge(element_rect(&runtime, "sidebar-peek").unwrap());
+
+            runtime.pointer_move(edge, 320.0);
+            runtime.pointer_down(edge, 320.0);
+            runtime.frame(0.0);
+            let dragged = edge + grow * 30.0;
+            runtime.pointer_move(dragged, 320.0);
+            runtime.frame(0.05);
+            assert_eq!(runtime.state.sidebar.width, start + 30.0);
+            assert_eq!(
+                inner_edge(element_rect(&runtime, "sidebar-peek").unwrap()),
+                dragged,
+                "the edge stays under the pointer"
+            );
+            runtime.pointer_up(dragged, 320.0);
+            runtime.frame(0.0);
+
+            assert_eq!(runtime.state.sidebar.width, start + 30.0);
+            assert_eq!(
+                runtime.state.settings.sidebar_width,
+                Some((start + 30.0) as u16)
+            );
+            assert!(runtime.state.sidebar.collapsed);
+            assert!(element_rect(&runtime, "sidebar-peek").is_some());
+            runtime.update(crate::ui::toggle_sidebar);
+            runtime.frame(1.0);
+            assert_eq!(
+                element_rect(&runtime, "sidebar").unwrap()[2],
+                start + 30.0,
+                "it docks at the width it floated at"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_floating_sidebar_stays_while_its_edge_is_dragged_past_its_limit() {
+    use crate::ui::theme::SIDEBAR_MAX_WIDTH;
+
+    for cancel in [false, true] {
+        let mut state = AppState::new(Some("one.example"));
+        state.sidebar.collapsed = true;
+        let mut runtime = peeking_runtime(state);
+        let start = runtime.state.sidebar.width;
+        let [x, _, width, _] = element_rect(&runtime, "sidebar-peek").unwrap();
+        runtime.pointer_move(x + width, 320.0);
+        runtime.pointer_down(x + width, 320.0);
+        runtime.frame(0.0);
+
+        // The edge stops following, so the pointer is over the page, then out of the window.
+        runtime.pointer_move(800.0, 320.0);
+        settle_peek(&mut runtime, 0.0);
+        settle_peek(&mut runtime, 1.0);
+        assert!(element_rect(&runtime, "sidebar-peek").is_some());
+        runtime.pointer_leave();
+        settle_peek(&mut runtime, 0.0);
+        settle_peek(&mut runtime, 1.0);
+        assert!(element_rect(&runtime, "sidebar-peek").is_some());
+        assert!(runtime.state.sidebar.width > SIDEBAR_MAX_WIDTH);
+        runtime.pointer_move(800.0, 320.0);
+
+        if cancel {
+            runtime.cancel_pointer();
+        } else {
+            runtime.pointer_up(800.0, 320.0);
+        }
+        // The spring back within the limits doesn't hold it open.
+        settle_peek(&mut runtime, 0.0);
+        settle_peek(&mut runtime, 0.2);
+        assert!(
+            element_rect(&runtime, "sidebar-peek").is_none(),
+            "it hides once the edge is let go over the page"
+        );
+        runtime.update_if(crate::ui::settle_sidebar);
+        let kept = if cancel { start } else { SIDEBAR_MAX_WIDTH };
+        assert_eq!(runtime.state.sidebar.width, kept);
+    }
 }
 
 #[test]

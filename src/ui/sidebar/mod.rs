@@ -438,6 +438,7 @@ pub(crate) fn peek(
         false,
         Some(cx),
     )))
+    .child(resize::handle(state, area_width, inset))
 }
 
 /// Watches pointer moves across the whole window, without putting a hit target above page
