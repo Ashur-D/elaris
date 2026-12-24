@@ -11,10 +11,13 @@ pub(in crate::ui) fn top_inset(state: &AppState) -> f32 {
     if state.browser.fullscreen_tab().is_some() {
         0.0
     } else if state.horizontal_tabs() {
-        if crate::ui::horizontal_tabs::tab_bar_visible(state) {
-            state.page_inset()
-        } else {
+        if state.settings.bookmarks_bar
+            || state.compact_tabs()
+            || !crate::ui::horizontal_tabs::tab_bar_visible(state)
+        {
             0.0
+        } else {
+            state.page_inset()
         }
     } else if !state.compact_toolbar() && header_above_page(state) {
         theme::HEADER_HEIGHT

@@ -360,8 +360,12 @@ fn compact_tabs_fold_the_toolbar_into_the_tab_strip() {
     assert!(address[0] + address[2] <= rect(&runtime, "horizontal-tab-sections")[0]);
     assert_eq!(
         crate::ui::viewport::page_origin(&runtime.state)[1],
-        theme::HORIZONTAL_STRIP_HEIGHT + theme::HORIZONTAL_VIEWPORT_INSET
+        theme::HORIZONTAL_STRIP_HEIGHT
     );
+    let page = rect(&runtime, "page-layout");
+    assert_eq!(page[1], strip[1] + strip[3]);
+    assert_eq!(page[0], theme::HORIZONTAL_VIEWPORT_INSET);
+    assert_eq!(page[1] + page[3], 640.0 - theme::HORIZONTAL_VIEWPORT_INSET);
 }
 
 fn click(runtime: &mut Runtime<AppState>, key: &str) {
@@ -407,10 +411,9 @@ fn horizontal_bookmarks_bar_toggles_from_chrome_and_keyboard() {
             .expect(label);
         click(&mut window, &item.key.unwrap());
         if key == "horizontal-tab-strip" {
-            assert_eq!(
-                rect(&window, "page-layout")[1],
-                before + theme::BOOKMARKS_BAR_HEIGHT
-            );
+            let bar = rect(&window, "bookmarks-bar");
+            assert_eq!(bar[3], theme::BOOKMARKS_BAR_HEIGHT);
+            assert_eq!(rect(&window, "page-layout")[1], bar[1] + bar[3]);
             assert_eq!(
                 crate::ui::viewport::page_origin(&window.state)[1],
                 rect(&window, "page-layout")[1]
@@ -418,6 +421,7 @@ fn horizontal_bookmarks_bar_toggles_from_chrome_and_keyboard() {
         }
     }
     assert!(window.presented("bookmarks-bar").is_none());
+    assert_eq!(rect(&window, "page-layout")[1], before);
     window.update(|state, _| {
         state.set_compact_tabs(true);
         state.bookmark_active_tab();
@@ -712,6 +716,7 @@ fn empty_horizontal_header_does_not_double_the_bottom_padding() {
     let field = rect(&window, "toolbar-address-bar");
     let page = rect(&window, "page-layout");
     assert_eq!(page[1] - field[1] - field[3], field[1]);
+    assert_eq!(page[1], theme::HORIZONTAL_STRIP_HEIGHT);
     assert_eq!(page[..2], crate::ui::viewport::page_origin(&window.state));
     assert_eq!(page[0], theme::HORIZONTAL_VIEWPORT_INSET);
 }
