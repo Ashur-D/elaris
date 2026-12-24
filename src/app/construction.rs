@@ -371,6 +371,9 @@ impl AppState {
                 super::passport::PassportState::with_shared(state.shared.passport(has_storage));
         }
         state.open_start_page(start, initial_session.as_ref());
+        if restore && start.is_none() && state.launch_link.is_none() {
+            state.ensure_horizontal_start_tab();
+        }
         if start.is_some() {
             // The page opens in one window. The others stay saved for the next launch.
             for session in state.take_restored_windows() {
@@ -561,8 +564,17 @@ impl AppState {
         state.omnibox.close();
         state.open_start_page(None, Some(&session));
         state.last_saved_session = Some(session.clone());
+        state.ensure_horizontal_start_tab();
         seed_window_session(&state.shared, state.window_id, session);
         Some(state)
+    }
+
+    pub(super) fn ensure_horizontal_start_tab(&mut self) {
+        if self.horizontal_tabs() && self.browser.active_tab().is_none() {
+            self.open_tab_in_front(InternalPage::NewTab.address())
+                .expect("valid built-in New Tab route");
+            self.sync_omnibox_tab();
+        }
     }
 
     pub(crate) fn take_restored_windows(&mut self) -> Vec<Session> {

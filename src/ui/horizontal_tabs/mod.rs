@@ -236,7 +236,7 @@ pub(super) fn view(
         let width = (viewport_width
             - button
             - theme::ROW_HEIGHT
-            - theme::HORIZONTAL_COMPACT_TAB
+            - theme::HORIZONTAL_TAB_MIN
             - theme::NAV_GAP)
             .clamp(theme::TOOLBAR_ADDRESS_MIN, theme::COMPACT_ADDRESS_WIDTH);
         let address = super::omnibox::address_bar(state, cx, theme, reduced, overlays);
@@ -299,8 +299,16 @@ pub(super) fn view(
     } else {
         0.0
     };
+    let leading_edge = if sections
+        .first()
+        .is_some_and(|(section, items)| *section == TabSection::Favourite && items.is_empty())
+    {
+        (edge - theme::HORIZONTAL_EMPTY_SECTION).max(0.0)
+    } else {
+        edge
+    };
     let measure = |widths: &std::collections::HashMap<TabId, f32>| {
-        let mut total = dividers as f32 * theme::HORIZONTAL_DIVIDER_SPACE + 2.0 * edge;
+        let mut total = dividers as f32 * theme::HORIZONTAL_DIVIDER_SPACE + leading_edge + edge;
         for (section, items) in &sections {
             let width = if *section == TabSection::Favourite {
                 crate::ui::split_tabs::units(state, *section, items)
@@ -336,7 +344,8 @@ pub(super) fn view(
     let content_width = measure(&widths);
     let mut content = row()
         .key("horizontal-tab-sections")
-        .px(edge)
+        .pl(leading_edge)
+        .pr(edge)
         .role("tablist")
         .label("Tabs")
         .h(theme::HORIZONTAL_TAB_HEIGHT)
@@ -368,6 +377,7 @@ pub(super) fn view(
                 .center_y()
                 .window_drag()
                 .scroll_x()
+                .scroll_margin(edge)
                 .on_scroll_offset(move |position| {
                     scroll.set(if overflow {
                         [position.offset[0], position.max[0]]

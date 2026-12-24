@@ -71,6 +71,8 @@ fn settings_screenshots() {
                 "cheatsheet",
                 "tabs",
                 "horizontal-tabs",
+                "horizontal-site-hover",
+                "horizontal-start",
                 "horizontal-compact",
                 "horizontal-search",
                 "horizontal-focused",
@@ -203,8 +205,17 @@ fn settings_screenshots() {
                         include_bytes!("../../../assets/fonts/allo/AlloVariable.ttf").as_slice(),
                     );
                 }
-                if matches!(key, "horizontal-search" | "horizontal-focused") {
+                if matches!(
+                    key,
+                    "horizontal-search" | "horizontal-focused" | "horizontal-start"
+                ) {
                     runtime.update(|_, tx| tx.focus("omnibox-input", false));
+                }
+                if key.starts_with("horizontal-") {
+                    runtime.frame(0.0);
+                    runtime.update(|state, tx| {
+                        crate::ui::reveal_active_tab(state, tx);
+                    });
                 }
                 if key.starts_with("tab-routing") {
                     runtime.frame(0.0);
@@ -230,10 +241,13 @@ fn settings_screenshots() {
                 if key.starts_with("folders-") {
                     open_folder_panel(&mut runtime, key);
                 }
-                if key == "horizontal-extensions-hover" {
-                    let ([x, y, w, h], _) = runtime
-                        .presented("toolbar-pinned-extension-bitwarden@example.com")
-                        .unwrap();
+                if matches!(key, "horizontal-extensions-hover" | "horizontal-site-hover") {
+                    let target = if key == "horizontal-site-hover" {
+                        "site-controls"
+                    } else {
+                        "toolbar-pinned-extension-bitwarden@example.com"
+                    };
+                    let ([x, y, w, h], _) = runtime.presented(target).unwrap();
                     runtime.pointer_move(x + w / 2.0, y + h / 2.0);
                     for _ in 0..30 {
                         runtime.frame(0.016);
@@ -524,8 +538,14 @@ pub(super) fn fixture(key: &'static str) -> AppState {
                 state.browser.tab_mut(id).unwrap().load_progress.value = 0.6;
             }
         }
+        "horizontal-start" => {
+            state.discard_startup_tab();
+            state.set_layout_preset(elaris_core::settings::LayoutPresetId::Horizontal);
+            state.set_horizontal_connected_tabs(true);
+        }
         "tabs"
         | "horizontal-tabs"
+        | "horizontal-site-hover"
         | "horizontal-compact"
         | "horizontal-search"
         | "horizontal-focused"

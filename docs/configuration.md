@@ -123,6 +123,11 @@ Choose **Horizontal** under **Settings → Tabs & sidebar → Browser layout** f
 the address bar. **Compact** puts both on one row. The vertical layout remains the default.
 Switching layouts keeps your tabs, favourites, pins and folders.
 
+A horizontal window starts on **New Tab** when it has no page to show. New tabs open
+at the right end of the strip regardless of the vertical sidebar's New Tab button
+position. `mod+t` opens a tab immediately and focuses the address field. `mod+w`
+closes the active tab even when the address field has focus.
+
 ```toml
 [appearance]
 tab_layout = "horizontal"
@@ -357,7 +362,7 @@ in Peek. Escape closes the preview without replacing the original tab.
 | `new_profile` | Unassigned |
 | `new_window` | `mod+n` |
 | `new_private_window` | `mod+shift+n` |
-| `new_tab` | `mod+t` (shows or hides the omnibox for a new tab; the tab opens when an address is committed) |
+| `new_tab` | `mod+t` (opens a tab immediately in horizontal layouts; toggles the new-tab omnibox in vertical layouts) |
 | `reopen_closed_tab` | `mod+shift+t` |
 | `open_file` | `mod+o` |
 | `close_tab` | `mod+w` |

@@ -386,7 +386,7 @@ pub(crate) fn dispatch_with_repeat(
             }
         }
         Shortcut::Close | Shortcut::ClosePinnedTab => {
-            if state.omnibox.open {
+            if state.omnibox.open && !state.horizontal_tabs() {
                 state.omnibox.close();
                 tx.focus(ui::viewport::focus_key(&state.browser), false);
             } else if let Some(tab) = state.browser.active_tab().map(Tab::id) {
@@ -396,7 +396,12 @@ pub(crate) fn dispatch_with_repeat(
                 } else if state.confirm_close(tab, key_repeat, tx) {
                     state.close(tab);
                 }
-                if state.browser.active_tab().is_some() {
+                if state.horizontal_tabs() {
+                    state.sync_omnibox_tab();
+                }
+                if state.horizontal_tabs() && state.omnibox.open {
+                    tx.focus("omnibox-input", false);
+                } else if state.browser.active_tab().is_some() {
                     tx.focus(ui::viewport::focus_key(&state.browser), false);
                 }
             } else if shortcut == Shortcut::Close {
@@ -551,9 +556,10 @@ fn target(browser: &Browser, shortcut: Shortcut) -> Option<TabId> {
     }
 }
 
-/// Cmd+T toggles the native omnibox unless an extension provides the New Tab page.
+/// Cmd+T toggles only the vertical layout's native omnibox.
 fn toggle_new_tab_omnibox(state: &mut AppState, tx: &mut Tx) {
-    if state.omnibox.open && state.browser.extension_new_tab().is_none() {
+    if !state.horizontal_tabs() && state.omnibox.open && state.browser.extension_new_tab().is_none()
+    {
         state.omnibox.close();
         tx.focus(ui::viewport::focus_key(&state.browser), false);
     } else {

@@ -58,6 +58,7 @@ pub(crate) use downloads::{
     Shelf as DownloadsShelf, reconcile as reconcile_downloads_panel,
     settle_shelf as settle_downloads_shelf, toggle as toggle_downloads,
 };
+pub(crate) use omnibox::editing as editing_address;
 pub(crate) use shortcuts_panel::toggle as toggle_shortcut_cheatsheet;
 pub(crate) use sidebar::drag::{
     DragVisual, MoveResult as TabDragMoveResult, TabDragState, TabDropTarget,

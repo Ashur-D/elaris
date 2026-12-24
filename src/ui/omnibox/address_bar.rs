@@ -14,7 +14,7 @@ use elaris_ui::tok::type_;
 use elaris_ui::{Cx, El, Spring, Transition, col, el, row, text};
 
 /// Whether the toolbar field is currently the omnibox editor.
-pub(in crate::ui) fn editing(state: &AppState) -> bool {
+pub(crate) fn editing(state: &AppState) -> bool {
     state.inline_omnibox()
         && state.omnibox.open
         && state.browser.peek.is_none()
@@ -30,8 +30,15 @@ pub(in crate::ui) fn address_bar(
 ) -> El {
     let editing = editing(state);
     let radius = field_radius(state);
-    let blurred =
-        !state.horizontal_tabs() && cfg!(target_os = "macos") && !cx.system_reduced_transparency();
+    let horizontal = state.horizontal_tabs();
+    let field = if state.connected_tabs() {
+        theme.address_field.alpha(1.0)
+    } else if horizontal {
+        theme.tab_active
+    } else {
+        theme.address_field
+    };
+    let blurred = !horizontal && cfg!(target_os = "macos") && !cx.system_reduced_transparency();
     let mut bar = row()
         .key("toolbar-address-bar")
         .no_window_drag()
@@ -39,22 +46,31 @@ pub(in crate::ui) fn address_bar(
         .min_w(0.0)
         .grow(1.0)
         .h(theme::TOOLBAR_FIELD_HEIGHT)
-        .px(theme::ROW_PADDING)
-        .gap(theme::ROW_GAP)
+        .px(if editing {
+            theme::TOOLBAR_EDIT_PADDING
+        } else if horizontal {
+            theme::HORIZONTAL_FIELD_INSET
+        } else {
+            theme::ROW_PADDING
+        })
+        .gap(if horizontal && !editing {
+            theme::TOOLBAR_EDIT_PADDING + theme::ICON + theme::ROW_GAP
+                - theme::HORIZONTAL_FIELD_INSET
+                - theme::CLOSE_BUTTON
+        } else {
+            theme::ROW_GAP
+        })
         .center_y()
         .radius(radius)
         .continuous_corners()
-        .fill(
-            if state.horizontal_tabs() && !state.connected_tabs() && !theme.dark {
-                theme.overlay_panel
-            } else if state.horizontal_tabs() {
-                theme.address_field.alpha(1.0)
-            } else {
-                theme.address_field
-            },
-        )
+        .fill(field)
         // The field swaps between its states at once: no springing size, corners or fill.
         .token_motion(Spring::NONE);
+    if horizontal {
+        bar = bar
+            .frame_motion(Spring::NONE)
+            .transition(Transition::none());
+    }
     if state.compact_toolbar() {
         // Shrunk, the field is a small, fully rounded pill.
         let (height, radius) = if viewport::toolbar_shrunk(state) {
@@ -146,7 +162,6 @@ pub(in crate::ui) fn address_bar(
     // With suggestions below it drops the ring and squares its lower corners, so the two read as
     // one borderless surface.
     let suggestions = state.suggestions();
-    let horizontal = state.horizontal_tabs();
     let input = &state.omnibox.input;
     let initial = horizontal
         && state.omnibox.scope == crate::omnibox::Scope::All
@@ -189,8 +204,11 @@ pub(in crate::ui) fn address_bar(
         })
     });
     bar = bar
-        .px(theme::TOOLBAR_EDIT_PADDING)
-        .fill(theme.overlay_panel)
+        .fill(if horizontal && !hangs && !state.compact_tabs() {
+            field
+        } else {
+            theme.overlay_panel
+        })
         // The focus ring sits outside the field, so it never moves what's inside.
         .outline(
             if hangs {
@@ -249,6 +267,11 @@ fn launcher(bar: El, state: &AppState, theme: &Theme, reduced: bool, overlays: &
             theme::PRESS_SCALE
         })
         .on_press_tx(app::open_from_launcher);
+    let bar = if state.horizontal_tabs() {
+        bar.press_on_down()
+    } else {
+        bar
+    };
     let title = text(label)
         .font(type_::BODY)
         .color(if address.is_some() {
@@ -318,9 +341,16 @@ fn launcher(bar: El, state: &AppState, theme: &Theme, reduced: bool, overlays: &
         let copy_link = address
             .filter(|_| !state.horizontal_tabs())
             .map(|url| sidebar::copy_link(state, url, theme, reduced));
-        bar.children(
-            tab.map(|_| sidebar::site_controls(theme, theme::CLOSE_BUTTON).press_scale(1.0)),
-        )
+        bar.children(tab.map(|_| {
+            let button = sidebar::site_controls(theme, theme::CLOSE_BUTTON).press_scale(1.0);
+            if state.horizontal_tabs() {
+                button
+                    .radius(theme::HORIZONTAL_CONTROL_RADIUS)
+                    .continuous_corners()
+            } else {
+                button
+            }
+        }))
         .child(
             launcher
                 .child(title.grow(1.0))
@@ -380,7 +410,7 @@ fn suggestions_panel(
         .map_or(theme::OMNIBOX_MAX_HEIGHT, |size| size[1] - top)
         .min(theme::OMNIBOX_MAX_HEIGHT);
     let radius = if state.horizontal_tabs() {
-        field_radius(state)
+        theme::HORIZONTAL_TAB_RADIUS + theme::TOOLBAR_RESULTS_PADDING
     } else {
         DROPDOWN_RADIUS
     };

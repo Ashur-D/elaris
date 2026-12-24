@@ -743,7 +743,9 @@ impl super::AppState {
             self.activate(keep);
         }
         self.sync_find_tab();
-        if self.browser.tabs().is_empty() {
+        if self.horizontal_tabs() {
+            self.ensure_horizontal_start_tab();
+        } else if self.browser.tabs().is_empty() {
             self.open_omnibox(omnibox::Mode::New);
         }
         false

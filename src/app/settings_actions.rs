@@ -102,6 +102,7 @@ impl super::AppState {
         self.set_compact_tabs(preset.compact_tabs);
         self.set_show_tab_strip_when_empty(preset.show_tab_strip_when_empty);
         self.set_horizontal_address_bar_full_width(preset.horizontal_address_bar_full_width);
+        self.ensure_horizontal_start_tab();
     }
 
     /// The compact toolbar stays visible while its editor opens in the floating panel.

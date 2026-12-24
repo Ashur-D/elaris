@@ -596,7 +596,8 @@ impl super::AppState {
         {
             self.extensions_page.pending_new_tab = Some(tab);
         }
-        if self.settings.new_tab_position == NewTabPosition::Top
+        if !self.horizontal_tabs()
+            && self.settings.new_tab_position == NewTabPosition::Top
             && self.browser.tabs().len() > count
         {
             self.browser.move_tab_to(tab, TabSection::Regular, 0)?;

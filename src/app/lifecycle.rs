@@ -165,12 +165,12 @@ pub(crate) fn open_from_launcher(state: &mut AppState, tx: &mut Tx) {
     tx.focus("omnibox-input", false);
 }
 
-/// An extension's New Tab page needs a tab immediately; the native omnibox can wait.
+/// Only the vertical layout can defer creating a native tab until the user submits a URL.
 pub(crate) fn open_new_tab_omnibox(state: &mut AppState, tx: &mut Tx) {
     if state.mini {
         return;
     }
-    if state.browser.extension_new_tab().is_some() {
+    if state.horizontal_tabs() || state.browser.extension_new_tab().is_some() {
         new_tab(state, tx);
         return;
     }
