@@ -129,18 +129,18 @@ fn versions() {
 
     // Re-run when a commit moves HEAD, which is also when the Ladybird pin changes.
     println!("cargo:rerun-if-changed=Cargo.toml");
-    for path in ["HEAD", "packed-refs"] {
-        let path = git(&["rev-parse", "--git-path", path]);
-        if !path.is_empty() {
-            println!("cargo:rerun-if-changed={path}");
+    for name in ["HEAD", "packed-refs"] {
+        let path = std::path::PathBuf::from(git(&["rev-parse", "--git-path", name]));
+        if path.is_file() {
+            println!("cargo:rerun-if-changed={}", path.display());
         }
     }
     let branch = git(&["symbolic-ref", "-q", "HEAD"]);
     if !branch.is_empty() {
-        println!(
-            "cargo:rerun-if-changed={}",
-            git(&["rev-parse", "--git-path", &branch])
-        );
+        let path = std::path::PathBuf::from(git(&["rev-parse", "--git-path", &branch]));
+        if let Some(existing) = path.ancestors().find(|path| path.exists()) {
+            println!("cargo:rerun-if-changed={}", existing.display());
+        }
     }
 }
 
