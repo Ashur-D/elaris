@@ -347,6 +347,7 @@ fn horizontal_toolbar_and_tab_preferences_round_trip_independently() {
         SettingsChange::HorizontalFullPinnedTabs(false),
         SettingsChange::BookmarksBar(true),
         SettingsChange::HorizontalConnectedTabs(true),
+        SettingsChange::CloseWindowWithLastTab(false),
         SettingsChange::HorizontalToolbar(toolbar.clone()),
     ] {
         write_change(&path, &change).unwrap();
@@ -358,6 +359,7 @@ fn horizontal_toolbar_and_tab_preferences_round_trip_independently() {
     assert!(!loaded.settings.horizontal_full_pinned_tabs);
     assert!(loaded.settings.bookmarks_bar);
     assert!(loaded.settings.horizontal_connected_tabs);
+    assert!(!loaded.settings.close_window_with_last_tab);
     assert_eq!(loaded.settings.toolbar, Toolbar::default());
     assert_eq!(loaded.settings.horizontal_toolbar, toolbar);
     fs::remove_dir_all(directory).unwrap();

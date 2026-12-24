@@ -598,6 +598,7 @@ fn horizontal_startup_and_rapid_shortcuts_keep_real_new_tabs_at_the_end() {
     profile.publish_settings(&Settings {
         tab_layout: TabLayout::Horizontal,
         new_tab_position: NewTabPosition::Top,
+        close_window_with_last_tab: false,
         ..Settings::default()
     });
     let state = AppState::new_in(&profile, None);
@@ -927,4 +928,93 @@ fn clicking_a_pane_of_a_split_in_the_strip_activates_that_pane() {
     assert!(capsule[2] < 2.0 * theme::HORIZONTAL_TAB_MIN, "{capsule:?}");
     click(&mut window, &horizontal_tabs::key(second));
     assert_eq!(active(&window), second);
+}
+
+fn press_close(window: &mut Runtime<AppState>) {
+    window.key(elaris_ui::KeyEvent {
+        key: elaris_ui::Key::Command('w'),
+        mods: Mods {
+            cmd: true,
+            ..Mods::default()
+        },
+    });
+    window.frame(0.016);
+}
+
+#[test]
+fn closing_the_last_horizontal_tab_closes_the_window() {
+    let mut state = AppState::new(Some("one.example"));
+    state.settings.confirm_quit = false;
+    state.set_tab_layout(TabLayout::Horizontal);
+    state.browser.open_tab("two.example").unwrap();
+    let mut window = runtime(state, 960.0);
+    window.on_key = Some(crate::shortcuts::on_key);
+
+    press_close(&mut window);
+    assert_eq!(window.state.browser.tabs().len(), 1);
+    assert!(window.shell_request.is_none(), "another tab is still open");
+
+    press_close(&mut window);
+    assert!(window.shell_request.is_some());
+}
+
+#[test]
+fn closing_the_last_horizontal_tab_can_open_a_new_tab_instead() {
+    let mut state = AppState::new(Some("one.example"));
+    state.set_tab_layout(TabLayout::Horizontal);
+    state.set_close_window_with_last_tab(false);
+    let closed = state.browser.active_tab().unwrap().id();
+    let mut window = runtime(state, 960.0);
+    window.on_key = Some(crate::shortcuts::on_key);
+
+    press_close(&mut window);
+    assert!(window.shell_request.is_none());
+    let [tab] = window.state.browser.tabs() else {
+        panic!("one New Tab replaces the closed tab");
+    };
+    assert_ne!(tab.id(), closed);
+    assert!(tab.internal.as_ref().unwrap().is_new_tab());
+}
+
+#[test]
+fn the_last_horizontal_tab_waits_for_its_page_before_closing_the_window() {
+    use crate::engine::{Engine, Update};
+    for approved in [false, true] {
+        let mut state = AppState::new(Some("one.example"));
+        state.settings.confirm_quit = false;
+        state.set_tab_layout(TabLayout::Horizontal);
+        let tab = state.browser.active_tab().unwrap().id();
+        let (engine, fake) = Engine::fake();
+        state.browser.connect(engine);
+        state.browser.tab_mut(tab).unwrap().engine.pending_load = None;
+        let mut window = runtime(state, 960.0);
+
+        window.update(|state, _| state.close(tab));
+        window.frame(0.016);
+        assert!(window.shell_request.is_none(), "the page has not answered");
+
+        fake.updates
+            .send(Update::CloseDecision(tab, approved))
+            .unwrap();
+        window.frame(0.016);
+        assert_eq!(window.shell_request.is_some(), approved);
+        assert!(window.state.browser.tab(tab).is_some());
+    }
+}
+
+#[test]
+fn tabs_in_another_space_keep_the_window_open() {
+    let mut state = AppState::new(Some("one.example"));
+    state.set_tab_layout(TabLayout::Horizontal);
+    let here = state.browser.active_tab().unwrap().id();
+    let other = state.browser.open_tab("two.example").unwrap();
+    let space = state.browser.create_space("Other", None, None).unwrap();
+    state.browser.move_tab_to_space(other, space);
+    state.browser.activate_tab(here);
+    let mut window = runtime(state, 960.0);
+
+    window.update(|state, _| state.close(here));
+    window.frame(0.016);
+    assert!(window.shell_request.is_none());
+    assert!(window.state.browser.tab(other).is_some());
 }

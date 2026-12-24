@@ -416,9 +416,26 @@ impl super::AppState {
         }
     }
 
-    /// Closes the tab for good, whatever the pinned close setting says.
+    /// Closes the tab for good, whatever the pinned close setting says. The only tab of a
+    /// horizontal window takes the window with it, unless the settings ask for a New Tab.
     pub(crate) fn close_now(&mut self, tab: TabId) {
+        if self.closes_window_with(tab) {
+            #[cfg(target_os = "linux")]
+            if self.holds_close_for_quit_dialog(crate::app::open_window_count()) {
+                return;
+            }
+            self.last_tab_closed |=
+                self.begin_close(vec![tab], CloseAction::Window { quit: false });
+            return;
+        }
         self.begin_close(vec![tab], CloseAction::Tabs { keep: None });
+    }
+
+    /// Tabs in other spaces count too, so closing one space's last tab never drops theirs.
+    fn closes_window_with(&self, tab: TabId) -> bool {
+        self.horizontal_tabs()
+            && self.settings.close_window_with_last_tab
+            && matches!(self.browser.tabs(), [only] if only.id() == tab)
     }
 
     pub(super) fn return_to_link_source(&mut self) -> bool {
@@ -789,6 +806,9 @@ impl super::AppState {
     }
 
     pub(super) fn poll_tab_close(&mut self, polled: &crate::browser::Polled, tx: &mut Tx) {
+        if std::mem::take(&mut self.last_tab_closed) {
+            self.close_window_approved(false, tx);
+        }
         for close in std::mem::take(&mut self.closing_tabs) {
             self.poll_close(close, polled, tx);
         }

@@ -142,6 +142,14 @@ pub fn parse(contents: &str) -> Result<ConfigLoad, String> {
     ) {
         settings.horizontal_connected_tabs = value;
     }
+    if let Some(value) = bool_value(
+        &document,
+        "appearance",
+        "close_window_with_last_tab",
+        &mut issues,
+    ) {
+        settings.close_window_with_last_tab = value;
+    }
     if let Some(value) = string_value(&document, "appearance", "sidebar_side", &mut issues) {
         if let Some(side) = SidebarSide::ALL
             .into_iter()

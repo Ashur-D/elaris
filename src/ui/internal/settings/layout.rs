@@ -47,6 +47,13 @@ const HORIZONTAL_PINNED: Entry = Entry::new(
 )
 .keywords(&["favourites", "icons"])
 .when(horizontal);
+const LAST_TAB: Entry = Entry::new(
+    "close-last-tab",
+    "When closing the last tab",
+    "Close the window along with its last tab, or keep it open on a new tab.",
+)
+.keywords(&["quit", "window", "new tab", "keep open", "horizontal"])
+.when(horizontal);
 const EMPTY_ADDRESS_BAR: Entry = Entry::new(
     "empty-window-address-bar",
     "Empty window address bar",
@@ -164,6 +171,7 @@ pub(super) const ENTRIES: &[&Entry] = &[
     &HORIZONTAL_PINNED,
     &CONNECTED_TABS,
     &EMPTY_ADDRESS_BAR,
+    &LAST_TAB,
     &NEW_TAB_BUTTON,
     &FOLDER_DELETE,
     &AUTO_ARCHIVE,
@@ -262,6 +270,12 @@ fn tabs(cx: &mut PageContext) -> El {
                 Some(theme::SIDEBAR_TOGGLE),
             ),
         ]);
+        let last_tab = Dropdown::new("settings-close-last-tab", LAST_TAB.title)
+            .options([(true, "Close the window"), (false, "Open a new tab")])
+            .current(settings.close_window_with_last_tab)
+            .on_choose(AppState::set_close_window_with_last_tab)
+            .build(state, theme, cx.overlays);
+        rows.push(setting(cx, &LAST_TAB, last_tab));
     } else {
         rows.push(visual::pictures(
             cx,

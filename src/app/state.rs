@@ -395,6 +395,8 @@ pub(crate) struct AppState {
     /// Pending unload checks. Each holds its own tabs, so a page asking on one tab never blocks
     /// an action on another.
     pub(super) closing_tabs: Vec<tabs::ClosingTabs>,
+    /// Closing the last tab closes this window, once a `Tx` is at hand.
+    pub(super) last_tab_closed: bool,
 }
 
 impl AppState {

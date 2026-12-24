@@ -248,6 +248,13 @@ impl super::AppState {
         }
     }
 
+    pub(crate) fn set_close_window_with_last_tab(&mut self, close: bool) {
+        if self.settings.close_window_with_last_tab != close {
+            self.settings.close_window_with_last_tab = close;
+            self.save_setting(SettingsChange::CloseWindowWithLastTab(close));
+        }
+    }
+
     pub(crate) fn set_horizontal_full_pinned_tabs(&mut self, full: bool) {
         if self.settings.horizontal_full_pinned_tabs != full {
             self.reset_tab_chrome();

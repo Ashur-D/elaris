@@ -131,6 +131,10 @@ at the right end of the strip regardless of the vertical sidebar's New Tab butto
 position. `mod+t` opens a tab immediately and focuses the address field. `mod+w`
 closes the active tab even when the address field has focus.
 
+Closing the last tab closes the window. To keep the window open on a new tab instead, set
+**When closing the last tab** to **Open a new tab** (`close_window_with_last_tab = false`).
+Tabs in other Spaces count, so the window stays open while any remain.
+
 ```toml
 [appearance]
 tab_layout = "horizontal"
@@ -140,6 +144,7 @@ horizontal_address_bar_full_width = true
 horizontal_full_pinned_tabs = false
 bookmarks_bar = false
 horizontal_connected_tabs = false
+close_window_with_last_tab = true
 
 [horizontal_toolbar]
 start = ["back", "forward", "reload"]
