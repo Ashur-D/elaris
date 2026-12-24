@@ -811,4 +811,3 @@ pub(crate) const SPACE_CREATOR_ROW_HEIGHT: f32 = 34.0;
 pub(crate) const SPACE_CREATOR_ROW_PADDING: f32 = space::S3;
 pub(crate) const SPACE_CREATOR_ROW_RADIUS: f32 = radius::MD;
 pub(crate) const SPACE_CREATOR_CHIP_HEIGHT: f32 = 24.0;
-pub(crate) const SPACE_CREATOR_BADGE: f32 = 34.0;

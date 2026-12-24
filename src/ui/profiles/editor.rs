@@ -195,6 +195,7 @@ fn look_pickers(state: &AppState, theme: &Theme, profile: &ProfileInfo) -> El {
             label: &profile.name,
             accent: look.accent,
             icon: Some(look.icon),
+            show_icons: true,
             room: None,
         },
         theme,

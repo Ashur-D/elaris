@@ -59,6 +59,7 @@ pub(in crate::ui) struct Subject<'a> {
     pub(in crate::ui) label: &'a str,
     pub(in crate::ui) accent: AccentColor,
     pub(in crate::ui) icon: Option<&'static Icon>,
+    pub(in crate::ui) show_icons: bool,
     /// The room the rows have, when it is less than they would take: the choices shrink to fit.
     pub(in crate::ui) room: Option<f32>,
 }
@@ -76,6 +77,7 @@ pub(in crate::ui) fn pickers(
         label,
         accent,
         icon: chosen_icon,
+        show_icons,
         room,
     } = subject;
     // Each row is as wide as its choices and the gaps between them.
@@ -166,11 +168,11 @@ pub(in crate::ui) fn pickers(
         }
         icons = icons.child(choice);
     }
-    elaris_ui::col()
-        .w_full()
-        .gap(space::S2)
-        .child(colours)
-        .child(icons)
+    let mut picker = elaris_ui::col().w_full().gap(space::S2).child(colours);
+    if show_icons {
+        picker = picker.child(icons);
+    }
+    picker
 }
 
 #[cfg(test)]

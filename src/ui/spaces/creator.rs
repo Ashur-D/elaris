@@ -27,34 +27,15 @@ pub(in crate::ui) fn view(state: &AppState, theme: &Theme, overlays: &mut Vec<El
     let spaces = state.browser.spaces();
     let preview = fields::preview(editor, spaces.next_id()?);
     let look = super::look_of(&preview, spaces.len());
-    let accent = theme::accent_color(look.accent);
     let ready = !editor.name.text.trim().is_empty();
     // What a row inside a card has: the sidebar less the page's and the card's padding.
     let room = state.sidebar.width
         - 2.0 * (theme::SPACE_CREATOR_PADDING + theme::SPACE_CREATOR_ROW_PADDING);
 
     let field = widgets::field_frame(theme, fields::name(theme, editor));
-    let badge = el()
-        .key("space-creator-look")
-        .role("button")
-        .label("Choose an icon and colour")
-        .help("Choose an icon and colour")
-        .focusable(true)
-        .size(theme::SPACE_CREATOR_BADGE, theme::SPACE_CREATOR_BADGE)
-        .radius(theme::SPACE_CREATOR_ROW_RADIUS)
-        .fill(accent.alpha(theme::SPACE_TINT_TOP))
-        .border(1.0, accent.alpha(theme::SPACE_DIM_OPACITY))
-        .center()
-        .focus_ring(theme::FOCUS_WIDTH, 1.0, theme.focus)
-        .hover(theme.hover)
-        .press(theme.press)
-        .on_press(AppState::toggle_space_look)
-        .child(icon(look.icon.unwrap_or(&icons::PLUS), theme::ICON).color(theme.text));
     let name_row = row()
         .w_full()
         .center_y()
-        .gap(space::S2)
-        .child(badge)
         .child(col().grow(1.0).min_w(0.0).child(field));
 
     let profile = state
@@ -81,7 +62,7 @@ pub(in crate::ui) fn view(state: &AppState, theme: &Theme, overlays: &mut Vec<El
         let header = row()
             .key("space-creator-look")
             .role("button")
-            .label("Colour and icon")
+            .label("Colour")
             .focusable(true)
             .w_full()
             .h(theme::SPACE_CREATOR_ROW_HEIGHT)
@@ -90,7 +71,7 @@ pub(in crate::ui) fn view(state: &AppState, theme: &Theme, overlays: &mut Vec<El
             .focus_ring(theme::FOCUS_WIDTH, 1.0, theme.focus)
             .on_press(AppState::toggle_space_look)
             .child(icon(&icons::PALETTE, theme::ICON).color(theme::accent_color(look.accent)))
-            .child(title("Colour & icon", theme))
+            .child(title("Colour", theme))
             .child(el().grow(1.0))
             .child(
                 icon(

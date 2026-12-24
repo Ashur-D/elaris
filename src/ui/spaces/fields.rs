@@ -54,6 +54,7 @@ pub(super) fn appearance(
             label,
             accent: look.accent,
             icon: look.icon,
+            show_icons: false,
             room,
         },
         theme,
