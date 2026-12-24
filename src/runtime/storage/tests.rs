@@ -33,6 +33,42 @@ impl Drop for TempDir {
 }
 
 #[test]
+fn passport_recovery_failure_blocks_startup_and_queued_writes() {
+    let temp = TempDir::new();
+    let paths = Paths::for_profile_root(&temp.0);
+    let path = &paths.passport_file;
+    fs::write(path, b"broken").unwrap();
+    fs::create_dir(path.with_file_name("passport.unreadable.json")).unwrap();
+
+    let storage = Storage::open(paths.clone()).unwrap();
+    let loaded = storage.take_passport().unwrap();
+    assert!(!loaded.writable);
+    assert!(!loaded.created);
+    assert_eq!(fs::read(path).unwrap(), b"broken");
+    storage.save_passport(loaded.passport.encode()).unwrap();
+    storage.flush_on_close().unwrap();
+    assert_eq!(fs::read(path).unwrap(), b"broken");
+}
+
+#[test]
+fn passport_recovery_preserves_earlier_copies() {
+    let temp = TempDir::new();
+    let path = temp.0.join("passport.json");
+    let first = temp.0.join("passport.unreadable.json");
+    fs::write(&first, b"earlier").unwrap();
+    fs::write(&path, b"broken").unwrap();
+
+    let loaded = store::load_passport(&path);
+    assert!(loaded.writable && loaded.created);
+    assert_eq!(fs::read(first).unwrap(), b"earlier");
+    assert_eq!(
+        fs::read(temp.0.join("passport.unreadable.1.json")).unwrap(),
+        b"broken"
+    );
+    assert_eq!(fs::read_to_string(path).unwrap(), loaded.passport.encode());
+}
+
+#[test]
 fn release_notes_only_fire_once_per_newer_launch() {
     let temp = TempDir::new();
     let paths = Paths::for_profile_root(&temp.0);

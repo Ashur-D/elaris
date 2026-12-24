@@ -60,7 +60,7 @@ pub(crate) struct StartupData {
 /// The profile's Passport as launch found it.
 pub(crate) struct LoadedPassport {
     pub(crate) passport: Passport,
-    /// False when the file is from a newer Elaris, which this one must not overwrite.
+    /// False for a newer Passport or one we couldn't preserve for recovery.
     pub(crate) writable: bool,
     /// Made this launch, so its first stamp is newly awarded.
     pub(crate) created: bool,
@@ -576,9 +576,26 @@ impl Drop for Storage {
     }
 }
 
-/// Reads the Passport, or creates and saves one on first launch. Nothing here stops the browser
-/// from starting: an unreadable file is kept aside and replaced, and a file from a newer Elaris is
-/// left untouched while this run uses a Passport it doesn't save.
+// A hard link never replaces an earlier copy. The atomic save then replaces only the original name.
+fn preserve_passport(path: &std::path::Path) -> io::Result<std::path::PathBuf> {
+    let mut aside = path.with_file_name("passport.unreadable.json");
+    let mut number = 1_u64;
+    loop {
+        match std::fs::hard_link(path, &aside) {
+            Ok(()) => return Ok(aside),
+            Err(error)
+                if error.kind() == io::ErrorKind::AlreadyExists
+                    && aside.symlink_metadata()?.is_file() =>
+            {
+                aside.set_file_name(format!("passport.unreadable.{number}.json"));
+                number += 1;
+            }
+            Err(error) => return Err(error),
+        }
+    }
+}
+
+/// Use an in-memory Passport when the original must stay untouched.
 pub(super) fn load_passport(path: &std::path::Path) -> LoadedPassport {
     let create = || {
         Passport::new(
@@ -586,6 +603,11 @@ pub(super) fn load_passport(path: &std::path::Path) -> LoadedPassport {
             elaris_core::passport::now(),
             env!("ELARIS_BUILD_VERSION"),
         )
+    };
+    let read_only = || LoadedPassport {
+        passport: create(),
+        writable: false,
+        created: false,
     };
     let passport = match Passport::load(path) {
         Ok(Some(passport)) => {
@@ -602,26 +624,24 @@ pub(super) fn load_passport(path: &std::path::Path) -> LoadedPassport {
                 "Passport {} is from a newer Elaris ({error}); it is left as it is",
                 display_path(path)
             );
-            return LoadedPassport {
-                passport: create(),
-                writable: false,
-                created: false,
-            };
+            return read_only();
         }
         Err(error) => {
-            let aside = path.with_file_name("passport.unreadable.json");
-            match std::fs::rename(path, &aside) {
-                Ok(()) => elaris_core::log::warn!(
+            match preserve_passport(path) {
+                Ok(aside) => elaris_core::log::warn!(
                     "storage",
                     "Passport {} could not be read ({error}); kept as {}",
                     display_path(path),
                     display_path(&aside)
                 ),
-                Err(rename) => elaris_core::log::warn!(
-                    "storage",
-                    "Passport {} could not be read ({error}) or kept aside ({rename})",
-                    display_path(path)
-                ),
+                Err(preserve) => {
+                    elaris_core::log::warn!(
+                        "storage",
+                        "Passport {} could not be read ({error}) or kept aside ({preserve})",
+                        display_path(path)
+                    );
+                    return read_only();
+                }
             }
             create()
         }

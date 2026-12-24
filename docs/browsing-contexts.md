@@ -310,7 +310,7 @@ Remaining filesystem sites, reviewed against the threat model (a malicious page 
 | --- | --- | --- |
 | `ProfileRegistry::remove_root` and `owns_root` | Deletes a deleted profile's directory after reading a 16 byte owner marker with `symlink_metadata` and then `remove_dir_all`. | Left as it is. The directory sits in Elaris's own profile directory under a held exclusive lease. Replacing it between the check and the removal needs write access there, which is the out-of-scope attacker. `remove_dir_all` does not follow a symlink at the root and refuses an unmarked or replaced root before deleting. A swap would only make deletion fail. |
 | `bookmarks` `replace.rs` compare-then-remove | After swapping the staged file with the destination, deletes the displaced entry only if its contents still equal the snapshot, else keeps it as a recovery copy. | Left as it is. This guards against another Elaris window or editor saving concurrently, not against hostile replacement. The only failure of a race is a recovery copy that is kept, never data loss, and it never recurses into the destination. |
-| Passport rename aside | An unreadable Passport is renamed to `passport.unreadable.json` and a new one created. | Left as it is. The rename acts on a path inside the profile directory the browser owns. A race produces a failed rename, which is logged, and a new Passport. A page cannot reach this path. |
+| Passport recovery | Elaris hard-links an unreadable Passport to an unused recovery name before replacing the original. | If preservation fails, Elaris leaves the original untouched and disables Passport writes for the run. A page cannot reach this path. |
 
 ### Behaviour classes
 

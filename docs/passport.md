@@ -48,8 +48,9 @@ boundary: anyone can edit their own file, which only changes what their browser 
   bookmarks, favourites, tabs, workspaces or settings.
 - On first launch the Passport gets a random version 4 UUID, the neutral name "Explorer" and The
   Orbit. Elaris never reads the OS user name or other personal details.
-- A file that can't be read is moved to `passport.unreadable.json` and replaced. A file from a newer
-  Elaris is left untouched for that run. Neither stops the browser from starting.
+- Before replacing an unreadable Passport, Elaris keeps a copy as `passport.unreadable.json`,
+  then `passport.unreadable.1.json`, and so on. If it can't keep a copy or the file comes from a
+  newer Elaris, the browser starts with Passport writes disabled and leaves the original untouched.
 - Format 1 files from development builds migrate on load: IDs are renamed and every old stamp
   record becomes a plain local record.
 - Private windows show the Passport but can't change it.

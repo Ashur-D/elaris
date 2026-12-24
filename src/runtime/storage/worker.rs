@@ -157,6 +157,7 @@ pub(super) fn run_worker(
     });
     let passport =
         crate::startup_perf::measure_once("passport_loading", || load_passport(&passport_file));
+    let passport_writable = passport.writable;
     let original_version =
         (!passport.created).then(|| passport.passport.created().app_version.clone());
     *startup_data
@@ -382,8 +383,12 @@ pub(super) fn run_worker(
                 let _ = finished.send(result);
             }
             Command::SavePassport(encoded) => {
-                if let Err(error) =
-                    session::write_private_atomic(&passport_file, encoded.as_bytes(), "passport")
+                if passport_writable
+                    && let Err(error) = session::write_private_atomic(
+                        &passport_file,
+                        encoded.as_bytes(),
+                        "passport",
+                    )
                 {
                     elaris_core::log::error!("storage", "could not save the Passport: {error}");
                 }
