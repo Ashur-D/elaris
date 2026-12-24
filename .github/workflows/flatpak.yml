@@ -38,7 +38,7 @@ jobs:
             "https://github.com/obliqueco/elaris/releases/download/${RELEASE}/${archive}"
           mkdir extracted
           tar -xzf "$archive" -C extracted
-          flatpak build-init flatpak_app org.elarisbrowser.Elaris org.gnome.Platform org.gnome.Sdk master
+          flatpak build-init flatpak_app org.elarisbrowser.Elaris org.gnome.Platform org.gnome.Sdk 49
           cp -a extracted/Elaris/. flatpak_app/
           install -Dm644 packaging/linux/org.elarisbrowser.Elaris.desktop \
             flatpak_app/share/applications/org.elarisbrowser.Elaris.desktop
@@ -50,7 +50,7 @@ jobs:
             --socket=pulseaudio --share=network --device=dri \
             --filesystem=xdg-download
           flatpak build-export repo flatpak_app
-          flatpak build-bundle repo "Elaris-${RELEASE}.flatpak" org.elarisbrowser.Elaris master
+          flatpak build-bundle repo "Elaris-${RELEASE}.flatpak" org.elarisbrowser.Elaris 49
       - uses: actions/upload-artifact@v4
         with:
           name: Elaris-${{ inputs.ref }}-flatpak
