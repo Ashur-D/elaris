@@ -241,10 +241,17 @@ fn launcher(bar: El, state: &AppState, theme: &Theme, reduced: bool, overlays: &
                 .children(activity),
         )
         .child(
+            // Hover-revealed buttons come first: the row grows leftwards, so translate, zoom and
+            // reload don't move under the pointer. All but reload can leave, so they ride the row's
+            // trailing edge and fade where they were instead of jumping as the row narrows.
             controls("toolbar-actions")
-                .children(translate::button(state, theme, overlays))
-                .children(zoom.map(|chip| chip.mx(theme::NAV_GAP)))
-                .children(actions.map(El::ride_trailing))
+                .children(
+                    actions
+                        .into_iter()
+                        .chain(translate::button(state, theme, overlays))
+                        .chain(zoom.map(|chip| chip.mx(theme::NAV_GAP)))
+                        .map(El::ride_trailing),
+                )
                 .child(nav(ToolbarItem::Reload)),
         )
     } else {
