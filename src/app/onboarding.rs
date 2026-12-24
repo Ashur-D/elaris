@@ -46,8 +46,7 @@ pub(crate) struct Setup {
     pub sources: Vec<Source>,
     pub selected: Option<Source>,
     pub options: ImportOptions,
-    /// Whether the last move went back a step, so the new one enters from the other side.
-    pub back: bool,
+    pub previous: Option<Step>,
 }
 
 impl Setup {
@@ -81,7 +80,7 @@ impl Setup {
                 .collect(),
             selected: None,
             options: ImportOptions::ALL,
-            back: false,
+            previous: None,
         })
     }
 
@@ -262,11 +261,11 @@ impl super::AppState {
             // The setup clock drives the entrance. Rune’s default crossfade would
             // superimpose the previous page on the new controls.
             tx.instant();
-            setup.back = step < setup.step;
+            setup.previous = Some(setup.step);
             setup.step = step;
             setup.intro = false;
             setup.started = None;
-            setup.progress = 0.;
+            setup.progress = if reduced { 1. } else { 0. };
             tx.wake_after(std::time::Duration::ZERO);
         } else {
             if let Some(path) = &setup.pending
@@ -351,7 +350,7 @@ pub(crate) mod tests {
             sources: vec![],
             selected: None,
             options: ImportOptions::ALL,
-            back: false,
+            previous: None,
         });
         let landed = |state: &crate::app::AppState| {
             state
@@ -401,7 +400,7 @@ pub(crate) mod tests {
                 sources: vec![],
                 selected: None,
                 options: ImportOptions::ALL,
-                back: false,
+                previous: None,
             });
             let mut tx = Tx::default();
             state.setup_step(None, &mut tx);
@@ -492,7 +491,7 @@ pub(crate) mod tests {
             sources: vec![Source::Arc, Source::Chrome, Source::Firefox, Source::Safari],
             selected: None,
             options: ImportOptions::ALL,
-            back: false,
+            previous: None,
         }
     }
 
@@ -642,6 +641,45 @@ pub(crate) mod tests {
             let row = format!("tab-{}", last.raw());
             let [_, y, _, h] = ui.presented(&row).unwrap().0;
             assert!(y >= top - 0.5 && y + h <= top + height + 0.5);
+        }
+    }
+
+    #[test]
+    fn setup_morph_keeps_sidebar_controls_stationary_in_both_directions() {
+        let mut state =
+            crate::app::AppState::new_in(&crate::profiles::ProfileShared::detached(), None);
+        state.settings.reduce_motion = false;
+        state.setup = Some(setup_at(Step::Look));
+        let mut ui = elaris_ui::Runtime::new(
+            state,
+            crate::ui::view,
+            crate::ui::theme::SETUP_SIZE,
+            elaris_ui::Env::new(true, 2.),
+        );
+        ui.add_font(include_bytes!("../../assets/fonts/allo/AlloVariable.ttf").as_slice());
+        for _ in 0..4 {
+            ui.frame(0.016);
+        }
+        let bounds = |ui: &elaris_ui::Runtime<crate::app::AppState>| {
+            [
+                "setup-sidebar",
+                "setup-step-badge",
+                "setup-Back",
+                "setup-Continue",
+            ]
+            .map(|key| ui.presented(key).unwrap().0)
+        };
+        let initial = bounds(&ui);
+        for step in [Step::Preferences, Step::Look] {
+            ui.update(|s, tx| s.setup_step(Some(step), tx));
+            for progress in [0., 0.1, 0.18, 0.25, 0.5, 1.] {
+                ui.update(|s, tx| {
+                    tx.instant();
+                    s.setup.as_mut().unwrap().progress = progress;
+                });
+                ui.frame(0.016);
+                assert_eq!(bounds(&ui), initial);
+            }
         }
     }
 

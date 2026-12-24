@@ -949,14 +949,14 @@ pub(super) fn view(state: &AppState, setup: &Setup, cx: &mut Cx<AppState>) -> El
     };
     if !setup.finishing && !setup.intro() && p < 0.68 {
         let fade = 1. - smooth(p, 0., 0.68);
-        if setup.step == Step::Look && !setup.back {
+        if setup.previous == Some(Step::Welcome) {
             root = root.child(
                 welcome_sky(scale, 1.)
                     .absolute(0., 0.)
                     .cache()
                     .layer_opacity(fade),
             );
-        } else if setup.step == Step::Welcome && setup.back {
+        } else if setup.step == Step::Welcome && setup.previous.is_some() {
             root = root.child(glass(cx, false).absolute(0., 0.).opacity(fade));
         }
     }
@@ -974,16 +974,32 @@ pub(super) fn view(state: &AppState, setup: &Setup, cx: &mut Cx<AppState>) -> El
             ),
         );
     }
-    STAGE.with(|stage| {
-        stage.set(Stage {
-            progress: if setup.finishing { 1. } else { p },
-            direction: if setup.back { -1. } else { 1. },
-            window,
-        })
+    let (step, outgoing, blend) = match setup.previous {
+        Some(old) if !setup.finishing && old != Step::Welcome && setup.step != Step::Welcome => {
+            let swap = 0.18;
+            if p < swap {
+                (old, true, 1. - smooth(p, 0., swap))
+            } else {
+                (setup.step, false, ease_out(span(p, swap, 0.86)))
+            }
+        }
+        _ if setup.finishing || setup.intro() => (setup.step, false, 1.),
+        _ => (setup.step, false, ease_out(span(p, 0., 0.64))),
+    };
+    let other = if outgoing {
+        Some(setup.step)
+    } else {
+        setup.previous.filter(|&old| old != Step::Welcome)
+    };
+    STAGE.set(Stage {
+        blend,
+        window,
+        step,
+        other,
     });
-    let mut body = || match setup.step {
+    let mut body = || match step {
         Step::Welcome if setup.intro() => welcome(intro),
-        Step::Welcome => enter(welcome(1.), 0.),
+        Step::Welcome => morph(welcome(1.), 0.98),
         Step::Look => look(state),
         Step::Preferences => preferences(state, cx),
         Step::DefaultBrowser => default_browser(state, cx),
@@ -992,35 +1008,29 @@ pub(super) fn view(state: &AppState, setup: &Setup, cx: &mut Cx<AppState>) -> El
     if setup.finishing {
         return reveal(root, body, p, window, state.sidebar_on_right());
     }
+    let content = body();
     root.key("onboarding")
         .frame_motion(elaris_ui::Anim::INSTANT)
-        .child(body())
+        .child(if outgoing { content.inert() } else { content })
 }
 
 #[derive(Clone, Copy)]
 struct Stage {
-    progress: f32,
+    blend: f32,
+    step: Step,
+    other: Option<Step>,
     window: (f32, f32),
-    /// 1 when moving forward, -1 when going back.
-    direction: f32,
 }
 
 thread_local! {
     static STAGE: std::cell::Cell<Stage> = const {
-        std::cell::Cell::new(Stage { progress: 1., direction: 1., window: theme::SETUP_SIZE })
+        std::cell::Cell::new(Stage { blend: 1., window: theme::SETUP_SIZE, step: Step::Welcome, other: None })
     };
 }
 
-fn enter(child: El, start: f32) -> El {
-    let Stage {
-        progress,
-        direction,
-        ..
-    } = STAGE.with(std::cell::Cell::get);
-    let t = ease_out(span(progress, start, start + 0.6));
-    child
-        .opacity(t)
-        .offset(direction * theme::SETUP_STEP_SLIDE * (1. - t), 0.)
+fn morph(child: El, scale: f32) -> El {
+    let t = STAGE.get().blend;
+    child.opacity(t).scale(scale + (1. - scale) * t)
 }
 
 fn page(title: &str, subtitle: &str, body: El, back: Step, forward: El) -> El {
@@ -1031,23 +1041,47 @@ fn page(title: &str, subtitle: &str, body: El, back: Step, forward: El) -> El {
     split_page(title, text, body, back, forward)
 }
 
+fn step_glyph(step: Step, amount: f32) -> El {
+    let symbol = match step {
+        Step::Welcome | Step::Look => &icons::PALETTE,
+        Step::Preferences => &icons::SEARCH,
+        Step::Bookmarks => &icons::DOWNLOAD,
+        Step::DefaultBrowser => &icons::CHECK,
+    };
+    icon(symbol, 22.)
+        .color(WHITE)
+        .opacity(amount)
+        .scale(1. - (1. - theme::GLYPH_MORPH_SCALE) * (1. - amount))
+        .blur(theme::GLYPH_MORPH_BLUR * (1. - amount))
+}
+
 fn split_page(title: &str, details: El, body: El, back: Step, forward: El) -> El {
-    let (w, h) = STAGE.with(|stage| stage.get().window);
+    let Stage {
+        window: (w, h),
+        blend,
+        step,
+        other,
+    } = STAGE.get();
     let side = sidebar_width();
     let inner = side - 48.;
-    let symbol = match back {
-        Step::Welcome => &icons::PALETTE,
-        Step::Look => &icons::SEARCH,
-        Step::Preferences => &icons::DOWNLOAD,
-        Step::Bookmarks | Step::DefaultBrowser => &icons::CHECK,
+    let amount = if other.is_some() {
+        0.5 + 0.5 * blend
+    } else {
+        blend
     };
-    let badge = el()
+    let mut badge = el()
+        .key("setup-step-badge")
         .size(34., 34.)
-        .radius(9.)
+        .radius(17. - 8. * blend)
         .continuous_corners()
         .center()
         .gradient(color("#042273"), color("#087cca"))
-        .child(icon(symbol, 22.).color(WHITE));
+        .child(step_glyph(step, amount));
+    if let Some(other) = other
+        && amount < 1.
+    {
+        badge = badge.child(layer().center().child(step_glyph(other, 1. - amount)));
+    }
     let previous = control("Back", move |s, tx| s.setup_step(Some(back), tx))
         .size(32., 32.)
         .radius(16.)
@@ -1064,14 +1098,17 @@ fn split_page(title: &str, details: El, body: El, back: Step, forward: El) -> El
                 .child(badge)
                 .child(previous),
         )
-        .child(heading(title, 18.).role("heading").w(inner).wrap())
-        .child(details);
+        .child(morph(
+            heading(title, 18.).role("heading").w(inner).wrap(),
+            0.97,
+        ))
+        .child(morph(details, 0.98));
     row()
         .size(w, h)
         .child(
             el().size(w - side - 1., h)
                 .center()
-                .child(enter(body, 0.12)),
+                .child(morph(body, 0.965)),
         )
         .child(el().size(1., h).fill(Color::BLACK.alpha(0.14)))
         .child(
@@ -1082,8 +1119,8 @@ fn split_page(title: &str, details: El, body: El, back: Step, forward: El) -> El
                 .py(24.)
                 .justify_between()
                 .fill(WHITE.alpha(0.065))
-                .child(enter(info, 0.))
-                .child(enter(forward, 0.2)),
+                .child(info)
+                .child(forward),
         )
 }
 
