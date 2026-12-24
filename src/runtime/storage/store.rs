@@ -29,6 +29,8 @@ use elaris_session::Session;
 const STORAGE_FLUSH_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
 
 pub(crate) struct Storage {
+    #[cfg(test)]
+    pub(super) join_on_drop: bool,
     session: Mutex<Option<Vec<Session>>>,
     /// Cleared when the saved sessions cannot be used, so the file is never replaced by saves
     /// that did not come from it.
@@ -138,6 +140,8 @@ impl Storage {
             })?;
         register_worker(commands.clone(), Arc::clone(&metrics), worker);
         Ok(Self {
+            #[cfg(test)]
+            join_on_drop: true,
             session: Mutex::new(session),
             session_writable: AtomicBool::new(session_writable),
             startup_data,
@@ -516,7 +520,7 @@ impl Drop for Storage {
     fn drop(&mut self) {
         let _ = self.metrics.enqueue(&self.commands, Command::Shutdown);
         #[cfg(test)]
-        {
+        if self.join_on_drop {
             // Tests can remove their temporary profile as soon as Storage is dropped.
             let worker = {
                 let mut workers = WORKERS

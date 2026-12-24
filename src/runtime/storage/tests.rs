@@ -32,6 +32,43 @@ impl Drop for TempDir {
 }
 
 #[test]
+fn reopening_profile_reaps_finished_storage_workers() {
+    use std::time::{Duration, Instant};
+
+    let temp = TempDir::new();
+    let primary = Storage::open(Paths::for_profile_root(&temp.0.join("primary"))).unwrap();
+    let paths = Paths::for_profile_root(&temp.0.join("secondary"));
+    let mut secondary = Storage::open(paths.clone()).unwrap();
+    // Other tests register workers concurrently, so check only our profiles.
+    let finished = |metrics: &Arc<queue::QueueMetrics>| {
+        worker::WORKERS
+            .lock()
+            .unwrap()
+            .iter()
+            .find(|worker| Arc::ptr_eq(&worker.metrics, metrics))
+            .map(|worker| worker.thread.is_finished())
+    };
+    for _ in 0..32 {
+        secondary.flush_on_close().unwrap();
+        let previous = Arc::clone(&secondary.history().metrics);
+        // Exercise normal asynchronous shutdown, bypassing temporary-directory cleanup.
+        secondary.join_on_drop = false;
+        drop(secondary);
+
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while finished(&previous) == Some(false) {
+            assert!(Instant::now() < deadline, "storage worker did not stop");
+            std::thread::yield_now();
+        }
+
+        secondary = Storage::open(paths.clone()).unwrap();
+        assert_eq!(finished(&previous), None);
+        assert_eq!(finished(&primary.history().metrics), Some(false));
+        assert_eq!(finished(&secondary.history().metrics), Some(false));
+    }
+}
+
+#[test]
 fn release_notes_only_fire_once_per_newer_launch() {
     let temp = TempDir::new();
     let paths = Paths::for_profile_root(&temp.0);

@@ -79,14 +79,18 @@ pub(super) fn register_worker(
     metrics: Arc<QueueMetrics>,
     thread: JoinHandle<()>,
 ) {
-    WORKERS
-        .lock()
-        .expect("storage worker registry lock poisoned")
-        .push(Worker {
+    {
+        let mut workers = WORKERS
+            .lock()
+            .expect("storage worker registry lock poisoned");
+        // Keep draining workers joinable at exit without waiting on the opening thread.
+        workers.retain(|worker| !worker.thread.is_finished());
+        workers.push(Worker {
             commands,
             metrics,
             thread,
         });
+    }
     REGISTER_EXIT.call_once(|| {
         // SAFETY: the callback is a process-lifetime function with no captured state.
         unsafe {
