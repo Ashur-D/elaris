@@ -83,7 +83,7 @@ fn overview(cx: &PageContext, conflicts: &[Conflict]) -> El {
             .role(if recorder.problem { "alert" } else { "status" }),
         (None, 1, Some(conflict)) => problem(&conflict.message, cx),
         (None, 0, _) => {
-            text("Click a shortcut, then press the new keys. Backspace removes it; Escape cancels.")
+            text("Click a shortcut, then press the new keys. Press Backspace to remove it or Escape to cancel.")
                 .font(type_::BODY)
                 .color(theme.text_muted)
                 .wrap()

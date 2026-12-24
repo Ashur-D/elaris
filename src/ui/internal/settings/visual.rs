@@ -19,20 +19,11 @@ use crate::ui::theme::{self, Theme};
 use super::entry::Entry;
 use super::row::marked;
 
-/// A miniature window's outer size, and the gap between its parts.
-const SKETCH_HEIGHT: f32 = 64.0;
-const GAP: f32 = 3.0;
-const INSET: f32 = 4.0;
-const CORNER: f32 = radius::MD;
-/// Heights of the toolbar bar and tab, and the widths of a tab and a sidebar.
-const BAR: f32 = 8.0;
-const TAB: f32 = 18.0;
-const SIDEBAR: f32 = 26.0;
-/// A sidebar whose rows are the point of the drawing, such as its New Tab button.
-const WIDE_SIDEBAR: f32 = 44.0;
-/// A pane's icon and title line in a sketched split.
-const DOT: f32 = 5.0;
-const LINE: f32 = 3.0;
+const HEIGHT: f32 = 3.0 * theme::HORIZONTAL_STRIP_HEIGHT + theme::NAV_GAP;
+const INSET: f32 = theme::ROW_PADDING;
+const GAP: f32 = theme::NAV_GAP;
+const GLYPH: f32 = theme::ICON;
+const ROW: f32 = theme::HORIZONTAL_TAB_HEIGHT;
 
 /// One choice, drawn as `sketch` over its label. `index` and `count` place it in its group for
 /// assistive technology; the caller adds the press handler.
@@ -101,7 +92,7 @@ pub(super) fn pictures<T: Copy + PartialEq + 'static>(
     motion: Option<Spring>,
 ) -> El {
     let count = choices.len();
-    let options = choices
+    let mut options = choices
         .into_iter()
         .enumerate()
         .map(|(index, (value, label, sketch))| {
@@ -121,62 +112,169 @@ pub(super) fn pictures<T: Copy + PartialEq + 'static>(
                 }
             })
         });
-    setting(
-        cx,
-        entry,
-        note,
-        group(&format!("{}-options", entry.id), entry.title, options),
+    let key = format!("{}-options", entry.id);
+    let choices = if count > 3 && cx.compact {
+        group(&key, entry.title, options.map(|item| item.w_full())).equal_columns(1)
+    } else if count > 3 {
+        let first = row()
+            .w_full()
+            .gap(theme::SETTINGS_OPTION_GAP)
+            .children(options.by_ref().take(3));
+        let second = row()
+            .w_full()
+            .gap(theme::SETTINGS_OPTION_GAP)
+            .children(options);
+        group(
+            &key,
+            entry.title,
+            [col()
+                .w_full()
+                .gap(theme::PAGE_ROW_PADDING)
+                .child(first)
+                .child(second)],
+        )
+    } else {
+        group(&key, entry.title, options)
+    };
+    setting(cx, entry, note, choices)
+}
+
+fn frame(theme: &Theme, window: El) -> El {
+    el().key("sketch")
+        .w_full()
+        .h(HEIGHT)
+        .fill(theme.hover)
+        .border(1.0, theme.separator)
+        .radius(radius::MD)
+        .clip_rounded(radius::MD)
+        .a11y_hidden()
+        .child(
+            window
+                .fill(theme.window.alpha(1.0))
+                .border(1.0, theme.separator),
+        )
+}
+
+fn corner(theme: &Theme, window: El, side: SidebarSide) -> El {
+    let (left, right) = match side {
+        SidebarSide::Left => (Some(theme::ICON), None),
+        SidebarSide::Right => (None, Some(theme::ICON)),
+    };
+    frame(
+        theme,
+        window
+            .pin(left, Some(theme::ICON), right, None)
+            .size(2.0 * theme::HORIZONTAL_TAB_MAX, 5.0 * ROW)
+            .radius(radius::LG)
+            .clip_rounded(radius::LG),
     )
 }
 
-/// The address bar, or any field: a pill.
-fn bar(theme: &Theme) -> El {
-    el().h(BAR).w_full().radius(BAR / 2.0).fill(theme.hover)
+fn crop(theme: &Theme, window: El) -> El {
+    corner(theme, window, SidebarSide::Left)
 }
 
-/// A tab in a strip, raised when `active`.
-fn strip_tab(theme: &Theme, active: bool) -> El {
-    el().w(0.0)
+fn controls(theme: &Theme, size: f32) -> El {
+    row().center().gap(size / 2.0).children((0..3).map(|_| {
+        el().size(size, size)
+            .radius(size / 2.0)
+            .fill(theme.window_control)
+    }))
+}
+
+fn item(theme: &Theme, glyph: &'static elaris_ui::Icon, label: &str) -> El {
+    let color = theme.text;
+    row()
+        .h(ROW)
+        .center_y()
+        .gap(GAP)
+        .px(INSET)
+        .child(icon(glyph, GLYPH).color(color))
+        .children((!label.is_empty()).then(|| {
+            text(label)
+                .font(theme::row_type(true))
+                .color(color)
+                .nowrap()
+        }))
+}
+
+fn field(theme: &Theme, label: &str) -> El {
+    row()
+        .w(0.0)
         .grow(1.0)
-        .max_w(TAB)
-        .h(BAR)
+        .h(ROW)
+        .center_y()
+        .gap(INSET)
+        .px(INSET)
         .radius(radius::SM)
-        .fill(if active {
-            theme.tab_active
-        } else {
-            theme.hover
-        })
+        .fill(theme.tab_active.alpha(1.0))
+        .child(icon(&icons::SITE_CONTROLS, GLYPH).color(theme.icon))
+        .child(
+            text(label)
+                .font(theme::row_type(false))
+                .color(theme.text_muted)
+                .single_line()
+                .truncate()
+                .w(0.0)
+                .grow(1.0),
+        )
 }
 
-/// A tab in a sidebar, raised when `active`.
-fn sidebar_tab(theme: &Theme, active: bool) -> El {
-    el().w_full()
-        .h(BAR)
-        .radius(radius::SM)
-        .fill(if active { theme.accent } else { theme.hover })
+fn toolbar(theme: &Theme, centered: bool) -> El {
+    let space = || centered.then(|| el().w(0.0).grow(0.4));
+    row()
+        .w_full()
+        .py(GAP)
+        .px(INSET)
+        .center_y()
+        .gap(INSET)
+        .children(
+            [&icons::BACK, &icons::FORWARD, &icons::RELOAD].map(|glyph| {
+                icon(glyph, GLYPH)
+                    .color(theme.icon)
+                    .opacity(theme.disabled_opacity)
+            }),
+        )
+        .children(space())
+        .child(field(
+            theme,
+            if centered {
+                "Search"
+            } else {
+                "Search or type a URL"
+            },
+        ))
+        .children(space())
+        .child(icon(&icons::STAR, GLYPH).color(theme.icon))
+        .child(icon(&icons::SIDEBAR, GLYPH).color(theme.icon))
 }
 
-/// The sidebar's usual tabs: the active one and another.
-fn sidebar_tabs(theme: &Theme) -> [El; 2] {
-    [sidebar_tab(theme, true), sidebar_tab(theme, false)]
+fn page(theme: &Theme, style: PageStyle, split: bool) -> El {
+    let card = style == PageStyle::Card;
+    let pane = || {
+        el().w(0.0)
+            .grow(1.0)
+            .h_full()
+            .fill(theme.page)
+            .radius(if card { radius::MD } else { 0.0 })
+    };
+    row()
+        .w(0.0)
+        .grow(1.0)
+        .h_full()
+        .padding(if card { INSET } else { 0.0 })
+        .gap(if card { GAP } else { 1.0 })
+        .child(pane())
+        .children(split.then(pane))
 }
 
-fn toolbar(theme: &Theme) -> El {
-    row().w_full().padding(GAP).child(bar(theme))
+fn below_toolbar(theme: &Theme, style: PageStyle, split: bool) -> El {
+    page(theme, style, split).w_full().h(0.0)
 }
 
 pub(super) fn tab_style_sketch(theme: &Theme, connected: bool) -> El {
     const ZOOM: f32 = 1.2;
-    const CONTROL: f32 = theme::ICON - 2.0;
-    let controls = row()
-        .w(3.0 * theme::ICON_BUTTON)
-        .center()
-        .gap(theme::ROW_GAP)
-        .children((0..3).map(|_| {
-            el().size(CONTROL, CONTROL)
-                .radius(CONTROL / 2.0)
-                .fill(theme.window_control)
-        }));
+    let controls = controls(theme, theme::ICON - 2.0).w(3.0 * theme::ICON_BUTTON);
     let tab = row()
         .h(theme::HORIZONTAL_TAB_HEIGHT)
         .center_y()
@@ -253,319 +351,290 @@ pub(super) fn tab_style_sketch(theme: &Theme, connected: bool) -> El {
             2.0 * theme::HORIZONTAL_TAB_MAX,
             3.0 * theme::HORIZONTAL_STRIP_HEIGHT,
         )
-        .radius(theme::WINDOW_RADIUS)
-        .fill(theme.window.alpha(1.0))
-        .border(1.0, theme.separator)
+        .radius(radius::LG)
         .child(strip)
         .child(navigation.pb(theme::NAV_GAP))
         .child(el().w_full().grow(1.0).fill(theme.page));
-    frame(el().child(window), theme)
-        .h(SKETCH_HEIGHT + theme::HEADER_HEIGHT + theme::NAV_GAP)
-        .fill(theme.hover)
+    frame(theme, window)
 }
 
-/// The miniature window around `body`.
-fn frame(body: El, theme: &Theme) -> El {
-    body.key("sketch")
-        .w_full()
-        .h(SKETCH_HEIGHT)
-        .fill(theme.window)
-        .border(1.0, theme.separator)
-        .radius(CORNER)
-        .clip_rounded(CORNER)
-        .a11y_hidden()
-}
-
-/// A vertical window: a `width` sidebar on `side` holding `tabs`, under the address bar when it
-/// lives there, beside `page`. A toolbar spans the top when the address bar lives there.
-fn vertical(
+fn sidebar(
     theme: &Theme,
     side: SidebarSide,
     address: AddressBarPosition,
-    width: f32,
-    tabs: impl IntoIterator<Item = El>,
-    page: El,
+    style: PageStyle,
+    tabs: El,
+    split: bool,
 ) -> El {
-    let sidebar = col()
-        .w(width)
+    let top = address == AddressBarPosition::Toolbar;
+    let rail = col()
+        .w(if split { 9.0 * ROW } else { 5.0 * ROW })
         .h_full()
-        .padding(GAP)
-        .gap(GAP)
-        .children((address == AddressBarPosition::Sidebar).then(|| bar(theme)))
-        .children(tabs);
-    let mut page = page.w(0.0).grow(1.0).h_full();
-    if address == AddressBarPosition::CompactToolbar {
-        page = page.child(
+        .px(GAP)
+        .children((!top).then(|| {
             row()
-                .absolute(0.0, INSET)
-                .w_full()
-                .px(SIDEBAR)
-                .child(bar(theme)),
+                .h(ROW)
+                .center_y()
+                .gap(INSET)
+                .px(GAP)
+                .child(controls(theme, theme::COMPACT_CLOSE_ICON))
+                .child(icon(&icons::SIDEBAR, GLYPH).color(theme.icon))
+        }))
+        .children(
+            (address == AddressBarPosition::Sidebar)
+                .then(|| row().w_full().child(field(theme, "Search"))),
+        )
+        .child(tabs);
+    let mut content = page(theme, style, split);
+    if address == AddressBarPosition::CompactToolbar {
+        content = content.child(
+            row()
+                .pin(Some(INSET), Some(INSET), Some(INSET), None)
+                .padding(GAP)
+                .radius(radius::MD)
+                .fill(theme.window.alpha(1.0))
+                .child(field(theme, "Search")),
         );
     }
     let body = match side {
-        SidebarSide::Left => row().child(sidebar).child(page),
-        SidebarSide::Right => row().child(page).child(sidebar),
+        SidebarSide::Left => row().child(rail).child(content),
+        SidebarSide::Right => row().child(content).child(rail),
     };
-    let top = (address == AddressBarPosition::Toolbar).then(|| toolbar(theme));
-    frame(col().children(top).child(body.w_full().grow(1.0)), theme)
-}
-
-/// A horizontal window: `tabs` in a strip above the toolbar, or sharing its row when `compact`,
-/// over `page`. With no tabs and room to spare, the strip is gone.
-fn horizontal(theme: &Theme, compact: bool, tabs: Vec<El>, page: El) -> El {
-    let top = if compact {
-        row()
-            .w_full()
-            .gap(GAP)
-            .padding(GAP)
-            .center_y()
-            .children(tabs)
-            .child(bar(theme).w(0.0).grow(2.0))
-    } else if tabs.is_empty() {
-        toolbar(theme)
-    } else {
+    corner(
+        theme,
         col()
-            .w_full()
-            .child(
-                row()
-                    .w_full()
-                    .gap(GAP)
-                    .px(GAP)
-                    .pt(GAP)
-                    .center_y()
-                    .children(tabs),
-            )
-            .child(toolbar(theme))
-    };
-    frame(col().child(top).child(page.w_full().grow(1.0)), theme)
+            .children(top.then(|| toolbar(theme, false)))
+            .child(body.w_full().h(0.0).grow(1.0)),
+        side,
+    )
 }
 
-/// A miniature Elaris window arranged as `preset` says, its sidebar on `side` and its page a card
-/// or edge to edge. Parts are flat blocks: where things sit is the whole message.
+fn tabs(theme: &Theme) -> El {
+    col()
+        .w_full()
+        .pt(GAP)
+        .child(
+            item(theme, &icons::PAGE, "New Tab")
+                .w_full()
+                .radius(radius::SM)
+                .fill(theme.tab_active),
+        )
+        .child(item(theme, &icons::HISTORY, "History"))
+        .child(item(theme, &icons::STAR, "Bookmarks"))
+}
+
+fn horizontal(theme: &Theme, compact: bool, tabs: El, style: PageStyle, split: bool) -> El {
+    let strip = row()
+        .w_full()
+        .h(theme::HORIZONTAL_STRIP_HEIGHT)
+        .px(INSET)
+        .center_y()
+        .gap(INSET)
+        .child(controls(theme, theme::COMPACT_CLOSE_ICON))
+        .child(tabs)
+        .child(icon(&icons::PLUS, GLYPH).color(theme.icon))
+        .children(compact.then(|| field(theme, "Search")));
+    crop(
+        theme,
+        col()
+            .child(strip)
+            .children((!compact).then(|| toolbar(theme, false)))
+            .child(below_toolbar(theme, style, split)),
+    )
+}
+
 pub(super) fn layout_sketch(
     theme: &Theme,
     preset: &LayoutPreset,
     side: SidebarSide,
-    page: PageStyle,
+    style: PageStyle,
 ) -> El {
-    let page = page_area(theme, page, 1);
     match preset.tab_layout {
-        TabLayout::Vertical => vertical(
+        TabLayout::Vertical => sidebar(theme, side, preset.address_bar, style, tabs(theme), false),
+        TabLayout::Horizontal if preset.show_tab_strip_when_empty => horizontal(
             theme,
-            side,
-            preset.address_bar,
-            SIDEBAR,
-            sidebar_tabs(theme),
-            page,
+            false,
+            item(theme, &icons::PAGE, "New Tab")
+                .radius(radius::SM)
+                .fill(theme.tab_active.alpha(1.0)),
+            style,
+            false,
         ),
-        // Without a tab row when empty, the window waits for a tab with the toolbar alone.
-        TabLayout::Horizontal => {
-            let tabs = (preset.compact_tabs || preset.show_tab_strip_when_empty)
-                .then(|| strip_tab(theme, true));
-            horizontal(theme, preset.compact_tabs, tabs.into_iter().collect(), page)
-        }
+        TabLayout::Horizontal if !preset.compact_tabs => crop(
+            theme,
+            col()
+                .child(
+                    row()
+                        .center_y()
+                        .px(INSET)
+                        .gap(INSET)
+                        .child(controls(theme, theme::COMPACT_CLOSE_ICON))
+                        .child(toolbar(theme, false).w(0.0).grow(1.0)),
+                )
+                .child(below_toolbar(theme, style, false)),
+        ),
+        TabLayout::Horizontal => horizontal(
+            theme,
+            preset.compact_tabs,
+            item(theme, &icons::PAGE, "")
+                .radius(radius::SM)
+                .fill(theme.tab_active.alpha(1.0)),
+            style,
+            false,
+        ),
     }
 }
 
-/// A small window with a sidebar beside the page, as the Page style choice draws it.
 pub(super) fn page_style_sketch(theme: &Theme, style: PageStyle) -> El {
-    frame(
-        row()
-            .child(el().w(SIDEBAR).h_full())
-            .child(page_area(theme, style, 1).w(0.0).grow(1.0).h_full()),
+    sidebar(
         theme,
+        SidebarSide::Left,
+        AddressBarPosition::Sidebar,
+        style,
+        tabs(theme),
+        false,
     )
 }
 
-/// The vertical sidebar on `side`, with the address bar at `address`.
 pub(super) fn sidebar_sketch(
     state: &AppState,
     theme: &Theme,
     side: SidebarSide,
     address: AddressBarPosition,
 ) -> El {
-    vertical(
+    sidebar(
         theme,
         side,
         address,
-        SIDEBAR,
-        sidebar_tabs(theme),
-        page_area(theme, state.settings.page_style, 1),
+        state.settings.page_style,
+        tabs(theme),
+        false,
     )
 }
 
-/// The vertical sidebar's tabs with New Tab above them, below them, or nowhere.
 pub(super) fn new_tab_sketch(state: &AppState, theme: &Theme, position: NewTabPosition) -> El {
-    let new_tab = || {
-        row()
-            .w_full()
-            .h(BAR)
-            .gap(GAP)
-            .center_y()
-            .child(elaris_ui::icon(&icons::PLUS, BAR).color(theme.text_muted))
-            .child(
-                el().w(0.0)
-                    .grow(1.0)
-                    .h(LINE)
-                    .radius(LINE / 2.0)
-                    .fill(theme.hover),
-            )
+    let new_tab = || item(theme, &icons::PLUS, "New Tab");
+    let rail = col()
+        .w(5.0 * ROW)
+        .h_full()
+        .px(GAP)
+        .children((position == NewTabPosition::Top).then(new_tab))
+        .child(
+            item(theme, &icons::STAR, "Saved")
+                .w_full()
+                .radius(radius::SM)
+                .fill(theme.tab_active),
+        )
+        .child(item(theme, &icons::HISTORY, "History"))
+        .children((position == NewTabPosition::Bottom).then(new_tab));
+    let content = page(theme, state.settings.page_style, false);
+    let body = match state.settings.sidebar_side {
+        SidebarSide::Left => row().child(rail).child(content),
+        SidebarSide::Right => row().child(content).child(rail),
     };
-    let top = (position == NewTabPosition::Top).then(new_tab);
-    let bottom = (position == NewTabPosition::Bottom).then(|| [el().w_full().grow(1.0), new_tab()]);
-    let tabs = top
-        .into_iter()
-        .chain([
-            sidebar_tab(theme, true),
-            sidebar_tab(theme, false),
-            sidebar_tab(theme, false),
-        ])
-        .chain(bottom.into_iter().flatten());
-    vertical(
+    corner(
         theme,
+        col()
+            .child(
+                row()
+                    .w_full()
+                    .h(ROW)
+                    .px(INSET)
+                    .gap(INSET)
+                    .center_y()
+                    .child(controls(theme, theme::COMPACT_CLOSE_ICON))
+                    .child(icon(&icons::SIDEBAR, GLYPH).color(theme.icon)),
+            )
+            .child(body.w_full().grow(1.0).h(0.0).pb(INSET)),
         state.settings.sidebar_side,
-        state.settings.address_bar,
-        WIDE_SIDEBAR,
-        tabs,
-        page_area(theme, state.settings.page_style, 1),
     )
+    .h(HEIGHT + ROW)
 }
 
-/// The tab strip opening with two pinned tabs, as icons or as full tabs.
 pub(super) fn pinned_sketch(state: &AppState, theme: &Theme, full: bool) -> El {
-    let pinned = || {
-        if full {
-            strip_tab(theme, false)
-        } else {
-            el().size(BAR, BAR).radius(radius::SM).fill(theme.hover)
-        }
-    };
-    let tabs = vec![
-        pinned(),
-        pinned(),
-        el().w(1.0).h(BAR - 2.0).fill(theme.separator),
-        strip_tab(theme, true),
-        strip_tab(theme, false),
-    ];
+    let pinned = row()
+        .center_y()
+        .gap(GAP)
+        .child(item(
+            theme,
+            &icons::STAR,
+            if full { "Bookmarks" } else { "" },
+        ))
+        .child(item(
+            theme,
+            &icons::HISTORY,
+            if full { "History" } else { "" },
+        ))
+        .child(el().w(1.0).h(theme::ICON).fill(theme.separator))
+        .child(
+            item(theme, &icons::PAGE, "New Tab")
+                .radius(radius::SM)
+                .fill(theme.tab_active),
+        );
     horizontal(
         theme,
         state.compact_tabs(),
-        tabs,
-        page_area(theme, state.settings.page_style, 1),
+        pinned,
+        state.settings.page_style,
+        false,
     )
 }
 
-/// A horizontal window with no tabs: the address bar centered and compact, or full width.
 pub(super) fn empty_address_sketch(state: &AppState, theme: &Theme, full_width: bool) -> El {
-    let gutter = || (!full_width).then(|| el().w(0.0).grow(1.0));
-    let toolbar = row()
-        .w_full()
-        .padding(GAP)
-        .children(gutter())
-        .child(bar(theme).w(0.0).grow(2.0))
-        .children(gutter());
-    frame(
-        col().child(toolbar).child(
-            page_area(theme, state.settings.page_style, 1)
-                .w_full()
-                .grow(1.0),
-        ),
+    crop(
         theme,
+        col()
+            .child(toolbar(theme, !full_width))
+            .child(below_toolbar(theme, state.settings.page_style, false)),
     )
 }
 
-/// The window with its sidebar hidden: a toolbar kept above the page, or the page alone.
 pub(super) fn hidden_sidebar_sketch(state: &AppState, theme: &Theme, keep_toolbar: bool) -> El {
-    frame(
-        col().children(keep_toolbar.then(|| toolbar(theme))).child(
-            page_area(theme, state.settings.page_style, 1)
-                .w_full()
-                .grow(1.0),
-        ),
+    crop(
         theme,
+        col()
+            .children(keep_toolbar.then(|| toolbar(theme, false)))
+            .child(below_toolbar(theme, state.settings.page_style, false)),
     )
 }
 
-/// A two-pane split between two tabs, in the sidebar or the tab strip: every pane titled, or the
-/// focused one alone, the other folded to its icon. The compact bar always folds.
 pub(super) fn split_titles_sketch(state: &AppState, theme: &Theme, all: bool) -> El {
-    let pane = |titled: bool| {
-        let pane = row()
-            .h_full()
-            .px(GAP)
-            .gap(GAP)
-            .center_y()
-            .child(el().size(DOT, DOT).radius(1.0).fill(theme.text_muted));
-        if titled {
-            pane.w(0.0).grow(1.0).child(
-                el().w(0.0)
-                    .grow(1.0)
-                    .h(LINE)
-                    .radius(LINE / 2.0)
-                    .fill(theme.hover),
-            )
-        } else {
-            pane
-        }
-    };
     let split = row()
-        .h(BAR + 2.0)
+        .center_y()
         .radius(radius::SM)
         .fill(theme.tab_active)
-        .center_y()
-        .child(pane(true))
-        .child(el().w(1.0).h(BAR - 2.0).fill(theme.separator))
-        .child(pane(all && !state.compact_tabs()));
-    let page = page_area(theme, state.settings.page_style, 2);
+        .child(item(theme, &icons::HISTORY, "History"))
+        .child(el().w(1.0).h(theme::ICON).fill(theme.separator))
+        .child(item(
+            theme,
+            &icons::STAR,
+            if all && !state.compact_tabs() {
+                "Bookmarks"
+            } else {
+                ""
+            },
+        ));
     if state.horizontal_tabs() {
-        let tabs = vec![
-            strip_tab(theme, false),
-            split.w(0.0).grow(2.0).max_w(3.0 * TAB),
-            strip_tab(theme, false),
-        ];
-        return horizontal(theme, state.compact_tabs(), tabs, page);
-    }
-    vertical(
-        theme,
-        state.settings.sidebar_side,
-        state.settings.address_bar,
-        WIDE_SIDEBAR + SIDEBAR / 2.0,
-        [
-            sidebar_tab(theme, false),
-            split.w_full(),
-            sidebar_tab(theme, false),
-        ],
-        page,
-    )
-}
-
-/// The page, split into `panes`: up to three side by side, four in a two by two grid. As cards
-/// they are inset with rounded corners; edge to edge, they fill the area up to hairlines. The
-/// caller sizes it.
-fn page_area(theme: &Theme, style: PageStyle, panes: usize) -> El {
-    let (inset, gap, corner) = match style {
-        PageStyle::Card => (INSET, GAP, CORNER - INSET),
-        PageStyle::EdgeToEdge => (0.0, 1.0, 0.0),
-    };
-    let pane = || {
-        el().w(0.0)
-            .grow(1.0)
-            .h_full()
-            .radius(corner)
-            .fill(theme.page)
-    };
-    let line = |count: usize| {
-        row()
-            .w_full()
-            .grow(1.0)
-            .gap(gap)
-            .children((0..count).map(|_| pane()))
-    };
-    let area = col().padding(inset).gap(gap);
-    if panes == 4 {
-        area.child(line(2)).child(line(2))
+        horizontal(
+            theme,
+            state.compact_tabs(),
+            split,
+            state.settings.page_style,
+            true,
+        )
     } else {
-        area.child(line(panes))
+        let tabs = col().w_full().pt(GAP).child(split.w_full()).child(item(
+            theme,
+            &icons::PAGE,
+            "New Tab",
+        ));
+        sidebar(
+            theme,
+            state.settings.sidebar_side,
+            state.settings.address_bar,
+            state.settings.page_style,
+            tabs,
+            true,
+        )
     }
 }

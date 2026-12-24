@@ -24,7 +24,8 @@ pub(super) fn nav(categories: &[Category], selected: &str, cx: &PageContext) -> 
         .iter()
         .filter(|category| {
             category.nav.key == selected
-                || category.nav.key == super::ABOUT_CATEGORY
+                // About and Keyboard shortcuts register no entries but always have a page.
+                || category.entries.is_empty()
                 || category
                     .entries
                     .iter()

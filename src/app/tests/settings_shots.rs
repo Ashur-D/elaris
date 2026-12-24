@@ -81,6 +81,11 @@ fn settings_screenshots() {
                 "horizontal-focused",
                 "horizontal-connected",
                 "settings-tab-style",
+                "settings-preview-pinned",
+                "settings-preview-sidebar",
+                "settings-preview-split",
+                "settings-preview-page",
+                "settings-preview-layout",
                 "horizontal-extensions",
                 "horizontal-extensions-hover",
                 "horizontal-overflow",
@@ -221,6 +226,18 @@ fn settings_screenshots() {
                         crate::ui::reveal_active_tab(state, tx);
                     });
                 }
+                let preview = match key {
+                    "settings-preview-pinned" => Some("setting-empty-window-address-bar"),
+                    "settings-preview-sidebar" => Some("setting-hidden-sidebar"),
+                    "settings-preview-split" => Some("setting-split-all-titles"),
+                    "settings-preview-page" => Some("setting-page-style"),
+                    "settings-preview-layout" => Some("setting-new-tab-button"),
+                    _ => None,
+                };
+                if let Some(target) = preview {
+                    runtime.frame(0.0);
+                    runtime.update(|_, tx| tx.scroll_into_view(target));
+                }
                 if key == "settings-tab-style" && size_name == "min" {
                     runtime.frame(0.0);
                     runtime
@@ -228,7 +245,7 @@ fn settings_screenshots() {
                 }
                 if key.starts_with("tab-routing") {
                     runtime.frame(0.0);
-                    runtime.update(|_, tx| tx.scroll_to_instant("settings-scroll", 0.0, 385.0));
+                    runtime.update(|_, tx| tx.scroll_into_view("setting-link-routes"));
                 }
                 if key.starts_with("profiles") {
                     runtime.frame(0.0);
@@ -707,7 +724,11 @@ pub(super) fn fixture(key: &'static str) -> AppState {
                 row.space = Some("Work".into());
             }
         }
-        "settings-tab-style" => {
+        "settings-preview-page" => state.show_settings_category("settings-appearance"),
+        "settings-preview-layout" | "settings-preview-sidebar" | "settings-preview-split" => {
+            state.show_settings_category("settings-layout");
+        }
+        "settings-tab-style" | "settings-preview-pinned" => {
             state.set_layout_preset(elaris_core::settings::LayoutPresetId::Horizontal);
             state.show_settings_category("settings-layout");
         }

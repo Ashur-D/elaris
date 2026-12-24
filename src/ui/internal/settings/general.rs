@@ -21,15 +21,15 @@ use super::section;
 const STARTUP: Entry = Entry::new(
     "startup",
     "When Elaris opens",
-    "Start with a blank window or restore your tabs.",
+    "Pick up where you left off, or start with a blank window.",
 )
 .keywords(&["launch", "restore", "session", "blank window"]);
 const QUIT: Entry = Entry::new(
     "confirm-quit",
-    "Quit confirmation",
-    "Ask before closing Elaris and its open tabs.",
+    "Ask before quitting",
+    "Prevents closing Elaris and all your tabs by accident.",
 )
-.keywords(&["exit", "close", "warn"]);
+.keywords(&["exit", "close", "warn", "quit confirmation"]);
 const DEFAULT_BROWSER: Entry = Entry::new(
     "default-browser",
     "Default web browser",
@@ -39,13 +39,13 @@ const DEFAULT_BROWSER: Entry = Entry::new(
 const DOWNLOADS: Entry = Entry::new(
     "download-location",
     "Download location",
-    "The folder downloaded files are saved to.",
+    "The folder your downloads are saved to.",
 )
 .keywords(&["folder", "directory", "save"]);
 const PROFILE_SWITCH: Entry = Entry::new(
     "profile-switch",
     "Switching profiles",
-    "Choose whether switching profiles reuses this window or opens another one.",
+    "Stay in this window, or open the other profile in its own window.",
 )
 .keywords(&["profiles", "window", "personal", "work"]);
 const CLOSE_PREVIOUS: Entry = Entry::new(
@@ -58,13 +58,13 @@ const CLOSE_PREVIOUS: Entry = Entry::new(
 const FEEDBACK_BAR: Entry = Entry::new(
     "feedback-button",
     "Show the Send feedback button",
-    "Closing the button in the sidebar hides it until you relaunch Elaris.",
+    "Closing the button itself only hides it until you reopen Elaris.",
 )
 .keywords(&["feedback", "report", "bug", "suggestion", "sidebar", "hide"]);
 const HIDE_IDLE_DOWNLOADS: Entry = Entry::new(
     "hide-idle-downloads",
     "Hide the Downloads button when idle",
-    "Show it only when the list includes a download from this session.",
+    "Show it only after you download something in this session.",
 )
 .keywords(&["toolbar", "sidebar", "history", "hide", "downloads"]);
 pub(super) const ENTRIES: &[&Entry] = &[
@@ -80,10 +80,11 @@ pub(super) const ENTRIES: &[&Entry] = &[
 ];
 
 pub(super) fn sections(cx: &mut PageContext) -> Vec<El> {
-    let browser = section(
-        "Browser",
+    let startup = section(
+        "Startup",
         cx.theme,
         [
+            default_browser(cx),
             startup(cx),
             preference(
                 cx,
@@ -91,7 +92,18 @@ pub(super) fn sections(cx: &mut PageContext) -> Vec<El> {
                 |s| s.settings.confirm_quit,
                 AppState::set_confirm_quit,
             ),
-            default_browser(cx),
+        ],
+    );
+    let buttons = section(
+        "Browser buttons",
+        cx.theme,
+        [
+            preference(
+                cx,
+                &HIDE_IDLE_DOWNLOADS,
+                |s| s.settings.hide_idle_downloads_button,
+                AppState::set_hide_idle_downloads_button,
+            ),
             preference(
                 cx,
                 &FEEDBACK_BAR,
@@ -100,9 +112,12 @@ pub(super) fn sections(cx: &mut PageContext) -> Vec<El> {
             ),
         ],
     );
-    let mut sections = vec![browser, downloads(cx)];
-    sections.push(super::profiles::profiles(cx));
-    sections
+    vec![
+        startup,
+        downloads(cx),
+        super::profiles::profiles(cx),
+        buttons,
+    ]
 }
 
 fn startup(cx: &mut PageContext) -> El {
@@ -168,20 +183,18 @@ fn downloads(cx: &mut PageContext) -> El {
         .build(&cx.kit);
     let restore = Button::new("Restore Default")
         .variant(ButtonVariant::GhostMuted)
+        .disabled(cx.state.settings.download_directory == DownloadDirectory::Default)
         .on_press(|state: &mut AppState| state.set_download_directory(DownloadDirectory::Default))
         .build(&cx.kit);
     section(
         "Downloads",
         cx.theme,
-        [
-            with_detail(cx, &DOWNLOADS, path, actions([change, restore]).flex_wrap()),
-            preference(
-                cx,
-                &HIDE_IDLE_DOWNLOADS,
-                |s| s.settings.hide_idle_downloads_button,
-                AppState::set_hide_idle_downloads_button,
-            ),
-        ],
+        [with_detail(
+            cx,
+            &DOWNLOADS,
+            path,
+            actions([change, restore]).flex_wrap(),
+        )],
     )
 }
 

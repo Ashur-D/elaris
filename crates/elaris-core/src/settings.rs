@@ -749,19 +749,19 @@ impl ContentBlockList {
 
     pub fn label(self) -> &'static str {
         match self {
-            Self::EasyList => "EasyList",
-            Self::EasyPrivacy => "EasyPrivacy",
-            Self::CookieNotices => "Cookie notices",
-            Self::Annoyances => "Annoyances",
+            Self::EasyList => "Ads",
+            Self::EasyPrivacy => "Trackers",
+            Self::CookieNotices => "Cookie banners",
+            Self::Annoyances => "Pop-ups and distractions",
         }
     }
 
     pub fn description(self) -> &'static str {
         match self {
-            Self::EasyList => "Blocks advertising.",
-            Self::EasyPrivacy => "Blocks tracking scripts, pixels and other tracking requests.",
-            Self::CookieNotices => "Hides cookie banners and other cookie notices.",
-            Self::Annoyances => "Hides pop-ups, social widgets, newsletters and other annoyances.",
+            Self::EasyList => "Blocks adverts, using EasyList.",
+            Self::EasyPrivacy => "Blocks scripts and pixels that track you, using EasyPrivacy.",
+            Self::CookieNotices => "Hides requests to accept cookies.",
+            Self::Annoyances => "Hides newsletter prompts, social widgets and other clutter.",
         }
     }
 }

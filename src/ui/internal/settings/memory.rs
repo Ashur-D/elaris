@@ -26,17 +26,17 @@ const MEMORY_SAVER: Entry = Entry::new(
 .keywords(&["hibernate", "sleep", "ram", "memory", "tabs", "performance"]);
 const KEEP_AWAKE: Entry = Entry::new(
     "keep-awake-sites",
-    "Never hibernate these sites",
-    "Tabs on these sites, and their subdomains, never hibernate.",
+    "Always keep these sites awake",
+    "Good for email, chat and music. Includes their subdomains.",
 )
-.keywords(&["exclude", "allow list", "memory saver"])
+.keywords(&["exclude", "allow list", "memory saver", "never hibernate"])
 .when(saver_on);
 const SPARE_RENDERER: Entry = Entry::new(
     "keep-spare-renderer",
-    "Keep a spare renderer",
-    "Keeps an extra process ready so new tabs can open faster. Uses more memory.",
+    "Open new tabs faster",
+    "Keeps a spare page process ready in the background. Uses more memory.",
 )
-.keywords(&["prewarm", "web content", "performance"])
+.keywords(&["prewarm", "web content", "performance", "spare renderer"])
 .when(AppState::can_set_spare_renderer);
 
 /// With Memory Saver off no tab sleeps, so there is nothing to keep awake.
@@ -57,7 +57,7 @@ pub(super) fn sections(cx: &mut PageContext) -> Vec<El> {
         for site in &cx.state.settings.keep_awake_sites {
             rows.push(kept_site(site, cx));
         }
-        sections.push(section("Never hibernate", cx.theme, rows));
+        sections.push(section("Exceptions", cx.theme, rows));
     }
     if cx.state.can_set_spare_renderer() {
         let switch = cx.switch(

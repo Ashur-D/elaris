@@ -130,7 +130,9 @@ pub(crate) fn section(cx: &mut PageContext) -> El {
         "about-updates",
         "Software updates",
         cx.theme,
-        widgets::rows(cx.theme, rows),
+        widgets::rows(cx.theme, rows)
+            .fill(cx.theme.settings_panel)
+            .border(1.0, cx.theme.separator),
     )
 }
 

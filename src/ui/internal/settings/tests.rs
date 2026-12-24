@@ -192,6 +192,51 @@ fn every_visible_entry_has_its_row_and_every_row_its_entry() {
 }
 
 #[test]
+fn navigation_lists_every_category() {
+    for width in [640.0, 1280.0] {
+        let shown = keys(&runtime_sized(
+            settings_state("settings-general"),
+            (width, 860.0),
+        ));
+        for category in super::settings_categories() {
+            assert!(shown.contains(&format!("{category}-nav")), "{category}");
+        }
+    }
+}
+
+#[test]
+fn switches_explain_themselves_on_the_page() {
+    for width in [640.0, 1280.0] {
+        let ui = runtime_sized(settings_state("settings-general"), (width, 1800.0));
+        let explanation = "Prevents closing Elaris and all your tabs by accident.";
+        assert!(
+            ui.elements()
+                .iter()
+                .any(|element| element.text.as_deref() == Some(explanation)),
+            "{width}"
+        );
+    }
+}
+
+#[test]
+fn filter_choices_leave_while_blocking_is_off() {
+    let mut state = settings_state("settings-privacy");
+    let shown = |ui: &Runtime<AppState>, text: &str| {
+        ui.elements()
+            .iter()
+            .any(|element| element.text.as_deref() == Some(text))
+    };
+    let on = runtime_sized(settings_state("settings-privacy"), (1280.0, 2400.0));
+    assert!(shown(&on, "Cookie banners"));
+    assert!(rect(&on, "setting-custom-filter-rules").is_some());
+    state.settings.content_blocking.enabled = false;
+    let off = runtime_sized(state, (1280.0, 2400.0));
+    assert!(rect(&off, "setting-content-blocking").is_some());
+    assert!(!shown(&off, "Cookie banners"));
+    assert!(rect(&off, "setting-custom-filter-rules").is_none());
+}
+
+#[test]
 fn entry_ids_are_unique_across_pages() {
     let mut seen = std::collections::BTreeSet::new();
     for category in CATEGORIES {
