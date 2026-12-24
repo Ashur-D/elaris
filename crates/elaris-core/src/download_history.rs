@@ -25,7 +25,16 @@ struct Record {
     bytes_downloaded: u64,
     total_bytes: Option<u64>,
     error: Option<String>,
+    /// Whole seconds since the Unix epoch.
     started_at: u64,
+    /// The rest of the start time. Files from older versions lack it, so those downloads read as
+    /// starting at the beginning of their second.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    started_at_nanos: u32,
+}
+
+fn is_zero(nanos: &u32) -> bool {
+    *nanos == 0
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -67,6 +76,10 @@ fn record(download: &Download) -> Option<Record> {
         Status::Cancelled => RecordStatus::Cancelled,
         _ => return None,
     };
+    let started_at = download
+        .started_at
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default();
     Some(Record {
         filename: download.filename.clone(),
         source_url: download.source_url.clone(),
@@ -76,10 +89,8 @@ fn record(download: &Download) -> Option<Record> {
         bytes_downloaded: download.bytes_downloaded,
         total_bytes: download.total_bytes,
         error: download.error.clone(),
-        started_at: download
-            .started_at
-            .duration_since(UNIX_EPOCH)
-            .map_or(0, |since| since.as_secs()),
+        started_at: started_at.as_secs(),
+        started_at_nanos: started_at.subsec_nanos(),
     })
 }
 
@@ -98,7 +109,9 @@ fn download(record: Record) -> Option<Download> {
     download.bytes_downloaded = record.bytes_downloaded;
     download.total_bytes = record.total_bytes;
     download.error = record.error;
-    download.started_at = UNIX_EPOCH.checked_add(Duration::from_secs(record.started_at))?;
+    download.started_at = UNIX_EPOCH
+        .checked_add(Duration::from_secs(record.started_at))?
+        .checked_add(Duration::from_nanos(record.started_at_nanos.into()))?;
     Some(download)
 }
 
@@ -192,6 +205,25 @@ mod tests {
         let loaded = load(&path).unwrap();
         assert_eq!(loaded.len(), 1);
         assert_eq!(loaded[0].started_at, valid.started_at);
+    }
+
+    #[test]
+    fn start_times_keep_their_fraction_and_whole_second_records_stay_unchanged() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("downloads.json");
+        let mut precise = finished(Status::Completed, false);
+        precise.started_at += Duration::from_nanos(123_456_789);
+        std::fs::write(&path, encode(std::slice::from_ref(&precise)).unwrap()).unwrap();
+        assert_eq!(load(&path).unwrap()[0].started_at, precise.started_at);
+
+        let whole = r#"[{"filename":"a.zip","source_url":"https://example.com/a.zip","destination":"/tmp/a.zip","status":"completed","bytes_downloaded":1,"total_bytes":1,"error":null,"started_at":1700000000}]"#;
+        std::fs::write(&path, whole).unwrap();
+        let loaded = load(&path).unwrap();
+        assert_eq!(
+            loaded[0].started_at,
+            UNIX_EPOCH + Duration::from_secs(1_700_000_000)
+        );
+        assert_eq!(encode(&loaded).unwrap(), whole);
     }
 
     #[test]
