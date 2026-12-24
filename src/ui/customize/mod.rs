@@ -35,6 +35,7 @@ impl Change {
         settings.set_tint_opacity(value);
     }
 }
+#[cfg(elaris_ui = "macos")]
 pub(crate) fn size() -> (f32, f32) {
     (
         theme::CUSTOMIZE_WIDTH,
@@ -108,17 +109,15 @@ pub(crate) fn view(
         return;
     }
     let ([ax, ay, aw, ah], side) = anchor(state, window);
-    let (w, h) = size();
     let gap = theme::CUSTOMIZE_ANCHOR_GAP;
-    let (x, y) = match side {
-        Side::Right => (ax + aw + gap, ay + ah / 2.0 - h / 2.0),
-        Side::Left => (ax - gap - w, ay + ah / 2.0 - h / 2.0),
-        Side::Bottom => (ax + aw / 2.0 - w / 2.0, ay + ah + gap),
-        Side::Top => (ax + aw / 2.0 - w / 2.0, ay - gap - h),
-    };
-    let inset = theme::VIEWPORT_INSET;
-    let x = x.clamp(inset, (window[0] - w - inset).max(inset));
-    let y = y.clamp(inset, (window[1] - h - inset).max(inset));
+    // Use the actual laid-out popover size: without blur support it contains only the
+    // "Glass unavailable" label, not the taller slider and caption.
+    layer.push(
+        el().key("customize-point")
+            .absolute(ax, ay)
+            .size(aw, ah)
+            .instant_changes(),
+    );
     let close = |state: &mut AppState| state.customize = None;
     let (scrim, escape) = dismissal("customize", close);
     let content = panel(
@@ -136,10 +135,9 @@ pub(crate) fn view(
         theme,
         content,
     )
-    .label("Customize")
-    .absolute(x, y);
+    .label("Customize");
     layer.push(scrim);
-    layer.push(escape(panel));
+    layer.push(escape(panel).anchored_fit("customize-point", side, elaris_ui::Align::Center, gap));
 }
 
 pub(crate) fn panel<S: 'static>(
@@ -280,22 +278,34 @@ mod tests {
                 runtime.frame(0.0);
                 runtime.frame(1.0);
             }
-            let panel = runtime
-                .presented("sidebar-peek")
-                .expect("floating sidebar")
-                .0;
-            let picker = runtime.presented("customize-menu").expect("Customize").0;
-            let gap = theme::CUSTOMIZE_ANCHOR_GAP;
-            if side == SidebarSide::Left {
-                assert_eq!(picker[0], panel[0] + panel[2] + 1.0 + gap, "{side:?}");
-            } else {
-                assert_eq!(picker[0] + picker[2], panel[0] - 1.0 - gap, "{side:?}");
+            let assert_anchored = |runtime: &Runtime<AppState>| {
+                let panel = runtime
+                    .presented("sidebar-peek")
+                    .expect("floating sidebar")
+                    .0;
+                let picker = runtime.presented("customize-menu").expect("Customize").0;
+                let gap = theme::CUSTOMIZE_ANCHOR_GAP;
+                if side == SidebarSide::Left {
+                    assert_eq!(picker[0], panel[0] + panel[2] + 1.0 + gap, "{side:?}");
+                } else {
+                    assert_eq!(picker[0] + picker[2], panel[0] - 1.0 - gap, "{side:?}");
+                }
+                assert_eq!(
+                    picker[1] + picker[3] / 2.0,
+                    panel[1] + panel[3] / 2.0,
+                    "{side:?}"
+                );
+            };
+            assert_anchored(&runtime);
+            // The unavailable-blur label is shorter than the slider. Both must remain
+            // centered when the compositor's blur support changes while Customize is open.
+            #[cfg(elaris_ui = "linux")]
+            for supported in [true, false] {
+                runtime.set_window_backdrop_supported(elaris_ui::WindowBackdrop::Blur, supported);
+                runtime.frame(0.016);
+                runtime.frame(1.0);
+                assert_anchored(&runtime);
             }
-            assert_eq!(
-                picker[1] + picker[3] / 2.0,
-                panel[1] + panel[3] / 2.0,
-                "{side:?}"
-            );
         }
     }
 }
