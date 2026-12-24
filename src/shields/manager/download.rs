@@ -77,6 +77,11 @@ impl Downloader {
                     if cancelled() {
                         return Ok(None);
                     }
+                    if url.starts_with("https://ublockorigin.github.io/uAssetsCDN/")
+                        || url.starts_with("https://raw.githubusercontent.com/brave/adblock-lists/")
+                    {
+                        return conditional_list(&body).map(Some);
+                    }
                     return prepare(&body).map(Some);
                 }
                 if cancelled() {
@@ -129,4 +134,50 @@ pub(super) fn prepare(body: &str) -> Result<PreparedList, String> {
         return Err("The list contains no supported rules.".into());
     }
     Ok(data)
+}
+
+/// Resolve uBlock's conditional syntax before Shields validates individual rules.
+fn conditional_list(body: &str) -> Result<PreparedList, String> {
+    let mut branches = Vec::<(bool, bool)>::new();
+    let mut output = String::new();
+    for line in body.trim_start_matches('\u{feff}').lines() {
+        let active = branches.last().is_none_or(|b| b.0);
+        match line.trim() {
+            directive if directive.starts_with("!#if ") => {
+                let matches = directive[5..].split("||").any(|alternative| {
+                    alternative.split("&&").all(|term| {
+                        let term = term.trim();
+                        match term.strip_prefix('!') {
+                            Some(name) => name.trim() != "ext_ublock",
+                            None => term == "ext_ublock",
+                        }
+                    })
+                });
+                branches.push((active && matches, active && !matches));
+            }
+            "!#else" => {
+                let branch = branches.last_mut().ok_or(INVALID_CONTENT)?;
+                *branch = (branch.1, false);
+            }
+            "!#endif" => {
+                branches.pop().ok_or(INVALID_CONTENT)?;
+            }
+            _ if active => {
+                output.push_str(line);
+                output.push('\n');
+            }
+            _ => {}
+        }
+    }
+    if !branches.is_empty() {
+        return Err(INVALID_CONTENT.into());
+    }
+    prepare(&output)
+}
+
+#[test]
+fn nested_conditions_keep_only_applicable_rules() {
+    let data = conditional_list("!#if ext_ublock && !env_chromium\n!#if cap_html_filtering\n||bad.example^\n!#else\n||good.example^\n!#endif\n!#else\n||other.example^\n!#endif").unwrap();
+    assert_eq!(data.rules, "||good.example^\n");
+    assert!(conditional_list("!#if ext_ublock\n||bad.example^").is_err());
 }

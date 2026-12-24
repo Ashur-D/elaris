@@ -1,8 +1,11 @@
 # Elaris Shields
 
 Open **Settings → Privacy & security → Elaris Shields** in a regular window.
-Standard starts with EasyList (ads) and EasyPrivacy (trackers). Add EasyList
-Cookie, Fanboy Annoyance, EasyList Germany, Liste FR or EasyList Spanish as
+Standard enables Ads and Trackers. Ads combines EasyList with uBlock Origin,
+Brave and URLhaus filters. Trackers combines EasyPrivacy with uBlock Origin
+and Peter Lowe’s list. Both groups share uBlock Quick Fixes and Unbreak.
+Cookie Notices and Annoyances pair their Fanboy lists with the corresponding
+uBlock Origin filters. You can also add EasyList Germany, Liste FR or EasyList Spanish as
 needed. Aggressive keeps your selections and adds Fanboy Social and AdGuard
 URL Tracking. These extra lists cost more memory and may break sites.
 Lists are downloaded, not bundled: on first use there is no list protection

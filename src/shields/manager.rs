@@ -64,6 +64,86 @@ fn builtin(list: ContentBlockList) -> List {
     remote(id, url)
 }
 
+fn supplements(selected: &BTreeSet<ContentBlockList>) -> impl Iterator<Item = List> + '_ {
+    use ContentBlockList::*;
+    const SOURCES: &[(&[ContentBlockList], &str, &str)] = &[
+        (
+            &[EasyList],
+            "uBlockFilters",
+            "https://ublockorigin.github.io/uAssetsCDN/filters/filters.min.txt",
+        ),
+        (
+            &[EasyList],
+            "uBlockBadware",
+            "https://ublockorigin.github.io/uAssetsCDN/filters/badware.min.txt",
+        ),
+        (
+            &[EasyPrivacy],
+            "uBlockPrivacy",
+            "https://ublockorigin.github.io/uAssetsCDN/filters/privacy.min.txt",
+        ),
+        (
+            &[EasyList, EasyPrivacy],
+            "uBlockQuickFixes",
+            "https://ublockorigin.github.io/uAssetsCDN/filters/quick-fixes.min.txt",
+        ),
+        (
+            &[EasyList, EasyPrivacy],
+            "uBlockUnbreak",
+            "https://ublockorigin.github.io/uAssetsCDN/filters/unbreak.min.txt",
+        ),
+        (
+            &[CookieNotices],
+            "uBlockCookieNotices",
+            "https://ublockorigin.github.io/uAssetsCDN/filters/annoyances-cookies.txt",
+        ),
+        (
+            &[Annoyances],
+            "uBlockAnnoyances",
+            "https://ublockorigin.github.io/uAssetsCDN/filters/annoyances-others.txt",
+        ),
+        (
+            &[EasyList],
+            "braveUnbreak",
+            "https://raw.githubusercontent.com/brave/adblock-lists/master/brave-unbreak.txt",
+        ),
+        (
+            &[EasyList],
+            "braveFirstParty",
+            "https://raw.githubusercontent.com/brave/adblock-lists/master/brave-lists/brave-firstparty.txt",
+        ),
+        (
+            &[EasyList],
+            "braveFirstPartyRegional",
+            "https://raw.githubusercontent.com/brave/adblock-lists/master/brave-lists/brave-firstparty-regional.txt",
+        ),
+        (
+            &[EasyList],
+            "braveFacebookEmbeds",
+            "https://raw.githubusercontent.com/brave/adblock-lists/master/brave-lists/embed-exceptions-facebook.txt",
+        ),
+        (
+            &[EasyList],
+            "braveTwitterEmbeds",
+            "https://raw.githubusercontent.com/brave/adblock-lists/master/brave-lists/embed-exceptions-twitter.txt",
+        ),
+        (
+            &[EasyList],
+            "urlHaus",
+            "https://malware-filter.gitlab.io/malware-filter/urlhaus-filter-agh-online.txt",
+        ),
+        (
+            &[EasyPrivacy],
+            "peterLowe",
+            "https://pgl.yoyo.org/adservers/serverlist.php?hostformat=adblockplus&showintro=1&mimetype=plaintext",
+        ),
+    ];
+    SOURCES
+        .iter()
+        .filter(|(groups, _, _)| groups.iter().any(|group| selected.contains(group)))
+        .map(|(_, id, url)| remote(id, url))
+}
+
 fn remote(id: &str, url: &str) -> List {
     List {
         identifier: id.to_owned(),
@@ -105,6 +185,7 @@ impl Manager {
 
     fn sources(&self, selected: &BTreeSet<ContentBlockList>, aggressive: bool) -> Vec<List> {
         let mut lists: Vec<_> = selected.iter().copied().map(builtin).collect();
+        lists.extend(supplements(selected));
         if aggressive {
             lists.push(remote(
                 "fanboySocial",

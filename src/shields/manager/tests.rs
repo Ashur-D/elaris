@@ -43,7 +43,7 @@ fn selected_sources_and_aggressive_extras_are_independent() {
         .iter()
         .map(|list| list.url.as_deref().unwrap())
         .collect();
-    assert_eq!(urls.len(), ContentBlockList::ALL.len() + 2);
+    assert_eq!(urls.len(), ContentBlockList::ALL.len() + 14 + 2);
     for list in sources {
         let rules = format!("||{}.example^", list.identifier);
         store::save(root.path(), &list, &rules, 2, None).unwrap();
@@ -209,4 +209,34 @@ fn cancellation_interrupts_a_stalled_subscription_without_losing_rules() {
         manager.cached(&BTreeSet::new(), false),
         "||cached.example^\n"
     );
+}
+
+#[test]
+fn shared_repairs_are_included_once_for_either_or_both_groups() {
+    use ContentBlockList::{EasyList, EasyPrivacy};
+    for selected in [
+        BTreeSet::from([EasyList]),
+        BTreeSet::from([EasyPrivacy]),
+        BTreeSet::from([EasyList, EasyPrivacy]),
+    ] {
+        let ids: Vec<_> = supplements(&selected).map(|list| list.identifier).collect();
+        for repair in ["uBlockQuickFixes", "uBlockUnbreak"] {
+            assert_eq!(ids.iter().filter(|id| *id == repair).count(), 1);
+        }
+        for id in [
+            "braveUnbreak",
+            "braveFacebookEmbeds",
+            "braveTwitterEmbeds",
+            "urlHaus",
+        ] {
+            assert_eq!(
+                ids.iter().any(|name| name == id),
+                selected.contains(&EasyList)
+            );
+        }
+        assert_eq!(
+            ids.iter().any(|name| name == "peterLowe"),
+            selected.contains(&EasyPrivacy)
+        );
+    }
 }
