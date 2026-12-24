@@ -1,7 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-#![cfg(feature = "ladybird-bridge")]
-
 use elaris::ladybird::{AuthenticationCredentials, Event, FormPicker, Key, KeyEvent, Ladybird};
 use std::io::{BufRead, BufReader, Write};
 use std::net::{TcpListener, TcpStream};

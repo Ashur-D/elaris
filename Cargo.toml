@@ -250,6 +250,10 @@ hot = ["elaris-ui/hot"]
 linux-ui = []
 ladybird-bridge = ["elaris-core/ladybird-bridge"]
 
+[[test]]
+name = "ladybird_forms"
+required-features = ["ladybird-bridge"]
+
 [[example]]
 name = "ladybird_smoke"
 required-features = ["ladybird-bridge"]
@@ -265,8 +269,19 @@ required-features = ["ladybird-bridge"]
 [lints]
 workspace = true
 
-# Keep Elaris easy to debug while reducing the cold-start cost of its large UI dependencies.
+[profile.dev]
+debug = 1
+
 [profile.dev.package."*"]
+debug = "line-tables-only"
+
+[profile.dev.package.harfrust]
+opt-level = 1
+
+[profile.dev.package.read-fonts]
+opt-level = 1
+
+[profile.dev.package.skrifa]
 opt-level = 1
 
 [profile.release]
