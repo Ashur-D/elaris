@@ -1,0 +1,33 @@
+name: Flatpak test bundle
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Release tag or commit to package
+        required: true
+        type: string
+        default: main
+
+permissions:
+  contents: read
+
+jobs:
+  flatpak:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+          fetch-depth: 1
+      - uses: flatpak/flatpak-github-actions/flatpak-builder@v6
+        with:
+          bundle: Elaris-${{ inputs.ref }}.flatpak
+          manifest-path: packaging/linux/flatpak/org.elarisbrowser.Elaris.yml
+          cache: true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Elaris-${{ inputs.ref }}-flatpak
+          path: Elaris-${{ inputs.ref }}.flatpak
+          if-no-files-found: error
+          retention-days: 7

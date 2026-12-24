@@ -1,0 +1,30 @@
+app-id: org.elarisbrowser.Elaris
+runtime: org.gnome.Platform
+runtime-version: "49"
+sdk: org.gnome.Sdk
+command: elaris
+finish-args:
+  - --share=ipc
+  - --socket=wayland
+  - --socket=x11
+  - --socket=pulseaudio
+  - --share=network
+  - --device=dri
+  - --filesystem=xdg-download
+  - --talk-name=org.freedesktop.portal.Desktop
+modules:
+  - name: elaris
+    buildsystem: simple
+    build-commands:
+      - ./elaris build
+      - ./elaris bundle
+      - install -Dm755 build/linux/Elaris/bin/elaris /app/bin/elaris
+      - cp -a build/linux/Elaris/lib /app/
+      - cp -a build/linux/Elaris/libexec /app/
+      - cp -a build/linux/Elaris/share/Lagom /app/share/
+      - install -Dm644 packaging/linux/org.elarisbrowser.Elaris.desktop /app/share/applications/org.elarisbrowser.Elaris.desktop
+      - cp -a packaging/linux/icons/hicolor /app/share/icons/
+      - install -Dm644 packaging/linux/flatpak/org.elarisbrowser.Elaris.metainfo.xml /app/share/metainfo/org.elarisbrowser.Elaris.metainfo.xml
+    sources:
+      - type: dir
+        path: ../..
