@@ -33,7 +33,6 @@ fn window() -> (Runtime<AppState>, [TabId; 5], FolderId) {
         Env::new(false, 1.0),
     );
     runtime.poll = Some(crate::app::poll);
-    runtime.frame(0.0);
     settle(&mut runtime);
     (runtime, tabs, folder)
 }
@@ -41,12 +40,6 @@ fn window() -> (Runtime<AppState>, [TabId; 5], FolderId) {
 /// The chip's key, which the sidebar's header shares.
 fn folder_key(folder: FolderId) -> String {
     format!("folder-{}", folder.raw())
-}
-
-fn settle(runtime: &mut Runtime<AppState>) {
-    for _ in 0..40 {
-        runtime.frame(1.0 / 60.0);
-    }
 }
 
 fn rect(runtime: &Runtime<AppState>, key: &str) -> Option<[f32; 4]> {

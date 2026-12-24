@@ -28,12 +28,6 @@ fn center([x, y, width, height]: [f32; 4]) -> [f32; 2] {
     [x + width / 2.0, y + height / 2.0]
 }
 
-fn settle(runtime: &mut Runtime<AppState>) {
-    for _ in 0..35 {
-        runtime.frame(1.0 / 60.0);
-    }
-}
-
 #[test]
 fn split_picker_excludes_visible_tabs_and_settings_navigation_stays_in_its_pane() {
     let mut state = AppState::new(Some("elaris://settings/privacy"));

@@ -46,16 +46,10 @@ fn stable_pair(state: &AppState) -> (Rc<[omnibox::Suggestion]>, Rc<[omnibox::Sug
 }
 
 #[test]
-fn unchanged_inputs_reuse_the_same_suggestions() {
-    let state = AppState::new(None);
-    let (first, second) = stable_pair(&state);
-    assert!(Rc::ptr_eq(&first, &second), "an unchanged frame recomputed");
-    assert_eq!(first, second);
-}
-
-#[test]
 fn typing_invalidates_and_the_next_frame_reuses() {
     let mut state = AppState::new(None);
+    let (first, second) = stable_pair(&state);
+    assert!(Rc::ptr_eq(&first, &second), "an unchanged frame recomputed");
     state.open_omnibox(omnibox::Mode::New);
     let first = state.suggestions();
     state.omnibox.input.replace_text("exa".to_owned());
@@ -104,14 +98,25 @@ fn command_queries_skip_history_until_the_scope_changes() {
 }
 
 #[test]
-fn switching_scope_invalidates() {
+fn suggestion_context_changes_invalidate_the_cache() {
     let mut state = AppState::new(None);
     state.open_omnibox(omnibox::Mode::New);
-    let first = state.suggestions();
-    state.omnibox.set_scope(omnibox::Scope::Bookmarks);
-    let second = state.suggestions();
+    let before = state.suggestions();
+    state.set_search_engine(SearchEngine::Bing);
+    let changed_engine = state.suggestions();
     assert!(
-        !Rc::ptr_eq(&first, &second),
+        !Rc::ptr_eq(&before, &changed_engine),
+        "a search engine change reused stale results"
+    );
+    state.sidebar.collapsed = true;
+    let collapsed = state.suggestions();
+    assert!(
+        !Rc::ptr_eq(&changed_engine, &collapsed),
+        "collapsing the sidebar reused stale results"
+    );
+    state.omnibox.set_scope(omnibox::Scope::Bookmarks);
+    assert!(
+        !Rc::ptr_eq(&collapsed, &state.suggestions()),
         "a scope change reused stale results"
     );
 }
@@ -306,32 +311,6 @@ fn moving_a_tab_between_sections_invalidates() {
     assert!(
         !Rc::ptr_eq(&before, &after),
         "a section move reused stale results"
-    );
-}
-
-#[test]
-fn a_search_engine_change_invalidates() {
-    let mut state = AppState::new(None);
-    state.open_omnibox(omnibox::Mode::New);
-    let before = state.suggestions();
-    state.set_search_engine(SearchEngine::Bing);
-    let after = state.suggestions();
-    assert!(
-        !Rc::ptr_eq(&before, &after),
-        "a search engine change reused stale results"
-    );
-}
-
-#[test]
-fn collapsing_the_sidebar_invalidates() {
-    let mut state = AppState::new(None);
-    state.open_omnibox(omnibox::Mode::New);
-    let before = state.suggestions();
-    state.sidebar.collapsed = true;
-    let after = state.suggestions();
-    assert!(
-        !Rc::ptr_eq(&before, &after),
-        "collapsing the sidebar reused stale results"
     );
 }
 

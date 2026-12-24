@@ -40,12 +40,6 @@ fn center([x, y, width, height]: [f32; 4]) -> [f32; 2] {
     [x + width / 2.0, y + height / 2.0]
 }
 
-fn settle(runtime: &mut Runtime<AppState>) {
-    for _ in 0..35 {
-        runtime.frame(1.0 / 60.0);
-    }
-}
-
 #[test]
 fn overflow_reveals_the_full_active_tab_including_connected_corners() {
     for compact in [false, true] {
@@ -64,9 +58,7 @@ fn overflow_reveals_the_full_active_tab_including_connected_corners() {
         window.update(|state, tx| {
             crate::ui::reveal_active_tab(state, tx);
         });
-        for _ in 0..60 {
-            window.frame(1.0 / 60.0);
-        }
+        settle(&mut window);
         let [left, _, width, _] = rect(&window, horizontal_tabs::SCROLL);
         let [x, _, w, _] = rect(&window, &horizontal_tabs::key(last));
         let edge = if compact {
@@ -107,9 +99,7 @@ fn keyboard_selection_reveals_the_clipped_tab() {
     window.update(|state, tx| {
         crate::shortcuts::dispatch(state, crate::shortcuts::Shortcut::SelectLastTab, tx);
     });
-    for _ in 0..35 {
-        window.frame(1.0 / 60.0);
-    }
+    settle(&mut window);
     let selected = rect(&window, &horizontal_tabs::key(last));
     assert_eq!(window.state.browser.active_tab().map(Tab::id), Some(last));
     assert!(

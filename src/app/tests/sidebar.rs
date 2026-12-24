@@ -35,9 +35,7 @@ fn settle_peek(runtime: &mut elaris_ui::Runtime<AppState>, seconds: f64) {
     runtime.frame(seconds);
     runtime.update_if(|state, tx| crate::ui::settle_sidebar_peek(state, tx.clock(), tx));
     // Long enough for a leaving sidebar to finish its exit.
-    runtime.frame(0.0);
-    runtime.frame(1.0);
-    runtime.frame(0.0);
+    settle(runtime);
 }
 
 fn peeking_runtime(state: AppState) -> elaris_ui::Runtime<AppState> {
@@ -53,12 +51,6 @@ fn peeking_runtime(state: AppState) -> elaris_ui::Runtime<AppState> {
     runtime.frame(1.0);
     runtime.frame(1.0);
     runtime
-}
-
-fn settle(runtime: &mut elaris_ui::Runtime<AppState>) {
-    runtime.frame(0.0);
-    runtime.frame(1.0);
-    runtime.frame(0.0);
 }
 
 fn click(runtime: &mut elaris_ui::Runtime<AppState>, key: &str) {

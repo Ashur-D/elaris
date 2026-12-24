@@ -83,15 +83,8 @@ fn runtime(state: AppState) -> Runtime<AppState> {
         (1280.0, 800.0),
         Env::new(false, 1.0),
     );
-    runtime.frame(0.0);
     settle(&mut runtime);
     runtime
-}
-
-fn settle(runtime: &mut Runtime<AppState>) {
-    for _ in 0..60 {
-        runtime.frame(1.0 / 60.0);
-    }
 }
 
 fn shows(runtime: &Runtime<AppState>, key: &str) -> bool {

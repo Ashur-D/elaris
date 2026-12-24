@@ -3,18 +3,13 @@
 //! The passkey sheet blocks only its page, and hands the keyboard back when it goes.
 
 use super::passkey_shots::{deliver, runtime, step};
+use super::settle;
 
 fn pin() -> elaris::engine_api::PasskeyPrompt {
     step(
         1,
         r#""step":"pin","reason":"security_key_required","shortest":4"#,
     )
-}
-
-fn settle(runtime: &mut elaris_ui::Runtime<super::AppState>) {
-    for _ in 0..90 {
-        runtime.frame(0.016);
-    }
 }
 
 #[test]

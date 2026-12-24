@@ -227,11 +227,13 @@ fn unfinished_input_method_text_waits_until_it_is_committed() {
 
 #[test]
 fn a_keyword_committed_with_its_space_in_one_go_searches_that_engine() {
-    let mut runtime = window(AddressBarPosition::Sidebar);
-    runtime.ime(elaris_ui::Ime::Commit("gh\u{3000}".into()));
-    runtime.frame(0.0);
-    assert_eq!(runtime.state.omnibox.scope, Scope::Engine);
-    assert_eq!(runtime.state.omnibox.input.text, "");
+    for query in ["", "rust"] {
+        let mut runtime = window(AddressBarPosition::Sidebar);
+        runtime.ime(elaris_ui::Ime::Commit(format!("gh\u{3000}{query}")));
+        runtime.frame(0.0);
+        assert_eq!(runtime.state.omnibox.scope, Scope::Engine);
+        assert_eq!(runtime.state.omnibox.input.text, query);
+    }
 }
 
 #[test]
@@ -263,15 +265,6 @@ fn a_paste_that_changes_nothing_does_not_stop_the_next_space_from_searching() {
     runtime.ime(elaris_ui::Ime::Commit("\u{3000}".into()));
     runtime.frame(0.0);
     assert_eq!(runtime.state.omnibox.scope, Scope::Engine);
-}
-
-#[test]
-fn a_keyword_and_query_committed_in_one_go_search_that_engine() {
-    let mut runtime = window(AddressBarPosition::Sidebar);
-    runtime.ime(elaris_ui::Ime::Commit("gh\u{3000}rust".into()));
-    runtime.frame(0.0);
-    assert_eq!(runtime.state.omnibox.scope, Scope::Engine);
-    assert_eq!(runtime.state.omnibox.input.text, "rust");
 }
 
 #[test]

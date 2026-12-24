@@ -24,9 +24,7 @@ fn scroll_and_check(runtime: &mut Runtime<AppState>, list: &str, scale: f32) -> 
         .unwrap_or_else(|| panic!("no {list}"));
     let [x, y, w, h] = viewport.rect;
     runtime.pointer_move(x + w / 2.0, y + h / 2.0);
-    for _ in 0..30 {
-        runtime.frame(1.0 / 60.0);
-    }
+    settle(runtime);
     let rects = |runtime: &Runtime<AppState>| {
         let elements = runtime.elements();
         elements
@@ -70,9 +68,7 @@ fn scroll_and_check(runtime: &mut Runtime<AppState>, list: &str, scale: f32) -> 
 fn open(state: AppState, scale: f32) -> Runtime<AppState> {
     let mut runtime = Runtime::new(state, crate::ui::view, SIZE, Env::new(true, scale));
     runtime.set_paint_copies(true);
-    for _ in 0..90 {
-        runtime.frame(1.0 / 60.0);
-    }
+    settle(&mut runtime);
     runtime
 }
 
@@ -101,17 +97,9 @@ fn settings_and_the_tab_list_scroll_from_copies_as_from_a_full_paint() {
     for scale in [1.0, 1.25, 2.0] {
         let mut runtime = open(settings_and_tabs(false), scale);
         scroll_and_check(&mut runtime, "settings-scroll", scale);
-        scroll_and_check(&mut runtime, "tabs-scroll", scale);
-    }
-}
-
-#[test]
-fn sleeping_tabs_scroll_from_copies_as_tabs_that_are_awake_do() {
-    for scale in [1.0, 1.25, 2.0] {
-        let [asleep, awake] = [true, false].map(|asleep| {
-            let mut runtime = open(settings_and_tabs(asleep), scale);
-            scroll_and_check(&mut runtime, "tabs-scroll", scale)
-        });
+        let awake = scroll_and_check(&mut runtime, "tabs-scroll", scale);
+        let mut sleeping = open(settings_and_tabs(true), scale);
+        let asleep = scroll_and_check(&mut sleeping, "tabs-scroll", scale);
         // A faded row that the list's edge cuts paints whole, where the icon of another is copied.
         assert!(
             10 * asleep >= 9 * awake,

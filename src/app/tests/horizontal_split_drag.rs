@@ -33,9 +33,7 @@ fn drag_to(runtime: &mut Runtime<AppState>, id: TabId, to: [f32; 2]) {
     runtime.pointer_move(to[0], to[1]);
     runtime.frame(1.0 / 60.0);
     runtime.pointer_up(to[0], to[1]);
-    for _ in 0..60 {
-        runtime.frame(1.0 / 60.0);
-    }
+    settle(runtime);
 }
 
 fn center([x, y, width, height]: [f32; 4]) -> [f32; 2] {

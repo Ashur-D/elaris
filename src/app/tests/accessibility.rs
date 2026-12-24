@@ -96,17 +96,6 @@ fn window(address: &str, size: (f32, f32)) -> Runtime<AppState> {
 }
 
 #[test]
-fn the_browser_window_names_every_control() {
-    for size in [(1280.0, 800.0), (700.0, 640.0)] {
-        let mut state = AppState::new(Some("example.com"));
-        for address in ["example.org", "example.net"] {
-            state.browser.open_tab(address).unwrap();
-        }
-        assert_named(&format!("window {size:?}"), &scene(state, size));
-    }
-}
-
-#[test]
 fn authentication_suggestions_and_extension_sidebars_name_their_controls() {
     for (key, name) in [
         ("http-authentication", "Sign in"),
@@ -124,24 +113,23 @@ fn authentication_suggestions_and_extension_sidebars_name_their_controls() {
 }
 
 #[test]
-fn the_omnibox_names_its_input_and_suggestions() {
-    let mut state = AppState::new(Some("example.com"));
-    for address in ["example.org", "example.net"] {
-        state.browser.open_tab(address).unwrap();
+fn the_browser_window_names_every_control() {
+    for size in [(1280.0, 800.0), (700.0, 640.0)] {
+        let mut state = AppState::new(Some("example.com"));
+        for address in ["example.org", "example.net"] {
+            state.browser.open_tab(address).unwrap();
+        }
+        let mut runtime = scene(state, size);
+        assert_named(&format!("window {size:?}"), &runtime);
+        runtime.update(|state, _| {
+            state.open_omnibox(omnibox::Mode::New);
+            state.omnibox.input.replace_text("example");
+            assert!(!state.suggestions().is_empty());
+        });
+        settle(&mut runtime);
+        assert!(runtime.find("omnibox-input").is_some());
+        assert_named(&format!("omnibox {size:?}"), &runtime);
     }
-    state.open_omnibox(omnibox::Mode::New);
-    state.omnibox.input.replace_text("example");
-    assert!(!state.suggestions().is_empty());
-    let runtime = scene(state, (1280.0, 800.0));
-    assert_named("omnibox", &runtime);
-}
-
-#[test]
-fn the_find_bar_names_its_controls() {
-    let mut runtime = window("example.com", (1280.0, 800.0));
-    runtime.update(|state, tx| state.open_find(tx));
-    runtime.frame(1.0);
-    assert_named("find bar", &runtime);
 }
 
 #[test]
@@ -287,7 +275,7 @@ fn the_folder_picker_is_a_named_dialog_of_radio_groups() {
 
 #[test]
 fn the_window_has_landmarks_and_dimmed_navigation_keeps_its_role() {
-    let runtime = window("example.com", (1280.0, 800.0));
+    let mut runtime = window("example.com", (1280.0, 800.0));
     let tree = runtime.accessibility_json();
     assert_eq!(key_of(&tree, "sidebar")["role"], "navigation");
     assert_eq!(key_of(&tree, "header")["role"], "toolbar");
@@ -296,6 +284,9 @@ fn the_window_has_landmarks_and_dimmed_navigation_keeps_its_role() {
         assert_eq!(button["role"], "button", "{key}");
         assert!(has_state(button, "disabled"), "{key}");
     }
+    runtime.update(|state, tx| state.open_find(tx));
+    runtime.frame(1.0);
+    assert_named("find bar", &runtime);
 }
 
 fn press(runtime: &mut Runtime<AppState>, key: elaris_ui::Key, shift: bool) {

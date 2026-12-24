@@ -6,6 +6,12 @@ pub(super) fn active_url(state: &AppState) -> &str {
     &state.browser.active_tab().unwrap().url
 }
 
+fn settle(runtime: &mut elaris_ui::Runtime<AppState>) {
+    runtime.frame(0.0);
+    runtime.frame(1.0);
+    runtime.frame(0.0);
+}
+
 /// Serializes tests that read or write the process-wide session registry. Hold the guard for the
 /// whole test: it resets the registry on entry and again on drop, even after a panic.
 pub(crate) fn session_registry_guard() -> SessionRegistryGuard {
