@@ -20,6 +20,7 @@ jobs:
         with:
           ref: main
           fetch-depth: 1
+          submodules: recursive
       - name: Install Flatpak tooling
         run: |
           sudo apt-get update
