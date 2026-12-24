@@ -348,7 +348,7 @@ pub(in crate::ui) fn active_tab(connected: bool, tile: El, theme: &Theme) -> El 
     let base = (theme::HORIZONTAL_STRIP_HEIGHT - theme::HORIZONTAL_TAB_HEIGHT) / 2.0;
     let fill = theme.tab_active.alpha(1.0);
     let corner = |glyph, left, right| {
-        elaris_ui::icon(glyph, radius)
+        elaris_ui::icon(glyph, 2.0 * radius)
             .color(fill)
             .pin(left, None, right, Some(-base))
             .inert()
