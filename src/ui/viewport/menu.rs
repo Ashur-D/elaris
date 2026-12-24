@@ -500,6 +500,9 @@ pub(crate) fn view(state: &AppState, theme: &Theme, layer: &mut Vec<El>, window_
         menu = menu.item(item(id, "Select All", move |s, _| {
             s.browser.send(id, ViewCommand::Edit(Edit::SelectAll))
         }));
+        if state.is_mini() {
+            menu = menu.item(item(id, "Open in Elaris", crate::app::open_in_browser));
+        }
     }
     menu = extensions::add(menu, id, &info.extensions, native_menus());
     menu.build(state, theme, layer);
@@ -540,7 +543,7 @@ fn link_destinations(menu: Menu, state: &AppState, id: TabId, request: u64, url:
     }
     let mini_url = url.to_owned();
     menu = menu.item(
-        item(id, "Open Link in Little Elaris", move |s, _| {
+        item(id, "Open Link in Mini Window", move |s, _| {
             s.browser.send(id, ViewCommand::PrepareContext(request));
             s.open_mini_link(id, mini_url.clone(), request);
         })

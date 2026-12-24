@@ -499,10 +499,10 @@ static bool page_input(ElarisLadybird* bridge, ElarisLadybirdView* view, uint64_
 
     auto commits_before_peek = events.committed_navigation;
     if (!click(ELARIS_LADYBIRD_BUTTON_PRIMARY, new_tab_mod | ELARIS_LADYBIRD_MOD_ALT, 20) ||
-        !expect([&] { return events.mini_link != 0; }, "modified click requests Little Elaris") ||
+        !expect([&] { return events.mini_link != 0; }, "modified click requests a mini window") ||
         !check(elaris_ladybird_discard_prepared(view, events.mini_link), "discard mini link") ||
         !click(ELARIS_LADYBIRD_BUTTON_PRIMARY, 0, 175) ||
-        !expect([&] { return events.mini_popup != 0; }, "sign-in requests Little Elaris"))
+        !expect([&] { return events.mini_popup != 0; }, "sign-in requests a mini window"))
         return false;
     ElarisLadybirdView* login{};
     if (!check(elaris_ladybird_adopt_popup(bridge, view_id, events.mini_popup, 105, &login), "adopt login") || !login)

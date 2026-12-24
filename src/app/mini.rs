@@ -337,6 +337,26 @@ mod tests {
     }
 
     #[test]
+    fn mini_header_shows_only_the_address_and_reload() {
+        let mut state = AppState::external_window("https://example.com/".into());
+        super::poll(&mut state, &mut elaris_ui::Tx::default());
+        let mut runtime = elaris_ui::Runtime::new(
+            state,
+            crate::ui::view,
+            crate::ui::theme::MINI_WINDOW_MIN_SIZE,
+            elaris_ui::Env::new(false, 1.0),
+        );
+        runtime.frame(0.0);
+        let elements = runtime.elements();
+        let shown = |key: &str| elements.iter().any(|e| e.key.as_deref() == Some(key));
+        assert!(shown("mini-site") && shown("reload"));
+        for key in ["back", "forward", "mini-open-in-elaris", "private-window"] {
+            assert!(!shown(key), "{key}");
+        }
+        crate::app::unregister_window(runtime.state.window_id);
+    }
+
+    #[test]
     fn page_popup_keeps_its_originating_privacy_mode() {
         for opener in [AppState::new_window(), AppState::new_private_window()] {
             let popup = opener

@@ -88,7 +88,7 @@ fn link(url: &str) -> PageMenu {
 }
 
 #[test]
-fn little_elaris_routes_prepared_links_and_popup_windows_but_not_regular_tabs() {
+fn mini_windows_take_prepared_links_and_popup_windows_but_not_regular_tabs() {
     let (mut runtime, fake, source) = window(false);
     let url = "https://login.example/";
     for update in [
@@ -115,7 +115,7 @@ fn a_link_opens_in_another_window_split_view_or_peek_and_saves() {
             "Open Link in New Tab",
             "Open Link in New Window",
             "Open Link in Private Window",
-            "Open Link in Little Elaris",
+            "Open Link in Mini Window",
             "Open Link in Split View",
             "Peek Link",
             "Save Link As…",
@@ -433,7 +433,7 @@ fn links_that_only_work_in_their_page_stay_there() {
         for elsewhere in [
             "Open Link in New Window",
             "Open Link in Private Window",
-            "Open Link in Little Elaris",
+            "Open Link in Mini Window",
             "Open Link in Split View",
             "Peek Link",
         ] {

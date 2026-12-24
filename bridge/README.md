@@ -176,7 +176,7 @@ Elaris also applies [disable-reporting.patch](patches/disable-reporting.patch) t
 If reporting is enabled later, only engine crashes can be reported. `ElarisApplication` overrides `captures_browser_crashes()` to `false`, so the Elaris host process never installs Ladybird's browser crash handler. Engine processes (WebContent, RequestServer, ImageDecoder, Compositor, and the other helpers) still capture crashes. Hub, which is part of the engine, still captures its own. Every report names `application` (`elaris`), `application_version` (from `Cargo.toml`) and `engine` (`ladybird`), next to the Ladybird build information. A future reporting backend can change the two switches and set `ReportSubmission::set_post_function` to its own transport.
 
 The [Peek patch](patches/peek.patch) uses Ladybird's verified link callback for Shift-click (Peek)
-and Cmd+Option-click on macOS or Ctrl+Alt-click on Linux (Little Elaris)
+and Cmd+Option-click on macOS or Ctrl+Alt-click on Linux (mini window)
 on HTTP, HTTPS and file links. Normal links, downloads and other modifier combinations keep
 their upstream activation paths.
 
