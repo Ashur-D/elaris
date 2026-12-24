@@ -2,6 +2,7 @@ use super::super::*;
 #[cfg(not(target_arch = "wasm32"))]
 use super::completion::{CompletionWorker, Parked};
 use std::collections::HashMap;
+use std::sync::Weak;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 /// Maximum tracked frames queued in `pending_submit` when a standalone `SurfaceImporter` user
@@ -140,6 +141,7 @@ pub struct SurfaceImporter {
     device: wgpu::Device,
     max_texture_dimension_2d: u32,
     cache: HashMap<usize, CachedImport>,
+    byte_pools: HashMap<usize, BytePool>,
     frame_gen: AtomicU64,
     last_prune_gen: u64,
     pending_submit: Mutex<Vec<Arc<Imported>>>,
@@ -174,6 +176,7 @@ impl SurfaceImporter {
             device: device.clone(),
             max_texture_dimension_2d: device.limits().max_texture_dimension_2d,
             cache: HashMap::new(),
+            byte_pools: HashMap::new(),
             frame_gen: AtomicU64::new(0),
             last_prune_gen: 0,
             pending_submit: Mutex::new(Vec::new()),
@@ -208,6 +211,7 @@ impl SurfaceImporter {
     /// Drops all cached frame textures and releases cached platform handles and copy pools.
     pub fn clear(&mut self) {
         self.cache.clear();
+        self.byte_pools.clear();
         self.pending_submit.lock().unwrap_or_else(|e| e.into_inner()).clear();
         #[cfg(not(target_arch = "wasm32"))]
         let _ = self.finish_prepare(None, None);
@@ -221,8 +225,7 @@ impl SurfaceImporter {
     /// plain `Queue::submit` is also safe.
     #[cfg(target_arch = "wasm32")]
     pub fn submit(&self, queue: &wgpu::Queue, encoder: wgpu::CommandEncoder) -> wgpu::SubmissionIndex {
-        self.advance_gen();
-        queue.submit([encoder.finish()])
+        self.submit_leased(queue, encoder, Vec::new())
     }
 
     /// Submits `encoder` on `queue`, retaining any pooled copy leases until GPU completion,
@@ -333,6 +336,7 @@ impl SurfaceImporter {
             }
             entry.direct || draws.iter().any(|d| d.surface.key() == *key)
         });
+        self.forget_gone_bytes();
     }
 
     #[cfg(any(not(target_arch = "wasm32"), feature = "web-video"))]
@@ -387,6 +391,7 @@ impl SurfaceImporter {
     ) -> Vec<(usize, String)> {
         #[cfg(not(any(target_os = "windows", target_os = "linux")))]
         let _ = queue;
+        self.forget_gone_bytes();
         #[cfg_attr(not(any(target_os = "windows", target_os = "linux")), allow(unused_mut))]
         let mut wake = false;
         #[cfg_attr(not(target_os = "windows"), allow(unused_mut))]
@@ -424,7 +429,24 @@ impl SurfaceImporter {
         signal_errors
     }
 
-    #[cfg(not(target_arch = "wasm32"))]
+    /// Submits `encoder`, keeping the pooled textures behind `leases` and direct imports reserved
+    /// until the GPU is done with them. Only leases move into the callback, which must be `Send`:
+    /// a wasm `Imported` may hold a `<video>` element, which isn't.
+    #[cfg(any(test, target_arch = "wasm32"))]
+    pub(super) fn submit_leased(
+        &self,
+        queue: &wgpu::Queue,
+        encoder: wgpu::CommandEncoder,
+        mut leases: Vec<Arc<()>>,
+    ) -> wgpu::SubmissionIndex {
+        leases.extend(self.take_pending_submit().iter().filter_map(|imported| imported._lease.clone()));
+        if !leases.is_empty() {
+            encoder.on_submitted_work_done(move || drop(leases));
+        }
+        self.advance_gen();
+        queue.submit([encoder.finish()])
+    }
+
     pub(super) fn take_pending_submit(&self) -> Vec<Arc<Imported>> {
         std::mem::take(&mut *self.pending_submit.lock().unwrap_or_else(|e| e.into_inner()))
     }
@@ -492,6 +514,21 @@ impl SurfaceImporter {
         }
         self.last_prune_gen = current_gen;
         self.cache.retain(|_, entry| !entry.direct || entry.last_direct_gen.saturating_add(1) >= current_gen);
+        self.forget_gone_bytes();
+    }
+
+    /// Drops the byte textures of surfaces that are gone or now send another kind of frame.
+    fn forget_gone_bytes(&mut self) {
+        let cache = &self.cache;
+        self.byte_pools
+            .retain(|key, _| cache.get(key).is_some_and(|v| matches!(v.imported.frame.source, Source::Bytes(_))));
+    }
+
+    /// Drops the byte textures no frame uses, for a window at rest.
+    pub(super) fn rest(&mut self) {
+        for pool in self.byte_pools.values_mut() {
+            pool.slots.retain(|slot| slot.in_use.strong_count() > 0);
+        }
     }
 
     pub(super) fn flush_macos(&self) {
@@ -535,14 +572,6 @@ impl SurfaceImporter {
         frame: Arc<Frame>,
         batch: bool,
     ) -> Result<Imported, String> {
-        #[cfg(not(any(
-            target_os = "windows",
-            target_os = "linux",
-            all(target_arch = "wasm32", feature = "web-video")
-        )))]
-        let _ = surface;
-        #[cfg(not(any(target_os = "windows", target_os = "linux")))]
-        let _ = batch;
         let device = &self.device;
         let max_dim = self.max_texture_dimension_2d;
         let (textures, reusable, lease) = match &frame.source {
@@ -556,30 +585,32 @@ impl SurfaceImporter {
                 return Err("video dimensions exceed this GPU device's texture limit".into());
             }
             Source::Bytes(b) | Source::Preview(b) => {
-                let a = if b.format == Format::Bgra {
-                    #[cfg(all(target_arch = "wasm32", feature = "web-video"))]
-                    {
-                        // WebGL2 lacks GL_BGRA in texSubImage2D; swizzle into Rgba8Unorm so
-                        // placeholders and ByteFrames work identically on WebGPU and WebGL2.
-                        let mut rgba = b.planes[0].clone();
-                        for px in rgba.as_chunks_mut::<4>().0 {
-                            px.swap(0, 2);
-                        }
-                        upload(device, queue, b.width, b.height, wgpu::TextureFormat::Rgba8Unorm, &rgba)
-                    }
-                    #[cfg(not(all(target_arch = "wasm32", feature = "web-video")))]
-                    {
-                        upload(device, queue, b.width, b.height, wgpu::TextureFormat::Bgra8Unorm, &b.planes[0])
-                    }
+                // A preview shows once, so it takes no pool slot.
+                let (textures, lease) = if batch && matches!(frame.source, Source::Bytes(_)) {
+                    acquire_bytes(self.byte_pools.entry(surface).or_default(), device, b)
                 } else {
-                    upload(device, queue, b.width, b.height, wgpu::TextureFormat::R8Unorm, &b.planes[0])
+                    (byte_textures(device, b), None)
                 };
-                let b = if b.format == Format::Bgra {
-                    a.clone()
-                } else {
-                    upload(device, queue, b.width / 2, b.height / 2, wgpu::TextureFormat::Rg8Unorm, &b.planes[1])
-                };
-                ([a, b], false, None)
+                // WebGL2 lacks GL_BGRA in texSubImage2D; swizzle into Rgba8Unorm so
+                // placeholders and ByteFrames work identically on WebGPU and WebGL2.
+                #[cfg(all(target_arch = "wasm32", feature = "web-video"))]
+                let rgba = (b.format == Format::Bgra).then(|| {
+                    let mut rgba = b.planes[0].clone();
+                    for px in rgba.as_chunks_mut::<4>().0 {
+                        px.swap(0, 2);
+                    }
+                    rgba
+                });
+                #[cfg(all(target_arch = "wasm32", feature = "web-video"))]
+                let first = rgba.as_ref().unwrap_or(&b.planes[0]);
+                #[cfg(not(all(target_arch = "wasm32", feature = "web-video")))]
+                let first = &b.planes[0];
+                write_plane(queue, &textures[0], first);
+                if b.format != Format::Bgra {
+                    write_plane(queue, &textures[1], &b.planes[1]);
+                }
+                let reusable = lease.is_some();
+                (textures, reusable, lease)
             }
             #[cfg(all(target_arch = "wasm32", feature = "web-video"))]
             Source::WebVideo(wv) => {
@@ -666,6 +697,11 @@ impl SurfaceImporter {
     }
 
     #[cfg(test)]
+    pub(crate) fn byte_slots(&self) -> usize {
+        self.byte_pools.values().map(|pool| pool.slots.len()).sum()
+    }
+
+    #[cfg(test)]
     pub(crate) fn cached_len(&self) -> usize {
         self.cache.len()
     }
@@ -688,31 +724,120 @@ fn needs_submit_tracking(imported: &Imported) -> bool {
     false
 }
 
-fn upload(
+/// Textures kept per surface for frames pushed as bytes: one on show, one being prepared and one
+/// the GPU still reads.
+const BYTE_SLOTS: usize = 3;
+
+struct ByteSlot {
+    textures: [wgpu::Texture; 2],
+    /// Gone once no frame uses `textures`: neither a live [`Imported`] nor one the GPU still draws.
+    in_use: Weak<()>,
+}
+
+/// The textures one surface's byte frames are uploaded into, in turn.
+#[derive(Default)]
+struct BytePool {
+    shape: Option<([u32; 2], Format)>,
+    slots: Vec<ByteSlot>,
+}
+
+/// Textures for `frame` that no other frame uses, with the lease that keeps them from being
+/// written again. No lease when every slot is taken: those textures serve this frame only.
+fn acquire_bytes(
+    pool: &mut BytePool,
     device: &wgpu::Device,
-    queue: &wgpu::Queue,
-    width: u32,
-    height: u32,
-    format: wgpu::TextureFormat,
-    bytes: &[u8],
-) -> wgpu::Texture {
-    let mut desc = super::descriptor(width, height, format);
-    desc.usage |= wgpu::TextureUsages::COPY_DST;
-    let texture = device.create_texture(&desc);
+    frame: &ByteFrame,
+) -> ([wgpu::Texture; 2], Option<Arc<()>>) {
+    let shape = Some(([frame.width, frame.height], frame.format));
+    if pool.shape != shape {
+        pool.shape = shape;
+        pool.slots.clear();
+    }
+    let lease = Arc::new(());
+    if let Some(slot) = pool.slots.iter_mut().find(|slot| slot.in_use.strong_count() == 0) {
+        slot.in_use = Arc::downgrade(&lease);
+        return (slot.textures.clone(), Some(lease));
+    }
+    let textures = byte_textures(device, frame);
+    if pool.slots.len() == BYTE_SLOTS {
+        return (textures, None);
+    }
+    pool.slots.push(ByteSlot { textures: textures.clone(), in_use: Arc::downgrade(&lease) });
+    (textures, Some(lease))
+}
+
+fn byte_textures(device: &wgpu::Device, frame: &ByteFrame) -> [wgpu::Texture; 2] {
+    let create = |width, height, format| {
+        let mut desc = super::descriptor(width, height, format);
+        desc.usage |= wgpu::TextureUsages::COPY_DST;
+        device.create_texture(&desc)
+    };
+    let (width, height) = (frame.width, frame.height);
+    if frame.format == Format::Bgra {
+        #[cfg(all(target_arch = "wasm32", feature = "web-video"))]
+        let format = wgpu::TextureFormat::Rgba8Unorm;
+        #[cfg(not(all(target_arch = "wasm32", feature = "web-video")))]
+        let format = wgpu::TextureFormat::Bgra8Unorm;
+        let texture = create(width, height, format);
+        [texture.clone(), texture]
+    } else {
+        [
+            create(width, height, wgpu::TextureFormat::R8Unorm),
+            create(width / 2, height / 2, wgpu::TextureFormat::Rg8Unorm),
+        ]
+    }
+}
+
+fn write_plane(queue: &wgpu::Queue, texture: &wgpu::Texture, bytes: &[u8]) {
     queue.write_texture(
-        wgpu::TexelCopyTextureInfo {
-            texture: &texture,
-            mip_level: 0,
-            origin: wgpu::Origin3d::ZERO,
-            aspect: wgpu::TextureAspect::All,
-        },
+        texture.as_image_copy(),
         bytes,
         wgpu::TexelCopyBufferLayout {
             offset: 0,
-            bytes_per_row: Some(width * format.block_copy_size(None).unwrap()),
+            bytes_per_row: Some(texture.width() * texture.format().block_copy_size(None).unwrap()),
             rows_per_image: None,
         },
-        desc.size,
+        texture.size(),
     );
-    texture
+}
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod tests {
+    use super::super::super::gpu_tests::Gpu;
+    use super::*;
+
+    #[test]
+    fn a_leased_submission_reserves_its_textures_until_the_gpu_is_done() {
+        let Some(gpu) = Gpu::headless_wgpu() else { return };
+        for sampled_directly in [false, true] {
+            let mut importer = SurfaceImporter::new(&gpu.device);
+            let surface = NativeSurface::new();
+            let pixels = ByteFrame {
+                width: 4,
+                height: 4,
+                format: Format::Bgra,
+                color: ColorInfo::default(),
+                planes: [vec![255; 64], Vec::new()],
+            };
+            surface.push_bytes(pixels, 1).unwrap();
+            let (frame, ..) = surface.latest_snapshot().unwrap();
+            let drawn = importer.import_for_draw(&gpu.queue, &surface, frame).unwrap();
+            let mut leases = Vec::new();
+            if sampled_directly {
+                importer.import(&gpu.queue, &surface).unwrap().unwrap();
+                assert!(importer.has_pending_submit());
+            } else {
+                leases.extend(drawn._lease.clone());
+            }
+            drop(drawn);
+            importer.submit_leased(&gpu.queue, gpu.device.create_command_encoder(&Default::default()), leases);
+            assert!(!importer.has_pending_submit());
+
+            importer.cache.clear();
+            let slot = importer.byte_pools[&surface.key()].slots[0].in_use.clone();
+            assert_eq!(slot.strong_count(), 1, "the submission still reads the texture");
+            gpu.device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+            assert_eq!(slot.strong_count(), 0, "the texture can be written again");
+        }
+    }
 }

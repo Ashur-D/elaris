@@ -88,6 +88,7 @@ impl FrameProfile {
                 // its existing phase aggregation and reset behavior.
                 let _ = crate::frame::profile::take();
             }
+            crate::frame::profile::set_collecting(active);
             self.entry = active.then(crate::frame::live_log::Stamp::now);
         }
         #[cfg(not(feature = "frame-profile"))]

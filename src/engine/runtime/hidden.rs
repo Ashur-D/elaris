@@ -53,7 +53,7 @@ impl View {
             .as_ref()
             .is_some_and(|gpu| !gpu.shows_bitmap())
         {
-            return false;
+            return true;
         }
         self.surface.pixels.size() != (0, 0)
     }
@@ -62,7 +62,14 @@ impl View {
         let Ok(Some(frame)) = self.view.frame() else {
             return false;
         };
-        if self.store_fallback(&frame).is_none() {
+        #[cfg(target_os = "linux")]
+        let evicted = match self.surface.gpu.as_ref().filter(|gpu| !gpu.shows_bitmap()) {
+            Some(gpu) => gpu.evict(frame.serial),
+            None => self.store_fallback(&frame).is_some(),
+        };
+        #[cfg(not(target_os = "linux"))]
+        let evicted = self.store_fallback(&frame).is_some();
+        if !evicted {
             return false;
         }
         self.showing_fallback = true;

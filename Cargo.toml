@@ -121,6 +121,7 @@ features = ["accessibility", "embedded-fonts", "frame-profile", "metal-backend",
 
 [dependencies.elaris-ui-kit]
 path = "crates/elaris-ui-kit"
+default-features = false
 
 [dependencies.elaris-updater]
 path = "crates/elaris-updater"
@@ -267,6 +268,10 @@ workspace = true
 # Keep Elaris easy to debug while reducing the cold-start cost of its large UI dependencies.
 [profile.dev.package."*"]
 opt-level = 1
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
 
 # Rune needs its matching graphics, platform, accessibility, and text patches outside its workspace.
 

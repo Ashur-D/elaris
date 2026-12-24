@@ -271,7 +271,7 @@ impl RuntimeCore {
                 // Hover, press and link paint land without a commit (an instant track or a
                 // pointer move inside one text), so hash what this frame samples.
                 let links = n.text.as_ref().is_some_and(|t| !t.cold.links.is_empty());
-                let press_id = press_scale_source(&self.tree.nodes, n).unwrap_or(n.id);
+                let press_id = press_scale_source(&self.tree, self.commit.commit_gen(), n).unwrap_or(n.id);
                 if n.vis.tracks_hover_paint() || n.vis_flags.hover_group() || n.vis.tracks_press() || n.vis.brightness != 1.0 || self.scene.store().has(n.id, P_BRIGHTNESS) || n.handlers.get().is_some_and(|h| h.press_scale.is_some() || h.press_scale_of.is_some() || h.press_offset.is_some()) || links {
                     let mut ph = elaris_ui_motion::Fx::default();
                     ph.write_u64(n.id.0);

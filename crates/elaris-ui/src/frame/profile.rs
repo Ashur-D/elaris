@@ -31,41 +31,58 @@ mod enabled {
         /// Raw thread-CPU units per phase (cycles on Windows, ns on Unix), converted in
         /// [`take`] so phases timed before Windows knows the cycles' rate convert once it does.
         static CPU_RAW: Cell<[u64; PHASES]> = const { Cell::new([0; PHASES]) };
+        /// On until a live window says nobody records its frames, so headless runs and benches,
+        /// which only call [`take`], are always timed.
+        static COLLECTING: Cell<bool> = const { Cell::new(true) };
     }
 
-    pub(crate) struct Scope(Phase, Instant, Option<ThreadCpuMark>, bool);
+    /// Whether anything reads [`take`]'s phases now.
+    pub(crate) fn collecting() -> bool { COLLECTING.get() }
+
+    /// Sets whether anything reads the phases until the next [`take`], which turns it back on.
+    pub(crate) fn set_collecting(on: bool) { COLLECTING.set(on); }
+
+    /// `start` is `None` while nothing reads this phase's time, which skips both clocks.
+    pub(crate) struct Scope {
+        phase: Phase,
+        start: Option<(Instant, Option<ThreadCpuMark>)>,
+        staged: bool,
+    }
     impl Scope {
         pub(crate) fn new(phase: Phase) -> Self {
             let staged = crate::frame::stage::active();
             if staged {
                 crate::frame::stage::emit_phase(phase, crate::frame::stage::StageBoundary::Begin);
             }
-            Self(phase, crate::time::now(), thread_cpu_mark(), staged)
+            let start = super::timed().then(|| (crate::time::now(), collecting().then(thread_cpu_mark).flatten()));
+            Self { phase, start, staged }
         }
     }
     impl Drop for Scope {
         fn drop(&mut self) {
-            let wall_ms = self.1.elapsed().as_secs_f64() * 1000.0;
-            if self.3 {
-                crate::frame::stage::emit_phase(self.0, crate::frame::stage::StageBoundary::End);
+            let wall_ms = self.start.map(|(start, _)| start.elapsed().as_secs_f64() * 1000.0);
+            if self.staged {
+                crate::frame::stage::emit_phase(self.phase, crate::frame::stage::StageBoundary::End);
             }
-            if crate::tooling::perf_warn::budget::on() { crate::tooling::perf_warn::budget::add(self.0, wall_ms); }
-            if crate::tooling::interaction::active() { crate::tooling::interaction::add(self.0, wall_ms); }
+            let (Some(wall_ms), Some((_, cpu_start))) = (wall_ms, self.start) else { return };
+            if crate::tooling::perf_warn::budget::on() { crate::tooling::perf_warn::budget::add(self.phase, wall_ms); }
+            if crate::tooling::interaction::active() { crate::tooling::interaction::add(self.phase, wall_ms); }
             WALL.with(|wall| {
                 let mut row = wall.get();
-                row[self.0 as usize] += wall_ms;
+                row[self.phase as usize] += wall_ms;
                 wall.set(row);
             });
-            if let (Some(start), Some(end)) = (self.2, thread_cpu_mark()) {
+            if let Some(start) = cpu_start && let Some(end) = thread_cpu_mark() {
                 CPU_RAW.with(|cpu| {
                     let mut row = cpu.get();
-                    row[self.0 as usize] = row[self.0 as usize].saturating_add(start.raw_delta(end));
+                    row[self.phase as usize] = row[self.phase as usize].saturating_add(start.raw_delta(end));
                     cpu.set(row);
                 });
             }
         }
     }
     pub(crate) fn take() -> [f64; 2 * PHASES] {
+        COLLECTING.set(true);
         let wall = WALL.replace([0.0; PHASES]);
         let raw = CPU_RAW.replace([0; PHASES]);
         let mut out = [0.0; 2 * PHASES];
@@ -78,7 +95,16 @@ mod enabled {
 }
 
 #[cfg(feature = "frame-profile")]
-pub(crate) use enabled::{Scope, take};
+pub(crate) use enabled::{Scope, set_collecting, take};
+
+/// Whether anything reads phase times now: a recorder or log, `RUNE_COMMIT_BUDGET_MS`, or
+/// interaction timing.
+#[inline]
+fn timed() -> bool {
+    #[cfg(feature = "frame-profile")]
+    if enabled::collecting() { return true; }
+    crate::tooling::perf_warn::budget::on() || crate::tooling::interaction::active()
+}
 
 /// One headless frame: phase times (wall then CPU), the update and encode split, and counts.
 #[cfg(feature = "frame-profile")]
@@ -279,8 +305,7 @@ pub(crate) struct Scope(Option<(Phase, crate::time::Instant)>, Option<Phase>);
 impl Scope {
     #[inline(always)]
     pub(crate) fn new(phase: Phase) -> Self {
-        let timed = (crate::tooling::perf_warn::budget::on() || crate::tooling::interaction::active())
-            .then(|| (phase, crate::time::now()));
+        let timed = timed().then(|| (phase, crate::time::now()));
         let staged = if crate::frame::stage::active() {
             crate::frame::stage::emit_phase(phase, crate::frame::stage::StageBoundary::Begin);
             Some(phase)
@@ -310,11 +335,7 @@ thread_local! {
 }
 
 fn enter_text_phase() -> crate::text::profile::Token {
-    #[cfg(not(feature = "frame-profile"))]
-    if !crate::tooling::perf_warn::budget::on()
-        && !crate::tooling::interaction::active()
-        && !crate::frame::stage::active()
-    {
+    if !timed() && !crate::frame::stage::active() {
         return 0;
     }
     TEXT_SCOPES.with_borrow_mut(|scopes| scopes.push(Scope::new(Phase::Text)));

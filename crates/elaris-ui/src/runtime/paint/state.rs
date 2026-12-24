@@ -425,13 +425,19 @@ impl PaintState {
         true
     }
 
+    /// Which platform material paths are on: native, Wayland blur, Windows acrylic.
+    #[inline]
+    pub(crate) fn material_modes(&self) -> [bool; 3] {
+        #[cfg(any(test, all(target_os = "windows", feature = "windows-system-material")))]
+        let acrylic = self.windows_acrylic_materials;
+        #[cfg(not(any(test, all(target_os = "windows", feature = "windows-system-material"))))]
+        let acrylic = false;
+        [self.native_materials, self.wayland_blur_materials, acrylic]
+    }
+
     #[inline]
     pub(crate) fn tracks_native_materials(&self) -> bool {
-        #[cfg(any(test, all(target_os = "windows", feature = "windows-system-material")))]
-        if self.windows_acrylic_materials {
-            return true;
-        }
-        self.native_materials || self.wayland_blur_materials
+        self.material_modes().contains(&true)
     }
 
     #[inline]

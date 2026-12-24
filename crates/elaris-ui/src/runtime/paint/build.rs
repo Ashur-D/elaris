@@ -7,11 +7,16 @@ pub(in crate::runtime) mod pose;
 mod primitives;
 pub(in crate::runtime) mod subtree;
 
-/// The node whose press scale `n` draws with, from `El::press_scale_of`. A linear scan: only
-/// the few highlights that mirror a press pay it, once per frame.
-pub(super) fn press_scale_source(nodes: &[Node], n: &Node) -> Option<NodeId> {
+/// The node whose press scale `n` draws with, from `El::press_scale_of`: the first in tree order
+/// with exactly that key. Scans until the key index is built for these nodes.
+pub(in crate::runtime) fn press_scale_source(tree: &types::TreeState, commit: u64, n: &Node) -> Option<NodeId> {
     let key = n.handlers.get()?.press_scale_of.as_deref()?;
-    nodes.iter().find(|m| m.key.as_deref() == Some(key)).map(|m| m.id)
+    let nodes = &tree.nodes;
+    match tree.key_index_for(nodes, commit) {
+        Some(index) => index.keyed(nodes, key).next(),
+        None => nodes.iter().position(|m| m.key.as_deref() == Some(key)),
+    }
+    .map(|i| nodes[i].id)
 }
 
 impl RuntimeCore {
@@ -218,7 +223,7 @@ impl RuntimeCore {
             let mut fade_origin = pcold.paint_fade_origin;
             let mut rounded = pcold.rounded;
             let has_press_scale = n.handlers.get().is_some_and(|h| h.press_scale.is_some());
-            let press_src = press_scale_source(&self.tree.nodes, n);
+            let press_src = press_scale_source(&self.tree, self.commit.commit_gen(), n);
             let press_id = press_src.unwrap_or(n.id);
             let press_k = if has_press_scale || press_src.is_some() { self.scene.get(press_id, P_PRESS_SCALE).unwrap_or(1.0) } else { 1.0 };
             let has_press_offset = n.handlers.get().is_some_and(|h| h.press_offset.is_some());

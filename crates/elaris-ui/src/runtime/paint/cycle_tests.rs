@@ -844,3 +844,54 @@ fn paint_cycle_tick_refuses_while_store_track_running() {
     rt.motion.set_loop_wake((0.0, 0.0));
     assert!(!rt.core_mut().paint_cycle_tick(), "paint_cycle_tick refuses while a store track is running");
 }
+
+#[test]
+fn rest_releases_spare_slots_and_a_resting_loop_still_steps() {
+    fn view(spinners: &usize, _: &mut Cx<usize>) -> El {
+        col().w_full().h_full().children((0..*spinners).map(|i| {
+            icon(&ARC, 1.0).key(format!("spinner-{i}")).color(Color::WHITE).looping(elaris_ui_motion::LoopSpec::rotation(1.0))
+        }))
+    }
+    let mut rt = Runtime::new(100, view, (160.0, 120.0), Env::new(true, 1.0));
+    rt.wall_start = Some(crate::time::now());
+    rt.frame(0.0);
+    rt.update(|spinners, tx| {
+        *spinners = 1;
+        tx.instant();
+    });
+    for _ in 0..3 { rt.frame(1.0 / 60.0); }
+    let slots = |rt: &Runtime<usize>| (rt.paint.keep.cycles.rotations.len(), rt.paint.keep.cycles.rotations.capacity());
+    assert!(slots(&rt).0 == 1 && slots(&rt).1 >= 100, "{:?}", slots(&rt));
+    rt.rest();
+    assert!(slots(&rt).0 == 1 && slots(&rt).1 <= 16, "{:?}", slots(&rt));
+    assert_eq!(rt.core_mut().loop_step(1.0 / 60.0).map(|patched| patched.len()), Ok(1));
+}
+
+#[test]
+fn rest_keeps_the_anchors_the_next_paint_poses_from() {
+    fn view(_: &(), _: &mut Cx<()>) -> El {
+        let spec = |a: f32, b: f32| {
+            elaris_ui_motion::LoopSpec::slide(1.0, [a, 0.0], [b, 0.0])
+                .easing(elaris_ui_motion::Easing::LINEAR)
+        };
+        let lit = el()
+            .absolute(0.0, 0.0)
+            .size(24.0, 12.0)
+            .looping(spec(1.0, -40.0 / 24.0))
+            .child(el().absolute(0.0, 0.0).size(40.0, 12.0).fill(Color::WHITE));
+        let window = el()
+            .absolute(10.0, 10.0)
+            .size(24.0, 12.0)
+            .clip_fade(6.0, 0.0, 6.0, 0.0)
+            .looping(spec(-1.0, 40.0 / 24.0))
+            .child(lit);
+        el().size(100.0, 40.0).child(window)
+    }
+    let mut rt = Runtime::new((), view, (100.0, 40.0), Env::new(true, 1.0));
+    rt.frame(0.0);
+    rt.frame(1.0 / 60.0);
+    let painted = rt.paint.keep.cycles.next_anchors.clone();
+    assert!(!painted.is_empty(), "the sliding window was not anchored");
+    rt.rest();
+    assert!(rt.paint.keep.cycles.next_anchors == painted);
+}

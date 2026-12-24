@@ -26,7 +26,7 @@ mod presentation;
 mod preview;
 mod session_settings;
 use downloads::{NativeDownload, configure_download_directory};
-use presentation::{Timing, eviction_enabled, show_frame};
+use presentation::{Timing, eviction_enabled, restore_frame, show_frame};
 use preview::{Previews, ThumbnailCapture};
 #[cfg(test)]
 mod tests;
@@ -698,7 +698,9 @@ impl Runtime {
                 self.previews.before_command(tab, view, &command);
                 let was_visible = view.visible;
                 let sleep = matches!(command, ViewCommand::Sleep { .. });
+                let handoff = matches!(command, ViewCommand::HostLayer(_));
                 let result = apply_to_view(view, command, &mut self.bitmap_spare);
+                self.hidden_frames_dirty |= handoff && !view.visible && view.holds_full_frame();
                 if sleep && let Err(error) = &result {
                     // Ladybird won't answer a request it failed, so the browser stops waiting.
                     elaris_core::log::warn!("engine", "could not put a tab to sleep: {error}");
@@ -721,13 +723,9 @@ impl Runtime {
                     if !view.visible {
                         return self.previews.hidden(tab, view);
                     }
-                    // Even an idle page has a displayed Ladybird frame. Restore it without
-                    // waiting for a new paint.
-                    if view.showing_fallback
-                        && let Err(error) = perf::time(Stage::RestoreFrame, || {
-                            show_frame(view, false, &mut self.bitmap_spare)
-                        })
-                    {
+                    if let Err(error) = perf::time(Stage::RestoreFrame, || {
+                        restore_frame(view, &mut self.bitmap_spare)
+                    }) {
                         return Some(Update::Tab(tab, TabUpdate::Error(error)));
                     }
                 }
@@ -1017,6 +1015,7 @@ impl Runtime {
                 if let Err(error) = show_frame(view, false, &mut self.bitmap_spare) {
                     updates.push(Update::Tab(tab, TabUpdate::Error(error)));
                 }
+                self.hidden_frames_dirty |= !view.visible && view.holds_full_frame();
             }
         }
         updates
@@ -1216,6 +1215,7 @@ impl Runtime {
                         if let Err(error) = show_frame(view, false, &mut self.bitmap_spare) {
                             updates.push(Update::Tab(tab, TabUpdate::Error(error)));
                         }
+                        self.hidden_frames_dirty |= !view.visible && view.holds_full_frame();
                     }
                     continue;
                 }
@@ -1362,6 +1362,8 @@ impl Runtime {
                 self.previews.after_paint(tab, view);
             }
             self.hidden_frames_dirty |= new_hidden_frame && view.holds_full_frame();
+            // A kept GPU frame pins its store once Ladybird paints past it.
+            self.hidden_frames_dirty |= view.skips_hidden_frames();
             surface_size_changed |=
                 previous_size.is_some_and(|size| size != view.surface.pixels.size());
         }

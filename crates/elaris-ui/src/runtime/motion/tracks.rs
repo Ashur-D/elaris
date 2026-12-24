@@ -106,6 +106,22 @@ impl MotionState {
         }
     }
 
+    /// Releases spare capacity; every live track stays.
+    pub(in crate::runtime) fn rest(&mut self) {
+        use crate::runtime::rest::{shrink_clear, shrink_map, shrink_vec};
+        shrink_vec(&mut self.flying, 16);
+        shrink_vec(&mut self.flights, 16);
+        shrink_vec(&mut self.reveals_kept, 16);
+        shrink_vec(&mut self.matched, 16);
+        shrink_vec(&mut self.handovers, 16);
+        shrink_map(&mut self.loops, 16);
+        shrink_map(&mut self.grows, 16);
+        shrink_map(&mut self.stacks, 16);
+        shrink_map(&mut self.fold_headers, 16);
+        shrink_map(&mut self.reveals, 16);
+        shrink_clear(self.motion_scratch.get_mut(), 64);
+    }
+
     #[inline]
     pub(in crate::runtime) fn flights(&self) -> &[TextFlight] {
         &self.flights

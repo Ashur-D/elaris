@@ -231,6 +231,9 @@ struct CompletionState {
     completed: u64,
     /// The displayed store can be replayed on a renderer handoff or a subsurface resize.
     displayed: Option<u64>,
+    /// Frames up to this one can no longer show. It covers frames taken from Ladybird that were
+    /// dropped before any renderer was given them, which no renderer reports as finished.
+    superseded: u64,
     rune: Held,
     wayland: Held,
 }
@@ -326,6 +329,22 @@ impl Completion {
         self.advance(state);
     }
 
+    /// Releases every frame before `latest`, Ladybird's newest, once the renderers still reading
+    /// them are done. Only for a view with none of those frames on show or still to show.
+    #[cfg(any(test, feature = "ladybird-bridge"))]
+    fn supersede(&self, latest: u64) {
+        let mut state = self.state();
+        state.displayed = state.displayed.filter(|shown| *shown >= latest);
+        state.superseded = state.superseded.max(latest.saturating_sub(1));
+        self.advance(state);
+    }
+
+    /// Whether the displayed store is older than the view's frame `latest`.
+    #[cfg(any(test, feature = "ladybird-bridge"))]
+    fn displays_older_than(&self, latest: u64) -> bool {
+        self.state().displayed.is_some_and(|shown| shown < latest)
+    }
+
     pub(super) fn rune_submitted(&self, serial: u64) {
         let mut state = self.state();
         state.rune.submit(serial);
@@ -360,7 +379,7 @@ impl CompletionState {
         let done = match (rune_held, wayland_held) {
             (Some(rune), Some(wayland)) => rune.min(wayland),
             (Some(held), None) | (None, Some(held)) => held,
-            (None, None) => rune_newest.max(wayland_newest),
+            (None, None) => rune_newest.max(wayland_newest).max(self.superseded),
         };
         let done = self
             .displayed
@@ -665,6 +684,47 @@ impl GpuSurface {
             self.native.set_wayland_surface(None);
         }
         super::wake_all_windows();
+    }
+
+    /// Drops what a hidden view keeps to show its frames, given Ladybird's newest frame `latest`.
+    /// True when nothing is left on show, so the view must replay a frame before it is visible.
+    ///
+    /// A subsurface keeps the buffer of a frame that is still the newest: that store is
+    /// Ladybird's own front buffer, so dropping it frees nothing and would blank the page while
+    /// the compositor imports it again. The displayed serial stays pinned then, since `display`
+    /// refuses a released one. Once Ladybird has moved on, the old store is released instead.
+    #[cfg(all(target_os = "linux", any(test, feature = "ladybird-bridge")))]
+    pub(super) fn evict(&self, latest: u64) -> bool {
+        let linux = self.linux();
+        let outdated = linux.completion.displays_older_than(latest);
+        let keeps = linux.attached.load(Ordering::Acquire) && !outdated;
+        linux
+            .buffers
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clear();
+        if !keeps {
+            *linux
+                .pending_buffer
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+            if linux.attached.swap(false, Ordering::AcqRel) {
+                self.native.set_wayland_surface(None);
+            }
+            self.native.clear();
+        }
+        if let Some(Some(page)) = linux.page.get() {
+            page.evict(keeps);
+        }
+        linux.completion.supersede(latest);
+        !keeps
+    }
+
+    /// Releases the stores an evicted view still pins from before Ladybird's newest frame
+    /// `latest`, since the view then replays that frame instead.
+    #[cfg(all(target_os = "linux", any(test, feature = "ladybird-bridge")))]
+    pub(super) fn release_outdated(&self, latest: u64) {
+        self.linux().completion.supersede(latest);
     }
 
     /// The next frame is for another place in the window, so it shows once the page is there.
@@ -1053,6 +1113,113 @@ mod completion_tests {
             gpu.show_dmabuf(frame(33, 2)),
             Ok(super::Shown::NeedsBitmap)
         ));
+    }
+
+    fn rune_frame(file: &std::fs::File, bitmap_id: i32, serial: u64) -> super::GpuFrame {
+        super::GpuFrame {
+            dmabuf: elaris::ladybird::DmabufPlane {
+                fd: file.try_clone().unwrap().into(),
+                offset: 0,
+                stride: 128,
+                format: u32::from_le_bytes(*b"AR24"),
+                modifier: 1,
+                size: [32, 32],
+            },
+            bitmap_id,
+            width: 16,
+            height: 16,
+            scale: 1.0,
+            serial,
+        }
+    }
+
+    #[test]
+    fn an_evicted_idle_view_replays_the_same_frame() {
+        let gpu = super::GpuSurface::new();
+        let file = tempfile::tempfile().unwrap();
+        file.set_len(4096).unwrap();
+        gpu.show_dmabuf(rune_frame(&file, 1, 1)).unwrap();
+        gpu.show_dmabuf(rune_frame(&file, 2, 2)).unwrap();
+        assert_eq!(gpu.linux().buffers.lock().unwrap().len(), 2);
+
+        assert!(gpu.evict(2));
+        assert!(gpu.native.latest().is_none());
+        assert!(gpu.linux().buffers.lock().unwrap().is_empty());
+        // Released, frame 2 could never show again.
+        assert_eq!(gpu.completed(), 1);
+
+        gpu.show_dmabuf(rune_frame(&file, 2, 2)).unwrap();
+        assert_eq!(gpu.native.latest().unwrap().id, 2);
+    }
+
+    #[test]
+    fn an_evicted_view_returns_its_store_once_the_page_paints_again() {
+        let gpu = super::GpuSurface::new();
+        let file = tempfile::tempfile().unwrap();
+        file.set_len(4096).unwrap();
+        gpu.show_dmabuf(rune_frame(&file, 1, 1)).unwrap();
+        gpu.show_dmabuf(rune_frame(&file, 2, 2)).unwrap();
+        assert!(gpu.evict(2));
+
+        gpu.release_outdated(2);
+        assert_eq!(gpu.completed(), 1);
+        gpu.release_outdated(3);
+        assert_eq!(gpu.completed(), 2);
+
+        gpu.show_dmabuf(rune_frame(&file, 1, 3)).unwrap();
+        assert_eq!(gpu.native.latest().unwrap().id, 3);
+    }
+
+    #[test]
+    fn evicting_a_view_that_waits_for_a_buffer_returns_the_waiting_store() {
+        use std::sync::atomic::Ordering;
+        let gpu = super::GpuSurface::new();
+        let file = tempfile::tempfile().unwrap();
+        file.set_len(4096).unwrap();
+        gpu.show_dmabuf(rune_frame(&file, 1, 1)).unwrap();
+        // What `Shown::Waiting` leaves for frame 2: taken from Ladybird, given to no renderer.
+        let linux = gpu.linux();
+        linux.attached.store(true, Ordering::Release);
+        *linux.pending_buffer.lock().unwrap() = Some((2, 0, 0, [32, 32], 0, 128, 1, 0));
+
+        assert!(gpu.evict(2));
+        assert!(linux.pending_buffer.lock().unwrap().is_none());
+        assert_eq!(gpu.completed(), 1);
+        gpu.release_outdated(2);
+        assert_eq!(gpu.completed(), 1);
+        gpu.release_outdated(3);
+        assert_eq!(gpu.completed(), 2);
+
+        gpu.show_dmabuf(rune_frame(&file, 1, 3)).unwrap();
+        assert_eq!(gpu.native.latest().unwrap().id, 3);
+        assert_eq!(gpu.completed(), 2);
+    }
+
+    #[test]
+    fn superseded_frames_wait_for_the_renderers_still_reading() {
+        let completion = Completion::default();
+        assert!(completion.display(1));
+        completion.rune_submitted(1);
+        completion.wayland_submitted(1);
+        completion.supersede(3);
+        assert_eq!(completion.completed(), 0);
+        completion.rune_finished(1);
+        assert_eq!(completion.completed(), 0);
+        completion.wayland_finished(1);
+        assert_eq!(completion.completed(), 2);
+        assert!(completion.display(3));
+    }
+
+    #[test]
+    fn evicting_an_outdated_frame_returns_its_store() {
+        let gpu = super::GpuSurface::new();
+        let file = tempfile::tempfile().unwrap();
+        file.set_len(4096).unwrap();
+        gpu.show_dmabuf(rune_frame(&file, 1, 1)).unwrap();
+        assert!(gpu.evict(4));
+        assert_eq!(gpu.completed(), 3);
+        gpu.show_dmabuf(rune_frame(&file, 2, 4)).unwrap();
+        assert_eq!(gpu.native.latest().unwrap().id, 4);
     }
 
     #[cfg(not(feature = "ladybird-bridge"))]

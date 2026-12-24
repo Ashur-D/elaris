@@ -156,7 +156,7 @@ pub(super) fn fill_fits(rt: &mut RuntimeCore) {
 fn own_key_with(rt: &RuntimeCore, has_dissolve: bool, has_modal: bool, i: usize) -> u64 {
     let mut h = elaris_ui_motion::Fx::default();
     bits(&mut h, &[rt.paint.row_dy[i], rt.paint.row_h[i], rt.paint.row_mask[i]]);
-    if let Some(source) = super::build::press_scale_source(&rt.tree.nodes, &rt.tree.nodes[i]) {
+    if let Some(source) = super::build::press_scale_source(&rt.tree, rt.commit.commit_gen(), &rt.tree.nodes[i]) {
         h.write_u32(rt.scene.get(source, P_PRESS_SCALE).unwrap_or(1.0).to_bits());
     }
     let dissolve = has_dissolve && rt.paint.dissolve_scratch.get(i).copied().unwrap_or(false);

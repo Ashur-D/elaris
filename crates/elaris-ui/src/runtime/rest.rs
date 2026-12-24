@@ -193,6 +193,8 @@ impl RuntimeCore {
         shrink_vec(&mut self.surfaces, 16);
         self.hit.rest(live_nodes);
         self.scroll.rest();
+        self.motion.rest();
+        self.frame.rest();
         self.paint.rest(live_nodes, live_inst, &self.tree.node_index);
         self.scene.shrink_to_live();
         if let Some(a11y) = self.host.a11y_mut() {
