@@ -69,7 +69,7 @@ impl Browser {
         self.restore_tab_in_section(address, "", false, TabSection::Regular)
     }
 
-    pub(super) fn insert_tab(&mut self, url: String) -> TabId {
+    pub(crate) fn insert_tab(&mut self, url: String) -> TabId {
         let tab = self.web_tab(url, String::new(), false, None);
         self.insert_page(tab, TabSection::Regular)
     }

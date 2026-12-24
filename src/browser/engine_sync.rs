@@ -395,7 +395,9 @@ impl Browser {
                 Update::EndProcessFailed(id, error) => {
                     polled.processes_error = Some((id, error));
                 }
-                Update::ExtensionIcon(_) | Update::ExtensionBindings(_) => {
+                Update::WindowRequest(..)
+                | Update::ExtensionIcon(_)
+                | Update::ExtensionBindings(_) => {
                     unreachable!("shared by the engine")
                 }
                 Update::Extensions(id, generation, visit, list) => {
@@ -475,6 +477,13 @@ impl Browser {
                 ))
             })
             .is_some()
+    }
+
+    pub(crate) fn take_window_request(
+        &self,
+        accepts: impl Fn(&elaris::ladybird::WindowRequest) -> bool,
+    ) -> Option<(u64, Box<elaris::ladybird::WindowRequest>)> {
+        self.engine.as_ref()?.take_window_request(accepts)
     }
 
     pub(crate) fn extension_icons(&self) -> Option<crate::engine::ExtensionIcons> {

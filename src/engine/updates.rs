@@ -69,6 +69,7 @@ pub(crate) enum Update {
     EndProcessFailed(TabId, String),
     ExtensionIcon(Option<elaris::ladybird::ExtensionButton>),
     ExtensionBindings(elaris::ladybird::ExtensionBindings),
+    WindowRequest(u64, Box<elaris::ladybird::WindowRequest>),
     /// The installed extensions, for the extensions page in this tab.
     Extensions(
         TabId,

@@ -124,6 +124,28 @@ pub(super) struct RawKeyEvent {
 unsafe extern "C" {
     pub(super) fn elaris_ladybird_set_browser_shortcuts(shortcuts: *const c_char);
     pub(super) fn elaris_ladybird_watch_extension_bindings(bridge: *mut RawBridge);
+    pub(super) fn elaris_ladybird_watch_extension_windows(bridge: *mut RawBridge);
+    pub(super) fn elaris_ladybird_report_window(
+        bridge: *mut RawBridge,
+        key: u64,
+        tabs: *const u64,
+        count: usize,
+        pinned: usize,
+        current: i32,
+        bounds: *const i32,
+        state: u8,
+        popup: u8,
+        focused: u8,
+        closing: u8,
+        private: u8,
+        moved: u64,
+    ) -> i32;
+    pub(super) fn elaris_ladybird_window_request_done(
+        bridge: *mut RawBridge,
+        request: u64,
+        error: *const c_char,
+        window: u64,
+    );
     pub(super) fn elaris_ladybird_set_dev_options(options: u32);
     pub(super) fn elaris_ladybird_request_gpu_frames(requested: i32);
     pub(super) fn elaris_ladybird_set_presentation_device(

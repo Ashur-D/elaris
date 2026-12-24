@@ -175,6 +175,9 @@ pub(super) unsafe extern "C" fn dispatch(context: *mut c_void, raw: *const RawEv
             230 if raw.view_id == 0 => {
                 Event::ExtensionBindings(serde_json::from_str(&text).unwrap_or_default())
             }
+            231 if raw.view_id == 0 => {
+                Event::WindowRequest(raw.request_id, serde_json::from_str(&text).ok())
+            }
             11 => Event::NavigationCommitted(text),
             250 => Event::SearchHost {
                 request: raw.request_id,

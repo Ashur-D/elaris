@@ -16,6 +16,8 @@ use std::sync::Arc;
 /// What the browser asks of the engine.
 #[derive(Debug, PartialEq)]
 pub(crate) enum Command {
+    ReportWindow(Box<elaris::ladybird::WindowReport>),
+    WindowRequestDone(u64, Result<Option<u64>, &'static str>),
     /// Creates the tab's view, which shows its frames in the surface and paces them to the
     /// display. The flag opens it in the shared private session. The revision is captured
     /// before later queued navigation requests invalidate the surface.

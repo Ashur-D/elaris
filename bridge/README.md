@@ -27,6 +27,14 @@ ordinary windows of the default profile.
 An extension sidebar has its own view alongside the active page. It stays open across tab
 switches and can be resized without adding a tab to the user's session.
 
+`elaris_ladybird_watch_extension_windows` opts the browser into Ladybird's window model.
+Elaris reports tab-strip order, selection, pinning, focus, bounds and privacy, including a
+final report before closing the views. The bridge translates between Elaris tab IDs and
+Ladybird view IDs. Window requests are delivered as application events and answered on
+the engine thread after the UI reports the changes. Extension popouts use mini windows;
+moving a live tab uses the same handoff as detaching a tab. The engine-features fixture
+queries the current window, pins a tab and opens, resizes and removes a popup.
+
 The build-tree `extension-registry` patch selects profile ownership in manual mode. The
 `extension-sessions` and `extension-resources` patches restrict the manager, content scripts,
 tab and navigation events, network observation and package access to the owning session.

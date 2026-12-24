@@ -118,6 +118,7 @@ typedef enum {
     /* The side panel's native view was closed by Ladybird or the extension page. */
     ELARIS_LADYBIRD_EXTENSION_SIDEBAR_CLOSED = 222,
     ELARIS_LADYBIRD_EXTENSION_BINDINGS = 230,
+    ELARIS_LADYBIRD_EXTENSION_WINDOW_REQUEST = 231,
 } ElarisLadybirdEventKind;
 
 typedef enum {
@@ -431,6 +432,11 @@ typedef struct {
 void elaris_ladybird_set_dev_options(uint32_t options);
 void elaris_ladybird_set_browser_shortcuts(const char* shortcuts);
 void elaris_ladybird_watch_extension_bindings(ElarisLadybird* bridge);
+void elaris_ladybird_watch_extension_windows(ElarisLadybird*);
+int32_t elaris_ladybird_report_window(ElarisLadybird*, uint64_t key, uint64_t const* tabs, size_t count, size_t pinned,
+                                      int32_t current, int32_t const bounds[4], uint8_t state, uint8_t popup,
+                                      uint8_t focused, uint8_t closing, uint8_t is_private, uint64_t moved);
+void elaris_ladybird_window_request_done(ElarisLadybird*, uint64_t request, char const* error, uint64_t new_window);
 /* Whether the host shows frames from GPU memory (Linux: as dmabufs it reads in place, or hands to the window system),
  * as ELARIS_LADYBIRD_DEV_GPU_FRAMES also asks. Call before elaris_ladybird_create. */
 void elaris_ladybird_request_gpu_frames(int32_t requested);

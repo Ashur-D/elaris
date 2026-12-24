@@ -368,6 +368,7 @@ pub(super) fn cancel_deactivated_drag(state: &mut AppState, tx: &mut Tx) -> bool
 }
 
 pub(crate) fn shut_down(state: &mut AppState, _: &mut Tx) {
+    state.close_extension_window();
     state.filter_file_import.cancel();
     #[cfg(target_os = "macos")]
     crate::platform::macos::drag_overlay::hide(state.window_id);
@@ -411,6 +412,7 @@ pub(crate) fn window_closed(state: &mut AppState, _: &mut Tx) {
     if state.window_was_closed || elaris_ui::quitting() {
         return;
     }
+    state.close_extension_window();
     state.filter_file_import.cancel();
     #[cfg(elaris_ui = "macos")]
     if let Some(setup) = &mut state.setup {

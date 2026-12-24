@@ -143,6 +143,7 @@ pub(crate) fn poll(state: &mut AppState, clock: f64, tx: &mut Tx) -> bool {
     let previous_fullscreen = state.browser.fullscreen_tab().is_some();
     state.browser.expire_fullscreen_resize(clock);
     let mut polled = state.browser.poll();
+    polled.changed |= state.poll_extension_windows(polled.engine_restarted, tx);
     if state.extensions_page.pending_new_tab.is_some()
         && !state.browser.awaiting_extension_bindings()
         && let Some(id) = state.extensions_page.pending_new_tab.take()

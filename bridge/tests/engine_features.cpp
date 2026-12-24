@@ -48,6 +48,10 @@ struct Events {
     bool popup_sized{};
     bool expanded{};
     bool popup_copied{};
+    bool window_requested{};
+    bool windows_completed{};
+    uint64_t window_request{};
+    std::string window_json;
     bool picker_ready{};
     bool picker_copied{};
     bool login_filled{};
@@ -67,6 +71,11 @@ struct Events {
 
 void on_event(void* context, ElarisLadybirdEvent const* event) {
     auto& events = *static_cast<Events*>(context);
+    if (event->kind == ELARIS_LADYBIRD_EXTENSION_WINDOW_REQUEST) {
+        events.window_requested = true;
+        events.window_request = event->request_id;
+        events.window_json = event->text;
+    }
     if (event->kind == ELARIS_LADYBIRD_SOURCE_TAB && event->view_id == 2)
         events.source_request = event->request_id;
     if (event->kind == ELARIS_LADYBIRD_ACTIVATE)
@@ -126,6 +135,7 @@ void on_event(void* context, ElarisLadybirdEvent const* event) {
         return;
     events.title = event->text ? event->text : "";
     events.popup_loaded |= events.title == "Extension popup";
+    events.windows_completed |= events.title == "Window requests completed";
     events.sidebar_loaded |= event->view_id == 7 && events.title == "Extension sidebar";
     events.picker_ready |= events.title == "Picker ready";
     events.login_filled |= events.title == "Login filled";
@@ -539,6 +549,11 @@ bool extension_lifecycle(ElarisLadybird*& bridge, Events& events, char const* pa
     elaris_ladybird_destroy_view(sidebar);
     elaris_ladybird_destroy_view(other);
 
+    elaris_ladybird_watch_extension_windows(bridge);
+    uint64_t tabs[] = {2};
+    int32_t bounds[] = {20, 30, 900, 700};
+    if (!check(elaris_ladybird_report_window(bridge, 101, tabs, 1, 0, 0, bounds, 0, 0, 1, 0, 0, 0), "owner window"))
+        return false;
     ElarisLadybirdView* popup{};
     if (!check(elaris_ladybird_extension(tab, ELARIS_EXTENSION_CLICK, events.serial), "click extension") ||
         !events.popup ||
@@ -559,6 +574,41 @@ bool extension_lifecycle(ElarisLadybird*& bridge, Events& events, char const* pa
         !check(elaris_ladybird_mouse_event(popup, &press), "press") ||
         !check(elaris_ladybird_mouse_event(popup, &release), "release") ||
         !wait(events.expanded, "resize after click") || !wait(events.popup_copied, "extension popup clipboard write"))
+        return false;
+    auto requested = [&](char const* kind) {
+        if (!wait(events.window_requested, kind))
+            return false;
+        events.window_requested = false;
+        return events.window_json.find(std::string{"\"kind\":\""} + kind + "\"") != std::string::npos;
+    };
+    if (!requested("SetTabPinned") || events.window_json.find("\"tab\":2") == std::string::npos ||
+        events.window_json.find("\"window\":101") == std::string::npos ||
+        !check(elaris_ladybird_report_window(bridge, 101, tabs, 1, 1, 0, bounds, 0, 0, 1, 0, 0, 0), "pin owner tab"))
+        return false;
+    elaris_ladybird_window_request_done(bridge, events.window_request, nullptr, 0);
+    if (!requested("OpenWindow") || events.window_json.find("sidebar.html") == std::string::npos ||
+        events.window_json.find("\"popup\":true") == std::string::npos)
+        return false;
+    ElarisLadybirdView* popout{};
+    uint64_t popout_tabs[] = {8};
+    int32_t frame[] = {10, 20, 420, 520};
+    auto report = [&](bool closing) {
+        return check(elaris_ladybird_report_window(bridge, 102, popout_tabs, 1, 0, 0, frame, 0, 1, 0, closing, 0, 0),
+                     "popup window");
+    };
+    if (!check(elaris_ladybird_create_view(bridge, 8, &popout), "create popout") || !report(false))
+        return false;
+    elaris_ladybird_window_request_done(bridge, events.window_request, nullptr, 102);
+    frame[2] = 480;
+    if (!requested("ChangeWindow") || events.window_json.find("\"window\":102") == std::string::npos ||
+        events.window_json.find("\"width\":480") == std::string::npos || !report(false))
+        return false;
+    elaris_ladybird_window_request_done(bridge, events.window_request, nullptr, 0);
+    if (!requested("RemoveWindow") || !report(true))
+        return false;
+    elaris_ladybird_destroy_view(popout);
+    elaris_ladybird_window_request_done(bridge, events.window_request, nullptr, 0);
+    if (!wait(events.windows_completed, "extension window promises"))
         return false;
     // A background page has no related view. Focus is still on the popup.
     auto& app = WebView::Application::the();

@@ -177,6 +177,7 @@ impl AppState {
     }
 
     pub(super) fn install_profile(&mut self, mut next: Self, tx: &mut Tx) {
+        self.close_extension_window();
         self.filter_file_import.cancel();
         super::detach::closing(self);
         super::cross_window_drag::clear(self.window_id);

@@ -187,6 +187,7 @@ impl Backend for Runtime {
             },
         )?;
         ladybird.watch_extension_bindings();
+        ladybird.watch_extension_windows();
         let download_directory_error =
             configure_download_directory(&mut ladybird, download_directory.as_deref()).err();
         Ok((
@@ -477,6 +478,16 @@ impl Backend for Runtime {
                     tab,
                     TabUpdate::PrivateSiteForceDark(origin, choice),
                 ))
+            }
+            Command::ReportWindow(report) => {
+                if let Err(error) = self.ladybird.report_window(&report) {
+                    elaris_core::log::error!("extensions", "{error}");
+                }
+                None
+            }
+            Command::WindowRequestDone(id, result) => {
+                self.ladybird.window_request_done(id, result);
+                None
             }
             Command::Processes(tab) => {
                 let processes = self.ladybird.processes().map(|mut processes| {
@@ -770,6 +781,8 @@ impl Runtime {
             | Command::PrivateSitePermissions(..)
             | Command::PrivateSiteForceDark(..)
             | Command::Processes(_)
+            | Command::ReportWindow(_)
+            | Command::WindowRequestDone(..)
             | Command::Extensions(..)
             | Command::EndProcess(..) => {
                 return None;
@@ -1032,6 +1045,15 @@ impl Runtime {
         let mut painted: Vec<(TabId, bool)> = Vec::new();
         let mut surface_size_changed = false;
         for (id, event) in events {
+            if let Event::WindowRequest(id, request) = event {
+                if let Some(request) = request {
+                    updates.push(Update::WindowRequest(id, request));
+                } else {
+                    self.ladybird
+                        .window_request_done(id, Err("Invalid window request"));
+                }
+                continue;
+            }
             if let Event::ExtensionBindings(bindings) = event {
                 updates.push(Update::ExtensionBindings(bindings));
                 continue;
@@ -1333,6 +1355,7 @@ impl Runtime {
                 }
                 Event::PermissionSaved { .. }
                 | Event::BrowsingDataCleared { .. }
+                | Event::WindowRequest(..)
                 | Event::ExtensionBindings(_) => {
                     unreachable!("browser-level events are handled above")
                 }

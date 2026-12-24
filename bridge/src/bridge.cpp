@@ -81,6 +81,7 @@
 #include <LibWebView/ExtensionPopup.h>
 #include <LibWebView/ExtensionRegistry.h>
 #include <LibWebView/ExtensionSidebar.h>
+#include <LibWebView/ExtensionTabs.h>
 #include <LibWebView/ExtensionToolbarIcons.h>
 #include <LibWebView/FileDownloader.h>
 #include <LibWebView/HeadlessWebView.h>
@@ -248,6 +249,10 @@ class ElarisApplication final : public WebView::Application {
   public:
     ElarisLadybird* host{};
     bool reports_extension_bindings{};
+    bool reports_extension_windows{};
+    bool ui_places_tabs_in_windows() const override {
+        return reports_extension_windows;
+    }
     Vector<String> browser_shortcuts() const override {
         Vector<String> shortcuts;
         for (auto key : StringView{s_browser_shortcuts.data(), s_browser_shortcuts.size()}.split_view('\n'))
@@ -5802,6 +5807,8 @@ extern "C" void elaris_ladybird_destroy(ElarisLadybird* bridge) {
         fail("shutdown must run on the initialization thread");
         return;
     }
+    if (s_application->reports_extension_windows)
+        WebView::ExtensionTabs::set_ui_window_request_handler({});
     (void)elaris_ladybird_suspend_downloads(bridge);
     s_application->set_media_session_platform_backend(nullptr);
     bridge->download_observer.reset();

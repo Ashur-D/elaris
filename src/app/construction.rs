@@ -176,6 +176,7 @@ impl AppState {
         }
         let mut state = Self {
             window_id: reuse.unwrap_or_else(|| NEXT_WINDOW_ID.fetch_add(1, Ordering::Relaxed)),
+            extension_window: Default::default(),
             window_waker: None,
             profile_switch: None,
             load_progress_before: Vec::new(),

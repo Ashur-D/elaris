@@ -52,6 +52,50 @@ pub struct ExtensionBindings {
     pub new_tab: Option<String>,
 }
 
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct WindowReport {
+    pub key: u64,
+    pub tabs: Vec<u64>,
+    pub pinned: usize,
+    pub current: Option<usize>,
+    pub bounds: [i32; 4],
+    pub state: u8,
+    pub popup: bool,
+    pub focused: bool,
+    pub closing: bool,
+    pub private: bool,
+    pub moved: Option<u64>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
+pub enum WindowAction {
+    MoveTabs,
+    ActivateTab,
+    SetTabPinned,
+    OpenWindow,
+    ChangeWindow,
+    RemoveWindow,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize)]
+pub struct WindowRequest {
+    pub kind: WindowAction,
+    pub window: u64,
+    pub tab: Option<u64>,
+    pub moves: Vec<(u64, u64, usize)>,
+    pub pinned: bool,
+    pub private: bool,
+    pub popup: bool,
+    pub urls: Vec<String>,
+    pub focused: Option<bool>,
+    pub attention: bool,
+    pub state: Option<u8>,
+    pub left: Option<i32>,
+    pub top: Option<i32>,
+    pub width: Option<i32>,
+    pub height: Option<i32>,
+}
+
 pub fn extension_chord(chord: elaris_core::keybindings::Chord) -> Option<String> {
     let mut key = String::new();
     if chord.option {
@@ -215,6 +259,7 @@ impl std::ops::Deref for ClipboardText {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Event {
     ExtensionBindings(ExtensionBindings),
+    WindowRequest(u64, Option<Box<WindowRequest>>),
     Extension(Option<ExtensionButton>),
     ExtensionPrompt(Option<ExtensionPrompt>),
     Navigation(String),
