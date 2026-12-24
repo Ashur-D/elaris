@@ -515,9 +515,6 @@ pub(super) fn sidebar_sketch(
 pub(super) fn new_tab_sketch(state: &AppState, theme: &Theme, position: NewTabPosition) -> El {
     let new_tab = || item(theme, &icons::PLUS, "New Tab");
     let rail = col()
-        .w(5.0 * ROW)
-        .h_full()
-        .px(GAP)
         .children((position == NewTabPosition::Top).then(new_tab))
         .child(
             item(theme, &icons::STAR, "Saved")
@@ -527,6 +524,45 @@ pub(super) fn new_tab_sketch(state: &AppState, theme: &Theme, position: NewTabPo
         )
         .child(item(theme, &icons::HISTORY, "History"))
         .children((position == NewTabPosition::Bottom).then(new_tab));
+    rail_sketch(state, theme, rail)
+}
+
+pub(super) fn sidebar_pinned_sketch(state: &AppState, theme: &Theme, grid: bool) -> El {
+    let pins = [
+        (&icons::STAR, "Saved"),
+        (&icons::HISTORY, "History"),
+        (&icons::DOWNLOAD, "Downloads"),
+    ];
+    let pinned = if grid {
+        row().w_full().gap(GAP).children(pins.map(|(glyph, _)| {
+            item(theme, glyph, "")
+                .w(0.0)
+                .grow(1.0)
+                .justify_center()
+                .radius(radius::SM)
+                .fill(theme.address_field)
+        }))
+    } else {
+        col()
+            .w_full()
+            .children(pins.map(|(glyph, label)| item(theme, glyph, label)))
+    };
+    let rail = col()
+        .gap(GAP)
+        .child(pinned)
+        .child(el().w_full().h(1.0).fill(theme.separator))
+        .child(
+            item(theme, &icons::PAGE, "New Tab")
+                .w_full()
+                .radius(radius::SM)
+                .fill(theme.tab_active),
+        );
+    rail_sketch(state, theme, rail)
+}
+
+/// A window's sidebar corner with `rail` as its tab list.
+fn rail_sketch(state: &AppState, theme: &Theme, rail: El) -> El {
+    let rail = rail.w(5.0 * ROW).h_full().px(GAP);
     let content = page(theme, state.settings.page_style, false);
     let body = match state.settings.sidebar_side {
         SidebarSide::Left => row().child(rail).child(content),

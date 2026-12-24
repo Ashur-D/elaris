@@ -12,6 +12,7 @@ mod floating_controls;
 mod glass_panels;
 mod layout;
 mod panels;
+mod pinned_grid;
 mod pinned_rows;
 mod reveal;
 mod split_drag;

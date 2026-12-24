@@ -866,6 +866,8 @@ pub struct Settings {
     pub horizontal_address_bar_full_width: bool,
     /// The horizontal layout shows pinned tabs as full tabs with titles instead of icons.
     pub horizontal_full_pinned_tabs: bool,
+    /// The sidebar shows pinned tabs as a grid of icons instead of one row each.
+    pub pinned_tabs_grid: bool,
     pub bookmarks_bar: bool,
     pub horizontal_connected_tabs: bool,
     /// Closing the only tab of a horizontal window closes the window. Off, a New Tab replaces it.
@@ -959,6 +961,7 @@ impl Default for Settings {
             show_tab_strip_when_empty: false,
             horizontal_address_bar_full_width: true,
             horizontal_full_pinned_tabs: true,
+            pinned_tabs_grid: false,
             bookmarks_bar: false,
             horizontal_connected_tabs: false,
             close_window_with_last_tab: true,
@@ -1285,6 +1288,7 @@ pub enum SettingsChange {
     ShowTabStripWhenEmpty(bool),
     HorizontalAddressBarFullWidth(bool),
     HorizontalFullPinnedTabs(bool),
+    PinnedTabsGrid(bool),
     BookmarksBar(bool),
     HorizontalConnectedTabs(bool),
     CloseWindowWithLastTab(bool),

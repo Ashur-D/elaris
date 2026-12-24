@@ -68,7 +68,7 @@ pub(in crate::ui) fn inline(state: &AppState, tab: &Tab) -> bool {
                 .tab_rect(tab.id())
                 .is_none_or(|rect| !crate::ui::horizontal_tabs::icon_only(tab, rect[2]))
     } else {
-        tab.section() != TabSection::Favourite
+        tab.section() != TabSection::Favourite && !crate::ui::sidebar::tabs::tiled(state, tab)
     }
 }
 

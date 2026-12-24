@@ -330,6 +330,24 @@ fn saving_one_toolbar_area_keeps_comments_in_the_other() {
 }
 
 #[test]
+fn pinned_tabs_grid_is_off_by_default_and_round_trips() {
+    let directory = std::env::temp_dir().join(format!(
+        "elaris-config-pinned-grid-{}-{}",
+        std::process::id(),
+        NEXT_TEMP_FILE.fetch_add(1, Ordering::Relaxed)
+    ));
+    let path = directory.join("config.toml");
+    assert!(!parse("").unwrap().settings.pinned_tabs_grid);
+    for grid in [true, false] {
+        write_change(&path, &SettingsChange::PinnedTabsGrid(grid)).unwrap();
+        let loaded = parse(&fs::read_to_string(&path).unwrap()).unwrap();
+        assert!(loaded.issues.is_empty(), "{:?}", loaded.issues);
+        assert_eq!(loaded.settings.pinned_tabs_grid, grid);
+    }
+    fs::remove_dir_all(directory).unwrap();
+}
+
+#[test]
 fn horizontal_toolbar_and_tab_preferences_round_trip_independently() {
     use crate::settings::TabLayout;
     let directory = std::env::temp_dir().join(format!(

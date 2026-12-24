@@ -204,7 +204,7 @@ fn split_drag_visual(
     reduced_motion: bool,
     observe: bool,
 ) -> El {
-    let favourite = visual.section == TabSection::Favourite;
+    let tile = visual.tile;
     let mut group = row()
         .key("tab-drag-visual")
         .size(visual.to_size[0], visual.to_size[1])
@@ -213,7 +213,7 @@ fn split_drag_visual(
         .center_y()
         .radius(if visual.horizontal {
             theme::HORIZONTAL_TAB_RADIUS
-        } else if favourite {
+        } else if tile {
             theme::FAVOURITE_TILE_RADIUS
         } else {
             theme::ROW_RADIUS
@@ -235,14 +235,14 @@ fn split_drag_visual(
             .center_y()
             .radius(if visual.horizontal {
                 theme::HORIZONTAL_TAB_RADIUS
-            } else if favourite {
+            } else if tile {
                 theme::SPLIT_TILE_PANE_RADIUS
             } else {
                 theme::ROW_RADIUS - 3.0
             })
             .fill(theme.address_field)
             .child(icon);
-        group = group.child(if favourite {
+        group = group.child(if tile {
             pane.justify_center()
         } else {
             pane.px(theme::ROW_PADDING / 2.0).gap(theme::ROW_GAP).child(
@@ -303,24 +303,20 @@ fn single_drag_visual(
     // Don't observe its initial, stationary source pose: that would finish the settle before
     // `record_tab_rect` can retarget the card to the destination.
     let observe = should_observe_landing(visual.settling, &presentation);
-    let favourite = visual.section == TabSection::Favourite;
-    let title_visible = !favourite;
-    let title_width = if favourite { 0.0 } else { 1.0 };
+    let tile = visual.tile;
+    let title_visible = !tile;
+    let title_width = if tile { 0.0 } else { 1.0 };
     let motion = theme::spatial_motion(reduced_motion, theme::TAB_REORDER_MOTION);
     let mut row = row()
         .key("tab-drag-visual")
         .size(visual.to_size[0], visual.to_size[1])
-        .pl(if favourite { 0.0 } else { theme::ROW_PADDING })
-        .pr(if favourite {
-            0.0
-        } else {
-            theme::ROW_PADDING / 2.0
-        })
-        .gap(if favourite { 0.0 } else { theme::ROW_GAP })
+        .pl(if tile { 0.0 } else { theme::ROW_PADDING })
+        .pr(if tile { 0.0 } else { theme::ROW_PADDING / 2.0 })
+        .gap(if tile { 0.0 } else { theme::ROW_GAP })
         .center_y()
         .radius(if visual.horizontal {
             theme::HORIZONTAL_TAB_RADIUS
-        } else if favourite {
+        } else if tile {
             theme::FAVOURITE_TILE_RADIUS
         } else {
             theme::ROW_RADIUS
@@ -341,12 +337,12 @@ fn single_drag_visual(
                 .opacity(if title_visible { 1.0 } else { 0.0 })
                 .opacity_motion(motion),
         );
-    if favourite {
+    if tile {
         row = row.justify_center();
     }
     if active {
         row = row.fill(theme.tab_active);
-    } else if favourite {
+    } else if tile {
         row = row.fill(theme.address_field);
     } else if !visual.settling {
         row = row.fill(theme.tab_drag);

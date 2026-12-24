@@ -15,7 +15,9 @@ mod tests;
 mod types;
 mod view;
 
-pub(crate) use geometry::{favourite_columns, favourite_row_ranges, favourite_tile_width};
+pub(crate) use geometry::{
+    favourite_columns, favourite_row_ranges, favourite_tile_width, pinned_tiles,
+};
 pub(crate) use state::TabDragState;
 pub(crate) use types::{DragVisual, MoveResult, PreviewItem, PreviewRow, RowKind, TabDropTarget};
 

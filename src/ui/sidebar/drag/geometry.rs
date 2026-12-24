@@ -11,6 +11,14 @@ pub(crate) fn favourite_columns(content_width: f32) -> usize {
         .clamp(1, theme::FAVOURITE_COLUMNS)
 }
 
+/// How many tiles a row of the pinned grid holds in `width`, and how wide each is. Every row keeps
+/// the same columns, so tiles stay put under the pointer while a drag moves the slot.
+pub(crate) fn pinned_tiles(width: f32) -> (usize, f32) {
+    let columns = favourite_columns(width);
+    let gaps = theme::TAB_GAP * (columns - 1) as f32;
+    (columns, (width - gaps).max(0.0) / columns as f32)
+}
+
 pub(crate) fn favourite_row_ranges(count: usize, columns: usize) -> Vec<std::ops::Range<usize>> {
     let columns = columns.clamp(1, theme::FAVOURITE_COLUMNS);
     (0..count)
@@ -81,6 +89,24 @@ pub(super) fn rect_before_pointer(
     pointer[1] > center[1] + hysteresis
         || ((pointer[1] - center[1]).abs() <= hysteresis.abs()
             && pointer[0] > center[0] + hysteresis)
+}
+
+/// Whether an insertion at `pointer` goes after the tile at `rect`, in a grid read row by row.
+pub(super) fn tile_before_pointer(
+    rect: [f32; 4],
+    pointer: [f32; 2],
+    moving_down: bool,
+    moving_up: bool,
+) -> bool {
+    let hysteresis = if moving_down {
+        TARGET_HYSTERESIS
+    } else if moving_up {
+        -TARGET_HYSTERESIS
+    } else {
+        0.0
+    };
+    pointer[1] > rect[1] + rect[3]
+        || pointer[1] >= rect[1] && pointer[0] > rect[0] + rect[2] / 2.0 + hysteresis
 }
 
 pub(super) fn past_drag_threshold(start: [f32; 2], current: [f32; 2]) -> bool {

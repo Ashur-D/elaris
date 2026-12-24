@@ -279,6 +279,16 @@ impl AppState {
             let lines = self.folder_outline(section);
             self.tab_drag.set_outline(section, lines);
         }
+        let split_rows = self.pinned_grid().then(|| {
+            self.browser
+                .splits()
+                .filter_map(|split| {
+                    crate::ui::split_tabs::members(self, TabSection::Pinned, split.tabs().next()?)
+                })
+                .flatten()
+                .collect()
+        });
+        self.tab_drag.set_pinned_grid(split_rows);
     }
 
     /// Opens the menu for `folder`'s row.

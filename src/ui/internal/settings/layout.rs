@@ -47,6 +47,13 @@ const HORIZONTAL_PINNED: Entry = Entry::new(
 )
 .keywords(&["favourites", "icons"])
 .when(horizontal);
+const SIDEBAR_PINNED: Entry = Entry::new(
+    "sidebar-pinned-tabs",
+    "Pinned tabs",
+    "List pinned tabs by title, or show them as a grid of icons that takes less room.",
+)
+.keywords(&["grid", "icons", "compact", "tiles", "rows"])
+.when(vertical);
 const LAST_TAB: Entry = Entry::new(
     "close-last-tab",
     "When closing the last tab",
@@ -173,6 +180,7 @@ pub(super) const ENTRIES: &[&Entry] = &[
     &EMPTY_ADDRESS_BAR,
     &LAST_TAB,
     &NEW_TAB_BUTTON,
+    &SIDEBAR_PINNED,
     &FOLDER_DELETE,
     &AUTO_ARCHIVE,
     &LINK_ROUTES,
@@ -294,6 +302,23 @@ fn layout(cx: &mut PageContext) -> El {
                 })
                 .into(),
             AppState::set_new_tab_position,
+            Some(theme::TAB_REORDER_MOTION),
+        ));
+        rows.push(visual::pictures(
+            cx,
+            &SIDEBAR_PINNED,
+            None,
+            Some(settings.pinned_tabs_grid),
+            [(false, "List"), (true, "Grid")]
+                .map(|(grid, label)| {
+                    (
+                        grid,
+                        label,
+                        visual::sidebar_pinned_sketch(state, theme, grid),
+                    )
+                })
+                .into(),
+            AppState::set_pinned_tabs_grid,
             Some(theme::TAB_REORDER_MOTION),
         ));
     }

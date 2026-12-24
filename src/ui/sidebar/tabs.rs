@@ -37,6 +37,13 @@ pub(in crate::ui) use row::{activate_pressed, close_pressed, end_button};
 pub(in crate::ui) use sections::line_key;
 use sections::{divider, favourites, new_tab_button, section_rows, shows_pin_spot};
 
+/// Whether the sidebar shows pinned `tab` as an icon tile. A split shown whole keeps its row.
+pub(in crate::ui) fn tiled(state: &AppState, tab: &Tab) -> bool {
+    state.pinned_grid()
+        && tab.section() == TabSection::Pinned
+        && crate::ui::split_tabs::members(state, TabSection::Pinned, tab.id()).is_none()
+}
+
 pub(crate) fn reveal_tab(state: &AppState, tab: &Tab, tx: &mut elaris_ui::Tx) {
     use super::drag::{PreviewItem, RowKind};
 
@@ -48,6 +55,10 @@ pub(crate) fn reveal_tab(state: &AppState, tab: &Tab, tx: &mut elaris_ui::Tx) {
         return;
     }
     if tab.section() == TabSection::Favourite {
+        return;
+    }
+    if tiled(state, tab) {
+        tx.scroll_into_view_in("tabs-scroll", tab_key(state, tab.id(), tab.section()));
         return;
     }
     let row = RowKind::Item(PreviewItem::Tab(tab.id()));
@@ -123,6 +134,15 @@ pub(super) fn ghost_page(
     // Only the rows in view are built, however many tabs the space holds.
     let rows = |key: &'static str, section: TabSection| {
         let ids: Rc<[TabId]> = tabs(section).map(Tab::id).collect();
+        let (columns, tile_width) = if section == TabSection::Pinned && state.pinned_grid() {
+            super::drag::pinned_tiles(
+                state.sidebar.width
+                    - super::leading_padding(state)
+                    - super::trailing_padding(state),
+            )
+        } else {
+            (1, 0.0)
+        };
         (!ids.is_empty()).then(|| {
             let (keys, version) = (Rc::clone(&ids), Rc::clone(&ids));
             let theme = theme.clone();
@@ -132,10 +152,20 @@ pub(super) fn ghost_page(
                 .gap(theme::TAB_GAP)
                 .growth(GrowthSpec::default())
                 .virtual_rows(
-                    ids.len(),
+                    ids.len().div_ceil(columns),
                     theme::ROW_HEIGHT,
-                    move |_: &AppState, index| format!("ghost-{}", keys[index].raw()).into(),
+                    move |_: &AppState, index| {
+                        format!("ghost-line-{}", keys[index * columns].raw()).into()
+                    },
                     move |state: &AppState, index| {
+                        if columns > 1 || tile_width > 0.0 {
+                            let tiles = ids.iter().skip(index * columns).take(columns);
+                            return elaris_ui::row().w_full().gap(theme::TAB_GAP).children(
+                                tiles
+                                    .filter_map(|id| state.browser.tab(*id))
+                                    .map(|tab| ghost_tile(state, tab, tile_width, &theme)),
+                            );
+                        }
                         let tab = state.browser.tab(ids[index]);
                         tab.map_or_else(elaris_ui::el, |tab| ghost_row(state, tab, &theme))
                     },
@@ -198,6 +228,21 @@ fn ghost_row(state: &AppState, tab: &Tab, theme: &Theme) -> El {
     )
     .inert()
     .a11y_hidden()
+}
+
+/// A pinned tab's tile in a swipe's preview.
+fn ghost_tile(state: &AppState, tab: &Tab, width: f32, theme: &Theme) -> El {
+    elaris_ui::el()
+        .key(format!("ghost-{}", tab.id().raw()))
+        .w(width)
+        .h(theme::ROW_HEIGHT)
+        .center()
+        .radius(theme::ROW_RADIUS)
+        .continuous_corners()
+        .fill(theme.address_field)
+        .child(tab_icon(state, tab, false, theme::ICON, theme))
+        .inert()
+        .a11y_hidden()
 }
 
 /// The key of the element that shows tab `id` in the current layout and takes its focus.

@@ -203,10 +203,12 @@ fn pinned_back(id: TabId, page: &str, theme: &Theme) -> El {
     })
 }
 
+/// A tab in the favourites or the pinned grid, shown as its icon alone.
 #[allow(clippy::too_many_arguments)]
-pub(super) fn favourite_tile(
+pub(super) fn tab_tile(
     state: &AppState,
     tab: &Tab,
+    section: TabSection,
     active: bool,
     index: usize,
     count: usize,
@@ -217,10 +219,22 @@ pub(super) fn favourite_tile(
     let id = tab.id();
     let label = tab.label();
     let hidden = state.tab_drag.is_hidden(id);
+    let key = super::tab_key(state, id, section);
+    let menu_key = key.clone();
+    let pinned = section == TabSection::Pinned;
+    let (height, icon) = if pinned {
+        let icon = split_tabs::badged_icon(state, tab, active, theme::ICON, theme);
+        (theme::ROW_HEIGHT, with_audio(icon, tab, active, theme))
+    } else {
+        (
+            theme::FAVOURITE_TILE_HEIGHT,
+            tab_icon(state, tab, active, theme::FAVOURITE_ICON, theme),
+        )
+    };
     let mut tile = keyboard_reachable(el())
-        .key(format!("favourite-{}", id.raw()))
+        .key(key)
         .w(width)
-        .h(theme::FAVOURITE_TILE_HEIGHT)
+        .h(height)
         .center()
         .radius(theme::FAVOURITE_TILE_RADIUS)
         .continuous_corners()
@@ -233,20 +247,19 @@ pub(super) fn favourite_tile(
         .role("tab")
         .checked(active)
         .focus_selected(active)
-        .child(
-            tab_icon(state, tab, active, theme::FAVOURITE_ICON, theme)
-                .key(format!("favourite-icon-{}", id.raw())),
-        )
+        .child(icon.key(if pinned {
+            format!("tab-icon-{}", id.raw())
+        } else {
+            format!("favourite-icon-{}", id.raw())
+        }))
         .position_in_set(index + 1, count)
         .on_press_tx(move |state: &mut AppState, tx| activate_pressed(state, id, tx))
         .on_middle_press(move |state: &mut AppState, tx| close_pressed(state, id, tx))
         .on_secondary_press(move |state: &mut AppState, press, tx| {
-            open_tab_menu(state, id, press, &format!("favourite-{}", id.raw()), tx);
+            open_tab_menu(state, id, press, &menu_key, tx);
         })
         .on_layout_tx(move |state: &mut AppState, rect, tx| {
-            let target_ready = state
-                .tab_drag
-                .record_tab_rect(TabSection::Favourite, id, rect);
+            let target_ready = state.tab_drag.record_tab_rect(section, id, rect);
             if target_ready {
                 tx.animated();
                 tx.motion(theme::TAB_REORDER_MOTION);

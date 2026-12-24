@@ -7,7 +7,7 @@ use elaris_ui::{El, GrowthSpec, MotionSource, col, el, icon, row, text};
 
 use super::line_view;
 use super::placeholder::{drop_placeholder, outgoing_slot, pin_spot, source_placeholder};
-use super::row::{favourite_split_tile, favourite_tile};
+use super::row::{favourite_split_tile, tab_tile};
 use crate::app;
 use crate::app::AppState;
 use crate::tab::{FolderId, TabId, TabSection};
@@ -90,9 +90,10 @@ pub(super) fn favourites(
             };
             let tile = match item {
                 PreviewItem::Tab(id) => tabs.get(&id).map_or_else(el, |tab| {
-                    favourite_tile(
+                    tab_tile(
                         state,
                         tab,
+                        TabSection::Favourite,
                         Some(id) == active,
                         index,
                         units.len(),

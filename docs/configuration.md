@@ -142,6 +142,17 @@ Regular-window overrides are stored by origin in `[site_zoom]` in `config.toml`:
 
 Private windows start from the browser default and keep their own changes until the window closes.
 
+## Pinned tabs in the sidebar
+
+With vertical tabs, set **Settings → Tabs & sidebar → Pinned tabs** to **Grid** to show pinned
+tabs as icons, up to four in a row. Folders and splits keep a full row, and the tabs in an open
+folder show as icons under it. Hover an icon to see its page. The default is **List**.
+
+```toml
+[appearance]
+pinned_tabs_grid = true
+```
+
 ## Horizontal tabs
 
 Choose **Horizontal** under **Settings → Tabs & sidebar → Browser layout** for tabs above

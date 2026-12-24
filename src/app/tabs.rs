@@ -1124,6 +1124,7 @@ impl super::AppState {
             .count()
             .saturating_sub(usize::from(source_section == section));
         if source_section != section {
+            self.sync_folder_outline();
             let from = self.tab_drag.tab_rect(tab);
             if self
                 .tab_drag

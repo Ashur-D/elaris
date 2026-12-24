@@ -46,6 +46,8 @@ pub(crate) struct DragVisual {
     pub(crate) to: [f32; 2],
     pub(crate) to_size: [f32; 2],
     pub(crate) settling: bool,
+    /// The card shows only its icon, as a favourite or a tile in the pinned grid does.
+    pub(crate) tile: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

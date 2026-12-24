@@ -30,6 +30,8 @@ pub(crate) struct TabDragState {
     pub(super) outlines: [Vec<Line>; TabSection::ORDER.len()],
     /// Splits the favourites grid shows as one tile each.
     pub(super) favourite_splits: Vec<Vec<TabId>>,
+    /// While the sidebar shows pinned tabs as a grid, the tabs of the splits that keep a row there.
+    pub(super) pinned_grid: Option<Vec<TabId>>,
     pub(super) section_rects: [Option<[f32; 4]>; TabSection::ORDER.len()],
     pub(super) favourite_grid: Option<[f32; 4]>,
     pub(super) empty_favourite_area: Option<[f32; 4]>,
@@ -58,6 +60,7 @@ impl Default for TabDragState {
             collapsed: Vec::new(),
             outlines: Default::default(),
             favourite_splits: Vec::new(),
+            pinned_grid: None,
             section_rects: [None; TabSection::ORDER.len()],
             favourite_grid: None,
             empty_favourite_area: None,
@@ -157,6 +160,17 @@ impl TabDragState {
 
     pub(crate) fn set_favourite_splits(&mut self, splits: Vec<Vec<TabId>>) {
         self.favourite_splits = splits;
+    }
+
+    pub(crate) fn set_pinned_grid(&mut self, split_rows: Option<Vec<TabId>>) {
+        self.pinned_grid = split_rows;
+    }
+
+    /// Whether `tab` shows as an icon tile while it is in the Pinned section.
+    pub(super) fn pinned_tile(&self, tab: TabId) -> bool {
+        self.pinned_grid
+            .as_ref()
+            .is_some_and(|split_rows| !split_rows.contains(&tab))
     }
 
     /// Forgets the Pinned section's last place once no tab is pinned. Its layout callbacks miss

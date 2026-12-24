@@ -590,6 +590,7 @@ fn incoming_drop_settles_from_pointer_into_laid_out_favourite_tile() {
             to: [80.0, 125.0],
             to_size: [240.0, 34.0],
             settling: false,
+            tile: false,
         },
         target,
         vec![id],
@@ -663,6 +664,7 @@ fn a_split_settle_cancels_when_the_split_breaks_up_before_it_lands() {
             to: [10.0, 140.0],
             to_size: [200.0, 34.0],
             settling: false,
+            tile: false,
         },
         TabDropTarget {
             section: TabSection::Favourite,

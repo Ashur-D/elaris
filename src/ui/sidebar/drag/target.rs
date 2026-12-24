@@ -9,6 +9,7 @@ use crate::ui::theme;
 use super::TARGET_HYSTERESIS;
 use super::geometry::{
     contains, favourite_columns, favourite_slot_rect, rect_before_pointer, section_index,
+    tile_before_pointer,
 };
 use super::outline;
 use super::state::TabDragState;
@@ -271,6 +272,8 @@ impl TabDragState {
             (outline::tabs_before(&lines, at), container, Some(slot))
         };
         let mut above = None;
+        // Whether the pointer is in the same grid row as the tile before it.
+        let mut beside = false;
         let mut below = None;
         let mut tab_count = 0;
         for (at, line) in lines.iter().enumerate() {
@@ -310,8 +313,16 @@ impl TabDragState {
                 };
                 return landing(Some(folder), slot);
             }
-            if rect_before_pointer(*rect, pointer, moving_down, moving_up) {
+            let tile = section == TabSection::Pinned
+                && matches!(line.kind, LineKind::Tab(tab) if self.pinned_tile(tab));
+            let before = if tile {
+                tile_before_pointer(*rect, pointer, moving_down, moving_up)
+            } else {
+                rect_before_pointer(*rect, pointer, moving_down, moving_up)
+            };
+            if before {
                 above = Some(at);
+                beside = tile && pointer[1] <= rect[1] + rect[3];
             } else {
                 below = Some(at);
                 break;
@@ -323,6 +334,9 @@ impl TabDragState {
         let below = below.map_or_else(Vec::new, |at| outline::chain(&lines, at, false));
         let mut container = if placement.top_level {
             None
+        } else if beside {
+            // The rest of a tile's row belongs to its folder, even past the folder's last tab.
+            lines[above].parent
         } else {
             outline::chain(&lines, above, true)
                 .into_iter()

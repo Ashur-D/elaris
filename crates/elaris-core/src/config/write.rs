@@ -351,6 +351,9 @@ pub fn write_change(path: &Path, change: &SettingsChange) -> Result<(), String> 
             "horizontal_full_pinned_tabs",
             value.to_string(),
         ),
+        SettingsChange::PinnedTabsGrid(value) => {
+            ("appearance", "pinned_tabs_grid", value.to_string())
+        }
         SettingsChange::HorizontalConnectedTabs(value) => {
             ("appearance", "horizontal_connected_tabs", value.to_string())
         }
@@ -478,6 +481,7 @@ pub fn write_change(path: &Path, change: &SettingsChange) -> Result<(), String> 
         || key == "show_tab_strip_when_empty"
         || key == "horizontal_address_bar_full_width"
         || key == "horizontal_full_pinned_tabs"
+        || key == "pinned_tabs_grid"
         || key == "bookmarks_bar"
         || key == "horizontal_connected_tabs"
         || key == "close_window_with_last_tab"

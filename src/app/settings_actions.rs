@@ -263,6 +263,19 @@ impl super::AppState {
         }
     }
 
+    /// Whether the sidebar shows pinned tabs as a grid of icons.
+    pub(crate) fn pinned_grid(&self) -> bool {
+        !self.horizontal_tabs() && self.settings.pinned_tabs_grid
+    }
+
+    pub(crate) fn set_pinned_tabs_grid(&mut self, grid: bool) {
+        if self.settings.pinned_tabs_grid != grid {
+            self.reset_tab_chrome();
+            self.settings.pinned_tabs_grid = grid;
+            self.save_setting(SettingsChange::PinnedTabsGrid(grid));
+        }
+    }
+
     pub(crate) fn toggle_bookmarks_bar(&mut self) {
         if !self.horizontal_tabs() {
             return;
@@ -478,6 +491,7 @@ impl super::AppState {
                 settings.collapsed_toolbar,
                 settings.horizontal_address_bar_full_width,
                 settings.horizontal_full_pinned_tabs,
+                settings.pinned_tabs_grid,
             )
         };
         if shape(&self.settings) != shape(next) {
