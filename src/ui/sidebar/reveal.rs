@@ -82,9 +82,13 @@ pub(crate) fn reveal_active(state: &mut AppState, tx: &mut Tx) -> bool {
     let covering = covering_folder(state, tab);
     let height = state.tab_drag.list_height();
     let last = &state.sidebar.reveal;
+    // A row scrolled away in the frame that made the list shorter wouldn't show at the old height
+    // either.
+    let cut_off = last.shown
+        && height < last.height
+        && state.tab_drag.row_whole_in(last.height, id, covering) != Some(false);
     // A favourite has no row in the list.
-    let asks = section != TabSection::Favourite
-        && (last.active != Some(at) || (last.shown && height < last.height));
+    let asks = section != TabSection::Favourite && (last.active != Some(at) || cut_off);
     // A long list forgets the row it no longer has room for. Until it scrolls, that row still
     // counts as shown, as it was before the list got shorter.
     let whole = state.tab_drag.row_whole(id, covering);

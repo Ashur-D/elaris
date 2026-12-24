@@ -382,7 +382,17 @@ impl TabDragState {
     /// Whether all of `tab`'s row, or of the header of the collapsed `folder` it is in, shows in
     /// the list, once both have been laid out.
     pub(crate) fn row_whole(&self, tab: TabId, folder: Option<FolderId>) -> Option<bool> {
-        let [_, top, _, height] = self.viewport?;
+        self.row_whole_in(self.list_height(), tab, folder)
+    }
+
+    /// The same, for a list `height` tall where this one is.
+    pub(crate) fn row_whole_in(
+        &self,
+        height: f32,
+        tab: TabId,
+        folder: Option<FolderId>,
+    ) -> Option<bool> {
+        let [_, top, ..] = self.viewport?;
         let [_, y, _, h] = match folder {
             Some(folder) => *self.folder_rects.get(&folder)?,
             None => self.tab_rect(tab)?,

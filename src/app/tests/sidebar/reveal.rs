@@ -182,6 +182,55 @@ fn the_active_row_stays_in_view_as_the_list_gets_shorter() {
     assert!(in_view(&window, last));
 }
 
+/// A window on a list that keeps every row, then on a virtual one, at the end with the last tab
+/// active, and that tab.
+fn at_the_end() -> [(Runtime<AppState>, TabId); 2] {
+    [40, TABS].map(|count| {
+        let mut state = AppState::new(Some("tab-0.example"));
+        for index in 1..count {
+            let url = format!("tab-{index}.example");
+            state.browser.open_tab(&url).unwrap();
+        }
+        let last = state.browser.space_tabs().last().unwrap().id();
+        state.activate(last);
+        let window = window(state);
+        assert!(in_view(&window, last));
+        (window, last)
+    })
+}
+
+#[test]
+fn the_active_row_stays_in_view_while_the_window_is_dragged_shorter() {
+    for steps in [1, 2, 5, 6] {
+        for (mut window, last) in at_the_end() {
+            for step in 1..=steps {
+                window.set_viewport((960.0, 640.0 - 20.0 * step as f32), 1.0);
+                window.frame(1.0 / 60.0);
+            }
+            run(&mut window);
+            assert!(in_view(&window, last), "{steps} steps");
+        }
+    }
+}
+
+#[test]
+fn a_list_scrolled_in_the_frame_that_makes_it_shorter_stays_where_it_was_put() {
+    for (mut window, _) in at_the_end() {
+        let offset = |window: &Runtime<AppState>| window.state.tab_drag.scroll_live().get()[0];
+        let before = offset(&window);
+        let [x, y, w, h] = window.presented("tabs-scroll").unwrap().0;
+        let (x, y) = (x + w / 2.0, y + h / 2.0);
+        window.pointer_move(x, y);
+        run(&mut window);
+
+        window.wheel(x, y, 40.0);
+        window.set_viewport((960.0, 600.0), 1.0);
+        run(&mut window);
+        assert!(window.presented("tabs-scroll").unwrap().0[3] < h - 10.0);
+        assert!((offset(&window) - (before - 40.0)).abs() < 1.0);
+    }
+}
+
 /// The row of a tab in a collapsed folder is gone, so its header stands for it.
 #[test]
 fn a_list_scrolled_away_from_a_collapsed_folder_stays_as_it_gets_shorter() {
