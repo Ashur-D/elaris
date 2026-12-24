@@ -156,7 +156,13 @@ impl ProfileShared {
                 .store(true, Ordering::Release);
             return;
         }
-        let encoded = browser.encoded_download_history();
+        let encoded = match browser.encoded_download_history() {
+            Ok(encoded) => encoded,
+            Err(error) => {
+                elaris_core::log::error!("storage", "cannot encode download history: {error}");
+                return;
+            }
+        };
         let mut saved = self
             .saved_download_history
             .lock()

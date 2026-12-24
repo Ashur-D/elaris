@@ -37,7 +37,7 @@ enum RecordStatus {
 }
 
 /// The records to keep from `downloads`, newest last, as the JSON the storage worker writes.
-pub fn encode(downloads: &[Download]) -> String {
+pub fn encode(downloads: &[Download]) -> serde_json::Result<String> {
     let mut records: Vec<Record> = downloads
         .iter()
         .rev()
@@ -46,7 +46,7 @@ pub fn encode(downloads: &[Download]) -> String {
         .take(LIMIT)
         .collect();
     records.reverse();
-    serde_json::to_string(&records).unwrap_or_else(|_| "[]".to_owned())
+    serde_json::to_string(&records)
 }
 
 /// Reads the kept records as finished downloads with fresh ids. A missing file is no history.
@@ -126,7 +126,7 @@ mod tests {
             Err("Disk full".into()),
             false,
         );
-        let stored = encode(&[failed, capture]);
+        let stored = encode(&[failed, capture]).unwrap();
         assert_eq!(stored.matches("browser_generated").count(), 1);
         let mut records = serde_json::from_str::<Vec<Record>>(&stored)
             .unwrap()
@@ -151,7 +151,7 @@ mod tests {
             "elaris-download-history-{}.json",
             std::process::id()
         ));
-        std::fs::write(&path, encode(&downloads)).unwrap();
+        std::fs::write(&path, encode(&downloads).unwrap()).unwrap();
         let loaded = load(&path).unwrap();
         std::fs::remove_file(&path).unwrap();
         let statuses: Vec<Status> = loaded.iter().map(|download| download.status).collect();
@@ -166,6 +166,17 @@ mod tests {
             loaded[0].id, downloads[0].id,
             "restored records get fresh ids"
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_non_utf8_destination_fails_encoding_instead_of_erasing_history() {
+        use std::os::unix::ffi::OsStrExt;
+
+        let valid = finished(Status::Completed, false);
+        let mut invalid = finished(Status::Completed, false);
+        invalid.destination = Some(std::ffi::OsStr::from_bytes(b"/tmp/\xff").into());
+        assert!(encode(&[valid, invalid]).is_err());
     }
 
     #[test]

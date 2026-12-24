@@ -189,6 +189,14 @@ impl Storage {
     }
 
     pub(crate) fn clear_startup_download_history(&self, since: Option<std::time::SystemTime>) {
+        if since.is_none()
+            && self
+                .metrics
+                .enqueue(&self.commands, Command::ResetDownloads)
+                .is_err()
+        {
+            elaris_core::log::error!("storage", "cannot clear download history: worker stopped");
+        }
         let mut requested = self
             .startup_download_history_clear
             .lock()

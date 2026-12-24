@@ -75,7 +75,7 @@ impl Browser {
         self.download_list().counts(self.private).running
     }
 
-    pub(crate) fn encoded_download_history(&self) -> String {
+    pub(crate) fn encoded_download_history(&self) -> serde_json::Result<String> {
         elaris_core::download_history::encode(self.download_list().all())
     }
 

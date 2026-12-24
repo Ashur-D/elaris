@@ -180,6 +180,88 @@ fn queued_close_barrier_keeps_prior_writes_ordered_for_shutdown_flush() {
     );
 }
 
+const DOWNLOAD_HISTORY: &str = r#"[{"filename":"file.zip","source_url":"https://example.com/file.zip","destination":"/tmp/file.zip","status":"completed","bytes_downloaded":10,"total_bytes":10,"error":null,"started_at":1700000000}]"#;
+
+#[test]
+fn missing_and_valid_download_history_accept_ordinary_saves() {
+    let temp = TempDir::new();
+    let paths = Paths::for_profile_root(&temp.0);
+    let storage = Storage::open(paths.clone()).unwrap();
+    assert!(
+        storage
+            .wait_startup_data()
+            .unwrap()
+            .download_history
+            .is_empty()
+    );
+    storage
+        .save_download_history(DOWNLOAD_HISTORY.into())
+        .unwrap();
+    storage.flush_on_close().unwrap();
+
+    let reopened = Storage::open(paths.clone()).unwrap();
+    assert_eq!(
+        reopened.wait_startup_data().unwrap().download_history.len(),
+        1
+    );
+    reopened.save_download_history("[]".into()).unwrap();
+    reopened.flush_on_close().unwrap();
+    assert_eq!(fs::read(paths.download_history_file).unwrap(), b"[]");
+}
+
+#[test]
+fn unreadable_download_history_survives_saves_until_an_explicit_reset() {
+    for original in ["[{", r#"{"version":2,"downloads":[]}"#] {
+        let temp = TempDir::new();
+        let paths = Paths::for_profile_root(&temp.0);
+        let path = &paths.download_history_file;
+        fs::write(path, original).unwrap();
+        let storage = Storage::open(paths.clone()).unwrap();
+        storage
+            .save_download_history(DOWNLOAD_HISTORY.into())
+            .unwrap();
+        storage.clear_startup_download_history(Some(std::time::UNIX_EPOCH));
+        storage.save_download_history("[]".into()).unwrap();
+        storage.flush_on_close().unwrap();
+        assert_eq!(fs::read(path).unwrap(), original.as_bytes());
+
+        storage.clear_startup_download_history(None);
+        storage.flush_on_close().unwrap();
+        assert_eq!(fs::read(path).unwrap(), b"[]");
+        storage
+            .save_download_history(DOWNLOAD_HISTORY.into())
+            .unwrap();
+        storage.flush_on_close().unwrap();
+        assert_eq!(fs::read(path).unwrap(), DOWNLOAD_HISTORY.as_bytes());
+    }
+}
+
+#[test]
+fn transient_download_history_read_error_protects_the_restored_file() {
+    let temp = TempDir::new();
+    let paths = Paths::for_profile_root(&temp.0);
+    let path = &paths.download_history_file;
+    // A directory fails reads even when the test runs as root.
+    fs::create_dir(path).unwrap();
+    let storage = Storage::open(paths.clone()).unwrap();
+    assert!(
+        storage
+            .wait_startup_data()
+            .unwrap()
+            .download_history
+            .is_empty()
+    );
+    assert!(storage.clear_on_quit(false, true).is_err());
+    fs::remove_dir(path).unwrap();
+    fs::write(path, DOWNLOAD_HISTORY).unwrap();
+    storage.save_download_history("[]".into()).unwrap();
+    storage.flush_on_close().unwrap();
+    assert_eq!(fs::read(path).unwrap(), DOWNLOAD_HISTORY.as_bytes());
+
+    storage.clear_on_quit(false, true).unwrap();
+    assert_eq!(fs::read(path).unwrap(), b"[]");
+}
+
 #[test]
 fn clearing_download_history_before_launch_data_is_applied_stays_cleared() {
     let temp = TempDir::new();
@@ -194,11 +276,8 @@ fn clearing_download_history_before_launch_data_is_applied_stays_cleared() {
     )
     .unwrap();
     paths.create_directories().unwrap();
-    fs::write(
-        &paths.download_history_file,
-        r#"[{"filename":"file.zip","source_url":"https://example.com/file.zip","destination":"/tmp/file.zip","status":"completed","bytes_downloaded":10,"total_bytes":10,"error":null,"started_at":1700000000}]"#,
-    )
-    .expect("write existing download history");
+    fs::write(&paths.download_history_file, DOWNLOAD_HISTORY)
+        .expect("write existing download history");
     let storage = Storage::open(paths).expect("open isolated storage");
     storage.clear_startup_download_history(None);
 
