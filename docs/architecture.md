@@ -312,7 +312,8 @@ Tab folders group pinned or regular tabs, never favourites, and nest up to five 
 Each of the two sections owns a tree of tabs and folders; the flat tab list, which keyboard
 switching and every shortcut use, is the tree read top to bottom and is rebuilt from it after each
 change, with each tab holding its innermost folder id. Folders can be empty and keep their place
-when their last tab closes or leaves; only Delete Folder removes them. Moves refuse cycles, a sixth
+when their last tab closes or leaves; only Delete Folder, or the delete button an empty folder shows on
+hover, removes them. Moves refuse cycles, a sixth
 level and the other section. A drop names its exact slot in a folder, so it can land beside an
 empty folder; moves by index (Peek, tab moves between windows and their rollback) go through one
 placement rule that snaps to the nearest slot. Reopening a closed tab returns it to its folder if the
