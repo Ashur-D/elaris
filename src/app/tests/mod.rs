@@ -41,6 +41,7 @@ mod folder_states;
 mod folders;
 mod fullscreen;
 mod history;
+mod history_swipe;
 mod horizontal_folders;
 mod horizontal_split_drag;
 mod horizontal_tabs;

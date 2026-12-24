@@ -10,46 +10,169 @@ use crate::browser::swipe::{Direction, SwipeView};
 use crate::ui::icons;
 use crate::ui::theme::{self, Theme};
 use elaris::engine_api::{FileDragStage, MouseKind};
-use elaris_ui::{El, Phase, PointerButton, el, icon};
+use elaris_ui::{Anim, El, Phase, PointerButton, Spring, SpringPair, Transition, el, icon};
 
-/// The round arrow that slides in from the edge a history swipe pulls from, filling with the
-/// accent once releasing will navigate.
-fn swipe_indicator(swipe: SwipeView, theme: &Theme) -> El {
-    let size = theme::SWIPE_INDICATOR;
-    // From fully hidden past the edge to resting just inside it.
-    let offset = -size + (size + theme::SWIPE_INDICATOR_INSET) * swipe.progress;
-    let (left, right, glyph) = match swipe.direction {
-        Direction::Back => (Some(offset), None, &icons::BACK),
-        Direction::Forward => (None, Some(offset), &icons::FORWARD),
-    };
-    let (fill, color) = if swipe.armed {
-        (theme.accent, theme.page)
+/// The round arrow a history swipe pulls in from the page's edge. It follows the fingers while a
+/// ring fills around it, pops and fills with the accent once releasing will navigate, and
+/// stretches a little further past that. A release carries it on into the page or sends it back
+/// out past the edge.
+///
+/// It lives in a layer of its own so that it leaves by its own transition, not the page's
+/// `child_exit`.
+fn swipe_layer(swipe: Option<SwipeView>, theme: &Theme, reduced_motion: bool) -> El {
+    el().key("swipe-layer")
+        .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+        .inert()
+        .a11y_hidden()
+        .children(swipe.map(|swipe| swipe_glow(swipe, theme, reduced_motion)))
+        .children(swipe.map(|swipe| swipe_indicator(swipe, theme, reduced_motion)))
+}
+
+/// `Some(0.0)` for the side a swipe pulls from, as `(left, right)`.
+fn swipe_edge(direction: Direction) -> (Option<f32>, Option<f32>) {
+    match direction {
+        Direction::Back => (Some(0.0), None),
+        Direction::Forward => (None, Some(0.0)),
+    }
+}
+
+fn swipe_glow(swipe: SwipeView, theme: &Theme, reduced_motion: bool) -> El {
+    let (left, right) = swipe_edge(swipe.direction);
+    let light = if swipe.armed {
+        1.0
     } else {
-        (theme.overlay_panel, theme.icon)
+        theme::SWIPE_GLOW_REST * swipe.progress
     };
+    el().key("swipe-glow")
+        .pin(left, Some(0.0), right, Some(0.0))
+        .w(theme::SWIPE_GLOW_WIDTH)
+        .radial_gradient(
+            [if left.is_some() { 0.0 } else { 1.0 }, 0.5],
+            [theme::SWIPE_GLOW_WIDTH, theme::SWIPE_GLOW_HEIGHT],
+            [
+                (0.0, theme.accent.alpha(theme::SWIPE_GLOW_ALPHA)),
+                (1.0, theme.accent.alpha(0.0)),
+            ],
+        )
+        .opacity(light)
+        .opacity_motion(if reduced_motion {
+            Anim::INSTANT
+        } else {
+            theme::SWIPE_INDICATOR_FILL
+        })
+        .transition(if reduced_motion {
+            Transition::none()
+        } else {
+            Transition::opacity()
+        })
+}
+
+fn swipe_indicator(swipe: SwipeView, theme: &Theme, reduced_motion: bool) -> El {
+    let size = theme::SWIPE_INDICATOR;
+    let radius = size / 2.0;
+    let ring = theme::SWIPE_INDICATOR_RING;
+    let (left, right) = swipe_edge(swipe.direction);
+    // `inward` points from the edge into the page; the arrow points the other way.
+    let (inward, glyph) = match swipe.direction {
+        Direction::Back => (1.0, &icons::BACK),
+        Direction::Forward => (-1.0, &icons::FORWARD),
+    };
+    // From fully hidden past the edge to resting just inside it: quick to show, then heavier.
+    let eased = 1.0 - (1.0 - swipe.progress).powi(2);
+    let inset = -size
+        + (size + theme::SWIPE_INDICATOR_INSET) * eased
+        + theme::SWIPE_INDICATOR_STRETCH * swipe.overpull;
+    let scale = if swipe.armed || reduced_motion {
+        1.0
+    } else {
+        let start = theme::SWIPE_INDICATOR_START_SCALE;
+        start + (theme::SWIPE_INDICATOR_REST_SCALE - start) * eased
+    };
+    let (pop, fill) = if reduced_motion {
+        (Anim::INSTANT, Anim::INSTANT)
+    } else {
+        (
+            Anim::from(theme::SWIPE_INDICATOR_POP),
+            theme::SWIPE_INDICATOR_FILL,
+        )
+    };
+    let exit = if reduced_motion {
+        Transition::none()
+    } else if swipe.armed {
+        Transition::offset(inward * theme::SWIPE_INDICATOR_CARRY, 0.0)
+            .combined(Transition::scale(1.1))
+            .springs(SpringPair::new(Spring::NONE, theme::SWIPE_INDICATOR_COMMIT))
+    } else {
+        Transition::offset(-inward * (size + inset), 0.0)
+            .fade_last(0.5)
+            .springs(SpringPair::new(Spring::NONE, theme::SWIPE_INDICATOR_CANCEL))
+    };
+    let layer = || el().absolute(0.0, 0.0).size(size, size).radius(radius);
+    let sweep = (swipe.progress > 0.0 && !swipe.armed).then(|| {
+        layer()
+            .key("swipe-indicator-ring")
+            .transition(Transition::none())
+            .conic_gradient(
+                [0.5, 0.5],
+                0.0,
+                [
+                    (0.0, theme.accent),
+                    (swipe.progress, theme.accent),
+                    ((swipe.progress + 0.002).min(1.0), theme.accent.alpha(0.0)),
+                    (1.0, theme.accent.alpha(0.0)),
+                ],
+            )
+            .cutout_circle([radius, radius], radius - ring, radius - ring)
+    });
     let min = theme::SWIPE_INDICATOR_MIN_OPACITY;
     // A full-height track keeps the circle centred vertically on the page.
     el().key("swipe-indicator")
         .pin(left, Some(0.0), right, Some(0.0))
         .w(size)
         .center()
-        .inert()
-        .a11y_hidden()
+        .offset(inward * inset, 0.0)
+        .offset_motion(Anim::INSTANT)
+        .transition(exit)
         .child(
-            el().size(size, size)
-                .radius(size / 2.0)
-                .fill(fill)
-                .scale(if swipe.armed {
-                    1.0
-                } else {
-                    theme::SWIPE_INDICATOR_REST_SCALE
-                })
-                .scale_motion(theme::SWIPE_INDICATOR_SETTLE)
+            el().key("swipe-indicator-disc")
+                .size(size, size)
+                .radius(radius)
+                .fill(theme.overlay_panel)
+                .scale(scale)
+                .scale_motion(pop)
                 .border(1.0, theme.overlay_border)
                 .shadow(4.0, 16.0, theme.overlay_shadow)
-                .opacity(min + (1.0 - min) * swipe.progress)
-                .center()
-                .child(icon(glyph, theme::SWIPE_INDICATOR_ICON).color(color)),
+                .opacity(min + (1.0 - min) * eased)
+                .opacity_motion(Anim::INSTANT)
+                .children(sweep)
+                .child(
+                    layer()
+                        .key("swipe-indicator-fill")
+                        .fill(theme.accent)
+                        .opacity(if swipe.armed { 1.0 } else { 0.0 })
+                        .opacity_motion(fill),
+                )
+                .child(
+                    layer()
+                        .key("swipe-indicator-arrow")
+                        .center()
+                        .offset(
+                            if swipe.armed {
+                                -inward * theme::SWIPE_INDICATOR_LEAN
+                            } else {
+                                0.0
+                            },
+                            0.0,
+                        )
+                        .offset_motion(pop)
+                        .child(
+                            icon(glyph, theme::SWIPE_INDICATOR_ICON).color(if swipe.armed {
+                                theme.page
+                            } else {
+                                theme.icon
+                            }),
+                        ),
+                ),
         )
 }
 
@@ -133,8 +256,9 @@ pub(super) fn page(
         if let Some(crash) = super::crash::crash_page(tab, theme) {
             page = page.child(crash);
         }
-        if let Some(swipe) = state.browser.swipe().filter(|swipe| swipe.tab == tab.id()) {
-            page = page.child(swipe_indicator(swipe, theme));
+        if !internal {
+            let swipe = state.browser.swipe().filter(|swipe| swipe.tab == tab.id());
+            page = page.child(swipe_layer(swipe, theme, reduced_motion));
         }
     } else {
         internal = true;

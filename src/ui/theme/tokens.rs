@@ -291,11 +291,33 @@ pub(crate) const SWIPE_INDICATOR_ICON: f32 = 24.0;
 pub(crate) const HOVERED_LINK_DODGE_HEIGHT: f32 = 48.0;
 /// How far in from the edge it rests once the swipe is armed.
 pub(crate) const SWIPE_INDICATOR_INSET: f32 = space::S6;
+/// How much further it stretches, at most, as the fingers pull on past the commit distance.
+pub(crate) const SWIPE_INDICATOR_STRETCH: f32 = 28.0;
 /// How visible it is as the swipe starts, before it grows to full opacity.
 pub(crate) const SWIPE_INDICATOR_MIN_OPACITY: f32 = 0.35;
-/// Its scale before arming; it pops to full size when releasing will navigate.
-pub(crate) const SWIPE_INDICATOR_REST_SCALE: f32 = 0.86;
-pub(crate) const SWIPE_INDICATOR_SETTLE: Anim = Anim::new(Curve::tween(0.14, Easing::EASE_OUT));
+/// Its scale as the swipe starts and just before arming; it pops to full size when releasing
+/// will navigate.
+pub(crate) const SWIPE_INDICATOR_START_SCALE: f32 = 0.7;
+pub(crate) const SWIPE_INDICATOR_REST_SCALE: f32 = 0.88;
+/// The ring that fills around it as the swipe nears the commit distance.
+pub(crate) const SWIPE_INDICATOR_RING: f32 = 2.5;
+/// How far the arrow leans the way it points once armed.
+pub(crate) const SWIPE_INDICATOR_LEAN: f32 = 3.0;
+/// The pop as it arms or disarms, and the accent that fills it.
+pub(crate) const SWIPE_INDICATOR_POP: Spring = Spring::new(0.3, 0.35);
+pub(crate) const SWIPE_INDICATOR_FILL: Anim = Anim::new(Curve::tween(0.14, Easing::EASE_OUT));
+/// How far a committed swipe carries it on into the page as it fades.
+pub(crate) const SWIPE_INDICATOR_CARRY: f32 = space::S6;
+/// A release: carrying on into the page, or back out past the edge.
+pub(crate) const SWIPE_INDICATOR_COMMIT: Spring = Spring::new(0.32, 0.0);
+pub(crate) const SWIPE_INDICATOR_CANCEL: Spring = Spring::new(0.26, 0.0);
+/// The accent light along the edge the swipe pulls from: its reach into the page, its reach up
+/// and down the edge, and its peak alpha.
+pub(crate) const SWIPE_GLOW_WIDTH: f32 = 120.0;
+pub(crate) const SWIPE_GLOW_HEIGHT: f32 = 280.0;
+pub(crate) const SWIPE_GLOW_ALPHA: f32 = 0.28;
+/// The share of that light it has just before arming.
+pub(crate) const SWIPE_GLOW_REST: f32 = 0.55;
 
 pub(in crate::ui) const HOVER_ENTER: Anim = Anim::new(Curve::tween(0.08, Easing::EASE_OUT));
 pub(in crate::ui) const HOVER_EXIT: Anim = Anim::new(Curve::tween(0.15, Easing::EASE_OUT));
