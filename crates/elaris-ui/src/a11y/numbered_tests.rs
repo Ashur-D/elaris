@@ -121,6 +121,9 @@ fn every_child_that_shows_counts_and_an_items_own_place_wins() {
     let keys = ["first", "folder", "left", "right", "in", "apart", "last"];
     assert_eq!(reader.places(&keys), [Some(1), None, Some(1), Some(2), None, None, Some(6)]);
     assert_eq!(reader.node("list").size_of_set(), Some(6));
+    // An item that gives its own place gives the size of its own set with it.
+    let sizes = ["first", "left", "right", "last"].map(|key| reader.node(key).size_of_set());
+    assert_eq!(sizes, [None, Some(2), Some(2), None]);
     assert_eq!(reader.node("inner").size_of_set(), None);
 
     // The web page a screen reader reads instead says the same.
@@ -180,6 +183,8 @@ fn a_list_that_builds_only_some_rows_numbers_the_items_they_wrap() {
     reader.hear(link.service(&mut rt, "App").unwrap());
     assert_eq!(reader.places(&["tab-49", "tab-48", "tab-47"]), [Some(151), Some(1), Some(153)]);
     assert_eq!(reader.node("list").size_of_set(), Some(200));
+    // The keyed box around that item is a group, which gives the size of the item's own set.
+    assert_eq!(["line-48", "tab-48", "tab-49"].map(|key| reader.node(key).size_of_set()), [Some(2), None, None]);
 
     // The web page a screen reader reads instead says the same.
     let items = rt.web_a11y_items();

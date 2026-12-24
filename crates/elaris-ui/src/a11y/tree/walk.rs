@@ -196,6 +196,7 @@ impl RuntimeCore {
                     parent_role,
                     parent_element,
                     virtual_pos.map(|(_, len, cb)| (len, cb)),
+                    &numbered,
                 ) {
                     print = mix(print, size as u64 + 1);
                 }
@@ -327,6 +328,7 @@ impl RuntimeCore {
                 parent_role,
                 parent_slot.element,
                 virtual_pos.map(|(_, len, cb)| (len, cb)),
+                &found.numbered,
             ) {
                 node.set_size_of_set(size);
             }
@@ -395,7 +397,8 @@ impl RuntimeCore {
     /// Per-item `size_of_set` for an ordered-set item: levelled items carry their level's explicit
     /// or callback-supplied size, and items whose container does not own the set size (such as
     /// `article` rows in a `log`, `region`, or omitted virtual wrapper) carry their explicit or
-    /// virtual list count.
+    /// virtual list count. In a list that [`El::number_items`](crate::El::number_items) numbers,
+    /// whose own size is how many rows it shows, an item keeps the size the app gave it.
     fn a11y_item_set_size(
         &self,
         i: usize,
@@ -403,6 +406,7 @@ impl RuntimeCore {
         parent_role: Role,
         parent_element: Option<usize>,
         virtual_size: Option<(Option<usize>, bool)>,
+        numbered: &Numbered,
     ) -> Option<usize> {
         if !is_set_item {
             return None;
@@ -412,6 +416,9 @@ impl RuntimeCore {
         let (virtual_len, from_callback) = virtual_size.unwrap_or((None, false));
         if n.a11y.level.is_some() {
             return explicit.or_else(|| from_callback.then_some(virtual_len).flatten());
+        }
+        if parent_element.is_some_and(|p| numbered.rows.contains_key(&p)) && explicit.is_some() {
+            return explicit;
         }
         if crate::a11y::roles::ordered_set(parent_role) {
             return if explicit.is_some() || parent_element == n.parent { None } else { virtual_len };
