@@ -71,9 +71,11 @@ impl RuntimeCore {
             if r.anchor != ScrollAnchor::None {
                 let at = r.y.unwrap_or(0.0) as f32;
                 let Some((i, to)) = self.anchor_offset(&r.key, at, r.anchor) else { continue };
-                jumps.push((self.tree.nodes[i].id, false, to, r.source, r.hand));
+                let id = self.tree.nodes[i].id;
+                jumps.push((id, false, to, r.source, r.hand));
                 anchors.push((jumps.len() - 1, r.key, at, r.anchor));
-                if let Some(st) = self.scroll.scrolls.get_mut(&self.tree.nodes[i].id) { st.halt(); }
+                self.interrupt_scroll_coast(Some((id, false)));
+                if let Some(st) = self.scroll.scrolls.get_mut(&id) { st.halt(); }
                 continue;
             }
             let Some(i) = self.scroll_viewport_on(&r.key, r.x.is_some(), r.y.is_some()) else { continue };
@@ -369,7 +371,8 @@ impl ScrollState {
                 scroll_touch::rubber_band(to, next_max)
             }
             scroll_touch::TouchHold::Coasting if before < 0.0 => before + delta,
-            scroll_touch::TouchHold::Coasting | scroll_touch::TouchHold::None => (before + delta).max(0.0),
+            // Past the start only while a trackpad pan stretches it there (`HostScroll`).
+            scroll_touch::TouchHold::Coasting | scroll_touch::TouchHold::None => (before + delta).max(before.min(0.0)),
         };
         let actual = self.offset - before;
         if actual.abs() > 1e-6 {
@@ -395,7 +398,7 @@ impl ScrollState {
                 scroll_touch::rubber_band(to, next_max)
             }
             scroll_touch::TouchHold::Coasting if before < 0.0 => before + delta,
-            scroll_touch::TouchHold::Coasting | scroll_touch::TouchHold::None => (before + delta).max(0.0),
+            scroll_touch::TouchHold::Coasting | scroll_touch::TouchHold::None => (before + delta).max(before.min(0.0)),
         };
         if (self.x.offset - before).abs() > 1e-6 {
             self.note_source(crate::ScrollSource::Programmatic);

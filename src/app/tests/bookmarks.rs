@@ -107,7 +107,7 @@ fn bookmarks_open_in_place_or_in_a_new_tab_and_join_the_favourites() {
 #[test]
 fn a_new_folder_opens_its_editor_to_be_named() {
     let mut state = AppState::new(Some("https://example.com/"));
-    state.add_bookmark_folder(BookmarkId::OTHER);
+    state.add_bookmark_folder(BookmarkId::OTHER, &mut Tx::default());
     let editor = state.bookmarks.editor.as_ref().unwrap();
     assert_eq!(editor.origin, BookmarkEditorOrigin::Page);
     assert_eq!(editor.folder, BookmarkId::OTHER);
@@ -559,4 +559,55 @@ fn open_tab_details_fill_all_duplicate_bookmarks_without_overwriting_names() {
     assert!(bookmarks.get(first).unwrap().favicon.is_some());
     assert!(bookmarks.get(second).unwrap().favicon.is_some());
     assert!(bookmarks.get(unrelated).unwrap().favicon.is_none());
+}
+
+#[test]
+fn return_opens_the_focused_bookmark_after_the_list_scrolls_away() {
+    use elaris_ui::{Env, Key, KeyEvent, Runtime};
+
+    let mut state = AppState::new(Some("elaris://bookmarks"));
+    state
+        .change_bookmarks(|bookmarks| {
+            for index in 0..500 {
+                let url = format!("https://example.com/{index}");
+                bookmarks.add_link(BookmarkId::BAR, &format!("Link {index}"), &url, index)?;
+            }
+            Ok(())
+        })
+        .unwrap();
+    let mut runtime = Runtime::new(
+        state,
+        crate::ui::view,
+        (1280.0, 860.0),
+        Env::new(false, 1.0),
+    );
+    runtime.frame(0.0);
+    let row = runtime
+        .elements()
+        .into_iter()
+        .filter_map(|element| element.key)
+        .filter(|key| key.starts_with("bookmarks-row-"))
+        .nth(2)
+        .expect("a bookmark row");
+    runtime.update(|_, tx| tx.focus(row.clone(), true));
+    runtime.frame(0.0);
+    for _ in 0..80 {
+        runtime.wheel(800.0, 600.0, -60.0);
+        runtime.frame(1.0 / 60.0);
+    }
+    assert!(
+        runtime.elements().iter().any(|element| {
+            element.key.as_deref() == Some(row.as_str()) && element.visible[3] <= 0.0
+        }),
+        "the focused row is built outside the viewport"
+    );
+    runtime.key(KeyEvent {
+        key: Key::Enter,
+        mods: Default::default(),
+    });
+    runtime.frame(0.0);
+    assert_eq!(
+        runtime.state.browser.active_tab().unwrap().url,
+        "https://example.com/2"
+    );
 }

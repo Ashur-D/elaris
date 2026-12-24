@@ -62,6 +62,7 @@ pub(crate) fn view(state: &AppState, reduced_motion: bool, page_origin: [f32; 2]
         .preserve_focus_on_press(true)
         .role("group")
         .label("Find in page")
+        .keys_scroll(crate::ui::viewport::focus_key(&state.browser))
         .transition(theme::overlay_reveal(reduced_motion))
         .token_motion(if reduced_motion {
             Spring::NONE

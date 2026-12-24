@@ -35,11 +35,12 @@ acknowledges the write. A write failure returns the live tab to the source.
 After the normal tab drag threshold, the source tracks the window under the
 pointer. The destination converts the pointer to its sidebar coordinates and
 uses the existing section and insertion geometry. Its preview takes a slot in
-the normal animated list or adaptive Favourites grid. Release resolves the
-target again before the coordinator validates and commits it. Escape, pointer cancellation,
-and window closure clear the preview. The blank tab list below New Tab accepts
-a drop into an empty window. A stalled handoff or lost macOS mouse-up clears
-the preview and unwinds the drag.
+the normal animated list or adaptive Favourites grid. Holding the tab at an
+edge of the destination's list scrolls it, as a drag within one window does.
+Release resolves the target again before the coordinator validates and commits
+it. Escape, pointer cancellation, and window closure clear the preview. The
+blank tab list below New Tab accepts a drop into an empty window. A stalled
+handoff or lost macOS mouse-up clears the preview and unwinds the drag.
 
 On macOS, AppKit supplies the window under the pointer and converts from screen
 points to the target content view. On X11, Elaris UI's desktop pixel coordinates

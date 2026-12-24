@@ -6,6 +6,7 @@
 //! - `header`: the titlebar row, its sidebar toggle and navigation buttons. The window draws it
 //!   over the sidebar, so it stays when the sidebar collapses.
 //! - `tabs`: the tab list and the new-tab button.
+//! - `reveal`: scrolling the tab list to the active tab.
 //! - `resize`: dragging the sidebar's edge.
 
 pub(crate) mod drag;
@@ -14,6 +15,7 @@ pub(crate) mod header;
 pub(crate) mod hover;
 mod player;
 pub(crate) mod resize;
+pub(crate) mod reveal;
 pub(crate) mod spaces;
 pub(super) mod tabs;
 
@@ -42,6 +44,7 @@ pub(crate) struct SidebarState {
     tab_navigation: elaris_ui_kit::RovingFocus,
     pub(crate) pending_background_rows: Vec<crate::tab::TabId>,
     scrub: Option<(crate::tab::TabId, f64)>,
+    reveal: reveal::Reveal,
     /// Collapsed, but floating over the page while the pointer is on it.
     pub(in crate::ui) peeking: bool,
     /// The floating sidebar is sliding out and still owns its native glass surface.
@@ -88,6 +91,7 @@ impl Default for SidebarState {
             tab_navigation: elaris_ui_kit::RovingFocus::both(),
             pending_background_rows: Vec::new(),
             scrub: None,
+            reveal: reveal::Reveal::default(),
             peeking: false,
             peek_closing: false,
             close_revision: 0,
@@ -192,7 +196,6 @@ pub(crate) fn view(
                 theme,
                 overlays,
                 reduced_motion,
-                cx.window_size().1,
                 native_address_glass,
                 (!theme::glass(&state.look())).then_some(cx),
             ));
@@ -418,7 +421,6 @@ pub(crate) fn peek(
         theme,
         overlays,
         reduced_motion,
-        height,
         false,
         Some(cx),
     )))
@@ -578,12 +580,12 @@ fn body(
     theme: &Theme,
     overlays: &mut Vec<El>,
     reduced_motion: bool,
-    height: f32,
     native_address_glass: bool,
     native_glass_cx: Option<&mut Cx<AppState>>,
 ) -> El {
     let mut body = col()
         .key("sidebar-body")
+        .keys_scroll("tabs-scroll")
         .w(state.sidebar.width)
         .grow(1.0)
         .min_h(0.0)
@@ -595,6 +597,11 @@ fn body(
         .on_wheel({
             let width = state.sidebar.width;
             move |state: &mut AppState, wheel, tx| state.space_swipe(&wheel, width, tx)
+        })
+        // A tab dropped anywhere in the sidebar under the list lands in the list.
+        .on_layout_tx(|state: &mut AppState, rect, tx| {
+            state.tab_drag.set_sidebar_rect(rect);
+            tx.live_only();
         });
     body = body.children(spaces::edge(state, theme));
     // The page that makes a space takes the sidebar over: what is under it fades out rather than
@@ -631,39 +638,33 @@ fn body(
                 .truncate(),
         );
     }
-    body.child(fade(tabs::view(
-        state,
-        theme,
-        reduced_motion,
-        height,
-        overlays,
-    )))
-    .children(super::downloads::strip(state, theme, reduced_motion))
-    .children(super::updates::indicator(
-        theme,
-        reduced_motion,
-        &state.update_outline_trim,
-    ))
-    .children(super::feedback::trigger(state, theme).map(fade))
-    .children(player::view(state, theme).map(fade))
-    .child(
-        elaris_ui::row()
-            .key("sidebar-bottom-controls")
-            .w_full()
-            .px(theme::ICON_BUTTON_INSET)
-            .py(theme::SIDEBAR_FOOT_PADDING)
-            .center_y()
-            .children(
-                super::toolbar::area(
-                    state,
-                    theme,
-                    ToolbarArea::End,
-                    super::toolbar::Bar::Vertical,
-                    overlays,
-                )
-                .map(|row| super::toolbar::measure(row, ToolbarArea::End)),
-            ),
-    )
+    body.child(fade(tabs::view(state, theme, reduced_motion, overlays)))
+        .children(super::downloads::strip(state, theme, reduced_motion))
+        .children(super::updates::indicator(
+            theme,
+            reduced_motion,
+            &state.update_outline_trim,
+        ))
+        .children(super::feedback::trigger(state, theme).map(fade))
+        .children(player::view(state, theme).map(fade))
+        .child(
+            elaris_ui::row()
+                .key("sidebar-bottom-controls")
+                .w_full()
+                .px(theme::ICON_BUTTON_INSET)
+                .py(theme::SIDEBAR_FOOT_PADDING)
+                .center_y()
+                .children(
+                    super::toolbar::area(
+                        state,
+                        theme,
+                        ToolbarArea::End,
+                        super::toolbar::Bar::Vertical,
+                        overlays,
+                    )
+                    .map(|row| super::toolbar::measure(row, ToolbarArea::End)),
+                ),
+        )
 }
 
 fn search_launcher(
