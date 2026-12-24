@@ -45,7 +45,8 @@ impl TabDragState {
         let start = viewport[1];
         let end = start + viewport[3];
         let position = pointer[1];
-        let edge = theme::TAB_DRAG_SCROLL_EDGE;
+        // In a list shorter than both edges, each has its own half.
+        let edge = theme::TAB_DRAG_SCROLL_EDGE.min(viewport[3] / 2.0);
         let top_pressure = ((start + edge - position) / edge).clamp(0.0, 1.0);
         let bottom_pressure = ((position - (end - edge)) / edge).clamp(0.0, 1.0);
         let pressure = if top_pressure > 0.0 {

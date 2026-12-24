@@ -815,6 +815,17 @@ fn closed_tabs_leave_the_place_caches() {
     assert!(state.tab_rect(tabs[0].id()).is_some());
 }
 
+#[test]
+fn a_list_shorter_than_its_scroll_edges_scrolls_to_the_nearer_one() {
+    let mut state = TabDragState::default();
+    state.scroll_live().set([50.0, 200.0]);
+    state.set_viewport([0.0, 100.0, 220.0, 40.0]);
+    let mut held_at = |y| state.edge_scroll_target(0.0, [110.0, y]);
+    assert!(held_at(105.0).unwrap() < 50.0);
+    assert_eq!(held_at(120.0), None);
+    assert!(held_at(135.0).unwrap() > 50.0);
+}
+
 /// Six regular rows: tab 0, folder F's header, F's tabs 1 and 2, then tabs 3 and 4. Rows the
 /// folder hides are left out and the rows below move up.
 fn folder_list(hidden: bool) -> (Vec<Tab>, FolderId, TabDragState) {
