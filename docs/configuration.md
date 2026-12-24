@@ -447,6 +447,15 @@ Menus and the shortcut hints in Elaris's own menus follow the keymap after Reloa
 
 ## Editing bookmarks
 
+New page bookmarks go into **Bookmarks Bar**. Only its immediate links and folders
+appear on the horizontal row. **All Bookmarks** on the right also lists items from
+**Other Bookmarks**, where imports stay grouped under **Imported from [browser]**.
+
+Use the grid button on the left to manage bookmarks. Right-click a link or folder
+in the manager and choose **Move to Bookmarks Bar** to put it on the row. To take
+it off without deleting it, right-click it on the row and choose **Move to Other
+Bookmarks**. Use **Edit…** to choose a different folder.
+
 Open the Bookmarks page and right-click a blank area for **Edit bookmarks.toml** and
 **Reload bookmarks.toml**. Save in your editor, then reload to apply the changes in every
 window. Restarting Elaris also reads the file.

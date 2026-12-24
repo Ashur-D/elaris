@@ -65,6 +65,7 @@ pub(crate) struct BookmarksState {
     pub(crate) editor: Option<Editor>,
     /// The bar folder whose menu is open, and the folders opened within it.
     pub(crate) open_folders: Vec<BookmarkId>,
+    pub(crate) bar_context: Option<BookmarkId>,
     /// The vertical sidebar's bookmarks menu is open.
     pub(crate) sidebar_menu: bool,
     /// The bookmark whose More menu is open on the bookmarks page.
@@ -193,6 +194,7 @@ impl AppState {
             // The replacement uses fresh IDs; discard views and editors tied to the old tree.
             self.bookmarks.editor = None;
             self.bookmarks.open_folders.clear();
+            self.bookmarks.bar_context = None;
             self.bookmarks.sidebar_menu = false;
             self.bookmarks.row_menu = None;
             self.bookmarks.page.folder = BookmarkId::BAR;

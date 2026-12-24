@@ -492,6 +492,11 @@ fn row_menu(
         }
     }
     let (parent, index) = bookmarks.parent(id).unwrap_or((BookmarkId::BAR, 0));
+    let (move_label, destination) = if parent == BookmarkId::BAR {
+        ("Move to Other Bookmarks", BookmarkId::OTHER)
+    } else {
+        ("Move to Bookmarks Bar", BookmarkId::BAR)
+    };
     let count = bookmarks
         .get(parent)
         .map_or(0, |folder| folder.children().len());
@@ -503,6 +508,10 @@ fn row_menu(
                 state.edit_bookmark(id, BookmarkEditorOrigin::Page);
             }),
         )
+        .item(MenuItem::new(move_label).on_select(move |state| {
+            close(state);
+            state.move_bookmark(id, destination, usize::MAX);
+        }))
         .item(MenuItem::new("Move Up").disabled(index == 0).on_select(
             move |state: &mut AppState| {
                 close(state);

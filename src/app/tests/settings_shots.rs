@@ -72,6 +72,7 @@ fn settings_screenshots() {
                 "tabs",
                 "horizontal-tabs",
                 "horizontal-bookmarks",
+                "horizontal-bookmarks-menu",
                 "horizontal-site-hover",
                 "site-shields-summary",
                 "site-shields",
@@ -643,6 +644,7 @@ pub(super) fn fixture(key: &'static str) -> AppState {
         "tabs"
         | "horizontal-tabs"
         | "horizontal-bookmarks"
+        | "horizontal-bookmarks-menu"
         | "horizontal-site-hover"
         | "horizontal-compact"
         | "horizontal-search"
@@ -664,9 +666,24 @@ pub(super) fn fixture(key: &'static str) -> AppState {
             if key.starts_with("horizontal-") {
                 state.set_layout_preset(elaris_core::settings::LayoutPresetId::Horizontal);
                 state.set_compact_tabs(key == "horizontal-compact");
-                if key == "horizontal-bookmarks" {
+                if key.starts_with("horizontal-bookmarks") {
                     seed_bookmarks(&mut state);
                     state.toggle_bookmarks_bar();
+                    if key == "horizontal-bookmarks-menu" {
+                        use elaris_core::bookmarks::BookmarkId;
+                        let mut bookmarks = state.bookmarks();
+                        let ids: Vec<_> = bookmarks.bar().iter().map(|item| item.id).collect();
+                        for id in ids {
+                            bookmarks
+                                .move_to(id, BookmarkId::OTHER, usize::MAX)
+                                .unwrap();
+                        }
+                        bookmarks
+                            .add_folder(BookmarkId::OTHER, "Imported from Safari", 0)
+                            .unwrap();
+                        drop(bookmarks);
+                        state.bookmarks.open_folders.push(BookmarkId::OTHER);
+                    }
                 }
                 state.set_horizontal_connected_tabs(
                     key == "horizontal-connected" || key.starts_with("horizontal-extensions"),

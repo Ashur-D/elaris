@@ -267,6 +267,7 @@ impl super::AppState {
         if !self.horizontal_tabs() {
             return;
         }
+        self.bookmarks.bar_context = None;
         if !self.bookmarks.sidebar_menu {
             self.bookmarks.open_folders.clear();
         }
@@ -497,6 +498,7 @@ impl super::AppState {
     /// Drops the tab chrome and closes the address bar, which draws differently in its new place.
     fn reset_chrome(&mut self) {
         self.reset_tab_chrome();
+        self.bookmarks.bar_context = None;
         self.bookmarks.open_folders.clear();
         self.bookmarks.sidebar_menu = false;
         self.omnibox.close();

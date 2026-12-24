@@ -442,6 +442,85 @@ fn horizontal_bookmarks_bar_toggles_from_chrome_and_keyboard() {
 }
 
 #[test]
+fn all_bookmarks_keeps_imports_off_the_row_and_moves_items_without_copying() {
+    use elaris_bookmark_import::{Import, Node, merge};
+    use elaris_core::bookmarks::BookmarkId;
+
+    fn choose(window: &mut Runtime<AppState>, label: &str) {
+        let key = window
+            .elements()
+            .into_iter()
+            .find(|item| {
+                !item.exiting && item.role == "menuitem" && item.label.as_deref() == Some(label)
+            })
+            .and_then(|item| item.key)
+            .expect(label);
+        click(window, &key);
+    }
+
+    let mut state = AppState::new(Some("https://example.com/"));
+    state.set_tab_layout(TabLayout::Horizontal);
+    state.toggle_bookmarks_bar();
+    let data = Import {
+        bar: vec![Node {
+            title: "Imported link".into(),
+            url: Some("https://import.example/".into()),
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    state
+        .change_bookmarks(|tree| merge(tree, data, "Chrome", 1))
+        .unwrap();
+    let imported = state.bookmarks().roots()[1].children()[0].id;
+    let mut window = runtime(state, 960.0);
+    let all = rect(&window, "bookmarks-bar-all");
+    assert!(all[0] + all[2] >= 950.0);
+    assert!(window.state.bookmarks().bar().is_empty());
+    assert!(
+        window
+            .presented(&format!("bookmark-{}", imported.get()))
+            .is_none()
+    );
+    click(&mut window, "bookmarks-bar-all");
+    let panel = rect(
+        &window,
+        &format!("bookmark-folder-{}-menu", BookmarkId::OTHER.get()),
+    );
+    assert_eq!(panel[2], theme::BOOKMARKS_BAR_MENU_WIDTH);
+    assert_eq!(panel[0] + panel[2], all[0] + all[2]);
+    choose(&mut window, "Imported from Chrome");
+    choose(&mut window, "Imported link");
+    assert!(window.state.bookmarks.open_folders.is_empty());
+    assert_eq!(active_url(&window.state), "https://import.example/");
+
+    click(&mut window, "bookmarks-bar-all");
+    choose(&mut window, "Imported from Chrome");
+    choose(&mut window, "Manage This Folder");
+    assert_eq!(window.state.bookmarks.page.folder, imported);
+    click(
+        &mut window,
+        &format!("bookmarks-folder-{}", BookmarkId::OTHER.get()),
+    );
+    click(&mut window, &format!("bookmarks-more-{}", imported.get()));
+    choose(&mut window, "Move to Bookmarks Bar");
+    assert_eq!(window.state.bookmarks().bar()[0].id, imported);
+    let key = format!("bookmark-{}", imported.get());
+    let [x, y] = center(rect(&window, &key));
+    window.secondary_down(x, y);
+    window.secondary_up(x, y);
+    settle(&mut window);
+    choose(&mut window, "Move to Other Bookmarks");
+    assert!(window.presented(&key).is_none());
+    let tree = window.state.bookmarks();
+    assert_eq!(tree.parent(imported), Some((BookmarkId::OTHER, 0)));
+    assert_eq!(
+        tree.get(imported).unwrap().children()[0].label(),
+        "Imported link"
+    );
+}
+
+#[test]
 fn horizontal_address_controls_have_even_insets_and_stay_aligned_on_focus() {
     let mut state = AppState::new(Some("https://example.org"));
     state.set_tab_layout(TabLayout::Horizontal);

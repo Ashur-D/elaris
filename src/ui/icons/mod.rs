@@ -37,6 +37,7 @@ icon_module!(forward, FORWARD);
 icon_module!(gear, SETTINGS);
 icon_module!(extension, EXTENSION, PIN, PIN_FILLED);
 icon_module!(grip, GRIP);
+icon_module!(grid, GRID);
 icon_module!(history, HISTORY);
 icon_module!(info, INFO);
 icon_module!(keyboard, KEYBOARD);
