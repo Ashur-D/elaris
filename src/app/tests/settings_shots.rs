@@ -762,7 +762,6 @@ pub(super) fn fixture(key: &'static str) -> AppState {
             match key {
                 "spaces-new" => {
                     state.open_space_editor(None, tx);
-                    state.toggle_space_look();
                 }
                 "spaces-edit" => state.open_space_editor(Some(work), tx),
                 "spaces-delete" => {

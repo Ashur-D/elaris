@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! The page that makes a space: it covers the sidebar, tinted the colour being chosen, with the
-//! space's name and icon, the profile it lives in, and the search engine it uses.
+//! The page that makes a space: it covers the sidebar with the space's name, profile, and search
+//! engine.
 //! Pulling past the last space opens it, and so does "New Space" in the dock's menu.
 
 use elaris_ui::tok::{space, type_};
@@ -10,7 +10,7 @@ use elaris_ui_kit::ButtonVariant;
 
 use super::fields;
 use crate::app::AppState;
-use crate::ui::components::{controls, identity, widgets};
+use crate::ui::components::{controls, widgets};
 use crate::ui::icons;
 use crate::ui::theme::{self, Theme};
 
@@ -26,7 +26,6 @@ pub(in crate::ui) fn view(state: &AppState, theme: &Theme, overlays: &mut Vec<El
     let reduced = state.reduced_motion();
     let spaces = state.browser.spaces();
     let preview = fields::preview(editor, spaces.next_id()?);
-    let look = super::look_of(&preview);
     let ready = !editor.name.text.trim().is_empty();
     // What a row inside a card has: the sidebar less the page's and the card's padding.
     let room = state.sidebar.width
@@ -56,46 +55,6 @@ pub(in crate::ui) fn view(state: &AppState, theme: &Theme, overlays: &mut Vec<El
                 theme,
             )),
     );
-
-    let identity_row = {
-        let open = editor.look_open;
-        let header = row()
-            .key("space-creator-look")
-            .role("button")
-            .label("Icon")
-            .focusable(true)
-            .w_full()
-            .h(theme::SPACE_CREATOR_ROW_HEIGHT)
-            .center_y()
-            .gap(space::S2)
-            .focus_ring(theme::FOCUS_WIDTH, 1.0, theme.focus)
-            .on_press(AppState::toggle_space_look)
-            .child(icon(look.icon.unwrap_or(&icons::PERSON), theme::ICON).color(theme.icon))
-            .child(title("Icon", theme))
-            .child(el().grow(1.0))
-            .child(
-                icon(
-                    if open {
-                        &icons::CHEVRON_UP
-                    } else {
-                        &icons::CHEVRON_DOWN
-                    },
-                    theme::ICON,
-                )
-                .color(theme.text_muted),
-            );
-        let mut card = card(theme).child(header);
-        if open {
-            card = card.child(fields::appearance(
-                &preview.name,
-                &look,
-                theme,
-                reduced,
-                Some(room),
-            ));
-        }
-        card
-    };
 
     let engine_row = card(theme)
         .child(
@@ -159,7 +118,7 @@ pub(in crate::ui) fn view(state: &AppState, theme: &Theme, overlays: &mut Vec<El
         .scroll(elaris_ui::ScrollSpec {
             stick_bottom: false,
         })
-        .child(cards(theme, preview.id, &look))
+        .child(cards(theme, preview.id))
         .child(
             text("Create a Space")
                 .role("heading")
@@ -169,7 +128,6 @@ pub(in crate::ui) fn view(state: &AppState, theme: &Theme, overlays: &mut Vec<El
                 .w_full(),
         )
         .child(name_row)
-        .child(identity_row)
         .child(engine_row)
         .child(profile_row);
     let actions = col()
@@ -182,7 +140,7 @@ pub(in crate::ui) fn view(state: &AppState, theme: &Theme, overlays: &mut Vec<El
 }
 
 /// Three cards fanned out, as the page's emblem.
-fn cards(theme: &Theme, id: elaris_session::spaces::SpaceId, look: &identity::Resolved) -> El {
+fn cards(theme: &Theme, id: elaris_session::spaces::SpaceId) -> El {
     let accent = theme.icon;
     let card = |at: usize, glyph: &'static elaris_ui::Icon| {
         let lift = if at == 1 {
@@ -221,10 +179,7 @@ fn cards(theme: &Theme, id: elaris_session::spaces::SpaceId, look: &identity::Re
             .a11y_hidden()
             .child(card(0, &icons::FOLDER))
             .child(card(2, &icons::STAR))
-            .child(
-                card(1, look.icon.unwrap_or(&icons::PERSON))
-                    .matched(crate::ui::sidebar::spaces::creation_match(id)),
-            ),
+            .child(card(1, &icons::PERSON).matched(crate::ui::sidebar::spaces::creation_match(id))),
     )
 }
 
