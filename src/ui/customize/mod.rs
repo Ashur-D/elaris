@@ -48,12 +48,7 @@ pub(crate) fn size() -> (f32, f32) {
 /// The rect the popover points at in window points, and the side it opens on.
 pub(crate) fn anchor(state: &AppState, window: [f32; 2]) -> ([f32; 4], Side) {
     if state.horizontal_tabs() {
-        let height = theme::HORIZONTAL_STRIP_HEIGHT
-            + if crate::ui::horizontal_tabs::tab_bar_visible(state) && !state.compact_tabs() {
-                crate::ui::horizontal_tabs::navigation_height(state)
-            } else {
-                0.0
-            };
+        let height = crate::ui::horizontal_tabs::chrome_height(state);
         return ([0.0, 0.0, window[0], height], Side::Bottom);
     }
     let rect = if crate::ui::sidebar::floating(state) {

@@ -131,6 +131,9 @@ pub fn parse(contents: &str) -> Result<ConfigLoad, String> {
     ) {
         settings.horizontal_full_pinned_tabs = value;
     }
+    if let Some(value) = bool_value(&document, "appearance", "bookmarks_bar", &mut issues) {
+        settings.bookmarks_bar = value;
+    }
     if let Some(value) = bool_value(
         &document,
         "appearance",

@@ -331,6 +331,7 @@ pub fn write_change(path: &Path, change: &SettingsChange) -> Result<(), String> 
             "horizontal_address_bar_full_width",
             value.to_string(),
         ),
+        SettingsChange::BookmarksBar(value) => ("appearance", "bookmarks_bar", value.to_string()),
         SettingsChange::HorizontalFullPinnedTabs(value) => (
             "appearance",
             "horizontal_full_pinned_tabs",
@@ -455,6 +456,7 @@ pub fn write_change(path: &Path, change: &SettingsChange) -> Result<(), String> 
         || key == "show_tab_strip_when_empty"
         || key == "horizontal_address_bar_full_width"
         || key == "horizontal_full_pinned_tabs"
+        || key == "bookmarks_bar"
         || key == "horizontal_connected_tabs"
         || key == "show_dock_tag"
         || key == "rune_compositor"

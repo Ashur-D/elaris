@@ -345,6 +345,7 @@ fn horizontal_toolbar_and_tab_preferences_round_trip_independently() {
         SettingsChange::CompactTabs(true),
         SettingsChange::ShowTabStripWhenEmpty(true),
         SettingsChange::HorizontalFullPinnedTabs(false),
+        SettingsChange::BookmarksBar(true),
         SettingsChange::HorizontalConnectedTabs(true),
         SettingsChange::HorizontalToolbar(toolbar.clone()),
     ] {
@@ -355,6 +356,7 @@ fn horizontal_toolbar_and_tab_preferences_round_trip_independently() {
     assert_eq!(loaded.settings.tab_layout, TabLayout::Horizontal);
     assert!(loaded.settings.compact_tabs && loaded.settings.show_tab_strip_when_empty);
     assert!(!loaded.settings.horizontal_full_pinned_tabs);
+    assert!(loaded.settings.bookmarks_bar);
     assert!(loaded.settings.horizontal_connected_tabs);
     assert_eq!(loaded.settings.toolbar, Toolbar::default());
     assert_eq!(loaded.settings.horizontal_toolbar, toolbar);

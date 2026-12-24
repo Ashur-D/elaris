@@ -495,6 +495,7 @@ pub(crate) fn dispatch_with_repeat(
         Shortcut::BookmarkPage => state.bookmark_active_tab_with_toast(tx),
         Shortcut::BookmarkAllTabs => state.bookmark_all_tabs(tx),
         Shortcut::OpenBookmarks => app::open_bookmarks(state, tx),
+        Shortcut::ToggleBookmarksBar => state.toggle_bookmarks_bar(),
         Shortcut::SearchBookmarks => app::search_bookmarks(state, tx),
         Shortcut::OpenTaskManager => app::open_task_manager(state, tx),
         Shortcut::OpenPerformanceInspector => app::open_performance_inspector(state, tx),

@@ -80,12 +80,7 @@ pub(crate) fn page_origin(state: &AppState) -> [f32; 2] {
     if state.horizontal_tabs() {
         [
             inset + offset[0],
-            theme::HORIZONTAL_STRIP_HEIGHT
-                + if !state.compact_tabs() && crate::ui::horizontal_tabs::tab_bar_visible(state) {
-                    crate::ui::horizontal_tabs::navigation_height(state)
-                } else {
-                    0.0
-                }
+            crate::ui::horizontal_tabs::chrome_height(state)
                 + super::shell::top_inset(state)
                 + offset[1],
         ]

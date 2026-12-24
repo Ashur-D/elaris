@@ -71,6 +71,7 @@ fn settings_screenshots() {
                 "cheatsheet",
                 "tabs",
                 "horizontal-tabs",
+                "horizontal-bookmarks",
                 "horizontal-site-hover",
                 "horizontal-start",
                 "horizontal-empty",
@@ -567,6 +568,7 @@ pub(super) fn fixture(key: &'static str) -> AppState {
         }
         "tabs"
         | "horizontal-tabs"
+        | "horizontal-bookmarks"
         | "horizontal-site-hover"
         | "horizontal-compact"
         | "horizontal-search"
@@ -588,6 +590,10 @@ pub(super) fn fixture(key: &'static str) -> AppState {
             if key.starts_with("horizontal-") {
                 state.set_layout_preset(elaris_core::settings::LayoutPresetId::Horizontal);
                 state.set_compact_tabs(key == "horizontal-compact");
+                if key == "horizontal-bookmarks" {
+                    seed_bookmarks(&mut state);
+                    state.toggle_bookmarks_bar();
+                }
                 state.set_horizontal_connected_tabs(
                     key == "horizontal-connected" || key.starts_with("horizontal-extensions"),
                 );

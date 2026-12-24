@@ -861,6 +861,7 @@ pub struct Settings {
     pub horizontal_address_bar_full_width: bool,
     /// The horizontal layout shows pinned tabs as full tabs with titles instead of icons.
     pub horizontal_full_pinned_tabs: bool,
+    pub bookmarks_bar: bool,
     pub horizontal_connected_tabs: bool,
     pub sidebar_side: SidebarSide,
     pub new_tab_position: NewTabPosition,
@@ -951,6 +952,7 @@ impl Default for Settings {
             show_tab_strip_when_empty: false,
             horizontal_address_bar_full_width: true,
             horizontal_full_pinned_tabs: true,
+            bookmarks_bar: false,
             horizontal_connected_tabs: false,
             sidebar_side: SidebarSide::default(),
             new_tab_position: NewTabPosition::default(),
@@ -1275,6 +1277,7 @@ pub enum SettingsChange {
     ShowTabStripWhenEmpty(bool),
     HorizontalAddressBarFullWidth(bool),
     HorizontalFullPinnedTabs(bool),
+    BookmarksBar(bool),
     HorizontalConnectedTabs(bool),
     SidebarSide(SidebarSide),
     NewTabPosition(NewTabPosition),

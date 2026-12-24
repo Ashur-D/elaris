@@ -138,12 +138,17 @@ compact_tabs = false
 show_tab_strip_when_empty = true
 horizontal_address_bar_full_width = true
 horizontal_full_pinned_tabs = false
+bookmarks_bar = false
 horizontal_connected_tabs = false
 
 [horizontal_toolbar]
 start = ["back", "forward", "reload"]
 end = ["downloads", "extensions", "profile", "menu"]
 ```
+
+With horizontal tabs, right-click empty space on the tab strip or toolbar and choose
+**Show Bookmarks Bar**, or press `mod+alt+shift+b`. The `bookmarks_bar` setting
+remembers your choice. Vertical tabs keep their existing bookmarks menu.
 
 Turn on **Connect active tab to toolbar** (`horizontal_connected_tabs`) to curve the
 active tab into the toolbar in Horizontal and Dynamic layouts. This uses edge-to-edge
@@ -398,6 +403,7 @@ in Peek. Escape closes the preview without replacing the original tab.
 | `bookmark_page` | `mod+d` |
 | `bookmark_all_tabs` | `mod+shift+d` |
 | `open_bookmarks` | `mod+alt+b` |
+| `toggle_bookmarks_bar` | `mod+alt+shift+b` |
 | `search_bookmarks` | `mod+shift+o` |
 | `open_task_manager` | none |
 | `add_split_pane` | `mod+\` |

@@ -157,7 +157,18 @@ fn layout(
             .min_h(0.0)
             .child(viewport::view(state, cx, theme, overlays, reduced_motion))
             .children(extension_sidebar::view(state, theme, window_size[0]));
-        window = window.child(elaris_ui::col().w_full().h_full().child(chrome).child(body));
+        let bar = state
+            .settings
+            .bookmarks_bar
+            .then(|| super::bookmarks::bar(state, theme, overlays));
+        window = window.child(
+            elaris_ui::col()
+                .w_full()
+                .h_full()
+                .child(chrome)
+                .children(bar)
+                .child(body),
+        );
     } else {
         let entrance = state.setup.as_ref().and_then(|setup| setup.entrance());
         let sidebar = assemble(

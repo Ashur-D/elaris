@@ -105,6 +105,8 @@ pub(crate) const TOOLBAR_CHIP_RADIUS: f32 =
 pub(crate) const COMPACT_CLOSE_BUTTON: f32 = 18.0;
 pub(crate) const COMPACT_CLOSE_ICON: f32 = 12.0;
 pub(crate) const BOOKMARKS_MENU_WIDTH: f32 = 240.0;
+pub(crate) const BOOKMARKS_BAR_HEIGHT: f32 = 24.0;
+pub(crate) const BOOKMARKS_BAR_ITEM_MAX: f32 = 168.0;
 /// The bookmark editor's fields and the space around its body.
 pub(crate) const BOOKMARK_EDITOR_WIDTH: f32 = 290.0;
 pub(crate) const BOOKMARK_EDITOR_FIELD_HEIGHT: f32 = 30.0;

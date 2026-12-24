@@ -373,6 +373,71 @@ fn click(runtime: &mut Runtime<AppState>, key: &str) {
 }
 
 #[test]
+fn horizontal_bookmarks_bar_toggles_from_chrome_and_keyboard() {
+    let mut state = AppState::new(Some("https://example.org"));
+    state.set_tab_layout(TabLayout::Horizontal);
+    let mut window = runtime(state, 960.0);
+    window.on_key = Some(crate::shortcuts::on_key);
+    let before = rect(&window, "page-layout")[1];
+    assert!(window.presented("bookmarks-bar").is_none());
+    let toggle = |window: &mut Runtime<AppState>| {
+        window.key(elaris_ui::KeyEvent {
+            key: elaris_ui::Key::Command('b'),
+            mods: Mods {
+                cmd: true,
+                alt: true,
+                shift: true,
+                ..Mods::default()
+            },
+        });
+        settle(window);
+    };
+    for (key, label) in [
+        ("horizontal-tab-strip", "Show Bookmarks Bar"),
+        ("bookmarks-bar", "Hide Bookmarks Bar"),
+    ] {
+        let [x, y] = center(rect(&window, key));
+        window.secondary_down(x, y);
+        window.secondary_up(x, y);
+        settle(&mut window);
+        let item = window
+            .elements()
+            .into_iter()
+            .find(|item| item.role == "menuitem" && item.label.as_deref() == Some(label))
+            .expect(label);
+        click(&mut window, &item.key.unwrap());
+        if key == "horizontal-tab-strip" {
+            assert_eq!(
+                rect(&window, "page-layout")[1],
+                before + theme::BOOKMARKS_BAR_HEIGHT
+            );
+            assert_eq!(
+                crate::ui::viewport::page_origin(&window.state)[1],
+                rect(&window, "page-layout")[1]
+            );
+        }
+    }
+    assert!(window.presented("bookmarks-bar").is_none());
+    window.update(|state, _| {
+        state.set_compact_tabs(true);
+        state.bookmark_active_tab();
+        state.close_bookmark_editor();
+    });
+    toggle(&mut window);
+    let id = window.state.bookmarks().bar()[0].id;
+    assert!(
+        window
+            .presented(&format!("bookmark-{}", id.get()))
+            .is_some()
+    );
+    toggle(&mut window);
+    assert!(window.presented("bookmarks-bar").is_none());
+    window.update(|state, _| state.set_tab_layout(TabLayout::Vertical));
+    toggle(&mut window);
+    assert!(!window.state.settings.bookmarks_bar);
+}
+
+#[test]
 fn horizontal_address_controls_have_even_insets_and_stay_aligned_on_focus() {
     let mut state = AppState::new(Some("https://example.org"));
     state.set_tab_layout(TabLayout::Horizontal);

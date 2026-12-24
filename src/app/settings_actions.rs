@@ -256,6 +256,17 @@ impl super::AppState {
         }
     }
 
+    pub(crate) fn toggle_bookmarks_bar(&mut self) {
+        if !self.horizontal_tabs() {
+            return;
+        }
+        if !self.bookmarks.sidebar_menu {
+            self.bookmarks.open_folders.clear();
+        }
+        self.settings.bookmarks_bar = !self.settings.bookmarks_bar;
+        self.save_setting(SettingsChange::BookmarksBar(self.settings.bookmarks_bar));
+    }
+
     pub(crate) fn sidebar_on_right(&self) -> bool {
         !self.horizontal_tabs() && self.settings.sidebar_side == SidebarSide::Right
     }
@@ -479,6 +490,8 @@ impl super::AppState {
     /// Drops the tab chrome and closes the address bar, which draws differently in its new place.
     fn reset_chrome(&mut self) {
         self.reset_tab_chrome();
+        self.bookmarks.open_folders.clear();
+        self.bookmarks.sidebar_menu = false;
         self.omnibox.close();
     }
 

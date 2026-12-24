@@ -322,7 +322,9 @@ pub(super) fn glyph_for(state: &AppState, suggestion: &Suggestion, theme: &Theme
                     OpenHistory => &icons::HISTORY,
                     OpenSettings => &icons::SETTINGS,
                     OpenDownloads => &icons::DOWNLOAD,
-                    BookmarkPage | BookmarkAllTabs | OpenBookmarks => &icons::STAR,
+                    BookmarkPage | BookmarkAllTabs | OpenBookmarks | ToggleBookmarksBar => {
+                        &icons::STAR
+                    }
                     Find | FindNext | FindPrevious | SearchBookmarks | FocusOmnibox => {
                         &icons::SEARCH
                     }

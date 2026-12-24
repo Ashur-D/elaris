@@ -25,5 +25,20 @@ pub(crate) fn layout_presets(state: &AppState, menu: Menu, close: fn(&mut AppSta
                 })
         })
         .collect::<Vec<_>>();
-    menu.submenu("Browser Layout", items)
+    let menu = menu.submenu("Browser Layout", items);
+    if !state.horizontal_tabs() {
+        return menu;
+    }
+    menu.item(
+        MenuItem::new(if state.settings.bookmarks_bar {
+            "Hide Bookmarks Bar"
+        } else {
+            "Show Bookmarks Bar"
+        })
+        .shortcut_of(crate::shortcuts::Shortcut::ToggleBookmarksBar)
+        .on_select(move |state: &mut AppState| {
+            close(state);
+            state.toggle_bookmarks_bar();
+        }),
+    )
 }

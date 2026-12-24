@@ -28,7 +28,18 @@ pub(crate) fn tab_bar_visible(state: &AppState) -> bool {
     !state.browser.shown_tabs().is_empty() || state.settings.show_tab_strip_when_empty
 }
 
-pub(super) fn navigation_height(state: &AppState) -> f32 {
+pub(super) fn chrome_height(state: &AppState) -> f32 {
+    let mut height = theme::HORIZONTAL_STRIP_HEIGHT;
+    if tab_bar_visible(state) && !state.compact_tabs() {
+        height += navigation_height(state);
+    }
+    if state.settings.bookmarks_bar {
+        height += theme::BOOKMARKS_BAR_HEIGHT;
+    }
+    height
+}
+
+fn navigation_height(state: &AppState) -> f32 {
     if state.connected_tabs() {
         theme::HORIZONTAL_NAV_HEIGHT + 2.0 * theme::NAV_GAP
     } else {

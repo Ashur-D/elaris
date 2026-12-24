@@ -84,6 +84,7 @@ pub enum Shortcut {
     /// Save every web page in the window to a new bookmark folder.
     BookmarkAllTabs,
     OpenBookmarks,
+    ToggleBookmarksBar,
     /// Open the omnibox searching only bookmarks.
     SearchBookmarks,
     /// Go back in the active tab's history.
@@ -274,6 +275,10 @@ const DEFAULTS: &[Binding] = &[
         shortcut: Shortcut::OpenBookmarks,
         chord: Chord::new('b', false, true),
     },
+    Binding {
+        shortcut: Shortcut::ToggleBookmarksBar,
+        chord: Chord::new('b', true, true),
+    },
     bind(Shortcut::SearchBookmarks, 'o', true),
     bind(Shortcut::AddSplitPane, '\\', false),
     bind(Shortcut::AddSplitPaneBelow, '\\', true),
@@ -451,6 +456,7 @@ const GROUPS: &[(&str, &[(Shortcut, &str)])] = &[
             (Shortcut::BookmarkPage, "Bookmark this page"),
             (Shortcut::BookmarkAllTabs, "Bookmark all tabs"),
             (Shortcut::OpenBookmarks, "Manage bookmarks"),
+            (Shortcut::ToggleBookmarksBar, "Toggle bookmarks bar"),
             (Shortcut::SearchBookmarks, "Search bookmarks"),
             (Shortcut::OpenHistory, "Show history"),
             (Shortcut::OpenDownloads, "Show downloads"),
@@ -554,6 +560,7 @@ const NAMES: &[(Shortcut, &str)] = &[
     (Shortcut::BookmarkPage, "bookmark_page"),
     (Shortcut::BookmarkAllTabs, "bookmark_all_tabs"),
     (Shortcut::OpenBookmarks, "open_bookmarks"),
+    (Shortcut::ToggleBookmarksBar, "toggle_bookmarks_bar"),
     (Shortcut::SearchBookmarks, "search_bookmarks"),
     (Shortcut::Back, "back"),
     (Shortcut::Forward, "forward"),
@@ -781,7 +788,7 @@ pub fn typed_chord(typed: char, shift: bool, option: bool) -> Chord {
         '?' => '/',
         '<' if shift => ',',
         '>' if shift => '.',
-        '∫' => 'b',
+        '∫' | 'ı' => 'b',
         '|' => '\\',
         '“' | '”' => '[',
         '‘' | '’' => ']',
@@ -859,6 +866,8 @@ mod tests {
         assert_eq!(press('O', true), Some(Shortcut::SearchBookmarks));
         assert_eq!(press('?', true), Some(Shortcut::OpenShortcutCheatsheet));
         assert_eq!(press_alt('b', false), Some(Shortcut::OpenBookmarks));
+        assert_eq!(press_alt('b', true), Some(Shortcut::ToggleBookmarksBar));
+        assert_eq!(press_alt('ı', true), Some(Shortcut::ToggleBookmarksBar));
     }
 
     #[test]
