@@ -1038,3 +1038,99 @@ fn zoom_hud_survives_a_shrunk_compact_toolbar() {
     assert!(rect(&window, "zoom-hud").is_some());
     assert!(rect(&window, "zoom-indicator").is_none());
 }
+
+/// The compact toolbar on a page that is zoomed, can be translated, or both.
+fn compact_toolbar_with(
+    style: elaris_core::settings::CompactToolbarStyle,
+    zoomed: bool,
+    translatable: bool,
+) -> Runtime<AppState> {
+    let mut state = AppState::new(Some("https://example.org"));
+    state.settings.reduce_motion = false;
+    state.set_address_bar(elaris_core::settings::AddressBarPosition::CompactToolbar);
+    state.set_compact_toolbar_style(style);
+    let tab = state.browser.active_tab().unwrap().id();
+    if zoomed {
+        state.change_page_zoom(tab, 10);
+    }
+    state.browser.tab_mut(tab).unwrap().translation.offered = translatable;
+    runtime(state)
+}
+
+#[test]
+fn compact_toolbar_keeps_zoom_and_translate_under_the_pointer() {
+    use elaris_core::settings::CompactToolbarStyle::{Docked, Floating};
+    for style in [Docked, Floating] {
+        for key in ["translate-button", "zoom-indicator"] {
+            let mut window = compact_toolbar_with(style, true, true);
+            let resting = window.presented(key).unwrap().0;
+            let [x, y] = center(&window, key);
+            for (hovered, y) in [(true, y), (false, y + 200.0)] {
+                window.pointer_move(x, y);
+                for _ in 0..30 {
+                    window.frame(1.0 / 60.0);
+                    let now = window.presented(key).unwrap().0;
+                    assert!(
+                        (now[0] - resting[0]).abs() < 0.5,
+                        "{style:?}: {key} moved from {} to {}, hovered: {hovered}",
+                        resting[0],
+                        now[0]
+                    );
+                }
+                window.frame(1.0);
+                assert_eq!(rect(&window, "omnibox-buttons").is_some(), hovered);
+            }
+        }
+
+        let mut window = compact_toolbar_with(style, true, true);
+        let tab = window.state.browser.active_tab().unwrap().id();
+        let [x, y] = center(&window, "zoom-indicator");
+        window.pointer_move(x, y);
+        window.frame(0.5);
+        window.pointer_down(x, y);
+        window.pointer_up(x, y);
+        window.frame(0.5);
+        assert_eq!(
+            window.state.zoom_menu,
+            Some((tab, crate::ui::ZoomAnchor::AddressBar)),
+            "{style:?}"
+        );
+    }
+}
+
+#[test]
+fn compact_toolbar_zoom_and_translate_fade_where_they_were() {
+    use elaris_core::settings::CompactToolbarStyle::{Docked, Floating};
+    for style in [Docked, Floating] {
+        // One at a time, so nothing else moves the row.
+        for (key, zoomed) in [("translate-button", false), ("zoom-indicator", true)] {
+            let mut window = compact_toolbar_with(style, zoomed, !zoomed);
+            let middle = |[x, _, w, _]: [f32; 4]| x + w / 2.0;
+            let resting = middle(window.presented(key).unwrap().0);
+            window.update(|state, _| {
+                let id = state.browser.active_tab().unwrap().id();
+                let tab = state.browser.tab_mut(id).unwrap();
+                tab.translation.offered = false;
+                tab.zoom_override = None;
+            });
+            let mut fading = 0;
+            for _ in 0..30 {
+                window.frame(1.0 / 60.0);
+                let Some((now, alpha)) = window.presented(key) else {
+                    break;
+                };
+                if alpha > 0.001 {
+                    fading += 1;
+                    assert!(
+                        (middle(now) - resting).abs() < 0.5,
+                        "{style:?}: {key} moved from {resting} to {}",
+                        middle(now)
+                    );
+                }
+            }
+            assert!(fading > 1, "{style:?}: {key} fades");
+            window.frame(1.0);
+            assert!(rect(&window, key).is_none());
+        }
+    }
+}
