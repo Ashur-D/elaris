@@ -217,6 +217,7 @@ impl Tab {
         // What the page was doing ends with its view, which a forced sleep closes even mid-way.
         self.leave_fullscreen();
         self.playing_audio = false;
+        self.screen_wake_lock = false;
         self.playback = None;
         self.artwork = None;
         self.page_dialog = None;

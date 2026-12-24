@@ -182,6 +182,10 @@ impl Ownership {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         match command {
+            Command::ReportWindow(report) => {
+                application && owner.is_engine_default() && owner.private == report.private
+            }
+            Command::WindowRequestDone(..) => application && owner.is_engine_default(),
             Command::BindTab(tab, key, lease) => {
                 // The lease must be of the profile the context is in, or it protects another's.
                 let leased = lease

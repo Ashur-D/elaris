@@ -276,7 +276,7 @@ fn every_kind_declares_opacity_fields_and_end_layer_preserves_non_colour_payload
             canary,
         ];
         let mut marks = Vec::new();
-        end_layer(&mut list, &mut [], &mut marks, 0, 0);
+        end_layer(&mut list, &mut [], &mut marks, 0, 0, false);
         if matches!(kind, Kind::Effect | Kind::BackdropBlur) {
             // Faded effect slots and backdrop blurs stay inside isolated layers.
             assert_eq!(list.len(), 3, "{kind:?} must keep an isolated layer when opacity < 1");
@@ -304,7 +304,7 @@ fn every_kind_declares_opacity_fields_and_end_layer_preserves_non_colour_payload
         before_instance: 1,
     }];
     let mut marks = Vec::new();
-    end_layer(&mut video_list, &mut surfaces, &mut marks, 0, 0);
+    end_layer(&mut video_list, &mut surfaces, &mut marks, 0, 0, false);
     assert!(video_list.is_empty(), "single-surface layer header must fold away");
     assert!((surfaces[0].opacity - 0.4).abs() < 1e-6, "video surface opacity must multiply by 0.5");
     assert_eq!(surfaces[0].before_instance, 0);

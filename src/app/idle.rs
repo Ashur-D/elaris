@@ -31,9 +31,13 @@ impl AppState {
 
         if active {
             self.browser.resume_window();
-            // The first activation finds nothing focused; keys then go to the page, as in other browsers.
             if previous == Some(false) || tx.focused().is_none() {
-                tx.focus_when_shown(crate::ui::viewport::page_focus_key(&self.browser), false);
+                let target = if self.horizontal_tabs() && crate::ui::editing_address(self) {
+                    "omnibox-input"
+                } else {
+                    crate::ui::viewport::page_focus_key(&self.browser)
+                };
+                tx.focus_when_shown(target, false);
             }
         } else {
             self.browser.suspend_window();

@@ -364,6 +364,7 @@ impl Browser {
                 && let Some(tab) = self.tab_mut(id)
             {
                 tab.update(TabUpdate::Loading(true));
+                tab.load_progress.hold_until_poll();
             }
         }
     }

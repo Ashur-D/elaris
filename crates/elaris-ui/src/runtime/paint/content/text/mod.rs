@@ -141,13 +141,6 @@ impl RuntimeCore {
                     return None;
                 }
             }
-        } else if let Some(tc) = self.truncate_clip(i, (r, r_exact), sc, clip) {
-            if tc[2] <= tc[0] || tc[3] <= tc[1] {
-                self.text.set_emit(crate::text::outline::Emit::Atlas);
-                return None;
-            }
-            clip = tc;
-            shown_x = [shown_x[0].max(tc[0]), shown_x[1].min(tc[2])];
         } else if let Some((tc, _, overflows)) = self.text_clip(i, (r, r_exact), sc, clip) {
             if tc[2] <= tc[0] || tc[3] <= tc[1] {
                 self.text.set_emit(crate::text::outline::Emit::Atlas);
@@ -157,6 +150,13 @@ impl RuntimeCore {
             shown = [shown[0].max(tc[1]), shown[1].min(tc[3])];
             shown_x = [shown_x[0].max(tc[0]), shown_x[1].min(tc[2])];
             text_fades = self.tree.nodes[i].text.as_ref().is_some_and(|sp| sp.truncate_fade) && overflows;
+        } else if let Some(tc) = self.truncate_clip(i, (r, r_exact), sc, clip) {
+            if tc[2] <= tc[0] || tc[3] <= tc[1] {
+                self.text.set_emit(crate::text::outline::Emit::Atlas);
+                return None;
+            }
+            clip = tc;
+            shown_x = [shown_x[0].max(tc[0]), shown_x[1].min(tc[2])];
         }
         let rest_origin = [origin[0] - off[0], origin[1] - off[1]];
         let resting_image = snaps && cover.is_none() && scale_motion == ScaleMotion::Still && !gliding && (tk - 1.0).abs() < 1e-5;
@@ -229,6 +229,7 @@ impl RuntimeCore {
             } else {
                 f32::NEG_INFINITY..f32::INFINITY
             };
+            let lines = band_line_range(layout, &band);
             let tabular = n.cold.get().and_then(|c| c.tabular_layout.as_deref());
             if has_grad {
                 self.paint.text_quads.remove(n.id, piece.index);
@@ -260,6 +261,7 @@ impl RuntimeCore {
                     self.paint.glyph_scratch.clear();
                 }
             }
+            let first_letter = self.instances.len();
             let zoom = if let (Some(r), Some((_, at))) = (&n.run_layout, &spec.cold.advance_in)
                 && let Some(x) = r.x(*at)
             {
@@ -288,13 +290,13 @@ impl RuntimeCore {
                     && !has_grad
                     && !lands;
                 let emit_key = self.text.emit_key();
+                let missed_before = self.text.atlas.missed();
                 if let Some(l) = shared.filter(|_| still && !direct && !secret)
                     && let Some(layout_id) = self.text.layout_id(l)
                 {
                     use std::hash::{Hash, Hasher};
-                    let band_key = band_line_range(layout, &band);
                     let mut h = elaris_ui_motion::Fx::default();
-                    (band_key, [tk, raster, s].map(f32::to_bits)).hash(&mut h);
+                    (lines, [tk, raster, s].map(f32::to_bits)).hash(&mut h);
                     (premul(color, o, srgb).map(f32::to_bits), color.r.to_bits(), color.g.to_bits(), color.b.to_bits(), srgb, emit_key).hash(&mut h);
                     tabular.map_or(0u64, crate::text::TabularGlyphs::value_id).hash(&mut h);
                     spans.len().hash(&mut h);
@@ -320,8 +322,8 @@ impl RuntimeCore {
                             let ltr_unindented = spec.cold.text_indent >= 0.0
                                 && !layout.is_rtl()
                                 && crate::runtime::commit::text_layout::line_alignment(spec) == parley::Alignment::Start;
-                            let lead = band_pen_lead(layout, band_key);
-                            quads = Some(((n.id, piece.index), layout_id, (key, margin, lead, ltr_unindented, em, emit_key), instances.len()));
+                            let lead = band_pen_lead(layout, lines);
+                            quads = Some(((n.id, piece.index), layout_id, (key, margin, lead, ltr_unindented, em, emit_key, missed_before), instances.len()));
                             pages_scratch.clear();
                         }
                     }
@@ -457,10 +459,11 @@ impl RuntimeCore {
                     .map(|g| zoom_glyph(g, origin, r_origin, zoom)));
                 *glyph_count += 1;
             }
-            if let Some(((node, piece_index), layout_id, (key, margin, lead, ltr_unindented, em, emit_key), start)) = quads {
+            if let Some(((node, piece_index), layout_id, (key, margin, lead, ltr_unindented, em, emit_key, missed_before), start)) = quads {
                 if cacheable {
                     let max_em_px = if self.text.atlas.lcd { 128.0 } else { 384.0 };
                     let complete = self.text.atlas.page_count() < 8
+                        && self.text.atlas.missed() == missed_before
                         && em * s * raster <= max_em_px
                         && self.text.emit_key() == emit_key;
                     let meta = quads::QuadMeta { key, origin, cull, bounds, margin, lead, ltr_unindented };
@@ -470,8 +473,32 @@ impl RuntimeCore {
                     self.paint.text_quads.remove(node, piece_index);
                 }
             }
+            // Letters clear of each other fade alike one by one, so a faded scope that holds them
+            // may need no layer (`render::end_layer`). The first starts afresh, whatever is before.
+            if self.instances.len() > first_letter + 1
+                && !self.text.letters_touch(&words_on(n, spec, &piece, lines), layout, lines.0..lines.1, tk, spec.style.tracking * s * tk)
+            {
+                for letter in &mut self.instances[first_letter + 1..] {
+                    letter.set_goes_on();
+                }
+            }
         }
     }
+}
+
+/// What `lines` of `piece` say, in up to two parts: a shortened text hides what is between them.
+fn words_on<'a>(n: &Node, spec: &'a TextSpec, piece: &crate::text::Piece<'_>, (lo, hi): (usize, usize)) -> [&'a str; 2] {
+    let words = spec.content.as_str();
+    if let Some(cut) = n.elided {
+        return [words.get(..cut.head).unwrap_or(words), words.get(cut.tail..).unwrap_or(words)];
+    }
+    let at = |line: usize, end: bool| {
+        let range = piece.layout.get(line)?.text_range();
+        Some(piece.content(if end { range.end } else { range.start }))
+    };
+    // A field shows bytes of its own while it hides or composes text: then all of its words count.
+    let shown = at(lo, false).zip(hi.checked_sub(1).and_then(|last| at(last, true))).and_then(|(a, b)| words.get(a..b));
+    [shown.unwrap_or(words), ""]
 }
 
 fn band_pen_lead(layout: &parley::Layout<crate::text::Ink>, (lo, hi): (usize, usize)) -> [f32; 2] {

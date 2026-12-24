@@ -3,9 +3,40 @@
 use super::*;
 use elaris_core::permissions::{PermissionKind, PermissionState};
 use elaris_core::settings::Settings;
+use std::time::{Duration, Instant};
 
 fn host_in(dir: &std::path::Path) -> Profiles {
     Profiles::open(Paths::for_profile_root(dir)).unwrap()
+}
+
+#[test]
+fn first_launch_allows_a_ladybird_override_under_profiles() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut paths = Paths::for_profile_root(&dir.path().join("new"));
+    paths.profile_dir = paths.application_dir.join("profiles/legacy");
+
+    let profiles = Profiles::open(paths.clone()).unwrap();
+    assert!(paths.profile_dir.is_dir());
+    assert_eq!(profiles.registry().list().unwrap().len(), 1);
+}
+
+#[test]
+fn a_ladybird_override_cannot_hide_existing_secondary_storage() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut paths = Paths::for_profile_root(dir.path());
+    let secondary = dir.path().join("profiles/2");
+    std::fs::create_dir_all(&secondary).unwrap();
+    paths.profile_dir = secondary.join("legacy");
+
+    let result = Profiles::open(paths.clone());
+    assert!(matches!(result, Err(error) if error.kind() == io::ErrorKind::InvalidData));
+    assert!(!paths.profile_dir.try_exists().unwrap());
+    assert!(
+        !dir.path()
+            .join("profiles/registry.json")
+            .try_exists()
+            .unwrap()
+    );
 }
 
 #[test]
@@ -73,6 +104,7 @@ fn a_fenced_or_unknown_profile_never_opens() {
     let gone = profiles.registry().create("Gone").unwrap();
     profiles.registry().delete(gone).unwrap();
     assert!(profiles.services(gone).is_err());
+    assert!(profiles.slots().is_empty());
 }
 
 #[test]
@@ -223,4 +255,99 @@ fn profile_details_are_saved_together_and_survive_restart() {
     assert_eq!(saved.name, "Studio");
     assert_eq!(saved.color.as_deref(), Some("blue"));
     assert_eq!(saved.icon.as_deref(), Some("camera"));
+}
+
+fn session_of(url: &str) -> elaris_session::Session {
+    let tab = elaris_session::SessionTab {
+        url: url.into(),
+        title: String::new(),
+        favicon: None,
+        pinned_page: None,
+        custom_title: None,
+    };
+    elaris_session::Session::new(vec![tab], 0)
+}
+
+/// Drops the last services of a profile as the application does, without joining the storage
+/// worker. The worker is paused with `session` still queued until the sender is used or dropped.
+fn close_with_queued_session(
+    services: Arc<ProfileServices>,
+    session: elaris_session::Session,
+) -> (mpsc::Sender<()>, std::thread::JoinHandle<()>) {
+    let storage = services.storage();
+    let (paused, reached) = mpsc::channel();
+    let (resume, resumed) = mpsc::channel::<()>();
+    // The second launch is an upgrade, whose callback runs on the storage worker.
+    storage.record_launch("0.1.0", || {});
+    storage.record_launch("0.2.0", move || {
+        paused.send(()).unwrap();
+        let _ = resumed.recv();
+    });
+    reached.recv_timeout(Duration::from_secs(10)).unwrap();
+    storage.save_session(session).unwrap();
+    let worker = storage.detach_worker();
+    assert_eq!(Arc::strong_count(&services), 1);
+    drop(services);
+    (resume, worker)
+}
+
+#[test]
+fn a_profile_reopens_only_after_its_previous_worker_finishes_writing() {
+    let dir = tempfile::tempdir().unwrap();
+    let profiles = host_in(dir.path());
+    let work = profiles.create("Work").unwrap();
+    let home = profiles.create("Home").unwrap();
+    let services = profiles.services(work).unwrap();
+    services
+        .storage()
+        .save_session(session_of("https://stale.example/"))
+        .unwrap();
+    services.storage().flush_on_close().unwrap();
+    let last = session_of("https://last.example/");
+    let (resume, worker) = close_with_queued_session(services, last.clone());
+
+    let started = Instant::now();
+    let refused = profiles.services(work).err().expect("the old worker runs");
+    assert_eq!(refused.kind(), io::ErrorKind::WouldBlock);
+    assert!(refused.to_string().contains("Try again"));
+    // Refused before the registry fences it, or the profile could not open below.
+    assert_eq!(
+        profiles.delete(work).unwrap_err().kind(),
+        io::ErrorKind::WouldBlock
+    );
+    profiles.services(home).unwrap();
+    assert!(started.elapsed() < Duration::from_secs(5), "refusals wait");
+    assert!(!worker.is_finished());
+
+    resume.send(()).unwrap();
+    worker.join().unwrap();
+    let reopened = profiles.services(work).unwrap();
+    assert_eq!(reopened.storage().take_sessions(), Some(vec![last]));
+    let newer = session_of("https://newer.example/");
+    reopened.storage().save_session(newer.clone()).unwrap();
+    drop(reopened);
+    assert_eq!(
+        profiles.services(work).unwrap().storage().take_sessions(),
+        Some(vec![newer])
+    );
+}
+
+#[test]
+fn a_closed_profile_keeps_its_lease_until_its_writes_finish() {
+    let dir = tempfile::tempdir().unwrap();
+    let profiles = host_in(dir.path());
+    let work = profiles.create("Work").unwrap();
+    let services = profiles.services(work).unwrap();
+    let paths = services.paths().clone();
+    let (resume, worker) = close_with_queued_session(services, session_of("https://last.example/"));
+
+    assert_eq!(
+        profiles.registry().delete(work).unwrap_err().kind(),
+        io::ErrorKind::WouldBlock
+    );
+    assert!(paths.profile_dir.exists());
+    resume.send(()).unwrap();
+    worker.join().unwrap();
+    profiles.delete(work).unwrap();
+    assert!(!paths.profile_dir.exists());
 }

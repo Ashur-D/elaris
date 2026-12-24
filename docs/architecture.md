@@ -169,7 +169,7 @@ Elaris stores:
   tabs still restore; a parent that is missing, later in the list, too deep or in another section
   puts the folder at the top level, so cyclic data never loses a tab. Elaris versions without folders
   reject a session that has them. The file is written to a temporary file and atomically renamed
-  into place.
+  into place. A failed write is retried in the background until it or a newer snapshot is saved.
 - `bookmarks.toml` ([editing guide](configuration.md#editing-bookmarks)): saved links and folders
   beside `config.toml`. Existing `bookmarks.json` is kept as a migration backup.
 - `profile/`: Ladybird's engine-owned profile data, separate from Elaris history and session
@@ -312,7 +312,8 @@ Tab folders group pinned or regular tabs, never favourites, and nest up to five 
 Each of the two sections owns a tree of tabs and folders; the flat tab list, which keyboard
 switching and every shortcut use, is the tree read top to bottom and is rebuilt from it after each
 change, with each tab holding its innermost folder id. Folders can be empty and keep their place
-when their last tab closes or leaves; only Delete Folder removes them. Moves refuse cycles, a sixth
+when their last tab closes or leaves; only Delete Folder, or the delete button an empty folder shows on
+hover, removes them. Moves refuse cycles, a sixth
 level and the other section. A drop names its exact slot in a folder, so it can land beside an
 empty folder; moves by index (Peek, tab moves between windows and their rollback) go through one
 placement rule that snaps to the nearest slot. Reopening a closed tab returns it to its folder if the
@@ -351,10 +352,8 @@ usual activate path; showing the panel never touches the engine.
 Customize Folder in a folder's context menu opens a picker (`src/ui/folder_style.rs`) beside
 the sidebar, level with the folder's header, with a small arrow at the header's middle. The arrow
 is placed from the picker's laid-out rect, so it follows the picker when it shifts up near the
-bottom of the window. The picker holds an icon grid and a colour row, two radio groups that apply at once, plus Use Default
-Folder to reset both. Icon and colour are independent. The colour tints only the folder's icon, so
-the default folder keeps its open and close motion and the hover wash stays the same. While the
-picker is open the folder search panel stays closed.
+bottom of the window. The icon grid is a single radio group. Choosing an icon applies it immediately;
+Use Default Folder restores the animated folder. While the picker is open the folder search panel stays closed.
 Split View keeps pane membership separate from tab ownership. A window remembers every split, as
 Zen and Arc do: the current one, and parked ones put away when a new split starts or a split tab
 moves off screen. Showing any tab of a parked split brings the whole split back, parking the one it
@@ -407,9 +406,10 @@ own search field. Other internal pages show the Find unavailable message.
 Elaris UI connects the storage wake callback when the window is ready, including UI-only builds.
 The callback schedules a poll after the worker publishes configuration or history updates.
 
-On close or quit, App queues the current session and waits up to two seconds for the storage worker
+On close or quit, App queues the current session and waits up to 30 seconds for the storage worker
 to acknowledge the queue. The worker still owns all disk I/O and replaces the session atomically.
-The acknowledgement means earlier commands finished processing. Write errors are logged by the worker.
+The acknowledgement means earlier commands finished processing. It retries an unsaved session once and
+reports an error if that fails. Failures of other writes are not part of the result.
 Process-exit handlers still request worker shutdown and join the storage and engine threads when the
 host runs those handlers. A forced exit or stalled disk can still leave pending work.
 

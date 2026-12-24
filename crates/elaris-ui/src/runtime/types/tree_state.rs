@@ -17,6 +17,8 @@ pub(crate) struct TreeState {
     pub(in crate::runtime) has_paint_order: bool,
     /// Some element is `El::anchored` / `El::above`.
     pub(in crate::runtime) has_above: bool,
+    /// Some element draws with another's press scale (`El::press_scale_of`).
+    pub(in crate::runtime) has_press_scale_of: bool,
     pub(in crate::runtime) has_cache: bool,
     /// Some picture sizes a side from its image's ratio (`pixel_aspect`).
     pub(in crate::runtime) has_pixel_aspect: bool,
@@ -76,6 +78,7 @@ impl TreeState {
             has_raise: false,
             has_paint_order: false,
             has_above: false,
+            has_press_scale_of: false,
             has_cache: false,
             has_pixel_aspect: false,
             has_drawn_layout: false,

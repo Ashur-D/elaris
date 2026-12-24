@@ -16,9 +16,8 @@ pub(crate) fn view(state: &AppState, reduced_motion: bool, page_origin: [f32; 2]
         return None;
     }
 
-    let look = state.look();
     let surface = theme::find_surface();
-    let theme = &theme::toolbar_theme(&look, surface);
+    let theme = &theme::toolbar_theme(&state.settings, surface);
     let tab = state
         .find_tab
         .and_then(|id| state.browser.tab(id))
@@ -49,7 +48,7 @@ pub(crate) fn view(state: &AppState, reduced_motion: bool, page_origin: [f32; 2]
         .continuous_corners()
         .fill(surface)
         .frosted(
-            theme::frosts(&look),
+            theme::frosts(&state.settings),
             surface.alpha(theme::FIND_GLASS_ALPHA),
             theme::OMNIBOX_BACKDROP_BLUR,
         )
@@ -62,6 +61,7 @@ pub(crate) fn view(state: &AppState, reduced_motion: bool, page_origin: [f32; 2]
         .preserve_focus_on_press(true)
         .role("group")
         .label("Find in page")
+        .keys_scroll(crate::ui::viewport::focus_key(&state.browser))
         .transition(theme::overlay_reveal(reduced_motion))
         .token_motion(if reduced_motion {
             Spring::NONE

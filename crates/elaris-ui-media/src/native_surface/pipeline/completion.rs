@@ -36,7 +36,11 @@ impl CompletionWake {
                 *state = Signal::Pending;
                 self.shared.condvar.notify_one();
             }
-            Signal::Polling { ref mut rewake } => *rewake = true,
+            Signal::Polling { ref mut rewake } if !*rewake => {
+                *rewake = true;
+                self.shared.condvar.notify_all();
+            }
+            Signal::Polling { .. } => {}
             Signal::Pending | Signal::Stopped => {}
         }
     }
@@ -214,6 +218,15 @@ impl Drop for CompletionWorker {
     }
 }
 
+/// How long the worker sleeps after a poll that left work queued: short for a frame that is about
+/// to finish, longer the longer the GPU takes.
+const MIN_POLL_DELAY: Duration = Duration::from_millis(1);
+const MAX_POLL_DELAY: Duration = Duration::from_millis(4);
+
+fn next_poll_delay(delay: Duration, rewake: bool) -> Duration {
+    if rewake { MIN_POLL_DELAY } else { (delay * 2).min(MAX_POLL_DELAY) }
+}
+
 fn run_loop(shared: &Shared, poll: &mut impl FnMut() -> Result<wgpu::PollStatus, elaris_ui_gpu::health::PollFailed>) {
     // Nonblocking poll releases wgpu's snatch lock before sleeping. A fence wait here
     // would keep that read lock and serialize queue.present's write lock behind GPU work.
@@ -234,13 +247,17 @@ fn run_loop(shared: &Shared, poll: &mut impl FnMut() -> Result<wgpu::PollStatus,
                 Signal::Polling { .. } | Signal::Idle => unreachable!(),
             }
         }
+        let mut delay = MIN_POLL_DELAY;
         loop {
             match poll() {
                 Ok(wgpu::PollStatus::QueueEmpty) => {
                     let mut state = shared.state.lock().unwrap_or_else(|e| e.into_inner());
                     match *state {
                         Signal::Stopped => return,
-                        Signal::Polling { rewake: true } => *state = Signal::Polling { rewake: false },
+                        Signal::Polling { rewake: true } => {
+                            *state = Signal::Polling { rewake: false };
+                            delay = MIN_POLL_DELAY;
+                        }
                         Signal::Polling { rewake: false } => {
                             *state = Signal::Idle;
                             break;
@@ -253,15 +270,21 @@ fn run_loop(shared: &Shared, poll: &mut impl FnMut() -> Result<wgpu::PollStatus,
                     if *state == Signal::Stopped {
                         return;
                     }
+                    // A submission cuts a long sleep short, but never the shortest one, so a
+                    // burst of them can't turn this into a busy loop.
                     let (mut state, _) = shared
                         .condvar
-                        .wait_timeout_while(state, Duration::from_millis(1), |s| *s != Signal::Stopped)
+                        .wait_timeout_while(state, delay, |s| match *s {
+                            Signal::Stopped => false,
+                            Signal::Polling { rewake } => !rewake || delay == MIN_POLL_DELAY,
+                            Signal::Idle | Signal::Pending => true,
+                        })
                         .unwrap_or_else(|e| e.into_inner());
                     if *state == Signal::Stopped {
                         return;
                     }
                     if let Signal::Polling { rewake } = &mut *state {
-                        *rewake = false;
+                        delay = next_poll_delay(delay, std::mem::take(rewake));
                     }
                 }
                 Err(_) => return,
@@ -561,6 +584,14 @@ mod tests {
     use super::*;
     use crate::native_surface::gpu_tests::Gpu;
     use std::sync::atomic::{AtomicBool, Ordering};
+
+    #[test]
+    fn poll_delay_doubles_up_to_its_cap_and_a_submission_resets_it() {
+        let delays: Vec<_> =
+            std::iter::successors(Some(MIN_POLL_DELAY), |d| Some(next_poll_delay(*d, false))).take(5).collect();
+        assert_eq!(delays, [1, 2, 4, 4, 4].map(Duration::from_millis));
+        assert_eq!(next_poll_delay(MAX_POLL_DELAY, true), MIN_POLL_DELAY);
+    }
 
     #[test]
     fn stopped_read_worker_keeps_submitted_reader_until_queue_completion() {

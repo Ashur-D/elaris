@@ -3,9 +3,11 @@
 //! Bookmarks in the window's chrome: the star in the address field with its editor, and the
 //! toolbar's bookmarks menu.
 
+mod bar;
 mod editor;
 mod menu;
 
+pub(in crate::ui) use bar::bar;
 pub(in crate::ui) use editor::{editor, star};
 pub(in crate::ui) use menu::{mark, toolbar_button};
 

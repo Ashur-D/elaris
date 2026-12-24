@@ -469,6 +469,8 @@ pub struct TextSystem {
     paths: outline::Paths,
     /// What each face (font, index) is, for drawing it from outlines.
     face_kinds: FxHashMap<(u64, u32), windfoil::FaceKind>,
+    /// The least space each face (font, index) leaves between letters (`fonts::joins`), in ems.
+    letter_spaces: FxHashMap<(u64, u32), f32>,
     /// Masks kept across launches (`mask_cache`).
     masks: mask_cache::Masks,
 }

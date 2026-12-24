@@ -356,6 +356,102 @@ fn live_text_clear_of_rounded_corners_draws_without_a_layer() {
 }
 
 #[test]
+fn rounded_cards_clear_of_an_outer_rounded_clip_draw_without_a_layer() {
+    // Slides a rounded card out of the outer clip's corner, drawn by the GPU. The rows run past
+    // the card, so only its own mask trims them; `cut` scrolls the card's top away under a
+    // rectangular edge. Its shadow and outline must not meet the outer mask either.
+    type State = (bool, bool, f32);
+    fn view(s: &State, _: &mut Cx<State>) -> El {
+        let &(outer, cut, at) = s;
+        let mut page = el().size(144.0, 104.0).absolute(8.0, 8.0);
+        if outer { page = page.clip_rounded(24.0); }
+        let card = el().size(64.0, 48.0).absolute(at, if cut { -10.0 } else { at })
+            .radius(10.0).continuous_corners().clip_rounded(10.0).fill(crate::oklch(0.45, 0.1, 260.0))
+            .shadow(2.0, 6.0, Color::BLACK.alpha(0.5)).outline(2.0, 1.0, Color::WHITE)
+            .child(el().size(90.0, 20.0).absolute(-8.0, 20.0).fill(crate::oklch(0.8, 0.1, 60.0)));
+        let list = el().size(144.0, 104.0).scroll(crate::ScrollSpec { stick_bottom: false });
+        el().child(page.child(list.child(el().size(144.0, 104.0).child(card))))
+    }
+    let Some(gpu) = Gpu::test_headless() else { return };
+    for scale in [1.0, 1.5, 2.0] {
+        let size = ((160.0 * scale) as u32, (120.0 * scale) as u32);
+        let target = Offscreen::new(&gpu.device, size.0, size.1);
+        let mut renderer = Renderer::new(&gpu.device, OFFSCREEN_FORMAT);
+        let mut masked = 0;
+        for cut in [false, true] { for at in 0..32u8 {
+            let at = f32::from(at);
+            let mut frames = Vec::new();
+            let mut layers = Vec::new();
+            for outer in [false, true] {
+                let mut rt = Runtime::new((outer, cut, at), view, (160.0, 120.0), Env::new(true, scale));
+                rt.frame(0.0);
+                layers.push(rt.instances.iter().filter(|i| i.params[1] == KIND_LAYER).count());
+                renderer.prepare(&gpu.device, &gpu.queue, &mut rt.text.atlas, &rt.instances, size);
+                frames.push(pixels(&gpu, &renderer, &target));
+            }
+            // Past the outer corner, the outer clip asks for no layer of its own.
+            if at >= 24.0 { assert_eq!(layers[1], layers[0], "scale={scale} cut={cut} at={at}"); }
+            masked += usize::from(layers[1] > layers[0]);
+            for y in 0..size.1 { for x in 0..size.0 {
+                let a = mask(x as f32 + 0.5, y as f32 + 0.5, [8.0, 8.0, 152.0, 112.0].map(|v| v * scale), 24.0 * scale);
+                let at_byte = ((y * size.0 + x) * 4 + 3) as usize;
+                let want = (f32::from(frames[0][at_byte]) * a).round() as u8;
+                assert!(frames[1][at_byte].abs_diff(want) <= 1, "scale={scale} cut={cut} at={at} ({x},{y}): {} for {want}", frames[1][at_byte]);
+                if a == 1.0 {
+                    let rgb = at_byte - 3..at_byte;
+                    assert!(frames[0][rgb.clone()].iter().zip(&frames[1][rgb]).all(|(p, q)| p.abs_diff(*q) <= 1), "scale={scale} cut={cut} at={at} ({x},{y})");
+                }
+            } }
+        } }
+        assert!(masked > 0, "a card in the corner still takes the outer mask");
+    }
+}
+
+#[test]
+fn cut_labels_and_one_line_fields_clear_of_rounded_corners_draw_without_a_layer() {
+    type State = (bool, bool, crate::TextEdit);
+    fn view(s: &State, _: &mut Cx<State>) -> El {
+        let &(rounded, cornered, ref edit) = s;
+        let mut card = el().size(160.0, 96.0).absolute(8.0, 8.0);
+        if rounded { card = card.clip_rounded(16.0); }
+        let style = crate::TextStyle::new(14.0, 700.0);
+        let (x, above, below) = if cornered { (0.0, 0.0, 76.0) } else { (40.0, 24.0, 52.0) };
+        let label = crate::text("MMMMMMMMMMMMMMMM").font(style).color(Color::WHITE).truncate();
+        let field = crate::text_input(edit, style).single_line();
+        el().child(card
+            .child(label.size(80.0, 20.0).absolute(x, above))
+            .child(field.size(80.0, 20.0).absolute(x, below)))
+    }
+    let Some(gpu) = Gpu::test_headless() else { return };
+    for scale in [1.0, 1.25, 2.0] {
+        let size = ((176.0 * scale) as u32, (112.0 * scale) as u32);
+        let target = Offscreen::new(&gpu.device, size.0, size.1);
+        let mut renderer = Renderer::new(&gpu.device, OFFSCREEN_FORMAT);
+        for cornered in [false, true] {
+            let frames = [false, true].map(|rounded| {
+                let edit = crate::TextEdit::new("MMMMMMMMMMMMMMMM");
+                let mut rt = Runtime::new((rounded, cornered, edit), view, (176.0, 112.0), Env::new(true, scale));
+                rt.frame(0.0);
+                if rounded {
+                    let layered = rt.instances.iter().any(|i| i.params[1] == KIND_LAYER);
+                    assert_eq!(layered, cornered, "scale={scale} cornered={cornered}");
+                }
+                renderer.prepare(&gpu.device, &gpu.queue, &mut rt.text.atlas, &rt.instances, size);
+                pixels(&gpu, &renderer, &target)
+            });
+            assert!(frames[1].as_chunks::<4>().0.iter().any(|p| p[3] > 0), "the text drew");
+            for y in 0..size.1 { for x in 0..size.0 {
+                let a = mask(x as f32 + 0.5, y as f32 + 0.5,
+                    [8.0, 8.0, 168.0, 104.0].map(|v| v * scale), 16.0 * scale);
+                let at = ((y * size.0 + x) * 4 + 3) as usize;
+                assert!(frames[1][at].abs_diff((frames[0][at] as f32 * a).round() as u8) <= 1,
+                    "scale={scale} cornered={cornered} ({x},{y})");
+            } }
+        }
+    }
+}
+
+#[test]
 fn rounded_clip_and_dissolve_follow_retained_presence() {
     fn view(show: &bool, _: &mut Cx<bool>) -> El {
         el().size(80.0, 40.0).clip_rounded(20.0).dissolve()

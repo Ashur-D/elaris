@@ -285,6 +285,44 @@ impl Ladybird {
         unsafe { elaris_ladybird_watch_extension_bindings(self.owner.raw.as_ptr()) };
     }
 
+    pub fn watch_extension_windows(&mut self) {
+        unsafe { elaris_ladybird_watch_extension_windows(self.owner.raw.as_ptr()) };
+    }
+
+    pub fn report_window(&mut self, report: &crate::ladybird::WindowReport) -> Result<(), String> {
+        status_result(unsafe {
+            elaris_ladybird_report_window(
+                self.owner.raw.as_ptr(),
+                report.key,
+                report.tabs.as_ptr(),
+                report.tabs.len(),
+                report.pinned,
+                report.current.map_or(-1, |index| index as i32),
+                report.bounds.as_ptr(),
+                report.state,
+                report.popup.into(),
+                report.focused.into(),
+                report.closing.into(),
+                report.private.into(),
+                report.moved.unwrap_or_default(),
+            )
+        })
+    }
+
+    pub fn window_request_done(&mut self, request: u64, result: Result<Option<u64>, &str>) {
+        let error = result
+            .err()
+            .map(|message| CString::new(message).unwrap_or_default());
+        unsafe {
+            elaris_ladybird_window_request_done(
+                self.owner.raw.as_ptr(),
+                request,
+                error.as_ref().map_or(std::ptr::null(), |s| s.as_ptr()),
+                result.ok().flatten().unwrap_or_default(),
+            )
+        }
+    }
+
     pub fn set_spare_renderer(&mut self, enabled: bool) -> Result<(), String> {
         status_result(unsafe {
             elaris_ladybird_set_spare_renderer(self.owner.raw.as_ptr(), enabled.into())

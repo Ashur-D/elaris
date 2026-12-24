@@ -2,6 +2,7 @@
 
 use super::history_cache::HISTORY_SEARCH_CACHE_LIMIT;
 use super::session::{load_session, load_sessions, write_session_atomic, write_sessions_atomic};
+use super::session_saves::{SessionSaves, Snapshot};
 use super::*;
 use elaris_core::history::History;
 use elaris_core::paths::Platform;
@@ -9,7 +10,7 @@ use elaris_session::{PinnedPage, Session, SessionFavicon, SessionTab};
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, mpsc};
 
 static NEXT_TEMP: AtomicU64 = AtomicU64::new(1);
@@ -66,6 +67,42 @@ fn reopening_profile_reaps_finished_storage_workers() {
         assert_eq!(finished(&primary.history().metrics), Some(false));
         assert_eq!(finished(&secondary.history().metrics), Some(false));
     }
+}
+
+#[test]
+fn passport_recovery_failure_blocks_startup_and_queued_writes() {
+    let temp = TempDir::new();
+    let paths = Paths::for_profile_root(&temp.0);
+    let path = &paths.passport_file;
+    fs::write(path, b"broken").unwrap();
+    fs::create_dir(path.with_file_name("passport.unreadable.json")).unwrap();
+
+    let storage = Storage::open(paths.clone()).unwrap();
+    let loaded = storage.take_passport().unwrap();
+    assert!(!loaded.writable);
+    assert!(!loaded.created);
+    assert_eq!(fs::read(path).unwrap(), b"broken");
+    storage.save_passport(loaded.passport.encode()).unwrap();
+    storage.flush_on_close().unwrap();
+    assert_eq!(fs::read(path).unwrap(), b"broken");
+}
+
+#[test]
+fn passport_recovery_preserves_earlier_copies() {
+    let temp = TempDir::new();
+    let path = temp.0.join("passport.json");
+    let first = temp.0.join("passport.unreadable.json");
+    fs::write(&first, b"earlier").unwrap();
+    fs::write(&path, b"broken").unwrap();
+
+    let loaded = store::load_passport(&path);
+    assert!(loaded.writable && loaded.created);
+    assert_eq!(fs::read(first).unwrap(), b"earlier");
+    assert_eq!(
+        fs::read(temp.0.join("passport.unreadable.1.json")).unwrap(),
+        b"broken"
+    );
+    assert_eq!(fs::read_to_string(path).unwrap(), loaded.passport.encode());
 }
 
 #[test]
@@ -1161,4 +1198,102 @@ fn a_configuration_reload_belongs_to_one_profile_and_survives_another_closing() 
         loaded.settings.search_engine,
         elaris_core::address::SearchEngine::Bing
     );
+}
+
+fn titled_session(title: &str) -> Session {
+    Session::new(
+        vec![SessionTab {
+            url: "https://example.com/".into(),
+            title: title.into(),
+            custom_title: None,
+            pinned_page: None,
+            favicon: None,
+        }],
+        0,
+    )
+}
+
+/// Makes session writes fail until the directory is removed: a file cannot replace it.
+fn block_session_writes(session_file: &Path) {
+    let _ = fs::remove_file(session_file);
+    fs::create_dir(session_file).expect("block session writes");
+}
+
+#[test]
+fn a_failed_session_write_is_reported_by_flush_and_retried_without_another_change() {
+    let temp = TempDir::new();
+    let paths = Paths::for_profile_root(&temp.0);
+    let session_file = paths.session_file.clone();
+    let storage = Storage::open(paths).expect("open isolated storage");
+    storage.save_session(titled_session("A")).expect("queue A");
+    storage.flush_on_close().expect("save A");
+
+    block_session_writes(&session_file);
+    storage.save_session(titled_session("B")).expect("queue B");
+    storage
+        .flush_on_close()
+        .expect_err("flush reports the unsaved session");
+    storage
+        .flush_on_close()
+        .expect_err("the failure stays reported until it is resolved");
+
+    fs::remove_dir(&session_file).expect("restore session writes");
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while !session_file.exists() {
+        assert!(std::time::Instant::now() < deadline, "no retry");
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
+    storage.flush_on_close().expect("the retry resolved it");
+    assert_eq!(
+        load_session(&session_file).unwrap(),
+        Some(titled_session("B"))
+    );
+}
+
+#[test]
+fn unsaved_sessions_yield_only_to_newer_saved_state() {
+    let temp = TempDir::new();
+    let path = temp.0.join("session.json");
+    let writable = Arc::new(AtomicBool::new(true));
+    let mut saves = SessionSaves::new(path.clone(), Arc::clone(&writable), Arc::default());
+    let snapshot = |title| Snapshot {
+        sessions: vec![titled_session(title)],
+        restore_on_launch: true,
+        queued_at: std::time::Instant::now(),
+    };
+
+    // The newest failed snapshot is the one retried.
+    block_session_writes(&path);
+    saves.save(snapshot("failed")).unwrap_err();
+    saves.save(snapshot("newer")).unwrap_err();
+    // A failed commit is undone by its caller, so it must not become the retried snapshot.
+    saves.commit(&snapshot("undone")).unwrap_err();
+    fs::remove_dir(&path).unwrap();
+    saves.retry().unwrap();
+    assert_eq!(load_session(&path).unwrap(), Some(titled_session("newer")));
+    assert!(saves.retry_in().is_none());
+
+    // Saved newer state, ordinary or acknowledged, drops the failed snapshot.
+    for commit in [false, true] {
+        block_session_writes(&path);
+        saves.save(snapshot("failed")).unwrap_err();
+        fs::remove_dir(&path).unwrap();
+        if commit {
+            saves.commit(&snapshot("latest")).unwrap();
+        } else {
+            saves.save(snapshot("latest")).unwrap();
+        }
+        saves.retry().unwrap();
+        assert_eq!(load_session(&path).unwrap(), Some(titled_session("latest")));
+    }
+
+    // A file held after the failure is left alone, and the snapshot still counts as unsaved.
+    block_session_writes(&path);
+    saves.save(snapshot("failed")).unwrap_err();
+    fs::remove_dir(&path).unwrap();
+    writable.store(false, Ordering::Release);
+    saves.retry().unwrap_err();
+    saves.commit(&snapshot("queued commit")).unwrap_err();
+    saves.save(snapshot("queued save")).unwrap_err();
+    assert!(!path.exists());
 }

@@ -892,6 +892,11 @@ impl SurfaceRenderer {
     }
 
     #[cfg(test)]
+    pub(super) fn byte_slots(&self) -> usize {
+        self.importer.byte_slots()
+    }
+
+    #[cfg(test)]
     pub(super) fn cached_import_count(&self) -> usize {
         self.importer.cached_len()
     }

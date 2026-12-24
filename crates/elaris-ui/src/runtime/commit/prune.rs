@@ -28,6 +28,7 @@ impl RuntimeCore {
             (false, false, false, false, false, false, false, false, false, false, false, false);
         let (mut ordered, mut above, mut link_help, mut icon_help, mut hover_alone, mut hover_share, mut hover_change, mut group_motion, mut hover_or_press, mut live_pixels) =
             (false, false, false, false, false, false, false, false, false, false);
+        let mut press_scale_of = false;
         let mut fade_stops: Option<[f32; 2]> = None;
         for n in &self.tree.nodes {
             dissolve |= n.vis_flags.blend() == crate::render::Blend::PlusLighter;
@@ -46,6 +47,7 @@ impl RuntimeCore {
                 any_press |= h.on_any_press.is_some();
                 pointer_lock |= h.pointer_lock.is_some();
                 hover_change |= h.on_hover_change.is_some();
+                press_scale_of |= h.press_scale_of.is_some();
                 press_hand = h.press_scale.is_some() || h.press_offset.is_some();
             }
             let mut vc_group_motion = false;
@@ -99,6 +101,7 @@ impl RuntimeCore {
         self.tree.has_raise = raise;
         self.tree.has_paint_order = ordered;
         self.tree.has_above = above;
+        self.tree.has_press_scale_of = press_scale_of;
         self.tree.fade_stops = fade_stops.unwrap_or([0.0; 2]);
         any_loop
     }

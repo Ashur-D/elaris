@@ -57,6 +57,12 @@ pub(crate) struct FrameState {
 }
 
 impl FrameState {
+    /// Releases spare capacity; pending deadlines and subscriptions stay.
+    pub(in crate::runtime) fn rest(&mut self) {
+        crate::runtime::rest::shrink_vec(&mut self.wake_deadlines, 16);
+        crate::runtime::rest::shrink_map(&mut self.live_subscriptions, 16);
+    }
+
     // Single-caller constructor for `RuntimeCore::new`; inlined so it stays in its caller's
     // codegen unit instead of shifting partitioning and dropping inlining in the paint walk.
     #[inline]

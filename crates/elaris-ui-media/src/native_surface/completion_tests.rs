@@ -247,6 +247,21 @@ fn rewake_during_active_poll_runs_another_poll_before_parking() {
     assert_eq!(polls.load(Ordering::SeqCst), 2);
 }
 
+#[test]
+fn a_long_gpu_wait_is_polled_less_and_less_often() {
+    let (polled_tx, polled_rx) = mpsc::channel();
+    let worker = CompletionWorker::spawn_with(move || {
+        polled_tx.send(elaris_ui_core::time::now()).ok();
+        Ok(wgpu::PollStatus::Poll)
+    });
+    worker.wake();
+    let polls: Vec<_> =
+        (0..8).map(|_| polled_rx.recv_timeout(WAIT_TIMEOUT).expect("the worker keeps polling")).collect();
+    drop(worker);
+    // 1 + 2 + 4 * 5: a sleep may run long, never short.
+    assert!(polls[7] - polls[0] >= Duration::from_millis(23), "{:?}", polls[7] - polls[0]);
+}
+
 fn drop_joins_completion_thread(with_timestamps: bool) {
     let Some(gpu) = Gpu::headless_wgpu() else { return };
     let surface = NativeSurface::new();

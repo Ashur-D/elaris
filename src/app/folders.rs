@@ -292,7 +292,7 @@ impl AppState {
         self.context_menu.and(self.context_folder)
     }
 
-    /// Swaps the open folder menu for `folder`'s icon and colour picker, at the same place.
+    /// Swaps the open folder menu for `folder`'s icon picker, at the same place.
     pub(crate) fn customize_folder(&mut self, folder: FolderId) {
         if let Some((_, point)) = self.context_menu {
             self.dismiss_context_menu();

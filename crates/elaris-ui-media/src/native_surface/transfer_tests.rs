@@ -330,5 +330,7 @@ fn byte_frames_do_not_retain_stale_binds_on(gpu: Gpu) {
             wgpu::TextureFormat::Rgba8UnormSrgb,
         );
     }
-    assert_eq!(renderer.kept_bind_counts(), vec![0], "one-shot textures must not be retained in Prepared::binds");
+    // A pixel buffer is imported afresh each frame; bytes go round a few pooled textures.
+    let most = if cfg!(target_os = "macos") { 0 } else { 2 };
+    assert!(renderer.kept_bind_counts()[0] <= most, "{:?}", renderer.kept_bind_counts());
 }

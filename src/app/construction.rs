@@ -176,6 +176,7 @@ impl AppState {
         }
         let mut state = Self {
             window_id: reuse.unwrap_or_else(|| NEXT_WINDOW_ID.fetch_add(1, Ordering::Relaxed)),
+            extension_window: Default::default(),
             window_waker: None,
             profile_switch: None,
             load_progress_before: Vec::new(),
@@ -225,7 +226,6 @@ impl AppState {
             #[cfg(elaris_ui = "macos")]
             site_controls_anchor: None,
             customize: None,
-            customize_color_input: TextEdit::default(),
             site_controls_page: crate::site_controls::SiteControlsPage::Main,
             site_action_done: None,
             permission_store,
@@ -372,6 +372,9 @@ impl AppState {
                 super::passport::PassportState::with_shared(state.shared.passport(has_storage));
         }
         state.open_start_page(start, initial_session.as_ref());
+        if restore && start.is_none() && state.launch_link.is_none() {
+            state.ensure_horizontal_start_tab();
+        }
         if start.is_some() {
             // The page opens in one window. The others stay saved for the next launch.
             for session in state.take_restored_windows() {
@@ -562,8 +565,17 @@ impl AppState {
         state.omnibox.close();
         state.open_start_page(None, Some(&session));
         state.last_saved_session = Some(session.clone());
+        state.ensure_horizontal_start_tab();
         seed_window_session(&state.shared, state.window_id, session);
         Some(state)
+    }
+
+    pub(super) fn ensure_horizontal_start_tab(&mut self) {
+        if self.horizontal_tabs() && self.browser.active_tab().is_none() {
+            self.open_tab_in_front(InternalPage::NewTab.address())
+                .expect("valid built-in New Tab route");
+            self.sync_omnibox_tab();
+        }
     }
 
     pub(crate) fn take_restored_windows(&mut self) -> Vec<Session> {

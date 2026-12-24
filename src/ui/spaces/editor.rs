@@ -40,13 +40,13 @@ pub(in crate::ui) fn view(state: &AppState, theme: &Theme, overlays: &mut Vec<El
         .gap(space::S3)
         .child(super::badge(
             &preview,
-            ordinal,
+            theme,
             true,
             reduced,
             theme::ICON_BUTTON * 1.5,
         ))
         .child(col().grow(1.0).min_w(0.0).child(field));
-    let look = super::look_of(&preview, ordinal);
+    let look = super::look_of(&preview);
     let pickers = fields::appearance(&preview.name, &look, theme, reduced, None);
     let mut heading = row().w_full().center_y().gap(space::S1).child(
         text("Edit space")
@@ -100,13 +100,6 @@ pub(in crate::ui) fn view(state: &AppState, theme: &Theme, overlays: &mut Vec<El
         .gap(space::S3)
         .child(hero)
         .child(pickers)
-        .child(
-            col()
-                .w_full()
-                .gap(space::S1)
-                .child(text("Theme").font(type_::LABEL).color(theme.text_muted))
-                .child(fields::theme_picker(state, theme)),
-        )
         .child(
             col()
                 .w_full()

@@ -89,12 +89,11 @@ fn customisation_is_previewed_then_persists_across_restarts() {
     state
         .passport_name_input()
         .replace_text("  Ada   Lovelace ".to_owned());
-    state.preview_passport_palette(Palette::Nocturne);
     state.preview_passport_artwork(Artwork::Orbit);
 
     let preview = state.passport_preview().expect("the editor is open");
     assert_eq!(preview.name, "Ada Lovelace");
-    assert_eq!(preview.appearance.palette, Palette::Nocturne);
+    assert_eq!(preview.appearance.palette, Palette::default());
     assert_eq!(
         state.passport_card().name,
         DEFAULT_NAME,
@@ -109,7 +108,7 @@ fn customisation_is_previewed_then_persists_across_restarts() {
     let restarted = profile.launch();
     let card = restarted.passport_card();
     assert_eq!(card.name, "Ada Lovelace");
-    assert_eq!(card.appearance.palette, Palette::Nocturne);
+    assert_eq!(card.appearance.palette, Palette::default());
     assert_eq!(card.appearance.artwork, Artwork::Orbit);
     quit(restarted);
 }
@@ -121,7 +120,6 @@ fn cancelling_the_editor_discards_its_changes() {
     state
         .passport_name_input()
         .replace_text("Someone".to_owned());
-    state.preview_passport_palette(Palette::Ember);
     state.cancel_passport_editor();
     let card = state.passport_card();
     assert_eq!(card.name, DEFAULT_NAME);

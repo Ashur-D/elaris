@@ -10,6 +10,7 @@ pub(crate) mod families;
 #[doc(hidden)]
 pub mod full_faces;
 pub(crate) mod hidden_axes;
+pub(crate) mod joins;
 pub(crate) mod language;
 #[cfg(target_arch = "wasm32")]
 pub(crate) mod platform_face;

@@ -187,10 +187,10 @@ fn surface_to_empty_surface_catchup_requests_whole_present() {
     assert_eq!(step(&mut rt, [0, 0, 16, 16]), Ok(KeptDraw::Partial));
 }
 
-fn render_target_with_usage(
+fn render_target_with_usage<S: 'static>(
     gpu: &Gpu,
     renderer: &mut Renderer,
-    rt: &mut Runtime<u8>,
+    rt: &mut Runtime<S>,
     size: (u32, u32),
     format: wgpu::TextureFormat,
     rects: Option<&[[u32; 4]]>,
@@ -1173,4 +1173,93 @@ fn gather_bounds_and_merge_min_waste_prebin_1000_disjoint_rects_with_full_covera
     for r in &col_inputs {
         assert!(col_rects.iter().any(|o| rect_contains(o, r)), "missed collinear rect after cap {r:?}");
     }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn partial_redraws_follow_a_row_in_and_out_of_its_layer() {
+    use crate::window::damage::{Damage, GlyphAtlas, Plan};
+
+    static MARK: crate::Icon = crate::Icon {
+        name: "test-damaged-row",
+        view: 16.0,
+        body: r#"<path d="M3 8h10M8 3l5 5-5 5" stroke="currentColor" stroke-width="1.5" fill="none"/>"#,
+    };
+    /// A list of faded rows, of which one with a fill takes a layer.
+    #[derive(Clone, Copy)]
+    struct List {
+        filled: Option<usize>,
+        opacity: f32,
+        shift: f32,
+        swapped: bool,
+    }
+    fn view(list: &List, _: &mut Cx<List>) -> El {
+        let List { filled, opacity, shift, swapped } = *list;
+        let grey = Color { r: 0.15, g: 0.15, b: 0.15, a: 1.0 };
+        el().size(200.0, 120.0).fill(grey).children((0..3usize).map(|at| {
+            let k = if swapped { 2 - at } else { at };
+            let label = text(["AVATAR, Tyrol", "Weekly planning", "raffle (3)"][k]).font(crate::TextStyle::new(13.0, 530.0).lh(20.0));
+            let row = el()
+                .key(format!("row-{k}"))
+                .absolute(4.0, 6.0 + 30.0 * at as f32 + shift)
+                .size(170.0, 26.0)
+                .opacity(opacity)
+                .opacity_motion(crate::Anim::INSTANT)
+                .child(crate::icon(&MARK, 16.0).color(Color::WHITE).absolute(6.0, 5.0))
+                .child(label.color(Color::WHITE).absolute(30.0, 3.0));
+            if filled == Some(k) { row.fill(Color::WHITE.alpha(0.12)).radius(6.0) } else { row }
+        }))
+    }
+    let list = |filled: Option<usize>, opacity: f32, shift: f32, swapped: bool| List { filled, opacity, shift, swapped };
+    let steps = [
+        list(None, 0.5, 0.0, false),
+        list(None, 0.5, 0.0, false),
+        list(None, 0.5, 0.0, false),
+        list(Some(0), 0.5, 0.0, false),
+        list(Some(1), 0.5, 0.0, false),
+        list(None, 0.5, 0.0, false),
+        list(None, 0.8, 0.0, false),
+        list(Some(2), 0.8, 0.0, false),
+        list(Some(2), 1.0, 0.0, false),
+        list(Some(2), 0.5, 0.0, false),
+        list(None, 0.5, 3.0, false),
+        list(Some(1), 0.5, 7.5, false),
+        list(Some(1), 0.5, 7.5, true),
+        list(None, 0.5, 7.5, true),
+        list(None, 1.0, 0.0, true),
+        list(Some(0), 0.5, 0.0, false),
+        list(None, 0.5, 0.0, true),
+    ];
+
+    let Some(gpu) = Gpu::test_headless() else { return };
+    let size = (200u32, 120u32);
+    let window = |list: List| Runtime::new(list, view, (size.0 as f32, size.1 as f32), Env::new(true, 1.0));
+    let mut rt = window(steps[0]);
+    let mut renderer = Renderer::new(&gpu.device, OFFSCREEN_FORMAT);
+    let mut damage = Damage::default();
+    let (mut partial, mut layered) = (0, [0usize; 2]);
+    for (step, &next) in steps.iter().enumerate() {
+        rt.update(|list, tx| {
+            *list = next;
+            tx.instant();
+        });
+        rt.frame(0.0);
+        layered[usize::from(rt.instances.iter().any(|draw| draw.kind() == Some(Kind::Layer)))] += 1;
+        let plan = damage.plan(&rt.instances, size, rt.clear_color(), 1, GlyphAtlas::of(&rt.text.atlas), true);
+        let rects = match &plan {
+            Plan::Part { draw, .. } => Some(&draw[..]),
+            Plan::All(_) => None,
+        };
+        let (kept, drawn) = render_target_with_usage(&gpu, &mut renderer, &mut rt, size, OFFSCREEN_FORMAT, rects, true);
+        partial += usize::from(drawn == Ok(KeptDraw::Partial));
+
+        let mut fresh = window(next);
+        fresh.frame(0.0);
+        let mut other = Renderer::new(&gpu.device, OFFSCREEN_FORMAT);
+        let (whole, _) = render_target_with_usage(&gpu, &mut other, &mut fresh, size, OFFSCREEN_FORMAT, None, true);
+        let stale = kept.iter().zip(&whole).filter(|(a, b)| a.abs_diff(**b) > 1).count();
+        assert_eq!(stale, 0, "step {step}: {rects:?} left {stale} stale bytes");
+    }
+    assert!(partial >= 6, "only {partial} partial redraws");
+    assert!(layered.iter().all(|&frames| frames > 0), "frames without and with a layer: {layered:?}");
 }

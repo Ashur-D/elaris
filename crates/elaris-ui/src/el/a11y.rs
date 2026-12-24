@@ -199,6 +199,8 @@ pub(crate) struct A11yMore {
     pub range: Option<Range>,
     /// 1-based position and the set's size.
     pub set: Option<(usize, usize)>,
+    /// `El::number_items`.
+    pub number_items: bool,
     pub shortcut: Option<String>,
     /// `El::active_descendant`'s key.
     pub active: Option<String>,
@@ -703,6 +705,25 @@ impl El {
     /// prefer [`El::virtual_row_set_pos`] on the container so `memo` rows stay cached on prepend.
     pub fn position_in_set(mut self, position: usize, size: usize) -> Self {
         self.cold_mut().a11y.more().set = Some((position, size));
+        self
+    }
+    /// Numbers this list's items for screen readers: each child counts as one row, in order, and
+    /// the item a child is or wraps gets that place, of as many as the list shows.
+    ///
+    /// Unlike [`El::position_in_set`] on every item, it leaves [`memo`](crate::memo()) rows as they
+    /// are when a row comes or goes. An item's own `position_in_set` wins. `virtual_rows` and
+    /// `virtualize` lists number rows that are items without this; a `virtual_rows` list with it
+    /// also numbers the items its rows wrap, unless it has `virtual_row_set_pos`.
+    ///
+    /// ```
+    /// # use elaris_ui::{col, memo, text};
+    /// let names = ["Ada", "Grace"];
+    /// let _ = col().role("list").number_items().children(
+    ///     names.map(|name| memo(name, 0, || col().child(text(name).role("listitem")))),
+    /// );
+    /// ```
+    pub fn number_items(mut self) -> Self {
+        self.cold_mut().a11y.more().number_items = true;
         self
     }
     /// Marks a `"list"` element as an ordered list starting at `start` (HTML `<ol start="…">`).

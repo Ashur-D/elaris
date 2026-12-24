@@ -364,3 +364,98 @@ fn composed_or_unrested_native_surface_frame_never_blocks_next_present() {
     assert!(p.surfaces.is_empty(), "composed frame clears recorded surface stamps");
     assert!(!p.same(&host.rt, &host.config), "composed frame never counts as same");
 }
+
+struct MaterialState {
+    cards: Vec<(crate::SystemMaterial, crate::MaterialParams)>,
+    x: f32,
+    radius: f32,
+    opacity: f32,
+    clip_width: f32,
+}
+
+fn material_view(s: &MaterialState, _: &mut Cx<MaterialState>) -> El {
+    let clip = el().key("clip").size(s.clip_width, 100.0).clip_rounded(0.0);
+    el().key("root").child(clip.children(s.cards.iter().enumerate().map(|(i, &(material, params))| {
+        el().key(format!("card-{i}")).absolute(s.x + 60.0 * i as f32, 10.0).size(50.0, 40.0)
+            .radius(s.radius).opacity(s.opacity).system_material_with(material, params)
+    })))
+}
+
+fn material_runtime() -> Runtime<MaterialState> {
+    use crate::{MaterialParams, SystemMaterial};
+    let state = MaterialState {
+        cards: vec![(SystemMaterial::Popover, MaterialParams::new()), (SystemMaterial::Sidebar, MaterialParams::new())],
+        x: 10.0,
+        radius: 4.0,
+        opacity: 1.0,
+        clip_width: 200.0,
+    };
+    let mut rt = Runtime::new(state, material_view, (200.0, 100.0), Env::new(false, 2.0));
+    rt.paint.set_native_materials(true);
+    rt.frame(0.0);
+    rt
+}
+
+#[test]
+fn presented_same_detects_every_material_change_and_rests_on_unchanged_materials() {
+    use crate::{MaterialParams, SystemMaterial};
+    let mut rt = material_runtime();
+    assert_eq!(rt.paint.materials().len(), 2);
+    let config = config();
+    let mut presented = None;
+    let changes: [(&str, fn(&mut MaterialState)); 7] = [
+        ("kind", |s| s.cards[0].0 = SystemMaterial::Glass),
+        ("rect", |s| s.x = 14.0),
+        ("radius", |s| s.radius = 9.0),
+        ("opacity", |s| s.opacity = 0.5),
+        ("params", |s| s.cards[0].1 = MaterialParams::new().tint_opacity(0.3)),
+        ("order", |s| s.cards.reverse()),
+        ("length", |s| s.cards.truncate(1)),
+    ];
+    for (label, change) in changes {
+        Presented::record(&mut presented, &rt, &config, false);
+        rt.frame(0.0);
+        let shown = presented.as_ref().unwrap();
+        assert!(shown.same(&rt, &config) && shown.unchanged(&rt, &config, false, None), "unchanged before {label}");
+        rt.update(|s, tx| {
+            change(s);
+            tx.instant();
+        });
+        rt.frame(0.0);
+        // The draws alone must tell: some of these also move an instance.
+        assert_ne!(shown.materials.draws, rt.paint.materials(), "{label} changes the draws");
+        assert!(!shown.materials.same(rt.core()) && !shown.same(&rt, &config), "{label} must present");
+    }
+
+    Presented::record(&mut presented, &rt, &config, true);
+    let shown = presented.as_ref().unwrap();
+    assert!(shown.materials.draws.is_empty() && !shown.same(&rt, &config), "a composed frame keeps no materials");
+}
+
+#[test]
+fn presented_same_detects_material_modes_and_platform_lists_the_draws_do_not_show() {
+    let mut rt = material_runtime();
+    let mut presented = None;
+    let modes: [(&str, fn(&mut Runtime<MaterialState>)); 3] = [
+        ("Wayland blur", |rt| { rt.paint.set_wayland_blur_materials(true); }),
+        ("Windows acrylic", |rt| rt.paint.set_windows_acrylic_materials(true)),
+        ("native", |rt| rt.paint.set_native_materials(false)),
+    ];
+    for (label, switch) in modes {
+        Presented::record(&mut presented, &rt, &config(), false);
+        switch(&mut rt);
+        assert!(!presented.as_ref().unwrap().same(&rt, &config()), "{label} mode must present");
+        rt.frame(0.0);
+    }
+
+    // A clip moves the Wayland blur region but not the draw, which ignores clips.
+    Presented::record(&mut presented, &rt, &config(), false);
+    rt.update(|s, tx| {
+        s.clip_width = 40.0;
+        tx.instant();
+    });
+    rt.frame(0.0);
+    let shown = presented.as_ref().unwrap();
+    assert_ne!(shown.materials.wayland_blurs, rt.paint.wayland_material_blurs());
+    assert!(!shown.same(&rt, &config()), "a blur clip must present");
+}

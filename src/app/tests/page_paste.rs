@@ -35,6 +35,25 @@ fn press_paste(runtime: &mut elaris_ui::Runtime<AppState>, shift: bool) {
 }
 
 #[test]
+fn page_copy_keeps_html_and_png_with_the_plain_text() {
+    let (mut runtime, fake) = window();
+    let clipboard = elaris_ui::clipboard::memory();
+    runtime.use_clipboard(&clipboard);
+    runtime.poll = Some(crate::app::poll);
+    let tab = runtime.state.browser.input_page().unwrap();
+    let image = ClipboardImage::from_rgba(1, 1, &[255, 0, 0, 255]).unwrap();
+    let mut copy = elaris::ladybird::ClipboardText::from("plain");
+    copy.html = Some("<b>plain</b>".into());
+    copy.png = Some(image.png().to_vec());
+    fake.updates.send(Update::Clipboard(tab, copy)).unwrap();
+    runtime.frame(0.12);
+    let content = clipboard.content().unwrap();
+    assert_eq!(content.text(), "plain");
+    assert_eq!(content.html(), Some("<b>plain</b>"));
+    assert_eq!(content.image().unwrap().png(), image.png());
+}
+
+#[test]
 fn extension_copy_survives_dismissing_the_popup_and_pastes_into_the_page() {
     let (mut runtime, fake) = window();
     let clipboard = elaris_ui::clipboard::memory();
@@ -52,6 +71,8 @@ fn extension_copy_survives_dismissing_the_popup_and_pastes_into_the_page() {
         popup,
         elaris::ladybird::ClipboardText {
             text: "fixture-π".into(),
+            html: None,
+            png: None,
             from_extension: true,
         },
     );

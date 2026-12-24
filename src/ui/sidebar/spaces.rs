@@ -8,9 +8,6 @@ use elaris_session::spaces::{Space, SpaceId};
 use elaris_ui::{Anim, El, Spring, col, el, icon, row};
 
 use crate::app::AppState;
-use crate::ui::components::controls;
-use crate::ui::icons;
-use crate::ui::spaces;
 use crate::ui::theme::{self, Theme};
 
 /// The key of the dock, which the editor popover opens above when it creates a space.
@@ -20,24 +17,26 @@ pub(crate) fn tab_key(id: SpaceId) -> String {
     format!("space-tab-{}", id.raw())
 }
 
-/// How wide each of `count` cells is in `room`, the one at `open` being the space on screen.
-/// Every cell shares the room evenly, in half points and up to `SPACE_CELL_MAX`; below
-/// `SPACE_CELL_OPEN` the open one keeps that width and the others split the rest.
-pub(crate) fn cell_widths(count: usize, open: usize, room: f32) -> Vec<f32> {
+/// Use full-width hit areas where they fit. A crowded dock preserves the active pill and
+/// shares the rest of the available width between the other marks.
+fn cell_widths(count: usize, open: usize, room: f32) -> Vec<f32> {
     if count == 0 {
         return Vec::new();
     }
     let room = room.max(0.0);
-    let even = ((room / count as f32 * 2.0).floor() / 2.0).min(theme::SPACE_CELL_MAX);
-    if count == 1 || even >= theme::SPACE_CELL_OPEN {
+    let half_points = |width: f32| (width * 2.0).floor() / 2.0;
+    let even = half_points(room / count as f32).min(theme::SPACE_CELL_MAX);
+    if count == 1
+        || even >= theme::SPACE_ACTIVE_WIDTH
+        || room < theme::SPACE_ACTIVE_WIDTH + (count - 1) as f32 * theme::SPACE_DOT_SQUEEZED
+    {
         return vec![even; count];
     }
-    let rest = ((room - theme::SPACE_CELL_OPEN) / (count - 1) as f32 * 2.0).floor() / 2.0;
-    let rest = rest.max(theme::SPACE_DOT_SQUEEZED);
+    let rest = half_points((room - theme::SPACE_ACTIVE_WIDTH) / (count - 1) as f32);
     (0..count)
         .map(|at| {
             if at == open {
-                theme::SPACE_CELL_OPEN
+                theme::SPACE_ACTIVE_WIDTH
             } else {
                 rest
             }
@@ -64,25 +63,16 @@ fn ink(at: usize, open: usize, count: usize, position: f32) -> f32 {
     }
 }
 
-/// The row of space icons with a button that makes another. Absent where spaces are.
-pub(crate) fn dock(state: &AppState, theme: &Theme) -> Option<El> {
+/// The centered row of compact space indicators. Absent where spaces are.
+pub(crate) fn dock(state: &AppState, theme: &Theme, room: f32) -> Option<El> {
     if !state.has_spaces() {
         return None;
     }
     let spaces = state.browser.spaces();
     let reduced = state.reduced_motion();
     let open = spaces.index_of(state.browser.active_space()).unwrap_or(0);
-    let ui = &state.spaces_ui;
-    // The dock keeps the middle of the bottom row, and a crowded one squeezes instead of
-    // crowding the buttons beside it. The New Space button at its end takes its share first.
-    let room = (crate::ui::toolbar::dock_room(state) - theme::ICON_BUTTON).max(0.0);
     let widths = cell_widths(spaces.len(), open, room);
-    let squeezed = widths.first().is_some_and(|first| {
-        widths.len() > 1
-            && widths
-                .iter()
-                .any(|width| (width - first).abs() > f32::EPSILON)
-    });
+    let ui = &state.spaces_ui;
     let motion = if ui.swiping() || reduced {
         Spring::NONE
     } else {
@@ -112,18 +102,8 @@ pub(crate) fn dock(state: &AppState, theme: &Theme) -> Option<El> {
                 .center()
                 .focus_ring(theme::FOCUS_WIDTH, 1.0, theme.focus)
                 .continuous_corners()
-                // Keep the active space legible even when two spaces use the same accent.
-                // A squeezed dock shows dots, which a fill would only crowd.
-                .fill(if squeezed || spaces.len() == 1 {
-                    elaris_ui::Color::TRANSPARENT
-                } else {
-                    theme.address_field.alpha(theme.address_field.a * lit)
-                })
-                .hover(if squeezed {
-                    elaris_ui::Color::TRANSPARENT
-                } else {
-                    theme.hover
-                })
+                .fill(elaris_ui::Color::TRANSPARENT)
+                .hover(elaris_ui::Color::TRANSPARENT)
                 .press(theme.press)
                 .on_press_tx(move |state: &mut AppState, tx| state.switch_space(id, tx))
                 .on_double_press_tx(move |state: &mut AppState, tx| {
@@ -132,47 +112,30 @@ pub(crate) fn dock(state: &AppState, theme: &Theme) -> Option<El> {
                 .on_secondary_press(move |state: &mut AppState, _, tx| {
                     state.open_space_editor(Some(id), tx);
                 })
-                .child(mark(entry, at, squeezed && at != open, lit, motion)),
+                .child(mark(entry, theme, at != open, lit, motion, width)),
         );
     }
-    // Keep creation discoverable for touch and pointer users. Swiping past the last space is a
-    // shortcut, while this button remains available when a trackpad gesture is not practical.
-    let new_space = controls::icon_button(
-        "space-dock-new",
-        "New Space",
-        &icons::PLUS,
-        theme::ICON_BUTTON,
-        theme,
-    )
-    .disabled(!spaces.can_create())
-    .on_press_tx(|state: &mut AppState, tx| state.open_space_editor(None, tx));
     Some(
         row()
             .key(DOCK)
             .h(theme::ICON_BUTTON)
             .center_y()
-            .child(radios)
-            .child(new_space),
+            .gap(theme::SPACE_INDICATOR_GAP)
+            .child(radios),
     )
 }
 
-/// What a cell draws: the space's icon, or a dot when it has none or the dock is squeezed, in its
-/// own colour and dimmed until it is the one on screen.
-fn mark(space: &Space, ordinal: usize, dot: bool, lit: f32, motion: Spring) -> El {
-    let look = spaces::look_of(space, ordinal);
-    let color = theme::accent_color(look.accent);
+fn mark(space: &Space, theme: &Theme, dot: bool, lit: f32, motion: Spring, cell: f32) -> El {
+    let color = theme.icon;
     let opacity = theme::SPACE_DIM_OPACITY + (1.0 - theme::SPACE_DIM_OPACITY) * lit;
-    let mark = match look.icon {
-        Some(glyph) if !dot => icon(glyph, theme::SPACE_ICON).color(color),
-        _ => {
-            let size = if dot {
-                theme::SPACE_DOT_SQUEEZED
-            } else {
-                theme::SPACE_DOT
-            };
-            el().size(size, size).radius(size / 2.0).fill(color)
-        }
+    let (width, height) = if dot {
+        (theme::SPACE_DOT_SQUEEZED, theme::SPACE_DOT_SQUEEZED)
+    } else {
+        (theme::SPACE_ACTIVE_WIDTH, theme::SPACE_ACTIVE_HEIGHT)
     };
+    let width = width.min(cell);
+    let height = height.min(width);
+    let mark = el().size(width, height).radius(height / 2.0).fill(color);
     mark.key(format!("space-mark-{}", space.id.raw()))
         .matched(creation_match(space.id))
         .matched_motion(theme::SPACE_CREATOR_LAND)
@@ -185,116 +148,6 @@ fn mark(space: &Space, ordinal: usize, dot: bool, lit: f32, motion: Spring) -> E
 /// The creator's front card becomes the new mark in the dock.
 pub(crate) fn creation_match(id: SpaceId) -> String {
     format!("space-creation-{}", id.raw())
-}
-
-/// One layer of tint per coloured space across the whole window, each as opaque as the space is
-/// near the one on screen, so a swipe crossfades the window's colour with the fingers and a
-/// switch with a spring. Layers stay mounted, and fade, rather than appearing.
-pub(crate) fn tint(state: &AppState) -> Vec<El> {
-    if !state.has_spaces() {
-        return Vec::new();
-    }
-    let spaces = state.browser.spaces();
-    let ui = &state.spaces_ui;
-    let reduced = state.reduced_motion();
-    let shown = spaces.index_of(state.browser.active_space()).unwrap_or(0) as f32 + ui.position;
-    let motion = if ui.swiping() || reduced {
-        Spring::NONE
-    } else {
-        theme::SPACE_SETTLE
-    };
-    // Preview in the same full-window layer, keeping its identity through creation.
-    let draft = state
-        .spaces_ui
-        .editor
-        .as_ref()
-        .filter(|editor| editor.target.is_none())
-        .and_then(|editor| {
-            Some((
-                spaces.next_id()?,
-                spaces::tint_color(editor.color.as_deref())?,
-            ))
-        });
-    spaces
-        .all()
-        .iter()
-        .enumerate()
-        .filter_map(|(at, space)| {
-            let near = if draft.is_some() {
-                0.0
-            } else {
-                (1.0 - (at as f32 - shown).abs()).max(0.0)
-            };
-            Some((space.id, spaces::tint_color(space.color.as_deref())?, near))
-        })
-        .chain(draft.map(|(id, color)| (id, color, 1.0)))
-        .map(|(id, color, opacity)| {
-            el().key(format!("space-tint-{}", id.raw()))
-                .absolute(0.0, 0.0)
-                .w_full()
-                .h_full()
-                .gradient(
-                    color.alpha(theme::SPACE_TINT_TOP),
-                    color.alpha(theme::SPACE_TINT_BOTTOM),
-                )
-                .opacity(opacity)
-                .opacity_motion(motion)
-                .inert()
-                .a11y_hidden()
-        })
-        .collect()
-}
-
-/// The window's colour in every space, one full-window layer each, as opaque as the space is
-/// near the one on screen, so a swipe crossfades the backdrop with the fingers and a switch
-/// settles with a spring. Empty when no space looks different from another, and the window
-/// draws one layer of its own.
-pub(crate) fn backdrop(state: &AppState, system_dark: bool) -> Vec<El> {
-    if !state.has_spaces() {
-        return Vec::new();
-    }
-    let spaces = state.browser.spaces();
-    let themes = &state.settings.themes;
-    let identity = |space: &Space| {
-        space
-            .theme
-            .as_deref()
-            .filter(|id| themes.contains(id))
-            .unwrap_or_else(|| themes.default_id())
-            .to_owned()
-    };
-    let first = spaces.all().first().map(identity);
-    if spaces
-        .all()
-        .iter()
-        .all(|space| Some(identity(space)) == first)
-    {
-        return Vec::new();
-    }
-    let ui = &state.spaces_ui;
-    let shown = spaces.index_of(state.browser.active_space()).unwrap_or(0) as f32 + ui.position;
-    let motion = if ui.swiping() || state.reduced_motion() {
-        Spring::NONE
-    } else {
-        theme::SPACE_SETTLE
-    };
-    spaces
-        .all()
-        .iter()
-        .enumerate()
-        .map(|(at, space)| {
-            let near = (1.0 - (at as f32 - shown).abs()).max(0.0);
-            let look = state.settings.look(space.theme.as_deref());
-            let theme = theme::for_look(&look, system_dark);
-            crate::ui::window::tint_layer(
-                format!("space-backdrop-{}", space.id.raw()),
-                &theme,
-                true,
-            )
-            .opacity(near)
-            .opacity_motion(motion)
-        })
-        .collect()
 }
 
 /// Pulling past the last space completes the ring. A tinted center signals that releasing
@@ -424,7 +277,7 @@ pub(crate) fn settle(state: &AppState) -> Spring {
 /// The tab lists of the spaces as one strip, a page wide each, which a swipe slides along and a
 /// switch settles onto the new space: the page being left stays beside it until it is out of
 /// sight, so the two move as one surface instead of one replacing the other.
-pub(super) fn pager(state: &AppState, theme: &Theme, height: f32, content: El) -> El {
+pub(super) fn pager(state: &AppState, theme: &Theme, content: El) -> El {
     if !state.has_spaces() {
         return content;
     }
@@ -457,17 +310,13 @@ pub(super) fn pager(state: &AppState, theme: &Theme, height: f32, content: El) -
             Anim::from(theme::SPACE_SETTLE)
         })
         .child(page(active, content));
-    let mut beside = vec![];
-    for id in [state.neighbour_space(ui.ghost), ui.trail]
-        .into_iter()
-        .flatten()
-    {
-        if id != active && !beside.contains(&id) {
-            beside.push(id);
+    let pulled = state.neighbour_space(ui.ghost).filter(|id| *id != active);
+    let left = ui.trail.filter(|id| *id != active && Some(*id) != pulled);
+    // Two keys, so a space pulled back in starts from the top as its own list will.
+    for (id, key) in [(pulled, "space-ghost"), (left, "space-trail")] {
+        if let Some(id) = id {
+            strip = strip.child(page(id, super::tabs::ghost_page(state, theme, id, key)));
         }
-    }
-    for id in beside {
-        strip = strip.child(page(id, super::tabs::ghost_page(state, theme, id, height)));
     }
     strip
 }
@@ -569,31 +418,23 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_roomy_dock_gives_every_cell_a_full_share() {
-        assert_eq!(cell_widths(4, 0, 217.0), vec![34.0; 4]);
-    }
-
-    #[test]
-    fn a_dock_that_just_fits_shares_the_room_evenly() {
-        assert_eq!(cell_widths(6, 0, 150.0), vec![25.0; 6]);
-    }
-
-    #[test]
-    fn a_crowded_dock_keeps_the_open_cell_and_squeezes_the_rest() {
-        let widths = cell_widths(12, 3, 217.0);
-        assert_eq!(widths[3], theme::SPACE_CELL_OPEN);
-        assert_eq!(widths[0], 17.5);
-        assert!(widths.iter().sum::<f32>() <= 217.0);
-    }
-
-    #[test]
-    fn no_cell_shrinks_under_a_dot() {
-        assert!(
-            cell_widths(16, 0, 20.0)
-                .iter()
-                .skip(1)
-                .all(|w| *w >= theme::SPACE_DOT_SQUEEZED)
-        );
+    fn compact_cells_fit_the_room_without_changing_the_roomy_dock() {
+        assert_eq!(cell_widths(4, 0, 217.0), vec![24.0; 4]);
+        assert_eq!(cell_widths(6, 0, 116.0), vec![19.0; 6]);
+        let crowded = cell_widths(16, 3, 116.0);
+        assert_eq!(crowded[3], theme::SPACE_ACTIVE_WIDTH);
+        assert!(crowded.iter().sum::<f32>() <= 116.0);
+        for count in 1..=16 {
+            for room in [0.0, 20.0, 90.0, 116.0, 217.0] {
+                let widths = cell_widths(count, 0, room);
+                assert!(
+                    widths
+                        .iter()
+                        .all(|w| *w >= 0.0 && *w <= theme::SPACE_CELL_MAX)
+                );
+                assert!(widths.iter().sum::<f32>() <= room);
+            }
+        }
     }
 
     #[test]

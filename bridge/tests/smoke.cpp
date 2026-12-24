@@ -457,7 +457,9 @@ static bool page_input(ElarisLadybird* bridge, ElarisLadybirdView* view, uint64_
     hover.type = ELARIS_LADYBIRD_MOUSE_MOVE;
     hover.x = 30;
     hover.y = 20;
-    if (!check(elaris_ladybird_mouse_event(view, &hover), "hover link") ||
+    if (!check(elaris_ladybird_set_screen_origin(view, -300, 160), "set page screen origin") ||
+        !check(elaris_ladybird_mouse_event(view, &hover), "hover link") ||
+        !expect([&] { return events.last_title == "30,20,-270,180"; }, "client and screen coordinates") ||
         !expect(
             [&] {
                 return events.hovered_link.ends_with("smoke.html#target") && events.tooltip == "Local link tooltip" &&
@@ -524,6 +526,18 @@ static bool page_input(ElarisLadybird* bridge, ElarisLadybirdView* view, uint64_
     all_events.erase(peek_id);
     if (!error_reported || !click(ELARIS_LADYBIRD_BUTTON_PRIMARY, ELARIS_LADYBIRD_MOD_SHIFT, 52) ||
         !expect([&] { return events.editing; }, "editable caret") || events.new_tabs != 3)
+        return false;
+    auto named_key = [&](ElarisLadybirdKey code, char const* name) {
+        ElarisLadybirdKeyEvent event{ELARIS_LADYBIRD_KEY_PRESS, code, 0, 0, 0};
+        if (!check(elaris_ladybird_key_event(view, &event), "named key down"))
+            return false;
+        event.type = ELARIS_LADYBIRD_KEY_RELEASE;
+        return check(elaris_ladybird_key_event(view, &event), "named key up") &&
+               expect([&] { return events.last_title == std::string("released:") + name; }, name);
+    };
+    if (!named_key(ELARIS_LADYBIRD_KEY_F12, "F12") || !named_key(ELARIS_LADYBIRD_KEY_F13, "F13") ||
+        !named_key(ELARIS_LADYBIRD_KEY_F19, "F19") || !named_key(ELARIS_LADYBIRD_KEY_CAPSLOCK, "CapsLock") ||
+        !named_key(ELARIS_LADYBIRD_KEY_NUMLOCK, "NumLock") || !named_key(ELARIS_LADYBIRD_KEY_MENU, "ContextMenu"))
         return false;
     ElarisLadybirdKeyEvent key{ELARIS_LADYBIRD_KEY_PRESS, ELARIS_LADYBIRD_KEY_CHARACTER, 0, 'a', 0};
     if (!check(elaris_ladybird_key_event(view, &key), "key down"))

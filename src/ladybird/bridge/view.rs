@@ -682,6 +682,10 @@ impl WebView {
         status_result(unsafe { elaris_ladybird_set_muted(self.raw.as_ptr(), muted.into()) })
     }
 
+    pub fn set_screen_origin(&mut self, [x, y]: [i32; 2]) -> Result<(), String> {
+        status_result(unsafe { elaris_ladybird_set_screen_origin(self.raw.as_ptr(), x, y) })
+    }
+
     pub fn mouse_event(&mut self, event: MouseEvent) -> Result<(), String> {
         let raw = RawMouseEvent {
             kind: match event.kind {
@@ -791,7 +795,7 @@ impl WebView {
             Key::End => (12, 0),
             Key::PageUp => (13, 0),
             Key::PageDown => (14, 0),
-            Key::Function(n @ 1..=12) => (32 + i32::from(n) - 1, 0),
+            Key::Function(n @ 1..=19) => (32 + i32::from(n) - 1, 0),
             Key::Function(_) => return Err("unsupported function key".into()),
             Key::Insert => (15, 0),
             Key::PrintScreen => (16, 0),
@@ -805,6 +809,9 @@ impl WebView {
             Key::AltRight => (24, 0),
             Key::SuperLeft => (25, 0),
             Key::SuperRight => (26, 0),
+            Key::CapsLock => (27, 0),
+            Key::NumLock => (28, 0),
+            Key::ContextMenu => (29, 0),
         };
         let raw = RawKeyEvent {
             kind: if event.pressed {

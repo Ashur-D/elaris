@@ -11,6 +11,7 @@ pub(super) struct LayerScope {
     pub(super) blur_hole: Option<f32>,
     pub(super) effect_emitted: bool,
     pub(super) glyphs_clear: bool,
+    pub(super) text_near_corner: bool,
     pub(super) hit_clip: [f32; 4],
     pub(super) hit_fade: [f32; 4],
     pub(super) hit_origin: [f32; 4],
@@ -75,21 +76,7 @@ pub(super) struct NodeLayers<'a> {
     pub(super) active_cache: &'a mut Option<ActiveCache>,
 }
 
-#[inline(always)]
-fn strip_round_mask(clip: &mut [f32; 4], round: &mut Option<([f32; 4], [f32; 4])>) {
-    if let Some((mask, radii)) = *round {
-        let e = radii.map(crate::render::corner_extent);
-        let (left, right, top, bottom) = (e[0].max(e[3]), e[1].max(e[2]), e[0].max(e[1]), e[2].max(e[3]));
-        let cut = intersect(*clip, mask);
-        if cut[2] <= cut[0] || cut[3] <= cut[1]
-            || (cut[0] >= mask[0] + left && cut[2] <= mask[2] - right)
-            || (cut[1] >= mask[1] + top && cut[3] <= mask[3] - bottom)
-        {
-            *clip = cut;
-            *round = None;
-        }
-    }
-}
+use crate::runtime::paint::content::clip::{rounded_contains, trim_round_mask};
 
 impl paint_state::PaintState {
     // Phases of `build`'s single paint loop; keep them inlined into it.
@@ -108,26 +95,27 @@ impl paint_state::PaintState {
 
     #[inline]
     pub(super) fn close_all_layers(&mut self, sink: &mut LayerSink<'_>) {
-        while let Some((_, start, surface_start)) = sink.layers.pop() {
-            self.close_one_layer(sink, start, surface_start);
+        while let Some(layer) = sink.layers.pop() {
+            self.close_one_layer(sink, layer);
         }
     }
 
     #[inline(always)]
     pub(super) fn close_layers_to_parent(&mut self, sink: &mut LayerSink<'_>, node_parent: Option<usize>) {
-        while let Some(&(ancestor, start, surface_start)) = sink.layers.last() {
+        while let Some(&layer) = sink.layers.last() {
+            let (ancestor, ..) = layer;
             let mut parent = node_parent;
             while parent.is_some_and(|p| p != ancestor) { parent = sink.nodes[parent.unwrap()].parent; }
             if parent == Some(ancestor) { break; }
-            self.close_one_layer(sink, start, surface_start);
+            self.close_one_layer(sink, layer);
             sink.layers.pop();
         }
     }
 
-    /// Ends the layer opened at instance `start`: rasterized into its `El::cache` when it is the
-    /// open cache's, else closed in the stream.
+    /// Ends node `owner`'s layer, opened at instance `start`: rasterized into its `El::cache` when
+    /// it is the open cache's, else closed in the stream.
     #[inline(always)]
-    fn close_one_layer(&mut self, sink: &mut LayerSink<'_>, start: usize, surface_start: usize) {
+    fn close_one_layer(&mut self, sink: &mut LayerSink<'_>, (owner, start, surface_start): (usize, usize, usize)) {
         if sink.active_cache.is_some_and(|ac| ac.instance_start == start) {
             let ac = sink.active_cache.take().unwrap();
             self.close_cached_layer(
@@ -135,15 +123,29 @@ impl paint_state::PaintState {
                 sink.commit_gen, ac, start, surface_start, sink.glyph_count,
             );
         } else {
-            let before = sink.instances.len();
-            let opacity = sink.instances[start].fill[3];
-            crate::render::end_layer(sink.instances, sink.surfaces, sink.marks, start, surface_start);
-            if sink.instances.len() < before {
-                self.keep.cycles.layer_folded(start, opacity);
-            }
+            self.end_scope(sink.nodes, sink.instances, sink.surfaces, sink.marks, (owner, start, surface_start));
         }
     }
 
+    /// Ends the scope node `owner` opened at instance `start` in the stream, folded into what it
+    /// drew where that looks the same (`render::end_layer`).
+    pub(in crate::runtime::paint) fn end_scope(
+        &mut self,
+        nodes: &[Node],
+        instances: &mut Vec<Instance>,
+        surfaces: &mut [crate::native_surface::SurfaceDraw],
+        marks: &mut Vec<u32>,
+        (owner, start, surface_start): (usize, usize, usize),
+    ) {
+        let (before, opacity) = (instances.len(), instances[start].fill[3]);
+        // A dissolve adds up what its children draw, so each child comes as one picture.
+        let adds_up = nodes[owner].parent.is_some_and(|p| self.dissolve_scratch.get(p) == Some(&true));
+        let several = !adds_up && !self.keep.cycles.redraws_after(start);
+        crate::render::end_layer(instances, surfaces, marks, start, surface_start, several);
+        if instances.len() < before {
+            self.keep.cycles.layer_folded(start, opacity);
+        }
+    }
 }
 
 impl RuntimeCore {
@@ -370,11 +372,11 @@ impl RuntimeCore {
         if let Some((rect, _)) = own_round { hit_clip = intersect(hit_clip, rect); }
         let (mut hit_fade, mut hit_origin) = (pcold.fade, pcold.fade_origin);
         inherit_fade(&mut hit_fade, &mut hit_origin, *fade_origin, *fade);
-        // A rectangle wholly in either central strip misses all four corner squares.
-        // Its hard edges already exclude everything the rounded mask would remove.
-        strip_round_mask(clip, rounded);
-        if !open_cache {
-            strip_round_mask(clip, &mut own_round);
+        // Strip or trim rounded masks whose corners are cleared by the rectangular clip.
+        trim_round_mask(clip, rounded, true);
+        if !open_cache && trim_round_mask(clip, &mut own_round, false) {
+            // `own_round` simplified to a plain rectangle; re-check the ancestor mask against it.
+            trim_round_mask(clip, rounded, true);
         }
         // A backdrop blur samples what is drawn before it, so it goes ahead of any layer this
         // element opens (a fade still blurs the window) and of its shadows, which skip it.
@@ -394,6 +396,19 @@ impl RuntimeCore {
             .then(|| paint_slots::push_backdrop_blur(&mut self.instances, n.vis.backdrop_blur, ([r[0], r[1], w, h], radii, n.vis_flags.continuous_corners()),
                 (*clip, *fade, *fade_origin), *rounded, sc * s, (paint_own * pinh.paint_opacity * n.vis.paint_alpha).clamp(0.0, 1.0)));
         let paint_visible_alpha = (paint_own * pinh.paint_opacity) > 0.001;
+        // Drop a redundant ancestor rounded mask when a nested rounded clip is geometrically
+        // contained inside it (or disjoint from it) before checking rectangular cuts or opening
+        // an isolating layer.
+        if !open_cache && let (Some(outer), Some(inner)) = (*rounded, own_round) {
+            let cut = intersect(outer.0, inner.0);
+            if cut[2] <= cut[0] || cut[3] <= cut[1] {
+                *clip = intersect(*clip, cut);
+                *rounded = None;
+                own_round = None;
+            } else if rounded_contains(outer, inner) {
+                *rounded = None;
+            }
+        }
         // The packed ABI carries one clip rectangle. Preserve a rectangular cut through
         // a rounded corner on a separate outer scope, never recenter the rounded mask.
         if !skip_paint && paint_visible_alpha && let Some((mask, _)) = rounded.or(own_round)
@@ -434,16 +449,36 @@ impl RuntimeCore {
                 *clip = NO_CLIP; *fade = [0.0; 4]; *fade_origin = NO_CLIP; *rounded = None;
             }
         }
-        // Live/truncated text adds a glyph-only rectangle below. Consume the inherited
-        // rounded mask first so the text clip cannot move its corner centres, unless that
-        // rectangle sits clear of the corners and the glyphs can skip the mask.
-        let glyphs_clear = rounded.is_some_and(|(mask, radii)| {
-            self.text_clip(i, (r, r_exact), sc, *clip).is_some_and(|(text, ..)| inside_rounded(text, mask, radii))
-        });
-        let rounded_isolate = rounded.is_some() && (n.text.as_ref().is_some_and(|t| (t.truncate_fade || t.cold.live.is_some()) && !glyphs_clear)
-            || n.input.as_ref().is_some_and(|i| i.single_line)
-            || self.truncate_clip(i, (r, r_exact), sc, *clip).is_some()
-            || (n.collapsing && n.vis.clip.is_none() && n.scroll.is_none()));
+        // Live, truncated, or single-line text adds a glyph-only rectangle below when it overflows.
+        // Consume the inherited rounded mask first so the text clip cannot move its corner centres,
+        // unless the clip matches the mask or conservative ink bounds sit clear of every corner.
+        let mut text_near_corner = false;
+        let (glyphs_clear, rounded_isolate) = if let Some((mask, radii)) = *rounded {
+            let single_line = n.input.as_ref().is_some_and(|inp| inp.single_line);
+            let text_clip = (!single_line).then(|| self.text_clip(i, (r, r_exact), sc, *clip)).flatten();
+            let trunc_clip = (!single_line && text_clip.is_none())
+                .then(|| self.truncate_clip(i, (r, r_exact), sc, *clip))
+                .flatten();
+            let clear = if single_line {
+                !is_flight && self.single_line_clear_of_rounded(i, (r, r_exact), sc, *clip, (mask, radii))
+            } else if let Some(tc) = text_clip.map(|(tc, ..)| tc).or(trunc_clip) {
+                tc == *clip || {
+                    let ink = self.text_ink_bounds(i, (r, r_exact), sc, tc);
+                    let clear = inside_rounded(ink, mask, radii);
+                    // Moved by less than a pixel, it could be the other way round.
+                    let almost = widened(ink, if clear { 1.0 } else { -1.0 }, mask);
+                    text_near_corner = clear != inside_rounded(almost, mask, radii);
+                    clear
+                }
+            } else {
+                false
+            };
+            let needs_text_clip = single_line || text_clip.is_some() || trunc_clip.is_some();
+            let isolate = (needs_text_clip && !clear) || (n.collapsing && n.vis.clip.is_none() && n.scroll.is_none());
+            (clear, isolate)
+        } else {
+            (false, false)
+        };
         let shader_isolate = own_shader.is_some() && effective_opacity > 0.001 && w > 0.0 && h > 0.0;
         *isolate |= open_cache || rounded_isolate || shader_isolate;
         // A soft clip fades each primitive on its own, so where one paints over another (an
@@ -560,6 +595,7 @@ impl RuntimeCore {
                     fallback_start: self.paint.material_fallbacks.len(),
                     paint_hash,
                     pass,
+                    atlas_missed: self.text.atlas.missed(),
                 });
             }
         }
@@ -582,6 +618,7 @@ impl RuntimeCore {
             blur_hole,
             effect_emitted,
             glyphs_clear,
+            text_near_corner,
             hit_clip,
             hit_fade,
             hit_origin,
@@ -590,3 +627,7 @@ impl RuntimeCore {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "layers_tests.rs"]
+mod tests;

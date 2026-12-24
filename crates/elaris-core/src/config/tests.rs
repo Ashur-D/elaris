@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use std::sync::atomic::Ordering;
 
 use crate::address::SearchEngine;
-use crate::appearance::{AccentColor, BackgroundColor, GlassStyle};
+use crate::appearance::GlassStyle;
 use crate::keybindings::Chord;
 use crate::permissions::{AutoplayPolicy, PermissionKind, PermissionState, PermissionStore};
 use crate::settings::{
@@ -326,6 +326,40 @@ fn saving_one_toolbar_area_keeps_comments_in_the_other() {
     let contents = fs::read_to_string(&path).unwrap();
     assert!(contents.contains("# history first"), "{contents}");
     assert_eq!(parse(&contents).unwrap().settings.toolbar, toolbar);
+    fs::remove_dir_all(directory).unwrap();
+}
+
+#[test]
+fn horizontal_toolbar_and_tab_preferences_round_trip_independently() {
+    use crate::settings::TabLayout;
+    let directory = std::env::temp_dir().join(format!(
+        "elaris-config-horizontal-{}-{}",
+        std::process::id(),
+        NEXT_TEMP_FILE.fetch_add(1, Ordering::Relaxed)
+    ));
+    let path = directory.join("config.toml");
+    let mut toolbar = Toolbar::horizontal();
+    toolbar.start.push(ToolbarItem::History);
+    for change in [
+        SettingsChange::TabLayout(TabLayout::Horizontal),
+        SettingsChange::CompactTabs(true),
+        SettingsChange::ShowTabStripWhenEmpty(true),
+        SettingsChange::HorizontalFullPinnedTabs(false),
+        SettingsChange::BookmarksBar(true),
+        SettingsChange::HorizontalConnectedTabs(true),
+        SettingsChange::HorizontalToolbar(toolbar.clone()),
+    ] {
+        write_change(&path, &change).unwrap();
+    }
+    let loaded = parse(&fs::read_to_string(&path).unwrap()).unwrap();
+    assert!(loaded.issues.is_empty(), "{:?}", loaded.issues);
+    assert_eq!(loaded.settings.tab_layout, TabLayout::Horizontal);
+    assert!(loaded.settings.compact_tabs && loaded.settings.show_tab_strip_when_empty);
+    assert!(!loaded.settings.horizontal_full_pinned_tabs);
+    assert!(loaded.settings.bookmarks_bar);
+    assert!(loaded.settings.horizontal_connected_tabs);
+    assert_eq!(loaded.settings.toolbar, Toolbar::default());
+    assert_eq!(loaded.settings.horizontal_toolbar, toolbar);
     fs::remove_dir_all(directory).unwrap();
 }
 
@@ -1067,8 +1101,7 @@ fn one_setting_write_preserves_comments_and_unknown_keys() {
         "# keep this note\n[appearance]\n# keep this theme comment\ntheme = \"system\" # inline note\ncustom = \"kept\"\n",
     )
     .expect("write test config");
-    write_change(&path, &SettingsChange::AccentColor(AccentColor::Purple))
-        .expect("update a single setting");
+    write_change(&path, &SettingsChange::TintOpacity(35)).expect("update a single setting");
     let contents = fs::read_to_string(&path).expect("read updated config");
     assert!(contents.contains("# keep this note"));
     assert!(contents.contains("# keep this theme comment"));
@@ -1088,7 +1121,8 @@ fn every_setting_change_round_trips_through_the_shared_model() {
     fs::write(&path, DEFAULT_CONFIG).expect("write initial config");
     for change in [
         SettingsChange::PageZoom(125),
-        SettingsChange::AccentColor(AccentColor::Pink),
+        SettingsChange::TintOpacity(35),
+        SettingsChange::AccentColor(crate::appearance::AccentColor::Purple),
         SettingsChange::SearchEngine("brave".to_owned()),
         SettingsChange::DownloadDirectory(DownloadDirectory::Custom(PathBuf::from(
             "/tmp/elaris-downloads",
@@ -1101,7 +1135,11 @@ fn every_setting_change_round_trips_through_the_shared_model() {
 
     let loaded = load_or_create(&path).expect("reload changed config");
     assert_eq!(loaded.settings.page_zoom, 125);
-    assert_eq!(loaded.settings.accent_color, AccentColor::Pink);
+    assert_eq!(loaded.settings.tint_opacity, 35);
+    assert_eq!(
+        loaded.settings.accent_color,
+        crate::appearance::AccentColor::Purple
+    );
     assert_eq!(loaded.settings.search_engine, SearchEngine::Brave);
     assert_eq!(
         loaded.settings.download_directory,
@@ -1232,33 +1270,23 @@ fn glass_style_and_grain_default_round_trip_and_reject_bad_values() {
 }
 
 #[test]
-fn background_color_round_trips_and_rejects_bad_values() {
-    let defaults = parse("").unwrap().settings;
-    assert_eq!(defaults.background_color, None);
-    assert_eq!(defaults.background_opacity, 85);
-
-    let path = std::env::temp_dir().join(format!(
-        "elaris-config-background-{}-{}.toml",
-        std::process::id(),
-        NEXT_TEMP_FILE.fetch_add(1, Ordering::Relaxed)
-    ));
-    fs::write(&path, DEFAULT_CONFIG).expect("write initial config");
-    let color = BackgroundColor::from_hex("#3355cc");
-    write_change(&path, &SettingsChange::BackgroundColor(color)).unwrap();
-    write_change(&path, &SettingsChange::BackgroundOpacity(40)).unwrap();
-    let loaded = load_or_create(&path).expect("reload changed config");
-    assert_eq!(loaded.settings.background_color, color);
-    assert_eq!(loaded.settings.background_opacity, 40);
-    write_change(&path, &SettingsChange::BackgroundColor(None)).unwrap();
-    let reset = load_or_create(&path).expect("reload reset config");
-    assert_eq!(reset.settings.background_color, None);
-    fs::remove_file(path).expect("remove background config");
-
-    let invalid =
-        parse("[appearance]\nbackground_color = 'blue'\nbackground_opacity = 101").unwrap();
-    assert_eq!(invalid.settings.background_color, None);
-    assert_eq!(invalid.settings.background_opacity, 85);
-    assert_eq!(invalid.issues.len(), 2);
+fn legacy_colours_and_theme_files_do_not_override_glass() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("config.toml");
+    let file = dir.path().join("theme.toml");
+    load_or_create(&path).unwrap();
+    assert!(!file.exists());
+    fs::write(&file, "default = 'midnight'").unwrap();
+    fs::write(&path, "[appearance]\nbackground_color = 'blue'\nbackground_opacity = 101\naccent = 'pink'\nglass = true\ntint_opacity = 37").unwrap();
+    let loaded = load_or_create(&path).unwrap();
+    assert!(loaded.issues.is_empty());
+    assert!(loaded.settings.glass_enabled);
+    assert_eq!(loaded.settings.tint_opacity, 37);
+    assert_eq!(
+        loaded.settings.accent_color,
+        crate::appearance::AccentColor::Pink
+    );
+    assert_eq!(fs::read_to_string(file).unwrap(), "default = 'midnight'");
 }
 
 #[test]
@@ -1269,7 +1297,7 @@ fn a_malformed_file_is_never_overwritten() {
         NEXT_TEMP_FILE.fetch_add(1, Ordering::Relaxed)
     ));
     fs::write(&path, "[appearance\nthis is broken").expect("write malformed config");
-    assert!(write_change(&path, &SettingsChange::AccentColor(AccentColor::Pink)).is_err());
+    assert!(write_change(&path, &SettingsChange::TintOpacity(35)).is_err());
     assert_eq!(
         fs::read_to_string(&path).unwrap(),
         "[appearance\nthis is broken"

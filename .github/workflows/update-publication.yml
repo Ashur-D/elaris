@@ -326,8 +326,12 @@ jobs:
               channels=(beta)
             fi
             for channel in "${channels[@]}"; do
+              printf '%s\n' "macos/arm64/$channel/appcast.xml" \
+                "packages/$channel/apt.txt" "packages/$channel/repodata/repomd.xml" \
+                >> "$RUNNER_TEMP/release-feeds"
               for arch in x86_64 aarch64; do
                 timestamp="site-artifacts/updates/linux/$channel/$arch/metadata/timestamp.json"
+                echo "${timestamp#site-artifacts/updates/}" >> "$RUNNER_TEMP/release-feeds"
                 if [ ! -s "$timestamp" ]; then
                   echo "Missing staged Linux update metadata for $channel/$arch" >&2
                   exit 1
@@ -364,3 +368,17 @@ jobs:
         if: steps.assemble.outputs.ready == 'true'
         id: deployment
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+      - name: Check public release feeds against the signed snapshot
+        if: needs.resolve.outputs.tag != ''
+        id: feeds
+        run: |
+          if ! bash release-source/.github/check-update-feeds.sh; then
+            echo "::warning::Public feeds are stale or unavailable; redeploying the signed snapshot."
+            echo "retry=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Redeploy the same signed snapshot
+        if: steps.feeds.outputs.retry == 'true'
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+      - name: Require public feeds to match after redeployment
+        if: steps.feeds.outputs.retry == 'true'
+        run: bash release-source/.github/check-update-feeds.sh

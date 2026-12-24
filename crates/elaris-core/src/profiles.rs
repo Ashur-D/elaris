@@ -183,9 +183,10 @@ fn valid_name(name: &str) -> io::Result<()> {
 }
 
 impl ProfileRegistry {
-    /// Opens the registry beside the default profile, creating it with only the default profile
-    /// when none exists. A damaged registry is an error and is never replaced.
+    /// Opens the registry beside the default profile. Only initialize a missing registry
+    /// when there are no profile directories. A damaged registry is never replaced.
     pub fn open(default_paths: Paths) -> io::Result<Self> {
+        crate::paths::create_private_dir(&default_paths.application_dir)?;
         let directory = default_paths.application_dir.join("profiles");
         create_private_directory(&directory)?;
         let registry = Self {
@@ -197,6 +198,16 @@ impl ProfileRegistry {
             registry.registry_file().symlink_metadata(),
             Err(error) if error.kind() == io::ErrorKind::NotFound
         ) {
+            // Lock and lease files can exist without profile storage. Never follow links
+            // or try to reconstruct profile ownership from directory names.
+            for entry in fs::read_dir(&registry.directory)? {
+                let kind = entry?.file_type()?;
+                if kind.is_dir() || kind.is_symlink() {
+                    return Err(invalid(
+                        "profile storage exists but the registry is missing; restore profiles/registry.json from backup",
+                    ));
+                }
+            }
             registry.save(&Document {
                 version: VERSION,
                 next_id: ProfileId::DEFAULT.raw() + 1,

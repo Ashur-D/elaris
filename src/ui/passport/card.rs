@@ -6,9 +6,9 @@
 use std::f32::consts::PI;
 use std::sync::{Arc, OnceLock};
 
+use elaris_core::passport::Artwork;
 use elaris_core::passport::card::Card;
 use elaris_core::passport::stamps::{CATALOGUE, StampDefinition};
-use elaris_core::passport::{Artwork, Palette};
 use elaris_ui::{
     Beat, Color, Easing, El, Image, ImageCache, Sequence, SurfaceFit, TextStyle, col, el, row, text,
 };
@@ -321,12 +321,4 @@ fn load(bytes: &'static [u8]) -> Image {
     CACHE
         .get_or_init(|| ImageCache::new(Arc::new(crate::app::AppState::passport_artwork_changed)))
         .load(bytes)
-}
-
-/// A small swatch of a palette's artwork, for choosing it.
-pub(crate) fn swatch(palette: Palette, size: f32) -> El {
-    let [first, middle, last] = passport_style(palette).art;
-    el().size(size, size)
-        .radius(size / 2.0)
-        .linear_gradient(3.0 * PI / 4.0, [(0.0, first), (0.55, middle), (1.0, last)])
 }

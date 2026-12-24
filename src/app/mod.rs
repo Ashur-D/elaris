@@ -66,6 +66,7 @@ mod bookmark_import;
 pub(crate) mod bookmarks;
 pub(crate) mod cross_window_drag;
 pub(crate) mod detach;
+mod extension_windows;
 mod extensions;
 pub(crate) mod feedback;
 mod find;

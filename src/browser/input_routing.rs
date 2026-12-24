@@ -33,6 +33,8 @@ pub(super) struct PageLock {
 
 #[derive(Default)]
 pub(super) struct Held {
+    pub(super) pane_origins: Vec<Option<[f32; 2]>>,
+    pub(super) peek_origin: Option<[f32; 2]>,
     drag: Option<(TabId, i32)>,
     keys: Vec<(TabId, Option<elaris_ui::PhysicalKeyCode>, Key)>,
     swipes: Swipes,
@@ -49,6 +51,22 @@ pub(super) struct Held {
 }
 
 impl Browser {
+    pub(crate) fn layout_page_origin(&mut self, side: Option<usize>, [x, y, ..]: [f32; 4]) {
+        let slot = match side {
+            Some(index) => {
+                if self.input.pane_origins.len() <= index {
+                    self.input.pane_origins.resize(index + 1, None);
+                }
+                &mut self.input.pane_origins[index]
+            }
+            None => &mut self.input.peek_origin,
+        };
+        if *slot != Some([x, y]) {
+            *slot = Some([x, y]);
+            self.sync_engine();
+        }
+    }
+
     pub(crate) fn drag_pointer(
         &mut self,
         kind: MouseKind,

@@ -3,7 +3,7 @@
 //! The centred omnibox panel.
 
 use super::editor::{editor, leading};
-use super::results::results;
+use super::results::{PANEL_RADIUS, results};
 use crate::app::AppState;
 use crate::omnibox::Scope;
 use crate::ui::components::anchored_panel::AnchoredPanel;
@@ -60,7 +60,8 @@ pub(crate) fn view(
             .center_y()
             .child(text(message).font(type_::LABEL).color(theme.text_muted))
     });
-    let anchor = AnchoredPanel::new(state, cx, "omnibox-panel", frontmost);
+    let anchor =
+        AnchoredPanel::new(state, cx, "omnibox-panel", frontmost).with_radius(PANEL_RADIUS);
     let results_limit = anchor.list_limit(theme::OMNIBOX_INPUT_HEIGHT);
     let results = results(state, &suggestions, theme, results_limit);
 

@@ -445,17 +445,16 @@ impl FrameHost for WindowFrame<'_> {
         #[cfg(target_os = "macos")]
         if !self.state.materials_checked {
             self.state.materials_checked = true;
-            if let Some(l) = self.host.win.as_mut()
-                && l.surface.as_ref().is_some_and(|surface| l.native.materials.update(self.host.app.rt().transparent, !self.host.app.rt().paint.materials().is_empty(), &l.window, surface))
-            {
-                return PostStepCheck::Reacquire(ReacquireReason::NativeMaterials);
-            }
             let rt = self.host.app.rt();
-            let (transparent, layers) = (rt.transparent, rt.surfaces.iter().any(|d| d.surface.has_layer()));
             if let Some(l) = self.host.win.as_mut()
-                && l.surface.as_ref().is_some_and(|surface| l.native.materials.update_layers(transparent, layers, &l.window, surface))
+                && let Some(surface) = l.surface.as_ref()
             {
-                return PostStepCheck::Reacquire(ReacquireReason::NativeMaterials);
+                let materials = &mut l.native.materials;
+                let mut reacquire = materials.update_controls(!rt.native_views().is_empty(), surface);
+                reacquire |= materials.update(rt.transparent, !rt.paint.materials().is_empty(), &l.window, surface);
+                let layers = rt.surfaces.iter().any(|d| d.surface.has_layer());
+                reacquire |= materials.update_layers(rt.transparent, layers, &l.window, surface);
+                if reacquire { return PostStepCheck::Reacquire(ReacquireReason::NativeMaterials); }
             }
         }
         #[cfg(all(target_os = "windows", feature = "windows-system-material"))]

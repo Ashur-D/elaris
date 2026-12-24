@@ -136,7 +136,7 @@ replay did not reach the expected tile. Use the checklist below for comparable c
 | Scenario | Verify |
 | --- | --- |
 | Sidebar toggle | Reverse several times before the edge lands. At rest, check the edge, header, page viewport, and active tracks. |
-| Sidebar resize | On both sidebar sides, drag within bounds, release past each limit immediately and after a pause, grab during settling, and cancel a second drag with Escape. Confirm pointer alignment, position continuity, and the final persisted width. |
+| Sidebar resize | On both sidebar sides, docked and floating, drag within bounds, release past each limit immediately and after a pause, grab during settling, and cancel a second drag with Escape. Confirm pointer alignment, position continuity, and the final persisted width. |
 | Tab reorder | Drag a background tab past adjacent rows in both directions, then cancel with Escape. Confirm the visual follows the pointer, surrounding rows settle, and the active tab stays active. |
 | Favourites | Move a regular tab into Favourites and back. Repeat through the context menu mid-transition. Resize the window mid-flight, then repeat and close the moving tab. Check the favicon and title, one destination visual, and no stranded overlay. |
 | Downloads | Open, dismiss, and reopen before the exit finishes. Confirm one dialog and focus restoration on final dismissal. |

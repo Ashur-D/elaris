@@ -3,6 +3,15 @@
 
 use super::*;
 
+/// Still image placed by the current node's `El::pixels`, consumed by `keep_painted`.
+#[derive(Clone, Copy, Default)]
+pub(in crate::runtime::paint) enum NodeImage {
+    #[default]
+    None,
+    Held(crate::pixels::Held),
+    Unkeepable,
+}
+
 /// Single-entry memo key for `inh_keys` across sibling rows sharing `pinh.cold` and non-scroll `Inh` fields.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(in crate::runtime) struct InhBaseKey {
@@ -156,7 +165,7 @@ pub(super) fn fill_fits(rt: &mut RuntimeCore) {
 fn own_key_with(rt: &RuntimeCore, has_dissolve: bool, has_modal: bool, i: usize) -> u64 {
     let mut h = elaris_ui_motion::Fx::default();
     bits(&mut h, &[rt.paint.row_dy[i], rt.paint.row_h[i], rt.paint.row_mask[i]]);
-    if let Some(source) = super::build::press_scale_source(&rt.tree.nodes, &rt.tree.nodes[i]) {
+    if let Some(source) = super::build::press_scale_source(&rt.tree, rt.commit.commit_gen(), &rt.tree.nodes[i]) {
         h.write_u32(rt.scene.get(source, P_PRESS_SCALE).unwrap_or(1.0).to_bits());
     }
     let dissolve = has_dissolve && rt.paint.dissolve_scratch.get(i).copied().unwrap_or(false);
@@ -211,20 +220,20 @@ pub(super) fn own_and_keep(rt: &RuntimeCore, i: usize) -> (u64, bool) {
     found
 }
 
-/// A layer opened by node `owner` at instance `start` folded into its one primitive and took its
-/// marker out: what its subtree recorded after the marker moves down one. Only nodes recorded
-/// after `owner` this paint can have, all below `hi`.
+/// A layer opened by node `owner` at instance `start` folded into what it drew, now
+/// `start..end`, and took its marker out: what its subtree recorded after the marker moves down
+/// one. Only nodes recorded after `owner` this paint can have, all below `hi`.
 ///
-/// Any descendant whose recorded range contains that folded primitive now points at an instance
+/// Any descendant whose recorded range holds a folded primitive now points at an instance
 /// mutated by `owner`'s clip, fade or opacity, so it cannot be copied independently of `owner`
 /// on a later paint (including scroll-shifted reuse when `owner` itself cannot shift).
-pub(super) fn unmark_after(k: &mut PaintKeep, owner: usize, start: usize) {
+pub(super) fn unmark_after(k: &mut PaintKeep, owner: usize, start: usize, end: usize) {
     let hi = k.hi.max(owner + 1);
     for rec in &mut k.recs[owner + 1..hi] {
         for v in rec.inst.iter_mut() {
             if *v as usize > start { *v -= 1; }
         }
-        if rec.inst[0] as usize <= start && start < rec.inst[1] as usize {
+        if rec.inst[0] < rec.inst[1] && (rec.inst[0] as usize) < end && start < rec.inst[1] as usize {
             rec.keep = false;
         }
     }
@@ -256,7 +265,6 @@ pub(super) fn static_ok(n: &Node) -> bool {
             && !vc.unpainted
             && vc.effect.is_none()
             && vc.shader.is_none()
-            && vc.pixels.is_none()
             && vc.web_image.is_none()
     });
     let text_cold_ok = n.text.as_ref().and_then(|t| t.cold.get()).is_none_or(|tc| {

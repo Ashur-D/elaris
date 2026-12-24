@@ -7,6 +7,17 @@
 <body style="background: rgb(0, 128, 255)"><h1>Ladybird bridge integration test</h1><div style="position:absolute;left:8px;top:8px">
 <a href="smoke.html#target" title="Local link tooltip" style="display:block;width:150px;height:32px">Local link</a>
 <input aria-label="Input" style="display:block;width:150px;height:26px" oninput="document.title='input:'+this.value">
+<script>
+addEventListener('mousemove', event => {
+    document.title = [event.clientX, event.clientY, event.screenX, event.screenY].join(',');
+}, { once: true });
+let pressedKey;
+onkeydown = event => { pressedKey = event.key; };
+onkeyup = event => {
+    if (event.key === pressedKey && event.key !== 'a')
+        document.title = 'released:' + event.key;
+};
+</script>
 <textarea aria-label="Textarea"></textarea>
 <p contenteditable>Selectable page text</p>
 <p>needle appears here: Needle, then NEEDLE.</p>

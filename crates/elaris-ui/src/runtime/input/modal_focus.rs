@@ -75,6 +75,12 @@ impl ModalFocus {
         matches!(self, Self::Open(layers) if layers.iter().any(|l| l.path == path))
     }
 
+    /// Whether an open modal hands focus back to an element inside `path` as it closes.
+    pub(crate) fn returns_into(&self, path: &str) -> bool {
+        let inside = |to: &str| to.strip_prefix(path).is_some_and(|rest| rest.starts_with('/'));
+        matches!(self, Self::Open(layers) if layers.iter().any(|l| l.restore.as_deref().is_some_and(inside)))
+    }
+
     /// How many top layers satisfy `gone`, together with the outermost of those layers.
     pub(crate) fn removed_top(&self, mut gone: impl FnMut(&str) -> bool) -> (usize, Option<&ModalLayer>) {
         let Self::Open(layers) = self else { return (0, None) };
@@ -138,6 +144,11 @@ impl focus_machine::KeyboardState {
     #[inline]
     pub(super) fn modal_holds(&self, path: &str) -> bool {
         self.modal_focus.holds(path)
+    }
+
+    #[inline]
+    pub(in crate::runtime) fn modal_returns_into(&self, path: &str) -> bool {
+        self.modal_focus.returns_into(path)
     }
 
     #[inline]

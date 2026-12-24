@@ -5,24 +5,62 @@
 use elaris_ui::{El, row};
 
 use crate::app::AppState;
-use crate::tab::{TabId, TabSection};
+use crate::tab::{Tab, TabId, TabSection};
 use crate::ui::components::hover_highlight;
 use crate::ui::components::surface;
 use crate::ui::split_tabs::{self, SplitItem};
+use crate::ui::tab_name;
 use crate::ui::theme::{self, Theme};
 
-use super::row::tab_row;
+use super::icon::with_audio;
+use super::row::TabLook;
 
+/// How a pane shows in its split's row.
 #[derive(Clone, Copy)]
-pub(super) enum TabRowStyle {
-    Standalone,
-    /// A pane in a split's row: whether the split is on screen, the pane leads it, and the pane
-    /// shows only its icon.
-    Grouped {
-        shown: bool,
-        focused: bool,
-        folded: bool,
-    },
+struct Pane {
+    /// The split is on screen.
+    shown: bool,
+    /// The pane leads the split.
+    focused: bool,
+    /// Only the pane's icon shows.
+    folded: bool,
+}
+
+/// The part of a split's row that shows `tab`.
+fn pane_row(state: &AppState, tab: &Tab, look: &TabLook, pane: Pane, theme: &Theme) -> El {
+    let (id, active) = (look.id, look.active);
+    let leading = if pane.folded {
+        let icon = split_tabs::badged_icon(state, tab, active, theme::ICON, theme);
+        with_audio(icon, look.speaker, id, active, theme)
+    } else {
+        look.leading(theme)
+    };
+    let renaming = tab_name::renaming(state, id);
+    let title = if renaming {
+        tab_name::field(state, id, theme)
+    } else {
+        look.name(theme)
+    };
+    let title = title
+        .opacity(if pane.folded { 0.0 } else { 1.0 })
+        .opacity_motion(theme::spatial_motion(
+            state.reduced_motion(),
+            theme::TAB_PRESENCE_MOTION,
+        ));
+    let end = if pane.folded {
+        split_tabs::folded_close(state, tab, theme)
+    } else {
+        look.end(theme)
+    };
+    let mut row = look.frame(leading, title, end, theme);
+    if pane.focused {
+        row = row.fill(if pane.shown {
+            theme.address_field
+        } else {
+            theme.tab_drag
+        });
+    }
+    if renaming { row } else { look.pressable(row) }
 }
 
 /// The row of a split `width` wide, which is less inside a folder's indent.
@@ -75,23 +113,22 @@ pub(super) fn view(
             continue;
         };
         let folded = fold.folds(id, item.focus) && state.renaming_tab != Some(id);
-        let mut pane = tab_row(
+        let look = TabLook::of(state, tab, section, Some(id) == active);
+        let mut pane = pane_row(
             state,
             tab,
-            section,
-            Some(id) == active,
-            offset,
-            n,
-            theme,
-            TabRowStyle::Grouped {
+            &look,
+            Pane {
                 shown: item.shown,
                 focused: id == item.focus,
                 folded,
             },
+            theme,
         )
         .h(theme::ROW_HEIGHT - 2.0 * theme::SPLIT_INSET)
         .radius(theme::ROW_RADIUS - theme::SPLIT_INSET)
         .min_w(0.0)
+        .position_in_set(offset + 1, n)
         .motion(reorder)
         .animate_layout();
         pane = if folded {

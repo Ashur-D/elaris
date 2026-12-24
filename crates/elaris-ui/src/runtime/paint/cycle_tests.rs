@@ -327,12 +327,20 @@ fn rotation_spinner_in_faded_parent_steps_when_layer_folds_and_when_it_stays_ope
         )
     }
 
+    // Clear of the spinner now, but the spinner turns after paint compared them.
+    fn beside_another_draw_in_faded_parent(_: &(), _: &mut Cx<()>) -> El {
+        el().size(160.0, 120.0).opacity(0.5)
+            .child(icon(&ARC, 16.0).absolute(10.0, 10.0).color(Color::WHITE).looping(elaris_ui_motion::LoopSpec::rotation(1.0)))
+            .child(el().absolute(60.0, 10.0).size(16.0, 16.0).fill(Color::WHITE))
+    }
+
     type ViewFn = fn(&(), &mut Cx<()>) -> El;
     let cases: &[(&str, ViewFn, bool)] = &[
         ("alone_folded", alone_in_faded_parent, false),
         ("nested_folded", nested_faded_parents, false),
         ("raised_folded", faded_with_raised_sibling, false),
         ("beside_fill_open_layer", beside_fill_in_faded_parent, true),
+        ("beside_another_draw_open_layer", beside_another_draw_in_faded_parent, true),
     ];
 
     for &(label, view, expect_layer) in cases {
@@ -656,12 +664,27 @@ fn single_primitive_slide_in_faded_box_steps_when_layer_folds() {
             .child(el().size(4.0, 4.0).raise())
     }
 
-    for (label, view) in [("plain", plain as fn(&(), &mut Cx<()>) -> El), ("raised", with_raised_sibling)] {
+    // Clear of the band now, but the band slides after paint compared them.
+    fn beside_another_draw(_: &(), _: &mut Cx<()>) -> El {
+        el().size(100.0, 40.0).child(
+            el().absolute(10.0, 10.0).size(80.0, 12.0).opacity(0.5)
+                .child(shimmer_box())
+                .child(el().absolute(60.0, 0.0).size(12.0, 12.0).fill(Color::WHITE)),
+        )
+    }
+
+    let cases = [
+        ("plain", plain as fn(&(), &mut Cx<()>) -> El, false),
+        ("raised", with_raised_sibling, false),
+        ("beside", beside_another_draw, true),
+    ];
+    for (label, view, layer) in cases {
         let mut rt = Runtime::new((), view, (100.0, 40.0), Env::new(true, 1.0));
         assert!(rt.frame(0.0));
-        assert!(
-            !rt.instances.iter().any(|q| q.params[1] == crate::render::KIND_LAYER),
-            "{label}: single-primitive slide inside faded box should fold its layer"
+        assert_eq!(
+            rt.instances.iter().any(|q| q.params[1] == crate::render::KIND_LAYER),
+            layer,
+            "{label}: a slide alone in a faded box folds its layer"
         );
         // Settle anchor on a second frame, then check loop_step_checked parity.
         assert!(rt.frame(1.0 / 60.0));
@@ -676,7 +699,7 @@ fn single_primitive_slide_in_faded_box_steps_when_layer_folds() {
                 checked += 1;
             }
         }
-        assert!(checked > 0, "{label}: expected at least one checked slide step");
+        assert!(checked > 0 || layer, "{label}: expected at least one checked slide step");
     }
 }
 
@@ -843,4 +866,86 @@ fn paint_cycle_tick_refuses_while_store_track_running() {
     // Push the loop wake into the past so wall >= due.
     rt.motion.set_loop_wake((0.0, 0.0));
     assert!(!rt.core_mut().paint_cycle_tick(), "paint_cycle_tick refuses while a store track is running");
+}
+
+#[test]
+fn rest_releases_spare_slots_and_a_resting_loop_still_steps() {
+    fn view(spinners: &usize, _: &mut Cx<usize>) -> El {
+        col().w_full().h_full().children((0..*spinners).map(|i| {
+            icon(&ARC, 1.0).key(format!("spinner-{i}")).color(Color::WHITE).looping(elaris_ui_motion::LoopSpec::rotation(1.0))
+        }))
+    }
+    let mut rt = Runtime::new(100, view, (160.0, 120.0), Env::new(true, 1.0));
+    rt.wall_start = Some(crate::time::now());
+    rt.frame(0.0);
+    rt.update(|spinners, tx| {
+        *spinners = 1;
+        tx.instant();
+    });
+    for _ in 0..3 { rt.frame(1.0 / 60.0); }
+    let slots = |rt: &Runtime<usize>| (rt.paint.keep.cycles.rotations.len(), rt.paint.keep.cycles.rotations.capacity());
+    assert!(slots(&rt).0 == 1 && slots(&rt).1 >= 100, "{:?}", slots(&rt));
+    rt.rest();
+    assert!(slots(&rt).0 == 1 && slots(&rt).1 <= 16, "{:?}", slots(&rt));
+    assert_eq!(rt.core_mut().loop_step(1.0 / 60.0).map(|patched| patched.len()), Ok(1));
+}
+
+#[test]
+fn rest_keeps_the_anchors_the_next_paint_poses_from() {
+    fn view(_: &(), _: &mut Cx<()>) -> El {
+        let spec = |a: f32, b: f32| {
+            elaris_ui_motion::LoopSpec::slide(1.0, [a, 0.0], [b, 0.0])
+                .easing(elaris_ui_motion::Easing::LINEAR)
+        };
+        let lit = el()
+            .absolute(0.0, 0.0)
+            .size(24.0, 12.0)
+            .looping(spec(1.0, -40.0 / 24.0))
+            .child(el().absolute(0.0, 0.0).size(40.0, 12.0).fill(Color::WHITE));
+        let window = el()
+            .absolute(10.0, 10.0)
+            .size(24.0, 12.0)
+            .clip_fade(6.0, 0.0, 6.0, 0.0)
+            .looping(spec(-1.0, 40.0 / 24.0))
+            .child(lit);
+        el().size(100.0, 40.0).child(window)
+    }
+    let mut rt = Runtime::new((), view, (100.0, 40.0), Env::new(true, 1.0));
+    rt.frame(0.0);
+    rt.frame(1.0 / 60.0);
+    let painted = rt.paint.keep.cycles.next_anchors.clone();
+    assert!(!painted.is_empty(), "the sliding window was not anchored");
+    rt.rest();
+    assert!(rt.paint.keep.cycles.next_anchors == painted);
+}
+
+#[test]
+fn a_captured_group_leaves_the_slides_of_its_window_where_they_are() {
+    fn view(parts: &usize, _: &mut Cx<usize>) -> El {
+        // A window that slides over content standing still, as a text shimmer does.
+        let w = 24.0f32;
+        let slide = |a: f32, b: f32| elaris_ui_motion::LoopSpec::slide(1.0, [a, 0.0], [b, 0.0]).easing(elaris_ui_motion::Easing::LINEAR);
+        let bars = el().absolute(0.0, 0.0).w(w).h(12.0).looping(slide(1.0, -40.0 / w))
+            .children((0..5).map(|k| el().absolute(8.0 * k as f32, 0.0).size(5.0, 12.0).fill(Color::WHITE)));
+        let shimmer = el().absolute(0.0, 0.0).w(w).h(12.0).clip_fade(6.0, 0.0, 6.0, 0.0).looping(slide(-1.0, 40.0 / w)).child(bars);
+        // Faded parts that need no layer.
+        let parts = (0..*parts).map(|k| el().absolute(20.0 * k as f32, 0.0).size(10.0, 10.0).fill(Color::WHITE));
+        el().size(100.0, 60.0)
+            .child(el().absolute(10.0, 10.0).size(40.0, 12.0).child(shimmer))
+            .child(el().key("card").absolute(10.0, 30.0).size(60.0, 16.0).child(
+                el().absolute(0.0, 0.0).size(60.0, 16.0).opacity(0.5).children(parts),
+            ))
+    }
+    for parts in 1..=3 {
+        let mut rt = Runtime::new(parts, view, (100.0, 60.0), Env::new(true, 1.0));
+        rt.frame(0.0);
+        rt.frame(1.0 / 60.0);
+        let slides = |rt: &mut Runtime<usize>| {
+            rt.core_mut().paint.keep.cycles.slides.iter().map(|s| s.instances.clone()).collect::<Vec<_>>()
+        };
+        let before = slides(&mut rt);
+        assert!(!before.is_empty());
+        rt.core_mut().prepare_subtree_capture("card").unwrap();
+        assert_eq!(slides(&mut rt), before, "{parts} parts");
+    }
 }

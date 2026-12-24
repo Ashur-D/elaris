@@ -163,7 +163,7 @@ pub(crate) fn poll(state: &mut AppState, tx: &mut Tx) -> bool {
                 host.show(Shown {
                     popover: native(anchor, scheme),
                     size: site_permissions::size(&site, state.site_controls_page.clone()),
-                    settings: state.settings_in_view(),
+                    settings: state.settings.clone(),
                     site,
                     page: state.site_controls_page.clone(),
                     done: state.site_action_done.map(|(action, _)| action),

@@ -114,6 +114,7 @@ pub(crate) struct PressRipple {
 /// State for one Rune window. Its Browser owns its tabs; process services are shared separately.
 pub(crate) struct AppState {
     pub(crate) window_id: u64,
+    pub(super) extension_window: super::extension_windows::Window,
     pub(super) window_waker: Option<elaris_ui::Waker>,
     pub(super) profile_switch: Option<super::profile_actions::ProfileSwitch>,
     pub(crate) omnibox: omnibox::State,
@@ -197,8 +198,6 @@ pub(crate) struct AppState {
     pub(crate) customize: Option<crate::ui::customize::Customize>,
     /// Customize Toolbar, while the page area shows its workbench.
     pub(crate) toolbar_customize: Option<crate::ui::toolbar::Customizing>,
-    /// RGB or hex value being entered in the Customize popover.
-    pub(crate) customize_color_input: TextEdit,
     /// The page currently shown inside the site controls popover.
     pub(crate) site_controls_page: crate::site_controls::SiteControlsPage,
     /// The site action showing its confirmation, and when it returns to its glyph on the window clock.
@@ -372,7 +371,7 @@ pub(crate) struct AppState {
     pub(super) context_menu: Option<(Option<TabId>, PointerPress)>,
     /// The folder the open sidebar menu is for.
     pub(super) context_folder: Option<FolderId>,
-    /// The folder whose icon and colour picker is open, and where its menu was opened.
+    /// The folder whose icon picker is open, and where its menu was opened.
     pub(super) folder_style_picker: Option<(FolderId, PointerPress)>,
     /// The folder Delete Folder is asking about.
     pub(crate) folder_close_prompt: Option<FolderId>,
