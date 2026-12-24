@@ -690,43 +690,32 @@ pub const MAX_CUSTOM_CONTENT_BLOCKER_FILTERS_BYTES: usize = 4 * 1024 * 1024;
 /// Maximum size of a local filter list imported into the content blocker.
 pub const MAX_CONTENT_BLOCKER_LIST_BYTES: u64 = 64 * 1024 * 1024;
 
-/// Validates filter rules with the same Adblock parser version bundled by Ladybird.
+/// Validates manual rules against the syntax supported by the pinned Ladybird engine.
 pub fn validate_content_blocker_rules(rules: &str) -> Result<(), String> {
-    for (index, line) in rules.lines().enumerate() {
-        let line = line.trim().trim_start_matches('\u{feff}').trim();
-        if line.is_empty()
-            || line.starts_with('!')
-            || line.starts_with("[Adblock")
-            || line.starts_with("# ")
-            || line.starts_with("#\t")
-        {
-            continue;
-        }
-
-        if let Err(error) =
-            adblock::lists::parse_filter(line, false, adblock::lists::ParseOptions::default())
-        {
-            return Err(format!("Line {}: {error}", index + 1));
-        }
-    }
-    Ok(())
+    crate::shields::validate_rules(rules)
 }
 
-/// A built-in filter list that the content blocker can use. The identifiers are the engine's.
+/// A built-in list with a stable identity independent of the rendering engine.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum ContentBlockList {
     EasyList,
     EasyPrivacy,
     CookieNotices,
     Annoyances,
+    German,
+    French,
+    Spanish,
 }
 
 impl ContentBlockList {
-    pub const ALL: [Self; 4] = [
+    pub const ALL: [Self; 7] = [
         Self::EasyList,
         Self::EasyPrivacy,
         Self::CookieNotices,
         Self::Annoyances,
+        Self::German,
+        Self::French,
+        Self::Spanish,
     ];
 
     pub fn identifier(self) -> &'static str {
@@ -735,6 +724,9 @@ impl ContentBlockList {
             Self::EasyPrivacy => "easyPrivacy",
             Self::CookieNotices => "easyListCookie",
             Self::Annoyances => "fanboyAnnoyances",
+            Self::German => "easyListGermany",
+            Self::French => "listeFr",
+            Self::Spanish => "easyListSpanish",
         }
     }
 
@@ -744,6 +736,9 @@ impl ContentBlockList {
             Self::EasyPrivacy => "easyprivacy",
             Self::CookieNotices => "cookie_notices",
             Self::Annoyances => "annoyances",
+            Self::German => "german",
+            Self::French => "french",
+            Self::Spanish => "spanish",
         }
     }
 
@@ -753,6 +748,9 @@ impl ContentBlockList {
             Self::EasyPrivacy => "Trackers",
             Self::CookieNotices => "Cookie banners",
             Self::Annoyances => "Pop-ups and distractions",
+            Self::German => "German",
+            Self::French => "French",
+            Self::Spanish => "Spanish",
         }
     }
 
@@ -762,6 +760,9 @@ impl ContentBlockList {
             Self::EasyPrivacy => "Blocks scripts and pixels that track you, using EasyPrivacy.",
             Self::CookieNotices => "Hides requests to accept cookies.",
             Self::Annoyances => "Hides newsletter prompts, social widgets and other clutter.",
+            Self::German => "Adds filters for German-language websites.",
+            Self::French => "Adds filters for French-language websites.",
+            Self::Spanish => "Adds filters for Spanish-language websites.",
         }
     }
 }
@@ -770,6 +771,8 @@ impl ContentBlockList {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ContentBlocking {
     pub enabled: bool,
+    pub aggressive: bool,
+    pub disabled_sites: BTreeSet<String>,
     pub lists: BTreeSet<ContentBlockList>,
     /// User-authored filter rules in the engine's adblock syntax.
     pub custom_filters: String,
@@ -779,6 +782,8 @@ impl Default for ContentBlocking {
     fn default() -> Self {
         Self {
             enabled: true,
+            aggressive: false,
+            disabled_sites: BTreeSet::new(),
             lists: BTreeSet::from([ContentBlockList::EasyList, ContentBlockList::EasyPrivacy]),
             custom_filters: String::new(),
         }
@@ -1330,6 +1335,8 @@ pub enum SettingsChange {
     SplitViewLimit(usize),
     SplitAllTitles(bool),
     ContentBlocking(bool),
+    ShieldsAggressive(bool),
+    ShieldsExceptions(BTreeSet<String>),
     ContentBlockingList(ContentBlockList, bool),
     ContentBlockingCustomFilters(String),
 }

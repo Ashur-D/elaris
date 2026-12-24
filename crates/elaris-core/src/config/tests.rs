@@ -953,6 +953,41 @@ fn autoplay_default_and_site_exceptions_round_trip() {
 }
 
 #[test]
+fn shields_keeps_legacy_choices_and_only_accepts_canonical_exceptions() {
+    let path = std::env::temp_dir().join(format!(
+        "elaris-shields-{}-{}.toml",
+        std::process::id(),
+        NEXT_TEMP_FILE.fetch_add(1, Ordering::Relaxed)
+    ));
+    fs::write(&path, "[content_blocking]\nenabled = false\neasyprivacy = false\ncustom_filters = '||ads.test^'\n").unwrap();
+    let legacy = load_or_create(&path).unwrap().settings.content_blocking;
+    assert!(!legacy.enabled && !legacy.aggressive);
+    assert!(legacy.disabled_sites.is_empty());
+    let hosts = std::collections::BTreeSet::from(["news.example".to_owned(), "[::1]".to_owned()]);
+    write_change(&path, &SettingsChange::ShieldsExceptions(hosts.clone())).unwrap();
+    write_change(&path, &SettingsChange::ShieldsAggressive(true)).unwrap();
+    write_change(
+        &path,
+        &SettingsChange::ContentBlockingList(ContentBlockList::German, true),
+    )
+    .unwrap();
+    let loaded = load_or_create(&path).unwrap();
+    fs::remove_file(path).unwrap();
+    assert!(loaded.issues.is_empty());
+    let config = loaded.settings.content_blocking;
+    assert!(!config.enabled && config.aggressive);
+    assert_eq!(config.disabled_sites, hosts);
+    assert_eq!(config.custom_filters, legacy.custom_filters);
+    assert!(config.lists.contains(&ContentBlockList::German));
+    assert!(!config.lists.contains(&ContentBlockList::EasyPrivacy));
+    let invalid =
+        parse("[content_blocking]\ndisabled_sites = ['only.test', 'x.test/path', 'x.test:80', 7]")
+            .unwrap();
+    assert_eq!(invalid.settings.content_blocking.disabled_sites.len(), 1);
+    assert_eq!(invalid.issues.len(), 3);
+}
+
+#[test]
 fn content_blocking_defaults_to_on_and_round_trips_its_lists() {
     let path = std::env::temp_dir().join(format!(
         "elaris-content-blocking-{}-{}.toml",
