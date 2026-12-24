@@ -101,20 +101,12 @@ pub(super) fn populate(
         super::navigation::move_focus(&navigation.lines, grid, section, state, event, tx)
     });
     if let Some(grid) = grid {
-        let mut tile_rows = std::collections::HashMap::new();
         return rows.children(grid.iter().map(|range| {
             let line = &layout.lines.rows[range.start];
             if !is_tile(state, section, line) {
                 return layout.row(state, range.start, theme);
             }
-            // Counted within the folder, so a reorder keeps every row's key.
-            let folder = line.folders.last().map(|(folder, _)| *folder);
-            let nth = tile_rows.entry(folder).or_insert(0);
-            let key = format!(
-                "pinned-tiles-{}-{nth}",
-                folder.map_or_else(|| "root".to_owned(), |folder| folder.raw().to_string())
-            );
-            *nth += 1;
+            let key = format!("pinned-tiles-{}", range.start);
             let tiles = layout.tiles(state, range.clone(), theme);
             layout
                 .holder(state, range.clone(), key)

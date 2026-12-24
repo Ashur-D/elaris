@@ -106,21 +106,28 @@ impl TabDragState {
         let slot = match &self.gesture {
             Some(Gesture::Dragging(dragging)) => {
                 let pressed = &dragging.pressed;
-                let same = pressed.source.section == section;
-                if same {
-                    lines = Cow::Owned(outline::prune(&lines, &pressed.members, pressed.folder));
-                }
                 let target = dragging
                     .shown
                     .filter(|target| dragging.valid && target.section == section);
+                let keep_tile = section == TabSection::Pinned
+                    && pressed.folder.is_none()
+                    && self.pinned_tile(pressed.tab)
+                    && !self.outside
+                    && target.is_some_and(|target| target.folder != pressed.source.folder);
+                let move_slot = pressed.source.section == section && !keep_tile;
+                if move_slot {
+                    lines = Cow::Owned(outline::prune(&lines, &pressed.members, pressed.folder));
+                }
                 match target {
                     _ if self.outside => None,
                     // Keep the held row in place while the header alone marks the drop.
                     Some(target) if dragging.header.is_some() => {
-                        same.then_some((target, PreviewItem::SourceSlot(pressed.tab)))
+                        move_slot.then_some((target, PreviewItem::SourceSlot(pressed.tab)))
                     }
-                    Some(target) => Some((target, PreviewItem::DropSlot(pressed.tab, same))),
-                    None if same => Some((pressed.source, PreviewItem::SourceSlot(pressed.tab))),
+                    Some(target) => Some((target, PreviewItem::DropSlot(pressed.tab, move_slot))),
+                    None if move_slot => {
+                        Some((pressed.source, PreviewItem::SourceSlot(pressed.tab)))
+                    }
                     None => None,
                 }
             }

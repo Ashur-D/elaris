@@ -344,7 +344,13 @@ impl TabDragState {
         let header = folder.filter(|id| {
             self.folder_rects
                 .get(id)
-                .is_some_and(|rect| contains(*rect, pointer))
+                .copied()
+                .is_some_and(|mut header| {
+                    if section == TabSection::Pinned && self.pinned_grid.is_some() {
+                        header[3] += crate::ui::theme::TAB_GAP;
+                    }
+                    contains(header, pointer)
+                })
         });
         let header_changed = dragging.header != header;
         if header_changed {
