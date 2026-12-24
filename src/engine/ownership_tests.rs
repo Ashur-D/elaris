@@ -138,75 +138,38 @@ fn prompt_replies_stay_with_the_profile_that_owns_the_view() {
     assert_eq!(queued(&fake).len(), own);
 }
 
-/// Filter lists and their rules are the application's, shared by every session. Only the
-/// application's own interface may manage them, never a window's ordinary handle, and never a
-/// private window, whichever tab it names.
 #[test]
 fn only_the_application_manages_content_blocker_lists() {
     let (_dir, first, second, fake) = two_profiles();
     let private = first.in_mode(true);
-    let (a, b, p) = (TabId::next(), TabId::next(), TabId::next());
+    let a = TabId::next();
+    let b = TabId::next();
+    let p = TabId::next();
     open(&first, a, false);
     open(&second, b, false);
     open(&private, p, true);
     let _ = queued(&fake);
-    let commands = |tab: TabId| {
-        vec![
-            Command::AddContentBlockerSubscription {
-                tab,
-                url: "https://example.test/list.txt".into(),
-            },
-            Command::ImportContentBlockerList {
-                tab,
-                name: "x".into(),
-                contents: String::new(),
-            },
-            Command::RemoveContentBlockerList {
-                tab,
-                identifier: "x".into(),
-            },
-            Command::GetContentBlockerLists(tab),
-        ]
-    };
-    let rules = |handle: &Engine| {
-        Command::SetCustomContentBlockerFilters(String::new(), handle.owner.key())
-    };
-    // Ordinary handles hold no such authority: default, secondary or private.
+    for (sender, foreign, tab) in [
+        (&private, &first, a),
+        (&first, &private, p),
+        (&second, &first, a),
+        (&first, &second, b),
+        (&second, &private, p),
+        (&private, &second, b),
+    ] {
+        for engine in [sender, &sender.application()] {
+            engine.send(Command::Shields(foreign.owner.key(), Default::default()));
+            engine.send(Command::ShieldsSnapshot(tab, Some(true)));
+            engine.send(Command::ShieldsSnapshot(tab, None));
+        }
+    }
+    assert!(queued(&fake).is_empty());
     for (handle, tab) in [(&first, a), (&second, b), (&private, p)] {
-        for command in commands(tab).into_iter().chain([rules(handle)]) {
-            handle.send(command);
-        }
+        handle.send(Command::ShieldsSnapshot(tab, None));
     }
-    assert_eq!(queued(&fake).len(), 0);
-    // With the application's authority a tab is still the sender's own to name.
-    for command in commands(a) {
-        second.application().send(command);
-    }
-    assert_eq!(
-        queued(&fake).len(),
-        0,
-        "another profile's tab is no authority"
-    );
-    // A private window gains nothing persistent from it.
-    for command in commands(p).into_iter().chain([rules(&private)]) {
-        private.application().send(command);
-    }
-    assert_eq!(queued(&fake).len(), 0);
-    // Positive controls: the default and a secondary profile's ordinary windows.
-    for (handle, tab) in [(&first, a), (&second, b)] {
-        for command in commands(tab).into_iter().chain([rules(handle)]) {
-            handle.application().send(command);
-        }
-    }
-    assert_eq!(queued(&fake).len(), 10);
-    // A ruleset's rejection goes back to the window that sent it, so it cannot name another.
-    first
-        .application()
-        .send(Command::SetCustomContentBlockerFilters(
-            String::new(),
-            second.owner.key(),
-        ));
-    assert_eq!(queued(&fake).len(), 0);
+    first.send(Command::Shields(first.owner.key(), Default::default()));
+    private.send(Command::Shields(private.owner.key(), Default::default()));
+    assert_eq!(queued(&fake).len(), 5);
 }
 
 #[test]
@@ -216,7 +179,7 @@ fn only_the_engines_own_profile_changes_engine_wide_state() {
     // they cannot change what the default profile browses with.
     for engine in [&second, &first, &second] {
         engine.send(Command::SetForceDark(true, Vec::new()));
-        engine.send(Command::SetContentBlocking(true, Vec::new()));
+        engine.send(Command::Shields(ContextKey::DEFAULT, Default::default()));
         engine.send(Command::SetDownloadDirectory(None));
         engine.send(Command::SetPermissionDefault(PermissionKind::Camera, true));
         engine.send(Command::ClearBrowsingData(None, Default::default()));
@@ -529,7 +492,7 @@ fn a_private_window_cannot_change_the_default_sessions_state() {
     let default_session = || {
         vec![
             Command::SetForceDark(true, Vec::new()),
-            Command::SetContentBlocking(true, Vec::new()),
+            Command::Shields(ContextKey::DEFAULT, Default::default()),
             Command::SetDownloadDirectory(None),
             Command::SetPermissionDefault(PermissionKind::Camera, true),
             Command::ClearBrowsingData(None, Default::default()),

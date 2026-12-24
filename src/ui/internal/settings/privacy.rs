@@ -44,6 +44,7 @@ const CLEAR_ON_QUIT: Entry = Entry::new(
 
 pub(super) const ENTRIES: &[&Entry] = &[
     &blocking::BLOCKING,
+    &blocking::MODE,
     &blocking::SUBSCRIPTION,
     &blocking::FILTER_FILE,
     &blocking::CUSTOM_RULES,
@@ -53,12 +54,10 @@ pub(super) const ENTRIES: &[&Entry] = &[
 ];
 
 pub(super) fn sections(cx: &mut PageContext) -> Vec<El> {
-    let mut sections = vec![
-        blocking::content_blocking(cx),
-        browsing_data(cx),
-        clear_on_quit(cx),
-    ];
+    let mut sections = vec![blocking::content_blocking(cx)];
+    sections.extend(blocking::filter_lists(cx));
     sections.extend(blocking::custom_filters(cx));
+    sections.extend([browsing_data(cx), clear_on_quit(cx)]);
     sections.push(notice(cx));
     sections
 }

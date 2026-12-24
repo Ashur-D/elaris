@@ -251,8 +251,7 @@ impl Ladybird {
         })
     }
 
-    /// Whether content blocking is on for one session, and the sites it is off for. The filter
-    /// lists are the engine's and shared.
+    /// Change the switch and exceptions without replacing this session's rules.
     pub fn set_context_content_blocking(
         &mut self,
         key: ContextKey,

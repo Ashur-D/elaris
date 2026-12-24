@@ -9,12 +9,18 @@
      auto* performance_view = page.view_if_exists();
      auto performance_owner = performance_view ? performance_view->owner_view_id().value_or(performance_view->view_id()) : Optional<u64> {};
      auto client_provider = NetworkLoader::client_provider_for(page.client().session(), performance_owner, frame, move(previous_client));
-@@ -4397,7 +4397,7 @@
+@@ -4397,7 +4397,13 @@
          network_loader->set_disk_cache_enabled_for_testing();
      if (auto const& data = page.client().site_compatibility_data_for_testing())
          network_loader->set_site_compatibility_data_for_testing(*data);
 -    network_loader->set_sites_without_content_blocking(Application::the().sites_without_content_blocking());
-+    network_loader->set_sites_without_content_blocking(Application::the().sites_without_content_blocking_for(page.client().session()));
++    network_loader->set_content_blocking_session(page.client().session());
++    if (performance_view) {
++        network_loader->on_blocked_navigation = [view = performance_view->make_weak_ptr()](URL::URL const& url) {
++            if (view)
++                view->record_blocked_request(url, "Navigation"sv);
++        };
++    }
      return network_loader;
  }
  

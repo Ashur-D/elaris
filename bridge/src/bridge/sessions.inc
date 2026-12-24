@@ -367,12 +367,35 @@ extern "C" int32_t elaris_ladybird_set_session_autoplay(ElarisLadybird* bridge, 
     return succeed();
 }
 
-// Content blocking for one native session: whether it is on and the sites it is off for. The filter lists are the
-// engine's, shared by every session.
-extern "C" int32_t elaris_ladybird_set_session_content_blocking(ElarisLadybird* bridge, uint64_t id, int32_t enabled,
-                                                                char const* json) {
-    if (!bridge || !on_owner_thread(bridge) || !json || !bridge->sessions.contains(id))
-        return fail("unknown session");
+static WebView::BrowsingSession* shields_session(ElarisLadybird* bridge, uint64_t id) {
+    if (!bridge || !s_application || !on_owner_thread(bridge))
+        return nullptr;
+    if (!id)
+        return &WebView::Application::default_session();
+    auto it = bridge->sessions.find(id);
+    return it == bridge->sessions.end() ? nullptr : it->second.ptr();
+}
+
+static ErrorOr<bool> install_filter_snapshot(WebView::BrowsingSession& session, char const* rules) {
+    if (!rules)
+        return false;
+    auto bytes = AK::StringView{rules, strlen(rules)}.bytes();
+    if (bytes.size() > 256 * MiB)
+        return Error::from_string_literal("content blocker lists are too large");
+    if (session.filter_snapshot && session.filter_snapshot->rules.bytes() == bytes)
+        return false;
+    auto snapshot = adopt_ref(*new WebView::BrowsingSession::FilterSnapshot);
+    snapshot->rules = TRY(Core::AnonymousBuffer::create_with_size(bytes.size()));
+    if (!bytes.is_empty())
+        bytes.copy_to(Bytes{snapshot->rules.data<u8>(), bytes.size()});
+    TRY(snapshot->blocker.set_rules_from_bytes(bytes));
+    session.filter_snapshot = AK::move(snapshot);
+    return true;
+}
+
+static int32_t set_shields(WebView::BrowsingSession* session, int32_t enabled, char const* json, char const* rules) {
+    if (!session || session->retired() || !json)
+        return fail("invalid content blocking session or sites");
     auto rows = JsonValue::from_string(AK::StringView{json, strlen(json)});
     if (rows.is_error() || !rows.value().is_array())
         return fail("invalid content blocking sites");
@@ -383,10 +406,36 @@ extern "C" int32_t elaris_ladybird_set_session_content_blocking(ElarisLadybird* 
             return fail("invalid content blocking site");
         policy.disabled_sites.set(host.release_value());
     }
-    auto& session = *bridge->sessions.at(id);
-    session.content_blocking_policy = AK::move(policy);
-    WebView::Application::the().apply_session_policies(session);
+    auto changed = install_filter_snapshot(*session, rules);
+    if (changed.is_error())
+        return fail("could not install content blocking rules");
+    session->content_blocking_policy = AK::move(policy);
+    WebView::Application::the().apply_session_policies(*session, changed.value());
     return succeed();
+}
+
+extern "C" int32_t elaris_ladybird_set_session_content_blocking(ElarisLadybird* bridge, uint64_t id, int32_t enabled,
+                                                                char const* json) {
+    return set_shields(shields_session(bridge, id), enabled, json, nullptr);
+}
+
+extern "C" int32_t elaris_ladybird_set_session_shields_rules(ElarisLadybird* bridge, uint64_t id, char const* rules) {
+    auto* session = shields_session(bridge, id);
+    if (!session || session->retired() || !rules)
+        return fail("invalid content blocking session or rules");
+    auto changed = install_filter_snapshot(*session, rules);
+    if (changed.is_error())
+        return fail("could not install content blocking rules");
+    if (changed.value())
+        WebView::Application::the().apply_session_policies(*session, true);
+    return succeed();
+}
+
+extern "C" int32_t elaris_ladybird_set_view_shields(ElarisLadybirdView* handle, int32_t enabled, char const* json,
+                                                    char const* rules) {
+    if (!handle || !on_owner_thread(handle->bridge))
+        return fail("invalid shields view");
+    return set_shields(&handle->view->session(), enabled, json, rules);
 }
 
 // Clears a native session's data while its views stay open. Other sessions are untouched.

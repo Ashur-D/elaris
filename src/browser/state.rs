@@ -44,10 +44,9 @@ pub(crate) struct Polled {
     pub(crate) titles: Vec<(String, String)>,
     /// Asynchronously returned webpage selections requested by the open find bar.
     pub(crate) find_selections: Vec<(TabId, u64, String)>,
+    pub(crate) picked_elements: Vec<(TabId, u64, String)>,
     /// The engine could not apply the selected download directory.
     pub(crate) download_directory_error: Option<String>,
-    /// Custom content-blocker list snapshots returned for this window.
-    pub(crate) content_blocker_lists: Vec<crate::engine::CustomContentBlockerListsUpdate>,
     /// User rules rejected by Ladybird's parser.
     pub(crate) content_blocker_rules_errors: Vec<String>,
     /// Links opened in new tabs without switching to them.

@@ -68,7 +68,7 @@ icon_module!(return_back, RETURN);
 icon_module!(search, SEARCH);
 icon_module!(security_key, SECURITY_KEY);
 icon_module!(sidebar, SIDEBAR);
-icon_module!(site_controls, SITE_CONTROLS);
+icon_module!(site_controls, SITE_CONTROLS, SHIELD);
 #[cfg(not(elaris_ui = "macos"))]
 mod site_popover_arrow;
 #[cfg(not(elaris_ui = "macos"))]

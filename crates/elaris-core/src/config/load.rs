@@ -526,6 +526,31 @@ pub fn parse(contents: &str) -> Result<ConfigLoad, String> {
     if let Some(value) = bool_value(&document, "content_blocking", "enabled", &mut issues) {
         settings.content_blocking.enabled = value;
     }
+    if let Some(value) = bool_value(&document, "content_blocking", "aggressive", &mut issues) {
+        settings.content_blocking.aggressive = value;
+    }
+    if let Some(sites) = document
+        .get("content_blocking")
+        .and_then(|t| t.get("disabled_sites"))
+    {
+        if let Some(array) = sites.as_array() {
+            for value in array {
+                if let Some(host) = value.as_str()
+                    && !host.ends_with('.')
+                    && PermissionStore::host(&format!("https://{host}")).as_deref() == Some(host)
+                {
+                    settings
+                        .content_blocking
+                        .disabled_sites
+                        .insert(host.to_owned());
+                } else {
+                    issues.push("Ignored a non-canonical Shields exception".into());
+                }
+            }
+        } else {
+            issues.push("[content_blocking].disabled_sites must be an array of hosts".into());
+        }
+    }
     for list in ContentBlockList::ALL {
         if let Some(value) = bool_value(
             &document,

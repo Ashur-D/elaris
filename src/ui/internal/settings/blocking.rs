@@ -4,10 +4,10 @@
 
 use elaris_ui::tok::type_;
 use elaris_ui::{El, Key, ScrollSpec, col, row, text, text_input};
-use elaris_ui_kit::{Button, ButtonVariant, Dialog, ScrollBar, TextArea};
+use elaris_ui_kit::{Button, ButtonVariant, Dialog, ScrollBar, SegmentedControl, TextArea};
 
 use crate::app::AppState;
-use crate::ui::components::widgets::{dialog_footer, setting_with, switch_setting};
+use crate::ui::components::widgets::{dialog_footer, setting, setting_with, switch_setting};
 use crate::ui::internal::PageContext;
 use crate::ui::theme;
 use elaris_core::settings::ContentBlockList;
@@ -22,7 +22,7 @@ const CUSTOM_FILTER_DIALOG_WIDTH: f32 = 520.0;
 pub(super) const BLOCKING: Entry = Entry::new(
     "content-blocking",
     "Block ads and trackers",
-    "Pages load cleaner and fewer companies can follow you around the web. Updates daily.",
+    "Use Elaris Shields for this profile, including its private windows.",
 )
 .keywords(&[
     "ads",
@@ -33,7 +33,19 @@ pub(super) const BLOCKING: Entry = Entry::new(
     "cookie notices",
     "annoyances",
     "adblock",
+    "shields",
+    "regional",
+    "german",
+    "french",
+    "spanish",
 ]);
+pub(super) const MODE: Entry = Entry::new(
+    "shields-mode",
+    "Protection level",
+    "Aggressive removes tracking parameters and filters social widgets. Some sign-ins and embeds may stop working.",
+)
+.keywords(&["standard", "aggressive", "shields"])
+.when(blocking_on);
 pub(super) const SUBSCRIPTION: Entry = Entry::new(
     "filter-subscription",
     "Add a filter list from a link",
@@ -57,31 +69,111 @@ pub(super) const CUSTOM_RULES: Entry = Entry::new(
 .when(blocking_on);
 
 fn blocking_on(state: &AppState) -> bool {
-    state.settings.content_blocking.enabled
+    state.settings.content_blocking.enabled && !state.browser.private
 }
 
 pub(super) fn content_blocking(cx: &mut PageContext) -> El {
+    if cx.state.browser.private {
+        return section(
+            "Elaris Shields",
+            cx.theme,
+            [super::row::described(
+                cx,
+                &BLOCKING,
+                "Private windows use this profile’s filters. Manage them in a regular window.",
+                text(if cx.state.settings.content_blocking.enabled {
+                    "On"
+                } else {
+                    "Off"
+                })
+                .font(type_::BODY)
+                .color(cx.theme.text_muted),
+            )],
+        );
+    }
     let master = cx.switch(
         BLOCKING.id,
         BLOCKING.title,
         blocking_on,
         |state, next, _| state.set_content_blocking(next),
     );
-    let lists = ContentBlockList::ALL.map(|list| {
+    let mut rows = vec![toggle(cx, &BLOCKING, master)];
+    if blocking_on(cx.state) {
+        let mode = SegmentedControl::new(
+            &["Standard", "Aggressive"],
+            Some(usize::from(cx.state.settings.content_blocking.aggressive)),
+        )
+        .fit()
+        .label(MODE.title)
+        .on_pick(|state: &mut AppState, index, _| state.set_aggressive_shields(index == 1))
+        .build(&cx.kit);
+        rows.push(entry_row(cx, &MODE, mode));
+        let update = Button::new("Update now")
+            .variant(ButtonVariant::Neutral)
+            .disabled(!cx.state.browser.engine_ready())
+            .on_press_tx(AppState::refresh_shields)
+            .build(&cx.kit)
+            .key("shields-update");
+        let status = if cx.state.shields.status.is_empty() {
+            if cx.state.browser.engine_ready() {
+                "Loading saved filters…"
+            } else {
+                "Updates require the web engine."
+            }
+        } else {
+            &cx.state.shields.status
+        };
+        rows.push(setting(cx, "Filter updates", status, update));
+    }
+    section("Elaris Shields", cx.theme, rows)
+}
+
+pub(super) fn filter_lists(cx: &mut PageContext) -> Vec<El> {
+    if !blocking_on(cx.state) {
+        return Vec::new();
+    }
+    let mut lists = Vec::new();
+    let mut regional = Vec::new();
+    for list in ContentBlockList::ALL {
         let control = cx.switch(
             list.identifier(),
             list.label(),
             move |s| s.settings.content_blocking.lists.contains(&list),
             move |state, next, _| state.set_content_blocking_list(list, next),
         );
-        switch_setting(cx, list.label(), list.description(), control)
-    });
-    // The lists only do something while blocking is on, so they leave with it.
-    let lists = lists.into_iter().filter(|_| blocking_on(cx.state));
-    let rows: Vec<El> = std::iter::once(toggle(cx, &BLOCKING, master))
-        .chain(lists)
-        .collect();
-    section("Ads and trackers", cx.theme, rows)
+        let group = match list {
+            ContentBlockList::German | ContentBlockList::French | ContentBlockList::Spanish => {
+                &mut regional
+            }
+            _ => &mut lists,
+        };
+        group.push(switch_setting(
+            cx,
+            list.label(),
+            list.description(),
+            control,
+        ));
+    }
+    let mut sections = vec![
+        section("Filter lists", cx.theme, lists),
+        section("Regional filters", cx.theme, regional),
+    ];
+    let exceptions = &cx.state.settings.content_blocking.disabled_sites;
+    if !exceptions.is_empty() {
+        sections.push(section(
+            "Sites without protection",
+            cx.theme,
+            exceptions.iter().map(|host| {
+                let site = host.clone();
+                let remove = Button::new("Remove")
+                    .variant(ButtonVariant::Neutral)
+                    .on_press(move |state: &mut AppState| state.remove_shields_exception(&site))
+                    .build(&cx.kit);
+                setting(cx, host, "Shields is off for this host.", remove)
+            }),
+        ));
+    }
+    sections
 }
 
 /// The user's own lists and rules, which add to the built-in ones.
@@ -196,7 +288,7 @@ fn subscription_dialog(cx: &mut PageContext) {
         cx,
         Dialog::new("content-blocker-subscription", "Add filter subscription")
             .width(theme::PAGE_DIALOG_WIDTH),
-        "Subscriptions use HTTP or HTTPS and download into Ladybird's filter storage.",
+        "Shields saves this list in your profile and checks for updates daily. Prefer HTTPS.",
         field,
         submit,
     );
@@ -236,9 +328,9 @@ fn custom_rules_dialog(cx: &mut PageContext) {
         .build(&cx.kit);
     filter_dialog(
         cx,
-        Dialog::new("custom-content-blocker-rules", "Custom filters")
+        Dialog::new("custom-content-blocker-rules", "Advanced rules")
             .width(CUSTOM_FILTER_DIALOG_WIDTH),
-        "Use supported Adblock-compatible rules, one per line. Elaris reports unsupported or invalid rules without replacing the current filters.",
+        "One rule per line. Use ||ads.example^ to block, @@ to allow, or example.org##.banner to hide an element. Invalid edits won’t replace saved rules.",
         editor,
         submit,
     );

@@ -110,7 +110,13 @@ pub(super) fn session_settings(
     // engine's: each reaches the runtime as a session command for that profile's context.
     let before = ready(runtime, tabs[1]);
     q.send(Command::SetAutoplay(Default::default(), Vec::new()));
-    q.send(Command::SetContentBlocking(true, Vec::new()));
+    q.send(Command::Shields(
+        q.owner.key(),
+        crate::shields::Policy {
+            enabled: true,
+            ..Default::default()
+        },
+    ));
     let queued: Vec<_> = fake.commands.try_iter().collect();
     assert_eq!(queued.len(), 2);
     assert!(queued.iter().all(|command| matches!(

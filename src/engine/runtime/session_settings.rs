@@ -14,6 +14,7 @@ use crate::engine::{SessionCommand, Update};
 
 #[derive(Default)]
 pub(super) struct SessionSettings {
+    pub(super) shields: Option<crate::shields::Policy>,
     pub(super) restore_session_cookies: bool,
     /// Permissions blocked for sites with no decision. Meaningful once `permissions_chosen`, and
     /// until then the session blocks every prompt.
@@ -24,15 +25,43 @@ pub(super) struct SessionSettings {
     /// Force dark and its host overrides, before they follow the colour scheme.
     force_dark: Option<(bool, Vec<(String, bool)>)>,
     autoplay: Option<(AutoplayPolicy, Vec<(String, AutoplayPolicy)>)>,
-    content_blocking: Option<bool>,
 }
 
 /// What a session follows until its profile chooses: Elaris's own defaults, never the engine's
 /// own session's settings, which belong to another profile.
 const DEFAULT_AUTOPLAY: AutoplayPolicy = AutoplayPolicy::BlockAudio;
-const DEFAULT_CONTENT_BLOCKING: bool = true;
 
 impl Runtime {
+    pub(super) fn change_shields(
+        &mut self,
+        key: ContextKey,
+        policy: crate::shields::Policy,
+    ) -> Result<(), String> {
+        let settings = self.session_settings.entry(key).or_default();
+        let previous = settings.shields.as_ref();
+        if previous == Some(&policy) {
+            return Ok(());
+        }
+        if let Some(view) = self.views.values().find(|v| match v.view.context() {
+            elaris_core::context::BrowsingContextId::Persistent(p, c) => {
+                key == ContextKey::Persistent(p, c)
+            }
+            elaris_core::context::BrowsingContextId::Ephemeral(p, _) => {
+                key == ContextKey::Private(p)
+            }
+        }) {
+            let changed =
+                previous.is_none_or(|old| !std::sync::Arc::ptr_eq(&old.rules, &policy.rules));
+            view.view.set_shields(
+                policy.enabled,
+                &policy.exceptions,
+                changed.then_some(&policy.rules),
+            )?;
+        }
+        settings.shields = Some(policy);
+        Ok(())
+    }
+
     /// Records a session setting and applies it now if the session is open. A session that is not
     /// open takes it when it opens.
     pub(super) fn change_session_setting(
@@ -107,14 +136,13 @@ impl Runtime {
                     return self.apply_session_autoplay(key).err().map(Update::Failed);
                 }
             }
-            SessionCommand::ContentBlocking(enabled) => {
-                settings.content_blocking = Some(enabled);
-                if open {
-                    return self
-                        .apply_session_content_blocking(key)
-                        .err()
-                        .map(Update::Failed);
-                }
+            SessionCommand::Shields(policy) => {
+                return self.change_shields(key, policy).err().map(|_| {
+                    Update::ContentBlockerRulesRejected(
+                        "Could not apply Shields policy".into(),
+                        key,
+                    )
+                });
             }
             SessionCommand::Start(..)
             | SessionCommand::Action(..)
@@ -131,7 +159,7 @@ impl Runtime {
         // Autoplay and content blocking always apply, with a default when nothing was chosen, so a
         // session never inherits the engine's own settings.
         self.apply_session_autoplay(key)?;
-        self.apply_session_content_blocking(key)?;
+        self.ladybird.set_context_content_blocking(key, true, &[])?;
         let Some(settings) = self.session_settings.get(&key) else {
             return Ok(());
         };
@@ -159,16 +187,6 @@ impl Runtime {
             .collect();
         self.ladybird
             .set_context_autoplay(key, default.engine_value(), &sites)
-    }
-
-    fn apply_session_content_blocking(&mut self, key: ContextKey) -> Result<(), String> {
-        let enabled = self
-            .session_settings
-            .get(&key)
-            .and_then(|settings| settings.content_blocking)
-            .unwrap_or(DEFAULT_CONTENT_BLOCKING);
-        self.ladybird
-            .set_context_content_blocking(key, enabled, &[])
     }
 
     fn apply_permission_defaults(&mut self, key: ContextKey) -> Result<(), String> {

@@ -18,7 +18,11 @@ impl AppState {
             }
             let previous = self.engine_download_directory();
             self.prepare_chrome(&settings);
+            let changed = self.settings.content_blocking != settings.content_blocking;
             self.settings = settings;
+            if changed {
+                self.send_shields_policy();
+            }
             self.browser
                 .set_zoom_preferences(self.settings.page_zoom, &self.settings.site_zoom);
             let current = self.engine_download_directory();

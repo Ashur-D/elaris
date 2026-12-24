@@ -3,6 +3,7 @@
 use elaris_ui::tok::type_;
 use elaris_ui::{El, PopupItem, PopupMenu, Shape, Transition, Tx, col, el, icon, row, text};
 
+use super::shields;
 use crate::app::AppState;
 use crate::site_controls::{
     SiteControlAction, SiteControlEvent, SiteControlPresentation, SiteControlsPage,
@@ -33,8 +34,8 @@ pub(crate) struct Panel<'a> {
 }
 
 /// `child` on the panel the Rune popover draws; a native popover draws its own.
-#[cfg(not(elaris_ui = "macos"))]
-pub(super) fn shell(theme: &Theme, reduced_motion: bool, child: El) -> El {
+#[cfg(any(not(elaris_ui = "macos"), test))]
+pub(crate) fn shell(theme: &Theme, reduced_motion: bool, child: El) -> El {
     let frame = crate::ui::components::widgets::block_pointer(col())
         .key("site-controls-popover")
         .w(design::WIDTH)
@@ -66,6 +67,13 @@ pub(crate) fn content<S: 'static>(panel: &Panel, apply: Apply<S>) -> El {
     match page {
         SiteControlsPage::Main => main_page(panel, apply),
         SiteControlsPage::Security => security_page(theme, site, apply),
+        SiteControlsPage::Shields => subpage(
+            theme,
+            site,
+            "Elaris Shields",
+            apply,
+            shields::body(theme, site, apply),
+        ),
         SiteControlsPage::Extension(_) | SiteControlsPage::InstalledExtension(_) => subpage(
             theme,
             site,
@@ -88,6 +96,7 @@ fn page_key(page: &SiteControlsPage) -> &'static str {
     match page {
         SiteControlsPage::Main => "main",
         SiteControlsPage::Security => "security",
+        SiteControlsPage::Shields => "shields",
         SiteControlsPage::More => "more",
         SiteControlsPage::Extension(_) | SiteControlsPage::InstalledExtension(_) => "extension",
     }
@@ -95,7 +104,10 @@ fn page_key(page: &SiteControlsPage) -> &'static str {
 
 fn main_page<S: 'static>(panel: &Panel, apply: Apply<S>) -> El {
     let Panel { site, theme, .. } = *panel;
-    let main = col().w_full().gap(0.0).child(action_tiles(panel, apply));
+    let mut main = col().w_full().gap(0.0).child(action_tiles(panel, apply));
+    if let Some(shields) = &site.shields {
+        main = main.child(shields::summary(theme, shields, apply).mt(design::SECTION_GAP));
+    }
     let main = match &site.extensions {
         Some(buttons) => main.child(extensions(theme, site, buttons, apply)),
         None => main,
@@ -156,7 +168,7 @@ fn control_group() -> El {
 }
 
 /// `button` sending `event` when pressed.
-fn press<S: 'static>(button: El, apply: Apply<S>, event: SiteControlEvent) -> El {
+pub(super) fn press<S: 'static>(button: El, apply: Apply<S>, event: SiteControlEvent) -> El {
     button.on_press_tx(move |state: &mut S, tx: &mut Tx| apply(state, event.clone(), tx))
 }
 
@@ -440,10 +452,14 @@ pub(crate) fn height(site: &SiteControlPresentation, page: SiteControlsPage) -> 
             + rows.saturating_sub(1) as f32 * design::ACTION_GAP
     });
     let rule = HAIRLINE + design::SECTION_GAP;
+    let summary = site
+        .shields
+        .as_ref()
+        .map_or(0.0, |_| design::SECTION_GAP + design::FOOTER_HEIGHT);
     let subpage = |body: f32| design::HEADER_HEIGHT + rule + body;
     match page {
         SiteControlsPage::Main if site.origin.is_none() => {
-            design::ACTION_HEIGHT + extensions + design::SECTION_GAP + design::NOTE_HEIGHT
+            design::ACTION_HEIGHT + summary + extensions + design::SECTION_GAP + design::NOTE_HEIGHT
         }
         SiteControlsPage::Main => {
             let permissions = if site.permissions_ready {
@@ -453,6 +469,7 @@ pub(crate) fn height(site: &SiteControlPresentation, page: SiteControlsPage) -> 
             };
             let preferences = rows(if site.private { 1 } else { 2 }, design::CYCLE_ROW_HEIGHT);
             design::ACTION_HEIGHT
+                + summary
                 + extensions
                 + design::SECTION_GAP / 2.0
                 + design::CAPTION_HEIGHT
@@ -468,6 +485,7 @@ pub(crate) fn height(site: &SiteControlPresentation, page: SiteControlsPage) -> 
                 + design::ROW_GAP * 2.0
                 + design::EXPLANATION_HEIGHT,
         ),
+        SiteControlsPage::Shields => subpage(shields::height(site)),
         SiteControlsPage::Extension(_) => subpage(rows(2, design::ROW_HEIGHT)),
         SiteControlsPage::InstalledExtension(_) => subpage(design::ROW_HEIGHT),
         SiteControlsPage::More => subpage(rows(more_choices(site).len(), design::ROW_HEIGHT)),
@@ -550,7 +568,7 @@ fn choice_row(theme: &Theme, key: String, label: &str, selected: bool) -> El {
 }
 
 /// A bold line above a muted one, truncated to the space beside them.
-fn title_stack(title: &str, subtitle: &str, theme: &Theme) -> El {
+pub(super) fn title_stack(title: &str, subtitle: &str, theme: &Theme) -> El {
     elaris_ui::col()
         .grow(1.0)
         .min_w(0.0)
@@ -571,7 +589,7 @@ fn title_stack(title: &str, subtitle: &str, theme: &Theme) -> El {
         )
 }
 
-fn note(message: &str, theme: &Theme) -> El {
+pub(super) fn note(message: &str, theme: &Theme) -> El {
     text(message.to_owned())
         .w_full()
         .font(type_::BODY.lh(design::NOTE_LINE_HEIGHT))
@@ -690,7 +708,11 @@ fn next<T: Copy + PartialEq>(all: &[T], current: T) -> T {
     all[index % all.len()]
 }
 
-fn row_icon(glyph: &'static elaris_ui::Icon, ink: elaris_ui::Color, well: elaris_ui::Color) -> El {
+pub(super) fn row_icon(
+    glyph: &'static elaris_ui::Icon,
+    ink: elaris_ui::Color,
+    well: elaris_ui::Color,
+) -> El {
     el().size(design::ROW_ICON_WELL, design::ROW_ICON_WELL)
         .radius(design::ROW_ICON_WELL / 2.0)
         .fill(well)

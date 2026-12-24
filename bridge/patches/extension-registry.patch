@@ -10,15 +10,11 @@
  
      return {};
  }
-@@ -2011,7 +2012,7 @@
- 
-     if (m_content_blocker_list_buffer.has_value())
+@@ -2013,3 +2014,3 @@
          client->async_set_content_blockers(*m_content_blocker_list_buffer);
 -    if (auto observed_urls = ExtensionWebRequests::urls_that_extensions_observe(client->is_private()); !observed_urls.is_empty())
 +    if (auto observed_urls = ExtensionWebRequests::urls_that_extensions_observe(client->is_private()); client->session().extensions_enabled() && !observed_urls.is_empty())
          client->async_set_urls_that_extensions_observe(Vector<String> { observed_urls });
- 
-     m_web_content_clients.set(client);
 @@ -2062,7 +2063,7 @@
      //     replaced keeps its views until they are gone, and its cookies are none of the current private session.
      session->cookie_jar->set_on_cookie_change([jar = session->cookie_jar.ptr()](HTTP::Cookie::Cookie const& cookie, CookieChange change) {

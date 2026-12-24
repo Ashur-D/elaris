@@ -114,29 +114,15 @@ extern "C" int32_t elaris_ladybird_set_content_blocking(ElarisLadybird* bridge, 
     }
 
     auto& settings = WebView::Application::settings();
-    bool enabling_list = false;
     for (auto const& list : Vector<WebView::ContentBlockerList>(settings.content_blocker_lists())) {
         if (!list.built_in)
             continue;
         auto should_enable = selected.contains(list.identifier);
-        enabling_list = enabling_list || (should_enable && !list.enabled);
         if (should_enable != list.enabled)
             settings.set_content_blocker_list_enabled(list.identifier, should_enable);
     }
 
-    // Engine downloads lists only when filter list updates turn on, or on its daily check. Turning them off first makes
-    // turning them back on fetch the list that was just enabled.
-    bool updating = enabled != 0;
-    if (updating && enabling_list && settings.filter_list_updates_enabled())
-        settings.set_filter_list_updates_enabled(false);
-    settings.set_content_blocker_enabled(updating);
-    settings.set_filter_list_updates_enabled(updating);
-    if (updating) {
-        for (auto const& list : Vector<WebView::ContentBlockerList>(settings.content_blocker_lists())) {
-            if (list.enabled)
-                s_application->request_content_blocker_list_download(list.identifier);
-        }
-    }
+    settings.set_content_blocker_enabled(enabled != 0);
     return succeed();
 }
 
@@ -155,9 +141,28 @@ extern "C" int32_t elaris_ladybird_add_content_blocker_subscription(ElarisLadybi
         if (!list.built_in && list.url == url)
             return succeed();
     }
-    auto identifier = settings.add_content_blocker_list(url->serialize(), url);
-    s_application->request_content_blocker_list_download(identifier);
+    settings.add_content_blocker_list(url->serialize(), url);
     return succeed();
+}
+
+extern "C" int32_t elaris_ladybird_shields_snapshot(ElarisLadybirdView* handle, int32_t logging, char** out_json) {
+    if (!handle || !on_owner_thread(handle->bridge) || !out_json)
+        return fail("invalid Shields view");
+    auto& view = *handle->view;
+    if (logging >= 0) {
+        view.log_blocks = logging && view.is_private() == WebView::IsPrivate::No;
+        if (!view.log_blocks)
+            view.blocked_log.clear();
+    }
+    JsonObject result;
+    result.set("blocked"sv, view.blocked_requests);
+    result.set("logging"sv, view.log_blocks);
+    JsonArray records;
+    for (auto const& entry : view.blocked_log)
+        records.must_append(entry);
+    result.set("log"sv, AK::move(records));
+    *out_json = strdup(result.serialized().to_byte_string().characters());
+    return *out_json ? succeed() : fail("out of memory");
 }
 
 extern "C" int32_t elaris_ladybird_content_blocker_lists(ElarisLadybird* bridge, char** out_json) {

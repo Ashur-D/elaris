@@ -173,6 +173,123 @@ fn the_security_and_more_pages_lead_back_and_close() {
 }
 
 #[test]
+fn shields_opens_for_the_committed_site_and_ignores_edits_after_a_tab_switch() {
+    use crate::shields::Action;
+    use crate::site_controls::SiteControlEvent;
+
+    let mut runtime = open();
+    press(&mut runtime, "site-shields");
+    assert_eq!(runtime.state.site_controls_page, SiteControlsPage::Shields);
+    assert!(runtime.presented("site-shields-status").is_some());
+    press(&mut runtime, "site-controls-back");
+    assert_eq!(runtime.state.site_controls_page, SiteControlsPage::Main);
+    let site = SiteControlPresentation::from_state(&runtime.state);
+    runtime.update(|state, tx| {
+        let other = state.browser.open_tab(ORIGIN).unwrap();
+        state.browser.activate_tab(other);
+        commit_navigation(state);
+        state.site_permissions_open = true;
+        state.apply_site_control(SiteControlEvent::Shields(Action::Settings), &site, tx);
+        assert!(state.site_permissions_open);
+        assert_eq!(state.browser.active_tab().unwrap().id(), other);
+    });
+}
+
+#[test]
+fn shields_temporary_pause_is_not_a_saved_exception() {
+    use crate::shields::Action;
+    let mut ui = open();
+    ui.update(|state, tx| {
+        state.apply_shields(Action::TogglePause, tx);
+        assert!(state.site_shields().unwrap().paused);
+        assert!(state.settings.content_blocking.disabled_sites.is_empty());
+        assert!(!state.shared.shields.paused(true, "example.com"));
+        state.apply_shields(Action::TogglePause, tx);
+        assert!(!state.site_shields().unwrap().paused);
+        state.apply_shields(Action::ToggleSite, tx);
+        assert!(state.site_shields().unwrap().excluded);
+        assert_eq!(state.shields_policy().exceptions, ["example.com"]);
+        state.remove_shields_exception("example.com");
+        assert!(state.shields_policy().exceptions.is_empty());
+    });
+}
+
+#[test]
+fn shields_only_shows_available_counts_and_keeps_logs_out_of_private_windows() {
+    use crate::shields::Site;
+    use crate::ui::site_control_style as design;
+
+    let mut site = SiteControlPresentation::from_state(&open().state);
+    site.shields = Some(Site {
+        enabled: true,
+        aggressive: true,
+        logging: true,
+        log: vec!["metrics.example.org · 3".into()],
+        ..Default::default()
+    });
+    let mut panel = Runtime::new(
+        site,
+        |site, _| {
+            let theme = crate::ui::theme::palette(false, false, 100);
+            let panel = Panel {
+                site,
+                page: SiteControlsPage::Shields,
+                done: None,
+                theme: &theme,
+                reduced: true,
+            };
+            elaris_ui::row().w_full().h_full().items_start().child(
+                elaris_ui::col()
+                    .key("body")
+                    .w(design::WIDTH - 2.0 * design::PADDING)
+                    .child(content(&panel, |_: &mut SiteControlPresentation, _, _| {})),
+            )
+        },
+        (300.0, 600.0),
+        Env::new(false, 1.0),
+    );
+    let check = |panel: &mut Runtime<SiteControlPresentation>, expected: &str| {
+        panel.frame(0.0);
+        panel.frame(1.0);
+        let elements = panel.elements();
+        assert!(
+            elements
+                .iter()
+                .any(|e| e.text.as_deref() == Some(expected) && !e.text_cut)
+        );
+        assert_eq!(
+            panel.presented("body").unwrap().0[3] + 2.0 * design::PADDING,
+            crate::ui::site_permissions::size(&panel.state, SiteControlsPage::Shields).1
+        );
+    };
+    check(&mut panel, "Count unavailable");
+    assert!(panel.presented("site-shields-hosts").is_some());
+    assert!(
+        panel
+            .elements()
+            .iter()
+            .any(|e| { e.key.as_deref() == Some("site-shields-pick") && !e.focusable })
+    );
+    panel.update(|site, _| {
+        site.private = true;
+        site.shields.as_mut().unwrap().blocked = Some(0);
+    });
+    check(&mut panel, "0 requests blocked");
+    assert!(panel.presented("site-shields-pause").is_some());
+    for key in [
+        "site-shields-site",
+        "site-shields-log",
+        "site-shields-hosts",
+    ] {
+        assert!(panel.presented(key).is_none());
+    }
+    panel.update(|site, _| site.shields.as_mut().unwrap().paused = true);
+    check(&mut panel, "Paused until restart");
+    panel.update(|site, _| site.shields.as_mut().unwrap().enabled = false);
+    check(&mut panel, "Off for all sites");
+}
+
+#[test]
 fn panel_uses_icon_only_actions_with_accessible_names_and_keeps_the_origin_readable() {
     let origin = "https://www.example.com:8443";
     let mut runtime = open();
@@ -279,8 +396,9 @@ fn every_page_is_as_tall_as_the_native_popover_is_told() {
             assert!(runtime.presented("site-control-actions").is_some());
             assert!(runtime.presented("site-controls-heading").is_none());
             assert!(runtime.presented("site-security-chip").is_none());
+            assert!(runtime.presented("site-shields").is_none());
         }
-        let all = [Main, Security, More];
+        let all = [Main, Security, Shields, More];
         for page in all.iter().take(if pages { all.len() } else { 1 }) {
             let selected = page.clone();
             runtime.update(move |state, _| state.site_controls_page = selected);

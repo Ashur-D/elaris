@@ -196,6 +196,7 @@ pub(crate) struct Tab {
     pub(crate) extension_review: Option<Box<ExtensionReview>>,
     greyscale_favicon: OnceLock<Pixels>,
     pub(crate) favicon_data: Option<std::sync::Arc<elaris_session::SessionFavicon>>,
+    pub(crate) shields: Option<elaris::engine_api::ShieldsSnapshot>,
     pub(crate) error: Option<String>,
     pub(crate) internal: Option<InternalRoute>,
     /// The internal pages this tab has shown, so Back and Forward work between them. Web pages
@@ -446,6 +447,7 @@ impl Tab {
             extension_review: None,
             greyscale_favicon: OnceLock::new(),
             favicon_data: None,
+            shields: None,
             error: None,
             omnibox_open: false,
             internal: None,
@@ -708,6 +710,12 @@ impl Tab {
             self.omnibox_navigation = None;
         }
         match update {
+            TabUpdate::Shields(snapshot) => {
+                if self.shields.as_ref() == Some(&snapshot) {
+                    return false;
+                }
+                self.shields = Some(snapshot);
+            }
             TabUpdate::SearchHost { request, url } => {
                 if !matches!(self.omnibox_navigation, Some(Navigation::Checking(id)) if id == request)
                 {
@@ -868,6 +876,7 @@ impl Tab {
                 self.error = None;
             }
             TabUpdate::NavigationCommitted(url) => {
+                self.shields = None;
                 self.authentication = None;
                 if std::mem::take(&mut self.awaiting_pinned_landing)
                     && let Some(pinned) = &mut self.pinned_page
@@ -893,6 +902,9 @@ impl Tab {
                 self.title = title;
             }
             TabUpdate::Loading(loading) => {
+                if loading {
+                    self.shields = None;
+                }
                 let progress = self.load_progress;
                 if loading && !self.loading {
                     self.load_progress.start();

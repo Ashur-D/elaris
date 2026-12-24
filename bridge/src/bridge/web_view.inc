@@ -40,6 +40,28 @@ class ElarisWebView final : public WebView::HeadlessWebView {
 
     using WebView::ViewImplementation::browser_ui_load_url;
 
+    void record_blocked_request(URL::URL const& url, StringView kind) override {
+        ++blocked_requests;
+        if (!log_blocks)
+            return;
+        auto host = url.serialized_host();
+        if (host.is_empty() || host.length() > 255)
+            return;
+        if (blocked_log.size() == 32)
+            blocked_log.pop_front();
+        blocked_log.push_back(MUST(String::formatted("{} · {}", kind, host)));
+    }
+
+    void clear_blocked_requests() override {
+        blocked_requests = 0;
+        blocked_log.clear();
+        log_blocks = false;
+    }
+
+    uint64_t blocked_requests{};
+    bool log_blocks{};
+    std::deque<String> blocked_log;
+
     void detach_sidebar() {
         m_navigation_listeners.clear();
     }

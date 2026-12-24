@@ -73,6 +73,8 @@ fn settings_screenshots() {
                 "horizontal-tabs",
                 "horizontal-bookmarks",
                 "horizontal-site-hover",
+                "site-shields-summary",
+                "site-shields",
                 "horizontal-start",
                 "horizontal-empty",
                 "horizontal-squeezed",
@@ -161,6 +163,8 @@ fn settings_screenshots() {
                     continue;
                 }
                 let size = match (key, size_name) {
+                    (key, "wide") if key.starts_with("site-shields") => (340.0, 480.0),
+                    (key, _) if key.starts_with("site-shields") => continue,
                     (key, "narrow") if key.starts_with("onboarding-") => {
                         crate::ui::theme::SETUP_SIZE
                     }
@@ -203,6 +207,8 @@ fn settings_screenshots() {
                     state,
                     if key.starts_with("gallery") {
                         crate::ui::gallery::view
+                    } else if key.starts_with("site-shields") {
+                        site_panel
                     } else {
                         crate::ui::view
                     },
@@ -331,6 +337,39 @@ fn settings_screenshots() {
     assert!(changes.is_empty(), "changed screenshots: {changes:?}");
 }
 
+fn site_panel(state: &AppState, cx: &mut elaris_ui::Cx<AppState>) -> elaris_ui::El {
+    use crate::ui::site_permissions::{Panel, content, shell};
+
+    let theme = crate::ui::theme::for_settings(&state.settings, cx.system_dark());
+    let mut site = crate::site_controls::SiteControlPresentation::from_state(state);
+    site.shields = Some(crate::shields::Site {
+        enabled: true,
+        blocked: Some(12),
+        picker: true,
+        logging: true,
+        log: vec![
+            "Script · ads.example.net".into(),
+            "Request · metrics.example.org".into(),
+            "Image · pixel.example.com".into(),
+        ],
+        ..Default::default()
+    });
+    let panel = Panel {
+        site: &site,
+        page: state.site_controls_page.clone(),
+        done: None,
+        theme: &theme,
+        reduced: true,
+    };
+    let page = content(&panel, |_: &mut AppState, _, _| {});
+    elaris_ui::el()
+        .w_full()
+        .h_full()
+        .fill(theme.internal_page)
+        .center()
+        .child(shell(&theme, true, page))
+}
+
 pub(super) fn fixture(key: &'static str) -> AppState {
     if key == "mini-private" {
         let opener = AppState::new_private_window();
@@ -360,6 +399,7 @@ pub(super) fn fixture(key: &'static str) -> AppState {
         "page-privacy" => "elaris://privacy",
         "page-unknown" => "elaris://nothing-here",
         "sidebar-address-idle" => "google.com",
+        "site-shields-summary" | "site-shields" => "https://news.example.com/",
         "http-authentication" => "https://accounts.example.com/",
         "form-suggestions" | "extension-sidebar" => "example.com",
         "peek" | "extension-popup" | "extension-install" | "address-idle" | "address-loading" => {
@@ -379,6 +419,17 @@ pub(super) fn fixture(key: &'static str) -> AppState {
     // Glass over an empty offscreen target only greys the window.
     state.settings.glass_enabled = false;
     match key {
+        "site-shields-summary" | "site-shields" => {
+            if key == "site-shields" {
+                state.site_controls_page = crate::site_controls::SiteControlsPage::Shields;
+            }
+            let tab = state.browser.active_tab().unwrap().id();
+            state
+                .browser
+                .tab_mut(tab)
+                .unwrap()
+                .update(crate::engine::TabUpdate::NavigationCommitted(route.into()));
+        }
         "profiles" | "profiles-actions" | "profiles-error" | "profiles-edit" | "profiles-new"
         | "profiles-menu" | "profiles-delete" | "profiles-switch" => {
             state.show_settings_category("settings-general");

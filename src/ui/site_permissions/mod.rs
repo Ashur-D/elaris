@@ -4,6 +4,7 @@
 //! URL bar ([`view`]); macOS hosts it in a native popover (`platform::macos::site_controls`).
 
 mod content;
+mod shields;
 #[cfg(not(elaris_ui = "macos"))]
 mod view;
 
@@ -11,6 +12,8 @@ mod view;
 use crate::site_controls::SiteControlPresentation;
 #[cfg(any(elaris_ui = "macos", test))]
 use crate::ui::site_control_style as design;
+#[cfg(test)]
+pub(crate) use content::shell;
 pub(crate) use content::{Panel, content, settle_site_action};
 #[cfg(not(elaris_ui = "macos"))]
 pub(crate) use view::view;

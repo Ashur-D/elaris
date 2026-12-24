@@ -115,6 +115,16 @@ pub(crate) fn open_windows_of(profile: elaris_core::context::ProfileId) -> usize
 
 static PRIVATE_WINDOWS: OnceLock<Mutex<HashSet<u64>>> = OnceLock::new();
 
+pub(super) fn has_private_window(profile: elaris_core::context::ProfileId) -> bool {
+    WINDOW_PROFILES.get().is_some_and(|owners| {
+        owners
+            .lock()
+            .expect("window profile registry poisoned")
+            .iter()
+            .any(|(&id, &owner)| owner == profile && is_private_window(id))
+    })
+}
+
 pub(super) fn mark_private_window(id: u64) {
     PRIVATE_WINDOWS
         .get_or_init(Default::default)

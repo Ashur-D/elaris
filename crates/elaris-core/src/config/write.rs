@@ -283,6 +283,19 @@ pub fn write_change(path: &Path, change: &SettingsChange) -> Result<(), String> 
         }
         return save(path, &document);
     }
+    if let SettingsChange::ShieldsExceptions(sites) = change {
+        let hosts = sites
+            .iter()
+            .map(String::as_str)
+            .collect::<toml_edit::Array>();
+        return put(
+            path,
+            document,
+            "content_blocking",
+            "disabled_sites",
+            Value::Array(hosts),
+        );
+    }
     if let SettingsChange::ContentBlockingCustomFilters(filters) = change {
         if filters.len() > MAX_CUSTOM_CONTENT_BLOCKER_FILTERS_BYTES {
             return Err("custom content filters must not exceed 4 MiB".to_owned());
@@ -305,6 +318,7 @@ pub fn write_change(path: &Path, change: &SettingsChange) -> Result<(), String> 
         | SettingsChange::Toolbar(_)
         | SettingsChange::HorizontalToolbar(_)
         | SettingsChange::ContentBlockingCustomFilters(_)
+        | SettingsChange::ShieldsExceptions(_)
         | SettingsChange::SearchEngines(_)
         | SettingsChange::SearchKeyword(..)
         | SettingsChange::SiteZoom(..)
@@ -442,6 +456,9 @@ pub fn write_change(path: &Path, change: &SettingsChange) -> Result<(), String> 
         }
         SettingsChange::ContentBlocking(value) => {
             ("content_blocking", "enabled", value.to_string())
+        }
+        SettingsChange::ShieldsAggressive(value) => {
+            ("content_blocking", "aggressive", value.to_string())
         }
         SettingsChange::ContentBlockingList(list, value) => {
             ("content_blocking", list.config_key(), value.to_string())

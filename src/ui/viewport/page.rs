@@ -210,6 +210,51 @@ pub(super) fn page(
         if tab.page_covered {
             return page.w_full().h_full().inert().a11y_hidden();
         }
+        if state.picking_element(tab.id()) {
+            let id = tab.id();
+            return page
+                .w_full()
+                .h_full()
+                .on_screen_layout(move |state: &mut AppState, rect| {
+                    state.browser.layout_page_origin(Some(side), rect);
+                })
+                .focusable(true)
+                .no_focus_ring()
+                .cursor(elaris_ui::Cursor::Crosshair)
+                .label("Pick an element to hide. Press Escape to cancel.")
+                .on_key(|state: &mut AppState, event, _| {
+                    if event.key == elaris_ui::Key::Escape {
+                        state.cancel_shields_picker();
+                        return true;
+                    }
+                    false
+                })
+                .on_secondary_press_local(|state: &mut AppState, _, _| {
+                    state.cancel_shields_picker()
+                })
+                .on_press_tx(move |state: &mut AppState, tx| {
+                    if let Some(p) = tx.press_point() {
+                        state.pick_shields_element(id, [p.x, p.y]);
+                    }
+                })
+                .child(
+                    elaris_ui::text("Click an element to hide · Esc to cancel")
+                        .key("shields-picker-hint")
+                        .pin(
+                            Some(theme::ROW_PADDING),
+                            None,
+                            None,
+                            Some(theme::ROW_PADDING),
+                        )
+                        .inert()
+                        .font(elaris_ui::tok::type_::LABEL)
+                        .color(theme.text)
+                        .fill(theme.overlay_panel)
+                        .radius(theme::FIELD_RADIUS)
+                        .px(theme::ROW_PADDING)
+                        .py(theme::TAB_GAP),
+                );
+        }
         if let Some(route) = &tab.internal {
             internal = true;
             let (content, region) =

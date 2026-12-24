@@ -199,7 +199,7 @@ Verified (probe builds on macOS; the Linux bridge job runs the same tests):
   patches). Clearing runs against that session only, with its views open: its cookies, storage,
   IndexedDB, HSTS, file system, HTTP cache and downloads, never another session's or the
   application's crash reports and history (`persistent-session` patch, `ClearBrowsingDataOptions::session`).
-  Other engine-wide commands (settings, download directory, permission defaults, list management,
+  Other engine-wide commands (settings, download directory, permission defaults,
   host downloads) are admitted only from the default profile's default container, so another profile
   cannot change what the default profile browses with
   (`only_the_engines_own_profile_changes_engine_wide_state`).
@@ -208,7 +208,7 @@ Blockers before Profiles can be admitted:
 
 | Area | State |
 |---|---|
-| Autoplay, force-dark, content blocking | Per session. A profile's commands become its own session's and are applied when it opens, with Elaris's defaults (block audio, blocking on) until it chooses. The filter lists, subscriptions and custom rules are application-wide, and so is their management: only the application handle of a non-private window may change them (`only_the_application_manages_content_blocker_lists`). Enforcement of the resulting rules is per session. Verified in `two_profiles` (opposite autoplay and blocking in two live sessions, observed through page behaviour). |
+| Autoplay, force-dark, content blocking | Per session. Each profile owns its [Shields](content-blocking.md) lists, subscriptions and rules. A private session inherits its profile's filters but has separate temporary pauses. The two-profile fixture checks opposing policies and per-view blocked request counts. |
 | Downloads | Every update carries the context that started it and reaches only windows of that context. Actions need a matching privacy kind. Host-started downloads (retry, Save Link As) start in the session of the window that asked and are refused in a private window. Verified by `download_updates_reach_only_their_own_contexts_windows`, and the native `session_downloads` and `session_host_downloads` tests. |
 | Private session | One native session, single owner. A second profile's private window is refused while another profile's private generation lives. |
 | Lifecycle | Sessions open lazily through `bind`, and `retire_idle` closes the ones nothing uses. A close that outlasts its wait is remembered, and the next use of the context finishes it before opening afresh. Profile deletion waits for every lease. |
@@ -248,7 +248,7 @@ Each row names the test that fails without the fix. Results are from macOS Apple
 | --- | --- | --- |
 | Tab ownership | A host `TabId` binds once, to the owner that names it. `Open` consumes only its own pending naming, a popup joins only its opener's owner and a closed tab keeps its owner. | `a_tab_binds_only_once_to_the_owner_that_names_it`, `another_owner_cannot_consume_a_pending_binding`, `popups_join_only_their_openers_owner` |
 | Cache clearing | Reloading without cache clears the tab's own session cache. A private tab only bypasses cache. | Native `session_cache_reload` over two profiles, a container, the default and the private session. Forcing the default session makes it fail. |
-| Command authority | Every command has a scope. Appearance is open. Application scope (filter lists, clear on quit) and diagnostics (processes) need the application handle. Default-session scope is for the default non-private owner. | `a_private_window_cannot_change_the_default_sessions_state`, `process_commands_need_the_applications_authority` |
+| Command authority | Every command has a scope. Appearance is open. Clear on quit and diagnostics (processes) need the application handle. Default-session scope is for the default non-private owner. | `a_private_window_cannot_change_the_default_sessions_state`, `process_commands_need_the_applications_authority` |
 | Download events | Updates and failures are tagged with the originating context and held for windows that do not match. Stale callbacks from retired sessions are dropped. | Native `session_downloads`, `download_actions_stay_with_their_own_kind_of_window` |
 | Task Manager | Listing carries each process's contexts. Ending a process re-reads the list and refuses a changed pid or the browser process. An ordinary handle is refused. | Native `session_processes`: ending one profile's renderer leaves the default's alone and the tab recovers in its own session. |
 | Filesystem | Data directories are restricted on one open handle (`O_DIRECTORY|O_NOFOLLOW`, `fstat`, `fchmod` on that descriptor), so a swapped symlink cannot redirect the chmod. The original reports were not available, so this covers the two sites an audit found. Other candidates were reviewed and left as they are. | `restricting_a_directory_never_changes_what_a_symlink_points_at` |
@@ -274,7 +274,7 @@ Closed in this stage:
 | Blocker | Change | Evidence |
 | --- | --- | --- |
 | Linux x86_64 crash | The Rust test binary bundles SQLite and Ladybird links its own. With probes the binary exported only the symbols the probe library referenced, so a database could be opened by one copy and used by the other (`sqlite3_mutex_enter` through a null mutex method in `Database::create`). Probe builds on Linux now export every `sqlite3_*` symbol, so every caller shares the binary's copy. | `native_session_leases` and the native `two_profiles` suite pass on x86_64. A build without probes exports none (`nm -D` counts 0 on arm64) and the bridge library references none, so the shipped binary has no mixed copies. Verified on arm64 with 287 exported symbols. An earlier attempt to hide the bundled copy (`--exclude-libs`) aborted with `free(): invalid size`, so it was not used. |
-| Event ownership | `PermissionSaved` and `ContentBlockerRulesRejected` carry the context that produced them, are delivered only to windows of that context, and the saved permission is attributed to the originating view's context. A private window stores nothing. `SetCustomContentBlockerFilters` names a context and the application scope refuses a key that is not the sender's. | `saved_permissions_and_rejected_rulesets_reach_only_their_own_contexts_windows`, `only_the_application_manages_content_blocker_lists`, `a_private_window_stores_no_permission_choice` |
+| Event ownership | Permission and rule errors stay in the originating context. Shields updates name the sender's own context; snapshots require an owned tab. A private window stores no permission choice. | `saved_permissions_and_rejected_rules_reach_only_their_own_contexts_windows`, `only_the_application_manages_content_blocker_lists`, `a_private_window_stores_no_permission_choice` |
 | Retained events | Updates held for windows that never poll are bounded: a download keeps its announcement and its newest report (each report is a whole snapshot), finished downloads are dropped first beyond 256 and running ones last, a private cancellation leaves only itself, and failures, saved permissions and rejected rulesets are capped at 32 per context with the newest kept. Held updates name a context and hold no lease, so closing a window frees its lease at once. | `what_is_held_for_a_window_that_never_polls_is_bounded`, `held_private_downloads_collapse_and_closed_windows_release_their_lease`, `progress_held_for_absent_windows_keeps_the_announcement_and_the_newest_report` |
 | Host-started downloads | Retry and Save Link As start in the originating window's own session, never the default, and a private window starts nothing. | `session_host_downloads` over two profiles: each saves what its own server sends, where it chose, the other never lists it, a retry replaces the failed record, and a private window sends no request |
 | Pending close | A session whose close outlasted its wait stayed registered while Ladybird was closing it, so a view for that context failed to open (seen on the slower x86_64 runner). The context now remembers the close and finishes it before it opens afresh. | `two_profiles` on x86_64 (run 49583831846) |
@@ -302,7 +302,6 @@ Not blockers, and not claimed to be isolated:
 * **Service workers** are absent in this pin and unavailable, not isolated.
 * **Per-session DNS, proxy and client certificate configuration** have no upstream support. A shared environment proxy applies to every session.
 * **OS credential stores and platform passkeys** are shared by every profile, container and private window (`passkeys.md`).
-* **Filter-list resources and their management** are application-wide by design. Enforcement is per session.
 
 Remaining filesystem sites, reviewed against the threat model (a malicious page or renderer, a stale or buggy host, another local user without write access to Elaris's directories; a same-user process that can already modify the data directories is out of scope):
 
@@ -317,7 +316,6 @@ Remaining filesystem sites, reviewed against the threat model (a malicious page 
 * **Verified.** The rows above and the evidence table, within each row's stated limits.
 * **Unsupported upstream.** Service workers and interactive HTTP authentication are absent. Client certificate selection, per-session DNS and proxy configuration, and scoped request ownership for downloads have no upstream support in this pin.
 * **Shared operating-system services.** Platform passkeys, the system credential stores, the clipboard, the resolver and OS trust are shared by every profile, container and private window. They are not independently isolated and no claim is made that they are.
-* **Application-wide by design.** Filter-list resources and their management. Content-blocking enforcement is session-specific.
 * **Threat model.** A same-user process that can modify the data directories, a local administrator, fingerprinting and anonymity are out of scope.
 
 ### Ownership audit

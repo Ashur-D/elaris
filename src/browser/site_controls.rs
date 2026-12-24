@@ -7,6 +7,7 @@ use elaris_ui::Tx;
 
 use crate::app::{self, AppState};
 use crate::platform::haptics::{self, Haptic};
+use crate::shields::{self, Action as ShieldsAction};
 use crate::tab::TabId;
 use crate::ui::theme;
 use elaris_core::permissions::{
@@ -19,6 +20,7 @@ pub(crate) enum SiteControlsPage {
     #[default]
     Main,
     Security,
+    Shields,
     /// The site's less common actions.
     More,
     Extension(u64),
@@ -30,6 +32,7 @@ pub(crate) enum SiteControlsPage {
 pub(crate) enum SiteControlEvent {
     Page(SiteControlsPage),
     Action(SiteControlAction),
+    Shields(ShieldsAction),
     Permission(PermissionKind, PermissionState),
     Autoplay(Option<AutoplayPolicy>),
     ForceDark(SiteForceDark),
@@ -61,7 +64,7 @@ impl SiteControlEvent {
             | Self::RemoveExtension(_)
             | Self::ClearCache
             | Self::Close => SiteControlsPage::Main,
-            Self::Action(_) => current.clone(),
+            Self::Action(_) | Self::Shields(_) => current.clone(),
         }
     }
 }
@@ -114,6 +117,7 @@ pub(crate) struct SiteControlPresentation {
     /// certificate does not verify and offers no bypass, so this implies a validated certificate.
     /// It does not cover subresources or certificate details, which Ladybird does not expose.
     pub(crate) https_scheme: bool,
+    pub(crate) shields: Option<shields::Site>,
     pub(crate) permissions: [(PermissionKind, PermissionState); 4],
     pub(crate) private: bool,
     pub(crate) permissions_ready: bool,
@@ -129,6 +133,19 @@ impl SiteControlPresentation {
         self.private == state.browser.private
             && self.tab == state.browser.active_tab().map(|tab| tab.id())
             && self.origin == state.current_permission_origin()
+    }
+
+    pub(crate) fn allows_shields(&self, action: ShieldsAction) -> bool {
+        let Some(site) = &self.shields else {
+            return false;
+        };
+        match action {
+            ShieldsAction::ToggleSite => !self.private && site.enabled,
+            ShieldsAction::TogglePause => site.enabled && !site.excluded,
+            ShieldsAction::ToggleLog => !self.private,
+            ShieldsAction::Pick => site.picker,
+            ShieldsAction::Settings => true,
+        }
     }
 
     pub(crate) fn from_state(state: &AppState) -> Self {
@@ -232,6 +249,7 @@ impl SiteControlPresentation {
             url,
             origin,
             https_scheme,
+            shields: state.site_shields(),
             permissions,
             private,
             permissions_ready,
@@ -278,6 +296,15 @@ impl AppState {
         let current = !site.private || site.matches_active_site(self);
         match event {
             SiteControlEvent::Page(_) => {}
+            SiteControlEvent::Shields(action) => {
+                if !site.matches_active_site(self) || !site.allows_shields(action) {
+                    return;
+                }
+                if matches!(action, ShieldsAction::Pick | ShieldsAction::Settings) {
+                    self.site_permissions_open = false;
+                }
+                self.apply_shields(action, tx);
+            }
             SiteControlEvent::ManageExtensions => {
                 if site.extensions.is_some() && site.matches_active_site(self) {
                     self.site_permissions_open = false;

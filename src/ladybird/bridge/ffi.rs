@@ -337,32 +337,6 @@ unsafe extern "C" {
         enabled: i32,
         site_overrides_json: *const c_char,
     ) -> i32;
-    pub(super) fn elaris_ladybird_set_content_blocking(
-        bridge: *mut RawBridge,
-        enabled: i32,
-        json: *const c_char,
-    ) -> i32;
-    pub(super) fn elaris_ladybird_add_content_blocker_subscription(
-        bridge: *mut RawBridge,
-        url: *const c_char,
-    ) -> i32;
-    pub(super) fn elaris_ladybird_content_blocker_lists(
-        bridge: *mut RawBridge,
-        out_json: *mut *mut c_char,
-    ) -> i32;
-    pub(super) fn elaris_ladybird_remove_content_blocker_list(
-        bridge: *mut RawBridge,
-        identifier: *const c_char,
-    ) -> i32;
-    pub(super) fn elaris_ladybird_import_content_blocker_list(
-        bridge: *mut RawBridge,
-        name: *const c_char,
-        contents: *const c_char,
-    ) -> i32;
-    pub(super) fn elaris_ladybird_set_custom_content_blocker_filters(
-        bridge: *mut RawBridge,
-        filters: *const c_char,
-    ) -> i32;
     pub(super) fn elaris_ladybird_processes(
         bridge: *mut RawBridge,
         out_json: *mut *mut c_char,
@@ -374,6 +348,17 @@ unsafe extern "C" {
         argument: *const c_char,
         request: u64,
         out_json: *mut *mut c_char,
+    ) -> i32;
+    pub(super) fn elaris_ladybird_shields_snapshot(
+        view: *mut RawView,
+        logging: i32,
+        json: *mut *mut c_char,
+    ) -> i32;
+    pub(super) fn elaris_ladybird_set_view_shields(
+        view: *mut RawView,
+        enabled: i32,
+        sites: *const c_char,
+        rules: *const c_char,
     ) -> i32;
     pub(super) fn elaris_ladybird_free_string(string: *mut c_char);
     pub(super) fn elaris_ladybird_clear_browsing_data(
@@ -471,6 +456,12 @@ unsafe extern "C" {
     pub(super) fn elaris_ladybird_preflight_close(view: *mut RawView) -> i32;
     pub(super) fn elaris_ladybird_find_end(view: *mut RawView) -> i32;
     pub(super) fn elaris_ladybird_selected_text(view: *mut RawView, request_id: u64) -> i32;
+    pub(super) fn elaris_ladybird_pick_element(
+        view: *mut RawView,
+        request_id: u64,
+        x: i32,
+        y: i32,
+    ) -> i32;
     pub(super) fn elaris_ladybird_take_screenshot(view: *mut RawView, full: i32) -> i32;
     pub(super) fn elaris_ladybird_discard(
         view: *mut RawView,

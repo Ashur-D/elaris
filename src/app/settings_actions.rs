@@ -923,7 +923,7 @@ impl super::AppState {
 
     /// Turns content blocking on or off, and sends the engine its state.
     pub(crate) fn set_content_blocking(&mut self, enabled: bool) {
-        if self.settings.content_blocking.enabled == enabled {
+        if self.browser.private || self.settings.content_blocking.enabled == enabled {
             return;
         }
         self.settings.content_blocking.enabled = enabled;
@@ -933,6 +933,9 @@ impl super::AppState {
 
     /// Enables or disables one built-in filter list, and sends the engine the change.
     pub(crate) fn set_content_blocking_list(&mut self, list: ContentBlockList, enabled: bool) {
+        if self.browser.private {
+            return;
+        }
         let lists = &mut self.settings.content_blocking.lists;
         if lists.contains(&list) == enabled {
             return;
@@ -946,24 +949,17 @@ impl super::AppState {
         self.save_setting(SettingsChange::ContentBlockingList(list, enabled));
     }
 
-    /// Sends the engine the content blocker's state and its enabled filter lists.
     pub(crate) fn sync_engine_content_blocking(&self) {
-        let blocking = &self.settings.content_blocking;
-        let lists = blocking
-            .lists
-            .iter()
-            .map(|list| list.identifier())
-            .collect();
-        self.browser
-            .send_engine(crate::engine::Command::SetContentBlocking(
-                blocking.enabled,
-                lists,
-            ));
-        self.browser
-            .send_application(crate::engine::Command::SetCustomContentBlockerFilters(
-                blocking.custom_filters.clone(),
-                self.engine_owner().key(),
-            ));
+        if self.browser.engine_ready()
+            && let Some(profile) = &self._profile
+        {
+            self.shared.shields.configure(
+                profile.lease(),
+                &self.settings.content_blocking,
+                self.browser.private,
+            );
+            self.send_shields_policy();
+        }
     }
 
     /// Sends the engine the autoplay default and every site exception.
