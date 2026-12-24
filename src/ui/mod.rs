@@ -17,6 +17,7 @@ pub(crate) mod folder_style;
 pub(crate) mod form_picker;
 #[cfg(any(test, debug_assertions))]
 pub(crate) mod gallery;
+pub(crate) mod horizontal_tabs;
 pub(crate) mod icons;
 pub(crate) mod internal;
 mod loading_bar;
@@ -34,8 +35,6 @@ mod prompt_card;
 mod quit_dialog;
 mod shortcuts_panel;
 mod sidebar;
-#[cfg(test)]
-pub(crate) use sidebar::spaces::backdrop as space_backdrop;
 mod spaces;
 mod tab_name;
 mod tab_preview;

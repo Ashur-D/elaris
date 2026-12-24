@@ -64,9 +64,9 @@ fn regions(state: &AppState) -> Vec<(Region, String)> {
         regions.push((Region::Toolbar, TOOLBAR_ENTRY.to_owned()));
     }
     if let Some(tab) = state.browser.active_tab()
-        && !state.sidebar.collapsed
+        && (state.horizontal_tabs() || !state.sidebar.collapsed)
     {
-        regions.push((Region::Tabs, tabs::tab_key(tab.id(), tab.section())));
+        regions.push((Region::Tabs, tabs::tab_key(state, tab.id(), tab.section())));
     }
     regions.push((
         Region::Page,
@@ -81,6 +81,7 @@ fn classify(state: &AppState, key: &str) -> Region {
     if key == super::viewport::page_focus_key(&state.browser) {
         Region::Page
     } else if key.starts_with("tab-")
+        || key.starts_with("horizontal-tab-")
         || key.starts_with("favourite-")
         || key.starts_with("folder-")
         || key.starts_with("audio-")

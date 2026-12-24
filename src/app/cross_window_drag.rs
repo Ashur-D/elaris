@@ -180,9 +180,16 @@ pub(super) fn poll(state: &mut AppState, tx: &mut Tx) -> bool {
     }
     if let Some(drag) = DRAG.get() {
         if drag.destination == state.window_id {
+            if drag.phase == Phase::Hovering
+                && state.horizontal_tabs()
+                && let Some(x) = state.tab_drag.edge_scroll_target(tx.clock(), drag.point)
+            {
+                tx.scroll_to_instant(crate::ui::horizontal_tabs::SCROLL, x, 0.0);
+                tx.wake_after(Duration::ZERO);
+            }
             let target = match drag.phase {
                 Phase::Ready(target) | Phase::Submitted(target) => Some(target),
-                _ if !state.sidebar.collapsed => {
+                _ if state.horizontal_tabs() || !state.sidebar.collapsed => {
                     let favourite_splits = crate::ui::split_tabs::favourite_splits(state);
                     state.tab_drag.set_favourite_splits(favourite_splits);
                     state.sync_folder_outline();
@@ -374,6 +381,7 @@ mod tests {
             grouped: false,
             point,
             visual: DragVisual {
+                horizontal: false,
                 tab: incoming,
                 section: TabSection::Regular,
                 to: point,
@@ -438,6 +446,7 @@ mod tests {
             grouped: false,
             point,
             visual: DragVisual {
+                horizontal: false,
                 tab: incoming,
                 section: TabSection::Regular,
                 to: point,
@@ -484,6 +493,7 @@ mod tests {
             grouped: false,
             point: [30.0, 130.0],
             visual: DragVisual {
+                horizontal: false,
                 tab,
                 section: target.section,
                 to: [30.0, 130.0],

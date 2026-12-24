@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use elaris_core::appearance::AccentColor;
 use elaris_ui::{Env, Key, KeyEvent, Mods, Runtime};
 
 use crate::app::AppState;
@@ -42,81 +41,6 @@ fn press(ui: &mut Runtime<AppState>, key: Key) {
         mods: Mods::default(),
     });
     ui.frame(0.016);
-}
-
-#[test]
-fn spacing_between_theme_tiles_is_even_across_rows_and_selections() {
-    use crate::ui::theme::CUSTOMIZE_TILE_GAP;
-
-    for width in [640.0, 1001.0, 1280.0] {
-        let mut ui = appearance(width, false);
-        let themes = ui.state.settings.themes.list();
-        assert!(themes.len() >= 3);
-        for selected in [0, 1, 2] {
-            click(&mut ui, &format!("theme-{}", themes[selected].id));
-            let tiles: Vec<_> = themes
-                .iter()
-                .map(|t| rect(&ui, &format!("theme-{}", t.id)))
-                .collect();
-            let [left, _, width, height] = tiles[0];
-            assert!(width > 0.0 && height > 0.0);
-            for pair in tiles.windows(2) {
-                let [x, y, w, h] = pair[0];
-                let [next_x, next_y, next_w, next_h] = pair[1];
-                assert!(
-                    (next_w - width).abs() <= 1.0 && (next_h - height).abs() <= 1.0,
-                    "{pair:?}"
-                );
-                let gap = if (next_y - y).abs() <= 1.0 {
-                    next_x - x - w
-                } else {
-                    assert!((next_x - left).abs() <= 1.0, "{pair:?}");
-                    next_y - y - h
-                };
-                assert!(
-                    (gap - CUSTOMIZE_TILE_GAP).abs() <= 1.0,
-                    "gap {gap}: {pair:?}"
-                );
-            }
-        }
-    }
-}
-
-#[test]
-fn the_picker_shares_customize_state_but_not_the_accent() {
-    let mut ui = appearance(1280.0, false);
-    let opacity = ui.state.settings.background_opacity;
-    click(&mut ui, "customize-square");
-    let mixed = ui.state.settings.background_color.unwrap().hex();
-    assert_eq!(ui.state.customize_color_input.text, mixed);
-    click(&mut ui, "accent-colour-purple");
-    press(&mut ui, Key::Right);
-    assert_eq!(ui.state.settings.accent_color, AccentColor::Pink);
-    click(&mut ui, "background-reset");
-    assert!(ui.state.settings.background_color.is_none());
-    assert!(ui.state.customize_color_input.text.is_empty());
-    assert_eq!(ui.state.settings.accent_color, AccentColor::Pink);
-    assert_eq!(ui.state.settings.background_opacity, opacity);
-}
-
-#[test]
-fn narrow_picker_stacks_without_overflow_and_accepts_rgb() {
-    let mut ui = appearance(640.0, true);
-    let [left, _, width, _] = rect(&ui, "setting-window-colour");
-    let [_, top, _, height] = rect(&ui, "customize-square");
-    assert!(rect(&ui, "customize-hue")[1] >= top + height);
-    for key in ["customize-square", "customize-hue", "customize-color-code"] {
-        let [x, _, w, _] = rect(&ui, key);
-        assert!(
-            w > 0.0 && x >= left - 1.0 && x + w <= left + width + 1.0,
-            "{key}"
-        );
-    }
-    click(&mut ui, "settings-background-color-input");
-    ui.paste("rgb(9, 80, 255)");
-    ui.frame(0.016);
-    assert_eq!(ui.state.settings.background_color.unwrap().hex(), "#0950ff");
-    assert_eq!(ui.state.customize_color_input.text, "rgb(9, 80, 255)");
 }
 
 #[test]
@@ -170,13 +94,27 @@ fn glass_controls_and_search_follow_compositor_support_without_losing_settings()
 }
 
 #[test]
-fn the_colour_pickers_belong_to_the_custom_theme_and_other_themes_hide_them() {
-    let mut ui = appearance(1280.0, false);
-    assert!(ui.find("customize-square").is_some());
-    click(&mut ui, "theme-midnight");
-    assert_eq!(ui.state.settings.themes.default_id(), "midnight");
-    assert!(ui.find("customize-square").is_none());
-    assert!(ui.find("accent-colour-purple").is_none());
-    click(&mut ui, "theme-elaris");
-    assert!(ui.find("customize-square").is_some());
+fn appearance_keeps_accent_and_glass_without_window_colours_or_themes() {
+    for width in [720., 1280.] {
+        let mut ui = appearance(width, false);
+        ui.set_window_backdrop_supported(elaris_ui::WindowBackdrop::Blur, true);
+        ui.frame(0.016);
+        assert!(ui.find("setting-glass").is_some());
+        assert!(ui.find("setting-accent-colour").is_some());
+        if width > 1000. {
+            click(&mut ui, "accent-colour-pink");
+            assert_eq!(
+                ui.state.settings.accent_color,
+                elaris_core::appearance::AccentColor::Pink
+            );
+        }
+        for key in [
+            "setting-theme",
+            "setting-theme-file",
+            "setting-window-colour",
+            "customize-square",
+        ] {
+            assert!(ui.find(key).is_none(), "{key}");
+        }
+    }
 }

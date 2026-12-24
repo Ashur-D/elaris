@@ -49,7 +49,11 @@ fn has_list(state: &AppState) -> bool {
     state.setup.as_ref().is_none_or(|setup| setup.finishing)
         && !state.is_mini()
         && state.browser.fullscreen_tab().is_none()
-        && (!sidebar.collapsed || sidebar.collapsing || sidebar.peeking || sidebar.peek_closing)
+        && (state.horizontal_tabs()
+            || !sidebar.collapsed
+            || sidebar.collapsing
+            || sidebar.peeking
+            || sidebar.peek_closing)
 }
 
 /// Scrolls to the active tab's row when another tab or list takes the screen, when the row moves
@@ -88,13 +92,18 @@ pub(crate) fn reveal_active(state: &mut AppState, tx: &mut Tx) -> bool {
         && height < last.height
         && state.tab_drag.row_whole_in(last.height, id, covering) != Some(false);
     // A favourite has no row in the list.
-    let asks = section != TabSection::Favourite && (last.active != Some(at) || cut_off);
+    let asks = (state.horizontal_tabs() || section != TabSection::Favourite)
+        && (last.active != Some(at) || cut_off);
     // A long list forgets the row it no longer has room for. Until it scrolls, that row still
     // counts as shown, as it was before the list got shorter.
     let whole = state.tab_drag.row_whole(id, covering);
     let shown = asks || whole.unwrap_or(last.shown && offset == last.offset);
     if asks {
         match covering {
+            Some(folder) if state.horizontal_tabs() => tx.scroll_into_view_in(
+                crate::ui::horizontal_tabs::SCROLL,
+                super::tabs::folder_key(folder),
+            ),
             Some(folder) => reveal_folder(folder, tx),
             None => reveal_tab(state, tab, tx),
         }

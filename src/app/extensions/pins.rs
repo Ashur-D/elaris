@@ -40,16 +40,16 @@ impl AppState {
         else {
             return;
         };
+        self.set_toolbar_pin(id, &name, pinned);
+    }
+
+    pub(crate) fn set_toolbar_pin(&mut self, id: &str, name: &str, pinned: bool) {
         self.sync_shared_settings();
-        if !self
-            .settings
-            .pinned_extensions
-            .set_pinned(id, &name, pinned)
-        {
+        if !self.settings.pinned_extensions.set_pinned(id, name, pinned) {
             return;
         }
         self.save_pinned_extensions();
-        if pinned && !self.settings.toolbar.contains(ToolbarItem::Extensions) {
+        if pinned && !self.toolbar().contains(ToolbarItem::Extensions) {
             self.edit_toolbar(|toolbar| {
                 toolbar.place(ToolbarItem::Extensions, None, (ToolbarArea::End, 0));
             });
@@ -57,6 +57,10 @@ impl AppState {
     }
 
     pub(crate) fn set_address_pin(&mut self, id: &str, name: &str, pinned: bool) {
+        if self.horizontal_tabs() {
+            self.set_toolbar_pin(id, name, pinned);
+            return;
+        }
         self.sync_shared_settings();
         if self
             .settings
@@ -161,10 +165,33 @@ impl AppState {
         Some((tab.id(), button.clone()))
     }
 
+    pub(crate) fn run_toolbar_extension(&mut self, id: &str, serial: u64, pinned: bool) {
+        if !self.extension_actions_allowed() {
+            return;
+        }
+        let Some(tab) = self.browser.active_tab().filter(|tab| !tab.is_internal()) else {
+            return;
+        };
+        if !tab
+            .extensions
+            .iter()
+            .flatten()
+            .any(|button| button.enabled && button.id == id && button.serial == serial)
+        {
+            return;
+        }
+        self.extensions_page.pin_launch = pinned.then(|| (tab.id(), id.to_owned()));
+        self.browser.send(
+            tab.id(),
+            crate::engine::ViewCommand::Extension(elaris::ladybird::ExtensionCommand::Click(
+                serial,
+            )),
+        );
+    }
+
     /// Presses the toolbar button of the `index`th pinned extension: the extension's own button
     /// on the page being shown, or the Extensions page when that page has none to press.
     pub(crate) fn press_pinned_extension(&mut self, index: usize, tx: &mut Tx) {
-        use elaris::ladybird::ExtensionCommand;
         if !self.extension_actions_allowed() {
             return;
         }
@@ -177,11 +204,7 @@ impl AppState {
         }
         let live = self.pinned_extension_target(index);
         match live {
-            Some((tab, button)) if button.enabled => self.browser.send(
-                tab,
-                crate::engine::ViewCommand::Extension(ExtensionCommand::Click(button.serial)),
-            ),
-            Some(_) => {}
+            Some((_, button)) => self.run_toolbar_extension(&button.id, button.serial, true),
             None if self.extension_controls_allowed() => open_extensions(self, tx),
             None => {}
         }

@@ -13,6 +13,7 @@ macro_rules! icon_module {
 }
 
 icon_module!(activity, ACTIVITY);
+icon_module!(tab_corner, TAB_CORNER_LEFT, TAB_CORNER_RIGHT);
 icon_module!(arrow_down, ARROW_DOWN);
 icon_module!(arrow_return, ARROW_RETURN);
 icon_module!(autoplay, AUTOPLAY);
@@ -27,7 +28,7 @@ icon_module!(close, CLOSE);
 icon_module!(contrast, CONTRAST);
 icon_module!(copy, COPY);
 icon_module!(download, DOWNLOAD, DOWNLOAD_MOTION);
-icon_module!(drop, DROP);
+
 icon_module!(duplicate, DUPLICATE);
 icon_module!(folder, FOLDER, FOLDER_MOTION);
 icon_module!(feedback, FEEDBACK);

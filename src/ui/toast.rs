@@ -254,14 +254,14 @@ fn presence(reduced_motion: bool) -> Transition {
 
 #[cfg(test)]
 mod tests {
-    use elaris_core::appearance::AccentColor;
+
     use elaris_ui::Tx;
 
     use super::*;
 
     #[test]
     fn shows_a_stack_only_while_toasts_are_up() {
-        let theme = theme::palette(false, false, 100, AccentColor::default());
+        let theme = theme::palette(false, false, 100);
         let mut state = AppState::new(None);
         assert!(view(&state, &theme, 800.0, false).is_none());
 

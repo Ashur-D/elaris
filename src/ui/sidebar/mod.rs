@@ -62,11 +62,15 @@ pub(crate) struct SidebarState {
     /// Where the floating sidebar sits in the window.
     pub(in crate::ui) peek_rect: [f32; 4],
     peek_area_rect: [f32; 4],
+    pub(in crate::ui) horizontal_strip_width: Option<f32>,
     /// The width the sidebar keeps from each toolbar row, by [`ToolbarArea`] (`Start`, `End`),
     /// once laid out.
     ///
     /// [`ToolbarArea`]: elaris_core::settings::ToolbarArea
     pub(in crate::ui) toolbar_reserved: [Option<f32>; 2],
+    pub(in crate::ui) overflow_menu_open: bool,
+    pub(in crate::ui) preferred_tab_widths:
+        std::cell::RefCell<std::collections::HashMap<crate::tab::TabId, f32>>,
     pub(in crate::ui) hover: hover::Hover,
     pub(crate) folder_panel: folder_panel::FolderPanel,
     /// The part of a split item under the pointer, by key: a badge grows.
@@ -101,7 +105,10 @@ impl Default for SidebarState {
             peek_hide_at: None,
             peek_rect: [0.0; 4],
             peek_area_rect: [0.0; 4],
+            horizontal_strip_width: None,
             toolbar_reserved: [None; 2],
+            overflow_menu_open: false,
+            preferred_tab_widths: Default::default(),
             hover: hover::Hover::default(),
             folder_panel: folder_panel::FolderPanel::default(),
             split_hover_part: None,
@@ -114,6 +121,13 @@ impl Default for SidebarState {
 }
 
 impl SidebarState {
+    pub(crate) fn reset_strip(&mut self) {
+        self.horizontal_strip_width = None;
+        self.overflow_menu_open = false;
+        self.reveal = Default::default();
+        self.preferred_tab_widths.get_mut().clear();
+    }
+
     /// The sidebar as the user last left it.
     pub(crate) fn remembered(settings: &elaris_core::settings::Settings) -> Self {
         Self {
@@ -130,7 +144,7 @@ impl SidebarState {
 
 /// Shows or hides the sidebar as the user asked, and remembers it.
 pub(crate) fn toggle(state: &mut AppState, tx: &mut Tx) {
-    if state.is_mini() {
+    if state.horizontal_tabs() || state.is_mini() {
         return;
     }
     flip(state, tx);
@@ -197,7 +211,7 @@ pub(crate) fn view(
                 overlays,
                 reduced_motion,
                 native_address_glass,
-                (!theme::glass(&state.look())).then_some(cx),
+                (!theme::glass(&state.settings)).then_some(cx),
             ));
         if state.sidebar.promoting_peek {
             surface = surface
@@ -469,7 +483,11 @@ fn at_side_edge([x, y]: [f32; 2], right: bool, [width, height]: [f32; 2]) -> boo
 /// How far the native window controls move in to sit on the floating sidebar's header, which
 /// holds them while the toolbar is hidden.
 pub(crate) fn peek_controls_inset(state: &AppState) -> f32 {
-    if floating(state) && state.toolbar_hidden() && !state.sidebar_on_right() {
+    if floating(state)
+        && state.toolbar_hidden()
+        && !state.sidebar_on_right()
+        && !state.horizontal_tabs()
+    {
         state.page_inset()
     } else {
         0.0
@@ -507,6 +525,7 @@ fn peek_held(state: &AppState) -> bool {
         || state.context_menu().is_some()
         || state.folder_style_picker().is_some()
         || state.customize.is_some()
+        || state.sidebar.overflow_menu_open
         || state.downloads_open
         || state.omnibox.open
         || (state.toolbar_hidden() && address_popover_open(state))

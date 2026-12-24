@@ -1,10 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! The picker Customize Folder opens: an icon grid, a colour row, and a reset. Each choice
-//! applies at once and leaves the other untouched; the plain folder icon keeps its open and
-//! close motion in any colour.
-
-use elaris_session::folder_style::{FolderColor, FolderIcon};
+use elaris_session::folder_style::FolderIcon;
 use elaris_ui::tok::{space, type_};
 use elaris_ui::{
     Align, Color, Cursor, Cx, El, Icon, Shape, Side, Tx, canvas, col, el, icon, row, text,
@@ -18,7 +14,6 @@ use crate::ui::theme::{self, Theme};
 
 const COLUMNS: usize = 6;
 const CELL: f32 = 32.0;
-const SWATCH: f32 = 20.0;
 /// How far the arrow reaches out of the panel toward the header; also the panel's gap to the
 /// sidebar.
 const ARROW: f32 = 6.0;
@@ -60,6 +55,7 @@ pub(super) fn view(state: &AppState, cx: &mut Cx<AppState>, theme: &Theme, overl
     if crate::platform::macos::folder_style::installed() {
         use elaris_ui::PopoverEdge;
         let (rect, edge) = match (header, sidebar) {
+            (Some(chip), _) if state.horizontal_tabs() => (chip, PopoverEdge::Bottom),
             (Some(header), Some(sidebar)) => {
                 let x = if on_right {
                     sidebar[0]
@@ -80,21 +76,21 @@ pub(super) fn view(state: &AppState, cx: &mut Cx<AppState>, theme: &Theme, overl
         overlays.push(crate::platform::macos::folder_style::anchor(rect, edge));
         return;
     }
-    let body = panel(
-        found.icon,
-        found.color,
-        theme,
-        move |state: &mut AppState, change| change.apply(state, folder),
-    );
+    let body = panel(found.icon, theme, move |state: &mut AppState, change| {
+        change.apply(state, folder)
+    });
     let popover = Popover::new("folder-style")
         .label(format!("Customize \u{201c}{}\u{201d}", found.name))
         .open(true)
         .on_close_anywhere(AppState::close_folder_style_picker)
         .child(body);
     // Beside the sidebar, level with the header, so the picker never covers the folder it
-    // restyles. A header that is not laid out falls back to
+    // restyles; under the chip in the tab strip. A header that is not laid out falls back to
     // where the menu was.
     let popover = match (header, sidebar) {
+        (Some(chip), _) if state.horizontal_tabs() => popover
+            .placement(Side::Bottom, Align::Center)
+            .beside(chip, ARROW, return_to),
         (Some(header), Some(sidebar)) => {
             let edge = if on_right {
                 sidebar[0]
@@ -175,7 +171,6 @@ fn arrow(header: [f32; 4], panel: [f32; 4], theme: &Theme) -> Option<El> {
 #[derive(Clone, Copy)]
 pub(crate) enum Change {
     Icon(Option<FolderIcon>),
-    Color(Option<FolderColor>),
     Reset,
 }
 
@@ -183,7 +178,6 @@ impl Change {
     pub(crate) fn apply(self, state: &mut AppState, folder: FolderId) {
         match self {
             Self::Icon(icon) => state.browser.set_folder_icon(folder, icon),
-            Self::Color(color) => state.browser.set_folder_color(folder, color),
             Self::Reset => {
                 state.browser.set_folder_icon(folder, None);
                 state.browser.set_folder_color(folder, None);
@@ -196,21 +190,20 @@ impl Change {
 pub(crate) fn size() -> (f32, f32) {
     let padding = 2.0 * space::S3;
     let width = COLUMNS as f32 * (CELL + space::S1) - space::S1;
-    let height = 3.0 * theme::MENU_ROW_HEIGHT
+    let height = 2.0 * theme::MENU_ROW_HEIGHT
         + 2.0 * CELL
-        + SWATCH
-        + 7.0 * space::S1
-        + 2.0 * (1.0 + 2.0 * theme::MENU_SEPARATOR_GAP);
+        + 4.0 * space::S1
+        + 1.0
+        + 2.0 * theme::MENU_SEPARATOR_GAP;
     (width + padding, height + padding)
 }
 
 pub(crate) fn panel<S: 'static>(
     selected: Option<FolderIcon>,
-    color: Option<FolderColor>,
     theme: &Theme,
     edit: impl Fn(&mut S, Change) + Copy + 'static,
 ) -> El {
-    let ink = theme.folder_picker_ink(color);
+    let ink = theme.text_muted;
     let choices = std::iter::once(None).chain(FolderIcon::ALL.map(Some));
     let cells: Vec<El> = choices
         .map(|choice| {
@@ -224,9 +217,6 @@ pub(crate) fn panel<S: 'static>(
     while cells.peek().is_some() {
         grid = grid.child(row().gap(space::S1).children(cells.by_ref().take(COLUMNS)));
     }
-    let swatches = std::iter::once(None)
-        .chain(FolderColor::ALL.map(Some))
-        .map(|choice| swatch(edit, choice, color == choice, theme));
     let reset = row()
         .key("folder-style-reset")
         .h(theme::MENU_ROW_HEIGHT)
@@ -251,16 +241,6 @@ pub(crate) fn panel<S: 'static>(
         .gap(space::S1)
         .child(heading("Icon", theme))
         .child(grid.role("radiogroup").label("Icon").focus_group())
-        .child(separator(theme))
-        .child(heading("Colour", theme))
-        .child(
-            row()
-                .gap(space::S1)
-                .role("radiogroup")
-                .label("Colour")
-                .focus_group()
-                .children(swatches),
-        )
         .child(separator(theme))
         .child(reset)
 }
@@ -298,44 +278,6 @@ fn icon_cell<S: 'static>(
     } else {
         cell
     }
-}
-
-fn swatch<S: 'static>(
-    edit: impl Fn(&mut S, Change) + 'static,
-    choice: Option<FolderColor>,
-    chosen: bool,
-    theme: &Theme,
-) -> El {
-    let label = choice.map_or("Default", FolderColor::label);
-    el().key(format!("folder-style-colour-{}", label.to_lowercase()))
-        .size(SWATCH, SWATCH)
-        .center()
-        .radius(SWATCH / 2.0)
-        .fill(theme.folder_picker_ink(choice))
-        .hover_brightness(1.1)
-        .focus_ring(theme::FOCUS_WIDTH, 1.0, theme.focus)
-        .focusable(true)
-        .focus_selected(chosen)
-        .press_on_return()
-        .role("radio")
-        .label(label)
-        .help(label)
-        .checked(chosen)
-        .cursor(Cursor::Pointer)
-        .on_press(move |state| edit(state, Change::Color(choice)))
-        .children(chosen.then(|| {
-            canvas(
-                elaris_ui::Shape::new()
-                    .stroke(
-                        icons::TICK.to_vec(),
-                        theme::TICK_STROKE,
-                        theme.overlay_panel,
-                    )
-                    .view_box(theme::ICON, theme::ICON),
-            )
-            .size(12.0, 12.0)
-            .a11y_hidden()
-        }))
 }
 
 fn heading(label: &'static str, theme: &Theme) -> El {
@@ -557,7 +499,7 @@ mod tests {
     }
 
     #[test]
-    fn a_nested_folder_takes_an_icon_and_a_colour_separately_and_resets_both() {
+    fn a_nested_folder_takes_an_icon_and_resets_without_colour_controls() {
         let mut window = window();
         let runtime = &mut window.runtime;
         let nested = window.nested;
@@ -565,27 +507,21 @@ mod tests {
         assert!(open(runtime));
         assert!(runtime.state.context_menu().is_none());
 
-        click(runtime, "folder-style-colour-teal");
-        assert_eq!(style(runtime, nested), (None, Some(FolderColor::Teal)));
+        assert!(runtime.find("folder-style-colour-teal").is_none());
         assert!(matches!(
             header_icon(runtime, nested).as_str(),
             "open" | "shut"
         ));
 
         click(runtime, "folder-style-icon-code");
-        assert_eq!(
-            style(runtime, nested),
-            (Some(FolderIcon::Code), Some(FolderColor::Teal))
-        );
+        assert_eq!(style(runtime, nested), (Some(FolderIcon::Code), None));
         assert_eq!(header_icon(runtime, nested), "Code");
 
         click(runtime, "folder-style-icon-folder");
-        assert_eq!(style(runtime, nested), (None, Some(FolderColor::Teal)));
+        assert_eq!(style(runtime, nested), (None, None));
         click(runtime, "folder-style-icon-star");
-        click(runtime, "folder-style-colour-default");
         assert_eq!(style(runtime, nested), (Some(FolderIcon::Star), None));
 
-        click(runtime, "folder-style-colour-pink");
         click(runtime, "folder-style-reset");
         assert_eq!(style(runtime, nested), (None, None));
         assert!(open(runtime), "choices keep the picker open");
@@ -736,7 +672,7 @@ mod tests {
     }
 
     #[test]
-    fn arrows_pick_an_icon_and_tab_moves_on_to_the_colours() {
+    fn arrows_pick_an_icon_and_tab_moves_on_to_reset() {
         let mut window = window();
         let runtime = &mut window.runtime;
         let outer = window.outer;
@@ -758,14 +694,8 @@ mod tests {
         assert_eq!(focused(runtime).as_deref(), Some("folder-style-icon-work"));
         assert_eq!(style(runtime, outer), (Some(FolderIcon::Work), None));
         press(runtime, Key::Tab);
-        assert_eq!(
-            focused(runtime).as_deref(),
-            Some("folder-style-colour-default")
-        );
-        press(runtime, Key::Right);
-        assert_eq!(
-            style(runtime, outer),
-            (Some(FolderIcon::Work), Some(FolderColor::Red))
-        );
+        assert_eq!(focused(runtime).as_deref(), Some("folder-style-reset"));
+        press(runtime, Key::Enter);
+        assert_eq!(style(runtime, outer), (None, None));
     }
 }

@@ -9,6 +9,15 @@ use crate::ui::theme::{self, Theme};
 use elaris_ui::tok::type_;
 use elaris_ui::{El, ScrollSpec, col, el, icon, row, text};
 
+const fn bottom_radius(height: f32) -> f32 {
+    height / 2.0
+}
+
+pub(super) const PANEL_RADIUS: f32 =
+    bottom_radius(theme::OMNIBOX_ROW_HEIGHT) + theme::OMNIBOX_PADDING;
+pub(super) const DROPDOWN_RADIUS: f32 =
+    bottom_radius(theme::ROW_HEIGHT) + theme::TOOLBAR_RESULTS_PADDING;
+
 /// Rows inside the toolbar dropdown sit in from its edge, so their own padding gives way to keep
 /// their icons and text on the lines of the field above.
 fn row_padding(state: &AppState) -> f32 {
@@ -20,7 +29,9 @@ fn row_padding(state: &AppState) -> f32 {
 }
 
 fn row_radius(state: &AppState) -> f32 {
-    if state.inline_omnibox() {
+    if state.horizontal_tabs() {
+        theme::HORIZONTAL_TAB_RADIUS
+    } else if state.inline_omnibox() {
         theme::TOOLBAR_INNER_RADIUS
     } else {
         state.chrome_radius()
@@ -45,15 +56,24 @@ pub(super) fn results(
     theme: &Theme,
     results_limit: f32,
 ) -> El {
-    let height = if state.inline_omnibox() {
+    let height = if state.horizontal_tabs() {
+        theme::HORIZONTAL_FIELD_HEIGHT
+    } else if state.inline_omnibox() {
         theme::ROW_HEIGHT
     } else {
         theme::OMNIBOX_ROW_HEIGHT
+    };
+    let bottom = if state.horizontal_tabs() {
+        row_radius(state)
+    } else {
+        bottom_radius(height)
     };
     let results = col()
         .key(crate::ui::OMNIBOX_RESULTS)
         .w_full()
         .max_h(list_height(results_limit, height))
+        .continuous_corners()
+        .clip_corners([0.0, 0.0, bottom, bottom])
         .scroll(ScrollSpec {
             stick_bottom: false,
         })
@@ -62,17 +82,19 @@ pub(super) fn results(
         .label("Suggestions");
     let mut rows = Vec::with_capacity(suggestions.len());
     for (index, suggestion) in suggestions.iter().enumerate() {
-        rows.push(
-            result_row(
-                state,
-                suggestion,
-                index,
-                height,
-                state.omnibox.selected == index && state.omnibox.armed(),
-                theme,
-            )
-            .position_in_set(index + 1, suggestions.len()),
+        let mut row = result_row(
+            state,
+            suggestion,
+            index,
+            height,
+            state.omnibox.selected == index && state.omnibox.armed(),
+            theme,
         );
+        if index + 1 == suggestions.len() {
+            let top = row_radius(state);
+            row = row.corners([top, top, bottom, bottom]);
+        }
+        rows.push(row.position_in_set(index + 1, suggestions.len()));
     }
     // Each scope keeps its own list, so switching scope brings the new rows in afresh.
     let content = col()
@@ -144,7 +166,11 @@ fn result_row(
             state.choose_suggestion(choice.clone(), tx);
         });
     let panel = !state.inline_omnibox();
-    if panel && selected {
+    if state.horizontal_tabs() && selected {
+        result = result
+            .fill(theme.text.alpha(0.10))
+            .border(0.0, elaris_ui::Color::TRANSPARENT);
+    } else if panel && selected {
         result = result
             .fill(theme.press.mix(theme.overlay_selected, 0.25))
             .border(0.0, elaris_ui::Color::TRANSPARENT);
@@ -167,7 +193,7 @@ fn result_row(
         (suggestion.title.as_str(), suggestion.detail.as_str())
     };
     let primary = text(title)
-        .font(theme::row_type(selected))
+        .font(theme::row_type(selected && !state.horizontal_tabs()))
         .color(theme.text)
         .single_line()
         .truncate();
@@ -175,11 +201,15 @@ fn result_row(
     // only, while keeping every category in the accessible name above.
     let command = matches!(suggestion.action, Action::RunCommand(_));
     let secondary = || {
-        text(detail)
-            .font(type_::LABEL)
-            .color(theme.text_muted)
-            .single_line()
-            .truncate()
+        text(if state.horizontal_tabs() && !command {
+            format!("– {detail}")
+        } else {
+            detail.to_owned()
+        })
+        .font(type_::LABEL)
+        .color(theme.text_muted)
+        .single_line()
+        .truncate()
     };
     if stacked {
         content = content.child(
@@ -255,7 +285,7 @@ fn destination_labels<'a>(suggestion: &'a Suggestion, query: &str) -> (&'a str, 
     }
 }
 
-fn glyph_for(state: &AppState, suggestion: &Suggestion, theme: &Theme) -> El {
+pub(super) fn glyph_for(state: &AppState, suggestion: &Suggestion, theme: &Theme) -> El {
     if let Action::SwitchTab(id) = suggestion.action
         && let Some(favicon) = state.browser.tab(id).and_then(|tab| tab.favicon.as_ref())
     {

@@ -3,8 +3,6 @@
 //! Switching, creating, editing and deleting spaces, and the sidebar swipe that pages between
 //! them. The window's spaces themselves live in [`crate::browser::Browser`].
 
-use elaris_core::appearance::AccentColor;
-use elaris_core::theme::Look;
 use elaris_session::spaces::{MAX_SPACES, SpaceId};
 use elaris_ui::{TextEdit, Tx, WheelEvent};
 
@@ -22,9 +20,7 @@ pub(crate) struct SpaceEditor {
     pub(crate) icon: Option<String>,
     /// The provider the space searches with, by key, or `None` to follow the browser's.
     pub(crate) engine: Option<String>,
-    /// The theme the space draws in, by id, or `None` to follow the default theme.
-    pub(crate) theme: Option<String>,
-    /// The colour and icon choices are showing.
+    /// The icon choices are showing.
     pub(crate) look_open: bool,
     /// Delete was pressed and awaits its confirmation.
     pub(crate) confirm_delete: bool,
@@ -100,48 +96,6 @@ impl AppState {
     /// Whether this window offers spaces: private windows keep none.
     pub(crate) fn has_spaces(&self) -> bool {
         !self.browser.private && !self.is_mini()
-    }
-
-    /// The theme `id` picked, if it picked one and spaces apply here.
-    pub(crate) fn theme_of_space(&self, id: SpaceId) -> Option<&str> {
-        if !self.has_spaces() {
-            return None;
-        }
-        self.browser.spaces().get(id)?.theme.as_deref()
-    }
-
-    /// The settings as the space on screen sees them: its theme stands in for the default one,
-    /// for surfaces that theme themselves from a copy of the settings, such as native popovers.
-    #[cfg(target_os = "macos")]
-    pub(crate) fn settings_in_view(&self) -> elaris_core::settings::Settings {
-        let mut settings = self.settings.clone();
-        let id = self.theme_of_space(self.browser.active_space());
-        if let Some(id) = id.filter(|id| settings.themes.contains(id)) {
-            settings.themes = settings.themes.with_default(id);
-        }
-        settings
-    }
-
-    /// The look of the space that has been committed to: the one the window's backdrop and
-    /// glass follow.
-    pub(crate) fn active_look(&self) -> Look {
-        self.settings
-            .look(self.theme_of_space(self.browser.active_space()))
-    }
-
-    /// The look the interface's colours follow: the space nearest the middle of the window,
-    /// so in a swipe the text and controls change as the page passes halfway, while the
-    /// backdrop beneath them crossfades with the fingers.
-    pub(crate) fn look(&self) -> Look {
-        let spaces = self.browser.spaces();
-        let shown = spaces
-            .index_of(self.browser.active_space())
-            .map(|at| at as f32 + self.spaces_ui.position)
-            .map(|at| at.round().clamp(0.0, (spaces.len() - 1) as f32) as usize)
-            .and_then(|at| spaces.all().get(at))
-            .map(|space| space.id);
-        self.settings
-            .look(self.theme_of_space(shown.unwrap_or(self.browser.active_space())))
     }
 
     /// Puts `id` on screen and gives the page focus, arriving from the side it lies on.
@@ -299,15 +253,7 @@ impl AppState {
                 .show(tx, format!("A window holds up to {MAX_SPACES} spaces"));
             return;
         }
-        let palette = AccentColor::ALL;
-        let color = match &existing {
-            Some(space) => space.color.clone(),
-            None => Some(
-                palette[self.browser.spaces().len() % palette.len()]
-                    .config_key()
-                    .into(),
-            ),
-        };
+        let color = existing.as_ref().and_then(|space| space.color.clone());
         self.close_space_editor();
         self.spaces_ui.editor = Some(SpaceEditor {
             target: existing.as_ref().map(|space| space.id),
@@ -316,7 +262,6 @@ impl AppState {
             engine: existing
                 .as_ref()
                 .and_then(|space| space.search_engine.clone()),
-            theme: existing.as_ref().and_then(|space| space.theme.clone()),
             icon: existing.and_then(|space| space.icon),
             look_open: false,
             confirm_delete: false,
@@ -324,7 +269,7 @@ impl AppState {
         });
     }
 
-    /// Shows or hides the colour and icon choices in the editor.
+    /// Shows or hides the icon choices in the editor.
     pub(crate) fn toggle_space_look(&mut self) {
         if let Some(editor) = self.spaces_ui.editor.as_mut() {
             editor.look_open = !editor.look_open;
@@ -335,13 +280,6 @@ impl AppState {
     pub(crate) fn pick_space_engine(&mut self, engine: Option<String>) {
         if let Some(editor) = self.spaces_ui.editor.as_mut() {
             editor.engine = engine;
-        }
-    }
-
-    /// Picks the theme the space being made or edited is drawn in.
-    pub(crate) fn pick_space_theme(&mut self, theme: Option<String>) {
-        if let Some(editor) = self.spaces_ui.editor.as_mut() {
-            editor.theme = theme;
         }
     }
 
@@ -373,25 +311,22 @@ impl AppState {
             editor.error = Some("Enter a space name.".into());
             return;
         }
-        let (target, color, icon, engine, theme) = (
+        let (target, color, icon, engine) = (
             editor.target,
             editor.color.clone(),
             editor.icon.clone(),
             editor.engine.clone(),
-            editor.theme.clone(),
         );
         match target {
             Some(id) => {
                 self.browser.rename_space(id, &name);
                 self.browser.set_space_look(id, color, icon);
                 self.browser.set_space_search_engine(id, engine);
-                self.browser.set_space_theme(id, theme);
                 self.close_space_editor();
             }
             None => match self.browser.create_space(&name, color, icon) {
                 Some(id) => {
                     self.browser.set_space_search_engine(id, engine);
-                    self.browser.set_space_theme(id, theme);
                     self.switch_space(id, tx);
                 }
                 None => {

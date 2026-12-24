@@ -469,7 +469,7 @@ fn a_lift_in_the_same_frame_as_the_last_moves_still_settles() {
 }
 
 #[test]
-fn the_creator_keeps_its_window_tint_as_the_card_lands_in_the_dock() {
+fn the_creator_leaves_the_window_untinted_as_the_card_lands_in_the_dock() {
     for reduced in [false, true] {
         let mut window = window();
         window.set_system_reduced_motion(reduced);
@@ -481,18 +481,14 @@ fn the_creator_keeps_its_window_tint_as_the_card_lands_in_the_dock() {
         let tint = format!("space-tint-{}", id.raw());
         let mark = format!("space-mark-{}", id.raw());
         window.frame(1.0);
-        let (bounds, opacity) = window.presented(&tint).unwrap();
-        assert_eq!(bounds, [0.0, 0.0, 1080.0, 720.0]);
-        assert!(opacity > 0.99);
+        assert!(window.presented(&tint).is_none());
         let start = window.presented("space-creator-card-1").unwrap().0;
         window.update(|state, tx| state.save_space_editor(tx));
         assert_eq!(window.state.browser.active_space(), id);
         let mut path = Vec::new();
         for _ in 0..60 {
             window.frame(0.016);
-            let (rect, opacity) = window.presented(&tint).unwrap();
-            assert_eq!(rect, bounds);
-            assert!(opacity > 0.99);
+            assert!(window.presented(&tint).is_none());
             path.push(window.presented(&mark).unwrap().0[1]);
         }
         let end = *path.last().unwrap();
@@ -640,6 +636,74 @@ fn a_crowded_dock_leaves_room_for_the_buttons_beside_it() {
             row_x + row_w
         );
     }
+}
+
+#[test]
+fn a_crowded_customized_dock_keeps_its_cells_visible() {
+    use elaris_core::settings::ToolbarItem::*;
+    let mut state = AppState::new(Some("elaris://newtab"));
+    state.settings.glass_enabled = false;
+    state.sidebar.width = crate::ui::theme::SIDEBAR_MIN_WIDTH;
+    state.settings.toolbar.end = vec![Spacer, Spaces, Spacer, Settings, Bookmarks, History];
+    for at in 1..16 {
+        state
+            .browser
+            .create_space(&format!("Space {at}"), None, None)
+            .unwrap();
+    }
+    let ids: Vec<_> = state
+        .browser
+        .spaces()
+        .all()
+        .iter()
+        .map(|space| space.id)
+        .collect();
+    let mut window = Runtime::new(state, crate::ui::view, (1080.0, 720.0), Env::default());
+    for at in 0..10 {
+        window.update(|state, tx| {
+            crate::app::poll(state, at as f64 * 0.016, tx);
+        });
+        window.frame(0.016);
+    }
+    let rect = |key: &str| window.presented(key).expect(key).0;
+    let [row_x, _, row_w, _] = rect("toolbar-end");
+    let [dock_x, _, dock_w, _] = rect("space-dock");
+    let [settings_x, _, _, _] = rect("sidebar-settings");
+    let [last_x, _, last_w, _] = rect("toolbar-history");
+    assert!(dock_w >= 16.0 * crate::ui::theme::SPACE_DOT_SQUEEZED);
+    assert!(dock_x + dock_w <= settings_x + 0.5);
+    assert!(last_x + last_w <= row_x + row_w + 0.5);
+    for id in ids {
+        let [_, _, width, _] = rect(&format!("space-tab-{}", id.raw()));
+        assert!(width >= crate::ui::theme::SPACE_DOT_SQUEEZED);
+    }
+}
+
+#[test]
+fn a_window_spanning_dock_does_not_use_the_sidebar_budget() {
+    use elaris_core::settings::ToolbarItem::*;
+    let mut state = AppState::new(Some("elaris://newtab"));
+    state.settings.glass_enabled = false;
+    state.settings.collapsed_toolbar = true;
+    state.sidebar.collapsed = true;
+    state.sidebar.width = crate::ui::theme::SIDEBAR_MIN_WIDTH;
+    state.settings.toolbar.start = vec![Spaces];
+    state.settings.toolbar.end.retain(|item| *item != Spaces);
+    for at in 1..10 {
+        state
+            .browser
+            .create_space(&format!("Space {at}"), None, None)
+            .unwrap();
+    }
+    let mut window = Runtime::new(state, crate::ui::view, (1080.0, 720.0), Env::default());
+    for _ in 0..10 {
+        window.frame(0.016);
+    }
+    let dock = window
+        .presented("space-dock")
+        .expect("the window-spanning dock")
+        .0;
+    assert_eq!(dock[2], 10.0 * crate::ui::theme::SPACE_CELL_MAX);
 }
 
 #[test]

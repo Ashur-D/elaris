@@ -146,7 +146,7 @@ fn update(state: &AppState, tx: &mut Tx) {
                 let preview = Preview {
                     appearance: DragAppearance::of(&state.browser, state.tab_drag.card_members()),
                     visual,
-                    settings: state.settings_in_view(),
+                    settings: state.settings.clone(),
                 };
                 overlay.handle.update(move |state, tx| {
                     AppState::apply_interface_font(tx, &preview.settings.font);

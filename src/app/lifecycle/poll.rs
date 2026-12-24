@@ -269,16 +269,22 @@ pub(crate) fn poll(state: &mut AppState, clock: f64, tx: &mut Tx) -> bool {
     state.sync_downloads_filter();
     state.sync_omnibox_tab();
     update_find_selection(state, &polled);
+    let folders_opened = state
+        .browser
+        .set_open_folders_on_peek(state.horizontal_tabs());
+    if folders_opened {
+        tx.animated();
+    }
     let tab_drag_changed = update_tab_drag(state, clock, tx);
     let configuration_changed = update_configuration(state, &polled, tx);
     let browsing_data_changed = update_browsing_data_size(state, clock, tx);
     let shared_settings_changed = state.sync_shared_settings();
-    let look = state.active_look();
+
     #[cfg(target_os = "linux")]
     {
         use elaris_ui::WindowBackdrop;
 
-        let backdrop = if look.glass_enabled && !page_fullscreen {
+        let backdrop = if state.settings.glass_enabled && !page_fullscreen {
             WindowBackdrop::Blur
         } else {
             WindowBackdrop::None
@@ -289,7 +295,8 @@ pub(crate) fn poll(state: &mut AppState, clock: f64, tx: &mut Tx) -> bool {
         }
     }
     // A page leaving fullscreen goes back to the window's own drawing while it still looks the same.
-    let can_host = !crate::ui::theme::glass(&look) || (page_fullscreen && wants_fullscreen);
+    let can_host =
+        !crate::ui::theme::glass(&state.settings) || (page_fullscreen && wants_fullscreen);
     state.browser.set_hosted_pages_allowed(
         cfg!(target_os = "macos") || (!state.settings.rune_compositor && can_host),
     );
@@ -422,7 +429,8 @@ pub(crate) fn poll(state: &mut AppState, clock: f64, tx: &mut Tx) -> bool {
         || context_menu_changed
         || switcher_changed
         || page_ui_closed
-        || tab_drag_changed;
+        || tab_drag_changed
+        || folders_opened;
     // A reveal needs that commit even in an inactive window: it finds the row in what was built.
     idle_changed || tab_revealed || (changed && state.window_active != Some(false))
 }
@@ -499,7 +507,7 @@ fn announce_downloads(state: &mut AppState, polled: &mut crate::browser::Polled,
     if let Some(message) = started_message(&started) {
         tx.announce(message, elaris_ui::LiveRegion::Polite);
     }
-    if !state.sidebar.collapsed {
+    if state.horizontal_tabs() || !state.sidebar.collapsed {
         return;
     }
     for filename in started {
@@ -610,7 +618,11 @@ fn update_tab_drag(state: &mut AppState, clock: f64, tx: &mut Tx) -> bool {
             changed = true;
         }
         if let Some(y) = state.tab_drag.scroll_target(clock) {
-            tx.scroll_to_instant("tabs-scroll", 0.0, y);
+            if state.horizontal_tabs() {
+                tx.scroll_to_instant(crate::ui::horizontal_tabs::SCROLL, y, 0.0);
+            } else {
+                tx.scroll_to_instant("tabs-scroll", 0.0, y);
+            }
             tx.wake_after(std::time::Duration::ZERO);
         }
     }

@@ -1,11 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! How a profile looks: the colour and icon the registry stores as tokens, resolved against the
-//! theme and the icon library, and the small badge every surface that names a profile shows.
-//! A profile with no choice, or with a token this build does not know, gets a stable default
-//! from its own number, so a profile never changes look because another was made or deleted.
-
-use elaris_core::appearance::AccentColor;
 use elaris_core::profiles::ProfileInfo;
 use elaris_ui::{Color, El, Icon, el, icon};
 
@@ -23,16 +17,13 @@ const OPEN_DOT: f32 = 6.0;
 /// What a profile is shown as.
 #[derive(Clone, Copy)]
 struct Look {
-    accent: AccentColor,
     icon: &'static Icon,
 }
 
 fn look_of(profile: &ProfileInfo) -> Look {
-    let ordinal = usize::try_from(profile.id.raw().saturating_sub(1)).unwrap_or(0);
-    let look = resolve(profile.color.as_deref(), profile.icon.as_deref(), ordinal);
+    let look = resolve(profile.icon.as_deref());
     Look {
         icon: look.icon.unwrap_or(&super::icons::PERSON),
-        accent: look.accent,
     }
 }
 
@@ -45,7 +36,7 @@ pub(super) fn badge(profile: &ProfileInfo, open: bool, theme: &Theme, reduced: b
 
 fn disc(profile: &ProfileInfo, open: bool, theme: &Theme, reduced: bool, size: f32) -> El {
     let look = look_of(profile);
-    let color = theme::accent_color(look.accent);
+    let color = theme.icon;
     let mut badge = el()
         .key(format!("profile-badge-{}", profile.id.raw()))
         .size(size, size)
@@ -59,9 +50,8 @@ fn disc(profile: &ProfileInfo, open: bool, theme: &Theme, reduced: bool, size: f
         .child(
             icon(look.icon, size * BADGE_GLYPH / BADGE)
                 .key(format!(
-                    "glyph-{}-{}",
-                    profile.icon.as_deref().unwrap_or("person"),
-                    look.accent.config_key()
+                    "glyph-{}",
+                    profile.icon.as_deref().unwrap_or("person")
                 ))
                 .transition(theme::glyph_morph(reduced))
                 .animated_changes()

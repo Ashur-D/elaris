@@ -12,7 +12,8 @@ use super::split::{self, TabRowStyle};
 use crate::app::AppState;
 use crate::tab::{Tab, TabId, TabSection};
 use crate::ui::components::controls::{
-    current_row_title, icon_button_style, keyboard_reachable, row_button_titled,
+    compact_icon_button_style, current_row_title, icon_button_style, keyboard_reachable,
+    row_button_titled,
 };
 use crate::ui::components::surface;
 use crate::ui::icons;
@@ -34,7 +35,7 @@ pub(in crate::ui) fn activate_pressed(state: &mut AppState, id: TabId, tx: &mut 
 /// The viewport already replaces its pane without a transition. Let a removed
 /// sidebar row fold as it does when the engine approves the close asynchronously.
 fn close_motion(state: &AppState, id: TabId, tx: &mut elaris_ui::Tx) {
-    if state.browser.tab(id).is_some() {
+    if state.horizontal_tabs() || state.browser.tab(id).is_some() {
         tx.instant();
     } else {
         tx.animated();
@@ -54,6 +55,7 @@ pub(in crate::ui) fn end_button(
     tab: &Tab,
     section: TabSection,
     active: bool,
+    compact_close: bool,
     theme: &Theme,
 ) -> Option<El> {
     let id = tab.id();
@@ -64,22 +66,43 @@ pub(in crate::ui) fn end_button(
             EndAction::Unload(label) => (label, &icons::MINIMIZE),
         };
         let key = format!("close-{}", id.raw());
-        let button = icon_button_style(&key, label, glyph, theme::CLOSE_BUTTON, theme)
-            .hover(theme.hover)
-            // Closing is Cmd+W or the tab's menu; a stop on every row would bury the tab list.
-            // Taking no focus, it would draw its ring whenever the row draws its own.
-            .focusable(false)
-            .no_focus_ring()
-            .on_press_tx(move |state: &mut AppState, tx| {
-                if action == EndAction::CloseNow {
-                    state.close_now(id);
-                    close_motion(state, id, tx);
-                } else {
-                    close_pressed(state, id, tx);
-                }
-            });
+        let button = if compact_close {
+            compact_icon_button_style(
+                &key,
+                label,
+                glyph,
+                theme::COMPACT_CLOSE_BUTTON,
+                theme::COMPACT_CLOSE_ICON,
+                theme,
+            )
+        } else {
+            icon_button_style(&key, label, glyph, theme::CLOSE_BUTTON, theme).hover(theme.hover)
+        }
+        // Closing is Cmd+W or the tab's menu; a stop on every row would bury the tab list.
+        // Taking no focus, it would draw its ring whenever the row draws its own.
+        .focusable(false)
+        .no_focus_ring()
+        .on_press_tx(move |state: &mut AppState, tx| {
+            if action == EndAction::CloseNow {
+                state.close_now(id);
+                close_motion(state, id, tx);
+            } else {
+                close_pressed(state, id, tx);
+            }
+        });
         if active {
             button
+        } else if state.horizontal_tabs() && section == TabSection::Pinned && !away {
+            elaris_ui::el()
+                .size(theme::COMPACT_CLOSE_BUTTON, theme::COMPACT_CLOSE_BUTTON)
+                .center()
+                .child(
+                    elaris_ui::icon(&icons::PIN, theme::COMPACT_CLOSE_ICON)
+                        .color(theme.text_muted)
+                        .inert()
+                        .group_opacity(1.0, 0.0),
+                )
+                .child(button.absolute(0.0, 0.0).group_opacity(0.0, 1.0))
         } else {
             button.group_opacity(0.0, 1.0)
         }
@@ -362,7 +385,7 @@ pub(super) fn tab_row(
     let end = if folded {
         split_tabs::folded_close(state, tab, theme)
     } else {
-        end_button(state, tab, section, active, theme)
+        end_button(state, tab, section, active, false, theme)
     };
     let mut row = row_button_titled(&format!("tab-{}", id.raw()), leading, label, title, theme)
         .role("tab")

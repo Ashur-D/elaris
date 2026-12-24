@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! The Passport editor: name, palette and artwork, previewed live and saved together.
+//! The Passport editor: name and artwork, previewed live and saved together.
 
 use elaris_core::passport::card::Card;
-use elaris_core::passport::{Artwork, DEFAULT_NAME, Palette};
+use elaris_core::passport::{Artwork, DEFAULT_NAME};
 use elaris_ui::tok::space;
 use elaris_ui::{col, row, text};
 use elaris_ui_kit::{Button, ButtonVariant, Dialog, SegmentedControl};
@@ -17,10 +17,8 @@ use crate::ui::theme;
 const PREVIEW_WIDTH: f32 = 216.0;
 const DIALOG_WIDTH: f32 = 600.0;
 const DIALOG_COMPACT_WIDTH: f32 = 380.0;
-const SWATCH: f32 = 28.0;
-const SWATCH_RING: f32 = 2.0;
 
-/// Name, palette and artwork, previewed on the card as they change and saved together.
+/// Name and artwork, previewed on the card as they change and saved together.
 pub(super) fn dialog(cx: &mut PageContext, preview: &Card) {
     let theme = cx.theme;
     let kit = theme.kit(theme.overlay_panel);
@@ -38,32 +36,6 @@ pub(super) fn dialog(cx: &mut PageContext, preview: &Card) {
         |state, _| state.save_passport_editor(),
     )
     .autofocus();
-    let mut swatches = row().gap(space::S2).center_y();
-    for palette in Palette::ALL {
-        let selected = editor.appearance.palette == palette;
-        swatches = swatches.child(
-            row()
-                .key(format!("passport-palette-{}", palette.label()))
-                .size(SWATCH + 4.0 * SWATCH_RING, SWATCH + 4.0 * SWATCH_RING)
-                .center()
-                .radius(SWATCH / 2.0 + 2.0 * SWATCH_RING)
-                .border(
-                    SWATCH_RING,
-                    if selected {
-                        theme.focus
-                    } else {
-                        elaris_ui::Color::TRANSPARENT
-                    },
-                )
-                .role("radio")
-                .label(palette.label())
-                .help(palette.label())
-                .checked(selected)
-                .cursor(elaris_ui::Cursor::Pointer)
-                .on_press(move |state: &mut AppState| state.preview_passport_palette(palette))
-                .child(card::swatch(palette, SWATCH)),
-        );
-    }
     let artwork = SegmentedControl::new(
         &Artwork::ALL.map(Artwork::label),
         Artwork::ALL
@@ -87,7 +59,6 @@ pub(super) fn dialog(cx: &mut PageContext, preview: &Card) {
                 .child(label("Name"))
                 .child(name),
         )
-        .child(col().gap(space::S2).child(label("Colour")).child(swatches))
         .child(col().gap(space::S2).child(label("Artwork")).child(artwork));
     let body = if cx.compact {
         col()

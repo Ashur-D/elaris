@@ -214,6 +214,47 @@ fn hiding_the_sidebar_moves_its_address_bar_into_the_toolbar() {
 }
 
 #[test]
+fn reload_draws_an_empty_bar_before_advancing_from_a_completed_page() {
+    use crate::engine::{Engine, TabUpdate, Update};
+
+    let mut state = AppState::new(Some("one.example"));
+    state.set_address_bar(elaris_core::settings::AddressBarPosition::Toolbar);
+    let id = state.browser.active_tab().unwrap().id();
+    let (engine, fake) = Engine::fake();
+    state.browser.connect(engine);
+    let mut window = runtime(state, 960.0);
+    let key = format!("address-fill-{id:?}");
+    let send = |update| fake.updates.send(Update::Tab(id, update)).unwrap();
+    send(TabUpdate::Loading(true));
+    window.frame(0.016);
+    send(TabUpdate::Loading(false));
+    settle(&mut window);
+    let full = window.presented(&key).unwrap().0[2];
+    assert!(full > 0.0);
+
+    window.update(|state, _| state.browser.reload(id));
+    send(TabUpdate::Loading(true));
+    send(TabUpdate::Title("One".into()));
+    window.frame(0.016);
+    assert_eq!(window.presented(&key).unwrap().0[2], 0.0);
+    let mut previous = 0.0;
+    for _ in 0..5 {
+        window.frame(0.1);
+        let width = window.presented(&key).unwrap().0[2];
+        assert!(width > previous && width < full);
+        previous = width;
+    }
+    send(TabUpdate::Loading(false));
+    for _ in 0..15 {
+        window.frame(0.1);
+        let width = window.presented(&key).unwrap().0[2];
+        assert!(width >= previous);
+        previous = width;
+    }
+    assert_eq!(previous, full);
+}
+
+#[test]
 fn the_load_bar_grows_from_empty_and_glides_between_milestones() {
     let state = AppState::new(Some("one.example"));
     let id = state.browser.active_tab().unwrap().id();

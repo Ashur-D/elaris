@@ -136,7 +136,7 @@ pub(crate) fn icon_button_style(
     icon_button_frame(key, label, size, theme).child(icon(glyph, theme::ICON).color(theme.icon))
 }
 
-/// A compact icon button, for controls inside a row.
+/// A compact icon button for controls in the horizontal tab strip.
 pub(crate) fn compact_icon_button_style(
     key: &str,
     label: &str,
@@ -146,7 +146,7 @@ pub(crate) fn compact_icon_button_style(
     theme: &Theme,
 ) -> El {
     icon_button_frame(key, label, size, theme)
-        .radius(theme::COMPACT_BUTTON_RADIUS)
+        .radius(theme::HORIZONTAL_TAB_RADIUS)
         .child(icon(glyph, icon_size).color(theme.icon))
 }
 

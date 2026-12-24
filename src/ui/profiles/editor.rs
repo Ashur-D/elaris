@@ -52,7 +52,7 @@ pub(in crate::ui) fn view(state: &AppState, theme: &Theme, overlays: &mut Vec<El
         .key("profile-badge-picker")
         .role("button")
         .label("Change profile badge")
-        .help("Change colour and icon")
+        .help("Change icon")
         .expanded(state.profile_picker_open)
         .size(size, size)
         .radius(size / 2.0)
@@ -193,14 +193,11 @@ fn look_pickers(state: &AppState, theme: &Theme, profile: &ProfileInfo) -> El {
         identity::Subject {
             prefix: &format!("profile-{}", profile.id.raw()),
             label: &profile.name,
-            accent: look.accent,
             icon: Some(look.icon),
-            show_icons: true,
             room: None,
         },
         theme,
         state.reduced_motion(),
-        |state, token| state.profile_color = Some(token.into()),
         |state, token| state.profile_icon = Some(token.into()),
     )
 }
