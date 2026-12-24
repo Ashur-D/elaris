@@ -193,6 +193,24 @@ fn tabs_share_the_strip_down_to_square_icons_before_overflow() {
     let mut state = AppState::new(Some("first.example"));
     state.set_tab_layout(TabLayout::Horizontal);
     let mut window = runtime(state, 640.0);
+    // Native window controls leave different amounts of room on each platform.
+    // Measure the strip's available room before adding tabs, rather than assuming
+    // a titlebar without Linux window controls.
+    let [_, _, scroll_width, _] = rect(&window, horizontal_tabs::SCROLL);
+    let [_, _, drag_width, _] = rect(&window, "horizontal-window-drag");
+    let [_, _, regular_width, _] = rect(&window, "horizontal-regular");
+    let available = scroll_width + drag_width - theme::ROW_PADDING;
+    let section_chrome = scroll_width - regular_width;
+    let last_fitting = (2..=20)
+        .rev()
+        .find(|&count| {
+            section_chrome
+                + count as f32 * theme::HORIZONTAL_COMPACT_TAB
+                + (count - 1) as f32 * theme::TAB_GAP
+                <= available + 0.5
+        })
+        .expect("several square tabs fit");
+    assert!(last_fitting < 20, "the test also needs to reach overflow");
     for count in 2..=20 {
         window.update(|state, _| {
             state
@@ -203,7 +221,7 @@ fn tabs_share_the_strip_down_to_square_icons_before_overflow() {
         settle(&mut window);
         let [left, _, width, _] = rect(&window, horizontal_tabs::SCROLL);
         let overflow = window.presented("tab-overflow").is_some();
-        assert_eq!(overflow, count >= 19, "{count} tabs at 640px");
+        assert_eq!(overflow, count > last_fitting, "{count} tabs at 640px");
         for tab in window.state.browser.tabs() {
             let [x, _, w, h] = rect(&window, &horizontal_tabs::key(tab.id()));
             assert!(w >= h - 0.5, "{count}: {w} x {h}");
@@ -216,7 +234,7 @@ fn tabs_share_the_strip_down_to_square_icons_before_overflow() {
                 assert_eq!(w, h);
             }
         }
-        if count == 18 {
+        if count == last_fitting {
             let id = window.state.browser.tabs()[0].id();
             let tile = rect(&window, &horizontal_tabs::key(id));
             let [x, y] = center(tile);

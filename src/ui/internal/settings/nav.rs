@@ -24,6 +24,7 @@ pub(super) fn nav(categories: &[Category], selected: &str, cx: &PageContext) -> 
         .iter()
         .filter(|category| {
             category.nav.key == selected
+                || category.nav.key == super::ABOUT_CATEGORY
                 || category
                     .entries
                     .iter()
