@@ -218,7 +218,7 @@ impl Empty for ElCold {
         keys_scroll: None,
         on_path: None,
         sticky: None,
-        scroll_edges: ScrollEdges { fade: 0.0, fade_style: crate::el::FadeStyle::SMOOTH, margin: 0.0, anchor: false, no_anchor: false, overscroll_x: crate::OverscrollBehavior::Auto, overscroll_y: crate::OverscrollBehavior::Auto },
+        scroll_edges: ScrollEdges { fade: 0.0, fade_style: crate::el::FadeStyle::SMOOTH, margin: 0.0, anchor: false, no_anchor: false, overscroll_x: crate::OverscrollBehavior::Auto, overscroll_y: crate::OverscrollBehavior::Auto, always_bounce_y: false },
         growth: None,
         folds_from_bottom: false,
         virtual_estimate: None,

@@ -26,6 +26,15 @@ impl El {
         self
     }
 
+    /// On a vertical scroll viewport, a macOS trackpad stretches it and lets it spring back even
+    /// while its content fits, as AppKit's `NSScrollView.Elasticity.allowed` does. Without it only
+    /// a viewport with something to scroll stretches. A viewport around it that can scroll takes
+    /// the gesture first. [`OverscrollBehavior::None`] and reduced motion still turn it off.
+    pub fn always_bounce_y(mut self) -> Self {
+        self.cold_mut().scroll_edges.always_bounce_y = true;
+        self
+    }
+
     /// A vertical scroll viewport over its children.
     ///
     /// The viewport needs a bounded height to scroll: a fixed `.h(..)`, or a `.grow(1.0)` share
@@ -460,6 +469,8 @@ impl ScrollSpec {
 pub(crate) struct ScrollEdges {
     pub(crate) overscroll_x: OverscrollBehavior,
     pub(crate) overscroll_y: OverscrollBehavior,
+    /// The viewport stretches vertically even while its content fits (`El::always_bounce_y`).
+    pub(crate) always_bounce_y: bool,
     /// Fade width (points) for the top and bottom edges; 0 for none.
     pub(crate) fade: f32,
     /// How the fade follows the content hidden under each edge (`El::scroll_fade`).

@@ -311,6 +311,7 @@ pub(super) fn view(
         .scroll(ScrollSpec {
             stick_bottom: false,
         })
+        .always_bounce_y()
         .on_mount(move |state: &mut AppState, tx| {
             // A row asked for in this frame wins over the old offset.
             if resume > 0.0 && !state.sidebar.reveal.asked_at(tx.clock()) {

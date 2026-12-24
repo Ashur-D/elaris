@@ -38,6 +38,36 @@ fn host_trackpad_stretches_only_past_threshold_and_discards_momentum_tail() {
 }
 
 #[test]
+fn host_trackpad_stretches_a_list_that_fits_only_when_it_always_bounces() {
+    fn view(always: &bool, _: &mut Cx<bool>) -> El {
+        let list = col().key("list").size(300.0, 300.0).scroll(ScrollSpec::default());
+        let list = if *always { list.always_bounce_y() } else { list };
+        col().size(300.0, 300.0).child(list.child(el().w_full().h(40.0)))
+    }
+    for (always, dy, reduced, stretched) in [
+        (true, 100.0, false, -5.0),
+        (true, -100.0, false, 5.0),
+        (true, 100.0, true, 0.0),
+        (false, 100.0, false, 0.0),
+    ] {
+        let mut rt = Runtime::new(always, view, (300.0, 300.0), Env::new(true, 1.0));
+        rt.core_mut().enable_host_trackpad();
+        rt.set_system_reduced_motion(reduced);
+        rt.frame(0.0);
+        rt.wheel_event(host_event(dy, GesturePhase::Began));
+        rt.frame(DT);
+        let case = format!("always {always}, dy {dy}, reduced {reduced}");
+        assert_eq!(scroll_offset(&rt, "list").0, stretched, "{case}");
+        rt.wheel_event(host_event(0.0, GesturePhase::Ended));
+        rt.frame(DT);
+        let returning = scroll_offset(&rt, "list").0;
+        assert!(returning.abs() < stretched.abs() || stretched == 0.0, "{case}: {returning}");
+        settle(&mut rt, 180);
+        assert_eq!(scroll_offset(&rt, "list").0, 0.0, "{case}");
+    }
+}
+
+#[test]
 fn host_trackpad_respects_reduced_motion_and_keeps_the_momentum_target() {
     let mut rt = Runtime::new(OverscrollBehavior::Auto, nested_vertical_view, (300.0, 300.0), Env::new(true, 1.0));
     rt.core_mut().enable_host_trackpad();

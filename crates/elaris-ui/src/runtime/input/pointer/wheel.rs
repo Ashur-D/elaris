@@ -21,6 +21,25 @@ impl RuntimeCore {
         self.tree.node_index.get(&id).is_none_or(|&i| self.overscroll_policy(i, horizontal) != crate::OverscrollBehavior::None)
     }
 
+    /// Whether viewport `id` stretches on this axis even while its content fits.
+    pub(in crate::runtime) fn always_bounces(&self, id: NodeId, horizontal: bool) -> bool {
+        !horizontal && self.tree.node_index.get(&id).is_some_and(|&i| self.tree.nodes[i].scroll_edges.always_bounce_y)
+    }
+
+    /// The innermost vertical viewport at (x, y) that stretches while its content fits.
+    pub(in crate::runtime) fn bounce_target(&self, x: f32, y: f32, start: crate::runtime::gesture_dispatch::WheelStart) -> Option<NodeId> {
+        let mut at = match start { crate::runtime::gesture_dispatch::WheelStart::At(s) => s, crate::runtime::gesture_dispatch::WheelStart::Unknown => self.chain_start(x, y) };
+        while let Some(i) = at {
+            if self.is_scroll_viewport(i, false) {
+                let id = self.tree.nodes[i].id;
+                if self.always_bounces(id, false) { return Some(id); }
+                if self.overscroll_policy(i, false) != crate::OverscrollBehavior::Auto { return None; }
+            }
+            at = self.tree.nodes[i].parent;
+        }
+        None
+    }
+
     /// Whether node `i` is a live, reachable scroll viewport on the horizontal or vertical axis.
     pub(in crate::runtime) fn is_scroll_viewport(&self, i: usize, horizontal: bool) -> bool {
         let n = &self.tree.nodes[i];

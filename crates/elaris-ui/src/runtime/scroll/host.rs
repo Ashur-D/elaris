@@ -122,7 +122,9 @@ impl RuntimeCore {
         let target = held.or_else(|| released.map(|(id, _)| id)).or_else(|| if horizontal {
             self.wheel_x_target(ev.x, ev.y, delta, start)
         } else {
-            self.wheel_target(ev.x, ev.y, delta, start).or_else(|| self.scroll_at_axis_from(ev.x, ev.y, false, start))
+            self.wheel_target(ev.x, ev.y, delta, start)
+                .or_else(|| self.scroll_at_axis_from(ev.x, ev.y, false, start))
+                .or_else(|| self.bounce_target(ev.x, ev.y, start))
         });
         let Some(id) = target else { return };
         if held.is_none() {
@@ -136,6 +138,7 @@ impl RuntimeCore {
         }
         self.scroll_input_begins();
         let elastic = self.allows_rubber_band(id, horizontal) && !self.reduced_motion && !self.settled;
+        let bounces = self.always_bounces(id, horizontal);
         let Some(st) = self.scroll.scrolls.get_mut(&id) else { return };
         let Some(pan) = self.scroll.host.pan.as_mut() else { return };
         let travel = if horizontal {
@@ -151,7 +154,7 @@ impl RuntimeCore {
         let elapsed = now - pan.last;
         if elapsed >= 0.001 { pan.velocity = (travel / elapsed).clamp(-8000.0, 8000.0); }
         pan.last = now;
-        *offset = if elastic && max > 0.0 {
+        *offset = if elastic && (max > 0.0 || bounces) {
             stretch(before, max, travel, &mut pan.excess)
         } else {
             (before + travel).clamp(0.0, max)
@@ -172,7 +175,8 @@ impl RuntimeCore {
     pub(super) fn step_host_scroll(&mut self, id: NodeId, horizontal: bool, overflow: f64, dt: f32) -> Option<bool> {
         let pan = self.scroll.host.pan.as_ref()?;
         if pan.id != id || pan.horizontal != horizontal { return None; }
-        let elastic = self.allows_rubber_band(id, horizontal) && !self.reduced_motion && !self.settled && overflow > 0.0;
+        let elastic = self.allows_rubber_band(id, horizontal) && !self.reduced_motion && !self.settled
+            && (overflow > 0.0 || self.always_bounces(id, horizontal));
         let sticks = !horizontal && self.tree.node_index.get(&id)
             .and_then(|&i| self.tree.nodes[i].scroll).is_some_and(|s| s.stick_bottom);
         let st = self.scroll.scrolls.get_mut(&id)?;
