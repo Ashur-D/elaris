@@ -5,19 +5,22 @@ use std::collections::HashSet;
 use super::*;
 use crate::el::{GrowthSpec, ScrollSpec};
 use crate::frame::clock::advance_by;
-use crate::{GesturePhase, WheelEvent};
+use crate::{GesturePhase, Live, WheelEvent};
 
 /// The rows whose `El::on_mount` ran.
 type Told = HashSet<String>;
 
-/// 400 rows a tenth of their estimate, windowed as tightly as an app's long lists may be.
 fn view(_: &Told, _: &mut Cx<Told>) -> El {
-    let row = |i: usize| el().w_full().h(20.0).on_mount(move |told: &mut Told, tx| {
+    list(|_: &Told, i| el().w_full().h(20.0).on_mount(move |told: &mut Told, tx| {
         told.insert(format!("row-{i}"));
         tx.live_only();
-    });
+    }))
+}
+
+/// 400 rows a tenth of their estimate, windowed as tightly as an app's long lists may be.
+fn list<S: 'static>(row: impl Fn(&S, usize) -> El + 'static) -> El {
     let rows = col().key("rows").w_full().growth(GrowthSpec::default())
-        .virtual_rows(400, 200.0, |_: &Told, i| format!("row-{i}").into(), move |_: &Told, i| row(i))
+        .virtual_rows(400, 200.0, |_: &S, i| format!("row-{i}").into(), row)
         .virtual_overscan(1.0, 0.4);
     col().w_full().h_full().child(
         col().key("scroll").w_full().h_full().scroll(ScrollSpec { stick_bottom: false }).child(rows),
@@ -25,8 +28,8 @@ fn view(_: &Told, _: &mut Cx<Told>) -> El {
 }
 
 /// Scrolls the list in every way that outruns its rows and looks at it after each frame.
-fn scroll_far(look: impl Fn(&Runtime<Told>, usize)) {
-    let mut rt = Runtime::new(Told::new(), view, (300.0, 300.0), Env::new(true, 2.0));
+fn scroll_far<S: 'static>(state: S, view: fn(&S, &mut Cx<S>) -> El, look: impl Fn(&Runtime<S>, usize)) {
+    let mut rt = Runtime::new(state, view, (300.0, 300.0), Env::new(true, 2.0));
     rt.set_trackpad_momentum(true);
     rt.frame(0.0);
     rt.update(|_, tx| tx.scroll_to_instant("scroll", 0.0, 40_000.0));
@@ -52,14 +55,33 @@ fn scroll_far(look: impl Fn(&Runtime<Told>, usize)) {
 
 #[test]
 fn a_moving_list_of_rows_far_under_their_estimate_keeps_its_viewport_filled() {
-    scroll_far(|rt, frame| assert!(!rt.core().virtual_viewport_uncovered(), "frame {frame}"));
+    scroll_far(Told::new(), view, |rt, frame| assert!(!rt.core().virtual_viewport_uncovered(), "frame {frame}"));
 }
 
 #[test]
 fn rows_mounted_by_the_scroll_step_are_told_before_they_are_drawn() {
-    scroll_far(|rt, frame| {
+    scroll_far(Told::new(), view, |rt, frame| {
         for key in rt.elements().into_iter().filter_map(|e| e.key).filter(|key| key.starts_with("row-")) {
             assert!(rt.state.contains(&key), "{key} on frame {frame}");
         }
+    });
+}
+
+/// How many rows were mounted, and a value they set as they are.
+struct Counted { mounted: usize, shown: Live<f32> }
+
+#[test]
+fn a_value_rows_set_as_the_scroll_step_mounts_them_shows_in_that_frame() {
+    fn view(state: &Counted, _: &mut Cx<Counted>) -> El {
+        let rows = list(|_: &Counted, _| el().w_full().h(20.0).on_mount(|state: &mut Counted, tx| {
+            state.mounted += 1;
+            state.shown.set(1.0 / (state.mounted + 1) as f32);
+            tx.live_only();
+        }));
+        col().key("shown").w_full().h_full().live_opacity(&state.shown).child(rows)
+    }
+    scroll_far(Counted { mounted: 0, shown: Live::new(1.0) }, view, |rt, frame| {
+        let id = rt.tree.nodes.iter().find(|n| n.named("shown")).unwrap().id;
+        assert_eq!(rt.scene.get(id, prop::OPACITY), Some(rt.state.shown.get()), "frame {frame}");
     });
 }

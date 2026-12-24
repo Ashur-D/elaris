@@ -683,7 +683,7 @@ impl RuntimeCore {
         // next frame's layout.
         if !self.tree.has_pixel_aspect && !self.text.async_fallbacks_ready() { live_woke |= self.take_live_wake(); }
         let live_pending = live_woke || self.live_pending();
-        let live_animating = self.latch_live(live_pending);
+        let mut live_animating = self.latch_live(live_pending);
         self.finish_trace(&mut tx);
         let dt = if self.fit_frame_holds() { 0.0 } else { dt };
         let instant_scroll = tx.commit.snaps() || self.settled;
@@ -703,7 +703,11 @@ impl RuntimeCore {
                 self.finish_select_request(app, &mut tx);
                 self.finish_trace(&mut tx);
             }
-            animating |= self.step_motion(app, 0.0, instant_scroll);
+            // Those rows may bind a value, and what they do on mount may set one: read before drawing.
+            let woke = !self.tree.has_pixel_aspect && self.take_live_wake();
+            let live_pending = woke || self.live_pending();
+            live_animating |= self.latch_live(live_pending);
+            animating |= self.step_motion(app, 0.0, instant_scroll) || live_animating;
         }
         if self.deliver_popup_menu_fallback_after_paint(app, &mut tx, Some(&mut end_of_frame)) {
             animating |= self.step_motion(app, 0.0, true);
