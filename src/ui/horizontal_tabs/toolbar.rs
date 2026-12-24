@@ -39,7 +39,7 @@ pub(super) fn navigation(
     let bar = row()
         .key("horizontal-navigation")
         .w_full()
-        .h(theme::HORIZONTAL_NAV_HEIGHT)
+        .h(super::navigation_height(state))
         .px(theme::HORIZONTAL_VIEWPORT_INSET)
         .gap(theme::NAV_GAP)
         .center_y()

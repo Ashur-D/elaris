@@ -11,7 +11,11 @@ pub(in crate::ui) fn top_inset(state: &AppState) -> f32 {
     if state.browser.fullscreen_tab().is_some() {
         0.0
     } else if state.horizontal_tabs() {
-        state.page_inset().min(theme::HORIZONTAL_VIEWPORT_INSET)
+        if crate::ui::horizontal_tabs::tab_bar_visible(state) {
+            state.page_inset()
+        } else {
+            0.0
+        }
     } else if !state.compact_toolbar() && header_above_page(state) {
         theme::HEADER_HEIGHT
     } else {
@@ -32,11 +36,7 @@ pub(crate) fn view(
     let compact = state.compact_toolbar() && state.browser.fullscreen_tab().is_none();
     let fullscreen = state.browser.fullscreen_tab().is_some();
     let right = state.sidebar_on_right();
-    let inset = if fullscreen || state.horizontal_tabs() {
-        top_inset(state)
-    } else {
-        state.page_inset()
-    };
+    let inset = if fullscreen { 0.0 } else { state.page_inset() };
     let radius = if fullscreen { 0.0 } else { state.page_radius() };
     let viewport = elaris_ui::col()
         .key("viewport-container")

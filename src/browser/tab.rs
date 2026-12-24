@@ -980,6 +980,7 @@ pub(crate) struct LoadProgress {
     pub(crate) value: f32,
     /// A load just started: the bar drops back to empty for one frame so it can grow from zero.
     pub(crate) resetting: bool,
+    reload_pending: bool,
 }
 
 impl LoadProgress {
@@ -995,10 +996,18 @@ impl LoadProgress {
     fn start(&mut self) {
         self.value = Self::STARTED;
         self.resetting = true;
+        self.reload_pending = false;
+    }
+
+    pub(super) fn hold_until_poll(&mut self) {
+        self.reload_pending = self.resetting;
     }
 
     /// Lets a just-started bar head for its progress, once it has been drawn empty.
     pub(crate) fn release(&mut self) -> bool {
+        if std::mem::take(&mut self.reload_pending) {
+            return false;
+        }
         std::mem::take(&mut self.resetting)
     }
 

@@ -30,7 +30,8 @@ pub(in crate::ui) fn address_bar(
 ) -> El {
     let editing = editing(state);
     let radius = field_radius(state);
-    let blurred = cfg!(target_os = "macos") && !cx.system_reduced_transparency();
+    let blurred =
+        !state.horizontal_tabs() && cfg!(target_os = "macos") && !cx.system_reduced_transparency();
     let mut bar = row()
         .key("toolbar-address-bar")
         .no_window_drag()
@@ -43,7 +44,15 @@ pub(in crate::ui) fn address_bar(
         .center_y()
         .radius(radius)
         .continuous_corners()
-        .fill(theme.address_field)
+        .fill(
+            if state.horizontal_tabs() && !state.connected_tabs() && !theme.dark {
+                theme.overlay_panel
+            } else if state.horizontal_tabs() {
+                theme.address_field.alpha(1.0)
+            } else {
+                theme.address_field
+            },
+        )
         // The field swaps between its states at once: no springing size, corners or fill.
         .token_motion(Spring::NONE);
     if state.compact_toolbar() {

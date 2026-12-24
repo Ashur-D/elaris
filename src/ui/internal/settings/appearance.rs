@@ -173,10 +173,11 @@ fn page(cx: &mut PageContext) -> El {
             theme,
             format!("page-style-{}", style.config_key()),
             style.label(),
-            state.settings.page_style == style,
+            state.page_style() == style,
             (index, PageStyle::ALL.len()),
             visual::page_style_sketch(theme, style),
         )
+        .disabled(state.connected_tabs())
         .on_press_tx(move |state: &mut AppState, tx| {
             state.set_page_style(style);
             tx.animated();
@@ -187,7 +188,7 @@ fn page(cx: &mut PageContext) -> El {
         "Web pages",
         theme,
         [
-            visual::setting(cx, &PAGE_STYLE, None, styles),
+            visual::setting(cx, &PAGE_STYLE, state.connected_tabs().then_some("Connected tabs use edge-to-edge pages. Turn off Connect active tab to toolbar in Tabs & sidebar to change this."), styles),
             preference(
                 cx,
                 &FORCE_DARK,

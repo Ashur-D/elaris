@@ -411,9 +411,20 @@ impl super::AppState {
         }
     }
 
+    pub(crate) fn page_style(&self) -> PageStyle {
+        if self.connected_tabs() {
+            PageStyle::EdgeToEdge
+        } else {
+            self.settings.page_style
+        }
+    }
+
     /// How far the page sits in from the window and sidebar edges; nothing when edge to edge.
     pub(crate) fn page_inset(&self) -> f32 {
-        match self.settings.page_style {
+        match self.page_style() {
+            PageStyle::Card if self.horizontal_tabs() => {
+                crate::ui::theme::HORIZONTAL_VIEWPORT_INSET
+            }
             PageStyle::Card => crate::ui::theme::VIEWPORT_INSET,
             PageStyle::EdgeToEdge => 0.0,
         }
@@ -431,7 +442,7 @@ impl super::AppState {
 
     /// The page's corner radius; square when edge to edge.
     pub(crate) fn page_radius(&self) -> f32 {
-        match self.settings.page_style {
+        match self.page_style() {
             PageStyle::EdgeToEdge => 0.0,
             PageStyle::Card => self.chrome_radius(),
         }

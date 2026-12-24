@@ -343,7 +343,15 @@ fn connected_tabs_join_only_the_active_tab_to_the_toolbar() {
         let base = rect(&window, "connected-tab-base");
         assert_eq!([base[0], base[2]], [tab[0], tab[2]]);
         assert_eq!(base[1] + base[3], rect(&window, "horizontal-navigation")[1]);
-        assert_eq!(rect(&window, "page-layout"), page);
+        let nav = rect(&window, "horizontal-navigation");
+        let field = rect(&window, "toolbar-address-bar");
+        assert_eq!(field[1] - nav[1], theme::NAV_GAP);
+        assert_eq!(nav[1] + nav[3] - field[1] - field[3], theme::NAV_GAP);
+        let top = nav[1] + nav[3];
+        assert_eq!(rect(&window, "page-layout"), [0.0, top, 960.0, 640.0 - top]);
+        assert_eq!(crate::ui::viewport::page_origin(&window.state), [0.0, top]);
+        assert_eq!(window.state.page_radius(), 0.0);
+        assert_eq!(window.state.settings.page_style, PageStyle::Card);
     }
     window.update(|state, _| state.set_compact_tabs(true));
     settle(&mut window);
@@ -354,6 +362,22 @@ fn connected_tabs_join_only_the_active_tab_to_the_toolbar() {
     window.update(|state, _| state.set_horizontal_connected_tabs(false));
     settle(&mut window);
     assert!(window.presented("connected-tab-base").is_none());
+    assert_eq!(rect(&window, "page-layout"), page);
+}
+
+#[test]
+fn empty_horizontal_header_does_not_double_the_bottom_padding() {
+    let mut state = AppState::new(Some("one.example"));
+    state.set_layout_preset(elaris_core::settings::LayoutPresetId::Dynamic);
+    let id = state.browser.active_tab().unwrap().id();
+    state.browser.close_tab(id);
+    let mut window = runtime(state, 960.0);
+    settle(&mut window);
+    let field = rect(&window, "toolbar-address-bar");
+    let page = rect(&window, "page-layout");
+    assert_eq!(page[1] - field[1] - field[3], field[1]);
+    assert_eq!(page[..2], crate::ui::viewport::page_origin(&window.state));
+    assert_eq!(page[0], theme::HORIZONTAL_VIEWPORT_INSET);
 }
 
 #[test]

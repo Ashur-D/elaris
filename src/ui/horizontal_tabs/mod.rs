@@ -27,6 +27,14 @@ pub(crate) fn tab_bar_visible(state: &AppState) -> bool {
     !state.browser.shown_tabs().is_empty() || state.settings.show_tab_strip_when_empty
 }
 
+pub(super) fn navigation_height(state: &AppState) -> f32 {
+    if state.connected_tabs() {
+        theme::HORIZONTAL_NAV_HEIGHT + 2.0 * theme::NAV_GAP
+    } else {
+        theme::HORIZONTAL_NAV_HEIGHT
+    }
+}
+
 pub(crate) fn key(id: TabId) -> String {
     format!("horizontal-tab-{}", id.raw())
 }

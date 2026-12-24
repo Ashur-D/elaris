@@ -138,11 +138,15 @@ end = ["downloads", "extensions", "profile", "menu"]
 ```
 
 Turn on **Connect active tab to toolbar** (`horizontal_connected_tabs`) to curve the
-active tab into the toolbar in Horizontal and Dynamic layouts. Compact uses one row,
+active tab into the toolbar in Horizontal and Dynamic layouts. This uses edge-to-edge
+pages without changing the saved page style. Compact uses one row,
 so it keeps the flat tabs. Set `horizontal_full_pinned_tabs` to show titles on pinned tabs. If the strip hides when
 empty, `horizontal_address_bar_full_width` controls whether the idle address bar fills
 the available space. The horizontal toolbar keeps its own button order on either side
-of the address bar. `extensions` groups pinned actions with the Extensions button.
+of the address bar. `extensions` groups all pinned actions, including address-bar pins,
+beside the puzzle button. Open it to run or pin an extension, view its details, or
+choose **Manage Extensions**. Switching back to vertical tabs restores address-bar pins
+to their saved location.
 
 ## Toolbar buttons
 

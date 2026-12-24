@@ -29,7 +29,7 @@ const LAYOUT: Entry = Entry::new(
 const CONNECTED_TABS: Entry = Entry::new(
     "horizontal-connected-tabs",
     "Connect active tab to toolbar",
-    "Curve the bottom corners of the active tab into the toolbar below it.",
+    "Curve the active tab into the toolbar and show pages edge to edge.",
 )
 .keywords(&["chrome", "rounded", "shape", "horizontal"])
 .when(|state| state.horizontal_tabs() && !state.compact_tabs());

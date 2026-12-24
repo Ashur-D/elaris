@@ -546,7 +546,9 @@ pub(super) fn fixture(key: &'static str) -> AppState {
             if key.starts_with("horizontal-") {
                 state.set_layout_preset(elaris_core::settings::LayoutPresetId::Horizontal);
                 state.set_compact_tabs(key == "horizontal-compact");
-                state.set_horizontal_connected_tabs(key == "horizontal-connected");
+                state.set_horizontal_connected_tabs(
+                    key == "horizontal-connected" || key.starts_with("horizontal-extensions"),
+                );
                 seed_extensions(&mut state, key);
                 state.set_extension_pinned("bitwarden@example.com", true);
                 for (section, label) in [

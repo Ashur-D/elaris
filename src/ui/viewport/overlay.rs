@@ -57,11 +57,7 @@ pub(crate) fn page_origin(state: &AppState) -> [f32; 2] {
     if state.browser.fullscreen_tab().is_some() {
         return [0.0, 0.0];
     }
-    let inset = if state.horizontal_tabs() {
-        state.page_inset().min(theme::HORIZONTAL_VIEWPORT_INSET)
-    } else {
-        state.page_inset()
-    };
+    let inset = state.page_inset();
     let left = if state.sidebar.collapsed || state.sidebar_on_right() {
         inset
     } else {
@@ -86,11 +82,11 @@ pub(crate) fn page_origin(state: &AppState) -> [f32; 2] {
             inset + offset[0],
             theme::HORIZONTAL_STRIP_HEIGHT
                 + if !state.compact_tabs() && crate::ui::horizontal_tabs::tab_bar_visible(state) {
-                    theme::HORIZONTAL_NAV_HEIGHT
+                    crate::ui::horizontal_tabs::navigation_height(state)
                 } else {
                     0.0
                 }
-                + inset
+                + super::shell::top_inset(state)
                 + offset[1],
         ]
     } else {
@@ -103,9 +99,7 @@ pub(crate) fn pane_right_gap(state: &AppState) -> f32 {
     if state.browser.fullscreen_tab().is_some() {
         return 0.0;
     }
-    let margin = if state.horizontal_tabs() {
-        super::shell::top_inset(state)
-    } else if state.sidebar_on_right() && !state.sidebar.collapsed {
+    let margin = if state.sidebar_on_right() && !state.sidebar.collapsed {
         state.sidebar.width
     } else {
         state.page_inset()
