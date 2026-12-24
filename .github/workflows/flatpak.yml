@@ -18,7 +18,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.ref }}
+          ref: main
           fetch-depth: 1
       - uses: flatpak/flatpak-github-actions/flatpak-builder@v6
         with:
