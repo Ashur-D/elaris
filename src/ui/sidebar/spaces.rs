@@ -64,7 +64,7 @@ fn ink(at: usize, open: usize, count: usize, position: f32) -> f32 {
     }
 }
 
-/// The centered row of space indicators with a button that makes another. Absent where spaces are.
+/// The centered row of compact space indicators. Absent where spaces are.
 pub(crate) fn dock(state: &AppState, theme: &Theme) -> Option<El> {
     if !state.has_spaces() {
         return None;
@@ -73,10 +73,6 @@ pub(crate) fn dock(state: &AppState, theme: &Theme) -> Option<El> {
     let reduced = state.reduced_motion();
     let open = spaces.index_of(state.browser.active_space()).unwrap_or(0);
     let ui = &state.spaces_ui;
-    // The dock keeps the middle of the bottom row, and a crowded one squeezes instead of
-    // crowding the buttons beside it. The New Space button at its end takes its share first.
-    let room = (crate::ui::toolbar::dock_room(state) - theme::ICON_BUTTON).max(0.0);
-    let widths = cell_widths(spaces.len(), open, room);
     let motion = if ui.swiping() || reduced {
         Spring::NONE
     } else {
@@ -88,7 +84,7 @@ pub(crate) fn dock(state: &AppState, theme: &Theme) -> Option<El> {
         .label("Spaces")
         .focus_group()
         .directional_focus();
-    for (at, (entry, width)) in spaces.all().iter().zip(widths).enumerate() {
+    for (at, entry) in spaces.all().iter().enumerate() {
         let id = entry.id;
         let lit = ink(at, open, spaces.len(), ui.position);
         radios = radios.child(
@@ -100,7 +96,7 @@ pub(crate) fn dock(state: &AppState, theme: &Theme) -> Option<El> {
                 .focus_selected(at == open)
                 .position_in_set(at + 1, spaces.len())
                 .focusable(true)
-                .w(width)
+                .w(theme::SPACE_CELL_MAX)
                 .h(theme::ICON_BUTTON)
                 .radius(theme::ICON_BUTTON_RADIUS)
                 .center()
@@ -119,24 +115,13 @@ pub(crate) fn dock(state: &AppState, theme: &Theme) -> Option<El> {
                 .child(mark(entry, at, at != open, lit, motion)),
         );
     }
-    // Keep creation discoverable for touch and pointer users. Swiping past the last space is a
-    // shortcut, while this button remains available when a trackpad gesture is not practical.
-    let new_space = controls::icon_button(
-        "space-dock-new",
-        "New Space",
-        &icons::PLUS,
-        theme::ICON_BUTTON,
-        theme,
-    )
-    .disabled(!spaces.can_create())
-    .on_press_tx(|state: &mut AppState, tx| state.open_space_editor(None, tx));
     Some(
         row()
             .key(DOCK)
             .h(theme::ICON_BUTTON)
             .center_y()
-            .child(radios)
-            .child(new_space),
+            .gap(theme::SPACE_INDICATOR_GAP)
+            .child(radios),
     )
 }
 

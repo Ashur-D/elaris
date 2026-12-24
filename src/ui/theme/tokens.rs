@@ -757,9 +757,10 @@ pub(crate) const SPACE_CELL_MAX: f32 = 34.0;
 /// The room above and below the sidebar's bottom row of buttons, which the dock shares.
 pub(crate) const SIDEBAR_FOOT_PADDING: f32 = space::S1;
 pub(crate) const SPACE_CELL_OPEN: f32 = 22.0;
-pub(crate) const SPACE_DOT_SQUEEZED: f32 = 4.0;
+pub(crate) const SPACE_DOT_SQUEEZED: f32 = 10.0;
 pub(crate) const SPACE_ACTIVE_WIDTH: f32 = 26.0;
 pub(crate) const SPACE_ACTIVE_HEIGHT: f32 = 8.0;
+pub(crate) const SPACE_INDICATOR_GAP: f32 = 12.0;
 /// How faint the mark of a space that is not on screen is drawn.
 pub(crate) const SPACE_DIM_OPACITY: f32 = 0.45;
 /// The tint of a space's colour at the top and the foot of the window.
