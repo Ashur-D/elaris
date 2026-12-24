@@ -199,6 +199,8 @@ pub(super) fn view(cx: &mut PageContext) -> PageLayout {
                 },
             )
             .virtual_rows_version((revision, open, query, stacked))
+            // A bookmark that becomes the first shows while the list is at its top.
+            .scroll_anchor()
             .virtual_overscan(theme::LIST_OVERSCAN, theme::LIST_REMOUNT_EDGE)
             .virtual_row_set_pos(move |index| Some((index + 1, Some(count))));
         content = content.child(widgets::section(

@@ -110,6 +110,9 @@ stable row keys, so selection and scroll position survive a rebuild. Rows outsid
 exist for Tab order or assistive technology; keep the focused row inside the window when moving.
 History pages through the database instead, because its source is a cursor, not a list in memory.
 
+A list keeps the rows being read in place while rows are added or removed above them. Give it
+`.scroll_anchor()`, so that a row that becomes its first still shows while the list is at its top.
+
 ## Verifying
 
 * Screenshots: `./elaris shots` (or `ELARIS_SETTINGS_SHOTS=dir cargo test settings_screenshots -- --ignored`)

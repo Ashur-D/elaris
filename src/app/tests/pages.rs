@@ -331,6 +331,165 @@ fn thousands_of_downloads_mount_only_a_window_of_rows_and_scroll_to_the_rest() {
     assert_ne!(first, last, "scrolling mounts different rows");
 }
 
+/// The Downloads page with one download per status, oldest first, settled at its top.
+fn downloads_with(
+    statuses: &[elaris_core::downloads::Status],
+) -> (
+    elaris_ui::Runtime<AppState>,
+    Vec<elaris_core::downloads::DownloadId>,
+    crate::engine::FakeEngine,
+) {
+    use elaris_core::downloads::{Download, DownloadId, Request};
+    let mut state = AppState::new(Some("elaris://downloads"));
+    let (engine, fake) = crate::engine::Engine::fake();
+    state.browser.connect(engine);
+    let ids = statuses
+        .iter()
+        .map(|status| {
+            let url = "https://example.com/big.iso";
+            let request = Request::new(url);
+            let id = DownloadId::next().unwrap();
+            let mut download = Download::pending(id, &request, url.to_owned());
+            download.status = *status;
+            state.browser.seed_download(download);
+            id
+        })
+        .collect();
+    let mut runtime = elaris_ui::Runtime::new(
+        state,
+        crate::ui::view,
+        (900.0, 860.0),
+        elaris_ui::Env::default(),
+    );
+    for _ in 0..40 {
+        runtime.frame(0.016);
+    }
+    (runtime, ids, fake)
+}
+
+/// Presses the Retry of the only `failed` download, which a new one in progress replaces.
+fn retry(runtime: &mut elaris_ui::Runtime<AppState>, failed: elaris_core::downloads::DownloadId) {
+    let retry = runtime
+        .elements()
+        .into_iter()
+        .find(|element| element.label.as_deref() == Some("Retry download"))
+        .expect("the failed row offers Retry");
+    let [x, y, w, h] = retry.rect;
+    let (x, y) = (x + w / 2.0, y + h / 2.0);
+    runtime.pointer_down(x, y);
+    runtime.pointer_up(x, y);
+    runtime.frame(0.016);
+    let downloads = runtime.state.browser.downloads();
+    assert!(downloads.iter().all(|download| download.id != failed));
+}
+
+/// Where each heading of the Downloads list starts in the window, top to bottom.
+fn download_headings(runtime: &elaris_ui::Runtime<AppState>) -> Vec<(String, f32)> {
+    let mut headings: Vec<(String, f32)> = runtime
+        .elements()
+        .into_iter()
+        .filter(|element| !element.exiting)
+        .filter_map(|element| Some((element.text?, element.rect[1])))
+        .filter(|(text, _)| text == "In progress" || text == "Earlier")
+        .collect();
+    headings.sort_by(|a, b| a.1.total_cmp(&b.1));
+    headings
+}
+
+#[test]
+fn a_download_retried_at_the_top_of_the_page_shows_its_progress_there() {
+    use elaris_core::downloads::Status;
+    // The newest comes first, so the failed one is the first row under Earlier.
+    let mut statuses = vec![Status::Completed; 30];
+    statuses.push(Status::Failed);
+    let (mut runtime, ids, _fake) = downloads_with(&statuses);
+    let before = download_headings(&runtime);
+    assert_eq!(before.len(), 1, "{before:?}");
+    retry(&mut runtime, ids[30]);
+    page_settles(&mut runtime);
+    let after = download_headings(&runtime);
+    let titles: Vec<&str> = after.iter().map(|(title, _)| title.as_str()).collect();
+    assert_eq!(titles, ["In progress", "Earlier"]);
+    assert_eq!(after[0].1, before[0].1, "the new group starts at the top");
+}
+
+/// The Bookmarks page with 40 links in the Bookmarks Bar, settled at the top of its list.
+fn forty_bookmarks() -> (
+    elaris_ui::Runtime<AppState>,
+    Vec<elaris_core::bookmarks::BookmarkId>,
+) {
+    // The windows of one test share a profile, and so the bookmarks an earlier one added.
+    crate::profiles::ProfileShared::reset_test_windows();
+    let bar = elaris_core::bookmarks::BookmarkId::BAR;
+    let mut state = AppState::new(Some("elaris://bookmarks"));
+    let ids = state
+        .change_bookmarks(|bookmarks| {
+            (0..40u64)
+                .map(|index| {
+                    let url = format!("https://example.com/{index}");
+                    bookmarks.add_link(bar, &format!("Link {index}"), &url, index)
+                })
+                .collect::<Result<Vec<_>, _>>()
+        })
+        .unwrap();
+    let mut runtime = elaris_ui::Runtime::new(
+        state,
+        crate::ui::view,
+        (900.0, 600.0),
+        elaris_ui::Env::default(),
+    );
+    page_settles(&mut runtime);
+    (runtime, ids)
+}
+
+/// Waits out every slide on the page: a row that moves up the whole list takes longest.
+fn page_settles(runtime: &mut elaris_ui::Runtime<AppState>) {
+    for _ in 0..90 {
+        runtime.frame(0.016);
+    }
+}
+
+/// Where a bookmark's row starts in the window.
+fn bookmark_top(
+    runtime: &elaris_ui::Runtime<AppState>,
+    id: elaris_core::bookmarks::BookmarkId,
+) -> f32 {
+    let key = format!("bookmarks-row-{}", id.get());
+    let row = runtime
+        .elements()
+        .into_iter()
+        .find(|element| element.key.as_deref() == Some(key.as_str()) && !element.exiting);
+    row.unwrap_or_else(|| panic!("{key} is built")).rect[1]
+}
+
+#[test]
+fn a_bookmark_moved_up_to_the_first_row_shows_there() {
+    let bar = elaris_core::bookmarks::BookmarkId::BAR;
+    let (mut runtime, ids) = forty_bookmarks();
+    // With Reduce Motion it lands there at once.
+    runtime.set_system_reduced_motion(true);
+    page_settles(&mut runtime);
+    let first = bookmark_top(&runtime, ids[0]);
+    let second = bookmark_top(&runtime, ids[1]);
+    runtime.update(|state, _| state.move_bookmark(ids[30], bar, 0));
+    page_settles(&mut runtime);
+    assert_eq!(bookmark_top(&runtime, ids[30]), first);
+    assert_eq!(bookmark_top(&runtime, ids[0]), second);
+}
+
+#[test]
+fn bookmarks_being_read_stay_in_place_as_another_becomes_the_first() {
+    let bar = elaris_core::bookmarks::BookmarkId::BAR;
+    let (mut runtime, ids) = forty_bookmarks();
+    runtime.set_system_reduced_motion(true);
+    runtime.update(|_, tx| tx.scroll_to_instant(crate::ui::BOOKMARKS_SCROLL, 0.0, 400.0));
+    page_settles(&mut runtime);
+    let read = bookmark_top(&runtime, ids[14]);
+    runtime.update(|state, _| state.move_bookmark(ids[31], bar, 0));
+    page_settles(&mut runtime);
+    assert_eq!(bookmark_top(&runtime, ids[14]), read);
+}
+
 #[test]
 fn thousands_of_bookmarks_mount_a_window_of_rows_and_the_open_menu_stays_anchored() {
     let mut state = AppState::new(Some("elaris://bookmarks"));

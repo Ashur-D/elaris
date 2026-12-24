@@ -72,6 +72,8 @@ fn windowed(list: El, rows: Rc<Rows>, theme: &Theme, reduced: bool, surface: Sur
             },
         )
         .virtual_rows_version(version)
+        // A download started while the list is at its top shows there.
+        .scroll_anchor()
         .virtual_overscan(theme::LIST_OVERSCAN, theme::LIST_REMOUNT_EDGE)
         .virtual_row_set_pos(move |index| match positions.row(index) {
             Row::Transfer(position, _) => Some((position + 1, Some(positions.transfers.len()))),
