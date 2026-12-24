@@ -751,13 +751,13 @@ pub(crate) const VIEWPORT_BADGE_INSET: f32 = space::S3;
 /// switching.
 ///
 /// The indicator hit area is wider than its visible mark so it remains easy to select.
-pub(crate) const SPACE_CELL_MAX: f32 = 34.0;
+pub(crate) const SPACE_CELL_MAX: f32 = 24.0;
 /// The room above and below the sidebar's bottom row of buttons, which the dock shares.
 pub(crate) const SIDEBAR_FOOT_PADDING: f32 = space::S1;
-pub(crate) const SPACE_DOT_SQUEEZED: f32 = 10.0;
-pub(crate) const SPACE_ACTIVE_WIDTH: f32 = 26.0;
-pub(crate) const SPACE_ACTIVE_HEIGHT: f32 = 8.0;
-pub(crate) const SPACE_INDICATOR_GAP: f32 = 12.0;
+pub(crate) const SPACE_DOT_SQUEEZED: f32 = 6.0;
+pub(crate) const SPACE_ACTIVE_WIDTH: f32 = 18.0;
+pub(crate) const SPACE_ACTIVE_HEIGHT: f32 = 6.0;
+pub(crate) const SPACE_INDICATOR_GAP: f32 = 6.0;
 /// How faint the mark of a space that is not on screen is drawn.
 pub(crate) const SPACE_DIM_OPACITY: f32 = 0.45;
 /// The tint of a space's colour at the top and the foot of the window.
