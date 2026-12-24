@@ -6,13 +6,16 @@ const VIEW: f32 = 400.0;
 
 struct S {
     rows: Vec<u32>,
+    /// A row the app shifts to the side.
+    aside: Option<u32>,
 }
 
 fn view(s: &S, _: &mut Cx<S>) -> El {
     let rows = s.rows.iter().map(|&row| {
         // A row cut off by the top anchors by what is inside it.
         let parts = [("head", 0.75), ("foot", 0.25)].map(|(part, share)| el().key(format!("{part}-{row}")).w_full().h(ROW * share));
-        col().key(format!("row-{row}")).w_full().children(parts)
+        let shift = if s.aside == Some(row) { 40.0 } else { 0.0 };
+        col().key(format!("row-{row}")).w_full().offset(shift, 0.0).children(parts)
     });
     col().key("list").size(300.0, VIEW).scroll(ScrollSpec::default()).scroll_anchor()
         .child(col().w_full().growth(GrowthSpec::default()).children(rows))
@@ -20,7 +23,7 @@ fn view(s: &S, _: &mut Cx<S>) -> El {
 
 /// A list of 100 rows with the top edge of its view a quarter into `row-25`.
 fn window() -> Runtime<S> {
-    let mut rt = Runtime::new(S { rows: (0..100).collect() }, view, (300.0, VIEW), Env::default());
+    let mut rt = Runtime::new(S { rows: (0..100).collect(), aside: None }, view, (300.0, VIEW), Env::default());
     rt.frame(DT);
     rt.update(|_, tx| tx.scroll_to_instant("list", 0.0, 1010.0));
     for _ in 0..60 {
@@ -90,6 +93,28 @@ fn a_row_that_has_landed_is_not_sliding_any_more() {
         rt.frame(DT);
     }
     assert!(rt.motion.sliding.is_empty());
+}
+
+#[test]
+fn a_row_the_app_shifts_after_it_landed_keeps_no_hold() {
+    for reordered in [false, true] {
+        let mut rt = window();
+        if reordered {
+            rt.update(|s, _| to_the_front(&mut s.rows, 28));
+            for _ in 0..60 {
+                rt.frame(DT);
+            }
+        }
+        rt.update(|s, tx| {
+            s.aside = Some(26);
+            tx.scroll_into_view("row-26");
+        });
+        rt.frame(DT);
+        rt.frame(DT);
+        let row = rt.tree.nodes.iter().find(|n| n.named("row-26")).unwrap().id;
+        assert!(rt.scene.store().is_animating(row, elaris_ui_motion::prop::OFFSET));
+        assert!(rt.scroll.requests.is_empty(), "reordered before: {reordered}");
+    }
 }
 
 #[test]
