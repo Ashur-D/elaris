@@ -322,7 +322,8 @@ impl Measurement<'_> {
             0
         };
         v.nested = nested;
-        v.no_anchor = el.cold.scroll_edges.no_anchor || scroll_no_anchor;
+        v.opted_out = el.cold.scroll_edges.no_anchor || scroll_no_anchor;
+        v.anchor_past_start = el.cold.scroll_edges.anchor;
         let overscan_changed = v.set_overscan(el.cold.virtual_overscan);
         let pins = el.cold.virtual_pins.as_deref();
         let sticky_changed = v.set_sticky_headers(pins.and_then(|p| p.headers.clone()));

@@ -105,8 +105,13 @@ pub(crate) struct VirtualList {
     pub pinned_header: Option<usize>,
     pub keep_row: Option<usize>,
     gap: f32,
-    /// `El::no_scroll_anchor` on the virtual list or its scroll viewport: disables anchoring.
+    /// Anchoring is off: `opted_out`, or `anchor_past_start` with the list's start showing, as
+    /// [`VirtualList::locate`] last found it.
     pub no_anchor: bool,
+    /// `El::no_scroll_anchor` on the virtual list or its scroll viewport.
+    pub opted_out: bool,
+    /// `El::scroll_anchor` on the virtual list: anchors only once its start is out of view.
+    pub anchor_past_start: bool,
     pub anchor: Option<(String, f32)>,
     anchor_offset: Option<f32>,
     /// The `El::virtual_rows_version` that `keys` came with.

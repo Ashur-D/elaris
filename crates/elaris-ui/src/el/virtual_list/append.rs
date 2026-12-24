@@ -178,11 +178,13 @@ impl VirtualList {
     }
 
     /// [`VirtualList::at`], noting whether a section lies wholly outside the viewport
-    /// and so anchors nothing (`select`, `hold` and the commits that anchor the reader).
+    /// and so anchors nothing (`select`, `hold` and the commits that anchor the reader), and
+    /// whether anchoring is off where the viewport stands.
     pub fn locate(&mut self, scroll: f32, pinned: bool) -> (f32, bool) {
         let at = self.at(scroll, pinned);
         self.passed = !at.1 && (self.nested || (self.indexed && !self.horizontal))
             && (at.0 >= self.extent() || at.0 + self.viewport <= 0.0);
+        self.no_anchor = self.opted_out || self.anchor_past_start && scroll <= self.top + 0.5;
         at
     }
 

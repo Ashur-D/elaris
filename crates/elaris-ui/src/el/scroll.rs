@@ -171,9 +171,12 @@ impl El {
     /// on down. Elements marked [`El::no_scroll_anchor`] and their subtrees are skipped. It
     /// holds only while the viewport is still and scrolled off its top, and not following its
     /// bottom (`stick_bottom`): at the very top new content above shows. A
-    /// [`Tx::keep_on_screen`] in the same commit wins, and so does a scroll. Whole-row
-    /// [`El::virtual_rows`] lists keep their first visible row on their own unless opted out
-    /// with [`El::no_scroll_anchor`].
+    /// [`Tx::keep_on_screen`] in the same commit wins, and so does a scroll.
+    ///
+    /// Whole-row [`El::virtual_rows`] lists keep their first visible row on their own, also at
+    /// the very top, unless opted out with [`El::no_scroll_anchor`]. With `scroll_anchor` on the
+    /// list they do so only once its start has scrolled out of view: rows added at a start that
+    /// shows are seen, and what is above the list stays where it is.
     pub fn scroll_anchor(mut self) -> Self {
         let edges = &mut self.cold_mut().scroll_edges;
         edges.anchor = true;
