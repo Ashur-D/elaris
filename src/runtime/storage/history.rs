@@ -9,12 +9,27 @@ use elaris_core::history::{Cursor, Entry, Page};
 
 use super::history_cache::SharedHistory;
 use super::queue::QueueMetrics;
-use super::worker::Command;
+use super::worker::{ClearTarget, Command};
 
 #[derive(Debug)]
 pub(crate) enum HistoryEvent {
     Page(u64, u64, Result<Page, String>),
     Mutation(u64, Result<HistoryMutation, String>),
+    DataCleared {
+        window: u64,
+        history_cleared: bool,
+        error: Option<String>,
+    },
+}
+
+impl HistoryEvent {
+    pub(super) fn window(&self) -> u64 {
+        match self {
+            Self::Page(window, ..)
+            | Self::Mutation(window, _)
+            | Self::DataCleared { window, .. } => *window,
+        }
+    }
 }
 
 #[derive(Debug)]
@@ -23,8 +38,6 @@ pub(crate) enum HistoryMutation {
     Remove(Vec<String>),
     RemoveArchived(Vec<String>),
     Clear,
-    /// Removes entries last visited at or after this many microseconds since the Unix epoch.
-    ClearSince(i64),
 }
 
 pub(crate) struct HistoryHandle {
@@ -193,12 +206,35 @@ impl HistoryHandle {
     }
 
     pub(crate) fn mutate(&self, window: u64, mutation: HistoryMutation) -> Result<(), String> {
+        self.send_for_window(window, Command::HistoryMutation(window, mutation))
+    }
+
+    /// Reports one result to the requesting window. `since` is in Unix microseconds.
+    pub(crate) fn clear_data(
+        &self,
+        window: u64,
+        history: bool,
+        since: Option<i64>,
+        reset_downloads: bool,
+    ) -> Result<(), String> {
+        self.send_for_window(
+            window,
+            Command::ClearData {
+                target: ClearTarget::Window(window),
+                history,
+                since,
+                reset_downloads,
+            },
+        )
+    }
+
+    fn send_for_window(&self, window: u64, command: Command) -> Result<(), String> {
         self.shared
             .active_windows
             .lock()
             .expect("history window registry poisoned")
             .insert(window);
-        self.send(Command::HistoryMutation(window, mutation))
+        self.send(command)
     }
 
     pub(crate) fn forget_window(&self, window: u64) {
@@ -216,11 +252,7 @@ impl HistoryHandle {
             .history_events
             .lock()
             .expect("history events lock poisoned")
-            .retain(|event| match event {
-                HistoryEvent::Page(owner, _, _) | HistoryEvent::Mutation(owner, _) => {
-                    *owner != window
-                }
-            });
+            .retain(|event| event.window() != window);
     }
 
     pub(crate) fn take_events(&self, window: u64) -> Vec<HistoryEvent> {
@@ -232,10 +264,7 @@ impl HistoryHandle {
         let mut owned = Vec::new();
         let mut remaining = Vec::new();
         for event in events.drain(..) {
-            let event_window = match &event {
-                HistoryEvent::Page(owner, _, _) | HistoryEvent::Mutation(owner, _) => *owner,
-            };
-            if event_window == window {
+            if event.window() == window {
                 owned.push(event);
             } else {
                 remaining.push(event);

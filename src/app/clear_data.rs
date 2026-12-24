@@ -11,7 +11,6 @@ use elaris_core::settings::{BrowsingDataKind, SettingsChange};
 use elaris_ui::Tx;
 
 use crate::engine::Engine;
-use crate::storage::HistoryMutation;
 
 static QUIT_CLEANUP: Once = Once::new();
 static QUIT_CLEANUP_NOTICE: Once = Once::new();
@@ -223,23 +222,25 @@ impl super::AppState {
         {
             storage.clear_startup_download_history(since);
         }
-        let failed = if dialog.history {
-            let mutation = since.map_or(HistoryMutation::Clear, |since| {
-                HistoryMutation::ClearSince(unix_micros(since))
-            });
-            let queued = self
-                .storage
-                .as_ref()
-                .is_some_and(|storage| storage.history().mutate(self.window_id, mutation).is_ok());
-            self.clear_data_pending = queued;
-            !queued
-        } else {
-            false
-        };
         self.browser.clear_browsing_data(since, dialog.engine);
-        self.clear_data_status = failed.then(|| "Could not clear browsing history.".into());
-        if !dialog.history {
+        let reset_downloads = dialog.engine.download_history && since.is_none();
+        if !dialog.history && !reset_downloads {
             self.toasts.show(tx, "Browsing data cleared");
+            return;
+        }
+        let queued = self.storage.as_ref().is_some_and(|storage| {
+            storage
+                .history()
+                .clear_data(
+                    self.window_id,
+                    dialog.history,
+                    since.map(unix_micros),
+                    reset_downloads,
+                )
+                .is_ok()
+        });
+        if !queued {
+            self.clear_data_status = Some("Could not clear browsing data.".into());
         }
     }
 }

@@ -228,6 +228,14 @@ impl AppState {
         }
     }
 
+    fn history_cleared(&mut self, tx: &mut Tx) {
+        self.history_page.previous.clear();
+        self.history_page.selected.clear();
+        self.history_page.page = None;
+        self.request_history_page();
+        tx.scroll_to_instant(crate::ui::HISTORY_SCROLL, 0.0, 0.0);
+    }
+
     pub(super) fn poll_history_page(&mut self, tx: &mut Tx, visits_changed: bool) -> bool {
         let active = self.active_history_tab();
         let mut changed = active != self.history_page.active;
@@ -245,22 +253,27 @@ impl AppState {
         });
         for event in events {
             match event {
+                HistoryEvent::DataCleared {
+                    history_cleared,
+                    error,
+                    ..
+                } => {
+                    changed = true;
+                    if history_cleared {
+                        self.history_cleared(tx);
+                    }
+                    self.clear_data_status = error;
+                    if self.clear_data_status.is_none() {
+                        self.toasts.show(tx, "Browsing data cleared");
+                    }
+                }
                 HistoryEvent::Mutation(_, result) => {
                     changed = true;
                     self.history_page.writing = false;
                     match result {
-                        Ok(HistoryMutation::Clear | HistoryMutation::ClearSince(_)) => {
-                            self.history_page.previous.clear();
-                            self.history_page.selected.clear();
-                            self.history_page.page = None;
-                            self.request_history_page();
-                            tx.scroll_to_instant(crate::ui::HISTORY_SCROLL, 0.0, 0.0);
-                            if self.clear_data_pending {
-                                self.clear_data_pending = false;
-                                self.toasts.show(tx, "Browsing data cleared");
-                            } else {
-                                self.toasts.show(tx, "Browsing history cleared");
-                            }
+                        Ok(HistoryMutation::Clear) => {
+                            self.history_cleared(tx);
+                            self.toasts.show(tx, "Browsing history cleared");
                         }
                         Ok(
                             HistoryMutation::Remove(urls) | HistoryMutation::RemoveArchived(urls),
@@ -283,13 +296,7 @@ impl AppState {
                             self.toasts.show(tx, message);
                         }
                         Err(error) => {
-                            if self.clear_data_pending {
-                                self.clear_data_pending = false;
-                                self.clear_data_status =
-                                    Some("Could not clear browsing history.".into());
-                            } else {
-                                self.history_page.action_error = Some(error);
-                            }
+                            self.history_page.action_error = Some(error);
                         }
                     }
                 }

@@ -107,6 +107,52 @@ fn auto_archive_waits_for_storage_and_rechecks_visible_and_busy_tabs() {
 }
 
 #[test]
+fn download_history_reset_waits_for_storage_and_reports_failure_with_or_without_visits() {
+    for history in [false, true] {
+        let root = tempfile::tempdir().unwrap();
+        let paths = storage::Paths::for_profile_root(root.path());
+        // An atomic file replacement cannot overwrite a directory.
+        std::fs::create_dir(&paths.download_history_file).unwrap();
+        let db = elaris_core::history::History::open(&paths.history_file).unwrap();
+        db.record_visit("https://saved.example/", "Saved").unwrap();
+        let store = std::sync::Arc::new(Storage::open(paths.clone()).unwrap());
+        let mut state = AppState::new_in(&crate::profiles::ProfileShared::detached(), None);
+        state.storage = Some(store.clone());
+        let mut tx = Tx::default();
+        let clear = |state: &mut AppState, tx: &mut Tx| {
+            state.open_clear_data();
+            state.update_clear_data(|dialog| {
+                dialog.history = history;
+                dialog.engine.cache = false;
+                dialog.engine.site_data = false;
+                dialog.engine.download_history = true;
+            });
+            state.confirm_clear_data(tx);
+            assert!(state.toasts.shown.is_empty());
+            store.flush_on_close().unwrap();
+            assert!(state.poll_history_page(tx, false));
+        };
+        clear(&mut state, &mut tx);
+        assert_eq!(
+            state.clear_data_status.as_deref(),
+            Some("Could not clear download history.")
+        );
+        assert!(state.toasts.shown.is_empty());
+        assert_eq!(
+            db.list_page("", None, false).unwrap().entries.is_empty(),
+            history
+        );
+
+        std::fs::remove_dir(&paths.download_history_file).unwrap();
+        clear(&mut state, &mut tx);
+        assert_eq!(std::fs::read(&paths.download_history_file).unwrap(), b"[]");
+        assert!(state.clear_data_status.is_none());
+        assert_eq!(state.toasts.shown.len(), 1);
+        assert_eq!(state.toasts.shown[0].toast.message, "Browsing data cleared");
+    }
+}
+
+#[test]
 fn clearing_browsing_data_in_a_private_window_keeps_saved_data() {
     let root = tempfile::tempdir().unwrap();
     let paths = storage::Paths::for_profile_root(root.path());

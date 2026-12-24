@@ -226,6 +226,7 @@ fn unreadable_download_history_survives_saves_until_an_explicit_reset() {
         assert_eq!(fs::read(path).unwrap(), original.as_bytes());
 
         storage.clear_startup_download_history(None);
+        storage.history().clear_data(7, false, None, true).unwrap();
         storage.flush_on_close().unwrap();
         assert_eq!(fs::read(path).unwrap(), b"[]");
         storage
@@ -323,6 +324,15 @@ fn history_worker_reports_failed_writes_and_refreshes_omnibox_after_success() {
             if page.entries.len() == 1)
     );
     assert_eq!(history.search("github", 10).len(), 1);
+
+    history.clear_data(7, true, None, true).unwrap();
+    storage.flush_on_close().unwrap();
+    assert_eq!(fs::read(&paths.download_history_file).unwrap(), b"[]");
+    assert!(matches!(
+        history.take_events(7).as_slice(),
+        [HistoryEvent::DataCleared { window: 7, history_cleared: false, error: Some(error) }]
+            if error == "Could not clear browsing history."
+    ));
 
     for operation in [
         HistoryMutation::Remove(vec!["https://github.com/".into()]),

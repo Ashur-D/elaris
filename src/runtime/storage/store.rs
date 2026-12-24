@@ -23,7 +23,7 @@ use super::queue::QueueMetricsSnapshot;
 use super::session;
 #[cfg(test)]
 use super::worker::WORKERS;
-use super::worker::{Command, ProfileFiles, register_worker, run_worker};
+use super::worker::{ClearTarget, Command, ProfileFiles, register_worker, run_worker};
 use elaris_session::Session;
 
 const STORAGE_FLUSH_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
@@ -189,14 +189,6 @@ impl Storage {
     }
 
     pub(crate) fn clear_startup_download_history(&self, since: Option<std::time::SystemTime>) {
-        if since.is_none()
-            && self
-                .metrics
-                .enqueue(&self.commands, Command::ResetDownloads)
-                .is_err()
-        {
-            elaris_core::log::error!("storage", "cannot clear download history: worker stopped");
-        }
         let mut requested = self
             .startup_download_history_clear
             .lock()
@@ -462,7 +454,12 @@ impl Storage {
         self.metrics
             .enqueue(
                 &self.commands,
-                Command::ClearOnQuit(history, downloads, finished),
+                Command::ClearData {
+                    target: ClearTarget::Quit(finished),
+                    history,
+                    since: None,
+                    reset_downloads: downloads,
+                },
             )
             .map_err(|_| "browsing data storage worker has stopped".to_owned())?;
         pending
