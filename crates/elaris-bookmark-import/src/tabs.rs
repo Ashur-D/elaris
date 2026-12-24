@@ -17,7 +17,7 @@ use std::sync::Arc;
 use elaris_session::SessionFavicon;
 use elaris_session::folder_style::FolderColor;
 
-use crate::source::{ardia_dir, chromium_profile, read_limited};
+use crate::source::{Layout, ardia_dir, chromium_profile, read_limited};
 use crate::{Error, Source, arc};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -107,14 +107,14 @@ fn web_address(address: &str) -> Option<String> {
 
 impl Source {
     pub(crate) fn tab_file(self) -> Option<PathBuf> {
-        match self {
-            Self::Arc => self.find(),
-            Self::Ardia => {
+        match self.layout() {
+            Layout::Arc => self.find(),
+            Layout::Ardia => {
                 let home = PathBuf::from(std::env::var_os("HOME")?);
                 let path = ardia_dir(&home).join("session.json");
                 path.is_file().then_some(path)
             }
-            Self::Safari => {
+            Layout::Safari => {
                 let home = PathBuf::from(std::env::var_os("HOME")?);
                 [
                     "Library/Safari",
@@ -124,12 +124,12 @@ impl Source {
                 .into_iter()
                 .find(|path| path.is_file())
             }
-            Self::Dia => dia::session(&self.chromium_data()?),
-            _ => {
-                if let Some(data) = self.chromium_data() {
-                    return chromium::session(&chromium_profile(&data)?);
-                }
-                let profile = self.firefox_profile()?;
+            layout @ Layout::Dia => dia::session(&layout.chromium_data()?),
+            layout @ Layout::Chromium(..) => {
+                chromium::session(&chromium_profile(&layout.chromium_data()?)?)
+            }
+            layout @ Layout::Firefox(..) => {
+                let profile = layout.firefox_profile()?;
                 [
                     "sessionstore.jsonlz4",
                     "sessionstore-backups/recovery.jsonlz4",
@@ -147,19 +147,19 @@ impl Source {
     pub fn load_tabs(self) -> Result<Vec<OpenTab>, Error> {
         let path = self.tab_file().ok_or(Error::NotFound(self.label()))?;
         let bytes = read_limited(&path)?;
-        match self {
-            Self::Arc => arc::tabs(&bytes),
-            Self::Ardia => {
+        match self.layout() {
+            Layout::Arc => arc::tabs(&bytes),
+            Layout::Ardia => {
                 let mut tabs = ardia::parse(&bytes)?;
                 icons::add(&mut tabs, &path.with_file_name("Chromium"));
                 Ok(tabs)
             }
-            Self::Safari => safari::parse(&bytes),
-            Self::Dia if path.ends_with("StorableProfileContainers.json") => {
+            Layout::Safari => safari::parse(&bytes),
+            Layout::Dia if path.ends_with("StorableProfileContainers.json") => {
                 dia::containers(&bytes)
             }
-            _ if self.chromium_data().is_some() => chromium::parse(&bytes),
-            _ => firefox::parse(&bytes),
+            Layout::Dia | Layout::Chromium(..) => chromium::parse(&bytes),
+            Layout::Firefox(..) => firefox::parse(&bytes),
         }
     }
 }

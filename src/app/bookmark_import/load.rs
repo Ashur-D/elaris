@@ -17,18 +17,17 @@ pub(super) struct Loaded {
 impl Loaded {
     pub fn browser(
         source: Source,
-        tabs: bool,
-        history: bool,
+        options: super::ImportOptions,
         storage: Option<&Storage>,
     ) -> Result<Self, Error> {
         let mut data = Self {
             name: source.label().to_owned(),
             ..Default::default()
         };
-        if tabs {
+        if options.tabs {
             data.saved_tabs(source, source.load_tabs());
         }
-        if history {
+        if options.history {
             match storage.and_then(|storage| import_history(source, storage)) {
                 Some((added, skipped)) => {
                     data.report.history = added;
@@ -36,6 +35,9 @@ impl Loaded {
                 }
                 None => data.report.warnings.push("Couldn’t import history.".into()),
             }
+        }
+        if !options.bookmarks {
+            return Ok(data);
         }
         match source.load() {
             Ok(bookmarks) => data.bookmarks = bookmarks,

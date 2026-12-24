@@ -137,15 +137,35 @@ pub(in crate::ui) fn page_key(state: &mut AppState, key: &KeyEvent, tx: &mut Tx)
                 paste(id, false, tx);
                 return true;
             }
-            // The engine undoes (and redoes, with Control-Y off macOS) from the key itself. A
-            // browser shortcut on Y comes first.
-            'z' | 'y' if crate::shortcuts::shortcut(key).is_none() => None,
-            _ => return false,
+            _ => None,
         };
         if let Some(edit) = edit {
             state.browser.send(id, ViewCommand::Edit(edit));
             return true;
         }
+    }
+    if key.mods.cmd
+        && let Key::Command(typed) = key.key
+    {
+        for character in [typed, tx.key_base().filter(char::is_ascii).unwrap_or(typed)] {
+            let chord = elaris_commands::typed_chord(character, key.mods.shift, key.mods.alt);
+            if crate::shortcuts::owner(chord).is_some() {
+                return false;
+            }
+            if crate::shortcuts::reserved_by(chord).is_some()
+                && !matches!(key.edit_command(), Some('z' | 'y'))
+            {
+                return false;
+            }
+        }
+        let character = crate::runtime::input::command_character(typed, key.mods);
+        let event = KeyEvent {
+            key: Key::Text(character.to_string()),
+            mods: key.mods,
+        };
+        return state
+            .browser
+            .key(&event, true, tx.key_repeat(), tx.physical_key());
     }
     if let Key::Text(s) = &key.key
         && s.chars().count() > 1

@@ -35,6 +35,7 @@ pub(super) struct RawEvent {
     width: i32,
     height: i32,
     extension_menus: *const c_char,
+    clipboard: *const super::ffi::RawClipboard,
 }
 
 const HISTORY_BACK: i32 = 1;
@@ -145,10 +146,26 @@ pub(super) unsafe extern "C" fn dispatch(context: *mut c_void, raw: *const RawEv
                         .into_owned()
                 },
             }),
-            9 => Event::Clipboard(crate::ladybird::ClipboardText {
-                text,
-                from_extension: raw.value != 0,
-            }),
+            9 => {
+                let Some(copy) = (unsafe { raw.clipboard.as_ref() }) else {
+                    return;
+                };
+                let bytes = |ptr: *const u8, len: usize| {
+                    (!ptr.is_null() && len != 0)
+                        .then(|| unsafe { std::slice::from_raw_parts(ptr, len) })
+                };
+                Event::Clipboard(crate::ladybird::ClipboardText {
+                    text: bytes(copy.text, copy.text_length)
+                        .map(|s| String::from_utf8_lossy(s).into_owned())
+                        .unwrap_or_default(),
+                    html: bytes(copy.html, copy.html_length)
+                        .map(|s| String::from_utf8_lossy(s).into_owned()),
+                    png: bytes(copy.png, copy.png_length).map(<[u8]>::to_vec),
+                    from_extension: raw.value != 0,
+                })
+            }
+            53 => Event::ValidationMessage(text),
+            54 => Event::ScreenWakeLock(raw.value != 0),
             10 => Event::ImeCaret((raw.value != 0).then_some(raw.caret)),
             45 | 46 => match extension_event(raw, text) {
                 Some(event) => event,
@@ -157,6 +174,9 @@ pub(super) unsafe extern "C" fn dispatch(context: *mut c_void, raw: *const RawEv
             44 => Event::PointerLock(raw.value != 0),
             230 if raw.view_id == 0 => {
                 Event::ExtensionBindings(serde_json::from_str(&text).unwrap_or_default())
+            }
+            231 if raw.view_id == 0 => {
+                Event::WindowRequest(raw.request_id, serde_json::from_str(&text).ok())
             }
             11 => Event::NavigationCommitted(text),
             250 => Event::SearchHost {
@@ -587,6 +607,7 @@ mod tests {
             width: 0,
             height: 0,
             extension_menus: std::ptr::null(),
+            clipboard: std::ptr::null(),
         }
     }
 
@@ -671,6 +692,7 @@ mod tests {
             width: 0,
             height: 0,
             extension_menus: std::ptr::null(),
+            clipboard: std::ptr::null(),
         };
         // SAFETY: Both pointers reference stack values that remain alive through the callback.
         unsafe {

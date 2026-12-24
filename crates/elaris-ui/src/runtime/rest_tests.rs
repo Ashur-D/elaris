@@ -302,3 +302,22 @@ fn hidden_rest_without_images_leaves_memos_and_dirty_untouched() {
     assert!(!rt_m.stale(), "image-free memoized hidden rest must not mark view dirty");
     assert_eq!(rt_m.commit.memo_len(), memos_before, "image-free memos stay cached across hidden rest");
 }
+
+#[test]
+fn rest_shrinks_motion_tables_and_keeps_live_flights_and_timers() {
+    let mut rt = Runtime::new(State { large: false, tick: 0 }, view, (800.0, 600.0), Env::new(true, 1.0));
+    rt.frame(0.0);
+    let id = rt.tree.nodes[0].id;
+    rt.motion.flying.reserve(1000);
+    rt.motion.flying.push((id, Default::default()));
+    rt.motion.stacks.reserve(1000);
+    rt.motion.motion_scratch.get_mut().reserve(1000);
+    rt.frame.schedule_wakes_from(0.0, (0..100).map(std::time::Duration::from_secs));
+
+    rt.rest();
+    assert_eq!(rt.frame.wake_deadlines().len(), 100, "armed timers stay");
+    assert_eq!(rt.motion.flying.len(), 1, "a live flight stays");
+    assert!(rt.motion.flying.capacity() <= 16);
+    assert!(rt.motion.stacks.capacity() < 100);
+    assert!(rt.motion.motion_scratch.get_mut().capacity() <= 64);
+}

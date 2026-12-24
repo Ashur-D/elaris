@@ -75,6 +75,16 @@ fn dragging_at_the_edge_scrolls_past_the_original_window_and_cancel_preserves_or
     assert!(window.state.tab_drag.is_dragging());
     assert!(window.presented(&key(0)).is_none());
     assert!(window.presented(&key(140)).is_none());
+    // Over the page, level with the list's other edge.
+    window.pointer_move(700.0, y + 1.0);
+    for _ in 0..10 {
+        window.frame(0.05);
+    }
+    let parked = window.state.tab_drag.scroll_live().get()[0];
+    for _ in 0..10 {
+        window.frame(0.05);
+    }
+    assert!((window.state.tab_drag.scroll_live().get()[0] - parked).abs() < 0.5);
     window.cancel_pointer();
     settle(&mut window);
     assert!(!window.state.tab_drag.is_dragging());

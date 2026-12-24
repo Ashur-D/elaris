@@ -22,6 +22,21 @@ use std::{cell::Cell, rc::Rc};
 /// from the renderer's analytic clip by less than a device pixel.
 const CLIP_OVERLAP_PX: f32 = 1.0;
 
+fn masked_corners([top_left, top_right, bottom_right, bottom_left]: [f32; 4]) -> usize {
+    usize::from(top_left != 0.0)
+        | (usize::from(top_right != 0.0) << 1)
+        | (usize::from(bottom_left != 0.0) << 2)
+        | (usize::from(bottom_right != 0.0) << 3)
+}
+
+#[test]
+fn native_surface_rounds_only_requested_corners() {
+    assert_eq!(masked_corners([0.0, 0.0, 12.0, 12.0]), 0b1100);
+    assert_eq!(masked_corners([12.0; 4]), 0b1111);
+    assert_eq!(masked_corners([0.0; 4]), 0);
+    assert_eq!(masked_corners([0.0, 0.0, -12.0, 0.0]), 0b1000);
+}
+
 fn material_z(above_surfaces: u32, paint_order: usize) -> f64 {
     f64::from(above_surfaces) - 1.0 + (paint_order + 1) as f64 / (MAX_NATIVE_MATERIALS_CAP + 1) as f64
 }
@@ -106,7 +121,7 @@ pub(crate) struct Materials {
     /// Surfaces' own layers (`NativeSurface::set_layer`) are on: the frame presents with them.
     layers_on: bool,
     /// The surface layers in the host, by key, with an outer layer to clip remote content.
-    layers: Vec<(usize, Retained<AnyObject>, Retained<AnyObject>, [f64; 9])>,
+    layers: Vec<(usize, Retained<AnyObject>, Retained<AnyObject>, ([f64; 9], usize))>,
 }
 
 impl Materials {
@@ -173,6 +188,12 @@ impl Materials {
         true
     }
 
+    pub(crate) fn update_controls(&self, found: bool, surface: &wgpu::Surface<'_>) -> bool {
+        let Some(on) = self.update_flag(|f| f.controls(found)) else { return false };
+        crate::platform::macos::present_with_transaction(surface, on);
+        on
+    }
+
     /// After a build: whether any drawn surface shows its content with a layer of its own
     /// (`NativeSurface::set_layer`). The layers go in the host view under the Metal layer, which
     /// stops being opaque so they show through the places the frame punches out, and frames
@@ -206,7 +227,7 @@ impl Materials {
     /// matching `surfaces`: in one transaction with the drawable when synced, or just before it
     /// otherwise.
     pub(crate) fn present(&mut self, draws: &[MaterialDraw], surfaces: &[crate::native_surface::SurfaceDraw], scale: f32, style: crate::GlassStyle, present: impl FnOnce()) {
-        if !self.active && self.slots.iter().all(|s| s.shown.is_none()) && !self.layers_on && self.layers.is_empty() { return present(); }
+        if !self.flag.get().controls && !self.active && self.slots.iter().all(|s| s.shown.is_none()) && !self.layers_on && self.layers.is_empty() { return present(); }
         let draws = if self.active { draws } else { &[] };
         let transaction = AnyClass::get(c"CATransaction");
         let synced = self.mode != Mode::Unsynced && transaction.is_some();
@@ -333,7 +354,8 @@ impl Materials {
             ];
             let at = self.layers.iter().position(|(k, ..)| *k == key);
             let changed_layer = at.is_none_or(|i| !std::ptr::eq(Retained::as_ptr(&self.layers[i].2), Retained::as_ptr(&layer)));
-            let changed_place = at.is_none_or(|i| self.layers[i].3 != place);
+            let mask = masked_corners(clip_radii);
+            let changed_place = at.is_none_or(|i| self.layers[i].3 != (place, mask));
             let clip = at.map(|i| self.layers[i].1.clone()).unwrap_or_else(|| {
                 // CALayerHost can expose black corners when it masks remote contents directly.
                 // SAFETY: CALayer is a valid Objective-C class and `new` returns a retained layer.
@@ -357,6 +379,7 @@ impl Materials {
                     }
                     let _: () = msg_send![&*clip, setFrame: rect(place[0], place[1], place[2], place[3])];
                     let _: () = msg_send![&*clip, setMasksToBounds: true];
+                    let _: () = msg_send![&*clip, setMaskedCorners: mask];
                     let _: () = msg_send![&*clip, setCornerRadius: place[4]];
                     let _: () = msg_send![&*clip, setCornerCurve: kCACornerCurveContinuous];
                     let _: () = msg_send![&*clip, setHidden: false];
@@ -366,8 +389,8 @@ impl Materials {
             // SAFETY: a CALayer setter on the main thread.
             unsafe { let _: () = msg_send![&*clip, setZPosition: order as f64]; }
             match at {
-                Some(i) => self.layers[i] = (key, clip, layer, place),
-                None => self.layers.push((key, clip, layer, place)),
+                Some(i) => self.layers[i] = (key, clip, layer, (place, mask)),
+                None => self.layers.push((key, clip, layer, (place, mask))),
             }
         }
         self.layers.retain(|(key, clip, _, _)| {

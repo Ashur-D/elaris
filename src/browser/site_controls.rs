@@ -104,6 +104,7 @@ impl SiteControlAction {
 /// A page and its current saved settings, ready to render in either platform host.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct SiteControlPresentation {
+    pub(crate) horizontal: bool,
     pub(crate) tab: Option<TabId>,
     pub(crate) extensions: Option<Vec<std::sync::Arc<crate::tab::TabExtensionButton>>>,
     pub(crate) pins: elaris_core::pinned_extensions::PinnedExtensions,
@@ -185,6 +186,7 @@ impl SiteControlPresentation {
             autoplay,
             autoplay_default: state.settings.autoplay,
             force_dark,
+            horizontal: state.horizontal_tabs(),
             pins: state.settings.pinned_extensions.clone(),
             extensions: state
                 .extension_actions_allowed()
@@ -330,6 +332,7 @@ impl AppState {
                     return;
                 };
                 let id = tab.id();
+                self.extensions_page.pin_launch = None;
                 self.site_permissions_open = false;
                 self.browser
                     .send(id, crate::engine::ViewCommand::Extension(command));

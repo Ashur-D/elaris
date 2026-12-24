@@ -34,7 +34,11 @@ pub(in crate::ui) fn star(state: &AppState, theme: &Theme, overlays: &mut Vec<El
         } else {
             "Bookmark this page"
         },
-        theme::ICON_BUTTON,
+        if state.horizontal_tabs() {
+            theme::CLOSE_BUTTON
+        } else {
+            theme::ICON_BUTTON
+        },
         theme,
     )
     .help(if bookmarked {
@@ -43,6 +47,13 @@ pub(in crate::ui) fn star(state: &AppState, theme: &Theme, overlays: &mut Vec<El
         "Bookmark this page"
     })
     .command_hint(crate::shortcuts::Shortcut::BookmarkPage);
+    let frame = if state.horizontal_tabs() {
+        frame
+            .radius(theme::HORIZONTAL_CONTROL_RADIUS)
+            .continuous_corners()
+    } else {
+        frame
+    };
     let trigger = hover_highlight::attach(frame)
         .child(icon(glyph, theme::ICON).color(theme.icon))
         .on_press_tx(move |state: &mut AppState, tx| {

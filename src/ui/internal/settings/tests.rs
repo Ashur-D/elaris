@@ -5,7 +5,7 @@ use elaris_core::settings::{AddressBarPosition, LayoutPresetId, NewTabPosition, 
 use elaris_ui::{Env, Runtime};
 
 use super::search::search;
-use super::{CATEGORIES, KEYBOARD_CATEGORY};
+use super::{CATEGORIES, KEYBOARD_CATEGORY, SCROLL};
 use crate::app::AppState;
 
 fn runtime(state: AppState) -> Runtime<AppState> {
@@ -42,7 +42,7 @@ fn spacing_between_layout_previews_stays_even_when_selection_changes() {
                     "{pair:?}"
                 );
                 assert!(
-                    (nx - x - w - crate::ui::theme::CUSTOMIZE_TILE_GAP).abs() <= 1.0,
+                    (nx - x - w - crate::ui::theme::SETTINGS_OPTION_GAP).abs() <= 1.0,
                     "{pair:?}"
                 );
             }
@@ -278,6 +278,67 @@ fn clearing_an_empty_result_returns_to_the_page_and_refocuses_search() {
 }
 
 #[test]
+fn results_and_the_page_they_cover_each_start_at_their_top() {
+    const RESULTS: &str = "settings-search-results";
+    /// Draws frames until nothing moves, for two thirds of a second at most.
+    fn settle(ui: &mut Runtime<AppState>) {
+        let mut still = 0;
+        for _ in 0..20 {
+            let moving = ui.frame(1.0 / 30.0);
+            still = if moving { 0 } else { still + 1 };
+            if still == 3 {
+                return;
+            }
+        }
+    }
+    fn scroll_to_the_end(ui: &mut Runtime<AppState>, shown: &str) {
+        ui.update(|_, tx| tx.scroll_to_instant(SCROLL, 0.0, 1.0e6));
+        settle(ui);
+        assert!(
+            below_top(ui, shown) < 0.0,
+            "{shown} is longer than the view"
+        );
+    }
+    fn below_top(ui: &Runtime<AppState>, shown: &str) -> f32 {
+        rect(ui, shown).unwrap_or_else(|| panic!("no {shown}"))[1] - rect(ui, SCROLL).unwrap()[1]
+    }
+    fn type_text(ui: &mut Runtime<AppState>, text: &str) {
+        ui.ime(elaris_ui::Ime::Commit(text.into()));
+        settle(ui);
+    }
+    // The search field sits above the page in the narrow window and beside it in the wide one.
+    for size in [(700.0, 640.0), (1280.0, 800.0)] {
+        let mut ui = runtime_sized(settings_state(KEYBOARD_CATEGORY), size);
+        let clears: [fn(&mut Runtime<AppState>); 2] = [
+            |ui| click(ui, "settings-clear-search"),
+            |ui| {
+                ui.key(elaris_ui::KeyEvent {
+                    key: elaris_ui::Key::Escape,
+                    mods: Default::default(),
+                })
+            },
+        ];
+        for clear in clears {
+            scroll_to_the_end(&mut ui, KEYBOARD_CATEGORY);
+            ui.update(|_, tx| tx.focus(super::shell::SEARCH_FIELD, false));
+            settle(&mut ui);
+            type_text(&mut ui, "ta");
+            assert!(below_top(&ui, RESULTS) >= 0.0, "{size:?}: first results");
+
+            scroll_to_the_end(&mut ui, RESULTS);
+            type_text(&mut ui, "b");
+            assert!(below_top(&ui, RESULTS) >= 0.0, "{size:?}: other results");
+
+            scroll_to_the_end(&mut ui, RESULTS);
+            clear(&mut ui);
+            settle(&mut ui);
+            assert!(ui.state.settings_search.text.is_empty());
+            assert!(below_top(&ui, KEYBOARD_CATEGORY) >= 0.0, "{size:?}: page");
+        }
+    }
+}
+
+#[test]
 fn clearing_a_category_filter_leaves_the_other_filters_alone() {
     let mut state = settings_state(KEYBOARD_CATEGORY);
     state.site_filter.text = "example.com".into();
@@ -328,6 +389,17 @@ fn the_layout_selector_applies_a_preset_and_marks_a_custom_arrangement() {
     click(&mut runtime, "address-bar-toolbar");
     assert_eq!(runtime.state.layout_preset(), None);
     assert!(rect(&runtime, "setting-browser-layout").is_some());
+}
+
+#[test]
+fn horizontal_tab_style_previews_switch_the_active_tab_connection() {
+    let mut state = settings_state("settings-layout");
+    state.set_layout_preset(LayoutPresetId::Horizontal);
+    let mut runtime = runtime_sized(state, (1280.0, 860.0));
+    click(&mut runtime, "horizontal-connected-tabs-connected");
+    assert!(runtime.state.connected_tabs());
+    click(&mut runtime, "horizontal-connected-tabs-separate");
+    assert!(!runtime.state.connected_tabs());
 }
 
 #[test]
@@ -610,7 +682,7 @@ fn opening_the_editor_reveals_only_the_selected_profiles_choices() {
     state.edit_profile(Some(state.profile_directory[1].clone()));
     let open = keys(&runtime(state));
     assert!(open.contains(&format!("profile-{other}")));
-    assert!(open.contains(&format!("profile-{other}-colour-green")));
+    assert!(!open.contains(&format!("profile-{other}-colour-green")));
     assert!(open.contains(&format!("profile-{other}-icon-star")));
     assert!(!open.contains(&"profile-1-icon-star".to_owned()));
     assert!(
@@ -672,13 +744,12 @@ fn profile_editor_round_trip() {
         click(&mut ui, "profile-name");
         ui.paste("Work");
         click(&mut ui, "profile-badge-picker");
-        click(&mut ui, "profile-1-colour-green");
         click(&mut ui, "profile-1-icon-star");
         click(&mut ui, "profile-save");
         let work = host.list().unwrap().pop().unwrap();
         assert_eq!(work.name, "Work");
         assert_eq!(work.icon.as_deref(), Some("star"));
-        assert_eq!(work.color.as_deref(), Some("green"));
+        assert!(work.color.is_none());
         let id = work.id.raw();
         let actions = format!("profile-actions-{id}");
         click(&mut ui, &actions);

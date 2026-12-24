@@ -85,6 +85,17 @@ or upstream split a file we edited, the patch stops mid-way. Resolve it, `git am
 | 2026-12-12 | `29b16bfc5` | perf(ui): avoid allocating tooltip targets on pointer probes (borrowed tooltip target probes only) | `a4094a15e` |
 | 2026-12-11 | `bf4d06412` | fix(ui): snap layout when interface zoom changes | `849d65644` |
 | 2026-12-16 | `7f2ff73b6` | perf(text): avoid per-cubic allocations when smoothing macOS glyphs | `0be04adf1` |
+| 2026-12-18 | `0dae67011` | fix(input): smooth drag release velocity against brief lift pullback (#9810) | `19638a133` |
+| 2026-12-19 | `890c1b2ce` | fix(rune-runtime): advance Bézier WheelEase on first positive frame (#9982) | `ec8b190bb` |
+| 2026-12-13 | `70c45995b` | fix(motion): keep folds, fades and streaming content in sync (group opacity's fade only) | `2ebc23e07` |
+| 2026-12-10 | `70ba2fed2` | fix(paint,text): invalidate PaintKeep on mid-frame atlas eviction and block caching missed glyphs (#5596) (without the idle paint stamp) | `344897f0a` |
+| 2026-12-08 | `4185f3af6` | fix(paint): disable PaintKeep inside rotated layers (turn_index != 0) (#4495) | `2c71d8531` |
+| 2026-12-04 | `f118ed6f0` | fix(paint): allow paint keep to copy unchanged still El::pixels subtrees (#3540) | `f10d4ca06` |
+| 2026-12-07 | `a7ac3f5cc` | fix(paint): re-check ImageAtlas::can_hold before reporting debug keep_check mismatch (without Pixels::update_rects) | `7d2615fb0` |
+| 2026-12-22 | `6af4d3bbc` | perf(runtime-paint): preserve shift reuse across resting hidden hover-owner nodes (adapted to Elaris) | `815c0c770` |
+| 2026-12-06 | `9e0b8f494` | fix(text): stop shaving ascenders on faded, live and grid text (without per-line layout overrides) | `8e30fc3a3` |
+| 2026-12-09 | `5a2d75fe8` | perf(paint): skip redundant layers inside rounded clips (desktop paths present here) | `aa2102d83` |
+| 2026-12-08 | `df014adfd` | perf(paint): extend loop_step to TRACKS/LIVE/SCROLL and relax PaintKeep::shift (only the part that moves layers) | `f63589096` |
 
 ### Desktop ports, 2026-12-22
 
@@ -112,6 +123,10 @@ changes, not a new baseline. The source revisions below identify the original pa
 
 - Change the framework in its own commit, with tests, and keep it free of browser concepts.
 - **Refresh-rate independence is permanent.** Each window follows the presentation cadence of its associated display where the platform exposes it. Do not add an application-wide 60 Hz cap or infer a refresh rate when timing is unavailable. Animation progress uses monotonic elapsed time, and settled windows remain idle until invalidated.
+- **A frame copies what it painted before and would paint again.** Debug builds paint it anyway and print where the two differ.
+  With `RUNE_PAINT_KEEP_STRICT=1`, which `./elaris check` and CI set for the browser tests, a difference fails the test.
+  `RUNE_PAINT_KEEP=0` turns copying off, to see whether a drawing bug comes from it. `RUNE_PAINT_KEEP_LOG=1` prints how many
+  nodes each frame copied and why it couldn't copy the others.
 - `vendor/*.patch` files are the source of truth for patched crates. Regenerate with the matching script rather than
   editing `vendor/<crate>` by hand.
 - Formatting, lints and the `unwrap`/`expect` ratchet follow the quality policy below.

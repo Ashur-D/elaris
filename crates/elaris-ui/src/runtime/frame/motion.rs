@@ -243,12 +243,24 @@ impl RuntimeCore {
                 None => elapsed,
             });
         }
+        self.draw_missed_glyphs_soon();
         self.images.end_frame();
         if self.track_marks {
             self.marks.resize(self.instances.len(), 0);
         }
         self.motion.set_anim_sources(sources);
         animating
+    }
+
+    /// A frame that dropped a glyph for want of room in the atlas asks for one more frame, which
+    /// starts by freeing the pages that hold little it draws. When that one drops glyphs too, what
+    /// is on screen needs more room than there is: it waits for the next change.
+    fn draw_missed_glyphs_soon(&mut self) {
+        let missed = self.text.atlas.missed_this_frame();
+        if missed && !self.paint.missed_glyphs {
+            self.schedule_wakes([std::time::Duration::ZERO]);
+        }
+        self.paint.missed_glyphs = missed;
     }
 
     /// Subtree (preorder) paint order, then each flying element's subtree on top. A sticky

@@ -3,7 +3,7 @@
 //! The compact toolbar launches the floating omnibox. Other toolbars edit in place.
 
 use super::editor::{editor, leading};
-use super::results::results;
+use super::results::{DROPDOWN_RADIUS, results};
 use crate::app::{self, AppState};
 use crate::omnibox::Suggestion;
 use crate::ui::components::controls::CommandHint;
@@ -14,7 +14,7 @@ use elaris_ui::tok::type_;
 use elaris_ui::{Cx, El, Spring, Transition, col, el, row, text};
 
 /// Whether the toolbar field is currently the omnibox editor.
-pub(in crate::ui) fn editing(state: &AppState) -> bool {
+pub(crate) fn editing(state: &AppState) -> bool {
     state.inline_omnibox()
         && state.omnibox.open
         && state.browser.peek.is_none()
@@ -29,7 +29,16 @@ pub(in crate::ui) fn address_bar(
     overlays: &mut Vec<El>,
 ) -> El {
     let editing = editing(state);
-    let blurred = cfg!(target_os = "macos") && !cx.system_reduced_transparency();
+    let radius = field_radius(state);
+    let horizontal = state.horizontal_tabs();
+    let field = if state.connected_tabs() {
+        theme.address_field.alpha(1.0)
+    } else if horizontal {
+        theme.tab_active
+    } else {
+        theme.address_field
+    };
+    let blurred = !horizontal && cfg!(target_os = "macos") && !cx.system_reduced_transparency();
     let mut bar = row()
         .key("toolbar-address-bar")
         .no_window_drag()
@@ -37,14 +46,31 @@ pub(in crate::ui) fn address_bar(
         .min_w(0.0)
         .grow(1.0)
         .h(theme::TOOLBAR_FIELD_HEIGHT)
-        .px(theme::ROW_PADDING)
-        .gap(theme::ROW_GAP)
+        .px(if editing {
+            theme::TOOLBAR_EDIT_PADDING
+        } else if horizontal {
+            theme::HORIZONTAL_FIELD_INSET
+        } else {
+            theme::ROW_PADDING
+        })
+        .gap(if horizontal && !editing {
+            theme::TOOLBAR_EDIT_PADDING + theme::ICON + theme::ROW_GAP
+                - theme::HORIZONTAL_FIELD_INSET
+                - theme::CLOSE_BUTTON
+        } else {
+            theme::ROW_GAP
+        })
         .center_y()
-        .radius(theme::TOOLBAR_FIELD_RADIUS)
+        .radius(radius)
         .continuous_corners()
-        .fill(theme.address_field)
+        .fill(field)
         // The field swaps between its states at once: no springing size, corners or fill.
         .token_motion(Spring::NONE);
+    if horizontal {
+        bar = bar
+            .frame_motion(Spring::NONE)
+            .transition(Transition::none());
+    }
     if state.compact_toolbar() {
         // Shrunk, the field is a small, fully rounded pill.
         let (height, radius) = if viewport::toolbar_shrunk(state) {
@@ -67,7 +93,7 @@ pub(in crate::ui) fn address_bar(
             .filter(|tab| !tab.is_internal())
             .map(|tab| tab.surface.toolbar_background(theme.page));
         let page_theme =
-            page_background.map(|background| theme::toolbar_theme(&state.look(), background));
+            page_background.map(|background| theme::toolbar_theme(&state.settings, background));
         let theme = page_theme.as_ref().unwrap_or(theme);
         // Over the page, a field that does not blur it is opaque, so the page cannot show through.
         let field = match page_background {
@@ -115,11 +141,10 @@ pub(in crate::ui) fn address_bar(
         }
         return bar;
     }
-    let radius = theme::TOOLBAR_FIELD_RADIUS;
     if !editing {
         #[cfg(target_os = "macos")]
         if blurred {
-            if !theme::glass(&state.look()) {
+            if !theme::glass(&state.settings) {
                 return theme.native_glass_panel(
                     cx,
                     true,
@@ -137,11 +162,53 @@ pub(in crate::ui) fn address_bar(
     // With suggestions below it drops the ring and squares its lower corners, so the two read as
     // one borderless surface.
     let suggestions = state.suggestions();
+    let input = &state.omnibox.input;
+    let initial = horizontal
+        && state.omnibox.scope == crate::omnibox::Scope::All
+        && !state.omnibox.selection_moved
+        && (input.text.is_empty()
+            || (state.omnibox.mode == crate::omnibox::Mode::Current
+                && input.range() == (0, input.text.len())
+                && state
+                    .browser
+                    .active_tab()
+                    .and_then(crate::tab::Tab::display_address)
+                    .is_some_and(|url| crate::omnibox::editing_address(url) == input.text)));
+    let suggestions = if initial {
+        &[][..]
+    } else {
+        suggestions.as_ref()
+    };
     let bounds = cx.window_layout("toolbar-address-bar");
     let hangs = bounds.is_some() && (!suggestions.is_empty() || state.address_error.is_some());
+    let prefix = leading(state, theme, reduced).or_else(|| {
+        horizontal.then(|| {
+            let glyph = suggestions
+                .first()
+                .filter(|entry| {
+                    matches!(
+                        entry.action,
+                        crate::omnibox::Action::SwitchTab(_)
+                            | crate::omnibox::Action::Navigate(_)
+                            | crate::omnibox::Action::VisitRecent(_)
+                    )
+                })
+                .map_or_else(
+                    || elaris_ui::icon(&crate::ui::icons::SEARCH, theme::ICON).color(theme.icon),
+                    |entry| super::results::glyph_for(state, entry, theme),
+                );
+            el().key("address-leading-icon")
+                .size(theme::ICON, theme::ICON)
+                .center()
+                .child(glyph)
+        })
+    });
     bar = bar
-        .px(theme::TOOLBAR_EDIT_PADDING)
-        .fill(theme.overlay_panel)
+        .fill(if horizontal && !hangs && !state.compact_tabs() {
+            field
+        } else {
+            theme.overlay_panel
+        })
         // The focus ring sits outside the field, so it never moves what's inside.
         .outline(
             if hangs {
@@ -150,18 +217,22 @@ pub(in crate::ui) fn address_bar(
                 theme::OMNIBOX_FOCUS_BORDER_WIDTH
             },
             0.0,
-            theme.focus,
+            if horizontal {
+                theme.text_muted
+            } else {
+                theme.focus
+            },
         )
         .corners(if hangs {
             [radius, radius, 0.0, 0.0]
         } else {
             [radius; 4]
         })
-        .children(leading(state, theme, reduced))
-        .child(editor(state, &suggestions, theme));
+        .children(prefix)
+        .child(editor(state, suggestions, theme));
     overlays.push(dismiss_layer());
     if let Some(bounds) = bounds.filter(|_| hangs) {
-        overlays.push(suggestions_panel(state, cx, theme, &suggestions, bounds));
+        overlays.push(suggestions_panel(state, cx, theme, suggestions, bounds));
     }
     bar
 }
@@ -190,8 +261,17 @@ fn launcher(bar: El, state: &AppState, theme: &Theme, reduced: bool, overlays: &
         .help(state.status().or(address).unwrap_or("Search or type a URL"))
         .focusable(true)
         .command_hint(crate::shortcuts::Shortcut::FocusOmnibox)
-        .press_scale(if reduced { 1.0 } else { theme::PRESS_SCALE })
+        .press_scale(if reduced || state.horizontal_tabs() {
+            1.0
+        } else {
+            theme::PRESS_SCALE
+        })
         .on_press_tx(app::open_from_launcher);
+    let bar = if state.horizontal_tabs() {
+        bar.press_on_down()
+    } else {
+        bar
+    };
     let title = text(label)
         .font(type_::BODY)
         .color(if address.is_some() {
@@ -241,20 +321,36 @@ fn launcher(bar: El, state: &AppState, theme: &Theme, reduced: bool, overlays: &
                 .children(activity),
         )
         .child(
+            // Hover-revealed buttons come first: the row grows leftwards, so translate, zoom and
+            // reload don't move under the pointer. All but reload can leave, so they ride the row's
+            // trailing edge and fade where they were instead of jumping as the row narrows.
             controls("toolbar-actions")
-                .children(translate::button(state, theme, overlays))
-                .children(zoom.map(|chip| chip.mx(theme::NAV_GAP)))
-                .children(actions.map(El::ride_trailing))
+                .children(
+                    actions
+                        .into_iter()
+                        .chain(translate::button(state, theme, overlays))
+                        .chain(zoom.map(|chip| chip.mx(theme::NAV_GAP)))
+                        .map(El::ride_trailing),
+                )
                 .child(nav(ToolbarItem::Reload)),
         )
     } else {
         let translate = translate::button(state, theme, overlays);
         let star = bookmarks::star(state, theme, overlays);
         // Standing in for the sidebar's launcher, the toolbar keeps its copy button.
-        let copy_link = address.map(|url| sidebar::copy_link(state, url, theme, reduced));
-        bar.children(
-            tab.map(|_| sidebar::site_controls(theme, theme::CLOSE_BUTTON).press_scale(1.0)),
-        )
+        let copy_link = address
+            .filter(|_| !state.horizontal_tabs())
+            .map(|url| sidebar::copy_link(state, url, theme, reduced));
+        bar.children(tab.map(|_| {
+            let button = sidebar::site_controls(theme, theme::CLOSE_BUTTON).press_scale(1.0);
+            if state.horizontal_tabs() {
+                button
+                    .radius(theme::HORIZONTAL_CONTROL_RADIUS)
+                    .continuous_corners()
+            } else {
+                button
+            }
+        }))
         .child(
             launcher
                 .child(title.grow(1.0))
@@ -271,11 +367,19 @@ fn launcher(bar: El, state: &AppState, theme: &Theme, reduced: bool, overlays: &
     } else if compact {
         state.chrome_radius()
     } else {
-        theme::TOOLBAR_FIELD_RADIUS
+        field_radius(state)
     };
     bar.children(
         tab.and_then(|tab| loading_bar::loading_bar("address", tab, radius, theme, reduced)),
     )
+}
+
+fn field_radius(state: &AppState) -> f32 {
+    if state.horizontal_tabs() {
+        theme::HORIZONTAL_TAB_RADIUS
+    } else {
+        theme::TOOLBAR_FIELD_RADIUS
+    }
 }
 
 /// A press outside the field closes the omnibox.
@@ -299,13 +403,17 @@ fn suggestions_panel(
     suggestions: &[Suggestion],
     [x, y, width, height]: [f32; 4],
 ) -> El {
-    let radius = theme::TOOLBAR_FIELD_RADIUS;
     // Flush with the field, which has no border while the suggestions hang from it.
     let top = y + height;
     let available = cx
         .layout_size("window")
         .map_or(theme::OMNIBOX_MAX_HEIGHT, |size| size[1] - top)
         .min(theme::OMNIBOX_MAX_HEIGHT);
+    let radius = if state.horizontal_tabs() {
+        theme::HORIZONTAL_TAB_RADIUS + theme::TOOLBAR_RESULTS_PADDING
+    } else {
+        DROPDOWN_RADIUS
+    };
     let panel = col()
         .key("address-suggestions")
         .absolute(x, top)
@@ -314,11 +422,6 @@ fn suggestions_panel(
         .corners([0.0, 0.0, radius, radius])
         .continuous_corners()
         .fill(theme.overlay_panel)
-        .shadow(
-            theme::OMNIBOX_SHADOW_Y,
-            theme::OMNIBOX_SHADOW_BLUR,
-            theme.overlay_shadow,
-        )
         .preserve_focus_on_press(true)
         .transition(Transition::none())
         .child(results(
@@ -327,6 +430,15 @@ fn suggestions_panel(
             theme,
             available - 2.0 * theme::TOOLBAR_RESULTS_PADDING,
         ));
+    let panel = if state.horizontal_tabs() {
+        panel
+    } else {
+        panel.shadow(
+            theme::OMNIBOX_SHADOW_Y,
+            theme::OMNIBOX_SHADOW_BLUR,
+            theme.overlay_shadow,
+        )
+    };
     match &state.address_error {
         Some(error) => panel.child(
             text(error)

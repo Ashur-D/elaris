@@ -23,4 +23,3 @@ pub mod pinned_extensions;
 pub mod processes;
 pub mod profiles;
 pub mod settings;
-pub mod theme;

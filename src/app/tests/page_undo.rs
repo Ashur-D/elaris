@@ -76,6 +76,30 @@ fn page_keys(fake: &FakeEngine) -> Vec<PageKeyEvent> {
 }
 
 #[test]
+fn unclaimed_command_chord_reaches_the_page_but_quit_does_not() {
+    let (mut runtime, fake) = window();
+    for (code, typed) in [(PhysicalKeyCode::KeyB, 'b'), (PhysicalKeyCode::KeyQ, 'q')] {
+        for pressed in [true, false] {
+            send(
+                &mut runtime,
+                code,
+                Key::Command(typed),
+                primary(false),
+                pressed,
+                false,
+            );
+        }
+    }
+    let keys = page_keys(&fake);
+    assert_eq!(keys.len(), 2, "{keys:?}");
+    assert!(keys[0].pressed && !keys[1].pressed);
+    assert!(
+        keys.iter()
+            .all(|key| key.key == PageKey::Character('b') && key.modifiers == PRIMARY)
+    );
+}
+
+#[test]
 fn undo_and_redo_reach_the_page_and_are_released() {
     let (mut runtime, fake) = window();
     let shifted = if cfg!(target_os = "macos") { 'z' } else { 'Z' };

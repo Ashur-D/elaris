@@ -99,8 +99,16 @@ pub(super) fn editor(state: &AppState, suggestions: &[Suggestion], theme: &Theme
         .color(theme.text)
         .caret(theme.text, theme.selection)
         .selection_style(SelectionStyle::new(theme.selection).ink(theme.text))
-        .placeholder(placeholder.as_str(), theme.text_muted)
+        .placeholder(
+            if state.horizontal_tabs() && state.omnibox.scope == Scope::All {
+                ""
+            } else {
+                placeholder.as_str()
+            },
+            theme.text_muted,
+        )
         .label(placeholder)
+        .keys_scroll(crate::ui::OMNIBOX_RESULTS)
         .autofocus()
         .on_edit(|state: &mut AppState| &mut state.omnibox.input)
         .on_input_change(app::omnibox_input_change)

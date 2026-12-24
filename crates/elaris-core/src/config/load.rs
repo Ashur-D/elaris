@@ -9,15 +9,15 @@ use std::path::{Path, PathBuf};
 use toml_edit::{DocumentMut, Item};
 
 use crate::address::{CustomSearchEngine, SearchEngine};
-use crate::appearance::{AccentColor, BackgroundColor, GlassStyle};
+use crate::appearance::{AccentColor, GlassStyle};
 use crate::keybindings::{Chord, KeyBindings};
 use crate::permissions::{AutoplayPolicy, PermissionKind, PermissionState, PermissionStore};
 use crate::pinned_extensions::{PinnedExtension, PinnedExtensions};
 use crate::settings::{
     AddressBarPosition, BrowsingDataKind, CompactToolbarStyle, ContentBlockList, DownloadDirectory,
     MAX_CUSTOM_CONTENT_BLOCKER_FILTERS_BYTES, NewTabPosition, PageStyle, PinnedClose,
-    ProfileSwitchMode, Settings, SidebarSide, SiteForceDark, StartupMode, Toolbar, ToolbarArea,
-    ToolbarItem, WindowDecorations,
+    ProfileSwitchMode, Settings, SidebarSide, SiteForceDark, StartupMode, TabLayout, Toolbar,
+    ToolbarArea, ToolbarItem, WindowDecorations,
 };
 use elaris_memory_saver::MemorySaver;
 
@@ -31,22 +31,7 @@ pub struct ConfigLoad {
     pub issues: Vec<String>,
 }
 
-/// Loads `config.toml`, and the `theme.toml` beside it, creating a default of either only when
-/// it does not yet exist.
 pub fn load_or_create(path: &Path) -> Result<ConfigLoad, String> {
-    let mut load = load_config(path)?;
-    let (themes, theme_issues) =
-        crate::theme::file::load_or_create(&crate::theme::file::path_beside(path));
-    load.settings.themes = themes;
-    load.issues.extend(
-        theme_issues
-            .into_iter()
-            .map(|issue| format!("{}: {issue}", crate::theme::file::FILE_NAME)),
-    );
-    Ok(load)
-}
-
-fn load_config(path: &Path) -> Result<ConfigLoad, String> {
     match fs::read_to_string(path) {
         Ok(contents) => parse(&contents),
         Err(error) if error.kind() == io::ErrorKind::NotFound => {
@@ -88,6 +73,16 @@ pub fn parse(contents: &str) -> Result<ConfigLoad, String> {
     if let Some(value) = bool_value(&document, "appearance", "show_space_name", &mut issues) {
         settings.show_space_name = value;
     }
+    if let Some(value) = string_value(&document, "appearance", "tab_layout", &mut issues) {
+        if let Some(layout) = TabLayout::ALL
+            .into_iter()
+            .find(|layout| layout.config_key() == value)
+        {
+            settings.tab_layout = layout;
+        } else {
+            issues.push(format!("Invalid value for [appearance].tab_layout: {value:?}; expected vertical or horizontal"));
+        }
+    }
     if let Some(value) = string_value(&document, "appearance", "address_bar", &mut issues) {
         if let Some(position) = AddressBarPosition::ALL
             .into_iter()
@@ -100,6 +95,9 @@ pub fn parse(contents: &str) -> Result<ConfigLoad, String> {
             ));
         }
     }
+    if let Some(value) = bool_value(&document, "appearance", "compact_tabs", &mut issues) {
+        settings.compact_tabs = value;
+    }
     if let Some(value) = string_value(&document, "appearance", "font", &mut issues) {
         let value = value.trim();
         if !value.is_empty() {
@@ -108,6 +106,41 @@ pub fn parse(contents: &str) -> Result<ConfigLoad, String> {
     }
     if let Some(value) = bool_value(&document, "appearance", "collapsed_toolbar", &mut issues) {
         settings.collapsed_toolbar = value;
+    }
+    if let Some(value) = bool_value(
+        &document,
+        "appearance",
+        "show_tab_strip_when_empty",
+        &mut issues,
+    ) {
+        settings.show_tab_strip_when_empty = value;
+    }
+    if let Some(value) = bool_value(
+        &document,
+        "appearance",
+        "horizontal_address_bar_full_width",
+        &mut issues,
+    ) {
+        settings.horizontal_address_bar_full_width = value;
+    }
+    if let Some(value) = bool_value(
+        &document,
+        "appearance",
+        "horizontal_full_pinned_tabs",
+        &mut issues,
+    ) {
+        settings.horizontal_full_pinned_tabs = value;
+    }
+    if let Some(value) = bool_value(&document, "appearance", "bookmarks_bar", &mut issues) {
+        settings.bookmarks_bar = value;
+    }
+    if let Some(value) = bool_value(
+        &document,
+        "appearance",
+        "horizontal_connected_tabs",
+        &mut issues,
+    ) {
+        settings.horizontal_connected_tabs = value;
     }
     if let Some(value) = string_value(&document, "appearance", "sidebar_side", &mut issues) {
         if let Some(side) = SidebarSide::ALL
@@ -181,44 +214,49 @@ pub fn parse(contents: &str) -> Result<ConfigLoad, String> {
             issues.push("tabs.link_routes must be an array".into());
         }
     }
-    let mut start_listed = false;
-    for area in [ToolbarArea::Start, ToolbarArea::End] {
-        let key = area.config_key();
-        let Some(item) = scalar_item(&document, "toolbar", key, &mut issues) else {
-            continue;
-        };
-        let Some(keys) = item.as_array() else {
-            issues.push(format!("[toolbar].{key} must be a list of buttons"));
-            continue;
-        };
-        let mut items = Vec::new();
-        for value in keys {
-            match value.as_str().and_then(ToolbarItem::from_key) {
-                Some(item) if item == ToolbarItem::Spacer || !items.contains(&item) => {
-                    items.push(item);
+    for (table, toolbar) in [
+        ("toolbar", &mut settings.toolbar),
+        ("horizontal_toolbar", &mut settings.horizontal_toolbar),
+    ] {
+        let mut start_listed = false;
+        for area in [ToolbarArea::Start, ToolbarArea::End] {
+            let key = area.config_key();
+            let Some(item) = scalar_item(&document, table, key, &mut issues) else {
+                continue;
+            };
+            let Some(keys) = item.as_array() else {
+                issues.push(format!("[{table}].{key} must be a list of buttons"));
+                continue;
+            };
+            let mut items = Vec::new();
+            for value in keys {
+                match value.as_str().and_then(ToolbarItem::from_key) {
+                    Some(item) if item == ToolbarItem::Spacer || !items.contains(&item) => {
+                        items.push(item);
+                    }
+                    Some(_) => {}
+                    None => issues.push(format!("Unknown button in [{table}].{key}: {value}")),
                 }
-                Some(_) => {}
-                None => issues.push(format!("Unknown button in [toolbar].{key}: {value}")),
+            }
+            match area {
+                ToolbarArea::Start => {
+                    toolbar.start = items;
+                    start_listed = true;
+                }
+                ToolbarArea::End => toolbar.end = items,
             }
         }
-        match area {
-            ToolbarArea::Start => {
-                settings.toolbar.start = items;
-                start_listed = true;
-            }
-            ToolbarArea::End => settings.toolbar.end = items,
-        }
+        // A button listed in both areas keeps its first place, and a listed area wins over the other
+        // one's defaults. Spacers repeat, but not side by side.
+        let Toolbar { start, end } = toolbar;
+        let (kept, other) = if start_listed {
+            (start, end)
+        } else {
+            (end, start)
+        };
+        other.retain(|item| *item == ToolbarItem::Spacer || !kept.contains(item));
+        toolbar.tidy();
     }
-    // A button listed in both areas keeps its first place, and a listed area wins over the other
-    // one's defaults. Spacers repeat, but not side by side.
-    let Toolbar { start, end } = &mut settings.toolbar;
-    let (kept, other) = if start_listed {
-        (start, end)
-    } else {
-        (end, start)
-    };
-    other.retain(|item| *item == ToolbarItem::Spacer || !kept.contains(item));
-    settings.toolbar.tidy();
     if let Some(value) = integer_value(&document, "appearance", "sidebar_width", &mut issues) {
         if let Ok(width) = u16::try_from(value) {
             settings.sidebar_width = Some(width);
@@ -308,27 +346,6 @@ pub fn parse(contents: &str) -> Result<ConfigLoad, String> {
         } else {
             issues.push(format!(
                 "Invalid value for [appearance].tint_opacity: {value}; expected 0 through 100"
-            ));
-        }
-    }
-    if let Some(value) = string_value(&document, "appearance", "background_color", &mut issues) {
-        settings.background_color = if value == "default" {
-            None
-        } else {
-            BackgroundColor::from_hex(&value).or_else(|| {
-                issues.push(format!(
-                    "Invalid value for [appearance].background_color: {value:?}; expected default or #rrggbb"
-                ));
-                defaults.background_color
-            })
-        };
-    }
-    if let Some(value) = integer_value(&document, "appearance", "background_opacity", &mut issues) {
-        if (0..=100).contains(&value) {
-            settings.background_opacity = value as u8;
-        } else {
-            issues.push(format!(
-                "Invalid value for [appearance].background_opacity: {value}; expected 0 through 100"
             ));
         }
     }

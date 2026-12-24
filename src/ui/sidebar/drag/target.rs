@@ -28,18 +28,8 @@ pub(super) type Landing = (usize, Option<FolderId>, Option<usize>);
 
 impl TabDragState {
     pub(crate) fn incoming_target(&self, tabs: &[Tab], point: [f32; 2]) -> Option<TabDropTarget> {
-        let in_list = self.viewport.is_some_and(|rect| contains(rect, point));
-        let section = match self.section_at(point) {
-            Some(TabSection::Favourite) => TabSection::Favourite,
-            Some(TabSection::Pinned) if in_list => TabSection::Pinned,
-            _ if in_list
-                && self.section_rects[section_index(TabSection::Regular)]
-                    .is_some_and(|rect| point[1] >= rect[1]) =>
-            {
-                TabSection::Regular
-            }
-            _ => return None,
-        };
+        let point = self.list_point(point);
+        let section = self.drop_section(point)?;
         // A tab from another window lands outside every folder.
         let (index, folder, slot) = self.insertion_target(
             tabs,
@@ -88,6 +78,14 @@ impl TabDragState {
         } else if let Some(tab) = items.clone().next_back()
             && let Some(rect) = self.tab_rects.get(&tab.id())
         {
+            if self.horizontal {
+                return [
+                    rect[0] + rect[2] + theme::TAB_GAP,
+                    rect[1],
+                    rect[2],
+                    rect[3],
+                ];
+            }
             return [
                 rect[0],
                 rect[1] + rect[3] + theme::TAB_GAP,
@@ -96,6 +94,14 @@ impl TabDragState {
             ];
         }
         let section = self.section_rects[section_index(target.section)].unwrap_or([0.0; 4]);
+        if self.horizontal {
+            let width = if target.section == TabSection::Regular {
+                theme::HORIZONTAL_TAB_MIN
+            } else {
+                theme::HORIZONTAL_COMPACT_TAB
+            };
+            return [section[0], section[1], width, theme::HORIZONTAL_TAB_HEIGHT];
+        }
         [
             section[0],
             section[1] + section[3] - theme::ROW_HEIGHT,
@@ -105,15 +111,67 @@ impl TabDragState {
     }
 
     pub(super) fn section_at(&self, point: [f32; 2]) -> Option<TabSection> {
+        // The strip's row, from the tabs' left edge: room past the last tab still ends the regular
+        // tabs, so dropping there appends.
+        if self.horizontal
+            && !self.viewport.is_some_and(|[x, y, _, height]| {
+                point[0] >= x && point[1] >= y && point[1] <= y + height
+            })
+        {
+            return None;
+        }
         if self
             .empty_favourite_area
             .is_some_and(|area| contains(area, point) && point[1] < area[1] + area[3])
         {
             return Some(TabSection::Favourite);
         }
-        TabSection::ORDER.into_iter().find(|section| {
-            self.section_rects[section_index(*section)].is_some_and(|rect| contains(rect, point))
-        })
+        TabSection::ORDER
+            .into_iter()
+            .find(|section| {
+                self.section_rects[section_index(*section)]
+                    .is_some_and(|rect| contains(rect, point))
+            })
+            .or_else(|| {
+                (self.horizontal
+                    && self.section_rects[section_index(TabSection::Regular)]
+                        .is_some_and(|rect| point[0] >= rect[0]))
+                .then_some(TabSection::Regular)
+            })
+    }
+
+    /// The section a drop at `point` lands in. Rows scrolled out of the list take none.
+    pub(super) fn drop_section(&self, point: [f32; 2]) -> Option<TabSection> {
+        if self.horizontal {
+            return self.section_at(point);
+        }
+        let in_list = self.viewport.is_none_or(|list| contains(list, point));
+        match self.section_at(point) {
+            Some(TabSection::Favourite) => Some(TabSection::Favourite),
+            Some(TabSection::Pinned) if in_list => Some(TabSection::Pinned),
+            _ => self.blank_below_rows(point),
+        }
+    }
+
+    /// Regular tabs, for a point in the list at or under where their rows start.
+    fn blank_below_rows(&self, point: [f32; 2]) -> Option<TabSection> {
+        let rows = self.section_rects[section_index(TabSection::Regular)]?;
+        // Before the list has laid out, the rows stand in for it.
+        let list = self.viewport.unwrap_or(rows);
+        (contains(list, point) && point[1] >= rows[1]).then_some(TabSection::Regular)
+    }
+
+    /// A point under the list, within the sidebar, counts as the list's bottom edge, so a drop
+    /// there never picks a row scrolled out behind the sidebar's foot.
+    pub(super) fn list_point(&self, point: [f32; 2]) -> [f32; 2] {
+        let (Some([x, y, width, height]), Some(end)) = (self.viewport, self.sidebar_end) else {
+            return point;
+        };
+        if (x..=x + width).contains(&point[0]) && point[1] > y + height && point[1] <= end {
+            [point[0], y + height]
+        } else {
+            point
+        }
     }
 
     pub(super) fn insertion_target(
@@ -132,7 +190,39 @@ impl TabDragState {
             let index = self.favourite_insertion_index(tabs, dragged, pointer, previous, grid);
             return (index, None, None);
         }
+        if self.horizontal && section == TabSection::Favourite {
+            let others = tabs
+                .iter()
+                .filter(|tab| tab.section() == section && !dragged.contains(&tab.id()))
+                .collect::<Vec<_>>();
+            return (self.strip_index(&others, pointer, previous), None, None);
+        }
         self.list_target(tabs, section, dragged, pointer, previous, placement)
+    }
+
+    fn strip_index(
+        &self,
+        others: &[&Tab],
+        pointer: [f32; 2],
+        previous: Option<TabDropTarget>,
+    ) -> usize {
+        let mut index = 0;
+        for tab in others {
+            let Some(rect) = self.tab_rects.get(&tab.id()) else {
+                continue;
+            };
+            let hysteresis = match previous {
+                Some(target) if index >= target.index => TARGET_HYSTERESIS,
+                Some(_) => -TARGET_HYSTERESIS,
+                None => 0.0,
+            };
+            if pointer[0] > rect[0] + rect[2] / 2.0 + hysteresis {
+                index += 1;
+            } else {
+                break;
+            }
+        }
+        index
     }
 
     /// The drop in a sidebar list, read from the section's folder outline without the dragged
@@ -140,7 +230,8 @@ impl TabDragState {
     /// else at the end. A gap lands in the deepest folder holding the rows on both sides, where a
     /// header above counts as inside its folder, so the gap under an open header leads into it
     /// and the gap under a folder's last row leads out. Rows hidden in collapsed folders take no
-    /// drops but count.
+    /// drops but count. The strip's regular tabs run sideways, so there it reads every rect and
+    /// the pointer with their axes swapped.
     fn list_target(
         &self,
         tabs: &[Tab],
@@ -163,6 +254,18 @@ impl TabDragState {
         let fits = |container: Option<FolderId>| {
             outline::inner_depth(&lines, container) + height <= MAX_FOLDER_DEPTH
         };
+        let pointer = if self.horizontal {
+            [pointer[1], pointer[0]]
+        } else {
+            pointer
+        };
+        let along = |[x, y, w, h]: [f32; 4]| {
+            if self.horizontal {
+                [y, x, h, w]
+            } else {
+                [x, y, w, h]
+            }
+        };
         let landing = |container: Option<FolderId>, slot: usize| {
             let at = outline::position(&lines, container, slot);
             (outline::tabs_before(&lines, at), container, Some(slot))
@@ -183,6 +286,7 @@ impl TabDragState {
             let Some(rect) = rect else { continue };
             let moving_down = previous.is_some_and(|target| before >= target.index);
             let moving_up = previous.is_some_and(|target| before < target.index);
+            let rect = &along(*rect);
             if let LineKind::Header(folder) = line.kind
                 && !placement.top_level
                 && contains(*rect, pointer)

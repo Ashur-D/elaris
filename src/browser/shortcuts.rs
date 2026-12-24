@@ -140,6 +140,10 @@ pub(crate) fn on_key(state: &mut AppState, event: &KeyEvent, tx: &mut Tx) -> boo
             return true;
         }
         if event.key == Key::Enter {
+            if setup.step == Bookmarks && setup.transfer.is_none() {
+                state.setup_confirm_import(tx);
+                return true;
+            }
             state.setup_step(
                 match setup.step {
                     Welcome => Some(Look),
@@ -382,7 +386,7 @@ pub(crate) fn dispatch_with_repeat(
             }
         }
         Shortcut::Close | Shortcut::ClosePinnedTab => {
-            if state.omnibox.open {
+            if state.omnibox.open && !state.horizontal_tabs() {
                 state.omnibox.close();
                 tx.focus(ui::viewport::focus_key(&state.browser), false);
             } else if let Some(tab) = state.browser.active_tab().map(Tab::id) {
@@ -392,7 +396,12 @@ pub(crate) fn dispatch_with_repeat(
                 } else if state.confirm_close(tab, key_repeat, tx) {
                     state.close(tab);
                 }
-                if state.browser.active_tab().is_some() {
+                if state.horizontal_tabs() {
+                    state.sync_omnibox_tab();
+                }
+                if state.horizontal_tabs() && state.omnibox.open {
+                    tx.focus("omnibox-input", false);
+                } else if state.browser.active_tab().is_some() {
                     tx.focus(ui::viewport::focus_key(&state.browser), false);
                 }
             } else if shortcut == Shortcut::Close {
@@ -486,6 +495,7 @@ pub(crate) fn dispatch_with_repeat(
         Shortcut::BookmarkPage => state.bookmark_active_tab_with_toast(tx),
         Shortcut::BookmarkAllTabs => state.bookmark_all_tabs(tx),
         Shortcut::OpenBookmarks => app::open_bookmarks(state, tx),
+        Shortcut::ToggleBookmarksBar => state.toggle_bookmarks_bar(),
         Shortcut::SearchBookmarks => app::search_bookmarks(state, tx),
         Shortcut::OpenTaskManager => app::open_task_manager(state, tx),
         Shortcut::OpenPerformanceInspector => app::open_performance_inspector(state, tx),
@@ -547,9 +557,10 @@ fn target(browser: &Browser, shortcut: Shortcut) -> Option<TabId> {
     }
 }
 
-/// Cmd+T toggles the native omnibox unless an extension provides the New Tab page.
+/// Cmd+T toggles only the vertical layout's native omnibox.
 fn toggle_new_tab_omnibox(state: &mut AppState, tx: &mut Tx) {
-    if state.omnibox.open && state.browser.extension_new_tab().is_none() {
+    if !state.horizontal_tabs() && state.omnibox.open && state.browser.extension_new_tab().is_none()
+    {
         state.omnibox.close();
         tx.focus(ui::viewport::focus_key(&state.browser), false);
     } else {
@@ -756,6 +767,32 @@ mod tests {
         );
     }
 
+    /// A laid-out web view can ask before unloading. The fake engine must answer the same
+    /// asynchronous preflight that native Ladybird does.
+    fn approve_hibernation(
+        runtime: &mut elaris_ui::Runtime<AppState>,
+        fake: &crate::engine::FakeEngine,
+        active: TabId,
+    ) {
+        assert_eq!(
+            runtime.state.browser.active_tab().map(Tab::id),
+            Some(active)
+        );
+        let commands: Vec<_> = fake.commands.try_iter().collect();
+        assert!(commands.contains(&crate::engine::Command::PreflightClose(active)));
+        assert!(!commands.iter().any(|command| matches!(
+            command,
+            crate::engine::Command::View(_, crate::engine::ViewCommand::Sleep { .. })
+        )));
+        fake.updates
+            .send(crate::engine::Update::CloseDecision(active, true))
+            .unwrap();
+        runtime.update(|state, tx| {
+            crate::app::poll(state, 0.0, tx);
+        });
+        runtime.frame(0.0);
+    }
+
     #[test]
     fn sleep_tab_ignores_key_repeat() {
         use elaris_ui::{Env, Runtime};
@@ -773,6 +810,9 @@ mod tests {
         );
         runtime.on_key = Some(crate::shortcuts::on_key);
         runtime.frame(0.0);
+        runtime.update(|state, _| {
+            state.browser.tab_mut(active).unwrap().engine.pending_load = None;
+        });
         fake.commands.try_iter().for_each(drop);
 
         let sleep = KeyEvent {
@@ -785,13 +825,16 @@ mod tests {
         };
         runtime.key(sleep.clone());
         runtime.frame(0.0);
+        approve_hibernation(&mut runtime, &fake, active);
         assert_eq!(
             runtime.state.browser.active_tab().map(Tab::id),
             Some(background)
         );
         assert!(
-            fake.commands.try_iter().any(|command| command
-                == crate::engine::Command::View(
+            fake.commands
+                .try_iter()
+                .collect::<Vec<_>>()
+                .contains(&crate::engine::Command::View(
                     active,
                     crate::engine::ViewCommand::Sleep {
                         memory_pressure: true,
@@ -932,6 +975,9 @@ mod tests {
                 .any(|element| element.focused && element.key.as_deref() == Some("omnibox-input")),
             "the omnibox starts focused"
         );
+        runtime.update(|state, _| {
+            state.browser.tab_mut(active).unwrap().engine.pending_load = None;
+        });
         fake.commands.try_iter().for_each(drop);
 
         let sleep = KeyEvent {
@@ -971,6 +1017,7 @@ mod tests {
         fake.commands.try_iter().for_each(drop);
         runtime.key(sleep);
         runtime.frame(0.0);
+        approve_hibernation(&mut runtime, &fake, active);
         assert_eq!(
             runtime.state.browser.active_tab().map(Tab::id),
             Some(background)

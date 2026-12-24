@@ -186,7 +186,7 @@ def command_path(command: str) -> Optional[str]:
 
 def bridge_files() -> list[Path]:
     directories = (ROOT / "bridge" / "src", ROOT / "bridge" / "include", ROOT / "bridge" / "tests")
-    extensions = {".c", ".cc", ".cpp", ".h", ".hh", ".hpp"}
+    extensions = {".c", ".cc", ".cpp", ".h", ".hh", ".hpp", ".inc"}
     return sorted(path for directory in directories for path in directory.rglob("*") if path.suffix in extensions)
 
 

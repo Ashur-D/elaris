@@ -28,6 +28,13 @@ pub(crate) struct VirtualList {
     born: Vec<u64>,
     /// `keys` changed since the frame began ([`VirtualList::frame_begins`]).
     keys_fresh: bool,
+    /// The first commit to change `keys` since the frame began.
+    fresh_since: u64,
+    /// One of those changes took a mounted row away or moved a row among them.
+    replaced: bool,
+    /// Set by the runtime around a commit that mounts rows the frame's scroll step reached: they
+    /// were scrolled to, whatever changed in the frame, so none enters.
+    pub scrolled_to: bool,
     /// The last change to `keys` kept a row the reader could see.
     held: bool,
     /// Rows mounted with their insertion transition and not yet drawn; the runtime lands the
@@ -74,6 +81,8 @@ pub(crate) struct VirtualList {
     pub drawn: Vec<String>,
     /// The row holding the focused element, kept while that row is scrolled out.
     pub focused_row: Option<String>,
+    /// What holds focus in `focused_row` isn't a text field, so that row stays mounted.
+    pub focused_control: bool,
     /// Offscreen row state for text selection: the rows its anchor and focus pin, their texts
     /// and their row source, plus the kept rows a stored list builds from.
     pub selection: crate::runtime::selectable::virtual_selection::PinnedSelection,
@@ -103,8 +112,13 @@ pub(crate) struct VirtualList {
     pub pinned_header: Option<usize>,
     pub keep_row: Option<usize>,
     gap: f32,
-    /// `El::no_scroll_anchor` on the virtual list or its scroll viewport: disables anchoring.
+    /// Anchoring is off: `opted_out`, or `anchor_past_start` with the list's start showing, as
+    /// [`VirtualList::locate`] last found it.
     pub no_anchor: bool,
+    /// `El::no_scroll_anchor` on the virtual list or its scroll viewport.
+    pub opted_out: bool,
+    /// `El::scroll_anchor` on the virtual list: anchors only once its start is out of view.
+    pub anchor_past_start: bool,
     pub anchor: Option<(String, f32)>,
     anchor_offset: Option<f32>,
     /// The `El::virtual_rows_version` that `keys` came with.
@@ -222,12 +236,15 @@ impl VirtualList {
     }
 
     /// Whether row `i`, mounting in `commit`, skips its insertion transition. A row scrolled into
-    /// view was there all along, so it does. One new to the rows enters as an insertion, and so
-    /// does one that a change to the rows this frame (a filter, a sort) mounts: the rows it
-    /// replaces leave with their exits. Rows mounting with their transition are noted in
-    /// `entering`, and the runtime lands the ones that drew out of view, so only what shows fades.
+    /// view was there all along, so it does, also as others join the list. One new to the rows
+    /// enters as an insertion, and so does one that a change to the rows this frame (a filter, a
+    /// sort) mounts: the rows it replaces leave with their exits. Rows mounting with their
+    /// transition are noted in `entering`, and the runtime lands the ones that drew out of view, so
+    /// only what shows fades.
     pub fn mounts_quietly(&mut self, i: usize, commit: u64) -> bool {
-        let quiet = self.born[i] < commit && !(self.keys_fresh && !self.shown.contains(&self.keys[i]));
+        let changed = self.keys_fresh && (self.replaced || self.born[i] >= self.fresh_since);
+        let entering = changed && !self.scrolled_to && !self.shown.contains(&self.keys[i]);
+        let quiet = self.born[i] < commit && !entering;
         if !quiet { self.entering.insert(self.keys[i].clone()); }
         quiet
     }
@@ -243,6 +260,28 @@ impl VirtualList {
     /// still the change's.
     pub fn frame_begins(&mut self) {
         self.keys_fresh = false;
+    }
+
+    /// `keys` change in `commit`, which `replaces` rows that were mounted or leaves them as they are.
+    fn keys_change(&mut self, commit: u64, replaces: bool) {
+        if !self.keys_fresh {
+            self.fresh_since = commit;
+            self.replaced = false;
+        }
+        self.keys_fresh = true;
+        self.replaced |= replaces;
+    }
+
+    /// Whether the change to `keys` takes a mounted row away, or moves one of the rows there were
+    /// among them, so what it mounts comes in their place. Rows that only join do neither.
+    fn replaces_mounted(&self, keys: &[String], places: &Places, born: &[u64], commit: u64) -> bool {
+        let mut last = None;
+        self.range.clone().filter_map(|i| self.keys.get(i)).any(|key| {
+            let Some(at) = places.get(keys, key) else { return true };
+            let moved = last.is_some_and(|last| at < last || born[last + 1..at].iter().any(|&since| since < commit));
+            last = Some(at);
+            moved
+        })
     }
 
     /// Whether the rows are exactly `keys`, in order.
@@ -276,7 +315,7 @@ impl VirtualList {
         let row_len = if grid_cols > 0 { n.div_ceil(grid_cols) } else { n };
         if self.keys.is_empty() {
             let (places, renamed) = Places::from_keys_deduping(&mut keys);
-            if n > 0 { self.keys_fresh = true; self.held = false; }
+            if n > 0 { self.keys_change(commit, false); self.held = false; }
             self.finish_rekey(keys, places, vec![None; row_len], Vec::new(), vec![commit; n], vec![self.estimate; row_len]);
             return (None, renamed);
         }
@@ -316,7 +355,7 @@ impl VirtualList {
             effective_offset.and_then(|o| self.first_visible_in_viewport(o, |k| places.get(&keys, k).is_some()))
         } else { None };
         if !same_order {
-            self.keys_fresh = true;
+            self.keys_change(commit, self.replaces_mounted(&keys, &places, &born, commit));
             self.held = if let Some(o) = effective_offset {
                 anchor.is_some() || (any_stayed && self.any_visible_in_viewport(o, |k| places.get(&keys, k).is_some()))
             } else {
@@ -443,7 +482,28 @@ impl VirtualList {
 
     #[inline]
     pub(crate) fn is_mounted(&self, index: usize) -> bool {
-        self.range.contains(&index) || self.pinned_header == Some(index) || self.keep_row == Some(index) && index < self.keys.len()
+        self.range.contains(&index) || self.pinned_header == Some(index) || self.kept_row() == Some(index)
+    }
+
+    /// The one row mounted outside the window: the app's (`El::virtual_keep_row`), else the row
+    /// of a focused control. A focused text field's row is built unmounted instead.
+    fn kept_row(&self) -> Option<usize> {
+        let outside = |i: &usize| *i < self.keys.len() && !self.range.contains(i) && self.pinned_header != Some(*i);
+        self.keep_row.filter(outside).or_else(|| {
+            let key = self.focused_row.as_deref().filter(|_| self.focused_control && self.indexed && self.uses_growth_rows())?;
+            self.index_of(key).filter(outside)
+        })
+    }
+
+    /// Whether the row to keep outside the window isn't the one the last commit mounted there.
+    pub(crate) fn kept_row_changed(&self) -> bool {
+        self.mounted.as_ref().is_some_and(|m| m.window.kept.map(|(i, _)| i) != self.kept_row())
+    }
+
+    /// The row the last commit mounted outside the window for the control focused in it.
+    pub(crate) fn mounted_for_focus(&self) -> Option<&str> {
+        let (row, _) = self.mounted.as_ref()?.window.kept?;
+        if self.keep_row == Some(row) { None } else { self.keys.get(row).map(String::as_str) }
     }
 
     pub(crate) fn row_window(&self) -> RowWindow {
@@ -451,7 +511,7 @@ impl VirtualList {
         RowWindow {
             range: self.range.clone(),
             header: self.pinned_header.map(at),
-            kept: self.keep_row.filter(|&i| i < self.keys.len() && !self.range.contains(&i) && self.pinned_header != Some(i)).map(at),
+            kept: self.kept_row().map(at),
         }
     }
 
@@ -644,6 +704,7 @@ impl VirtualList {
     /// keys shown last commit), at most [`INDEXED_BUDGET`] of rows not among them mount per
     /// side beyond the viewport.
     pub fn select(&mut self, offset: f32, pinned: bool, budget: Option<&HashSet<String>>) {
+        let stands = offset;
         let offset = self.window_offset(offset, pinned);
         let rows = self.row_count();
         let cols = self.grid_cols.max(1);
@@ -698,8 +759,9 @@ impl VirtualList {
         // A row still at its estimate grows or shrinks once measured; anchoring to it would move
         // the measured rows below, such as the reader's row under a page that just landed.
         let disable = pinned || self.passed || self.no_anchor;
-        self.anchor_offset = (!disable).then_some(offset);
-        self.anchor = if disable { None } else { self.anchor_at(offset) };
+        // Stretched past the end, the reader's rows are those where the viewport stands.
+        self.anchor_offset = (!disable).then_some(stands.max(offset));
+        self.anchor = self.anchor_offset.and_then(|o| self.anchor_at(o));
         if pinned {
             let floor = self.pinned_rows();
             if floor > 0 { start = start.min(end.saturating_sub(floor)); }
@@ -711,10 +773,10 @@ impl VirtualList {
     /// Keeps the items mounted now (clamped to the list), sets the anchor for `offset` as
     /// [`select`](Self::select) does, and re-derives the space before and after them.
     pub fn hold(&mut self, offset: f32, pinned: bool) {
-        let offset = self.window_offset(offset, pinned);
+        let offset = if pinned { self.max_offset() } else { offset };
         let disable = pinned || self.passed || self.no_anchor;
         self.anchor_offset = (!disable).then_some(offset);
-        self.anchor = if disable { None } else { self.anchor_at(offset) };
+        self.anchor = self.anchor_offset.and_then(|o| self.anchor_at(o));
         let rows = self.row_count();
         let cur = self.mounted_row_range();
         self.place(cur.start.min(rows)..cur.end.min(rows));
@@ -738,6 +800,8 @@ impl VirtualList {
         range.into_iter().find(|&i| !self.is_row_no_anchor(i) && self.measured[self.row_of_item(i)].is_some())
             .map(|i| (self.keys[i].clone(), pad + sums[self.row_of_item(i)]))
             .or_else(|| self.first_visible(offset, |_| true))
+            // Past the last row, the anchor is one in view at the end.
+            .or_else(|| self.first_visible(self.window_offset(offset, false), |_| true))
     }
 
     /// The rows within the overscan around `offset`: rows ending at or before its start go,

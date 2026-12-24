@@ -11,7 +11,7 @@ use crate::app::AppState;
 use crate::app::folders::rename_key;
 use crate::browser::folders::Folder;
 use crate::tab::FolderId;
-use crate::ui::components::controls::{current_row_title, row_button_titled};
+use crate::ui::components::controls::{current_row_title, icon_button_style, row_button_titled};
 use crate::ui::icons;
 use crate::ui::sidebar::folder_panel;
 use crate::ui::theme::{self, Theme};
@@ -34,6 +34,34 @@ pub(in crate::ui) fn folder_glyph(
 
 pub(in crate::ui) fn folder_key(folder: FolderId) -> String {
     format!("folder-{}", folder.raw())
+}
+
+fn delete_key(folder: FolderId) -> String {
+    format!("delete-{}", folder_key(folder))
+}
+
+/// The button at the end of an empty folder, shown on hover as a tab's close button is. A folder
+/// holding tabs or subfolders has none, so one click never takes more than the row it is on.
+fn delete_button(folder: &Folder, theme: &Theme) -> Option<El> {
+    let id = folder.id;
+    folder.children.is_empty().then(|| {
+        icon_button_style(
+            &delete_key(id),
+            "Delete folder",
+            &icons::CLOSE,
+            theme::CLOSE_BUTTON,
+            theme,
+        )
+        // The folder's menu deletes it from the keyboard, as a tab's menu closes the tab.
+        .focusable(false)
+        .no_focus_ring()
+        .group_opacity(0.0, 1.0)
+        .on_press_tx(move |state: &mut AppState, tx| {
+            state.delete_empty_folder(id);
+            tx.animated();
+            tx.motion(theme::TAB_REORDER_MOTION);
+        })
+    })
 }
 
 /// A folder's header: its icon, open when any child shows, and its name or name field.
@@ -59,7 +87,7 @@ pub(super) fn folder_header(
         .snap_on_reduced_motion(true);
     let leading = folder_glyph(folder, theme::ICON, Some(playback))
         .key(format!("{}-icon", folder_key(id)))
-        .color(theme.folder_ink(folder.color))
+        .color(theme.text_muted)
         .a11y_hidden();
     #[cfg(test)]
     let leading = leading.test_id(match folder.icon {
@@ -72,10 +100,18 @@ pub(super) fn folder_header(
     } else {
         current_row_title(&folder.name, open, theme.text_muted)
     };
+    // Beside the name field it would read as a button that clears the text.
+    let delete = if renaming {
+        None
+    } else {
+        delete_button(folder, theme)
+    };
     let mut header = row_button_titled(&folder_key(id), leading, &folder.name, title, theme)
         .press(Color::TRANSPARENT)
         .press_scale(1.0)
         .description_static("Folder")
+        .hover_group()
+        .children(delete)
         .position_in_set(index + 1, count);
     if state.tab_drag.drop_header() == Some(id) {
         header = header
@@ -171,7 +207,7 @@ pub(super) fn folder_slot(
 mod tests {
     use elaris_ui::{Env, Runtime};
 
-    use super::folder_key;
+    use super::{delete_key, folder_key};
     use crate::app::AppState;
     use crate::tab::{FolderId, TabId, TabSection};
     use crate::ui::folder_icon_open as open;
@@ -224,6 +260,83 @@ mod tests {
         runtime.frame(1.0);
         assert!(runtime.state.browser.folder(empty).unwrap().collapsed);
         assert!(!open(&runtime, empty));
+    }
+
+    #[test]
+    fn only_an_empty_folder_has_a_delete_button_and_it_shows_on_hover() {
+        let mut state = AppState::new(Some("one.example"));
+        let tab = state.browser.active_tab().unwrap().id();
+        let full = state.browser.create_folder(&[tab], "Work").unwrap();
+        let mut empty = |parent, name| {
+            state
+                .browser
+                .create_empty_folder(TabSection::Regular, parent, name)
+                .unwrap()
+        };
+        let outer = empty(None, "Outer");
+        let inner = empty(Some(outer), "Inner");
+        let next = empty(None, "Next");
+        let mut runtime = Runtime::new(
+            state,
+            crate::ui::view,
+            (1280.0, 800.0),
+            Env::new(false, 1.0),
+        );
+        runtime.frame(0.0);
+        runtime.frame(1.0);
+        assert!(runtime.find(&delete_key(full)).is_none());
+        assert!(runtime.find(&delete_key(outer)).is_none());
+
+        let opacity = |runtime: &Runtime<AppState>, folder| {
+            runtime
+                .elements()
+                .into_iter()
+                .find(|el| el.key.as_ref() == Some(&delete_key(folder)))
+                .unwrap()
+                .opacity
+        };
+        assert_eq!(opacity(&runtime, inner), 0.0);
+        hover(&mut runtime, &folder_key(inner));
+        runtime.frame(1.0);
+        assert_eq!(opacity(&runtime, inner), 1.0);
+        assert_eq!(opacity(&runtime, next), 0.0);
+
+        // Pressing it deletes that folder alone.
+        let (x, y) = runtime.find(&delete_key(inner)).unwrap();
+        runtime.pointer_move(x, y);
+        runtime.pointer_down(x, y);
+        runtime.pointer_up(x, y);
+        runtime.frame(1.0);
+        let browser = &runtime.state.browser;
+        assert!(browser.folder(inner).is_none());
+        for kept in [full, outer, next] {
+            assert!(browser.folder(kept).is_some());
+        }
+        // With its last subfolder gone, the outer folder is empty and gets the button.
+        assert!(runtime.find(&delete_key(outer)).is_some());
+    }
+
+    #[test]
+    fn an_empty_folder_has_no_delete_button_while_it_is_named() {
+        let mut state = AppState::new(Some("one.example"));
+        let folder = state
+            .browser
+            .create_empty_folder(TabSection::Pinned, None, "Empty")
+            .unwrap();
+        let mut runtime = Runtime::new(
+            state,
+            crate::ui::view,
+            (1280.0, 800.0),
+            Env::new(false, 1.0),
+        );
+        runtime.frame(0.0);
+        assert!(runtime.find(&delete_key(folder)).is_some());
+        runtime.update(move |state, tx| state.start_folder_rename(folder, tx));
+        runtime.frame(1.0);
+        assert!(runtime.find(&delete_key(folder)).is_none());
+        runtime.update(|state, _| state.commit_folder_rename());
+        runtime.frame(1.0);
+        assert!(runtime.find(&delete_key(folder)).is_some());
     }
 
     /// The place of every element in the tab list, and each folder tint's colour by key.
@@ -411,6 +524,50 @@ mod tests {
         runtime.pointer_move(1000.0, 700.0);
         let frames = glide(&mut runtime, &rects);
         falls(&column(&frames, 3, inner), target);
+    }
+
+    #[test]
+    fn a_row_taking_over_from_a_folder_header_rebuilds_once_and_clears_its_tint() {
+        let Tree {
+            mut runtime,
+            work,
+            lines,
+            ..
+        } = tree(true);
+        runtime.check_live_only(false);
+        let mut tabs = runtime.state.browser.tabs().iter();
+        let outside = tabs.find(|tab| tab.folder().is_none()).unwrap().id();
+        let outside = format!("tab-{}", outside.raw());
+        let lit = |runtime: &Runtime<AppState>| tint(&sample(runtime).1, &lines[0], work) > 0.0;
+        let settle = |runtime: &mut Runtime<AppState>| {
+            runtime.frame(0.0);
+            runtime.frame(1.0);
+            runtime.frame(0.0);
+        };
+        hover(&mut runtime, &folder_key(work));
+        settle(&mut runtime);
+        assert!(lit(&runtime));
+
+        let before = runtime.stats.commits;
+        hover(&mut runtime, &outside);
+        settle(&mut runtime);
+        assert_eq!(runtime.stats.commits, before + 1);
+        assert!(!lit(&runtime));
+
+        // A row also clears a header that never heard the pointer leave, though the row it
+        // came from no longer holds the target.
+        hover(&mut runtime, &lines[1].replace("-line", ""));
+        settle(&mut runtime);
+        runtime.update(move |state, tx| {
+            crate::ui::components::hover_highlight::update(state, &folder_key(work), true, tx);
+        });
+        settle(&mut runtime);
+        assert!(lit(&runtime));
+        let before = runtime.stats.commits;
+        hover(&mut runtime, &outside);
+        settle(&mut runtime);
+        assert_eq!(runtime.stats.commits, before + 1);
+        assert!(!lit(&runtime));
     }
 
     #[test]

@@ -14,6 +14,9 @@ use crate::ui::prompt_card::{Mark, PromptCard};
 use crate::ui::theme::{self, Theme};
 use elaris_core::permissions::PermissionKind;
 
+#[cfg(elaris_ui = "macos")]
+pub(crate) mod popover;
+
 /// The kinds of page-driven prompt. Each counts its own request ids, so an id names a prompt only
 /// together with its kind.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -30,6 +33,8 @@ pub(crate) struct Guards {
     /// The visible prompt and the clock time it accepts answers.
     prompt: Option<(TabId, PromptKind, u64, f64)>,
     prompt_armed: bool,
+    #[cfg(elaris_ui = "macos")]
+    native: bool,
     /// The fullscreen tab whose entry has been announced.
     fullscreen: Option<TabId>,
     /// The passkey sheet's stage as last drawn, and when a succeeded one goes.
@@ -130,6 +135,17 @@ pub(crate) fn poll(state: &mut AppState, clock: f64, tx: &mut Tx) -> bool {
     changed |= passkey_prompt::settle(state, passkey, &mut seen, &mut done_at, clock, tx);
     state.page_guards.passkey = seen;
     state.page_guards.passkey_done_at = done_at;
+    #[cfg(elaris_ui = "macos")]
+    {
+        let native = crate::platform::macos::site_prompt::poll(state, clock);
+        changed |= native != state.page_guards.native;
+        state.page_guards.native = native;
+    }
+    if let Some((_, _, _, deadline)) = state.page_guards.prompt
+        && !state.page_guards.prompt_armed
+    {
+        tx.wake_at(deadline);
+    }
     changed
 }
 
@@ -145,6 +161,8 @@ pub(super) fn view(state: &AppState, theme: &Theme, origin: [f32; 2]) -> Vec<El>
             passkey_prompt::view(state, tab, theme, origin, None)
         }
         Some((PromptKind::Passkey, _)) => Vec::new(),
+        #[cfg(elaris_ui = "macos")]
+        _ if state.page_guards.native => Vec::new(),
         _ => card(state, tab, theme, origin).into_iter().collect(),
     }
 }

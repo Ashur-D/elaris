@@ -443,7 +443,7 @@ impl Measurement<'_> {
             v.anchor = if pinned || v.passed() || v.no_anchor { None } else { v.first_visible(offset, |_| true) };
             let owned = self.scroll_requests.owns(&v.scroll_path);
             let delta = if held || owned { 0.0 } else { v.anchor_delta() };
-            offset = v.window_offset(offset + delta, pinned);
+            offset += delta;
             if !held && !owned {
                 scroll_offset::shift_scroll_anchor(self.scrolls, self.touch_scroll, scroll_id, horizontal, delta);
             }

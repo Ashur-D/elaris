@@ -249,6 +249,11 @@ To recover after a workflow fix, run **Publish signed update metadata** on `main
 with `release_tag` set to the exact current GitHub Latest tag (for example `v0.1.0`).
 This verifies the existing immutable release and signs its feeds without rebuilding it.
 Leave the input blank for the Linux metadata refresh only.
+
+After a public release, the workflow compares the live Sparkle appcast, both Linux
+timestamps, APT mirror list and DNF index with the signed Pages snapshot. It allows
+one cache lifetime for propagation, then redeploys the same artifact once if needed.
+If the feeds still differ after another cache lifetime, the workflow fails.
 The first feed becomes available only on publication, not when a draft is created.
 
 ### Enroll a machine

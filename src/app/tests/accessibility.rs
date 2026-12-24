@@ -273,18 +273,16 @@ fn the_folder_picker_is_a_named_dialog_of_radio_groups() {
     assert_eq!(dialog["role"], "dialog");
     assert_eq!(dialog["name"], "Customize \u{201c}Work\u{201d}");
     let groups = nodes(dialog, "radio-group");
-    assert_eq!(groups.len(), 2, "{groups:?}");
+    assert_eq!(groups.len(), 1, "{groups:?}");
+    assert_eq!(groups[0]["name"], "Icon");
     let radios = nodes(dialog, "radio-button");
-    assert_eq!(
-        radios.len(),
-        FolderIcon::ALL.len() + 1 + FolderColor::ALL.len() + 1
-    );
+    assert_eq!(radios.len(), FolderIcon::ALL.len() + 1);
     let checked: Vec<_> = radios
         .iter()
         .filter(|radio| has_state(radio, "checked"))
         .map(|radio| radio["name"].as_str().unwrap())
         .collect();
-    assert_eq!(checked, ["Code", "Teal"]);
+    assert_eq!(checked, ["Code"]);
 }
 
 #[test]

@@ -623,6 +623,8 @@ impl RuntimeCore {
         let queued = self.wheel_queued(Some(gesture));
         let pending = self.wheel_pending();
         self.scroll.wheel_began_at(now, queued, pending);
+        // New fingers end what an earlier flick left, whoever takes their deltas.
+        if !self.scroll.wheel_momentum() { self.host_begin(false); }
         if self.scroll.trackpad_momentum() {
             self.trackpad_began(now);
         }
@@ -784,6 +786,8 @@ impl RuntimeCore {
             let offset = scroll_edge::reveal(st.x.offset, left, width, viewport, margin).clamp(0.0, max);
             if (offset - st.x.offset).abs() < 1e-6 && pass > 0 { return; }
             if offset != st.x.offset {
+                self.interrupt_scroll_coast(Some((id, true)));
+                let Some(st) = self.scroll.scrolls.get_mut(&id) else { return };
                 st.x.offset = offset;
                 st.x.motion = XMotion::Rest;
                 st.moved();

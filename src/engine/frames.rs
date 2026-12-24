@@ -53,6 +53,7 @@ impl FrameGate {
         }
     }
 
+    /// Whether a frame is on show and no renderer handoff waits to replay it.
     pub(super) fn has_frame(&self) -> bool {
         self.serial.is_some()
     }
@@ -103,6 +104,18 @@ mod tests {
         gate.shown(2);
         assert_eq!(gate.check(2, 1.0), Verdict::Duplicate);
         assert_eq!(gate.check(3, 1.0), Verdict::Show { skipped: 0 });
+    }
+
+    #[test]
+    fn a_replay_is_due_until_its_frame_shows() {
+        let mut gate = FrameGate::default();
+        assert!(!gate.has_frame());
+        gate.shown(1);
+        assert!(gate.has_frame());
+        gate.replay_current_frame();
+        assert!(!gate.has_frame());
+        gate.shown(1);
+        assert!(gate.has_frame());
     }
 
     #[test]

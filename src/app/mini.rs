@@ -62,12 +62,16 @@ impl AppState {
     }
 
     fn into_mini(mut self, start: MiniStart) -> Self {
+        self.make_mini();
+        self.mini_start = Some(start);
+        self
+    }
+
+    pub(super) fn make_mini(&mut self) {
         self.omnibox.close();
         self.mini = true;
         self.sidebar.collapsed = true;
         registry().insert(self.window_id);
-        self.mini_start = Some(start);
-        self
     }
 
     pub(crate) fn is_mini(&self) -> bool {
@@ -81,7 +85,7 @@ pub(super) fn poll(state: &mut AppState, tx: &mut Tx) -> bool {
         open_external_url(state, &url, tx);
         return true;
     }
-    if !state.mini {
+    if !state.mini || state.pending_detach {
         return false;
     }
     match state.mini_start.take() {

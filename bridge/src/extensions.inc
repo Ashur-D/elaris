@@ -84,6 +84,136 @@ void ElarisApplication::publish_extension_bindings() {
     host->callback(host->context, &event);
 }
 
+extern "C" void elaris_ladybird_watch_extension_windows(ElarisLadybird* bridge) {
+    if (!bridge || !on_owner_thread(bridge) || !bridge->callback || !s_application || s_application->host != bridge)
+        return;
+    s_application->reports_extension_windows = true;
+    WebView::ExtensionTabs::set_ui_window_request_handler([bridge](WebView::WindowRequest const& request) {
+        AK::JsonObject data;
+        auto window = request.window_key;
+        auto tab_id = [&](u64 view_id) -> u64 {
+            for (auto* handle : bridge->views) {
+                if (!extension_eligible(handle) || handle->view->view_id() != view_id)
+                    continue;
+                if (!window) {
+                    if (auto id = WebView::ExtensionTabs::window_id_of(*handle->view); id.has_value())
+                        window = WebView::ExtensionTabs::window_key_of(*id).value_or(0);
+                }
+                return handle->id;
+            }
+            return 0;
+        };
+        if (request.view_id.has_value())
+            data.set("tab"sv, tab_id(*request.view_id));
+        AK::JsonArray moves;
+        for (auto const& step : request.moves) {
+            AK::JsonArray entry;
+            entry.must_append(tab_id(step.view_id));
+            entry.must_append(step.window_key);
+            entry.must_append(step.index);
+            moves.must_append(AK::move(entry));
+        }
+        data.set("moves"sv, AK::move(moves));
+        data.set("window"sv, window);
+        using Kind = WebView::WindowRequest::Kind;
+        switch (request.kind) {
+        case Kind::MoveTabs:
+            data.set("kind"sv, "MoveTabs"sv);
+            break;
+        case Kind::ActivateTab:
+            data.set("kind"sv, "ActivateTab"sv);
+            break;
+        case Kind::SetTabPinned:
+            data.set("kind"sv, "SetTabPinned"sv);
+            break;
+        case Kind::OpenWindow:
+            data.set("kind"sv, "OpenWindow"sv);
+            break;
+        case Kind::ChangeWindow:
+            data.set("kind"sv, "ChangeWindow"sv);
+            break;
+        case Kind::RemoveWindow:
+            data.set("kind"sv, "RemoveWindow"sv);
+            break;
+        }
+        data.set("private"sv, request.is_private);
+        data.set("popup"sv, request.is_popup);
+        data.set("pinned"sv, request.pinned);
+        data.set("attention"sv, request.draw_attention);
+        if (request.focused.has_value())
+            data.set("focused"sv, *request.focused);
+        if (request.state.has_value())
+            data.set("state"sv, to_underlying(*request.state));
+        if (request.left.has_value())
+            data.set("left"sv, *request.left);
+        if (request.top.has_value())
+            data.set("top"sv, *request.top);
+        if (request.width.has_value())
+            data.set("width"sv, *request.width);
+        if (request.height.has_value())
+            data.set("height"sv, *request.height);
+        AK::JsonArray urls;
+        for (auto const& url : request.urls)
+            urls.must_append(url.serialize());
+        data.set("urls"sv, AK::move(urls));
+        auto json = data.serialized().to_byte_string();
+        ElarisLadybirdEvent event{};
+        event.kind = ELARIS_LADYBIRD_EXTENSION_WINDOW_REQUEST;
+        event.request_id = request.id;
+        event.text = json.characters();
+        bridge->callback(bridge->context, &event);
+    });
+}
+
+extern "C" int32_t elaris_ladybird_report_window(ElarisLadybird* bridge, uint64_t key, uint64_t const* tabs,
+                                                 size_t count, size_t pinned, int32_t current, int32_t const bounds[4],
+                                                 uint8_t state, uint8_t popup, uint8_t focused, uint8_t closing,
+                                                 uint8_t is_private, uint64_t moved) {
+    if (!bridge || !on_owner_thread(bridge) || !key || (count && !tabs) || !bounds ||
+        state > to_underlying(WebView::WindowState::Fullscreen) || count > WebView::WindowReport::max_view_count)
+        return fail("invalid extension window report");
+    WebView::WindowReport report;
+    report.window_key = key;
+    report.is_popup = popup;
+    report.is_focused = focused;
+    report.is_closing = closing;
+    report.is_private = is_private;
+    report.state = static_cast<WebView::WindowState>(state);
+    report.bounds = {bounds[0], bounds[1], bounds[2], bounds[3]};
+    if (current >= 0 && static_cast<size_t>(current) < count)
+        report.current_index = current;
+    AK::HashMap<u64, ElarisLadybirdView*> views;
+    for (auto* handle : bridge->views) {
+        if (extension_eligible(handle) && (handle->view->is_private() == WebView::IsPrivate::Yes) == is_private)
+            views.set(handle->id, handle);
+    }
+    for (size_t i = 0; i < count; ++i) {
+        auto* handle = views.get(tabs[i]).value_or(nullptr);
+        if (!handle) {
+            report.view_ids.append(Optional<u64>{});
+            continue;
+        }
+        auto& view = *handle->view;
+        if (view.is_pinned() != (i < pinned))
+            view.set_pinned(i < pinned);
+        report.view_ids.append(view.view_id());
+        if (tabs[i] == moved)
+            report.moved_view_id = view.view_id();
+    }
+    return WebView::ExtensionTabs::window_did_report(report) ? 0 : fail("extension window report rejected");
+}
+
+extern "C" void elaris_ladybird_window_request_done(ElarisLadybird* bridge, uint64_t request, char const* error,
+                                                    uint64_t new_window) {
+    if (!bridge || !on_owner_thread(bridge))
+        return;
+    Optional<String> message;
+    if (error)
+        message = String::from_utf8_with_replacement_character(StringView{error, strlen(error)});
+    WebView::ExtensionTabs::window_request_done(request, AK::move(message),
+                                                new_window ? Optional<u64>{new_window} : Optional<u64>{});
+}
+
 extern "C" void elaris_ladybird_watch_extension_bindings(ElarisLadybird* bridge) {
     if (bridge && on_owner_thread(bridge) && s_application && s_application->host == bridge) {
         s_application->reports_extension_bindings = true;

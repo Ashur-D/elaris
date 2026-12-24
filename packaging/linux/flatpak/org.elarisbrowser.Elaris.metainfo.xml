@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>org.elarisbrowser.Elaris</id>
+  <name>Elaris</name>
+  <summary>Browse the web with Elaris</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-only</project_license>
+  <description>
+    <p>Elaris is a fast, privacy-minded web browser built on Ladybird.</p>
+  </description>
+  <launchable type="desktop-id">org.elarisbrowser.Elaris.desktop</launchable>
+  <provides>
+    <binary>elaris</binary>
+  </provides>
+  <categories>
+    <category>Network</category>
+    <category>WebBrowser</category>
+  </categories>
+  <content_rating type="oars-1.1"/>
+</component>

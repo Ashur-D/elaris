@@ -26,6 +26,7 @@ struct Transfer {
     tabs: Vec<TabId>,
     section: TabSection,
     index: usize,
+    window_index: bool,
     /// The exact root entry slot the drop named, which an index cannot tell apart beside an
     /// empty folder. None places by `index` alone.
     slot: Option<usize>,
@@ -112,6 +113,30 @@ impl AppState {
         index: usize,
         slot: Option<usize>,
     ) -> bool {
+        self.queue_tab_transfer(tabs, destination, section, index, slot, false)
+    }
+
+    pub(super) fn request_extension_transfer(
+        &self,
+        tab: TabId,
+        destination: u64,
+        index: usize,
+    ) -> bool {
+        let Some(section) = self.browser.tab(tab).map(crate::tab::Tab::section) else {
+            return false;
+        };
+        self.queue_tab_transfer(vec![tab], destination, section, index, None, true)
+    }
+
+    fn queue_tab_transfer(
+        &self,
+        tabs: Vec<TabId>,
+        destination: u64,
+        section: TabSection,
+        index: usize,
+        slot: Option<usize>,
+        window_index: bool,
+    ) -> bool {
         let Some(internal) = all_internal(&self.browser, &tabs) else {
             return false;
         };
@@ -141,6 +166,7 @@ impl AppState {
                 tabs,
                 section,
                 index,
+                window_index,
                 slot,
                 profile: std::sync::Arc::clone(&self.shared),
                 phase: Phase::Requested {
@@ -224,6 +250,16 @@ impl AppState {
             let id = self.window_id;
             transfer.phase = match transfer.phase {
                 Phase::Requested { runtime, internal } if id == transfer.destination => {
+                    if transfer.window_index {
+                        let start = transfer
+                            .section
+                            .range(self.browser.shown_tabs(), crate::tab::Tab::section)
+                            .start;
+                        let Some(index) = transfer.index.checked_sub(start) else {
+                            return true;
+                        };
+                        transfer.index = index;
+                    }
                     if !self.workers_started
                         || !std::sync::Arc::ptr_eq(&transfer.profile, &self.shared)
                         || transfer.tabs.iter().any(|tab| {

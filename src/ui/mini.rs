@@ -27,8 +27,7 @@ pub(super) fn view(
         .layout_size("window")
         .unwrap_or([theme::MINI_WINDOW_MIN_SIZE.0, theme::MINI_WINDOW_MIN_SIZE.1]);
     // The viewport reserves the header band on both platforms.
-    let mut window =
-        super::window::surface(state, theme, cx.env().scale, cx.system_dark()).child(page);
+    let mut window = super::window::surface(state, theme, cx.env().scale).child(page);
     if !fullscreen {
         window = window.child(toolbar(state, theme, cx));
     }

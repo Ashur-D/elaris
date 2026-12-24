@@ -7,7 +7,7 @@ Invalid entries are reported on the Settings
 page and skipped; the rest of the file still applies.
 See [profile migrations](profile-migrations.md) for how Elaris handles older or newer config files.
 
-Looks and per-space colours live in `theme.toml`; see [Themes](themes.md).
+The window follows the system light or dark appearance. Adjust the accent colour, glass and transparency in Settings > Appearance.
 
 ## Glass on macOS
 
@@ -25,9 +25,7 @@ glass_style = "frosted" # or "liquid"
 
 ## Linux desktop appearance
 
-On Linux, a new or reset configuration follows the desktop font family and accent colour
-when the desktop settings portal provides them. Explicit font and accent settings still win,
-as do theme and Space accent overrides.
+On Linux, the interface follows the desktop font family and accent colour when available, unless set explicitly.
 
 ## Spare renderer
 
@@ -118,6 +116,50 @@ Regular-window overrides are stored by origin in `[site_zoom]` in `config.toml`:
 ```
 
 Private windows start from the browser default and keep their own changes until the window closes.
+
+## Horizontal tabs
+
+Choose **Horizontal** under **Settings → Tabs & sidebar → Browser layout** for tabs above
+the address bar. **Compact** puts both on one row. The vertical layout remains the default.
+Switching layouts keeps your tabs, favourites, pins and folders.
+
+As the strip fills, tabs shorten their titles and then show just their icons.
+The overflow menu appears only once the square icon buttons no longer fit.
+
+A horizontal window starts on **New Tab** when it has no page to show. New tabs open
+at the right end of the strip regardless of the vertical sidebar's New Tab button
+position. `mod+t` opens a tab immediately and focuses the address field. `mod+w`
+closes the active tab even when the address field has focus.
+
+```toml
+[appearance]
+tab_layout = "horizontal"
+compact_tabs = false
+show_tab_strip_when_empty = true
+horizontal_address_bar_full_width = true
+horizontal_full_pinned_tabs = false
+bookmarks_bar = false
+horizontal_connected_tabs = false
+
+[horizontal_toolbar]
+start = ["back", "forward", "reload"]
+end = ["downloads", "extensions", "profile", "menu"]
+```
+
+With horizontal tabs, right-click empty space on the tab strip or toolbar and choose
+**Show Bookmarks Bar**, or press `mod+alt+shift+b`. The `bookmarks_bar` setting
+remembers your choice. Vertical tabs keep their existing bookmarks menu.
+
+Choose **Connected** under **Tab style** (`horizontal_connected_tabs`) to curve the
+active tab into the toolbar in Horizontal and Dynamic layouts. This uses edge-to-edge
+pages without changing the saved page style. Compact uses one row,
+so it keeps the flat tabs. Set `horizontal_full_pinned_tabs` to show titles on pinned tabs. If the strip hides when
+empty, `horizontal_address_bar_full_width` controls whether the idle address bar fills
+the available space. The horizontal toolbar keeps its own button order on either side
+of the address bar. `extensions` groups all pinned actions, including address-bar pins,
+beside the puzzle button. Open it to run or pin an extension, view its details, or
+choose **Manage Extensions**. Switching back to vertical tabs restores address-bar pins
+to their saved location.
 
 ## Toolbar buttons
 
@@ -328,7 +370,7 @@ in Peek. Escape closes the preview without replacing the original tab.
 | `new_profile` | Unassigned |
 | `new_window` | `mod+n` |
 | `new_private_window` | `mod+shift+n` |
-| `new_tab` | `mod+t` (shows or hides the omnibox for a new tab; the tab opens when an address is committed) |
+| `new_tab` | `mod+t` (opens a tab immediately in horizontal layouts; toggles the new-tab omnibox in vertical layouts) |
 | `reopen_closed_tab` | `mod+shift+t` |
 | `open_file` | `mod+o` |
 | `close_tab` | `mod+w` |
@@ -361,6 +403,7 @@ in Peek. Escape closes the preview without replacing the original tab.
 | `bookmark_page` | `mod+d` |
 | `bookmark_all_tabs` | `mod+shift+d` |
 | `open_bookmarks` | `mod+alt+b` |
+| `toggle_bookmarks_bar` | `mod+alt+shift+b` |
 | `search_bookmarks` | `mod+shift+o` |
 | `open_task_manager` | none |
 | `add_split_pane` | `mod+\` |

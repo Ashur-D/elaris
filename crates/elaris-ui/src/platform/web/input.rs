@@ -5,72 +5,120 @@ use winit::keyboard::ModifiersState;
 
 #[wasm_bindgen(module = "/src/platform/web/bridge.js")]
 extern "C" {
-    #[wasm_bindgen(js_name = isMac)]
-    fn is_mac() -> bool;
     fn mount(canvas: &web_sys::HtmlCanvasElement, callback: &js_sys::Function, embedded: bool, fit_height: bool, document: bool, test_id_attr: &str, automation: bool) -> JsValue;
-    fn sync(handle: &JsValue, key: &str, text: &str, base: usize, anchor: u32, focus: u32, secure: bool, single_line: bool, input_mode: &str, autofill: &str, peer_key: &str, peer_secure: bool, peer_autofill: &str, peer_type: &str, test_id: &str);
-    #[wasm_bindgen(js_name = syncCopy)]
-    fn sync_copy(handle: &JsValue, text: &str);
-    #[wasm_bindgen(js_name = syncA11y)]
-    fn sync_a11y(handle: &JsValue, json: &str);
-    #[wasm_bindgen(js_name = syncScrollX)]
-    fn sync_scroll_x(handle: &JsValue, path: &str, x: f32, rtl: bool);
-    fn activate(handle: &JsValue);
-    #[wasm_bindgen(js_name = syncPage)]
-    fn sync_page(handle: &JsValue, height: f32, focused: bool);
-    #[wasm_bindgen(js_name = presented)]
-    fn presented_js(handle: &JsValue);
     fn destroy(handle: &JsValue);
-    #[wasm_bindgen(js_name = pastedImage)]
-    fn pasted_image(handle: &JsValue, max: u32) -> js_sys::Promise;
-    #[wasm_bindgen(js_name = announceA11y)]
-    fn announce_a11y(handle: &JsValue, text: &str, assertive: bool);
-    #[wasm_bindgen(js_name = focusA11y)]
-    fn focus_a11y(handle: &JsValue, json: &str);
-    #[wasm_bindgen(js_name = scheduleA11y)]
-    fn schedule_a11y(handle: &JsValue, attempt: u32, delay_ms: u32);
-    #[wasm_bindgen(js_name = scheduleA11yIdle)]
-    fn schedule_a11y_idle(handle: &JsValue, attempt: u32, timeout_ms: u32);
-    #[wasm_bindgen(js_name = cancelA11y)]
-    pub(super) fn cancel_a11y(handle: &JsValue);
-    #[wasm_bindgen(js_name = syncSecondary)]
-    fn sync_secondary(handle: &JsValue, claim: &str);
-    #[wasm_bindgen(js_name = syncMediaKeys)]
-    fn sync_media_keys(handle: &JsValue, enabled: bool);
+}
+
+#[wasm_bindgen(module = "/src/platform/web/bridge/focus.js")]
+extern "C" {
     #[wasm_bindgen(js_name = syncKeepAwake)]
     pub(super) fn sync_keep_awake(handle: &JsValue, enabled: bool);
-    #[wasm_bindgen(js_name = syncWheel)]
-    fn sync_wheel(handle: &JsValue, used: bool);
-    #[wasm_bindgen(js_name = syncGesture)]
-    fn sync_gesture(handle: &JsValue, used: bool);
-    #[wasm_bindgen(js_name = syncKey)]
-    fn sync_key(handle: &JsValue, used: bool);
-    #[wasm_bindgen(js_name = syncCaret)]
-    fn sync_caret(handle: &JsValue, x: f32, y: f32, w: f32, h: f32);
-    #[wasm_bindgen(js_name = syncVisualViewport)]
-    fn sync_visual_viewport(handle: &JsValue, top: f32, bottom: f32, layout_height: f32);
-    #[wasm_bindgen(js_name = cancelIme)]
-    pub(super) fn cancel_ime(handle: &JsValue);
-    #[wasm_bindgen(js_name = syncFamilies)]
-    fn sync_families(handle: &JsValue, sans: &str, mono: &str);
-    #[wasm_bindgen(js_name = showMenu)]
-    fn show_menu(handle: &JsValue, json: &str, x: f32, y: f32, min_width: f32, dark: bool);
-    #[wasm_bindgen(js_name = hideMenu)]
-    pub(super) fn hide_menu(handle: &JsValue);
-    #[wasm_bindgen(js_name = takeTouchTimestamp)]
-    fn take_touch_timestamp(handle: &JsValue, id: f64) -> f64;
-    #[wasm_bindgen(js_name = performanceNow)]
-    fn performance_now() -> f64;
-    #[wasm_bindgen(js_name = scheduleTouchHoldConfirm)]
-    fn schedule_touch_hold_confirm(handle: &JsValue, attempt: u32);
-    #[wasm_bindgen(js_name = cancelTouchHoldConfirm)]
-    pub(super) fn cancel_touch_hold_confirm(handle: &JsValue);
-    #[wasm_bindgen(js_name = supportsLiveTouchContextMenu)]
-    fn supports_live_touch_context_menu() -> bool;
     #[wasm_bindgen(js_name = requestPointerLock)]
     fn request_pointer_lock(handle: &JsValue);
     #[wasm_bindgen(js_name = exitPointerLock)]
     pub(super) fn exit_pointer_lock(handle: &JsValue);
+    #[wasm_bindgen(js_name = syncVisualViewport)]
+    fn sync_visual_viewport(handle: &JsValue, top: f32, bottom: f32, layout_height: f32);
+}
+
+#[wasm_bindgen(module = "/src/platform/web/bridge/editing.js")]
+extern "C" {
+    fn sync(handle: &JsValue, key: &str, text: &str, base: usize, anchor: u32, focus: u32, secure: bool, single_line: bool, input_mode: &str, autofill: &str, peer_key: &str, peer_secure: bool, peer_autofill: &str, peer_type: &str, test_id: &str);
+    #[wasm_bindgen(js_name = cancelIme)]
+    pub(super) fn cancel_ime(handle: &JsValue);
+    #[wasm_bindgen(js_name = syncCopy)]
+    fn sync_copy(handle: &JsValue, text: &str);
+    fn activate(handle: &JsValue);
+}
+
+#[wasm_bindgen(module = "/src/platform/web/bridge/keyboard.js")]
+extern "C" {
+    #[wasm_bindgen(js_name = isMac)]
+    fn is_mac() -> bool;
+    #[wasm_bindgen(js_name = syncMediaKeys)]
+    fn sync_media_keys(handle: &JsValue, enabled: bool);
+    #[wasm_bindgen(js_name = syncKey)]
+    fn sync_key(handle: &JsValue, used: bool);
+}
+
+#[wasm_bindgen(module = "/src/platform/web/bridge/viewport.js")]
+extern "C" {
+    #[wasm_bindgen(js_name = syncCaret)]
+    fn sync_caret(handle: &JsValue, x: f32, y: f32, w: f32, h: f32);
+}
+
+#[wasm_bindgen(module = "/src/platform/web/bridge/menu.js")]
+extern "C" {
+    #[wasm_bindgen(js_name = showMenu)]
+    fn show_menu(handle: &JsValue, json: &str, x: f32, y: f32, min_width: f32, dark: bool);
+    #[wasm_bindgen(js_name = hideMenu)]
+    pub(super) fn hide_menu(handle: &JsValue);
+}
+
+#[wasm_bindgen(module = "/src/platform/web/bridge/canvas.js")]
+extern "C" {
+    #[wasm_bindgen(js_name = syncWheel)]
+    fn sync_wheel(handle: &JsValue, used: bool);
+    #[wasm_bindgen(js_name = syncGesture)]
+    fn sync_gesture(handle: &JsValue, used: bool);
+}
+
+#[wasm_bindgen(module = "/src/platform/web/bridge/links.js")]
+extern "C" {
+    #[wasm_bindgen(js_name = syncSecondary)]
+    fn sync_secondary(handle: &JsValue, claim: &str);
+}
+
+#[wasm_bindgen(module = "/src/platform/web/bridge/mirror.js")]
+extern "C" {
+    #[wasm_bindgen(js_name = syncFamilies)]
+    fn sync_families(handle: &JsValue, sans: &str, mono: &str);
+    #[wasm_bindgen(js_name = syncA11y)]
+    fn sync_a11y(handle: &JsValue, json: &str);
+}
+
+#[wasm_bindgen(module = "/src/platform/web/bridge/accessibility.js")]
+extern "C" {
+    #[wasm_bindgen(js_name = focusA11y)]
+    fn focus_a11y(handle: &JsValue, json: &str);
+    #[wasm_bindgen(js_name = announceA11y)]
+    fn announce_a11y(handle: &JsValue, text: &str, assertive: bool);
+    #[wasm_bindgen(js_name = cancelA11y)]
+    pub(super) fn cancel_a11y(handle: &JsValue);
+    #[wasm_bindgen(js_name = scheduleA11yIdle)]
+    fn schedule_a11y_idle(handle: &JsValue, attempt: u32, timeout_ms: u32);
+    #[wasm_bindgen(js_name = scheduleA11y)]
+    fn schedule_a11y(handle: &JsValue, attempt: u32, delay_ms: u32);
+}
+
+#[wasm_bindgen(module = "/src/platform/web/bridge/touch.js")]
+extern "C" {
+    #[wasm_bindgen(js_name = supportsLiveTouchContextMenu)]
+    fn supports_live_touch_context_menu() -> bool;
+    #[wasm_bindgen(js_name = takeTouchTimestamp)]
+    fn take_touch_timestamp(handle: &JsValue, id: f64) -> f64;
+    #[wasm_bindgen(js_name = performanceNow)]
+    fn performance_now() -> f64;
+    #[wasm_bindgen(js_name = cancelTouchHoldConfirm)]
+    pub(super) fn cancel_touch_hold_confirm(handle: &JsValue);
+    #[wasm_bindgen(js_name = scheduleTouchHoldConfirm)]
+    fn schedule_touch_hold_confirm(handle: &JsValue, attempt: u32);
+}
+
+#[wasm_bindgen(module = "/src/platform/web/bridge/page.js")]
+extern "C" {
+    #[wasm_bindgen(js_name = syncPage)]
+    fn sync_page(handle: &JsValue, height: f32, focused: bool);
+    #[wasm_bindgen(js_name = syncScrollX)]
+    fn sync_scroll_x(handle: &JsValue, path: &str, x: f32, rtl: bool);
+    #[wasm_bindgen(js_name = presented)]
+    fn presented_js(handle: &JsValue);
+}
+
+#[wasm_bindgen(module = "/src/platform/web/bridge/files.js")]
+extern "C" {
+    #[wasm_bindgen(js_name = pastedImage)]
+    fn pasted_image(handle: &JsValue, max: u32) -> js_sys::Promise;
 }
 
 pub(super) fn live_touch_context_menu() -> bool {

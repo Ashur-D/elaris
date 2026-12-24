@@ -68,8 +68,6 @@ pub(super) fn start_profile_workers(state: &mut AppState, waker: elaris_ui::Wake
     if let Some(storage) = &state.storage {
         storage.set_notify(std::sync::Arc::new(crate::engine::wake_all_windows));
     }
-    // List fonts after the first frame so the picker usually opens with them ready.
-    super::fonts::scan();
     #[cfg(feature = "ladybird-bridge")]
     start_engine(state);
 }
@@ -167,12 +165,12 @@ pub(crate) fn open_from_launcher(state: &mut AppState, tx: &mut Tx) {
     tx.focus("omnibox-input", false);
 }
 
-/// An extension's New Tab page needs a tab immediately; the native omnibox can wait.
+/// Only the vertical layout can defer creating a native tab until the user submits a URL.
 pub(crate) fn open_new_tab_omnibox(state: &mut AppState, tx: &mut Tx) {
     if state.mini {
         return;
     }
-    if state.browser.extension_new_tab().is_some() {
+    if state.horizontal_tabs() || state.browser.extension_new_tab().is_some() {
         new_tab(state, tx);
         return;
     }
@@ -255,6 +253,7 @@ pub(crate) fn omnibox_input_change(state: &mut AppState, tx: &mut Tx) {
     tx.instant();
     state.omnibox.selected = 0;
     state.omnibox.selection_moved = false;
+    tx.scroll_to_instant(crate::ui::OMNIBOX_RESULTS, 0.0, 0.0);
     state.omnibox_edited();
     state.request_history_search();
 }
@@ -285,10 +284,7 @@ pub(crate) fn omnibox_input_key(state: &mut AppState, event: &KeyEvent, tx: &mut
         }
         // Tab switches between searching everything and searching bookmarks.
         Key::Tab if plain => {
-            let scope = state.omnibox.scope.toggled();
-            state.omnibox.set_scope(scope);
-            state.request_history_search();
-            tx.animated();
+            state.set_omnibox_scope(state.omnibox.scope.toggled(), tx);
             true
         }
         // Deleting past the start of an empty query leaves its scope. An engine is left from the
@@ -372,6 +368,7 @@ pub(super) fn cancel_deactivated_drag(state: &mut AppState, tx: &mut Tx) -> bool
 }
 
 pub(crate) fn shut_down(state: &mut AppState, _: &mut Tx) {
+    state.close_extension_window();
     state.filter_file_import.cancel();
     #[cfg(target_os = "macos")]
     crate::platform::macos::drag_overlay::hide(state.window_id);
@@ -415,6 +412,7 @@ pub(crate) fn window_closed(state: &mut AppState, _: &mut Tx) {
     if state.window_was_closed || elaris_ui::quitting() {
         return;
     }
+    state.close_extension_window();
     state.filter_file_import.cancel();
     #[cfg(elaris_ui = "macos")]
     if let Some(setup) = &mut state.setup {

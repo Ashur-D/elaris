@@ -12,7 +12,7 @@ use elaris_core::passport::card::Card;
 use elaris_core::passport::stamps::{
     ANNIVERSARY_WINDOWS, AnniversaryWindow, PUBLIC_RELEASE, THE_ORBIT,
 };
-use elaris_core::passport::{Appearance, Artwork, Palette, Passport};
+use elaris_core::passport::{Appearance, Artwork, Passport};
 use elaris_ui::{FileDialogOptions, TextEdit, Tx};
 
 use super::AppState;
@@ -366,12 +366,6 @@ impl AppState {
                 appearance: Appearance::default(),
             })
             .name
-    }
-
-    pub(crate) fn preview_passport_palette(&mut self, palette: Palette) {
-        if let Some(editor) = &mut self.passport.editor {
-            editor.appearance.palette = palette;
-        }
     }
 
     pub(crate) fn preview_passport_artwork(&mut self, artwork: Artwork) {

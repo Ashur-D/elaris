@@ -271,10 +271,11 @@ fn web_firefox_line_delta_notches_ease_on_wheel_curve_and_pixel_deltas_stay_dire
     let (redraw, used) = send_web(rt.core_mut(), MouseScrollDelta::LineDelta(0.0, -3.0), false);
     assert!(redraw && used.is_none());
     assert!(rt.frame(DT), "Firefox 3-line detent must schedule WheelCurve easing");
-    assert_eq!(scroll_offset(&rt, "board").0, 0.0, "ease begins from rest on its first frame");
+    let first = scroll_offset(&rt, "board").0;
+    assert!(first > 0.0 && first < 120.0, "ease must advance on its first frame, got {first}");
     assert!(rt.frame(DT));
     let mid = scroll_offset(&rt, "board").0;
-    assert!(mid > 0.0 && mid < 120.0, "expected intermediate eased offset in (0, 120), got {mid}");
+    assert!(mid > first && mid < 120.0, "expected intermediate eased offset in ({first}, 120), got {mid}");
 
     // Stacking a second 3-line detent mid-ease smoothly retargets to 240 pt.
     let (redraw, _) = send_web(rt.core_mut(), MouseScrollDelta::LineDelta(0.0, -3.0), false);

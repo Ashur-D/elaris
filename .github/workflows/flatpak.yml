@@ -1,0 +1,68 @@
+name: Flatpak test bundle
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Release tag or commit to package
+        required: true
+        type: string
+        default: main
+
+permissions:
+  contents: write
+
+jobs:
+  flatpak:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 1
+          submodules: recursive
+      - name: Install Flatpak tooling
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y flatpak flatpak-builder
+          sudo flatpak remote-add --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo
+          sudo flatpak install --system --noninteractive -y flathub org.gnome.Sdk//49 org.gnome.Platform//49
+      - name: Package the latest Linux release
+        env:
+          RELEASE: ${{ inputs.ref || github.ref_name }}
+        run: |
+          set -euo pipefail
+          archive="Elaris-${RELEASE#v}-linux-x86_64.tar.gz"
+          curl --fail --location --retry 3 \
+            -o "$archive" \
+            "https://github.com/obliqueco/elaris/releases/download/${RELEASE}/${archive}"
+          mkdir extracted
+          tar -xzf "$archive" -C extracted
+          flatpak build-init flatpak_app org.elarisbrowser.Elaris org.gnome.Platform org.gnome.Sdk 49
+          cp -a extracted/Elaris/. flatpak_app/files/
+          install -Dm644 packaging/linux/org.elarisbrowser.Elaris.desktop \
+            flatpak_app/files/share/applications/org.elarisbrowser.Elaris.desktop
+          cp -a packaging/linux/icons/hicolor flatpak_app/files/share/icons/
+          install -Dm644 packaging/linux/flatpak/org.elarisbrowser.Elaris.metainfo.xml \
+            flatpak_app/files/share/metainfo/org.elarisbrowser.Elaris.metainfo.xml
+          flatpak build-finish flatpak_app \
+            --command=elaris --share=ipc --socket=wayland --socket=x11 \
+            --socket=pulseaudio --share=network --device=dri \
+            --filesystem=xdg-download
+          flatpak build-export repo flatpak_app
+          flatpak build-bundle repo "Elaris-${RELEASE}.flatpak" org.elarisbrowser.Elaris master
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Elaris-${{ inputs.ref || github.ref_name }}-flatpak
+          path: Elaris-${{ inputs.ref || github.ref_name }}.flatpak
+          if-no-files-found: error
+          retention-days: 7
+      - name: Upload Flatpak to the GitHub release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE: ${{ github.ref_name }}
+        run: gh release upload "$RELEASE" "Elaris-${RELEASE}.flatpak" --clobber

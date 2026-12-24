@@ -16,15 +16,17 @@ Example: “Fix keyboard focus after closing the active tab. Include a regressio
 - Keep default `cargo run` independent of Ladybird. Integrate the pinned upstream engine from Elaris. Leave vendor sources untouched and document any necessary minimal patches.
 - Prefer the current checkout. If a worktree is necessary, reuse the main Ladybird build where possible.
 
-## Limit commits, pushes and pull requests
+## Commits, pushes and pull requests
 
-- Prefer one commit per focused change. Use a small set of logical commits only when needed for review. Don't commit every edit or experiment, and don't push or open a PR unless asked.
+- At the end of every task, commit the verified changes in logical groups before reporting completion. Make one Conventional Commit per focused change, including its tests. Leave unrelated work untouched, even if it is already staged.
+- Use `feat` for features, `fix` for fixes and `docs` for documentation. Mark breaking changes with `!` or a `BREAKING CHANGE:` footer.
+- Don't commit individual edits or experiments. Don't push or open a PR unless asked.
 - Follow the [contributing guidelines](CONTRIBUTING.md#pull-request-volume-and-ai-assisted-work). Check for existing issues and PRs first. Never open duplicate PRs or split one fix into many PRs.
 
 ## Commit attribution
 
 - Do not add AI agents, tools or bot accounts as authors, committers or `Co-authored-by` trailers. Preserve genuine human co-authors and any required attribution.
-- When explicitly authorized to commit, use the checkout’s configured Git identity without overriding it. If it is missing or is a bot identity, hand back the diff and let the maintainer commit it.
+- Use the checkout’s configured Git identity without overriding it. If it is missing or is a bot identity, hand back the diff and let the maintainer commit it.
 - Before pushing or squash-merging, check the affected commit messages and remove agent-generated attribution from new commits or the proposed squash message. Do not rewrite published history.
 
 ## Acceptance and delivery
@@ -39,4 +41,4 @@ Verify the requested outcome directly. For a bug, reproduce it and check the sam
 | Ladybird bridge | Follow the [bridge test guide](bridge/README.md) and check the UI-only build. |
 | Cargo manifests | Use TOML 1.0 dependency subtables or single-line inline tables. Run `cargo metadata --locked --no-deps --format-version 1`. |
 
-Commit task changes in logical groups using Conventional Commits (`feat` for features, `fix` for fixes, `!` or a `BREAKING CHANGE:` footer for breaking changes). Report the result, checks run and any untested platforms or remaining blockers.
+Report the result, commits, checks run and any untested platforms or remaining blockers.

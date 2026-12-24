@@ -106,6 +106,7 @@ impl RuntimeCore {
         let speed = self.scene.store().velocity(id, prop::OFFSET).filter(|v| *v != elaris_ui_motion::Vec2::ZERO);
         self.scene.set(id, prop::OFFSET, elaris_ui_motion::Vec2::new(now.x, now.y + jump));
         self.scene.animate(id, prop::OFFSET, to, anim);
+        self.motion.sliding.insert(id);
         if let Some(v) = speed {
             self.scene.store_mut().animate_with_velocity(id, prop::OFFSET, to, v, anim);
         }

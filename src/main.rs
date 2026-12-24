@@ -47,9 +47,7 @@ fn main() {
     if let Some(page) = elaris_ui::extra_args().first() {
         elaris_ui::claim_launch_url(page);
     }
-    // The normal UI exit path terminates before `app.run()` returns, so save the opt-in trace in
-    // the final fast-exit hook as well as below for orderly exits.
-    elaris_ui::fast_exit(startup_perf::write_report);
+    elaris_ui::fast_exit(finish_shutdown);
     #[cfg(all(target_os = "macos", feature = "sparkle-test-feed", not(test)))]
     if std::env::args_os()
         .nth(1)
@@ -105,6 +103,7 @@ fn main() {
             platform::macos::customize::install(&mut app);
             platform::macos::folder_style::install(&mut app);
             platform::macos::site_controls::install(&mut app);
+            platform::macos::site_prompt::install(&mut app);
         }
         app
     };
@@ -129,6 +128,10 @@ fn main() {
         }
     });
     app.run();
+    finish_shutdown();
+}
+
+fn finish_shutdown() {
     startup_perf::write_report();
     #[cfg(all(target_os = "linux", feature = "linux-updates"))]
     app::linux_updates::finish();

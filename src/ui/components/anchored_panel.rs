@@ -41,10 +41,15 @@ impl AnchoredPanel {
             height: (height - top - theme::FIELD_PADDING).clamp(0.0, theme::OMNIBOX_MAX_HEIGHT),
             radius: state.chrome_radius() + theme::OMNIBOX_PADDING,
             glass: frontmost
-                && theme::panel_glass(&state.look())
+                && theme::panel_glass(&state.settings)
                 && !cx.system_reduced_transparency(),
             reduced: cx.is_reduced_motion(),
         }
+    }
+
+    pub(in crate::ui) fn with_radius(mut self, radius: f32) -> Self {
+        self.radius = radius;
+        self
     }
 
     pub(in crate::ui) fn list_limit(&self, header: f32) -> f32 {

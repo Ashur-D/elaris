@@ -128,7 +128,7 @@ pub(super) fn source_placeholder(
 }
 
 pub(super) fn outgoing_slot(state: &AppState, tab: TabId, section: TabSection) -> El {
-    let slot = el().key(super::tab_key(tab, section)).size(0.0, 0.0);
+    let slot = el().key(super::tab_key(state, tab, section)).size(0.0, 0.0);
     held_slot(slot, tab, state.tab_drag.members(tab), Some(0.0))
         .absolute(0.0, 0.0)
         .a11y_hidden()

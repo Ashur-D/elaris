@@ -3,7 +3,7 @@
 //! The storage worker thread: its command protocol, registry, and command loop.
 
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{self, Sender};
+use std::sync::mpsc::{self, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, Once};
 use std::thread::JoinHandle;
 
@@ -21,9 +21,9 @@ use super::history_cache::{
     SharedHistory, notify, publish_history, refresh_history, update_search_cache,
 };
 use super::queue::QueueMetrics;
-use super::session::{self, write_sessions_atomic};
+use super::session;
+use super::session_saves::{SessionSaves, Snapshot};
 use super::store::{ConfigEvent, StartupData, load_passport};
-use elaris_session::Session;
 
 pub(super) static WORKERS: Mutex<Vec<Worker>> = Mutex::new(Vec::new());
 static REGISTER_EXIT: Once = Once::new();
@@ -49,12 +49,7 @@ pub(super) enum Command {
         Option<Sender<bool>>,
     ),
     HistoryMutation(u64, HistoryMutation),
-    SaveSessions(
-        Vec<Session>,
-        bool,
-        Option<Sender<Result<(), String>>>,
-        std::time::Instant,
-    ),
+    SaveSessions(Snapshot, Option<Sender<Result<(), String>>>),
     SaveSetting(SettingsChange),
     SavePermission(String, PermissionKind, PermissionState),
     SaveAutoplay(String, Option<elaris_core::permissions::AutoplayPolicy>),
@@ -74,7 +69,8 @@ pub(super) enum Command {
     RecordLaunch(&'static str, Box<dyn FnOnce() + Send>),
     MeasureBrowsingData,
     ReloadConfig,
-    Flush(Sender<()>),
+    /// Reports whether every ordinary session snapshot is saved.
+    Flush(Sender<Result<(), String>>),
     FlushBarrier,
     Shutdown,
 }
@@ -128,6 +124,7 @@ pub(super) struct ProfileFiles {
     pub(super) paths: Paths,
     pub(super) startup_data: Arc<Mutex<Option<StartupData>>>,
     pub(super) bookmarks_save_error: SaveError,
+    pub(super) session_writable: Arc<AtomicBool>,
 }
 
 pub(super) fn run_worker(
@@ -143,6 +140,7 @@ pub(super) fn run_worker(
         paths,
         startup_data,
         bookmarks_save_error,
+        session_writable,
     } = files;
     let (mut bookmark_file, bookmarks) =
         crate::startup_perf::measure_once("bookmark_loading", || {
@@ -175,6 +173,7 @@ pub(super) fn run_worker(
     let mut startup_downloads = Arc::new(download_history);
     let passport =
         crate::startup_perf::measure_once("passport_loading", || load_passport(&passport_file));
+    let passport_writable = passport.writable;
     let original_version =
         (!passport.created).then(|| passport.passport.created().app_version.clone());
     *startup_data
@@ -203,18 +202,29 @@ pub(super) fn run_worker(
     if let Some(history) = &history {
         refresh_history(history, &shared);
     }
+    let mut session_saves = SessionSaves::new(session_file, session_writable, Arc::clone(&metrics));
     let mut pending_command = None;
     loop {
+        // Checked before every command, so a busy queue cannot hold up a due retry. The failure
+        // was logged when the snapshot was first written.
+        if session_saves.retry_in().is_some_and(|wait| wait.is_zero()) {
+            let _ = session_saves.retry();
+        }
         let command = if let Some(command) = pending_command.take() {
             metrics.dequeued();
             command
         } else {
-            match receiver.recv() {
+            let received = match session_saves.retry_in() {
+                Some(wait) => receiver.recv_timeout(wait),
+                None => receiver.recv().map_err(RecvTimeoutError::from),
+            };
+            match received {
                 Ok(command) => {
                     metrics.dequeued();
                     command
                 }
-                Err(_) => break,
+                Err(RecvTimeoutError::Timeout) => continue,
+                Err(RecvTimeoutError::Disconnected) => break,
             }
         };
         match command {
@@ -325,16 +335,15 @@ pub(super) fn run_worker(
                     ),
                 );
             }
-            Command::SaveSessions(sessions, restore_on_launch, None, queued_at) => {
+            Command::SaveSessions(mut latest, None) => {
                 // Ordinary snapshots supersede adjacent snapshots. Keep the latest complete
                 // multi-window state, but stop at every other storage command and at explicit
                 // acknowledgements so ordering and transfer commit semantics remain intact.
-                let mut latest = (sessions, restore_on_launch, queued_at);
                 while let Ok(command) = receiver.try_recv() {
                     match command {
-                        Command::SaveSessions(sessions, restore_on_launch, None, queued_at) => {
+                        Command::SaveSessions(snapshot, None) => {
                             metrics.dequeued();
-                            latest = (sessions, restore_on_launch, queued_at);
+                            latest = snapshot;
                         }
                         command => {
                             pending_command = Some(command);
@@ -342,18 +351,12 @@ pub(super) fn run_worker(
                         }
                     }
                 }
-                if let Err(error) = write_sessions_atomic(&session_file, &latest.0, latest.1)
-                    .map_err(|error| format!("cannot save session: {error}"))
-                {
+                if let Err(error) = session_saves.save(latest) {
                     elaris_core::log::error!("storage", "{error}");
                 }
-                metrics.session_write_finished(latest.2);
             }
-            Command::SaveSessions(sessions, restore_on_launch, Some(finished), queued_at) => {
-                let result = write_sessions_atomic(&session_file, &sessions, restore_on_launch)
-                    .map_err(|error| format!("cannot save session: {error}"));
-                metrics.session_write_finished(queued_at);
-                let _ = finished.send(result);
+            Command::SaveSessions(snapshot, Some(finished)) => {
+                let _ = finished.send(session_saves.commit(&snapshot));
             }
             Command::SaveSetting(change) => {
                 let result = config::write_change(&config_file, &change);
@@ -377,8 +380,12 @@ pub(super) fn run_worker(
                 let _ = finished.send(result);
             }
             Command::SavePassport(encoded) => {
-                if let Err(error) =
-                    session::write_private_atomic(&passport_file, encoded.as_bytes(), "passport")
+                if passport_writable
+                    && let Err(error) = session::write_private_atomic(
+                        &passport_file,
+                        encoded.as_bytes(),
+                        "passport",
+                    )
                 {
                     elaris_core::log::error!("storage", "could not save the Passport: {error}");
                 }
@@ -513,11 +520,18 @@ pub(super) fn run_worker(
                 }
             }
             Command::Flush(finished) => {
-                let _ = finished.send(());
+                let _ = finished.send(session_saves.retry());
             }
-            Command::FlushBarrier => {}
+            Command::FlushBarrier => {
+                if let Err(error) = session_saves.retry() {
+                    elaris_core::log::error!("storage", "{error}");
+                }
+            }
             Command::Shutdown => break,
         }
+    }
+    if let Err(error) = session_saves.retry() {
+        elaris_core::log::error!("storage", "{error}");
     }
 }
 

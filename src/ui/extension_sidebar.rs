@@ -19,7 +19,7 @@ pub(super) fn view(state: &AppState, theme: &Theme, window_width: f32) -> Option
         .filter(|p| p.visible)?;
     let id = panel.page.id();
     let available = window_width
-        - if state.sidebar.collapsed {
+        - if state.horizontal_tabs() || state.sidebar.collapsed {
             0.0
         } else {
             state.sidebar.width
