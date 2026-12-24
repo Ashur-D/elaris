@@ -224,7 +224,10 @@ pub(super) fn tab_tile(
     let pinned = section == TabSection::Pinned;
     let (height, icon) = if pinned {
         let icon = split_tabs::badged_icon(state, tab, active, theme::ICON, theme);
-        (theme::ROW_HEIGHT, with_audio(icon, tab, active, theme))
+        (
+            theme::ROW_HEIGHT,
+            with_audio(icon, Speaker::of(tab), id, active, theme),
+        )
     } else {
         (
             theme::FAVOURITE_TILE_HEIGHT,
