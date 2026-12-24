@@ -51,19 +51,20 @@
  #include <LibWebView/WebContentTestClient.h>
  #include <LibWebView/WebDriverBiDi.h>
  #include <LibWebView/WebUI.h>
-@@ -1229,6 +1230,11 @@
+@@ -1229,6 +1230,12 @@
      //     the browser's UI, so the request takes the page's path, which honors only input the UI process saw.
      if (!is_url_handled_internally(verified_navigation->url)) {
          view().handle_external_url({}, verified_navigation->url, verified_navigation->initiator_origin_snapshot, verified_navigation->source_snapshot_params.has_transient_activation && has_transient_user_activation());
 +        return;
 +    }
-+    if (modifiers == Web::UIEvents::Mod_Shift) {
++    auto const mini = modifiers == (Web::UIEvents::Mod_PlatformCtrl | Web::UIEvents::Mod_Alt);
++    if (mini || modifiers == Web::UIEvents::Mod_Shift) {
 +        if (view().take_input_to_open_link_in_new_tab({}, *this))
-+            view().open_navigation_in_new_tab(verified_navigation.release_value(), Elaris::peek_disposition);
++            view().open_navigation_in_new_tab(verified_navigation.release_value(), mini ? Elaris::mini_disposition : Elaris::peek_disposition);
          return;
      }
      auto open_in_background = modifiers == Web::UIEvents::Mod_PlatformCtrl;
-@@ -2902,7 +2908,7 @@
+@@ -2902,7 +2909,7 @@
          }
          VERIFY_NOT_REACHED();
      }();

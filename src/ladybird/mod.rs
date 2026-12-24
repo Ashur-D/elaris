@@ -274,6 +274,10 @@ pub enum Event {
         request: u64,
         activate: bool,
     },
+    MiniLink {
+        url: String,
+        request: u64,
+    },
     /// A Shift-clicked hyperlink whose prepared navigation is still owned by its source view.
     Peek {
         url: String,
@@ -343,6 +347,7 @@ pub enum Event {
     Popup {
         request: u64,
         activate: bool,
+        mini: bool,
     },
     ExtensionPopup {
         request: u64,

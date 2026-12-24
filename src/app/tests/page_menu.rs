@@ -88,6 +88,23 @@ fn link(url: &str) -> PageMenu {
 }
 
 #[test]
+fn little_elaris_routes_prepared_links_and_popup_windows_but_not_regular_tabs() {
+    let (mut runtime, fake, source) = window(false);
+    let url = "https://login.example/";
+    for update in [
+        Update::MiniLink(source, url.into(), 31),
+        Update::Popup(source, 32, true, true),
+        Update::Popup(source, 33, true, false),
+    ] {
+        fake.updates.send(update).unwrap();
+    }
+    let polled = runtime.state.browser.poll();
+    assert_eq!(polled.mini_links, [(source, url.into(), 31)]);
+    assert_eq!(polled.popups, [(source, 32, true)]);
+    assert_eq!(runtime.state.browser.tabs().len(), 2);
+}
+
+#[test]
 fn a_link_opens_in_another_window_split_view_or_peek_and_saves() {
     let (mut runtime, fake, tab) = window(false);
     open_menu(&mut runtime, &fake, tab, link("https://target.example/a"));
@@ -98,6 +115,7 @@ fn a_link_opens_in_another_window_split_view_or_peek_and_saves() {
             "Open Link in New Tab",
             "Open Link in New Window",
             "Open Link in Private Window",
+            "Open Link in Little Elaris",
             "Open Link in Split View",
             "Peek Link",
             "Save Link As…",
@@ -415,6 +433,7 @@ fn links_that_only_work_in_their_page_stay_there() {
         for elsewhere in [
             "Open Link in New Window",
             "Open Link in Private Window",
+            "Open Link in Little Elaris",
             "Open Link in Split View",
             "Peek Link",
         ] {

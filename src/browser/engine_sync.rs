@@ -250,10 +250,18 @@ impl Browser {
                 Update::Peek(source, url, request) => {
                     polled.changed |= self.open_peek(source, url, request);
                 }
-                Update::Popup(source, request, activate) => {
+                Update::MiniLink(source, url, request) => {
+                    if self.page(source).is_some_and(|tab| !tab.is_internal())
+                        && !InternalRoute::is_internal_address(&url)
+                    {
+                        polled.mini_links.push((source, url, request));
+                    } else {
+                        self.send(source, ViewCommand::DiscardPrepared(request));
+                    }
+                }
+                Update::Popup(source, request, activate, mini) => {
                     if self.page(source).is_some_and(|tab| !tab.is_internal()) {
-                        // A popup is a tab unless Cmd was held for the press, which asks for a window.
-                        if self.input.cmd_press {
+                        if mini || self.input.cmd_press {
                             polled.popups.push((source, request, activate));
                         } else {
                             self.insert_popup(source, request, activate);

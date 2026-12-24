@@ -183,6 +183,10 @@ pub(super) unsafe extern "C" fn dispatch(context: *mut c_void, raw: *const RawEv
                 request: raw.request_id,
                 url: text,
             },
+            223 => Event::MiniLink {
+                url: text,
+                request: raw.request_id,
+            },
             15 => Event::Peek {
                 url: text,
                 request: raw.request_id,
@@ -340,6 +344,7 @@ pub(super) unsafe extern "C" fn dispatch(context: *mut c_void, raw: *const RawEv
             28 => Event::Popup {
                 request: raw.request_id,
                 activate: raw.value != 0,
+                mini: raw.value == 3,
             },
             48 => Event::Activate,
             29 => Event::PopupClosed,

@@ -43,7 +43,7 @@ typedef enum {
     ELARIS_LADYBIRD_PERMISSION_USE = 26, /* Permission key in text, visible flag in value. */
     /* Element fullscreen in value, sent before the page lays out for it. FULLSCREEN_LAID_OUT follows on Linux. */
     ELARIS_LADYBIRD_WEB_FULLSCREEN = 27,
-    ELARIS_LADYBIRD_POPUP = 28, /* request_id holds the popup. 0 background, 1 active, 2 extension. */
+    ELARIS_LADYBIRD_POPUP = 28, /* request_id holds the popup. 0 background, 1 active, 2 extension, 3 mini window. */
     ELARIS_LADYBIRD_POPUP_CLOSED = 29,
     /* URL in text, initiator origin in destination, application in selection. Value 1 asks to open the
      * link, 2 reports that it cannot be opened, and 0 clears the notice. */
@@ -117,6 +117,7 @@ typedef enum {
     ELARIS_LADYBIRD_EXTENSION_SIDEBAR_VISIBILITY = 221,
     /* The side panel's native view was closed by Ladybird or the extension page. */
     ELARIS_LADYBIRD_EXTENSION_SIDEBAR_CLOSED = 222,
+    ELARIS_LADYBIRD_MINI_LINK = 223,
     ELARIS_LADYBIRD_EXTENSION_BINDINGS = 230,
     ELARIS_LADYBIRD_EXTENSION_WINDOW_REQUEST = 231,
 } ElarisLadybirdEventKind;

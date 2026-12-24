@@ -108,7 +108,7 @@ static int32_t create_view(ElarisLadybird* bridge, uint64_t view_id, WebView::Br
     handle->view->on_screen_wake_lock_state_changed = [handle](auto state) {
         emit(handle, ELARIS_LADYBIRD_SCREEN_WAKE_LOCK, {}, state == Web::ScreenWakeLockState::Acquired);
     };
-    handle->view->on_new_web_view = [handle](auto activate, auto const&, auto& traversable) -> String {
+    handle->view->on_new_web_view = [handle](auto activate, auto const& hints, auto& traversable) -> String {
         // The popup gets Ladybird's actual traversable, so window.opener and the returned WindowProxy
         // continue to work. A pending popup has no host view id until the tab strip adopts it.
         if (!handle->id || !handle->bridge->callback)
@@ -122,7 +122,7 @@ static int32_t create_view(ElarisLadybird* bridge, uint64_t view_id, WebView::Br
         event.kind = ELARIS_LADYBIRD_POPUP;
         event.view_id = handle->id;
         event.request_id = child->popup_request;
-        event.value = activate == Web::HTML::ActivateTab::Yes;
+        event.value = hints.popup ? 3 : activate == Web::HTML::ActivateTab::Yes;
         handle->bridge->callback(handle->bridge->context, &event);
         return child->view->handle();
     };
@@ -338,6 +338,8 @@ static int32_t create_view(ElarisLadybird* bridge, uint64_t view_id, WebView::Br
         handle->pending_tabs.emplace(request, AK::move(navigation));
         ElarisLadybirdEvent event{};
         event.kind = activate == Elaris::peek_disposition ? ELARIS_LADYBIRD_PEEK : ELARIS_LADYBIRD_NEW_TAB;
+        if (activate == Elaris::mini_disposition)
+            event.kind = ELARIS_LADYBIRD_MINI_LINK;
         event.view_id = handle->id;
         event.text = url.c_str();
         event.request_id = request;

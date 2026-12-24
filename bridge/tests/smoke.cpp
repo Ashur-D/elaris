@@ -24,6 +24,8 @@ struct Events {
     unsigned navigation{};
     unsigned committed_navigation{};
     unsigned new_tabs{};
+    uint64_t mini_link{};
+    uint64_t mini_popup{};
     uint64_t peek_request{};
     unsigned load_errors{};
     std::string peek_url;
@@ -69,6 +71,13 @@ template <typename Done> static bool pump_until(ElarisLadybird* bridge, Done don
 static void on_event(void* context, ElarisLadybirdEvent const* event) {
     auto& events = (*static_cast<EventsByView*>(context))[event->view_id];
     switch (event->kind) {
+    case ELARIS_LADYBIRD_MINI_LINK:
+        events.mini_link = event->request_id;
+        break;
+    case ELARIS_LADYBIRD_POPUP:
+        if (event->value == 3)
+            events.mini_popup = event->request_id;
+        break;
     case ELARIS_LADYBIRD_NEW_TAB:
         ++events.new_tabs;
         events.foreground = event->value;
@@ -489,6 +498,17 @@ static bool page_input(ElarisLadybird* bridge, ElarisLadybirdView* view, uint64_
         return false;
 
     auto commits_before_peek = events.committed_navigation;
+    if (!click(ELARIS_LADYBIRD_BUTTON_PRIMARY, new_tab_mod | ELARIS_LADYBIRD_MOD_ALT, 20) ||
+        !expect([&] { return events.mini_link != 0; }, "modified click requests Little Elaris") ||
+        !check(elaris_ladybird_discard_prepared(view, events.mini_link), "discard mini link") ||
+        !click(ELARIS_LADYBIRD_BUTTON_PRIMARY, 0, 175) ||
+        !expect([&] { return events.mini_popup != 0; }, "sign-in requests Little Elaris"))
+        return false;
+    ElarisLadybirdView* login{};
+    if (!check(elaris_ladybird_adopt_popup(bridge, view_id, events.mini_popup, 105, &login), "adopt login") || !login)
+        return false;
+    elaris_ladybird_destroy_view(login);
+    all_events.erase(105);
     if (!click(ELARIS_LADYBIRD_BUTTON_PRIMARY, ELARIS_LADYBIRD_MOD_SHIFT, 20) ||
         !expect([&] { return events.peek_url.ends_with("smoke.html#target"); }, "Shift-click requests Peek") ||
         events.committed_navigation != commits_before_peek || events.new_tabs != 3)

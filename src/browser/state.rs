@@ -55,6 +55,7 @@ pub(crate) struct Polled {
     pub(crate) activate: Option<TabId>,
     /// Popups pages opened, as (opener, request, activate), for the app to give a window.
     pub(crate) popups: Vec<(TabId, u64, bool)>,
+    pub(crate) mini_links: Vec<(TabId, String, u64)>,
     /// What pages loaded in hidden views reported.
     pub(crate) fetched: Vec<super::Fetched>,
     /// Tabs that fell asleep, for Memory Saver to count the memory they freed.

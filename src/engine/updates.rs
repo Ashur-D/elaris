@@ -23,7 +23,8 @@ pub(crate) enum Update {
     /// Selected page text for the find bar's guarded initial query.
     FindSelection(TabId, u64, String),
     NewTab(TabId, String, u64, bool),
-    Popup(TabId, u64, bool),
+    Popup(TabId, u64, bool, bool),
+    MiniLink(TabId, String, u64),
     /// The pending tab holding this tab's page source.
     SourceTab(TabId, u64, bool),
     ExtensionPopup(TabId, u64, String),
@@ -258,7 +259,8 @@ pub(crate) fn update_tab(update: &Update) -> Option<TabId> {
         | Update::Thumbnail(id, _)
         | Update::FindSelection(id, _, _)
         | Update::NewTab(id, _, _, _)
-        | Update::Popup(id, _, _)
+        | Update::Popup(id, _, _, _)
+        | Update::MiniLink(id, _, _)
         | Update::SourceTab(id, _, _)
         | Update::ExtensionPopup(id, _, _)
         | Update::ExtensionSidebarOpen(id, _, _)

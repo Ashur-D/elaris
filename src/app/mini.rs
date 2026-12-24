@@ -9,6 +9,7 @@ use std::sync::{Mutex, OnceLock};
 use elaris_ui::Tx;
 
 use super::AppState;
+use crate::engine::ViewCommand;
 use crate::tab::TabId;
 use crate::ui::viewport::focus_key;
 
@@ -16,6 +17,11 @@ use crate::ui::viewport::focus_key;
 pub(super) enum MiniStart {
     /// A web address another app asked to open.
     Url(String),
+    Link {
+        source: TabId,
+        url: String,
+        request: u64,
+    },
     /// A popup a page opened. It waits for the engine, then takes over the pending view.
     Popup { source: TabId, request: u64 },
 }
@@ -48,6 +54,33 @@ pub(super) fn forget(id: u64) {
 }
 
 impl AppState {
+    pub(crate) fn open_mini_link(&mut self, source: TabId, url: String, request: u64) {
+        if !elaris_ui::is_headless()
+            && let Some(window) = self.empty_related_window()
+        {
+            crate::queue_browser_window(
+                window.into_mini(MiniStart::Link {
+                    source,
+                    url,
+                    request,
+                }),
+                None,
+            );
+        } else {
+            self.load_mini_link(source, url, request);
+        }
+    }
+
+    fn load_mini_link(&mut self, source: TabId, url: String, request: u64) {
+        let id = self.browser.insert_tab(url);
+        if let Some(tab) = self.browser.tab_mut(id) {
+            tab.engine.pending_load = None;
+        }
+        self.browser
+            .send(id, ViewCommand::LoadPrepared { source, request });
+        self.browser.activate_tab(id);
+    }
+
     #[cfg(test)]
     fn external_window(url: String) -> Self {
         Self::build(None, false).into_mini(MiniStart::Url(url))
@@ -95,6 +128,15 @@ pub(super) fn poll(state: &mut AppState, tx: &mut Tx) -> bool {
             } else {
                 tx.close_window();
             }
+            true
+        }
+        Some(MiniStart::Link {
+            source,
+            url,
+            request,
+        }) if state.browser.engine_ready() => {
+            state.load_mini_link(source, url, request);
+            tx.focus(focus_key(&state.browser), false);
             true
         }
         Some(MiniStart::Popup { source, request }) if state.browser.engine_ready() => {
