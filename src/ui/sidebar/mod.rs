@@ -228,7 +228,11 @@ pub(crate) fn view(
         .h_full()
         .window_drag()
         .clip_soft(0.0)
-        .pt(theme::HEADER_HEIGHT)
+        .pt(if header::yields_to_sidebar(state) {
+            theme::SIDEBAR_PAGE_PADDING
+        } else {
+            theme::HEADER_HEIGHT
+        })
         .on_hover_change(|state: &mut AppState, inside, tx| {
             if state.sidebar.pointer_inside != inside {
                 state.sidebar.pointer_inside = inside;
@@ -361,7 +365,7 @@ pub(crate) fn peek(
         )
         .matched("sidebar-surface")
         .matched_motion(theme::SIDEBAR_TOGGLE);
-    if show_peek_header {
+    if show_peek_header && !header::peek_row_empty(state) {
         // The native controls move in with the panel, so their placeholders start at its edge.
         let controls = (titlebar_inset - peek_controls_inset(state)).max(0.0);
         panel = panel.child(header::peek_row(state, theme, controls, overlays));

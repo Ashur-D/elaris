@@ -343,6 +343,12 @@ fn shown(state: &AppState, items: &[ToolbarItem], bar: Bar) -> Vec<(usize, Toolb
     shown
 }
 
+/// Whether `area` shows anything but spacers in the vertical layout.
+pub(in crate::ui) fn has_buttons(state: &AppState, area: ToolbarArea) -> bool {
+    visible_items(state, state.toolbar().area(area), Bar::Vertical)
+        .any(|(_, item)| item != ToolbarItem::Spacer)
+}
+
 /// The width of `count` buttons side by side.
 fn buttons_width(count: usize) -> f32 {
     (count as f32 * (theme::ICON_BUTTON + theme::NAV_GAP) - theme::NAV_GAP).max(0.0)

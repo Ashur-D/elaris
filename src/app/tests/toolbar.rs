@@ -142,6 +142,81 @@ fn each_sidebar_row_spaces_its_buttons_and_takes_the_sidebar_toggle() {
 }
 
 #[test]
+fn sidebar_content_fills_an_empty_top_row_on_linux_only() {
+    use crate::ui::theme::{HEADER_HEIGHT, SIDEBAR_PAGE_PADDING};
+    use elaris_core::settings::{AddressBarPosition, SidebarSide};
+
+    let empty_top = if cfg!(elaris_ui = "linux") {
+        SIDEBAR_PAGE_PADDING
+    } else {
+        HEADER_HEIGHT
+    };
+    for position in [
+        AddressBarPosition::Sidebar,
+        AddressBarPosition::CompactToolbar,
+    ] {
+        for side in [SidebarSide::Left, SidebarSide::Right] {
+            let mut state = AppState::new(Some("one.example"));
+            state.settings.address_bar = position;
+            state.settings.sidebar_side = side;
+            state.settings.toolbar.start = vec![ToolbarItem::SidebarToggle];
+            let mut window = runtime(state);
+            let top = |window: &Runtime<AppState>| rect(window, "sidebar-body").unwrap()[1];
+            assert_eq!(top(&window), HEADER_HEIGHT, "{position:?} {side:?}");
+
+            // A spacer alone draws nothing.
+            for start in [vec![], vec![ToolbarItem::Spacer]] {
+                window.update(|state, _| state.settings.toolbar.start = start);
+                window.frame(2.0);
+                window.frame(3.0);
+                assert_eq!(top(&window), empty_top, "{position:?} {side:?}");
+            }
+
+            // Customizing brings the row back to drop buttons into.
+            window.update(|state, tx| state.open_toolbar_customize(tx));
+            window.frame(4.0);
+            window.frame(5.0);
+            assert_eq!(top(&window), HEADER_HEIGHT, "{position:?} {side:?}");
+        }
+    }
+}
+
+#[cfg(elaris_ui = "linux")]
+#[test]
+fn window_controls_stay_clear_of_sidebar_content_in_the_top_row() {
+    use elaris_core::settings::SidebarSide;
+
+    for side in [SidebarSide::Left, SidebarSide::Right] {
+        let mut state = AppState::new(Some("one.example"));
+        state.titlebar = crate::app::LinuxTitlebar::hover_for_tests();
+        state.settings.address_bar = elaris_core::settings::AddressBarPosition::Sidebar;
+        state.settings.sidebar_side = side;
+        state.settings.toolbar.start.clear();
+        let mut window = runtime(state);
+        assert!(rect(&window, "close-window").is_none());
+        window.update(|state, tx| {
+            state.titlebar.set_top_hovered(true);
+            tx.instant();
+        });
+        window.frame(2.0);
+        window.frame(3.0);
+        let sidebar = rect(&window, "sidebar").unwrap();
+        let close = rect(&window, "close-window").expect("the revealed controls");
+        assert!(
+            close[0] >= sidebar[0] + sidebar[2] || close[0] + close[2] <= sidebar[0],
+            "{side:?}: {close:?} over {sidebar:?}"
+        );
+
+        let [x, y] = center(&window, "omnibox-launcher");
+        window.pointer_move(x, y);
+        window.pointer_down(x, y);
+        window.pointer_up(x, y);
+        window.frame(4.0);
+        assert!(window.state.omnibox.open, "{side:?}");
+    }
+}
+
+#[test]
 fn two_spacers_center_the_buttons_between_them() {
     let mut runtime = runtime(AppState::new(Some("one.example")));
     runtime.update(|state, _| {
