@@ -1211,7 +1211,8 @@ fn dragging_the_floating_sidebars_edge_resizes_it_like_the_docked_one() {
 fn a_floating_sidebar_stays_while_its_edge_is_dragged_past_its_limit() {
     use crate::ui::theme::SIDEBAR_MAX_WIDTH;
 
-    for cancel in [false, true] {
+    // Let go or cancelled, over the page or still out of the window.
+    for (cancel, outside) in [(false, false), (false, true), (true, false), (true, true)] {
         let mut state = AppState::new(Some("one.example"));
         state.sidebar.collapsed = true;
         let mut runtime = peeking_runtime(state);
@@ -1231,7 +1232,10 @@ fn a_floating_sidebar_stays_while_its_edge_is_dragged_past_its_limit() {
         settle_peek(&mut runtime, 1.0);
         assert!(element_rect(&runtime, "sidebar-peek").is_some());
         assert!(runtime.state.sidebar.width > SIDEBAR_MAX_WIDTH);
-        runtime.pointer_move(800.0, 320.0);
+        // A release out there comes at the last position in the window.
+        if !outside {
+            runtime.pointer_move(800.0, 320.0);
+        }
 
         if cancel {
             runtime.cancel_pointer();
@@ -1243,7 +1247,7 @@ fn a_floating_sidebar_stays_while_its_edge_is_dragged_past_its_limit() {
         settle_peek(&mut runtime, 0.2);
         assert!(
             element_rect(&runtime, "sidebar-peek").is_none(),
-            "it hides once the edge is let go over the page"
+            "it hides once the edge is let go, cancel: {cancel}, outside: {outside}"
         );
         runtime.update_if(crate::ui::settle_sidebar);
         let kept = if cancel { start } else { SIDEBAR_MAX_WIDTH };
