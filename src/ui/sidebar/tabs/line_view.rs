@@ -116,7 +116,9 @@ pub(super) fn populate(
             );
             *nth += 1;
             let tiles = layout.tiles(state, range.clone(), theme);
-            layout.holder(state, range.clone(), key).hold(tiles, theme)
+            layout
+                .holder(state, range.clone(), key)
+                .hold_grid(tiles, theme)
         }));
     }
     let rows = rows.number_items();

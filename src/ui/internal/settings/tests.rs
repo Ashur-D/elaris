@@ -465,6 +465,8 @@ fn appearance_keeps_the_page_style_and_leaves_the_layout_to_tabs_and_sidebar() {
 
 /// Presses a picture's drawing rather than its label: the whole picture picks the option.
 fn press_sketch(runtime: &mut Runtime<AppState>, option: &str) {
+    runtime.update(|_, tx| tx.scroll_center_in_instant(SCROLL, option));
+    runtime.frame(0.0);
     let [ox, oy, ow, oh] = rect(runtime, option).unwrap_or_else(|| panic!("no {option}"));
     let [x, y, width, height] = runtime
         .elements()
@@ -486,8 +488,7 @@ fn press_sketch(runtime: &mut Runtime<AppState>, option: &str) {
 fn pressing_a_tabs_and_sidebar_drawing_picks_its_option() {
     let mut state = settings_state("settings-layout");
     state.settings.split_all_titles = true;
-    // Tall enough that every row is on screen.
-    let mut runtime = runtime_sized(state, (1280.0, 2400.0));
+    let mut runtime = runtime(state);
 
     press_sketch(&mut runtime, "new-tab-button-bottom");
     assert_eq!(

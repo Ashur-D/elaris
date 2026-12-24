@@ -78,6 +78,16 @@ impl Holder {
     /// `row` in its place in the list. It carries the gap above it, so a row folding shut takes
     /// its gap along and the rows below never jump by it.
     pub(super) fn hold(&self, row: El, theme: &Theme) -> El {
+        self.hold_inner(row, theme, true)
+    }
+
+    /// A grid tile keeps its own key when it crosses a row or a folder. Do not put
+    /// another key above it: the pointer can follow only an unkeyed ancestor's move.
+    pub(super) fn hold_grid(&self, row: El, theme: &Theme) -> El {
+        self.hold_inner(row, theme, false)
+    }
+
+    fn hold_inner(&self, row: El, theme: &Theme, keyed: bool) -> El {
         let row = match self.inset {
             Some([indent, width]) => row.w(width).ml(indent),
             None => row,
@@ -89,8 +99,12 @@ impl Holder {
             row
         };
         let gap = if self.first { 0.0 } else { theme::TAB_GAP };
-        let holder = col()
-            .key(self.key.as_str())
+        let holder = if keyed {
+            col().key(self.key.as_str())
+        } else {
+            col()
+        };
+        let holder = holder
             .w_full()
             .pt(gap)
             .children(

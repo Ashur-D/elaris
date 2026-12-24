@@ -175,8 +175,37 @@ fn room_beside_a_folders_last_tile_drops_into_the_folder() {
         .unwrap();
     let mut window = window(state);
     let from = middle(tile(&window, pins[0]));
-    let [x, y, w, h] = tile(&window, pins[2]);
-    drag(&mut window, from, [x + w + 12.0, y + h / 2.0]);
+    let header = middle(
+        window
+            .presented(&format!("folder-{}", folder.raw()))
+            .unwrap()
+            .0,
+    );
+    window.pointer_move(from[0], from[1]);
+    window.pointer_down(from[0], from[1]);
+    window.frame(0.0);
+    window.pointer_move(header[0], header[1]);
+    window.frame(0.5);
+    assert!(window.state.tab_drag.is_dragging());
+
+    // Entering the folder removes the source's now-empty grid row. Follow the
+    // live last tile after the folder moves up, rather than its former position.
+    let beside_last = |window: &Runtime<AppState>| {
+        let [x, y, w, h] = tile(window, pins[2]);
+        [x + w + 12.0, y + h / 2.0]
+    };
+    for _ in 0..2 {
+        let [x, y] = beside_last(&window);
+        window.pointer_move(x, y);
+        window.frame(0.5);
+        assert!(window.state.tab_drag.is_dragging());
+    }
+    let [x, y] = beside_last(&window);
+    window.pointer_up(x, y);
+    for _ in 0..60 {
+        window.frame(1.0 / 60.0);
+    }
+    assert!(window.state.tab_drag.visual().is_none(), "the card landed");
     assert_eq!(
         window.state.browser.tab(pins[0]).unwrap().folder(),
         Some(folder)

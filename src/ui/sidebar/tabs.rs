@@ -155,7 +155,12 @@ pub(super) fn ghost_page(
                     ids.len().div_ceil(columns),
                     theme::ROW_HEIGHT,
                     move |_: &AppState, index| {
-                        format!("ghost-line-{}", keys[index * columns].raw()).into()
+                        let prefix = if tile_width > 0.0 {
+                            "ghost-line"
+                        } else {
+                            "ghost"
+                        };
+                        format!("{prefix}-{}", keys[index * columns].raw()).into()
                     },
                     move |state: &AppState, index| {
                         if columns > 1 || tile_width > 0.0 {
@@ -170,7 +175,7 @@ pub(super) fn ghost_page(
                         tab.map_or_else(elaris_ui::el, |tab| ghost_row(state, tab, &theme))
                     },
                 )
-                .virtual_rows_version(version)
+                .virtual_rows_version((version, columns, tile_width.to_bits()))
                 .virtual_overscan(0.0, 0.0)
         })
     };
