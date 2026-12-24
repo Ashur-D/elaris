@@ -158,7 +158,6 @@ impl Theme {
             build_badge_alpha_fill,
             build_badge_alpha_text,
             build_badge_edge,
-            #[cfg(not(elaris_ui = "linux"))]
             window_control,
             address_field,
             control_border,
@@ -185,7 +184,6 @@ impl Theme {
         } = self;
         let mut hasher = DefaultHasher::new();
         (dark, disabled_opacity.to_bits()).hash(&mut hasher);
-        #[cfg(not(elaris_ui = "linux"))]
         window_control.hash(&mut hasher);
         [
             window,
