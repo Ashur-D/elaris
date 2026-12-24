@@ -7,6 +7,7 @@ use std::f32::consts::FRAC_PI_2;
 
 use elaris_ui::{Anim, AnimExt, Color, Easing, El, LoopSpec, MotionSource, el};
 
+use crate::app::AppState;
 use crate::tab::Tab;
 use crate::ui::theme::{self, Theme};
 
@@ -20,7 +21,7 @@ pub(in crate::ui) fn loading_bar(
     reduced: bool,
 ) -> Option<El> {
     let progress = tab.load_progress;
-    if progress.value <= 0.0 {
+    if progress.value <= 0.0 && !progress.faded {
         return None;
     }
     // The line and the tip's glow are pinned to the fill's edge, so they share its curve rather
@@ -164,8 +165,9 @@ pub(in crate::ui) fn loading_bar(
     });
 
     // One fill per tab: a new load draws it empty for a frame, then it grows from there.
+    let id = tab.id();
     let fill = el()
-        .key(format!("{scope}-fill-{:?}", tab.id()))
+        .key(format!("{scope}-fill-{id:?}"))
         .pin(Some(0.0), None, None, Some(0.0))
         .w_frac(if progress.resetting {
             0.0
@@ -179,12 +181,27 @@ pub(in crate::ui) fn loading_bar(
             theme::LOADING_FADE.delay(theme::LOADING_FADE_DELAY)
         } else {
             Anim::INSTANT
+        });
+    let fill = if progress.faded {
+        fill
+    } else {
+        fill.child(trail)
+            .child(reflection)
+            .child(bloom)
+            .child(core)
+            .child(line)
+    };
+    let fill = if progress.resetting {
+        fill.instant_changes()
+    } else if progress.done() && !progress.faded {
+        fill.on_motion_settled_tx(0, move |state: &mut AppState, _, _| {
+            if let Some(tab) = state.browser.tab_mut(id) {
+                tab.load_progress.retire();
+            }
         })
-        .child(trail)
-        .child(reflection)
-        .child(bloom)
-        .child(core)
-        .child(line);
+    } else {
+        fill
+    };
     Some(
         el().key(format!("{scope}-loading"))
             .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))

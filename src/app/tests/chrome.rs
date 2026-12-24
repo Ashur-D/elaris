@@ -255,6 +255,63 @@ fn reload_draws_an_empty_bar_before_advancing_from_a_completed_page() {
 }
 
 #[test]
+fn completed_load_retires_the_glow_before_the_next_navigation() {
+    use crate::engine::{Engine, TabUpdate, Update};
+
+    let mut state = AppState::new(Some("one.example"));
+    state.set_address_bar(elaris_core::settings::AddressBarPosition::Toolbar);
+    let id = state.browser.active_tab().unwrap().id();
+    let (engine, fake) = Engine::fake();
+    state.browser.connect(engine);
+    let mut window = runtime(state, 960.0);
+    let send = |loading| {
+        fake.updates
+            .send(Update::Tab(id, TabUpdate::Loading(loading)))
+            .unwrap()
+    };
+    let key = format!("address-fill-{id:?}");
+    send(true);
+    settle(&mut window);
+    send(false);
+    settle(&mut window);
+    let full = window.presented(&key).unwrap().0[2];
+    settle(&mut window);
+    assert_eq!(
+        window
+            .state
+            .browser
+            .active_tab()
+            .unwrap()
+            .load_progress
+            .value,
+        0.0
+    );
+    send(true);
+    window.frame(0.016);
+    assert_eq!(window.presented(&key).unwrap().0[2], 0.0);
+    let mut previous = 0.0;
+    for _ in 0..5 {
+        window.frame(0.1);
+        let width = window.presented(&key).unwrap().0[2];
+        assert!(width > previous && width < full);
+        previous = width;
+    }
+    send(false);
+    settle(&mut window);
+    settle(&mut window);
+    assert_eq!(
+        window
+            .state
+            .browser
+            .active_tab()
+            .unwrap()
+            .load_progress
+            .value,
+        0.0
+    );
+}
+
+#[test]
 fn the_load_bar_grows_from_empty_and_glides_between_milestones() {
     let state = AppState::new(Some("one.example"));
     let id = state.browser.active_tab().unwrap().id();

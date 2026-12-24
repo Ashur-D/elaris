@@ -978,6 +978,7 @@ fn favicon_pixels(favicon: &elaris_session::SessionFavicon) -> Pixels {
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(crate) struct LoadProgress {
     pub(crate) value: f32,
+    pub(crate) faded: bool,
     /// A load just started: the bar drops back to empty for one frame so it can grow from zero.
     pub(crate) resetting: bool,
     reload_pending: bool,
@@ -995,6 +996,7 @@ impl LoadProgress {
 
     fn start(&mut self) {
         self.value = Self::STARTED;
+        self.faded = false;
         self.resetting = true;
         self.reload_pending = false;
     }
@@ -1043,7 +1045,14 @@ impl LoadProgress {
     }
 
     pub(crate) fn done(self) -> bool {
-        self.value >= 1.0
+        self.faded || self.value >= 1.0
+    }
+
+    pub(crate) fn retire(&mut self) {
+        if self.done() {
+            self.value = 0.0;
+            self.faded = true;
+        }
     }
 }
 
