@@ -53,7 +53,15 @@ impl HistoryPage {
         }
         self.loading = false;
         match result {
-            Ok(page) => self.page = Some(page),
+            Ok(page) => {
+                // Another window may have removed a ticked address.
+                self.selected
+                    .retain(|url| page.entries.iter().any(|row| row.entry.url == *url));
+                if self.selected.is_empty() && self.confirming == Some(HistoryConfirm::Delete) {
+                    self.confirming = None;
+                }
+                self.page = Some(page);
+            }
             Err(error) => self.load_error = Some(error),
         }
         true
