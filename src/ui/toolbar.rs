@@ -697,6 +697,49 @@ fn horizontal_pin_width(state: &AppState) -> f32 {
         .horizontal_strip_width
         .unwrap_or(theme::WINDOW_MIN_SIZE.0);
     let limit = (width / (theme::ICON_BUTTON * 8.0)).floor() as usize;
+    let limit = if state.compact_tabs() {
+        let step = theme::ICON_BUTTON + theme::NAV_GAP;
+        // Count the actual toolbar items without recursively measuring the pin strip itself.
+        let fixed: f32 = [ToolbarArea::Start, ToolbarArea::End]
+            .into_iter()
+            .flat_map(|area| shown(state, state.toolbar().area(area), Bar::Horizontal))
+            .map(|(_, item)| {
+                if item == ToolbarItem::Spacer {
+                    SPACER + theme::NAV_GAP
+                } else {
+                    step
+                }
+            })
+            .sum();
+        #[cfg(elaris_ui = "linux")]
+        let controls =
+            if crate::app::LinuxDecorations::current() == crate::app::LinuxDecorations::System {
+                0.0
+            } else {
+                (2 + usize::from(state.titlebar.can_minimize())) as f32 * step
+            };
+        #[cfg(not(elaris_ui = "linux"))]
+        // Allow room for the native titlebar inset even when the titlebar has not been measured.
+        let controls = 3.0 * step;
+        let tab = if width < theme::WINDOW_MIN_SIZE.0 {
+            1.0
+        } else {
+            theme::HORIZONTAL_COMPACT_TAB
+        };
+        // The compact strip also needs the address field, New Tab, overflow and drag region.
+        // Below the normal minimum window width, keep a positive scroll viewport as space allows.
+        let reserve = controls
+            + 2.0 * theme::HORIZONTAL_VIEWPORT_INSET
+            + theme::TOOLBAR_ADDRESS_MIN
+            + 2.0 * step
+            + theme::ROW_HEIGHT
+            + 2.0 * theme::NAV_GAP
+            + theme::ROW_PADDING
+            + tab;
+        limit.min(((width - fixed - reserve).max(0.0) / theme::ICON_BUTTON).floor() as usize)
+    } else {
+        limit
+    };
     visible_pins(state, false).take(limit).count() as f32 * theme::ICON_BUTTON
 }
 
