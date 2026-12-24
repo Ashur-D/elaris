@@ -150,10 +150,8 @@ class ElarisApplication final : public WebView::Application {
         set_spell_checker(Elaris::make_spell_checker_macos());
 #endif
     }
-    // Elaris has its own privacy settings UI, so use the same user-initiated fetch path as Ladybird's
-    // settings page when a filter list is enabled. Automatic updates may be disabled independently.
-    void request_content_blocker_list_download(AK::StringView identifier) {
-        WebView::Application::download_content_blocker_list_if_needed(AK::Badge<ElarisApplication>{}, identifier);
+    bool host_manages_content_blocking() const override {
+        return true;
     }
     // Ladybird opens a page's highlighted source in a blank tab. Elaris adopts it like a popup.
     Optional<WebView::ViewImplementation&>

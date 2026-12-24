@@ -246,6 +246,7 @@ struct ElarisLadybirdView {
     std::map<uint64_t, Web::HTML::PreparedNavigationDescriptor> pending_tabs{};
     // ViewImplementation reports find callbacks in the order its page IPC handles requests.
     std::deque<uint64_t> pending_find_requests{};
+    RefPtr<Core::Timer> element_pick_wait{};
     PendingPageDialog dialog{};
     uint64_t authentication_token{};
     uint64_t authentication_id{};
@@ -480,6 +481,7 @@ void ElarisApplication::open_navigation_in_new_tab(Web::HTML::PreparedNavigation
 #include "bridge/session_probes.inc"
 #include "bridge/view_actions.inc"
 #include "bridge/page_commands.inc"
+#include "bridge/element_picker.inc"
 #include "bridge/frames.inc"
 #include "bridge/input.inc"
 // clang-format on
@@ -581,6 +583,7 @@ extern "C" void elaris_ladybird_destroy_view(ElarisLadybirdView* handle) {
         fail("view destruction must run on the initialization thread");
         return;
     }
+    cancel_element_pick(handle);
     if (handle->extension_owner.has_value())
         s_application->close_extension_popup(*handle->extension_owner);
     if (handle->view->extension_sidebar_window().has_value() && !handle->sidebar_closing) {

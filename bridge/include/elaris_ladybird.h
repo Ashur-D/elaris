@@ -26,6 +26,7 @@ typedef enum {
     ELARIS_LADYBIRD_NAVIGATION_COMMITTED = 11,
     /* A single-word search resolved to the local HTTP URL in text; request_id echoes the lookup. */
     ELARIS_LADYBIRD_SEARCH_HOST = 250,
+    ELARIS_LADYBIRD_PICKED_ELEMENT = 251,
     ELARIS_LADYBIRD_DOWNLOAD = 12,
     ELARIS_LADYBIRD_FIND_RESULT = 13,
     ELARIS_LADYBIRD_SELECTED_TEXT = 14,
@@ -491,6 +492,9 @@ int32_t elaris_ladybird_set_session_site_permission(ElarisLadybird*, uint64_t id
 int32_t elaris_ladybird_set_session_force_dark(ElarisLadybird*, uint64_t id, int32_t enabled, char const* json);
 int32_t elaris_ladybird_set_session_autoplay(ElarisLadybird*, uint64_t id, int32_t default_policy, char const* json);
 int32_t elaris_ladybird_set_session_content_blocking(ElarisLadybird*, uint64_t id, int32_t enabled, char const* json);
+int32_t elaris_ladybird_set_session_shields_rules(ElarisLadybird*, uint64_t id, char const* rules);
+int32_t elaris_ladybird_set_view_shields(ElarisLadybirdView*, int32_t enabled, char const* disabled_hosts_json,
+                                         char const* rules);
 /* Clears a session's data while its views stay open; other sessions are untouched. */
 int32_t elaris_ladybird_clear_session_data(ElarisLadybird*, uint64_t id, int64_t since_ms, int32_t flags,
                                            uint64_t request_id);
@@ -528,13 +532,12 @@ int32_t elaris_ladybird_set_autoplay(ElarisLadybird*, int32_t default_policy, ch
 /* Turns force dark mode on or off: pages without a dark theme of their own are darkened. */
 int32_t elaris_ladybird_set_force_dark(ElarisLadybird*, int32_t enabled, char const* site_overrides_json);
 int32_t elaris_ladybird_set_private_force_dark(ElarisLadybird*, int32_t enabled, char const* site_overrides_json);
-/* Turns the content blocker on or off. Filter lists refresh while it is on, so turning it on fetches them. json is an
- * array of built-in list identifiers to enable; other built-in lists are disabled. Custom subscriptions keep their
- * enabled state. Enabling a list while the blocker is on fetches it straight away. */
+/* Legacy profile settings only: these do not fetch lists or configure live sessions. */
 int32_t elaris_ladybird_set_content_blocking(ElarisLadybird*, int32_t enabled, char const* json);
-/* Adds and immediately downloads an HTTP(S) filter subscription. */
+/* Adds an HTTP(S) filter subscription to the legacy profile. */
 int32_t elaris_ladybird_add_content_blocker_subscription(ElarisLadybird*, char const* url);
 /* Reads user-added filter list identifiers, names, and subscription URLs as a JSON array. */
+int32_t elaris_ladybird_shields_snapshot(ElarisLadybirdView*, int32_t logging, char** out_json);
 int32_t elaris_ladybird_content_blocker_lists(ElarisLadybird*, char** out_json);
 /* Removes a user-added subscription or local list and its managed list file. */
 int32_t elaris_ladybird_remove_content_blocker_list(ElarisLadybird*, char const* identifier);
@@ -684,6 +687,7 @@ int32_t elaris_ladybird_preflight_close(ElarisLadybirdView*);
 int32_t elaris_ladybird_find_end(ElarisLadybirdView*);
 /* Reads the current webpage selection and returns it asynchronously with the request ID. */
 int32_t elaris_ladybird_selected_text(ElarisLadybirdView*, uint64_t request_id);
+int32_t elaris_ladybird_pick_element(ElarisLadybirdView*, uint64_t request_id, int32_t x, int32_t y);
 /* Saves a PNG of the visible page, or of the whole page when full is nonzero, to the download directory. */
 int32_t elaris_ladybird_take_screenshot(ElarisLadybirdView*, int32_t full);
 /* Asks to put a hidden tab to sleep. Ladybird has its pages save their state, then answers with
