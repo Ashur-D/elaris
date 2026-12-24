@@ -15,7 +15,7 @@ use elaris_core::permissions::{PermissionKind, PermissionState};
 use elaris_core::settings::SettingsChange;
 
 use super::bookmarks::SaveError;
-use super::history::HistoryHandle;
+use super::history::{DownloadClear, HistoryHandle};
 use super::history_cache::{Notify, SharedHistory};
 use super::queue::QueueMetrics;
 #[cfg(test)]
@@ -51,7 +51,7 @@ pub(crate) struct Storage {
 }
 
 pub(crate) struct StartupData {
-    pub(crate) download_history: Vec<elaris_core::downloads::Download>,
+    pub(crate) download_history: Arc<Vec<elaris_core::downloads::Download>>,
     pub(crate) bookmarks: Bookmarks,
     pub(crate) passport: LoadedPassport,
 }
@@ -174,13 +174,16 @@ impl Storage {
             .lock()
             .expect("download history startup clear lock poisoned")
         {
-            data.download_history
+            Arc::make_mut(&mut data.download_history)
                 .retain(|download| since.is_some_and(|since| download.started_at < since));
         }
         Some(data)
     }
 
     pub(crate) fn mark_startup_data_applied(&self) {
+        let _ = self
+            .metrics
+            .enqueue(&self.commands, Command::StartupApplied);
         self.startup_data_applied.store(true, Ordering::Release);
     }
 
@@ -458,7 +461,7 @@ impl Storage {
                     target: ClearTarget::Quit(finished),
                     history,
                     since: None,
-                    reset_downloads: downloads,
+                    downloads: downloads.then_some(DownloadClear::All),
                 },
             )
             .map_err(|_| "browsing data storage worker has stopped".to_owned())?;

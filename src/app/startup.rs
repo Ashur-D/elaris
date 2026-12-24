@@ -51,9 +51,8 @@ impl AppState {
                 return false;
             };
 
-            let persist_downloads = self
-                .shared
-                .apply_startup_download_history(data.download_history);
+            let downloads = std::sync::Arc::unwrap_or_clone(data.download_history);
+            let persist_downloads = self.shared.apply_startup_download_history(downloads);
             self.bookmarks.shared_list().apply_startup(data.bookmarks);
             self.passport.apply_startup(data.passport);
             storage.mark_startup_data_applied();

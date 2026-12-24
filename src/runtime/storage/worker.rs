@@ -16,7 +16,7 @@ use elaris_core::settings::SettingsChange;
 
 use super::bookmarks::{BookmarkFile, SaveError};
 use super::browsing_data;
-use super::history::{HistoryEvent, HistoryMutation};
+use super::history::{DownloadClear, HistoryEvent, HistoryMutation};
 use super::history_cache::{
     SharedHistory, notify, publish_history, refresh_history, update_search_cache,
 };
@@ -64,8 +64,9 @@ pub(super) enum Command {
         target: ClearTarget,
         history: bool,
         since: Option<i64>,
-        reset_downloads: bool,
+        downloads: Option<DownloadClear>,
     },
+    StartupApplied,
     SaveBookmarks(String, Option<Sender<Result<(), String>>>),
     ReloadBookmarks(Box<Bookmarks>, Sender<Result<Bookmarks, String>>),
     /// The Passport as `Passport::encode` wrote it.
@@ -170,6 +171,8 @@ pub(super) fn run_worker(
         );
         Vec::new()
     });
+    // Until StartupApplied, snapshots sent by the UI contain only this session's downloads.
+    let mut startup_downloads = Arc::new(download_history);
     let passport =
         crate::startup_perf::measure_once("passport_loading", || load_passport(&passport_file));
     let original_version =
@@ -177,7 +180,7 @@ pub(super) fn run_worker(
     *startup_data
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(StartupData {
-        download_history,
+        download_history: Arc::clone(&startup_downloads),
         bookmarks,
         passport,
     });
@@ -454,11 +457,12 @@ pub(super) fn run_worker(
                     .push(ConfigEvent::Reloaded(result));
                 notify(&shared);
             }
+            Command::StartupApplied => startup_downloads = Arc::default(),
             Command::ClearData {
                 target,
                 history: clear_history,
                 since,
-                reset_downloads: clear_downloads,
+                downloads,
             } => {
                 let history_cleared = !clear_history
                     || history.as_ref().is_some_and(|history| {
@@ -471,16 +475,21 @@ pub(super) fn run_worker(
                         }
                         result.is_ok()
                     });
-                let downloads_cleared = !clear_downloads
-                    || session::write_private_atomic(&download_history_file, b"[]", "downloads")
-                        .inspect(|_| downloads_protected = false)
-                        .inspect_err(|error| {
-                            elaris_core::log::error!(
-                                "storage",
-                                "could not clear download history: {error}"
-                            );
-                        })
-                        .is_ok();
+                let downloads_cleared = downloads.is_none_or(|clear| {
+                    clear_download_history(
+                        &download_history_file,
+                        clear,
+                        &mut downloads_protected,
+                        &mut startup_downloads,
+                    )
+                    .inspect_err(|error| {
+                        elaris_core::log::error!(
+                            "storage",
+                            "could not clear download history: {error}"
+                        );
+                    })
+                    .is_ok()
+                });
                 let result = match (history_cleared, downloads_cleared) {
                     (true, true) => Ok(()),
                     (false, true) => Err("Could not clear browsing history.".to_owned()),
@@ -510,6 +519,42 @@ pub(super) fn run_worker(
             Command::Shutdown => break,
         }
     }
+}
+
+fn clear_download_history(
+    path: &std::path::Path,
+    clear: DownloadClear,
+    protected: &mut bool,
+    startup: &mut Arc<Vec<elaris_core::downloads::Download>>,
+) -> std::io::Result<()> {
+    match clear {
+        DownloadClear::All => {
+            session::write_private_atomic(path, b"[]", "downloads")?;
+            *protected = false;
+            *startup = Arc::default();
+        }
+        DownloadClear::Bounded {
+            mut retained,
+            since,
+        } => {
+            if *protected {
+                return Err(std::io::Error::other(
+                    "download history could not be loaded",
+                ));
+            }
+            retained.splice(
+                ..0,
+                startup
+                    .iter()
+                    .filter(|item| item.started_at < since)
+                    .cloned(),
+            );
+            let encoded = elaris_core::download_history::encode(&retained)?;
+            session::write_private_atomic(path, encoded.as_bytes(), "downloads")?;
+            Arc::make_mut(startup).retain(|item| item.started_at < since);
+        }
+    }
+    Ok(())
 }
 
 fn publish_if_active(shared: &SharedHistory, event: HistoryEvent) {

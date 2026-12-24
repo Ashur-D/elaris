@@ -5,11 +5,21 @@
 use std::sync::Arc;
 use std::sync::mpsc::Sender;
 
+use elaris_core::downloads::Download;
 use elaris_core::history::{Cursor, Entry, Page};
 
 use super::history_cache::SharedHistory;
 use super::queue::QueueMetrics;
 use super::worker::{ClearTarget, Command};
+
+#[derive(Debug)]
+pub(crate) enum DownloadClear {
+    All,
+    Bounded {
+        retained: Vec<Download>,
+        since: std::time::SystemTime,
+    },
+}
 
 #[derive(Debug)]
 pub(crate) enum HistoryEvent {
@@ -215,7 +225,7 @@ impl HistoryHandle {
         window: u64,
         history: bool,
         since: Option<i64>,
-        reset_downloads: bool,
+        downloads: Option<DownloadClear>,
     ) -> Result<(), String> {
         self.send_for_window(
             window,
@@ -223,7 +233,7 @@ impl HistoryHandle {
                 target: ClearTarget::Window(window),
                 history,
                 since,
-                reset_downloads,
+                downloads,
             },
         )
     }

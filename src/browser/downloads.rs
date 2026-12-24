@@ -54,7 +54,6 @@ impl Browser {
         self.download_list().resolve(self.private, row).map(read)
     }
 
-    #[cfg(test)]
     pub(crate) fn downloads(&self) -> Vec<Download> {
         self.download_list()
             .visible(self.private)

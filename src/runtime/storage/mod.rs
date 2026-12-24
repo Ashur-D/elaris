@@ -22,7 +22,7 @@ mod worker;
 #[cfg(feature = "ladybird-bridge")]
 pub(crate) use elaris_core::paths::display_path;
 pub(crate) use elaris_core::paths::{Paths, default_download_directory};
-pub(crate) use history::{HistoryEvent, HistoryMutation};
+pub(crate) use history::{DownloadClear, HistoryEvent, HistoryMutation};
 pub(crate) use session::write_private_atomic;
 pub(crate) use store::LoadedPassport;
 pub(crate) use store::{ConfigEvent, Storage};

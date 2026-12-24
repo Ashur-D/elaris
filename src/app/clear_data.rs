@@ -11,6 +11,7 @@ use elaris_core::settings::{BrowsingDataKind, SettingsChange};
 use elaris_ui::Tx;
 
 use crate::engine::Engine;
+use crate::storage::DownloadClear;
 
 static QUIT_CLEANUP: Once = Once::new();
 static QUIT_CLEANUP_NOTICE: Once = Once::new();
@@ -223,19 +224,25 @@ impl super::AppState {
             storage.clear_startup_download_history(since);
         }
         self.browser.clear_browsing_data(since, dialog.engine);
-        let reset_downloads = dialog.engine.download_history && since.is_none();
-        if !dialog.history && !reset_downloads {
+        if !dialog.history && !dialog.engine.download_history {
             self.toasts.show(tx, "Browsing data cleared");
             return;
         }
         let queued = self.storage.as_ref().is_some_and(|storage| {
+            let downloads = dialog.engine.download_history.then(|| match since {
+                None => DownloadClear::All,
+                Some(since) => DownloadClear::Bounded {
+                    retained: self.browser.downloads(),
+                    since,
+                },
+            });
             storage
                 .history()
                 .clear_data(
                     self.window_id,
                     dialog.history,
                     since.map(unix_micros),
-                    reset_downloads,
+                    downloads,
                 )
                 .is_ok()
         });

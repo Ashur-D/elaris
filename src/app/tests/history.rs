@@ -152,6 +152,134 @@ fn download_history_reset_waits_for_storage_and_reports_failure_with_or_without_
     }
 }
 
+fn clear_recent_downloads(state: &mut AppState, history: bool) {
+    state.open_clear_data();
+    state.update_clear_data(|dialog| {
+        dialog.range = ClearRange::LastHour;
+        dialog.history = history;
+        dialog.engine.download_history = true;
+    });
+    let mut tx = Tx::default();
+    state.confirm_clear_data(&mut tx);
+    assert!(state.toasts.shown.is_empty());
+    state.storage.as_ref().unwrap().flush_on_close().unwrap();
+    assert!(state.poll_history_page(&mut tx, false));
+}
+
+#[test]
+fn bounded_download_history_clear_preserves_older_records_before_and_after_startup() {
+    use elaris_core::downloads::{Download, DownloadId};
+    use std::time::UNIX_EPOCH;
+
+    for applied in [false, true] {
+        let root = tempfile::tempdir().unwrap();
+        let paths = storage::Paths::for_profile_root(root.path());
+        let saved = |path: &str| {
+            Download::saved(
+                DownloadId::next().unwrap(),
+                String::new(),
+                Ok(path.into()),
+                false,
+            )
+        };
+        let mut old = saved("old.bin");
+        old.started_at = UNIX_EPOCH;
+        std::fs::write(
+            &paths.download_history_file,
+            elaris_core::download_history::encode(&[old, saved("recent.bin")]).unwrap(),
+        )
+        .unwrap();
+        let store = std::sync::Arc::new(Storage::open(paths.clone()).unwrap());
+        let mut state = AppState::new_in(&crate::profiles::ProfileShared::detached(), None);
+        state.storage = Some(store.clone());
+        if applied {
+            let data = store.wait_startup_data().unwrap();
+            for download in data.download_history.iter() {
+                state.browser.seed_download(download.clone());
+            }
+            store.mark_startup_data_applied();
+        }
+        let mut retained = saved("retained.bin");
+        retained.started_at = UNIX_EPOCH;
+        state.browser.seed_download(retained);
+        state.browser.seed_download(saved("new.bin"));
+        clear_recent_downloads(&mut state, false);
+        assert!(state.clear_data_status.is_none());
+        assert_eq!(state.toasts.shown.len(), 1);
+        let kept = elaris_core::download_history::load(&paths.download_history_file).unwrap();
+        assert_eq!(
+            kept.iter()
+                .map(|item| item.filename.as_str())
+                .collect::<Vec<_>>(),
+            ["old.bin", "retained.bin"]
+        );
+        if !applied {
+            let data = store.wait_startup_data().unwrap();
+            assert_eq!(data.download_history.len(), 1);
+            assert_eq!(data.download_history[0].filename, "old.bin");
+        }
+    }
+}
+
+#[test]
+fn bounded_download_history_clear_reports_protection_and_write_errors() {
+    for protected in [true, false] {
+        let root = tempfile::tempdir().unwrap();
+        let paths = storage::Paths::for_profile_root(root.path());
+        let path = &paths.download_history_file;
+        if protected {
+            std::fs::write(path, b"[{").unwrap();
+        }
+        let store = std::sync::Arc::new(Storage::open(paths.clone()).unwrap());
+        store.wait_startup_data().unwrap();
+        store.mark_startup_data_applied();
+        if !protected {
+            std::fs::create_dir(path).unwrap();
+        }
+        let mut state = AppState::new_in(&crate::profiles::ProfileShared::detached(), None);
+        state.storage = Some(store.clone());
+        clear_recent_downloads(&mut state, true);
+        assert!(state.toasts.shown.is_empty());
+        assert_eq!(
+            state.clear_data_status.as_deref(),
+            Some("Could not clear download history.")
+        );
+        if protected {
+            store.save_download_history("[]".into()).unwrap();
+            store.flush_on_close().unwrap();
+            assert_eq!(std::fs::read(path).unwrap(), b"[{");
+        }
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn bounded_download_history_clear_reports_encoding_errors() {
+    use elaris_core::downloads::{Download, DownloadId};
+    use std::os::unix::ffi::OsStrExt;
+    let root = tempfile::tempdir().unwrap();
+    let paths = storage::Paths::for_profile_root(root.path());
+    std::fs::write(&paths.download_history_file, b"[ ]").unwrap();
+    let store = std::sync::Arc::new(Storage::open(paths.clone()).unwrap());
+    let mut state = AppState::new_in(&crate::profiles::ProfileShared::detached(), None);
+    state.storage = Some(store);
+    let mut invalid = Download::saved(
+        DownloadId::next().unwrap(),
+        String::new(),
+        Ok(std::ffi::OsStr::from_bytes(b"\xff").into()),
+        false,
+    );
+    invalid.started_at = std::time::UNIX_EPOCH;
+    state.browser.seed_download(invalid);
+    clear_recent_downloads(&mut state, false);
+    assert_eq!(
+        state.clear_data_status.as_deref(),
+        Some("Could not clear download history.")
+    );
+    assert!(state.toasts.shown.is_empty());
+    assert_eq!(std::fs::read(paths.download_history_file).unwrap(), b"[ ]");
+}
+
 #[test]
 fn clearing_browsing_data_in_a_private_window_keeps_saved_data() {
     let root = tempfile::tempdir().unwrap();
