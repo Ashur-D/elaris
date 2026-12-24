@@ -50,7 +50,7 @@ jobs:
             --socket=pulseaudio --share=network --device=dri \
             --filesystem=xdg-download
           flatpak build-export repo flatpak_app
-          flatpak build-bundle repo "Elaris-${RELEASE}.flatpak" org.elarisbrowser.Elaris 49
+          flatpak build-bundle repo "Elaris-${RELEASE}.flatpak" org.elarisbrowser.Elaris master
       - uses: actions/upload-artifact@v4
         with:
           name: Elaris-${{ inputs.ref }}-flatpak
