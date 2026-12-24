@@ -22,7 +22,7 @@ const CUSTOM_FILTER_DIALOG_WIDTH: f32 = 520.0;
 pub(super) const BLOCKING: Entry = Entry::new(
     "content-blocking",
     "Block ads and trackers",
-    "Lists download when blocking turns on, then refresh daily.",
+    "Pages load cleaner and fewer companies can follow you around the web. Updates daily.",
 )
 .keywords(&[
     "ads",
@@ -36,28 +36,35 @@ pub(super) const BLOCKING: Entry = Entry::new(
 ]);
 pub(super) const SUBSCRIPTION: Entry = Entry::new(
     "filter-subscription",
-    "Filter subscription",
-    "Add a filter list from an HTTP or HTTPS address.",
+    "Add a filter list from a link",
+    "Paste the web address of a list you trust.",
 )
-.keywords(&["url", "list", "adblock"]);
+.keywords(&["url", "list", "adblock", "subscription"])
+.when(blocking_on);
 pub(super) const FILTER_FILE: Entry = Entry::new(
     "filter-file",
-    "Filter file",
-    "Import a local filter list into Ladybird.",
+    "Add a filter list from a file",
+    "Import a list saved on this computer.",
 )
-.keywords(&["import", "list", "adblock"]);
+.keywords(&["import", "list", "adblock"])
+.when(blocking_on);
 pub(super) const CUSTOM_RULES: Entry = Entry::new(
     "custom-filter-rules",
-    "Custom rules",
-    "Edit individual rules, one per line. Unsupported syntax is reported before saving.",
+    "Write your own rules",
+    "Block or allow specific things, one rule per line.",
 )
-.keywords(&["filters", "adblock", "block"]);
+.keywords(&["filters", "adblock", "block", "custom"])
+.when(blocking_on);
+
+fn blocking_on(state: &AppState) -> bool {
+    state.settings.content_blocking.enabled
+}
 
 pub(super) fn content_blocking(cx: &mut PageContext) -> El {
     let master = cx.switch(
         BLOCKING.id,
         BLOCKING.title,
-        |s| s.settings.content_blocking.enabled,
+        blocking_on,
         |state, next, _| state.set_content_blocking(next),
     );
     let lists = ContentBlockList::ALL.map(|list| {
@@ -69,9 +76,27 @@ pub(super) fn content_blocking(cx: &mut PageContext) -> El {
         );
         switch_setting(cx, list.label(), list.description(), control)
     });
+    // The lists only do something while blocking is on, so they leave with it.
+    let lists = lists.into_iter().filter(|_| blocking_on(cx.state));
     let rows: Vec<El> = std::iter::once(toggle(cx, &BLOCKING, master))
         .chain(lists)
-        .chain(cx.state.custom_content_blocker_lists.iter().map(|list| {
+        .collect();
+    section("Ads and trackers", cx.theme, rows)
+}
+
+/// The user's own lists and rules, which add to the built-in ones.
+pub(super) fn custom_filters(cx: &mut PageContext) -> Option<El> {
+    if let Some(dialog) = cx.state.content_blocking_dialog {
+        content_blocking_dialog(dialog, cx);
+    }
+    if !blocking_on(cx.state) {
+        return None;
+    }
+    let rows: Vec<El> = cx
+        .state
+        .custom_content_blocker_lists
+        .iter()
+        .map(|list| {
             let title = if list.url.is_some() {
                 "Filter subscription"
             } else {
@@ -92,7 +117,7 @@ pub(super) fn content_blocking(cx: &mut PageContext) -> El {
                 .build(&cx.kit);
             setting_with(cx, title, detail, remove)
                 .key(format!("custom-filter-list-{}", list.identifier))
-        }))
+        })
         .chain([
             entry_row(
                 cx,
@@ -120,11 +145,7 @@ pub(super) fn content_blocking(cx: &mut PageContext) -> El {
             ),
         ])
         .collect();
-    let section = section("Content blocking", cx.theme, rows);
-    if let Some(dialog) = cx.state.content_blocking_dialog {
-        content_blocking_dialog(dialog, cx);
-    }
-    section
+    Some(section("Custom filters", cx.theme, rows))
 }
 
 fn content_blocking_dialog(dialog: crate::app::ContentBlockingDialog, cx: &mut PageContext) {

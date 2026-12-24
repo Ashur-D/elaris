@@ -19,13 +19,13 @@ use super::section;
 const ZOOM: Entry = Entry::new(
     "page-zoom",
     "Default page zoom",
-    "Sites with saved zoom keep their own level.",
+    "Sites you\u{2019}ve zoomed yourself keep their own level.",
 )
 .keywords(&["scale", "size", "magnify"]);
 const AUTOPLAY: Entry = Entry::new(
     "autoplay",
     "Autoplay",
-    "Whether pages may start media on their own. Individual sites can differ.",
+    "Whether video and sound can start on their own. You can change this for each site.",
 )
 .keywords(&["video", "audio", "media", "sound"]);
 const EXCEPTIONS: Entry = Entry::new(
@@ -72,7 +72,7 @@ fn defaults(cx: &mut PageContext) -> El {
     })
     .build(&cx.kit);
     section(
-        "Defaults",
+        "All websites",
         cx.theme,
         [
             described(

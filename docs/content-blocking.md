@@ -1,7 +1,8 @@
 # Content blocking
 
-Open **Settings → Web → Content blocking** to toggle the blocker and its bundled lists, add a
-subscription by HTTP(S) URL, import a local filter list, or manage your own rules. Custom
+Open **Settings → Privacy & security → Ads and trackers** to toggle the blocker and its bundled lists.
+While it is on, **Custom filters** on the same page adds a subscription by HTTP(S) URL, imports a
+local filter list, or manages your own rules. Custom
 subscriptions and imported lists are stored in Ladybird's browser profile. Elaris stores your
 manual rules in `config.toml` under `[content_blocking].custom_filters`.
 

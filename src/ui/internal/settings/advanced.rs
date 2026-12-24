@@ -27,8 +27,8 @@ use super::section;
 #[cfg(elaris_ui = "macos")]
 const DOCK_TAG: Entry = Entry::new(
     "dock-tag",
-    "Show build tag",
-    "Show the DEV or ALPHA label on the Elaris icon in the Dock.",
+    "Show build label on the Dock icon",
+    "Marks test versions of Elaris with DEV or ALPHA.",
 )
 .keywords(&["dock", "icon", "badge", "dev", "alpha"]);
 #[cfg(all(elaris_ui = "linux", not(target_os = "windows")))]

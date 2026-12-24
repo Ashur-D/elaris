@@ -11,7 +11,7 @@ The window follows the system light or dark appearance. Adjust the accent colour
 
 ## Glass on macOS
 
-In **Settings → Appearance → Material**, turn on Glass and choose **Frosted** for the
+In **Settings → Appearance → Window effects**, turn on Glass and choose **Frosted** for the
 classic macOS blur or **Liquid** for Liquid Glass on the window and sidebar. The default
 is Frosted. Turning Glass off makes the window background opaque. The address bar
 and floating panels such as the omnibox and Downloads keep their own glass unless
@@ -29,7 +29,7 @@ On Linux, the interface follows the desktop font family and accent colour when a
 
 ## Spare renderer
 
-**Keep a spare renderer** in the default profile trades idle memory for faster new tabs.
+**Open new tabs faster** in the default profile trades idle memory for faster new tabs.
 The setting applies to the whole engine and is off by default.
 
 ```toml
@@ -91,7 +91,7 @@ show_feedback_bar = false
 
 ## Downloads button
 
-In **Settings → General → Downloads**, turn on **Hide idle Downloads button** to show it
+In **Settings → General → Browser buttons**, turn on **Hide the Downloads button when idle** to show it
 only when the list has a download from this session. Finished history is still available
 with **Command+Shift+J** on macOS or **Ctrl+J** on Linux by default.
 

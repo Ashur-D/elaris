@@ -29,9 +29,6 @@ pub(super) fn shell(cx: &mut PageContext, current: &'static Category) -> El {
         results(cx, query)
     };
     let mut content = content(body, inset(cx));
-    if !cx.theme.dark {
-        content = content.fill(cx.theme.settings_panel);
-    }
     if cx.side_nav {
         let sidebar = col()
             .key("settings-sidebar")

@@ -30,25 +30,25 @@ const SLIDER_TRAVEL: f32 = theme::PAGE_CONTROL_WIDTH - SLIDER_KNOB;
 const PAGE_STYLE: Entry = Entry::new(
     "page-style",
     "Page style",
-    "Show the page as a card with rounded corners, or edge to edge.",
+    "Frame websites as a rounded card, or let them fill the space edge to edge.",
 )
 .keywords(&["card", "rounded", "corners", "frame"]);
 const FORCE_DARK: Entry = Entry::new(
     "force-dark",
     "Force dark mode",
-    "Darken web pages that don\u{2019}t provide a dark theme of their own.",
+    "Darken websites that don\u{2019}t have a dark theme of their own.",
 )
 .keywords(&["night", "dark", "theme", "invert"]);
 const ACCENT: Entry = Entry::new(
     "accent-colour",
     "Accent colour",
-    "Used for selection, focus rings and controls.",
+    "Used for buttons, switches and whatever is selected.",
 )
 .keywords(&["color", "highlight", "blue"]);
 const GLASS: Entry = Entry::new(
     "glass",
     "Glass",
-    "Blur the background behind the tabs and window frame.",
+    "Let a blurred view of your desktop show through the window.",
 )
 .keywords(&["blur", "translucent", "transparent", "vibrancy"])
 .when(|_| theme::glass_supported());
@@ -63,29 +63,33 @@ const GLASS_STYLE: Entry = Entry::new(
 const TRANSPARENCY: Entry = Entry::new(
     "glass-transparency",
     "Transparency",
-    "Higher values let more of the desktop show through.",
+    "Drag right to let more of the desktop show through.",
 )
 .keywords(&["opacity", "tint", "glass"])
 .when(glass_on);
-const GRAIN: Entry = Entry::new("grain", "Grain", "Add a fine texture to the window.")
-    .keywords(&["noise", "texture"]);
+const GRAIN: Entry = Entry::new(
+    "grain",
+    "Grain",
+    "Add a subtle paper-like texture to the window.",
+)
+.keywords(&["noise", "texture"]);
 const GRAIN_INTENSITY: Entry = Entry::new(
     "grain-intensity",
     "Grain intensity",
-    "Adjust the strength of the texture.",
+    "How strong the texture looks.",
 )
 .keywords(&["noise", "strength"])
 .when(grain_on);
 const FONT: Entry = Entry::new(
     "font",
     "Interface font",
-    "Used for tabs, menus, and settings.",
+    "Used for tabs, menus and settings. Websites keep their own fonts.",
 )
 .keywords(&["typeface", "text", "family"]);
 const REDUCE_MOTION: Entry = Entry::new(
     "reduce-motion",
     "Reduce motion",
-    "Minimise animations and transitions throughout Elaris.",
+    "Turn off most animations and transitions in Elaris.",
 )
 .keywords(&["animation", "transitions", "accessibility"]);
 
@@ -148,6 +152,7 @@ fn grain_on(state: &AppState) -> bool {
 
 pub(super) const ENTRIES: &[&Entry] = &[
     &ACCENT,
+    &FONT,
     &GLASS,
     #[cfg(not(elaris_ui = "linux"))]
     &GLASS_STYLE,
@@ -156,12 +161,11 @@ pub(super) const ENTRIES: &[&Entry] = &[
     &GRAIN_INTENSITY,
     &PAGE_STYLE,
     &FORCE_DARK,
-    &FONT,
     &REDUCE_MOTION,
 ];
 
 pub(super) fn sections(cx: &mut PageContext) -> Vec<El> {
-    vec![material(cx), page(cx), interface(cx)]
+    vec![interface(cx), material(cx), page(cx), motion(cx)]
 }
 
 /// How the page sits in the window, drawn as miniature windows.
@@ -185,7 +189,7 @@ fn page(cx: &mut PageContext) -> El {
     });
     let styles = visual::group("page-style-options", "Page style", styles);
     section(
-        "Web pages",
+        "Websites",
         theme,
         [
             visual::setting(cx, &PAGE_STYLE, state.connected_tabs().then_some("Connected tabs use edge-to-edge pages. Choose Separate under Tab style in Tabs & sidebar to change this."), styles),
@@ -272,7 +276,7 @@ fn material(cx: &mut PageContext) -> El {
             ),
         ));
     }
-    section("Material", cx.theme, rows)
+    section("Window effects", cx.theme, rows)
 }
 
 const FONT_SEARCH: &str = "settings-font-search";
@@ -323,7 +327,7 @@ fn interface(cx: &mut PageContext) -> El {
         .on_choose(|state, family: String| state.set_font(&family))
         .build(state, cx.theme, cx.overlays);
     section(
-        "Interface",
+        "Colour and font",
         cx.theme,
         [
             setting(
@@ -332,13 +336,20 @@ fn interface(cx: &mut PageContext) -> El {
                 accent_color_control(cx.state.settings.accent(), cx.theme),
             ),
             setting(cx, &FONT, font),
-            preference(
-                cx,
-                &REDUCE_MOTION,
-                |s| s.settings.reduce_motion,
-                AppState::set_reduce_motion,
-            ),
         ],
+    )
+}
+
+fn motion(cx: &mut PageContext) -> El {
+    section(
+        "Motion",
+        cx.theme,
+        [preference(
+            cx,
+            &REDUCE_MOTION,
+            |s| s.settings.reduce_motion,
+            AppState::set_reduce_motion,
+        )],
     )
 }
 

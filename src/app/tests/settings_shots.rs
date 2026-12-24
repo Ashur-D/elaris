@@ -228,7 +228,7 @@ fn settings_screenshots() {
                 }
                 if key.starts_with("tab-routing") {
                     runtime.frame(0.0);
-                    runtime.update(|_, tx| tx.scroll_to_instant("settings-scroll", 0.0, 385.0));
+                    runtime.update(|_, tx| tx.scroll_into_view("setting-link-routes"));
                 }
                 if key.starts_with("profiles") {
                     runtime.frame(0.0);

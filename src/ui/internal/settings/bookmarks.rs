@@ -67,12 +67,12 @@ browser_entries! {
 const TABS: Entry = Entry::new(
     "import-open-tabs",
     "Include open tabs",
-    "Bring saved web tabs into this space. Pages load when you select them.",
+    "Adds them to this Space. Each page loads when you open its tab.",
 );
 const HISTORY: Entry = Entry::new(
     "import-browsing-history",
     "Include browsing history",
-    "Include up to 50,000 recent addresses in the next browser import only.",
+    "Up to 50,000 recent pages. Applies to your next import only.",
 );
 const FILE: Entry = Entry::new(
     "import-bookmarks-file",
@@ -108,7 +108,7 @@ pub(super) fn sections(cx: &mut PageContext) -> Vec<El> {
         |s| s.bookmark_import.include_history,
         |s, on| s.bookmark_import.include_history = on,
     );
-    let options = section("Along with bookmarks", cx.theme, [tabs, history]);
+    let options = section("What to import with bookmarks", cx.theme, [tabs, history]);
     let mut sections = vec![options];
     let mut available: Vec<_> = import_status(cx, false).into_iter().collect();
     let mut unavailable = Vec::new();

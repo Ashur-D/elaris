@@ -68,6 +68,8 @@ fn section_surface(theme: &Theme, content: El) -> El {
         "Your Passport",
         theme,
         widgets::surface(theme)
+            .fill(theme.settings_panel)
+            .border(1.0, theme.separator)
             .padding(theme::PAGE_GROUP_PADDING)
             .child(content),
     )

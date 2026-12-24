@@ -23,7 +23,7 @@ use super::{section, visual};
 const LAYOUT: Entry = Entry::new(
     "browser-layout",
     "Browser layout",
-    "Where the tabs and the address bar sit.",
+    "Start here: choose where your tabs and address bar go. The options below adapt to it.",
 )
 .keywords(&["toolbar", "compact", "horizontal", "vertical", "preset"]);
 const CONNECTED_TABS: Entry = Entry::new(
@@ -50,69 +50,69 @@ const HORIZONTAL_PINNED: Entry = Entry::new(
 const EMPTY_ADDRESS_BAR: Entry = Entry::new(
     "empty-window-address-bar",
     "Empty window address bar",
-    "Choose a centered compact field or one that fills the available width.",
+    "How wide the address bar is when a window has no page open.",
 )
 .keywords(&["width", "centered", "full width"])
 .when(horizontal);
 const NEW_TAB_BUTTON: Entry = Entry::new(
     "new-tab-button",
     "New Tab button",
-    "Choose where New Tab sits in the vertical sidebar, or hide the button.",
+    "Put it above or below your tabs, or hide it.",
 )
 .keywords(&["plus", "add tab", "top", "bottom"])
 .when(vertical);
 const PINNED_CLOSE: Entry = Entry::new(
     "pinned-close",
     "When closing a pinned tab",
-    "Unless set to close the tab, favourites and pinned tabs stay in place. Resetting goes back to the page you pinned, with fresh history.",
+    "Reset returns to the page you pinned. Hibernate frees its memory. Switch moves you to another tab. The pinned tab stays unless you choose Close.",
 )
 .keywords(&["favourite", "favorite", "hibernate", "reset"]);
 const PINNED_RESTORE: Entry = Entry::new(
     "pinned-restore-home",
     "Open pinned pages on launch",
-    "Restore favourites and pinned tabs on the page you pinned instead of the last one you saw.",
+    "Start favourites and pinned tabs on the page you pinned, not the last one you visited.",
 )
 .keywords(&["favourite", "restore", "session", "startup"]);
 const PINNED_NEW_TAB: Entry = Entry::new(
     "pinned-other-sites",
     "Open other sites in a new tab",
-    "An address for another site, typed into a favourite or pinned tab, opens in a new tab.",
+    "Typing a different site\u{2019}s address in a pinned tab leaves that tab where it is.",
 )
 .keywords(&["favourite", "navigate"]);
 const FOLDER_DELETE: Entry = Entry::new(
     "confirm-folder-delete",
     "Ask before deleting a folder with tabs",
-    "Delete Folder asks first when the folder holds tabs. An empty folder always goes at once.",
+    "Empty folders are always deleted straight away.",
 )
 .keywords(&["folder", "delete", "confirm", "close"]);
 const AUTO_ARCHIVE: Entry = Entry::new(
     "auto-archive",
-    "Automatically archive inactive tabs",
-    "Find closed tabs in History → Tab archive. Pinned tabs, folders, splits and tabs playing audio stay open.",
-).keywords(&["automatic", "cleanup", "idle", "history"]);
+    "Archive tabs you haven\u{2019}t used",
+    "Closes old tabs and keeps them in History → Tab archive. Pinned tabs, folders, splits and tabs playing audio stay open.",
+).keywords(&["automatically", "inactive", "cleanup", "idle", "history"]);
 pub(super) const LINK_ROUTES: Entry = Entry::new(
     "link-routes",
-    "Default for links from other apps",
-    "Use this destination when no website rule matches. The first matching rule wins.",
+    "Open links in",
+    "Where links from Mail, Messages and other apps open. Add a rule to send a website somewhere else.",
 )
-.keywords(&["routing", "rules", "spaces", "mini", "domain"]);
+.keywords(&["routing", "rules", "spaces", "mini", "domain", "default", "other apps"]);
 const SPACE_NAME: Entry = Entry::new(
     "show-space-name",
-    "Show current space name",
-    "Show the space name and its menu above the sidebar tabs.",
+    "Show the Space name",
+    "Shows the current Space and its menu above your tabs.",
 )
 .when(vertical);
 const SIDEBAR_SIDE: Entry = Entry::new(
     "sidebar-position",
     "Sidebar position",
-    "Choose which side of the window the vertical sidebar sits on.",
+    "Which side of the window the sidebar is on.",
 )
 .keywords(&["left", "right", "edge"])
 .when(vertical);
 const ADDRESS_BAR: Entry = Entry::new(
     "address-bar",
     "Address bar",
-    "Place the address bar in the sidebar, above the page, or in a compact toolbar inside the page.",
+    "Keep it in the sidebar, above the page, or in a small toolbar over the page.",
 )
 .keywords(&["omnibox", "url", "compact", "toolbar", "sidebar"])
 .when(vertical);
@@ -133,13 +133,13 @@ const COMPACT_TOOLBAR_STYLE: Entry = Entry::new(
 const SPLIT_LIMIT: Entry = Entry::new(
     "split-view-limit",
     "Maximum panes",
-    "Choose how many pages can appear in the split view grid. Higher limits are available in config.toml.",
+    "How many pages you can view side by side. Set a higher limit in config.toml.",
 )
 .keywords(&["split view", "grid", "side by side"]);
 const SPLIT_ALL_TITLES: Entry = Entry::new(
     "split-all-titles",
     "Pane titles",
-    "Each tab in a split keeps its title until the sidebar runs out of room, and the tab strip shows a split off screen as icons only. Or only the focused tab keeps its title and the rest show their icons.",
+    "Show a title for every page in a split, or only for the one you\u{2019}re using. Titles become icons when space runs out.",
 )
 .keywords(&["split view", "pane", "icons", "every", "focused"]);
 
@@ -181,16 +181,21 @@ pub(super) const ENTRIES: &[&Entry] = &[
 ];
 
 pub(super) fn sections(cx: &mut PageContext) -> Vec<El> {
-    let mut sections = vec![tabs(cx), super::link_routes::view(cx), pinned_tabs(cx)];
+    let mut sections = vec![layout(cx)];
     if vertical(cx.state) {
         sections.push(sidebar(cx));
     }
-    sections.push(split_view(cx));
+    sections.extend([
+        tabs(cx),
+        pinned_tabs(cx),
+        split_view(cx),
+        super::link_routes::view(cx),
+    ]);
     sections
 }
 
 /// The layout presets, then the choices that only make sense for the chosen layout.
-fn tabs(cx: &mut PageContext) -> El {
+fn layout(cx: &mut PageContext) -> El {
     let state = cx.state;
     let theme = cx.theme;
     let settings = &state.settings;
@@ -278,12 +283,20 @@ fn tabs(cx: &mut PageContext) -> El {
             Some(theme::TAB_REORDER_MOTION),
         ));
     }
-    rows.push(preference(
+    section("Layout", theme, rows)
+}
+
+/// What happens to tabs as they close, age or go with their folder.
+fn tabs(cx: &mut PageContext) -> El {
+    let state = cx.state;
+    let theme = cx.theme;
+    let settings = &state.settings;
+    let mut rows = vec![preference(
         cx,
         &FOLDER_DELETE,
         |s| s.settings.confirm_folder_delete,
         AppState::set_confirm_folder_delete,
-    ));
+    )];
     let archive = Dropdown::new("archive-hours", AUTO_ARCHIVE.title)
         .options([
             (0, "Off"),
