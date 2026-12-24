@@ -330,7 +330,7 @@ fn preferences(state: &AppState, cx: &mut Cx<AppState>) -> El {
         col()
             .gap(2.)
             .child(label("Content blocking", 16., 610.))
-            .child(detail("Block ads and trackers as you browse.")),
+            .child(detail("Use Elaris Shields to block ads and trackers.")),
         |s| s.settings.content_blocking.enabled,
         |s, next, tx| {
             if !s.reduced_motion() {

@@ -73,7 +73,7 @@ Done when: Space persistence round-trips, a deleted Space's session is refused a
 ### 6. Disclosure and hardening
 
 - Passkeys and system credential stores are shared by every profile, container and private window. Show this where a user would expect isolation. Do not describe it as isolation anywhere.
-- Filter lists and their management are application-wide. Enforcement is per session. Say so in settings.
+- Elaris Shields manages filter lists per profile. Enforcement is per session.
 - DNS, proxy and TLS client certificates have no per-session support upstream. Document, do not fake.
 - Re-run the Ladybird patch compatibility check at the pinned revision and for any pin change.
 

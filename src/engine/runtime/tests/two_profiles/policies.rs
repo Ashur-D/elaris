@@ -28,6 +28,7 @@ fn policy_fixture() -> (u16, Arc<std::sync::Mutex<Vec<String>>>) {
                         "text/html",
                         format!(
                             "<title>start</title><script src=\"/{who}.js\"></script>\
+                             <script src=\"/{who}-another.js\"></script>\
                              <audio id=a src=\"data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=\"></audio>\
                              <script>a.play().then(() => document.title = 'play:allowed',\
                              e => document.title = 'play:' + e.name)</script>"
@@ -46,7 +47,7 @@ fn policy_fixture() -> (u16, Arc<std::sync::Mutex<Vec<String>>>) {
 }
 
 /// Two profiles chose opposite autoplay and content blocking. Each session follows only its
-/// own, the filter rules are shared, and clearing one profile's data leaves the other's.
+/// own filter rules, and clearing one profile's data leaves the other's.
 pub(super) fn session_policies(
     runtime: &mut Runtime,
     engine: &Engine,
@@ -67,18 +68,19 @@ pub(super) fn session_policies(
             .leased_by(Some(Arc::new(registry.acquire(profile).unwrap())))
     };
     let [hx, hy] = [handle(x), handle(y)];
-    let ordinary = engine.owned_by(Owner::DEFAULT);
-    // The rules are the engine's, so every session shares one set: no script from loopback.
-    ordinary
-        .application()
-        .send(Command::SetCustomContentBlockerFilters(
-            "||127.0.0.1^$script".into(),
-            ContextKey::DEFAULT,
-        ));
-    ordinary.send(Command::SetContentBlocking(true, Vec::new()));
-    hx.send(Command::SetContentBlocking(true, Vec::new()));
+    let policy = |handle: &Engine, enabled, rules: &str| {
+        Command::Shields(
+            handle.owner.key(),
+            crate::shields::Policy {
+                enabled,
+                rules: Arc::new(std::ffi::CString::new(rules).unwrap()),
+                ..Default::default()
+            },
+        )
+    };
+    hx.send(policy(&hx, true, "||127.0.0.1^$script"));
     hx.send(Command::SetAutoplay(AutoplayPolicy::Block, Vec::new()));
-    hy.send(Command::SetContentBlocking(false, Vec::new()));
+    hy.send(policy(&hy, false, "||unrelated.test^"));
     hy.send(Command::SetAutoplay(AutoplayPolicy::Allow, Vec::new()));
     assert!(deliver(runtime, fake).is_empty());
 
@@ -102,6 +104,9 @@ pub(super) fn session_policies(
     assert!(deliver(runtime, fake).is_empty());
 
     let (port, seen) = policy_fixture();
+    hy.send(policy(&hy, true, "||unrelated.test^"));
+    assert!(deliver(runtime, fake).is_empty());
+    assert_eq!(blocking(runtime, ty), (true, 0));
     let titles = Arc::new(std::sync::Mutex::new(std::collections::HashMap::new()));
     let deadline = std::time::Instant::now() + Duration::from_secs(30);
     let pump = |runtime: &mut Runtime| {
@@ -133,7 +138,7 @@ pub(super) fn session_policies(
     let requested = |path: &str| seen.lock().unwrap().iter().any(|seen| seen == path);
     let title = |tab| titles.lock().unwrap().get(&tab).cloned();
     let played = |tab| title(tab).is_some_and(|title| title.starts_with("play:"));
-    while !(requested("/y.js") && played(tx) && played(ty)) {
+    while !(requested("/y.js") && requested("/y-another.js") && played(tx) && played(ty)) {
         pump(runtime);
     }
     // Settle, so a blocked request that was merely late would have arrived.
@@ -143,8 +148,56 @@ pub(super) fn session_policies(
     }
     assert!(requested("/x") && requested("/y"));
     assert!(!requested("/x.js"), "X blocks scripts and Y does not");
+    assert!(!requested("/x-another.js"));
+    assert_eq!(
+        runtime.views[&tx]
+            .view
+            .shields_snapshot(None)
+            .unwrap()
+            .blocked,
+        2
+    );
+    assert_eq!(
+        runtime.views[&ty]
+            .view
+            .shields_snapshot(None)
+            .unwrap()
+            .blocked,
+        0
+    );
+    hy.send(policy(&hy, false, "||unrelated.test^"));
+    assert!(deliver(runtime, fake).is_empty());
     assert_eq!(title(tx).as_deref(), Some("play:NotAllowedError"));
     assert_ne!(title(ty).as_deref(), Some("play:NotAllowedError"));
+
+    let mut exempt = runtime.session_settings[&hx.owner.key()]
+        .shields
+        .clone()
+        .unwrap();
+    exempt.exceptions.push("127.0.0.1".into());
+    hx.send(Command::Shields(hx.owner.key(), exempt.clone()));
+    assert!(deliver(runtime, fake).is_empty());
+    assert_eq!(blocking(runtime, tx), (true, 1));
+    runtime.views[&tx]
+        .view
+        .shields_snapshot(Some(true))
+        .unwrap();
+    runtime
+        .views
+        .get_mut(&tx)
+        .unwrap()
+        .view
+        .load(&format!("http://127.0.0.1:{port}/exempt"))
+        .unwrap();
+    while !requested("/exempt-another.js") {
+        pump(runtime);
+    }
+    let snapshot = runtime.views[&tx].view.shields_snapshot(None).unwrap();
+    assert_eq!(snapshot.blocked, 0);
+    assert!(!snapshot.logging && snapshot.log.is_empty());
+    exempt.exceptions.clear();
+    hx.send(Command::Shields(hx.owner.key(), exempt));
+    assert!(deliver(runtime, fake).is_empty());
 
     // Clearing X's site data leaves Y's, and leaves both views open.
     assert!(runtime.views[&tx].view.session_stores(1, true));
@@ -187,11 +240,5 @@ pub(super) fn session_policies(
     for profile in [x, y, z] {
         registry.delete(profile).unwrap();
     }
-    ordinary
-        .application()
-        .send(Command::SetCustomContentBlockerFilters(
-            String::new(),
-            ContextKey::DEFAULT,
-        ));
     assert!(deliver(runtime, fake).is_empty());
 }

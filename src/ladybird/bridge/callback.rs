@@ -42,6 +42,7 @@ const HISTORY_BACK: i32 = 1;
 const HISTORY_FORWARD: i32 = 2;
 const FIND_RESULT: i32 = 13;
 const SELECTED_TEXT: i32 = 14;
+const PICKED_ELEMENT: i32 = 251;
 
 pub(super) type EventCallback = unsafe extern "C" fn(*mut c_void, *const RawEvent);
 
@@ -440,6 +441,10 @@ pub(super) unsafe extern "C" fn dispatch(context: *mut c_void, raw: *const RawEv
             SELECTED_TEXT => Event::SelectedText {
                 request_id: raw.request_id,
                 text,
+            },
+            PICKED_ELEMENT => Event::PickedElement {
+                request_id: raw.request_id,
+                path: text,
             },
             _ => return,
         };

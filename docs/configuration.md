@@ -62,6 +62,31 @@ switch = "same-window" # or "new-window"
 close_previous_window = false
 ```
 
+## Elaris Shields
+
+These settings belong to the current profile. Standard uses the selected lists;
+`aggressive` adds two more without changing the switches. Exceptions are exact
+hostnames, not URLs or wildcards. Temporary pauses and logs are never written.
+See [Elaris Shields](content-blocking.md) for updates and migration.
+
+```toml
+[content_blocking]
+enabled = true
+aggressive = false
+easylist = true
+easyprivacy = true
+cookie_notices = false
+annoyances = false
+german = false
+french = false
+spanish = false
+disabled_sites = ["news.example"]
+custom_filters = """
+||ads.example^$script
+news.example##.sponsor
+"""
+```
+
 ## Clear browsing data on quit
 
 Under **Settings → Privacy & security → Clear on quit**, select the categories Elaris

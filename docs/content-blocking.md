@@ -1,27 +1,71 @@
-# Content blocking
+# Elaris Shields
 
-Open **Settings → Privacy & security → Ads and trackers** to toggle the blocker and its bundled lists.
-While it is on, **Custom filters** on the same page adds a subscription by HTTP(S) URL, imports a
-local filter list, or manages your own rules. Custom
-subscriptions and imported lists are stored in Ladybird's browser profile. Elaris stores your
-manual rules in `config.toml` under `[content_blocking].custom_filters`.
+Open **Settings → Privacy & security → Elaris Shields** in a regular window.
+Standard starts with EasyList (ads) and EasyPrivacy (trackers). Add EasyList
+Cookie, Fanboy Annoyance, EasyList Germany, Liste FR or EasyList Spanish as
+needed. Aggressive keeps your selections and adds Fanboy Social and AdGuard
+URL Tracking. These extra lists cost more memory and may break sites.
+Lists are downloaded, not bundled: on first use there is no list protection
+until a download succeeds. Reload an already open page after changing filters.
 
-The manual editor accepts one rule per line. It validates the full draft with the parser bundled
-in Ladybird before saving. If any non-comment line is invalid or unsupported, Elaris shows the
-line and parser error and keeps the saved rules and active filters unchanged. Delete a line from
-the editor to remove that rule; use **Remove** beside a custom list to remove that list.
+## For one site
 
-## Rule syntax
+Open the Site Control Center, then **Elaris Shields**. A permanent exception
+applies to the exact host, not its subdomains. Remove it here or in Settings.
+Pausing reloads the page and only changes this session; resume without editing
+the permanent exceptions. Private windows inherit the profile's filters but
+cannot edit them. Their pauses are separate and temporary.
 
-The bundled engine uses the Rust `adblock` parser. It supports standard Adblock Plus style network
-patterns and exceptions, including domain anchors such as `||ads.example^`, exception patterns
-such as `@@||ads.example/allowed^`, and parsed request-type and domain options. It also parses
-cosmetic hide rules and exceptions that use `##` and `#@#`, with a subset of cosmetic actions and
-procedural selectors supported by that parser.
+- The count is native blocked requests for the current page, including repeated
+  requests to one host. It is not a count of ads, cosmetic matches, URL rewrites
+  or unique hosts. A missing snapshot is not a zero. The panel polls while open.
+- **Log blocked hosts** records subsequent blocks in memory for this view:
+  resource type and host, never path, query or page URL. It holds up to 32
+  entries and shows the latest four. Turning it off or navigating clears it.
+  It is off by default and unavailable in private windows.
+- **Block an element…** lets you click an element on a normal web page. Review
+  the host-scoped CSS rule in the editor before saving. Escape cancels selection.
+  The picker uses the inspector's node information, not page JavaScript.
+  Dynamic layouts may invalidate a selector. Delete its line to undo the rule.
 
-This is not full uBlock Origin compatibility. Scriptlet injection, dynamic filtering, HTML
-filtering, arbitrary uBlock directives, and other syntax the bundled parser rejects are not
-supported.
-Hosts-file lists are not parsed as Adblock lists. Downloaded subscriptions can contain lines the
-engine skips; a local import is checked before it is added and reports the first invalid or
-unsupported line.
+## Lists and rules
+
+Use an HTTP(S) subscription, a local UTF-8 file (copied, not watched), or the
+manual rule editor. Prefer HTTPS and trusted publishers: a list can change
+which resources a site loads. Publishers receive ordinary download requests,
+not your browser cookies or the pages you visit. Subscription URLs are stored
+in the profile; do not put secrets in them. Credentials, HTTPS downgrades and
+non-web schemes are rejected. **Remove** deletes a custom source.
+
+Local imports and manual saves report the first unsupported line. Downloaded
+lists omit unsupported rules and report omissions in Settings. Unknown options
+are not stripped to make a broader match. There is **no scriptlet execution**:
+the pinned engine has no vetted scriptlet pipeline. Only registered local
+replacement resources are accepted. See [syntax and measurements](shields-syntax.md)
+for the network, CSS and redirect subset, limitations and offline benchmark.
+
+## Ownership and migration
+
+- [Configuration](configuration.md#elaris-shields) stays in the profile's
+  `config.toml`. Existing list switches and manual rules keep their keys.
+  The first regular start of the default profile copies usable cached lists
+  and enabled custom sources from Ladybird's `config/Settings.json` and
+  `data/ContentBlocking/Lists`. Originals are not removed. Other profiles do
+  not import that data. A private-only start reads the Elaris cache without
+  migration or network updates.
+- A worker per profile in `src/shields` loads saved rules before engine startup,
+  then checks enabled subscriptions on startup and hourly, refreshing copies
+  at least 24 hours old. **Update now** bypasses the age check. Fetching and
+  validation do not run on the UI thread. A failed download or unusable response
+  leaves the last good copy intact. Each source is replaced atomically in
+  `Shields/` under the profile application directory. Limits: 64 MiB per list,
+  128 MiB of cached rules per profile, 64 custom sources and 4 MiB of manual rules.
+- Elaris publishes a shared rules snapshot, switch and exceptions to the
+  owning engine context. A different engine can consume that policy without
+  implementing the updater. The [Ladybird adapter](../bridge/README.md) disables
+  the global loader and timer, binds snapshots to browsing sessions and uses
+  Ladybird's existing adblock-rust matcher in native loaders and WebContent.
+  There is no second request matcher or per-request round trip to Elaris.
+  A changed snapshot still incurs native compilation in the engine and
+  renderer processes; a switch or site change does not rebuild the rules.
+  UI-only builds do not download or apply lists.

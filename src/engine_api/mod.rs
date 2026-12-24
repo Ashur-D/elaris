@@ -189,7 +189,21 @@ pub struct BrowsingData {
     pub download_history: bool,
 }
 
-/// A user-added filter list saved in the engine's browser profile.
+#[derive(Clone, Default, PartialEq, Eq, serde::Deserialize)]
+pub struct ShieldsSnapshot {
+    pub blocked: u64,
+    pub logging: bool,
+    pub log: Vec<String>,
+}
+
+impl std::fmt::Debug for ShieldsSnapshot {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ShieldsSnapshot")
+            .field("blocked", &self.blocked)
+            .finish_non_exhaustive()
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, serde::Deserialize)]
 pub struct CustomContentBlockerList {
     pub identifier: String,

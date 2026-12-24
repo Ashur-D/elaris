@@ -346,6 +346,11 @@ impl Browser {
                     polled.changed = true;
                 }
                 Update::FindSelection(..) => {}
+                Update::PickedElement(id, request, path) => {
+                    if self.input_page() == Some(id) {
+                        polled.picked_elements.push((id, request, path));
+                    }
+                }
                 Update::PointerLock(id, locked) => self.page_pointer_lock(id, locked),
                 Update::ContextMenu(id, menu) if self.selection.active() == Some(id) => {
                     polled.menu = Some((id, menu));
@@ -387,10 +392,6 @@ impl Browser {
                 }
                 Update::DownloadDirectoryFailed(error, _) => {
                     polled.download_directory_error = Some(error);
-                    polled.changed = true;
-                }
-                Update::ContentBlockerLists(update) => {
-                    polled.content_blocker_lists.push(update);
                     polled.changed = true;
                 }
                 Update::ContentBlockerRulesRejected(error, _) => {

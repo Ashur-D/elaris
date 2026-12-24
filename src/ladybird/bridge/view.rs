@@ -37,6 +37,41 @@ pub struct WebView {
 }
 
 impl WebView {
+    pub fn set_shields(
+        &self,
+        enabled: bool,
+        sites: &[String],
+        rules: Option<&std::ffi::CStr>,
+    ) -> Result<(), String> {
+        let json = CString::new(serde_json::to_vec(sites).map_err(|e| e.to_string())?)
+            .map_err(|e| e.to_string())?;
+        status_result(unsafe {
+            elaris_ladybird_set_view_shields(
+                self.raw.as_ptr(),
+                enabled.into(),
+                json.as_ptr(),
+                rules.map_or(std::ptr::null(), std::ffi::CStr::as_ptr),
+            )
+        })
+    }
+
+    pub fn shields_snapshot(
+        &self,
+        logging: Option<bool>,
+    ) -> Result<crate::engine_api::ShieldsSnapshot, String> {
+        let mut json = std::ptr::null_mut();
+        status_result(unsafe {
+            elaris_ladybird_shields_snapshot(
+                self.raw.as_ptr(),
+                logging.map_or(-1, i32::from),
+                &mut json,
+            )
+        })?;
+        let result = serde_json::from_slice(unsafe { std::ffi::CStr::from_ptr(json) }.to_bytes());
+        unsafe { elaris_ladybird_free_string(json) };
+        result.map_err(|_| "Invalid Shields snapshot".into())
+    }
+
     /// Which context this view belongs to.
     pub fn context(&self) -> elaris_core::context::BrowsingContextId {
         *self.context
@@ -297,6 +332,11 @@ impl WebView {
     pub fn selected_text(&mut self, request_id: u64) -> Result<(), String> {
         // SAFETY: The view is live on its owner's thread.
         status_result(unsafe { elaris_ladybird_selected_text(self.raw.as_ptr(), request_id) })
+    }
+
+    pub fn pick_element(&mut self, request_id: u64, [x, y]: [i32; 2]) -> Result<(), String> {
+        // SAFETY: The view is live on its owner's thread.
+        status_result(unsafe { elaris_ladybird_pick_element(self.raw.as_ptr(), request_id, x, y) })
     }
 
     /// Saves a PNG of the visible page, or the whole page, to the download directory.

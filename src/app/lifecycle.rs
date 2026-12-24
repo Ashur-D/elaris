@@ -69,12 +69,22 @@ pub(super) fn start_profile_workers(state: &mut AppState, waker: elaris_ui::Wake
         storage.set_notify(std::sync::Arc::new(crate::engine::wake_all_windows));
     }
     #[cfg(feature = "ladybird-bridge")]
-    start_engine(state);
+    if let Some(profile) = &state._profile {
+        state.shared.shields.configure(
+            profile.lease(),
+            &state.settings.content_blocking,
+            state.browser.private,
+        );
+        state.shields.starting = true;
+        crate::engine::wake_all_windows();
+    } else {
+        start_engine(state);
+    }
 }
 
 /// Ladybird starts on its own thread after Rune's first frame.
 #[cfg(feature = "ladybird-bridge")]
-fn start_engine(state: &mut AppState) {
+pub(super) fn start_engine(state: &mut AppState) {
     let Some(profile_dir) = state.profile_dir.clone() else {
         state.browser.fail(
             state
@@ -114,16 +124,13 @@ fn start_engine(state: &mut AppState) {
                     engine.send(crate::engine::Command::SetPermissionDefault(kind, true));
                 }
             }
-            if let Some(tab) = state.browser.active_tab().map(|tab| tab.id()) {
-                engine
-                    .application()
-                    .send(crate::engine::Command::GetContentBlockerLists(tab));
-            }
+            engine.send(crate::engine::Command::Shields(
+                owner.key(),
+                state.shields_policy(),
+            ));
             state.browser.connect(engine);
             crate::startup_perf::mark_once("browser_connected_to_engine");
             state.sync_engine_autoplay();
-            // The engine starts from its own saved settings, so hand it the configured ones.
-            state.sync_engine_content_blocking();
             state.sync_engine_force_dark();
             state.sync_engine_spare_renderer();
         }
@@ -427,6 +434,9 @@ pub(crate) fn window_closed(state: &mut AppState, _: &mut Tx) {
     super::linux_updates::unregister_window(state.window_id);
     super::unregister_window(state.window_id);
     crate::engine::unregister_window_waker(state.window_id);
+    if state.browser.private && !super::registry::has_private_window(state.window_profile()) {
+        state.shared.shields.clear_private();
+    }
     if state.browser.private && super::private_window_count() == 0 {
         // The engine resets the private session with its last view, discarding its downloads.
         state.browser.forget_private_downloads();

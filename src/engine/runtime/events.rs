@@ -375,6 +375,10 @@ impl Runtime {
                     updates.push(Update::FindSelection(tab, request_id, text));
                     continue;
                 }
+                Event::PickedElement { request_id, path } => {
+                    updates.push(Update::PickedElement(tab, request_id, path));
+                    continue;
+                }
                 Event::NavigationItems { request, items } => {
                     TabUpdate::NavigationItems { request, items }
                 }

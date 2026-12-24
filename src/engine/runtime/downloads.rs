@@ -104,7 +104,7 @@ impl Runtime {
             setting @ (SessionCommand::RestoreSessionCookies
             | SessionCommand::ForceDark(..)
             | SessionCommand::Autoplay(..)
-            | SessionCommand::ContentBlocking(_)
+            | SessionCommand::Shields(_)
             | SessionCommand::PermissionDefault(..)
             | SessionCommand::Permission(..)
             | SessionCommand::Permissions(_)) => self.change_session_setting(key, setting),

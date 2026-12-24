@@ -6,6 +6,7 @@ mod engine;
 use elaris::page_accessibility;
 mod platform;
 mod runtime;
+mod shields;
 mod ui;
 
 pub(crate) use browser::{shortcuts, site_controls, tab};

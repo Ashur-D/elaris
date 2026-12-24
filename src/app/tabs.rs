@@ -377,6 +377,7 @@ impl super::AppState {
 
     /// Closes the site controls and every menu of the page on screen.
     fn close_page_ui(&mut self) {
+        self.shields_picker = None;
         self.site_permissions_open = false;
         self.dismiss_page_menu();
         self.dismiss_navigation_menu();

@@ -414,6 +414,10 @@ pub enum Event {
         request_id: u64,
         text: String,
     },
+    PickedElement {
+        request_id: u64,
+        path: String,
+    },
     /// A copied download snapshot raised by Ladybird's application-level downloader.
     Download(elaris_core::downloads::Update),
     /// A transfer of a native session other than the engine's own, which owns its identifiers.

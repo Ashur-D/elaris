@@ -130,6 +130,7 @@ pub(crate) struct AppState {
     pub(crate) clear_data_pending: bool,
     /// The content-blocking dialog currently open in Settings.
     pub(crate) content_blocking_dialog: Option<super::ContentBlockingDialog>,
+    pub(crate) shields: crate::shields::Window,
     /// Validation or import error shown in the content-blocking dialog.
     pub(crate) content_blocking_error: Option<String>,
     /// A selected filter list being read away from the UI thread.
@@ -138,10 +139,11 @@ pub(crate) struct AppState {
     pub(crate) content_blocking_url: TextEdit,
     /// Draft custom content-blocking rules.
     pub(crate) custom_content_blocker_filters: TextEdit,
-    /// Custom subscriptions and imported lists saved in Ladybird's profile.
-    pub(crate) custom_content_blocker_lists: Vec<crate::engine::CustomContentBlockerList>,
-    /// Parses a proposed ruleset with Ladybird's bundled parser off the UI thread.
+    /// Custom subscriptions and imported lists in this profile's Shields cache.
+    pub(crate) custom_content_blocker_lists: Vec<elaris::engine_api::CustomContentBlockerList>,
+    /// Checks a proposed ruleset against the supported syntax off the UI thread.
     pub(crate) custom_filter_validation: elaris_ui::Latest<(String, Result<(), String>)>,
+    pub(super) shields_picker: Option<super::shields_picker::Picker>,
     /// Clock guards for website permission prompts and fullscreen.
     pub(crate) page_guards: crate::ui::permission_prompt::Guards,
     pub(super) fullscreen: super::fullscreen::PageFullscreen,
