@@ -39,12 +39,12 @@ jobs:
           mkdir extracted
           tar -xzf "$archive" -C extracted
           flatpak build-init flatpak_app org.elarisbrowser.Elaris org.gnome.Platform org.gnome.Sdk 49
-          cp -a extracted/Elaris/. flatpak_app/
+          cp -a extracted/Elaris/. flatpak_app/files/
           install -Dm644 packaging/linux/org.elarisbrowser.Elaris.desktop \
-            flatpak_app/share/applications/org.elarisbrowser.Elaris.desktop
-          cp -a packaging/linux/icons/hicolor flatpak_app/share/icons/
+            flatpak_app/files/share/applications/org.elarisbrowser.Elaris.desktop
+          cp -a packaging/linux/icons/hicolor flatpak_app/files/share/icons/
           install -Dm644 packaging/linux/flatpak/org.elarisbrowser.Elaris.metainfo.xml \
-            flatpak_app/share/metainfo/org.elarisbrowser.Elaris.metainfo.xml
+            flatpak_app/files/share/metainfo/org.elarisbrowser.Elaris.metainfo.xml
           flatpak build-finish flatpak_app \
             --command=elaris --share=ipc --socket=wayland --socket=x11 \
             --socket=pulseaudio --share=network --device=dri \
