@@ -747,16 +747,13 @@ pub(crate) const VIEWPORT_RADIUS: f32 = (WINDOW_RADIUS - VIEWPORT_INSET).max(0.0
 #[cfg(not(feature = "ladybird-bridge"))]
 pub(crate) const VIEWPORT_BADGE_INSET: f32 = space::S3;
 
-/// Spaces: the dock of space icons, the tint a space gives the window, and the motion of
+/// Spaces: the dock of compact indicators, the tint a space gives the window, and the motion of
 /// switching.
 ///
-/// A dock cell is at most `SPACE_CELL_MAX` wide. Once the even share falls under
-/// `SPACE_CELL_OPEN` the open space keeps that width and the others shrink, drawn as
-/// `SPACE_DOT_SQUEEZED` dots, as Arc's dock does.
+/// The indicator hit area is wider than its visible mark so it remains easy to select.
 pub(crate) const SPACE_CELL_MAX: f32 = 34.0;
 /// The room above and below the sidebar's bottom row of buttons, which the dock shares.
 pub(crate) const SIDEBAR_FOOT_PADDING: f32 = space::S1;
-pub(crate) const SPACE_CELL_OPEN: f32 = 22.0;
 pub(crate) const SPACE_DOT_SQUEEZED: f32 = 10.0;
 pub(crate) const SPACE_ACTIVE_WIDTH: f32 = 26.0;
 pub(crate) const SPACE_ACTIVE_HEIGHT: f32 = 8.0;

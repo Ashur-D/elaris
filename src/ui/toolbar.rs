@@ -315,33 +315,6 @@ fn shown(state: &AppState, items: &[ToolbarItem], bar: Bar) -> Vec<(usize, Toolb
     shown
 }
 
-/// The room the dock of spaces has in the sidebar's bottom row: what the row's two ends and the
-/// gaps beside them leave, which the ends keep equal so the dock sits in the middle.
-pub(in crate::ui) fn dock_room(state: &AppState) -> f32 {
-    let items: Vec<_> = shown(
-        state,
-        state.settings.toolbar.area(ToolbarArea::End),
-        Bar::Vertical,
-    )
-    .into_iter()
-    .map(|(_, item)| item)
-    .collect();
-    let spacer = |item: &ToolbarItem| *item == ToolbarItem::Spacer;
-    let side = match (
-        items.iter().position(spacer),
-        items.iter().rposition(spacer),
-    ) {
-        (Some(first), Some(last)) if first != last => {
-            buttons_width((first + 1).max(items.len() - last)) - (theme::ICON_BUTTON - SPACER)
-        }
-        _ => 0.0,
-    };
-    let padding =
-        crate::ui::sidebar::leading_padding(state) + crate::ui::sidebar::trailing_padding(state);
-    (state.sidebar.width - padding - 2.0 * (theme::ICON_BUTTON_INSET + side + theme::NAV_GAP))
-        .max(0.0)
-}
-
 /// The width of `count` buttons side by side.
 fn buttons_width(count: usize) -> f32 {
     (count as f32 * (theme::ICON_BUTTON + theme::NAV_GAP) - theme::NAV_GAP).max(0.0)

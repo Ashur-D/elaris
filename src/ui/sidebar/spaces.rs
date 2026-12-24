@@ -8,8 +8,6 @@ use elaris_session::spaces::{Space, SpaceId};
 use elaris_ui::{Anim, El, Spring, col, el, icon, row};
 
 use crate::app::AppState;
-use crate::ui::components::controls;
-use crate::ui::icons;
 use crate::ui::spaces;
 use crate::ui::theme::{self, Theme};
 
@@ -18,31 +16,6 @@ pub(crate) const DOCK: &str = "space-dock";
 
 pub(crate) fn tab_key(id: SpaceId) -> String {
     format!("space-tab-{}", id.raw())
-}
-
-/// How wide each of `count` cells is in `room`, the one at `open` being the space on screen.
-/// Every cell shares the room evenly, in half points and up to `SPACE_CELL_MAX`; below
-/// `SPACE_CELL_OPEN` the open one keeps that width and the others split the rest.
-pub(crate) fn cell_widths(count: usize, open: usize, room: f32) -> Vec<f32> {
-    if count == 0 {
-        return Vec::new();
-    }
-    let room = room.max(0.0);
-    let even = ((room / count as f32 * 2.0).floor() / 2.0).min(theme::SPACE_CELL_MAX);
-    if count == 1 || even >= theme::SPACE_CELL_OPEN {
-        return vec![even; count];
-    }
-    let rest = ((room - theme::SPACE_CELL_OPEN) / (count - 1) as f32 * 2.0).floor() / 2.0;
-    let rest = rest.max(theme::SPACE_DOT_SQUEEZED);
-    (0..count)
-        .map(|at| {
-            if at == open {
-                theme::SPACE_CELL_OPEN
-            } else {
-                rest
-            }
-        })
-        .collect()
 }
 
 /// How lit the cell of the space at `at` is: fully for the one on screen, and trading places with
@@ -531,34 +504,6 @@ pub(super) fn heading(
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_roomy_dock_gives_every_cell_a_full_share() {
-        assert_eq!(cell_widths(4, 0, 217.0), vec![34.0; 4]);
-    }
-
-    #[test]
-    fn a_dock_that_just_fits_shares_the_room_evenly() {
-        assert_eq!(cell_widths(6, 0, 150.0), vec![25.0; 6]);
-    }
-
-    #[test]
-    fn a_crowded_dock_keeps_the_open_cell_and_squeezes_the_rest() {
-        let widths = cell_widths(12, 3, 217.0);
-        assert_eq!(widths[3], theme::SPACE_CELL_OPEN);
-        assert_eq!(widths[0], 17.5);
-        assert!(widths.iter().sum::<f32>() <= 217.0);
-    }
-
-    #[test]
-    fn no_cell_shrinks_under_a_dot() {
-        assert!(
-            cell_widths(16, 0, 20.0)
-                .iter()
-                .skip(1)
-                .all(|w| *w >= theme::SPACE_DOT_SQUEEZED)
-        );
-    }
 
     #[test]
     fn a_swipe_trades_light_between_the_open_cell_and_the_one_pulled_in() {
