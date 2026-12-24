@@ -4,10 +4,9 @@ on:
   workflow_dispatch:
     inputs:
       ref:
-        description: Release tag or commit to package
+        description: Published release tag (for example v0.2.0)
         required: true
         type: string
-        default: main
 
 permissions:
   contents: read
@@ -20,13 +19,12 @@ jobs:
         with:
           ref: main
           fetch-depth: 1
-          submodules: recursive
       - name: Install Flatpak tooling
         run: |
           sudo apt-get update
           sudo apt-get install -y flatpak flatpak-builder
           sudo flatpak remote-add --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo
-          sudo flatpak install --system --noninteractive -y flathub org.gnome.Sdk//49 org.gnome.Platform//49
+          sudo flatpak install --system --noninteractive -y flathub org.freedesktop.Sdk//26.08 org.freedesktop.Platform//26.08
       - name: Package the latest Linux release
         env:
           RELEASE: ${{ inputs.ref }}
@@ -36,21 +34,24 @@ jobs:
           curl --fail --location --retry 3 \
             -o "$archive" \
             "https://github.com/obliqueco/elaris/releases/download/${RELEASE}/${archive}"
+          curl --fail --location --retry 3 \
+            -o "$archive.sha256" \
+            "https://github.com/obliqueco/elaris/releases/download/${RELEASE}/${archive}.sha256"
+          sha256sum --check "$archive.sha256"
           mkdir extracted
           tar -xzf "$archive" -C extracted
-          flatpak build-init flatpak_app org.elarisbrowser.Elaris org.gnome.Sdk org.gnome.Platform master
-          cp -a extracted/Elaris/. flatpak_app/
-          install -Dm644 packaging/linux/org.elarisbrowser.Elaris.desktop \
-            flatpak_app/share/applications/org.elarisbrowser.Elaris.desktop
-          cp -a packaging/linux/icons/hicolor flatpak_app/share/icons/
+          flatpak build-init flatpak_app org.elarisbrowser.Elaris org.freedesktop.Sdk org.freedesktop.Platform 26.08
+          cp -a extracted/Elaris/. flatpak_app/files/
+          test -x flatpak_app/files/bin/elaris
+          test -x flatpak_app/files/libexec/ladybird-render
           install -Dm644 packaging/linux/flatpak/org.elarisbrowser.Elaris.metainfo.xml \
-            flatpak_app/share/metainfo/org.elarisbrowser.Elaris.metainfo.xml
+            flatpak_app/files/share/metainfo/org.elarisbrowser.Elaris.metainfo.xml
           flatpak build-finish flatpak_app \
             --command=elaris --share=ipc --socket=wayland --socket=x11 \
             --socket=pulseaudio --share=network --device=dri \
-            --filesystem=xdg-download
+            --filesystem=xdg-download --env=ELARIS_LADYBIRD_RESOURCE_DIR=/app/share/Lagom
           flatpak build-export repo flatpak_app
-          flatpak build-bundle repo "Elaris-${RELEASE}.flatpak" org.elarisbrowser.Elaris master
+          flatpak build-bundle --runtime-repo=https://flathub.org/repo/flathub.flatpakrepo repo "Elaris-${RELEASE}.flatpak" org.elarisbrowser.Elaris master
       - uses: actions/upload-artifact@v4
         with:
           name: Elaris-${{ inputs.ref }}-flatpak
