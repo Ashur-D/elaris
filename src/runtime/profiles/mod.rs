@@ -13,17 +13,14 @@ mod shared;
 use std::collections::HashMap;
 use std::convert::Infallible;
 use std::io;
-use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
+use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, Weak};
-use std::time::Duration;
 
 use elaris_core::context::ProfileId;
 use elaris_core::profiles::{ProfileInfo, ProfileLease, ProfileRegistry};
 
 use crate::storage::{Paths, Storage};
 pub(crate) use shared::ProfileShared;
-
-const RETIREMENT_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// Everything one profile owns for as long as a window or job holds this handle.
 pub(crate) struct ProfileServices {
@@ -64,10 +61,7 @@ impl ProfileServices {
     }
 }
 
-#[derive(Default)]
 enum Slot {
-    #[default]
-    Empty,
     Resident(Arc<ProfileServices>),
     Loaded {
         services: Weak<ProfileServices>,
@@ -77,40 +71,28 @@ enum Slot {
 }
 
 impl Slot {
-    fn services(&self) -> Option<Arc<ProfileServices>> {
-        match self {
-            Self::Empty => None,
-            Self::Resident(services) => Some(Arc::clone(services)),
-            Self::Loaded { services, .. } => services.upgrade(),
-        }
-    }
-
-    /// Waits for the worker of services that have been dropped.
-    fn wait_retired(&self) -> io::Result<()> {
-        let Self::Loaded { retired, .. } = self else {
-            return Ok(());
+    /// The services if anyone still holds them, or none once their worker has retired. An error in
+    /// between, since callers are on the UI thread and must not wait for the disk.
+    fn services(&self) -> io::Result<Option<Arc<ProfileServices>>> {
+        let (services, retired) = match self {
+            Self::Resident(services) => return Ok(Some(Arc::clone(services))),
+            Self::Loaded { services, retired } => (services.upgrade(), retired),
         };
-        match retired.recv_timeout(RETIREMENT_TIMEOUT) {
-            Err(RecvTimeoutError::Disconnected) => Ok(()),
-            Err(RecvTimeoutError::Timeout) => Err(io::Error::new(
+        if services.is_none() && retired.try_recv() == Err(TryRecvError::Empty) {
+            return Err(io::Error::new(
                 io::ErrorKind::WouldBlock,
-                "profile is still saving",
-            )),
+                "This profile is still saving. Try again in a moment.",
+            ));
         }
+        Ok(services)
     }
-}
-
-fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
-    mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 pub(crate) struct Profiles {
     registry: ProfileRegistry,
     #[cfg_attr(test, allow(dead_code))]
     default_paths: Paths,
-    /// Locked only to find a slot. Opening and deleting hold that profile's own lock, so one
-    /// profile waiting for its storage never holds up another.
-    slots: Mutex<HashMap<ProfileId, Arc<Mutex<Slot>>>>,
+    slots: Mutex<HashMap<ProfileId, Slot>>,
 }
 
 impl Profiles {
@@ -125,16 +107,17 @@ impl Profiles {
     }
 
     /// The services of `id`, opened now if no one holds them. A deleted, fenced or unknown profile
-    /// is an error and never falls back to another.
+    /// is an error and never falls back to another. A profile whose last storage is still writing
+    /// is `WouldBlock`, and opens once it has finished.
     pub(crate) fn services(&self, id: ProfileId) -> io::Result<Arc<ProfileServices>> {
-        let slot = self.slot(id);
-        let mut slot = lock(&slot);
-        // Taken first so a fenced profile fails at once, even while someone still holds it.
+        let mut slots = self.slots();
+        // Taken first so a fenced profile fails even while someone still holds it.
         let lease = self.registry.acquire(id)?;
-        if let Some(services) = slot.services() {
+        if let Some(slot) = slots.get(&id)
+            && let Some(services) = slot.services()?
+        {
             return Ok(services);
         }
-        slot.wait_retired()?;
         let paths = lease.paths().clone();
         let lease = Arc::new(lease);
         let (retiring, retired) = mpsc::channel();
@@ -147,7 +130,7 @@ impl Profiles {
             storage: Arc::new(storage),
             shared: Arc::default(),
         });
-        *slot = if id == ProfileId::DEFAULT {
+        let slot = if id == ProfileId::DEFAULT {
             Slot::Resident(Arc::clone(&services))
         } else {
             Slot::Loaded {
@@ -155,11 +138,12 @@ impl Profiles {
                 retired,
             }
         };
+        slots.insert(id, slot);
         Ok(services)
     }
 
-    fn slot(&self, id: ProfileId) -> Arc<Mutex<Slot>> {
-        Arc::clone(lock(&self.slots).entry(id).or_default())
+    fn slots(&self) -> MutexGuard<'_, HashMap<ProfileId, Slot>> {
+        self.slots.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     #[allow(dead_code)]
@@ -205,7 +189,7 @@ impl Profiles {
     }
 
     /// Deletes a profile once no window, session or job holds it. The registry refuses the default
-    /// profile and one that is still leased.
+    /// profile and one that is still leased. One still writing is `WouldBlock`, as in `services`.
     #[allow(dead_code)]
     pub(crate) fn delete(&self, id: ProfileId) -> io::Result<()> {
         if id == ProfileId::DEFAULT {
@@ -214,15 +198,13 @@ impl Profiles {
                 "the default profile cannot be deleted",
             ));
         }
-        let slot = self.slot(id);
-        let slot = lock(&slot);
-        // While services are held the registry refuses, and there is no worker to wait for.
-        if slot.services().is_none() {
-            slot.wait_retired()?;
+        // Checked before the registry fences the profile, so a refusal leaves it usable.
+        if let Some(slot) = self.slots().get(&id) {
+            slot.services()?;
         }
         let deleted = self.registry.delete(id);
         if deleted.is_ok() {
-            lock(&self.slots).remove(&id);
+            self.slots().remove(&id);
         }
         directory_changed();
         deleted
@@ -269,9 +251,10 @@ pub(crate) fn quit_confirmation_enabled() -> bool {
     let Some(Ok(profiles)) = HOST.get() else {
         return true;
     };
-    let slot = profiles.slot(ProfileId::DEFAULT);
-    let services = lock(&slot).services();
-    services.is_none_or(|services| services.shared.confirm_quit())
+    match profiles.slots().get(&ProfileId::DEFAULT) {
+        Some(Slot::Resident(services)) => services.shared.confirm_quit(),
+        _ => true,
+    }
 }
 
 #[cfg(test)]

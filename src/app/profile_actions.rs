@@ -73,7 +73,7 @@ impl AppState {
         super::open_windows_of(id) > 0
     }
 
-    pub(crate) fn switch_to_profile(&mut self, id: ProfileId) {
+    pub(crate) fn switch_to_profile(&mut self, id: ProfileId, tx: &mut Tx) {
         if id == self.window_profile()
             || self.profile_switch.is_some()
             || !self.closing_tabs.is_empty()
@@ -93,7 +93,7 @@ impl AppState {
                             Some(ProfileSwitch::WaitingForWindow(window, Instant::now()));
                     }
                 }
-                Err(error) => self.profile_error = Some(error),
+                Err(error) => self.profile_switch_failed(error, tx),
             }
         } else if !self.session_persistence_blocked() {
             let tabs = self
@@ -104,6 +104,12 @@ impl AppState {
                 .collect();
             self.begin_close(tabs, super::tabs::CloseAction::SwitchProfile(id));
         }
+    }
+
+    /// Profiles can be switched where Settings, which shows `profile_error`, is not on screen.
+    fn profile_switch_failed(&mut self, error: String, tx: &mut Tx) {
+        self.toasts.show(tx, error.as_str());
+        self.profile_error = Some(error);
     }
 
     fn prepare_profile(&self, id: ProfileId, reuse: Option<u64>) -> Result<Self, String> {
@@ -169,10 +175,7 @@ impl AppState {
             Some(ProfileSwitch::Approved(id)) => {
                 match self.prepare_profile(id, Some(self.window_id)) {
                     Ok(next) => self.install_profile(next, tx),
-                    Err(error) => {
-                        self.toasts.show(tx, error.as_str());
-                        self.profile_error = Some(error);
-                    }
+                    Err(error) => self.profile_switch_failed(error, tx),
                 }
             }
         }

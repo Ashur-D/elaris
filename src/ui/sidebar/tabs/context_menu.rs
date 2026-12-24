@@ -524,9 +524,9 @@ fn profile_submenu(state: &AppState, mut menu: Menu) -> Menu {
                 MenuItem::new(profile.name.clone())
                     .checked(id == current.id)
                     .disabled(profile.state != elaris_core::profiles::ProfileState::Active)
-                    .on_select(move |state: &mut AppState| {
+                    .on_select_tx(move |state: &mut AppState, tx: &mut Tx| {
                         state.dismiss_context_menu();
-                        state.switch_to_profile(id);
+                        state.switch_to_profile(id, tx);
                     }),
             );
         }

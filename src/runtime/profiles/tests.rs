@@ -3,6 +3,7 @@
 use super::*;
 use elaris_core::permissions::{PermissionKind, PermissionState};
 use elaris_core::settings::Settings;
+use std::time::{Duration, Instant};
 
 fn host_in(dir: &std::path::Path) -> Profiles {
     Profiles::open(Paths::for_profile_root(dir)).unwrap()
@@ -73,6 +74,7 @@ fn a_fenced_or_unknown_profile_never_opens() {
     let gone = profiles.registry().create("Gone").unwrap();
     profiles.registry().delete(gone).unwrap();
     assert!(profiles.services(gone).is_err());
+    assert!(profiles.slots().is_empty());
 }
 
 #[test]
@@ -260,7 +262,7 @@ fn close_with_queued_session(
 }
 
 #[test]
-fn reopening_a_profile_waits_for_the_writes_of_its_previous_worker() {
+fn a_profile_reopens_only_after_its_previous_worker_finishes_writing() {
     let dir = tempfile::tempdir().unwrap();
     let profiles = host_in(dir.path());
     let work = profiles.create("Work").unwrap();
@@ -274,30 +276,25 @@ fn reopening_a_profile_waits_for_the_writes_of_its_previous_worker() {
     let last = session_of("https://last.example/");
     let (resume, worker) = close_with_queued_session(services, last.clone());
 
-    let reopened = std::thread::scope(|scope| {
-        // Moved in so a failed assertion lets the paused worker go before the scope joins.
-        let resume = resume;
-        let reopening = scope.spawn(|| profiles.services(work).unwrap());
-        // Holding the profile's lock with its worker paused means the opening is waiting.
-        let slot = profiles.slot(work);
-        let deadline = std::time::Instant::now() + Duration::from_secs(10);
-        while slot.try_lock().is_ok() {
-            assert!(!reopening.is_finished(), "opened beside the old worker");
-            assert!(std::time::Instant::now() < deadline);
-            std::thread::yield_now();
-        }
-        profiles.services(home).unwrap();
-        assert!(!reopening.is_finished(), "opened beside the old worker");
-        assert!(!worker.is_finished());
-        resume.send(()).unwrap();
-        reopening.join().unwrap()
-    });
-    assert_eq!(reopened.storage().take_sessions(), Some(vec![last]));
+    let started = Instant::now();
+    let refused = profiles.services(work).err().expect("the old worker runs");
+    assert_eq!(refused.kind(), io::ErrorKind::WouldBlock);
+    assert!(refused.to_string().contains("Try again"));
+    // Refused before the registry fences it, or the profile could not open below.
+    assert_eq!(
+        profiles.delete(work).unwrap_err().kind(),
+        io::ErrorKind::WouldBlock
+    );
+    profiles.services(home).unwrap();
+    assert!(started.elapsed() < Duration::from_secs(5), "refusals wait");
+    assert!(!worker.is_finished());
 
+    resume.send(()).unwrap();
+    worker.join().unwrap();
+    let reopened = profiles.services(work).unwrap();
+    assert_eq!(reopened.storage().take_sessions(), Some(vec![last]));
     let newer = session_of("https://newer.example/");
     reopened.storage().save_session(newer.clone()).unwrap();
-    reopened.storage().flush_on_close().unwrap();
-    worker.join().unwrap();
     drop(reopened);
     assert_eq!(
         profiles.services(work).unwrap().storage().take_sessions(),
@@ -320,7 +317,7 @@ fn a_closed_profile_keeps_its_lease_until_its_writes_finish() {
     );
     assert!(paths.profile_dir.exists());
     resume.send(()).unwrap();
-    profiles.delete(work).unwrap();
     worker.join().unwrap();
+    profiles.delete(work).unwrap();
     assert!(!paths.profile_dir.exists());
 }
