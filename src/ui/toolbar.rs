@@ -315,6 +315,55 @@ fn shown(state: &AppState, items: &[ToolbarItem], bar: Bar) -> Vec<(usize, Toolb
     shown
 }
 
+/// Space left for the dock after the other toolbar controls and their gaps.
+pub(in crate::ui) fn dock_room(state: &AppState) -> f32 {
+    let area = [ToolbarArea::End, ToolbarArea::Start]
+        .into_iter()
+        .find(|area| {
+            state
+                .settings
+                .toolbar
+                .area(*area)
+                .contains(&ToolbarItem::Spaces)
+        })
+        .unwrap_or(ToolbarArea::End);
+    let items: Vec<_> = shown(state, state.settings.toolbar.area(area), Bar::Vertical)
+        .into_iter()
+        .map(|(_, item)| item)
+        .collect();
+    let padding = crate::ui::sidebar::leading_padding(state)
+        + crate::ui::sidebar::trailing_padding(state)
+        + 2.0 * theme::ICON_BUTTON_INSET;
+    let reserved = reserved(state, area).unwrap_or(padding);
+    let row_width = state.sidebar.width - reserved;
+    let size = RowSize::measure(items.iter().copied());
+    let spacer = size.spacer_width(Some(reserved), &[SPACER]);
+    let remaining = row_width - (size.width(spacer) - theme::ICON_BUTTON);
+    let is_spacer = |item: &ToolbarItem| *item == ToolbarItem::Spacer;
+    let room = match (
+        items.iter().position(is_spacer),
+        items.iter().rposition(is_spacer),
+    ) {
+        (Some(first), Some(last))
+            if first != last && items[first + 1..last].contains(&ToolbarItem::Spaces) =>
+        {
+            // Two spacers balance the ends. Account for other buttons between them too.
+            let side =
+                buttons_width((first + 1).max(items.len() - last)) - (theme::ICON_BUTTON - spacer);
+            let middle = RowSize::measure(
+                items[first + 1..last]
+                    .iter()
+                    .copied()
+                    .filter(|item| *item != ToolbarItem::Spaces),
+            );
+            let gaps = if middle.items == 0 { 2.0 } else { 3.0 } * theme::NAV_GAP;
+            remaining.min(row_width - 2.0 * side - middle.width(spacer) - gaps)
+        }
+        _ => remaining,
+    };
+    room.max(0.0)
+}
+
 /// The width of `count` buttons side by side.
 fn buttons_width(count: usize) -> f32 {
     (count as f32 * (theme::ICON_BUTTON + theme::NAV_GAP) - theme::NAV_GAP).max(0.0)
