@@ -527,6 +527,50 @@ mod tests {
     }
 
     #[test]
+    fn a_row_taking_over_from_a_folder_header_rebuilds_once_and_clears_its_tint() {
+        let Tree {
+            mut runtime,
+            work,
+            lines,
+            ..
+        } = tree(true);
+        runtime.check_live_only(false);
+        let mut tabs = runtime.state.browser.tabs().iter();
+        let outside = tabs.find(|tab| tab.folder().is_none()).unwrap().id();
+        let outside = format!("tab-{}", outside.raw());
+        let lit = |runtime: &Runtime<AppState>| tint(&sample(runtime).1, &lines[0], work) > 0.0;
+        let settle = |runtime: &mut Runtime<AppState>| {
+            runtime.frame(0.0);
+            runtime.frame(1.0);
+            runtime.frame(0.0);
+        };
+        hover(&mut runtime, &folder_key(work));
+        settle(&mut runtime);
+        assert!(lit(&runtime));
+
+        let before = runtime.stats.commits;
+        hover(&mut runtime, &outside);
+        settle(&mut runtime);
+        assert_eq!(runtime.stats.commits, before + 1);
+        assert!(!lit(&runtime));
+
+        // A row also clears a header that never heard the pointer leave, though the row it
+        // came from no longer holds the target.
+        hover(&mut runtime, &lines[1].replace("-line", ""));
+        settle(&mut runtime);
+        runtime.update(move |state, tx| {
+            crate::ui::components::hover_highlight::update(state, &folder_key(work), true, tx);
+        });
+        settle(&mut runtime);
+        assert!(lit(&runtime));
+        let before = runtime.stats.commits;
+        hover(&mut runtime, &outside);
+        settle(&mut runtime);
+        assert_eq!(runtime.stats.commits, before + 1);
+        assert!(!lit(&runtime));
+    }
+
+    #[test]
     fn a_folders_tint_covers_its_rows_and_the_gaps_between_them() {
         let Tree {
             mut runtime,

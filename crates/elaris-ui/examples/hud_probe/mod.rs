@@ -121,6 +121,7 @@ mod mac {
         fn sel_registerName(name: *const c_char) -> Sel;
         fn object_getClass(obj: Id) -> Id;
         fn class_getInstanceMethod(class: Id, sel: Sel) -> Id;
+        fn method_getImplementation(method: Id) -> *const c_void;
         fn method_setImplementation(method: Id, imp: *const c_void) -> *const c_void;
         fn objc_msgSend();
     }
@@ -181,7 +182,75 @@ mod mac {
         // SAFETY: the original implementation, saved before this one replaced it.
         unsafe { (COMMIT.unwrap())(this, sel) }
     }
-    counted!(render_encoder, RENDER, RENDER_ENCODERS, (descriptor: Id) -> Id);
+    /// What render encoders were asked to do: draws, pipeline sets, then buffer, texture and
+    /// scissor sets.
+    pub static ENCODER_CALLS: [AtomicU64; 5] = [const { AtomicU64::new(0) }; 5];
+
+    pub fn encoder_counts() -> [u64; 5] {
+        [0, 1, 2, 3, 4].map(|i| ENCODER_CALLS[i].load(Ordering::Relaxed))
+    }
+
+    macro_rules! encoder_call {
+        ($name:ident, $orig:ident, $at:literal, ($($arg:ident: $ty:ty),*)) => {
+            static mut $orig: Option<unsafe extern "C" fn(Id, Sel $(, $ty)*)> = None;
+            unsafe extern "C" fn $name(this: Id, sel: Sel $(, $arg: $ty)*) {
+                ENCODER_CALLS[$at].fetch_add(1, Ordering::Relaxed);
+                // SAFETY: the original implementation, saved before this one replaced it.
+                unsafe { ($orig.unwrap())(this, sel $(, $arg)*) }
+            }
+        };
+    }
+    encoder_call!(draw, DRAW, 0, (primitive: usize, start: usize, count: usize, instances: usize, base: usize));
+    encoder_call!(draw_first, DRAW_FIRST, 0, (primitive: usize, start: usize, count: usize, instances: usize));
+    encoder_call!(set_pipeline, PIPELINE, 1, (state: Id));
+    encoder_call!(set_vertex_buffer, VERTEX_BUFFER, 2, (buffer: Id, offset: usize, at: usize));
+    encoder_call!(set_fragment_buffer, FRAGMENT_BUFFER, 2, (buffer: Id, offset: usize, at: usize));
+    encoder_call!(set_fragment_texture, FRAGMENT_TEXTURE, 3, (texture: Id, at: usize));
+    /// `MTLScissorRect`.
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    struct Rect([usize; 4]);
+    encoder_call!(set_scissor, SCISSOR, 4, (rect: Rect));
+
+    /// Counts the calls above on `encoder`'s class: the class is private, so the first encoder a
+    /// command buffer makes names it.
+    unsafe fn count_encoder(encoder: Id) {
+        static ONCE: std::sync::Once = std::sync::Once::new();
+        ONCE.call_once(|| {
+            macro_rules! swap {
+                ($name:literal, $imp:ident, $orig:ident, ($($ty:ty),*)) => {
+                    // SAFETY: each replacement has its method's signature; the original is stored
+                    // before the replacement can be reached.
+                    unsafe {
+                        let method = class_getInstanceMethod(object_getClass(encoder), sel_registerName($name.as_ptr()));
+                        assert!(!method.is_null(), "no {:?}", $name);
+                        $orig = Some(std::mem::transmute::<*const c_void, unsafe extern "C" fn(Id, Sel $(, $ty)*)>(method_getImplementation(method)));
+                        method_setImplementation(method, $imp as *const c_void);
+                    }
+                };
+            }
+            swap!(c"drawPrimitives:vertexStart:vertexCount:instanceCount:baseInstance:", draw, DRAW, (usize, usize, usize, usize, usize));
+            // wgpu's own Metal backend draws with this one when the first instance is 0.
+            swap!(c"drawPrimitives:vertexStart:vertexCount:instanceCount:", draw_first, DRAW_FIRST, (usize, usize, usize, usize));
+            swap!(c"setRenderPipelineState:", set_pipeline, PIPELINE, (Id));
+            swap!(c"setVertexBuffer:offset:atIndex:", set_vertex_buffer, VERTEX_BUFFER, (Id, usize, usize));
+            swap!(c"setFragmentBuffer:offset:atIndex:", set_fragment_buffer, FRAGMENT_BUFFER, (Id, usize, usize));
+            swap!(c"setFragmentTexture:atIndex:", set_fragment_texture, FRAGMENT_TEXTURE, (Id, usize));
+            swap!(c"setScissorRect:", set_scissor, SCISSOR, (Rect));
+        });
+    }
+
+    static mut RENDER: Option<unsafe extern "C" fn(Id, Sel, Id) -> Id> = None;
+    unsafe extern "C" fn render_encoder(this: Id, sel: Sel, descriptor: Id) -> Id {
+        RENDER_ENCODERS.fetch_add(1, Ordering::Relaxed);
+        // SAFETY: the original implementation, saved before this one replaced it.
+        let encoder = unsafe { (RENDER.unwrap())(this, sel, descriptor) };
+        if !encoder.is_null() {
+            // SAFETY: a live render encoder.
+            unsafe { count_encoder(encoder) };
+        }
+        encoder
+    }
     counted!(blit_encoder, BLIT, BLIT_ENCODERS, () -> Id);
     counted!(present, PRESENT, PRESENTS, (drawable: Id) -> ());
     counted!(completed_handler, HANDLER, COMPLETED_HANDLERS, (block: Id) -> ());
@@ -247,6 +316,10 @@ pub fn thread_counts() -> [u64; 2] {
 }
 #[cfg(not(target_os = "macos"))]
 pub fn metal_counts() -> [u64; 5] {
+    [0; 5]
+}
+#[cfg(not(target_os = "macos"))]
+pub fn encoder_counts() -> [u64; 5] {
     [0; 5]
 }
 #[cfg(not(target_os = "macos"))]

@@ -91,7 +91,7 @@ impl RuntimeCore {
                     crate::PixelsWrap::Mirror => crate::render::shader_consts::IMAGE_WRAP_MIRROR as f32,
                 };
                 if !ok { return; }
-                let placed = self.images.place_at_filtered(pixels, [bw, bh], Some(now), n.vis.image_filter);
+                let placed = self.images.place_at_filtered_held(pixels, [bw, bh], Some(now), n.vis.image_filter);
                 ([bx, by, bw, bh], mode, false, placed)
             } else {
                 let snap_u = if snaps && cover.is_none() { (1.0 - (sc - 1.0).abs() * 32.0).clamp(0.0, 1.0) } else { 0.0 };
@@ -106,8 +106,9 @@ impl RuntimeCore {
             };
             let span = [crop[2] - crop[0], crop[3] - crop[1]];
             if rect[2] > 0.0 && rect[3] > 0.0 && span[0] > 0.0 && span[1] > 0.0
-                && let Some((image, next)) = placed
+                && let Some((image, next, held)) = placed
             {
+                self.paint.node_image = held.map_or(paint_keep::NodeImage::Unkeepable, paint_keep::NodeImage::Held);
                 let image_filter = n.vis.image_filter;
                 let pixels_tint = n.vis.pixels_tint;
                 if let Some(at) = next {
@@ -138,6 +139,8 @@ impl RuntimeCore {
                     clip,
                     fade: crate::render::pack_fade(fade, clip, clip),
                 });
+            } else {
+                self.paint.node_image = paint_keep::NodeImage::Unkeepable;
             }
         }
     }

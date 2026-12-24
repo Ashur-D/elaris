@@ -422,3 +422,21 @@ fn accent_choices_update_focus_and_selection_without_changing_the_window() {
     let (_, dark) = page_selection_colors(Accent::Desktop([0x3b, 0x82, 0xf6]));
     assert_eq!(dark & 0x00ffffff, 0x003b82f6);
 }
+
+#[test]
+fn a_digest_tells_themes_apart_by_every_part() {
+    let theme = palette(false, true, 50);
+    assert_eq!(theme.digest(), theme.clone().digest());
+    let changes: [fn(&mut Theme); 5] = [
+        |theme| theme.dark = !theme.dark,
+        |theme| theme.window = theme.text,
+        |theme| std::mem::swap(&mut theme.hover, &mut theme.press),
+        |theme| theme.overlay_control_hover = theme.text,
+        |theme| theme.disabled_opacity += 0.1,
+    ];
+    for (index, change) in changes.into_iter().enumerate() {
+        let mut changed = theme.clone();
+        change(&mut changed);
+        assert_ne!(changed.digest(), theme.digest(), "change {index}");
+    }
+}
