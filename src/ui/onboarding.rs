@@ -14,8 +14,7 @@ use elaris_ui::{
 };
 
 const WHITE: Color = Color::WHITE;
-const WIDTH: f32 =
-    theme::SETUP_TILE_COLUMNS as f32 * (theme::SETUP_TILE_WIDTH + space::S2) - space::S2;
+const WIDTH: f32 = theme::SETUP_CONTENT_WIDTH;
 
 fn color(code: &str) -> Color {
     elaris_ui::color::hex(code).unwrap_or(WHITE)
@@ -25,13 +24,13 @@ fn ink() -> Color {
     color("#172044")
 }
 fn accent() -> Color {
-    color("#4944d9")
+    color("#1472e6")
 }
 fn label(value: &str, size: f32, weight: f32) -> El {
     let style = TextStyle::new(size, weight)
         .family(Family::Named("Allo Variable"))
         .optical_size(size.min(32.));
-    text(value.to_owned()).font(style).color(ink())
+    text(value.to_owned()).font(style).color(WHITE)
 }
 fn heading(title: &str, size: f32) -> El {
     label(title, size, 670.)
@@ -101,7 +100,7 @@ fn welcome_reveal(
 }
 
 fn detail(value: &str) -> El {
-    label(value, 15., 460.).color(color("#505879"))
+    label(value, 15., 460.).color(WHITE.alpha(0.8))
 }
 
 fn status_text(value: &str) -> El {
@@ -122,8 +121,8 @@ fn panel(content: El) -> El {
     content
         .radius(18.)
         .continuous_corners()
-        .fill(WHITE.alpha(0.68))
-        .border(1., WHITE.alpha(0.9))
+        .fill(WHITE.alpha(0.085))
+        .border(1., WHITE.alpha(0.14))
         .shadow(5., 18., ink().alpha(0.055))
 }
 
@@ -146,56 +145,34 @@ fn control(name: &str, action: impl Fn(&mut AppState, &mut Tx) + 'static) -> El 
         })
 }
 
-fn primary(caption: &str, next: Option<Step>) -> El {
-    control(caption, move |s, t| s.setup_step(next, t))
-        .gap(space::S3)
-        .h(46.)
-        .px(22.)
-        .radius(14.)
-        .continuous_corners()
-        .fill(accent())
-        .hover_fill(color("#3831c7"))
-        .shadow(4., 12., accent().alpha(0.22))
-        .child(label(caption, 15., 600.).color(WHITE))
-        .child(icon(&icons::FORWARD, 17.).color(WHITE))
+fn sidebar_width() -> f32 {
+    STAGE.with(|stage| (stage.get().window.0 * 0.35).clamp(252., 320.))
 }
 
-fn navigation(back: Step, forward: El) -> El {
-    let progress = row().items_center().gap(6.).a11y_hidden().children(
-        [
-            Step::Welcome,
-            Step::Look,
-            Step::Preferences,
-            Step::Bookmarks,
-        ]
-        .map(|step| {
-            el().size(if step == back { 22. } else { 6. }, 6.)
-                .radius(3.)
-                .fill(if step == back {
-                    accent()
-                } else {
-                    ink().alpha(0.18)
-                })
-        }),
-    );
-    row()
-        .w(WIDTH)
-        .items_center()
-        .justify_between()
-        .child(layer().center().child(progress))
-        .child(
-            control("Back", move |s, t| s.setup_step(Some(back), t))
-                .h(46.)
-                .px(16.)
-                .gap(space::S2)
-                .radius(14.)
-                .continuous_corners()
-                .fill(WHITE.alpha(0.65))
-                .hover_fill(WHITE)
-                .child(icon(&icons::BACK, 16.).color(ink()))
-                .child(label("Back", 15., 560.)),
-        )
-        .child(forward)
+fn sidebar_action(
+    caption: &str,
+    primary: bool,
+    action: impl Fn(&mut AppState, &mut Tx) + 'static,
+) -> El {
+    control(caption, action)
+        .size(sidebar_width() - 48., 36.)
+        .radius(18.)
+        .fill(if primary {
+            accent()
+        } else {
+            WHITE.alpha(0.065)
+        })
+        .border(1., WHITE.alpha(0.13))
+        .hover_fill(if primary {
+            color("#2884f4")
+        } else {
+            WHITE.alpha(0.14)
+        })
+        .child(label(caption, 14., 640.))
+}
+
+fn primary(caption: &str, next: Option<Step>) -> El {
+    sidebar_action(caption, true, move |s, tx| s.setup_step(next, tx))
 }
 
 fn planet(width: f32) -> El {
@@ -245,7 +222,7 @@ fn layout_option(state: &AppState, side: SidebarSide, name: &str) -> El {
                 .child(el().size(w, 3.).radius(2.).fill(ink().alpha(0.18)))
         }));
     let page = col()
-        .size(136., 88.)
+        .size(96., 88.)
         .center()
         .radius(7.)
         .fill(WHITE)
@@ -267,11 +244,11 @@ fn layout_option(state: &AppState, side: SidebarSide, name: &str) -> El {
         .role("radio")
         .checked(active)
         .size((WIDTH - 16.) * 0.5, 158.)
-        .fill(WHITE.alpha(if active { 0.95 } else { 0.58 }))
-        .hover_fill(WHITE)
+        .fill(WHITE.alpha(if active { 0.16 } else { 0.07 }))
+        .hover_fill(WHITE.alpha(0.18))
         .border(
             if active { 2. } else { 1. },
-            if active { accent() } else { WHITE },
+            if active { accent() } else { WHITE.alpha(0.16) },
         )
         .child(col().items_center().gap(10.).child(preview).child(
             row().items_center().gap(7.).child(mark).child(label(
@@ -295,9 +272,9 @@ fn switch_row(
             set(state, next, tx);
         }
     };
-    let mut kit = theme::for_settings(&state.settings, false).kit(WHITE);
+    let mut kit = theme::for_settings(&state.settings, true).kit(ink());
     kit.c.bg_accent = accent();
-    kit.c.layer_04 = ink().alpha(0.20);
+    kit.c.layer_04 = WHITE.alpha(0.24);
     let switch =
         components::controls::switch(state, cx, &kit, format!("setup-{name}"), name, read, change);
     row()
@@ -313,32 +290,38 @@ fn switch_row(
 
 fn preferences(state: &AppState, cx: &mut Cx<AppState>) -> El {
     use SearchEngine::*;
-    let mut engines = row()
+    let mut engines = col()
         .role("radiogroup")
         .label("Search engine")
         .padding(4.)
         .radius(13.)
         .fill(ink().alpha(0.065));
-    for engine in [Google, DuckDuckGo, Brave, Bing] {
-        let selected = state.settings.search_engine == engine;
-        let mut item = control(engine.label(&[]), move |s, _| s.set_search_engine(engine))
-            .role("radio")
-            .checked(selected)
-            .size((WIDTH - 48.) / 4., 36.)
-            .radius(10.)
-            .hover_fill(WHITE.alpha(0.58));
-        if selected {
-            item = item.fill(WHITE).shadow(1., 4., ink().alpha(0.13));
+    for pair in [[Google, DuckDuckGo], [Brave, Bing]] {
+        let mut choices = row();
+        for engine in pair {
+            let selected = state.settings.search_engine == engine;
+            let mut item = control(engine.label(&[]), move |s, _| s.set_search_engine(engine))
+                .role("radio")
+                .checked(selected)
+                .size((WIDTH - 48.) / 2., 36.)
+                .radius(10.)
+                .hover_fill(WHITE.alpha(0.12));
+            if selected {
+                item = item
+                    .fill(WHITE.alpha(0.2))
+                    .shadow(1., 4., ink().alpha(0.13));
+            }
+            choices = choices.child(item.child(label(
+                if engine == Brave {
+                    "Brave"
+                } else {
+                    engine.label(&[])
+                },
+                14.,
+                if selected { 650. } else { 490. },
+            )));
         }
-        engines = engines.child(item.child(label(
-            if engine == Brave {
-                "Brave"
-            } else {
-                engine.label(&[])
-            },
-            14.,
-            if selected { 650. } else { 490. },
-        )));
+        engines = engines.child(choices);
     }
     let toggle = switch_row(
         state,
@@ -369,13 +352,13 @@ fn preferences(state: &AppState, cx: &mut Cx<AppState>) -> El {
                     .child(label("Search engine", 16., 610.))
                     .child(engines),
             )
-            .child(el().w_full().h(1.).fill(ink().alpha(0.09)))
+            .child(el().w_full().h(1.).fill(WHITE.alpha(0.12)))
             .child(toggle),
     );
     let privacy = row()
         .items_center()
         .gap(6.)
-        .child(icon(&icons::LOCK, 15.).color(accent()))
+        .child(icon(&icons::LOCK, 15.).color(color("#b9deff")))
         .child(detail("Private windows never save browsing history."));
     page(
         "Browse your way",
@@ -451,7 +434,7 @@ fn radio_mark(active: bool) -> El {
         .size(15., 15.)
         .center()
         .radius(8.)
-        .border(1., ink().alpha(0.2));
+        .border(1., WHITE.alpha(0.25));
     if active {
         mark.fill(accent())
             .child(icon(&icons::CHECK, 11.).color(WHITE))
@@ -484,7 +467,7 @@ fn default_browser(state: &AppState, cx: &mut Cx<AppState>) -> El {
         )
         .size(WIDTH, 68.)
         .px(20.);
-        panel(toggle).hover_fill(WHITE)
+        panel(toggle).hover_fill(WHITE.alpha(0.18))
     };
     let mut body = col()
         .items_center()
@@ -511,79 +494,157 @@ fn logo_id(source: Source) -> String {
     format!("setup-logo-{}", source.label())
 }
 
-/// One browser to import from: its logo over its name.
-fn source_tile(source: Source) -> El {
-    panel(control(source.label(), move |s, tx| {
-        s.setup_import(source, tx)
-    }))
-    .label(format!("Import from {}", source.label()))
+fn source_tile(source: Source, selected: bool, fg: Color, tint: Color) -> El {
+    let mark = el()
+        .size(19., 19.)
+        .radius(10.)
+        .center()
+        .border(1.5, fg.alpha(0.24));
+    let mark = if selected {
+        mark.fill(tint).child(icon(&icons::CHECK, 13.).color(WHITE))
+    } else {
+        mark
+    };
+    control(source.label(), move |s, tx| {
+        if let Some(setup) = &mut s.setup {
+            tx.instant();
+            setup.selected = (setup.selected != Some(source)).then_some(source);
+        }
+    })
+    .checked(selected)
     .size(theme::SETUP_TILE_WIDTH, theme::SETUP_TILE_HEIGHT)
-    .hover_fill(WHITE)
+    .px(16.)
+    .justify_between()
+    .radius(24.)
+    .continuous_corners()
+    .fill(if selected {
+        tint.alpha(0.16)
+    } else {
+        fg.alpha(0.055)
+    })
+    .border(1., if selected { tint } else { fg.alpha(0.09) })
+    .hover_fill(if selected {
+        tint.alpha(0.23)
+    } else {
+        fg.alpha(0.11)
+    })
+    .focus_ring(2., 2., tint)
     .child(
-        col()
+        row()
             .items_center()
-            .gap(space::S2)
+            .gap(14.)
             .child(
                 browser_logo::view(source, theme::SETUP_TILE_LOGO)
                     .key(logo_id(source))
                     .matched(logo_id(source)),
             )
-            .child(label(source.label(), 13., 560.)),
+            .child(label(source.label(), 17., 520.).color(fg)),
     )
+    .child(mark)
 }
 
-/// The browsers installed here, looked for once.
-fn installed_sources() -> Vec<Source> {
-    thread_local! {
-        static INSTALLED: Vec<Source> =
-            Source::ALL.into_iter().filter(|s| s.app().is_some()).collect();
-    }
-    INSTALLED.with(Clone::clone)
-}
-
-fn source_grid(state: &AppState) -> El {
-    let import = &state.bookmark_import;
-    let sources = installed_sources();
-    let mut list = col().gap(space::S2).items_center();
-    if sources.is_empty() {
-        list = list.child(detail("No other browsers found."));
-    }
-    let mut tile = 0;
-    for group in sources.chunks(theme::SETUP_TILE_COLUMNS) {
-        list = list.child(
-            row()
-                .gap(space::S2)
-                .children(group.iter().copied().map(|source| {
-                    // Tiles settle in one after another, behind the section's own entrance.
-                    let Stage { progress, .. } = STAGE.with(std::cell::Cell::get);
-                    let start = 0.2 + 0.035 * tile as f32;
-                    tile += 1;
-                    let t = ease_out(span(progress, start, start + 0.5));
-                    source_tile(source).opacity(t).scale(0.96 + 0.04 * t)
-                })),
-        );
-    }
-    if sources.len() > theme::SETUP_TILE_COLUMNS {
-        let height = STAGE.with(|stage| stage.get().height);
-        let status_space = if import.status.is_some() { 58. } else { 0. };
+fn import_picker(state: &AppState, setup: &Setup, cx: &mut Cx<AppState>) -> El {
+    let h = cx.window_size().1;
+    let fg = WHITE;
+    let tint = accent();
+    let inner = sidebar_width() - 48.;
+    let mut list = col()
+        .role("group")
+        .label("Browsers")
+        .items_center()
+        .gap(space::S3);
+    let count = setup.sources.len() as f32;
+    if setup.sources.is_empty() {
         list = list
-            .key("setup-sources")
-            .w(WIDTH + 24.)
-            .h((height - 280. - status_space).min(2. * theme::SETUP_TILE_HEIGHT + 24.))
-            .py(6.)
-            .scroll(elaris_ui::ScrollSpec::default())
-            .scroll_edge_fade(8.);
+            .child(heading("No other browsers found", 18.).color(fg))
+            .child(
+                label("Import a file later in Settings → Bookmarks.", 14., 470.)
+                    .color(fg.alpha(0.8)),
+            );
+    } else {
+        list = list.children(
+            setup
+                .sources
+                .iter()
+                .map(|&source| source_tile(source, setup.selected == Some(source), fg, tint)),
+        );
+        if count * (theme::SETUP_TILE_HEIGHT + space::S3) > h - 80. {
+            list = list
+                .key("setup-sources")
+                .size(theme::SETUP_TILE_WIDTH + 32., h - 80.)
+                .py(8.)
+                .scroll(elaris_ui::ScrollSpec::default())
+                .scroll_edge_fade(8.);
+        }
     }
-    let files = control("Choose file…", AppState::import_browser_export)
-        .h(34.)
-        .gap(space::S2)
-        .child(icon(&icons::FOLDER, 16.).color(accent()))
-        .child(label("Import from a file…", 15., 560.).color(accent()));
-    let mut list = col().items_center().gap(10.).child(list).child(files);
-    if let Some(status) = &import.status {
-        list = list.child(status_text(&status.message));
+    let selected = setup.import_selection().is_some();
+    let caption = if selected { "Import" } else { "Skip" };
+    let action = sidebar_action(caption, selected, AppState::setup_confirm_import);
+    if let Some(source) = setup.selected {
+        let mut switches = col()
+            .child(
+                switch_row(
+                    state,
+                    cx,
+                    "Bookmarks",
+                    label("Bookmarks & folders", 13., 520.),
+                    |s| s.setup.as_ref().is_some_and(|s| s.options.bookmarks),
+                    |s, on, _| {
+                        if let Some(setup) = &mut s.setup {
+                            setup.options.bookmarks = on;
+                        }
+                    },
+                )
+                .size(inner, 38.),
+            )
+            .child(
+                switch_row(
+                    state,
+                    cx,
+                    "Include open tabs",
+                    label("Open tabs", 13., 520.),
+                    |s| s.setup.as_ref().is_some_and(|s| s.options.tabs),
+                    |s, on, _| {
+                        if let Some(setup) = &mut s.setup {
+                            setup.options.tabs = on;
+                        }
+                    },
+                )
+                .size(inner, 38.),
+            );
+        if source != Source::Ardia {
+            switches = switches.child(
+                switch_row(
+                    state,
+                    cx,
+                    "Include browsing history",
+                    label("Recent history", 13., 520.),
+                    |s| s.setup.as_ref().is_some_and(|s| s.options.history),
+                    |s, on, _| {
+                        if let Some(setup) = &mut s.setup {
+                            setup.options.history = on;
+                        }
+                    },
+                )
+                .size(inner, 38.),
+            );
+        }
+        split_page(
+            &format!("Import from {}", source.label()),
+            switches,
+            list,
+            Step::Preferences,
+            action,
+        )
+    } else {
+        page(
+            "Make it easier\nto switch",
+            "Choose a browser to bring over your bookmarks, folders, open tabs and recent browsing history.",
+            list,
+            Step::Preferences,
+            action,
+        )
     }
-    list
 }
 
 /// The chosen browser's logo on the left hands a stream of bookmarks to Elaris on the right.
@@ -623,7 +684,7 @@ fn transfer_stage(state: &AppState, transfer: &Transfer) -> El {
     // Bookmarks travel along an arc: a ribbon of dots that thins out once the read has ended.
     let stream_out = after.map_or(0., |t| ease_out(span(t, 0., 0.35)));
     let mut path = el().size(if complete { 0. } else { gap }, theme::SETUP_TRANSFER_LOGO);
-    if !reduced {
+    if !reduced && stream_out < 1. {
         for i in 0..theme::SETUP_TRANSFER_DOTS {
             let phase = (e * 0.62 + i as f32 / theme::SETUP_TRANSFER_DOTS as f32).fract();
             let x = phase * gap;
@@ -681,14 +742,14 @@ fn transfer_stage(state: &AppState, transfer: &Transfer) -> El {
             control("Open Full Disk Access", |s, _| {
                 s.open_disk_access_settings()
             })
-            .child(label("Open Full Disk Access", 14., 600.).color(accent())),
+            .child(label("Open Full Disk Access", 14., 600.).color(color("#b9deff"))),
         );
     }
     if after.is_some() && import.status.as_ref().is_some_and(|s| s.dia_export) {
         info = info.child(
             control("Choose Dia tab export", AppState::import_dia_tabs)
                 .h(30.)
-                .child(label("Choose Dia tab export…", 14., 560.).color(accent())),
+                .child(label("Choose Dia tab export…", 14., 560.).color(color("#b9deff"))),
         );
     }
     if failed {
@@ -698,7 +759,7 @@ fn transfer_stage(state: &AppState, transfer: &Transfer) -> El {
                 AppState::setup_import_another,
             )
             .h(30.)
-            .child(label("Import from another browser", 14., 560.).color(accent())),
+            .child(label("Import from another browser", 14., 560.).color(color("#b9deff"))),
         );
     }
     col()
@@ -715,55 +776,13 @@ fn transfer_stage(state: &AppState, transfer: &Transfer) -> El {
 }
 
 fn bookmarks(state: &AppState, setup: &Setup, cx: &mut Cx<AppState>) -> El {
-    let completed = setup.transfer.as_ref().is_some_and(|transfer| {
-        transfer.landed.is_some()
-            && !state
-                .bookmark_import
-                .status
-                .as_ref()
-                .is_some_and(|status| status.failed)
-    });
-    let partial = completed
-        && state
-            .bookmark_import
-            .status
-            .as_ref()
-            .is_some_and(|status| status.partial);
-    let body = match &setup.transfer {
-        Some(transfer) => transfer_stage(state, transfer),
-        None => {
-            let tabs = switch_row(
-                state,
-                cx,
-                "Include open tabs",
-                label("Include open tabs", 16., 610.),
-                |s| !s.bookmark_import.skip_tabs,
-                |s, next, _| s.bookmark_import.skip_tabs = !next,
-            )
-            .size(WIDTH, 40.)
-            .px(20.);
-            let name = "Include browsing history";
-            let include_history = switch_row(
-                state,
-                cx,
-                name,
-                label(name, 16., 610.),
-                |s| s.setup.as_ref().is_some_and(|setup| setup.include_history),
-                |s, next, _| {
-                    if let Some(setup) = s.setup.as_mut() {
-                        setup.include_history = next;
-                    }
-                },
-            )
-            .size(WIDTH, 40.)
-            .px(20.);
-            col()
-                .items_center()
-                .gap(16.)
-                .child(panel(col().py(4.).child(tabs).child(include_history)))
-                .child(source_grid(state))
-        }
+    let Some(transfer) = &setup.transfer else {
+        return import_picker(state, setup, cx);
     };
+    let status = state.bookmark_import.status.as_ref();
+    let completed = transfer.landed.is_some() && !status.is_some_and(|s| s.failed);
+    let partial = completed && status.is_some_and(|s| s.partial);
+    let body = transfer_stage(state, transfer);
     page(
         if partial {
             "Some items didn’t transfer"
@@ -774,10 +793,8 @@ fn bookmarks(state: &AppState, setup: &Setup, cx: &mut Cx<AppState>) -> El {
         },
         if completed {
             "You can import more later in Settings → Bookmarks."
-        } else if setup.transfer.is_some() {
-            "You can continue setting up Elaris at any time."
         } else {
-            "Choose a browser to bring over bookmarks and folders."
+            "You can continue setting up Elaris at any time."
         },
         body,
         Step::Preferences,
@@ -858,7 +875,10 @@ fn launch_view(scale: f32, frame: f32) -> El {
         static LAUNCH: ShaderSpec = ShaderSpec::new(include_str!("onboarding/launch.wgsl"));
     }
     let shader = LAUNCH.with(|spec| ElementShader::new(spec).uniform_f32(frame));
-    let sky = welcome_sky(scale, 1.)
+    let sky = el()
+        .w_full()
+        .h_full()
+        .child(welcome_sky(scale, 1.).cache())
         .shader(shader)
         .opacity(smooth(frame, 0., 82.));
     let mut root = col()
@@ -868,7 +888,7 @@ fn launch_view(scale: f32, frame: f32) -> El {
         .center()
         .instant_changes()
         .child(layer().child(sky));
-    if frame < 406. {
+    if (263. ..406.).contains(&frame) {
         let rise = smooth(frame, 263., 319.);
         let exit = smooth(frame, 389., 406.);
         let y = 168. * (-(frame - 266.).max(0.) / 20.).exp();
@@ -894,23 +914,20 @@ fn launch_view(scale: f32, frame: f32) -> El {
     ))
 }
 
-fn sky(scale: f32, (w, h): (f32, f32)) -> El {
-    let mut root = col()
-        .w_full()
-        .h_full()
-        .center()
-        .gradient(color("#f3f5ff"), color("#e0e7ff"));
-    for (center, radii, hex) in [
-        ([0.02, 0.2], [0.52 * w, h], "#a5dcff"),
-        ([0.11, 1.07], [0.59 * w, 0.77 * h], "#839dff"),
-        ([1., 0.78], [0.46 * w, 0.95 * h], "#b4a1ff"),
-        ([0.91, 0.04], [0.36 * w, 0.66 * h], "#ffdbea"),
-        ([0.49, 0.4], [0.51 * w, 0.78 * h], "#ffffff"),
-    ] {
-        let c = color(hex);
-        root = root.child(layer().radial_gradient(center, radii, [(0., c), (1., c.alpha(0.))]));
+fn glass(cx: &Cx<AppState>, finishing: bool) -> El {
+    let base = col().w_full().h_full().center().fill(color("#5e6163"));
+    if cx.system_reduced_transparency() || !theme::glass_supported() {
+        return base;
     }
-    root.child(components::grain::layer(true, 24, scale))
+    let base = if finishing {
+        base.fill(color("#303136"))
+    } else if cfg!(elaris_ui = "macos") {
+        base.system_material(elaris_ui::SystemMaterial::Sidebar)
+    } else {
+        base.fill(Color::TRANSPARENT)
+            .system_material(elaris_ui::SystemMaterial::Sidebar)
+    };
+    base.child(layer().fill(color("#171a20").alpha(if cx.system_dark() { 0.28 } else { 0.62 })))
 }
 
 pub(super) fn view(state: &AppState, setup: &Setup, cx: &mut Cx<AppState>) -> El {
@@ -928,14 +945,19 @@ pub(super) fn view(state: &AppState, setup: &Setup, cx: &mut Cx<AppState>) -> El
     let mut root = if setup.step == Step::Welcome {
         welcome_sky(scale, intro)
     } else {
-        sky(scale, window)
+        glass(cx, setup.finishing)
     };
     if !setup.finishing && !setup.intro() && p < 0.68 {
         let fade = 1. - smooth(p, 0., 0.68);
         if setup.step == Step::Look && !setup.back {
-            root = root.child(welcome_sky(scale, 1.).absolute(0., 0.).opacity(fade));
+            root = root.child(
+                welcome_sky(scale, 1.)
+                    .absolute(0., 0.)
+                    .cache()
+                    .layer_opacity(fade),
+            );
         } else if setup.step == Step::Welcome && setup.back {
-            root = root.child(sky(scale, window).absolute(0., 0.).opacity(fade));
+            root = root.child(glass(cx, false).absolute(0., 0.).opacity(fade));
         }
     }
     root = root.child(el().absolute(0., 0.).w_full().h(42.).window_drag());
@@ -956,10 +978,10 @@ pub(super) fn view(state: &AppState, setup: &Setup, cx: &mut Cx<AppState>) -> El
         stage.set(Stage {
             progress: if setup.finishing { 1. } else { p },
             direction: if setup.back { -1. } else { 1. },
-            height: (window.1 - 56.).clamp(414., 504.),
+            window,
         })
     });
-    let body = match setup.step {
+    let mut body = || match setup.step {
         Step::Welcome if setup.intro() => welcome(intro),
         Step::Welcome => enter(welcome(1.), 0.),
         Step::Look => look(state),
@@ -972,20 +994,20 @@ pub(super) fn view(state: &AppState, setup: &Setup, cx: &mut Cx<AppState>) -> El
     }
     root.key("onboarding")
         .frame_motion(elaris_ui::Anim::INSTANT)
-        .child(body)
+        .child(body())
 }
 
 #[derive(Clone, Copy)]
 struct Stage {
     progress: f32,
-    height: f32,
+    window: (f32, f32),
     /// 1 when moving forward, -1 when going back.
     direction: f32,
 }
 
 thread_local! {
     static STAGE: std::cell::Cell<Stage> = const {
-        std::cell::Cell::new(Stage { progress: 1., direction: 1., height: 414. })
+        std::cell::Cell::new(Stage { progress: 1., direction: 1., window: theme::SETUP_SIZE })
     };
 }
 
@@ -1002,23 +1024,67 @@ fn enter(child: El, start: f32) -> El {
 }
 
 fn page(title: &str, subtitle: &str, body: El, back: Step, forward: El) -> El {
-    let Stage {
-        height, direction, ..
-    } = STAGE.with(std::cell::Cell::get);
-    let from_welcome = back == Step::Welcome && direction > 0.;
-    let nav = navigation(back, forward);
-    let header = col()
-        .items_center()
-        .gap(7.)
-        .child(heading(title, 35. + (height - 414.) * 0.1).role("heading"))
-        .child(detail(subtitle));
-    col()
-        .items_center()
-        .justify_between()
-        .h(height)
-        .child(enter(header, if from_welcome { 0.24 } else { 0. }))
-        .child(enter(body, if from_welcome { 0.32 } else { 0.12 }))
-        .child(if from_welcome { enter(nav, 0.4) } else { nav })
+    let text = label(subtitle, 14., 500.)
+        .color(WHITE.alpha(0.82))
+        .w(sidebar_width() - 48.)
+        .wrap();
+    split_page(title, text, body, back, forward)
+}
+
+fn split_page(title: &str, details: El, body: El, back: Step, forward: El) -> El {
+    let (w, h) = STAGE.with(|stage| stage.get().window);
+    let side = sidebar_width();
+    let inner = side - 48.;
+    let symbol = match back {
+        Step::Welcome => &icons::PALETTE,
+        Step::Look => &icons::SEARCH,
+        Step::Preferences => &icons::DOWNLOAD,
+        Step::Bookmarks | Step::DefaultBrowser => &icons::CHECK,
+    };
+    let badge = el()
+        .size(34., 34.)
+        .radius(9.)
+        .continuous_corners()
+        .center()
+        .gradient(color("#042273"), color("#087cca"))
+        .child(icon(symbol, 22.).color(WHITE));
+    let previous = control("Back", move |s, tx| s.setup_step(Some(back), tx))
+        .size(32., 32.)
+        .radius(16.)
+        .fill(WHITE.alpha(0.075))
+        .hover_fill(WHITE.alpha(0.17))
+        .child(icon(&icons::BACK, 16.).color(WHITE));
+    let info = col()
+        .gap(14.)
+        .child(
+            row()
+                .w(inner)
+                .items_center()
+                .justify_between()
+                .child(badge)
+                .child(previous),
+        )
+        .child(heading(title, 18.).role("heading").w(inner).wrap())
+        .child(details);
+    row()
+        .size(w, h)
+        .child(
+            el().size(w - side - 1., h)
+                .center()
+                .child(enter(body, 0.12)),
+        )
+        .child(el().size(1., h).fill(Color::BLACK.alpha(0.14)))
+        .child(
+            col()
+                .key("setup-sidebar")
+                .size(side, h)
+                .px(24.)
+                .py(24.)
+                .justify_between()
+                .fill(WHITE.alpha(0.065))
+                .child(enter(info, 0.))
+                .child(enter(forward, 0.2)),
+        )
 }
 
 fn span(p: f32, from: f32, to: f32) -> f32 {
@@ -1030,21 +1096,17 @@ fn ease_out(t: f32) -> f32 {
     1. - (1. - t).powi(5)
 }
 
-fn reveal(sky: El, body: El, p: f32, (w, h): (f32, f32), right: bool) -> El {
+fn reveal(mut sky: El, body: impl FnOnce() -> El, p: f32, (w, h): (f32, f32), right: bool) -> El {
     let leave = smooth(p, 0., 0.36);
     let sweep = smooth(p, 0.12, 1.);
     let center = [if right { 1.3 * w } else { -0.3 * w }, 0.36 * h];
-    let feather = w * 0.72;
+    let feather = w * 0.36;
     let reach = (1.3 * w).hypot(0.64 * h);
     let radius = 0.3 * w + (reach + feather - 0.3 * w) * sweep;
-    let veil = sky
-        .child(
-            body.offset(0., -14. * leave)
-                .opacity(1. - leave)
-                .blur(9. * leave),
-        )
-        .cutout_circle(center, radius - feather, radius)
-        .opacity(1. - smooth(p, 0.28, 1.));
+    if leave < 1. {
+        sky = sky.child(body().offset(0., -14. * leave).opacity(1. - leave));
+    }
+    let veil = sky.cutout_circle(center, radius - feather, radius);
     el().w_full()
         .h_full()
         .key("onboarding")

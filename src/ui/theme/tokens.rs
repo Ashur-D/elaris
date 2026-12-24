@@ -28,10 +28,10 @@ pub(crate) const SETUP_PRESS_SCALE: f32 = 0.97;
 pub(crate) const SETUP_STEP_SECONDS: f32 = 0.5;
 pub(crate) const SETUP_STEP_SLIDE: f32 = 24.0;
 /// Setup's browser tiles and the import hand-over stage.
-pub(crate) const SETUP_TILE_WIDTH: f32 = 96.0;
-pub(crate) const SETUP_TILE_HEIGHT: f32 = 86.0;
+pub(crate) const SETUP_CONTENT_WIDTH: f32 = 420.0;
+pub(crate) const SETUP_TILE_WIDTH: f32 = 304.0;
+pub(crate) const SETUP_TILE_HEIGHT: f32 = 64.0;
 pub(crate) const SETUP_TILE_LOGO: f32 = 34.0;
-pub(crate) const SETUP_TILE_COLUMNS: usize = 5;
 pub(crate) const SETUP_TRANSFER_LOGO: f32 = 84.0;
 pub(crate) const SETUP_TRANSFER_GAP: f32 = 150.0;
 pub(crate) const SETUP_TRANSFER_DOTS: usize = 7;

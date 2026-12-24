@@ -140,6 +140,10 @@ pub(crate) fn on_key(state: &mut AppState, event: &KeyEvent, tx: &mut Tx) -> boo
             return true;
         }
         if event.key == Key::Enter {
+            if setup.step == Bookmarks && setup.transfer.is_none() {
+                state.setup_confirm_import(tx);
+                return true;
+            }
             state.setup_step(
                 match setup.step {
                     Welcome => Some(Look),

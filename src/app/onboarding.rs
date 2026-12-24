@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+use super::bookmark_import::ImportOptions;
+use elaris_bookmark_import::Source;
 use elaris_core::paths::Paths;
 use elaris_ui::Tx;
 use std::{fs, path::PathBuf};
@@ -41,13 +43,20 @@ pub(crate) struct Setup {
     pub transfer: Option<Transfer>,
     /// Whether finishing setup asks to make Elaris the default browser.
     pub make_default: bool,
-    /// An explicit opt-in for the next browser import only.
-    pub include_history: bool,
+    pub sources: Vec<Source>,
+    pub selected: Option<Source>,
+    pub options: ImportOptions,
     /// Whether the last move went back a step, so the new one enters from the other side.
     pub back: bool,
 }
 
 impl Setup {
+    pub fn import_selection(&self) -> Option<(Source, ImportOptions)> {
+        let source = self.selected?;
+        let options = self.options.for_source(source);
+        options.any().then_some((source, options))
+    }
+
     pub fn detect(paths: &Paths, replay: bool) -> Option<Self> {
         let pending = Self::pending_file(paths);
         if pending.is_none() && !replay {
@@ -66,7 +75,12 @@ impl Setup {
             finishing: false,
             transfer: None,
             make_default: true,
-            include_history: false,
+            sources: Source::ALL
+                .into_iter()
+                .filter(|s| s.app().is_some())
+                .collect(),
+            selected: None,
+            options: ImportOptions::ALL,
             back: false,
         })
     }
@@ -106,7 +120,7 @@ impl Setup {
         };
         if self.progress < 1. {
             // Pace the first-run animation to the display instead of spinning the UI thread.
-            tx.wake_after(std::time::Duration::from_millis(16));
+            tx.wake_after(std::time::Duration::ZERO);
         }
         true
     }
@@ -127,7 +141,7 @@ impl super::AppState {
         let Some(setup) = self.setup.as_mut() else {
             return false;
         };
-        if setup.intro && setup.started.is_none() {
+        if setup.intro() && setup.started.is_none() {
             tx.add_font(include_bytes!("../../assets/fonts/allo/AlloVariable.ttf").as_slice());
         }
         #[cfg(elaris_ui = "macos")]
@@ -137,7 +151,7 @@ impl super::AppState {
             tx.instant();
             if !reduced && launch.advance(self.window_id, clock) {
                 setup.started.get_or_insert(clock);
-                tx.wake_after(std::time::Duration::from_millis(16));
+                tx.wake_after(std::time::Duration::ZERO);
                 return true;
             }
             if reduced || !launch.showing() {
@@ -146,7 +160,7 @@ impl super::AppState {
             setup.progress = 1.;
             return true;
         }
-        if setup.finishing {
+        if setup.finishing || setup.progress < 1. {
             tx.instant();
         }
         let mut changed = setup.animate(clock, reduced, tx);
@@ -154,7 +168,10 @@ impl super::AppState {
             tx.wake_after(std::time::Duration::from_millis(100));
             changed = true;
         }
-        if let Some(transfer) = setup.transfer.as_mut() {
+        if setup.step == Step::Bookmarks
+            && !setup.finishing
+            && let Some(transfer) = setup.transfer.as_mut()
+        {
             let running = self.bookmark_import.running.is_some();
             transfer.elapsed = (clock - *transfer.started.get_or_insert(clock)) as f32;
             if transfer.landed.is_none()
@@ -167,7 +184,7 @@ impl super::AppState {
                 .landed
                 .is_some_and(|at| reduced || transfer.elapsed >= at + TRANSFER_LAND_SECONDS);
             if !settled {
-                tx.wake_after(std::time::Duration::from_millis(16));
+                tx.wake_after(std::time::Duration::ZERO);
                 changed = true;
             }
         }
@@ -181,22 +198,29 @@ impl super::AppState {
         changed
     }
 
-    /// Imports `source` and shows it flying into Elaris.
-    pub(crate) fn setup_import(&mut self, source: elaris_bookmark_import::Source, tx: &mut Tx) {
-        if self.bookmark_import.running.is_some() {
-            return;
-        }
+    pub(crate) fn setup_confirm_import(&mut self, tx: &mut Tx) {
         let Some(setup) = self.setup.as_mut() else {
             return;
         };
-        let include_history = std::mem::take(&mut setup.include_history);
+        if setup.finishing
+            || setup.step != Step::Bookmarks
+            || setup.transfer.is_some()
+            || self.bookmark_import.running.is_some()
+        {
+            return;
+        }
+        let Some((source, options)) = setup.import_selection() else {
+            self.setup_step(Some(Step::DefaultBrowser), tx);
+            return;
+        };
+        setup.selected = None;
         setup.transfer = Some(Transfer {
             source,
             started: None,
             elapsed: 0.,
             landed: None,
         });
-        self.import_browser_data(source, include_history);
+        self.import_browser_data(source, options);
         if !self.reduced_motion() {
             tx.animated();
             tx.motion(crate::ui::theme::SETUP_TRANSFER_FLIGHT);
@@ -275,8 +299,35 @@ impl super::AppState {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
+    #[test]
+    fn step_animation_requests_display_frames_only_until_settled() {
+        let mut state =
+            crate::app::AppState::new_in(&crate::profiles::ProfileShared::detached(), None);
+        state.settings.reduce_motion = false;
+        state.setup = Some(Setup {
+            progress: 0.,
+            ..setup_at(Step::Preferences)
+        });
+        let mut ui = elaris_ui::Runtime::new(
+            state,
+            crate::ui::view,
+            crate::ui::theme::SETUP_SIZE,
+            elaris_ui::Env::default(),
+        );
+        ui.poll = Some(crate::app::AppState::poll_setup);
+        for _ in 0..4 {
+            ui.frame(1. / 120.);
+            assert!(ui.wake_deadline().is_some_and(|at| at <= ui.clock));
+        }
+        for _ in 0..70 {
+            ui.frame(1. / 120.);
+        }
+        assert_eq!(ui.state.setup.as_ref().unwrap().progress, 1.);
+        assert!(ui.wake_deadline().is_none_or(|at| at > ui.clock));
+    }
+
     #[test]
     fn transfer_lands_after_the_read_and_the_minimum_hand_over() {
         let mut state = crate::app::AppState::new(None);
@@ -297,7 +348,9 @@ mod tests {
                 landed: None,
             }),
             make_default: true,
-            include_history: false,
+            sources: vec![],
+            selected: None,
+            options: ImportOptions::ALL,
             back: false,
         });
         let landed = |state: &crate::app::AppState| {
@@ -345,7 +398,9 @@ mod tests {
                 finishing: false,
                 transfer: None,
                 make_default: false,
-                include_history: false,
+                sources: vec![],
+                selected: None,
+                options: ImportOptions::ALL,
                 back: false,
             });
             let mut tx = Tx::default();
@@ -411,18 +466,18 @@ mod tests {
         )
         .unwrap();
         let setup = Setup::detect(&paths, false).unwrap();
-        assert!(!setup.include_history);
+        assert!(setup.selected.is_none());
         fs::write(&paths.history_file, []).unwrap();
         assert!(Setup::detect(&paths, false).is_some());
         fs::remove_file(setup.pending.unwrap()).unwrap();
         assert!(Setup::detect(&paths, false).is_none());
         let replay = Setup::detect(&paths, true).unwrap();
         assert!(replay.pending.is_none());
-        assert!(!replay.include_history);
+        assert!(replay.selected.is_none());
         assert!(Setup::detect(&paths, false).is_none());
     }
 
-    fn setup_at(step: Step) -> Setup {
+    pub(crate) fn setup_at(step: Step) -> Setup {
         Setup {
             pending: None,
             #[cfg(elaris_ui = "macos")]
@@ -434,7 +489,9 @@ mod tests {
             finishing: false,
             transfer: None,
             make_default: true,
-            include_history: false,
+            sources: vec![Source::Arc, Source::Chrome, Source::Firefox, Source::Safari],
+            selected: None,
+            options: ImportOptions::ALL,
             back: false,
         }
     }
@@ -589,7 +646,38 @@ mod tests {
     }
 
     #[test]
-    fn setup_tab_import_can_be_disabled_without_enabling_history() {
+    fn setup_sidebar_and_actions_stay_aligned_after_welcome() {
+        for size in [crate::ui::theme::SETUP_SIZE, (1280., 800.)] {
+            let mut state =
+                crate::app::AppState::new_in(&crate::profiles::ProfileShared::detached(), None);
+            state.setup = Some(setup_at(Step::Look));
+            let mut ui =
+                elaris_ui::Runtime::new(state, crate::ui::view, size, elaris_ui::Env::default());
+            let mut bounds = None;
+            for (step, action) in [
+                (Step::Look, "Continue"),
+                (Step::Preferences, "Continue"),
+                (Step::Bookmarks, "Skip"),
+                (Step::DefaultBrowser, "Start browsing"),
+            ] {
+                ui.update(|s, tx| {
+                    s.setup = Some(setup_at(step));
+                    tx.instant();
+                });
+                for _ in 0..3 {
+                    ui.frame(0.016);
+                }
+                let sidebar = ui.presented("setup-sidebar").unwrap().0;
+                let button = ui.presented(&format!("setup-{action}")).unwrap().0;
+                assert_eq!(sidebar[0] + sidebar[2], size.0);
+                assert_eq!(button[1] + button[3], size.1 - 24.);
+                assert_eq!(*bounds.get_or_insert((sidebar, button)), (sidebar, button));
+            }
+        }
+    }
+
+    #[test]
+    fn setup_import_selects_one_browser_before_confirming_all_data() {
         let mut state =
             crate::app::AppState::new_in(&crate::profiles::ProfileShared::detached(), None);
         state.setup = Some(setup_at(Step::Bookmarks));
@@ -600,15 +688,73 @@ mod tests {
         for _ in 0..10 {
             ui.frame(0.016);
         }
+        for removed in [
+            "Include open tabs",
+            "Include browsing history",
+            "Choose file…",
+        ] {
+            assert!(ui.presented(&format!("setup-{removed}")).is_none());
+        }
+        assert!(ui.presented("setup-Skip").is_some());
+        for (source, expected) in [
+            (Source::Arc, Some(Source::Arc)),
+            (Source::Chrome, Some(Source::Chrome)),
+            (Source::Chrome, None),
+        ] {
+            let [x, y, w, h] = ui
+                .presented(&format!("setup-{}", source.label()))
+                .unwrap()
+                .0;
+            let (x, y) = (x + w / 2., y + h / 2.);
+            ui.pointer_move(x, y);
+            ui.pointer_down(x, y);
+            ui.pointer_up(x, y);
+            ui.frame(0.016);
+            assert_eq!(ui.state.setup.as_ref().unwrap().selected, expected);
+            assert!(ui.state.bookmark_import.running.is_none());
+            assert_eq!(ui.presented("setup-Import").is_some(), expected.is_some());
+        }
+        ui.update(|s, tx| s.setup_confirm_import(tx));
+        assert!(ui.state.setup.as_ref().unwrap().step == Step::DefaultBrowser);
+    }
+
+    #[test]
+    fn setup_tab_import_can_be_disabled_without_enabling_history() {
+        let mut state =
+            crate::app::AppState::new_in(&crate::profiles::ProfileShared::detached(), None);
+        let mut setup = setup_at(Step::Bookmarks);
+        setup.selected = Some(Source::Chrome);
+        assert_eq!(
+            setup.import_selection(),
+            Some((Source::Chrome, ImportOptions::ALL))
+        );
+        state.setup = Some(setup);
+        let mut ui = elaris_ui::Runtime::new(
+            state,
+            crate::ui::view,
+            crate::ui::theme::SETUP_SIZE,
+            elaris_ui::Env::default(),
+        );
+        ui.set_system_reduced_motion(true);
+        for _ in 0..10 {
+            ui.frame(0.016);
+        }
+        for name in ["Include browsing history", "Include open tabs", "Bookmarks"] {
+            let [x, y, w, h] = ui.presented(&format!("setup-{name}")).unwrap().0;
+            let (x, y) = (x + w / 2., y + h / 2.);
+            ui.pointer_move(x, y);
+            ui.pointer_down(x, y);
+            ui.pointer_up(x, y);
+            ui.frame(0.016);
+            let setup = ui.state.setup.as_ref().unwrap();
+            assert!(!setup.options.history);
+            assert_eq!(setup.options.tabs, name == "Include browsing history");
+            assert_eq!(setup.import_selection().is_some(), name != "Bookmarks");
+        }
         assert!(!ui.state.bookmark_import.skip_tabs);
-        let [x, y, w, h] = ui.presented("setup-Include open tabs").unwrap().0;
-        let (x, y) = (x + w / 2., y + h / 2.);
-        ui.pointer_move(x, y);
-        ui.pointer_down(x, y);
-        ui.pointer_up(x, y);
-        ui.frame(0.016);
-        assert!(ui.state.bookmark_import.skip_tabs);
-        assert!(!ui.state.setup.as_ref().unwrap().include_history);
+        assert!(!ui.state.bookmark_import.include_history);
+        ui.update(|s, tx| s.setup_confirm_import(tx));
+        assert!(ui.state.setup.as_ref().unwrap().step == Step::DefaultBrowser);
     }
 
     #[test]
@@ -623,12 +769,15 @@ mod tests {
             let mut state =
                 crate::app::AppState::new_in(&crate::profiles::ProfileShared::detached(), None);
             state.setup = Some(setup_at(step));
+            if step == Step::Bookmarks {
+                state.setup.as_mut().unwrap().selected = Some(Source::Chrome);
+            }
             state.default_browser = Some(false);
             let mut ui = Runtime::new(state, crate::ui::view, (960., 720.), Env::new(false, 1.));
             let value = |s: &crate::app::AppState| match step {
                 Step::Preferences => s.settings.content_blocking.enabled,
                 Step::DefaultBrowser => s.setup.as_ref().unwrap().make_default,
-                Step::Bookmarks => s.setup.as_ref().unwrap().include_history,
+                Step::Bookmarks => s.setup.as_ref().unwrap().options.history,
                 _ => unreachable!(),
             };
             let before = value(&ui.state);

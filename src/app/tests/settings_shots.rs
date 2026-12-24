@@ -60,6 +60,13 @@ fn settings_screenshots() {
                 "gallery",
                 "gallery-hover",
                 "gallery-focus",
+                "onboarding-import",
+                "onboarding-import-selected",
+                "onboarding-look",
+                "onboarding-preferences",
+                "onboarding-default",
+                "onboarding-swipe-left",
+                "onboarding-swipe-right",
                 "gallery-pages",
                 "cheatsheet",
                 "tabs",
@@ -138,11 +145,44 @@ fn settings_screenshots() {
                     continue;
                 }
                 let size = match (key, size_name) {
+                    (key, "narrow") if key.starts_with("onboarding-") => {
+                        crate::ui::theme::SETUP_SIZE
+                    }
                     ("mini-private", "min") => crate::ui::theme::MINI_WINDOW_MIN_SIZE,
                     ("mini-private", "narrow") => crate::ui::theme::MINI_WINDOW_SIZE,
                     _ => size,
                 };
-                let state = fixture(key);
+                let state = if key.starts_with("onboarding-") {
+                    use crate::app::onboarding::{Step, tests::setup_at};
+                    let mut state =
+                        AppState::new_in(&crate::profiles::ProfileShared::detached(), None);
+                    let mut setup = setup_at(match key {
+                        "onboarding-look" => Step::Look,
+                        "onboarding-preferences" => Step::Preferences,
+                        "onboarding-default"
+                        | "onboarding-swipe-left"
+                        | "onboarding-swipe-right" => Step::DefaultBrowser,
+                        _ => Step::Bookmarks,
+                    });
+                    if key.ends_with("-selected") {
+                        setup.selected = Some(setup.sources[1]);
+                    }
+                    if key.starts_with("onboarding-swipe-") {
+                        use elaris_core::settings::SidebarSide;
+                        setup.finishing = true;
+                        setup.progress = 0.52;
+                        state.settings.sidebar_side = if key.ends_with("-right") {
+                            SidebarSide::Right
+                        } else {
+                            SidebarSide::Left
+                        };
+                    }
+                    crate::ui::components::browser_logo::preload();
+                    state.setup = Some(setup);
+                    state
+                } else {
+                    fixture(key)
+                };
                 let mut runtime = elaris_ui::Runtime::new(
                     state,
                     if key.starts_with("gallery") {
@@ -153,6 +193,11 @@ fn settings_screenshots() {
                     size,
                     elaris_ui::Env::new(dark, scale),
                 );
+                if key.starts_with("onboarding-") {
+                    runtime.add_font(
+                        include_bytes!("../../../assets/fonts/allo/AlloVariable.ttf").as_slice(),
+                    );
+                }
                 if key.starts_with("tab-routing") {
                     runtime.frame(0.0);
                     runtime.update(|_, tx| tx.scroll_to_instant("settings-scroll", 0.0, 385.0));
