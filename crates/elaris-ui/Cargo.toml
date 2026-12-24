@@ -305,6 +305,10 @@ name = "upload_bench"
 required-features = ["test-gpu-counters"]
 
 [[example]]
+name = "frame_matrix"
+required-features = ["frame-profile"]
+
+[[example]]
 name = "native_swiftui"
 required-features = ["native-swiftui"]
 

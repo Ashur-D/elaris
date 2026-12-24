@@ -51,18 +51,19 @@ fn stops<'a>(lines: &Lines, browser: &'a Browser) -> Vec<Stop<'a>> {
                 line,
                 activate: Some(id),
             });
-            if let Some(label) = icon::audio_label(tab) {
+            if let Some(speaker) = icon::Speaker::of(tab) {
                 stops.push(Stop {
                     key: ("audio", id.raw()),
-                    label: Cow::Borrowed(label),
+                    label: Cow::Borrowed(speaker.label()),
                     line,
                     activate: None,
                 });
             }
             if tab.section() == TabSection::Pinned && tab.left_pinned_page() {
+                let page = tab.pinned_page().map_or("", |page| page.title.as_str());
                 stops.push(Stop {
                     key: ("pinned-back", id.raw()),
-                    label: Cow::Owned(row::pinned_back_label(tab)),
+                    label: Cow::Owned(row::pinned_back_label(page)),
                     line,
                     activate: None,
                 });

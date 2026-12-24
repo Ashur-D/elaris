@@ -149,6 +149,31 @@ impl RuntimeCore {
         rounds_used
     }
 
+    /// Tells the rows a scroll mounted, and carries out the scrolls they ask for, until no row is
+    /// new or the frame's [`MAX_MOUNT_ROUNDS`] are spent. Takes and returns the rounds used so far.
+    pub(in crate::runtime) fn settle_mounts(
+        &mut self,
+        app: &mut dyn AppDriver,
+        tx: &mut Tx,
+        commits0: u64,
+        end_of_frame: &mut super::EndOfFrameRequests,
+        mut used: usize,
+    ) -> usize {
+        loop {
+            let rounds = self.deliver_mounts(app, tx, commits0, end_of_frame, MAX_MOUNT_ROUNDS - used);
+            if rounds == 0 {
+                return used;
+            }
+            used += rounds;
+            app.notify_state_changed();
+            if std::mem::take(&mut tx.request_poll) {
+                self.schedule_wakes([std::time::Duration::ZERO]);
+            }
+            let follow = std::mem::take(&mut self.edit.caret_follow);
+            self.finish_scroll_requests(app, tx, follow);
+        }
+    }
+
     /// After exhausting `max_rounds`, removes any node ids that are no longer live with
     /// `El::on_mount` without marking newly mounted (un-fired) nodes as seen. If no un-fired
     /// live mounts remain, marks the current commit generation synchronized.

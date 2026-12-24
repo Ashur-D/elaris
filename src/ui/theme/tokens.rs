@@ -137,11 +137,17 @@ pub(crate) const UPDATE_FAILED_BORDER_ALPHA: f32 = 0.6;
 
 pub(crate) const LOADING_CORE_RADIUS: [f32; 2] = [15.0, 7.0];
 pub(crate) const LOADING_CORE_ALPHA: f32 = 0.38;
-pub(crate) const LOADING_TRAIL_ALPHA: f32 = 0.48;
-pub(crate) const LOADING_TRAIL_BLUR: f32 = 3.0;
+/// The light the line casts up the field, as shadows of a strip this tall: how far above it each
+/// lies, its blur (twice the deviation) and its alpha. The first two are the accent's, the last,
+/// over them, the tip's. The strip is whole pixels tall at every quarter scale, so rounding it to
+/// pixels never makes it brighter or dimmer.
+pub(crate) const LOADING_TRAIL_HEIGHT: f32 = 4.0;
+pub(crate) const LOADING_TRAIL: [(f32, f32, f32); 3] =
+    [(6.25, 7.5, 0.16), (1.25, 5.75, 0.24), (-1.25, 6.0, 0.18)];
 pub(crate) const LOADING_TIP_FADE: f32 = 10.0;
-pub(crate) const LOADING_REFLECTION_HEIGHT: f32 = 1.0;
-pub(crate) const LOADING_REFLECTION_ALPHA: f32 = 0.14;
+/// The reflection's height above the field's bottom edge, its strongest alpha and its deviation.
+pub(crate) const LOADING_REFLECTION_ABOVE: f32 = 4.0;
+pub(crate) const LOADING_REFLECTION_ALPHA: f32 = 0.037;
 pub(crate) const LOADING_REFLECTION_BLUR: f32 = 1.5;
 pub(crate) const LOADING_TAIL_ALPHA: f32 = 0.65;
 pub(crate) const LOADING_TIP_START: f32 = 0.85;
@@ -153,7 +159,8 @@ pub(crate) const LOADING_CREEP: Anim =
 /// How the bar runs out to the end once the page is done: quick, easing out.
 pub(crate) const LOADING_FINISH: Anim = Anim::new(Curve::tween(0.3, Easing::EASE_OUT));
 pub(crate) const LOADING_SWEEP_WIDTH: f32 = 0.25;
-pub(crate) const LOADING_SWEEP_ALPHA: f32 = 0.6;
+/// The pulse's strongest alpha and its deviation.
+pub(crate) const LOADING_SWEEP_ALPHA: f32 = 0.085;
 pub(crate) const LOADING_SWEEP_BLUR: f32 = 4.0;
 /// Seconds for one left-to-right sweep and glow pulse.
 pub(crate) const LOADING_SWEEP_PERIOD: f64 = 1.2;

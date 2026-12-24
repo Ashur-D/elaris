@@ -791,3 +791,31 @@ fn scale_purge_releases_old_masks_and_invalidates_slots() {
     assert_eq!(atlas.outlines.hint([2.0; 11]), 1, "record zero must stay reserved");
     assert_eq!(atlas.put(8, 8, &[2; 64], 0, 0).unwrap().page, 0);
 }
+
+#[test]
+fn atlas_missed_tracks_capacity_overflow_and_resets_per_frame_flag() {
+    let mut atlas = Atlas::new();
+    assert_eq!((atlas.missed(), atlas.missed_this_frame()), (0, false));
+
+    // Empty and oversized masks never fit: no later frame has room for them either.
+    assert!(atlas.put(0, 8, &[], 0, 0).is_none());
+    assert!(atlas.put(ATLAS_SIZE, 8, &[], 0, 0).is_none());
+    assert_eq!((atlas.missed(), atlas.missed_this_frame()), (0, false));
+
+    let side = ATLAS_SIZE - 2;
+    let fill = vec![128u8; (side * side) as usize];
+    for page in 0..MAX_OVERFLOW_PAGES {
+        let glyph = atlas.put(side, side, &fill, 0, 0).expect("page fits");
+        assert_eq!(usize::from(glyph.page), page);
+    }
+    assert_eq!((atlas.missed(), atlas.missed_this_frame()), (0, false));
+
+    // This frame draws from every page: the next mask finds no room.
+    assert!(atlas.put(16, 16, &[99u8; 256], 0, 0).is_none());
+    assert_eq!((atlas.missed(), atlas.missed_this_frame()), (1, true));
+
+    atlas.begin_frame(0);
+    assert_eq!((atlas.missed(), atlas.missed_this_frame()), (1, false));
+
+    assert!(atlas.put(side, side, &fill, 0, 0).is_some(), "the next frame frees pages");
+}

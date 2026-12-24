@@ -100,7 +100,8 @@ pub(in crate::runtime) const STATIC_SCALE_SETTLE: f64 = 0.1;
 /// Moves node `id`'s group-opacity rest to `group`'s on its opacity motion (the
 /// transaction's spring without one), or lands it when `quiet`: an instant change or motion,
 /// a mount, reduced motion. No group opacity draws at full, so an element that takes one on
-/// or drops it fades from or to 1. Returns whether a dropped one is still fading to full.
+/// or drops it fades from or to 1. `keep_active` leaves a move an earlier change set going
+/// toward the same rest. Returns whether a dropped one is still fading to full.
 pub(in crate::runtime) fn set_group_rest(
     scene: &mut Scene,
     id: NodeId,
@@ -108,6 +109,7 @@ pub(in crate::runtime) fn set_group_rest(
     motion: Option<Anim>,
     spring: Spring,
     quiet: bool,
+    keep_active: bool,
 ) -> bool {
     let store = scene.store();
     let had = store.has(id, P_GROUP_REST);
@@ -115,8 +117,15 @@ pub(in crate::runtime) fn set_group_rest(
     let quiet = quiet || matches!(motion.curve, elaris_ui_motion::Curve::Instant);
     let settled = !store.is_animating(id, P_GROUP_REST) && store.get(id, P_GROUP_REST) == Some(1.0);
     let to = group.map_or(1.0, |g| g[0]);
+    if keep_active && store.is_animating(id, P_GROUP_REST) && store.target(id, P_GROUP_REST) == Some(to) {
+        return group.is_none();
+    }
     if group.is_none() && (!had || quiet || settled) {
-        if had { scene.store_mut().remove(id, P_GROUP_REST); }
+        if had {
+            // Landing a cut fade has the element painted again: a kept row isn't built anew.
+            scene.land(id, P_GROUP_REST, 1.0);
+            scene.store_mut().remove(id, P_GROUP_REST);
+        }
         return false;
     }
     if quiet {

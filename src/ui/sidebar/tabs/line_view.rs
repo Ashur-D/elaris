@@ -2,17 +2,19 @@
 
 use std::rc::Rc;
 
-use elaris_ui::{El, Transition, col, el};
+use elaris_ui::{El, el};
 
 use super::folder::{folder_header, folder_key, folder_slot};
+use super::holder::{Holder, Tint};
 use super::lines::Lines;
 use super::placeholder::{drop_placeholder, outgoing_slot, source_placeholder};
-use super::row::tab_row;
-use super::split::{TabRowStyle, view as split_tab_group};
+use super::row::TabLook;
+use super::split::view as split_tab_group;
 use crate::app::AppState;
 use crate::tab::{TabId, TabSection};
 use crate::ui::components::hover_highlight::hovered;
 use crate::ui::sidebar::drag::{PreviewItem, RowKind};
+use crate::ui::tab_name;
 use crate::ui::theme::{self, Theme};
 
 const WINDOWED_ROWS: usize = 96;
@@ -44,12 +46,14 @@ pub(super) fn populate(
         width,
         step: folder_indent_step(lines.deepest, width),
         reduced_motion,
+        colours: theme.digest(),
         lines,
     });
     let navigation = Rc::clone(&layout);
     let rows = rows.on_key(move |state, event, tx| {
         super::navigation::move_focus(&navigation.lines, section, state, event, tx)
     });
+    let rows = rows.number_items();
     if count < WINDOWED_ROWS {
         return rows.children((0..count).map(|index| layout.row(state, index, theme)));
     }
@@ -79,10 +83,20 @@ struct Layout {
     width: f32,
     step: f32,
     reduced_motion: bool,
+    /// Stands for the theme in what a kept row is compared by.
+    colours: u64,
     lines: Lines,
 }
 
 impl Layout {
+    fn look<'a>(&self, state: &'a AppState, id: TabId) -> Option<TabLook<'a>> {
+        let tab = self.lines.tab(&state.browser, id)?;
+        let active = Some(id) == self.active;
+        Some(TabLook::of(state, tab, self.section, active))
+    }
+
+    /// What the row at `index` holds, unless it is a tab on its own: [`Layout::row`] keeps those,
+    /// and only one being renamed gets here.
     fn content(
         &self,
         state: &AppState,
@@ -109,20 +123,9 @@ impl Layout {
         };
         let motion = theme::spatial_motion(self.reduced_motion, theme::TAB_REORDER_MOTION);
         match (item, state.tab_drag.dragged_folder()) {
-            (PreviewItem::Tab(id), _) => {
-                self.lines.tab(&state.browser, id).map_or_else(el, |tab| {
-                    tab_row(
-                        state,
-                        tab,
-                        section,
-                        Some(id) == self.active,
-                        index,
-                        count,
-                        theme,
-                        TabRowStyle::Standalone,
-                    )
-                })
-            }
+            (PreviewItem::Tab(id), _) => self
+                .look(state, id)
+                .map_or_else(el, |look| look.renamed_row(state, theme)),
             (PreviewItem::SourceSlot(_), Some(dragged)) => {
                 folder_slot(dragged, false, index, count, motion, theme)
             }
@@ -158,65 +161,33 @@ impl Layout {
                 .child(outgoing_slot(state, tab, self.section));
         }
         let next_depth = self.lines.rows.get(index + 1).map(|next| next.depth);
-        let step = self.step;
-        let indent = line.depth as f32 * step;
-        let row_width = (self.width - indent).max(0.0);
-        let element = self.content(state, index, row_width, next_depth, theme);
-        let element = if indent > 0.0 {
-            element.w(row_width).ml(indent)
-        } else {
-            element
+        let indent = line.depth as f32 * self.step;
+        let width = (self.width - indent).max(0.0);
+        let holder = Holder {
+            key: line.key(state, self.section),
+            first: index == 0,
+            in_folder: line.depth > 0,
+            inset: (indent > 0.0).then_some([indent, width]),
+            tints: line
+                .folders
+                .iter()
+                .map(|&(folder, depth)| Tint {
+                    folder,
+                    indent: depth as f32 * self.step,
+                    header: line.kind == RowKind::Header(folder),
+                    last: next_depth.is_none_or(|next| next <= depth),
+                    lit: !state.tab_drag.is_dragging() && hovered(state, &folder_key(folder)),
+                })
+                .collect(),
+            reduced_motion: self.reduced_motion,
         };
-        // Each row carries the gap above it, so a row folding shut takes its gap along and the
-        // rows below never jump by it. The partial row slides behind the top of its holder.
-        let element = if line.depth > 0 {
-            element.ride_bottom(f32::NEG_INFINITY)
-        } else {
-            element
-        };
-        let key = line.key(state, self.section);
-        let gap = if index == 0 { 0.0 } else { theme::TAB_GAP };
-        // Each folder the row sits in paints its part of that folder's block under the row: from
-        // the folder's indent, over the gap above (except at the header), rounded at the block's
-        // ends. It takes no layout, so hovering moves nothing, and only its colour changes.
-        let tints = line.folders.iter().map(|&(folder, depth)| {
-            let header = line.kind == RowKind::Header(folder);
-            let last = next_depth.is_none_or(|next| next <= depth);
-            let r = theme::ROW_RADIUS;
-            let (top, bottom) = (if header { r } else { 0.0 }, if last { r } else { 0.0 });
-            let lit = !state.tab_drag.is_dragging() && hovered(state, &folder_key(folder));
-            let tint = theme
-                .hover
-                .alpha(if lit { theme.hover.a * 0.75 } else { 0.0 });
-            el().key(format!("{key}-tint-{}", folder.raw()))
-                .pin(
-                    Some(depth as f32 * step),
-                    Some(if header { gap } else { 0.0 }),
-                    Some(0.0),
-                    Some(0.0),
-                )
-                .fill(tint)
-                .corners([top, top, bottom, bottom])
-                .continuous_corners()
-        });
-        let tints: Vec<_> = tints.collect();
-        let holder = col()
-            .key(key)
-            .w_full()
-            .pt(gap)
-            .children(tints)
-            .child(element)
-            .fold_glide(theme::spatial_motion(
-                self.reduced_motion,
-                theme::TAB_FOLD_MOTION,
-            ));
-        if line.depth > 0 && !self.reduced_motion {
-            holder
-                .fold_feather(0.0)
-                .clip_soft(0.0)
-                .transition(Transition::identity().fade_last(0.01))
-        } else {
-            holder
+        if let RowKind::Item(PreviewItem::Tab(id)) = line.kind
+            && line.split.is_none()
+            && !tab_name::renaming(state, id)
+            && let Some(look) = self.look(state, id)
+        {
+            return holder.hold_tab(&look, theme, self.colours);
         }
+        holder.hold(self.content(state, index, width, next_depth, theme), theme)
     }
 }

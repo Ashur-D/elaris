@@ -703,6 +703,9 @@ def hot_reload(args: argparse.Namespace) -> None:
 # `elaris-ui` stays out of formatting (see "Quality policy" in docs/ElarisUI.md). `cargo fmt --all` would also reformat
 # the patched forks in vendor/, so formatting names its packages instead.
 UNFORMATTED = ("elaris-ui",)
+# Debug builds paint what a frame would copy from the last one and compare the two. This fails the test that drew a
+# difference, which is otherwise only printed.
+STRICT_PAINT = ("--config", 'env.RUNE_PAINT_KEEP_STRICT="1"')
 UI_FEATURES = "elaris-ui/test-gpu-counters,elaris-ui-gpu/test-gpu-counters,elaris-ui-kit/markdown,elaris-ui-kit/mermaid"
 
 
@@ -749,7 +752,7 @@ def check_steps(*, ci: bool, members: tuple) -> list:
         ("types", "Type checking", ("cargo", "check", "--locked"), "fast"),
         ("clippy", "Clippy lints", ("cargo", "clippy", "--workspace", "--all-targets", "--locked", "--", "-D", "warnings"), "full"),
         ("ui-lints", "Elaris UI lint ratchet", (sys.executable, _tool("check_ui_lints.py")), "full"),
-        ("tests", "Browser tests", ("cargo", "test", "--locked"), "full"),
+        ("tests", "Browser tests", ("cargo", "test", "--locked", *STRICT_PAINT), "full"),
         *framework_tests,
         (
             "tools-tests", "Developer CLI tests",

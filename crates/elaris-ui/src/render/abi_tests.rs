@@ -739,7 +739,7 @@ fn gpu_spring_opacity_folding_matches_cpu_across_all_kinds() {
                     inst,
                 ];
                 let mut marks = Vec::new();
-                end_layer(&mut list, &mut [], &mut marks, 0, 0);
+                end_layer(&mut list, &mut [], &mut marks, 0, 0, false);
                 assert_eq!(list.len(), 1, "single primitive must fold opacity directly");
                 list[0]
             })

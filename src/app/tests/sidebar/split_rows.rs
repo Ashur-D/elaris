@@ -179,6 +179,136 @@ fn a_favourite_split_is_one_tile_whose_icons_show_each_pane() {
 }
 
 #[test]
+fn sweeping_unsplit_rows_and_favourites_rebuilds_nothing_before_the_preview() {
+    let mut state = AppState::new(Some("tab-0.example"));
+    let mut tabs = vec![state.browser.active_tab().unwrap().id()];
+    for index in 1..24 {
+        let url = format!("tab-{index}.example");
+        tabs.push(state.browser.open_tab(&url).unwrap());
+    }
+    let favourites = tabs.split_off(20);
+    for id in &favourites {
+        state
+            .browser
+            .move_tab_to(*id, TabSection::Favourite, 0)
+            .unwrap();
+    }
+    let mut runtime = elaris_ui::Runtime::new(
+        state,
+        crate::ui::view,
+        (960.0, 1400.0),
+        elaris_ui::Env::new(false, 1.0),
+    );
+    runtime.poll = Some(crate::app::poll);
+    // Debug builds re-run the view after some live-only events, which would count as rebuilds.
+    runtime.check_live_only(false);
+    settle(&mut runtime);
+    let keys: Vec<_> = tabs
+        .iter()
+        .map(|id| format!("tab-{}", id.raw()))
+        .chain(
+            favourites
+                .iter()
+                .map(|id| format!("favourite-{}", id.raw())),
+        )
+        .collect();
+    let hover = |runtime: &mut elaris_ui::Runtime<AppState>, key: &str| {
+        let [x, y, w, h] = element_rect(runtime, key).unwrap_or_else(|| panic!("no {key}"));
+        runtime.pointer_move(x + w / 2.0, y + h / 2.0);
+        runtime.frame(0.005);
+    };
+    // Entering the sidebar rebuilds and reveals its buttons, so start settled on the active row,
+    // which has no preview.
+    hover(&mut runtime, &keys[0]);
+    settle(&mut runtime);
+
+    let before = runtime.stats.commits;
+    for key in &keys[1..] {
+        hover(&mut runtime, key);
+    }
+    assert_eq!(runtime.stats.commits, before);
+
+    runtime.frame(0.41);
+    assert!(element_rect(&runtime, "tab-preview").is_some());
+}
+
+#[test]
+fn split_panes_still_light_as_the_pointer_crosses_them() {
+    let (mut runtime, tabs, other) = split_runtime(3, false);
+    runtime.check_live_only(false);
+    let hover = |runtime: &mut elaris_ui::Runtime<AppState>, id: TabId| {
+        let [x, y, w, h] = element_rect(runtime, &format!("tab-{}", id.raw())).unwrap();
+        runtime.pointer_move(x + w / 2.0, y + h / 2.0);
+        settle(runtime);
+    };
+    let badge = |runtime: &elaris_ui::Runtime<AppState>, id: TabId| {
+        let key = format!("close-{}", id.raw());
+        let elements = runtime.elements();
+        let found = elements
+            .iter()
+            .find(|element| element.key.as_deref() == Some(key.as_str()));
+        found.unwrap().scale
+    };
+    // The hairline between the two folded panes, which hides beside a hovered one. It has no key,
+    // unlike the folded title that ends up without width at the same spot.
+    let separator = |runtime: &elaris_ui::Runtime<AppState>| {
+        let [x, y, _, h] = element_rect(runtime, &format!("tab-{}", tabs[2].raw())).unwrap();
+        let elements = runtime.elements();
+        let found = elements.iter().find(|element| {
+            let [ex, ey, ew, _] = element.rect;
+            element.key.is_none()
+                && ew <= 1.5
+                && (ex - (x - 1.5)).abs() <= 1.0
+                && ey > y
+                && ey < y + h
+        });
+        found.unwrap().opacity
+    };
+    // A split off screen is parked in the same row, and lights the same way.
+    for shown in [true, false] {
+        if !shown {
+            runtime.update(|state, _| state.activate(other));
+        }
+        hover(&mut runtime, other);
+        assert!(separator(&runtime) > 0.99);
+
+        let mut before = runtime.stats.commits;
+        hover(&mut runtime, tabs[1]);
+        assert_eq!(runtime.stats.commits, before + 1);
+        assert!(badge(&runtime, tabs[1]) > 0.99);
+        assert!(separator(&runtime) < 0.01);
+
+        before = runtime.stats.commits;
+        hover(&mut runtime, tabs[2]);
+        assert_eq!(runtime.stats.commits, before + 1);
+        assert!(badge(&runtime, tabs[1]) < 1.0);
+        assert!(badge(&runtime, tabs[2]) > 0.99);
+        assert!(separator(&runtime) < 0.01);
+
+        before = runtime.stats.commits;
+        hover(&mut runtime, other);
+        assert_eq!(runtime.stats.commits, before + 1);
+        assert!(badge(&runtime, tabs[2]) < 1.0);
+        assert!(separator(&runtime) > 0.99);
+    }
+}
+
+#[test]
+fn a_tab_that_just_left_its_split_is_forgotten_when_the_pointer_leaves() {
+    let (mut runtime, tabs, _) = split_runtime(2, false);
+    let [x, y, w, h] = element_rect(&runtime, &format!("tab-{}", tabs[1].raw())).unwrap();
+    runtime.pointer_move(x + w / 2.0, y + h / 2.0);
+    settle(&mut runtime);
+    assert!(runtime.state.hover_highlight.is_some());
+
+    // The pointer is over the page by the time the tab has a row of its own.
+    runtime.update(|state, _| state.browser.exit_split(None));
+    runtime.pointer_move(800.0, 400.0);
+    settle(&mut runtime);
+    assert!(runtime.state.hover_highlight.is_none());
+}
+
+#[test]
 fn the_back_badge_on_a_folded_pinned_pane_goes_back() {
     let (mut runtime, tabs, _) = split_runtime(2, false);
     runtime.update(|state, _| {
