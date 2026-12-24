@@ -124,7 +124,7 @@ fn profile_row(cx: &mut PageContext, profile: &ProfileInfo) -> El {
     let switch = (!current && active).then(|| {
         Button::new(if opened { "Switch" } else { "Open" })
             .variant(ButtonVariant::GhostMuted)
-            .on_press(move |state: &mut AppState| state.switch_to_profile(id))
+            .on_press_tx(move |state: &mut AppState, tx| state.switch_to_profile(id, tx))
             .build(&cx.kit)
     });
     let line = row()

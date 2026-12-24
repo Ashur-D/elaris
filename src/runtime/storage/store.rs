@@ -72,7 +72,14 @@ pub(crate) enum ConfigEvent {
 }
 
 impl Storage {
+    #[cfg(test)]
     pub(crate) fn open(paths: Paths) -> io::Result<Self> {
+        Self::open_holding(paths, ())
+    }
+
+    /// Opens storage whose worker keeps `held` until every queued write has finished, which can be
+    /// after this handle drops.
+    pub(crate) fn open_holding(paths: Paths, held: impl Send + 'static) -> io::Result<Self> {
         crate::startup_perf::measure_once("profile_directory_initialization", || {
             paths.create_directories()?;
             elaris_core::context::adopt_storage(&paths, |path, bytes| {
@@ -122,6 +129,7 @@ impl Storage {
         let worker = std::thread::Builder::new()
             .name("elaris-storage".to_owned())
             .spawn(move || {
+                let _held = held;
                 run_worker(
                     receiver,
                     worker_shared,
@@ -482,6 +490,19 @@ impl Storage {
 
 #[cfg(test)]
 impl Storage {
+    /// Takes the worker out of the registry, so dropping this handle returns without joining it, as
+    /// it does outside tests.
+    pub(crate) fn detach_worker(&self) -> std::thread::JoinHandle<()> {
+        let mut workers = WORKERS
+            .lock()
+            .expect("storage worker registry lock poisoned");
+        let index = workers
+            .iter()
+            .position(|worker| Arc::ptr_eq(&worker.metrics, &self.metrics))
+            .expect("storage worker is registered");
+        workers.swap_remove(index).thread
+    }
+
     pub(crate) fn startup_data_ready(&self) -> bool {
         self.startup_data
             .lock()
