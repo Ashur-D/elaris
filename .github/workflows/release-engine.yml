@@ -121,12 +121,12 @@ jobs:
         if: steps.validated.outputs.hit != 'true'
         shell: bash
         env:
-          TARGET: ${{ inputs.target }}
+          ELARIS_ENGINE_TARGET: ${{ inputs.target }}
         run: |
           profiles="tools/pgo/$(git rev-parse HEAD:vendor/ladybird)"
           (cd "$profiles" && shasum -a 256 -c SHA256SUMS)
           export ELARIS_RELEASE_PGO_PROFILE="$RUNNER_TEMP/ladybird.profdata"
-          unzip -p "$profiles/$TARGET.zip" ladybird.profdata > "$ELARIS_RELEASE_PGO_PROFILE"
+          unzip -p "$profiles/$ELARIS_ENGINE_TARGET.zip" ladybird.profdata > "$ELARIS_RELEASE_PGO_PROFILE"
           if [ "$RUNNER_OS" = Linux ]; then
             mkdir -p "$RUNNER_TEMP/linker"
             ln -sf "$(command -v ld.lld-22)" "$RUNNER_TEMP/linker/ld.lld"
