@@ -444,13 +444,11 @@ impl Hosts {
         if gpu.is_lost() {
             self.by_key.clear();
             self.glass_groups.clear();
-            self.sync_native_view_hierarchy(window, rt);
             rt.repaint_hosted_glass(Vec::new());
             return;
         }
         if rt.native_glass().is_empty() {
             self.by_key.clear();
-            self.sync_native_view_hierarchy(window, rt);
             rt.repaint_hosted_glass(Vec::new());
             return;
         }
@@ -480,7 +478,6 @@ impl Hosts {
         // Failed and unmounted hosts release their swapchains and remove their views before
         // the parent drawable is encoded. Its normal paint pass covers all of those subtrees.
         self.by_key.retain(|key, _| self.seen_glass.contains(key));
-        self.sync_native_view_hierarchy(window, rt);
         rt.repaint_hosted_glass(ready);
     }
 
@@ -605,7 +602,7 @@ impl Hosts {
         rt.repaint_hosted_native_views(hosted);
     }
 
-    fn sync_native_view_hierarchy(&mut self, window: &winit::window::Window, rt: &RuntimeCore) {
+    pub(crate) fn sync_native_view_hierarchy(&mut self, window: &winit::window::Window, rt: &RuntimeCore) {
         if self.native_by_key.is_empty() { return; }
         let Some(parent) = super::content_view(window) else { return };
         let bounds = parent.bounds();

@@ -28,13 +28,18 @@ mod mac {
     static FAILED: Mutex<bool> = Mutex::new(false);
 
     #[derive(Default)]
-    struct State { glass: bool, popover: bool, glass_view: usize }
+    struct State { glass: bool, popover: bool, glass_view: usize, switch: bool }
 
-    fn view(s: &State, _: &mut Cx<State>) -> El {
+    fn view(s: &State, cx: &mut Cx<State>) -> El {
         let card = |x: f32, m| el().absolute(x, 20.0).size(120.0, 80.0).radius(20.0).system_material(m);
         let mut root = el().w_full().h_full();
         if s.popover { root = root.child(card(20.0, SystemMaterial::Popover)); }
         if s.glass { root = root.child(card(160.0, SystemMaterial::Glass)); }
+        if s.switch {
+            let toggle = cx.native_view("switch", elaris_ui::NativeSwitch::new(true)).absolute(20.0, 140.0).size(44.0, 20.0);
+            root = root.key("settings").scroll(elaris_ui::ScrollSpec { stick_bottom: false })
+                .child(el().w_full().h(600.0).min_h(600.0).child(toggle));
+        }
         root
     }
 
@@ -147,6 +152,26 @@ mod mac {
                     check("unmounting every material turns transactions off", transactions(&w) == Some(false), format!("{:?}", transactions(&w)));
                     check("and hides the views", materials(&w).iter().all(|m| m.2 == 0.0), format!("{:?}", materials(&w)));
                 });
+                on_main(&handle, |s, _| s.switch = true);
+                for y in [140.0_f32, 80.0] {
+                    sleep(250);
+                    on_main(&handle, move |_, tx| {
+                        let w = window(None).unwrap();
+                        let parent = w.contentView().unwrap();
+                        let switch = parent.subviews().iter().find(|v| class_name(v).ends_with("Switch"));
+                        let actual = switch.map(|v| v.frame().origin.y);
+                        let expected = if parent.isFlipped() { f64::from(y) } else { parent.bounds().size.height - f64::from(y) - 20.0 };
+                        check("native switch follows the row", actual == Some(expected), format!("{actual:?} vs {expected}"));
+                        check("switch and row present together without materials", transactions(&w) == Some(true), format!("{:?}", transactions(&w)));
+                        tx.scroll_to_instant("settings", 0.0, 60.0);
+                    });
+                }
+                on_main(&handle, |s, _| s.switch = false);
+                sleep(250);
+                on_main(&handle, |_, _| {
+                    let t = transactions(&window(None).unwrap());
+                    check("unmounting the switch restores plain presentation", t == Some(false), format!("{t:?}"));
+                });
                 on_main(&handle, |s, _| s.glass = true);
                 sleep(500);
                 on_main(&handle, |_, _| {
@@ -174,7 +199,7 @@ mod mac {
                 sleep(500);
                 on_main(&handle, |_, _| std::process::exit(i32::from(*FAILED.lock().unwrap())));
             });
-            let at = WindowOptions { borderless: true, transparent: true, position: Some((200, 200)), ..Default::default() };
+            let at = WindowOptions { borderless: true, transparent: true, always_on_top: true, position: Some((200, 200)), ..Default::default() };
             vec![WindowSpec::from_app("check", app).options(at)]
         });
     }

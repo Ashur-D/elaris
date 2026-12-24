@@ -188,6 +188,12 @@ impl Materials {
         true
     }
 
+    pub(crate) fn update_controls(&self, found: bool, surface: &wgpu::Surface<'_>) -> bool {
+        let Some(on) = self.update_flag(|f| f.controls(found)) else { return false };
+        crate::platform::macos::present_with_transaction(surface, on);
+        on
+    }
+
     /// After a build: whether any drawn surface shows its content with a layer of its own
     /// (`NativeSurface::set_layer`). The layers go in the host view under the Metal layer, which
     /// stops being opaque so they show through the places the frame punches out, and frames
@@ -221,7 +227,7 @@ impl Materials {
     /// matching `surfaces`: in one transaction with the drawable when synced, or just before it
     /// otherwise.
     pub(crate) fn present(&mut self, draws: &[MaterialDraw], surfaces: &[crate::native_surface::SurfaceDraw], scale: f32, style: crate::GlassStyle, present: impl FnOnce()) {
-        if !self.active && self.slots.iter().all(|s| s.shown.is_none()) && !self.layers_on && self.layers.is_empty() { return present(); }
+        if !self.flag.get().controls && !self.active && self.slots.iter().all(|s| s.shown.is_none()) && !self.layers_on && self.layers.is_empty() { return present(); }
         let draws = if self.active { draws } else { &[] };
         let transaction = AnyClass::get(c"CATransaction");
         let synced = self.mode != Mode::Unsynced && transaction.is_some();
