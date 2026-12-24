@@ -27,11 +27,30 @@ jobs:
           sudo apt-get install -y flatpak flatpak-builder
           sudo flatpak remote-add --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo
           sudo flatpak install --system --noninteractive -y flathub org.gnome.Sdk//49 org.gnome.Platform//49
-      - uses: flatpak/flatpak-github-actions/flatpak-builder@v6
-        with:
-          bundle: Elaris-${{ inputs.ref }}.flatpak
-          manifest-path: packaging/linux/flatpak/org.elarisbrowser.Elaris.yml
-          cache: true
+      - name: Package the latest Linux release
+        env:
+          RELEASE: ${{ inputs.ref }}
+        run: |
+          set -euo pipefail
+          archive="Elaris-${RELEASE#v}-linux-x86_64.tar.gz"
+          curl --fail --location --retry 3 \
+            -o "$archive" \
+            "https://github.com/obliqueco/elaris/releases/download/${RELEASE}/${archive}"
+          mkdir extracted
+          tar -xzf "$archive" -C extracted
+          flatpak build-init flatpak_app org.elarisbrowser.Elaris org.gnome.Sdk org.gnome.Platform master
+          cp -a extracted/Elaris/. flatpak_app/
+          install -Dm644 packaging/linux/org.elarisbrowser.Elaris.desktop \
+            flatpak_app/share/applications/org.elarisbrowser.Elaris.desktop
+          cp -a packaging/linux/icons/hicolor flatpak_app/share/icons/
+          install -Dm644 packaging/linux/flatpak/org.elarisbrowser.Elaris.metainfo.xml \
+            flatpak_app/share/metainfo/org.elarisbrowser.Elaris.metainfo.xml
+          flatpak build-finish flatpak_app \
+            --command=elaris --share=ipc --socket=wayland --socket=x11 \
+            --socket=pulseaudio --share=network --device=dri \
+            --filesystem=xdg-download
+          flatpak build-export repo flatpak_app
+          flatpak build-bundle repo "Elaris-${RELEASE}.flatpak" org.elarisbrowser.Elaris master
       - uses: actions/upload-artifact@v4
         with:
           name: Elaris-${{ inputs.ref }}-flatpak
