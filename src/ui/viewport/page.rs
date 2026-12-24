@@ -154,6 +154,9 @@ pub(super) fn page(
         page = page.accessibility_graft(tree);
     }
     page = page
+        .on_screen_layout(move |state: &mut AppState, rect| {
+            state.browser.layout_page_origin(Some(side), rect);
+        })
         .focusable(true)
         .no_focus_ring()
         .label("Web page")

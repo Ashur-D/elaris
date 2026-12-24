@@ -1648,6 +1648,7 @@ fn apply_to_view(
             view.timing.resized((width as u32, height as u32));
             web.resize(width, height, scale)
         }
+        ViewCommand::ScreenOrigin(origin) => web.set_screen_origin(origin),
         ViewCommand::Mouse(event) => {
             view.timing.input();
             if event.kind == MouseKind::Wheel {

@@ -882,6 +882,7 @@ struct ElarisLadybirdView {
     RefPtr<Core::Timer> fullscreen_size_wait{};
     // A file drag from another app has started in this view and has not yet dropped or left.
     bool file_drag_started{};
+    Web::DevicePixelPoint screen_origin{};
     std::deque<PendingPermission> permissions{};
     ElarisLadybirdView* popup_source{};
     uint64_t popup_request{};
@@ -5352,6 +5353,13 @@ static Web::UIEvents::MouseButton to_buttons(int32_t buttons) {
     return result;
 }
 
+extern "C" int32_t elaris_ladybird_set_screen_origin(ElarisLadybirdView* handle, int32_t x, int32_t y) {
+    if (!handle || !on_owner_thread(handle->bridge))
+        return fail("screen origin requires a view on the initialization thread");
+    handle->screen_origin = Web::DevicePixelPoint{x, y};
+    return succeed();
+}
+
 extern "C" int32_t elaris_ladybird_mouse_event(ElarisLadybirdView* handle, ElarisLadybirdMouseEvent const* event) {
     if (!handle || !event)
         return fail("view and mouse event are required");
@@ -5408,7 +5416,7 @@ extern "C" int32_t elaris_ladybird_mouse_event(ElarisLadybirdView* handle, Elari
     auto mouse = Web::MouseEvent{
         type,
         position,
-        position,
+        position + handle->screen_origin,
         to_buttons(event->button),
         to_buttons(event->buttons),
         to_modifiers(event->modifiers),
@@ -5460,9 +5468,9 @@ extern "C" int32_t elaris_ladybird_file_drag_event(ElarisLadybirdView* handle, E
     auto keys = to_modifiers(modifiers);
     auto send = [&](Web::DragEvent::Type kind, Vector<Web::HTML::SelectedFile> files = {}) {
         // As Ladybird's Qt view sends a drag from outside the app: the files travel with the start alone.
-        handle->view->enqueue_input_event(Web::DragEvent{kind, position, position, Web::UIEvents::MouseButton::None,
-                                                         Web::UIEvents::MouseButton::None, keys, AK::move(files),
-                                                         nullptr});
+        handle->view->enqueue_input_event(
+            Web::DragEvent{kind, position, position + handle->screen_origin, Web::UIEvents::MouseButton::None,
+                           Web::UIEvents::MouseButton::None, keys, AK::move(files), nullptr});
     };
     auto start = [&] {
         Vector<Web::HTML::SelectedFile> files;
@@ -5566,6 +5574,15 @@ extern "C" int32_t elaris_ladybird_key_event(ElarisLadybirdView* handle, ElarisL
     case ELARIS_LADYBIRD_KEY_PRINTSCREEN:
         key = Web::UIEvents::KeyCode::Key_PrintScreen;
         break;
+    case ELARIS_LADYBIRD_KEY_CAPSLOCK:
+        key = Web::UIEvents::KeyCode::Key_CapsLock;
+        break;
+    case ELARIS_LADYBIRD_KEY_NUMLOCK:
+        key = Web::UIEvents::KeyCode::Key_NumLock;
+        break;
+    case ELARIS_LADYBIRD_KEY_MENU:
+        key = Web::UIEvents::KeyCode::Key_Menu;
+        break;
     case ELARIS_LADYBIRD_KEY_SCROLLLOCK:
         key = Web::UIEvents::KeyCode::Key_ScrollLock;
         break;
@@ -5600,6 +5617,11 @@ extern "C" int32_t elaris_ladybird_key_event(ElarisLadybirdView* handle, ElarisL
         key = Web::UIEvents::KeyCode::Key_PageDown;
         break;
     default:
+        if (event->key >= ELARIS_LADYBIRD_KEY_F13 && event->key <= ELARIS_LADYBIRD_KEY_F19) {
+            key = static_cast<Web::UIEvents::KeyCode>(static_cast<int>(Web::UIEvents::KeyCode::Key_F13) + event->key -
+                                                      ELARIS_LADYBIRD_KEY_F13);
+            break;
+        }
         if (event->key < ELARIS_LADYBIRD_KEY_F1 || event->key > ELARIS_LADYBIRD_KEY_F12)
             return fail("unknown key");
         key = static_cast<Web::UIEvents::KeyCode>(static_cast<int>(Web::UIEvents::KeyCode::Key_F1) + event->key -

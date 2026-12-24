@@ -236,6 +236,7 @@ pub(crate) struct Applied {
     pub(crate) deferred_load: bool,
     /// The device-pixel size and scale the view was last given.
     pub(crate) viewport: Option<(i32, i32, f64)>,
+    pub(crate) screen_origin: Option<[i32; 2]>,
     /// A fullscreen request needs a resize reply even when the viewport stays the same.
     pub(crate) fullscreen_resize_pending: bool,
     /// The logical page size before fullscreen, restored at the current display scale.

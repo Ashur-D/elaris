@@ -219,6 +219,7 @@ unsafe extern "C" {
     pub(super) fn elaris_ladybird_gpu_frame(view: *mut RawView, out_frame: *mut RawGpuFrame)
     -> i32;
     pub(super) fn elaris_ladybird_release_frames(view: *mut RawView, completed_serial: u64) -> i32;
+    pub(super) fn elaris_ladybird_set_screen_origin(view: *mut RawView, x: i32, y: i32) -> i32;
     pub(super) fn elaris_ladybird_mouse_event(
         view: *mut RawView,
         event: *const RawMouseEvent,

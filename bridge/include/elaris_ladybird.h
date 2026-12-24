@@ -404,8 +404,13 @@ typedef enum {
     ELARIS_LADYBIRD_KEY_ALTRIGHT,
     ELARIS_LADYBIRD_KEY_SUPERLEFT,
     ELARIS_LADYBIRD_KEY_SUPERRIGHT,
+    ELARIS_LADYBIRD_KEY_CAPSLOCK,
+    ELARIS_LADYBIRD_KEY_NUMLOCK,
+    ELARIS_LADYBIRD_KEY_MENU,
     ELARIS_LADYBIRD_KEY_F1 = 32,
     ELARIS_LADYBIRD_KEY_F12 = 43,
+    ELARIS_LADYBIRD_KEY_F13 = 44,
+    ELARIS_LADYBIRD_KEY_F19 = 50,
 } ElarisLadybirdKey;
 
 typedef struct {
@@ -580,6 +585,7 @@ int32_t elaris_ladybird_gpu_frame(ElarisLadybirdView* view, ElarisLadybirdGpuFra
 /* Reports the newest frame serial the host's GPU has finished with (macOS: drawn; Linux: read), freeing the surfaces
  * of older frames. */
 int32_t elaris_ladybird_release_frames(ElarisLadybirdView* view, uint64_t completed_serial);
+int32_t elaris_ladybird_set_screen_origin(ElarisLadybirdView* view, int32_t x, int32_t y);
 int32_t elaris_ladybird_mouse_event(ElarisLadybirdView* view, const ElarisLadybirdMouseEvent* event);
 int32_t elaris_ladybird_pinch_event(ElarisLadybirdView* view, const ElarisLadybirdPinchEvent* event);
 

@@ -35,7 +35,9 @@ fn card(state: &AppState, theme: &theme::Theme, reduced: bool, peek: &peek::Peek
     let mut content = if page.page_covered {
         el().key(PAGE).w_full().h_full().inert()
     } else {
-        input::webpage(id)
+        input::webpage(id).on_screen_layout(|state: &mut AppState, rect| {
+            state.browser.layout_page_origin(None, rect);
+        })
     };
     let status = page_status(page);
     content = paint_page(content, &page.surface, status, theme);

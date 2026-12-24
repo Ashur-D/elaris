@@ -531,6 +531,15 @@ impl Browser {
         let selected = self.selection.active();
         let input_page = self.input_page();
         let peek_id = self.peek.as_ref().map(|peek| peek.page.id());
+        let peek_origin = match self.extension_popup() {
+            Some(popup) => popup.bounds.map(|[x, y, ..]| [x, y]),
+            None => self.input.peek_origin,
+        };
+        let panel_origin = self
+            .extension_sidebar
+            .as_ref()
+            .and_then(|p| p.bounds)
+            .map(|[x, y, ..]| [x, y]);
         let panel = self
             .extension_sidebar
             .as_ref()
@@ -603,6 +612,20 @@ impl Browser {
             }
             let applied = &mut tab.engine;
             let send = |command| engine.send(Command::View(id, command));
+            let origin = if is_peek {
+                peek_origin
+            } else if panel_size.is_some() {
+                panel_origin
+            } else {
+                side.and_then(|i| self.input.pane_origins.get(i).copied().flatten())
+            };
+            if on_screen && let Some(origin) = origin {
+                let pixels = origin.map(|p| input::device(p, scale));
+                if applied.screen_origin != Some(pixels) {
+                    applied.screen_origin = Some(pixels);
+                    send(ViewCommand::ScreenOrigin(pixels));
+                }
+            }
             if applied.hidden == on_screen {
                 applied.hidden = !on_screen;
                 send(ViewCommand::Visible(on_screen));
