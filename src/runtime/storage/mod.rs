@@ -1,13 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-#![cfg_attr(
-    test,
-    expect(
-        dead_code,
-        reason = "App tests disable storage startup to keep tests out of user profiles"
-    )
-)]
-
 //! Elaris-owned data paths, history worker, and versioned session files.
 
 mod bookmarks;
