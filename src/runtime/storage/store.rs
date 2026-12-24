@@ -21,6 +21,7 @@ use super::queue::QueueMetrics;
 #[cfg(test)]
 use super::queue::QueueMetricsSnapshot;
 use super::session;
+use super::session_saves::Snapshot;
 #[cfg(test)]
 use super::worker::WORKERS;
 use super::worker::{Command, ProfileFiles, register_worker, run_worker};
@@ -32,7 +33,7 @@ pub(crate) struct Storage {
     session: Mutex<Option<Vec<Session>>>,
     /// Cleared when the saved sessions cannot be used, so the file is never replaced by saves
     /// that did not come from it.
-    session_writable: AtomicBool,
+    session_writable: Arc<AtomicBool>,
     startup_data: Arc<Mutex<Option<StartupData>>>,
     startup_data_applied: AtomicBool,
     startup_download_history_clear: Mutex<Option<Option<std::time::SystemTime>>>,
@@ -106,6 +107,8 @@ impl Storage {
                     (None, false)
                 }
             };
+        let session_writable = Arc::new(AtomicBool::new(session_writable));
+        let worker_session_writable = Arc::clone(&session_writable);
         let (commands, receiver) = mpsc::channel();
         let metrics = Arc::new(QueueMetrics {
             report: elaris_core::dev::var("ELARIS_STORAGE_PERF").is_some(),
@@ -137,6 +140,7 @@ impl Storage {
                         paths: worker_paths,
                         startup_data: worker_startup_data,
                         bookmarks_save_error: worker_bookmarks_save_error,
+                        session_writable: worker_session_writable,
                     },
                     worker_config_events,
                     worker_metrics,
@@ -147,7 +151,7 @@ impl Storage {
         register_worker(commands.clone(), Arc::clone(&metrics), worker);
         Ok(Self {
             session: Mutex::new(session),
-            session_writable: AtomicBool::new(session_writable),
+            session_writable,
             startup_data,
             startup_data_applied: AtomicBool::new(false),
             startup_download_history_clear: Mutex::new(None),
@@ -375,6 +379,7 @@ impl Storage {
             .expect("browsing data size lock poisoned")
     }
 
+    /// Queues a snapshot. The worker retries a failed write until it or a newer one is saved.
     pub(crate) fn save_sessions_for_launch(
         &self,
         sessions: Vec<Session>,
@@ -384,7 +389,14 @@ impl Storage {
         self.metrics
             .enqueue(
                 &self.commands,
-                Command::SaveSessions(sessions, restore_on_launch, None, std::time::Instant::now()),
+                Command::SaveSessions(
+                    Snapshot {
+                        sessions,
+                        restore_on_launch,
+                        queued_at: std::time::Instant::now(),
+                    },
+                    None,
+                ),
             )
             .map_err(|_| "session storage worker has stopped".to_owned())
     }
@@ -410,7 +422,14 @@ impl Storage {
         self.metrics
             .enqueue(
                 &self.commands,
-                Command::SaveSessions(sessions, true, Some(finished), std::time::Instant::now()),
+                Command::SaveSessions(
+                    Snapshot {
+                        sessions,
+                        restore_on_launch: true,
+                        queued_at: std::time::Instant::now(),
+                    },
+                    Some(finished),
+                ),
             )
             .map_err(|_| "session storage worker has stopped".to_owned())?;
         pending
@@ -423,7 +442,8 @@ impl Storage {
         self.save_sessions_for_launch(vec![session], true)
     }
 
-    /// Give pending saves a chance to finish before the native host exits.
+    /// Waits for pending saves before the native host exits. An unsaved session is tried once
+    /// more, and its error returned if that fails too.
     pub(crate) fn flush_on_close(&self) -> Result<(), String> {
         let (finished, pending) = mpsc::channel();
         self.metrics
@@ -431,10 +451,11 @@ impl Storage {
             .map_err(|_| "storage worker has stopped".to_owned())?;
         pending
             .recv_timeout(STORAGE_FLUSH_TIMEOUT)
-            .map_err(|error| format!("waiting for pending storage writes: {error}"))
+            .map_err(|error| format!("waiting for pending storage writes: {error}"))?
     }
 
-    /// Queues a write-ordering barrier without waiting for the storage worker.
+    /// Queues a write-ordering barrier, which also retries an unsaved session, without waiting for
+    /// the storage worker.
     pub(crate) fn queue_close_flush(&self) -> Result<(), String> {
         self.metrics
             .enqueue(&self.commands, Command::FlushBarrier)

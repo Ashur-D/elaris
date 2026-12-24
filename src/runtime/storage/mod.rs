@@ -16,6 +16,7 @@ mod history;
 mod history_cache;
 mod queue;
 mod session;
+mod session_saves;
 mod store;
 mod worker;
 

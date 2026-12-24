@@ -169,7 +169,7 @@ Elaris stores:
   tabs still restore; a parent that is missing, later in the list, too deep or in another section
   puts the folder at the top level, so cyclic data never loses a tab. Elaris versions without folders
   reject a session that has them. The file is written to a temporary file and atomically renamed
-  into place.
+  into place. A failed write is retried in the background until it or a newer snapshot is saved.
 - `bookmarks.toml` ([editing guide](configuration.md#editing-bookmarks)): saved links and folders
   beside `config.toml`. Existing `bookmarks.json` is kept as a migration backup.
 - `profile/`: Ladybird's engine-owned profile data, separate from Elaris history and session
@@ -407,9 +407,10 @@ own search field. Other internal pages show the Find unavailable message.
 Elaris UI connects the storage wake callback when the window is ready, including UI-only builds.
 The callback schedules a poll after the worker publishes configuration or history updates.
 
-On close or quit, App queues the current session and waits up to two seconds for the storage worker
+On close or quit, App queues the current session and waits up to 30 seconds for the storage worker
 to acknowledge the queue. The worker still owns all disk I/O and replaces the session atomically.
-The acknowledgement means earlier commands finished processing. Write errors are logged by the worker.
+The acknowledgement means earlier commands finished processing. It retries an unsaved session once and
+reports an error if that fails. Failures of other writes are not part of the result.
 Process-exit handlers still request worker shutdown and join the storage and engine threads when the
 host runs those handlers. A forced exit or stalled disk can still leave pending work.
 
