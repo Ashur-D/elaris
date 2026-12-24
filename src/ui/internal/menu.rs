@@ -12,7 +12,7 @@ use crate::ui::icons;
 use crate::ui::theme::Theme;
 use elaris_session::internal::InternalPage;
 
-use crate::ui::viewport::menu::{KEY, with_header};
+use crate::ui::viewport::menu::{KEY, page_style, with_header};
 
 /// Internal pages the menu links to, except the one it is on.
 type Open = fn(&mut AppState, &mut Tx);
@@ -95,7 +95,7 @@ pub(crate) fn context_menu(
             .collect(),
     );
 
-    menu = join(menu, sections);
+    menu = page_style(join(menu, sections).separator(), state, id);
     menu.build(state, theme, layer);
 }
 

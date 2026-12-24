@@ -710,6 +710,81 @@ fn a_switch_toast_for_a_closed_tab_offers_no_switch() {
     assert_eq!(tab_to_toast(&mut runtime, &mut clock), None);
 }
 
+/// Opens the page menu's Page Style submenu and presses `label` in it.
+fn choose_page_style(runtime: &mut Runtime<AppState>, label: &str) {
+    for (index, label) in ["Page Style", label].into_iter().enumerate() {
+        let [x, y, w, h] = runtime
+            .elements()
+            .into_iter()
+            .find(|element| !element.exiting && element.label.as_deref() == Some(label))
+            .unwrap_or_else(|| panic!("no {label} in {:?}", labels(runtime)))
+            .rect;
+        runtime.pointer_move(x + w / 2.0, y + h / 2.0);
+        for step in 1..30 {
+            runtime.frame(1.0 + index as f64 + f64::from(step) * 0.016);
+        }
+        runtime.pointer_down(x + w / 2.0, y + h / 2.0);
+        runtime.pointer_up(x + w / 2.0, y + h / 2.0);
+        runtime.frame(1.5 + index as f64);
+    }
+}
+
+#[test]
+fn the_page_menu_changes_the_page_style_on_a_website() {
+    use elaris_core::settings::PageStyle;
+    let (mut runtime, fake, tab) = window(false);
+    open_menu(&mut runtime, &fake, tab, link(""));
+    choose_page_style(&mut runtime, "Edge to edge");
+    assert_eq!(runtime.state.settings.page_style, PageStyle::EdgeToEdge);
+    assert_eq!(runtime.state.page_inset(), 0.0);
+    assert!(!runtime.state.page_menu.open());
+    assert!(runtime.state.open_menu_submenu.is_none());
+}
+
+#[test]
+fn the_page_menu_changes_the_page_style_on_an_internal_page() {
+    use elaris_core::settings::PageStyle;
+    let mut runtime = Runtime::new(
+        AppState::new(Some("elaris://history")),
+        crate::ui::view,
+        (1080.0, 720.0),
+        Env::new(false, 1.0),
+    );
+    runtime.update(|state, _| state.settings.page_style = PageStyle::EdgeToEdge);
+    runtime.frame(0.0);
+    let [x, y, ..] = runtime
+        .elements()
+        .into_iter()
+        .find(|element| element.key.as_deref() == Some("viewport"))
+        .expect("internal page viewport")
+        .rect;
+    runtime.secondary_down(x + 12.0, y + 2.0);
+    runtime.secondary_up(x + 12.0, y + 2.0);
+    for step in 1..20 {
+        runtime.frame(f64::from(step) * 0.016);
+    }
+    choose_page_style(&mut runtime, "As a card");
+    assert_eq!(runtime.state.settings.page_style, PageStyle::Card);
+    assert!(!runtime.state.page_menu.open());
+}
+
+#[test]
+fn connected_tabs_disable_the_page_menus_page_styles() {
+    use elaris_core::settings::{PageStyle, TabLayout};
+    let (mut runtime, fake, tab) = window(false);
+    runtime.update(|state, _| {
+        state.settings.tab_layout = TabLayout::Horizontal;
+        state.settings.horizontal_connected_tabs = true;
+    });
+    assert!(runtime.state.connected_tabs());
+    runtime.frame(0.02);
+    runtime.frame(0.04);
+    open_menu(&mut runtime, &fake, tab, link(""));
+    choose_page_style(&mut runtime, "As a card");
+    assert_eq!(runtime.state.page_style(), PageStyle::EdgeToEdge);
+    assert!(runtime.state.page_menu.open());
+}
+
 #[test]
 fn an_extension_item_in_the_page_menu_clicks_through_to_the_extension() {
     use elaris::engine_api::{ExtensionMenu, ExtensionMenuItem, ExtensionMenuItemKind};
