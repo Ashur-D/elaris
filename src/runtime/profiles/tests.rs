@@ -224,3 +224,103 @@ fn profile_details_are_saved_together_and_survive_restart() {
     assert_eq!(saved.color.as_deref(), Some("blue"));
     assert_eq!(saved.icon.as_deref(), Some("camera"));
 }
+
+fn session_of(url: &str) -> elaris_session::Session {
+    let tab = elaris_session::SessionTab {
+        url: url.into(),
+        title: String::new(),
+        favicon: None,
+        pinned_page: None,
+        custom_title: None,
+    };
+    elaris_session::Session::new(vec![tab], 0)
+}
+
+/// Drops the last services of a profile as the application does, without joining the storage
+/// worker. The worker is paused with `session` still queued until the sender is used or dropped.
+fn close_with_queued_session(
+    services: Arc<ProfileServices>,
+    session: elaris_session::Session,
+) -> (mpsc::Sender<()>, std::thread::JoinHandle<()>) {
+    let storage = services.storage();
+    let (paused, reached) = mpsc::channel();
+    let (resume, resumed) = mpsc::channel::<()>();
+    // The second launch is an upgrade, whose callback runs on the storage worker.
+    storage.record_launch("0.1.0", || {});
+    storage.record_launch("0.2.0", move || {
+        paused.send(()).unwrap();
+        let _ = resumed.recv();
+    });
+    reached.recv_timeout(Duration::from_secs(10)).unwrap();
+    storage.save_session(session).unwrap();
+    let worker = storage.detach_worker();
+    assert_eq!(Arc::strong_count(&services), 1);
+    drop(services);
+    (resume, worker)
+}
+
+#[test]
+fn reopening_a_profile_waits_for_the_writes_of_its_previous_worker() {
+    let dir = tempfile::tempdir().unwrap();
+    let profiles = host_in(dir.path());
+    let work = profiles.create("Work").unwrap();
+    let home = profiles.create("Home").unwrap();
+    let services = profiles.services(work).unwrap();
+    services
+        .storage()
+        .save_session(session_of("https://stale.example/"))
+        .unwrap();
+    services.storage().flush_on_close().unwrap();
+    let last = session_of("https://last.example/");
+    let (resume, worker) = close_with_queued_session(services, last.clone());
+
+    let reopened = std::thread::scope(|scope| {
+        // Moved in so a failed assertion lets the paused worker go before the scope joins.
+        let resume = resume;
+        let reopening = scope.spawn(|| profiles.services(work).unwrap());
+        // Holding the profile's lock with its worker paused means the opening is waiting.
+        let slot = profiles.slot(work);
+        let deadline = std::time::Instant::now() + Duration::from_secs(10);
+        while slot.try_lock().is_ok() {
+            assert!(!reopening.is_finished(), "opened beside the old worker");
+            assert!(std::time::Instant::now() < deadline);
+            std::thread::yield_now();
+        }
+        profiles.services(home).unwrap();
+        assert!(!reopening.is_finished(), "opened beside the old worker");
+        assert!(!worker.is_finished());
+        resume.send(()).unwrap();
+        reopening.join().unwrap()
+    });
+    assert_eq!(reopened.storage().take_sessions(), Some(vec![last]));
+
+    let newer = session_of("https://newer.example/");
+    reopened.storage().save_session(newer.clone()).unwrap();
+    reopened.storage().flush_on_close().unwrap();
+    worker.join().unwrap();
+    drop(reopened);
+    assert_eq!(
+        profiles.services(work).unwrap().storage().take_sessions(),
+        Some(vec![newer])
+    );
+}
+
+#[test]
+fn a_closed_profile_keeps_its_lease_until_its_writes_finish() {
+    let dir = tempfile::tempdir().unwrap();
+    let profiles = host_in(dir.path());
+    let work = profiles.create("Work").unwrap();
+    let services = profiles.services(work).unwrap();
+    let paths = services.paths().clone();
+    let (resume, worker) = close_with_queued_session(services, session_of("https://last.example/"));
+
+    assert_eq!(
+        profiles.registry().delete(work).unwrap_err().kind(),
+        io::ErrorKind::WouldBlock
+    );
+    assert!(paths.profile_dir.exists());
+    resume.send(()).unwrap();
+    profiles.delete(work).unwrap();
+    worker.join().unwrap();
+    assert!(!paths.profile_dir.exists());
+}
