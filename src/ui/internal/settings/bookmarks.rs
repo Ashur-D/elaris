@@ -25,85 +25,45 @@ const KEYWORDS: &[&str] = &[
     "history",
 ];
 
-const fn source(id: &'static str, title: &'static str, description: &'static str) -> Entry {
-    Entry::new(id, title, description).keywords(KEYWORDS)
+macro_rules! browser_entries {
+    ($($browser:ident => $id:literal, $description:expr;)+) => {
+        const fn browser_entry(source: Source) -> &'static Entry {
+            match source {
+                $(Source::$browser => {
+                    const ENTRY: Entry = Entry::new($id, Source::$browser.label(), $description)
+                        .keywords(KEYWORDS);
+                    &ENTRY
+                },)+
+            }
+        }
+
+        pub(super) const ENTRIES: &[&Entry] = &[
+            &TABS, &HISTORY,
+            $(browser_entry(Source::$browser),)+
+            &FILE, &ARC_TABS, &EXPORT,
+        ];
+    };
 }
 
-/// One entry per browser, in [`Source::ALL`] order.
-static SOURCES: [Entry; 16] = [
-    source(
-        "import-arc",
-        "Arc",
-        "Favorites, pinned tabs and folders also become bookmarks.",
-    ),
-    source(
-        "import-dia",
-        "Dia",
-        "Close private windows first. Dia can share tabs from all open windows.",
-    ),
-    source(
-        "import-ardia",
-        "Ardia",
-        "Bookmarks and saved tabs. History stays in Ardia.",
-    ),
-    source(
-        "import-helium",
-        "Helium",
-        "From the most recent Helium profile.",
-    ),
-    source(
-        "import-chrome",
-        "Chrome",
-        "From the most recent Chrome profile.",
-    ),
-    source(
-        "import-safari",
-        "Safari",
-        "Includes the Favorites bar. Safari may require Full Disk Access.",
-    ),
-    source(
-        "import-firefox",
-        "Firefox",
-        "From the most recent Firefox profile.",
-    ),
-    source(
-        "import-brave",
-        "Brave",
-        "From the most recent Brave profile.",
-    ),
-    source("import-edge", "Edge", "From the most recent Edge profile."),
-    source(
-        "import-vivaldi",
-        "Vivaldi",
-        "From the most recent Vivaldi profile.",
-    ),
-    source(
-        "import-opera",
-        "Opera",
-        "From the most recent Opera profile.",
-    ),
-    source(
-        "import-chromium",
-        "Chromium",
-        "From the most recent Chromium profile.",
-    ),
-    source("import-zen", "Zen", "From the most recent Zen profile."),
-    source(
-        "import-librewolf",
-        "LibreWolf",
-        "From the most recent LibreWolf profile.",
-    ),
-    source(
-        "import-waterfox",
-        "Waterfox",
-        "From the most recent Waterfox profile.",
-    ),
-    source(
-        "import-floorp",
-        "Floorp",
-        "From the most recent Floorp profile.",
-    ),
-];
+browser_entries! {
+    Arc => "import-arc", "Favorites, pinned tabs and folders also become bookmarks.";
+    Dia => "import-dia", "Close private windows first. Dia can share tabs from all open windows.";
+    Ardia => "import-ardia", "Bookmarks and saved tabs. History stays in Ardia.";
+    Helium => "import-helium", "From the most recent Helium profile.";
+    Chrome => "import-chrome", "From the most recent Chrome profile.";
+    Safari => "import-safari", "Includes the Favorites bar. Safari may require Full Disk Access.";
+    Firefox => "import-firefox", "From the most recent Firefox profile.";
+    Brave => "import-brave", "From the most recent Brave profile.";
+    Edge => "import-edge", "From the most recent Edge profile.";
+    Vivaldi => "import-vivaldi", "From the most recent Vivaldi profile.";
+    Opera => "import-opera", "From the most recent Opera profile.";
+    Chromium => "import-chromium", "From the most recent Chromium profile.";
+    Zen => "import-zen", "From the most recent Zen profile.";
+    LibreWolf => "import-librewolf", "From the most recent LibreWolf profile.";
+    Waterfox => "import-waterfox", "From the most recent Waterfox profile.";
+    Floorp => "import-floorp", "From the most recent Floorp profile.";
+}
+
 const TABS: Entry = Entry::new(
     "import-open-tabs",
     "Include open tabs",
@@ -135,30 +95,6 @@ const EXPORT: Entry = Entry::new(
 )
 .keywords(&["html", "backup", "save", "download"]);
 
-pub(super) const ENTRIES: &[&Entry] = &[
-    &TABS,
-    &HISTORY,
-    &SOURCES[0],
-    &SOURCES[1],
-    &SOURCES[2],
-    &SOURCES[3],
-    &SOURCES[4],
-    &SOURCES[5],
-    &SOURCES[6],
-    &SOURCES[7],
-    &SOURCES[8],
-    &SOURCES[9],
-    &SOURCES[10],
-    &SOURCES[11],
-    &SOURCES[12],
-    &SOURCES[13],
-    &SOURCES[14],
-    &SOURCES[15],
-    &FILE,
-    &ARC_TABS,
-    &EXPORT,
-];
-
 pub(super) fn sections(cx: &mut PageContext) -> Vec<El> {
     let tabs = preference(
         cx,
@@ -176,7 +112,8 @@ pub(super) fn sections(cx: &mut PageContext) -> Vec<El> {
     let mut sections = vec![options];
     let mut available: Vec<_> = import_status(cx, false).into_iter().collect();
     let mut unavailable = Vec::new();
-    for (source, entry) in Source::ALL.into_iter().zip(&SOURCES) {
+    for source in Source::ALL {
+        let entry = browser_entry(source);
         let control = source_control(cx, source);
         if cx.state.bookmark_import.is_available(source) {
             available.push(setting(cx, entry, control));
