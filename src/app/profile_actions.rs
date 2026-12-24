@@ -123,13 +123,7 @@ impl AppState {
         id: ProfileId,
         reuse: Option<u64>,
     ) -> Result<Self, String> {
-        let lease = host
-            .registry()
-            .acquire(id)
-            .map_err(|error| error.to_string())?;
-        let services = host
-            .services(lease.id())
-            .map_err(|error| error.to_string())?;
+        let services = host.services(id).map_err(|error| error.to_string())?;
         if reuse.is_some() {
             if self.session_persistence_blocked()
                 || super::transfer::in_progress()
