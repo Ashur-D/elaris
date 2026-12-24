@@ -7,8 +7,17 @@ use crate::el::{GrowthSpec, ScrollSpec};
 use crate::frame::clock::advance_by;
 use crate::{GesturePhase, Live, WheelEvent};
 
-/// The rows whose `El::on_mount` ran.
+/// The mounted rows whose `El::on_mount` ran.
 type Told = HashSet<String>;
+
+/// Every mounted row was told. Forgets the others, which have to be told again when they are back.
+#[track_caller]
+fn assert_told<S: 'static>(rt: &mut Runtime<S>, told: fn(&mut S) -> &mut Told, case: &str) {
+    let mounted: Told = rt.elements().into_iter().filter_map(|e| e.key).filter(|key| key.starts_with("row-")).collect();
+    let told = told(&mut rt.state);
+    told.retain(|key| mounted.contains(key));
+    assert_eq!(*told, mounted, "{case}");
+}
 
 fn view(_: &Told, _: &mut Cx<Told>) -> El {
     list(|_: &Told, i| el().w_full().h(20.0).on_mount(move |told: &mut Told, tx| {
@@ -28,7 +37,7 @@ fn list<S: 'static>(row: impl Fn(&S, usize) -> El + 'static) -> El {
 }
 
 /// Scrolls the list in every way that outruns its rows and looks at it after each frame.
-fn scroll_far<S: 'static>(state: S, view: fn(&S, &mut Cx<S>) -> El, look: impl Fn(&Runtime<S>, usize)) {
+fn scroll_far<S: 'static>(state: S, view: fn(&S, &mut Cx<S>) -> El, mut look: impl FnMut(&mut Runtime<S>, usize)) {
     let mut rt = Runtime::new(state, view, (300.0, 300.0), Env::new(true, 2.0));
     rt.set_trackpad_momentum(true);
     rt.frame(0.0);
@@ -49,7 +58,7 @@ fn scroll_far<S: 'static>(state: S, view: fn(&S, &mut Cx<S>) -> El, look: impl F
             _ => {}
         }
         advance_by(&mut rt, if frame == 9 { 0.049 } else { 1.0 / 60.0 });
-        look(&rt, frame);
+        look(&mut rt, frame);
     }
 }
 
@@ -61,9 +70,7 @@ fn a_moving_list_of_rows_far_under_their_estimate_keeps_its_viewport_filled() {
 #[test]
 fn rows_mounted_by_the_scroll_step_are_told_before_they_are_drawn() {
     scroll_far(Told::new(), view, |rt, frame| {
-        for key in rt.elements().into_iter().filter_map(|e| e.key).filter(|key| key.starts_with("row-")) {
-            assert!(rt.state.contains(&key), "{key} on frame {frame}");
-        }
+        assert_told(rt, |told| told, &format!("frame {frame}"));
     });
 }
 
