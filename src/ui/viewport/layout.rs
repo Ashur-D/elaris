@@ -97,7 +97,7 @@ pub(crate) fn view(
     // Keep the same parent and sizing rules when switching toolbar modes.
     let layout = layout.h(0.0).grow(1.0).min_h(0.0);
     let viewport = if compact && !floating {
-        viewport.child(toolbar::docked_strip(state, theme, radius, split.is_none()))
+        viewport.child(toolbar::docked_strip(state, theme, radius))
     } else {
         viewport
     };
