@@ -610,38 +610,40 @@ fn the_space_engine_dropdown_sits_above_its_editor_and_dismisses_first() {
 
 #[test]
 fn a_crowded_dock_leaves_room_for_the_buttons_beside_it() {
-    let mut state = AppState::new(Some("elaris://newtab"));
-    state.settings.glass_enabled = false;
-    state.sidebar.width = crate::ui::theme::SIDEBAR_MIN_WIDTH;
-    for at in 0..5 {
-        state
-            .browser
-            .create_space(&format!("Space {at}"), None, None)
-            .unwrap();
+    for count in [6, 16] {
+        let mut state = AppState::new(Some("elaris://newtab"));
+        state.settings.glass_enabled = false;
+        state.sidebar.width = crate::ui::theme::SIDEBAR_MIN_WIDTH;
+        for at in 1..count {
+            state
+                .browser
+                .create_space(&format!("Space {at}"), None, None)
+                .unwrap();
+        }
+        let mut window = Runtime::new(state, crate::ui::view, (1080.0, 720.0), Env::default());
+        for _ in 0..10 {
+            window.frame(0.016);
+        }
+        let rect = |key: &str| window.presented(key).expect(key).0;
+        let [row_x, _, row_w, _] = rect("toolbar-end");
+        let [dock_x, _, dock_w, _] = rect("space-dock");
+        let [settings_x, _, settings_w, _] = rect("sidebar-settings");
+        assert!(
+            dock_x + dock_w <= settings_x,
+            "the dock ends at {} over Settings at {settings_x}",
+            dock_x + dock_w
+        );
+        assert!(
+            settings_x + settings_w <= row_x + row_w,
+            "Settings ends at {} past the row's end at {}",
+            settings_x + settings_w,
+            row_x + row_w
+        );
     }
-    let mut window = Runtime::new(state, crate::ui::view, (1080.0, 720.0), Env::default());
-    for _ in 0..10 {
-        window.frame(0.016);
-    }
-    let rect = |key: &str| window.presented(key).expect(key).0;
-    let [row_x, _, row_w, _] = rect("toolbar-end");
-    let [dock_x, _, dock_w, _] = rect("space-dock");
-    let [settings_x, _, settings_w, _] = rect("sidebar-settings");
-    assert!(
-        dock_x + dock_w <= settings_x,
-        "the dock ends at {} over Settings at {settings_x}",
-        dock_x + dock_w
-    );
-    assert!(
-        settings_x + settings_w <= row_x + row_w,
-        "Settings ends at {} past the row's end at {}",
-        settings_x + settings_w,
-        row_x + row_w
-    );
 }
 
 #[test]
-fn tab_reaches_new_space_and_the_arrows_stay_among_the_spaces() {
+fn tab_reaches_settings_and_the_arrows_stay_among_the_spaces() {
     use elaris_ui::{Key, KeyEvent, Mods};
 
     let mut window = window();
@@ -674,8 +676,8 @@ fn tab_reaches_new_space_and_the_arrows_stay_among_the_spaces() {
     focus(&mut window, &ids[0]);
     assert_eq!(
         press(&mut window, Key::Tab).as_deref(),
-        Some("space-dock-new"),
-        "Tab goes from the open space to New Space"
+        Some("sidebar-settings"),
+        "Tab leaves the space radiogroup for Settings"
     );
     focus(&mut window, &ids[1]);
     assert_eq!(
