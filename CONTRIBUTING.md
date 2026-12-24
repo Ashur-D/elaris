@@ -18,7 +18,7 @@ Most interface work needs no engine. `./elaris run --ui` launches the browser wi
 
 These run on the Rust version `rust-toolchain.toml` pins, the one CI installs, so a local pass on a host matches CI on that host. Linux-only code is only compiled on Linux. For C++ bridge changes, run `./elaris cpp-format` and `./elaris cpp-tidy` after configuring the bridge, then follow the [bridge test guide](bridge/README.md).
 
-Routine CI links and runs the browser test binary. To check the separate UI-only application build, run `./elaris setup --ui --build` locally or manually run the **CI** workflow in GitHub Actions.
+Routine CI links and runs the browser test binary. Changes limited to Markdown documentation, the feedback service or CLI tests run only **Verify UI source**, which includes the CLI and feedback tests. CI skips the C++ and patch checks, UI lint ratchet and Linux updater tests when their inputs are unchanged. Manually running **CI** runs all checks and links the standalone UI-only application. To check that application build locally, run `./elaris setup --ui --build`.
 
 Explain what changed and how you checked it in your pull request. Mention which platforms you ran on and any limitations. Include screenshots for visible UI changes if useful.
 

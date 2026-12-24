@@ -24,7 +24,10 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     outputs:
-      docs-only: ${{ steps.changes.outputs.docs-only }}
+      source-only: ${{ steps.changes.outputs.source-only }}
+      skip-bridge: ${{ steps.changes.outputs.skip-bridge }}
+      skip-framework: ${{ steps.changes.outputs.skip-framework }}
+      skip-updater: ${{ steps.changes.outputs.skip-updater }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -35,10 +38,20 @@ jobs:
         env:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
-          if git diff --quiet --no-renames "$BASE" HEAD -- . \
-            ':(exclude,glob)*.md' ':(exclude,glob)docs/**/*.md' ':(exclude,glob)bridge/**/*.md'; then
-            echo "docs-only=true" >> "$GITHUB_OUTPUT"
-          fi
+          unchanged() {
+            local output="$1"
+            shift
+            if git diff --quiet --no-renames "$BASE" HEAD -- "$@"; then
+              echo "$output=true" >> "$GITHUB_OUTPUT"
+            fi
+          }
+          unchanged source-only . ':(exclude,glob)*.md' ':(exclude,glob)docs/**/*.md' \
+            ':(exclude,glob)bridge/**/*.md' ':(exclude)services/feedback' ':(exclude)tools/tests'
+          unchanged skip-bridge bridge vendor/ladybird .gitmodules .clang-format elaris tools .github
+          unchanged skip-framework crates vendor .cargo Cargo.toml Cargo.lock rust-toolchain.toml \
+            clippy.toml .clippy.toml tools .github
+          unchanged skip-updater crates/elaris-updater ':(glob)crates/*/Cargo.toml' packaging \
+            vendor .cargo Cargo.toml Cargo.lock rust-toolchain.toml build.rs clippy.toml .clippy.toml tools .github
       # Nothing may resolve from a standalone Rune repository; every framework crate carries the same clippy.toml.
       - run: python3 tools/check_ui_source.py
       - name: Test contributor commands
@@ -49,7 +62,7 @@ jobs:
   check:
     name: Check (${{ matrix.os }})
     needs: ui-source
-    if: needs.ui-source.outputs.docs-only != 'true'
+    if: needs.ui-source.outputs.source-only != 'true'
     env:
       # Tests inherit dev. Keep backtrace locations without generating full debug information.
       CARGO_PROFILE_DEV_DEBUG: "line-tables-only"
@@ -63,12 +76,12 @@ jobs:
         with:
           persist-credentials: false
       - run: bash .github/fetch-engine.sh ladybird
-        if: matrix.os == 'ubuntu-26.04'
+        if: matrix.os == 'ubuntu-26.04' && needs.ui-source.outputs.skip-bridge != 'true'
       - name: Install Linux system libraries
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libwayland-dev libxkbcommon-dev pkg-config
       - name: Install clang-format for the shared formatting check
-        if: matrix.os == 'ubuntu-26.04'
+        if: matrix.os == 'ubuntu-26.04' && needs.ui-source.outputs.skip-bridge != 'true'
         run: sudo apt-get install -y --no-install-recommends clang-format
       - uses: dtolnay/rust-toolchain@master
         with:
@@ -89,10 +102,10 @@ jobs:
         if: matrix.os == 'ubuntu-26.04'
         run: ./elaris check --only architecture
       - name: Check C++ formatting
-        if: matrix.os == 'ubuntu-26.04'
+        if: matrix.os == 'ubuntu-26.04' && needs.ui-source.outputs.skip-bridge != 'true'
         run: ./elaris cpp-format
       - name: Check Ladybird patches apply
-        if: matrix.os == 'ubuntu-26.04'
+        if: matrix.os == 'ubuntu-26.04' && needs.ui-source.outputs.skip-bridge != 'true'
         run: ./elaris patches check
       # Clippy below compiles everything `cargo check` would, so the x86-64 Linux job skips it.
       - name: Check package
@@ -110,7 +123,7 @@ jobs:
         if: runner.os == 'Linux' && runner.arch == 'X64'
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - name: Check the unwrap, expect and todo ratchet
-        if: runner.os == 'macOS'
+        if: runner.os == 'macOS' && needs.ui-source.outputs.skip-framework != 'true'
         run: python3 tools/check_ui_lints.py
 
   # Link the browser tests in parallel with workspace Clippy. Neither the
@@ -118,7 +131,7 @@ jobs:
   browser-tests:
     name: Browser tests
     needs: ui-source
-    if: needs.ui-source.outputs.docs-only != 'true'
+    if: needs.ui-source.outputs.source-only != 'true'
     runs-on: ubuntu-26.04
     env:
       CARGO_PROFILE_DEV_DEBUG: "line-tables-only"
@@ -142,7 +155,7 @@ jobs:
   linux-updater:
     name: Linux updater security tests (${{ matrix.arch }})
     needs: ui-source
-    if: needs.ui-source.outputs.docs-only != 'true'
+    if: needs.ui-source.outputs.source-only != 'true' && needs.ui-source.outputs.skip-updater != 'true'
     runs-on: ${{ matrix.runner }}
     strategy:
       fail-fast: false

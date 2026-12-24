@@ -116,22 +116,19 @@ jobs:
           cache-on-failure: true
           save-if: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
 
-      - name: Build Ladybird, the bridge and Elaris
+      - name: Refresh workspace lockfile version
+        run: cargo update --workspace
+
+      - name: Build Ladybird, the bridge and integration tests
         id: build
         if: steps.runtime.outputs.hit != 'true'
+        env:
+          CARGO_PROFILE_RELEASE_OPT_LEVEL: "1"
         run: |
           ccache --zero-stats
           # Leave memory headroom on the standard Apple Silicon runner.
-          ./elaris build --jobs 2
+          ./elaris engine build --jobs 2 --tests
           ccache --show-stats
-
-      - name: Link Elaris against the restored bridge
-        if: steps.runtime.outputs.hit == 'true'
-        env:
-          ELARIS_LADYBIRD_LIB_DIR: ${{ github.workspace }}/build/cpp-ladybird/lib
-        run: |
-          cargo update --workspace
-          cargo build --locked --jobs 2 --features ladybird-bridge
 
       - name: Save Ladybird compiler and vcpkg archives
         if: >-
@@ -145,22 +142,15 @@ jobs:
           # Partial builds can seed a retry without occupying the complete key.
           key: ${{ steps.native-cache.outputs.cache-primary-key }}${{ steps.build.outcome == 'failure' && '-partial' || '' }}
 
-      - name: Build C++ bridge integration tests
-        if: steps.runtime.outputs.hit != 'true'
-        timeout-minutes: 15
-        run: |
-          cmake --build build/cpp-ladybird --parallel 2 --target \
-            elaris_ladybird_smoke elaris_ladybird_download_smoke elaris_ladybird_engine_features
-
       - name: Run C++ bridge integration tests
         timeout-minutes: 15
         run: ctest --test-dir build/cpp-ladybird --output-on-failure --timeout 180 --no-tests=error -R '^elaris_ladybird_(admission|smoke|session_tls|download_smoke|engine_features)$'
 
-      - name: Test HTTP authentication, datalist and session cookies
-        timeout-minutes: 10
+      - name: Link Elaris and test HTTP authentication, datalist and session cookies
+        timeout-minutes: 20
         env:
           ELARIS_LADYBIRD_LIB_DIR: ${{ github.workspace }}/build/cpp-ladybird/lib
-        run: cargo test --locked -p elaris --features ladybird-bridge --test ladybird_forms
+        run: cargo test --locked --jobs 2 -p elaris --features ladybird-bridge --test ladybird_forms
 
       - name: Test Rust persistent session leases
         timeout-minutes: 10

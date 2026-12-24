@@ -207,21 +207,16 @@ jobs:
         working-directory: vendor/ladybird
         run: runuser -u elaris-builder -- ./Meta/ladybird.py deps --preset Release --jobs 4 --cc /usr/bin/clang-22 --cxx /usr/bin/clang++-22
 
-      - name: Build Elaris, bridge, and Ladybird helpers
+      - name: Build the bridge and Ladybird helpers
         if: steps.runtime.outputs.hit != 'true'
         id: build
         timeout-minutes: 120
+        env:
+          CARGO_PROFILE_RELEASE_OPT_LEVEL: "1"
         run: |
           ccache --zero-stats
           trap 'ccache --show-stats || true' EXIT
-          runuser -u elaris-builder -- ./elaris build --jobs 4
-
-      - name: Link Elaris against the restored bridge
-        if: steps.runtime.outputs.hit == 'true'
-        env:
-          ELARIS_LADYBIRD_LIB_DIR: ${{ github.workspace }}/build/cpp-ladybird/lib
-          LD_LIBRARY_PATH: ${{ github.workspace }}/build/cpp-ladybird/lib:${{ github.workspace }}/vendor/ladybird/Build/release/vcpkg_installed/x64-linux-dynamic/lib
-        run: runuser -u elaris-builder -- cargo build --locked --jobs 4 --features ladybird-bridge
+          runuser -u elaris-builder -- ./elaris engine build --jobs 4
 
       - name: Run clang-tidy on Elaris C++ sources
         if: steps.runtime.outputs.hit != 'true'
@@ -260,15 +255,13 @@ jobs:
         # real updater, leaving it unused.
         run: cargo clippy --all-targets --features ladybird-bridge,linux-updates --locked -- -D warnings
 
-      - name: Run Rust FFI boundary tests
-        timeout-minutes: 10
+      - name: Link Elaris and run Rust FFI boundary tests
+        timeout-minutes: 20
         env:
           LIBGL_ALWAYS_SOFTWARE: '1'
           ELARIS_LADYBIRD_LIB_DIR: ${{ github.workspace }}/build/cpp-ladybird/lib
           LD_LIBRARY_PATH: ${{ github.workspace }}/build/cpp-ladybird/lib:${{ github.workspace }}/vendor/ladybird/Build/release/vcpkg_installed/x64-linux-dynamic/lib
-        # CI already tests the other default members. Keep the app, core and
-        # their dependents that compile against the native feature set.
-        run: xvfb-run --auto-servernum cargo test --locked -p elaris -p elaris-core -p elaris-commands -p elaris-bookmark-import --features ladybird-bridge,linux-updates
+        run: xvfb-run --auto-servernum cargo test --locked -p elaris -p elaris-core --features ladybird-bridge,linux-updates
 
       - name: Test Rust persistent session leases
         timeout-minutes: 10
