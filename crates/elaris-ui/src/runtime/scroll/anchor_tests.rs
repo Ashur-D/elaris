@@ -79,6 +79,19 @@ fn a_held_row_stays_until_the_rows_around_it_have_landed() {
     }
 }
 
+/// Else an offset the app animates later would keep a hold as if the row were still sliding.
+#[test]
+fn a_row_that_has_landed_is_not_sliding_any_more() {
+    let mut rt = window();
+    rt.update(|s, _| to_the_front(&mut s.rows, 28));
+    rt.frame(DT);
+    assert!(!rt.motion.sliding.is_empty());
+    for _ in 0..60 {
+        rt.frame(DT);
+    }
+    assert!(rt.motion.sliding.is_empty());
+}
+
 #[test]
 fn a_revealed_row_stays_in_view_on_its_way_to_its_place() {
     let moves: [(Move, f32); 2] = [(to_the_front, 0.0), (below_the_view, VIEW - ROW)];

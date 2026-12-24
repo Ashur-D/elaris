@@ -565,7 +565,6 @@ impl MotionState {
                 keep
             });
         }
-        self.sliding.retain(|id| scene.store().is_animating(*id, prop::OFFSET));
         // A flight that left the tree stays lifted and covered while it exits, so it doesn't pop.
         self.flying.retain(|(id, _)| node_index.contains_key(id));
         self.launches.keep(&self.flying);

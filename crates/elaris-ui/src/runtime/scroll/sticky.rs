@@ -587,6 +587,8 @@ impl RuntimeCore {
     /// Colour, hover or decorative motion must not extend the anchor's lifetime. A row sliding to
     /// the place a commit gave it does: let go before it lands, the view would go on with it.
     pub(in crate::runtime) fn finish_keeps(&mut self) {
+        // A slide ends with the step that lands it: a later one of the row's offset is the app's.
+        self.motion.sliding.retain(|id| self.scene.store().is_animating(*id, prop::OFFSET));
         if self.scroll.requests.is_empty() { return; }
         let mut requests = std::mem::take(&mut self.scroll.requests);
         let animating = |viewport: &str| self.tree.nodes.iter().any(|n| {
@@ -594,7 +596,7 @@ impl RuntimeCore {
                 && n.path.as_bytes().get(viewport.len()) == Some(&b'/'));
             within && (self.scene.store().is_animating(n.id, prop::FRAME)
                 || self.scene.store().is_animating(n.id, prop::TRAVEL)
-                || (self.motion.sliding.contains(&n.id) && self.scene.store().is_animating(n.id, prop::OFFSET))
+                || self.motion.sliding.contains(&n.id)
                 || self.motion.grows.get(&n.id).is_some_and(|g| g.moving())
                 || self.scroll.scrolls.get(&n.id).is_some_and(|st| st.slack.moving()))
         });
