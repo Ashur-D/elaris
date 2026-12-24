@@ -9,13 +9,14 @@ use std::sync::{Arc, Mutex};
 
 use elaris_core::bookmarks::Bookmarks;
 use elaris_core::config::{self, ConfigLoad};
+use elaris_core::downloads::Download;
 use elaris_core::passport::{Passport, PassportId};
 use elaris_core::paths::{Paths, display_path};
 use elaris_core::permissions::{PermissionKind, PermissionState};
 use elaris_core::settings::SettingsChange;
 
 use super::bookmarks::SaveError;
-use super::history::HistoryHandle;
+use super::history::{DownloadClear, HistoryHandle};
 use super::history_cache::{Notify, SharedHistory};
 use super::queue::QueueMetrics;
 #[cfg(test)]
@@ -24,7 +25,7 @@ use super::session;
 use super::session_saves::Snapshot;
 #[cfg(test)]
 use super::worker::WORKERS;
-use super::worker::{Command, ProfileFiles, register_worker, run_worker};
+use super::worker::{ClearTarget, Command, ProfileFiles, register_worker, run_worker};
 use elaris_session::Session;
 
 const STORAGE_FLUSH_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
@@ -36,7 +37,6 @@ pub(crate) struct Storage {
     session_writable: Arc<AtomicBool>,
     startup_data: Arc<Mutex<Option<StartupData>>>,
     startup_data_applied: AtomicBool,
-    startup_download_history_clear: Mutex<Option<Option<std::time::SystemTime>>>,
     bookmarks_path: std::path::PathBuf,
     bookmarks_save_error: SaveError,
     config_load: Mutex<Option<Result<ConfigLoad, String>>>,
@@ -52,7 +52,7 @@ pub(crate) struct Storage {
 }
 
 pub(crate) struct StartupData {
-    pub(crate) download_history: Vec<elaris_core::downloads::Download>,
+    pub(crate) download_history: Arc<Vec<Download>>,
     pub(crate) bookmarks: Bookmarks,
     pub(crate) passport: LoadedPassport,
 }
@@ -154,7 +154,6 @@ impl Storage {
             session_writable,
             startup_data,
             startup_data_applied: AtomicBool::new(false),
-            startup_download_history_clear: Mutex::new(None),
             bookmarks_path: paths.bookmarks_file,
             bookmarks_save_error,
             config_load: Mutex::new(config_load),
@@ -176,23 +175,16 @@ impl Storage {
 
     /// Launch data read on the storage thread, once.
     pub(crate) fn take_startup_data(&self) -> Option<StartupData> {
-        let mut data = self
-            .startup_data
+        self.startup_data
             .lock()
             .expect("startup storage data lock poisoned")
-            .take()?;
-        if let Some(since) = *self
-            .startup_download_history_clear
-            .lock()
-            .expect("download history startup clear lock poisoned")
-        {
-            data.download_history
-                .retain(|download| since.is_some_and(|since| download.started_at < since));
-        }
-        Some(data)
+            .take()
     }
 
     pub(crate) fn mark_startup_data_applied(&self) {
+        let _ = self
+            .metrics
+            .enqueue(&self.commands, Command::StartupApplied);
         self.startup_data_applied.store(true, Ordering::Release);
     }
 
@@ -200,21 +192,9 @@ impl Storage {
         self.startup_data_applied.load(Ordering::Acquire)
     }
 
-    pub(crate) fn clear_startup_download_history(&self, since: Option<std::time::SystemTime>) {
-        let mut requested = self
-            .startup_download_history_clear
-            .lock()
-            .expect("download history startup clear lock poisoned");
-        *requested = Some(match (*requested, since) {
-            (Some(None), _) | (_, None) => None,
-            (Some(Some(previous)), Some(current)) => Some(previous.min(current)),
-            (None, since) => since,
-        });
-    }
-
-    pub(crate) fn save_download_history(&self, encoded: String) -> Result<(), String> {
+    pub(crate) fn save_download_history(&self, downloads: Vec<Download>) -> Result<(), String> {
         self.metrics
-            .enqueue(&self.commands, Command::SaveDownloads(encoded))
+            .enqueue(&self.commands, Command::SaveDownloads(downloads))
             .map_err(|_| "download history storage worker has stopped".to_owned())
     }
 
@@ -483,7 +463,12 @@ impl Storage {
         self.metrics
             .enqueue(
                 &self.commands,
-                Command::ClearOnQuit(history, downloads, finished),
+                Command::ClearData {
+                    target: ClearTarget::Quit(finished),
+                    history,
+                    since: None,
+                    downloads: downloads.then(DownloadClear::default),
+                },
             )
             .map_err(|_| "browsing data storage worker has stopped".to_owned())?;
         pending

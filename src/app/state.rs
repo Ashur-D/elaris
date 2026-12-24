@@ -126,8 +126,6 @@ pub(crate) struct AppState {
     pub(crate) clear_data: Option<clear_data::ClearDataDialog>,
     /// The result of the last Clear Browsing Data request.
     pub(crate) clear_data_status: Option<String>,
-    /// Whether the history store still needs to confirm a Clear Browsing Data request.
-    pub(crate) clear_data_pending: bool,
     /// The content-blocking dialog currently open in Settings.
     pub(crate) content_blocking_dialog: Option<super::ContentBlockingDialog>,
     pub(crate) shields: crate::shields::Window,

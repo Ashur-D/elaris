@@ -140,6 +140,8 @@ pub(crate) struct Browser {
     /// Downloads belong to the browser process, not to the tab that requested them.
     pub(super) downloads: Arc<Mutex<DownloadList>>,
     pub(super) download_revision: (bool, u64),
+    /// The list's index revision and the cleared count last checked against each other.
+    pub(super) cleared_downloads_checked: (u64, usize),
     pub(super) window: Window,
     /// Development timing: the last poll.
     pub(super) last_poll: Option<Instant>,
@@ -212,6 +214,7 @@ impl Default for Browser {
             engine_failure_revision: 0,
             downloads: Default::default(),
             download_revision: (false, 0),
+            cleared_downloads_checked: (0, 0),
             window: Window {
                 scale: Cell::new(1.0),
                 dark: Cell::new(None),
