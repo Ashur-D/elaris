@@ -103,6 +103,7 @@ fn main() {
             platform::macos::customize::install(&mut app);
             platform::macos::folder_style::install(&mut app);
             platform::macos::site_controls::install(&mut app);
+            platform::macos::site_prompt::install(&mut app);
         }
         app
     };

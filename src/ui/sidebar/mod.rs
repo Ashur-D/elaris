@@ -541,6 +541,10 @@ fn peek_held(state: &AppState) -> bool {
 }
 
 pub(super) fn address_popover_open(state: &AppState) -> bool {
+    #[cfg(elaris_ui = "macos")]
+    if permission_prompt::popover::needs_anchor(state) {
+        return true;
+    }
     state.site_permissions_open
         || matches!(
             state.zoom_menu,
