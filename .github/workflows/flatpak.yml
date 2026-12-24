@@ -1,6 +1,9 @@
 name: Flatpak test bundle
 
 on:
+  push:
+    tags:
+      - "v*"
   workflow_dispatch:
     inputs:
       ref:
@@ -10,7 +13,7 @@ on:
         default: main
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   flatpak:
@@ -29,7 +32,7 @@ jobs:
           sudo flatpak install --system --noninteractive -y flathub org.gnome.Sdk//49 org.gnome.Platform//49
       - name: Package the latest Linux release
         env:
-          RELEASE: ${{ inputs.ref }}
+          RELEASE: ${{ inputs.ref || github.ref_name }}
         run: |
           set -euo pipefail
           archive="Elaris-${RELEASE#v}-linux-x86_64.tar.gz"
@@ -53,7 +56,13 @@ jobs:
           flatpak build-bundle repo "Elaris-${RELEASE}.flatpak" org.elarisbrowser.Elaris master
       - uses: actions/upload-artifact@v4
         with:
-          name: Elaris-${{ inputs.ref }}-flatpak
-          path: Elaris-${{ inputs.ref }}.flatpak
+          name: Elaris-${{ inputs.ref || github.ref_name }}-flatpak
+          path: Elaris-${{ inputs.ref || github.ref_name }}.flatpak
           if-no-files-found: error
           retention-days: 7
+      - name: Upload Flatpak to the GitHub release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE: ${{ github.ref_name }}
+        run: gh release upload "$RELEASE" "Elaris-${RELEASE}.flatpak" --clobber
