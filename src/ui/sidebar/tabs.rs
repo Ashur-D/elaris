@@ -134,7 +134,8 @@ pub(super) fn ghost_page(
     // Only the rows in view are built, however many tabs the space holds.
     let rows = |key: &'static str, section: TabSection| {
         let ids: Rc<[TabId]> = tabs(section).map(Tab::id).collect();
-        let (columns, tile_width) = if section == TabSection::Pinned && state.pinned_grid() {
+        let grid = section == TabSection::Pinned && state.pinned_grid();
+        let (columns, tile_width) = if grid {
             super::drag::pinned_tiles(
                 state.sidebar.width
                     - super::leading_padding(state)
@@ -155,15 +156,11 @@ pub(super) fn ghost_page(
                     ids.len().div_ceil(columns),
                     theme::ROW_HEIGHT,
                     move |_: &AppState, index| {
-                        let prefix = if tile_width > 0.0 {
-                            "ghost-line"
-                        } else {
-                            "ghost"
-                        };
+                        let prefix = if grid { "ghost-line" } else { "ghost" };
                         format!("{prefix}-{}", keys[index * columns].raw()).into()
                     },
                     move |state: &AppState, index| {
-                        if columns > 1 || tile_width > 0.0 {
+                        if grid {
                             let tiles = ids.iter().skip(index * columns).take(columns);
                             return elaris_ui::row().w_full().gap(theme::TAB_GAP).children(
                                 tiles
@@ -175,7 +172,7 @@ pub(super) fn ghost_page(
                         tab.map_or_else(elaris_ui::el, |tab| ghost_row(state, tab, &theme))
                     },
                 )
-                .virtual_rows_version((version, columns, tile_width.to_bits()))
+                .virtual_rows_version((version, grid, columns, tile_width.to_bits()))
                 .virtual_overscan(0.0, 0.0)
         })
     };
