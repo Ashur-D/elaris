@@ -31,6 +31,31 @@ fn a_new_registry_holds_only_the_default_profile_at_its_legacy_paths() {
 }
 
 #[test]
+fn a_missing_registry_preserves_profile_storage_until_the_registry_is_restored() {
+    let dir = tempfile::tempdir().unwrap();
+    let original = registry(dir.path());
+    let work = original.create("Work").unwrap();
+    let profiles = original.list().unwrap();
+    let history = original.paths(work).application_dir.join("history.sqlite");
+    fs::write(&history, b"keep").unwrap();
+    let path = original.registry_file();
+    let backup = dir.path().join("registry.backup");
+    drop(original);
+    fs::rename(&path, &backup).unwrap();
+
+    let result = ProfileRegistry::open(Paths::for_profile_root(dir.path()));
+    assert!(matches!(result, Err(error) if error.kind() == io::ErrorKind::InvalidData));
+    assert!(!path.try_exists().unwrap());
+    assert_eq!(fs::read(&history).unwrap(), b"keep");
+
+    fs::rename(backup, path).unwrap();
+    let restored = registry(dir.path());
+    assert_eq!(restored.list().unwrap(), profiles);
+    assert_eq!(restored.acquire(work).unwrap().id(), work);
+    assert_eq!(restored.create("Home").unwrap().raw(), work.raw() + 1);
+}
+
+#[test]
 fn profiles_get_separate_roots_and_renaming_never_moves_them() {
     let dir = tempfile::tempdir().unwrap();
     let registry = registry(dir.path());
