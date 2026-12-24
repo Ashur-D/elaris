@@ -620,7 +620,7 @@ class ElarisWebView final : public WebView::HeadlessWebView {
     // Called when whether the view can go back or forward changes.
     AK::Function<void()> on_navigation_state_change;
     AK::Function<void(WebView::ContextMenuRequest)> on_menu;
-    AK::Function<void(ByteString const&, bool)> on_copy;
+    AK::Function<void(Web::Clipboard::SystemClipboardItem const&, bool)> on_copy;
     AK::Function<void(Web::HTML::PreparedNavigationDescriptor, Web::HTML::ActivateTab)> on_open_tab;
     // Called on the owner thread each time the view presents a frame.
     AK::Function<void()> on_presented;
@@ -661,24 +661,14 @@ class ElarisWebView final : public WebView::HeadlessWebView {
             page.async_set_force_dark_settings(m_force_dark_enabled, m_force_dark_overrides);
     }
 
-    bool is_extension_copy(Web::Clipboard::SystemClipboardItem const& item) const {
+    void insert_clipboard_item(Web::Clipboard::SystemClipboardItem item) override {
         auto& page = focused_navigable_host();
         auto extension = page.client().hosted_extension();
-        return extension && traversable().has_system_focus() && page.has_transient_user_activation() &&
-               is_clipboard_data_written_by(item, extension->base_url().origin());
-    }
-
-    void insert_clipboard_item(Web::Clipboard::SystemClipboardItem item) override {
-        bool extension_copy = is_extension_copy(item);
-        if (on_copy && (extension_copy || is_running_clipboard_command_on(focused_navigable_host()))) {
-            for (auto const& representation : item.system_clipboard_representations) {
-                if (representation.name != "text/plain"sv)
-                    continue;
-                if (auto const* text = representation.data.get_pointer<ByteString>(); text && !text->is_empty())
-                    on_copy(*text, extension_copy);
-                break;
-            }
-        }
+        bool activated = traversable().has_system_focus() && page.has_transient_user_activation();
+        bool extension_copy =
+            activated && extension && is_clipboard_data_written_by(item, extension->base_url().origin());
+        if (on_copy && ((activated && !extension) || extension_copy || is_running_clipboard_command_on(page)))
+            on_copy(item, extension_copy);
         HeadlessWebView::insert_clipboard_item(AK::move(item));
     }
 
@@ -2718,6 +2708,9 @@ static int32_t create_view(ElarisLadybird* bridge, uint64_t view_id, WebView::Br
             break;
         }
     };
+    handle->view->on_screen_wake_lock_state_changed = [handle](auto state) {
+        emit(handle, ELARIS_LADYBIRD_SCREEN_WAKE_LOCK, {}, state == Web::ScreenWakeLockState::Acquired);
+    };
     handle->view->on_new_web_view = [handle](auto activate, auto const&, auto& traversable) -> String {
         // The popup gets Ladybird's actual traversable, so window.opener and the returned WindowProxy
         // continue to work. A pending popup has no host view id until the tab strip adopts it.
@@ -2824,6 +2817,10 @@ static int32_t create_view(ElarisLadybird* bridge, uint64_t view_id, WebView::Br
         emit(handle, ELARIS_LADYBIRD_TOOLTIP, {tooltip.characters(), tooltip.length()});
     };
     handle->view->on_leave_tooltip_area = [handle] { emit(handle, ELARIS_LADYBIRD_TOOLTIP); };
+    handle->view->on_show_validation_message = [handle](auto, auto const& message) {
+        if (handle->view->traversable().has_system_focus())
+            emit(handle, ELARIS_LADYBIRD_VALIDATION_MESSAGE, to_utf8(message));
+    };
     handle->view->on_cursor_change = [handle](Gfx::Cursor const& cursor) {
         auto const* standard = cursor.get_pointer<Gfx::StandardCursor>();
         auto name = Gfx::standard_cursor_to_string(standard ? *standard : Gfx::StandardCursor::Arrow);
@@ -2950,8 +2947,35 @@ static int32_t create_view(ElarisLadybird* bridge, uint64_t view_id, WebView::Br
         event.value = activate == Web::HTML::ActivateTab::Yes;
         handle->bridge->callback(handle->bridge->context, &event);
     };
-    handle->view->on_copy = [handle](ByteString const& selection, bool extension_copy) {
-        emit(handle, ELARIS_LADYBIRD_CLIPBOARD, {selection.characters(), selection.length()}, extension_copy);
+    handle->view->on_copy = [handle](Web::Clipboard::SystemClipboardItem const& item, bool extension_copy) {
+        if (!handle->bridge->callback)
+            return;
+        ElarisLadybirdClipboard copy{};
+        for (auto const& representation : item.system_clipboard_representations) {
+            auto* data = representation.data.get_pointer<ByteString>();
+            if (!data || data->is_empty())
+                continue;
+            auto* bytes = reinterpret_cast<uint8_t const*>(data->characters());
+            if (representation.name == "text/plain"sv) {
+                copy.text = bytes;
+                copy.text_length = data->length();
+            } else if (!extension_copy && representation.name == "text/html"sv) {
+                copy.html = bytes;
+                copy.html_length = data->length();
+            } else if (!extension_copy && representation.name == "image/png"sv) {
+                copy.png = bytes;
+                copy.png_length = data->length();
+            }
+        }
+        if (!copy.text && !copy.html && !copy.png)
+            return;
+        ElarisLadybirdEvent event{};
+        event.kind = ELARIS_LADYBIRD_CLIPBOARD;
+        event.view_id = handle->id;
+        event.text = copy.text ? reinterpret_cast<char const*>(copy.text) : "";
+        event.value = extension_copy;
+        event.clipboard = &copy;
+        handle->bridge->callback(handle->bridge->context, &event);
     };
     handle->view->on_menu = [handle](WebView::ContextMenuRequest menu) {
         if (!handle->bridge->callback)
@@ -5475,6 +5499,7 @@ extern "C" int32_t elaris_ladybird_file_drag_event(ElarisLadybirdView* handle, E
     case ELARIS_LADYBIRD_FILE_DRAG_DROP:
         if (!handle->file_drag_started)
             start();
+        send(Web::DragEvent::Type::DragMove);
         handle->file_drag_started = false;
         send(Web::DragEvent::Type::Drop);
         break;

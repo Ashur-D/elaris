@@ -103,6 +103,8 @@ typedef enum {
     ELARIS_LADYBIRD_EXTENSION_MEASURE = 50,
     ELARIS_LADYBIRD_PLAYBACK = 51,
     ELARIS_LADYBIRD_ARTWORK = 52,
+    ELARIS_LADYBIRD_VALIDATION_MESSAGE = 53,
+    ELARIS_LADYBIRD_SCREEN_WAKE_LOCK = 54,
     /* Challenge origin in text, reply token in request_id. Value 1 for this site, 2 for another, 0 to close. */
     ELARIS_LADYBIRD_AUTHENTICATION = 200,
     /* Hide the previous page while authenticating a top-level navigation. */
@@ -250,6 +252,7 @@ typedef struct {
     /* CONTEXT_MENU: what extensions add to the menu, as JSON [{"id","name","items":[{"id","parent","type","title",
      * "enabled","checked"}]}], each item after its parent. Null when there is none. */
     const char* extension_menus;
+    const struct ElarisLadybirdClipboard* clipboard;
 } ElarisLadybirdEvent;
 
 typedef void (*ElarisLadybirdEventCallback)(void* context, const ElarisLadybirdEvent* event);
@@ -608,7 +611,7 @@ int32_t elaris_ladybird_edit(ElarisLadybirdView*, ElarisEdit, const uint8_t* tex
 
 /* The clipboard a paste puts on the page. Each representation is left out when its length is zero: UTF-8 plain text
  * and HTML, and PNG image bytes. */
-typedef struct {
+typedef struct ElarisLadybirdClipboard {
     const uint8_t* text;
     size_t text_length;
     const uint8_t* html;

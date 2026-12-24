@@ -52,6 +52,15 @@ struct Events {
     bool picker_copied{};
     bool login_filled{};
     bool page_wrote{};
+    bool page_copied{};
+    bool rich_copy{};
+    bool validation{};
+    bool file_dropped{};
+    bool internal_drop{};
+    bool drag_started{};
+    bool drag_over{};
+    bool wake_acquired{};
+    bool wake_released{};
     bool isolated_event{};
     int peeks{};
 };
@@ -90,11 +99,23 @@ void on_event(void* context, ElarisLadybirdEvent const* event) {
         events.popup_sized = event->value >= 240 && event->request_id >= 128;
     if (event->kind == ELARIS_LADYBIRD_EXTENSION_SIZE && event->view_id == 3 && event->request_id == 240)
         events.expanded = true;
+    if (event->kind == ELARIS_LADYBIRD_SCREEN_WAKE_LOCK && event->view_id == 6) {
+        events.wake_acquired |= event->value != 0;
+        events.wake_released |= events.wake_acquired && !event->value;
+    }
+    if (event->kind == ELARIS_LADYBIRD_VALIDATION_MESSAGE && event->view_id == 2)
+        events.validation = std::string_view(event->text) == "Check this field";
     if (event->kind == ELARIS_LADYBIRD_CLIPBOARD) {
+        if (event->clipboard && event->clipboard->html && event->view_id == 2 && !event->value)
+            events.rich_copy =
+                std::string_view(reinterpret_cast<char const*>(event->clipboard->html), event->clipboard->html_length)
+                    .find("formatted") != std::string_view::npos;
         bool expected = event->value == 1 && std::string_view(event->text) == "fixture-π";
         if (event->view_id == 3)
             events.popup_copied = expected;
-        if (event->view_id == 2)
+        if (event->view_id == 2 && event->value == 0)
+            events.page_copied = std::string_view(event->text) == "web page";
+        else if (event->view_id == 2)
             events.picker_copied = expected;
     }
     if (event->kind == ELARIS_LADYBIRD_DOWNLOAD)
@@ -109,6 +130,10 @@ void on_event(void* context, ElarisLadybirdEvent const* event) {
     events.picker_ready |= events.title == "Picker ready";
     events.login_filled |= events.title == "Login filled";
     events.page_wrote |= events.title == "Page wrote";
+    events.file_dropped |= events.title == "File received";
+    events.internal_drop |= events.title == "Internal drop";
+    events.drag_started |= events.title == "Drag started";
+    events.drag_over |= events.title == "Drag over";
     events.saw_viewer_title = events.saw_viewer_title || events.title == "PDF.js viewer";
 }
 
@@ -544,7 +569,11 @@ bool extension_lifecycle(ElarisLadybird*& bridge, Events& events, char const* pa
         !opened->on_activate_tab_and_window)
         return false;
     opened->on_activate_tab_and_window();
-    if (events.activated != 6)
+    if (events.activated != 6 || !opened->on_screen_wake_lock_state_changed)
+        return false;
+    opened->on_screen_wake_lock_state_changed(Web::ScreenWakeLockState::Acquired);
+    opened->on_screen_wake_lock_state_changed(Web::ScreenWakeLockState::Released);
+    if (!events.wake_acquired || !events.wake_released)
         return false;
     elaris_ladybird_destroy_view(child);
     app.show_extension_notice("Fixture"_string, "First"_string);
@@ -557,14 +586,45 @@ bool extension_lifecycle(ElarisLadybird*& bridge, Events& events, char const* pa
     auto login = fs::path(profile) / "login.html";
     std::ofstream(login) << R"(<form><input name="username"><input name="password" type="password"></form>
         <script>
+            document.addEventListener("dragover", event => {
+                event.preventDefault();
+                if (document.title === "Drag started") document.title = "Drag over";
+            });
+            document.addEventListener("drop", async event => {
+                event.preventDefault();
+                const file = event.dataTransfer.files[0];
+                if (file && file.name === "drop.txt" && await file.text() === "payload")
+                    document.title = "File received";
+                else if (!file && event.dataTransfer.getData("text/plain") === "internal")
+                    document.title = "Internal drop";
+            });
+            const source = document.createElement("div");
+            source.draggable = true;
+            source.style = "position:fixed;left:10px;top:100px;width:90px;height:60px";
+            source.ondragstart = event => {
+                event.dataTransfer.setData("text/plain", "internal");
+                document.title = "Drag started";
+            };
+            document.body.append(source);
             const values = {};
             document.addEventListener("input", ({target}) => values[target.name] = target.value);
             document.addEventListener("change", () => {
                 if (values.username === "example" && values.password === "fixture")
                     document.title = "Login filled";
             });
+            let copied = false;
             document.addEventListener("click", async () => {
+                if (copied) {
+                    await navigator.clipboard.write([new ClipboardItem({
+                        "text/html": new Blob(["<b>formatted</b>"], {type: "text/html"})
+                    })]);
+                    const field = document.querySelector("input");
+                    field.setCustomValidity("Check this field");
+                    field.reportValidity();
+                    return;
+                }
                 await navigator.clipboard.writeText("web page");
+                copied = true;
                 document.title = "Page wrote";
             });
         </script>)";
@@ -578,7 +638,40 @@ bool extension_lifecycle(ElarisLadybird*& bridge, Events& events, char const* pa
         !wait(events.login_filled, "fill username and password") ||
         !check(elaris_ladybird_mouse_event(tab, &press), "press page") ||
         !check(elaris_ladybird_mouse_event(tab, &release), "click page") ||
-        !wait(events.page_wrote, "ordinary page clipboard write") || !events.picker_copied)
+        !wait(events.page_wrote, "ordinary page clipboard write") ||
+        !wait(events.page_copied, "ordinary page clipboard event") || !events.picker_copied ||
+        !check(elaris_ladybird_mouse_event(tab, &press), "press rich copy") ||
+        !check(elaris_ladybird_mouse_event(tab, &release), "click rich copy") ||
+        !wait(events.rich_copy, "HTML clipboard event") || !wait(events.validation, "form validation message"))
+        return false;
+    auto path = (fs::path(profile) / "drop.txt").string();
+    std::ofstream(path) << "payload";
+    auto drag = [&](ElarisLadybirdFileDragType stage, bool files) {
+        return check(elaris_ladybird_file_drag_event(tab, stage, 210, 150, 0,
+                                                     files ? reinterpret_cast<uint8_t const*>(path.data()) : nullptr,
+                                                     files ? path.size() : 0),
+                     "file drag");
+    };
+    if (!drag(ELARIS_LADYBIRD_FILE_DRAG_START, true) || !drag(ELARIS_LADYBIRD_FILE_DRAG_MOVE, false) ||
+        !drag(ELARIS_LADYBIRD_FILE_DRAG_END, false) || !drag(ELARIS_LADYBIRD_FILE_DRAG_DROP, true) ||
+        !wait(events.file_dropped, "file contents dropped on page"))
+        return false;
+    press.y = 120;
+    auto move = press;
+    move.type = ELARIS_LADYBIRD_MOUSE_MOVE;
+    move.button = 0;
+    move.x = 65;
+    release.x = 250;
+    release.y = 120;
+    if (!check(elaris_ladybird_mouse_event(tab, &press), "press drag source") ||
+        !check(elaris_ladybird_mouse_event(tab, &move), "start internal drag") ||
+        !wait(events.drag_started, "internal dragstart"))
+        return false;
+    move.x = release.x;
+    if (!check(elaris_ladybird_mouse_event(tab, &move), "move to target") ||
+        !wait(events.drag_over, "internal dragover") ||
+        !check(elaris_ladybird_mouse_event(tab, &release), "release drag") ||
+        !wait(events.internal_drop, "internal drag data"))
         return false;
     if (!extension_frame_is_transparent(bridge, tab) || !shift_click_peeks_without_following(bridge, events, tab))
         return false;

@@ -343,6 +343,12 @@ impl Browser {
                     polled.menu = Some((id, menu));
                     polled.changed = true;
                 }
+                Update::ValidationMessage(id, message) => {
+                    if self.input_page() == Some(id) && !message.is_empty() {
+                        polled.validation_message = Some(message);
+                        polled.changed = true;
+                    }
+                }
                 Update::Clipboard(id, text) if self.input_page() == Some(id) => {
                     polled.clipboard = Some(text);
                     // A text copy is newer than an image from the same batch, so the older

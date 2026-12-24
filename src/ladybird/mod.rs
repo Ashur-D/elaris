@@ -179,6 +179,8 @@ impl ManagedPrompt {
 #[derive(Clone, PartialEq, Eq)]
 pub struct ClipboardText {
     pub text: String,
+    pub html: Option<String>,
+    pub png: Option<Vec<u8>>,
     pub from_extension: bool,
 }
 
@@ -194,6 +196,8 @@ impl From<&str> for ClipboardText {
     fn from(text: &str) -> Self {
         Self {
             text: text.into(),
+            html: None,
+            png: None,
             from_extension: false,
         }
     }
@@ -257,6 +261,7 @@ pub enum Event {
     FullscreenLaidOut,
     /// Whether the page is playing audio.
     PlayingAudio(bool),
+    ScreenWakeLock(bool),
     Playback(Option<Playback>),
     Artwork(Option<Favicon>),
     /// What the page can be translated into.
@@ -329,6 +334,7 @@ pub enum Event {
     FormPicker(Option<(u64, FormPicker)>),
     ContextMenu(PageMenu),
     Clipboard(ClipboardText),
+    ValidationMessage(String),
     ImeCaret(Option<[i32; 4]>),
     /// The page asked for the pointer, or its lock ended.
     PointerLock(bool),

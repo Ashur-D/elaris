@@ -1220,6 +1220,7 @@ impl Runtime {
                     continue;
                 }
                 Event::PlayingAudio(playing) => TabUpdate::PlayingAudio(playing),
+                Event::ScreenWakeLock(held) => TabUpdate::ScreenWakeLock(held),
                 Event::Playback(playback) => TabUpdate::Playback(playback),
                 Event::Artwork(artwork) => TabUpdate::Artwork(artwork),
                 Event::Crashed(crash) => TabUpdate::Crashed(crash),
@@ -1254,6 +1255,10 @@ impl Runtime {
                 }
                 Event::ContextMenu(menu) => {
                     updates.push(Update::ContextMenu(tab, menu));
+                    continue;
+                }
+                Event::ValidationMessage(message) => {
+                    updates.push(Update::ValidationMessage(tab, message));
                     continue;
                 }
                 Event::Clipboard(text) => {

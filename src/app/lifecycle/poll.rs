@@ -331,6 +331,19 @@ pub(crate) fn poll(state: &mut AppState, clock: f64, tx: &mut Tx) -> bool {
     let passport_changed = state.poll_passport(clock, tx);
     let fonts_changed = state.poll_installed_fonts();
     apply_page_updates(state, &mut polled, tx);
+    let holds_lock = |id| {
+        state
+            .browser
+            .tab(id)
+            .is_some_and(|tab| tab.screen_wake_lock)
+    };
+    tx.set_keep_awake(
+        state.browser.selection.active().is_some_and(holds_lock)
+            || state
+                .browser
+                .displayed_split()
+                .is_some_and(|split| split.panes().iter().flatten().copied().any(holds_lock)),
+    );
     // A poll commit lands at once unless asked, which would snap the load bar to its progress.
     if load_released
         || !state
@@ -700,11 +713,28 @@ fn copy_ready_image(state: &mut AppState, tx: &mut Tx) {
 }
 
 fn apply_page_updates(state: &mut AppState, polled: &mut crate::browser::Polled, tx: &mut Tx) {
+    if let Some(message) = polled.validation_message.take() {
+        state.toasts.show(
+            tx,
+            crate::toast::Toast::new("Check this field").detail(message),
+        );
+    }
     if let Some(copy) = polled.clipboard.take() {
         // A newer text copy wins over an image still being prepared.
         state.copying_image = None;
         if copy.from_extension {
             tx.copy_secret(copy.text, std::time::Duration::from_secs(60));
+        } else if copy.html.is_some() || copy.png.is_some() {
+            let mut content = elaris_ui::ClipboardContent::new(copy.text);
+            if let Some(html) = copy.html {
+                content = content.with_html(html);
+            }
+            if let Some(image) = copy.png.and_then(elaris_ui::ClipboardImage::from_png) {
+                content = content.with_image(image);
+            }
+            if !content.is_empty() {
+                tx.copy_rich(content);
+            }
         } else {
             tx.copy(copy.text);
         }
