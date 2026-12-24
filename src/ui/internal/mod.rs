@@ -34,6 +34,7 @@ use crate::ui::{
 use elaris_session::internal::{InternalPage, InternalRoute};
 
 use self::layout::PageLayout;
+pub(in crate::ui) use self::new_tab::blank_page;
 
 /// Everything a page renderer reads, built once per frame by [`view`].
 pub(crate) struct PageContext<'a> {
@@ -173,6 +174,7 @@ pub(crate) fn view(
 ) -> (El, Option<&'static str>) {
     let pane_width = state.browser.pane_width(side);
     let minimum = match route.page() {
+        Some(InternalPage::NewTab) if !state.browser.private => 0.0,
         Some(
             InternalPage::Bookmarks
             | InternalPage::History

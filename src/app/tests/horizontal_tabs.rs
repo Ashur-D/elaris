@@ -340,6 +340,26 @@ fn horizontal_address_controls_have_even_insets_and_stay_aligned_on_focus() {
 }
 
 #[test]
+fn empty_window_and_new_tab_share_the_blank_internal_page() {
+    let mut state = AppState::new(None);
+    state.set_tab_layout(TabLayout::Horizontal);
+    let mut window = runtime(state, 960.0);
+    assert!(window.state.browser.tabs().is_empty());
+    for count in 0..=1 {
+        if count == 1 {
+            window.update(crate::app::new_tab);
+            settle(&mut window);
+            window.update(|_, tx| assert_eq!(tx.focused(), Some("omnibox-input")));
+        }
+        assert_eq!(window.state.browser.tabs().len(), count);
+        assert_eq!(rect(&window, "new-tab-page"), rect(&window, "viewport"));
+        for key in ["ui-only-mode", "page-pixels-surface", "page-native-surface"] {
+            assert!(window.presented(key).is_none(), "{key} with {count} tabs");
+        }
+    }
+}
+
+#[test]
 fn horizontal_new_tab_takes_input_without_a_second_click() {
     let profile = crate::profiles::ProfileShared::detached();
     profile.publish_settings(&elaris_core::settings::Settings {

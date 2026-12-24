@@ -73,6 +73,7 @@ fn settings_screenshots() {
                 "horizontal-tabs",
                 "horizontal-site-hover",
                 "horizontal-start",
+                "horizontal-empty",
                 "horizontal-compact",
                 "horizontal-search",
                 "horizontal-focused",
@@ -538,10 +539,13 @@ pub(super) fn fixture(key: &'static str) -> AppState {
                 state.browser.tab_mut(id).unwrap().load_progress.value = 0.6;
             }
         }
-        "horizontal-start" => {
+        "horizontal-start" | "horizontal-empty" => {
             state.discard_startup_tab();
             state.set_layout_preset(elaris_core::settings::LayoutPresetId::Horizontal);
             state.set_horizontal_connected_tabs(true);
+            if key == "horizontal-empty" {
+                state.discard_startup_tab();
+            }
         }
         "tabs"
         | "horizontal-tabs"

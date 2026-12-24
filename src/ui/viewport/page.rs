@@ -136,6 +136,9 @@ pub(super) fn page(
         if let Some(swipe) = state.browser.swipe().filter(|swipe| swipe.tab == tab.id()) {
             page = page.child(swipe_indicator(swipe, theme));
         }
+    } else {
+        internal = true;
+        page = page.child(crate::ui::internal::blank_page());
     }
     page = page.children(super::arrange::grip(
         state,
