@@ -74,6 +74,8 @@ pub(crate) struct VirtualList {
     pub drawn: Vec<String>,
     /// The row holding the focused element, kept while that row is scrolled out.
     pub focused_row: Option<String>,
+    /// What holds focus in `focused_row` isn't a text field, so that row stays mounted.
+    pub focused_control: bool,
     /// Offscreen row state for text selection: the rows its anchor and focus pin, their texts
     /// and their row source, plus the kept rows a stored list builds from.
     pub selection: crate::runtime::selectable::virtual_selection::PinnedSelection,
@@ -443,7 +445,28 @@ impl VirtualList {
 
     #[inline]
     pub(crate) fn is_mounted(&self, index: usize) -> bool {
-        self.range.contains(&index) || self.pinned_header == Some(index) || self.keep_row == Some(index) && index < self.keys.len()
+        self.range.contains(&index) || self.pinned_header == Some(index) || self.kept_row() == Some(index)
+    }
+
+    /// The one row mounted outside the window: the app's (`El::virtual_keep_row`), else the row
+    /// of a focused control. A focused text field's row is built unmounted instead.
+    fn kept_row(&self) -> Option<usize> {
+        let outside = |i: &usize| *i < self.keys.len() && !self.range.contains(i) && self.pinned_header != Some(*i);
+        self.keep_row.filter(outside).or_else(|| {
+            let key = self.focused_row.as_deref().filter(|_| self.focused_control && self.indexed && self.uses_growth_rows())?;
+            self.index_of(key).filter(outside)
+        })
+    }
+
+    /// Whether the row to keep outside the window isn't the one the last commit mounted there.
+    pub(crate) fn kept_row_changed(&self) -> bool {
+        self.mounted.as_ref().is_some_and(|m| m.window.kept.map(|(i, _)| i) != self.kept_row())
+    }
+
+    /// The row the last commit mounted outside the window for the control focused in it.
+    pub(crate) fn mounted_for_focus(&self) -> Option<&str> {
+        let (row, _) = self.mounted.as_ref()?.window.kept?;
+        if self.keep_row == Some(row) { None } else { self.keys.get(row).map(String::as_str) }
     }
 
     pub(crate) fn row_window(&self) -> RowWindow {
@@ -451,7 +474,7 @@ impl VirtualList {
         RowWindow {
             range: self.range.clone(),
             header: self.pinned_header.map(at),
-            kept: self.keep_row.filter(|&i| i < self.keys.len() && !self.range.contains(&i) && self.pinned_header != Some(i)).map(at),
+            kept: self.kept_row().map(at),
         }
     }
 

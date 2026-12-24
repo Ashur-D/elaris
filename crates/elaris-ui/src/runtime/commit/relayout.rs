@@ -323,10 +323,10 @@ impl Measurement<'_> {
     }
 
     /// Whether a virtual list's viewport came near the edge of its mounted rows, or its rows grew
-    /// a viewport past the overscan; the view then mounts the window again.
+    /// a viewport past the overscan, or keeps another row; the view then mounts the window again.
     fn windows_move(&self) -> bool {
         self.virtuals.values().any(|v| {
-            self.path_ids.get(&v.scroll_path).and_then(|id| self.scrolls.get(id)).is_some_and(|s| {
+            v.kept_row_changed() || self.path_ids.get(&v.scroll_path).and_then(|id| self.scrolls.get(id)).is_some_and(|s| {
                 let (offset, pinned) = if v.horizontal { v.at(s.x.offset as f32, false) } else { v.at(s.offset as f32, s.pinned()) };
                 v.needs_window(offset, pinned) || v.spare(offset, pinned) > v.viewport
             })
