@@ -152,12 +152,13 @@ consumes them:
 11. **Focused `App::on_key`:** fallback with `tx.focused()` set for keys the focused control
     passed up.
 12. **Selectable text copy:** `Cmd/Ctrl+A` and `Cmd/Ctrl+C` on active read-only selections.
-13. **Viewport paging:** `PageUp`, `PageDown`, `Home`, and `End` scroll the nearest overflowing
-    scroll viewport around focus, the pointer, or the tree. `El::keys_scroll("list")` names the
-    one they scroll with focus in a pane whose list lies beside the focus, such as under its search
-    field, and then never one the pointer isn't at. On the root it names the one to scroll in
-    place of the first in the tree. While a viewport or an element that names one has focus
-    itself, `Up`, `Down`, `Space`, and `Shift+Space` scroll it too.
+13. **Viewport paging:** `PageUp`, `PageDown`, `Home`, and `End` scroll the nearest
+    overflowing scroll viewport around focus, the pointer, or the tree.
+    `El::keys_scroll("list")` names the one they scroll with focus in a pane whose list lies
+    beside the focus, such as under its search field. It comes before the one under the
+    pointer, which they scroll only if the named one has nothing to scroll. On the root it
+    names the one to scroll in place of the first in the tree. While a viewport or an element
+    that names one has focus itself, `Up`, `Down`, `Space`, and `Shift+Space` scroll it too.
 
 ### Windows, trays, overlays, and media
 

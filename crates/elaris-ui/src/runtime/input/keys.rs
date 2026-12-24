@@ -293,7 +293,7 @@ impl RuntimeCore {
         let around = |from: usize| std::iter::successors(Some(from), |&i| self.tree.nodes[i].parent).find(|&i| pageable(i));
         let (mut views, mut named) = focused.map_or_else(Default::default, |f| self.keyed_views(f, &pageable));
         if views.is_empty() {
-            views.extend(self.pointer.pos.and_then(|(x, y)| self.scroll_at(x, y)).and_then(|id| self.tree.node_index.get(&id).copied()).and_then(around));
+            views.extend(self.pointer.pos.and_then(|(x, y)| self.keys_scroll_at(x, y)).and_then(|id| self.tree.node_index.get(&id).copied()).and_then(around));
         }
         if views.is_empty() && !named && !self.tree.nodes.is_empty() {
             (views, named) = self.keyed_views(0, &pageable);

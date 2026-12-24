@@ -179,3 +179,27 @@ fn a_dialog_is_not_ruled_by_what_the_window_behind_it_names() {
     assert!(offset(&rt, "results") > 0.0, "the dialog's own list pages");
     assert_eq!(offset(&rt, "list"), 0.0, "and nothing behind the dialog does");
 }
+
+/// A page that scrolls around a short list that keeps its gestures, beside a long list.
+fn contained(_: &(), _: &mut Cx<()>) -> El {
+    let short = list("short", 2).overscroll_behavior(crate::OverscrollBehavior::Contain);
+    let page = col().key("page").grow(1.0).h_full().min_h(0.0).scroll(ScrollSpec { stick_bottom: false })
+        .child(col().key("box").w_full().h(120.0).min_h(120.0).child(short))
+        .child(el().key("rest").w_full().h(2000.0).min_h(2000.0));
+    row().key("root").w_full().h_full()
+        .child(col().key("side").w(100.0).h_full().min_h(0.0).child(list("tabs", 50)))
+        .child(page)
+}
+
+#[test]
+fn the_page_keys_pass_a_short_list_under_the_pointer_that_keeps_its_gestures() {
+    let mut rt = Runtime::new((), contained, (400.0, 400.0), Env::new(true, 1.0));
+    rt.frame(0.0);
+    rt.pointer_move(250.0, 40.0);
+    rt.frame(0.0);
+    rt.wheel(250.0, 40.0, -50.0);
+    rt.frame(0.02);
+    assert_eq!((offset(&rt, "page"), offset(&rt, "tabs")), (0.0, 0.0), "a wheel over it scrolls nothing");
+    press(&mut rt, Key::PageDown);
+    assert_eq!((offset(&rt, "page"), offset(&rt, "tabs")), (360.0, 0.0));
+}
