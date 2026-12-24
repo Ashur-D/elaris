@@ -64,7 +64,7 @@ fn ink(at: usize, open: usize, count: usize, position: f32) -> f32 {
     }
 }
 
-/// The row of space icons with a button that makes another. Absent where spaces are.
+/// The centered row of space indicators with a button that makes another. Absent where spaces are.
 pub(crate) fn dock(state: &AppState, theme: &Theme) -> Option<El> {
     if !state.has_spaces() {
         return None;
@@ -156,23 +156,18 @@ pub(crate) fn dock(state: &AppState, theme: &Theme) -> Option<El> {
     )
 }
 
-/// What a cell draws: the space's icon, or a dot when it has none or the dock is squeezed, in its
-/// own colour and dimmed until it is the one on screen.
+/// What a cell draws: a compact active pill or an inactive dot, in its own colour and dimmed until
+/// it is the one on screen.
 fn mark(space: &Space, ordinal: usize, dot: bool, lit: f32, motion: Spring) -> El {
     let look = spaces::look_of(space, ordinal);
     let color = theme::accent_color(look.accent);
     let opacity = theme::SPACE_DIM_OPACITY + (1.0 - theme::SPACE_DIM_OPACITY) * lit;
-    let mark = match look.icon {
-        Some(glyph) if !dot => icon(glyph, theme::SPACE_ICON).color(color),
-        _ => {
-            let size = if dot {
-                theme::SPACE_DOT_SQUEEZED
-            } else {
-                theme::SPACE_DOT
-            };
-            el().size(size, size).radius(size / 2.0).fill(color)
-        }
+    let (width, height) = if dot {
+        (theme::SPACE_DOT_SQUEEZED, theme::SPACE_DOT_SQUEEZED)
+    } else {
+        (theme::SPACE_ACTIVE_WIDTH, theme::SPACE_ACTIVE_HEIGHT)
     };
+    let mark = el().size(width, height).radius(height / 2.0).fill(color);
     mark.key(format!("space-mark-{}", space.id.raw()))
         .matched(creation_match(space.id))
         .matched_motion(theme::SPACE_CREATOR_LAND)

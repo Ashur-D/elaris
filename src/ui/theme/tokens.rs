@@ -757,12 +757,9 @@ pub(crate) const SPACE_CELL_MAX: f32 = 34.0;
 /// The room above and below the sidebar's bottom row of buttons, which the dock shares.
 pub(crate) const SIDEBAR_FOOT_PADDING: f32 = space::S1;
 pub(crate) const SPACE_CELL_OPEN: f32 = 22.0;
-/// The mark a space with no icon draws, and the one every space but the open one draws in a
-/// squeezed dock.
-pub(crate) const SPACE_DOT: f32 = 8.0;
 pub(crate) const SPACE_DOT_SQUEEZED: f32 = 4.0;
-/// A space's icon, the size of the other toolbar buttons' glyphs.
-pub(crate) const SPACE_ICON: f32 = ICON;
+pub(crate) const SPACE_ACTIVE_WIDTH: f32 = 26.0;
+pub(crate) const SPACE_ACTIVE_HEIGHT: f32 = 8.0;
 /// How faint the mark of a space that is not on screen is drawn.
 pub(crate) const SPACE_DIM_OPACITY: f32 = 0.45;
 /// The tint of a space's colour at the top and the foot of the window.
