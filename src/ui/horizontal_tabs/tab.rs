@@ -233,7 +233,7 @@ fn split_view(
         .continuous_corners()
         .on_layout_tx(record);
     let mut group = if item.shown {
-        active_tab(state, group, theme)
+        active_tab(state.connected_tabs(), group, theme)
     } else {
         surface::split_tab(group, false, theme)
     };
@@ -340,8 +340,8 @@ fn split_view(
     Some(group)
 }
 
-fn active_tab(state: &AppState, tile: El, theme: &Theme) -> El {
-    if !state.connected_tabs() {
+pub(in crate::ui) fn active_tab(connected: bool, tile: El, theme: &Theme) -> El {
+    if !connected {
         return surface::current_tab(tile, theme);
     }
     let radius = theme::ICON_BUTTON_RADIUS;
@@ -439,7 +439,7 @@ fn tab_view(state: &AppState, tab: &Tab, width: f32, theme: &Theme) -> El {
         tab,
     );
     if active {
-        tile = active_tab(state, tile, theme);
+        tile = active_tab(state.connected_tabs(), tile, theme);
     } else if state.tab_selected(id) {
         tile = tile.fill(theme.tab_drag);
     } else if section == TabSection::Favourite {

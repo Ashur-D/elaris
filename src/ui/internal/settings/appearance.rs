@@ -188,7 +188,7 @@ fn page(cx: &mut PageContext) -> El {
         "Web pages",
         theme,
         [
-            visual::setting(cx, &PAGE_STYLE, state.connected_tabs().then_some("Connected tabs use edge-to-edge pages. Turn off Connect active tab to toolbar in Tabs & sidebar to change this."), styles),
+            visual::setting(cx, &PAGE_STYLE, state.connected_tabs().then_some("Connected tabs use edge-to-edge pages. Choose Separate under Tab style in Tabs & sidebar to change this."), styles),
             preference(
                 cx,
                 &FORCE_DARK,

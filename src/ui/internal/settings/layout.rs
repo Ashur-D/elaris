@@ -28,10 +28,17 @@ const LAYOUT: Entry = Entry::new(
 .keywords(&["toolbar", "compact", "horizontal", "vertical", "preset"]);
 const CONNECTED_TABS: Entry = Entry::new(
     "horizontal-connected-tabs",
-    "Connect active tab to toolbar",
-    "Curve the active tab into the toolbar and show pages edge to edge.",
+    "Tab style",
+    "Connected tabs curve into the toolbar and show pages edge to edge.",
 )
-.keywords(&["chrome", "rounded", "shape", "horizontal"])
+.keywords(&[
+    "chrome",
+    "rounded",
+    "shape",
+    "horizontal",
+    "separate",
+    "connect active tab to toolbar",
+])
 .when(|state| state.horizontal_tabs() && !state.compact_tabs());
 const HORIZONTAL_PINNED: Entry = Entry::new(
     "horizontal-pinned-tabs",
@@ -211,11 +218,18 @@ fn tabs(cx: &mut PageContext) -> El {
     )];
     if horizontal(state) {
         if !state.compact_tabs() {
-            rows.push(preference(
+            rows.push(visual::pictures(
                 cx,
                 &CONNECTED_TABS,
-                |s| s.settings.horizontal_connected_tabs,
+                None,
+                Some(settings.horizontal_connected_tabs),
+                [(false, "Separate"), (true, "Connected")]
+                    .map(|(connected, label)| {
+                        (connected, label, visual::tab_style_sketch(theme, connected))
+                    })
+                    .into(),
                 AppState::set_horizontal_connected_tabs,
+                None,
             ));
         }
         rows.extend([

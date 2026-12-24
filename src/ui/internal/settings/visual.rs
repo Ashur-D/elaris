@@ -8,7 +8,7 @@ use elaris_core::settings::{
     AddressBarPosition, LayoutPreset, NewTabPosition, PageStyle, SidebarSide, TabLayout,
 };
 use elaris_ui::tok::{radius, type_};
-use elaris_ui::{El, Spring, col, el, row, text};
+use elaris_ui::{El, Spring, col, el, icon, row, text};
 
 use crate::app::AppState;
 use crate::ui::components::widgets::{preview_choice, row_title};
@@ -163,6 +163,105 @@ fn sidebar_tabs(theme: &Theme) -> [El; 2] {
 
 fn toolbar(theme: &Theme) -> El {
     row().w_full().padding(GAP).child(bar(theme))
+}
+
+pub(super) fn tab_style_sketch(theme: &Theme, connected: bool) -> El {
+    const ZOOM: f32 = 1.2;
+    const CONTROL: f32 = theme::ICON - 2.0;
+    let controls = row()
+        .w(3.0 * theme::ICON_BUTTON)
+        .center()
+        .gap(theme::ROW_GAP)
+        .children((0..3).map(|_| {
+            el().size(CONTROL, CONTROL)
+                .radius(CONTROL / 2.0)
+                .fill(theme.window_control)
+        }));
+    let tab = row()
+        .h(theme::HORIZONTAL_TAB_HEIGHT)
+        .center_y()
+        .radius(theme::HORIZONTAL_TAB_RADIUS)
+        .px(theme::ROW_PADDING)
+        .gap(theme::ROW_GAP)
+        .child(icon(&icons::PAGE, theme::ICON).color(theme.text))
+        .child(
+            text("New Tab")
+                .font(theme::row_type(true))
+                .color(theme.text)
+                .nowrap(),
+        )
+        .child(icon(&icons::CLOSE, theme::COMPACT_CLOSE_ICON).color(theme.icon));
+    let strip = row()
+        .w_full()
+        .h(theme::HORIZONTAL_STRIP_HEIGHT)
+        .center_y()
+        .child(controls)
+        .child(crate::ui::horizontal_tabs::active_tab(
+            connected, tab, theme,
+        ))
+        .child(
+            el().w(theme::HEADER_HEIGHT)
+                .center()
+                .child(icon(&icons::PLUS, theme::ICON).color(theme.icon)),
+        );
+    let field = row()
+        .h(theme::HORIZONTAL_FIELD_HEIGHT)
+        .grow(1.0)
+        .center_y()
+        .px(theme::ROW_PADDING)
+        .gap(theme::ROW_GAP)
+        .radius(theme::HORIZONTAL_TAB_RADIUS)
+        .fill(if connected {
+            theme.address_field.alpha(1.0)
+        } else {
+            theme.tab_active.alpha(1.0)
+        })
+        .child(icon(&icons::SITE_CONTROLS, theme::ICON).color(theme.icon))
+        .child(
+            text("Search or type a URL")
+                .font(theme::row_type(false))
+                .color(theme.text_muted)
+                .nowrap(),
+        );
+    let mut navigation = row()
+        .w_full()
+        .center_y()
+        .pl(theme::NAV_GAP)
+        .gap(theme::NAV_GAP)
+        .children(
+            [&icons::BACK, &icons::FORWARD, &icons::RELOAD].map(|glyph| {
+                el().size(theme::ICON_BUTTON, theme::ICON_BUTTON)
+                    .center()
+                    .child(
+                        icon(glyph, theme::ICON)
+                            .color(theme.icon)
+                            .opacity(theme.disabled_opacity),
+                    )
+            }),
+        )
+        .child(field);
+    if connected {
+        navigation = navigation
+            .py(theme::NAV_GAP)
+            .fill(theme.tab_active.alpha(1.0));
+    }
+    let window = col()
+        .absolute(theme::CLOSE_BUTTON, theme::ICON)
+        .origin(0.0, 0.0)
+        .scale(ZOOM)
+        .size(
+            2.0 * theme::HORIZONTAL_TAB_MAX,
+            3.0 * theme::HORIZONTAL_STRIP_HEIGHT,
+        )
+        .radius(theme::WINDOW_RADIUS)
+        .fill(theme.window.alpha(1.0))
+        .border(1.0, theme.separator)
+        .child(strip)
+        .child(navigation.pb(theme::NAV_GAP))
+        .child(el().w_full().grow(1.0).fill(theme.page));
+    frame(el().child(window), theme)
+        .h(SKETCH_HEIGHT + theme::HEADER_HEIGHT + theme::NAV_GAP)
+        .fill(theme.hover)
 }
 
 /// The miniature window around `body`.

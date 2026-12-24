@@ -150,7 +150,7 @@ With horizontal tabs, right-click empty space on the tab strip or toolbar and ch
 **Show Bookmarks Bar**, or press `mod+alt+shift+b`. The `bookmarks_bar` setting
 remembers your choice. Vertical tabs keep their existing bookmarks menu.
 
-Turn on **Connect active tab to toolbar** (`horizontal_connected_tabs`) to curve the
+Choose **Connected** under **Tab style** (`horizontal_connected_tabs`) to curve the
 active tab into the toolbar in Horizontal and Dynamic layouts. This uses edge-to-edge
 pages without changing the saved page style. Compact uses one row,
 so it keeps the flat tabs. Set `horizontal_full_pinned_tabs` to show titles on pinned tabs. If the strip hides when

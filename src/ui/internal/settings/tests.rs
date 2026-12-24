@@ -392,6 +392,17 @@ fn the_layout_selector_applies_a_preset_and_marks_a_custom_arrangement() {
 }
 
 #[test]
+fn horizontal_tab_style_previews_switch_the_active_tab_connection() {
+    let mut state = settings_state("settings-layout");
+    state.set_layout_preset(LayoutPresetId::Horizontal);
+    let mut runtime = runtime_sized(state, (1280.0, 860.0));
+    click(&mut runtime, "horizontal-connected-tabs-connected");
+    assert!(runtime.state.connected_tabs());
+    click(&mut runtime, "horizontal-connected-tabs-separate");
+    assert!(!runtime.state.connected_tabs());
+}
+
+#[test]
 fn appearance_keeps_the_page_style_and_leaves_the_layout_to_tabs_and_sidebar() {
     let runtime = runtime(settings_state("settings-appearance"));
     let shown = keys(&runtime);

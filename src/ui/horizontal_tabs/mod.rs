@@ -16,7 +16,7 @@ use crate::app::AppState;
 use crate::tab::{TabId, TabSection};
 use crate::ui::toolbar::{self as areas, Bar};
 use elaris_core::settings::{ToolbarArea, ToolbarItem};
-pub(in crate::ui) use tab::icon_only;
+pub(in crate::ui) use tab::{active_tab, icon_only};
 use tab::{divider, section_view};
 use toolbar::{navigation, new_tab_button, overflow_menu};
 pub(in crate::ui) use widths::full_tab;
