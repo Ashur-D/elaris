@@ -613,7 +613,7 @@ impl RuntimeCore {
         self.finish_deferred_popup_menu(app, &mut tx, Some(&mut end_of_frame));
         #[cfg(debug_assertions)]
         { self.frame.clear_live_check(); }
-        let mount_rounds = self.deliver_mounts(
+        let mut mount_rounds = self.deliver_mounts(
             app,
             &mut tx,
             commits0,
@@ -658,6 +658,7 @@ impl RuntimeCore {
                 &mut end_of_frame,
                 mount::MAX_MOUNT_ROUNDS - mount_rounds,
             );
+            mount_rounds += late_rounds;
             if late_rounds > 0 {
                 let late_follow = std::mem::take(&mut self.edit.caret_follow);
                 self.finish_scroll_requests(app, &mut tx, late_follow);
@@ -668,13 +669,7 @@ impl RuntimeCore {
             let scrolling = self.scrolling();
             self.commit.watch_frame(view_commits0, scrolling, instant_scroll.as_deref());
         }
-        if let Some(request) = tx.take_cold(|cold| &mut cold.select) {
-            let from_change = tx.take_cold(|cold| &mut cold.select_from_change);
-            self.apply_select_request(app, request, from_change);
-        }
-        // What the commit or a `Tx::select_text` changed is heard next frame.
-        let changes = self.selection_changes(app);
-        self.frame.queue.extend(changes);
+        self.finish_select_request(app, &mut tx);
         if self.needs_frame_interaction() {
             self.update_interaction(None);
         }
@@ -688,14 +683,32 @@ impl RuntimeCore {
         // next frame's layout.
         if !self.tree.has_pixel_aspect && !self.text.async_fallbacks_ready() { live_woke |= self.take_live_wake(); }
         let live_pending = live_woke || self.live_pending();
-        let live_animating = self.latch_live(live_pending);
-        if let Some(trace) = tx.take_cold(|cold| &mut cold.trace) {
-            for event in trace.events { self.trace_event(event); }
-            for (name, kind, value) in trace.channels { self.trace_channel(name, kind, value); }
-        }
+        let mut live_animating = self.latch_live(live_pending);
+        self.finish_trace(&mut tx);
         let dt = if self.fit_frame_holds() { 0.0 } else { dt };
         let instant_scroll = tx.commit.snaps() || self.settled;
         let mut animating = self.step_motion(app, dt, instant_scroll) || live_animating;
+        // Rows were picked before that step scrolled, from heights not all measured: a viewport
+        // it left partly blank gets its rows now, and is drawn again.
+        if self.virtual_viewport_uncovered() {
+            for v in self.commit.virtuals.values_mut() { v.scrolled_to = true; }
+            self.commit_virtual_scroll(app, &Tx::default());
+            for v in self.commit.virtuals.values_mut() { v.scrolled_to = false; }
+            let late_rounds = self.deliver_mounts(app, &mut tx, commits0, &mut end_of_frame, mount::MAX_MOUNT_ROUNDS - mount_rounds);
+            if late_rounds > 0 {
+                app.notify_state_changed();
+                if std::mem::take(&mut tx.request_poll) { self.schedule_wakes([std::time::Duration::ZERO]); }
+                let late_follow = std::mem::take(&mut self.edit.caret_follow);
+                self.finish_scroll_requests(app, &mut tx, late_follow);
+                self.finish_select_request(app, &mut tx);
+                self.finish_trace(&mut tx);
+            }
+            // Those rows may bind a value, and what they do on mount may set one: read before drawing.
+            let woke = !self.tree.has_pixel_aspect && self.take_live_wake();
+            let live_pending = woke || self.live_pending();
+            live_animating |= self.latch_live(live_pending);
+            animating |= self.step_motion(app, 0.0, instant_scroll) || live_animating;
+        }
         if self.deliver_popup_menu_fallback_after_paint(app, &mut tx, Some(&mut end_of_frame)) {
             animating |= self.step_motion(app, 0.0, true);
         }
@@ -721,6 +734,24 @@ impl RuntimeCore {
             self.host.haptics.push_at(end_of_frame.haptics, now);
         }
         self.animating
+    }
+
+    /// Selects the text a handler asked for. What the commit or that changed is heard next frame.
+    fn finish_select_request(&mut self, app: &mut dyn AppDriver, tx: &mut Tx) {
+        if let Some(request) = tx.take_cold(|cold| &mut cold.select) {
+            let from_change = tx.take_cold(|cold| &mut cold.select_from_change);
+            self.apply_select_request(app, request, from_change);
+        }
+        let changes = self.selection_changes(app);
+        self.frame.queue.extend(changes);
+    }
+
+    /// Records the trace events and channels a handler sent.
+    fn finish_trace(&mut self, tx: &mut Tx) {
+        if let Some(trace) = tx.take_cold(|cold| &mut cold.trace) {
+            for event in trace.events { self.trace_event(event); }
+            for (name, kind, value) in trace.channels { self.trace_channel(name, kind, value); }
+        }
     }
 
     /// Carries out a deferred `Tx::cancel_pointer` once its calling handler or poll has

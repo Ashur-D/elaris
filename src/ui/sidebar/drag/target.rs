@@ -28,18 +28,8 @@ pub(super) type Landing = (usize, Option<FolderId>, Option<usize>);
 
 impl TabDragState {
     pub(crate) fn incoming_target(&self, tabs: &[Tab], point: [f32; 2]) -> Option<TabDropTarget> {
-        let in_list = self.viewport.is_some_and(|rect| contains(rect, point));
-        let section = match self.section_at(point) {
-            Some(TabSection::Favourite) => TabSection::Favourite,
-            Some(TabSection::Pinned) if in_list => TabSection::Pinned,
-            _ if in_list
-                && self.section_rects[section_index(TabSection::Regular)]
-                    .is_some_and(|rect| point[1] >= rect[1]) =>
-            {
-                TabSection::Regular
-            }
-            _ => return None,
-        };
+        let point = self.list_point(point);
+        let section = self.drop_section(point)?;
         // A tab from another window lands outside every folder.
         let (index, folder, slot) = self.insertion_target(
             tabs,
@@ -114,6 +104,37 @@ impl TabDragState {
         TabSection::ORDER.into_iter().find(|section| {
             self.section_rects[section_index(*section)].is_some_and(|rect| contains(rect, point))
         })
+    }
+
+    /// The section a drop at `point` lands in. Rows scrolled out of the list take none.
+    pub(super) fn drop_section(&self, point: [f32; 2]) -> Option<TabSection> {
+        let in_list = self.viewport.is_none_or(|list| contains(list, point));
+        match self.section_at(point) {
+            Some(TabSection::Favourite) => Some(TabSection::Favourite),
+            Some(TabSection::Pinned) if in_list => Some(TabSection::Pinned),
+            _ => self.blank_below_rows(point),
+        }
+    }
+
+    /// Regular tabs, for a point in the list at or under where their rows start.
+    fn blank_below_rows(&self, point: [f32; 2]) -> Option<TabSection> {
+        let rows = self.section_rects[section_index(TabSection::Regular)]?;
+        // Before the list has laid out, the rows stand in for it.
+        let list = self.viewport.unwrap_or(rows);
+        (contains(list, point) && point[1] >= rows[1]).then_some(TabSection::Regular)
+    }
+
+    /// A point under the list, within the sidebar, counts as the list's bottom edge, so a drop
+    /// there never picks a row scrolled out behind the sidebar's foot.
+    pub(super) fn list_point(&self, point: [f32; 2]) -> [f32; 2] {
+        let (Some([x, y, width, height]), Some(end)) = (self.viewport, self.sidebar_end) else {
+            return point;
+        };
+        if (x..=x + width).contains(&point[0]) && point[1] > y + height && point[1] <= end {
+            [point[0], y + height]
+        } else {
+            point
+        }
     }
 
     pub(super) fn insertion_target(

@@ -251,16 +251,11 @@ impl WheelEase {
         }
         // A step of nothing (a commit's `step_scroll(0.0)`) isn't the first frame.
         if dt == 0.0 { return; }
-        // A Bézier ease from rest starts at its first frame, as Chromium's does (the animation's
-        // start time is that frame's, so the first frame after a notch draws where it was and the
-        // next frame moves). A spring ease skips pre-notch catch-up time and steps immediately on
-        // its first real frame for fast-start responsiveness.
+        // An ease from rest takes none of the time a frame charges to motion already running, then
+        // moves on its own first frame, by what that frame steps (`frame::clock::RESUME_STEP`).
         if self.fresh {
             if catch_up { return; }
             self.fresh = false;
-            if matches!(self.kind, CurveKind::Bezier { .. }) {
-                return;
-            }
         }
         match &mut self.kind {
             CurveKind::Bezier { duration, .. } => {
@@ -394,6 +389,9 @@ fn duration(delta: f64, scale: f64) -> f64 {
     frames / 60.0
 }
 
+#[cfg(test)]
+#[path = "wheel_first_frame_tests.rs"]
+mod first_frame_tests;
 #[cfg(test)]
 #[path = "wheel_tests.rs"]
 mod tests;

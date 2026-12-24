@@ -45,7 +45,7 @@ use elaris_session::internal::{InternalPage, InternalRoute};
 use entry::Category;
 use nav::NavItem;
 
-const SCROLL: &str = "settings-scroll";
+pub(super) const SCROLL: &str = "settings-scroll";
 pub(crate) const ABOUT_CATEGORY: &str = "settings-about";
 const KEYBOARD_CATEGORY: &str = "settings-keyboard";
 

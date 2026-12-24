@@ -220,7 +220,7 @@ impl RuntimeCore {
         let mut any_blocker: Option<(String, RemountBlocker)> = None;
 
         for (path, v) in &self.commit.virtuals {
-            let wants = self.wants_window(path, v) || v.anchor_delta() != 0.0;
+            let wants = self.wants_window(path, v) || v.kept_row_changed() || v.anchor_delta() != 0.0;
             any_wanted |= wants;
             if let Some(b) = virtual_list_blocker(
                 &self.tree.nodes,

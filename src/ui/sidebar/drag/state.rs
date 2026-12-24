@@ -34,6 +34,8 @@ pub(crate) struct TabDragState {
     pub(super) empty_favourite_area: Option<[f32; 4]>,
     pub(super) placeholder: Option<(TabSection, [f32; 4])>,
     pub(super) viewport: Option<[f32; 4]>,
+    /// Where the sidebar ends, below the list and its foot.
+    pub(super) sidebar_end: Option<f32>,
     /// The scroll viewport publishes its current offset and range without rebuilding the view.
     pub(super) scroll: Live<[f32; 2]>,
     pub(super) last_scroll_tick: Option<f64>,
@@ -59,6 +61,7 @@ impl Default for TabDragState {
             empty_favourite_area: None,
             placeholder: None,
             viewport: None,
+            sidebar_end: None,
             scroll: Live::new([0.0; 2]),
             last_scroll_tick: None,
         }
@@ -119,6 +122,12 @@ impl TabDragState {
 
     pub(crate) fn set_viewport(&mut self, rect: [f32; 4]) {
         self.viewport = Some(rect);
+    }
+
+    pub(crate) fn set_sidebar_rect(&mut self, rect: [f32; 4]) {
+        if valid_rect(rect) {
+            self.sidebar_end = Some(rect[1] + rect[3]);
+        }
     }
 
     pub(crate) fn set_section_rect(&mut self, section: TabSection, rect: [f32; 4]) {
@@ -363,6 +372,32 @@ impl TabDragState {
             return false;
         };
         (top..top + height).contains(&(y + h / 2.0))
+    }
+
+    /// How tall the list is.
+    pub(crate) fn list_height(&self) -> f32 {
+        self.viewport.map_or(0.0, |[_, _, _, height]| height)
+    }
+
+    /// Whether all of `tab`'s row, or of the header of the collapsed `folder` it is in, shows in
+    /// the list, once both have been laid out.
+    pub(crate) fn row_whole(&self, tab: TabId, folder: Option<FolderId>) -> Option<bool> {
+        self.row_whole_in(self.list_height(), tab, folder)
+    }
+
+    /// The same, for a list `height` tall where this one is.
+    pub(crate) fn row_whole_in(
+        &self,
+        height: f32,
+        tab: TabId,
+        folder: Option<FolderId>,
+    ) -> Option<bool> {
+        let [_, top, ..] = self.viewport?;
+        let [_, y, _, h] = match folder {
+            Some(folder) => *self.folder_rects.get(&folder)?,
+            None => self.tab_rect(tab)?,
+        };
+        Some(y >= top - 0.5 && y + h <= top + height + 0.5)
     }
 
     pub(crate) fn record_placeholder(&mut self, section: TabSection, rect: [f32; 4]) {

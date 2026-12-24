@@ -631,6 +631,8 @@ impl RuntimeCore {
         #[cfg(debug_assertions)]
         { self.commit.last_commit_clock = self.clock; }
         self.commit.memo_since = self.commit.memo.next_pass();
+        // Focus may have moved since the last commit, and the lists keep its row built.
+        self.track_focused_rows();
         for r in self.scroll.requests.reveals() {
             if r.at_end && let Some(&id) = self.tree.path_ids.get(&r.viewport)
                 && let Some(scroll) = self.scroll.scrolls.get_mut(&id)

@@ -322,7 +322,8 @@ impl Measurement<'_> {
             0
         };
         v.nested = nested;
-        v.no_anchor = el.cold.scroll_edges.no_anchor || scroll_no_anchor;
+        v.opted_out = el.cold.scroll_edges.no_anchor || scroll_no_anchor;
+        v.anchor_past_start = el.cold.scroll_edges.anchor;
         let overscan_changed = v.set_overscan(el.cold.virtual_overscan);
         let pins = el.cold.virtual_pins.as_deref();
         let sticky_changed = v.set_sticky_headers(pins.and_then(|p| p.headers.clone()));
@@ -416,7 +417,7 @@ impl Measurement<'_> {
         v.anchor = anchor;
         let owned = self.scroll_requests.owns(scroll_path);
         let delta = if held || owned { 0.0 } else { v.anchor_delta() };
-        offset = v.window_offset(offset + delta, pinned);
+        offset += delta;
         if !held && !owned
             && let Some(&scroll_id) = self.path_ids.get(scroll_path)
         {

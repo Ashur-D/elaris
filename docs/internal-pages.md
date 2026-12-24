@@ -92,8 +92,12 @@ come from `ui::theme` tokens, never literals.
 - `Frame::Standard(render)` returns a `PageLayout`; the framework adds the title row, description,
   toolbar, section navigation and scroll region. Use it for lists and documents (History,
   Bookmarks, Downloads, Task Manager, About, Privacy).
-- `Frame::Custom(render)` returns an `El` and owns its whole layout. Use it when the page is not a
-  title-plus-content page: New Tab (a launch surface) and Settings (its own master-detail shell).
+- `Frame::Custom(render, region)` returns an `El` and owns its whole layout; `region` is the key of
+  its scroll region, if it has one. Use it when the page is not a title-plus-content page: New Tab
+  (a launch surface) and Settings (its own master-detail shell).
+
+The pane names the page's scroll region (`El::keys_scroll`), which is how Page Up, Page Down, Home, End,
+Space and the arrows reach it from the pane, and Page Up and Page Down from the page's search field.
 
 `Custom` is a supported choice, not an escape from the framework. A custom page is still routed
 through `internal_pages!`, gets its title and icon from the registry, is reachable only from trusted
@@ -109,6 +113,9 @@ built, so opening and scrolling cost the same at 5,000 entries as at 50 (see
 stable row keys, so selection and scroll position survive a rebuild. Rows outside the window do not
 exist for Tab order or assistive technology; keep the focused row inside the window when moving.
 History pages through the database instead, because its source is a cursor, not a list in memory.
+
+A list keeps the rows being read in place while rows are added or removed above them. Give it
+`.scroll_anchor()`, so that a row that becomes its first still shows while the list is at its top.
 
 ## Verifying
 

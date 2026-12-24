@@ -193,6 +193,14 @@ pub(super) fn poll(state: &mut AppState, tx: &mut Tx) -> bool {
                 _ => None,
             };
             preview = target.map(|target| (drag.tab, target));
+            // A tab held at the list's edge sends no more events, so this poll asks for the next.
+            if drag.phase == Phase::Hovering
+                && !state.sidebar.collapsed
+                && let Some(y) = state.tab_drag.edge_scroll_target(tx.clock(), drag.point)
+            {
+                tx.scroll_to_instant("tabs-scroll", 0.0, y);
+                tx.wake_after(Duration::ZERO);
+            }
             if drag.phase == Phase::Released {
                 publish(target.map(|target| IncomingDrag {
                     phase: Phase::Ready(target),
@@ -389,6 +397,72 @@ mod tests {
         ));
         assert!(source.browser.tab(incoming).is_some());
         assert!(destination.browser.tab(existing).is_some());
+    }
+
+    #[test]
+    fn a_still_incoming_tab_at_the_lists_edge_scrolls_the_destination() {
+        use crate::tab::{Tab, TabSection};
+
+        let source = AppState::new(Some("source.example"));
+        let mut destination = AppState::new(Some("destination.example"));
+        for index in 0..40 {
+            destination
+                .browser
+                .open_tab(&format!("tab-{index}.example"))
+                .unwrap();
+        }
+        let incoming = source.browser.active_tab().map(Tab::id).unwrap();
+        let mut runtime = elaris_ui::Runtime::new(
+            destination,
+            crate::ui::view,
+            (900.0, 640.0),
+            elaris_ui::Env::default(),
+        );
+        runtime.frame(0.0);
+        runtime.frame(1.0);
+        runtime.frame(0.0);
+        let rect =
+            |runtime: &elaris_ui::Runtime<AppState>, key: &str| runtime.presented(key).unwrap().0;
+        // Asks for the very next frame, as it must to keep moving on its own.
+        let wants_next_frame = |runtime: &elaris_ui::Runtime<AppState>| {
+            runtime
+                .wake_deadline()
+                .is_some_and(|at| at <= runtime.clock)
+        };
+        let [x, y, w, h] = rect(&runtime, "tabs-scroll");
+        let point = [x + 0.5 * w, y + h - 10.0];
+        DRAG.set(Some(IncomingDrag {
+            source: source.window_id,
+            destination: runtime.state.window_id,
+            tab: incoming,
+            grouped: false,
+            point,
+            visual: DragVisual {
+                tab: incoming,
+                section: TabSection::Regular,
+                to: point,
+                to_size: [w, 34.0],
+                settling: false,
+            },
+            phase: Phase::Hovering,
+            deadline: None,
+        }));
+        let before = rect(&runtime, "tabs-scroll-content")[1];
+        for _ in 0..20 {
+            runtime.update_if(poll);
+            runtime.frame(1.0 / 60.0);
+        }
+        let held = rect(&runtime, "tabs-scroll-content")[1];
+        let asked = wants_next_frame(&runtime);
+        clear(source.window_id);
+        for _ in 0..10 {
+            runtime.update_if(poll);
+            runtime.frame(1.0 / 60.0);
+        }
+        let left = rect(&runtime, "tabs-scroll-content")[1];
+        assert!(before - held > 40.0, "{before} then {held}");
+        assert!(asked && !wants_next_frame(&runtime));
+        assert!((held - left).abs() < 0.5, "{held} then {left}");
     }
 
     #[test]

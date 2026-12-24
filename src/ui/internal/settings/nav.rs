@@ -118,7 +118,7 @@ fn destination(cx: &PageContext, item: &NavItem, selected: bool) -> El {
         .press(theme.press)
         .on_press_tx(move |state: &mut AppState, tx| {
             state.select_settings_category(key, tx);
-            tx.scroll_to_instant(super::SCROLL, 0.0, 0.0);
+            super::shell::show_from_top(tx);
         })
         .children(selection)
         .child(

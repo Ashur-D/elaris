@@ -557,6 +557,12 @@ fn mounted_row_focus_and_selection_keep_virtual_rows_until_scrolled_offscreen() 
         assert_equivalent(&rt, &fresh, &format!("selection-steady-{k}"));
     }
 
+    // The drag focused row-1, and the row of a focused control stays mounted.
+    for r in [&mut rt, &mut fresh] {
+        r.update(|_, tx| tx.blur());
+        r.frame(1.0 / 60.0);
+    }
+
     // 4. Scroll row-1 far out of sight: selection pin must still preserve offscreen selection!
     let scroll_far = |r: &mut Runtime<PaneState>| {
         let (vx, vy) = r.find("sc").expect("scroll");
