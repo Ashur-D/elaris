@@ -626,7 +626,7 @@ fn action_tiles<S: 'static>(panel: &Panel, apply: Apply<S>) -> El {
                 icon(&icons::RELOAD, design::ACTION_GLYPH).color(theme.text)
             }
             SiteControlAction::Settings => {
-                icon(&icons::SITE_CONTROLS, design::ACTION_GLYPH).color(theme.text)
+                icon(&icons::SETTINGS, design::ACTION_GLYPH).color(theme.text)
             }
         };
         let tile = el()
@@ -852,8 +852,18 @@ fn extension_choices(
         }
         _ => unreachable!(),
     };
-    let pinned = site.pins.in_address_bar(&id);
-    let label = if pinned {
+    let pinned = if site.horizontal {
+        site.pins.is_pinned(&id)
+    } else {
+        site.pins.in_address_bar(&id)
+    };
+    let label = if site.horizontal {
+        if pinned {
+            "Unpin from Toolbar"
+        } else {
+            "Pin to Toolbar"
+        }
+    } else if pinned {
         "Unpin from Address Bar"
     } else {
         "Pin to Address Bar"

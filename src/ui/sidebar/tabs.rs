@@ -25,17 +25,27 @@ mod sections;
 mod split;
 
 pub(crate) use context_menu::context_menu;
-pub(in crate::ui) use folder::{folder_glyph, folder_key};
-pub(in crate::ui) use icon::{dim_if_asleep, tab_icon};
+pub(in crate::ui) use context_menu::open_tab_menu;
+pub(in crate::ui) use drag_handler::{folder_drag_handler, tab_drag_handler};
+pub(in crate::ui) use folder::{folder_glyph, folder_key, name_field};
+pub(in crate::ui) use icon::{dim_if_asleep, tab_icon, with_audio};
 pub(in crate::ui) use overlay::drag_overlay;
 #[cfg(target_os = "macos")]
 pub(crate) use overlay::floating_drag_preview;
-pub(in crate::ui) use row::close_pressed;
+pub(in crate::ui) use row::{activate_pressed, close_pressed, end_button, pinned_back};
+pub(in crate::ui) use sections::line_key;
 use sections::{divider, favourites, new_tab_button, section_rows, shows_pin_spot};
 
 pub(crate) fn reveal_tab(state: &AppState, tab: &Tab, tx: &mut elaris_ui::Tx) {
     use super::drag::{PreviewItem, RowKind};
 
+    if state.horizontal_tabs() {
+        tx.scroll_into_view_in(
+            crate::ui::horizontal_tabs::SCROLL,
+            crate::ui::horizontal_tabs::key(tab.id()),
+        );
+        return;
+    }
     if tab.section() == TabSection::Favourite {
         return;
     }
@@ -189,9 +199,15 @@ fn ghost_row(state: &AppState, tab: &Tab, theme: &Theme) -> El {
     .a11y_hidden()
 }
 
-/// The key of the element that shows tab `id` and takes its focus.
-pub(in crate::ui) fn tab_key(id: crate::tab::TabId, section: TabSection) -> String {
-    if section == TabSection::Favourite {
+/// The key of the element that shows tab `id` in the current layout and takes its focus.
+pub(in crate::ui) fn tab_key(
+    state: &AppState,
+    id: crate::tab::TabId,
+    section: TabSection,
+) -> String {
+    if state.horizontal_tabs() {
+        crate::ui::horizontal_tabs::key(id)
+    } else if section == TabSection::Favourite {
         format!("favourite-{}", id.raw())
     } else {
         format!("tab-{}", id.raw())

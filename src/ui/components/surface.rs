@@ -6,15 +6,8 @@ use elaris_ui::{Color, El};
 
 use crate::ui::theme::{self, Theme};
 
-/// Only the outer tab rises. A focused pane inside a split keeps its own, flatter treatment.
 pub(in crate::ui) fn current_tab(tab: El, theme: &Theme) -> El {
     tab.fill(theme.tab_active)
-        .border(1.0, theme.separator)
-        .shadow(
-            theme::ACTIVE_SHADOW_Y,
-            theme::ACTIVE_SHADOW_BLUR,
-            theme.tab_active_shadow,
-        )
 }
 
 /// Splits in the rail, the favourites grid and the horizontal strip share one silhouette.

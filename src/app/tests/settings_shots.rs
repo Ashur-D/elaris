@@ -70,6 +70,14 @@ fn settings_screenshots() {
                 "gallery-pages",
                 "cheatsheet",
                 "tabs",
+                "horizontal-tabs",
+                "horizontal-compact",
+                "horizontal-search",
+                "horizontal-focused",
+                "horizontal-connected",
+                "horizontal-extensions",
+                "horizontal-extensions-hover",
+                "horizontal-overflow",
                 "address-idle",
                 "sidebar-address-idle",
                 "address-loading",
@@ -137,9 +145,6 @@ fn settings_screenshots() {
                 "spaces-swipe",
                 "spaces-pull",
                 "spaces-pull-part",
-                "spaces-themed",
-                "spaces-themed-swipe",
-                "spaces-themed-edit",
             ]) {
                 if only.as_deref().is_some_and(|only| !key.contains(only)) {
                     continue;
@@ -198,6 +203,9 @@ fn settings_screenshots() {
                         include_bytes!("../../../assets/fonts/allo/AlloVariable.ttf").as_slice(),
                     );
                 }
+                if matches!(key, "horizontal-search" | "horizontal-focused") {
+                    runtime.update(|_, tx| tx.focus("omnibox-input", false));
+                }
                 if key.starts_with("tab-routing") {
                     runtime.frame(0.0);
                     runtime.update(|_, tx| tx.scroll_to_instant("settings-scroll", 0.0, 385.0));
@@ -221,6 +229,15 @@ fn settings_screenshots() {
                 }
                 if key.starts_with("folders-") {
                     open_folder_panel(&mut runtime, key);
+                }
+                if key == "horizontal-extensions-hover" {
+                    let ([x, y, w, h], _) = runtime
+                        .presented("toolbar-pinned-extension-bitwarden@example.com")
+                        .unwrap();
+                    runtime.pointer_move(x + w / 2.0, y + h / 2.0);
+                    for _ in 0..30 {
+                        runtime.frame(0.016);
+                    }
                 }
                 if key == "gallery-hover" {
                     let ([x, y, w, h], _) = runtime
@@ -308,29 +325,12 @@ pub(super) fn fixture(key: &'static str) -> AppState {
         "peek" | "extension-popup" | "extension-install" | "address-idle" | "address-loading" => {
             "example.com"
         }
-        "private"
-        | "transfers"
-        | "commands"
-        | "omnibox-links"
-        | "commands-inline"
-        | "folders"
-        | "folders-nested"
-        | "folders-unloaded"
-        | "folders-panel"
-        | "folders-search"
-        | "folders-split"
-        | "tab-name-card"
-        | "folders-style"
-        | "spaces"
-        | "spaces-new"
-        | "spaces-edit"
-        | "spaces-delete"
-        | "spaces-swipe"
-        | "spaces-pull"
-        | "spaces-pull-part"
-        | "spaces-themed"
-        | "spaces-themed-swipe"
-        | "spaces-themed-edit" => "elaris://newtab",
+        "private" | "transfers" | "commands" | "omnibox-links" | "commands-inline" | "folders"
+        | "folders-nested" | "folders-unloaded" | "folders-panel" | "folders-search"
+        | "folders-split" | "tab-name-card" | "folders-style" | "spaces" | "spaces-new"
+        | "spaces-edit" | "spaces-delete" | "spaces-swipe" | "spaces-pull" | "spaces-pull-part" => {
+            "elaris://newtab"
+        }
         _ => "elaris://settings",
     };
     // Running the whole suite must show the same layout and data as --only. Seeded
@@ -524,7 +524,15 @@ pub(super) fn fixture(key: &'static str) -> AppState {
                 state.browser.tab_mut(id).unwrap().load_progress.value = 0.6;
             }
         }
-        "tabs" => {
+        "tabs"
+        | "horizontal-tabs"
+        | "horizontal-compact"
+        | "horizontal-search"
+        | "horizontal-focused"
+        | "horizontal-connected"
+        | "horizontal-extensions"
+        | "horizontal-extensions-hover"
+        | "horizontal-overflow" => {
             use crate::tab::TabSection;
             let settings = state.browser.active_tab().unwrap().id();
             for (route, section) in [
@@ -535,7 +543,53 @@ pub(super) fn fixture(key: &'static str) -> AppState {
                 let id = state.browser.open_tab(route).unwrap();
                 state.browser.move_tab_to(id, section, 0).unwrap();
             }
+            if key.starts_with("horizontal-") {
+                state.set_layout_preset(elaris_core::settings::LayoutPresetId::Horizontal);
+                state.set_compact_tabs(key == "horizontal-compact");
+                state.set_horizontal_connected_tabs(key == "horizontal-connected");
+                seed_extensions(&mut state, key);
+                state.set_extension_pinned("bitwarden@example.com", true);
+                for (section, label) in [
+                    (TabSection::Pinned, "Design"),
+                    (TabSection::Regular, "Reading"),
+                ] {
+                    let id = state.browser.open_tab("https://example.org").unwrap();
+                    state.browser.move_tab_to(id, section, 1).unwrap();
+                    let folder = state.browser.create_folder(&[id], label).unwrap();
+                    state.toggle_folder(folder);
+                }
+                state.browser.open_tab("elaris://downloads").unwrap();
+                if key == "horizontal-overflow" {
+                    for i in 0..18 {
+                        state
+                            .browser
+                            .open_tab(&format!("https://example.org/{i}"))
+                            .unwrap();
+                    }
+                }
+            }
             state.browser.activate_tab(settings);
+            if key.starts_with("horizontal-extensions") {
+                let id = state.browser.open_tab("https://example.org/").unwrap();
+                state.browser.activate_tab(id);
+                state.browser.tab_mut(id).unwrap().extensions =
+                    Some(vec![std::sync::Arc::new(crate::tab::TabExtensionButton {
+                        id: "bitwarden@example.com".into(),
+                        name: "Bitwarden Password Manager".into(),
+                        enabled: true,
+                        serial: 1,
+                        icon: None,
+                    })]);
+                if key == "horizontal-extensions" {
+                    state.open_toolbar_extensions();
+                }
+            }
+            if matches!(key, "horizontal-search" | "horizontal-focused") {
+                state.open_omnibox(crate::omnibox::Mode::New);
+                if key == "horizontal-search" {
+                    state.omnibox.input.insert("hi");
+                }
+            }
         }
         "page-downloads" | "page-downloads-filtered" => {
             seed_downloads(&state);
@@ -663,16 +717,8 @@ pub(super) fn fixture(key: &'static str) -> AppState {
             state.browser.place_split(first, 0);
             state.browser.place_split(second, 1);
         }
-        "spaces"
-        | "spaces-new"
-        | "spaces-edit"
-        | "spaces-delete"
-        | "spaces-swipe"
-        | "spaces-pull"
-        | "spaces-pull-part"
-        | "spaces-themed"
-        | "spaces-themed-swipe"
-        | "spaces-themed-edit" => {
+        "spaces" | "spaces-new" | "spaces-edit" | "spaces-delete" | "spaces-swipe"
+        | "spaces-pull" | "spaces-pull-part" => {
             let home = state.browser.spaces().first();
             let work = state
                 .browser
@@ -691,14 +737,7 @@ pub(super) fn fixture(key: &'static str) -> AppState {
             state.browser.open_tab("elaris://settings").unwrap();
             state.browser.focus_space(work);
             let tx = &mut elaris_ui::Tx::default();
-            if key.starts_with("spaces-themed") {
-                // Three spaces, three looks: one light, one dark gradient, one on the default.
-                state.browser.set_space_theme(work, Some("aurora".into()));
-                state.browser.set_space_theme(reading, Some("paper".into()));
-            }
             match key {
-                "spaces-themed-swipe" => state.spaces_ui.set_position_for_capture(0.45),
-                "spaces-themed-edit" => state.open_space_editor(Some(work), tx),
                 "spaces-new" => {
                     state.open_space_editor(None, tx);
                     state.toggle_space_look();

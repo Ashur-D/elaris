@@ -32,6 +32,7 @@ pub(crate) struct SuggestionCacheKey {
     bookmarks_revision: u64,
     tabs_revision: u64,
     sidebar_collapsed: bool,
+    horizontal: bool,
     search_engine: String,
 }
 
@@ -39,6 +40,7 @@ impl SuggestionCacheKey {
     fn of(state: &super::AppState) -> Self {
         let mut key = Self {
             query: state.omnibox.query().to_owned(),
+            horizontal: state.horizontal_tabs(),
             scope: state.omnibox.scope,
             ..Self::default()
         };
@@ -251,7 +253,11 @@ impl super::AppState {
         {
             return suggestions.clone();
         }
-        let suggestions: Rc<[Suggestion]> = self.compute_suggestions(&key).into();
+        let mut suggestions = self.compute_suggestions(&key);
+        if key.horizontal {
+            suggestions.retain(|entry| !matches!(entry.action, Action::ToggleSidebar));
+        }
+        let suggestions: Rc<[Suggestion]> = suggestions.into();
         *self.suggestion_cache.borrow_mut() = Some((key, suggestions.clone()));
         suggestions
     }

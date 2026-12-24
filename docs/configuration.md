@@ -7,7 +7,7 @@ Invalid entries are reported on the Settings
 page and skipped; the rest of the file still applies.
 See [profile migrations](profile-migrations.md) for how Elaris handles older or newer config files.
 
-Looks and per-space colours live in `theme.toml`; see [Themes](themes.md).
+The window follows the system light or dark appearance. Adjust the accent colour, glass and transparency in Settings > Appearance.
 
 ## Glass on macOS
 
@@ -25,9 +25,7 @@ glass_style = "frosted" # or "liquid"
 
 ## Linux desktop appearance
 
-On Linux, a new or reset configuration follows the desktop font family and accent colour
-when the desktop settings portal provides them. Explicit font and accent settings still win,
-as do theme and Space accent overrides.
+On Linux, the interface follows the desktop font family and accent colour when available, unless set explicitly.
 
 ## Spare renderer
 
@@ -118,6 +116,33 @@ Regular-window overrides are stored by origin in `[site_zoom]` in `config.toml`:
 ```
 
 Private windows start from the browser default and keep their own changes until the window closes.
+
+## Horizontal tabs
+
+Choose **Horizontal** under **Settings → Tabs & sidebar → Browser layout** for tabs above
+the address bar. **Compact** puts both on one row. The vertical layout remains the default.
+Switching layouts keeps your tabs, favourites, pins and folders.
+
+```toml
+[appearance]
+tab_layout = "horizontal"
+compact_tabs = false
+show_tab_strip_when_empty = true
+horizontal_address_bar_full_width = true
+horizontal_full_pinned_tabs = false
+horizontal_connected_tabs = false
+
+[horizontal_toolbar]
+start = ["back", "forward", "reload"]
+end = ["downloads", "extensions", "profile", "menu"]
+```
+
+Turn on **Connect active tab to toolbar** (`horizontal_connected_tabs`) to curve the
+active tab into the toolbar in Horizontal and Dynamic layouts. Compact uses one row,
+so it keeps the flat tabs. Set `horizontal_full_pinned_tabs` to show titles on pinned tabs. If the strip hides when
+empty, `horizontal_address_bar_full_width` controls whether the idle address bar fills
+the available space. The horizontal toolbar keeps its own button order on either side
+of the address bar. `extensions` groups pinned actions with the Extensions button.
 
 ## Toolbar buttons
 

@@ -7,7 +7,7 @@ use crate::ui::{
     folder_style::{self, Change},
     theme,
 };
-use elaris_session::folder_style::{FolderColor, FolderIcon};
+use elaris_session::folder_style::FolderIcon;
 use elaris_ui::{
     App, ColorScheme, Cx, El, NativePopover, OverlayHandle, OverlayInput, OverlayOptions,
     OverlaySpec, PopoverEdge, el, tok::space,
@@ -17,7 +17,6 @@ use std::cell::RefCell;
 struct Picker {
     settings: elaris_core::settings::Settings,
     icon: Option<FolderIcon>,
-    color: Option<FolderColor>,
     label: String,
     generation: u64,
 }
@@ -61,7 +60,6 @@ fn view(picker: &Option<Picker>, cx: &mut Cx<Option<Picker>>) -> El {
         .label(p.label.clone())
         .child(folder_style::panel(
             p.icon,
-            p.color,
             &theme::for_settings(&p.settings, cx.system_dark()),
             edit,
         ))
@@ -71,10 +69,8 @@ fn edit(picker: &mut Option<Picker>, change: Change) {
     let Some(p) = picker else { return };
     match change {
         Change::Icon(icon) => p.icon = icon,
-        Change::Color(color) => p.color = color,
         Change::Reset => {
             p.icon = None;
-            p.color = None;
         }
     }
     HOST.with_borrow_mut(|host| {
@@ -135,15 +131,14 @@ pub(crate) fn anchor([x, y, w, h]: [f32; 4], edge: PopoverEdge) -> El {
                 }
                 host.shown = true;
                 let generation = host.generation;
-                let settings = state.settings_in_view();
-                let (icon, color) = (found.icon, found.color);
+                let settings = state.settings.clone();
+                let icon = found.icon;
                 let label = format!("Customize “{}”", found.name);
                 host.handle.update(move |picker, tx| {
                     AppState::apply_interface_font(tx, &settings.font);
                     *picker = Some(Picker {
                         settings,
                         icon,
-                        color,
                         label,
                         generation,
                     });

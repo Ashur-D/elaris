@@ -70,8 +70,8 @@ pub struct SessionSpace {
     pub icon: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub search_engine: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub theme: Option<String>,
+    #[serde(default, rename = "theme", skip_serializing)]
+    legacy_theme: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub tabs: Vec<usize>,
 }
@@ -375,7 +375,7 @@ impl Session {
                 color: space.color.clone(),
                 icon: space.icon.clone(),
                 search_engine: space.search_engine.clone(),
-                theme: space.theme.clone(),
+                legacy_theme: None,
                 tabs: Vec::new(),
             })
             .collect();
@@ -404,7 +404,6 @@ impl Session {
             color: space.color.clone(),
             icon: space.icon.clone(),
             search_engine: space.search_engine.clone(),
-            theme: space.theme.clone(),
         }))
     }
 
@@ -724,22 +723,14 @@ mod tests {
     }
 
     #[test]
-    fn a_spaces_theme_survives_a_save_even_for_a_single_space() {
-        let mut spaces = Spaces::default();
-        assert!(spaces.set_theme(spaces.first(), Some("midnight".into())));
-        let mut session = Session::new(Vec::new(), 0);
-        session.set_spaces(&spaces, spaces.first(), |_| None);
-        let bytes = encode(&[session], true).unwrap();
-        let loaded = decode(&bytes).unwrap().unwrap().remove(0);
-        assert_eq!(
-            loaded.saved_spaces().all()[0].theme.as_deref(),
-            Some("midnight")
-        );
-        // A saved session from before themes still reads.
-        let old = br#"{"version":6,"tabs":[],"active_tab":0,"spaces":[{"id":1,"name":"A"}]}"#;
-        assert_eq!(
-            decode(old).unwrap().unwrap()[0].saved_spaces().all()[0].theme,
-            None
+    fn a_legacy_space_loads_without_resaving_its_theme() {
+        let old = br#"{"version":6,"tabs":[],"active_tab":0,"spaces":[{"id":1,"name":"A","theme":"midnight"}]}"#;
+        let sessions = decode(old).unwrap().unwrap();
+        assert_eq!(sessions[0].saved_spaces().all()[0].name, "A");
+        assert!(
+            !String::from_utf8(encode(&sessions, true).unwrap())
+                .unwrap()
+                .contains("midnight")
         );
     }
 

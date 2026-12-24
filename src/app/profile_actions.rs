@@ -215,14 +215,6 @@ impl AppState {
         self.profile_name = elaris_ui::TextEdit::new(profile.as_ref().map_or("", |p| &p.name));
         self.profile_color = profile.as_ref().and_then(|p| p.color.clone());
         self.profile_icon = profile.and_then(|p| p.icon);
-        if self.profile_target.is_none() {
-            let palette = elaris_core::appearance::AccentColor::ALL;
-            self.profile_color = Some(
-                palette[self.profile_directory.len() % palette.len()]
-                    .config_key()
-                    .into(),
-            );
-        }
         self.profile_editor = true;
     }
 

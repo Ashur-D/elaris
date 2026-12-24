@@ -8,7 +8,6 @@ use elaris_session::spaces::{Space, SpaceId};
 use elaris_ui::{Anim, El, Spring, col, el, icon, row};
 
 use crate::app::AppState;
-use crate::ui::spaces;
 use crate::ui::theme::{self, Theme};
 
 /// The key of the dock, which the editor popover opens above when it creates a space.
@@ -85,7 +84,7 @@ pub(crate) fn dock(state: &AppState, theme: &Theme) -> Option<El> {
                 .on_secondary_press(move |state: &mut AppState, _, tx| {
                     state.open_space_editor(Some(id), tx);
                 })
-                .child(mark(entry, at, at != open, lit, motion)),
+                .child(mark(entry, theme, at != open, lit, motion)),
         );
     }
     Some(
@@ -98,11 +97,8 @@ pub(crate) fn dock(state: &AppState, theme: &Theme) -> Option<El> {
     )
 }
 
-/// What a cell draws: a compact active pill or an inactive dot, in its own colour and dimmed until
-/// it is the one on screen.
-fn mark(space: &Space, ordinal: usize, dot: bool, lit: f32, motion: Spring) -> El {
-    let look = spaces::look_of(space, ordinal);
-    let color = theme::accent_color(look.accent);
+fn mark(space: &Space, theme: &Theme, dot: bool, lit: f32, motion: Spring) -> El {
+    let color = theme.icon;
     let opacity = theme::SPACE_DIM_OPACITY + (1.0 - theme::SPACE_DIM_OPACITY) * lit;
     let (width, height) = if dot {
         (theme::SPACE_DOT_SQUEEZED, theme::SPACE_DOT_SQUEEZED)
@@ -122,116 +118,6 @@ fn mark(space: &Space, ordinal: usize, dot: bool, lit: f32, motion: Spring) -> E
 /// The creator's front card becomes the new mark in the dock.
 pub(crate) fn creation_match(id: SpaceId) -> String {
     format!("space-creation-{}", id.raw())
-}
-
-/// One layer of tint per coloured space across the whole window, each as opaque as the space is
-/// near the one on screen, so a swipe crossfades the window's colour with the fingers and a
-/// switch with a spring. Layers stay mounted, and fade, rather than appearing.
-pub(crate) fn tint(state: &AppState) -> Vec<El> {
-    if !state.has_spaces() {
-        return Vec::new();
-    }
-    let spaces = state.browser.spaces();
-    let ui = &state.spaces_ui;
-    let reduced = state.reduced_motion();
-    let shown = spaces.index_of(state.browser.active_space()).unwrap_or(0) as f32 + ui.position;
-    let motion = if ui.swiping() || reduced {
-        Spring::NONE
-    } else {
-        theme::SPACE_SETTLE
-    };
-    // Preview in the same full-window layer, keeping its identity through creation.
-    let draft = state
-        .spaces_ui
-        .editor
-        .as_ref()
-        .filter(|editor| editor.target.is_none())
-        .and_then(|editor| {
-            Some((
-                spaces.next_id()?,
-                spaces::tint_color(editor.color.as_deref())?,
-            ))
-        });
-    spaces
-        .all()
-        .iter()
-        .enumerate()
-        .filter_map(|(at, space)| {
-            let near = if draft.is_some() {
-                0.0
-            } else {
-                (1.0 - (at as f32 - shown).abs()).max(0.0)
-            };
-            Some((space.id, spaces::tint_color(space.color.as_deref())?, near))
-        })
-        .chain(draft.map(|(id, color)| (id, color, 1.0)))
-        .map(|(id, color, opacity)| {
-            el().key(format!("space-tint-{}", id.raw()))
-                .absolute(0.0, 0.0)
-                .w_full()
-                .h_full()
-                .gradient(
-                    color.alpha(theme::SPACE_TINT_TOP),
-                    color.alpha(theme::SPACE_TINT_BOTTOM),
-                )
-                .opacity(opacity)
-                .opacity_motion(motion)
-                .inert()
-                .a11y_hidden()
-        })
-        .collect()
-}
-
-/// The window's colour in every space, one full-window layer each, as opaque as the space is
-/// near the one on screen, so a swipe crossfades the backdrop with the fingers and a switch
-/// settles with a spring. Empty when no space looks different from another, and the window
-/// draws one layer of its own.
-pub(crate) fn backdrop(state: &AppState, system_dark: bool) -> Vec<El> {
-    if !state.has_spaces() {
-        return Vec::new();
-    }
-    let spaces = state.browser.spaces();
-    let themes = &state.settings.themes;
-    let identity = |space: &Space| {
-        space
-            .theme
-            .as_deref()
-            .filter(|id| themes.contains(id))
-            .unwrap_or_else(|| themes.default_id())
-            .to_owned()
-    };
-    let first = spaces.all().first().map(identity);
-    if spaces
-        .all()
-        .iter()
-        .all(|space| Some(identity(space)) == first)
-    {
-        return Vec::new();
-    }
-    let ui = &state.spaces_ui;
-    let shown = spaces.index_of(state.browser.active_space()).unwrap_or(0) as f32 + ui.position;
-    let motion = if ui.swiping() || state.reduced_motion() {
-        Spring::NONE
-    } else {
-        theme::SPACE_SETTLE
-    };
-    spaces
-        .all()
-        .iter()
-        .enumerate()
-        .map(|(at, space)| {
-            let near = (1.0 - (at as f32 - shown).abs()).max(0.0);
-            let look = state.settings.look(space.theme.as_deref());
-            let theme = theme::for_look(&look, system_dark);
-            crate::ui::window::tint_layer(
-                format!("space-backdrop-{}", space.id.raw()),
-                &theme,
-                true,
-            )
-            .opacity(near)
-            .opacity_motion(motion)
-        })
-        .collect()
 }
 
 /// Pulling past the last space completes the ring. A tinted center signals that releasing

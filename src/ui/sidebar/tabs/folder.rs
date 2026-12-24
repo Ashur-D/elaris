@@ -59,7 +59,7 @@ pub(super) fn folder_header(
         .snap_on_reduced_motion(true);
     let leading = folder_glyph(folder, theme::ICON, Some(playback))
         .key(format!("{}-icon", folder_key(id)))
-        .color(theme.folder_ink(folder.color))
+        .color(theme.text_muted)
         .a11y_hidden();
     #[cfg(test)]
     let leading = leading.test_id(match folder.icon {

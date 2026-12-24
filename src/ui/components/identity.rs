@@ -1,9 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! The colour and icon choosers profiles and spaces share: one row of accent swatches and one of
-//! glyphs, each a radio group that applies a choice as a token the caller stores.
-
-use elaris_core::appearance::AccentColor;
 use elaris_ui::tok::space;
 use elaris_ui::{El, Icon, el, icon, row};
 
@@ -26,18 +22,12 @@ const ICONS: [(&str, &str, &Icon); 8] = [
 /// How much of its colour a badge's disc keeps, so the glyph reads on it in both appearances.
 pub(in crate::ui) const DISC_ALPHA: f32 = 0.22;
 
-/// A saved colour and icon token resolved: an unknown or unset colour is the palette's
-/// `ordinal`th, and an unknown or unset icon is `None`, for the caller's own default.
 pub(in crate::ui) struct Resolved {
-    pub(in crate::ui) accent: AccentColor,
     pub(in crate::ui) icon: Option<&'static Icon>,
 }
 
-pub(in crate::ui) fn resolve(color: Option<&str>, icon: Option<&str>, ordinal: usize) -> Resolved {
+pub(in crate::ui) fn resolve(icon: Option<&str>) -> Resolved {
     Resolved {
-        accent: color
-            .and_then(AccentColor::from_config_key)
-            .unwrap_or(AccentColor::ALL[ordinal % AccentColor::ALL.len()]),
         icon: icon.and_then(icon_for),
     }
 }
@@ -57,27 +47,21 @@ pub(in crate::ui) type Pick = fn(&mut AppState, &'static str);
 pub(in crate::ui) struct Subject<'a> {
     pub(in crate::ui) prefix: &'a str,
     pub(in crate::ui) label: &'a str,
-    pub(in crate::ui) accent: AccentColor,
     pub(in crate::ui) icon: Option<&'static Icon>,
-    pub(in crate::ui) show_icons: bool,
     /// The room the rows have, when it is less than they would take: the choices shrink to fit.
     pub(in crate::ui) room: Option<f32>,
 }
 
-/// Both rows of choices for `subject`.
 pub(in crate::ui) fn pickers(
     subject: Subject,
     theme: &Theme,
     reduced: bool,
-    pick_colour: Pick,
     pick_icon: Pick,
 ) -> El {
     let Subject {
         prefix,
         label,
-        accent,
         icon: chosen_icon,
-        show_icons,
         room,
     } = subject;
     // Each row is as wide as its choices and the gaps between them.
@@ -87,48 +71,7 @@ pub(in crate::ui) fn pickers(
             wanted.min((room - space::S2 * (count - 1) as f32) / count as f32)
         })
     };
-    let swatch = fit(AccentColor::ALL.len());
     let cell = fit(ICONS.len());
-    let mut colours = row()
-        .key(format!("{prefix}-colours"))
-        .focus_group()
-        .directional_focus()
-        .role("radiogroup")
-        .label(format!("{label} colour"))
-        .gap(space::S2)
-        .center_y();
-    for (index, candidate) in AccentColor::ALL.into_iter().enumerate() {
-        let chosen = accent == candidate;
-        let mut swatch = el()
-            .key(format!("{prefix}-colour-{}", candidate.config_key()))
-            .focusable(true)
-            .role("radio")
-            .label(candidate.label())
-            .help(candidate.label())
-            .checked(chosen)
-            .focus_selected(chosen)
-            .position_in_set(index + 1, AccentColor::ALL.len())
-            .size(swatch, swatch)
-            .radius(swatch / 2.0)
-            .center()
-            .focus_ring(theme::FOCUS_WIDTH, 1.0, theme.focus)
-            .hover(theme.hover)
-            .press(theme.press)
-            .on_press(move |state: &mut AppState| pick_colour(state, candidate.config_key()))
-            .child(
-                el().key(format!("selected-{chosen}"))
-                    .transition(theme::glyph_morph(reduced))
-                    .animated_changes()
-                    .size(theme::ICON, theme::ICON)
-                    .radius(theme::ICON / 2.0)
-                    .fill(theme::accent_color(candidate))
-                    .a11y_hidden(),
-            );
-        if chosen {
-            swatch = swatch.border(2.0, theme::accent_color(candidate));
-        }
-        colours = colours.child(swatch);
-    }
     let mut icons = row()
         .key(format!("{prefix}-icons"))
         .focus_group()
@@ -168,11 +111,7 @@ pub(in crate::ui) fn pickers(
         }
         icons = icons.child(choice);
     }
-    let mut picker = elaris_ui::col().w_full().gap(space::S2).child(colours);
-    if show_icons {
-        picker = picker.child(icons);
-    }
-    picker
+    icons
 }
 
 #[cfg(test)]
@@ -180,19 +119,15 @@ mod tests {
     use super::*;
 
     #[test]
-    fn unsupported_tokens_fall_back_to_a_stable_colour_and_no_icon() {
-        let look = resolve(Some("unknown"), Some("unknown"), AccentColor::ALL.len() + 1);
-        assert_eq!(look.accent, AccentColor::ALL[1]);
+    fn unsupported_tokens_fall_back_to_no_icon() {
+        let look = resolve(Some("unknown"));
         assert!(look.icon.is_none());
     }
 
     #[test]
     fn each_picker_token_resolves_to_its_own_glyph() {
         for (token, _, glyph) in ICONS {
-            assert!(std::ptr::eq(
-                resolve(None, Some(token), 0).icon.unwrap(),
-                glyph
-            ));
+            assert!(std::ptr::eq(resolve(Some(token)).icon.unwrap(), glyph));
         }
     }
 }

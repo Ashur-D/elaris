@@ -42,7 +42,7 @@ fn spacing_between_layout_previews_stays_even_when_selection_changes() {
                     "{pair:?}"
                 );
                 assert!(
-                    (nx - x - w - crate::ui::theme::CUSTOMIZE_TILE_GAP).abs() <= 1.0,
+                    (nx - x - w - crate::ui::theme::SETTINGS_OPTION_GAP).abs() <= 1.0,
                     "{pair:?}"
                 );
             }
@@ -671,7 +671,7 @@ fn opening_the_editor_reveals_only_the_selected_profiles_choices() {
     state.edit_profile(Some(state.profile_directory[1].clone()));
     let open = keys(&runtime(state));
     assert!(open.contains(&format!("profile-{other}")));
-    assert!(open.contains(&format!("profile-{other}-colour-green")));
+    assert!(!open.contains(&format!("profile-{other}-colour-green")));
     assert!(open.contains(&format!("profile-{other}-icon-star")));
     assert!(!open.contains(&"profile-1-icon-star".to_owned()));
     assert!(
@@ -733,13 +733,12 @@ fn profile_editor_round_trip() {
         click(&mut ui, "profile-name");
         ui.paste("Work");
         click(&mut ui, "profile-badge-picker");
-        click(&mut ui, "profile-1-colour-green");
         click(&mut ui, "profile-1-icon-star");
         click(&mut ui, "profile-save");
         let work = host.list().unwrap().pop().unwrap();
         assert_eq!(work.name, "Work");
         assert_eq!(work.icon.as_deref(), Some("star"));
-        assert_eq!(work.color.as_deref(), Some("green"));
+        assert!(work.color.is_none());
         let id = work.id.raw();
         let actions = format!("profile-actions-{id}");
         click(&mut ui, &actions);

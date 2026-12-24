@@ -584,6 +584,7 @@ fn incoming_drop_settles_from_pointer_into_laid_out_favourite_tile() {
     state.record_placeholder(target.section, [10.0, 80.0, 220.0, 58.0]);
     state.settle_incoming(
         DragVisual {
+            horizontal: false,
             tab: id,
             section: TabSection::Regular,
             to: [80.0, 125.0],
@@ -656,6 +657,7 @@ fn a_split_settle_cancels_when_the_split_breaks_up_before_it_lands() {
     let mut state = TabDragState::default();
     state.settle_incoming(
         DragVisual {
+            horizontal: false,
             tab: a,
             section: TabSection::Regular,
             to: [10.0, 140.0],

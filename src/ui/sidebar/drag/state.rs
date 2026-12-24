@@ -15,6 +15,7 @@ use crate::tab::{FolderId, Tab, TabId, TabSection};
 use crate::ui::theme;
 
 pub(crate) struct TabDragState {
+    pub(super) horizontal: bool,
     pub(super) gesture: Option<Gesture>,
     pub(super) incoming: Option<(TabId, TabDropTarget)>,
     pub(super) outside: bool,
@@ -44,6 +45,7 @@ pub(crate) struct TabDragState {
 impl Default for TabDragState {
     fn default() -> Self {
         Self {
+            horizontal: false,
             gesture: None,
             incoming: None,
             outside: false,
@@ -128,6 +130,11 @@ impl TabDragState {
         if valid_rect(rect) {
             self.sidebar_end = Some(rect[1] + rect[3]);
         }
+    }
+
+    pub(crate) fn set_horizontal_viewport(&mut self, rect: [f32; 4]) {
+        self.horizontal = true;
+        self.set_viewport(rect);
     }
 
     pub(crate) fn set_section_rect(&mut self, section: TabSection, rect: [f32; 4]) {
@@ -376,7 +383,8 @@ impl TabDragState {
 
     /// How tall the list is.
     pub(crate) fn list_height(&self) -> f32 {
-        self.viewport.map_or(0.0, |[_, _, _, height]| height)
+        self.viewport
+            .map_or(0.0, |rect| rect[if self.horizontal { 2 } else { 3 }])
     }
 
     /// Whether all of `tab`'s row, or of the header of the collapsed `folder` it is in, shows in
@@ -392,12 +400,13 @@ impl TabDragState {
         tab: TabId,
         folder: Option<FolderId>,
     ) -> Option<bool> {
-        let [_, top, ..] = self.viewport?;
-        let [_, y, _, h] = match folder {
+        let axis = usize::from(!self.horizontal);
+        let top = self.viewport?[axis];
+        let rect = match folder {
             Some(folder) => *self.folder_rects.get(&folder)?,
             None => self.tab_rect(tab)?,
         };
-        Some(y >= top - 0.5 && y + h <= top + height + 0.5)
+        Some(rect[axis] >= top - 0.5 && rect[axis] + rect[axis + 2] <= top + height + 0.5)
     }
 
     pub(crate) fn record_placeholder(&mut self, section: TabSection, rect: [f32; 4]) {
@@ -408,6 +417,10 @@ impl TabDragState {
 
     pub(crate) fn scroll_live(&self) -> Live<[f32; 2]> {
         self.scroll.clone()
+    }
+
+    pub(crate) fn has_preview(&self) -> bool {
+        self.is_dragging() || self.incoming.is_some()
     }
 
     /// Whether a tab is being dragged over this window, from this window or another.

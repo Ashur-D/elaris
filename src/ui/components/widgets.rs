@@ -486,11 +486,9 @@ fn message_layout(
 
 #[test]
 fn switches_ignore_page_transparency() {
-    use elaris_core::appearance::AccentColor;
-
     for dark in [false, true] {
         let colors = |glass| {
-            let theme = theme::palette(dark, glass, 20, AccentColor::ALL[0]);
+            let theme = theme::palette(dark, glass, 20);
             let c = theme.kit(theme.settings_surface).c;
             [c.knob, c.knob_on, c.bg_accent, c.layer_04]
         };

@@ -50,7 +50,7 @@ impl SiteForceDark {
 use std::path::PathBuf;
 
 use crate::address::{CustomSearchEngine, SearchEngine};
-use crate::appearance::{AccentColor, BackgroundColor, GlassStyle};
+use crate::appearance::{Accent, AccentColor, GlassStyle};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum StartupMode {
@@ -93,32 +93,99 @@ impl ProfileSwitchMode {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum TabLayout {
+    #[default]
+    Vertical,
+    Horizontal,
+}
+
+impl TabLayout {
+    pub const ALL: [Self; 2] = [Self::Vertical, Self::Horizontal];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Vertical => "Vertical",
+            Self::Horizontal => "Horizontal",
+        }
+    }
+
+    pub fn config_key(self) -> &'static str {
+        match self {
+            Self::Vertical => "vertical",
+            Self::Horizontal => "horizontal",
+        }
+    }
+}
+
 /// A named arrangement of the browser chrome, available from the browser's context menus.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct LayoutPreset {
     pub id: LayoutPresetId,
     pub label: &'static str,
+    pub tab_layout: TabLayout,
     pub address_bar: AddressBarPosition,
+    pub compact_tabs: bool,
+    pub horizontal_address_bar_full_width: bool,
+    pub show_tab_strip_when_empty: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LayoutPresetId {
+    Horizontal,
+    Dynamic,
+    Compact,
     CompactToolbar,
     Vertical,
 }
 
 /// The single registry for named browser layouts. Consumers should use this to display or apply
 /// presets rather than re-creating their settings in UI code.
-pub const LAYOUT_PRESETS: [LayoutPreset; 2] = [
+pub const LAYOUT_PRESETS: [LayoutPreset; 5] = [
+    LayoutPreset {
+        id: LayoutPresetId::Horizontal,
+        label: "Horizontal",
+        tab_layout: TabLayout::Horizontal,
+        address_bar: AddressBarPosition::Toolbar,
+        compact_tabs: false,
+        horizontal_address_bar_full_width: true,
+        show_tab_strip_when_empty: true,
+    },
+    LayoutPreset {
+        id: LayoutPresetId::Dynamic,
+        label: "Dynamic",
+        tab_layout: TabLayout::Horizontal,
+        address_bar: AddressBarPosition::Toolbar,
+        compact_tabs: false,
+        horizontal_address_bar_full_width: true,
+        show_tab_strip_when_empty: false,
+    },
+    LayoutPreset {
+        id: LayoutPresetId::Compact,
+        label: "Compact",
+        tab_layout: TabLayout::Horizontal,
+        address_bar: AddressBarPosition::Toolbar,
+        compact_tabs: true,
+        horizontal_address_bar_full_width: false,
+        show_tab_strip_when_empty: false,
+    },
     LayoutPreset {
         id: LayoutPresetId::CompactToolbar,
         label: "Compact toolbar",
+        tab_layout: TabLayout::Vertical,
         address_bar: AddressBarPosition::CompactToolbar,
+        compact_tabs: false,
+        horizontal_address_bar_full_width: true,
+        show_tab_strip_when_empty: false,
     },
     LayoutPreset {
         id: LayoutPresetId::Vertical,
         label: "Vertical",
+        tab_layout: TabLayout::Vertical,
         address_bar: AddressBarPosition::Sidebar,
+        compact_tabs: false,
+        horizontal_address_bar_full_width: true,
+        show_tab_strip_when_empty: false,
     },
 ];
 
@@ -131,7 +198,8 @@ impl LayoutPresetId {
     }
 }
 
-/// Where the address bar sits: atop the sidebar, or in a toolbar above the page.
+/// Where the vertical layout puts the address bar: atop the sidebar, or in a toolbar above the
+/// page. The horizontal layout always uses its toolbar.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum AddressBarPosition {
     #[default]
@@ -177,12 +245,14 @@ pub enum ToolbarItem {
     Spaces,
     /// One button for each extension pinned to the toolbar.
     Extensions,
+    Profile,
+    Menu,
     /// Empty room between groups of buttons. A row holds as many as it has room for.
     Spacer,
 }
 
 impl ToolbarItem {
-    pub const ALL: [Self; 12] = [
+    pub const ALL: [Self; 14] = [
         Self::SidebarToggle,
         Self::Back,
         Self::Forward,
@@ -194,6 +264,8 @@ impl ToolbarItem {
         Self::Settings,
         Self::Spaces,
         Self::Extensions,
+        Self::Profile,
+        Self::Menu,
         Self::Spacer,
     ];
 
@@ -210,6 +282,8 @@ impl ToolbarItem {
             Self::Settings => "Settings",
             Self::Spaces => "Spaces",
             Self::Extensions => "Pinned Extensions",
+            Self::Profile => "Profiles",
+            Self::Menu => "Browser menu",
             Self::Spacer => "Spacer",
         }
     }
@@ -227,6 +301,8 @@ impl ToolbarItem {
             Self::Settings => "settings",
             Self::Spaces => "spaces",
             Self::Extensions => "extensions",
+            Self::Profile => "profile",
+            Self::Menu => "menu",
             Self::Spacer => "spacer",
         }
     }
@@ -241,7 +317,8 @@ impl ToolbarItem {
     }
 }
 
-/// Where toolbar buttons sit: the row atop the sidebar, and the row below its tabs.
+/// Where toolbar buttons sit. With vertical tabs: the row atop the sidebar, and the row below its
+/// tabs. With horizontal tabs: before the address bar, and after it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ToolbarArea {
     Start,
@@ -290,6 +367,18 @@ impl Default for Toolbar {
 }
 
 impl Toolbar {
+    pub fn horizontal() -> Self {
+        Self {
+            start: vec![ToolbarItem::Back, ToolbarItem::Forward, ToolbarItem::Reload],
+            end: vec![
+                ToolbarItem::Downloads,
+                ToolbarItem::Extensions,
+                ToolbarItem::Profile,
+                ToolbarItem::Menu,
+            ],
+        }
+    }
+
     pub fn area(&self, area: ToolbarArea) -> &[ToolbarItem] {
         match area {
             ToolbarArea::Start => &self.start,
@@ -755,7 +844,10 @@ pub struct Settings {
     pub autoplay: crate::permissions::AutoplayPolicy,
     /// Darkens pages that don't provide a dark theme of their own.
     pub force_dark: bool,
+    pub tab_layout: TabLayout,
     pub address_bar: AddressBarPosition,
+    /// The horizontal layout puts its tabs, navigation and address bar in a single row.
+    pub compact_tabs: bool,
     /// The interface's font family: a CSS family list naming installed or bundled fonts.
     pub font: String,
     #[cfg(target_os = "linux")]
@@ -763,6 +855,13 @@ pub struct Settings {
     /// A hidden vertical sidebar leaves a toolbar above the page. Off, with the address bar in the
     /// sidebar, the page fills the window and the sidebar floats in with the address bar.
     pub collapsed_toolbar: bool,
+    /// Keeps the horizontal tab row visible when no tabs are open.
+    pub show_tab_strip_when_empty: bool,
+    /// Lets the horizontal layout's address field use the full width in an empty window.
+    pub horizontal_address_bar_full_width: bool,
+    /// The horizontal layout shows pinned tabs as full tabs with titles instead of icons.
+    pub horizontal_full_pinned_tabs: bool,
+    pub horizontal_connected_tabs: bool,
     pub sidebar_side: SidebarSide,
     pub new_tab_position: NewTabPosition,
     pub page_style: PageStyle,
@@ -776,6 +875,7 @@ pub struct Settings {
     pub archive_hours: u16,
     pub link_routes: Vec<(String, String)>,
     pub toolbar: Toolbar,
+    pub horizontal_toolbar: Toolbar,
     /// The vertical sidebar's width in points, as last dragged; none keeps the built-in width.
     pub sidebar_width: Option<u16>,
     /// The vertical sidebar was last left hidden, so new windows open with it hidden.
@@ -794,9 +894,7 @@ pub struct Settings {
     #[cfg(target_os = "linux")]
     pub follow_desktop_accent: bool,
     #[cfg(target_os = "linux")]
-    pub desktop_accent: Option<crate::theme::Rgba>,
-    /// The themes `theme.toml` and the presets offer, and which one is the default.
-    pub themes: crate::theme::ThemeBook,
+    pub desktop_accent: Option<[u8; 3]>,
     pub search_engine: SearchEngine,
     /// The user's own providers from `[search.engines]`, in config order.
     pub custom_search_engines: Vec<CustomSearchEngine>,
@@ -813,10 +911,6 @@ pub struct Settings {
     /// How much of the window's colour tints the glass, 0 through 100. The settings page shows
     /// the inverse as transparency.
     pub tint_opacity: u8,
-    /// The window's own colour over the glass; `None` keeps the default theme.
-    pub background_color: Option<BackgroundColor>,
-    /// How much of `background_color` shows in the window, 0 through 100.
-    pub background_opacity: u8,
     /// Whether the still noise over the window is shown. It works with or without glass.
     pub grain_enabled: bool,
     /// How strong the still noise is, 0 through 100.
@@ -847,11 +941,17 @@ impl Default for Settings {
             site_force_dark: BTreeMap::new(),
             autoplay: crate::permissions::AutoplayPolicy::Allow,
             force_dark: false,
+            tab_layout: TabLayout::default(),
             address_bar: AddressBarPosition::default(),
+            compact_tabs: false,
             font: DEFAULT_FONT.to_owned(),
             #[cfg(target_os = "linux")]
             follow_desktop_font: true,
             collapsed_toolbar: true,
+            show_tab_strip_when_empty: false,
+            horizontal_address_bar_full_width: true,
+            horizontal_full_pinned_tabs: true,
+            horizontal_connected_tabs: false,
             sidebar_side: SidebarSide::default(),
             new_tab_position: NewTabPosition::default(),
             page_style: PageStyle::default(),
@@ -862,6 +962,7 @@ impl Default for Settings {
             archive_hours: 0,
             link_routes: Vec::new(),
             toolbar: Toolbar::default(),
+            horizontal_toolbar: Toolbar::horizontal(),
             sidebar_width: None,
             sidebar_collapsed: false,
             show_feedback_bar: true,
@@ -875,7 +976,6 @@ impl Default for Settings {
             follow_desktop_accent: true,
             #[cfg(target_os = "linux")]
             desktop_accent: None,
-            themes: crate::theme::ThemeBook::default(),
             search_engine: SearchEngine::Google,
             custom_search_engines: Vec::new(),
             built_in_keywords: BTreeMap::new(),
@@ -887,8 +987,6 @@ impl Default for Settings {
             glass_enabled: true,
             glass_style: GlassStyle::Frosted,
             tint_opacity: 20,
-            background_color: None,
-            background_opacity: 85,
             grain_enabled: false,
             grain: 40,
             reduce_motion: false,
@@ -923,7 +1021,13 @@ impl Settings {
         self.accent_color = accent_color;
         changed
     }
-
+    pub fn accent(&self) -> Accent {
+        #[cfg(target_os = "linux")]
+        if let Some(rgb) = self.desktop_accent {
+            return Accent::Desktop(rgb);
+        }
+        Accent::Named(self.accent_color)
+    }
     pub fn set_search_engine(&mut self, search_engine: SearchEngine) {
         self.search_engine = search_engine;
     }
@@ -1133,14 +1237,6 @@ impl Settings {
         self.tint_opacity = opacity.min(100);
     }
 
-    pub fn set_background_color(&mut self, color: Option<BackgroundColor>) {
-        self.background_color = color;
-    }
-
-    pub fn set_background_opacity(&mut self, opacity: u8) {
-        self.background_opacity = opacity.min(100);
-    }
-
     pub fn set_grain_enabled(&mut self, enabled: bool) {
         self.grain_enabled = enabled;
     }
@@ -1171,9 +1267,15 @@ pub enum SettingsChange {
     PageZoom(u16),
     SiteZoom(String, Option<u16>),
     Autoplay(crate::permissions::AutoplayPolicy),
+    TabLayout(TabLayout),
     AddressBar(AddressBarPosition),
+    CompactTabs(bool),
     Font(String),
     CollapsedToolbar(bool),
+    ShowTabStripWhenEmpty(bool),
+    HorizontalAddressBarFullWidth(bool),
+    HorizontalFullPinnedTabs(bool),
+    HorizontalConnectedTabs(bool),
     SidebarSide(SidebarSide),
     NewTabPosition(NewTabPosition),
     PageStyle(PageStyle),
@@ -1184,13 +1286,13 @@ pub enum SettingsChange {
     ArchiveHours(u16),
     LinkRoutes(Vec<(String, String)>),
     Toolbar(Toolbar),
+    HorizontalToolbar(Toolbar),
     SidebarWidth(u16),
     SidebarCollapsed(bool),
     ShowFeedbackBar(bool),
     WindowDecorations(WindowDecorations),
     RuneCompositor(bool),
     ShowDockTag(bool),
-    AccentColor(AccentColor),
     /// The provider's `[search].engine` key.
     SearchEngine(String),
     /// The whole `[search.engines]` table.
@@ -1207,8 +1309,7 @@ pub enum SettingsChange {
     GlassEnabled(bool),
     GlassStyle(GlassStyle),
     TintOpacity(u8),
-    BackgroundColor(Option<BackgroundColor>),
-    BackgroundOpacity(u8),
+    AccentColor(AccentColor),
     GrainEnabled(bool),
     Grain(u8),
     ReduceMotion(bool),
@@ -1311,7 +1412,6 @@ mod tests {
     #[test]
     fn defaults_are_sensible_and_download_paths_are_validated() {
         let settings = Settings::default();
-        assert_eq!(settings.accent_color, AccentColor::Blue);
         assert_eq!(settings.search_engine, SearchEngine::Google);
         assert_eq!(settings.download_directory, DownloadDirectory::Default);
         assert_eq!(settings.startup, StartupMode::RestoreSession);

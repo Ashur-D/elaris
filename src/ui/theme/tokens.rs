@@ -24,9 +24,8 @@ pub(crate) const SETUP_EXIT_SECONDS: f32 = 0.94;
 pub(crate) const SETUP_TRANSFER_FLIGHT: Spring = Spring::new(0.5, 0.18);
 /// How far a setup control sinks while pressed.
 pub(crate) const SETUP_PRESS_SCALE: f32 = 0.97;
-/// A setup step's entrance, and how far its sections slide in from the side.
+/// A setup step's entrance.
 pub(crate) const SETUP_STEP_SECONDS: f32 = 0.5;
-pub(crate) const SETUP_STEP_SLIDE: f32 = 24.0;
 /// Setup's browser tiles and the import hand-over stage.
 pub(crate) const SETUP_CONTENT_WIDTH: f32 = 420.0;
 pub(crate) const SETUP_TILE_WIDTH: f32 = 304.0;
@@ -59,6 +58,22 @@ pub(crate) const SIDEBAR_DIVIDER_PADDING: f32 = space::S1;
 pub(crate) const SIDEBAR_CLEAR_GAP: f32 = space::S1;
 pub(crate) const SIDEBAR_CLEAR_ICON: f32 = 12.0;
 pub(crate) const TOOLBAR_FIELD_HEIGHT: f32 = FIELD_HEIGHT - 8.0;
+pub(crate) const HORIZONTAL_STRIP_HEIGHT: f32 = HEADER_HEIGHT - 4.0;
+pub(crate) const HORIZONTAL_FIELD_HEIGHT: f32 = FIELD_HEIGHT - 8.0;
+pub(crate) const HORIZONTAL_NAV_HEIGHT: f32 = HORIZONTAL_FIELD_HEIGHT;
+pub(crate) const COMPACT_ADDRESS_WIDTH: f32 = 320.0;
+pub(crate) const HORIZONTAL_TAB_HEIGHT: f32 = ICON_BUTTON;
+pub(crate) const HORIZONTAL_TAB_RADIUS: f32 = radius::SM;
+pub(crate) const HORIZONTAL_COMPACT_TAB: f32 = HORIZONTAL_TAB_HEIGHT;
+pub(crate) const HORIZONTAL_AWAY_TAB: f32 = HORIZONTAL_COMPACT_TAB + CLOSE_BUTTON;
+pub(crate) const HORIZONTAL_CLOSE_TAB: f32 = HORIZONTAL_COMPACT_TAB + COMPACT_CLOSE_BUTTON;
+pub(crate) const HORIZONTAL_DIVIDER_HEIGHT: f32 = 16.0;
+pub(crate) const HORIZONTAL_DIVIDER_SPACE: f32 = 1.0 + TAB_GAP;
+pub(crate) const HORIZONTAL_TAB_MIN: f32 = 96.0;
+pub(crate) const HORIZONTAL_TAB_MAX: f32 = 200.0;
+pub(crate) const HORIZONTAL_EMPTY_SECTION: f32 = space::S2;
+pub(crate) const HORIZONTAL_VIEWPORT_INSET: f32 = 4.0;
+pub(crate) const HORIZONTAL_VIEWPORT_RADIUS: f32 = ICON_BUTTON_RADIUS;
 pub(crate) const COMPACT_TOOLBAR_WIDTH: f32 = 480.0;
 pub(crate) const COMPACT_FIELD_HEIGHT: f32 = 34.0;
 /// The floating compact toolbar once the page has scrolled down: a small pill with the address.
@@ -384,8 +399,6 @@ pub(crate) const PRESS_RIPPLE_ALPHA: f32 = 0.12;
 pub(crate) const PRESS_RIPPLE_START_SCALE: f32 = 0.08;
 /// Width shared by field-style controls (selects, segmented controls, sliders) in page rows.
 pub(crate) const PAGE_CONTROL_WIDTH: f32 = 220.0;
-/// Height of the colour area beside the hue and opacity sliders in Appearance.
-pub(crate) const PAGE_COLOR_AREA_HEIGHT: f32 = 132.0;
 /// Task Manager rows, and the width of each figure column after the name.
 pub(crate) const TASK_MANAGER_ROW_HEIGHT: f32 = 36.0;
 pub(crate) const TASK_MANAGER_NOTE_MIN_WIDTH: f32 = 96.0;
@@ -474,19 +487,12 @@ pub(crate) fn overlay_row_transition(reduced: bool, side: Side) -> Transition {
 /// The scope chip's scale as it swaps with the search engine picker.
 pub(crate) const OMNIBOX_SCOPE_SCALE: f32 = 0.92;
 
-/// The Customize popover: its width and the space inside it, the background tiles, and the
-/// colour square and sliders below them.
 pub(crate) const CUSTOMIZE_WIDTH: f32 = 248.0;
 pub(crate) const CUSTOMIZE_PADDING: f32 = space::S3 + space::S1;
-pub(crate) const CUSTOMIZE_GAP: f32 = space::S3;
+pub(crate) const SETTINGS_OPTION_GAP: f32 = space::S2;
 /// Between a slider and the label row under it.
 pub(crate) const CUSTOMIZE_LABEL_GAP: f32 = space::S1 + space::S1 / 2.0;
 pub(crate) const CUSTOMIZE_LABEL_HEIGHT: f32 = 16.0;
-pub(crate) const CUSTOMIZE_TILE_HEIGHT: f32 = 56.0;
-pub(crate) const CUSTOMIZE_TILE_RADIUS: f32 = radius::LG;
-pub(crate) const CUSTOMIZE_TILE_ICON: f32 = 18.0;
-pub(crate) const CUSTOMIZE_TILE_GAP: f32 = space::S2;
-pub(crate) const CUSTOMIZE_SQUARE_RADIUS: f32 = radius::LG;
 pub(crate) const CUSTOMIZE_TRACK_HEIGHT: f32 = 10.0;
 pub(crate) const CUSTOMIZE_THUMB: f32 = 20.0;
 pub(crate) const CUSTOMIZE_THUMB_RING: f32 = 2.5;
@@ -500,9 +506,6 @@ pub(crate) const CUSTOMIZE_BIG_STEP: f32 = 0.1;
 /// The gap between the popover and what it points at, where Rune draws it.
 #[cfg(not(elaris_ui = "macos"))]
 pub(crate) const CUSTOMIZE_ANCHOR_GAP: f32 = space::S2;
-/// How the background sections cross-fade as the tiles change: in a little slower than out.
-pub(crate) const CUSTOMIZE_SWAP: SpringPair =
-    SpringPair::new(Spring::new(0.24, 0.0), Spring::new(0.14, 0.0));
 
 /// The compact floating Find in Page bar.
 pub(crate) const FIND_WIDTH: f32 = 376.0;
@@ -760,11 +763,7 @@ pub(crate) const SPACE_ACTIVE_HEIGHT: f32 = 6.0;
 pub(crate) const SPACE_INDICATOR_GAP: f32 = 6.0;
 /// How faint the mark of a space that is not on screen is drawn.
 pub(crate) const SPACE_DIM_OPACITY: f32 = 0.45;
-/// The tint of a space's colour at the top and the foot of the window.
-/// The height of a theme tile's preview.
-pub(crate) const THEME_TILE_HEIGHT: f32 = 56.0;
-pub(crate) const SPACE_TINT_TOP: f32 = 0.22;
-pub(crate) const SPACE_TINT_BOTTOM: f32 = 0.06;
+pub(crate) const SPACE_CARD_TINT: f32 = 0.22;
 /// The feedback past the last space (Arc's `NewSpaceSwipe`): a strip at the sidebar's edge that
 /// clips a disc, which rides a spring that swings a little past and settles.
 /// The glow at the sidebar's edge while pulling to make a space: how far it reaches into the

@@ -3,6 +3,8 @@
 //! The toolbar's buttons in the two areas the settings keep, and Customize Toolbar: the page
 //! area becomes a workbench of every button, dragged onto the toolbar or back off it.
 
+mod extensions;
+
 use elaris_ui::tok::{space, type_};
 use elaris_ui::{
     DragPayload, El, Icon, PayloadHover, PointerEvent, ScrollSpec, Tx, col, el, icon, row, text,
@@ -97,6 +99,8 @@ const GROUPS: [(&str, &[ToolbarItem]); 4] = [
         &[
             ToolbarItem::Downloads,
             ToolbarItem::Extensions,
+            ToolbarItem::Profile,
+            ToolbarItem::Menu,
             ToolbarItem::Settings,
         ],
     ),
@@ -125,14 +129,14 @@ pub(in crate::ui) fn area(
     bar: Bar,
     layer: &mut Vec<El>,
 ) -> Option<El> {
-    let items = state.settings.toolbar.area(area);
+    let items = state.toolbar().area(area);
     let reserved = reserved(state, area);
     let Some(customizing) = &state.toolbar_customize else {
         let mut pins = visible_pins(state, false);
         let parts: Vec<_> = shown(state, items, bar)
             .into_iter()
             .map(|(index, item)| {
-                if item == ToolbarItem::Extensions {
+                if item == ToolbarItem::Extensions && bar == Bar::Vertical {
                     let index = pins.next().expect("visible toolbar pin");
                     return (item, pinned_extension_button(state, theme, index));
                 }
@@ -281,12 +285,14 @@ fn visible_items<'a>(
         .enumerate()
         .filter(move |&(_, item)| match item {
             ToolbarItem::SidebarToggle => bar == Bar::Vertical,
-            ToolbarItem::Spaces => bar == Bar::Vertical && state.has_spaces(),
+            ToolbarItem::Spaces => state.has_spaces(),
             ToolbarItem::Back | ToolbarItem::Forward | ToolbarItem::Reload => {
                 !state.compact_toolbar()
             }
             ToolbarItem::Downloads => crate::ui::downloads::trigger_visible(state),
-            ToolbarItem::Extensions => visible_pins(state, false).next().is_some(),
+            ToolbarItem::Extensions => {
+                bar == Bar::Horizontal || visible_pins(state, false).next().is_some()
+            }
             _ => true,
         })
 }
@@ -296,7 +302,9 @@ fn shown(state: &AppState, items: &[ToolbarItem], bar: Bar) -> Vec<(usize, Toolb
     let mut shown: Vec<_> = visible_items(state, items, bar)
         .flat_map(|(index, item)| {
             let copies = match item {
-                ToolbarItem::Extensions => visible_pins(state, false).count(),
+                ToolbarItem::Extensions if bar == Bar::Vertical => {
+                    visible_pins(state, false).count()
+                }
                 _ => 1,
             };
             std::iter::repeat_n((index, item), copies)
@@ -367,6 +375,24 @@ fn customize_width(items: &[ToolbarItem], reserved: Option<f32>) -> f32 {
         .max(theme::ICON_BUTTON)
 }
 
+/// The width an area takes in a horizontal toolbar, each button with the gap after it, for rows
+/// that lay out by measure.
+pub(in crate::ui) fn area_width(state: &AppState, area: ToolbarArea) -> f32 {
+    let items = state.toolbar().area(area);
+    let step = theme::ICON_BUTTON + theme::NAV_GAP;
+    if state.toolbar_customize.is_some() {
+        return items.len().max(1) as f32 * step;
+    }
+    shown(state, items, Bar::Horizontal)
+        .into_iter()
+        .map(|(_, item)| match item {
+            ToolbarItem::Spacer => SPACER + theme::NAV_GAP,
+            ToolbarItem::Extensions => step + horizontal_pin_width(state),
+            _ => step,
+        })
+        .sum()
+}
+
 /// Makes a sidebar row note how much of the sidebar's width it can't use, which sets how many
 /// buttons it has room for and how narrow the sidebar can get.
 pub(in crate::ui) fn measure(row: El, area: ToolbarArea) -> El {
@@ -393,7 +419,7 @@ pub(crate) fn sidebar_min_width(state: &AppState) -> f32 {
     [ToolbarArea::Start, ToolbarArea::End]
         .into_iter()
         .filter_map(|area| {
-            let items = state.settings.toolbar.area(area);
+            let items = state.toolbar().area(area);
             let reserved = reserved(state, area)?;
             let width = if state.toolbar_customize.is_some() {
                 customize_width(items, Some(reserved))
@@ -413,10 +439,29 @@ pub(crate) fn sidebar_min_width(state: &AppState) -> f32 {
 /// no room left still takes a drop that makes it no wider.
 fn fits(state: &AppState, dragged: Dragged, to: Target, bar: Bar) -> bool {
     let (Target::Slot((area, _)) | Target::Center(area)) = to;
+    if bar == Bar::Horizontal {
+        let mut toolbar = state.toolbar().clone();
+        let slots = |toolbar: &elaris_core::settings::Toolbar| {
+            toolbar.start.len().max(1) + toolbar.end.len().max(1)
+        };
+        let before = slots(&toolbar);
+        to.place(&mut toolbar, dragged);
+        let width = state
+            .sidebar
+            .horizontal_strip_width
+            .unwrap_or(theme::WINDOW_MIN_SIZE.0);
+        let reserve = theme::TOOLBAR_ADDRESS_MIN
+            + if state.compact_tabs() {
+                theme::HORIZONTAL_COMPACT_TAB + theme::ROW_HEIGHT + 6.0 * theme::ICON_BUTTON
+            } else {
+                2.0 * theme::HORIZONTAL_VIEWPORT_INSET
+            };
+        return slots(&toolbar) <= before || buttons_width(slots(&toolbar)) + reserve <= width;
+    }
     let (Bar::Vertical, Some(reserved)) = (bar, reserved(state, area)) else {
         return true;
     };
-    let mut toolbar = state.settings.toolbar.clone();
+    let mut toolbar = state.toolbar().clone();
     let before = customize_width(toolbar.area(area), Some(reserved));
     to.place(&mut toolbar, dragged);
     let after = customize_width(toolbar.area(area), Some(reserved));
@@ -472,8 +517,35 @@ fn button(
         ToolbarItem::Settings => plain("sidebar-settings", &icons::SETTINGS)
             .command_hint(Shortcut::OpenSettings)
             .on_press_tx(app::open_settings),
+        ToolbarItem::Spaces if bar == Bar::Horizontal => toolbar_menu(state, theme, item, layer),
         ToolbarItem::Spaces => spaces::dock(state, theme).unwrap_or_else(el),
-        ToolbarItem::Extensions => el(),
+        ToolbarItem::Profile | ToolbarItem::Menu => toolbar_menu(state, theme, item, layer),
+        ToolbarItem::Extensions => row()
+            .key("horizontal-extensions")
+            .center_y()
+            .hover_group()
+            .radius(theme::ICON_BUTTON_RADIUS)
+            .child(
+                row()
+                    .key("horizontal-extension-pins")
+                    .w(horizontal_pin_width(state))
+                    .h(theme::ICON_BUTTON)
+                    .scroll_x()
+                    .clip_soft(0.0)
+                    .children(
+                        visible_pins(state, false)
+                            .map(|pin| pinned_extension_button(state, theme, pin)),
+                    ),
+            )
+            .child(extensions::trigger(state, theme, layer))
+            .children((horizontal_pin_width(state) > 0.0).then(|| {
+                el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+                    .radius(theme::ICON_BUTTON_RADIUS)
+                    .border(1.0, theme.text_muted.alpha(0.55))
+                    .group_opacity(0.0, 1.0)
+                    .inert()
+                    .a11y_hidden()
+            })),
         ToolbarItem::Spacer => {
             let spacer = el().key(key(item, area, index));
             match bar {
@@ -484,7 +556,105 @@ fn button(
     }
 }
 
-/// The key of `item` at `index` of `area`, naming the place for a spacer, which repeats.
+fn horizontal_pin_width(state: &AppState) -> f32 {
+    let width = state
+        .sidebar
+        .horizontal_strip_width
+        .unwrap_or(theme::WINDOW_MIN_SIZE.0);
+    let limit = (width / (theme::ICON_BUTTON * 8.0)).floor() as usize;
+    visible_pins(state, false).take(limit).count() as f32 * theme::ICON_BUTTON
+}
+
+fn toolbar_menu(state: &AppState, theme: &Theme, item: ToolbarItem, layer: &mut Vec<El>) -> El {
+    use crate::ui::components::menu::{Menu, MenuItem, layout_presets};
+    let key = match item {
+        ToolbarItem::Spaces => "toolbar-spaces",
+        ToolbarItem::Profile => "toolbar-profile",
+        _ => "toolbar-menu",
+    };
+    let open = state.open_dropdown == Some(key);
+    let trigger = controls::icon_button(
+        key,
+        item.label(),
+        glyph(item).unwrap(),
+        theme::ICON_BUTTON,
+        theme,
+    )
+    .on_press(move |state: &mut AppState| {
+        if open {
+            state.open_dropdown = None;
+        } else {
+            state.open_keyed_dropdown(key);
+        }
+    });
+    let mut menu = Menu::new(key)
+        .trigger(trigger)
+        .open(open)
+        .placement(elaris_ui::Side::Bottom, elaris_ui::Align::End)
+        .on_close(|state: &mut AppState| state.open_dropdown = None);
+    if open {
+        match item {
+            ToolbarItem::Profile => {
+                for profile in state.profile_list() {
+                    let id = profile.id;
+                    menu = menu.item(
+                        MenuItem::new(profile.name.clone())
+                            .checked(
+                                state
+                                    .window_profile_info()
+                                    .is_some_and(|current| current.id == id),
+                            )
+                            .disabled(profile.state != elaris_core::profiles::ProfileState::Active)
+                            .on_select_tx(move |state, tx| {
+                                state.open_dropdown = None;
+                                state.switch_to_profile(id, tx);
+                            }),
+                    );
+                }
+                menu = menu.item(MenuItem::new("New Profile…").on_select(|state| {
+                    state.open_dropdown = None;
+                    state.edit_profile(None);
+                }));
+            }
+            ToolbarItem::Spaces => {
+                for space in state.browser.spaces().all() {
+                    let id = space.id;
+                    menu = menu.item(
+                        MenuItem::new(space.name.clone())
+                            .checked(state.browser.active_space() == id)
+                            .on_select_tx(move |state, tx| {
+                                state.open_dropdown = None;
+                                state.switch_space(id, tx);
+                            }),
+                    );
+                }
+                menu = menu.item(MenuItem::new("New Space…").on_select_tx(|state, tx| {
+                    state.open_dropdown = None;
+                    state.open_space_editor(None, tx);
+                }));
+            }
+            _ => {
+                menu = layout_presets(state, menu, |state| state.open_dropdown = None)
+                    .item(
+                        MenuItem::new("Customize Toolbar…").on_select_tx(|state, tx| {
+                            state.open_dropdown = None;
+                            state.open_toolbar_customize(tx);
+                        }),
+                    )
+                    .item(MenuItem::new("History").on_select_tx(|state, tx| {
+                        state.open_dropdown = None;
+                        app::open_history(state, tx);
+                    }))
+                    .item(MenuItem::new("Settings").on_select_tx(|state, tx| {
+                        state.open_dropdown = None;
+                        app::open_settings(state, tx);
+                    }));
+            }
+        }
+    }
+    menu.build(state, theme, layer)
+}
+
 fn key(item: ToolbarItem, area: ToolbarArea, index: usize) -> String {
     if item == ToolbarItem::Spacer {
         format!("toolbar-spacer-{}-{index}", area.config_key())
@@ -506,6 +676,8 @@ fn glyph(item: ToolbarItem) -> Option<&'static Icon> {
         ToolbarItem::Settings => &icons::SETTINGS,
         ToolbarItem::Spaces => &icons::SPACES,
         ToolbarItem::Extensions => &icons::EXTENSION,
+        ToolbarItem::Profile => &icons::PERSON,
+        ToolbarItem::Menu => &icons::MORE,
         ToolbarItem::Spacer => return None,
     })
 }
@@ -705,6 +877,9 @@ pub(in crate::ui) fn workbench(state: &AppState, theme: &Theme, overlays: &mut V
     for (name, items) in GROUPS {
         let mut tiles = row().w_full().flex_wrap().gap(space::S2);
         for &item in items {
+            if state.horizontal_tabs() && item == ToolbarItem::SidebarToggle {
+                continue;
+            }
             tiles = tiles.child(tile(
                 state,
                 theme,
@@ -747,7 +922,7 @@ pub(in crate::ui) fn workbench(state: &AppState, theme: &Theme, overlays: &mut V
 /// spacer never dims: a row takes as many as it has room for.
 fn tile(state: &AppState, theme: &Theme, item: ToolbarItem, dragging: Option<Dragged>) -> El {
     let dragged = Dragged { item, from: None };
-    let placed = item != ToolbarItem::Spacer && state.settings.toolbar.contains(item);
+    let placed = item != ToolbarItem::Spacer && state.toolbar().contains(item);
     let mark = match glyph(item) {
         Some(glyph) => icon(glyph, theme::ICON).color(theme.icon),
         None => el()
@@ -817,7 +992,7 @@ fn visible_pins(state: &AppState, address_bar: bool) -> impl Iterator<Item = usi
         .iter()
         .enumerate()
         .filter(move |(index, pin)| {
-            pin.address_bar == address_bar
+            (pin.address_bar && !state.horizontal_tabs()) == address_bar
                 && state.extension_actions_allowed()
                 && (!state.browser.private || state.pinned_extension_target(*index).is_some())
         })
