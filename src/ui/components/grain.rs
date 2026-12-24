@@ -6,7 +6,7 @@
 
 use std::cell::OnceCell;
 
-use elaris_ui::{El, Pixels, el};
+use elaris_ui::{El, ImageFilter, Pixels, el};
 
 /// The opacity of the grain at full strength.
 const MAX_OPACITY: f32 = 0.08;
@@ -37,7 +37,9 @@ pub(crate) fn layer(enabled: bool, grain: u8, scale: f32) -> El {
     if opacity > 0.0 {
         let tile = TILE_PIXELS.with(|cell| cell.get_or_init(|| noise_pixels(TILE)).clone());
         let step = tile_size(scale);
-        layer.pixels_tile(&tile, [step, step])
+        layer
+            .pixels_tile(&tile, [step, step])
+            .image_filter(ImageFilter::Nearest)
     } else {
         layer
     }
