@@ -53,7 +53,7 @@ fn overflow_reveals_the_full_active_tab_including_connected_corners() {
         state.set_tab_layout(TabLayout::Horizontal);
         state.set_horizontal_connected_tabs(true);
         state.set_compact_tabs(compact);
-        for index in 0..12 {
+        for index in 0..32 {
             state
                 .browser
                 .open_tab(&format!("tab-{index}.example"))
@@ -86,7 +86,7 @@ fn keyboard_selection_reveals_the_clipped_tab() {
     let mut state = AppState::new(Some("one.example"));
     let first = state.browser.active_tab().unwrap().id();
     let mut last = first;
-    for index in 0..14 {
+    for index in 0..24 {
         last = state
             .browser
             .open_tab(&format!("tab-{index}.example"))
@@ -100,7 +100,7 @@ fn keyboard_selection_reveals_the_clipped_tab() {
     assert!(rect(&window, &horizontal_tabs::key(last))[0] > new_tab[0]);
     assert_eq!(
         rect(&window, &horizontal_tabs::key(first))[2],
-        theme::HORIZONTAL_TAB_MIN
+        theme::HORIZONTAL_COMPACT_TAB
     );
     assert!(window.state.tab_drag.scroll_live().get()[1] > 0.0);
 
@@ -142,7 +142,7 @@ fn overflow_menu_lists_clipped_tabs_and_reveals_the_selection() {
     assert!(window.presented("tab-overflow").is_none());
 
     window.update(|state, _| {
-        for index in 0..8 {
+        for index in 0..24 {
             state
                 .browser
                 .open_tab(&format!("overflow-{index}.example"))
@@ -186,6 +186,50 @@ fn overflow_menu_lists_clipped_tabs_and_reveals_the_selection() {
     window.set_viewport((1800.0, 640.0), 1.0);
     settle(&mut window);
     assert!(window.presented("tab-overflow").is_none());
+}
+
+#[test]
+fn tabs_share_the_strip_down_to_square_icons_before_overflow() {
+    let mut state = AppState::new(Some("first.example"));
+    state.set_tab_layout(TabLayout::Horizontal);
+    let mut window = runtime(state, 640.0);
+    for count in 2..=20 {
+        window.update(|state, _| {
+            state
+                .browser
+                .open_tab(&format!("tab-{count}.example"))
+                .unwrap();
+        });
+        settle(&mut window);
+        let [left, _, width, _] = rect(&window, horizontal_tabs::SCROLL);
+        let overflow = window.presented("tab-overflow").is_some();
+        assert_eq!(overflow, count >= 19, "{count} tabs at 640px");
+        for tab in window.state.browser.tabs() {
+            let [x, _, w, h] = rect(&window, &horizontal_tabs::key(tab.id()));
+            assert!(w >= h - 0.5, "{count}: {w} x {h}");
+            if !overflow {
+                assert!(
+                    x >= left - 0.5 && x + w <= left + width + 0.5,
+                    "{count}: {x} + {w} in {left} + {width}"
+                );
+            } else {
+                assert_eq!(w, h);
+            }
+        }
+        if count == 18 {
+            let id = window.state.browser.tabs()[0].id();
+            let tile = rect(&window, &horizontal_tabs::key(id));
+            let [x, y] = center(tile);
+            window.pointer_move(x, y);
+            settle(&mut window);
+            assert_eq!(rect(&window, &horizontal_tabs::key(id)), tile);
+            assert!(window.presented("tab-overflow").is_none());
+            window.update(|state, tx| state.start_tab_rename(id, tx));
+            settle(&mut window);
+            assert!(window.presented("tab-name-card").is_some());
+            window.update(|state, _| state.cancel_tab_rename());
+        }
+    }
 }
 
 #[test]
@@ -719,11 +763,13 @@ fn many_tabs_and_extensions_leave_room_for_the_page_and_search() {
         let mut state = AppState::new(Some("one.example"));
         state.set_tab_layout(TabLayout::Horizontal);
         state.set_compact_tabs(compact);
-        for i in 0..32 {
+        for i in 0..48 {
             state
                 .browser
                 .open_tab(&format!("https://very-long-tab-title.example/{i}"))
                 .unwrap();
+        }
+        for i in 0..32 {
             state.settings.pinned_extensions.set_pinned(
                 &format!("extension-{i}"),
                 "Extension",

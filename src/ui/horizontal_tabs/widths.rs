@@ -4,14 +4,11 @@
 
 use std::collections::HashMap;
 
-use super::key;
 use crate::app::AppState;
 use crate::tab::{FolderId, Tab, TabId, TabSection};
-use crate::ui::components::hover_highlight;
 use crate::ui::sidebar::drag::PreviewItem;
 use crate::ui::split_tabs::{self, SplitItem, Unit};
 use crate::ui::theme;
-use elaris_core::settings::PinnedClose;
 
 /// How a tab of a split joined into one item draws in the strip. Icon sections hold a split as a
 /// capsule of icons; full tabs as a row of segments.
@@ -78,6 +75,7 @@ pub(super) fn regular_widths(
     let freeze = state.tab_drag.has_preview();
     let mut widths = HashMap::with_capacity(tabs.len());
     let mut extra = 0.0;
+    let mut flexible = 0;
     for tab in tabs {
         let id = tab.id();
         let label = tab.label();
@@ -95,21 +93,24 @@ pub(super) fn regular_widths(
             && fixed_width(joined.get(&id), tab).is_none()
             && !hidden.contains_key(&id)
         {
+            flexible += 1;
             extra += width - theme::HORIZONTAL_TAB_MIN;
         }
     }
     preferred.retain(|id, _| widths.contains_key(id));
+    let square = theme::HORIZONTAL_COMPACT_TAB;
+    let title_room = (theme::HORIZONTAL_TAB_MIN - square) * flexible as f32;
+    let shared = (square + spare.max(0.0) / flexible.max(1) as f32).min(theme::HORIZONTAL_TAB_MIN);
     let fraction = if extra > 0.0 {
-        (spare / extra).clamp(0.0, 1.0)
+        ((spare - title_room) / extra).clamp(0.0, 1.0)
     } else {
         0.0
     };
     for tab in tabs {
         let id = tab.id();
         if let Some(width) = widths.get_mut(&id) {
-            *width = fixed_width(joined.get(&id), tab).unwrap_or(
-                theme::HORIZONTAL_TAB_MIN + (*width - theme::HORIZONTAL_TAB_MIN) * fraction,
-            );
+            *width = fixed_width(joined.get(&id), tab)
+                .unwrap_or(shared + (*width - theme::HORIZONTAL_TAB_MIN) * fraction);
         }
     }
     widths
@@ -157,26 +158,6 @@ pub(in crate::ui) fn full_tab(state: &AppState, section: TabSection) -> bool {
         || section == TabSection::Pinned && state.settings.horizontal_full_pinned_tabs
 }
 
-/// Whether `tab`, shown as its icon in `section`, grows to hold a button: a pinned tab away from
-/// its pinned page holds its back arrow, and a hovered one holds its close button when closing it
-/// really closes it. A split's capsule holds neither: its back badge sits on the icon.
-pub(super) fn icon_tab_widens(state: &AppState, tab: &Tab, section: TabSection) -> bool {
-    (section == TabSection::Pinned && tab.left_pinned_page()
-        || state.settings.pinned_close == PinnedClose::Close
-            && hover_highlight::hovered(state, &key(tab.id())))
-        && split_tabs::members(state, section, tab.id()).is_none()
-}
-
-pub(super) fn icon_tab_width(state: &AppState, tab: &Tab, section: TabSection) -> f32 {
-    if section == TabSection::Pinned && tab.left_pinned_page() {
-        theme::HORIZONTAL_AWAY_TAB
-    } else if icon_tab_widens(state, tab, section) {
-        theme::HORIZONTAL_CLOSE_TAB
-    } else {
-        theme::HORIZONTAL_COMPACT_TAB
-    }
-}
-
 pub(super) fn item_width(
     state: &AppState,
     section: TabSection,
@@ -198,18 +179,12 @@ pub(super) fn item_width(
             id
         }
     };
-    if full_tab(state, section) {
-        return widths
-            .get(&id)
-            .copied()
-            .unwrap_or(theme::HORIZONTAL_TAB_MIN);
+    if full_tab(state, section)
+        && let Some(width) = widths.get(&id)
+    {
+        return *width;
     }
-    state
-        .browser
-        .tab(id)
-        .map_or(theme::HORIZONTAL_COMPACT_TAB, |tab| {
-            icon_tab_width(state, tab, section)
-        })
+    theme::HORIZONTAL_COMPACT_TAB
 }
 
 /// The width `unit` takes in the strip: a joined split holds its panes and its own chrome.

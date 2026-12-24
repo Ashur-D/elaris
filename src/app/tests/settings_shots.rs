@@ -74,6 +74,7 @@ fn settings_screenshots() {
                 "horizontal-site-hover",
                 "horizontal-start",
                 "horizontal-empty",
+                "horizontal-squeezed",
                 "horizontal-compact",
                 "horizontal-search",
                 "horizontal-focused",
@@ -537,6 +538,23 @@ pub(super) fn fixture(key: &'static str) -> AppState {
             if key == "address-loading" {
                 let id = state.browser.active_tab().unwrap().id();
                 state.browser.tab_mut(id).unwrap().load_progress.value = 0.6;
+            }
+        }
+        "horizontal-squeezed" => {
+            state.set_layout_preset(elaris_core::settings::LayoutPresetId::Horizontal);
+            for route in [
+                "elaris://history",
+                "elaris://bookmarks",
+                "https://example.org",
+                "elaris://downloads",
+                "elaris://extensions",
+                "elaris://about",
+            ]
+            .into_iter()
+            .cycle()
+            .take(17)
+            {
+                state.browser.open_tab(route).unwrap();
             }
         }
         "horizontal-start" | "horizontal-empty" => {

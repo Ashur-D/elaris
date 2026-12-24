@@ -63,6 +63,10 @@ pub(in crate::ui) fn renaming(state: &AppState, id: TabId) -> bool {
 pub(in crate::ui) fn inline(state: &AppState, tab: &Tab) -> bool {
     if state.horizontal_tabs() {
         crate::ui::horizontal_tabs::full_tab(state, tab.section())
+            && state
+                .tab_drag
+                .tab_rect(tab.id())
+                .is_none_or(|rect| !crate::ui::horizontal_tabs::icon_only(tab, rect[2]))
     } else {
         tab.section() != TabSection::Favourite
     }

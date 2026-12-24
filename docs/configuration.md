@@ -123,6 +123,9 @@ Choose **Horizontal** under **Settings → Tabs & sidebar → Browser layout** f
 the address bar. **Compact** puts both on one row. The vertical layout remains the default.
 Switching layouts keeps your tabs, favourites, pins and folders.
 
+As the strip fills, tabs shorten their titles and then show just their icons.
+The overflow menu appears only once the square icon buttons no longer fit.
+
 A horizontal window starts on **New Tab** when it has no page to show. New tabs open
 at the right end of the strip regardless of the vertical sidebar's New Tab button
 position. `mod+t` opens a tab immediately and focuses the address field. `mod+w`

@@ -6,9 +6,7 @@ use std::collections::HashMap;
 
 use super::folders::{Entry, Strip, chip, folder_slot, holder};
 use super::key;
-use super::widths::{
-    CAPSULE_GAP, CAPSULE_INSET, Joined, full_tab, icon_tab_widens, joined, unit_width,
-};
+use super::widths::{CAPSULE_GAP, CAPSULE_INSET, Joined, joined, unit_width};
 use crate::app::AppState;
 use crate::tab::{Tab, TabId, TabSection};
 use crate::ui::components::controls::{current_row_title, row_button_titled};
@@ -18,8 +16,8 @@ use crate::ui::components::surface;
 use crate::ui::sidebar::drag::PreviewItem;
 use crate::ui::sidebar::hover;
 use crate::ui::sidebar::tabs::{
-    activate_pressed, close_pressed, dim_if_asleep, end_button, open_tab_menu, pinned_back,
-    tab_drag_handler, tab_icon, with_audio,
+    activate_pressed, close_pressed, dim_if_asleep, end_button, open_tab_menu, tab_drag_handler,
+    tab_icon, with_audio,
 };
 use crate::ui::split_tabs::{self, SplitItem, Unit, units};
 use crate::ui::tab_name;
@@ -99,12 +97,8 @@ pub(super) fn section_view(
                     .map(|folder| chip(state, folder, theme)),
                 Entry::Unit(at) => {
                     let unit = &strip.units[at];
-                    let size = |element: El| {
-                        element.size(
-                            unit_width(state, section, unit, widths),
-                            theme::HORIZONTAL_TAB_HEIGHT,
-                        )
-                    };
+                    let width = unit_width(state, section, unit, widths);
+                    let size = |element: El| element.size(width, theme::HORIZONTAL_TAB_HEIGHT);
                     match (unit, dragged_folder) {
                         (Unit::Item(PreviewItem::SourceSlot(_)), Some(folder)) => {
                             Some(folder_slot(state, folder, false, theme))
@@ -112,8 +106,12 @@ pub(super) fn section_view(
                         (Unit::Item(PreviewItem::DropSlot(_, true)), Some(folder)) => {
                             Some(folder_slot(state, folder, true, theme))
                         }
-                        (Unit::Split(item), _) => split_view(state, section, item, theme).map(size),
-                        (Unit::Item(item), _) => item_view(state, section, *item, theme).map(size),
+                        (Unit::Split(item), _) => {
+                            split_view(state, section, item, widths, theme).map(size)
+                        }
+                        (Unit::Item(item), _) => {
+                            item_view(state, section, *item, width, theme).map(size)
+                        }
                     }
                 }
             };
@@ -131,11 +129,11 @@ pub(super) fn section_view(
     }
     let units = units(state, section, items);
     for (index, unit) in units.iter().enumerate() {
-        let element = match unit {
-            Unit::Split(item) => split_view(state, section, item, theme),
-            Unit::Item(item) => item_view(state, section, *item, theme),
-        };
         let width = unit_width(state, section, unit, widths);
+        let element = match unit {
+            Unit::Split(item) => split_view(state, section, item, widths, theme),
+            Unit::Item(item) => item_view(state, section, *item, width, theme),
+        };
         let Some(element) = element else {
             continue;
         };
@@ -154,10 +152,11 @@ fn item_view(
     state: &AppState,
     section: TabSection,
     item: PreviewItem,
+    width: f32,
     theme: &Theme,
 ) -> Option<El> {
     Some(match item {
-        PreviewItem::Tab(id) => tab_view(state, state.browser.tab(id)?, theme),
+        PreviewItem::Tab(id) => tab_view(state, state.browser.tab(id)?, width, theme),
         PreviewItem::SourceSlot(id) => held_slot(state, el().key(key(id)), id),
         PreviewItem::DropSlot(id, same_section) => {
             let slot = el()
@@ -199,6 +198,7 @@ fn split_view(
     state: &AppState,
     section: TabSection,
     item: &SplitItem,
+    widths: &HashMap<TabId, f32>,
     theme: &Theme,
 ) -> Option<El> {
     let panes = item.panes.clone();
@@ -253,7 +253,11 @@ fn split_view(
             _ => true,
         };
         let color = if active { theme.text } else { theme.text_muted };
-        let mut pane = if capsule {
+        let width = widths
+            .get(&id)
+            .copied()
+            .unwrap_or(theme::HORIZONTAL_COMPACT_TAB);
+        let mut pane = if capsule || (!folded && icon_only(tab, width)) {
             el().key(key(id))
                 .center()
                 .child(split_tabs::badged_icon(
@@ -284,8 +288,10 @@ fn split_view(
                 ));
             let end = if folded {
                 split_tabs::folded_close(state, tab, theme)
-            } else {
+            } else if width >= theme::HORIZONTAL_TAB_MIN {
                 end_button(state, tab, section, active, true, theme)
+            } else {
+                None
             };
             row_button_titled(
                 &key(id),
@@ -304,8 +310,7 @@ fn split_view(
             .min_w(0.0)
             .motion(reorder)
             .animate_layout();
-        pane = if folded && !capsule {
-            let width = split_tabs::folded_width(tab);
+        pane = if !capsule {
             pane.w(width).min_w(width).grow(0.0)
         } else {
             pane.w(0.0).grow(1.0)
@@ -374,13 +379,22 @@ fn active_tab(state: &AppState, tile: El, theme: &Theme) -> El {
         ))
 }
 
-pub(super) fn tab_view(state: &AppState, tab: &Tab, theme: &Theme) -> El {
+pub(in crate::ui) fn icon_only(tab: &Tab, width: f32) -> bool {
+    let audio = if tab.playing_audio || tab.muted {
+        theme::AUDIO_GAP + theme::AUDIO_BUTTON
+    } else {
+        0.0
+    };
+    width < 2.0 * theme::HORIZONTAL_COMPACT_TAB + audio
+}
+
+fn tab_view(state: &AppState, tab: &Tab, width: f32, theme: &Theme) -> El {
     let id = tab.id();
     let active = state.browser.active_tab().is_some_and(|tab| tab.id() == id);
     let section = tab.section();
     let label = tab.label();
-    let icon = tab_icon(state, tab, active, theme::ICON, theme);
-    let mut tile = if full_tab(state, section) {
+    let mut tile = if !icon_only(tab, width) {
+        let icon = tab_icon(state, tab, active, theme::ICON, theme);
         let color = if active { theme.text } else { theme.text_muted };
         let title = if tab_name::renaming(state, id) {
             tab_name::field(state, id, theme)
@@ -395,32 +409,26 @@ pub(super) fn tab_view(state: &AppState, tab: &Tab, theme: &Theme) -> El {
             theme,
         )
         .hover_group()
-        .children(end_button(state, tab, section, active, true, theme))
-    } else if icon_tab_widens(state, tab, section)
-        && let Some(button) = if section == TabSection::Pinned && tab.left_pinned_page() {
-            Some(pinned_back(tab, theme))
+        .children(if width >= theme::HORIZONTAL_TAB_MIN {
+            end_button(state, tab, section, active, true, theme)
         } else {
-            end_button(state, tab, section, true, true, theme)
-        }
-    {
-        // The icon keeps the spot it has at rest, and the button follows it. An away tab has
-        // room for its back arrow alone.
-        row()
-            .key(key(id))
-            .center_y()
-            .pl((theme::HORIZONTAL_COMPACT_TAB - theme::ICON) / 2.0)
-            .pr(theme::ROW_PADDING / 2.0)
-            .focus_ring(theme::FOCUS_WIDTH, 1.0, theme.focus)
-            .child(icon)
-            .child(el().grow(1.0))
-            .child(button)
+            split_tabs::folded_close(state, tab, theme)
+        })
     } else {
         el().key(key(id))
             .center()
             .radius(theme::HORIZONTAL_TAB_RADIUS)
             .continuous_corners()
             .focus_ring(theme::FOCUS_WIDTH, 1.0, theme.focus)
-            .child(icon)
+            .child(split_tabs::badged_icon(
+                state,
+                tab,
+                active,
+                theme::ICON,
+                theme,
+            ))
+            .hover_group()
+            .children(split_tabs::folded_close(state, tab, theme))
     };
     tile = dim_if_asleep(
         tile.radius(theme::HORIZONTAL_TAB_RADIUS)
