@@ -72,7 +72,7 @@ fn swipe_indicator(swipe: SwipeView, theme: &Theme, reduced_motion: bool) -> El 
     let radius = size / 2.0;
     let ring = theme::SWIPE_INDICATOR_RING;
     let (left, right) = swipe_edge(swipe.direction);
-    // `inward` points from the edge into the page; the arrow points the other way.
+    // `inward` points from the edge into the page.
     let (inward, glyph) = match swipe.direction {
         Direction::Back => (1.0, &icons::BACK),
         Direction::Forward => (-1.0, &icons::FORWARD),
@@ -152,27 +152,13 @@ fn swipe_indicator(swipe: SwipeView, theme: &Theme, reduced_motion: bool) -> El 
                         .opacity(if swipe.armed { 1.0 } else { 0.0 })
                         .opacity_motion(fill),
                 )
-                .child(
-                    layer()
-                        .key("swipe-indicator-arrow")
-                        .center()
-                        .offset(
-                            if swipe.armed {
-                                -inward * theme::SWIPE_INDICATOR_LEAN
-                            } else {
-                                0.0
-                            },
-                            0.0,
-                        )
-                        .offset_motion(pop)
-                        .child(
-                            icon(glyph, theme::SWIPE_INDICATOR_ICON).color(if swipe.armed {
-                                theme.page
-                            } else {
-                                theme.icon
-                            }),
-                        ),
-                ),
+                .child(layer().key("swipe-indicator-arrow").center().child(
+                    icon(glyph, theme::SWIPE_INDICATOR_ICON).color(if swipe.armed {
+                        theme.page
+                    } else {
+                        theme.icon
+                    }),
+                )),
         )
 }
 

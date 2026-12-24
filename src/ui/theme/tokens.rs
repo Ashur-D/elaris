@@ -301,8 +301,6 @@ pub(crate) const SWIPE_INDICATOR_START_SCALE: f32 = 0.7;
 pub(crate) const SWIPE_INDICATOR_REST_SCALE: f32 = 0.88;
 /// The ring that fills around it as the swipe nears the commit distance.
 pub(crate) const SWIPE_INDICATOR_RING: f32 = 2.5;
-/// How far the arrow leans the way it points once armed.
-pub(crate) const SWIPE_INDICATOR_LEAN: f32 = 3.0;
 /// The pop as it arms or disarms, and the accent that fills it.
 pub(crate) const SWIPE_INDICATOR_POP: Spring = Spring::new(0.3, 0.35);
 pub(crate) const SWIPE_INDICATOR_FILL: Anim = Anim::new(Curve::tween(0.14, Easing::EASE_OUT));
