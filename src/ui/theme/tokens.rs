@@ -67,8 +67,6 @@ pub(crate) const HORIZONTAL_TAB_RADIUS: f32 = radius::SM;
 pub(crate) const HORIZONTAL_FIELD_INSET: f32 = (HORIZONTAL_FIELD_HEIGHT - CLOSE_BUTTON) / 2.0;
 pub(crate) const HORIZONTAL_CONTROL_RADIUS: f32 = HORIZONTAL_TAB_RADIUS - HORIZONTAL_FIELD_INSET;
 pub(crate) const HORIZONTAL_COMPACT_TAB: f32 = HORIZONTAL_TAB_HEIGHT;
-pub(crate) const HORIZONTAL_AWAY_TAB: f32 = HORIZONTAL_COMPACT_TAB + CLOSE_BUTTON;
-pub(crate) const HORIZONTAL_CLOSE_TAB: f32 = HORIZONTAL_COMPACT_TAB + COMPACT_CLOSE_BUTTON;
 pub(crate) const HORIZONTAL_DIVIDER_HEIGHT: f32 = 16.0;
 pub(crate) const HORIZONTAL_DIVIDER_SPACE: f32 = 1.0 + TAB_GAP;
 pub(crate) const HORIZONTAL_TAB_MIN: f32 = 96.0;
@@ -362,7 +360,7 @@ pub(crate) const PAGE_HEADER_ICON: f32 = 32.0;
 pub(crate) const CRASH_PAGE_WIDTH: f32 = 420.0;
 /// Space between sections, and the larger space between categories (twice as wide, so each
 /// category reads as one group).
-pub(crate) const PAGE_SECTION_GAP: f32 = space::S6;
+pub(crate) const PAGE_SECTION_GAP: f32 = space::S6 + space::S1;
 pub(crate) const DIALOG_INSET: f32 = space::S3 + space::S2;
 pub(crate) const DIALOG_TITLE: elaris_ui::TextStyle =
     elaris_ui::TextStyle::new(17.0, 600.0).lh(20.0);
@@ -372,8 +370,8 @@ pub(crate) const PAGE_DIALOG_WIDTH: f32 = 400.0;
 pub(crate) const PAGE_CATEGORY_GAP: f32 = PAGE_SECTION_GAP * 2.0;
 /// Vertical padding of a grouped row, the gap between its copy and control, and the copy's
 /// line gap.
-pub(crate) const PAGE_ROW_PADDING: f32 = space::S2;
-pub(crate) const PAGE_ROW_MIN_HEIGHT: f32 = 43.0;
+pub(crate) const PAGE_ROW_PADDING: f32 = space::S3;
+pub(crate) const PAGE_ROW_MIN_HEIGHT: f32 = 48.0;
 pub(crate) const PAGE_ROW_GAP: f32 = space::S3 + space::S1;
 pub(crate) const PAGE_ROW_COPY_GAP: f32 = space::S1;
 /// Side navigation on pages with categories: its width, row height and inner padding, and the
@@ -387,7 +385,7 @@ pub(crate) const PAGE_NAV_BREAKPOINT: f32 = 760.0;
 /// Inset between the navigation container and its selected-category highlight.
 pub(crate) const PAGE_NAV_INSET: f32 = space::S1;
 /// Space between navigation items.
-pub(crate) const PAGE_NAV_GAP: f32 = space::S1 / 2.0;
+pub(crate) const PAGE_NAV_GAP: f32 = space::S1;
 /// The border that marks the chosen visual option.
 pub(crate) const SELECTED_BORDER: f32 = 2.0;
 /// Settings search: how long a result's row stays highlighted, and the accent's strength there.

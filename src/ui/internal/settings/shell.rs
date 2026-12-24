@@ -39,9 +39,9 @@ pub(super) fn shell(cx: &mut PageContext, current: &'static Category) -> El {
             .w(theme::SETTINGS_SIDEBAR_WIDTH)
             .h_full()
             .min_h(0.0)
-            .px(space::S3)
-            .pt(theme::PAGE_TOP_PADDING)
-            .gap(space::S3)
+            .px(space::S3 + space::S1 / 2.0)
+            .pt(theme::PAGE_TOP_PADDING + space::S1)
+            .gap(space::S3 + space::S1)
             .child(
                 text("Settings")
                     .font(theme::PAGE_CATEGORY_TITLE)
@@ -56,7 +56,7 @@ pub(super) fn shell(cx: &mut PageContext, current: &'static Category) -> El {
                     .w_full()
                     .grow(1.0)
                     .min_h(0.0)
-                    .pb(space::S3)
+                    .pb(space::S6)
                     .scroll(ScrollSpec {
                         stick_bottom: false,
                     })

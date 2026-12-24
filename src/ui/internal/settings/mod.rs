@@ -67,7 +67,7 @@ static CATEGORIES: &[Category] = &[
         nav: NavItem {
             key: "settings-general",
             title: "General",
-            group: Some("Browser"),
+            group: Some("Your browser"),
             icon: &icons::SETTINGS,
         },
         summary: "Startup, downloads and profiles.",
@@ -78,7 +78,7 @@ static CATEGORIES: &[Category] = &[
         nav: NavItem {
             key: "settings-appearance",
             title: "Appearance",
-            group: None,
+            group: Some("Your browser"),
             icon: &icons::PALETTE,
         },
         summary: "How the window looks.",
@@ -89,7 +89,7 @@ static CATEGORIES: &[Category] = &[
         nav: NavItem {
             key: "settings-search",
             title: "Search",
-            group: None,
+            group: Some("Your browser"),
             icon: &icons::SEARCH,
         },
         summary: "Choose a search engine and set up keyword shortcuts.",
@@ -100,7 +100,7 @@ static CATEGORIES: &[Category] = &[
         nav: NavItem {
             key: "settings-bookmarks",
             title: "Bookmarks",
-            group: None,
+            group: Some("Your browser"),
             icon: &icons::STAR,
         },
         summary: "Import bookmarks, tabs and browsing history, or export bookmarks.",
@@ -111,7 +111,7 @@ static CATEGORIES: &[Category] = &[
         nav: NavItem {
             key: "settings-layout",
             title: "Tabs & sidebar",
-            group: None,
+            group: Some("Workspace"),
             icon: &icons::SIDEBAR,
         },
         summary: "Arrange your tabs, sidebar and address bar.",
@@ -122,7 +122,7 @@ static CATEGORIES: &[Category] = &[
         nav: NavItem {
             key: "settings-sites",
             title: "Site settings",
-            group: Some("Websites & performance"),
+            group: Some("Web & performance"),
             icon: &icons::SITE_CONTROLS,
         },
         summary: "Set page defaults and manage permissions for saved sites.",
@@ -133,7 +133,7 @@ static CATEGORIES: &[Category] = &[
         nav: NavItem {
             key: "settings-privacy",
             title: "Privacy & security",
-            group: None,
+            group: Some("Web & performance"),
             icon: &icons::LOCK,
         },
         summary: "Block unwanted content and choose what to clear on quit.",
@@ -144,7 +144,7 @@ static CATEGORIES: &[Category] = &[
         nav: NavItem {
             key: "settings-performance",
             title: "Performance",
-            group: None,
+            group: Some("Web & performance"),
             icon: &icons::ACTIVITY,
         },
         summary: "Manage when inactive tabs go to sleep.",
@@ -166,7 +166,7 @@ static CATEGORIES: &[Category] = &[
         nav: NavItem {
             key: "settings-advanced",
             title: "Advanced",
-            group: None,
+            group: Some("Tools & support"),
             icon: &icons::SYSTEM,
         },
         summary: "Platform options and the configuration file.",
@@ -177,7 +177,7 @@ static CATEGORIES: &[Category] = &[
         nav: NavItem {
             key: ABOUT_CATEGORY,
             title: "About",
-            group: None,
+            group: Some("Tools & support"),
             icon: &icons::INFO,
         },
         summary: "Version, updates and acknowledgements.",
