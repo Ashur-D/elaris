@@ -30,6 +30,10 @@ or unknown property.
 - `settings::validate_content_blocker_rules` reports the first invalid line
   using one-based physical line numbers, including intervening comments.
   Empty or comment-only drafts are valid so users can clear their rules.
+- Bare alphanumeric rules need at least three characters. A rule like `sd`
+  would block any URL containing those letters, including YouTube's
+  `webcomponents-sd.js`. Shields skips such lines in saved custom rules
+  without deleting them. To target one site, use `sd$domain=example.org`.
 - `shields::prepare_list` returns only supported rules, in order, each ending
   in LF. It drops blank lines, `!` and `# ` comments, and Adblock/uBlock
   headers without counting them. It accepts a UTF-8 BOM and CRLF.

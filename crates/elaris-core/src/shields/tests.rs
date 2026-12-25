@@ -71,6 +71,47 @@ fn manual_rules_and_lists_use_the_same_capability_checks() {
 }
 
 #[test]
+fn short_bare_rules_cannot_block_youtubes_bootstrap_script() {
+    let script = Request::preparsed(
+        "https://www.youtube.com/s/desktop/10f48ce7/jsbin/webcomponents-sd.vflset/webcomponents-sd.js",
+        "www.youtube.com",
+        "www.youtube.com",
+        "script",
+        false,
+        "GET",
+    );
+    let saved = "||ads.example^\n! draft\n sd \r\n||youtube.com/youtubei/v1/log_event";
+    let prepared = prepare_rules(saved).unwrap();
+    let engine = Engine::new_with_list_text(prepared.rules);
+    assert!(!engine.check_network_request(&script).should_block());
+    assert_eq!(prepared.skipped, 1);
+    assert!(validate_rules(saved).unwrap_err().starts_with("Line 3:"));
+    assert!(
+        engine
+            .check_network_request(&Request::preparsed(
+                "https://www.youtube.com/youtubei/v1/log_event?alt=json",
+                "www.youtube.com",
+                "www.youtube.com",
+                "xhr",
+                false,
+                "POST",
+            ))
+            .should_block()
+    );
+}
+
+#[test]
+fn short_tokens_need_explicit_filter_syntax() {
+    for token in ["x", "SD", "42"] {
+        assert!(validate_rules(token).is_err(), "{token}");
+        assert_eq!(prepare_rules(token).unwrap().rules, "");
+    }
+    let rules = "ads\n/sd/\nsd$script,domain=example.org\n||sd.example^\n##sd\n";
+    validate_rules(rules).unwrap();
+    assert_eq!(prepare_rules(rules).unwrap().rules, rules);
+}
+
+#[test]
 fn comments_headers_and_bom_do_not_reach_the_matcher() {
     assert_eq!(prepare_rules("advertising").unwrap().rules, "advertising\n");
     let comments = "\u{feff}[Adblock Plus 2.0]\r\n! Title: fixture\n # note\n#\tmore\n\n";

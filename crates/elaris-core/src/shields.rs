@@ -116,6 +116,9 @@ fn check_rule(line: &str) -> Result<(), String> {
     if line.len() > 64 * 1024 || line.contains(|c: char| c.is_control() && c != '\t') {
         return Err("A rule must be one text line of at most 64 KiB".into());
     }
+    if line.chars().nth(2).is_none() && line.chars().all(char::is_alphanumeric) {
+        return Err("Use at least 3 characters for bare text or add $domain=example.org.".into());
+    }
     match parse_filter(line, false, Default::default()).map_err(|e| e.to_string())? {
         ParsedLine::Cosmetic(filter) => cosmetic::check(line, &filter),
         ParsedLine::Network(filter) => check_network(line, &filter),
