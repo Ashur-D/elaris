@@ -110,12 +110,25 @@ fn split(top: Vec<Node>) -> Import {
     import
 }
 
-/// The text before the closing tag `close`, decoded, and what follows the tag.
+/// A title's text, decoded, and what follows it. The title ends at its closing tag `close` or, when
+/// that is missing, at the next entry or list.
 fn until_close<'a>(rest: &'a str, close: &str) -> (String, &'a str) {
-    let lower = rest.to_ascii_lowercase();
-    let at = lower.find(close).unwrap_or(rest.len());
-    let after = rest[at..].find('>').map_or("", |end| &rest[at + end + 1..]);
-    (decode(strip_tags(&rest[..at]).trim()), after)
+    let ends = [close, "<dt", "<dd", "<dl", "</dl", "<a", "<h3"];
+    let at = rest
+        .match_indices('<')
+        .find(|(at, _)| ends.iter().any(|tag| starts_tag(&rest[*at..], tag)))
+        .map_or(rest.len(), |(at, _)| at);
+    let (title, after) = rest.split_at(at);
+    (decode(strip_tags(title).trim()), after)
+}
+
+/// Whether `text` starts with `tag`, ignoring case. `</abbr>` does not start with `</a`.
+fn starts_tag(text: &str, tag: &str) -> bool {
+    let Some((start, after)) = text.split_at_checked(tag.len()) else {
+        return false;
+    };
+    start.eq_ignore_ascii_case(tag)
+        && after.starts_with(|c: char| c.is_whitespace() || matches!(c, '/' | '>'))
 }
 
 fn strip_tags(text: &str) -> String {

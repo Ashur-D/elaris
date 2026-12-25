@@ -60,6 +60,64 @@ fn netscape_marks_the_toolbar_folder_as_the_bar() {
 }
 
 #[test]
+fn netscape_keeps_the_entries_after_an_unclosed_link() {
+    // Only the last link is closed. A different tag follows each of the others.
+    let html = r#"<DL><p>
+        <DT><A HREF="https://a.test">Alpha &amp; co
+        <DT>No link
+        <DT><A HREF="https://b.test">Beta
+        <DD>A note
+        <a href="https://c.test">Gamma
+        <a href="https://d.test">Delta
+        <H3>Folder</H3><DL><p>
+            <DT><A HREF="https://e.test">Epsilon
+        </DL><p>
+        <DT><A HREF="https://f.test">Zeta</A></DL><p>"#;
+    assert_eq!(
+        netscape::parse(html).other,
+        vec![
+            Node::link("Alpha & co", "https://a.test", 0),
+            Node::link("Beta", "https://b.test", 0),
+            Node::link("Gamma", "https://c.test", 0),
+            Node::link("Delta", "https://d.test", 0),
+            Node::folder(
+                "Folder",
+                0,
+                vec![Node::link("Epsilon", "https://e.test", 0)]
+            ),
+            Node::link("Zeta", "https://f.test", 0),
+        ]
+    );
+}
+
+#[test]
+fn netscape_keeps_the_folder_and_entries_after_an_unclosed_heading() {
+    let html = r#"<DL><p>
+        <DT><H3 ADD_DATE="3">Folder
+        <DL><p>
+            <DT><A HREF="https://a.test">Alpha</A>
+        </DL><p>
+        <DT><A HREF="https://b.test">Beta</A></DL><p>"#;
+    assert_eq!(
+        netscape::parse(html).other,
+        vec![
+            Node::folder("Folder", 3, vec![Node::link("Alpha", "https://a.test", 0)]),
+            Node::link("Beta", "https://b.test", 0),
+        ]
+    );
+}
+
+#[test]
+fn netscape_titles_run_to_their_own_closing_tag() {
+    let html = r#"<DL><p>
+        <DT><A HREF="https://a.test">The <abbr>HTML</abbr> &amp; <B>CSS</B> guide</A> (old)</DL><p>"#;
+    assert_eq!(
+        netscape::parse(html).other,
+        vec![Node::link("The HTML & CSS guide", "https://a.test", 0)]
+    );
+}
+
+#[test]
 fn toolbar_only_imports_stay_off_the_bar_without_an_empty_subfolder() {
     let mut bookmarks = Bookmarks::default();
     let mut import = sample();
