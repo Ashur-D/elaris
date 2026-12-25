@@ -128,8 +128,8 @@ impl Source {
             layout @ Layout::Chromium(..) => {
                 chromium::session(&chromium_profile(&layout.chromium_data()?)?)
             }
-            layout @ Layout::Firefox(..) => {
-                let profile = layout.firefox_profile()?;
+            Layout::Firefox(..) => {
+                let profile = self.firefox_profile()?;
                 [
                     "sessionstore.jsonlz4",
                     "sessionstore-backups/recovery.jsonlz4",

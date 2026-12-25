@@ -52,8 +52,8 @@ impl Source {
                 let home = PathBuf::from(std::env::var_os("HOME")?);
                 Some((protected(home.join("Library/Safari/History.db"))?, safari))
             }
-            layout @ Layout::Firefox(..) => {
-                let path = layout.firefox_profile()?.join("places.sqlite");
+            Layout::Firefox(..) => {
+                let path = self.firefox_profile()?.join("places.sqlite");
                 path.is_file().then_some((path, firefox))
             }
             Layout::Ardia => None,

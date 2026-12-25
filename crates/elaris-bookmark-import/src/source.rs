@@ -83,9 +83,7 @@ impl Source {
                             .then_some(plain)
                     })
             }
-            layout @ Layout::Firefox(..) => {
-                existing(layout.firefox_profile()?.join("places.sqlite"))
-            }
+            Layout::Firefox(..) => existing(self.firefox_profile()?.join("places.sqlite")),
             layout => chromium_file(&layout.chromium_data()?, "Bookmarks"),
         }
     }
