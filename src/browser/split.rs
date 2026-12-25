@@ -118,8 +118,8 @@ impl Browser {
         self.trim_splits();
     }
 
-    /// Moves `id` right after `after` when both sit in the same section, into `after`'s folder
-    /// when it has one. True when it moved.
+    /// Moves `id` right after `after` when both sit in the same section of the space on screen,
+    /// into `after`'s folder when it has one. True when it moved.
     fn place_after(&mut self, id: TabId, after: TabId) -> bool {
         use super::folders::Node;
 
@@ -127,7 +127,9 @@ impl Browser {
             return false;
         };
         if section != crate::tab::TabSection::Favourite {
-            if self.tab(after).map(|tab| tab.section()) != Some(section) {
+            // Placing puts a tab in the space on screen, so both must already be there.
+            let shown = |id| self.section_tabs(section).any(|tab| tab.id() == id);
+            if !shown(id) || !shown(after) {
                 return false;
             }
             let parent = self.parent_of(Node::Tab(after));
@@ -1229,6 +1231,46 @@ mod tests {
                 Node::Tab(c)
             ]
         );
+    }
+
+    #[test]
+    fn a_pane_past_the_limit_stays_in_its_folder_across_spaces() {
+        use crate::browser::folders::Node;
+        use crate::tab::TabSection;
+
+        for work_on_screen in [false, true] {
+            let mut browser = Browser {
+                split_view_limit: 3,
+                ..Browser::default()
+            };
+            let [home, favourite] =
+                ["home.example", "favourite.example"].map(|url| browser.open_tab(url).unwrap());
+            browser.create_folder(&[home], "Home").unwrap();
+            browser
+                .move_tab_to(favourite, TabSection::Favourite, 0)
+                .unwrap();
+            let work = browser.create_space("Work", None, None).unwrap();
+            browser.focus_space(work);
+            let [a, b, c, d] = ["a.example", "b.example", "c.example", "d.example"]
+                .map(|url| browser.open_tab(url).unwrap());
+            let folder = browser.create_folder(&[a, b, c, d], "F").unwrap();
+            browser.split = Split::of(&[a, b, c], 0.5);
+            browser.park_split();
+            // A favourite shows in every space, so its split can hold tabs of two.
+            browser.split = Split::of(&[favourite, home, d], 0.5);
+            browser.activate_tab(if work_on_screen { d } else { home });
+
+            browser.set_split_view_limit(2);
+            assert!(browser.splits().all(|split| split.tabs().count() == 2));
+            assert_eq!(
+                [c, d].map(|tab| browser.tab(tab).unwrap().space()),
+                [work, work]
+            );
+            assert_eq!(
+                browser.folder(folder).unwrap().children,
+                [a, b, c, d].map(Node::Tab)
+            );
+        }
     }
 
     #[test]
