@@ -122,8 +122,11 @@ The holds left are refreshes for which the Compositor produced no frame.
 Frames are shared as the dmabuf of Ladybird's own backing store, by default under Wayland and with
 `ELARIS_GPU_FRAMES=1` elsewhere (`ELARIS_GPU_FRAMES=0` turns them off). The engine asks for them
 before Ladybird starts (`elaris_ladybird_request_gpu_frames`), and the bridge asks the Compositor
-for linear buffers only (what Rune imports), presents without CPU memory, and returns a duplicate
-of the store's descriptor with its stride, offset, format and modifier.
+for the layouts the desktop advertises (linear ones without that feedback), presents without CPU
+memory, and returns a duplicate of the store's descriptor with its stride, offset, format and
+modifier. On a desktop presenting on the proprietary NVIDIA driver, frames are shared only when that
+GPU can render into and export one of the desktop's explicit tiled layouts
+(`nvidia_takes_gpu_frames` in `src/engine/gpu.rs`).
 
 **Wayland**, as Ladybird's own Linux UI does (`UI/Qt/WaylandPageSurface.cpp`): each tab's frames
 go to a `wl_surface` of its own (`src/engine/wayland.rs`), on the windows' display connection in a

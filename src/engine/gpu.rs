@@ -53,7 +53,7 @@ pub(super) fn enabled() -> bool {
         *ENABLED.get_or_init(|| {
             let wanted = match elaris_core::dev::var(GPU_FRAMES_VARIABLE) {
                 Some(value) => value != "0",
-                None => super::wayland::session() && !presents_on_proprietary_nvidia(),
+                None => super::wayland::session() && desktop_takes_gpu_frames(),
             };
             #[cfg(feature = "ladybird-bridge")]
             if wanted {
@@ -86,21 +86,54 @@ pub(crate) fn cpu_fallback() -> bool {
     false
 }
 
-/// Whether the desktop may present on a GPU run by the proprietary NVIDIA driver. Its Vulkan
-/// dmabuf export and modifier support differ from Mesa's, and a refused dmabuf leaves pages blank,
-/// so frames go through the CPU there unless `ELARIS_GPU_FRAMES=1` asks for the GPU path. A hybrid
-/// laptop keeps the GPU path only when its desktop's GPU is found and runs another driver:
-/// Ladybird paints on that GPU, and without it every frame is read back from the NVIDIA one. When
-/// the desktop's GPU can't be found, NVIDIA is assumed.
+/// Whether the desktop's GPU can be handed page frames. Without the proprietary NVIDIA driver it
+/// can. With it, see [`nvidia_takes_gpu_frames`]; a build without the bridge can't ask the desktop.
 #[cfg(target_os = "linux")]
-fn presents_on_proprietary_nvidia() -> bool {
-    let nvidia = std::path::Path::new("/proc/driver/nvidia/version").exists();
+fn desktop_takes_gpu_frames() -> bool {
+    if !std::path::Path::new("/proc/driver/nvidia/version").exists() {
+        return true;
+    }
     #[cfg(feature = "ladybird-bridge")]
-    let nvidia = nvidia
-        && super::wayland::compositor_presentation()
-            .and_then(|presentation| drm_driver(presentation.device))
-            .is_none_or(|driver| driver == "nvidia");
-    nvidia
+    return super::wayland::compositor_presentation().is_some_and(|presentation| {
+        nvidia_takes_gpu_frames(
+            drm_driver(presentation.device).as_deref(),
+            &presentation.modifiers,
+            || elaris_ui::native_surface::linux::shareable_modifiers(presentation.device),
+        )
+    });
+    #[cfg(not(feature = "ladybird-bridge"))]
+    false
+}
+
+/// Whether frames can go through the GPU on a machine with the proprietary NVIDIA driver, whose
+/// desktop presents on a GPU run by `driver` and advertises the layouts `advertised`. A hybrid
+/// laptop whose desktop runs on another driver's GPU always can: Ladybird paints on that GPU, and
+/// without it every frame is read back from the NVIDIA one.
+///
+/// NVIDIA's driver can't render into linear images, and with no layout in common Ladybird shares
+/// one the desktop never advertised. So its GPU takes frames only when it can share one of the
+/// desktop's explicit tiled layouts (`shareable`). An unknown GPU is assumed to be NVIDIA's.
+#[cfg(all(target_os = "linux", any(test, feature = "ladybird-bridge")))]
+fn nvidia_takes_gpu_frames(
+    driver: Option<&str>,
+    advertised: &[u64],
+    shareable: impl FnOnce() -> Vec<u64>,
+) -> bool {
+    use elaris_ui::native_surface::linux::DRM_FORMAT_MOD_LINEAR;
+
+    let Some(driver) = driver else {
+        return false;
+    };
+    if driver != "nvidia" {
+        return true;
+    }
+    let tiled = |modifier: &u64| {
+        ![DRM_FORMAT_MOD_LINEAR, super::wayland::IMPLICIT_MODIFIER].contains(modifier)
+    };
+    advertised.iter().any(tiled)
+        && shareable()
+            .iter()
+            .any(|modifier| tiled(modifier) && advertised.contains(modifier))
 }
 
 /// The kernel driver behind DRM device number `device`, such as `amdgpu` or `nvidia`.
@@ -961,6 +994,73 @@ mod view_frames_tests {
         assert!(frames.finish(frames.id(5)));
         assert!(!frames.finish(frames.id(3)));
         assert_eq!(frames.completed(), 5);
+    }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod nvidia_tests {
+    use super::nvidia_takes_gpu_frames;
+    use crate::engine::wayland::IMPLICIT_MODIFIER;
+
+    const LINEAR: u64 = 0;
+    const TILED: [u64; 2] = [0x0300_0000_0060_6010, 0x0300_0000_0060_6011];
+
+    fn unasked() -> Vec<u64> {
+        panic!("the driver was asked for its layouts")
+    }
+
+    #[test]
+    fn nvidia_shares_frames_in_a_tiled_layout_the_desktop_takes() {
+        let advertised = [LINEAR, TILED[0], IMPLICIT_MODIFIER];
+        assert!(nvidia_takes_gpu_frames(Some("nvidia"), &advertised, || {
+            TILED.to_vec()
+        }));
+    }
+
+    #[test]
+    fn nvidia_without_a_common_tiled_layout_keeps_cpu_frames() {
+        for shareable in [
+            vec![],
+            vec![TILED[1]],
+            vec![LINEAR, IMPLICIT_MODIFIER, TILED[1]],
+        ] {
+            let advertised = [LINEAR, TILED[0], IMPLICIT_MODIFIER];
+            assert!(!nvidia_takes_gpu_frames(
+                Some("nvidia"),
+                &advertised,
+                || shareable
+            ));
+        }
+    }
+
+    #[test]
+    fn nvidia_desktops_with_only_linear_or_implicit_layouts_keep_cpu_frames() {
+        for advertised in [
+            &[][..],
+            &[LINEAR],
+            &[IMPLICIT_MODIFIER],
+            &[LINEAR, IMPLICIT_MODIFIER],
+        ] {
+            assert!(!nvidia_takes_gpu_frames(
+                Some("nvidia"),
+                advertised,
+                unasked
+            ));
+        }
+    }
+
+    #[test]
+    fn an_unknown_gpu_beside_the_nvidia_driver_keeps_cpu_frames() {
+        assert!(!nvidia_takes_gpu_frames(None, &TILED, unasked));
+    }
+
+    #[test]
+    fn a_hybrid_desktop_on_another_driver_shares_frames_whatever_its_layouts() {
+        for driver in ["amdgpu", "i915", "xe", "nouveau"] {
+            for advertised in [&[][..], &[LINEAR], &[IMPLICIT_MODIFIER], &TILED] {
+                assert!(nvidia_takes_gpu_frames(Some(driver), advertised, unasked));
+            }
+        }
     }
 }
 

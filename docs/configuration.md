@@ -311,9 +311,9 @@ rune_compositor = true
 ```
 
 Elaris shows frames through the CPU instead, with no GPU sharing, when no Wayland compositor
-answers or the desktop may run on a GPU that uses the proprietary NVIDIA driver. A hybrid laptop
-still shares frames when Elaris finds that its desktop runs on the other GPU, and Ladybird paints on
-that GPU. If Elaris can't tell which GPU the desktop uses, it assumes NVIDIA.
+answers. With the proprietary NVIDIA driver installed, it also does so unless it finds which GPU the
+desktop runs on, and that GPU either uses another driver, as on many hybrid laptops, or can render
+into one of the explicit tiled buffer layouts the desktop accepts.
 
 Pages are drawn in this order: the compositor layer, then Rune's GPU path, then the CPU. Elaris
 falls back to the CPU when Vulkan does not start, the Compositor cannot share a GPU buffer, or Rune

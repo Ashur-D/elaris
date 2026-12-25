@@ -53,7 +53,7 @@ fn query_presentation() -> Option<Presentation> {
 
 // The native page surface, like Ladybird's Qt viewer, imports these buffers as opaque.
 pub(super) const XRGB8888: u32 = u32::from_le_bytes(*b"XR24");
-const IMPLICIT_MODIFIER: u64 = (1 << 56) - 1;
+pub(in crate::engine) const IMPLICIT_MODIFIER: u64 = (1 << 56) - 1;
 
 pub(super) fn import_modifier(modifier: u64, advertised: &[u64]) -> u64 {
     if modifier == 0 && !advertised.contains(&0) && advertised.contains(&IMPLICIT_MODIFIER) {

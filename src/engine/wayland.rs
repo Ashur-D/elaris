@@ -42,6 +42,8 @@ use wayland_protocols::wp::viewporter::client::wp_viewporter::WpViewporter;
 // Only the engine thread, which a build without the bridge lacks, asks for the device.
 #[cfg(any(test, feature = "ladybird-bridge"))]
 mod device;
+#[cfg(any(test, feature = "ladybird-bridge"))]
+pub(super) use device::IMPLICIT_MODIFIER;
 #[cfg(feature = "ladybird-bridge")]
 pub(super) use device::presentation as compositor_presentation;
 
