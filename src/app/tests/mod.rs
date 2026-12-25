@@ -56,6 +56,7 @@ mod memory_saver;
 mod omnibox;
 mod omnibox_cache;
 mod omnibox_keywords;
+mod page_input;
 mod page_keys;
 mod page_menu;
 mod page_paste;

@@ -163,15 +163,18 @@ pub(in crate::ui) fn scrolled(state: &mut AppState, id: TabId, dy: f32, tx: &mut
     moved
 }
 
-/// The page jumped to its start, where nothing is under the toolbar.
-pub(in crate::ui) fn jumped_to_top(state: &mut AppState, id: TabId, tx: &mut Tx) {
-    if let Some(tab) = active_fold(state, id) {
+/// The page jumped to its start, where nothing is under the toolbar. Whether that changed the
+/// toolbar.
+pub(in crate::ui) fn jumped_to_top(state: &mut AppState, id: TabId, tx: &mut Tx) -> bool {
+    let changed = active_fold(state, id).is_some_and(|tab| {
         let before = tab.toolbar_fold;
         tab.toolbar_fold.reset();
-        if tab.toolbar_fold != before {
-            animate(state, tx);
-        }
+        tab.toolbar_fold != before
+    });
+    if changed {
+        animate(state, tx);
     }
+    changed
 }
 
 /// The pointer reached or left the toolbar's field. Whether that changed the toolbar.

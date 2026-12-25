@@ -112,9 +112,9 @@ pub(in crate::ui) fn page_key(state: &mut AppState, key: &KeyEvent, tx: &mut Tx)
         return true;
     }
     // A keyboard jump to the start puts the first line back below a floating toolbar.
-    if matches!(key.key, Key::Home | Key::PageUp) || (key.key == Key::Up && !datalist) {
-        super::toolbar::jumped_to_top(state, id, tx);
-    }
+    let unfolded = (matches!(key.key, Key::Home | Key::PageUp)
+        || (key.key == Key::Up && !datalist))
+        && super::toolbar::jumped_to_top(state, id, tx);
     // Shift Command V pastes plain text. The engine would paste the clipboard it last saw instead.
     if key.mods.cmd
         && key.mods.shift
@@ -174,6 +174,10 @@ pub(in crate::ui) fn page_key(state: &mut AppState, key: &KeyEvent, tx: &mut Tx)
             .browser
             .send(id, ViewCommand::Edit(Edit::Commit(s.clone())));
         return true;
+    }
+    // The page draws what the key does. An open datalist is the browser's to redraw.
+    if !unfolded && !datalist {
+        tx.live_only();
     }
     state
         .browser
