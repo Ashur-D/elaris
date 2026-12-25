@@ -59,6 +59,41 @@ fn a_recorded_chord_replaces_the_actions_keys() {
 }
 
 #[test]
+fn chords_recorded_with_non_english_keys_survive_a_restart() {
+    let root = tempfile::tempdir().unwrap();
+    let paths = storage::Paths::for_profile_root(root.path());
+    let launch = || {
+        let profiles = crate::profiles::Profiles::open(paths.clone()).unwrap();
+        let services = profiles
+            .services(elaris_core::context::ProfileId::DEFAULT)
+            .unwrap();
+        AppState::launch(services, None).remove(0)
+    };
+    // One action for each letter, with Shift for the capitals.
+    let presses: Vec<_> = crate::shortcuts::settings_list()
+        .iter()
+        .zip(['ü', 'Ü', 'é', 'É', 'ñ', 'Ñ', 'ß', 'ẞ', 'д', 'Д'])
+        .map(|((_, action, _), letter)| (*action, chord(letter, letter.is_uppercase())))
+        .collect();
+    let mut state = launch();
+    for (action, press) in &presses {
+        state.toggle_recording(*action);
+        assert!(state.record_key(press));
+    }
+    shut_down(&mut state, &mut Tx::default());
+    drop(state);
+
+    let restarted = launch();
+    assert_eq!(restarted.configuration_issue, None);
+    for (action, press) in &presses {
+        assert_eq!(
+            restarted.settings.keybindings[action.name().unwrap()],
+            [crate::shortcuts::chord_of(press).unwrap()]
+        );
+    }
+}
+
+#[test]
 fn reserved_and_unmodified_keys_keep_listening() {
     let mut state = AppState::new(None);
     state.toggle_recording(Shortcut::NewTab);

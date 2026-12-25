@@ -5,7 +5,7 @@
 
 use std::sync::{LazyLock, RwLock};
 
-use elaris_core::keybindings::{Chord, KeyBindings};
+use elaris_core::keybindings::{Chord, KeyBindings, lowercase};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Shortcut {
@@ -782,7 +782,7 @@ fn shortcut_in(keymap: &[Binding], pressed: Chord) -> Option<Shortcut> {
 /// (typed as `∫` on a US Mac layout) matches `b`, as Option-[ and Option-] (`“` and `‘`, with
 /// Shift `”` and `’`) match `[` and `]`.
 pub fn typed_chord(typed: char, shift: bool, option: bool) -> Chord {
-    let key = match typed.to_ascii_lowercase() {
+    let key = match lowercase(typed) {
         '{' => '[',
         '}' => ']',
         '+' => '=',
@@ -921,6 +921,26 @@ mod tests {
             .iter()
             .find(|b| b.shortcut == Shortcut::ToggleSidebar);
         assert_eq!(sidebar.unwrap().chord, Chord::parse("mod+shift+t").unwrap());
+    }
+
+    #[test]
+    fn non_english_letters_match_the_chords_saved_for_them() {
+        for (typed, shift, saved) in [
+            ('ü', false, "mod+ü"),
+            ('Ü', true, "mod+shift+ü"),
+            // Caps Lock types the capital without Shift.
+            ('Ü', false, "mod+ü"),
+            ('ß', false, "mod+ß"),
+            ('Д', true, "mod+shift+д"),
+            // The lowercase of this Turkish letter is two characters.
+            ('İ', true, "mod+shift+İ"),
+        ] {
+            let pressed = typed_chord(typed, shift, false);
+            assert_eq!(pressed.to_string(), saved);
+            let (keymap, issues) = resolve(&overrides(&[("new_tab", &[saved])]));
+            assert!(issues.is_empty(), "{issues:?}");
+            assert_eq!(shortcut_in(&keymap, pressed), Some(Shortcut::NewTab));
+        }
     }
 
     #[test]

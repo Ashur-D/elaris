@@ -53,7 +53,7 @@ impl Chord {
             _ => {
                 let mut chars = key.chars();
                 match (chars.next(), chars.next()) {
-                    (Some(key), None) if key.is_ascii_graphic() => key,
+                    (Some(key), None) if !key.is_control() => lowercase(key),
                     _ => return Err(format!("{text:?} must end in a single key")),
                 }
             }
@@ -73,6 +73,16 @@ impl fmt::Display for Chord {
             f.write_str("+alt")?;
         }
         write!(f, "+{}", self.key)
+    }
+}
+
+/// The key a typed letter came from, so `Ü` matches `ü`. A letter without a single lowercase
+/// character, such as the Turkish `İ`, stays as typed.
+pub fn lowercase(typed: char) -> char {
+    let mut lower = typed.to_lowercase();
+    match (lower.next(), lower.next()) {
+        (Some(key), None) => key,
+        _ => typed,
     }
 }
 
@@ -114,6 +124,10 @@ mod tests {
             Ok(Chord::new('[', false, true))
         );
         assert_eq!(Chord::parse("mod+plus"), Ok(Chord::new('=', false, false)));
+        assert_eq!(
+            Chord::parse("mod+shift+Ü"),
+            Ok(Chord::new('ü', true, false))
+        );
     }
 
     #[test]
@@ -126,6 +140,9 @@ mod tests {
             "mod+mod+t",
             "mod+hyper+t",
             "mod+ ",
+            "mod+üñ",
+            "mod+\u{7f}",
+            "mod+\u{9f}",
         ] {
             assert!(Chord::parse(bad).is_err(), "{bad}");
         }
@@ -135,7 +152,14 @@ mod tests {
 
     #[test]
     fn displays_as_it_parses() {
-        for text in ["mod+t", "mod+shift+[", "mod+alt+b", "mod+shift+alt+="] {
+        for text in [
+            "mod+t",
+            "mod+shift+[",
+            "mod+alt+b",
+            "mod+shift+alt+=",
+            "mod+ß",
+            "mod+shift+ñ",
+        ] {
             assert_eq!(Chord::parse(text).unwrap().to_string(), text);
         }
     }
