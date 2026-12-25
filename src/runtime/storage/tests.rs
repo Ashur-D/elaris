@@ -1363,9 +1363,13 @@ fn a_configuration_reload_belongs_to_one_profile_and_survives_another_closing() 
 }
 
 fn titled_session(title: &str) -> Session {
+    session_on(&format!("https://example.com/{title}"), title)
+}
+
+fn session_on(url: &str, title: &str) -> Session {
     Session::new(
         vec![SessionTab {
-            url: "https://example.com/".into(),
+            url: url.into(),
             title: title.into(),
             custom_title: None,
             pinned_page: None,
@@ -1458,4 +1462,94 @@ fn unsaved_sessions_yield_only_to_newer_saved_state() {
     saves.commit(&snapshot("queued commit")).unwrap_err();
     saves.save(snapshot("queued save")).unwrap_err();
     assert!(!path.exists());
+}
+
+fn ticking_snapshot(title: &str) -> Snapshot {
+    Snapshot {
+        sessions: vec![session_on("https://timer.example/", title)],
+        restore_on_launch: true,
+        queued_at: std::time::Instant::now(),
+    }
+}
+
+#[test]
+fn title_changes_wait_and_only_the_latest_is_written() {
+    let temp = TempDir::new();
+    let path = temp.0.join("session.json");
+    let metrics = Arc::new(super::queue::QueueMetrics::default());
+    let writable = Arc::new(AtomicBool::new(true));
+    let mut saves = SessionSaves::new(path.clone(), writable, Arc::clone(&metrics));
+    let on_disk = || load_session(&path).unwrap();
+
+    saves.save(ticking_snapshot("0")).unwrap();
+    for tick in 1..=20 {
+        saves.save(ticking_snapshot(&tick.to_string())).unwrap();
+    }
+    assert_eq!(metrics.snapshot().session_writes, 1);
+    assert_eq!(on_disk(), Some(session_on("https://timer.example/", "0")));
+
+    // Its turn comes without another change.
+    std::thread::sleep(saves.retry_in().expect("the latest title waits"));
+    saves.retry_if_due().unwrap();
+    assert_eq!(metrics.snapshot().session_writes, 2);
+    assert_eq!(on_disk(), Some(session_on("https://timer.example/", "20")));
+    assert!(saves.retry_in().is_none());
+
+    // Any other change is written at once, and takes the waiting title with it.
+    saves.save(ticking_snapshot("21")).unwrap();
+    saves
+        .save(Snapshot {
+            sessions: vec![titled_session("elsewhere")],
+            ..ticking_snapshot("")
+        })
+        .unwrap();
+    assert_eq!(on_disk(), Some(titled_session("elsewhere")));
+    assert!(saves.retry_in().is_none());
+}
+
+#[test]
+fn a_waiting_title_that_cannot_be_written_is_reported_once_and_kept() {
+    let temp = TempDir::new();
+    let path = temp.0.join("session.json");
+    let writable = Arc::new(AtomicBool::new(true));
+    let mut saves = SessionSaves::new(path.clone(), writable, Arc::default());
+    saves.save(ticking_snapshot("saved")).unwrap();
+    saves.save(ticking_snapshot("waiting")).unwrap();
+
+    block_session_writes(&path);
+    let mut attempt = || {
+        std::thread::sleep(saves.retry_in().expect("an unsaved title is tried again"));
+        saves.retry_if_due()
+    };
+    attempt().expect_err("nothing else reported this failure");
+    attempt().expect("a retry fails quietly");
+    fs::remove_dir(&path).unwrap();
+    attempt().unwrap();
+    assert_eq!(
+        load_session(&path).unwrap(),
+        Some(session_on("https://timer.example/", "waiting"))
+    );
+}
+
+#[test]
+fn a_waiting_title_is_written_by_the_worker_and_on_close() {
+    let temp = TempDir::new();
+    let paths = Paths::for_profile_root(&temp.0);
+    let session_file = paths.session_file.clone();
+    let storage = Storage::open(paths).expect("open isolated storage");
+    let on_disk = || load_session(&session_file).unwrap();
+    let ticking = |title| session_on("https://timer.example/", title);
+
+    storage.save_session(ticking("0")).expect("queue 0");
+    storage.flush_on_close().expect("save 0");
+    storage.save_session(ticking("1")).expect("queue 1");
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while on_disk() != Some(ticking("1")) {
+        assert!(std::time::Instant::now() < deadline, "never written");
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
+
+    storage.save_session(ticking("2")).expect("queue 2");
+    storage.flush_on_close().expect("save 2");
+    assert_eq!(on_disk(), Some(ticking("2")));
 }

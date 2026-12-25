@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! Session writes, keeping the latest snapshot that failed until it or a newer one is saved.
+//! Session writes. The latest snapshot that failed, or that can wait its turn, is kept until it or a
+//! newer one is saved.
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -12,20 +13,34 @@ use elaris_session::Session;
 use super::queue::QueueMetrics;
 use super::session::write_sessions_atomic;
 
+/// How long a failed write waits for another attempt, and new titles and icons for their turn.
 #[cfg(not(test))]
 const RETRY_INTERVAL: Duration = Duration::from_secs(5);
 #[cfg(test)]
 const RETRY_INTERVAL: Duration = Duration::from_millis(20);
 
+#[derive(Clone)]
 pub(super) struct Snapshot {
     pub(super) sessions: Vec<Session>,
     pub(super) restore_on_launch: bool,
     pub(super) queued_at: Instant,
 }
 
+impl Snapshot {
+    /// Whether nothing but tab titles and icons sets the two apart.
+    fn differs_only_in_labels(&self, other: &Self) -> bool {
+        self.restore_on_launch == other.restore_on_launch
+            && self.sessions.len() == other.sessions.len()
+            && std::iter::zip(&self.sessions, &other.sessions)
+                .all(|(session, other)| session.differs_only_in_labels(other))
+    }
+}
+
 struct Unsaved {
     snapshot: Snapshot,
     retry_at: Instant,
+    /// Its write failed and was reported, rather than still waiting for its turn.
+    failed: bool,
 }
 
 pub(super) struct SessionSaves {
@@ -33,6 +48,8 @@ pub(super) struct SessionSaves {
     /// Cleared while running when the file must stay as it is, which also stops retries.
     writable: Arc<AtomicBool>,
     metrics: Arc<QueueMetrics>,
+    /// What this run last wrote, and when.
+    saved: Option<(Snapshot, Instant)>,
     unsaved: Option<Unsaved>,
 }
 
@@ -46,17 +63,42 @@ impl SessionSaves {
             path,
             writable,
             metrics,
+            saved: None,
             unsaved: None,
         }
     }
 
     /// Writes an ordinary snapshot in place of any unsaved one, and keeps it to retry on failure.
+    ///
+    /// Every write replaces the whole file, and a page can change its title each second. A snapshot
+    /// with only new titles or icons therefore waits until `RETRY_INTERVAL` after the last write.
     pub(super) fn save(&mut self, snapshot: Snapshot) -> Result<(), String> {
+        let Some((_, saved_at)) = self
+            .saved
+            .as_ref()
+            .filter(|(saved, _)| snapshot.differs_only_in_labels(saved))
+        else {
+            return self.write(snapshot);
+        };
+        if let Some(unsaved) = &mut self.unsaved {
+            unsaved.snapshot = snapshot;
+        } else {
+            self.unsaved = Some(Unsaved {
+                snapshot,
+                retry_at: *saved_at + RETRY_INTERVAL,
+                failed: false,
+            });
+        }
+        Ok(())
+    }
+
+    fn write(&mut self, snapshot: Snapshot) -> Result<(), String> {
         let result = self.commit(&snapshot);
         if result.is_err() {
             self.unsaved = Some(Unsaved {
                 snapshot,
                 retry_at: Instant::now() + RETRY_INTERVAL,
+                failed: true,
             });
         }
         result
@@ -73,6 +115,7 @@ impl SessionSaves {
                 .map_err(|error| format!("cannot save session: {error}"));
         self.metrics.session_write_finished(snapshot.queued_at);
         if result.is_ok() {
+            self.saved = Some((snapshot.clone(), Instant::now()));
             self.unsaved = None;
         }
         result
@@ -85,11 +128,30 @@ impl SessionSaves {
             .map(|unsaved| unsaved.retry_at.saturating_duration_since(Instant::now()))
     }
 
-    /// Tries the unsaved snapshot again now. `Ok` means no ordinary snapshot is left unsaved.
+    /// Tries the unsaved snapshot now. `Ok` means no ordinary snapshot is left unsaved.
     pub(super) fn retry(&mut self) -> Result<(), String> {
-        let Some(unsaved) = self.unsaved.take() else {
+        let Some(mut unsaved) = self.unsaved.take() else {
             return Ok(());
         };
-        self.save(unsaved.snapshot)
+        if !unsaved.failed {
+            // Timed from now, since it waited on purpose.
+            unsaved.snapshot.queued_at = Instant::now();
+        }
+        self.write(unsaved.snapshot)
+    }
+
+    /// Tries the unsaved snapshot if it is due. A failure is returned only the first time.
+    pub(super) fn retry_if_due(&mut self) -> Result<(), String> {
+        let Some(unsaved) = &self.unsaved else {
+            return Ok(());
+        };
+        if unsaved.retry_at > Instant::now() {
+            return Ok(());
+        }
+        let reported = unsaved.failed;
+        match self.retry() {
+            Err(_) if reported => Ok(()),
+            result => result,
+        }
     }
 }
