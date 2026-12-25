@@ -2,8 +2,9 @@
 
 use super::*;
 
-/// Serves two pages on loopback, one per profile, each with a script a content blocker rule
-/// matches, and records every path requested.
+/// Serves two pages on loopback, one per profile, each with two scripts a content blocker rule
+/// matches, and records every path requested. Insert the scripts dynamically: parser-inserted
+/// scripts can be requested twice by speculative loading, and Shields counts attempts, not URLs.
 fn policy_fixture() -> (u16, Arc<std::sync::Mutex<Vec<String>>>) {
     use std::io::{Read, Write};
     let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
@@ -27,8 +28,11 @@ fn policy_fixture() -> (u16, Arc<std::sync::Mutex<Vec<String>>>) {
                     (
                         "text/html",
                         format!(
-                            "<title>start</title><script src=\"/{who}.js\"></script>\
-                             <script src=\"/{who}-another.js\"></script>\
+                            "<title>start</title><script>\
+                             for (const path of ['/{who}.js', '/{who}-another.js']) {{\
+                                 const script = document.createElement('script');\
+                                 script.src = path; document.head.appendChild(script);\
+                             }}</script>\
                              <audio id=a src=\"data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=\"></audio>\
                              <script>a.play().then(() => document.title = 'play:allowed',\
                              e => document.title = 'play:' + e.name)</script>"
