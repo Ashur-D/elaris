@@ -311,6 +311,32 @@ impl Session {
         !self.favourites.is_empty() || !self.pinned.is_empty()
     }
 
+    /// Whether nothing but tab titles and icons, which pages change on their own, sets the two
+    /// apart.
+    pub fn differs_only_in_labels(&self, other: &Self) -> bool {
+        let relabelled = |tab: &SessionTab, other: &SessionTab| {
+            // Every field is named, so a new one has to be put on one side or the other.
+            let SessionTab {
+                url,
+                title: _,
+                favicon: _,
+                pinned_page,
+                custom_title,
+            } = tab;
+            *url == other.url
+                && *pinned_page == other.pinned_page
+                && *custom_title == other.custom_title
+        };
+        self.tabs.len() == other.tabs.len()
+            && std::iter::zip(&*self.tabs, &*other.tabs)
+                .all(|(tab, other)| Arc::ptr_eq(tab, other) || relabelled(tab, other))
+            && *self
+                == Self {
+                    tabs: Arc::clone(&self.tabs),
+                    ..other.clone()
+                }
+    }
+
     /// Holds no tab and no folder, as a window whose last tab moved away.
     pub fn is_empty(&self) -> bool {
         self.tabs.is_empty() && self.folders.is_empty()
@@ -661,6 +687,50 @@ pub fn encode(sessions: &[Session], restore_on_launch: bool) -> io::Result<Vec<u
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_titles_and_icons_count_as_labels() {
+        let tab = SessionTab {
+            url: "https://a.example/".into(),
+            title: "A".into(),
+            favicon: None,
+            pinned_page: None,
+            custom_title: None,
+        };
+        let session = Session::new(vec![tab.clone(), tab.clone()], 0);
+        let with = |change: fn(&mut SessionTab)| {
+            let mut changed = tab.clone();
+            change(&mut changed);
+            Session::new(vec![tab.clone(), changed], 0)
+        };
+
+        assert!(with(|tab| tab.title = "B".into()).differs_only_in_labels(&session));
+        assert!(
+            with(|tab| tab.favicon = Some(Arc::new(SessionFavicon::new(1, 1, vec![0; 4]))))
+                .differs_only_in_labels(&session)
+        );
+
+        for changed in [
+            with(|tab| tab.url = "https://b.example/".into()),
+            with(|tab| tab.custom_title = Some("Mine".into())),
+            with(|tab| {
+                tab.pinned_page = Some(PinnedPage {
+                    url: tab.url.clone(),
+                    title: tab.title.clone(),
+                    favicon: None,
+                    landing: None,
+                });
+            }),
+            Session::new(vec![tab.clone(), tab.clone()], 1),
+            Session::new(vec![tab.clone()], 0),
+            Session {
+                favourites: vec![0],
+                ..session.clone()
+            },
+        ] {
+            assert!(!changed.differs_only_in_labels(&session));
+        }
+    }
 
     #[test]
     fn spaces_round_trip_and_old_sessions_read_as_the_first() {

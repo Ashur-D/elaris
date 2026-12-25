@@ -210,10 +210,9 @@ pub(super) fn run_worker(
     let mut session_saves = SessionSaves::new(session_file, session_writable, Arc::clone(&metrics));
     let mut pending_command = None;
     loop {
-        // Checked before every command, so a busy queue cannot hold up a due retry. The failure
-        // was logged when the snapshot was first written.
-        if session_saves.retry_in().is_some_and(|wait| wait.is_zero()) {
-            let _ = session_saves.retry();
+        // Checked before every command, so a busy queue cannot hold up a due write.
+        if let Err(error) = session_saves.retry_if_due() {
+            elaris_core::log::error!("storage", "{error}");
         }
         let command = if let Some(command) = pending_command.take() {
             metrics.dequeued();
