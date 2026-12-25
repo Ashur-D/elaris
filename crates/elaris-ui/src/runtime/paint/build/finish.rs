@@ -27,6 +27,7 @@ pub(super) struct NodeFinish<'a> {
     pub(super) pinh: &'a Inh,
     pub(super) pcold: &'a InhCold,
     pub(super) parent_cold: u32,
+    pub(super) paint_start: usize,
     pub(super) first_instance: usize,
     pub(super) primitive_start: usize,
     pub(super) surface_start: usize,
@@ -220,7 +221,7 @@ impl RuntimeCore {
     #[inline(always)]
     pub(super) fn finish_node_paint(&mut self, d: NodeFinish<'_>) {
         let NodeFinish {
-            i, n_nodes, s, p, pinh, pcold, parent_cold, first_instance, primitive_start,
+            i, n_nodes, s, p, pinh, pcold, parent_cold, paint_start, first_instance, primitive_start,
             surface_start, faded_slot, text_start, glyphs_clear, text_near_corner, r, r_exact,
             r_paint_exact, rect_pt,
             screen_r, sc, scale_target, p_scale_tracked, unscaled, can_snap, gliding, steps,
@@ -409,6 +410,7 @@ impl RuntimeCore {
             });
             let cold_idx = self.paint.store_inh_cold(parent_cold, next_cold);
             self.paint.inh_scratch[i] = Inh {
+                covers_native: self.instances.len() > paint_start || self.surfaces.len() > surface_start,
                 opacity: effective_opacity,
                 paint_opacity: o,
                 hit_opacity: hit_opacity * kids_fade,
@@ -440,7 +442,9 @@ impl RuntimeCore {
             let (hit_opacity, hit_rect) = if effective_opacity > 0.001 { (effective_opacity, rect_pt) }
                 else if group_hidden { (hit_opacity, intersect(rect_pt, pcold.group_rect)) }
                 else { (hit_opacity, rect_pt) };
+            let hits = self.hit.hits_len();
             self.register_node_hits(i, pinh.clip, (hit_opacity, visible), hit_rect, (press_k, press_anchor, hit_press_off));
+            self.paint.inh_scratch[i].covers_native |= self.hit.hits_len() > hits;
             if self.tree.has_sticky {
                 self.fade_below_header(i, s);
             }

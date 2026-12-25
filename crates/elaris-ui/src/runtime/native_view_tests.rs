@@ -287,6 +287,80 @@ fn an_anchored_menu_keeps_only_overlapping_switches_in_the_fallback_layer() {
 }
 
 #[test]
+fn a_pinned_toast_covers_only_the_switch_it_overlaps() {
+    let view = |open: &bool, cx: &mut Cx<bool>| {
+        let switch = |cx: &mut Cx<bool>, key, y| {
+            cx.native_view(key, crate::NativeSwitch::new(false)
+                .fallback(el().size(44.0, 20.0).child(el().size(40.0, 16.0).fill(crate::Color::WHITE))))
+                .absolute(240.0, y)
+                .on_native_value_change(|_: &mut bool, _| {})
+        };
+        el().w_full().h_full()
+            .child(switch(cx, "upper", 60.0))
+            .child(switch(cx, "lower", 124.0))
+            .children(open.then(|| el().key("toasts").w(200.0).h(38.0)
+                .pin(None, None, Some(16.0), Some(16.0))
+                .child(el().key("toast").w_full().h_full().fill(crate::Color::BLACK)
+                    .child(text("Custom filters saved")))))
+    };
+    let mut rt = Runtime::new(false, view, (320.0, 180.0), crate::Env::new(true, 2.0));
+    rt.frame(0.0);
+    assert!(rt.core().native_view_visible("lower"));
+    rt.update(|open, _| *open = true);
+    for _ in 0..60 { rt.frame(1.0 / 60.0); }
+    assert!(!rt.core().native_view_visible("lower"));
+    assert!(!rt.core_mut().queue_native_value("lower", crate::NativeValue::Boolean(true)));
+    assert!(rt.core().native_view_visible("upper"));
+    rt.update(|open, _| *open = false);
+    rt.frame(0.016);
+    assert!(!rt.core().native_view_visible("lower"));
+    for _ in 0..60 { rt.frame(1.0 / 60.0); }
+    assert!(rt.core().native_view_visible("lower"));
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn native_host_changes_replace_fallback_pixels_in_the_same_frame() {
+    let view = |_: &(), cx: &mut Cx<()>| {
+        cx.native_view("toggle", crate::NativeSwitch::new(true)
+            .fallback(el().size(44.0, 20.0).fill(crate::Color::WHITE)))
+    };
+    let mut rt = Runtime::new((), view, (100.0, 40.0), crate::Env::default());
+    rt.frame(0.0);
+    let core = rt.core_mut();
+    assert_eq!(core.instances.len(), 1);
+    core.repaint_hosted_native_views(core.native_view_subtree("toggle"));
+    assert!(core.instances.is_empty());
+    core.repaint_hosted_native_views(Vec::new());
+    assert_eq!(core.instances.len(), 1);
+}
+
+#[test]
+fn native_coverage_follows_paint_order_clips_and_input() {
+    let view = |&front: &bool, cx: &mut Cx<bool>| {
+        el().w_full().h_full()
+            .child(el().absolute(20.0, 20.0).size(44.0, 20.0).fill(crate::Color::BLACK)
+                .paint_order(if front { 1 } else { -1 }))
+            .child(cx.native_view("toggle", crate::NativeSwitch::new(false))
+                .absolute(20.0, 20.0).size(44.0, 20.0))
+            .child(el().absolute(0.0, 0.0).w_full().h_full()
+                .child(el().absolute(0.0, 0.0).size(20.0, 40.0).clip_soft(0.0)
+                    .child(el().absolute(10.0, 20.0).size(44.0, 20.0).fill(crate::Color::WHITE))))
+            .child(el().absolute(20.0, 20.0).size(44.0, 20.0).opacity(0.0).fill(crate::Color::WHITE))
+            .child(cx.native_view("second", crate::NativeSwitch::new(false))
+                .absolute(80.0, 20.0).size(44.0, 20.0))
+            .child(el().absolute(100.0, 20.0).size(40.0, 20.0).on_press(|_: &mut bool| {}))
+    };
+    let mut rt = Runtime::new(false, view, (160.0, 80.0), crate::Env::new(false, 2.0));
+    rt.frame(0.0);
+    assert!(rt.core().native_view_visible("toggle"));
+    assert!(!rt.core().native_view_visible("second"));
+    rt.update(|front, _| *front = true);
+    rt.frame(0.016);
+    assert!(!rt.core().native_view_visible("toggle"));
+}
+
+#[test]
 fn a_modal_keeps_background_switches_in_the_fallback_layer() {
     let view = |state: &ValueState, cx: &mut Cx<ValueState>| {
         crate::col().child(value_view(state, cx)).children(state.switch.then(|| {

@@ -642,6 +642,7 @@ impl RuntimeCore {
                 self.motion.schedule_loop_wake(&mut self.paint, &self.scene, self.clock, self.time_scale, node_id, lnow, now, &mut ambient);
             }
 
+            let paint_start = self.instances.len();
             let layers::LayerScope {
                 o,
                 skip_paint,
@@ -737,7 +738,7 @@ impl RuntimeCore {
                 (None, None)
             };
             self.finish_node_paint(finish::NodeFinish {
-                i, n_nodes, s, p: &p, pinh: &pinh, pcold: &pcold, parent_cold, first_instance,
+                i, n_nodes, s, p: &p, pinh: &pinh, pcold: &pcold, parent_cold, paint_start, first_instance,
                 primitive_start, surface_start, faded_slot, text_start, glyphs_clear,
                 text_near_corner, r, r_exact,
                 r_paint_exact, rect_pt, screen_r, sc, scale_target, p_scale_tracked, unscaled,

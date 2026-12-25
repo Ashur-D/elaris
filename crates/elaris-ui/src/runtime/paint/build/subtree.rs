@@ -238,19 +238,20 @@ impl RuntimeCore {
     }
 
     fn native_view_covered_by_overlay(&self, index: usize, bounds: [f32; 4]) -> bool {
-        if !self.tree.has_above { return false; }
         let covers = |i: usize| {
-            if self.tree.nodes[i].above.is_none() { return false; }
-            let Some(inherited) = self.paint.inh_scratch.get(i) else { return false };
-            if inherited.opacity <= 0.001 { return false; }
             let Some(&[x, y, w, h]) = self.paint.drawn.get(i) else { return false };
+            if x >= bounds[2] || y >= bounds[3] || x + w <= bounds[0] || y + h <= bounds[1] { return false; }
+            let Some(inherited) = self.paint.inh_scratch.get(i) else { return false };
+            if inherited.opacity <= 0.001 || self.tree.is_descendant(i, index) { return false; }
             let clip = inherited.clip.map(|px| px / self.env.scale);
             let [left, top, right, bottom] = intersect(bounds, intersect(clip, [x, y, x + w, y + h]));
-            left < right && top < bottom
+            let node = &self.tree.nodes[i];
+            left < right && top < bottom && (inherited.covers_native || node.above.is_some()
+                || node.vis.native_glass_root || self.native_view_is_hosted(node.id))
         };
         let order = self.paint.layer_paint_order();
         if order.is_empty() {
-            (index + 1..self.tree.nodes.len()).any(covers)
+            (index + 1..self.tree.nodes.len()).rev().any(covers)
         } else {
             order.iter().rev().copied().take_while(|&i| i != index).any(covers)
         }
@@ -296,7 +297,8 @@ impl RuntimeCore {
     pub(crate) fn repaint_hosted_native_views(&mut self, ready: Vec<NodeId>) {
         if self.paint.hosted_native_views == ready { return; }
         self.paint.hosted_native_views = ready;
-        self.commit.dirty = true;
+        self.paint.keep.off_once = true;
+        self.build();
     }
 
     /// Extracts an isolated, origin-translated `SubtreeCapture` for the live mounted element
@@ -987,6 +989,7 @@ impl RuntimeCore {
             (next_cold.cover, next_cold.pressed, next_cold.press_to, next_cold.snap_parent) = (cover_offset, pressed, press_to, None);
             let cold_idx = self.paint.store_inh_cold(if is_root { 0 } else { parent_cold }, next_cold);
             self.paint.inh_scratch[i] = Inh {
+                covers_native: false,
                 opacity: effective_opacity,
                 paint_opacity: o,
                 hit_opacity: pinh.hit_opacity * kids_fade,

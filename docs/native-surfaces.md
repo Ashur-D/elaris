@@ -160,14 +160,15 @@ runtime action queue. Pending continuous values coalesce by host, programmatic u
 AppKit actions, and callbacks from replaced native hosts are discarded. Supply `.fallback(...)`
 content to preserve interaction when native hosting is unavailable.
 
-Native children sit above the window's single GPU surface. Adjacent native controls and Elaris
-siblings work, while arbitrary interleaving and GPU content above a native view are not supported.
-Native controls hide when transparent, fully clipped, or only partly within an inherited rectangular
-clip; the Elaris fallback retains normal clipping. Rounded clipping of native descendants is not
-supported. The native button owns AppKit hit testing and control behavior; Elaris owns its action
-handler and layout. The host detaches targets and removes views when their keyed element leaves the
-committed tree. Geometry is synchronized during normal runtime preparation, including animated
-layout commits, without a separate polling timer.
+Native children sit above the window's single GPU surface. When a later element in paint order
+overlaps a control, the runtime hides its native host and paints its Elaris fallback in place,
+including while a toast or menu animates out. The check uses presented, clipped bounds, not
+per-pixel alpha. Native controls also hide when transparent, fully clipped, or only partly within
+an inherited rectangular clip; the Elaris fallback retains normal clipping. Rounded clipping of
+native descendants is not supported. AppKit owns native hit testing and control behavior; Elaris
+owns the action handler and layout. The host detaches targets and removes views when their keyed
+element leaves the committed tree. Geometry is synchronized during normal runtime preparation,
+including animated layout commits, without a separate polling timer.
 
 Run the controls showcase with `cargo run --locked -p elaris-ui --example native_controls`. It
 demonstrates native controls over GPU-rendered colour, mixed Elaris controls, shared state,
