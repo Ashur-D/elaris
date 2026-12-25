@@ -7,7 +7,7 @@
 use elaris_core::settings::{
     AddressBarPosition, LayoutPreset, NewTabPosition, PageStyle, SidebarSide, TabLayout,
 };
-use elaris_ui::tok::{radius, type_};
+use elaris_ui::tok::{radius, space, type_};
 use elaris_ui::{El, Spring, col, el, icon, row, text};
 
 use crate::app::AppState;
@@ -22,8 +22,6 @@ use super::row::marked;
 const HEIGHT: f32 = 3.0 * theme::HORIZONTAL_STRIP_HEIGHT + theme::NAV_GAP;
 const INSET: f32 = theme::ROW_PADDING;
 const GAP: f32 = theme::NAV_GAP;
-const GLYPH: f32 = theme::ICON;
-const ROW: f32 = theme::HORIZONTAL_TAB_HEIGHT;
 
 /// One choice, drawn as `sketch` over its label. `index` and `count` place it in its group for
 /// assistive technology; the caller adds the press handler.
@@ -113,9 +111,13 @@ pub(super) fn pictures<T: Copy + PartialEq + 'static>(
             })
         });
     let key = format!("{}-options", entry.id);
-    let choices = if count > 3 && cx.compact {
-        group(&key, entry.title, options.map(|item| item.w_full())).equal_columns(1)
-    } else if count > 3 {
+    let pane = cx.width
+        - if cx.side_nav {
+            theme::SETTINGS_SIDEBAR_WIDTH
+        } else {
+            0.0
+        };
+    let choices = if count > 3 && pane < theme::PAGE_CONTENT_WIDTH {
         let first = row()
             .w_full()
             .gap(theme::SETTINGS_OPTION_GAP)
@@ -155,98 +157,12 @@ fn frame(theme: &Theme, window: El) -> El {
         )
 }
 
-fn corner(theme: &Theme, window: El, side: SidebarSide) -> El {
-    let (left, right) = match side {
-        SidebarSide::Left => (Some(theme::ICON), None),
-        SidebarSide::Right => (None, Some(theme::ICON)),
-    };
-    frame(
-        theme,
-        window
-            .pin(left, Some(theme::ICON), right, None)
-            .size(2.0 * theme::HORIZONTAL_TAB_MAX, 5.0 * ROW)
-            .radius(radius::LG)
-            .clip_rounded(radius::LG),
-    )
-}
-
-fn crop(theme: &Theme, window: El) -> El {
-    corner(theme, window, SidebarSide::Left)
-}
-
 fn controls(theme: &Theme, size: f32) -> El {
     row().center().gap(size / 2.0).children((0..3).map(|_| {
         el().size(size, size)
             .radius(size / 2.0)
             .fill(theme.window_control)
     }))
-}
-
-fn item(theme: &Theme, glyph: &'static elaris_ui::Icon, label: &str) -> El {
-    let color = theme.text;
-    row()
-        .h(ROW)
-        .center_y()
-        .gap(GAP)
-        .px(INSET)
-        .child(icon(glyph, GLYPH).color(color))
-        .children((!label.is_empty()).then(|| {
-            text(label)
-                .font(theme::row_type(true))
-                .color(color)
-                .nowrap()
-        }))
-}
-
-fn field(theme: &Theme, label: &str) -> El {
-    row()
-        .w(0.0)
-        .grow(1.0)
-        .h(ROW)
-        .center_y()
-        .gap(INSET)
-        .px(INSET)
-        .radius(radius::SM)
-        .fill(theme.tab_active.alpha(1.0))
-        .child(icon(&icons::SITE_CONTROLS, GLYPH).color(theme.icon))
-        .child(
-            text(label)
-                .font(theme::row_type(false))
-                .color(theme.text_muted)
-                .single_line()
-                .truncate()
-                .w(0.0)
-                .grow(1.0),
-        )
-}
-
-fn toolbar(theme: &Theme, centered: bool) -> El {
-    let space = || centered.then(|| el().w(0.0).grow(0.4));
-    row()
-        .w_full()
-        .py(GAP)
-        .px(INSET)
-        .center_y()
-        .gap(INSET)
-        .children(
-            [&icons::BACK, &icons::FORWARD, &icons::RELOAD].map(|glyph| {
-                icon(glyph, GLYPH)
-                    .color(theme.icon)
-                    .opacity(theme.disabled_opacity)
-            }),
-        )
-        .children(space())
-        .child(field(
-            theme,
-            if centered {
-                "Search"
-            } else {
-                "Search or type a URL"
-            },
-        ))
-        .children(space())
-        .child(icon(&icons::STAR, GLYPH).color(theme.icon))
-        .child(icon(&icons::SIDEBAR, GLYPH).color(theme.icon))
 }
 
 fn page(theme: &Theme, style: PageStyle, split: bool) -> El {
@@ -262,7 +178,7 @@ fn page(theme: &Theme, style: PageStyle, split: bool) -> El {
         .w(0.0)
         .grow(1.0)
         .h_full()
-        .padding(if card { INSET } else { 0.0 })
+        .padding(if card { space::S1 } else { 0.0 })
         .gap(if card { GAP } else { 1.0 })
         .child(pane())
         .children(split.then(pane))
@@ -316,7 +232,7 @@ pub(super) fn tab_style_sketch(theme: &Theme, connected: bool) -> El {
         })
         .child(icon(&icons::SITE_CONTROLS, theme::ICON).color(theme.icon))
         .child(
-            text("Search or type a URL")
+            text("Search")
                 .font(theme::row_type(false))
                 .color(theme.text_muted)
                 .nowrap(),
@@ -358,89 +274,83 @@ pub(super) fn tab_style_sketch(theme: &Theme, connected: bool) -> El {
     frame(theme, window)
 }
 
-fn sidebar(
+fn mini_address(theme: &Theme) -> El {
+    row()
+        .h(space::S3)
+        .center_y()
+        .px(space::S1)
+        .radius(radius::SM)
+        .fill(theme.tab_active.alpha(1.0))
+        .child(icon(&icons::SEARCH, space::S2).color(theme.icon))
+}
+
+fn mini_tab(theme: &Theme, active: bool) -> El {
+    row()
+        .h(space::S3)
+        .center_y()
+        .px(space::S1)
+        .gap(space::S1)
+        .radius(space::S1)
+        .fill(if active {
+            theme.accent.alpha(theme::PAGE_HIGHLIGHT_ALPHA)
+        } else {
+            theme.hover
+        })
+        .child(
+            el().size(space::S1, space::S1)
+                .radius(space::S1)
+                .fill(if active {
+                    theme.accent
+                } else {
+                    theme.control_border
+                }),
+        )
+        .child(el().h(space::S1 / 2.0).grow(1.0).fill(theme.control_border))
+}
+
+fn mini_window(theme: &Theme, body: El) -> El {
+    frame(
+        theme,
+        body.pin(Some(INSET), Some(INSET), Some(INSET), Some(INSET))
+            .padding(space::S1)
+            .radius(radius::SM),
+    )
+}
+
+fn mini_sidebar(
     theme: &Theme,
     side: SidebarSide,
     address: AddressBarPosition,
     style: PageStyle,
     tabs: El,
-    split: bool,
 ) -> El {
-    let top = address == AddressBarPosition::Toolbar;
     let rail = col()
-        .w(if split { 9.0 * ROW } else { 5.0 * ROW })
-        .h_full()
-        .px(GAP)
-        .children((!top).then(|| {
-            row()
-                .h(ROW)
-                .center_y()
-                .gap(INSET)
-                .px(GAP)
-                .child(controls(theme, theme::COMPACT_CLOSE_ICON))
-                .child(icon(&icons::SIDEBAR, GLYPH).color(theme.icon))
-        }))
-        .children(
-            (address == AddressBarPosition::Sidebar)
-                .then(|| row().w_full().child(field(theme, "Search"))),
-        )
+        .w(2.0 * space::S6)
+        .gap(space::S1)
+        .child(controls(theme, space::S1).h(space::S3))
+        .children((address == AddressBarPosition::Sidebar).then(|| mini_address(theme)))
         .child(tabs);
-    let mut content = page(theme, style, split);
-    if address == AddressBarPosition::CompactToolbar {
-        content = content.child(
-            row()
-                .pin(Some(INSET), Some(INSET), Some(INSET), None)
-                .padding(GAP)
-                .radius(radius::MD)
-                .fill(theme.window.alpha(1.0))
-                .child(field(theme, "Search")),
-        );
-    }
-    let body = match side {
-        SidebarSide::Left => row().child(rail).child(content),
-        SidebarSide::Right => row().child(content).child(rail),
+    let content = col()
+        .w(0.0)
+        .grow(1.0)
+        .children((address == AddressBarPosition::CompactToolbar).then(|| mini_address(theme)))
+        .child(below_toolbar(theme, style, false));
+    let columns = match side {
+        SidebarSide::Left => [rail, content],
+        SidebarSide::Right => [content, rail],
     };
-    corner(
+    mini_window(
         theme,
         col()
-            .children(top.then(|| toolbar(theme, false)))
-            .child(body.w_full().h(0.0).grow(1.0)),
-        side,
+            .children((address == AddressBarPosition::Toolbar).then(|| mini_address(theme)))
+            .child(row().grow(1.0).h(0.0).gap(space::S1).children(columns)),
     )
 }
 
 fn tabs(theme: &Theme) -> El {
     col()
-        .w_full()
-        .pt(GAP)
-        .child(
-            item(theme, &icons::PAGE, "New Tab")
-                .w_full()
-                .radius(radius::SM)
-                .fill(theme.tab_active),
-        )
-        .child(item(theme, &icons::HISTORY, "History"))
-        .child(item(theme, &icons::STAR, "Bookmarks"))
-}
-
-fn horizontal(theme: &Theme, compact: bool, tabs: El, style: PageStyle, split: bool) -> El {
-    let strip = row()
-        .w_full()
-        .h(theme::HORIZONTAL_STRIP_HEIGHT)
-        .px(INSET)
-        .center_y()
-        .gap(INSET)
-        .child(controls(theme, theme::COMPACT_CLOSE_ICON))
-        .child(tabs)
-        .child(icon(&icons::PLUS, GLYPH).color(theme.icon))
-        .children(compact.then(|| field(theme, "Search")));
-    crop(
-        theme,
-        col()
-            .child(strip)
-            .children((!compact).then(|| toolbar(theme, false)))
-            .child(below_toolbar(theme, style, split)),
-    )
+        .gap(space::S1)
+        .children([true, false, false].map(|active| mini_tab(theme, active)))
 }
 
 pub(super) fn layout_sketch(
@@ -450,49 +360,44 @@ pub(super) fn layout_sketch(
     style: PageStyle,
 ) -> El {
     match preset.tab_layout {
-        TabLayout::Vertical => sidebar(theme, side, preset.address_bar, style, tabs(theme), false),
-        TabLayout::Horizontal if preset.show_tab_strip_when_empty => horizontal(
-            theme,
-            false,
-            item(theme, &icons::PAGE, "New Tab")
-                .radius(radius::SM)
-                .fill(theme.tab_active.alpha(1.0)),
-            style,
-            false,
-        ),
-        TabLayout::Horizontal if !preset.compact_tabs => crop(
-            theme,
-            col()
-                .child(
-                    row()
-                        .center_y()
-                        .px(INSET)
-                        .gap(INSET)
-                        .child(controls(theme, theme::COMPACT_CLOSE_ICON))
-                        .child(toolbar(theme, false).w(0.0).grow(1.0)),
-                )
-                .child(below_toolbar(theme, style, false)),
-        ),
-        TabLayout::Horizontal => horizontal(
-            theme,
-            preset.compact_tabs,
-            item(theme, &icons::PAGE, "")
-                .radius(radius::SM)
-                .fill(theme.tab_active.alpha(1.0)),
-            style,
-            false,
-        ),
+        TabLayout::Vertical => mini_sidebar(theme, side, preset.address_bar, style, tabs(theme)),
+        TabLayout::Horizontal => {
+            let strip = row()
+                .center_y()
+                .gap(space::S1)
+                .child(controls(theme, space::S1).h(space::S3));
+            let mut window = col().gap(space::S1);
+            if preset.show_tab_strip_when_empty {
+                window = window
+                    .child(
+                        strip
+                            .child(mini_tab(theme, true).grow(1.0))
+                            .child(mini_tab(theme, false).grow(1.0)),
+                    )
+                    .child(mini_address(theme));
+            } else {
+                window = window.child(
+                    strip
+                        .children(
+                            preset
+                                .compact_tabs
+                                .then(|| mini_tab(theme, true).w(space::S6)),
+                        )
+                        .child(mini_address(theme).grow(1.0)),
+                );
+            }
+            mini_window(theme, window.child(below_toolbar(theme, style, false)))
+        }
     }
 }
 
 pub(super) fn page_style_sketch(theme: &Theme, style: PageStyle) -> El {
-    sidebar(
+    mini_sidebar(
         theme,
         SidebarSide::Left,
         AddressBarPosition::Sidebar,
         style,
         tabs(theme),
-        false,
     )
 }
 
@@ -502,175 +407,141 @@ pub(super) fn sidebar_sketch(
     side: SidebarSide,
     address: AddressBarPosition,
 ) -> El {
-    sidebar(
-        theme,
-        side,
-        address,
-        state.settings.page_style,
-        tabs(theme),
-        false,
-    )
+    mini_sidebar(theme, side, address, state.settings.page_style, tabs(theme))
 }
 
 pub(super) fn new_tab_sketch(state: &AppState, theme: &Theme, position: NewTabPosition) -> El {
-    let new_tab = || item(theme, &icons::PLUS, "New Tab");
+    let new_tab = || {
+        row()
+            .center()
+            .h(space::S3)
+            .child(icon(&icons::PLUS, theme::ICON).color(theme.accent))
+    };
     let rail = col()
+        .gap(space::S1)
         .children((position == NewTabPosition::Top).then(new_tab))
-        .child(
-            item(theme, &icons::STAR, "Saved")
-                .w_full()
-                .radius(radius::SM)
-                .fill(theme.tab_active),
-        )
-        .child(item(theme, &icons::HISTORY, "History"))
+        .child(mini_tab(theme, true))
+        .child(mini_tab(theme, false))
         .children((position == NewTabPosition::Bottom).then(new_tab));
-    rail_sketch(state, theme, rail)
+    mini_sidebar(
+        theme,
+        state.settings.sidebar_side,
+        state.settings.address_bar,
+        state.settings.page_style,
+        rail,
+    )
 }
 
 pub(super) fn sidebar_pinned_sketch(state: &AppState, theme: &Theme, grid: bool) -> El {
-    let pins = [
-        (&icons::STAR, "Saved"),
-        (&icons::HISTORY, "History"),
-        (&icons::DOWNLOAD, "Downloads"),
-    ];
+    let pins = [&icons::STAR, &icons::HISTORY, &icons::DOWNLOAD];
     let pinned = if grid {
-        row().w_full().gap(GAP).children(pins.map(|(glyph, _)| {
-            item(theme, glyph, "")
+        row().w_full().gap(space::S1).children(pins.map(|glyph| {
+            row()
+                .h(space::S3)
                 .w(0.0)
                 .grow(1.0)
-                .justify_center()
-                .radius(radius::SM)
+                .center()
+                .child(icon(glyph, space::S2).color(theme.icon))
+                .radius(space::S1)
                 .fill(theme.address_field)
         }))
     } else {
-        col()
-            .w_full()
-            .children(pins.map(|(glyph, label)| item(theme, glyph, label)))
+        col().children(pins.map(|glyph| {
+            row()
+                .h(space::S2 + space::S1 / 2.0)
+                .center_y()
+                .gap(space::S1)
+                .child(icon(glyph, space::S2).color(theme.icon))
+                .child(el().h(space::S1 / 2.0).grow(1.0).fill(theme.control_border))
+        }))
     };
     let rail = col()
-        .gap(GAP)
+        .gap(space::S1)
         .child(pinned)
         .child(el().w_full().h(1.0).fill(theme.separator))
-        .child(
-            item(theme, &icons::PAGE, "New Tab")
-                .w_full()
-                .radius(radius::SM)
-                .fill(theme.tab_active),
-        );
-    rail_sketch(state, theme, rail)
-}
-
-/// A window's sidebar corner with `rail` as its tab list.
-fn rail_sketch(state: &AppState, theme: &Theme, rail: El) -> El {
-    let rail = rail.w(5.0 * ROW).h_full().px(GAP);
-    let content = page(theme, state.settings.page_style, false);
-    let body = match state.settings.sidebar_side {
-        SidebarSide::Left => row().child(rail).child(content),
-        SidebarSide::Right => row().child(content).child(rail),
-    };
-    corner(
+        .child(mini_tab(theme, true));
+    mini_sidebar(
         theme,
-        col()
-            .child(
-                row()
-                    .w_full()
-                    .h(ROW)
-                    .px(INSET)
-                    .gap(INSET)
-                    .center_y()
-                    .child(controls(theme, theme::COMPACT_CLOSE_ICON))
-                    .child(icon(&icons::SIDEBAR, GLYPH).color(theme.icon)),
-            )
-            .child(body.w_full().grow(1.0).h(0.0).pb(INSET)),
         state.settings.sidebar_side,
+        state.settings.address_bar,
+        state.settings.page_style,
+        rail,
     )
-    .h(HEIGHT + ROW)
 }
 
 pub(super) fn pinned_sketch(state: &AppState, theme: &Theme, full: bool) -> El {
-    let pinned = row()
+    let pins = [&icons::STAR, &icons::HISTORY].map(|glyph| {
+        let pin = row()
+            .h(space::S3)
+            .center_y()
+            .gap(space::S1)
+            .child(icon(glyph, space::S2).color(theme.icon));
+        if full {
+            pin.grow(1.0)
+                .child(el().h(space::S1 / 2.0).grow(1.0).fill(theme.control_border))
+        } else {
+            pin
+        }
+    });
+    let strip = row()
+        .gap(space::S2)
         .center_y()
-        .gap(GAP)
-        .child(item(
-            theme,
-            &icons::STAR,
-            if full { "Bookmarks" } else { "" },
-        ))
-        .child(item(
-            theme,
-            &icons::HISTORY,
-            if full { "History" } else { "" },
-        ))
-        .child(el().w(1.0).h(theme::ICON).fill(theme.separator))
-        .child(
-            item(theme, &icons::PAGE, "New Tab")
-                .radius(radius::SM)
-                .fill(theme.tab_active),
-        );
-    horizontal(
+        .child(controls(theme, space::S1))
+        .children(pins)
+        .child(mini_tab(theme, true).grow(1.0));
+    let window = if state.compact_tabs() {
+        col().child(strip.child(mini_address(theme).grow(1.0)))
+    } else {
+        col().gap(space::S1).child(strip).child(mini_address(theme))
+    };
+    mini_window(
         theme,
-        state.compact_tabs(),
-        pinned,
-        state.settings.page_style,
-        false,
+        window.child(below_toolbar(theme, state.settings.page_style, false)),
     )
 }
 
 pub(super) fn empty_address_sketch(state: &AppState, theme: &Theme, full_width: bool) -> El {
-    crop(
+    let spacer = || (!full_width).then(|| el().w(0.0).grow(0.5));
+    let bar = row()
+        .children(spacer())
+        .child(mini_address(theme).w(0.0).grow(1.0))
+        .children(spacer());
+    mini_window(
         theme,
         col()
-            .child(toolbar(theme, !full_width))
+            .child(bar)
             .child(below_toolbar(theme, state.settings.page_style, false)),
     )
 }
 
 pub(super) fn hidden_sidebar_sketch(state: &AppState, theme: &Theme, keep_toolbar: bool) -> El {
-    crop(
+    mini_window(
         theme,
         col()
-            .children(keep_toolbar.then(|| toolbar(theme, false)))
+            .children(keep_toolbar.then(|| mini_address(theme)))
             .child(below_toolbar(theme, state.settings.page_style, false)),
     )
 }
 
 pub(super) fn split_titles_sketch(state: &AppState, theme: &Theme, all: bool) -> El {
-    let split = row()
-        .center_y()
+    let heading = row()
+        .center()
+        .gap(space::S1)
+        .h(space::S6)
         .radius(radius::SM)
-        .fill(theme.tab_active)
-        .child(item(theme, &icons::HISTORY, "History"))
+        .fill(theme.tab_active.alpha(1.0))
+        .child(icon(&icons::HISTORY, space::S3).color(theme.icon))
+        .child(text("History").font(type_::LABEL).color(theme.text))
         .child(el().w(1.0).h(theme::ICON).fill(theme.separator))
-        .child(item(
-            theme,
-            &icons::STAR,
-            if all && !state.compact_tabs() {
-                "Bookmarks"
-            } else {
-                ""
-            },
-        ));
-    if state.horizontal_tabs() {
-        horizontal(
-            theme,
-            state.compact_tabs(),
-            split,
-            state.settings.page_style,
-            true,
-        )
-    } else {
-        let tabs = col().w_full().pt(GAP).child(split.w_full()).child(item(
-            theme,
-            &icons::PAGE,
-            "New Tab",
-        ));
-        sidebar(
-            theme,
-            state.settings.sidebar_side,
-            state.settings.address_bar,
-            state.settings.page_style,
-            tabs,
-            true,
-        )
-    }
+        .child(icon(&icons::STAR, space::S3).color(theme.icon))
+        .children(
+            (all && !state.compact_tabs())
+                .then(|| text("Saved").font(type_::LABEL).color(theme.text)),
+        );
+    mini_window(
+        theme,
+        col()
+            .child(heading)
+            .child(below_toolbar(theme, state.settings.page_style, true)),
+    )
 }

@@ -7,7 +7,7 @@ use elaris_ui::{El, Key, ScrollSpec, col, row, text, text_input};
 use elaris_ui_kit::{Button, ButtonVariant, Dialog, ScrollBar, SegmentedControl, TextArea};
 
 use crate::app::AppState;
-use crate::ui::components::widgets::{dialog_footer, setting, setting_with, switch_setting};
+use crate::ui::components::widgets::{dialog_footer, setting, setting_with};
 use crate::ui::internal::PageContext;
 use crate::ui::theme;
 use elaris_core::settings::ContentBlockList;
@@ -22,27 +22,26 @@ const CUSTOM_FILTER_DIALOG_WIDTH: f32 = 520.0;
 pub(super) const BLOCKING: Entry = Entry::new(
     "content-blocking",
     "Block ads and trackers",
-    "Use Elaris Shields for this profile, including its private windows.",
+    "Protect this profile, including its private windows.",
 )
-.keywords(&[
-    "ads",
-    "advertising",
-    "tracking",
-    "easylist",
-    "easyprivacy",
-    "cookie notices",
-    "annoyances",
-    "adblock",
-    "shields",
-    "regional",
-    "german",
-    "french",
-    "spanish",
-]);
+.keywords(&["ads", "advertising", "tracking", "adblock", "shields"]);
+pub(super) const fn filter(list: ContentBlockList) -> Entry {
+    let keywords: &[&str] = match list {
+        ContentBlockList::EasyList | ContentBlockList::EasyPrivacy => &["filter", "block"],
+        ContentBlockList::CookieNotices => &["filter", "block", "cookie notices", "consent"],
+        ContentBlockList::Annoyances => &["filter", "block", "annoyances", "popups"],
+        ContentBlockList::German => &["regional", "deutsch"],
+        ContentBlockList::French => &["regional", "français"],
+        ContentBlockList::Spanish => &["regional", "español"],
+    };
+    Entry::new(list.identifier(), list.label(), list.description())
+        .keywords(keywords)
+        .when(blocking_on)
+}
 pub(super) const MODE: Entry = Entry::new(
     "shields-mode",
     "Protection level",
-    "Aggressive removes tracking parameters and filters social widgets. Some sign-ins and embeds may stop working.",
+    "Aggressive blocks more tracking but can break sign-ins and embedded content.",
 )
 .keywords(&["standard", "aggressive", "shields"])
 .when(blocking_on);
@@ -135,9 +134,10 @@ pub(super) fn filter_lists(cx: &mut PageContext) -> Vec<El> {
     let mut lists = Vec::new();
     let mut regional = Vec::new();
     for list in ContentBlockList::ALL {
+        let entry = filter(list);
         let control = cx.switch(
-            list.identifier(),
-            list.label(),
+            entry.id,
+            entry.title,
             move |s| s.settings.content_blocking.lists.contains(&list),
             move |state, next, _| state.set_content_blocking_list(list, next),
         );
@@ -147,15 +147,10 @@ pub(super) fn filter_lists(cx: &mut PageContext) -> Vec<El> {
             }
             _ => &mut lists,
         };
-        group.push(switch_setting(
-            cx,
-            list.label(),
-            list.description(),
-            control,
-        ));
+        group.push(toggle(cx, &entry, control));
     }
     let mut sections = vec![
-        section("Filter lists", cx.theme, lists),
+        section("What to block", cx.theme, lists),
         section("Regional filters", cx.theme, regional),
     ];
     let exceptions = &cx.state.settings.content_blocking.disabled_sites;

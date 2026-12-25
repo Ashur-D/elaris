@@ -17,15 +17,22 @@ use elaris_core::settings::{
 };
 
 use super::entry::Entry;
-use super::row::{preference, setting};
+use super::row::{described, preference, setting};
 use super::{section, visual};
 
 const LAYOUT: Entry = Entry::new(
     "browser-layout",
     "Browser layout",
-    "Start here: choose where your tabs and address bar go. The options below adapt to it.",
+    "Choose where your tabs and address bar go.",
 )
-.keywords(&["toolbar", "compact", "horizontal", "vertical", "preset"]);
+.keywords(&[
+    "toolbar",
+    "compact",
+    "horizontal",
+    "vertical",
+    "dynamic",
+    "preset",
+]);
 const CONNECTED_TABS: Entry = Entry::new(
     "horizontal-connected-tabs",
     "Tab style",
@@ -50,7 +57,7 @@ const HORIZONTAL_PINNED: Entry = Entry::new(
 const SIDEBAR_PINNED: Entry = Entry::new(
     "sidebar-pinned-tabs",
     "Pinned tabs",
-    "List pinned tabs by title, or show them as a grid of icons that takes less room.",
+    "Use a list for titles or a grid to save space.",
 )
 .keywords(&["grid", "icons", "compact", "tiles", "rows"])
 .when(vertical);
@@ -78,13 +85,20 @@ const NEW_TAB_BUTTON: Entry = Entry::new(
 const PINNED_CLOSE: Entry = Entry::new(
     "pinned-close",
     "When closing a pinned tab",
-    "Reset returns to the page you pinned. Hibernate frees its memory. Switch moves you to another tab. The pinned tab stays unless you choose Close.",
+    "Keep the tab pinned or close it like a regular tab.",
 )
-.keywords(&["favourite", "favorite", "hibernate", "reset"]);
+.keywords(&[
+    "favourite",
+    "favorite",
+    "hibernate",
+    "reset",
+    "switch",
+    "sleep",
+]);
 const PINNED_RESTORE: Entry = Entry::new(
     "pinned-restore-home",
     "Open pinned pages on launch",
-    "Start favourites and pinned tabs on the page you pinned, not the last one you visited.",
+    "Return to the original page instead of the last page you visited.",
 )
 .keywords(&["favourite", "restore", "session", "startup"]);
 const PINNED_NEW_TAB: Entry = Entry::new(
@@ -147,13 +161,13 @@ const COMPACT_TOOLBAR_STYLE: Entry = Entry::new(
 const SPLIT_LIMIT: Entry = Entry::new(
     "split-view-limit",
     "Maximum panes",
-    "How many pages you can view side by side. Set a higher limit in config.toml.",
+    "How many pages you can view side by side.",
 )
 .keywords(&["split view", "grid", "side by side"]);
 const SPLIT_ALL_TITLES: Entry = Entry::new(
     "split-all-titles",
     "Pane titles",
-    "Show a title for every page in a split, or only for the one you\u{2019}re using. Titles become icons when space runs out.",
+    "Show every title or just the active page’s. Icons replace titles when space is tight.",
 )
 .keywords(&["split view", "pane", "icons", "every", "focused"]);
 
@@ -322,7 +336,7 @@ fn layout(cx: &mut PageContext) -> El {
             Some(theme::TAB_REORDER_MOTION),
         ));
     }
-    section("Layout", theme, rows)
+    super::settings_rows(theme, rows)
 }
 
 /// What happens to tabs as they close, age or go with their folder.
@@ -355,6 +369,18 @@ fn tabs(cx: &mut PageContext) -> El {
 /// What favourites and pinned tabs do on close, on launch, and when the address bar leaves their site.
 fn pinned_tabs(cx: &mut PageContext) -> El {
     let settings = &cx.state.settings;
+    let behavior = match settings.pinned_close {
+        PinnedClose::ResetSleepSwitch => {
+            "Return to the pinned page, free its memory and switch to another tab."
+        }
+        PinnedClose::SleepSwitch => {
+            "Free the tab’s memory and switch to another tab. The page stays pinned."
+        }
+        PinnedClose::ResetSwitch => "Return to the pinned page and switch to another tab.",
+        PinnedClose::Switch => "Leave the pinned page as it is and switch to another tab.",
+        PinnedClose::Reset => "Return to the pinned page and stay on this tab.",
+        PinnedClose::Close => "Remove the pinned tab just like a regular tab.",
+    };
     let close = Dropdown::new("settings-pinned-close", "When closing a pinned tab")
         .options(PinnedClose::ALL.map(|option| (option, option.label())))
         .current(settings.pinned_close)
@@ -364,7 +390,7 @@ fn pinned_tabs(cx: &mut PageContext) -> El {
         "Pinned tabs",
         cx.theme,
         [
-            setting(cx, &PINNED_CLOSE, close),
+            described(cx, &PINNED_CLOSE, behavior, close),
             preference(
                 cx,
                 &PINNED_RESTORE,

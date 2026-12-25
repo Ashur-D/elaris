@@ -19,13 +19,13 @@ use super::section;
 const ZOOM: Entry = Entry::new(
     "page-zoom",
     "Default page zoom",
-    "Sites you\u{2019}ve zoomed yourself keep their own level.",
+    "Sites with a saved zoom level keep it.",
 )
 .keywords(&["scale", "size", "magnify"]);
 const AUTOPLAY: Entry = Entry::new(
     "autoplay",
     "Autoplay",
-    "Whether video and sound can start on their own. You can change this for each site.",
+    "Choose whether video and sound can start automatically.",
 )
 .keywords(&["video", "audio", "media", "sound"]);
 const EXCEPTIONS: Entry = Entry::new(
@@ -72,16 +72,19 @@ fn defaults(cx: &mut PageContext) -> El {
         state.set_autoplay_default(AutoplayPolicy::ALL[index]);
     })
     .build(&cx.kit);
-    section(
-        "All websites",
+    super::settings_rows(
         cx.theme,
         [
-            described(
-                cx,
-                &ZOOM,
-                &format!("Currently {current}%. {}", ZOOM.description),
-                zoom,
-            ),
+            if selected.is_some() {
+                setting(cx, &ZOOM, zoom)
+            } else {
+                described(
+                    cx,
+                    &ZOOM,
+                    &format!("Currently {current}%. {}", ZOOM.description),
+                    zoom,
+                )
+            },
             setting(cx, &AUTOPLAY, autoplay),
         ],
     )
@@ -102,6 +105,18 @@ fn saved(cx: &mut PageContext) -> El {
             ],
         );
     }
+    let all = cx.state.site_exceptions();
+    if all.is_empty() && cx.state.site_filter.text.is_empty() {
+        let hint = text("No saved sites yet. Changes you make to a site’s permissions, zoom, autoplay or dark mode will appear here.")
+            .font(type_::BODY)
+            .color(cx.theme.text_muted)
+            .wrap();
+        return section(
+            "Saved sites",
+            cx.theme,
+            [marked(cx, EXCEPTIONS.key(), hint)],
+        );
+    }
     let filter = super::row::filter(
         cx,
         &cx.state.site_filter,
@@ -111,8 +126,6 @@ fn saved(cx: &mut PageContext) -> El {
         |state, _| state.site_filter.clear(),
     );
     let query = cx.state.site_filter.text.trim().to_lowercase();
-    let all = cx.state.site_exceptions();
-    let total = all.len();
     let mut rows = vec![marked(cx, EXCEPTIONS.key(), filter)];
     let shown = all
         .into_iter()
@@ -131,13 +144,8 @@ fn saved(cx: &mut PageContext) -> El {
         });
     rows.extend(shown);
     if rows.len() == 1 {
-        let message = if total == 0 {
-            "No sites have saved settings."
-        } else {
-            "No saved site matches the filter."
-        };
         rows.push(
-            text(message)
+            text("No saved site matches the filter.")
                 .font(type_::BODY)
                 .color(cx.theme.text_muted)
                 .wrap(),

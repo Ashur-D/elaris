@@ -21,7 +21,7 @@ use super::section;
 const MEMORY_SAVER: Entry = Entry::new(
     "memory-saver",
     "Memory Saver",
-    "Hibernates background tabs to free memory. They pick up where they left off when you return.",
+    "Unused tabs sleep to free memory. Select a tab to wake it up.",
 )
 .keywords(&["hibernate", "sleep", "ram", "memory", "tabs", "performance"]);
 const KEEP_AWAKE: Entry = Entry::new(
@@ -34,7 +34,7 @@ const KEEP_AWAKE: Entry = Entry::new(
 const SPARE_RENDERER: Entry = Entry::new(
     "keep-spare-renderer",
     "Open new tabs faster",
-    "Keeps a spare page process ready in the background. Uses more memory.",
+    "Keeps a new tab ready in the background. Uses more memory.",
 )
 .keywords(&["prewarm", "web content", "performance", "spare renderer"])
 .when(AppState::can_set_spare_renderer);
@@ -102,15 +102,12 @@ fn mode_section(mode: MemorySaver, cx: &PageContext) -> El {
 /// What Memory Saver does, and what sleeping tabs have freed once any have slept.
 fn caption(cx: &PageContext) -> El {
     let theme = cx.theme;
-    let mut caption = col()
-        .px(theme::PAGE_GROUP_PADDING)
-        .gap(theme::PAGE_ROW_COPY_GAP)
-        .child(
-            text(MEMORY_SAVER.description)
-                .font(type_::BODY)
-                .color(theme.text_muted)
-                .wrap(),
-        );
+    let mut caption = col().w_full().gap(theme::PAGE_ROW_COPY_GAP).child(
+        text(MEMORY_SAVER.description)
+            .font(type_::BODY)
+            .color(theme.text_muted)
+            .wrap(),
+    );
     if let Some(freed) = freed() {
         caption = caption.child(
             row()

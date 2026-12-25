@@ -21,14 +21,14 @@ use super::{captioned_section, section};
 
 const ENGINE: Entry = Entry::new(
     "search-engine",
-    "Search engine",
+    "Default search engine",
     "Used for searches from the address bar.",
 )
 .keywords(&["google", "duckduckgo", "bing", "brave", "provider"]);
 const KEYWORDS: Entry = Entry::new(
     "search-keywords",
     "Search keywords",
-    "Search somewhere else without changing your default: type a keyword, a space, then your search.",
+    "Type a keyword, a space and your search to use another engine just once.",
 )
 .keywords(&["shortcut", "bang", "prefix", "alias"]);
 const ADD_ENGINE: Entry = Entry::new(
@@ -58,18 +58,33 @@ fn address_bar(cx: &mut PageContext) -> El {
         .chain(custom)
         .map(|engine| (engine, settings.search_engine_label(engine).to_owned()))
         .collect();
-    let select = Dropdown::new("settings-search-engine", "Search engine")
+    let select = Dropdown::new("settings-search-engine", ENGINE.title)
         .options(options)
         .current(cx.state.settings.search_engine)
         .on_choose(AppState::set_search_engine)
         .build(cx.state, cx.theme, cx.overlays);
-    section("Default", cx.theme, [setting(cx, &ENGINE, select)])
+    super::settings_rows(cx.theme, [setting(cx, &ENGINE, select)])
 }
 
 fn keywords(cx: &PageContext) -> El {
     let engines = SearchEngine::all(&cx.state.settings.custom_search_engines)
         .map(|engine| keyword(cx, engine));
-    captioned_section(cx, KEYWORDS.title, &KEYWORDS, None, None, engines)
+    let settings = &cx.state.settings;
+    let example = SearchEngine::all(&settings.custom_search_engines)
+        .filter(|&engine| engine != settings.search_engine)
+        .find_map(|engine| {
+            let keyword = settings.search_keyword(engine)?;
+            let name = settings.search_engine_label(engine);
+            Some(format!("Type “{keyword} weather” in the address bar to search {name} without changing your default."))
+        });
+    captioned_section(
+        cx,
+        KEYWORDS.title,
+        &KEYWORDS,
+        example.as_deref(),
+        None,
+        engines,
+    )
 }
 
 /// An engine's keyword, with a button that swaps it for a field to change it.

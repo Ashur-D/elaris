@@ -3,12 +3,13 @@
 //! The Settings frame: a sidebar of search and categories beside the page, which scrolls on its
 //! own. In narrow panes the sidebar becomes a strip above the page.
 
-use elaris_ui::tok::{space, type_};
+use elaris_ui::tok::space;
 use elaris_ui::{El, Key, ScrollSpec, Tx, col, row, text};
 
 use crate::app::AppState;
 use crate::ui::components::widgets;
 use crate::ui::internal::PageContext;
+use crate::ui::internal::layout::header;
 use crate::ui::theme;
 
 use super::entry::Category;
@@ -32,7 +33,7 @@ pub(super) fn shell(cx: &mut PageContext, current: &'static Category) -> El {
     if cx.side_nav {
         let sidebar = col()
             .key("settings-sidebar")
-            .fill(cx.theme.overlay_control)
+            .fill(cx.theme.overlay_well)
             .w(theme::SETTINGS_SIDEBAR_WIDTH)
             .h_full()
             .min_h(0.0)
@@ -73,7 +74,7 @@ pub(super) fn shell(cx: &mut PageContext, current: &'static Category) -> El {
         }
         let strip = col()
             .key("settings-strip")
-            .fill(cx.theme.overlay_control)
+            .fill(cx.theme.overlay_well)
             .w_full()
             .px(space::S3)
             .pt(space::S3)
@@ -130,36 +131,19 @@ fn page(cx: &mut PageContext, current: &Category) -> El {
     col()
         .key(current.nav.key)
         .w_full()
-        .gap(theme::PAGE_SECTION_GAP)
-        .child(heading(current.nav.title, current.summary, cx))
+        .gap(if cx.compact {
+            space::S3 + space::S2
+        } else {
+            theme::PAGE_SECTION_GAP
+        })
+        .child(header(
+            current.nav.icon,
+            current.nav.title,
+            (!cx.compact).then_some(current.summary),
+            cx.theme,
+            cx.compact,
+        ))
         .children((current.sections)(cx))
-}
-
-/// The category glyph is already visible in navigation. Keep one reading edge
-/// from the page title through section titles and preference labels.
-pub(super) fn heading(title: &str, summary: &str, cx: &PageContext) -> El {
-    col()
-        .w_full()
-        .px(theme::PAGE_GROUP_PADDING)
-        .gap(theme::PAGE_ROW_COPY_GAP)
-        .child(
-            text(title)
-                .role("heading")
-                .font(if cx.compact {
-                    theme::PAGE_CATEGORY_TITLE
-                } else {
-                    theme::PAGE_TITLE
-                })
-                .color(cx.theme.text)
-                .wrap(),
-        )
-        .child(
-            text(summary)
-                .key("internal-page-description")
-                .font(type_::BODY)
-                .color(cx.theme.text_muted)
-                .wrap(),
-        )
 }
 
 /// Results and pages share one scrolling column, so whichever replaces the other starts at its
@@ -171,6 +155,7 @@ pub(super) fn show_from_top(tx: &mut Tx) {
 /// Empties the search, which brings back the page its results covered.
 pub(super) fn clear_search(state: &mut AppState, tx: &mut Tx) {
     state.settings_search.clear();
+    state.expanded_search_groups.clear();
     show_from_top(tx);
 }
 
@@ -183,7 +168,10 @@ fn search_field(cx: &PageContext) -> El {
         "Search settings",
         |state| &mut state.settings_search,
     )
-    .on_input_change(|_: &mut AppState, tx| show_from_top(tx))
+    .on_input_change(|state: &mut AppState, tx| {
+        state.expanded_search_groups.clear();
+        show_from_top(tx);
+    })
     .on_input_key(|state: &mut AppState, event, tx| match event.key {
         Key::Enter => {
             let first = search::search(&state.settings_search.text, state, CATEGORIES)

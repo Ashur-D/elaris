@@ -54,13 +54,13 @@ const CONFIG_FILE: Entry = Entry::new(
 const CONFIG_FOLDER: Entry = Entry::new(
     "config-folder",
     "Configuration folder",
-    "Show the folder that holds config.toml and your other Elaris files.",
+    "Find config.toml and your other Elaris files.",
 )
 .keywords(&["reveal", "finder", "directory", "show in folder"]);
 const RESET: Entry = Entry::new(
     "reset-settings",
     "Reset all settings",
-    "Put every setting back to its default. Site permissions, search engines and custom filters are kept.",
+    "Restore defaults, including keyboard shortcuts. Keep site permissions, search engines and custom filters.",
 )
 .keywords(&["defaults", "restore", "factory"]);
 
@@ -88,8 +88,7 @@ pub(super) fn sections(cx: &mut PageContext) -> Vec<El> {
 
 #[cfg(elaris_ui = "macos")]
 fn dock_icon(cx: &mut PageContext) -> El {
-    section(
-        "Dock icon",
+    super::settings_rows(
         cx.theme,
         [preference(
             cx,

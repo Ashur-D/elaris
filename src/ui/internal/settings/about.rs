@@ -11,7 +11,8 @@ use crate::app::AppState;
 use crate::ui::internal::PageContext;
 use crate::ui::theme::{self, Theme};
 
-use super::versions;
+use super::entry::Entry;
+use super::{row::marked, versions};
 
 const LADYBIRD_URL: &str = "https://ladybird.org";
 const LOGO_SIZE: f32 = 48.0;
@@ -19,11 +20,28 @@ const BUILD_BADGE_HEIGHT: f32 = 16.0;
 const BUILD_BADGE_RIGHT_OVERHANG: f32 = 8.0;
 const BUILD_BADGE_BOTTOM_OVERHANG: f32 = 8.0;
 
+const VERSION: Entry = Entry::new(
+    "version",
+    "Elaris version",
+    "See the browser and Ladybird versions.",
+)
+.keywords(&["build", "release", "engine"]);
+const UPDATES: Entry = Entry::new(
+    "software-updates",
+    "Software updates",
+    "Check the update status of this build.",
+)
+.keywords(&["upgrade", "automatic", "download"]);
+const PASSPORT: Entry = Entry::new("passport", "Your Passport", "View your Elaris Passport.");
+pub(super) const ENTRIES: &[&Entry] = &[&VERSION, &UPDATES, &PASSPORT];
+
 pub(super) fn sections(cx: &mut PageContext) -> Vec<El> {
+    let updates = crate::ui::updates::section(cx);
+    let passport = crate::ui::passport::section(cx);
     let mut sections = vec![
-        identity(cx.theme),
-        crate::ui::updates::section(cx),
-        crate::ui::passport::section(cx),
+        marked(cx, VERSION.key(), identity(cx.theme)),
+        marked(cx, UPDATES.key(), updates),
+        marked(cx, PASSPORT.key(), passport),
         acknowledgements(cx.theme),
     ];
     if crate::app::feedback::available(cx.state) {
@@ -205,6 +223,3 @@ impl BuildChannel {
         }
     }
 }
-
-/// What About shows is version, updates and acknowledgements, found by its page name.
-pub(super) const ENTRIES: &[&super::entry::Entry] = &[];

@@ -2,7 +2,7 @@
 
 //! Privacy & security: content blocking, browsing data, what is cleared on quit, and the privacy notice.
 
-use elaris_core::settings::BrowsingDataKind;
+use elaris_core::settings::{BrowsingDataKind, ContentBlockList};
 use elaris_ui::El;
 use elaris_ui_kit::{Button, ButtonVariant};
 
@@ -14,24 +14,30 @@ use crate::ui::internal::clear_data;
 use super::blocking;
 use super::entry::Entry;
 use super::row::{described, setting};
-use super::{captioned_section, section};
+use super::section;
 
 const NOTICE: Entry = Entry::new(
     "privacy-notice",
     "How Elaris handles your data",
-    "What stays on this device, what is sent to websites and providers, and how private windows work.",
+    "See what stays on this device, what gets shared and how private windows work.",
 )
-.keywords(&["private browsing", "private windows", "incognito", "policy", "telemetry"]);
+.keywords(&[
+    "private browsing",
+    "private windows",
+    "incognito",
+    "policy",
+    "telemetry",
+]);
 const CLEAR_DATA: Entry = Entry::new(
     "clear-browsing-data",
     "Clear browsing data",
-    "Remove history, cookies and site data, cached files and download history.",
+    "Choose which history, cookies, site data and cached files to remove.",
 )
 .keywords(&["delete", "cookies", "cache", "history", "wipe"]);
 const CLEAR_ON_QUIT: Entry = Entry::new(
     "clear-on-quit",
     "Clear on quit",
-    "Choose what to remove each time you quit. Force quitting may skip this.",
+    "Choose what Elaris deletes when you quit.",
 )
 .keywords(&[
     "cookies",
@@ -40,24 +46,33 @@ const CLEAR_ON_QUIT: Entry = Entry::new(
     "cache",
     "download history",
     "exit",
+    "close",
+    "automatic",
+    "delete",
 ]);
 
 pub(super) const ENTRIES: &[&Entry] = &[
+    &CLEAR_DATA,
+    &CLEAR_ON_QUIT,
     &blocking::BLOCKING,
     &blocking::MODE,
+    &blocking::filter(ContentBlockList::EasyList),
+    &blocking::filter(ContentBlockList::EasyPrivacy),
+    &blocking::filter(ContentBlockList::CookieNotices),
+    &blocking::filter(ContentBlockList::Annoyances),
+    &blocking::filter(ContentBlockList::German),
+    &blocking::filter(ContentBlockList::French),
+    &blocking::filter(ContentBlockList::Spanish),
     &blocking::SUBSCRIPTION,
     &blocking::FILTER_FILE,
     &blocking::CUSTOM_RULES,
-    &CLEAR_DATA,
-    &CLEAR_ON_QUIT,
     &NOTICE,
 ];
 
 pub(super) fn sections(cx: &mut PageContext) -> Vec<El> {
-    let mut sections = vec![blocking::content_blocking(cx)];
+    let mut sections = vec![browsing_data(cx), blocking::content_blocking(cx)];
     sections.extend(blocking::filter_lists(cx));
     sections.extend(blocking::custom_filters(cx));
-    sections.extend([browsing_data(cx), clear_on_quit(cx)]);
     sections.push(notice(cx));
     sections
 }
@@ -75,8 +90,8 @@ fn browsing_data(cx: &mut PageContext) -> El {
     if let Some(dialog) = cx.state.clear_data {
         clear_data::dialog(dialog, cx);
     }
-    let open = Button::new("Clear…")
-        .variant(ButtonVariant::Danger)
+    let open = Button::new("Clear data…")
+        .variant(ButtonVariant::Neutral)
         .on_press(AppState::open_clear_data)
         .build(&cx.kit)
         .key("settings-clear-data");
@@ -94,18 +109,42 @@ fn browsing_data(cx: &mut PageContext) -> El {
         }
         (None, None) => CLEAR_DATA.description.to_owned(),
     };
-    section(
-        "Browsing data",
-        cx.theme,
-        [described(cx, &CLEAR_DATA, &description, open)],
-    )
+    let mut rows = vec![described(cx, &CLEAR_DATA, &description, open)];
+    let expanded = cx.state.clear_on_quit_expanded;
+    let chosen = &cx.state.settings.clear_on_quit;
+    let summary = if cx.state.previous_quit_cleanup_incomplete() {
+        "The last cleanup may not have finished. You can clear data manually above.".to_owned()
+    } else if expanded {
+        "Clear the selected data each time you quit. Force quitting may skip this.".to_owned()
+    } else if chosen.is_empty() {
+        "Off. Nothing is set to clear automatically.".to_owned()
+    } else {
+        chosen
+            .iter()
+            .map(|kind| kind.label())
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    let choose = Button::new(if expanded {
+        "Hide options"
+    } else {
+        "Show options"
+    })
+    .variant(ButtonVariant::Neutral)
+    .on_press(|state: &mut AppState| state.clear_on_quit_expanded = !state.clear_on_quit_expanded)
+    .build(&cx.kit)
+    .key("settings-clear-on-quit-options")
+    .expanded(expanded)
+    .label("Choose what to clear on quit");
+    rows.push(described(cx, &CLEAR_ON_QUIT, &summary, choose));
+    if expanded {
+        rows.extend(clear_on_quit(cx));
+    }
+    super::settings_rows(cx.theme, rows)
 }
 
-fn clear_on_quit(cx: &mut PageContext) -> El {
-    let warning = cx.state.previous_quit_cleanup_incomplete().then_some(
-        "Elaris could not confirm that the last cleanup finished. You can clear browsing data manually above.",
-    );
-    let rows = BrowsingDataKind::ALL.map(|kind| {
+fn clear_on_quit(cx: &mut PageContext) -> [El; 4] {
+    BrowsingDataKind::ALL.map(|kind| {
         let control = cx.switch(
             kind.key(),
             kind.label(),
@@ -123,8 +162,7 @@ fn clear_on_quit(cx: &mut PageContext) -> El {
             }
         };
         widgets::switch_setting(cx, kind.label(), description, control).key(kind.key())
-    });
-    captioned_section(cx, "Clear on quit", &CLEAR_ON_QUIT, warning, None, rows)
+    })
 }
 
 fn format_data_size(bytes: u64) -> String {

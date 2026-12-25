@@ -37,6 +37,7 @@ impl super::AppState {
     pub(crate) fn select_settings_category(&mut self, category: &'static str, tx: &mut Tx) {
         self.show_settings_category(category);
         self.settings_search.clear();
+        self.expanded_search_groups.clear();
         self.settings_highlight = None;
         tx.instant();
     }

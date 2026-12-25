@@ -249,9 +249,10 @@ pub(crate) struct AppState {
     /// Tabs picked with Ctrl-click (Cmd-click on macOS), cleared by the next plain activation.
     pub(crate) tab_selection: Vec<TabId>,
     pub(crate) tab_drag: crate::ui::TabDragState,
-    /// The category a native page with side navigation shows; its first when unset.
     /// The query typed into Settings' search field.
     pub(crate) settings_search: TextEdit,
+    pub(crate) expanded_search_groups: Vec<&'static str>,
+    pub(crate) clear_on_quit_expanded: bool,
     pub(crate) route_editor: super::link_routes::RouteEditor,
     pub(super) launch_link: Option<String>,
     /// The host filter above Settings' list of saved site settings.

@@ -68,10 +68,11 @@ static CATEGORIES: &[Category] = &[
         nav: NavItem {
             key: "settings-general",
             title: "General",
+            short: "General",
             group: Some("Browser"),
             icon: &icons::SETTINGS,
         },
-        summary: "Startup, downloads and profiles.",
+        summary: "Startup, downloads and profiles",
         entries: general::ENTRIES,
         sections: general::sections,
     },
@@ -79,10 +80,11 @@ static CATEGORIES: &[Category] = &[
         nav: NavItem {
             key: "settings-appearance",
             title: "Appearance",
+            short: "Style",
             group: Some("Browser"),
             icon: &icons::PALETTE,
         },
-        summary: "Colours, fonts, window effects and how websites are framed.",
+        summary: "Colours, fonts and window effects",
         entries: appearance::ENTRIES,
         sections: appearance::sections,
     },
@@ -90,10 +92,11 @@ static CATEGORIES: &[Category] = &[
         nav: NavItem {
             key: "settings-layout",
             title: "Tabs & sidebar",
+            short: "Tabs",
             group: Some("Browser"),
             icon: &icons::SIDEBAR,
         },
-        summary: "Choose a layout, then fine-tune how your tabs behave.",
+        summary: "Layout, pinned tabs, split view and links",
         entries: layout::ENTRIES,
         sections: layout::sections,
     },
@@ -101,10 +104,11 @@ static CATEGORIES: &[Category] = &[
         nav: NavItem {
             key: "settings-search",
             title: "Search",
+            short: "Search",
             group: Some("Browser"),
             icon: &icons::SEARCH,
         },
-        summary: "Your default search engine and shortcuts to others.",
+        summary: "Choose where the address bar sends your searches.",
         entries: engines::ENTRIES,
         sections: engines::sections,
     },
@@ -112,10 +116,11 @@ static CATEGORIES: &[Category] = &[
         nav: NavItem {
             key: "settings-privacy",
             title: "Privacy & security",
-            group: Some("Privacy & websites"),
+            short: "Privacy",
+            group: Some("Websites"),
             icon: &icons::LOCK,
         },
-        summary: "Block ads and trackers, and control what Elaris remembers.",
+        summary: "Control what websites can track and what Elaris remembers.",
         entries: privacy::ENTRIES,
         sections: privacy::sections,
     },
@@ -123,10 +128,11 @@ static CATEGORIES: &[Category] = &[
         nav: NavItem {
             key: "settings-sites",
             title: "Site settings",
-            group: Some("Privacy & websites"),
+            short: "Sites",
+            group: Some("Websites"),
             icon: &icons::SITE_CONTROLS,
         },
-        summary: "Zoom, autoplay and permissions for websites.",
+        summary: "Zoom, autoplay and permissions",
         entries: sites::ENTRIES,
         sections: sites::sections,
     },
@@ -134,10 +140,11 @@ static CATEGORIES: &[Category] = &[
         nav: NavItem {
             key: "settings-performance",
             title: "Performance",
-            group: Some("Privacy & websites"),
+            short: "Memory",
+            group: Some("More"),
             icon: &icons::ACTIVITY,
         },
-        summary: "Free up memory by letting unused tabs sleep.",
+        summary: "Balance memory use and speed.",
         entries: memory::ENTRIES,
         sections: memory::sections,
     },
@@ -145,10 +152,11 @@ static CATEGORIES: &[Category] = &[
         nav: NavItem {
             key: "settings-bookmarks",
             title: "Bookmarks & import",
+            short: "Import",
             group: Some("More"),
             icon: &icons::STAR,
         },
-        summary: "Bring bookmarks, tabs and history from another browser, or save a copy of yours.",
+        summary: "Bring data from another browser or export your bookmarks.",
         entries: bookmarks::ENTRIES,
         sections: bookmarks::sections,
     },
@@ -156,10 +164,11 @@ static CATEGORIES: &[Category] = &[
         nav: NavItem {
             key: KEYBOARD_CATEGORY,
             title: "Keyboard shortcuts",
+            short: "Shortcuts",
             group: Some("More"),
             icon: &icons::KEYBOARD,
         },
-        summary: "See every shortcut and change the ones you want.",
+        summary: "Find a command or change its keys.",
         entries: keyboard::ENTRIES,
         sections: keyboard::sections,
     },
@@ -167,10 +176,11 @@ static CATEGORIES: &[Category] = &[
         nav: NavItem {
             key: "settings-advanced",
             title: "Advanced",
+            short: "Advanced",
             group: Some("More"),
             icon: &icons::SYSTEM,
         },
-        summary: "System options, the settings file and starting over.",
+        summary: "System preferences, configuration and reset",
         entries: advanced::ENTRIES,
         sections: advanced::sections,
     },
@@ -178,10 +188,11 @@ static CATEGORIES: &[Category] = &[
         nav: NavItem {
             key: ABOUT_CATEGORY,
             title: "About",
+            short: "About",
             group: Some("More"),
             icon: &icons::INFO,
         },
-        summary: "Version, updates and acknowledgements.",
+        summary: "Version, updates and acknowledgements",
         entries: about::ENTRIES,
         sections: about::sections,
     },
@@ -248,7 +259,6 @@ fn captioned_section(
     rows: impl IntoIterator<Item = El>,
 ) -> El {
     let caption = text(caption.unwrap_or(entry.description))
-        .px(theme::PAGE_GROUP_PADDING)
         .font(type_::BODY)
         .color(cx.theme.text_muted)
         .wrap();
@@ -270,8 +280,8 @@ fn section_content(title: &str, theme: &Theme, action: Option<El>, content: El) 
         .center_y()
         .child(
             text(title)
-                .px(theme::PAGE_GROUP_PADDING)
-                .font(theme::PAGE_SECTION_TITLE)
+                .font(theme::DIALOG_TITLE)
+                .wrap()
                 .color(theme.text)
                 .role("heading")
                 .w(0.0)
@@ -288,7 +298,7 @@ fn section_content(title: &str, theme: &Theme, action: Option<El>, content: El) 
 
 fn settings_group(theme: &Theme) -> El {
     widgets::group(theme)
-        .fill(theme.settings_panel)
+        .fill(theme.settings_panel.alpha(1.0))
         .border(1.0, theme.separator)
 }
 

@@ -9,21 +9,12 @@ use elaris_ui_kit::{Button, ButtonVariant};
 use crate::app::AppState;
 use crate::ui::components::bookmark_import::{import_status, source_control};
 use crate::ui::internal::PageContext;
-use crate::ui::theme;
 
 use super::entry::Entry;
-use super::row::{described, preference, setting};
+use super::row::{preference, setting};
 use super::section;
 
-const KEYWORDS: &[&str] = &[
-    "bookmarks",
-    "favorites",
-    "favourites",
-    "migrate",
-    "switch",
-    "tabs",
-    "history",
-];
+const KEYWORDS: &[&str] = &["bookmarks", "favorites", "favourites", "migrate", "switch"];
 
 macro_rules! browser_entries {
     ($($browser:ident => $id:literal, $description:expr;)+) => {
@@ -31,7 +22,8 @@ macro_rules! browser_entries {
             match source {
                 $(Source::$browser => {
                     const ENTRY: Entry = Entry::new($id, Source::$browser.label(), $description)
-                        .keywords(KEYWORDS);
+                        .keywords(KEYWORDS)
+                        .when(|state| state.bookmark_import.is_available(Source::$browser));
                     &ENTRY
                 },)+
             }
@@ -76,11 +68,12 @@ const HISTORY: Entry = Entry::new(
 );
 const FILE: Entry = Entry::new(
     "import-bookmarks-file",
-    "Browser export",
-    "Choose bookmarks in HTML, Chromium or Safari format, an Arc sidebar, or a Dia Markdown tab export.",
+    "Import a browser export",
+    "Choose HTML, Chromium or Safari bookmarks, an Arc sidebar or a Dia Markdown export.",
 )
 .keywords(&[
-    "html", "json", "plist", "chrome", "firefox", "safari", "arc", "open", "dia", "markdown", "md",
+    "html", "json", "plist", "chrome", "chromium", "firefox", "safari", "arc", "open", "dia",
+    "markdown", "md",
 ]);
 const ARC_TABS: Entry = Entry::new(
     "import-arc-tabs",
@@ -111,26 +104,16 @@ pub(super) fn sections(cx: &mut PageContext) -> Vec<El> {
     let options = section("What to import with bookmarks", cx.theme, [tabs, history]);
     let mut sections = vec![options];
     let mut available: Vec<_> = import_status(cx, false).into_iter().collect();
-    let mut unavailable = Vec::new();
     for source in Source::ALL {
         let entry = browser_entry(source);
-        let control = source_control(cx, source);
-        if cx.state.bookmark_import.is_available(source) {
-            available.push(setting(cx, entry, control));
-        } else {
-            unavailable.push(
-                described(cx, entry, "No browser data found.", control)
-                    .opacity(theme::UNAVAILABLE_OPACITY),
-            );
+        if (entry.visible)(cx.state) {
+            available.push(setting(cx, entry, source_control(cx, source)));
         }
     }
     if !available.is_empty() {
         sections.push(section("Import from a browser", cx.theme, available));
     }
     sections.extend([from_file(cx), export(cx)]);
-    if !unavailable.is_empty() {
-        sections.push(section("Other browsers", cx.theme, unavailable));
-    }
     sections
 }
 

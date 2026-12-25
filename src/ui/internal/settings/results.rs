@@ -1,20 +1,20 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! A match carries its destination along with its title. Keep keyboard ordering
-//! identical to the matcher so Enter opens the first visible result.
+//! Group matches in order of their best hit, so Enter still opens the first result.
 
 use elaris_ui::tok::{space, type_};
 use elaris_ui::{El, col, icon, row, text};
-use elaris_ui_kit::Button;
+use elaris_ui_kit::{Button, ButtonVariant};
 
 use super::search::{self, Hit};
-use super::{CATEGORIES, settings_rows, shell};
+use super::{CATEGORIES, section, shell};
 use crate::app::AppState;
 use crate::ui::components::widgets;
 use crate::ui::internal::PageContext;
+use crate::ui::internal::layout::header;
 use crate::ui::{icons, theme};
 
-const MAX_RESULTS: usize = 30;
+const PREVIEW_COUNT: usize = 4;
 
 pub(super) fn results(cx: &PageContext, query: &str) -> El {
     let hits = search::search(query, cx.state, CATEGORIES);
@@ -27,18 +27,52 @@ pub(super) fn results(cx: &PageContext, query: &str) -> El {
     }
     let summary = match hits.len() {
         1 => "1 match".to_owned(),
-        n if n > MAX_RESULTS => {
-            format!("Showing the first {MAX_RESULTS} of {n} matches. Try a more specific search.")
-        }
         n => format!("{n} matches"),
     };
-    list.child(shell::heading("Search results", &summary, cx))
-        .child(settings_rows(
-            cx.theme,
-            hits.into_iter()
-                .take(MAX_RESULTS)
-                .map(|hit| result(cx, hit)),
-        ))
+    let mut groups: Vec<(&str, Vec<Hit>)> = Vec::new();
+    for hit in hits {
+        if let Some((_, group)) = groups.iter_mut().find(|(key, _)| *key == hit.category) {
+            group.push(hit);
+        } else {
+            groups.push((hit.category, vec![hit]));
+        }
+    }
+    list.child(header(
+        &icons::SEARCH,
+        "Search results",
+        Some(&summary),
+        cx.theme,
+        cx.compact,
+    ))
+    .children(groups.into_iter().map(|(_, hits)| group(cx, hits)))
+}
+
+fn group(cx: &PageContext, hits: Vec<Hit>) -> El {
+    let title = hits[0].category_title;
+    let category = hits[0].category;
+    let more = hits.len().saturating_sub(PREVIEW_COUNT);
+    let collapsed = more > 0 && !cx.state.expanded_search_groups.contains(&category);
+    let reveal = collapsed.then(|| {
+        let first = format!("result-{}", hits[PREVIEW_COUNT].target);
+        Button::new(format!("Show {more} more"))
+            .variant(ButtonVariant::GhostMuted)
+            .on_press_tx(move |state: &mut AppState, tx| {
+                state.expanded_search_groups.push(category);
+                tx.focus_when_shown(first.clone(), true);
+            })
+            .build(&cx.kit)
+            .key(format!("more-{category}"))
+            .label(format!("Show {more} more results in {title}"))
+    });
+    let limit = if collapsed { PREVIEW_COUNT } else { hits.len() };
+    section(
+        title,
+        cx.theme,
+        hits.into_iter()
+            .take(limit)
+            .map(|hit| result(cx, hit))
+            .chain(reveal),
+    )
 }
 
 fn empty(cx: &PageContext) -> El {
@@ -68,18 +102,20 @@ fn result(cx: &PageContext, hit: Hit) -> El {
         detail,
         target,
     } = hit;
-    let destination = text(category_title)
-        .font(type_::LABEL)
-        .color(theme.text_muted)
-        .single_line()
-        .truncate()
-        .a11y_hidden();
     let mut copy = col()
         .grow(1.0)
         .min_w(0.0)
         .gap(theme::PAGE_ROW_COPY_GAP)
         .child(widgets::row_title(title, theme).wrap());
-    let mut entry = row()
+    if !detail.is_empty() && category != super::KEYBOARD_CATEGORY {
+        copy = copy.child(
+            text(detail)
+                .font(type_::BODY)
+                .color(theme.text_muted)
+                .wrap(),
+        );
+    }
+    row()
         .key(format!("result-{target}"))
         .w_full()
         .role("button")
@@ -93,26 +129,11 @@ fn result(cx: &PageContext, hit: Hit) -> El {
         .focus_ring(theme::FOCUS_WIDTH, 1.0, theme.focus)
         .on_press_tx(move |state: &mut AppState, tx| {
             state.open_setting(category, target.clone(), tx)
-        });
-    if cx.compact {
-        copy = copy.child(destination);
-        entry = entry.child(copy);
-    } else {
-        if !detail.is_empty() {
-            copy = copy.child(
-                text(detail)
-                    .help_when_truncated(detail)
-                    .font(type_::BODY)
-                    .color(theme.text_muted)
-                    .single_line()
-                    .truncate(),
-            );
-        }
-        entry = entry.child(copy).child(destination);
-    }
-    entry.child(
-        icon(&icons::CHEVRON_RIGHT, theme::ICON)
-            .color(theme.icon)
-            .a11y_hidden(),
-    )
+        })
+        .child(copy)
+        .child(
+            icon(&icons::CHEVRON_RIGHT, theme::ICON)
+                .color(theme.icon)
+                .a11y_hidden(),
+        )
 }

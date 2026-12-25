@@ -30,7 +30,7 @@ const SLIDER_TRAVEL: f32 = theme::PAGE_CONTROL_WIDTH - SLIDER_KNOB;
 const PAGE_STYLE: Entry = Entry::new(
     "page-style",
     "Page style",
-    "Frame websites as a rounded card, or let them fill the space edge to edge.",
+    "Choose how websites fit in the window.",
 )
 .keywords(&["card", "rounded", "corners", "frame"]);
 const FORCE_DARK: Entry = Entry::new(
@@ -42,7 +42,7 @@ const FORCE_DARK: Entry = Entry::new(
 const ACCENT: Entry = Entry::new(
     "accent-colour",
     "Accent colour",
-    "Used for buttons, switches and whatever is selected.",
+    "For buttons, switches and selections.",
 )
 .keywords(&["color", "highlight", "blue"]);
 const GLASS: Entry = Entry::new(
@@ -83,7 +83,7 @@ const GRAIN_INTENSITY: Entry = Entry::new(
 const FONT: Entry = Entry::new(
     "font",
     "Interface font",
-    "Used for tabs, menus and settings. Websites keep their own fonts.",
+    "Applies to Elaris, not to websites.",
 )
 .keywords(&["typeface", "text", "family"]);
 const REDUCE_MOTION: Entry = Entry::new(
@@ -165,7 +165,7 @@ pub(super) const ENTRIES: &[&Entry] = &[
 ];
 
 pub(super) fn sections(cx: &mut PageContext) -> Vec<El> {
-    vec![interface(cx), material(cx), page(cx), motion(cx)]
+    vec![interface(cx), material(cx), page(cx)]
 }
 
 /// How the page sits in the window, drawn as miniature windows.
@@ -276,6 +276,12 @@ fn material(cx: &mut PageContext) -> El {
             ),
         ));
     }
+    rows.push(preference(
+        cx,
+        &REDUCE_MOTION,
+        |s| s.settings.reduce_motion,
+        AppState::set_reduce_motion,
+    ));
     section("Window effects", cx.theme, rows)
 }
 
@@ -326,8 +332,7 @@ fn interface(cx: &mut PageContext) -> El {
         })
         .on_choose(|state, family: String| state.set_font(&family))
         .build(state, cx.theme, cx.overlays);
-    section(
-        "Colour and font",
+    super::settings_rows(
         cx.theme,
         [
             setting(
@@ -337,19 +342,6 @@ fn interface(cx: &mut PageContext) -> El {
             ),
             setting(cx, &FONT, font),
         ],
-    )
-}
-
-fn motion(cx: &mut PageContext) -> El {
-    section(
-        "Motion",
-        cx.theme,
-        [preference(
-            cx,
-            &REDUCE_MOTION,
-            |s| s.settings.reduce_motion,
-            AppState::set_reduce_motion,
-        )],
     )
 }
 

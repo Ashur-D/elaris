@@ -21,9 +21,11 @@ use super::section;
 const STARTUP: Entry = Entry::new(
     "startup",
     "When Elaris opens",
-    "Pick up where you left off, or start with a blank window.",
+    "Reopen your tabs or start with a blank window.",
 )
-.keywords(&["launch", "restore", "session", "blank window"]);
+.keywords(&[
+    "launch", "restore", "session", "startup", "continue", "previous",
+]);
 const QUIT: Entry = Entry::new(
     "confirm-quit",
     "Ask before quitting",
@@ -45,7 +47,7 @@ const DOWNLOADS: Entry = Entry::new(
 const PROFILE_SWITCH: Entry = Entry::new(
     "profile-switch",
     "Switching profiles",
-    "Stay in this window, or open the other profile in its own window.",
+    "Choose where the other profile opens.",
 )
 .keywords(&["profiles", "window", "personal", "work"]);
 const CLOSE_PREVIOUS: Entry = Entry::new(
@@ -58,13 +60,13 @@ const CLOSE_PREVIOUS: Entry = Entry::new(
 const FEEDBACK_BAR: Entry = Entry::new(
     "feedback-button",
     "Show the Send feedback button",
-    "Closing the button itself only hides it until you reopen Elaris.",
+    "Closing the button hides it only until you restart Elaris.",
 )
 .keywords(&["feedback", "report", "bug", "suggestion", "sidebar", "hide"]);
 const HIDE_IDLE_DOWNLOADS: Entry = Entry::new(
     "hide-idle-downloads",
-    "Hide the Downloads button when idle",
-    "Show it only after you download something in this session.",
+    "Hide the Downloads button at startup",
+    "It appears after your first download and stays until you quit.",
 )
 .keywords(&["toolbar", "sidebar", "history", "hide", "downloads"]);
 pub(super) const ENTRIES: &[&Entry] = &[
@@ -80,8 +82,7 @@ pub(super) const ENTRIES: &[&Entry] = &[
 ];
 
 pub(super) fn sections(cx: &mut PageContext) -> Vec<El> {
-    let startup = section(
-        "Startup",
+    let startup = super::settings_rows(
         cx.theme,
         [
             default_browser(cx),
@@ -92,18 +93,6 @@ pub(super) fn sections(cx: &mut PageContext) -> Vec<El> {
                 |s| s.settings.confirm_quit,
                 AppState::set_confirm_quit,
             ),
-        ],
-    );
-    let buttons = section(
-        "Browser buttons",
-        cx.theme,
-        [
-            preference(
-                cx,
-                &HIDE_IDLE_DOWNLOADS,
-                |s| s.settings.hide_idle_downloads_button,
-                AppState::set_hide_idle_downloads_button,
-            ),
             preference(
                 cx,
                 &FEEDBACK_BAR,
@@ -112,12 +101,7 @@ pub(super) fn sections(cx: &mut PageContext) -> Vec<El> {
             ),
         ],
     );
-    vec![
-        startup,
-        downloads(cx),
-        super::profiles::profiles(cx),
-        buttons,
-    ]
+    vec![startup, downloads(cx), super::profiles::profiles(cx)]
 }
 
 fn startup(cx: &mut PageContext) -> El {
@@ -189,12 +173,15 @@ fn downloads(cx: &mut PageContext) -> El {
     section(
         "Downloads",
         cx.theme,
-        [with_detail(
-            cx,
-            &DOWNLOADS,
-            path,
-            actions([change, restore]).flex_wrap(),
-        )],
+        [
+            with_detail(cx, &DOWNLOADS, path, actions([change, restore]).flex_wrap()),
+            preference(
+                cx,
+                &HIDE_IDLE_DOWNLOADS,
+                |s| s.settings.hide_idle_downloads_button,
+                AppState::set_hide_idle_downloads_button,
+            ),
+        ],
     )
 }
 

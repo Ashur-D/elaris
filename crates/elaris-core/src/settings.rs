@@ -718,7 +718,7 @@ impl ContentBlockList {
         Self::Spanish,
     ];
 
-    pub fn identifier(self) -> &'static str {
+    pub const fn identifier(self) -> &'static str {
         match self {
             Self::EasyList => "easyList",
             Self::EasyPrivacy => "easyPrivacy",
@@ -742,7 +742,7 @@ impl ContentBlockList {
         }
     }
 
-    pub fn label(self) -> &'static str {
+    pub const fn label(self) -> &'static str {
         match self {
             Self::EasyList => "Ads",
             Self::EasyPrivacy => "Trackers",
@@ -754,7 +754,7 @@ impl ContentBlockList {
         }
     }
 
-    pub fn description(self) -> &'static str {
+    pub const fn description(self) -> &'static str {
         match self {
             Self::EasyList => "Blocks ads with EasyList, uBlock Origin, Brave and URLhaus.",
             Self::EasyPrivacy => {
