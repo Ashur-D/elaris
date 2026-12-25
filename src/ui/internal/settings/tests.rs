@@ -134,8 +134,8 @@ fn click(runtime: &mut Runtime<AppState>, key: &str) {
 }
 
 /// The page and the registry that search reads must agree: every entry the page should show is
-/// there, and every row the page builds from an entry is registered. Each variant flips settings
-/// that show or hide rows.
+/// there, and every row the page builds from an entry is registered. Each variant flips settings,
+/// or makes the window private, to show or hide rows.
 #[test]
 fn every_visible_entry_has_its_row_and_every_row_its_entry() {
     let state = settings_state("settings-general");
@@ -150,6 +150,7 @@ fn every_visible_entry_has_its_row_and_every_row_its_entry() {
         let mut check = |name: &str, vary: fn(&mut AppState)| {
             runtime.update(|state, tx| {
                 state.settings.clone_from(&defaults);
+                state.browser.private = false;
                 vary(state);
                 state.select_settings_category(category.nav.key, tx);
             });
@@ -178,6 +179,7 @@ fn every_visible_entry_has_its_row_and_every_row_its_entry() {
             }
         };
         check("default", |_| {});
+        check("private window", |state| state.browser.private = true);
         match category.nav.key {
             "settings-appearance" => check("grain on, glass off", |state| {
                 state.settings.grain_enabled = true;

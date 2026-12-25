@@ -42,7 +42,8 @@ const EXCEPTIONS: Entry = Entry::new(
     "permissions",
     "reset",
     "remove",
-]);
+])
+.when(|state| !state.browser.private);
 
 pub(super) const ENTRIES: &[&Entry] = &[&ZOOM, &AUTOPLAY, &EXCEPTIONS];
 
