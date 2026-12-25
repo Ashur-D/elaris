@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use std::borrow::Cow;
+use std::ops::Range;
 
-use elaris_ui::{Key, KeyEvent, Tx};
+use elaris_ui::{Key, KeyEvent, Mods, Tx};
 use elaris_ui_kit::RovingOutcome;
 
 use super::lines::Lines;
@@ -51,18 +52,19 @@ fn stops<'a>(lines: &Lines, browser: &'a Browser) -> Vec<Stop<'a>> {
                 line,
                 activate: Some(id),
             });
-            if let Some(label) = icon::audio_label(tab) {
+            if let Some(speaker) = icon::Speaker::of(tab) {
                 stops.push(Stop {
                     key: ("audio", id.raw()),
-                    label: Cow::Borrowed(label),
+                    label: Cow::Borrowed(speaker.label()),
                     line,
                     activate: None,
                 });
             }
             if tab.section() == TabSection::Pinned && tab.left_pinned_page() {
+                let page = tab.pinned_page().map_or("", |page| page.title.as_str());
                 stops.push(Stop {
                     key: ("pinned-back", id.raw()),
-                    label: Cow::Owned(row::pinned_back_label(tab)),
+                    label: Cow::Owned(row::pinned_back_label(page)),
                     line,
                     activate: None,
                 });
@@ -72,8 +74,20 @@ fn stops<'a>(lines: &Lines, browser: &'a Browser) -> Vec<Stop<'a>> {
     stops
 }
 
+/// The stop above or below `stops[at]` in a grid whose rows show `rows` of the list's lines, in the
+/// same column or the last one of a shorter row.
+fn vertical_stop(stops: &[Stop], rows: &[Range<usize>], at: usize, down: bool) -> Option<usize> {
+    let line = stops[at].line;
+    let row = rows.iter().position(|row| row.contains(&line))?;
+    let next = rows.get(if down { row + 1 } else { row.checked_sub(1)? })?;
+    let target = (next.start + line - rows[row].start).min(next.end - 1);
+    stops.iter().position(|stop| stop.line == target)
+}
+
+/// `grid` lists the lines each row shows while the section is a grid.
 pub(super) fn move_focus(
     lines: &Lines,
+    grid: Option<&[Range<usize>]>,
     section: TabSection,
     state: &mut AppState,
     event: &KeyEvent,
@@ -99,14 +113,23 @@ pub(super) fn move_focus(
     if nav.current() != Some(at) {
         nav.set_active(Some(at));
     }
-    let RovingOutcome::Moved(index) = nav.handle_key(
+    let vertical = matches!(event.key, Key::Up | Key::Down) && event.mods == Mods::default();
+    let index = if let Some(rows) = grid.filter(|_| vertical) {
+        let Some(index) = vertical_stop(&stops, rows, at, event.key == Key::Down) else {
+            return false;
+        };
+        nav.set_active(Some(index));
+        index
+    } else if let RovingOutcome::Moved(index) = nav.handle_key(
         event,
         tx.key_direction(),
         tx.clock(),
         stops.len(),
         |i| &stops[i].label,
         |_| false,
-    ) else {
+    ) {
+        index
+    } else {
         return false;
     };
     let Stop {
@@ -118,7 +141,15 @@ pub(super) fn move_focus(
     if let Some(tab) = activate {
         row::activate_pressed(state, tab, tx);
     }
-    tx.scroll_into_view_in("tabs-scroll", lines.rows[line].key(state, section));
+    let row = match lines.rows[line].kind {
+        RowKind::Item(PreviewItem::Tab(id))
+            if grid.is_some() && lines.rows[line].split.is_none() =>
+        {
+            super::tab_key(state, id, section)
+        }
+        _ => lines.rows[line].key(state, section),
+    };
+    tx.scroll_into_view_in("tabs-scroll", row);
     tx.focus_when_shown(format!("{prefix}-{id}"), true);
     true
 }

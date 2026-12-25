@@ -88,6 +88,7 @@ impl FrameProfile {
                 // its existing phase aggregation and reset behavior.
                 let _ = crate::frame::profile::take();
             }
+            crate::frame::profile::set_collecting(active);
             self.entry = active.then(crate::frame::live_log::Stamp::now);
         }
         #[cfg(not(feature = "frame-profile"))]
@@ -692,6 +693,7 @@ pub(super) fn submit_and_present_window(
         let (draws, scale) = crate::system_material::present_draws(rt);
         let embedded = &mut l.native.embedded;
         l.native.materials.present(draws, &rt.surfaces, scale, rt.glass_style(), || {
+            embedded.sync_native_view_hierarchy(&l.window, rt);
             gpu.queue.present(frame);
             embedded.present_drawn(gpu);
         });

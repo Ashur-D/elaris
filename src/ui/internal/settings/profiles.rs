@@ -17,13 +17,13 @@ use crate::ui::components::{
 use crate::ui::internal::PageContext;
 use crate::ui::{icons, profiles, theme};
 
+use super::captioned_section;
 use super::entry::Entry;
-use super::section;
 
 pub(super) static PROFILES: Entry = Entry::new(
     "profiles",
     "Profiles",
-    "Each profile has its own history, bookmarks, settings and site data. Passkeys and system credentials are shared.",
+    "Keep work and personal browsing apart. Each profile has its own history, bookmarks, settings and site data; passkeys and system credentials are shared.",
 )
 .keywords(&["accounts", "people", "users", "switch", "work", "personal"]);
 
@@ -33,21 +33,7 @@ pub(super) fn profiles(cx: &mut PageContext) -> El {
         .on_press(|state: &mut AppState| state.edit_profile(None))
         .build(&cx.kit)
         .key("profile-create");
-    let description = text(PROFILES.description)
-        .font(type_::BODY)
-        .color(cx.theme.text_muted)
-        .wrap();
-    let intro = if cx.compact {
-        col().child(description)
-    } else {
-        row().center_y().child(description.min_w(0.0).grow(1.0))
-    };
-    let mut rows = vec![super::row::marked(
-        cx,
-        PROFILES.key(),
-        intro.w_full().gap(space::S3).child(create),
-    )];
-    rows.extend(super::general::profile_switch(cx));
+    let mut rows = Vec::new();
     if !cx.state.profile_editor
         && let Some(error) = &cx.state.profile_error
     {
@@ -62,7 +48,8 @@ pub(super) fn profiles(cx: &mut PageContext) -> El {
     for profile in cx.state.profile_list() {
         rows.push(profile_row(cx, profile));
     }
-    section("Profiles", cx.theme, rows)
+    rows.extend(super::general::profile_switch(cx));
+    captioned_section(cx, "Profiles", &PROFILES, None, Some(create), rows)
 }
 
 fn profile_row(cx: &mut PageContext, profile: &ProfileInfo) -> El {
@@ -124,7 +111,7 @@ fn profile_row(cx: &mut PageContext, profile: &ProfileInfo) -> El {
     let switch = (!current && active).then(|| {
         Button::new(if opened { "Switch" } else { "Open" })
             .variant(ButtonVariant::GhostMuted)
-            .on_press(move |state: &mut AppState| state.switch_to_profile(id))
+            .on_press_tx(move |state: &mut AppState, tx| state.switch_to_profile(id, tx))
             .build(&cx.kit)
     });
     let line = row()

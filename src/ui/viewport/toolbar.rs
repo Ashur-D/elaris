@@ -93,23 +93,14 @@ fn background(state: &AppState, theme: &Theme) -> elaris_ui::Color {
 /// The row the docked toolbar sits in, carrying the card's top corners above the page. Its fill
 /// follows the colour the page paints at its top edge, and the fill's own colour motion eases each
 /// change.
-pub(super) fn docked_strip(state: &AppState, theme: &Theme, radius: f32, single_pane: bool) -> El {
-    let web_page = state.browser.active_tab().filter(|tab| !tab.is_internal());
-    // A web page's native surface can still round its own top corners. Backing them with the
-    // row's colour keeps the toolbar and page one panel. A translucent internal page would show
-    // a dark band through the same backing, so it gets none.
-    let backing = if web_page.is_some() && single_pane {
-        radius
-    } else {
-        0.0
-    };
+pub(super) fn docked_strip(state: &AppState, theme: &Theme, radius: f32) -> El {
     el().key("compact-toolbar-background")
         .w_full()
         .h(theme::COMPACT_TOOLBAR_HEIGHT)
         .child(
             el().key("compact-toolbar-fill")
                 .w_full()
-                .h(theme::COMPACT_TOOLBAR_HEIGHT + backing)
+                .h_full()
                 .absolute(0.0, 0.0)
                 .corners([radius, radius, 0.0, 0.0])
                 .continuous_corners()

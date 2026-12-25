@@ -250,10 +250,18 @@ impl Browser {
                 Update::Peek(source, url, request) => {
                     polled.changed |= self.open_peek(source, url, request);
                 }
-                Update::Popup(source, request, activate) => {
+                Update::MiniLink(source, url, request) => {
+                    if self.page(source).is_some_and(|tab| !tab.is_internal())
+                        && !InternalRoute::is_internal_address(&url)
+                    {
+                        polled.mini_links.push((source, url, request));
+                    } else {
+                        self.send(source, ViewCommand::DiscardPrepared(request));
+                    }
+                }
+                Update::Popup(source, request, activate, mini) => {
                     if self.page(source).is_some_and(|tab| !tab.is_internal()) {
-                        // A popup is a tab unless Cmd was held for the press, which asks for a window.
-                        if self.input.cmd_press {
+                        if mini || self.input.cmd_press {
                             polled.popups.push((source, request, activate));
                         } else {
                             self.insert_popup(source, request, activate);
@@ -338,10 +346,21 @@ impl Browser {
                     polled.changed = true;
                 }
                 Update::FindSelection(..) => {}
+                Update::PickedElement(id, request, path) => {
+                    if self.input_page() == Some(id) {
+                        polled.picked_elements.push((id, request, path));
+                    }
+                }
                 Update::PointerLock(id, locked) => self.page_pointer_lock(id, locked),
                 Update::ContextMenu(id, menu) if self.selection.active() == Some(id) => {
                     polled.menu = Some((id, menu));
                     polled.changed = true;
+                }
+                Update::ValidationMessage(id, message) => {
+                    if self.input_page() == Some(id) && !message.is_empty() {
+                        polled.validation_message = Some(message);
+                        polled.changed = true;
+                    }
                 }
                 Update::Clipboard(id, text) if self.input_page() == Some(id) => {
                     polled.clipboard = Some(text);
@@ -375,10 +394,6 @@ impl Browser {
                     polled.download_directory_error = Some(error);
                     polled.changed = true;
                 }
-                Update::ContentBlockerLists(update) => {
-                    polled.content_blocker_lists.push(update);
-                    polled.changed = true;
-                }
                 Update::ContentBlockerRulesRejected(error, _) => {
                     polled.content_blocker_rules_errors.push(error);
                     polled.changed = true;
@@ -389,7 +404,9 @@ impl Browser {
                 Update::EndProcessFailed(id, error) => {
                     polled.processes_error = Some((id, error));
                 }
-                Update::ExtensionIcon(_) | Update::ExtensionBindings(_) => {
+                Update::WindowRequest(..)
+                | Update::ExtensionIcon(_)
+                | Update::ExtensionBindings(_) => {
                     unreachable!("shared by the engine")
                 }
                 Update::Extensions(id, generation, visit, list) => {
@@ -471,6 +488,13 @@ impl Browser {
             .is_some()
     }
 
+    pub(crate) fn take_window_request(
+        &self,
+        accepts: impl Fn(&elaris::ladybird::WindowRequest) -> bool,
+    ) -> Option<(u64, Box<elaris::ladybird::WindowRequest>)> {
+        self.engine.as_ref()?.take_window_request(accepts)
+    }
+
     pub(crate) fn extension_icons(&self) -> Option<crate::engine::ExtensionIcons> {
         self.engine
             .as_ref()
@@ -525,6 +549,15 @@ impl Browser {
         let selected = self.selection.active();
         let input_page = self.input_page();
         let peek_id = self.peek.as_ref().map(|peek| peek.page.id());
+        let peek_origin = match self.extension_popup() {
+            Some(popup) => popup.bounds.map(|[x, y, ..]| [x, y]),
+            None => self.input.peek_origin,
+        };
+        let panel_origin = self
+            .extension_sidebar
+            .as_ref()
+            .and_then(|p| p.bounds)
+            .map(|[x, y, ..]| [x, y]);
         let panel = self
             .extension_sidebar
             .as_ref()
@@ -597,6 +630,20 @@ impl Browser {
             }
             let applied = &mut tab.engine;
             let send = |command| engine.send(Command::View(id, command));
+            let origin = if is_peek {
+                peek_origin
+            } else if panel_size.is_some() {
+                panel_origin
+            } else {
+                side.and_then(|i| self.input.pane_origins.get(i).copied().flatten())
+            };
+            if on_screen && let Some(origin) = origin {
+                let pixels = origin.map(|p| input::device(p, scale));
+                if applied.screen_origin != Some(pixels) {
+                    applied.screen_origin = Some(pixels);
+                    send(ViewCommand::ScreenOrigin(pixels));
+                }
+            }
             if applied.hidden == on_screen {
                 applied.hidden = !on_screen;
                 send(ViewCommand::Visible(on_screen));

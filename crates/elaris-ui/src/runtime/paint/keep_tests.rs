@@ -1,5 +1,5 @@
 use super::*;
-use crate::{Color, Cx, El, Env, LiveText, LoopSpec, Runtime, TextStyle, col, el, row, text};
+use crate::{Anim, Color, Cx, El, Env, LiveText, LoopSpec, Pixels, Runtime, TextStyle, col, el, row, text};
 
 #[test]
 fn live_text_copied_between_changes_and_repainted_on_update() {
@@ -934,4 +934,39 @@ fn paint_keep_repaints_relayout_cjk_text_after_text_epoch_change() {
     );
 
     let _ = strict.core_mut().text.set_families(&orig_sans, &orig_mono);
+}
+
+/// Hits and hover find what a turned element holds after paint has had the chance to copy it.
+#[test]
+fn what_a_turned_element_holds_is_hit_where_it_shows() {
+    fn view(picture: &Option<Pixels>, _: &mut Cx<Option<Pixels>>) -> El {
+        let inner = el().key("inner").size(20.0, 20.0).hover(Color::BLACK).hover_motion(Anim::INSTANT, Anim::INSTANT);
+        let inner = match picture {
+            Some(px) => inner.pixels(px),
+            None => inner.fill(Color::WHITE),
+        };
+        // A turn around one draw alone folds into it, and nothing of it is copied.
+        let beside = el().size(20.0, 20.0).fill(Color::WHITE);
+        let card = row().size(100.0, 40.0).padding(5.0).rotate(0.5).on_press(|_: &mut Option<Pixels>| {}).child(inner).child(beside);
+        let spinner = el().size(12.0, 12.0).fill(Color::WHITE).looping(LoopSpec::rotation(1.0));
+        col().w_full().h_full().padding(60.0).items_start().child(card).child(spinner)
+    }
+    let picture = Pixels::from_rgba(4, 4, [200, 90, 30, 255].repeat(16));
+    for picture in [None, Some(picture)] {
+        let label = if picture.is_some() { "a picture" } else { "a box" };
+        let mut rt = Runtime::new(picture, view, (240.0, 240.0), Env::new(true, 1.0));
+        rt.core_mut().paint.keep.force_copy = true;
+        rt.frame(0.0);
+        let inner = rt.core().tree.nodes.iter().position(|n| n.key.as_deref() == Some("inner")).unwrap();
+        let [x, y, w, h] = rt.core().paint.drawn[inner];
+        let (x, y) = (x + w * 0.5, y + h * 0.5);
+        for frame in 0..4 {
+            rt.frame(1.0 / 60.0);
+            assert!(rt.core().node_contains(inner, x, y), "{label}, frame {frame}");
+        }
+        rt.pointer_move(x, y);
+        rt.frame(1.0 / 60.0);
+        let hover = rt.elements().iter().find(|e| e.key.as_deref() == Some("inner")).unwrap().hover;
+        assert_eq!(hover, 1.0, "{label} lights up under the pointer");
+    }
 }

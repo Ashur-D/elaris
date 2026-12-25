@@ -11,6 +11,7 @@ use crate::tab::{TabId, TabSection};
 use crate::ui::split_tabs::group_key;
 use crate::ui::theme::{self, Theme};
 
+/// The slot a drop lands in: `width` wide for a tile, or the full row of a list when it is 0.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn drop_placeholder(
     tab: TabId,
@@ -52,7 +53,6 @@ pub(super) fn drop_placeholder(
                 (false, TabSection::Pinned) => "pinned-drop-placeholder".to_owned(),
                 (false, _) => "regular-drop-placeholder".to_owned(),
             })
-            .w_full()
             .h(theme::ROW_HEIGHT)
             .radius(theme::ROW_RADIUS)
             .continuous_corners()
@@ -64,8 +64,13 @@ pub(super) fn drop_placeholder(
                 state.tab_drag.record_placeholder(section, rect);
                 tx.live_only();
             });
+        let width = (width > 0.0).then_some(width);
+        slot = match width {
+            Some(width) => slot.w(width),
+            None => slot.w_full(),
+        };
         if same_section {
-            slot = held_slot(slot, tab, members, None);
+            slot = held_slot(slot, tab, members, width);
         }
         slot
     }
@@ -109,14 +114,13 @@ pub(super) fn source_placeholder(
     count: usize,
     width: f32,
 ) -> El {
-    let (key, width, height) = if section == TabSection::Favourite {
+    let (key, height) = if section == TabSection::Favourite {
         (
             format!("favourite-{}", tab.raw()),
-            width,
             theme::FAVOURITE_TILE_HEIGHT,
         )
     } else {
-        (format!("tab-{}", tab.raw()), 0.0, theme::ROW_HEIGHT)
+        (format!("tab-{}", tab.raw()), theme::ROW_HEIGHT)
     };
     let slot = el().key(key).h(height).position_in_set(index + 1, count);
     let width = (width > 0.0).then_some(width);
@@ -128,7 +132,7 @@ pub(super) fn source_placeholder(
 }
 
 pub(super) fn outgoing_slot(state: &AppState, tab: TabId, section: TabSection) -> El {
-    let slot = el().key(super::tab_key(tab, section)).size(0.0, 0.0);
+    let slot = el().key(super::tab_key(state, tab, section)).size(0.0, 0.0);
     held_slot(slot, tab, state.tab_drag.members(tab), Some(0.0))
         .absolute(0.0, 0.0)
         .a11y_hidden()
@@ -136,7 +140,7 @@ pub(super) fn outgoing_slot(state: &AppState, tab: TabId, section: TabSection) -
 
 /// The slot that takes over the pressed row's drag. A split pair's slot stays inside the group's
 /// key, so the held press keeps its place in the tree and the drag goes on. That key is as wide
-/// as the slot: `width` for a favourite tile, else the full row.
+/// as the slot: `width` for a tile, else the full row.
 fn held_slot(slot: El, tab: TabId, members: Vec<TabId>, width: Option<f32>) -> El {
     let group = (members.len() > 1).then(|| group_key(members[0]));
     let slot = tab_drag_handler(slot, tab, move |_| members.clone());

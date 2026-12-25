@@ -5,12 +5,11 @@
 use std::sync::{Mutex, MutexGuard, OnceLock};
 
 use elaris_core::settings::Settings;
-use elaris_core::theme::Rgba;
 use elaris_ui::{DesktopSetting, DesktopSettingWatch, desktop_setting};
 
 struct Appearance {
     font: Option<String>,
-    accent: Option<Rgba>,
+    accent: Option<[u8; 3]>,
 }
 
 fn desktop() -> MutexGuard<'static, Appearance> {
@@ -73,7 +72,7 @@ impl Appearance {
     }
 }
 
-fn accent(value: DesktopSetting) -> Option<Rgba> {
+fn accent(value: DesktopSetting) -> Option<[u8; 3]> {
     let DesktopSetting::DoubleTriple(rgb) = value else {
         return None;
     };
@@ -81,7 +80,7 @@ fn accent(value: DesktopSetting) -> Option<Rgba> {
         return None;
     }
     let [r, g, b] = rgb.map(|v| (v * 255.0).round() as u8);
-    Some(Rgba::rgb(r, g, b))
+    Some([r, g, b])
 }
 
 fn font_family(description: &str, kde: bool) -> Option<String> {
@@ -154,9 +153,9 @@ fn pango_style(word: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use elaris_core::appearance::Accent;
     use elaris_core::appearance::AccentColor;
     use elaris_core::config;
-    use elaris_core::theme::Accent;
 
     #[test]
     fn reads_family_lists_without_pango_styles_or_qfont_metadata() {
@@ -183,7 +182,7 @@ mod tests {
     fn an_unset_or_invalid_accent_is_not_clamped_to_a_colour() {
         assert_eq!(
             accent(DesktopSetting::DoubleTriple([0., 0.5, 1.])),
-            Some(Rgba::rgb(0, 128, 255))
+            Some([0, 128, 255])
         );
         for invalid in [-1., 1.1, f64::NAN] {
             assert_eq!(
@@ -198,7 +197,7 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("config.toml");
         let mut settings = config::load_or_create(&path).unwrap().settings;
-        let rgb = Rgba::rgb(20, 120, 200);
+        let rgb = [20, 120, 200];
         let mut desktop = Appearance {
             font: Some("Cantarell".into()),
             accent: Some(rgb),
@@ -206,11 +205,7 @@ mod tests {
         assert!(desktop.apply(&mut settings));
         assert!(!desktop.apply(&mut settings));
         assert_eq!(settings.font, "Cantarell");
-        assert_eq!(settings.look(None).accent, Accent::Custom(rgb));
-        assert_eq!(
-            settings.look(Some("forest")).accent,
-            Accent::Named(AccentColor::Green)
-        );
+        assert_eq!(settings.accent(), Accent::Desktop(rgb));
 
         assert!(settings.set_font("Cantarell"));
         desktop.font = Some("Adwaita Sans".into());

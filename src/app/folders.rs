@@ -279,6 +279,16 @@ impl AppState {
             let lines = self.folder_outline(section);
             self.tab_drag.set_outline(section, lines);
         }
+        let split_rows = self.pinned_grid().then(|| {
+            self.browser
+                .splits()
+                .filter_map(|split| {
+                    crate::ui::split_tabs::members(self, TabSection::Pinned, split.tabs().next()?)
+                })
+                .flatten()
+                .collect()
+        });
+        self.tab_drag.set_pinned_grid(split_rows);
     }
 
     /// Opens the menu for `folder`'s row.
@@ -292,7 +302,7 @@ impl AppState {
         self.context_menu.and(self.context_folder)
     }
 
-    /// Swaps the open folder menu for `folder`'s icon and colour picker, at the same place.
+    /// Swaps the open folder menu for `folder`'s icon picker, at the same place.
     pub(crate) fn customize_folder(&mut self, folder: FolderId) {
         if let Some((_, point)) = self.context_menu {
             self.dismiss_context_menu();

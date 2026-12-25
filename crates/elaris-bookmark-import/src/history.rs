@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 
 use rusqlite::{Connection, OpenFlags, params};
 
+use crate::source::{Layout, chromium_file, protected};
 use crate::{Error, Source};
 
 /// The most addresses one import brings over, most recent first.
@@ -36,33 +37,35 @@ impl Source {
 
     /// Reads up to [`MAX_VISITS`] of this browser's most recently visited addresses.
     pub fn load_history(self) -> Result<Vec<Visit>, Error> {
-        let path = self.history_file().ok_or(Error::NotFound(self.label()))?;
+        let (path, read) = self.history_file().ok_or(Error::NotFound(self.label()))?;
         let scratch = tempfile::tempdir().map_err(Error::invalid)?;
         let database = open_copy(&path, scratch.path()).map_err(|error| match error {
             Error::Invalid(_) if fs::File::open(&path).is_err() => Error::Denied(self.label()),
             other => other,
         })?;
-        let rows = match self {
-            Self::Safari => safari(&database),
-            _ if self.places().is_some() => firefox(&database),
-            _ => chromium(&database),
-        };
-        rows.map_err(Error::invalid)
+        read(&database).map_err(Error::invalid)
     }
 
-    fn history_file(self) -> Option<PathBuf> {
-        if self == Self::Safari {
-            let home = PathBuf::from(std::env::var_os("HOME")?);
-            let path = home.join("Library/Safari/History.db");
-            return (path.is_file()
-                || fs::metadata(&path)
-                    .is_err_and(|e| e.kind() == std::io::ErrorKind::PermissionDenied))
-            .then_some(path);
+    fn history_file(self) -> Option<(PathBuf, HistoryReader)> {
+        match self.layout() {
+            Layout::Safari => {
+                let home = PathBuf::from(std::env::var_os("HOME")?);
+                Some((protected(home.join("Library/Safari/History.db"))?, safari))
+            }
+            layout @ Layout::Firefox(..) => {
+                let path = layout.firefox_profile()?.join("places.sqlite");
+                path.is_file().then_some((path, firefox))
+            }
+            Layout::Ardia => None,
+            layout => Some((
+                chromium_file(&layout.chromium_data()?, "History")?,
+                chromium,
+            )),
         }
-        self.places()
-            .or_else(|| crate::source::chromium_file(&self.chromium_data()?, "History"))
     }
 }
+
+type HistoryReader = fn(&Connection) -> rusqlite::Result<Vec<Visit>>;
 
 /// Copies a database and its write-ahead log aside and opens the copy read-only.
 pub(crate) fn open_copy(path: &Path, dir: &Path) -> Result<Connection, Error> {

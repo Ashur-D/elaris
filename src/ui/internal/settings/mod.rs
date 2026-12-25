@@ -34,6 +34,7 @@ mod visual;
 #[cfg(test)]
 mod tests;
 
+use elaris_ui::tok::type_;
 use elaris_ui::{El, col, row, text};
 
 use crate::ui::icons;
@@ -42,10 +43,10 @@ use crate::ui::theme::{self, Theme};
 use super::widgets;
 use super::{PageAction, PageContext};
 use elaris_session::internal::{InternalPage, InternalRoute};
-use entry::Category;
+use entry::{Category, Entry};
 use nav::NavItem;
 
-const SCROLL: &str = "settings-scroll";
+pub(super) const SCROLL: &str = "settings-scroll";
 pub(crate) const ABOUT_CATEGORY: &str = "settings-about";
 const KEYBOARD_CATEGORY: &str = "settings-keyboard";
 
@@ -78,87 +79,87 @@ static CATEGORIES: &[Category] = &[
         nav: NavItem {
             key: "settings-appearance",
             title: "Appearance",
-            group: None,
+            group: Some("Browser"),
             icon: &icons::PALETTE,
         },
-        summary: "How the window looks.",
+        summary: "Colours, fonts, window effects and how websites are framed.",
         entries: appearance::ENTRIES,
         sections: appearance::sections,
     },
     Category {
         nav: NavItem {
-            key: "settings-search",
-            title: "Search",
-            group: None,
-            icon: &icons::SEARCH,
-        },
-        summary: "Choose a search engine and set up keyword shortcuts.",
-        entries: engines::ENTRIES,
-        sections: engines::sections,
-    },
-    Category {
-        nav: NavItem {
-            key: "settings-bookmarks",
-            title: "Bookmarks",
-            group: None,
-            icon: &icons::STAR,
-        },
-        summary: "Import bookmarks, tabs and browsing history, or export bookmarks.",
-        entries: bookmarks::ENTRIES,
-        sections: bookmarks::sections,
-    },
-    Category {
-        nav: NavItem {
             key: "settings-layout",
             title: "Tabs & sidebar",
-            group: None,
+            group: Some("Browser"),
             icon: &icons::SIDEBAR,
         },
-        summary: "Arrange your tabs, sidebar and address bar.",
+        summary: "Choose a layout, then fine-tune how your tabs behave.",
         entries: layout::ENTRIES,
         sections: layout::sections,
     },
     Category {
         nav: NavItem {
-            key: "settings-sites",
-            title: "Site settings",
-            group: Some("Websites & performance"),
-            icon: &icons::SITE_CONTROLS,
+            key: "settings-search",
+            title: "Search",
+            group: Some("Browser"),
+            icon: &icons::SEARCH,
         },
-        summary: "Set page defaults and manage permissions for saved sites.",
-        entries: sites::ENTRIES,
-        sections: sites::sections,
+        summary: "Your default search engine and shortcuts to others.",
+        entries: engines::ENTRIES,
+        sections: engines::sections,
     },
     Category {
         nav: NavItem {
             key: "settings-privacy",
             title: "Privacy & security",
-            group: None,
+            group: Some("Privacy & websites"),
             icon: &icons::LOCK,
         },
-        summary: "Block unwanted content and choose what to clear on quit.",
+        summary: "Block ads and trackers, and control what Elaris remembers.",
         entries: privacy::ENTRIES,
         sections: privacy::sections,
     },
     Category {
         nav: NavItem {
+            key: "settings-sites",
+            title: "Site settings",
+            group: Some("Privacy & websites"),
+            icon: &icons::SITE_CONTROLS,
+        },
+        summary: "Zoom, autoplay and permissions for websites.",
+        entries: sites::ENTRIES,
+        sections: sites::sections,
+    },
+    Category {
+        nav: NavItem {
             key: "settings-performance",
             title: "Performance",
-            group: None,
+            group: Some("Privacy & websites"),
             icon: &icons::ACTIVITY,
         },
-        summary: "Manage when inactive tabs go to sleep.",
+        summary: "Free up memory by letting unused tabs sleep.",
         entries: memory::ENTRIES,
         sections: memory::sections,
     },
     Category {
         nav: NavItem {
+            key: "settings-bookmarks",
+            title: "Bookmarks & import",
+            group: Some("More"),
+            icon: &icons::STAR,
+        },
+        summary: "Bring bookmarks, tabs and history from another browser, or save a copy of yours.",
+        entries: bookmarks::ENTRIES,
+        sections: bookmarks::sections,
+    },
+    Category {
+        nav: NavItem {
             key: KEYBOARD_CATEGORY,
             title: "Keyboard shortcuts",
-            group: Some("Tools & support"),
+            group: Some("More"),
             icon: &icons::KEYBOARD,
         },
-        summary: "Customize keyboard shortcuts. Changes are saved to config.toml.",
+        summary: "See every shortcut and change the ones you want.",
         entries: keyboard::ENTRIES,
         sections: keyboard::sections,
     },
@@ -166,10 +167,10 @@ static CATEGORIES: &[Category] = &[
         nav: NavItem {
             key: "settings-advanced",
             title: "Advanced",
-            group: None,
+            group: Some("More"),
             icon: &icons::SYSTEM,
         },
-        summary: "Platform options and the configuration file.",
+        summary: "System options, the settings file and starting over.",
         entries: advanced::ENTRIES,
         sections: advanced::sections,
     },
@@ -177,7 +178,7 @@ static CATEGORIES: &[Category] = &[
         nav: NavItem {
             key: ABOUT_CATEGORY,
             title: "About",
-            group: None,
+            group: Some("More"),
             icon: &icons::INFO,
         },
         summary: "Version, updates and acknowledgements.",
@@ -236,6 +237,33 @@ fn section(title: &str, theme: &Theme, rows: impl IntoIterator<Item = El>) -> El
     section_content(title, theme, None, settings_rows(theme, rows))
 }
 
+/// A section introduced by `entry`'s description under its heading, for a group whose rows
+/// share one explanation. `caption` replaces the description when the state has more to say.
+fn captioned_section(
+    cx: &PageContext,
+    title: &str,
+    entry: &Entry,
+    caption: Option<&str>,
+    action: Option<El>,
+    rows: impl IntoIterator<Item = El>,
+) -> El {
+    let caption = text(caption.unwrap_or(entry.description))
+        .px(theme::PAGE_GROUP_PADDING)
+        .font(type_::BODY)
+        .color(cx.theme.text_muted)
+        .wrap();
+    section_content(
+        title,
+        cx.theme,
+        action,
+        col()
+            .w_full()
+            .gap(theme::PAGE_ROW_PADDING)
+            .child(row::marked(cx, entry.key(), caption))
+            .child(settings_rows(cx.theme, rows)),
+    )
+}
+
 fn section_content(title: &str, theme: &Theme, action: Option<El>, content: El) -> El {
     let header = row()
         .w_full()
@@ -259,7 +287,9 @@ fn section_content(title: &str, theme: &Theme, action: Option<El>, content: El) 
 }
 
 fn settings_group(theme: &Theme) -> El {
-    widgets::group(theme).border(1.0, theme.separator.alpha(theme.separator.a * 0.5))
+    widgets::group(theme)
+        .fill(theme.settings_panel)
+        .border(1.0, theme.separator)
 }
 
 /// Settings groups resize immediately when their contents change.

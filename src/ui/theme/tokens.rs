@@ -24,14 +24,13 @@ pub(crate) const SETUP_EXIT_SECONDS: f32 = 0.94;
 pub(crate) const SETUP_TRANSFER_FLIGHT: Spring = Spring::new(0.5, 0.18);
 /// How far a setup control sinks while pressed.
 pub(crate) const SETUP_PRESS_SCALE: f32 = 0.97;
-/// A setup step's entrance, and how far its sections slide in from the side.
+/// A setup step's entrance.
 pub(crate) const SETUP_STEP_SECONDS: f32 = 0.5;
-pub(crate) const SETUP_STEP_SLIDE: f32 = 24.0;
 /// Setup's browser tiles and the import hand-over stage.
-pub(crate) const SETUP_TILE_WIDTH: f32 = 96.0;
-pub(crate) const SETUP_TILE_HEIGHT: f32 = 86.0;
+pub(crate) const SETUP_CONTENT_WIDTH: f32 = 420.0;
+pub(crate) const SETUP_TILE_WIDTH: f32 = 304.0;
+pub(crate) const SETUP_TILE_HEIGHT: f32 = 64.0;
 pub(crate) const SETUP_TILE_LOGO: f32 = 34.0;
-pub(crate) const SETUP_TILE_COLUMNS: usize = 5;
 pub(crate) const SETUP_TRANSFER_LOGO: f32 = 84.0;
 pub(crate) const SETUP_TRANSFER_GAP: f32 = 150.0;
 pub(crate) const SETUP_TRANSFER_DOTS: usize = 7;
@@ -59,6 +58,22 @@ pub(crate) const SIDEBAR_DIVIDER_PADDING: f32 = space::S1;
 pub(crate) const SIDEBAR_CLEAR_GAP: f32 = space::S1;
 pub(crate) const SIDEBAR_CLEAR_ICON: f32 = 12.0;
 pub(crate) const TOOLBAR_FIELD_HEIGHT: f32 = FIELD_HEIGHT - 8.0;
+pub(crate) const HORIZONTAL_STRIP_HEIGHT: f32 = HEADER_HEIGHT - 4.0;
+pub(crate) const HORIZONTAL_FIELD_HEIGHT: f32 = FIELD_HEIGHT - 8.0;
+pub(crate) const HORIZONTAL_NAV_HEIGHT: f32 = HORIZONTAL_FIELD_HEIGHT;
+pub(crate) const COMPACT_ADDRESS_WIDTH: f32 = 320.0;
+pub(crate) const HORIZONTAL_TAB_HEIGHT: f32 = ICON_BUTTON;
+pub(crate) const HORIZONTAL_TAB_RADIUS: f32 = radius::SM;
+pub(crate) const HORIZONTAL_FIELD_INSET: f32 = (HORIZONTAL_FIELD_HEIGHT - CLOSE_BUTTON) / 2.0;
+pub(crate) const HORIZONTAL_CONTROL_RADIUS: f32 = HORIZONTAL_TAB_RADIUS - HORIZONTAL_FIELD_INSET;
+pub(crate) const HORIZONTAL_COMPACT_TAB: f32 = HORIZONTAL_TAB_HEIGHT;
+pub(crate) const HORIZONTAL_DIVIDER_HEIGHT: f32 = 16.0;
+pub(crate) const HORIZONTAL_DIVIDER_SPACE: f32 = 1.0 + TAB_GAP;
+pub(crate) const HORIZONTAL_TAB_MIN: f32 = 96.0;
+pub(crate) const HORIZONTAL_TAB_MAX: f32 = 200.0;
+pub(crate) const HORIZONTAL_EMPTY_SECTION: f32 = space::S2;
+pub(crate) const HORIZONTAL_VIEWPORT_INSET: f32 = 4.0;
+pub(crate) const HORIZONTAL_VIEWPORT_RADIUS: f32 = ICON_BUTTON_RADIUS;
 pub(crate) const COMPACT_TOOLBAR_WIDTH: f32 = 480.0;
 pub(crate) const COMPACT_FIELD_HEIGHT: f32 = 34.0;
 /// The floating compact toolbar once the page has scrolled down: a small pill with the address.
@@ -90,6 +105,9 @@ pub(crate) const TOOLBAR_CHIP_RADIUS: f32 =
 pub(crate) const COMPACT_CLOSE_BUTTON: f32 = 18.0;
 pub(crate) const COMPACT_CLOSE_ICON: f32 = 12.0;
 pub(crate) const BOOKMARKS_MENU_WIDTH: f32 = 240.0;
+pub(crate) const BOOKMARKS_BAR_MENU_WIDTH: f32 = 336.0;
+pub(crate) const BOOKMARKS_BAR_HEIGHT: f32 = 24.0;
+pub(crate) const BOOKMARKS_BAR_ITEM_MAX: f32 = 168.0;
 /// The bookmark editor's fields and the space around its body.
 pub(crate) const BOOKMARK_EDITOR_WIDTH: f32 = 290.0;
 pub(crate) const BOOKMARK_EDITOR_FIELD_HEIGHT: f32 = 30.0;
@@ -120,11 +138,17 @@ pub(crate) const UPDATE_FAILED_BORDER_ALPHA: f32 = 0.6;
 
 pub(crate) const LOADING_CORE_RADIUS: [f32; 2] = [15.0, 7.0];
 pub(crate) const LOADING_CORE_ALPHA: f32 = 0.38;
-pub(crate) const LOADING_TRAIL_ALPHA: f32 = 0.48;
-pub(crate) const LOADING_TRAIL_BLUR: f32 = 3.0;
+/// The light the line casts up the field, as shadows of a strip this tall: how far above it each
+/// lies, its blur (twice the deviation) and its alpha. The first two are the accent's, the last,
+/// over them, the tip's. The strip is whole pixels tall at every quarter scale, so rounding it to
+/// pixels never makes it brighter or dimmer.
+pub(crate) const LOADING_TRAIL_HEIGHT: f32 = 4.0;
+pub(crate) const LOADING_TRAIL: [(f32, f32, f32); 3] =
+    [(6.25, 7.5, 0.16), (1.25, 5.75, 0.24), (-1.25, 6.0, 0.18)];
 pub(crate) const LOADING_TIP_FADE: f32 = 10.0;
-pub(crate) const LOADING_REFLECTION_HEIGHT: f32 = 1.0;
-pub(crate) const LOADING_REFLECTION_ALPHA: f32 = 0.14;
+/// The reflection's height above the field's bottom edge, its strongest alpha and its deviation.
+pub(crate) const LOADING_REFLECTION_ABOVE: f32 = 4.0;
+pub(crate) const LOADING_REFLECTION_ALPHA: f32 = 0.037;
 pub(crate) const LOADING_REFLECTION_BLUR: f32 = 1.5;
 pub(crate) const LOADING_TAIL_ALPHA: f32 = 0.65;
 pub(crate) const LOADING_TIP_START: f32 = 0.85;
@@ -136,7 +160,8 @@ pub(crate) const LOADING_CREEP: Anim =
 /// How the bar runs out to the end once the page is done: quick, easing out.
 pub(crate) const LOADING_FINISH: Anim = Anim::new(Curve::tween(0.3, Easing::EASE_OUT));
 pub(crate) const LOADING_SWEEP_WIDTH: f32 = 0.25;
-pub(crate) const LOADING_SWEEP_ALPHA: f32 = 0.6;
+/// The pulse's strongest alpha and its deviation.
+pub(crate) const LOADING_SWEEP_ALPHA: f32 = 0.085;
 pub(crate) const LOADING_SWEEP_BLUR: f32 = 4.0;
 /// Seconds for one left-to-right sweep and glow pulse.
 pub(crate) const LOADING_SWEEP_PERIOD: f64 = 1.2;
@@ -267,11 +292,31 @@ pub(crate) const SWIPE_INDICATOR_ICON: f32 = 24.0;
 pub(crate) const HOVERED_LINK_DODGE_HEIGHT: f32 = 48.0;
 /// How far in from the edge it rests once the swipe is armed.
 pub(crate) const SWIPE_INDICATOR_INSET: f32 = space::S6;
+/// How much further it stretches, at most, as the fingers pull on past the commit distance.
+pub(crate) const SWIPE_INDICATOR_STRETCH: f32 = 28.0;
 /// How visible it is as the swipe starts, before it grows to full opacity.
 pub(crate) const SWIPE_INDICATOR_MIN_OPACITY: f32 = 0.35;
-/// Its scale before arming; it pops to full size when releasing will navigate.
-pub(crate) const SWIPE_INDICATOR_REST_SCALE: f32 = 0.86;
-pub(crate) const SWIPE_INDICATOR_SETTLE: Anim = Anim::new(Curve::tween(0.14, Easing::EASE_OUT));
+/// Its scale as the swipe starts and just before arming; it pops to full size when releasing
+/// will navigate.
+pub(crate) const SWIPE_INDICATOR_START_SCALE: f32 = 0.7;
+pub(crate) const SWIPE_INDICATOR_REST_SCALE: f32 = 0.88;
+/// The ring that fills around it as the swipe nears the commit distance.
+pub(crate) const SWIPE_INDICATOR_RING: f32 = 2.5;
+/// The pop as it arms or disarms, and the accent that fills it.
+pub(crate) const SWIPE_INDICATOR_POP: Spring = Spring::new(0.3, 0.35);
+pub(crate) const SWIPE_INDICATOR_FILL: Anim = Anim::new(Curve::tween(0.14, Easing::EASE_OUT));
+/// How far a committed swipe carries it on into the page as it fades.
+pub(crate) const SWIPE_INDICATOR_CARRY: f32 = space::S6;
+/// A release: carrying on into the page, or back out past the edge.
+pub(crate) const SWIPE_INDICATOR_COMMIT: Spring = Spring::new(0.32, 0.0);
+pub(crate) const SWIPE_INDICATOR_CANCEL: Spring = Spring::new(0.26, 0.0);
+/// The accent light along the edge the swipe pulls from: its reach into the page, its reach up
+/// and down the edge, and its peak alpha.
+pub(crate) const SWIPE_GLOW_WIDTH: f32 = 120.0;
+pub(crate) const SWIPE_GLOW_HEIGHT: f32 = 280.0;
+pub(crate) const SWIPE_GLOW_ALPHA: f32 = 0.28;
+/// The share of that light it has just before arming.
+pub(crate) const SWIPE_GLOW_REST: f32 = 0.55;
 
 pub(in crate::ui) const HOVER_ENTER: Anim = Anim::new(Curve::tween(0.08, Easing::EASE_OUT));
 pub(in crate::ui) const HOVER_EXIT: Anim = Anim::new(Curve::tween(0.15, Easing::EASE_OUT));
@@ -345,7 +390,7 @@ pub(crate) const PAGE_HEADER_ICON: f32 = 32.0;
 pub(crate) const CRASH_PAGE_WIDTH: f32 = 420.0;
 /// Space between sections, and the larger space between categories (twice as wide, so each
 /// category reads as one group).
-pub(crate) const PAGE_SECTION_GAP: f32 = space::S6;
+pub(crate) const PAGE_SECTION_GAP: f32 = space::S6 + space::S1;
 pub(crate) const DIALOG_INSET: f32 = space::S3 + space::S2;
 pub(crate) const DIALOG_TITLE: elaris_ui::TextStyle =
     elaris_ui::TextStyle::new(17.0, 600.0).lh(20.0);
@@ -355,8 +400,8 @@ pub(crate) const PAGE_DIALOG_WIDTH: f32 = 400.0;
 pub(crate) const PAGE_CATEGORY_GAP: f32 = PAGE_SECTION_GAP * 2.0;
 /// Vertical padding of a grouped row, the gap between its copy and control, and the copy's
 /// line gap.
-pub(crate) const PAGE_ROW_PADDING: f32 = space::S2;
-pub(crate) const PAGE_ROW_MIN_HEIGHT: f32 = 43.0;
+pub(crate) const PAGE_ROW_PADDING: f32 = space::S3;
+pub(crate) const PAGE_ROW_MIN_HEIGHT: f32 = 48.0;
 pub(crate) const PAGE_ROW_GAP: f32 = space::S3 + space::S1;
 pub(crate) const PAGE_ROW_COPY_GAP: f32 = space::S1;
 /// Side navigation on pages with categories: its width, row height and inner padding, and the
@@ -370,7 +415,7 @@ pub(crate) const PAGE_NAV_BREAKPOINT: f32 = 760.0;
 /// Inset between the navigation container and its selected-category highlight.
 pub(crate) const PAGE_NAV_INSET: f32 = space::S1;
 /// Space between navigation items.
-pub(crate) const PAGE_NAV_GAP: f32 = space::S1 / 2.0;
+pub(crate) const PAGE_NAV_GAP: f32 = space::S1;
 /// The border that marks the chosen visual option.
 pub(crate) const SELECTED_BORDER: f32 = 2.0;
 /// Settings search: how long a result's row stays highlighted, and the accent's strength there.
@@ -384,8 +429,6 @@ pub(crate) const PRESS_RIPPLE_ALPHA: f32 = 0.12;
 pub(crate) const PRESS_RIPPLE_START_SCALE: f32 = 0.08;
 /// Width shared by field-style controls (selects, segmented controls, sliders) in page rows.
 pub(crate) const PAGE_CONTROL_WIDTH: f32 = 220.0;
-/// Height of the colour area beside the hue and opacity sliders in Appearance.
-pub(crate) const PAGE_COLOR_AREA_HEIGHT: f32 = 132.0;
 /// Task Manager rows, and the width of each figure column after the name.
 pub(crate) const TASK_MANAGER_ROW_HEIGHT: f32 = 36.0;
 pub(crate) const TASK_MANAGER_NOTE_MIN_WIDTH: f32 = 96.0;
@@ -474,19 +517,12 @@ pub(crate) fn overlay_row_transition(reduced: bool, side: Side) -> Transition {
 /// The scope chip's scale as it swaps with the search engine picker.
 pub(crate) const OMNIBOX_SCOPE_SCALE: f32 = 0.92;
 
-/// The Customize popover: its width and the space inside it, the background tiles, and the
-/// colour square and sliders below them.
 pub(crate) const CUSTOMIZE_WIDTH: f32 = 248.0;
 pub(crate) const CUSTOMIZE_PADDING: f32 = space::S3 + space::S1;
-pub(crate) const CUSTOMIZE_GAP: f32 = space::S3;
+pub(crate) const SETTINGS_OPTION_GAP: f32 = space::S2;
 /// Between a slider and the label row under it.
 pub(crate) const CUSTOMIZE_LABEL_GAP: f32 = space::S1 + space::S1 / 2.0;
 pub(crate) const CUSTOMIZE_LABEL_HEIGHT: f32 = 16.0;
-pub(crate) const CUSTOMIZE_TILE_HEIGHT: f32 = 56.0;
-pub(crate) const CUSTOMIZE_TILE_RADIUS: f32 = radius::LG;
-pub(crate) const CUSTOMIZE_TILE_ICON: f32 = 18.0;
-pub(crate) const CUSTOMIZE_TILE_GAP: f32 = space::S2;
-pub(crate) const CUSTOMIZE_SQUARE_RADIUS: f32 = radius::LG;
 pub(crate) const CUSTOMIZE_TRACK_HEIGHT: f32 = 10.0;
 pub(crate) const CUSTOMIZE_THUMB: f32 = 20.0;
 pub(crate) const CUSTOMIZE_THUMB_RING: f32 = 2.5;
@@ -500,9 +536,6 @@ pub(crate) const CUSTOMIZE_BIG_STEP: f32 = 0.1;
 /// The gap between the popover and what it points at, where Rune draws it.
 #[cfg(not(elaris_ui = "macos"))]
 pub(crate) const CUSTOMIZE_ANCHOR_GAP: f32 = space::S2;
-/// How the background sections cross-fade as the tiles change: in a little slower than out.
-pub(crate) const CUSTOMIZE_SWAP: SpringPair =
-    SpringPair::new(Spring::new(0.24, 0.0), Spring::new(0.14, 0.0));
 
 /// The compact floating Find in Page bar.
 pub(crate) const FIND_WIDTH: f32 = 376.0;
@@ -747,29 +780,20 @@ pub(crate) const VIEWPORT_RADIUS: f32 = (WINDOW_RADIUS - VIEWPORT_INSET).max(0.0
 #[cfg(not(feature = "ladybird-bridge"))]
 pub(crate) const VIEWPORT_BADGE_INSET: f32 = space::S3;
 
-/// Spaces: the dock of space icons, the tint a space gives the window, and the motion of
+/// Spaces: the dock of compact indicators, the tint a space gives the window, and the motion of
 /// switching.
 ///
-/// A dock cell is at most `SPACE_CELL_MAX` wide. Once the even share falls under
-/// `SPACE_CELL_OPEN` the open space keeps that width and the others shrink, drawn as
-/// `SPACE_DOT_SQUEEZED` dots, as Arc's dock does.
-pub(crate) const SPACE_CELL_MAX: f32 = 34.0;
+/// The indicator hit area is wider than its visible mark so it remains easy to select.
+pub(crate) const SPACE_CELL_MAX: f32 = 24.0;
 /// The room above and below the sidebar's bottom row of buttons, which the dock shares.
 pub(crate) const SIDEBAR_FOOT_PADDING: f32 = space::S1;
-pub(crate) const SPACE_CELL_OPEN: f32 = 22.0;
-/// The mark a space with no icon draws, and the one every space but the open one draws in a
-/// squeezed dock.
-pub(crate) const SPACE_DOT: f32 = 8.0;
-pub(crate) const SPACE_DOT_SQUEEZED: f32 = 4.0;
-/// A space's icon, the size of the other toolbar buttons' glyphs.
-pub(crate) const SPACE_ICON: f32 = ICON;
+pub(crate) const SPACE_DOT_SQUEEZED: f32 = 6.0;
+pub(crate) const SPACE_ACTIVE_WIDTH: f32 = 18.0;
+pub(crate) const SPACE_ACTIVE_HEIGHT: f32 = 6.0;
+pub(crate) const SPACE_INDICATOR_GAP: f32 = 6.0;
 /// How faint the mark of a space that is not on screen is drawn.
 pub(crate) const SPACE_DIM_OPACITY: f32 = 0.45;
-/// The tint of a space's colour at the top and the foot of the window.
-/// The height of a theme tile's preview.
-pub(crate) const THEME_TILE_HEIGHT: f32 = 56.0;
-pub(crate) const SPACE_TINT_TOP: f32 = 0.22;
-pub(crate) const SPACE_TINT_BOTTOM: f32 = 0.06;
+pub(crate) const SPACE_CARD_TINT: f32 = 0.22;
 /// The feedback past the last space (Arc's `NewSpaceSwipe`): a strip at the sidebar's edge that
 /// clips a disc, which rides a spring that swings a little past and settles.
 /// The glow at the sidebar's edge while pulling to make a space: how far it reaches into the
@@ -812,8 +836,6 @@ pub(crate) const SPACE_CREATOR_CARD_GLYPH: f32 = 22.0;
 pub(crate) const SPACE_CREATOR_LIFT: f32 = 8.0;
 /// How far the outer cards turn, in radians.
 pub(crate) const SPACE_CREATOR_FAN: f32 = 0.14;
-pub(crate) const SPACE_CREATOR_ROW_HEIGHT: f32 = 34.0;
 pub(crate) const SPACE_CREATOR_ROW_PADDING: f32 = space::S3;
 pub(crate) const SPACE_CREATOR_ROW_RADIUS: f32 = radius::MD;
 pub(crate) const SPACE_CREATOR_CHIP_HEIGHT: f32 = 24.0;
-pub(crate) const SPACE_CREATOR_BADGE: f32 = 34.0;

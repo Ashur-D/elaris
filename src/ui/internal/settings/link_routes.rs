@@ -125,7 +125,12 @@ pub(super) fn view(cx: &mut PageContext) -> El {
         };
         rows.push(rule.key(format!("route-{host}")).w_full());
     }
-    section_content("Link routing", theme, add, settings_rows(theme, rows))
+    section_content(
+        "Links from other apps",
+        theme,
+        add,
+        settings_rows(theme, rows),
+    )
 }
 
 fn editor(cx: &mut PageContext) -> El {

@@ -60,9 +60,38 @@ fn settings_screenshots() {
                 "gallery",
                 "gallery-hover",
                 "gallery-focus",
+                "onboarding-import",
+                "onboarding-import-selected",
+                "onboarding-look",
+                "onboarding-preferences",
+                "onboarding-default",
+                "onboarding-swipe-left",
+                "onboarding-swipe-right",
                 "gallery-pages",
                 "cheatsheet",
                 "tabs",
+                "horizontal-tabs",
+                "horizontal-bookmarks",
+                "horizontal-bookmarks-menu",
+                "horizontal-site-hover",
+                "site-shields-summary",
+                "site-shields",
+                "horizontal-start",
+                "horizontal-empty",
+                "horizontal-squeezed",
+                "horizontal-compact",
+                "horizontal-search",
+                "horizontal-focused",
+                "horizontal-connected",
+                "settings-tab-style",
+                "settings-preview-pinned",
+                "settings-preview-sidebar",
+                "settings-preview-split",
+                "settings-preview-page",
+                "settings-preview-layout",
+                "horizontal-extensions",
+                "horizontal-extensions-hover",
+                "horizontal-overflow",
                 "address-idle",
                 "sidebar-address-idle",
                 "address-loading",
@@ -130,32 +159,100 @@ fn settings_screenshots() {
                 "spaces-swipe",
                 "spaces-pull",
                 "spaces-pull-part",
-                "spaces-themed",
-                "spaces-themed-swipe",
-                "spaces-themed-edit",
             ]) {
                 if only.as_deref().is_some_and(|only| !key.contains(only)) {
                     continue;
                 }
                 let size = match (key, size_name) {
+                    (key, "wide") if key.starts_with("site-shields") => (340.0, 480.0),
+                    (key, _) if key.starts_with("site-shields") => continue,
+                    (key, "narrow") if key.starts_with("onboarding-") => {
+                        crate::ui::theme::SETUP_SIZE
+                    }
                     ("mini-private", "min") => crate::ui::theme::MINI_WINDOW_MIN_SIZE,
                     ("mini-private", "narrow") => crate::ui::theme::MINI_WINDOW_SIZE,
                     _ => size,
                 };
-                let state = fixture(key);
+                let state = if key.starts_with("onboarding-") {
+                    use crate::app::onboarding::{Step, tests::setup_at};
+                    let mut state =
+                        AppState::new_in(&crate::profiles::ProfileShared::detached(), None);
+                    let mut setup = setup_at(match key {
+                        "onboarding-look" => Step::Look,
+                        "onboarding-preferences" => Step::Preferences,
+                        "onboarding-default"
+                        | "onboarding-swipe-left"
+                        | "onboarding-swipe-right" => Step::DefaultBrowser,
+                        _ => Step::Bookmarks,
+                    });
+                    if key.ends_with("-selected") {
+                        setup.selected = Some(setup.sources[1]);
+                    }
+                    if key.starts_with("onboarding-swipe-") {
+                        use elaris_core::settings::SidebarSide;
+                        setup.finishing = true;
+                        setup.progress = 0.52;
+                        state.settings.sidebar_side = if key.ends_with("-right") {
+                            SidebarSide::Right
+                        } else {
+                            SidebarSide::Left
+                        };
+                    }
+                    crate::ui::components::browser_logo::preload();
+                    state.setup = Some(setup);
+                    state
+                } else {
+                    fixture(key)
+                };
                 let mut runtime = elaris_ui::Runtime::new(
                     state,
                     if key.starts_with("gallery") {
                         crate::ui::gallery::view
+                    } else if key.starts_with("site-shields") {
+                        site_panel
                     } else {
                         crate::ui::view
                     },
                     size,
                     elaris_ui::Env::new(dark, scale),
                 );
+                if key.starts_with("onboarding-") {
+                    runtime.add_font(
+                        include_bytes!("../../../assets/fonts/allo/AlloVariable.ttf").as_slice(),
+                    );
+                }
+                if matches!(
+                    key,
+                    "horizontal-search" | "horizontal-focused" | "horizontal-start"
+                ) {
+                    runtime.update(|_, tx| tx.focus("omnibox-input", false));
+                }
+                if key.starts_with("horizontal-") {
+                    runtime.frame(0.0);
+                    runtime.update(|state, tx| {
+                        crate::ui::reveal_active_tab(state, tx);
+                    });
+                }
+                let preview = match key {
+                    "settings-preview-pinned" => Some("setting-empty-window-address-bar"),
+                    "settings-preview-sidebar" => Some("setting-hidden-sidebar"),
+                    "settings-preview-split" => Some("setting-split-all-titles"),
+                    "settings-preview-page" => Some("setting-page-style"),
+                    "settings-preview-layout" => Some("setting-new-tab-button"),
+                    _ => None,
+                };
+                if let Some(target) = preview {
+                    runtime.frame(0.0);
+                    runtime.update(|_, tx| tx.scroll_into_view(target));
+                }
+                if key == "settings-tab-style" && size_name == "min" {
+                    runtime.frame(0.0);
+                    runtime
+                        .update(|_, tx| tx.scroll_into_view("setting-horizontal-connected-tabs"));
+                }
                 if key.starts_with("tab-routing") {
                     runtime.frame(0.0);
-                    runtime.update(|_, tx| tx.scroll_to_instant("settings-scroll", 0.0, 385.0));
+                    runtime.update(|_, tx| tx.scroll_into_view("setting-link-routes"));
                 }
                 if key.starts_with("profiles") {
                     runtime.frame(0.0);
@@ -176,6 +273,18 @@ fn settings_screenshots() {
                 }
                 if key.starts_with("folders-") {
                     open_folder_panel(&mut runtime, key);
+                }
+                if matches!(key, "horizontal-extensions-hover" | "horizontal-site-hover") {
+                    let target = if key == "horizontal-site-hover" {
+                        "site-controls"
+                    } else {
+                        "toolbar-pinned-extension-bitwarden@example.com"
+                    };
+                    let ([x, y, w, h], _) = runtime.presented(target).unwrap();
+                    runtime.pointer_move(x + w / 2.0, y + h / 2.0);
+                    for _ in 0..30 {
+                        runtime.frame(0.016);
+                    }
                 }
                 if key == "gallery-hover" {
                     let ([x, y, w, h], _) = runtime
@@ -229,6 +338,39 @@ fn settings_screenshots() {
     assert!(changes.is_empty(), "changed screenshots: {changes:?}");
 }
 
+fn site_panel(state: &AppState, cx: &mut elaris_ui::Cx<AppState>) -> elaris_ui::El {
+    use crate::ui::site_permissions::{Panel, content, shell};
+
+    let theme = crate::ui::theme::for_settings(&state.settings, cx.system_dark());
+    let mut site = crate::site_controls::SiteControlPresentation::from_state(state);
+    site.shields = Some(crate::shields::Site {
+        enabled: true,
+        blocked: Some(12),
+        picker: true,
+        logging: true,
+        log: vec![
+            "Script · ads.example.net".into(),
+            "Request · metrics.example.org".into(),
+            "Image · pixel.example.com".into(),
+        ],
+        ..Default::default()
+    });
+    let panel = Panel {
+        site: &site,
+        page: state.site_controls_page.clone(),
+        done: None,
+        theme: &theme,
+        reduced: true,
+    };
+    let page = content(&panel, |_: &mut AppState, _, _| {});
+    elaris_ui::el()
+        .w_full()
+        .h_full()
+        .fill(theme.internal_page)
+        .center()
+        .child(shell(&theme, true, page))
+}
+
 pub(super) fn fixture(key: &'static str) -> AppState {
     if key == "mini-private" {
         let opener = AppState::new_private_window();
@@ -258,34 +400,18 @@ pub(super) fn fixture(key: &'static str) -> AppState {
         "page-privacy" => "elaris://privacy",
         "page-unknown" => "elaris://nothing-here",
         "sidebar-address-idle" => "google.com",
+        "site-shields-summary" | "site-shields" => "https://news.example.com/",
         "http-authentication" => "https://accounts.example.com/",
         "form-suggestions" | "extension-sidebar" => "example.com",
         "peek" | "extension-popup" | "extension-install" | "address-idle" | "address-loading" => {
             "example.com"
         }
-        "private"
-        | "transfers"
-        | "commands"
-        | "omnibox-links"
-        | "commands-inline"
-        | "folders"
-        | "folders-nested"
-        | "folders-unloaded"
-        | "folders-panel"
-        | "folders-search"
-        | "folders-split"
-        | "tab-name-card"
-        | "folders-style"
-        | "spaces"
-        | "spaces-new"
-        | "spaces-edit"
-        | "spaces-delete"
-        | "spaces-swipe"
-        | "spaces-pull"
-        | "spaces-pull-part"
-        | "spaces-themed"
-        | "spaces-themed-swipe"
-        | "spaces-themed-edit" => "elaris://newtab",
+        "private" | "transfers" | "commands" | "omnibox-links" | "commands-inline" | "folders"
+        | "folders-nested" | "folders-unloaded" | "folders-panel" | "folders-search"
+        | "folders-split" | "tab-name-card" | "folders-style" | "spaces" | "spaces-new"
+        | "spaces-edit" | "spaces-delete" | "spaces-swipe" | "spaces-pull" | "spaces-pull-part" => {
+            "elaris://newtab"
+        }
         _ => "elaris://settings",
     };
     // Running the whole suite must show the same layout and data as --only. Seeded
@@ -294,6 +420,17 @@ pub(super) fn fixture(key: &'static str) -> AppState {
     // Glass over an empty offscreen target only greys the window.
     state.settings.glass_enabled = false;
     match key {
+        "site-shields-summary" | "site-shields" => {
+            if key == "site-shields" {
+                state.site_controls_page = crate::site_controls::SiteControlsPage::Shields;
+            }
+            let tab = state.browser.active_tab().unwrap().id();
+            state
+                .browser
+                .tab_mut(tab)
+                .unwrap()
+                .update(crate::engine::TabUpdate::NavigationCommitted(route.into()));
+        }
         "profiles" | "profiles-actions" | "profiles-error" | "profiles-edit" | "profiles-new"
         | "profiles-menu" | "profiles-delete" | "profiles-switch" => {
             state.show_settings_category("settings-general");
@@ -479,7 +616,43 @@ pub(super) fn fixture(key: &'static str) -> AppState {
                 state.browser.tab_mut(id).unwrap().load_progress.value = 0.6;
             }
         }
-        "tabs" => {
+        "horizontal-squeezed" => {
+            state.set_layout_preset(elaris_core::settings::LayoutPresetId::Horizontal);
+            for route in [
+                "elaris://history",
+                "elaris://bookmarks",
+                "https://example.org",
+                "elaris://downloads",
+                "elaris://extensions",
+                "elaris://about",
+            ]
+            .into_iter()
+            .cycle()
+            .take(17)
+            {
+                state.browser.open_tab(route).unwrap();
+            }
+        }
+        "horizontal-start" | "horizontal-empty" => {
+            state.discard_startup_tab();
+            state.set_layout_preset(elaris_core::settings::LayoutPresetId::Horizontal);
+            state.set_horizontal_connected_tabs(true);
+            if key == "horizontal-empty" {
+                state.discard_startup_tab();
+            }
+        }
+        "tabs"
+        | "horizontal-tabs"
+        | "horizontal-bookmarks"
+        | "horizontal-bookmarks-menu"
+        | "horizontal-site-hover"
+        | "horizontal-compact"
+        | "horizontal-search"
+        | "horizontal-focused"
+        | "horizontal-connected"
+        | "horizontal-extensions"
+        | "horizontal-extensions-hover"
+        | "horizontal-overflow" => {
             use crate::tab::TabSection;
             let settings = state.browser.active_tab().unwrap().id();
             for (route, section) in [
@@ -490,7 +663,74 @@ pub(super) fn fixture(key: &'static str) -> AppState {
                 let id = state.browser.open_tab(route).unwrap();
                 state.browser.move_tab_to(id, section, 0).unwrap();
             }
+            if key.starts_with("horizontal-") {
+                state.set_layout_preset(elaris_core::settings::LayoutPresetId::Horizontal);
+                state.set_compact_tabs(key == "horizontal-compact");
+                if key.starts_with("horizontal-bookmarks") {
+                    seed_bookmarks(&mut state);
+                    state.toggle_bookmarks_bar();
+                    if key == "horizontal-bookmarks-menu" {
+                        use elaris_core::bookmarks::BookmarkId;
+                        let mut bookmarks = state.bookmarks();
+                        let ids: Vec<_> = bookmarks.bar().iter().map(|item| item.id).collect();
+                        for id in ids {
+                            bookmarks
+                                .move_to(id, BookmarkId::OTHER, usize::MAX)
+                                .unwrap();
+                        }
+                        bookmarks
+                            .add_folder(BookmarkId::OTHER, "Imported from Safari", 0)
+                            .unwrap();
+                        drop(bookmarks);
+                        state.bookmarks.open_folders.push(BookmarkId::OTHER);
+                    }
+                }
+                state.set_horizontal_connected_tabs(
+                    key == "horizontal-connected" || key.starts_with("horizontal-extensions"),
+                );
+                seed_extensions(&mut state, key);
+                state.set_extension_pinned("bitwarden@example.com", true);
+                for (section, label) in [
+                    (TabSection::Pinned, "Design"),
+                    (TabSection::Regular, "Reading"),
+                ] {
+                    let id = state.browser.open_tab("https://example.org").unwrap();
+                    state.browser.move_tab_to(id, section, 1).unwrap();
+                    let folder = state.browser.create_folder(&[id], label).unwrap();
+                    state.toggle_folder(folder);
+                }
+                state.browser.open_tab("elaris://downloads").unwrap();
+                if key == "horizontal-overflow" {
+                    for i in 0..18 {
+                        state
+                            .browser
+                            .open_tab(&format!("https://example.org/{i}"))
+                            .unwrap();
+                    }
+                }
+            }
             state.browser.activate_tab(settings);
+            if key.starts_with("horizontal-extensions") {
+                let id = state.browser.open_tab("https://example.org/").unwrap();
+                state.browser.activate_tab(id);
+                state.browser.tab_mut(id).unwrap().extensions =
+                    Some(vec![std::sync::Arc::new(crate::tab::TabExtensionButton {
+                        id: "bitwarden@example.com".into(),
+                        name: "Bitwarden Password Manager".into(),
+                        enabled: true,
+                        serial: 1,
+                        icon: None,
+                    })]);
+                if key == "horizontal-extensions" {
+                    state.open_toolbar_extensions();
+                }
+            }
+            if matches!(key, "horizontal-search" | "horizontal-focused") {
+                state.open_omnibox(crate::omnibox::Mode::New);
+                if key == "horizontal-search" {
+                    state.omnibox.input.insert("hi");
+                }
+            }
         }
         "page-downloads" | "page-downloads-filtered" => {
             seed_downloads(&state);
@@ -551,6 +791,14 @@ pub(super) fn fixture(key: &'static str) -> AppState {
             for row in &mut state.history_page.page.as_mut().unwrap().entries {
                 row.space = Some("Work".into());
             }
+        }
+        "settings-preview-page" => state.show_settings_category("settings-appearance"),
+        "settings-preview-layout" | "settings-preview-sidebar" | "settings-preview-split" => {
+            state.show_settings_category("settings-layout");
+        }
+        "settings-tab-style" | "settings-preview-pinned" => {
+            state.set_layout_preset(elaris_core::settings::LayoutPresetId::Horizontal);
+            state.show_settings_category("settings-layout");
         }
         "tab-routing" | "tab-routing-editor" => {
             state.show_settings_category("settings-layout");
@@ -618,16 +866,8 @@ pub(super) fn fixture(key: &'static str) -> AppState {
             state.browser.place_split(first, 0);
             state.browser.place_split(second, 1);
         }
-        "spaces"
-        | "spaces-new"
-        | "spaces-edit"
-        | "spaces-delete"
-        | "spaces-swipe"
-        | "spaces-pull"
-        | "spaces-pull-part"
-        | "spaces-themed"
-        | "spaces-themed-swipe"
-        | "spaces-themed-edit" => {
+        "spaces" | "spaces-new" | "spaces-edit" | "spaces-delete" | "spaces-swipe"
+        | "spaces-pull" | "spaces-pull-part" => {
             let home = state.browser.spaces().first();
             let work = state
                 .browser
@@ -646,17 +886,9 @@ pub(super) fn fixture(key: &'static str) -> AppState {
             state.browser.open_tab("elaris://settings").unwrap();
             state.browser.focus_space(work);
             let tx = &mut elaris_ui::Tx::default();
-            if key.starts_with("spaces-themed") {
-                // Three spaces, three looks: one light, one dark gradient, one on the default.
-                state.browser.set_space_theme(work, Some("aurora".into()));
-                state.browser.set_space_theme(reading, Some("paper".into()));
-            }
             match key {
-                "spaces-themed-swipe" => state.spaces_ui.set_position_for_capture(0.45),
-                "spaces-themed-edit" => state.open_space_editor(Some(work), tx),
                 "spaces-new" => {
                     state.open_space_editor(None, tx);
-                    state.toggle_space_look();
                 }
                 "spaces-edit" => state.open_space_editor(Some(work), tx),
                 "spaces-delete" => {

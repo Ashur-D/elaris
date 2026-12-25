@@ -19,7 +19,7 @@ use crate::ui::components::controls::{CommandHint, icon_button};
 use crate::ui::icons;
 use crate::ui::theme::{self, Theme};
 use crate::ui::toolbar::{self, Bar};
-use elaris_core::settings::{ToolbarArea, ToolbarItem};
+use elaris_core::settings::{AddressBarPosition, ToolbarArea, ToolbarItem};
 
 mod reload;
 mod zoom;
@@ -132,6 +132,22 @@ fn spans_window(state: &AppState) -> bool {
 /// Whether the start area shares the sidebar's width, docked or floating.
 pub(in crate::ui) fn start_in_sidebar(state: &AppState) -> bool {
     !spans_window(state) || state.toolbar_hidden()
+}
+
+/// Whether the sidebar's content takes the toolbar row's place: on Linux, once customizing leaves
+/// no button in it. On macOS the row still holds the native window controls. It holds while the
+/// sidebar slides shut, so its content keeps its place.
+pub(super) fn yields_to_sidebar(state: &AppState) -> bool {
+    cfg!(elaris_ui = "linux")
+        && state.toolbar_customize.is_none()
+        && !state.browser.private
+        && state.settings.address_bar != AddressBarPosition::Toolbar
+        && !toolbar::has_buttons(state, ToolbarArea::Start)
+}
+
+/// Whether the floating sidebar's own toolbar row has nothing to show.
+pub(super) fn peek_row_empty(state: &AppState) -> bool {
+    yields_to_sidebar(state) && state.settings.toolbar.contains(ToolbarItem::SidebarToggle)
 }
 
 pub(in crate::ui) fn toggle_button(state: &AppState, theme: &Theme) -> El {
@@ -322,6 +338,7 @@ fn header_content(
         .gap(theme::NAV_GAP)
         .center_y()
         .absolute(0.0, 0.0);
+    let yields = !collapsed && yields_to_sidebar(state);
     let draggable = |area: El| {
         area.window_drag()
             .on_secondary_press(|state: &mut AppState, press, _| {
@@ -354,7 +371,12 @@ fn header_content(
             .h(compact_height(state))
             .gap(0.0)
             .pr(trailing)
-            .child(draggable(lead.h(theme::HEADER_HEIGHT).self_start()))
+            .child(if yields && !spans_window {
+                // The sidebar's content is under this end of the row and takes its presses.
+                el().w(state.sidebar.width)
+            } else {
+                draggable(lead.h(theme::HEADER_HEIGHT).self_start())
+            })
             // Floating, the row lies over the page, which keeps every press the field leaves.
             .child(if floating { bar } else { draggable(bar) });
         #[cfg(elaris_ui = "linux")]
@@ -377,6 +399,27 @@ fn header_content(
             }
         }
         return header;
+    }
+    #[cfg(elaris_ui = "linux")]
+    if yields {
+        // Only the window controls are left, over the page and clear of the sidebar's content.
+        let window_width = cx.layout_size("window").map_or(0.0, |size| size[0]);
+        header = header
+            .absolute(if right { 0.0 } else { state.sidebar.width }, 0.0)
+            .w((window_width - state.sidebar.width).max(0.0));
+        if !revealed {
+            return header;
+        }
+        let controls = fading_window_controls(state, theme, cx);
+        header = draggable(header);
+        return if right {
+            header.children(controls).child(spacer())
+        } else {
+            header
+                .pr(theme::SIDEBAR_PADDING)
+                .child(spacer())
+                .children(controls)
+        };
     }
     header = draggable(header);
     if right && !spans_window {

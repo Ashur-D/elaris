@@ -26,6 +26,7 @@ struct Detach {
     app: AppHandle<AppState>,
     deadline: Instant,
     submitted: bool,
+    extension: Option<(u64, Box<elaris::ladybird::WindowRequest>)>,
 }
 
 pub(crate) fn release(source: &AppState, tab: TabId, grouped: bool) -> bool {
@@ -39,27 +40,44 @@ pub(crate) fn release(source: &AppState, tab: TabId, grouped: bool) -> bool {
     let Some(placement) = placement(source.window_id) else {
         return false;
     };
-    let Some(mut destination) = source.new_window_for_detach() else {
+    let Some(destination) = source.new_window_for_detach() else {
         return false;
     };
+    let slots = if grouped {
+        super::transfer::card_slots(&source.browser, source.tab_drag.card_members())
+    } else {
+        vec![Some(tab)]
+    };
+    begin(source, tab, destination, slots, Some(placement), None);
+    true
+}
+
+pub(super) fn begin(
+    source: &AppState,
+    tab: TabId,
+    mut destination: AppState,
+    slots: Vec<Option<TabId>>,
+    placement: Option<Placement>,
+    extension: Option<(u64, Box<elaris::ladybird::WindowRequest>)>,
+) {
     destination.pending_detach = true;
-    let id = destination.window_id;
-    let (window, app) = crate::queue_browser_window(destination, Some(placement));
+    let key = destination.window_id;
+    let (window, app) = crate::queue_browser_window(destination, placement);
     PENDING.replace(Some(Detach {
         source: source.window_id,
-        destination: id,
+        destination: key,
         tab,
-        slots: if grouped {
-            super::transfer::card_slots(&source.browser, source.tab_drag.card_members())
-        } else {
-            vec![Some(tab)]
-        },
+        slots,
         window,
         app,
         deadline: Instant::now() + OPEN_TIMEOUT,
         submitted: false,
+        extension,
     }));
-    true
+}
+
+pub(super) fn pending() -> bool {
+    PENDING.with_borrow(Option::is_some)
 }
 
 pub(super) fn poll(state: &mut AppState, tx: &mut Tx) {
@@ -74,7 +92,7 @@ pub(super) fn poll(state: &mut AppState, tx: &mut Tx) {
             if !super::transfer::in_progress()
                 && let Some(detach) = pending.take()
             {
-                discard(detach);
+                discard(state, detach);
             }
             return;
         }
@@ -85,7 +103,7 @@ pub(super) fn poll(state: &mut AppState, tx: &mut Tx) {
         if let Some(error) = error {
             elaris_core::log::warn!("browser", "could not detach tab: {error}");
             if let Some(detach) = pending.take() {
-                discard(detach);
+                discard(state, detach);
             }
             return;
         }
@@ -94,7 +112,7 @@ pub(super) fn poll(state: &mut AppState, tx: &mut Tx) {
             super::transfer::released_tabs(&state.browser, detach.tab, &detach.slots),
         ) else {
             if let Some(detach) = pending.take() {
-                discard(detach);
+                discard(state, detach);
             }
             return;
         };
@@ -115,7 +133,9 @@ pub(super) fn committed(state: &mut AppState, tabs: &[TabId]) {
             detach.destination == state.window_id && tabs.contains(&detach.tab)
         })
     }) {
-        PENDING.replace(None);
+        if let Some((id, request)) = PENDING.replace(None).and_then(|detach| detach.extension) {
+            state.extension_window.opening = Some((id, request));
+        }
         state.pending_detach = false;
     }
 }
@@ -140,7 +160,9 @@ fn cancel_pending(state: &mut AppState, closing: bool) -> bool {
     });
     if let Some(detach) = detach {
         if !closing || detach.destination != state.window_id {
-            discard(detach);
+            discard(state, detach);
+        } else if let Some((id, _)) = detach.extension {
+            state.answer_window(id, Err("Window closed before tab transfer"));
         }
         state.cancel_tab_transfer();
         return true;
@@ -148,7 +170,10 @@ fn cancel_pending(state: &mut AppState, closing: bool) -> bool {
     false
 }
 
-fn discard(detach: Detach) {
+fn discard(state: &AppState, detach: Detach) {
+    if let Some((id, _)) = detach.extension {
+        state.answer_window(id, Err("Could not transfer tab to new window"));
+    }
     // A cancelled destination no longer counts as a browser window during source teardown.
     unregister_window(detach.destination);
     detach.window.close();
@@ -193,6 +218,7 @@ mod tests {
             app: handle,
             deadline,
             submitted: false,
+            extension: None,
         }));
         id
     }

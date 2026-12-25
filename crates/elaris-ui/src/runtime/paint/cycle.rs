@@ -82,6 +82,18 @@ pub(in crate::runtime) struct IconSlot {
 }
 
 impl CyclePaint {
+    /// Releases spare capacity. The slots stay, as a resting window's loops still step through
+    /// them, and so do the anchors the next paint poses from.
+    pub(super) fn rest(&mut self) {
+        use crate::runtime::rest::shrink_vec;
+        shrink_vec(&mut self.slots, 16);
+        shrink_vec(&mut self.rotations, 16);
+        shrink_vec(&mut self.slides, 16);
+        shrink_vec(&mut self.icons, 16);
+        shrink_vec(&mut self.anchors, 16);
+        shrink_vec(&mut self.next_anchors, 16);
+    }
+
     pub(in crate::runtime) fn begin(&mut self, generation: u64) {
         self.paint += 1;
         self.generation = generation;
@@ -107,9 +119,19 @@ impl CyclePaint {
         self.rotations.push(RotationSlot { node, node_id, at, base_turn, rect, uv });
     }
 
-    /// A scope opened at instance `start` with layer opacity `opacity` folded into its one
-    /// primitive (`render::end_layer`), removing the marker and shifting the primitive at
-    /// `start + 1` down to `start` (and scaling its opacity by `opacity`).
+    /// Whether a loop redraws something painted after instance `start` in place. It may grow over
+    /// what is beside it, or move its clip, after paint compared them.
+    pub(in crate::runtime) fn redraws_after(&self, start: usize) -> bool {
+        self.slots.last().is_some_and(|s| s.at > start)
+            || self.rotations.last().is_some_and(|s| s.at > start)
+            || self.icons.last().is_some_and(|s| s.at > start)
+            || self.slides.last().is_some_and(|s| s.instances.start > start)
+    }
+
+    /// A scope opened at instance `start` with layer opacity `opacity` folded into what it drew
+    /// (`render::end_layer`), removing the marker and shifting the primitives after it down one.
+    /// Only a scope's one primitive can be a slot (`redraws_after`), at `start + 1`, and its
+    /// opacity scales by `opacity`.
     pub(in crate::runtime) fn layer_folded(&mut self, start: usize, opacity: f32) {
         if let Some(slot) = self.slots.last_mut() && slot.at == start + 1 {
             slot.at = start;

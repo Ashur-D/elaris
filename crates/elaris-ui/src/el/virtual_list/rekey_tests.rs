@@ -252,3 +252,39 @@ fn runtime_virtual_rows_rekey_preserves_anchor_and_measured_heights_on_version_b
     assert!((after.rect[1] - visible_top).abs() < 0.5, "anchor shifted from {visible_top} to {}", after.rect[1]);
     assert_eq!(rt.commit.virtuals()["scroll/rows"].height(&visible_key), 32.0);
 }
+
+/// Rows that join a list leave an old row scrolled into view in the same frame alone. One that a
+/// change brings in for a mounted row it took away or moved comes in with its transition.
+#[test]
+fn an_old_row_enters_only_where_a_change_replaced_mounted_rows() {
+    let old = |rows: std::ops::Range<usize>| rows.map(|i| format!("r{i}")).collect::<Vec<_>>();
+    let new = || vec!["new".to_owned()];
+    let cases: [(&str, Vec<String>, &str, bool); 4] = [
+        ("a row joins at the end", [old(0..50), new()].concat(), "r20", false),
+        ("rows out of sight change places", [old(0..30), old(31..32), old(30..31), old(32..50)].concat(), "r20", false),
+        ("a mounted row leaves", [old(0..4), old(5..50)].concat(), "r20", true),
+        ("an old row moves among the mounted", [old(0..4), old(40..41), old(4..40), old(41..50)].concat(), "r40", true),
+    ];
+    for (case, keys, row, enters) in cases {
+        let mut v = VirtualList { viewport: 100.0, ..Default::default() };
+        v.set_estimate(20.0);
+        v.set_keys(old(0..50), 1, Some(0.0));
+        v.range = 0..10;
+        v.shown = old(0..10).into_iter().collect();
+        v.frame_begins();
+        v.set_keys(keys, 2, Some(0.0));
+        // The change's own commit, and one more in its frame.
+        for commit in [2, 3] {
+            let at = v.index_of(row).expect("the row");
+            assert_eq!(v.mounts_quietly(at, commit), !enters, "{case}: {row} in commit {commit}");
+            if let Some(at) = v.index_of("r9") {
+                assert!(v.mounts_quietly(at, commit), "{case}: r9, mounted before, in commit {commit}");
+            }
+            if let Some(at) = v.index_of("new") {
+                assert!(!v.mounts_quietly(at, commit), "{case}: the new row in commit {commit}");
+            }
+        }
+        v.frame_begins();
+        assert!(v.mounts_quietly(v.index_of(row).expect("the row"), 4), "{case}: {row} scrolled back to later");
+    }
+}

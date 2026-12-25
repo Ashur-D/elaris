@@ -26,6 +26,7 @@ typedef enum {
     ELARIS_LADYBIRD_NAVIGATION_COMMITTED = 11,
     /* A single-word search resolved to the local HTTP URL in text; request_id echoes the lookup. */
     ELARIS_LADYBIRD_SEARCH_HOST = 250,
+    ELARIS_LADYBIRD_PICKED_ELEMENT = 251,
     ELARIS_LADYBIRD_DOWNLOAD = 12,
     ELARIS_LADYBIRD_FIND_RESULT = 13,
     ELARIS_LADYBIRD_SELECTED_TEXT = 14,
@@ -43,7 +44,7 @@ typedef enum {
     ELARIS_LADYBIRD_PERMISSION_USE = 26, /* Permission key in text, visible flag in value. */
     /* Element fullscreen in value, sent before the page lays out for it. FULLSCREEN_LAID_OUT follows on Linux. */
     ELARIS_LADYBIRD_WEB_FULLSCREEN = 27,
-    ELARIS_LADYBIRD_POPUP = 28, /* request_id holds the popup. 0 background, 1 active, 2 extension. */
+    ELARIS_LADYBIRD_POPUP = 28, /* request_id holds the popup. 0 background, 1 active, 2 extension, 3 mini window. */
     ELARIS_LADYBIRD_POPUP_CLOSED = 29,
     /* URL in text, initiator origin in destination, application in selection. Value 1 asks to open the
      * link, 2 reports that it cannot be opened, and 0 clears the notice. */
@@ -103,6 +104,8 @@ typedef enum {
     ELARIS_LADYBIRD_EXTENSION_MEASURE = 50,
     ELARIS_LADYBIRD_PLAYBACK = 51,
     ELARIS_LADYBIRD_ARTWORK = 52,
+    ELARIS_LADYBIRD_VALIDATION_MESSAGE = 53,
+    ELARIS_LADYBIRD_SCREEN_WAKE_LOCK = 54,
     /* Challenge origin in text, reply token in request_id. Value 1 for this site, 2 for another, 0 to close. */
     ELARIS_LADYBIRD_AUTHENTICATION = 200,
     /* Hide the previous page while authenticating a top-level navigation. */
@@ -115,7 +118,9 @@ typedef enum {
     ELARIS_LADYBIRD_EXTENSION_SIDEBAR_VISIBILITY = 221,
     /* The side panel's native view was closed by Ladybird or the extension page. */
     ELARIS_LADYBIRD_EXTENSION_SIDEBAR_CLOSED = 222,
+    ELARIS_LADYBIRD_MINI_LINK = 223,
     ELARIS_LADYBIRD_EXTENSION_BINDINGS = 230,
+    ELARIS_LADYBIRD_EXTENSION_WINDOW_REQUEST = 231,
 } ElarisLadybirdEventKind;
 
 typedef enum {
@@ -250,6 +255,7 @@ typedef struct {
     /* CONTEXT_MENU: what extensions add to the menu, as JSON [{"id","name","items":[{"id","parent","type","title",
      * "enabled","checked"}]}], each item after its parent. Null when there is none. */
     const char* extension_menus;
+    const struct ElarisLadybirdClipboard* clipboard;
 } ElarisLadybirdEvent;
 
 typedef void (*ElarisLadybirdEventCallback)(void* context, const ElarisLadybirdEvent* event);
@@ -401,8 +407,13 @@ typedef enum {
     ELARIS_LADYBIRD_KEY_ALTRIGHT,
     ELARIS_LADYBIRD_KEY_SUPERLEFT,
     ELARIS_LADYBIRD_KEY_SUPERRIGHT,
+    ELARIS_LADYBIRD_KEY_CAPSLOCK,
+    ELARIS_LADYBIRD_KEY_NUMLOCK,
+    ELARIS_LADYBIRD_KEY_MENU,
     ELARIS_LADYBIRD_KEY_F1 = 32,
     ELARIS_LADYBIRD_KEY_F12 = 43,
+    ELARIS_LADYBIRD_KEY_F13 = 44,
+    ELARIS_LADYBIRD_KEY_F19 = 50,
 } ElarisLadybirdKey;
 
 typedef struct {
@@ -423,6 +434,11 @@ typedef struct {
 void elaris_ladybird_set_dev_options(uint32_t options);
 void elaris_ladybird_set_browser_shortcuts(const char* shortcuts);
 void elaris_ladybird_watch_extension_bindings(ElarisLadybird* bridge);
+void elaris_ladybird_watch_extension_windows(ElarisLadybird*);
+int32_t elaris_ladybird_report_window(ElarisLadybird*, uint64_t key, uint64_t const* tabs, size_t count, size_t pinned,
+                                      int32_t current, int32_t const bounds[4], uint8_t state, uint8_t popup,
+                                      uint8_t focused, uint8_t closing, uint8_t is_private, uint64_t moved);
+void elaris_ladybird_window_request_done(ElarisLadybird*, uint64_t request, char const* error, uint64_t new_window);
 /* Whether the host shows frames from GPU memory (Linux: as dmabufs it reads in place, or hands to the window system),
  * as ELARIS_LADYBIRD_DEV_GPU_FRAMES also asks. Call before elaris_ladybird_create. */
 void elaris_ladybird_request_gpu_frames(int32_t requested);
@@ -476,6 +492,9 @@ int32_t elaris_ladybird_set_session_site_permission(ElarisLadybird*, uint64_t id
 int32_t elaris_ladybird_set_session_force_dark(ElarisLadybird*, uint64_t id, int32_t enabled, char const* json);
 int32_t elaris_ladybird_set_session_autoplay(ElarisLadybird*, uint64_t id, int32_t default_policy, char const* json);
 int32_t elaris_ladybird_set_session_content_blocking(ElarisLadybird*, uint64_t id, int32_t enabled, char const* json);
+int32_t elaris_ladybird_set_session_shields_rules(ElarisLadybird*, uint64_t id, char const* rules);
+int32_t elaris_ladybird_set_view_shields(ElarisLadybirdView*, int32_t enabled, char const* disabled_hosts_json,
+                                         char const* rules);
 /* Clears a session's data while its views stay open; other sessions are untouched. */
 int32_t elaris_ladybird_clear_session_data(ElarisLadybird*, uint64_t id, int64_t since_ms, int32_t flags,
                                            uint64_t request_id);
@@ -513,13 +532,12 @@ int32_t elaris_ladybird_set_autoplay(ElarisLadybird*, int32_t default_policy, ch
 /* Turns force dark mode on or off: pages without a dark theme of their own are darkened. */
 int32_t elaris_ladybird_set_force_dark(ElarisLadybird*, int32_t enabled, char const* site_overrides_json);
 int32_t elaris_ladybird_set_private_force_dark(ElarisLadybird*, int32_t enabled, char const* site_overrides_json);
-/* Turns the content blocker on or off. Filter lists refresh while it is on, so turning it on fetches them. json is an
- * array of built-in list identifiers to enable; other built-in lists are disabled. Custom subscriptions keep their
- * enabled state. Enabling a list while the blocker is on fetches it straight away. */
+/* Legacy profile settings only: these do not fetch lists or configure live sessions. */
 int32_t elaris_ladybird_set_content_blocking(ElarisLadybird*, int32_t enabled, char const* json);
-/* Adds and immediately downloads an HTTP(S) filter subscription. */
+/* Adds an HTTP(S) filter subscription to the legacy profile. */
 int32_t elaris_ladybird_add_content_blocker_subscription(ElarisLadybird*, char const* url);
 /* Reads user-added filter list identifiers, names, and subscription URLs as a JSON array. */
+int32_t elaris_ladybird_shields_snapshot(ElarisLadybirdView*, int32_t logging, char** out_json);
 int32_t elaris_ladybird_content_blocker_lists(ElarisLadybird*, char** out_json);
 /* Removes a user-added subscription or local list and its managed list file. */
 int32_t elaris_ladybird_remove_content_blocker_list(ElarisLadybird*, char const* identifier);
@@ -577,6 +595,7 @@ int32_t elaris_ladybird_gpu_frame(ElarisLadybirdView* view, ElarisLadybirdGpuFra
 /* Reports the newest frame serial the host's GPU has finished with (macOS: drawn; Linux: read), freeing the surfaces
  * of older frames. */
 int32_t elaris_ladybird_release_frames(ElarisLadybirdView* view, uint64_t completed_serial);
+int32_t elaris_ladybird_set_screen_origin(ElarisLadybirdView* view, int32_t x, int32_t y);
 int32_t elaris_ladybird_mouse_event(ElarisLadybirdView* view, const ElarisLadybirdMouseEvent* event);
 int32_t elaris_ladybird_pinch_event(ElarisLadybirdView* view, const ElarisLadybirdPinchEvent* event);
 
@@ -608,7 +627,7 @@ int32_t elaris_ladybird_edit(ElarisLadybirdView*, ElarisEdit, const uint8_t* tex
 
 /* The clipboard a paste puts on the page. Each representation is left out when its length is zero: UTF-8 plain text
  * and HTML, and PNG image bytes. */
-typedef struct {
+typedef struct ElarisLadybirdClipboard {
     const uint8_t* text;
     size_t text_length;
     const uint8_t* html;
@@ -668,6 +687,7 @@ int32_t elaris_ladybird_preflight_close(ElarisLadybirdView*);
 int32_t elaris_ladybird_find_end(ElarisLadybirdView*);
 /* Reads the current webpage selection and returns it asynchronously with the request ID. */
 int32_t elaris_ladybird_selected_text(ElarisLadybirdView*, uint64_t request_id);
+int32_t elaris_ladybird_pick_element(ElarisLadybirdView*, uint64_t request_id, int32_t x, int32_t y);
 /* Saves a PNG of the visible page, or of the whole page when full is nonzero, to the download directory. */
 int32_t elaris_ladybird_take_screenshot(ElarisLadybirdView*, int32_t full);
 /* Asks to put a hidden tab to sleep. Ladybird has its pages save their state, then answers with

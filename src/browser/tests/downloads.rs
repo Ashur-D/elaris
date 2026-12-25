@@ -142,7 +142,7 @@ fn only_current_downloads_in_the_same_mode_reveal_the_button() {
     let history = tempfile::NamedTempFile::new().unwrap();
     std::fs::write(
         history.path(),
-        elaris_core::download_history::encode(&browser.downloads()),
+        elaris_core::download_history::encode(&browser.downloads()).unwrap(),
     )
     .unwrap();
     browser.downloads = Default::default();

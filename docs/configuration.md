@@ -7,11 +7,11 @@ Invalid entries are reported on the Settings
 page and skipped; the rest of the file still applies.
 See [profile migrations](profile-migrations.md) for how Elaris handles older or newer config files.
 
-Looks and per-space colours live in `theme.toml`; see [Themes](themes.md).
+The window follows the system light or dark appearance. Adjust the accent colour, glass and transparency in Settings > Appearance.
 
 ## Glass on macOS
 
-In **Settings → Appearance → Material**, turn on Glass and choose **Frosted** for the
+In **Settings → Appearance → Window effects**, turn on Glass and choose **Frosted** for the
 classic macOS blur or **Liquid** for Liquid Glass on the window and sidebar. The default
 is Frosted. Turning Glass off makes the window background opaque. The address bar
 and floating panels such as the omnibox and Downloads keep their own glass unless
@@ -25,13 +25,11 @@ glass_style = "frosted" # or "liquid"
 
 ## Linux desktop appearance
 
-On Linux, a new or reset configuration follows the desktop font family and accent colour
-when the desktop settings portal provides them. Explicit font and accent settings still win,
-as do theme and Space accent overrides.
+On Linux, the interface follows the desktop font family and accent colour when available, unless set explicitly.
 
 ## Spare renderer
 
-**Keep a spare renderer** in the default profile trades idle memory for faster new tabs.
+**Open new tabs faster** in the default profile trades idle memory for faster new tabs.
 The setting applies to the whole engine and is off by default.
 
 ```toml
@@ -64,6 +62,31 @@ switch = "same-window" # or "new-window"
 close_previous_window = false
 ```
 
+## Elaris Shields
+
+These settings belong to the current profile. Standard uses the selected lists;
+`aggressive` adds two more without changing the switches. Exceptions are exact
+hostnames, not URLs or wildcards. Temporary pauses and logs are never written.
+See [Elaris Shields](content-blocking.md) for updates and migration.
+
+```toml
+[content_blocking]
+enabled = true
+aggressive = false
+easylist = true
+easyprivacy = true
+cookie_notices = false
+annoyances = false
+german = false
+french = false
+spanish = false
+disabled_sites = ["news.example"]
+custom_filters = """
+||ads.example^$script
+news.example##.sponsor
+"""
+```
+
 ## Clear browsing data on quit
 
 Under **Settings → Privacy & security → Clear on quit**, select the categories Elaris
@@ -93,7 +116,7 @@ show_feedback_bar = false
 
 ## Downloads button
 
-In **Settings → General → Downloads**, turn on **Hide idle Downloads button** to show it
+In **Settings → General → Browser buttons**, turn on **Hide the Downloads button when idle** to show it
 only when the list has a download from this session. Finished history is still available
 with **Command+Shift+J** on macOS or **Ctrl+J** on Linux by default.
 
@@ -119,6 +142,66 @@ Regular-window overrides are stored by origin in `[site_zoom]` in `config.toml`:
 
 Private windows start from the browser default and keep their own changes until the window closes.
 
+## Pinned tabs in the sidebar
+
+With vertical tabs, set **Settings → Tabs & sidebar → Pinned tabs** to **Grid** to show pinned
+tabs as icons, up to four in a row. Folders and splits keep a full row, and the tabs in an open
+folder show as icons under it. Hover an icon to see its page. The default is **List**.
+
+```toml
+[appearance]
+pinned_tabs_grid = true
+```
+
+## Horizontal tabs
+
+Choose **Horizontal** under **Settings → Tabs & sidebar → Browser layout** for tabs above
+the address bar. **Compact** puts both on one row. The vertical layout remains the default.
+Switching layouts keeps your tabs, favourites, pins and folders.
+
+As the strip fills, tabs shorten their titles and then show just their icons.
+The overflow menu appears only once the square icon buttons no longer fit.
+
+A horizontal window starts on **New Tab** when it has no page to show. New tabs open
+at the right end of the strip regardless of the vertical sidebar's New Tab button
+position. `mod+t` opens a tab immediately and focuses the address field. `mod+w`
+closes the active tab even when the address field has focus.
+
+Closing the last tab closes the window. To keep the window open on a new tab instead, set
+**When closing the last tab** to **Open a new tab** (`close_window_with_last_tab = false`).
+Tabs in other Spaces count, so the window stays open while any remain.
+
+```toml
+[appearance]
+tab_layout = "horizontal"
+compact_tabs = false
+show_tab_strip_when_empty = true
+horizontal_address_bar_full_width = true
+horizontal_full_pinned_tabs = false
+bookmarks_bar = false
+horizontal_connected_tabs = false
+close_window_with_last_tab = true
+
+[horizontal_toolbar]
+start = ["back", "forward", "reload"]
+end = ["downloads", "extensions", "profile", "menu"]
+```
+
+With horizontal tabs, right-click empty space on the tab strip or toolbar and choose
+**Show Bookmarks Bar**, or press `mod+alt+shift+b`. The `bookmarks_bar` setting
+remembers your choice. Vertical tabs keep their existing bookmarks menu.
+
+Choose **Connected** under **Tab style** (`horizontal_connected_tabs`) to curve the
+active tab into the toolbar in Horizontal and Dynamic layouts. This uses edge-to-edge
+pages without changing the saved page style. Compact uses one row,
+so it keeps the flat tabs. Set `horizontal_full_pinned_tabs` to show titles on pinned tabs. If the strip hides when
+empty, `horizontal_address_bar_full_width` controls whether the idle address bar fills
+the available space. The horizontal toolbar keeps its own button order on either side
+of the address bar. `extensions` groups all pinned actions, including address-bar pins,
+beside the puzzle button. Open it to run or pin an extension, view its details, or
+choose **Manage Extensions**. Switching back to vertical tabs restores address-bar pins
+to their saved location.
+
 ## Toolbar buttons
 
 Right-click the sidebar and choose **Customize Toolbar…**. The page turns into a
@@ -140,6 +223,9 @@ row into groups: the first group keeps to the row's start, the last to its end, 
 share the room left over. Two spacers put the buttons between them in the center. Two spacers side
 by side merge into one. A row takes buttons and spacers while it has room for them, and the sidebar
 is never narrower than its rows need.
+
+On Linux, a `start` row with no buttons gives its space to the sidebar's content. On macOS the row
+stays, since it holds the window controls.
 
 An area left out of the file keeps its default buttons, except those the other area lists. A button
 listed in both areas stays in `start`.
@@ -328,7 +414,7 @@ in Peek. Escape closes the preview without replacing the original tab.
 | `new_profile` | Unassigned |
 | `new_window` | `mod+n` |
 | `new_private_window` | `mod+shift+n` |
-| `new_tab` | `mod+t` (shows or hides the omnibox for a new tab; the tab opens when an address is committed) |
+| `new_tab` | `mod+t` (opens a tab immediately in horizontal layouts; toggles the new-tab omnibox in vertical layouts) |
 | `reopen_closed_tab` | `mod+shift+t` |
 | `open_file` | `mod+o` |
 | `close_tab` | `mod+w` |
@@ -361,6 +447,7 @@ in Peek. Escape closes the preview without replacing the original tab.
 | `bookmark_page` | `mod+d` |
 | `bookmark_all_tabs` | `mod+shift+d` |
 | `open_bookmarks` | `mod+alt+b` |
+| `toggle_bookmarks_bar` | `mod+alt+shift+b` |
 | `search_bookmarks` | `mod+shift+o` |
 | `open_task_manager` | none |
 | `add_split_pane` | `mod+\` |
@@ -373,6 +460,15 @@ in Peek. Escape closes the preview without replacing the original tab.
 Menus and the shortcut hints in Elaris's own menus follow the keymap after Reload config.toml.
 
 ## Editing bookmarks
+
+New page bookmarks go into **Bookmarks Bar**. Only its immediate links and folders
+appear on the horizontal row. **All Bookmarks** on the right also lists items from
+**Other Bookmarks**, where imports stay grouped under **Imported from [browser]**.
+
+Use the grid button on the left to manage bookmarks. Right-click a link or folder
+in the manager and choose **Move to Bookmarks Bar** to put it on the row. To take
+it off without deleting it, right-click it on the row and choose **Move to Other
+Bookmarks**. Use **Edit…** to choose a different folder.
 
 Open the Bookmarks page and right-click a blank area for **Edit bookmarks.toml** and
 **Reload bookmarks.toml**. Save in your editor, then reload to apply the changes in every

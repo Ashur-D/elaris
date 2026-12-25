@@ -2,14 +2,16 @@
 
 use super::history_cache::HISTORY_SEARCH_CACHE_LIMIT;
 use super::session::{load_session, load_sessions, write_session_atomic, write_sessions_atomic};
+use super::session_saves::{SessionSaves, Snapshot};
 use super::*;
+use elaris_core::downloads::{Download, Status};
 use elaris_core::history::History;
 use elaris_core::paths::Platform;
 use elaris_session::{PinnedPage, Session, SessionFavicon, SessionTab};
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, mpsc};
 
 static NEXT_TEMP: AtomicU64 = AtomicU64::new(1);
@@ -29,6 +31,79 @@ impl Drop for TempDir {
     fn drop(&mut self) {
         let _ = fs::remove_dir_all(&self.0);
     }
+}
+
+#[test]
+fn reopening_profile_reaps_finished_storage_workers() {
+    use std::time::{Duration, Instant};
+
+    let temp = TempDir::new();
+    let primary = Storage::open(Paths::for_profile_root(&temp.0.join("primary"))).unwrap();
+    let paths = Paths::for_profile_root(&temp.0.join("secondary"));
+    let mut secondary = Storage::open(paths.clone()).unwrap();
+    // Other tests register workers concurrently, so check only our profiles.
+    let finished = |metrics: &Arc<queue::QueueMetrics>| {
+        worker::WORKERS
+            .lock()
+            .unwrap()
+            .iter()
+            .find(|worker| Arc::ptr_eq(&worker.metrics, metrics))
+            .map(|worker| worker.thread.is_finished())
+    };
+    for _ in 0..32 {
+        secondary.flush_on_close().unwrap();
+        let previous = Arc::clone(&secondary.history().metrics);
+        // Exercise normal asynchronous shutdown, bypassing temporary-directory cleanup.
+        secondary.join_on_drop = false;
+        drop(secondary);
+
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while finished(&previous) == Some(false) {
+            assert!(Instant::now() < deadline, "storage worker did not stop");
+            std::thread::yield_now();
+        }
+
+        secondary = Storage::open(paths.clone()).unwrap();
+        assert_eq!(finished(&previous), None);
+        assert_eq!(finished(&primary.history().metrics), Some(false));
+        assert_eq!(finished(&secondary.history().metrics), Some(false));
+    }
+}
+
+#[test]
+fn passport_recovery_failure_blocks_startup_and_queued_writes() {
+    let temp = TempDir::new();
+    let paths = Paths::for_profile_root(&temp.0);
+    let path = &paths.passport_file;
+    fs::write(path, b"broken").unwrap();
+    fs::create_dir(path.with_file_name("passport.unreadable.json")).unwrap();
+
+    let storage = Storage::open(paths.clone()).unwrap();
+    let loaded = storage.take_passport().unwrap();
+    assert!(!loaded.writable);
+    assert!(!loaded.created);
+    assert_eq!(fs::read(path).unwrap(), b"broken");
+    storage.save_passport(loaded.passport.encode()).unwrap();
+    storage.flush_on_close().unwrap();
+    assert_eq!(fs::read(path).unwrap(), b"broken");
+}
+
+#[test]
+fn passport_recovery_preserves_earlier_copies() {
+    let temp = TempDir::new();
+    let path = temp.0.join("passport.json");
+    let first = temp.0.join("passport.unreadable.json");
+    fs::write(&first, b"earlier").unwrap();
+    fs::write(&path, b"broken").unwrap();
+
+    let loaded = store::load_passport(&path);
+    assert!(loaded.writable && loaded.created);
+    assert_eq!(fs::read(first).unwrap(), b"earlier");
+    assert_eq!(
+        fs::read(temp.0.join("passport.unreadable.1.json")).unwrap(),
+        b"broken"
+    );
+    assert_eq!(fs::read_to_string(path).unwrap(), loaded.passport.encode());
 }
 
 #[test]
@@ -89,9 +164,7 @@ fn quit_cleanup_clears_selected_records_after_writes_without_removing_files() {
     let downloaded_file = temp.0.join("download.pdf");
     fs::write(&downloaded_file, "download content").unwrap();
     fs::write(&paths.bookmarks_file, "bookmarks content").unwrap();
-    storage
-        .save_download_history("older queued history".into())
-        .unwrap();
+    storage.save_download_history(saved_downloads()).unwrap();
     storage.mark_quit_cleanup_pending().unwrap();
 
     storage.clear_on_quit(false, true).unwrap();
@@ -165,7 +238,7 @@ fn queued_close_barrier_keeps_prior_writes_ordered_for_shutdown_flush() {
     .unwrap();
     let storage = Storage::open(paths.clone()).expect("open isolated storage");
     storage
-        .save_download_history("[]".to_owned())
+        .save_download_history(Vec::new())
         .expect("queue download history");
     storage
         .queue_close_flush()
@@ -178,6 +251,100 @@ fn queued_close_barrier_keeps_prior_writes_ordered_for_shutdown_flush() {
         fs::read_to_string(paths.download_history_file).expect("read saved download history"),
         "[]"
     );
+}
+
+const DOWNLOAD_HISTORY: &str = r#"[{"filename":"file.zip","source_url":"https://example.com/file.zip","destination":"/tmp/file.zip","status":"completed","bytes_downloaded":10,"total_bytes":10,"error":null,"started_at":1700000000}]"#;
+
+/// The downloads `DOWNLOAD_HISTORY` describes, with fresh ids.
+fn saved_downloads() -> Vec<Download> {
+    let temp = TempDir::new();
+    let path = temp.0.join("downloads.json");
+    fs::write(&path, DOWNLOAD_HISTORY).unwrap();
+    elaris_core::download_history::load(&path).unwrap()
+}
+
+#[test]
+fn missing_and_valid_download_history_accept_ordinary_saves() {
+    let temp = TempDir::new();
+    let paths = Paths::for_profile_root(&temp.0);
+    let storage = Storage::open(paths.clone()).unwrap();
+    assert!(
+        storage
+            .wait_startup_data()
+            .unwrap()
+            .download_history
+            .is_empty()
+    );
+    storage.save_download_history(saved_downloads()).unwrap();
+    storage.flush_on_close().unwrap();
+
+    let reopened = Storage::open(paths.clone()).unwrap();
+    assert_eq!(
+        reopened.wait_startup_data().unwrap().download_history.len(),
+        1
+    );
+    reopened.save_download_history(Vec::new()).unwrap();
+    reopened.flush_on_close().unwrap();
+    assert_eq!(fs::read(paths.download_history_file).unwrap(), b"[]");
+}
+
+#[test]
+fn unreadable_download_history_survives_saves_until_an_explicit_reset() {
+    for original in ["[{", r#"{"version":2,"downloads":[]}"#] {
+        let temp = TempDir::new();
+        let paths = Paths::for_profile_root(&temp.0);
+        let path = &paths.download_history_file;
+        fs::write(path, original).unwrap();
+        let storage = Storage::open(paths.clone()).unwrap();
+        storage.save_download_history(saved_downloads()).unwrap();
+        let bounded = DownloadClear {
+            downloads: Vec::new(),
+            since: Some(std::time::UNIX_EPOCH),
+        };
+        storage
+            .history()
+            .clear_data(7, false, Some(0), Some(bounded))
+            .unwrap();
+        storage.save_download_history(Vec::new()).unwrap();
+        storage.flush_on_close().unwrap();
+        assert_eq!(fs::read(path).unwrap(), original.as_bytes());
+
+        storage
+            .history()
+            .clear_data(7, false, None, Some(DownloadClear::default()))
+            .unwrap();
+        storage.flush_on_close().unwrap();
+        assert_eq!(fs::read(path).unwrap(), b"[]");
+        storage.save_download_history(saved_downloads()).unwrap();
+        storage.flush_on_close().unwrap();
+        assert_eq!(fs::read(path).unwrap(), DOWNLOAD_HISTORY.as_bytes());
+    }
+}
+
+#[test]
+fn transient_download_history_read_error_protects_the_restored_file() {
+    let temp = TempDir::new();
+    let paths = Paths::for_profile_root(&temp.0);
+    let path = &paths.download_history_file;
+    // A directory fails reads even when the test runs as root.
+    fs::create_dir(path).unwrap();
+    let storage = Storage::open(paths.clone()).unwrap();
+    assert!(
+        storage
+            .wait_startup_data()
+            .unwrap()
+            .download_history
+            .is_empty()
+    );
+    assert!(storage.clear_on_quit(false, true).is_err());
+    fs::remove_dir(path).unwrap();
+    fs::write(path, DOWNLOAD_HISTORY).unwrap();
+    storage.save_download_history(Vec::new()).unwrap();
+    storage.flush_on_close().unwrap();
+    assert_eq!(fs::read(path).unwrap(), DOWNLOAD_HISTORY.as_bytes());
+
+    storage.clear_on_quit(false, true).unwrap();
+    assert_eq!(fs::read(path).unwrap(), b"[]");
 }
 
 #[test]
@@ -194,18 +361,76 @@ fn clearing_download_history_before_launch_data_is_applied_stays_cleared() {
     )
     .unwrap();
     paths.create_directories().unwrap();
-    fs::write(
-        &paths.download_history_file,
-        r#"[{"filename":"file.zip","source_url":"https://example.com/file.zip","destination":"/tmp/file.zip","status":"completed","bytes_downloaded":10,"total_bytes":10,"error":null,"started_at":1700000000}]"#,
-    )
-    .expect("write existing download history");
-    let storage = Storage::open(paths).expect("open isolated storage");
-    storage.clear_startup_download_history(None);
+    fs::write(&paths.download_history_file, DOWNLOAD_HISTORY)
+        .expect("write existing download history");
+    let storage = Storage::open(paths.clone()).expect("open isolated storage");
+    storage
+        .history()
+        .clear_data(7, false, None, Some(DownloadClear::default()))
+        .unwrap();
+    storage.flush_on_close().unwrap();
+    assert_eq!(fs::read(&paths.download_history_file).unwrap(), b"[]");
 
     let data = storage
         .wait_startup_data()
         .expect("storage worker loads launch data");
-    assert!(data.download_history.is_empty());
+    assert_eq!(data.download_history.len(), 1);
+    assert!(
+        storage
+            .history()
+            .cleared_downloads()
+            .contains(&data.download_history[0].id)
+    );
+    storage
+        .save_download_history(data.download_history.to_vec())
+        .unwrap();
+    storage.flush_on_close().unwrap();
+    assert_eq!(fs::read(&paths.download_history_file).unwrap(), b"[]");
+}
+
+#[test]
+fn work_queued_behind_a_clear_keeps_newer_downloads_without_restoring_cleared_ones() {
+    let temp = TempDir::new();
+    let paths = Paths::for_profile_root(&temp.0);
+    let storage = Storage::open(paths.clone()).unwrap();
+    storage.wait_startup_data().unwrap();
+    storage.mark_startup_data_applied();
+    let named = |filename: &str| Download {
+        filename: filename.into(),
+        ..saved_downloads().remove(0)
+    };
+    let cleared = named("cleared.zip");
+    let mut finishing = named("finishing.zip");
+    finishing.status = Status::Downloading;
+    let clear = |downloads: &[Download], since| {
+        let clear = DownloadClear {
+            downloads: downloads.to_vec(),
+            since,
+        };
+        storage
+            .history()
+            .clear_data(7, false, None, Some(clear))
+            .unwrap();
+    };
+    let kept = || {
+        storage.flush_on_close().unwrap();
+        elaris_core::download_history::load(&paths.download_history_file)
+            .unwrap()
+            .into_iter()
+            .map(|download| download.filename)
+            .collect::<Vec<_>>()
+    };
+
+    clear(&[cleared.clone(), finishing.clone()], None);
+    // The live list still holds the cleared record until the window polls.
+    finishing.status = Status::Completed;
+    let listed = [cleared, finishing, named("newer.zip")];
+    storage.save_download_history(listed.to_vec()).unwrap();
+    assert_eq!(kept(), ["finishing.zip", "newer.zip"]);
+
+    // Too recent a cutoff to clear anything itself.
+    clear(&listed, Some(std::time::SystemTime::now()));
+    assert_eq!(kept(), ["finishing.zip", "newer.zip"]);
 }
 
 #[test]
@@ -244,6 +469,17 @@ fn history_worker_reports_failed_writes_and_refreshes_omnibox_after_success() {
             if page.entries.len() == 1)
     );
     assert_eq!(history.search("github", 10).len(), 1);
+
+    history
+        .clear_data(7, true, None, Some(DownloadClear::default()))
+        .unwrap();
+    storage.flush_on_close().unwrap();
+    assert_eq!(fs::read(&paths.download_history_file).unwrap(), b"[]");
+    assert!(matches!(
+        history.take_events(7).as_slice(),
+        [HistoryEvent::DataCleared { window: 7, history_cleared: false, error: Some(error) }]
+            if error == "Could not clear browsing history."
+    ));
 
     for operation in [
         HistoryMutation::Remove(vec!["https://github.com/".into()]),
@@ -1126,67 +1362,100 @@ fn a_configuration_reload_belongs_to_one_profile_and_survives_another_closing() 
     );
 }
 
-#[test]
-fn a_ticking_title_does_not_rewrite_the_session_each_time() {
-    let temp = TempDir::new();
-    let paths = Paths::resolve_with(
-        Platform::Linux,
-        Some(&temp.0),
-        None,
-        None,
-        None,
-        None,
-        false,
+fn titled_session(title: &str) -> Session {
+    Session::new(
+        vec![SessionTab {
+            url: "https://example.com/".into(),
+            title: title.into(),
+            custom_title: None,
+            pinned_page: None,
+            favicon: None,
+        }],
+        0,
     )
-    .expect("resolve isolated storage paths");
+}
+
+/// Makes session writes fail until the directory is removed: a file cannot replace it.
+fn block_session_writes(session_file: &Path) {
+    let _ = fs::remove_file(session_file);
+    fs::create_dir(session_file).expect("block session writes");
+}
+
+#[test]
+fn a_failed_session_write_is_reported_by_flush_and_retried_without_another_change() {
+    let temp = TempDir::new();
+    let paths = Paths::for_profile_root(&temp.0);
     let session_file = paths.session_file.clone();
     let storage = Storage::open(paths).expect("open isolated storage");
-    let titled = |title: String| {
-        Session::new(
-            vec![SessionTab {
-                url: "https://timer.example/".into(),
-                title,
-                custom_title: None,
-                pinned_page: None,
-                favicon: None,
-            }],
-            0,
-        )
-    };
-    let history_barrier = || {
-        let revision = storage.history().revision();
-        storage
-            .history()
-            .record_visit("https://timer.example/", "Timer")
-            .expect("queue history visit");
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
-        while storage.history().revision() == revision {
-            assert!(std::time::Instant::now() < deadline, "worker stalled");
-            std::thread::sleep(std::time::Duration::from_millis(1));
-        }
-    };
+    storage.save_session(titled_session("A")).expect("queue A");
+    storage.flush_on_close().expect("save A");
 
-    history_barrier();
-    storage.save_session(titled("0".into())).expect("queue");
-    history_barrier();
-    // The first change after a quiet spell lands at once.
-    assert_eq!(
-        load_session(&session_file).unwrap(),
-        Some(titled("0".into()))
-    );
-    for tick in 1..=20 {
-        storage
-            .save_session(titled(tick.to_string()))
-            .expect("queue");
-        history_barrier();
+    block_session_writes(&session_file);
+    storage.save_session(titled_session("B")).expect("queue B");
+    storage
+        .flush_on_close()
+        .expect_err("flush reports the unsaved session");
+    storage
+        .flush_on_close()
+        .expect_err("the failure stays reported until it is resolved");
+
+    fs::remove_dir(&session_file).expect("restore session writes");
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while !session_file.exists() {
+        assert!(std::time::Instant::now() < deadline, "no retry");
+        std::thread::sleep(std::time::Duration::from_millis(1));
     }
-    assert_eq!(storage.queue_metrics().session_writes, 1);
-
-    // Closing never loses the change still waiting.
-    storage.flush_on_close().expect("flush");
-    assert_eq!(storage.queue_metrics().session_writes, 2);
+    storage.flush_on_close().expect("the retry resolved it");
     assert_eq!(
         load_session(&session_file).unwrap(),
-        Some(titled("20".into()))
+        Some(titled_session("B"))
     );
+}
+
+#[test]
+fn unsaved_sessions_yield_only_to_newer_saved_state() {
+    let temp = TempDir::new();
+    let path = temp.0.join("session.json");
+    let writable = Arc::new(AtomicBool::new(true));
+    let mut saves = SessionSaves::new(path.clone(), Arc::clone(&writable), Arc::default());
+    let snapshot = |title| Snapshot {
+        sessions: vec![titled_session(title)],
+        restore_on_launch: true,
+        queued_at: std::time::Instant::now(),
+    };
+
+    // The newest failed snapshot is the one retried.
+    block_session_writes(&path);
+    saves.save(snapshot("failed")).unwrap_err();
+    saves.save(snapshot("newer")).unwrap_err();
+    // A failed commit is undone by its caller, so it must not become the retried snapshot.
+    saves.commit(&snapshot("undone")).unwrap_err();
+    fs::remove_dir(&path).unwrap();
+    saves.retry().unwrap();
+    assert_eq!(load_session(&path).unwrap(), Some(titled_session("newer")));
+    assert!(saves.retry_in().is_none());
+
+    // Saved newer state, ordinary or acknowledged, drops the failed snapshot.
+    for commit in [false, true] {
+        block_session_writes(&path);
+        saves.save(snapshot("failed")).unwrap_err();
+        fs::remove_dir(&path).unwrap();
+        if commit {
+            saves.commit(&snapshot("latest")).unwrap();
+        } else {
+            saves.save(snapshot("latest")).unwrap();
+        }
+        saves.retry().unwrap();
+        assert_eq!(load_session(&path).unwrap(), Some(titled_session("latest")));
+    }
+
+    // A file held after the failure is left alone, and the snapshot still counts as unsaved.
+    block_session_writes(&path);
+    saves.save(snapshot("failed")).unwrap_err();
+    fs::remove_dir(&path).unwrap();
+    writable.store(false, Ordering::Release);
+    saves.retry().unwrap_err();
+    saves.commit(&snapshot("queued commit")).unwrap_err();
+    saves.save(snapshot("queued save")).unwrap_err();
+    assert!(!path.exists());
 }

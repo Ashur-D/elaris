@@ -28,6 +28,7 @@ pub(crate) struct Polled {
         elaris_core::permissions::PermissionState,
     )>,
     pub(crate) clipboard: Option<elaris::ladybird::ClipboardText>,
+    pub(crate) validation_message: Option<String>,
     /// An image a page menu's Copy Image asked for.
     pub(crate) clipboard_image: Option<elaris::engine_api::Favicon>,
     pub(crate) close_decisions: Vec<(TabId, bool)>,
@@ -43,10 +44,9 @@ pub(crate) struct Polled {
     pub(crate) titles: Vec<(String, String)>,
     /// Asynchronously returned webpage selections requested by the open find bar.
     pub(crate) find_selections: Vec<(TabId, u64, String)>,
+    pub(crate) picked_elements: Vec<(TabId, u64, String)>,
     /// The engine could not apply the selected download directory.
     pub(crate) download_directory_error: Option<String>,
-    /// Custom content-blocker list snapshots returned for this window.
-    pub(crate) content_blocker_lists: Vec<crate::engine::CustomContentBlockerListsUpdate>,
     /// User rules rejected by Ladybird's parser.
     pub(crate) content_blocker_rules_errors: Vec<String>,
     /// Links opened in new tabs without switching to them.
@@ -54,6 +54,7 @@ pub(crate) struct Polled {
     pub(crate) activate: Option<TabId>,
     /// Popups pages opened, as (opener, request, activate), for the app to give a window.
     pub(crate) popups: Vec<(TabId, u64, bool)>,
+    pub(crate) mini_links: Vec<(TabId, String, u64)>,
     /// What pages loaded in hidden views reported.
     pub(crate) fetched: Vec<super::Fetched>,
     /// Tabs that fell asleep, for Memory Saver to count the memory they freed.
@@ -112,6 +113,9 @@ pub(crate) struct Browser {
     pub(super) parked_roots: std::collections::HashMap<SpaceId, [Vec<folders::Node>; 2]>,
     /// What each space remembers while another is on screen.
     pub(super) space_memory: std::collections::HashMap<SpaceId, SpaceMemory>,
+    /// A tab coming on screen inside a closed regular folder opens it instead of peeking out,
+    /// as the horizontal tab strip shows no tab outside its closed folder.
+    pub(super) open_folders_on_peek: bool,
     /// Splits after and before Add Pane, so cancellation restores the original layout.
     pub(crate) added_pane: Option<(split::Split, split::Split)>,
     pub(crate) split_view_limit: usize,
@@ -136,6 +140,8 @@ pub(crate) struct Browser {
     /// Downloads belong to the browser process, not to the tab that requested them.
     pub(super) downloads: Arc<Mutex<DownloadList>>,
     pub(super) download_revision: (bool, u64),
+    /// The list's index revision and the cleared count last checked against each other.
+    pub(super) cleared_downloads_checked: (u64, usize),
     pub(super) window: Window,
     /// Development timing: the last poll.
     pub(super) last_poll: Option<Instant>,
@@ -192,6 +198,7 @@ impl Default for Browser {
             active_space: SpaceId::FIRST,
             parked_roots: Default::default(),
             space_memory: Default::default(),
+            open_folders_on_peek: false,
             added_pane: None,
             split_view_limit: 2,
             hosted_pages_allowed: cfg!(target_os = "macos"),
@@ -207,6 +214,7 @@ impl Default for Browser {
             engine_failure_revision: 0,
             downloads: Default::default(),
             download_revision: (false, 0),
+            cleared_downloads_checked: (0, 0),
             window: Window {
                 scale: Cell::new(1.0),
                 dark: Cell::new(None),

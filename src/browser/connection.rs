@@ -66,7 +66,7 @@ impl Browser {
     }
 
     /// Sends a command that belongs to the application rather than to this window's profile: the
-    /// Task Manager's and the shared filter lists'. The engine still refuses it from a private
+    /// Task Manager's. The engine still refuses it from a private
     /// window when it would change what persists.
     pub(crate) fn send_application(&self, command: Command) {
         if let Some(engine) = &self.engine {

@@ -16,6 +16,7 @@ pub(crate) type Select = Rc<dyn Fn(&mut AppState, &mut Tx)>;
 
 pub(crate) struct MenuItem {
     label: String,
+    label_limit: Option<f32>,
     icon: Option<&'static Icon>,
     lead: Option<El>,
     checked: Option<bool>,
@@ -35,6 +36,7 @@ impl MenuItem {
     pub(crate) fn new(label: impl Into<String>) -> Self {
         Self {
             label: label.into(),
+            label_limit: None,
             icon: None,
             lead: None,
             checked: None,
@@ -45,6 +47,11 @@ impl MenuItem {
             indent: 0.0,
             select: None,
         }
+    }
+
+    pub(crate) fn label_limit(mut self, width: f32) -> Self {
+        self.label_limit = Some(width);
+        self
     }
 
     /// The keys that do the same, shown at the trailing edge.
@@ -194,13 +201,15 @@ impl MenuItem {
                     .children(glyph),
             );
         }
-        entry = entry.child(
-            text(self.label)
-                .font(type_::BODY)
-                .color(ink)
-                .single_line()
-                .a11y_hidden(),
-        );
+        let label = text(self.label)
+            .font(type_::BODY)
+            .color(ink)
+            .single_line()
+            .a11y_hidden();
+        entry = entry.child(match self.label_limit {
+            Some(width) => label.max_w(width).truncate().shrink(),
+            None => label,
+        });
         if let Some(keys) = &self.shortcut {
             entry = entry.shortcut_hint(keys);
         }

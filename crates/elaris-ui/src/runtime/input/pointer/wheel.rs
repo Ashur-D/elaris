@@ -21,6 +21,25 @@ impl RuntimeCore {
         self.tree.node_index.get(&id).is_none_or(|&i| self.overscroll_policy(i, horizontal) != crate::OverscrollBehavior::None)
     }
 
+    /// Whether viewport `id` stretches on this axis even while its content fits.
+    pub(in crate::runtime) fn always_bounces(&self, id: NodeId, horizontal: bool) -> bool {
+        !horizontal && self.tree.node_index.get(&id).is_some_and(|&i| self.tree.nodes[i].scroll_edges.always_bounce_y)
+    }
+
+    /// The innermost vertical viewport at (x, y) that stretches while its content fits.
+    pub(in crate::runtime) fn bounce_target(&self, x: f32, y: f32, start: crate::runtime::gesture_dispatch::WheelStart) -> Option<NodeId> {
+        let mut at = match start { crate::runtime::gesture_dispatch::WheelStart::At(s) => s, crate::runtime::gesture_dispatch::WheelStart::Unknown => self.chain_start(x, y) };
+        while let Some(i) = at {
+            if self.is_scroll_viewport(i, false) {
+                let id = self.tree.nodes[i].id;
+                if self.always_bounces(id, false) { return Some(id); }
+                if self.overscroll_policy(i, false) != crate::OverscrollBehavior::Auto { return None; }
+            }
+            at = self.tree.nodes[i].parent;
+        }
+        None
+    }
+
     /// Whether node `i` is a live, reachable scroll viewport on the horizontal or vertical axis.
     pub(in crate::runtime) fn is_scroll_viewport(&self, i: usize, horizontal: bool) -> bool {
         let n = &self.tree.nodes[i];
@@ -28,36 +47,37 @@ impl RuntimeCore {
     }
 
     /// Walks up from `start` through ancestors to the first live, reachable scroll viewport on
-    /// `horizontal` whose scroll state satisfies `has_room`.
+    /// `horizontal` whose scroll state satisfies `has_room`. For a `gesture`, one without that
+    /// keeps its gestures to itself (`OverscrollBehavior::Contain` or `None`) ends the walk with
+    /// nothing to scroll.
     ///
     /// An element that names the viewport it scrolls (`El::wheel_scrolls`, an overlay scroll bar's
     /// track beside the viewport it follows) hands the wheel to that viewport first, then chains on
     /// up from it as a wheel over the viewport itself does. One hand-off, so it can't loop.
-    fn scroll_in_chain(&self, mut at: Option<usize>, horizontal: bool, has_room: impl Fn(&ScrollState) -> bool) -> Option<NodeId> {
+    fn scroll_in_chain(&self, mut at: Option<usize>, horizontal: bool, gesture: bool, has_room: impl Fn(&ScrollState) -> bool) -> Option<NodeId> {
         let mut handed = false;
         while let Some(i) = at {
-            if self.is_scroll_viewport(i, horizontal)
-                && self.scroll.scrolls.get(&self.tree.nodes[i].id).is_some_and(|st| {
-                    has_room(st) || self.overscroll_policy(i, horizontal) != crate::OverscrollBehavior::Auto
-                })
-            {
-                return Some(self.tree.nodes[i].id);
+            if self.is_scroll_viewport(i, horizontal) {
+                let id = self.tree.nodes[i].id;
+                if self.scroll.scrolls.get(&id).is_some_and(&has_room) { return Some(id); }
+                if gesture && self.overscroll_policy(i, horizontal) != crate::OverscrollBehavior::Auto { return None; }
             }
             let hand = (!handed).then(|| self.tree.nodes[i].wheel_scrolls.as_deref()).flatten()
-                .and_then(|key| self.wheel_scroll_viewport(i, key)).filter(|&j| j != i);
+                .and_then(|key| self.named_viewport(i, key)).filter(|&j| j != i);
             handed |= hand.is_some();
             at = hand.or_else(|| self.tree.nodes[i].parent);
         }
         None
     }
 
-    /// The element keyed `key` that a wheel over element `from` naming it (`El::wheel_scrolls`)
-    /// scrolls: `key` looked up inside `from` itself, then inside each of its ancestors, innermost
-    /// first, so a wheel over a bar finds the viewport beside it rather than the first element
-    /// keyed alike elsewhere (two panes, or every wide markdown table, can key their viewport
-    /// `scroll`). The first scope that holds one decides: a match on its way out or inert hands
-    /// the wheel nowhere rather than to another pane's. Named as `Tx::scroll_into_view` names one.
-    fn wheel_scroll_viewport(&self, from: usize, key: &str) -> Option<usize> {
+    /// The element keyed `key` that a wheel over element `from` naming it (`El::wheel_scrolls`),
+    /// or a key with focus in it (`El::keys_scroll`), scrolls: `key` looked up inside `from`
+    /// itself, then inside each of its ancestors, innermost first, so a wheel over a bar finds
+    /// the viewport beside it rather than the first element keyed alike elsewhere (two panes, or
+    /// every wide markdown table, can key their viewport `scroll`). The first scope that holds
+    /// one decides: a match on its way out or inert hands the wheel nowhere rather than to
+    /// another pane's. Named as `Tx::scroll_into_view` names one.
+    pub(in crate::runtime) fn named_viewport(&self, from: usize, key: &str) -> Option<usize> {
         let mut at = Some(from);
         while let Some(a) = at {
             let scope = &self.tree.nodes[a].path;
@@ -78,7 +98,8 @@ impl RuntimeCore {
     /// walking up from [`Self::chain_start`] so raised/anchored overlays occlude viewports beneath.
     /// One whose content fits on that axis is passed over for the one around it, as Chromium
     /// skips a scroller with nothing to scroll: a list of sections, each its own viewport as
-    /// tall as its rows, scrolls from over any row.
+    /// tall as its rows, scrolls from over any row. One that keeps its gestures to itself
+    /// (`OverscrollBehavior::Contain` or `None`) isn't: over it, nothing scrolls.
     pub(in crate::runtime) fn scroll_at_axis(&self, x: f32, y: f32, horizontal: bool) -> Option<NodeId> {
         self.scroll_at_axis_from(x, y, horizontal, crate::runtime::gesture_dispatch::WheelStart::Unknown)
     }
@@ -86,7 +107,14 @@ impl RuntimeCore {
     /// [`Self::scroll_at_axis`], with where its chain starts when the caller already found it.
     pub(in crate::runtime) fn scroll_at_axis_from(&self, x: f32, y: f32, horizontal: bool, start: crate::runtime::gesture_dispatch::WheelStart) -> Option<NodeId> {
         let at = match start { crate::runtime::gesture_dispatch::WheelStart::At(s) => s, crate::runtime::gesture_dispatch::WheelStart::Unknown => self.chain_start(x, y) };
-        self.scroll_in_chain(at, horizontal, |st| if horizontal { st.x.max } else { st.max } > 0.0)
+        self.scroll_in_chain(at, horizontal, true, |st| if horizontal { st.x.max } else { st.max } > 0.0)
+    }
+
+    /// The vertical viewport the page keys scroll with the pointer at (x, y). A key is no gesture
+    /// over the viewport it is at, so one that fits its content is passed over even if it keeps its
+    /// gestures to itself.
+    pub(in crate::runtime) fn keys_scroll_at(&self, x: f32, y: f32) -> Option<NodeId> {
+        self.scroll_in_chain(self.chain_start(x, y), false, false, |st| st.max > 0.0)
     }
 
     /// The vertical viewport a delta `dy` at (x, y) starts a run on: from where a gesture there
@@ -97,7 +125,7 @@ impl RuntimeCore {
     /// of its own, or under a raised panel) never takes it. A wheel's ease counts from where it heads.
     pub(in crate::runtime) fn wheel_target(&self, x: f32, y: f32, dy: f32, start: crate::runtime::gesture_dispatch::WheelStart) -> Option<NodeId> {
         let at = match start { crate::runtime::gesture_dispatch::WheelStart::At(s) => s, crate::runtime::gesture_dispatch::WheelStart::Unknown => self.chain_start(x, y) };
-        self.scroll_in_chain(at, false, |st| {
+        self.scroll_in_chain(at, false, true, |st| {
             let cur = st.mode.wheel().map_or(st.offset, |c| c.target());
             if dy > 0.0 { cur > 0.0 } else { cur < st.max }
         })
@@ -105,7 +133,7 @@ impl RuntimeCore {
 
     pub(in crate::runtime) fn wheel_x_target(&self, x: f32, y: f32, dx: f32, start: crate::runtime::gesture_dispatch::WheelStart) -> Option<NodeId> {
         let at = match start { crate::runtime::gesture_dispatch::WheelStart::At(s) => s, crate::runtime::gesture_dispatch::WheelStart::Unknown => self.chain_start(x, y) };
-        self.scroll_in_chain(at, true, |st| {
+        self.scroll_in_chain(at, true, true, |st| {
             let cur = match st.x.motion { XMotion::Wheel(c) => c.target(), _ => st.x.offset };
             if st.x.toward(f64::from(dx)) > 0.0 { cur < st.x.max } else { cur > 0.0 }
         }).or_else(|| self.scroll_at_axis_from(x, y, true, crate::runtime::gesture_dispatch::WheelStart::At(at)))

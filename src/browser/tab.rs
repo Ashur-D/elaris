@@ -170,6 +170,7 @@ pub(crate) struct Tab {
     /// The fullscreen state the page is laying out for, while its old layout still shows.
     pub(crate) fullscreen_change: Option<bool>,
     pub(crate) playing_audio: bool,
+    pub(crate) screen_wake_lock: bool,
     pub(crate) playback: Option<elaris::engine_api::Playback>,
     pub(crate) artwork: Option<Pixels>,
     /// The user muted the tab. The engine forgets it with the view, so each new view gets it again.
@@ -195,6 +196,7 @@ pub(crate) struct Tab {
     pub(crate) extension_review: Option<Box<ExtensionReview>>,
     greyscale_favicon: OnceLock<Pixels>,
     pub(crate) favicon_data: Option<std::sync::Arc<elaris_session::SessionFavicon>>,
+    pub(crate) shields: Option<elaris::engine_api::ShieldsSnapshot>,
     pub(crate) error: Option<String>,
     pub(crate) internal: Option<InternalRoute>,
     /// The internal pages this tab has shown, so Back and Forward work between them. Web pages
@@ -235,6 +237,7 @@ pub(crate) struct Applied {
     pub(crate) deferred_load: bool,
     /// The device-pixel size and scale the view was last given.
     pub(crate) viewport: Option<(i32, i32, f64)>,
+    pub(crate) screen_origin: Option<[i32; 2]>,
     /// A fullscreen request needs a resize reply even when the viewport stays the same.
     pub(crate) fullscreen_resize_pending: bool,
     /// The logical page size before fullscreen, restored at the current display scale.
@@ -426,6 +429,7 @@ impl Tab {
             web_fullscreen: false,
             fullscreen_change: None,
             playing_audio: false,
+            screen_wake_lock: false,
             playback: None,
             artwork: None,
             muted: false,
@@ -443,6 +447,7 @@ impl Tab {
             extension_review: None,
             greyscale_favicon: OnceLock::new(),
             favicon_data: None,
+            shields: None,
             error: None,
             omnibox_open: false,
             internal: None,
@@ -705,6 +710,12 @@ impl Tab {
             self.omnibox_navigation = None;
         }
         match update {
+            TabUpdate::Shields(snapshot) => {
+                if self.shields.as_ref() == Some(&snapshot) {
+                    return false;
+                }
+                self.shields = Some(snapshot);
+            }
             TabUpdate::SearchHost { request, url } => {
                 if !matches!(self.omnibox_navigation, Some(Navigation::Checking(id)) if id == request)
                 {
@@ -733,6 +744,9 @@ impl Tab {
                 self.fullscreen_change = None;
                 return std::mem::replace(&mut self.web_fullscreen, active) != active;
             }
+            TabUpdate::ScreenWakeLock(held) => {
+                return std::mem::replace(&mut self.screen_wake_lock, held) != held;
+            }
             TabUpdate::PlayingAudio(playing) => {
                 return std::mem::replace(&mut self.playing_audio, playing) != playing;
             }
@@ -758,6 +772,7 @@ impl Tab {
                 self.loading = false;
                 self.load_progress = LoadProgress::default();
                 self.playing_audio = false;
+                self.screen_wake_lock = false;
                 self.playback = None;
                 self.artwork = None;
                 self.crash = crash;
@@ -861,6 +876,7 @@ impl Tab {
                 self.error = None;
             }
             TabUpdate::NavigationCommitted(url) => {
+                self.shields = None;
                 self.authentication = None;
                 if std::mem::take(&mut self.awaiting_pinned_landing)
                     && let Some(pinned) = &mut self.pinned_page
@@ -886,6 +902,9 @@ impl Tab {
                 self.title = title;
             }
             TabUpdate::Loading(loading) => {
+                if loading {
+                    self.shields = None;
+                }
                 let progress = self.load_progress;
                 if loading && !self.loading {
                     self.load_progress.start();
@@ -971,8 +990,10 @@ fn favicon_pixels(favicon: &elaris_session::SessionFavicon) -> Pixels {
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(crate) struct LoadProgress {
     pub(crate) value: f32,
+    pub(crate) faded: bool,
     /// A load just started: the bar drops back to empty for one frame so it can grow from zero.
     pub(crate) resetting: bool,
+    reload_pending: bool,
 }
 
 impl LoadProgress {
@@ -987,11 +1008,20 @@ impl LoadProgress {
 
     fn start(&mut self) {
         self.value = Self::STARTED;
+        self.faded = false;
         self.resetting = true;
+        self.reload_pending = false;
+    }
+
+    pub(super) fn hold_until_poll(&mut self) {
+        self.reload_pending = self.resetting;
     }
 
     /// Lets a just-started bar head for its progress, once it has been drawn empty.
     pub(crate) fn release(&mut self) -> bool {
+        if std::mem::take(&mut self.reload_pending) {
+            return false;
+        }
         std::mem::take(&mut self.resetting)
     }
 
@@ -1027,7 +1057,14 @@ impl LoadProgress {
     }
 
     pub(crate) fn done(self) -> bool {
-        self.value >= 1.0
+        self.faded || self.value >= 1.0
+    }
+
+    pub(crate) fn retire(&mut self) {
+        if self.done() {
+            self.value = 0.0;
+            self.faded = true;
+        }
     }
 }
 

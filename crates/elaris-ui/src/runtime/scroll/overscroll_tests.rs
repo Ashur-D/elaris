@@ -1,6 +1,6 @@
 use crate::{
     Cx, El, Env, GesturePhase, OverscrollBehavior, Runtime, ScrollSpec,
-    WheelEvent, col, el,
+    WheelEvent, col, el, row,
 };
 
 const DT: f64 = 1.0 / 60.0;
@@ -35,6 +35,36 @@ fn host_trackpad_stretches_only_past_threshold_and_discards_momentum_tail() {
     rt.wheel_event(host_event(-35.0, GesturePhase::Began).momentum(true));
     assert_eq!(scroll_offset(&rt, "inner").0, 80.0);
     assert_eq!(scroll_offset(&rt, "outer").0, 0.0);
+}
+
+#[test]
+fn host_trackpad_stretches_a_list_that_fits_only_when_it_always_bounces() {
+    fn view(always: &bool, _: &mut Cx<bool>) -> El {
+        let list = col().key("list").size(300.0, 300.0).scroll(ScrollSpec::default());
+        let list = if *always { list.always_bounce_y() } else { list };
+        col().size(300.0, 300.0).child(list.child(el().w_full().h(40.0)))
+    }
+    for (always, dy, reduced, stretched) in [
+        (true, 100.0, false, -5.0),
+        (true, -100.0, false, 5.0),
+        (true, 100.0, true, 0.0),
+        (false, 100.0, false, 0.0),
+    ] {
+        let mut rt = Runtime::new(always, view, (300.0, 300.0), Env::new(true, 1.0));
+        rt.core_mut().enable_host_trackpad();
+        rt.set_system_reduced_motion(reduced);
+        rt.frame(0.0);
+        rt.wheel_event(host_event(dy, GesturePhase::Began));
+        rt.frame(DT);
+        let case = format!("always {always}, dy {dy}, reduced {reduced}");
+        assert_eq!(scroll_offset(&rt, "list").0, stretched, "{case}");
+        rt.wheel_event(host_event(0.0, GesturePhase::Ended));
+        rt.frame(DT);
+        let returning = scroll_offset(&rt, "list").0;
+        assert!(returning.abs() < stretched.abs() || stretched == 0.0, "{case}: {returning}");
+        settle(&mut rt, 180);
+        assert_eq!(scroll_offset(&rt, "list").0, 0.0, "{case}");
+    }
 }
 
 #[test]
@@ -73,6 +103,49 @@ fn host_trackpad_clamps_when_disabled_and_keeps_horizontal_policy_independent() 
     rt.wheel_ended();
     settle(&mut rt, 180);
     assert_eq!(scroll_offset(&rt, "xy"), (20.0, 0.0));
+}
+
+/// A list as tall as the window and ten times as long.
+fn long_list(key: &str) -> El {
+    col().key(key).grow(1.0).h(300.0).scroll(ScrollSpec::default()).child(el().w_full().h(3000.0))
+}
+
+#[test]
+fn the_rest_of_a_host_flick_moves_no_list_that_takes_the_flicked_ones_place() {
+    fn view(page: &usize, _: &mut Cx<usize>) -> El {
+        row().size(300.0, 300.0).child(long_list(["first", "second"][*page]))
+    }
+    // The second list comes as the fingers have just lifted, or once the first one coasts.
+    for coasts in [false, true] {
+        let mut rt = Runtime::new(0, view, (300.0, 300.0), Env::new(true, 1.0));
+        rt.core_mut().enable_host_trackpad();
+        rt.frame(0.0);
+        rt.wheel_event(host_event(-40.0, GesturePhase::Began));
+        rt.wheel_event(host_event(-40.0, GesturePhase::Moved));
+        rt.wheel_event(host_event(0.0, GesturePhase::Ended));
+        let mut phase = GesturePhase::Began;
+        if coasts {
+            rt.wheel_event(host_event(-40.0, phase).momentum(true));
+            phase = GesturePhase::Moved;
+        }
+        assert_eq!(scroll_offset(&rt, "first").0, if coasts { 120.0 } else { 80.0 });
+
+        rt.update(|page, tx| {
+            *page = 1;
+            tx.instant();
+        });
+        rt.frame(DT);
+        rt.wheel_event(host_event(-30.0, phase).momentum(true));
+        rt.wheel_event(host_event(-20.0, GesturePhase::Moved).momentum(true));
+        rt.wheel_event(host_event(0.0, GesturePhase::Ended).momentum(true));
+        assert_eq!(scroll_offset(&rt, "second").0, 0.0, "coasts: {coasts}");
+
+        // Fingers of its own scroll it, and so does what they leave.
+        rt.wheel_event(host_event(-40.0, GesturePhase::Began));
+        rt.wheel_event(host_event(0.0, GesturePhase::Ended));
+        rt.wheel_event(host_event(-25.0, GesturePhase::Began).momentum(true));
+        assert_eq!(scroll_offset(&rt, "second").0, 65.0, "coasts: {coasts}");
+    }
 }
 
 fn scroll_offset<S: 'static>(rt: &Runtime<S>, key: &str) -> (f64, f64) {
@@ -347,6 +420,63 @@ fn phased_trackpad_contain_rubber_bands_locally_while_none_suppresses_both() {
     );
     settle(&mut rt_none, 180);
     assert_eq!(scroll_offset(&rt_none, "outer").0, 0.0);
+}
+
+/// A viewport that keeps its gestures to itself, with a square of the state's side in it, inside
+/// one scrolled part of the way.
+fn contained_square(side: f32) -> Runtime<f32> {
+    fn view(side: &f32, _: &mut Cx<f32>) -> El {
+        let square = |side: f32| el().size(side, side).min_w(side).min_h(side);
+        col()
+            .key("outer")
+            .size(300.0, 300.0)
+            .scroll_xy()
+            .child(
+                col()
+                    .key("inner")
+                    .size(200.0, 200.0)
+                    .scroll_xy()
+                    .overscroll_behavior(OverscrollBehavior::Contain)
+                    .child(square(*side)),
+            )
+            .child(square(1000.0))
+    }
+    let mut rt = Runtime::new(side, view, (300.0, 300.0), Env::new(true, 1.0));
+    rt.frame(0.0);
+    rt.update(|_, tx| tx.scroll_to_instant("outer", 40.0, 40.0));
+    rt.frame(DT);
+    rt
+}
+
+const PULLS: [(f32, f32); 4] = [(0.0, 60.0), (0.0, -60.0), (60.0, 0.0), (-60.0, 0.0)];
+
+#[test]
+fn a_phased_trackpad_does_not_stretch_a_viewport_whose_content_fits() {
+    let event = |dx: f32, dy: f32, phase| {
+        WheelEvent::new(dx, dy).at(80.0, 80.0).phase(phase).precise(true)
+    };
+    let mut rt = contained_square(100.0);
+    rt.set_trackpad_momentum(true);
+    for (dx, dy) in PULLS {
+        for phase in [GesturePhase::Began, GesturePhase::Moved] {
+            rt.wheel_event(event(dx, dy, phase));
+            rt.frame(DT);
+            assert_eq!(scroll_offset(&rt, "inner"), (0.0, 0.0), "pulled by ({dx}, {dy})");
+        }
+        rt.wheel_event(event(0.0, 0.0, GesturePhase::Ended));
+        settle(&mut rt, 2);
+        assert_eq!(scroll_offset(&rt, "outer"), (40.0, 40.0), "the gesture stays inside");
+    }
+
+    // More content arriving under the fingers scrolls with the rest of the gesture.
+    rt.wheel_event(event(0.0, -30.0, GesturePhase::Began));
+    rt.update(|side, _| *side = 500.0);
+    rt.frame(DT);
+    rt.wheel_event(event(0.0, -30.0, GesturePhase::Moved));
+    assert_eq!(scroll_offset(&rt, "inner"), (30.0, 0.0));
+    rt.wheel_event(event(0.0, 0.0, GesturePhase::Ended));
+    settle(&mut rt, 180);
+    assert_eq!(scroll_offset(&rt, "outer"), (40.0, 40.0));
 }
 
 #[test]

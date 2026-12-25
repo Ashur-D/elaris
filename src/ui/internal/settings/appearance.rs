@@ -1,14 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! Appearance: the page style, colour, the window's material, font and motion. Where the tabs and
+//! Appearance: the page style, the window's material, font and motion. Where the tabs and
 //! the address bar sit is in Tabs & sidebar.
 
-mod background;
 #[cfg(test)]
 mod tests;
-mod themes;
 
-use elaris_ui::tok::type_;
+use elaris_core::appearance::{Accent, AccentColor};
+use elaris_ui::tok::{space, type_};
 use elaris_ui::{Drag, El, Key, Phase, col, el, row, text, text_input};
 
 use crate::app::AppState;
@@ -31,53 +30,25 @@ const SLIDER_TRAVEL: f32 = theme::PAGE_CONTROL_WIDTH - SLIDER_KNOB;
 const PAGE_STYLE: Entry = Entry::new(
     "page-style",
     "Page style",
-    "Show the page as a card with rounded corners, or edge to edge.",
+    "Frame websites as a rounded card, or let them fill the space edge to edge.",
 )
 .keywords(&["card", "rounded", "corners", "frame"]);
 const FORCE_DARK: Entry = Entry::new(
     "force-dark",
     "Force dark mode",
-    "Darken web pages that don\u{2019}t provide a dark theme of their own.",
+    "Darken websites that don\u{2019}t have a dark theme of their own.",
 )
 .keywords(&["night", "dark", "theme", "invert"]);
-const THEME: Entry = Entry::new(
-    "theme",
-    "Theme",
-    "Pick a look, or choose Custom to mix your own. Spaces can have their own.",
-)
-.keywords(&[
-    "preset", "colour", "color", "gradient", "dark", "light", "midnight", "nord", "aurora", "arc",
-]);
-const THEME_FILE: Entry = Entry::new(
-    "theme-file",
-    "Theme file",
-    "Write your own themes in theme.toml, then reload.",
-)
-.keywords(&["toml", "custom", "edit", "reload", "preset"]);
 const ACCENT: Entry = Entry::new(
     "accent-colour",
     "Accent colour",
-    "Used for selection, focus rings and controls.",
+    "Used for buttons, switches and whatever is selected.",
 )
-.keywords(&["color", "highlight", "blue", "theme"])
-.when(custom_theme);
-const WINDOW_COLOUR: Entry = Entry::new("window-colour", "Window colour", "Mix your own colour.")
-    .keywords(&[
-        "background",
-        "color",
-        "tint",
-        "hex",
-        "rgb",
-        "palette",
-        "preset",
-        "opacity",
-        "customize",
-    ])
-    .when(custom_theme);
+.keywords(&["color", "highlight", "blue"]);
 const GLASS: Entry = Entry::new(
     "glass",
     "Glass",
-    "Blur the background behind the tabs and window frame.",
+    "Let a blurred view of your desktop show through the window.",
 )
 .keywords(&["blur", "translucent", "transparent", "vibrancy"])
 .when(|_| theme::glass_supported());
@@ -92,38 +63,85 @@ const GLASS_STYLE: Entry = Entry::new(
 const TRANSPARENCY: Entry = Entry::new(
     "glass-transparency",
     "Transparency",
-    "Higher values let more of the desktop show through.",
+    "Drag right to let more of the desktop show through.",
 )
 .keywords(&["opacity", "tint", "glass"])
 .when(glass_on);
-const GRAIN: Entry = Entry::new("grain", "Grain", "Add a fine texture to the window.")
-    .keywords(&["noise", "texture"]);
+const GRAIN: Entry = Entry::new(
+    "grain",
+    "Grain",
+    "Add a subtle paper-like texture to the window.",
+)
+.keywords(&["noise", "texture"]);
 const GRAIN_INTENSITY: Entry = Entry::new(
     "grain-intensity",
     "Grain intensity",
-    "Adjust the strength of the texture.",
+    "How strong the texture looks.",
 )
 .keywords(&["noise", "strength"])
 .when(grain_on);
 const FONT: Entry = Entry::new(
     "font",
     "Interface font",
-    "Used for tabs, menus, and settings.",
+    "Used for tabs, menus and settings. Websites keep their own fonts.",
 )
 .keywords(&["typeface", "text", "family"]);
 const REDUCE_MOTION: Entry = Entry::new(
     "reduce-motion",
     "Reduce motion",
-    "Minimise animations and transitions throughout Elaris.",
+    "Turn off most animations and transitions in Elaris.",
 )
 .keywords(&["animation", "transitions", "accessibility"]);
 
-/// Whether the look is the user's own, which the colour pickers edit. Any other theme decides
-/// its own colours.
-fn custom_theme(state: &AppState) -> bool {
-    state.settings.themes.effective(None).is_blank()
-}
+const ACCENT_SWATCH_SIZE: f32 = (theme::PAGE_CONTROL_WIDTH
+    - ACCENT_GAP * (AccentColor::ALL.len() - 1) as f32)
+    / AccentColor::ALL.len() as f32;
+const ACCENT_DOT_SIZE: f32 = 20.0;
+const ACCENT_GAP: f32 = space::S1;
 
+fn accent_color_control(selected: Accent, theme: &Theme) -> El {
+    let mut choices = row()
+        .key("accent-colour-options")
+        .role("radiogroup")
+        .label("Accent colour")
+        .focus_group()
+        .w(theme::PAGE_CONTROL_WIDTH)
+        .gap(ACCENT_GAP)
+        .center_y();
+
+    for (index, accent) in AccentColor::ALL.into_iter().enumerate() {
+        let is_selected = selected == Accent::Named(accent);
+        let mut choice = el()
+            .key(format!("accent-colour-{}", accent.config_key()))
+            .role("radio")
+            .label(accent.label())
+            .help(accent.label())
+            .focusable(true)
+            .focus_selected(is_selected)
+            .checked(is_selected)
+            .position_in_set(index + 1, AccentColor::ALL.len())
+            .size(ACCENT_SWATCH_SIZE, ACCENT_SWATCH_SIZE)
+            .radius(ACCENT_SWATCH_SIZE / 2.0)
+            .center()
+            .focus_ring(theme::FOCUS_WIDTH, 1.0, theme.focus)
+            .hover(theme.hover)
+            .press(theme.press)
+            .on_press(move |state: &mut AppState| state.set_accent_color(accent))
+            .child(
+                el().key("swatch")
+                    .size(ACCENT_DOT_SIZE, ACCENT_DOT_SIZE)
+                    .radius(ACCENT_DOT_SIZE / 2.0)
+                    .fill(theme::accent_color(accent))
+                    .a11y_hidden(),
+            );
+        if is_selected {
+            choice = choice.border(3.0, theme.accent);
+        }
+        choices = choices.child(choice);
+    }
+
+    choices
+}
 fn glass_on(state: &AppState) -> bool {
     theme::glass_supported() && state.settings.glass_enabled
 }
@@ -133,10 +151,8 @@ fn grain_on(state: &AppState) -> bool {
 }
 
 pub(super) const ENTRIES: &[&Entry] = &[
-    &THEME,
-    &THEME_FILE,
-    &WINDOW_COLOUR,
     &ACCENT,
+    &FONT,
     &GLASS,
     #[cfg(not(elaris_ui = "linux"))]
     &GLASS_STYLE,
@@ -145,12 +161,11 @@ pub(super) const ENTRIES: &[&Entry] = &[
     &GRAIN_INTENSITY,
     &PAGE_STYLE,
     &FORCE_DARK,
-    &FONT,
     &REDUCE_MOTION,
 ];
 
 pub(super) fn sections(cx: &mut PageContext) -> Vec<El> {
-    vec![themes::section(cx), material(cx), page(cx), interface(cx)]
+    vec![interface(cx), material(cx), page(cx), motion(cx)]
 }
 
 /// How the page sits in the window, drawn as miniature windows.
@@ -162,10 +177,11 @@ fn page(cx: &mut PageContext) -> El {
             theme,
             format!("page-style-{}", style.config_key()),
             style.label(),
-            state.settings.page_style == style,
+            state.page_style() == style,
             (index, PageStyle::ALL.len()),
             visual::page_style_sketch(theme, style),
         )
+        .disabled(state.connected_tabs())
         .on_press_tx(move |state: &mut AppState, tx| {
             state.set_page_style(style);
             tx.animated();
@@ -173,10 +189,10 @@ fn page(cx: &mut PageContext) -> El {
     });
     let styles = visual::group("page-style-options", "Page style", styles);
     section(
-        "Web pages",
+        "Websites",
         theme,
         [
-            visual::setting(cx, &PAGE_STYLE, None, styles),
+            visual::setting(cx, &PAGE_STYLE, state.connected_tabs().then_some("Connected tabs use edge-to-edge pages. Choose Separate under Tab style in Tabs & sidebar to change this."), styles),
             preference(
                 cx,
                 &FORCE_DARK,
@@ -260,7 +276,7 @@ fn material(cx: &mut PageContext) -> El {
             ),
         ));
     }
-    section("Material", cx.theme, rows)
+    section("Window effects", cx.theme, rows)
 }
 
 const FONT_SEARCH: &str = "settings-font-search";
@@ -311,17 +327,29 @@ fn interface(cx: &mut PageContext) -> El {
         .on_choose(|state, family: String| state.set_font(&family))
         .build(state, cx.theme, cx.overlays);
     section(
-        "Interface",
+        "Colour and font",
         cx.theme,
         [
-            setting(cx, &FONT, font),
-            preference(
+            setting(
                 cx,
-                &REDUCE_MOTION,
-                |s| s.settings.reduce_motion,
-                AppState::set_reduce_motion,
+                &ACCENT,
+                accent_color_control(cx.state.settings.accent(), cx.theme),
             ),
+            setting(cx, &FONT, font),
         ],
+    )
+}
+
+fn motion(cx: &mut PageContext) -> El {
+    section(
+        "Motion",
+        cx.theme,
+        [preference(
+            cx,
+            &REDUCE_MOTION,
+            |s| s.settings.reduce_motion,
+            AppState::set_reduce_motion,
+        )],
     )
 }
 

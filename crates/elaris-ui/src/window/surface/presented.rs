@@ -16,6 +16,7 @@ pub(in crate::window) fn composing<S: 'static>(comp: Option<&dyn Compositor<S>>)
 pub(crate) struct Presented {
     instances: Vec<crate::render::Instance>,
     surfaces: Vec<crate::native_surface::SurfaceStamp>,
+    materials: MaterialsShown,
     clear: [f32; 4],
     size: (u32, u32),
     format: wgpu::TextureFormat,
@@ -25,6 +26,49 @@ pub(crate) struct Presented {
     composed: bool,
     atlas_rasterized: u64,
     atlas_resets: u64,
+}
+
+/// What the platform's material layers were last given. The lists beside `draws` and the modes
+/// are compared too: each can change while `draws` stays the same.
+#[derive(Default)]
+struct MaterialsShown {
+    draws: Vec<crate::system_material::MaterialDraw>,
+    wayland_blurs: Vec<crate::system_material::WaylandMaterialBlur>,
+    #[cfg(any(test, all(target_os = "windows", feature = "windows-system-material")))]
+    windows_draws: Vec<crate::system_material::MaterialDraw>,
+    /// An element with a material is mounted, whether or not it draws.
+    mounted: bool,
+    modes: [bool; 3],
+}
+
+impl MaterialsShown {
+    fn clear(&mut self) {
+        self.draws.clear();
+        self.wayland_blurs.clear();
+        #[cfg(any(test, all(target_os = "windows", feature = "windows-system-material")))]
+        self.windows_draws.clear();
+    }
+
+    fn record(&mut self, rt: &RuntimeCore) {
+        self.clear();
+        self.draws.extend_from_slice(rt.paint.materials());
+        self.wayland_blurs.extend_from_slice(rt.paint.wayland_material_blurs());
+        #[cfg(any(test, all(target_os = "windows", feature = "windows-system-material")))]
+        self.windows_draws.extend_from_slice(rt.paint.windows_material_draws());
+        self.mounted = rt.paint.has_materials();
+        self.modes = rt.paint.material_modes();
+    }
+
+    fn same(&self, rt: &RuntimeCore) -> bool {
+        #[cfg(any(test, all(target_os = "windows", feature = "windows-system-material")))]
+        if self.windows_draws != rt.paint.windows_material_draws() {
+            return false;
+        }
+        self.modes == rt.paint.material_modes()
+            && self.mounted == rt.paint.has_materials()
+            && self.draws == rt.paint.materials()
+            && self.wayland_blurs == rt.paint.wayland_material_blurs()
+    }
 }
 
 impl Presented {
@@ -63,15 +107,17 @@ impl Presented {
         let (clear, size, srgb, scale, transparent) = (rt.clear_color(), (config.width, config.height), rt.srgb_blend(), rt.env.scale, rt.transparent);
         let (atlas_rasterized, atlas_resets) = (rt.text.atlas.rasterized(), rt.text.atlas.resets());
         let p = this.get_or_insert_with(|| Self {
-            instances: Vec::new(), surfaces: Vec::new(), clear, size, format: config.format, srgb, scale, transparent, composed,
+            instances: Vec::new(), surfaces: Vec::new(), materials: MaterialsShown::default(), clear, size, format: config.format, srgb, scale, transparent, composed,
             atlas_rasterized, atlas_resets,
         });
         p.surfaces.clear();
         if composed {
             p.instances.clear();
+            p.materials.clear();
         } else {
             p.instances.clone_from(&rt.instances);
             p.surfaces.extend(rt.surfaces.iter().map(crate::native_surface::SurfaceDraw::stamp));
+            p.materials.record(rt);
         }
         (p.clear, p.size, p.format, p.srgb, p.scale, p.transparent, p.composed, p.atlas_rasterized, p.atlas_resets) =
             (clear, size, config.format, srgb, scale, transparent, composed, atlas_rasterized, atlas_resets);
@@ -95,9 +141,9 @@ impl Presented {
             && !super::pacing::timer_wants_frame_core(rt, next_tick) && self.same_core(rt, config)
     }
 
-    /// Whether `rt`'s built frame draws what this one did: the same instances and
-    /// `SurfaceDraw` stamps into the same surface, with no glyph or image upload waiting, and
-    /// nothing drawn outside them (a compositor, native materials).
+    /// Whether `rt`'s built frame draws what this one did: the same instances, `SurfaceDraw`
+    /// stamps and native materials into the same surface, with no glyph or image upload waiting,
+    /// and no compositor drawing outside them.
     #[cfg(test)]
     #[inline(always)]
     pub(in crate::window) fn same<S: 'static>(&self, rt: &Runtime<S>, config: &wgpu::SurfaceConfiguration) -> bool {
@@ -108,7 +154,7 @@ impl Presented {
         let atlas = &rt.text.atlas;
         !self.composed && self.size == (config.width, config.height) && self.format == config.format && self.srgb == rt.srgb_blend()
             && self.scale == rt.env.scale && self.clear == rt.clear_color() && self.transparent == rt.transparent
-            && rt.paint.materials().is_empty()
+            && self.materials.same(rt)
             && self.surfaces.len() == rt.surfaces.len()
             && self.surfaces.iter().zip(&rt.surfaces).all(|(shown, draw)| *shown == draw.stamp())
             && self.atlas_rasterized == atlas.rasterized() && self.atlas_resets == atlas.resets()

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! Drop targets, preview slots, and move results shared by the tab drags.
+//! Drop targets, preview slots, and move results shared by the vertical and horizontal tab drags.
 
 use crate::tab::{FolderId, TabId, TabSection};
 
@@ -42,9 +42,12 @@ pub(crate) enum RowKind {
 pub(crate) struct DragVisual {
     pub(crate) tab: TabId,
     pub(crate) section: TabSection,
+    pub(crate) horizontal: bool,
     pub(crate) to: [f32; 2],
     pub(crate) to_size: [f32; 2],
     pub(crate) settling: bool,
+    /// The card shows only its icon, as a favourite or a tile in the pinned grid does.
+    pub(crate) tile: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

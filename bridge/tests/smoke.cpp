@@ -24,6 +24,8 @@ struct Events {
     unsigned navigation{};
     unsigned committed_navigation{};
     unsigned new_tabs{};
+    uint64_t mini_link{};
+    uint64_t mini_popup{};
     uint64_t peek_request{};
     unsigned load_errors{};
     std::string peek_url;
@@ -69,6 +71,13 @@ template <typename Done> static bool pump_until(ElarisLadybird* bridge, Done don
 static void on_event(void* context, ElarisLadybirdEvent const* event) {
     auto& events = (*static_cast<EventsByView*>(context))[event->view_id];
     switch (event->kind) {
+    case ELARIS_LADYBIRD_MINI_LINK:
+        events.mini_link = event->request_id;
+        break;
+    case ELARIS_LADYBIRD_POPUP:
+        if (event->value == 3)
+            events.mini_popup = event->request_id;
+        break;
     case ELARIS_LADYBIRD_NEW_TAB:
         ++events.new_tabs;
         events.foreground = event->value;
@@ -457,7 +466,9 @@ static bool page_input(ElarisLadybird* bridge, ElarisLadybirdView* view, uint64_
     hover.type = ELARIS_LADYBIRD_MOUSE_MOVE;
     hover.x = 30;
     hover.y = 20;
-    if (!check(elaris_ladybird_mouse_event(view, &hover), "hover link") ||
+    if (!check(elaris_ladybird_set_screen_origin(view, -300, 160), "set page screen origin") ||
+        !check(elaris_ladybird_mouse_event(view, &hover), "hover link") ||
+        !expect([&] { return events.last_title == "30,20,-270,180"; }, "client and screen coordinates") ||
         !expect(
             [&] {
                 return events.hovered_link.ends_with("smoke.html#target") && events.tooltip == "Local link tooltip" &&
@@ -487,6 +498,17 @@ static bool page_input(ElarisLadybird* bridge, ElarisLadybirdView* view, uint64_
         return false;
 
     auto commits_before_peek = events.committed_navigation;
+    if (!click(ELARIS_LADYBIRD_BUTTON_PRIMARY, new_tab_mod | ELARIS_LADYBIRD_MOD_ALT, 20) ||
+        !expect([&] { return events.mini_link != 0; }, "modified click requests a mini window") ||
+        !check(elaris_ladybird_discard_prepared(view, events.mini_link), "discard mini link") ||
+        !click(ELARIS_LADYBIRD_BUTTON_PRIMARY, 0, 175) ||
+        !expect([&] { return events.mini_popup != 0; }, "sign-in requests a mini window"))
+        return false;
+    ElarisLadybirdView* login{};
+    if (!check(elaris_ladybird_adopt_popup(bridge, view_id, events.mini_popup, 105, &login), "adopt login") || !login)
+        return false;
+    elaris_ladybird_destroy_view(login);
+    all_events.erase(105);
     if (!click(ELARIS_LADYBIRD_BUTTON_PRIMARY, ELARIS_LADYBIRD_MOD_SHIFT, 20) ||
         !expect([&] { return events.peek_url.ends_with("smoke.html#target"); }, "Shift-click requests Peek") ||
         events.committed_navigation != commits_before_peek || events.new_tabs != 3)
@@ -524,6 +546,18 @@ static bool page_input(ElarisLadybird* bridge, ElarisLadybirdView* view, uint64_
     all_events.erase(peek_id);
     if (!error_reported || !click(ELARIS_LADYBIRD_BUTTON_PRIMARY, ELARIS_LADYBIRD_MOD_SHIFT, 52) ||
         !expect([&] { return events.editing; }, "editable caret") || events.new_tabs != 3)
+        return false;
+    auto named_key = [&](ElarisLadybirdKey code, char const* name) {
+        ElarisLadybirdKeyEvent event{ELARIS_LADYBIRD_KEY_PRESS, code, 0, 0, 0};
+        if (!check(elaris_ladybird_key_event(view, &event), "named key down"))
+            return false;
+        event.type = ELARIS_LADYBIRD_KEY_RELEASE;
+        return check(elaris_ladybird_key_event(view, &event), "named key up") &&
+               expect([&] { return events.last_title == std::string("released:") + name; }, name);
+    };
+    if (!named_key(ELARIS_LADYBIRD_KEY_F12, "F12") || !named_key(ELARIS_LADYBIRD_KEY_F13, "F13") ||
+        !named_key(ELARIS_LADYBIRD_KEY_F19, "F19") || !named_key(ELARIS_LADYBIRD_KEY_CAPSLOCK, "CapsLock") ||
+        !named_key(ELARIS_LADYBIRD_KEY_NUMLOCK, "NumLock") || !named_key(ELARIS_LADYBIRD_KEY_MENU, "ContextMenu"))
         return false;
     ElarisLadybirdKeyEvent key{ELARIS_LADYBIRD_KEY_PRESS, ELARIS_LADYBIRD_KEY_CHARACTER, 0, 'a', 0};
     if (!check(elaris_ladybird_key_event(view, &key), "key down"))

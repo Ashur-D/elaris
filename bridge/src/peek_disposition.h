@@ -6,5 +6,6 @@ namespace Elaris {
 
 // Private to Elaris's build of LibWebView. This value never crosses Ladybird IPC.
 inline constexpr auto peek_disposition = static_cast<Web::HTML::ActivateTab>(2);
+inline constexpr auto mini_disposition = static_cast<Web::HTML::ActivateTab>(3);
 
 } // namespace Elaris

@@ -16,6 +16,8 @@ use std::sync::Arc;
 /// What the browser asks of the engine.
 #[derive(Debug, PartialEq)]
 pub(crate) enum Command {
+    ReportWindow(Box<elaris::ladybird::WindowReport>),
+    WindowRequestDone(u64, Result<Option<u64>, &'static str>),
     /// Creates the tab's view, which shows its frames in the surface and paces them to the
     /// display. The flag opens it in the shared private session. The revision is captured
     /// before later queued navigation requests invalidate the surface.
@@ -41,6 +43,8 @@ pub(crate) enum Command {
         display: elaris::engine_api::DisplayMetadata,
     },
     View(TabId, ViewCommand),
+    Shields(elaris_core::context::ContextKey, crate::shields::Policy),
+    ShieldsSnapshot(TabId, Option<bool>),
     /// Destroys the tab's view. Nothing more is reported for it.
     Close(TabId),
     /// Names the context the next `Open` of this tab creates its view in, and the profile lease
@@ -83,29 +87,6 @@ pub(crate) enum Command {
     ),
     /// Replaces the global force-dark setting and the saved host overrides.
     SetForceDark(bool, Vec<(String, bool)>),
-    /// Turns the content blocker on or off, and enables the built-in filter lists named by identifier.
-    SetContentBlocking(bool, Vec<&'static str>),
-    /// Adds a downloadable content-blocker subscription.
-    AddContentBlockerSubscription {
-        tab: TabId,
-        url: String,
-    },
-    /// Imports a local content-blocker list into Ladybird's profile.
-    ImportContentBlockerList {
-        tab: TabId,
-        name: String,
-        contents: String,
-    },
-    /// Removes one user-added subscription or local list.
-    RemoveContentBlockerList {
-        tab: TabId,
-        identifier: String,
-    },
-    /// Reads user-added list names and sources from Ladybird's profile.
-    GetContentBlockerLists(TabId),
-    /// Replaces the user's custom content-blocker rules.
-    /// The rules, and the context of the window that asked, which alone hears if they are rejected.
-    SetCustomContentBlockerFilters(String, elaris_core::context::ContextKey),
     /// Clears engine data last used at or after the Unix millisecond time, or for all time.
     ClearBrowsingData(Option<i64>, elaris::engine_api::BrowsingData),
     /// Clears the HTTP cache and reloads the tab without cached resources when it completes.
@@ -192,9 +173,7 @@ pub(crate) enum SessionCommand {
         elaris_core::permissions::AutoplayPolicy,
         Vec<(String, elaris_core::permissions::AutoplayPolicy)>,
     ),
-    /// Whether the content blocker applies in this session. The filter lists stay the engine's and
-    /// are shared, so only this switch is the session's own.
-    ContentBlocking(bool),
+    Shields(crate::shields::Policy),
     /// Clears this session's data, and no other's. Opens the session if it is not open.
     ClearBrowsingData(Option<i64>, elaris::engine_api::BrowsingData),
     /// Whether sites with no decision are blocked from this permission in this session.
@@ -247,6 +226,7 @@ pub(crate) enum ViewCommand {
         height: i32,
         scale: f64,
     },
+    ScreenOrigin([i32; 2]),
     Mouse(MouseEvent),
     Pinch(elaris::engine_api::PinchEvent),
     Key(KeyEvent),
@@ -368,6 +348,10 @@ pub(crate) enum ViewCommand {
     /// Reads the current webpage selection without blocking the UI thread.
     SelectedText {
         request_id: u64,
+    },
+    PickElement {
+        request_id: u64,
+        point: [i32; 2],
     },
     ReplyToPicker {
         request_id: u64,

@@ -143,6 +143,7 @@ pub(crate) fn poll(state: &mut AppState, clock: f64, tx: &mut Tx) -> bool {
     let previous_fullscreen = state.browser.fullscreen_tab().is_some();
     state.browser.expire_fullscreen_resize(clock);
     let mut polled = state.browser.poll();
+    polled.changed |= state.poll_extension_windows(polled.engine_restarted, tx);
     if state.extensions_page.pending_new_tab.is_some()
         && !state.browser.awaiting_extension_bindings()
         && let Some(id) = state.extensions_page.pending_new_tab.take()
@@ -254,6 +255,7 @@ pub(crate) fn poll(state: &mut AppState, clock: f64, tx: &mut Tx) -> bool {
     crate::ui::form_picker::poll(state, &mut polled, tx);
     let peek_changed = update_peek(state, previous_peek, clock, tx);
     close_site_controls_after_navigation(state, &polled);
+    polled.changed |= state.poll_shields_picker(&polled, tx);
     let page_ui_closed = state.sync_page_ui();
     if page_ui_closed {
         // The native site controls popover was polled above, and closes on the next poll.
@@ -269,16 +271,22 @@ pub(crate) fn poll(state: &mut AppState, clock: f64, tx: &mut Tx) -> bool {
     state.sync_downloads_filter();
     state.sync_omnibox_tab();
     update_find_selection(state, &polled);
+    let folders_opened = state
+        .browser
+        .set_open_folders_on_peek(state.horizontal_tabs());
+    if folders_opened {
+        tx.animated();
+    }
     let tab_drag_changed = update_tab_drag(state, clock, tx);
     let configuration_changed = update_configuration(state, &polled, tx);
     let browsing_data_changed = update_browsing_data_size(state, clock, tx);
     let shared_settings_changed = state.sync_shared_settings();
-    let look = state.active_look();
+
     #[cfg(target_os = "linux")]
     {
         use elaris_ui::WindowBackdrop;
 
-        let backdrop = if look.glass_enabled && !page_fullscreen {
+        let backdrop = if state.settings.glass_enabled && !page_fullscreen {
             WindowBackdrop::Blur
         } else {
             WindowBackdrop::None
@@ -289,7 +297,8 @@ pub(crate) fn poll(state: &mut AppState, clock: f64, tx: &mut Tx) -> bool {
         }
     }
     // A page leaving fullscreen goes back to the window's own drawing while it still looks the same.
-    let can_host = !crate::ui::theme::glass(&look) || (page_fullscreen && wants_fullscreen);
+    let can_host =
+        !crate::ui::theme::glass(&state.settings) || (page_fullscreen && wants_fullscreen);
     state.browser.set_hosted_pages_allowed(
         cfg!(target_os = "macos") || (!state.settings.rune_compositor && can_host),
     );
@@ -331,6 +340,19 @@ pub(crate) fn poll(state: &mut AppState, clock: f64, tx: &mut Tx) -> bool {
     let passport_changed = state.poll_passport(clock, tx);
     let fonts_changed = state.poll_installed_fonts();
     apply_page_updates(state, &mut polled, tx);
+    let holds_lock = |id| {
+        state
+            .browser
+            .tab(id)
+            .is_some_and(|tab| tab.screen_wake_lock)
+    };
+    tx.set_keep_awake(
+        state.browser.selection.active().is_some_and(holds_lock)
+            || state
+                .browser
+                .displayed_split()
+                .is_some_and(|split| split.panes().iter().flatten().copied().any(holds_lock)),
+    );
     // A poll commit lands at once unless asked, which would snap the load bar to its progress.
     if load_released
         || !state
@@ -358,6 +380,8 @@ pub(crate) fn poll(state: &mut AppState, clock: f64, tx: &mut Tx) -> bool {
         tx.instant();
     }
     let swipe_interrupted = std::mem::take(&mut state.spaces_ui.settle_pending);
+    // After every tab change above, so a tab opened this frame has its row in this frame's commit.
+    let tab_revealed = crate::ui::reveal_active_tab(state, tx);
     let changed = deactivated_drag
         || swipe_interrupted
         || startup_data_changed
@@ -407,8 +431,10 @@ pub(crate) fn poll(state: &mut AppState, clock: f64, tx: &mut Tx) -> bool {
         || context_menu_changed
         || switcher_changed
         || page_ui_closed
-        || tab_drag_changed;
-    idle_changed || (changed && state.window_active != Some(false))
+        || tab_drag_changed
+        || folders_opened;
+    // A reveal needs that commit even in an inactive window: it finds the row in what was built.
+    idle_changed || tab_revealed || (changed && state.window_active != Some(false))
 }
 
 fn update_browsing_data_size(state: &mut AppState, clock: f64, tx: &mut Tx) -> bool {
@@ -483,7 +509,7 @@ fn announce_downloads(state: &mut AppState, polled: &mut crate::browser::Polled,
     if let Some(message) = started_message(&started) {
         tx.announce(message, elaris_ui::LiveRegion::Polite);
     }
-    if !state.sidebar.collapsed {
+    if state.horizontal_tabs() || !state.sidebar.collapsed {
         return;
     }
     for filename in started {
@@ -505,8 +531,12 @@ fn started_message(started: &[String]) -> Option<String> {
     }
 }
 
-/// Gives each Cmd-requested popup a mini window. Headless tooling opens no windows, so a popup is a tab there.
+/// Headless tooling opens no windows, so a popup is a tab there.
 fn open_popups(state: &mut AppState, polled: &mut crate::browser::Polled) {
+    for (source, url, request) in std::mem::take(&mut polled.mini_links) {
+        state.open_mini_link(source, url, request);
+        polled.changed = true;
+    }
     for (source, request, activate) in std::mem::take(&mut polled.popups) {
         if !elaris_ui::is_headless()
             && let Some(popup) = state.popup_window(source, request)
@@ -594,7 +624,11 @@ fn update_tab_drag(state: &mut AppState, clock: f64, tx: &mut Tx) -> bool {
             changed = true;
         }
         if let Some(y) = state.tab_drag.scroll_target(clock) {
-            tx.scroll_to_instant("tabs-scroll", 0.0, y);
+            if state.horizontal_tabs() {
+                tx.scroll_to_instant(crate::ui::horizontal_tabs::SCROLL, y, 0.0);
+            } else {
+                tx.scroll_to_instant("tabs-scroll", 0.0, y);
+            }
             tx.wake_after(std::time::Duration::ZERO);
         }
     }
@@ -678,9 +712,7 @@ fn poll_history(
     };
     let page_changed = state.poll_history_page(
         tx,
-        !polled.committed.is_empty()
-            || !polled.titles.is_empty()
-            || (history_changed && state.history_page.archive),
+        !polled.committed.is_empty() || !polled.titles.is_empty() || history_changed,
     );
     (page_changed, history_changed)
 }
@@ -699,11 +731,28 @@ fn copy_ready_image(state: &mut AppState, tx: &mut Tx) {
 }
 
 fn apply_page_updates(state: &mut AppState, polled: &mut crate::browser::Polled, tx: &mut Tx) {
+    if let Some(message) = polled.validation_message.take() {
+        state.toasts.show(
+            tx,
+            crate::toast::Toast::new("Check this field").detail(message),
+        );
+    }
     if let Some(copy) = polled.clipboard.take() {
         // A newer text copy wins over an image still being prepared.
         state.copying_image = None;
         if copy.from_extension {
             tx.copy_secret(copy.text, std::time::Duration::from_secs(60));
+        } else if copy.html.is_some() || copy.png.is_some() {
+            let mut content = elaris_ui::ClipboardContent::new(copy.text);
+            if let Some(html) = copy.html {
+                content = content.with_html(html);
+            }
+            if let Some(image) = copy.png.and_then(elaris_ui::ClipboardImage::from_png) {
+                content = content.with_image(image);
+            }
+            if !content.is_empty() {
+                tx.copy_rich(content);
+            }
         } else {
             tx.copy(copy.text);
         }

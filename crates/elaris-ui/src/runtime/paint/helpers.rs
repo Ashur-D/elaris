@@ -498,8 +498,8 @@ pub(in crate::runtime) fn own_paints(n: &Node) -> usize {
 
 /// Whether `rect` (edges) lies a pixel or more inside the rounded rectangle `mask` (edges) with
 /// corner `radii` `[tl, tr, br, bl]`, so that rounding the mask's corners can't touch it. The
-/// mask is convex, so it's enough that `rect`'s corners are inside; a continuous corner counts
-/// as its whole corner square.
+/// inscribed radius-`e = corner_extent(radius)` circular corner lies inside both circular corners
+/// (exact) and continuous corners (since `sd_continuous`'s polynomial factor `g(u) > 1.0`).
 pub(in crate::runtime) fn inside_rounded(rect: [f32; 4], mask: [f32; 4], radii: [f32; 4]) -> bool {
     const AA: f32 = 1.0;
     if rect[2] <= rect[0] || rect[3] <= rect[1] { return true; }
@@ -510,9 +510,14 @@ pub(in crate::runtime) fn inside_rounded(rect: [f32; 4], mask: [f32; 4], radii: 
         [(rect[0], rect[1]), (rect[2], rect[1]), (rect[2], rect[3]), (rect[0], rect[3])].iter().all(|&(x, y)| {
             let (dx, dy) = ((x - cx) * sx, (y - cy) * sy);
             if dx >= e || dy >= e { return true; }
-            radius > 0.0 && (radius - dx).hypot(radius - dy) <= radius - AA
+            (e - dx).hypot(e - dy) <= e - AA
         })
     })
+}
+
+/// `rect` (edges) grown by `by` on every side, as far as `within`. A negative `by` shrinks it.
+pub(in crate::runtime) fn widened(rect: [f32; 4], by: f32, within: [f32; 4]) -> [f32; 4] {
+    intersect([rect[0] - by, rect[1] - by, rect[2] + by, rect[3] + by], within)
 }
 
 /// `rect` (x, y, w, h) magnified `k` times from `r_origin` to `origin`.

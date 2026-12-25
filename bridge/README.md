@@ -27,6 +27,14 @@ ordinary windows of the default profile.
 An extension sidebar has its own view alongside the active page. It stays open across tab
 switches and can be resized without adding a tab to the user's session.
 
+`elaris_ladybird_watch_extension_windows` opts the browser into Ladybird's window model.
+Elaris reports tab-strip order, selection, pinning, focus, bounds and privacy, including a
+final report before closing the views. The bridge translates between Elaris tab IDs and
+Ladybird view IDs. Window requests are delivered as application events and answered on
+the engine thread after the UI reports the changes. Extension popouts use mini windows;
+moving a live tab uses the same handoff as detaching a tab. The engine-features fixture
+queries the current window, pins a tab and opens, resizes and removes a popup.
+
 The build-tree `extension-registry` patch selects profile ownership in manual mode. The
 `extension-sessions` and `extension-resources` patches restrict the manager, content scripts,
 tab and navigation events, network observation and package access to the owning session.
@@ -42,6 +50,11 @@ a local extension, installs it, restores legacy metadata, declines then accepts 
 checks isolation, opens its popup and removes it.
 The same test clicks a clipboard button in the popup and in an inline login picker, then checks
 that both form fields receive the selected fixture login through extension messaging.
+It also checks webpage `writeText()` and HTML `ClipboardItem` writes, form validation messages,
+and the screen wake-lock callbacks Ladybird uses for video. Elaris forwards text, HTML and PNG
+from focused, user-activated pages. The test drops a file through the UI's enter, move, leave,
+drop sequence and checks its contents, then drags text between elements within the page.
+After a leave, the bridge sends a fresh drag move before dropping so the page can accept it.
 Elaris forwards plain text from a focused, user-activated extension document only when Ladybird
 attributes the write to that extension's origin. The host treats these copies as sensitive, asks
 clipboard managers not to retain them and clears them after one minute if unchanged. Background
@@ -162,11 +175,12 @@ Elaris also applies [disable-reporting.patch](patches/disable-reporting.patch) t
 
 If reporting is enabled later, only engine crashes can be reported. `ElarisApplication` overrides `captures_browser_crashes()` to `false`, so the Elaris host process never installs Ladybird's browser crash handler. Engine processes (WebContent, RequestServer, ImageDecoder, Compositor, and the other helpers) still capture crashes. Hub, which is part of the engine, still captures its own. Every report names `application` (`elaris`), `application_version` (from `Cargo.toml`) and `engine` (`ladybird`), next to the Ladybird build information. A future reporting backend can change the two switches and set `ReportSubmission::set_post_function` to its own transport.
 
-The [Peek patch](patches/peek.patch) uses Ladybird's verified link callback for Shift-only clicks
+The [Peek patch](patches/peek.patch) uses Ladybird's verified link callback for Shift-click (Peek)
+and Cmd+Option-click on macOS or Ctrl+Alt-click on Linux (mini window)
 on HTTP, HTTPS and file links. Normal links, downloads and other modifier combinations keep
 their upstream activation paths.
 
-The `session-policies`, `session-policies-view` and `session-policies-network` patches give a `BrowsingSession` its own autoplay settings and content blocking switch with site exceptions. A session that has chosen follows them in place of the application's settings: `Application::apply_content_blocking_policy`, `send_autoplay_settings`, the network loader and the shield state all read the page's session, and `Application::apply_session_policies` sends a change to the session's live pages. The filter rules stay one immutable buffer shared by every session, so only whether they apply is per session. `persistent-session` also lets `ClearBrowsingDataOptions` name one session, so `clear_browsing_data` clears that session's stores, request-server caches and downloads and never another's. Drop each patch with the code that reads the new fields.
+The `session-policies`, `session-policies-view` and `session-policies-network` patches give a `BrowsingSession` its own autoplay settings, blocking policy and filter snapshot. `Application::apply_session_policies` updates only that session's live clients; newly launched clients receive the same snapshot. Elaris opts out of Ladybird's profile-wide list loading and updates. The `session-filter-loader` patch selects the session's matcher for navigations, service worker script and preload requests, extension identity requests and CSP directives in the UI process. Each loader retains its snapshot through in-flight work. The renderer still uses Ladybird's existing process-local matcher; a renderer belongs to only one session. `persistent-session` also lets `ClearBrowsingDataOptions` name one session, so `clear_browsing_data` clears that session's stores, request-server caches and downloads and never another's. Drop each patch with the code that reads the new fields.
 
 The [wheel-scroll-result patch](patches/wheel-scroll-result.patch) lets the host tell a wheel event that scrolled something sideways from one that did not. `LocalNavigable` counts the compositor's scroll offsets it adopts that moved a box along the x axis, and `EventLoop` finishes a wheel event the compositor scrolled with the new `EventResult::HandledScrolledHorizontally` when that count rose since the last wheel event. The bridge reports it as `WHEEL_RESULT` value 2 and Elaris keeps that gesture a scroll. The new value stays last in the enum: LibWeb's Rust code has its own `EventResult` and the two convert by value, so a value added earlier makes a key press the page cancelled read as dropped. Elastic overscroll moves no box, so it still allows a history swipe. Scrolling that another wheel event or a rendering update adopts in between can be counted for the neighbouring event.
 
@@ -242,18 +256,18 @@ autoplay = "allow"
 The same fixture server also serves `external.html` (external link prompts and the missing-handler
 notice) and `storage.html` (site data clearing); the example exercises both.
 
-## Content blocking
+## Elaris Shields
 
-Elaris turns Ladybird's content blocker on by default with EasyList and EasyPrivacy; `config.toml` or the settings page changes that. The four built-in lists are independent; none is used until enabled.
+Call `elaris_ladybird_set_view_shields` on the owner thread before the first navigation. It applies to every view in that native session. Pass an enabled flag, a JSON array of disabled hosts and the combined UTF-8 rules. A null rules pointer retains the snapshot; an empty string clears it. Invalid hosts or a failed matcher build leave the old policy and snapshot in place. Send a full snapshot for each new private generation: its views share one session and resetting it discards the snapshot.
 
-```toml
-[content_blocking]
-enabled = true       # download the enabled lists and block matching requests
-easylist = true      # advertising
-easyprivacy = true   # trackers
-cookie_notices = false
-annoyances = false
-custom_filters = "||ads.example^"
-```
+For ordinary profiles `elaris_ladybird_set_session_content_blocking` and `elaris_ladybird_set_session_shields_rules` can configure the policy and rules separately, even before creating a view. ID zero denotes the default session. Legacy list settings remain readable but do not start downloads or install rules. Elaris owns list updates and decides which snapshot to publish. Request matching uses Ladybird's adblock-rust implementation without a round trip to the host.
 
-Turning blocking on starts the download of every enabled list that has never been fetched or is older than a day. Enabling a list while blocking is on fetches it too: `elaris_ladybird_set_content_blocking` turns the engine's filter list updates off and on again, because Ladybird otherwise fetches a new list only at its daily check. A page loaded before its list arrives is not blocked, so reload it afterwards. Settings → Web content also offers **Add Link** for an HTTP(S) subscription, **Add File** to import a local list, and **Custom filters** to edit rules in Ladybird's adblock syntax. Links and imported files live in Ladybird's profile; custom rules are saved in Elaris's `[content_blocking].custom_filters` setting. Per-site exceptions remain unavailable.
+The `shields-count` patches observe existing block notifications before Ladybird's
+100-entry, unique host/type display cache. The navigation loader attributes a
+blocked navigation to its view. `elaris_ladybird_shields_snapshot` reads this
+counter and optionally enables a bounded host/type log outside private mode.
+Remove these hooks when upstream provides per-navigation totals and equivalent
+privacy controls. `elaris_ladybird_pick_element` uses the existing inspector's
+one-shot node hit test and tree callback. It returns only the selected ancestor
+path, refuses private views and times out rather than taking over an active picker.
+No script resources are loaded by the bridge.

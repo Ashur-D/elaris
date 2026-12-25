@@ -142,6 +142,81 @@ fn each_sidebar_row_spaces_its_buttons_and_takes_the_sidebar_toggle() {
 }
 
 #[test]
+fn sidebar_content_fills_an_empty_top_row_on_linux_only() {
+    use crate::ui::theme::{HEADER_HEIGHT, SIDEBAR_PAGE_PADDING};
+    use elaris_core::settings::{AddressBarPosition, SidebarSide};
+
+    let empty_top = if cfg!(elaris_ui = "linux") {
+        SIDEBAR_PAGE_PADDING
+    } else {
+        HEADER_HEIGHT
+    };
+    for position in [
+        AddressBarPosition::Sidebar,
+        AddressBarPosition::CompactToolbar,
+    ] {
+        for side in [SidebarSide::Left, SidebarSide::Right] {
+            let mut state = AppState::new(Some("one.example"));
+            state.settings.address_bar = position;
+            state.settings.sidebar_side = side;
+            state.settings.toolbar.start = vec![ToolbarItem::SidebarToggle];
+            let mut window = runtime(state);
+            let top = |window: &Runtime<AppState>| rect(window, "sidebar-body").unwrap()[1];
+            assert_eq!(top(&window), HEADER_HEIGHT, "{position:?} {side:?}");
+
+            // A spacer alone draws nothing.
+            for start in [vec![], vec![ToolbarItem::Spacer]] {
+                window.update(|state, _| state.settings.toolbar.start = start);
+                window.frame(2.0);
+                window.frame(3.0);
+                assert_eq!(top(&window), empty_top, "{position:?} {side:?}");
+            }
+
+            // Customizing brings the row back to drop buttons into.
+            window.update(|state, tx| state.open_toolbar_customize(tx));
+            window.frame(4.0);
+            window.frame(5.0);
+            assert_eq!(top(&window), HEADER_HEIGHT, "{position:?} {side:?}");
+        }
+    }
+}
+
+#[cfg(elaris_ui = "linux")]
+#[test]
+fn window_controls_stay_clear_of_sidebar_content_in_the_top_row() {
+    use elaris_core::settings::SidebarSide;
+
+    for side in [SidebarSide::Left, SidebarSide::Right] {
+        let mut state = AppState::new(Some("one.example"));
+        state.titlebar = crate::app::LinuxTitlebar::hover_for_tests();
+        state.settings.address_bar = elaris_core::settings::AddressBarPosition::Sidebar;
+        state.settings.sidebar_side = side;
+        state.settings.toolbar.start.clear();
+        let mut window = runtime(state);
+        assert!(rect(&window, "close-window").is_none());
+        window.update(|state, tx| {
+            state.titlebar.set_top_hovered(true);
+            tx.instant();
+        });
+        window.frame(2.0);
+        window.frame(3.0);
+        let sidebar = rect(&window, "sidebar").unwrap();
+        let close = rect(&window, "close-window").expect("the revealed controls");
+        assert!(
+            close[0] >= sidebar[0] + sidebar[2] || close[0] + close[2] <= sidebar[0],
+            "{side:?}: {close:?} over {sidebar:?}"
+        );
+
+        let [x, y] = center(&window, "omnibox-launcher");
+        window.pointer_move(x, y);
+        window.pointer_down(x, y);
+        window.pointer_up(x, y);
+        window.frame(4.0);
+        assert!(window.state.omnibox.open, "{side:?}");
+    }
+}
+
+#[test]
 fn two_spacers_center_the_buttons_between_them() {
     let mut runtime = runtime(AppState::new(Some("one.example")));
     runtime.update(|state, _| {
@@ -1037,4 +1112,100 @@ fn zoom_hud_survives_a_shrunk_compact_toolbar() {
     );
     assert!(rect(&window, "zoom-hud").is_some());
     assert!(rect(&window, "zoom-indicator").is_none());
+}
+
+/// The compact toolbar on a page that is zoomed, can be translated, or both.
+fn compact_toolbar_with(
+    style: elaris_core::settings::CompactToolbarStyle,
+    zoomed: bool,
+    translatable: bool,
+) -> Runtime<AppState> {
+    let mut state = AppState::new(Some("https://example.org"));
+    state.settings.reduce_motion = false;
+    state.set_address_bar(elaris_core::settings::AddressBarPosition::CompactToolbar);
+    state.set_compact_toolbar_style(style);
+    let tab = state.browser.active_tab().unwrap().id();
+    if zoomed {
+        state.change_page_zoom(tab, 10);
+    }
+    state.browser.tab_mut(tab).unwrap().translation.offered = translatable;
+    runtime(state)
+}
+
+#[test]
+fn compact_toolbar_keeps_zoom_and_translate_under_the_pointer() {
+    use elaris_core::settings::CompactToolbarStyle::{Docked, Floating};
+    for style in [Docked, Floating] {
+        for key in ["translate-button", "zoom-indicator"] {
+            let mut window = compact_toolbar_with(style, true, true);
+            let resting = window.presented(key).unwrap().0;
+            let [x, y] = center(&window, key);
+            for (hovered, y) in [(true, y), (false, y + 200.0)] {
+                window.pointer_move(x, y);
+                for _ in 0..30 {
+                    window.frame(1.0 / 60.0);
+                    let now = window.presented(key).unwrap().0;
+                    assert!(
+                        (now[0] - resting[0]).abs() < 0.5,
+                        "{style:?}: {key} moved from {} to {}, hovered: {hovered}",
+                        resting[0],
+                        now[0]
+                    );
+                }
+                window.frame(1.0);
+                assert_eq!(rect(&window, "omnibox-buttons").is_some(), hovered);
+            }
+        }
+
+        let mut window = compact_toolbar_with(style, true, true);
+        let tab = window.state.browser.active_tab().unwrap().id();
+        let [x, y] = center(&window, "zoom-indicator");
+        window.pointer_move(x, y);
+        window.frame(0.5);
+        window.pointer_down(x, y);
+        window.pointer_up(x, y);
+        window.frame(0.5);
+        assert_eq!(
+            window.state.zoom_menu,
+            Some((tab, crate::ui::ZoomAnchor::AddressBar)),
+            "{style:?}"
+        );
+    }
+}
+
+#[test]
+fn compact_toolbar_zoom_and_translate_fade_where_they_were() {
+    use elaris_core::settings::CompactToolbarStyle::{Docked, Floating};
+    for style in [Docked, Floating] {
+        // One at a time, so nothing else moves the row.
+        for (key, zoomed) in [("translate-button", false), ("zoom-indicator", true)] {
+            let mut window = compact_toolbar_with(style, zoomed, !zoomed);
+            let middle = |[x, _, w, _]: [f32; 4]| x + w / 2.0;
+            let resting = middle(window.presented(key).unwrap().0);
+            window.update(|state, _| {
+                let id = state.browser.active_tab().unwrap().id();
+                let tab = state.browser.tab_mut(id).unwrap();
+                tab.translation.offered = false;
+                tab.zoom_override = None;
+            });
+            let mut fading = 0;
+            for _ in 0..30 {
+                window.frame(1.0 / 60.0);
+                let Some((now, alpha)) = window.presented(key) else {
+                    break;
+                };
+                if alpha > 0.001 {
+                    fading += 1;
+                    assert!(
+                        (middle(now) - resting).abs() < 0.5,
+                        "{style:?}: {key} moved from {resting} to {}",
+                        middle(now)
+                    );
+                }
+            }
+            assert!(fading > 1, "{style:?}: {key} fades");
+            window.frame(1.0);
+            assert!(rect(&window, key).is_none());
+        }
+    }
 }

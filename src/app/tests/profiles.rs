@@ -110,23 +110,23 @@ fn profile_switch_actions_keep_or_create_native_hosts() {
         elaris_ui::App::new(crate::app_spec(AppState::new_window, false)),
     ));
     crate::app::register_window(id, window);
-    state.switch_to_profile(work);
+    state.switch_to_profile(work, &mut tx);
     assert!(state.poll_profile_switch(&mut tx));
     assert_eq!(state.window_id, id);
     assert_eq!(state.window_profile(), work);
     assert_eq!(crate::app::open_windows_of(work), 1);
     assert_eq!(crate::app::open_windows_of(default), 0);
-    state.switch_to_profile(default);
+    state.switch_to_profile(default, &mut tx);
     assert!(state.poll_profile_switch(&mut tx));
     assert_eq!(state.browser.active_space(), space);
-    state.switch_to_profile(work);
+    state.switch_to_profile(work, &mut tx);
     assert!(state.poll_profile_switch(&mut tx));
     state.set_profile_switch_mode(ProfileSwitchMode::NewWindow);
-    state.switch_to_profile(default);
+    state.switch_to_profile(default, &mut tx);
     assert_eq!(crate::app::open_windows_of(default), 1);
     assert!(state.profile_switch.is_none());
     state.set_close_previous_window(true);
-    state.switch_to_profile(default);
+    state.switch_to_profile(default, &mut tx);
     assert_eq!(crate::app::open_windows_of(default), 2);
     assert_eq!(crate::app::open_windows_of(work), 1);
     assert!(!state.poll_profile_switch(&mut tx));
@@ -175,7 +175,7 @@ fn a_page_can_cancel_a_same_window_profile_switch() {
     let host =
         crate::profiles::Profiles::open(elaris_core::paths::Paths::for_profile_root(root.path()))
             .unwrap();
-    state.switch_to_profile(host.create("Work").unwrap());
+    state.switch_to_profile(host.create("Work").unwrap(), &mut Tx::default());
     assert!(!state.closing_tabs.is_empty());
     fake.updates
         .send(Update::CloseDecision(tab, false))

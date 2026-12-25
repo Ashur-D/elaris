@@ -5,6 +5,7 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, OnceLock, RwLock};
 
+use elaris_core::downloads::DownloadId;
 use elaris_core::history::{Entry, History};
 
 use super::history::HistoryEvent;
@@ -30,6 +31,9 @@ pub(super) struct SharedHistory {
     pub(super) page_revisions: Mutex<HashMap<u64, u64>>,
     pub(super) active_windows: Mutex<std::collections::HashSet<u64>>,
     pub(super) history_events: Mutex<Vec<HistoryEvent>>,
+    /// Downloads whose clear reached the disk. Kept for the session, so neither a save queued with
+    /// an older list nor launch data applied late can bring them back.
+    pub(super) cleared_downloads: Mutex<HashSet<DownloadId>>,
 }
 
 pub(super) fn publish_history(shared: &SharedHistory, event: HistoryEvent) {

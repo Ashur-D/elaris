@@ -5,6 +5,7 @@ use crate::ui::components::tab_panel::{tab_labels, tab_symbol};
 use crate::ui::icons;
 use crate::ui::theme;
 use elaris::engine_api::{Edit, MediaAction, PageMenu};
+use elaris_core::settings::PageStyle;
 use elaris_ui::FileDialogOptions;
 use elaris_ui::tok::type_;
 use elaris_ui::{El, Icon, PointerPress, Tx, col, el, icon, row, text};
@@ -55,6 +56,7 @@ impl PageMenuState {
 impl AppState {
     pub(crate) fn dismiss_page_menu(&mut self) {
         self.page_menu = Default::default();
+        self.open_menu_submenu = None;
     }
 }
 
@@ -500,9 +502,28 @@ pub(crate) fn view(state: &AppState, theme: &Theme, layer: &mut Vec<El>, window_
         menu = menu.item(item(id, "Select All", move |s, _| {
             s.browser.send(id, ViewCommand::Edit(Edit::SelectAll))
         }));
+        if state.is_mini() {
+            menu = menu.item(item(id, "Open in Elaris", crate::app::open_in_browser));
+        }
+        if info.media.is_none() {
+            menu = page_style(menu.separator(), state, id);
+        }
     }
     menu = extensions::add(menu, id, &info.extensions, native_menus());
     menu.build(state, theme, layer);
+}
+
+/// "Page Style", the choice Settings offers under Appearance. Connected tabs need pages edge to
+/// edge, so the choices are disabled with them.
+pub(crate) fn page_style(menu: Menu, state: &AppState, id: TabId) -> Menu {
+    menu.submenu(
+        "Page Style",
+        PageStyle::ALL.map(|style| {
+            item(id, style.label(), move |s, _| s.set_page_style(style))
+                .checked(state.page_style() == style)
+                .disabled(state.connected_tabs())
+        }),
+    )
 }
 
 /// The page's translation choices, as the address field's translate button offers them.
@@ -538,6 +559,18 @@ fn link_destinations(menu: Menu, state: &AppState, id: TabId, request: u64, url:
             state.open_related_window(Some(&private_url), true, tx);
         }));
     }
+    let mini_url = url.to_owned();
+    menu = menu.item(
+        item(id, "Open Link in Mini Window", move |s, _| {
+            s.browser.send(id, ViewCommand::PrepareContext(request));
+            s.open_mini_link(id, mini_url.clone(), request);
+        })
+        .hint(if cfg!(target_os = "macos") {
+            "⌥⌘Click"
+        } else {
+            "Ctrl+Alt+Click"
+        }),
+    );
     let split_url = url.to_owned();
     menu.item(
         item(id, "Open Link in Split View", move |s, tx| {

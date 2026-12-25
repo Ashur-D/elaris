@@ -425,6 +425,7 @@ pub(crate) struct PresentFlag {
     live: bool,
     /// App layers under the UI (`NativeSurface::set_layer`) move with the drawable.
     layers: bool,
+    controls: bool,
     written: bool,
 }
 
@@ -459,8 +460,13 @@ impl PresentFlag {
         self.write()
     }
 
+    pub(crate) fn controls(&mut self, on: bool) -> Option<bool> {
+        self.controls = on;
+        self.write()
+    }
+
     fn write(&mut self) -> Option<bool> {
-        let on = self.moving || self.materials || self.live || self.layers;
+        let on = self.moving || self.materials || self.live || self.layers || self.controls;
         (on != self.written).then(|| { self.written = on; on })
     }
 }

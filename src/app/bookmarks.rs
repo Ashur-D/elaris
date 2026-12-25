@@ -65,6 +65,7 @@ pub(crate) struct BookmarksState {
     pub(crate) editor: Option<Editor>,
     /// The bar folder whose menu is open, and the folders opened within it.
     pub(crate) open_folders: Vec<BookmarkId>,
+    pub(crate) bar_context: Option<BookmarkId>,
     /// The vertical sidebar's bookmarks menu is open.
     pub(crate) sidebar_menu: bool,
     /// The bookmark whose More menu is open on the bookmarks page.
@@ -193,6 +194,7 @@ impl AppState {
             // The replacement uses fresh IDs; discard views and editors tied to the old tree.
             self.bookmarks.editor = None;
             self.bookmarks.open_folders.clear();
+            self.bookmarks.bar_context = None;
             self.bookmarks.sidebar_menu = false;
             self.bookmarks.row_menu = None;
             self.bookmarks.page.folder = BookmarkId::BAR;
@@ -468,6 +470,9 @@ impl AppState {
     /// The addresses of links on show in the sidebar's menu or the bookmarks page that
     /// still lack a title or icon.
     fn bookmarks_on_show(&self) -> Vec<String> {
+        let bar_visible = self.horizontal_tabs()
+            && self.settings.bookmarks_bar
+            && self.browser.fullscreen_tab().is_none();
         let menu_open = self.bookmarks.sidebar_menu || !self.bookmarks.open_folders.is_empty();
         let on_page = self.browser.active_tab().is_some_and(|tab| {
             tab.internal
@@ -475,12 +480,12 @@ impl AppState {
                     InternalPage::Bookmarks,
                 ))
         });
-        if !menu_open && !on_page {
+        if !menu_open && !on_page && !bar_visible {
             return Vec::new();
         }
         let bookmarks = self.bookmarks();
         let mut shown: Vec<&Bookmark> = Vec::new();
-        if menu_open {
+        if menu_open || bar_visible {
             shown.extend(bookmarks.bar());
         }
         if let Some(folder) = self
@@ -574,7 +579,14 @@ impl AppState {
         };
         self.toasts.show(tx, message);
         open_bookmarks(self, tx);
-        self.bookmarks.page.open_folder(BookmarkId::OTHER);
+        self.name_new_bookmark_folder(BookmarkId::OTHER, folder, tx);
+    }
+
+    /// Scrolls the bookmarks page to `folder`, just made in `parent`, and opens the editor to
+    /// name it. A search is cleared first, as its results may leave the folder out.
+    fn name_new_bookmark_folder(&mut self, parent: BookmarkId, folder: BookmarkId, tx: &mut Tx) {
+        self.bookmarks.page.open_folder(parent);
+        tx.scroll_into_view(format!("bookmarks-row-{}", folder.get()));
         self.edit_bookmark(folder, BookmarkEditorOrigin::Page);
     }
 
@@ -674,11 +686,11 @@ impl AppState {
     }
 
     /// Adds a folder to the end of `parent` and opens the editor to name it.
-    pub(crate) fn add_bookmark_folder(&mut self, parent: BookmarkId) {
+    pub(crate) fn add_bookmark_folder(&mut self, parent: BookmarkId, tx: &mut Tx) {
         if let Some(id) =
             self.change_bookmarks(|bookmarks| bookmarks.add_folder(parent, "New Folder", now()))
         {
-            self.edit_bookmark(id, BookmarkEditorOrigin::Page);
+            self.name_new_bookmark_folder(parent, id, tx);
         }
     }
 

@@ -263,6 +263,8 @@ pub struct Atlas {
     pub pages: Vec<AtlasPage>,
     pub(crate) resets: u64,
     pub(crate) rasterized: u64,
+    missed: u64,
+    missed_this_frame: bool,
     scale_generation: u64,
     shelf: Shelf,
     page0_gen: u64,
@@ -437,6 +439,7 @@ impl Atlas {
         self.pages = Vec::new();
         self.clock += 1;
         self.resets += 1;
+        self.missed_this_frame = false;
         self.shelf.reset(self.clock);
         self.page0_gen = self.alloc_page_gen();
         self.map = GlyphMap::default();
@@ -449,6 +452,20 @@ impl Atlas {
     /// Number of glyphs and icons placed into the atlas since creation.
     pub fn rasterized(&self) -> u64 {
         self.rasterized
+    }
+
+    /// Glyphs and icons no page had room for since creation.
+    #[doc(hidden)]
+    #[inline]
+    pub fn missed(&self) -> u64 {
+        self.missed
+    }
+
+    /// Whether no page had room for a glyph or icon in the current frame.
+    #[doc(hidden)]
+    #[inline]
+    pub fn missed_this_frame(&self) -> bool {
+        self.missed_this_frame
     }
 
     /// Rasterized glyph entries, for tests that bound the atlas.
@@ -473,6 +490,8 @@ impl Atlas {
             pages: Vec::new(),
             resets: 0,
             rasterized: 0,
+            missed: 0,
+            missed_this_frame: false,
             scale_generation: 0,
             shelf: Shelf::new(1),
             page0_gen: 1,
@@ -562,6 +581,7 @@ impl Atlas {
     }
 
     pub(crate) fn begin_frame(&mut self, pinned_mask: u32) {
+        self.missed_this_frame = false;
         // A text flight's glyphs keep their outline records until it lands.
         if self.outlines.begin_frame(pinned_mask != 0) {
             self.forget_outline_masks();
@@ -666,6 +686,8 @@ impl Atlas {
         // Every page is referenced by this frame (or pinned by a text flight). Never
         // overwrite emitted quads to satisfy a later request. Failure is not cached,
         // so the request can succeed after a subsequent frame frees capacity.
+        self.missed = self.missed.wrapping_add(1);
+        self.missed_this_frame = true;
         None
     }
 

@@ -22,8 +22,10 @@ pub(crate) enum Update {
     Thumbnail(TabId, Thumbnail),
     /// Selected page text for the find bar's guarded initial query.
     FindSelection(TabId, u64, String),
+    PickedElement(TabId, u64, String),
     NewTab(TabId, String, u64, bool),
-    Popup(TabId, u64, bool),
+    Popup(TabId, u64, bool, bool),
+    MiniLink(TabId, String, u64),
     /// The pending tab holding this tab's page source.
     SourceTab(TabId, u64, bool),
     ExtensionPopup(TabId, u64, String),
@@ -41,6 +43,7 @@ pub(crate) enum Update {
     Peek(TabId, String, u64),
     ContextMenu(TabId, elaris::engine_api::PageMenu),
     Clipboard(TabId, elaris::ladybird::ClipboardText),
+    ValidationMessage(TabId, String),
     /// The page asked for the pointer (`true`), or its lock ended (`false`).
     PointerLock(TabId, bool),
     CloseDecision(TabId, bool),
@@ -51,8 +54,6 @@ pub(crate) enum Update {
     DownloadStartFailed(DownloadId, String, elaris_core::context::ContextKey),
     DownloadActionFailed(DownloadId, String, elaris_core::context::ContextKey),
     DownloadDirectoryFailed(String, elaris_core::context::ContextKey),
-    /// Current custom lists, optionally returned after a user action.
-    ContentBlockerLists(CustomContentBlockerListsUpdate),
     /// Ladybird rejected a proposed user ruleset, leaving its active filters untouched.
     ContentBlockerRulesRejected(String, elaris_core::context::ContextKey),
     /// A permission the user chose to keep, in the context whose view asked.
@@ -68,6 +69,7 @@ pub(crate) enum Update {
     EndProcessFailed(TabId, String),
     ExtensionIcon(Option<elaris::ladybird::ExtensionButton>),
     ExtensionBindings(elaris::ladybird::ExtensionBindings),
+    WindowRequest(u64, Box<elaris::ladybird::WindowRequest>),
     /// The installed extensions, for the extensions page in this tab.
     Extensions(
         TabId,
@@ -77,23 +79,6 @@ pub(crate) enum Update {
     ),
     /// The engine could not start or stopped; no tab will hear from it again.
     Failed(String),
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[cfg_attr(not(feature = "ladybird-bridge"), allow(dead_code))]
-pub(crate) enum ContentBlockerListAction {
-    SubscriptionAdded,
-    FileImported,
-    ListRemoved,
-}
-
-pub(crate) type CustomContentBlockerList = elaris::engine_api::CustomContentBlockerList;
-
-#[derive(Debug)]
-pub(crate) struct CustomContentBlockerListsUpdate {
-    pub(crate) tab: TabId,
-    pub(crate) action: Option<ContentBlockerListAction>,
-    pub(crate) result: Result<Vec<CustomContentBlockerList>, String>,
 }
 
 /// What one tab's view reported.
@@ -116,6 +101,7 @@ pub(crate) enum TabUpdate {
     Title(String),
     Loading(bool),
     Favicon(Option<Favicon>),
+    Shields(elaris::engine_api::ShieldsSnapshot),
     History {
         back: bool,
         forward: bool,
@@ -142,6 +128,7 @@ pub(crate) enum TabUpdate {
     FullscreenAsked(bool),
     WebFullscreen(bool),
     PlayingAudio(bool),
+    ScreenWakeLock(bool),
     Playback(Option<elaris::engine_api::Playback>),
     Artwork(Option<Favicon>),
     Crashed(Option<elaris::engine_api::Crash>),
@@ -254,8 +241,10 @@ pub(crate) fn update_tab(update: &Update) -> Option<TabId> {
         | Update::ViewReset(id, _)
         | Update::Thumbnail(id, _)
         | Update::FindSelection(id, _, _)
+        | Update::PickedElement(id, _, _)
         | Update::NewTab(id, _, _, _)
-        | Update::Popup(id, _, _)
+        | Update::Popup(id, _, _, _)
+        | Update::MiniLink(id, _, _)
         | Update::SourceTab(id, _, _)
         | Update::ExtensionPopup(id, _, _)
         | Update::ExtensionSidebarOpen(id, _, _)
@@ -270,13 +259,13 @@ pub(crate) fn update_tab(update: &Update) -> Option<TabId> {
         | Update::Peek(id, _, _)
         | Update::ContextMenu(id, _)
         | Update::Clipboard(id, _)
+        | Update::ValidationMessage(id, _)
         | Update::PointerLock(id, _)
         | Update::CloseDecision(id, _)
         | Update::FormPicker(id, _)
         | Update::Processes(id, _)
         | Update::EndProcessFailed(id, _)
         | Update::Extensions(id, ..) => Some(*id),
-        Update::ContentBlockerLists(update) => Some(update.tab),
         _ => None,
     }
 }

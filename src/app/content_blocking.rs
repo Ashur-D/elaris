@@ -4,7 +4,7 @@
 
 use std::path::Path;
 
-use crate::engine::{Command, ContentBlockerListAction};
+use crate::shields::Job;
 use elaris_core::settings::SettingsChange;
 use elaris_ui::{FileDialogOptions, TextEdit, Tx};
 
@@ -21,7 +21,6 @@ impl AppState {
         self.content_blocking_url = TextEdit::default();
         self.content_blocking_error = None;
         self.content_blocking_dialog = Some(Dialog::Subscription);
-        self.refresh_custom_content_blocker_lists();
     }
 
     pub(crate) fn open_custom_content_blocker_rules(&mut self) {
@@ -30,7 +29,6 @@ impl AppState {
             TextEdit::new(self.settings.content_blocking.custom_filters.clone());
         self.content_blocking_error = None;
         self.content_blocking_dialog = Some(Dialog::CustomRules);
-        self.refresh_custom_content_blocker_lists();
     }
 
     pub(crate) fn close_content_blocking_dialog(&mut self) {
@@ -39,7 +37,7 @@ impl AppState {
         self.content_blocking_error = None;
     }
 
-    pub(crate) fn add_content_blocker_subscription(&mut self, tx: &mut Tx) {
+    pub(crate) fn add_content_blocker_subscription(&mut self, _tx: &mut Tx) {
         let url = self.content_blocking_url.text.trim();
         if url.contains('\0')
             || elaris_core::permissions::PermissionStore::origin(url).is_none()
@@ -49,25 +47,15 @@ impl AppState {
                 Some("Enter a valid HTTP or HTTPS filter URL.".to_owned());
             return;
         }
-        if !self.browser.engine_ready() {
-            self.content_blocking_error =
-                Some("Filter lists need the bundled Ladybird engine.".to_owned());
+        if self.browser.private || !self.shared.shields.submit(Job::Subscribe(url.to_owned())) {
+            self.content_blocking_error = Some(
+                "Filter subscriptions require a regular browser window with Shields available."
+                    .into(),
+            );
             return;
         }
-
-        let Some(tab) = self.browser.active_tab().map(crate::tab::Tab::id) else {
-            self.content_blocking_error =
-                Some("Open a browser tab to add a filter list.".to_owned());
-            return;
-        };
-        self.browser
-            .send_application(Command::AddContentBlockerSubscription {
-                tab,
-                url: url.to_owned(),
-            });
         self.content_blocking_dialog = None;
         self.content_blocking_error = None;
-        let _ = tx;
     }
 
     pub(crate) fn open_content_blocker_file(&mut self, tx: &mut Tx) {
@@ -95,22 +83,10 @@ impl AppState {
         };
         match result {
             Ok((name, contents)) => {
-                if !self.browser.engine_ready() {
-                    self.toasts
-                        .show(tx, "Filter lists need the bundled Ladybird engine");
-                    return true;
+                if self.browser.private || !self.shared.shields.submit(Job::Import(name, contents))
+                {
+                    self.toasts.show(tx, "Could not import the filter list");
                 }
-                let Some(tab) = self.browser.active_tab().map(crate::tab::Tab::id) else {
-                    self.toasts
-                        .show(tx, "Open a browser tab to import a filter list");
-                    return true;
-                };
-                self.browser
-                    .send_application(Command::ImportContentBlockerList {
-                        tab,
-                        name,
-                        contents,
-                    });
             }
             Err(error) => self.toasts.show(tx, error),
         }
@@ -140,24 +116,8 @@ impl AppState {
     }
 
     pub(crate) fn remove_custom_content_blocker_list(&mut self, identifier: String, tx: &mut Tx) {
-        if !self.browser.engine_ready() {
-            self.toasts
-                .show(tx, "Filter lists need the bundled Ladybird engine");
-            return;
-        }
-        let Some(tab) = self.browser.active_tab().map(crate::tab::Tab::id) else {
-            self.toasts
-                .show(tx, "Open a browser tab to remove a filter list");
-            return;
-        };
-        self.browser
-            .send_application(Command::RemoveContentBlockerList { tab, identifier });
-    }
-
-    fn refresh_custom_content_blocker_lists(&self) {
-        if let Some(tab) = self.browser.active_tab().map(crate::tab::Tab::id) {
-            self.browser
-                .send_application(Command::GetContentBlockerLists(tab));
+        if self.browser.private || !self.shared.shields.submit(Job::Remove(identifier)) {
+            self.toasts.show(tx, "Could not remove the filter list");
         }
     }
 
@@ -166,32 +126,9 @@ impl AppState {
         polled: &crate::browser::Polled,
         tx: &mut Tx,
     ) -> bool {
-        let mut changed = false;
-        for update in &polled.content_blocker_lists {
-            match &update.result {
-                Ok(lists) => {
-                    self.custom_content_blocker_lists = lists.clone();
-                    if let Some(action) = update.action {
-                        let message = match action {
-                            ContentBlockerListAction::SubscriptionAdded => {
-                                "Filter subscription added"
-                            }
-                            ContentBlockerListAction::FileImported => "Filter list imported",
-                            ContentBlockerListAction::ListRemoved => "Filter list removed",
-                        };
-                        self.toasts.show(tx, message);
-                    }
-                }
-                Err(error) if update.action.is_some() => {
-                    self.toasts
-                        .show(tx, format!("Could not update filter lists: {error}"));
-                }
-                Err(error) => {
-                    self.toasts
-                        .show(tx, format!("Could not read custom filter lists: {error}"));
-                }
-            }
-            changed = true;
+        let mut changed = self.poll_shields(tx);
+        if polled.engine_restarted {
+            self.sync_engine_content_blocking();
         }
         for error in &polled.content_blocker_rules_errors {
             self.toasts
@@ -213,7 +150,7 @@ impl AppState {
     }
 
     fn commit_custom_content_blocker_rules(&mut self, filters: String, tx: &mut Tx) {
-        if self.settings.content_blocking.custom_filters == filters {
+        if self.browser.private || self.settings.content_blocking.custom_filters == filters {
             self.content_blocking_dialog = None;
             self.content_blocking_error = None;
             return;
@@ -223,11 +160,7 @@ impl AppState {
         self.save_setting(SettingsChange::ContentBlockingCustomFilters(
             filters.clone(),
         ));
-        self.browser
-            .send_application(Command::SetCustomContentBlockerFilters(
-                filters,
-                self.engine_owner().key(),
-            ));
+        self.sync_engine_content_blocking();
         self.content_blocking_dialog = None;
         self.content_blocking_error = None;
         self.toasts.show(tx, "Custom filters saved");

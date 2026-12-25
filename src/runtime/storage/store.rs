@@ -9,33 +9,36 @@ use std::sync::{Arc, Mutex};
 
 use elaris_core::bookmarks::Bookmarks;
 use elaris_core::config::{self, ConfigLoad};
+use elaris_core::downloads::Download;
 use elaris_core::passport::{Passport, PassportId};
 use elaris_core::paths::{Paths, display_path};
 use elaris_core::permissions::{PermissionKind, PermissionState};
 use elaris_core::settings::SettingsChange;
 
 use super::bookmarks::SaveError;
-use super::history::HistoryHandle;
+use super::history::{DownloadClear, HistoryHandle};
 use super::history_cache::{Notify, SharedHistory};
 use super::queue::QueueMetrics;
 #[cfg(test)]
 use super::queue::QueueMetricsSnapshot;
 use super::session;
+use super::session_saves::Snapshot;
 #[cfg(test)]
 use super::worker::WORKERS;
-use super::worker::{Command, ProfileFiles, register_worker, run_worker};
+use super::worker::{ClearTarget, Command, ProfileFiles, register_worker, run_worker};
 use elaris_session::Session;
 
 const STORAGE_FLUSH_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
 
 pub(crate) struct Storage {
+    #[cfg(test)]
+    pub(super) join_on_drop: bool,
     session: Mutex<Option<Vec<Session>>>,
     /// Cleared when the saved sessions cannot be used, so the file is never replaced by saves
     /// that did not come from it.
-    session_writable: AtomicBool,
+    session_writable: Arc<AtomicBool>,
     startup_data: Arc<Mutex<Option<StartupData>>>,
     startup_data_applied: AtomicBool,
-    startup_download_history_clear: Mutex<Option<Option<std::time::SystemTime>>>,
     bookmarks_path: std::path::PathBuf,
     bookmarks_save_error: SaveError,
     config_load: Mutex<Option<Result<ConfigLoad, String>>>,
@@ -51,7 +54,7 @@ pub(crate) struct Storage {
 }
 
 pub(crate) struct StartupData {
-    pub(crate) download_history: Vec<elaris_core::downloads::Download>,
+    pub(crate) download_history: Arc<Vec<Download>>,
     pub(crate) bookmarks: Bookmarks,
     pub(crate) passport: LoadedPassport,
 }
@@ -59,7 +62,7 @@ pub(crate) struct StartupData {
 /// The profile's Passport as launch found it.
 pub(crate) struct LoadedPassport {
     pub(crate) passport: Passport,
-    /// False when the file is from a newer Elaris, which this one must not overwrite.
+    /// False for a newer Passport or one we couldn't preserve for recovery.
     pub(crate) writable: bool,
     /// Made this launch, so its first stamp is newly awarded.
     pub(crate) created: bool,
@@ -72,7 +75,14 @@ pub(crate) enum ConfigEvent {
 }
 
 impl Storage {
+    #[cfg(test)]
     pub(crate) fn open(paths: Paths) -> io::Result<Self> {
+        Self::open_holding(paths, ())
+    }
+
+    /// Opens storage whose worker keeps `held` until every queued write has finished, which can be
+    /// after this handle drops.
+    pub(crate) fn open_holding(paths: Paths, held: impl Send + 'static) -> io::Result<Self> {
         crate::startup_perf::measure_once("profile_directory_initialization", || {
             paths.create_directories()?;
             elaris_core::context::adopt_storage(&paths, |path, bytes| {
@@ -99,6 +109,8 @@ impl Storage {
                     (None, false)
                 }
             };
+        let session_writable = Arc::new(AtomicBool::new(session_writable));
+        let worker_session_writable = Arc::clone(&session_writable);
         let (commands, receiver) = mpsc::channel();
         let metrics = Arc::new(QueueMetrics {
             report: elaris_core::dev::var("ELARIS_STORAGE_PERF").is_some(),
@@ -122,6 +134,7 @@ impl Storage {
         let worker = std::thread::Builder::new()
             .name("elaris-storage".to_owned())
             .spawn(move || {
+                let _held = held;
                 run_worker(
                     receiver,
                     worker_shared,
@@ -129,6 +142,7 @@ impl Storage {
                         paths: worker_paths,
                         startup_data: worker_startup_data,
                         bookmarks_save_error: worker_bookmarks_save_error,
+                        session_writable: worker_session_writable,
                     },
                     worker_config_events,
                     worker_metrics,
@@ -138,11 +152,12 @@ impl Storage {
             })?;
         register_worker(commands.clone(), Arc::clone(&metrics), worker);
         Ok(Self {
+            #[cfg(test)]
+            join_on_drop: true,
             session: Mutex::new(session),
-            session_writable: AtomicBool::new(session_writable),
+            session_writable,
             startup_data,
             startup_data_applied: AtomicBool::new(false),
-            startup_download_history_clear: Mutex::new(None),
             bookmarks_path: paths.bookmarks_file,
             bookmarks_save_error,
             config_load: Mutex::new(config_load),
@@ -164,23 +179,16 @@ impl Storage {
 
     /// Launch data read on the storage thread, once.
     pub(crate) fn take_startup_data(&self) -> Option<StartupData> {
-        let mut data = self
-            .startup_data
+        self.startup_data
             .lock()
             .expect("startup storage data lock poisoned")
-            .take()?;
-        if let Some(since) = *self
-            .startup_download_history_clear
-            .lock()
-            .expect("download history startup clear lock poisoned")
-        {
-            data.download_history
-                .retain(|download| since.is_some_and(|since| download.started_at < since));
-        }
-        Some(data)
+            .take()
     }
 
     pub(crate) fn mark_startup_data_applied(&self) {
+        let _ = self
+            .metrics
+            .enqueue(&self.commands, Command::StartupApplied);
         self.startup_data_applied.store(true, Ordering::Release);
     }
 
@@ -188,21 +196,9 @@ impl Storage {
         self.startup_data_applied.load(Ordering::Acquire)
     }
 
-    pub(crate) fn clear_startup_download_history(&self, since: Option<std::time::SystemTime>) {
-        let mut requested = self
-            .startup_download_history_clear
-            .lock()
-            .expect("download history startup clear lock poisoned");
-        *requested = Some(match (*requested, since) {
-            (Some(None), _) | (_, None) => None,
-            (Some(Some(previous)), Some(current)) => Some(previous.min(current)),
-            (None, since) => since,
-        });
-    }
-
-    pub(crate) fn save_download_history(&self, encoded: String) -> Result<(), String> {
+    pub(crate) fn save_download_history(&self, downloads: Vec<Download>) -> Result<(), String> {
         self.metrics
-            .enqueue(&self.commands, Command::SaveDownloads(encoded))
+            .enqueue(&self.commands, Command::SaveDownloads(downloads))
             .map_err(|_| "download history storage worker has stopped".to_owned())
     }
 
@@ -367,6 +363,7 @@ impl Storage {
             .expect("browsing data size lock poisoned")
     }
 
+    /// Queues a snapshot. The worker retries a failed write until it or a newer one is saved.
     pub(crate) fn save_sessions_for_launch(
         &self,
         sessions: Vec<Session>,
@@ -376,7 +373,14 @@ impl Storage {
         self.metrics
             .enqueue(
                 &self.commands,
-                Command::SaveSessions(sessions, restore_on_launch, None, std::time::Instant::now()),
+                Command::SaveSessions(
+                    Snapshot {
+                        sessions,
+                        restore_on_launch,
+                        queued_at: std::time::Instant::now(),
+                    },
+                    None,
+                ),
             )
             .map_err(|_| "session storage worker has stopped".to_owned())
     }
@@ -402,7 +406,14 @@ impl Storage {
         self.metrics
             .enqueue(
                 &self.commands,
-                Command::SaveSessions(sessions, true, Some(finished), std::time::Instant::now()),
+                Command::SaveSessions(
+                    Snapshot {
+                        sessions,
+                        restore_on_launch: true,
+                        queued_at: std::time::Instant::now(),
+                    },
+                    Some(finished),
+                ),
             )
             .map_err(|_| "session storage worker has stopped".to_owned())?;
         pending
@@ -415,7 +426,8 @@ impl Storage {
         self.save_sessions_for_launch(vec![session], true)
     }
 
-    /// Give pending saves a chance to finish before the native host exits.
+    /// Waits for pending saves before the native host exits. An unsaved session is tried once
+    /// more, and its error returned if that fails too.
     pub(crate) fn flush_on_close(&self) -> Result<(), String> {
         let (finished, pending) = mpsc::channel();
         self.metrics
@@ -423,10 +435,11 @@ impl Storage {
             .map_err(|_| "storage worker has stopped".to_owned())?;
         pending
             .recv_timeout(STORAGE_FLUSH_TIMEOUT)
-            .map_err(|error| format!("waiting for pending storage writes: {error}"))
+            .map_err(|error| format!("waiting for pending storage writes: {error}"))?
     }
 
-    /// Queues a write-ordering barrier without waiting for the storage worker.
+    /// Queues a write-ordering barrier, which also retries an unsaved session, without waiting for
+    /// the storage worker.
     pub(crate) fn queue_close_flush(&self) -> Result<(), String> {
         self.metrics
             .enqueue(&self.commands, Command::FlushBarrier)
@@ -454,7 +467,12 @@ impl Storage {
         self.metrics
             .enqueue(
                 &self.commands,
-                Command::ClearOnQuit(history, downloads, finished),
+                Command::ClearData {
+                    target: ClearTarget::Quit(finished),
+                    history,
+                    since: None,
+                    downloads: downloads.then(DownloadClear::default),
+                },
             )
             .map_err(|_| "browsing data storage worker has stopped".to_owned())?;
         pending
@@ -482,6 +500,19 @@ impl Storage {
 
 #[cfg(test)]
 impl Storage {
+    /// Takes the worker out of the registry, so dropping this handle returns without joining it, as
+    /// it does outside tests.
+    pub(crate) fn detach_worker(&self) -> std::thread::JoinHandle<()> {
+        let mut workers = WORKERS
+            .lock()
+            .expect("storage worker registry lock poisoned");
+        let index = workers
+            .iter()
+            .position(|worker| Arc::ptr_eq(&worker.metrics, &self.metrics))
+            .expect("storage worker is registered");
+        workers.swap_remove(index).thread
+    }
+
     pub(crate) fn startup_data_ready(&self) -> bool {
         self.startup_data
             .lock()
@@ -516,7 +547,7 @@ impl Drop for Storage {
     fn drop(&mut self) {
         let _ = self.metrics.enqueue(&self.commands, Command::Shutdown);
         #[cfg(test)]
-        {
+        if self.join_on_drop {
             // Tests can remove their temporary profile as soon as Storage is dropped.
             let worker = {
                 let mut workers = WORKERS
@@ -534,9 +565,26 @@ impl Drop for Storage {
     }
 }
 
-/// Reads the Passport, or creates and saves one on first launch. Nothing here stops the browser
-/// from starting: an unreadable file is kept aside and replaced, and a file from a newer Elaris is
-/// left untouched while this run uses a Passport it doesn't save.
+// A hard link never replaces an earlier copy. The atomic save then replaces only the original name.
+fn preserve_passport(path: &std::path::Path) -> io::Result<std::path::PathBuf> {
+    let mut aside = path.with_file_name("passport.unreadable.json");
+    let mut number = 1_u64;
+    loop {
+        match std::fs::hard_link(path, &aside) {
+            Ok(()) => return Ok(aside),
+            Err(error)
+                if error.kind() == io::ErrorKind::AlreadyExists
+                    && aside.symlink_metadata()?.is_file() =>
+            {
+                aside.set_file_name(format!("passport.unreadable.{number}.json"));
+                number += 1;
+            }
+            Err(error) => return Err(error),
+        }
+    }
+}
+
+/// Use an in-memory Passport when the original must stay untouched.
 pub(super) fn load_passport(path: &std::path::Path) -> LoadedPassport {
     let create = || {
         Passport::new(
@@ -544,6 +592,11 @@ pub(super) fn load_passport(path: &std::path::Path) -> LoadedPassport {
             elaris_core::passport::now(),
             env!("ELARIS_BUILD_VERSION"),
         )
+    };
+    let read_only = || LoadedPassport {
+        passport: create(),
+        writable: false,
+        created: false,
     };
     let passport = match Passport::load(path) {
         Ok(Some(passport)) => {
@@ -560,26 +613,24 @@ pub(super) fn load_passport(path: &std::path::Path) -> LoadedPassport {
                 "Passport {} is from a newer Elaris ({error}); it is left as it is",
                 display_path(path)
             );
-            return LoadedPassport {
-                passport: create(),
-                writable: false,
-                created: false,
-            };
+            return read_only();
         }
         Err(error) => {
-            let aside = path.with_file_name("passport.unreadable.json");
-            match std::fs::rename(path, &aside) {
-                Ok(()) => elaris_core::log::warn!(
+            match preserve_passport(path) {
+                Ok(aside) => elaris_core::log::warn!(
                     "storage",
                     "Passport {} could not be read ({error}); kept as {}",
                     display_path(path),
                     display_path(&aside)
                 ),
-                Err(rename) => elaris_core::log::warn!(
-                    "storage",
-                    "Passport {} could not be read ({error}) or kept aside ({rename})",
-                    display_path(path)
-                ),
+                Err(preserve) => {
+                    elaris_core::log::warn!(
+                        "storage",
+                        "Passport {} could not be read ({error}) or kept aside ({preserve})",
+                        display_path(path)
+                    );
+                    return read_only();
+                }
             }
             create()
         }

@@ -60,6 +60,19 @@ triage priorities, pin mapping and emergency release steps are in [Ladybird secu
 
 ## Building Ladybird separately
 
+Release and warm-cache builds use Ladybird's `Release` build type, LTO and a
+target-specific PGO profile. Symbol generation keeps Rust function names aligned
+with training. Ordinary local builds retain `RelWithDebInfo`.
+
+When updating Ladybird, download the three `pgo-profile-*` ZIP artifacts from
+the matching upstream release run before they expire (currently
+[2026.52.0](https://github.com/LadybirdBrowser/ladybird/actions/runs/51099236834)).
+Check the run's head SHA against the submodule pin. Save the original archives
+under `tools/pgo/<full-pin>/` as `macos-arm64.zip`, `linux-x86_64.zip` and
+`linux-aarch64.zip` (upstream Linux arm64). Verify `shasum -a 256 *.zip` against
+GitHub's artifact digests and save that output as `SHA256SUMS`. Replace the
+previous pin's directory. A missing profile stops a cold release build.
+
 Keep using **Release** or pushing a version tag. Release calls [Build release Ladybird](../.github/workflows/release-engine.yml)
 once per target (macOS arm64, Linux x86-64 and Linux arm64). Each Elaris job links against its own runtime and
 embeds the libraries, helpers and resources in the package. There is no first-launch download.

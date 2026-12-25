@@ -13,6 +13,7 @@ fn request(source: &AppState, destination: &AppState, tabs: &[TabId], index: usi
             tabs: tabs.to_vec(),
             section: TabSection::Regular,
             index,
+            window_index: false,
             slot: None,
             profile: std::sync::Arc::clone(&source.shared),
             phase: Phase::Requested {

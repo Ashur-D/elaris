@@ -17,7 +17,7 @@ use elaris_core::address::{QUERY_PLACEHOLDER, SearchEngine};
 
 use super::entry::Entry;
 use super::row::{marked, setting};
-use super::section;
+use super::{captioned_section, section};
 
 const ENGINE: Entry = Entry::new(
     "search-engine",
@@ -28,7 +28,7 @@ const ENGINE: Entry = Entry::new(
 const KEYWORDS: Entry = Entry::new(
     "search-keywords",
     "Search keywords",
-    "Type a keyword and a space in the address bar to search with that engine.",
+    "Search somewhere else without changing your default: type a keyword, a space, then your search.",
 )
 .keywords(&["shortcut", "bang", "prefix", "alias"]);
 const ADD_ENGINE: Entry = Entry::new(
@@ -63,18 +63,13 @@ fn address_bar(cx: &mut PageContext) -> El {
         .current(cx.state.settings.search_engine)
         .on_choose(AppState::set_search_engine)
         .build(cx.state, cx.theme, cx.overlays);
-    section("Address bar", cx.theme, [setting(cx, &ENGINE, select)])
+    section("Default", cx.theme, [setting(cx, &ENGINE, select)])
 }
 
 fn keywords(cx: &PageContext) -> El {
-    let detail = text(KEYWORDS.description)
-        .font(type_::BODY)
-        .color(cx.theme.text_muted)
-        .wrap();
     let engines = SearchEngine::all(&cx.state.settings.custom_search_engines)
         .map(|engine| keyword(cx, engine));
-    let rows = std::iter::once(marked(cx, KEYWORDS.key(), detail)).chain(engines);
-    section(KEYWORDS.title, cx.theme, rows)
+    captioned_section(cx, KEYWORDS.title, &KEYWORDS, None, None, engines)
 }
 
 /// An engine's keyword, with a button that swaps it for a field to change it.

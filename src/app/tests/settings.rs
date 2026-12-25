@@ -266,6 +266,7 @@ fn internal_pages_open_a_context_menu_with_page_actions() {
             "History",
             "Bookmarks",
             "Task Manager",
+            "Page Style",
         ]
     );
 

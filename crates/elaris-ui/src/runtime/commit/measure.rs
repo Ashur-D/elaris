@@ -581,23 +581,20 @@ impl RuntimeCore {
         if self.commit.virtuals.is_empty() { return; }
         for (path, v) in self.commit.virtuals.iter_mut() {
             let Some(rest) = self.kbd.focus.path().and_then(|f| f.strip_prefix(path.as_str())).and_then(|r| r.strip_prefix('/')) else {
-                v.focused_row = None;
+                // A dialog returns focus where it was, so that row stays built until it closes.
+                if !self.kbd.modal_returns_into(path) { v.focused_row = None; }
                 continue;
             };
-            if let Some(mut i) = focused {
-                while let Some(p) = self.tree.nodes[i].parent {
-                    if self.tree.nodes[p].path == *path {
-                        v.focused_row = self.tree.nodes[i].key.clone();
-                        break;
-                    }
-                    i = p;
-                }
+            if let Some(i) = focused {
+                v.focused_control = self.tree.nodes[i].input.is_none();
+                if let Some(row) = self.tree.row_of(path, i) { v.focused_row = Some(row.to_owned()); }
             } else {
                 let seg = rest.split('/').next().unwrap_or(rest);
                 let decoded = super::path::decode_key_segment(seg);
                 let matches = |k: &str| decoded.as_deref() == Some(k);
                 if !v.focused_row.as_deref().is_some_and(matches) {
                     v.focused_row = v.keys.iter().find(|k| matches(k)).cloned();
+                    v.focused_control = false;
                 }
             }
         }

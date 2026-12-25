@@ -31,8 +31,7 @@ pub(crate) fn view(state: &AppState, cx: &mut Cx<AppState>) -> El {
         return gallery::view(state, cx);
     }
     theme::follow_system(cx);
-    let look = state.look();
-    let theme = theme::for_look(&look, cx.system_dark());
+    let theme = theme::for_settings(&state.settings, cx.system_dark());
     if state.settings.reduce_motion {
         cx.reduced_motion(true);
     }
@@ -57,7 +56,7 @@ pub(crate) fn view(state: &AppState, cx: &mut Cx<AppState>) -> El {
     }
     state.browser.note_scale(cx.env().scale);
     state.browser.note_dark(theme.dark);
-    let (light_selection, dark_selection) = theme::page_selection_colors(look.accent);
+    let (light_selection, dark_selection) = theme::page_selection_colors(state.settings.accent());
     state
         .browser
         .note_selection_colors(light_selection, dark_selection);
@@ -73,7 +72,11 @@ pub(crate) fn view(state: &AppState, cx: &mut Cx<AppState>) -> El {
     }
     #[cfg(elaris_ui = "macos")]
     cx.set_titlebar(theme::native_titlebar(
-        theme::HEADER_HEIGHT,
+        if state.horizontal_tabs() {
+            theme::HORIZONTAL_STRIP_HEIGHT
+        } else {
+            theme::HEADER_HEIGHT
+        },
         sidebar::peek_controls_inset(state),
     ));
     let mut overlays = Vec::new();
@@ -106,7 +109,9 @@ pub(crate) fn view(state: &AppState, cx: &mut Cx<AppState>) -> El {
         window = window.child(panel);
     }
     overlays.extend(onboarding);
-    root(window, overlays, reduced_motion)
+    // With focus in the toolbar, or nowhere, the page keys are the page's, as they are in the page
+    // itself: they never page the tab list.
+    root(window, overlays, reduced_motion).keys_scroll(viewport::focus_key(&state.browser))
 }
 
 pub(super) fn root(window: El, overlays: Vec<El>, reduced_motion: bool) -> El {
@@ -136,13 +141,34 @@ fn layout(
     let titlebar_inset = cx.titlebar_inset();
     #[cfg(elaris_ui = "linux")]
     let titlebar_inset = 0.0;
-    let mut window = toolbar::track_drags(
-        state,
-        surface(state, theme, cx.env().scale, cx.system_dark()),
-    );
-    window = sidebar::observe_edges(window, state, window_size);
+    let mut window = toolbar::track_drags(state, surface(state, theme, cx.env().scale));
+    if !state.horizontal_tabs() {
+        window = sidebar::observe_edges(window, state, window_size);
+    }
     if fullscreen {
         window = window.child(viewport::view(state, cx, theme, overlays, reduced_motion));
+    } else if state.horizontal_tabs() {
+        let chrome = super::horizontal_tabs::view(state, cx, theme, overlays, reduced_motion);
+        let body = row()
+            .key("horizontal-body")
+            .w_full()
+            .h(0.0)
+            .grow(1.0)
+            .min_h(0.0)
+            .child(viewport::view(state, cx, theme, overlays, reduced_motion))
+            .children(extension_sidebar::view(state, theme, window_size[0]));
+        let bar = state
+            .settings
+            .bookmarks_bar
+            .then(|| super::bookmarks::bar(state, theme, overlays));
+        window = window.child(
+            elaris_ui::col()
+                .w_full()
+                .h_full()
+                .child(chrome)
+                .children(bar)
+                .child(body),
+        );
     } else {
         let entrance = state.setup.as_ref().and_then(|setup| setup.entrance());
         let sidebar = assemble(
@@ -186,7 +212,7 @@ fn layout(
             ));
         } else {
             let window_width = cx.layout_size("window").map_or(0.0, |size| size[0]);
-            window = window.child(sidebar::resize::handle(state, window_width));
+            window = window.child(sidebar::resize::handle(state, window_width, 0.0));
         }
     }
     if !fullscreen {
@@ -289,7 +315,7 @@ fn hosted_panel(
 }
 
 /// The window's background, glass included.
-pub(super) fn surface(state: &AppState, theme: &theme::Theme, scale: f32, system_dark: bool) -> El {
+pub(super) fn surface(state: &AppState, theme: &theme::Theme, scale: f32) -> El {
     let mut window = row().key("window").w_full().h_full();
     #[cfg(target_os = "linux")]
     {
@@ -299,29 +325,17 @@ pub(super) fn surface(state: &AppState, theme: &theme::Theme, scale: f32, system
             tx.live_only();
         });
     }
-    // The material, tint and grain follow the space committed to; the colours drawn over them
-    // crossfade space to space (see `sidebar::spaces::backdrop`).
-    let look = state.active_look();
-    let glass_enabled = theme::glass(&look);
-    let backdrop = sidebar::spaces::backdrop(state, system_dark);
-    // The window's own colour, shown through glass by the tint layers or drawn straight.
-    let mut base = if backdrop.is_empty() {
-        theme.clone()
-    } else {
-        theme::for_look(&look, system_dark)
-    };
-    base.window = base.window.alpha(1.0);
-    base.window_to = base.window_to.map(|to| to.alpha(1.0));
+    let look = &state.settings;
+    let glass_enabled = theme::glass(look);
+
+    let base = theme.window.alpha(1.0);
     // macOS glass replaces the fill, while compositor blur keeps it as a tint. The tint layers
     // already tint the glass, so only the fallback fill stays here.
     window = window.fill(if glass_enabled && !cfg!(elaris_ui = "macos") {
         elaris_ui::Color::TRANSPARENT
     } else {
-        base.window
+        base
     });
-    if !glass_enabled && let Some(to) = base.window_to {
-        window = window.gradient(base.window, to);
-    }
     if cfg!(elaris_ui = "macos") && glass_enabled {
         window = window.system_material(glass_material(look.glass_style));
     }
@@ -332,7 +346,7 @@ pub(super) fn surface(state: &AppState, theme: &theme::Theme, scale: f32, system
     // which would leave the desktop showing through for the length of the ease. The floor snaps
     // opaque the moment the material goes, and fades away behind the glass as it arrives.
     window = window.child(
-        tint_layer("window-solid", &base, !glass_enabled).opacity_motion(if glass_enabled {
+        tint_layer("window-solid", base, !glass_enabled).opacity_motion(if glass_enabled {
             theme::SPACE_SETTLE.into()
         } else {
             elaris_ui::Anim::INSTANT
@@ -344,36 +358,26 @@ pub(super) fn surface(state: &AppState, theme: &theme::Theme, scale: f32, system
             .absolute(0.0, 0.0)
             .w_full()
             .h_full()
-            .opacity(if theme::frosts(&look) {
+            .opacity(if theme::frosts(look) {
                 f32::from(look.tint_opacity) / 100.0
             } else {
                 0.0
             });
         window = window.child(if glass_enabled {
-            frost
-                .fill(base.window)
-                .system_material(SystemMaterial::Popover)
+            frost.fill(base).system_material(SystemMaterial::Popover)
         } else {
             frost
         });
     }
-    window = if backdrop.is_empty() {
-        window.child(tint_layer("window-tint", theme, glass_enabled))
-    } else {
-        window.children(backdrop)
-    };
-    window
-        .children(sidebar::spaces::tint(state))
-        .child(components::grain::layer(
-            look.grain_enabled,
-            look.grain,
-            scale,
-        ))
+    window = window.child(tint_layer("window-tint", theme.window, glass_enabled));
+    window.child(components::grain::layer(
+        look.grain_enabled,
+        look.grain,
+        scale,
+    ))
 }
 
-/// A full-window layer in a theme's window colour, fading to its second colour if it has one.
-/// With `shown` off it draws nothing, leaving the window's own fill to do it.
-pub(super) fn tint_layer(key: impl Into<String>, theme: &theme::Theme, shown: bool) -> El {
+fn tint_layer(key: impl Into<String>, color: elaris_ui::Color, shown: bool) -> El {
     let layer = elaris_ui::el()
         .key(key.into())
         .absolute(0.0, 0.0)
@@ -382,10 +386,7 @@ pub(super) fn tint_layer(key: impl Into<String>, theme: &theme::Theme, shown: bo
         .opacity(if shown { 1.0 } else { 0.0 })
         .inert()
         .a11y_hidden();
-    match theme.window_to {
-        Some(to) => layer.gradient(theme.window, to),
-        None => layer.fill(theme.window),
-    }
+    layer.fill(color)
 }
 
 fn glass_material(style: GlassStyle) -> SystemMaterial {

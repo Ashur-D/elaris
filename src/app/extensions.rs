@@ -22,6 +22,7 @@ use crate::tab::TabId;
 
 #[derive(Default)]
 pub(crate) struct ExtensionsPage {
+    pub(crate) pin_launch: Option<(TabId, String)>,
     pub(super) pending_new_tab: Option<TabId>,
     pub(crate) catalog: catalog::Catalog,
     /// The installed extensions, once the engine has listed them.
@@ -39,6 +40,16 @@ pub(crate) struct ExtensionsPage {
 }
 
 impl AppState {
+    pub(crate) fn open_toolbar_extensions(&mut self) {
+        self.open_keyed_dropdown("toolbar-extensions");
+        if self.extensions_manageable()
+            && let Some(tab) = self.browser.active_tab()
+            && !tab.is_internal()
+        {
+            self.request_extensions(tab.id(), ExtensionManagement::List);
+        }
+    }
+
     fn active_extensions_tab(&self) -> Option<TabId> {
         let tab = self.browser.active_tab()?;
         (tab.internal == Some(InternalRoute::Page(InternalPage::Extensions))).then(|| tab.id())

@@ -206,6 +206,55 @@ fn scroll_offset_participates_in_edge_autoscroll() {
 }
 
 #[test]
+fn a_drag_over_the_page_does_not_scroll_the_list() {
+    let tabs = tabs(4);
+    let mut state = TabDragState::default();
+    begin(&mut state, &tabs, 0);
+    state.scroll.set([100.0, 400.0]);
+    for y in [105.0, 395.0] {
+        state.move_to(&tabs, [320.0, y]);
+        assert_eq!(state.scroll_target(1.0), None, "at {y}");
+    }
+    // Just below the list, still in its column.
+    state.move_to(&tabs, [20.0, 420.0]);
+    assert!(state.scroll_target(1.0).is_some_and(|y| y > 100.0));
+}
+
+#[test]
+fn a_drag_over_or_above_the_favourites_does_not_scroll_the_list() {
+    let tabs = tabs(4);
+    let mut state = TabDragState::default();
+    begin(&mut state, &tabs, 0);
+    state.set_section_rect(TabSection::Favourite, [0.0, 20.0, 220.0, 70.0]);
+    state.set_favourite_grid([0.0, 35.0, 220.0, 40.0]);
+    state.scroll.set([100.0, 400.0]);
+    for y in [60.0, 5.0] {
+        state.move_to(&tabs, [20.0, y]);
+        assert!(state.is_dragging());
+        assert_eq!(state.scroll_target(1.0), None, "at {y}");
+    }
+    // The gap between them and the list.
+    state.move_to(&tabs, [20.0, 95.0]);
+    assert!(state.scroll_target(1.0).is_some_and(|y| y < 100.0));
+}
+
+#[test]
+fn a_drag_over_the_first_favourites_preview_does_not_scroll_the_list() {
+    let tabs = tabs(4);
+    let mut state = TabDragState::default();
+    state.set_empty_favourites_anchor([0.0, 100.0, 220.0, 300.0]);
+    begin(&mut state, &tabs, 0);
+    state.scroll.set([100.0, 400.0]);
+    state.move_to(&tabs, [20.0, 80.0]);
+    assert_eq!(state.scroll_target(1.0), None);
+    // The preview takes the list's old top and pushes the list down.
+    state.set_section_rect(TabSection::Favourite, [0.0, 100.0, 220.0, 48.0]);
+    state.set_viewport([0.0, 164.0, 220.0, 236.0]);
+    state.move_to(&tabs, [20.0, 124.0]);
+    assert_eq!(state.scroll_target(1.0), None);
+}
+
+#[test]
 fn cancellation_or_a_changed_tab_order_cannot_commit_a_drop() {
     let mut tabs = tabs(3);
     let mut state = TabDragState::default();
@@ -535,11 +584,13 @@ fn incoming_drop_settles_from_pointer_into_laid_out_favourite_tile() {
     state.record_placeholder(target.section, [10.0, 80.0, 220.0, 58.0]);
     state.settle_incoming(
         DragVisual {
+            horizontal: false,
             tab: id,
             section: TabSection::Regular,
             to: [80.0, 125.0],
             to_size: [240.0, 34.0],
             settling: false,
+            tile: false,
         },
         target,
         vec![id],
@@ -607,11 +658,13 @@ fn a_split_settle_cancels_when_the_split_breaks_up_before_it_lands() {
     let mut state = TabDragState::default();
     state.settle_incoming(
         DragVisual {
+            horizontal: false,
             tab: a,
             section: TabSection::Regular,
             to: [10.0, 140.0],
             to_size: [200.0, 34.0],
             settling: false,
+            tile: false,
         },
         TabDropTarget {
             section: TabSection::Favourite,
@@ -764,6 +817,17 @@ fn closed_tabs_leave_the_place_caches() {
     assert_eq!(state.tab_rect(closed.id()), None);
     assert_eq!(state.group_rect(closed.id()), None);
     assert!(state.tab_rect(tabs[0].id()).is_some());
+}
+
+#[test]
+fn a_list_shorter_than_its_scroll_edges_scrolls_to_the_nearer_one() {
+    let mut state = TabDragState::default();
+    state.scroll_live().set([50.0, 200.0]);
+    state.set_viewport([0.0, 100.0, 220.0, 40.0]);
+    let mut held_at = |y| state.edge_scroll_target(0.0, [110.0, y]);
+    assert!(held_at(105.0).unwrap() < 50.0);
+    assert_eq!(held_at(120.0), None);
+    assert!(held_at(135.0).unwrap() > 50.0);
 }
 
 /// Six regular rows: tab 0, folder F's header, F's tabs 1 and 2, then tabs 3 and 4. Rows the
@@ -937,6 +1001,25 @@ fn a_dragged_folder_nests_between_another_folders_tabs() {
 }
 
 #[test]
+fn a_folder_dragged_over_the_favourites_still_scrolls_the_list() {
+    let (tabs, folder, mut state) = folder_list(false);
+    state.set_section_rect(TabSection::Favourite, [0.0, 20.0, 220.0, 70.0]);
+    state.scroll.set([100.0, 400.0]);
+    state.press_folder(
+        folder,
+        TabSection::Regular,
+        vec![tabs[1].id(), tabs[2].id()],
+        &tabs,
+        [20.0, 155.0],
+        [10.0, 17.0],
+        [200.0, 34.0],
+    );
+    state.move_to(&tabs, [20.0, 60.0]);
+    assert_eq!(state.dragged_folder(), Some(folder));
+    assert!(state.scroll_target(1.0).is_some_and(|y| y < 100.0));
+}
+
+#[test]
 fn the_folder_a_drag_would_drop_into_is_known_until_it_drops() {
     let (tabs, folder, mut state) = folder_list(true);
     state.press(
@@ -974,4 +1057,89 @@ fn only_the_inside_zone_highlights_the_header() {
         assert_eq!(state.drop_header(), expected, "at {y}");
     }
     assert_eq!(state.drop_folder(), Some(folder));
+}
+
+#[test]
+fn a_drop_under_the_rows_lands_last_only_inside_the_sidebar() {
+    // Blank list, the sidebar's foot, past the sidebar, and the page beside each.
+    for (point, lands) in [
+        ([20.0, 300.0], true),
+        ([20.0, 440.0], true),
+        ([20.0, 500.0], false),
+        ([320.0, 300.0], false),
+        ([320.0, 440.0], false),
+    ] {
+        let tabs = tabs(3);
+        let mut state = TabDragState::default();
+        begin(&mut state, &tabs, 0);
+        state.set_section_rect(TabSection::Regular, [0.0, 100.0, 220.0, 110.0]);
+        state.set_sidebar_rect([0.0, 0.0, 220.0, 480.0]);
+        state.move_to(&tabs, point);
+        let drop = state.end(&tabs, false).1;
+        assert_eq!(
+            drop.map(|drop| (drop.target.section, drop.target.index)),
+            lands.then_some((TabSection::Regular, 2)),
+            "at {point:?}"
+        );
+        // A tab from another window lands after all three.
+        let incoming = state.incoming_target(&tabs, point);
+        assert_eq!(
+            incoming.map(|target| (target.section, target.index)),
+            lands.then_some((TabSection::Regular, 3)),
+            "incoming at {point:?}"
+        );
+    }
+}
+
+#[test]
+fn a_drag_under_the_list_skips_rows_scrolled_out_behind_the_foot() {
+    let tabs = tabs(20);
+    let mut state = TabDragState::default();
+    begin(&mut state, &tabs, 0);
+    state.set_section_rect(TabSection::Regular, [0.0, 100.0, 220.0, 756.0]);
+    state.set_sidebar_rect([0.0, 0.0, 220.0, 480.0]);
+    state.move_to(&tabs, [20.0, 440.0]);
+    // The list ends at 400, just past the eighth row's middle.
+    let drop = state.end(&tabs, false).1.expect("the tab drops");
+    assert_eq!(drop.target.index, 7);
+}
+
+#[test]
+fn a_pinned_tab_drops_into_an_empty_regular_list() {
+    let mut tabs = tabs(1);
+    tabs[0].set_section(TabSection::Pinned);
+    let mut state = TabDragState::default();
+    state.set_viewport([0.0, 100.0, 220.0, 300.0]);
+    state.set_section_rect(TabSection::Pinned, [0.0, 100.0, 220.0, 34.0]);
+    state.set_section_rect(TabSection::Regular, [0.0, 143.0, 220.0, 0.0]);
+    state.record_tab_rect(TabSection::Pinned, tabs[0].id(), [0.0, 100.0, 220.0, 34.0]);
+    state.press(
+        tabs[0].id(),
+        &tabs,
+        [20.0, 117.0],
+        [10.0, 17.0],
+        [200.0, 34.0],
+    );
+    state.move_to(&tabs, [20.0, 250.0]);
+    let drop = state.end(&tabs, false).1.expect("the tab drops");
+    assert_eq!(
+        (drop.target.section, drop.target.index),
+        (TabSection::Regular, 0)
+    );
+}
+
+#[test]
+fn rows_scrolled_out_above_the_list_take_no_drops() {
+    let tabs = tabs(20);
+    // Over a pinned row and a regular row, both above the list's top at 100.
+    for point in [[20.0, 70.0], [20.0, 95.0]] {
+        let mut state = TabDragState::default();
+        begin(&mut state, &tabs, 0);
+        state.set_section_rect(TabSection::Pinned, [0.0, 50.0, 220.0, 34.0]);
+        state.set_section_rect(TabSection::Regular, [0.0, 90.0, 220.0, 756.0]);
+        assert_eq!(state.incoming_target(&tabs, point), None, "at {point:?}");
+        state.move_to(&tabs, point);
+        assert!(state.is_dragging());
+        assert!(state.end(&tabs, false).1.is_none(), "at {point:?}");
+    }
 }

@@ -1,7 +1,6 @@
 // Checks engine behaviours that Elaris relies on: the bundled site compatibility rules load and override the user agent
-// for the sites they name, a PDF opens in Ladybird's pdf.js viewer instead of downloading, and enabling content
-// blocking starts a filter-list download even when background updates are disabled, and custom
-// filters and imported lists reach Ladybird's content blocker.
+// for the sites they name, a PDF opens in Ladybird's pdf.js viewer instead of downloading, and Shields uses
+// isolated session rules without starting Ladybird's legacy list downloads.
 
 #include <elaris_ladybird.h>
 
@@ -13,6 +12,7 @@
 #include <LibWebCommon/Loader/UserAgent.h>
 #include <LibWebView/Application.h>
 #include <LibWebView/ExtensionRegistry.h>
+#include <LibWebView/FetchController.h>
 #include <LibWebView/Settings.h>
 #include <LibWebView/ViewImplementation.h>
 
@@ -48,16 +48,34 @@ struct Events {
     bool popup_sized{};
     bool expanded{};
     bool popup_copied{};
+    bool window_requested{};
+    bool windows_completed{};
+    uint64_t window_request{};
+    std::string window_json;
     bool picker_ready{};
     bool picker_copied{};
     bool login_filled{};
     bool page_wrote{};
+    bool page_copied{};
+    bool rich_copy{};
+    bool validation{};
+    bool file_dropped{};
+    bool internal_drop{};
+    bool drag_started{};
+    bool drag_over{};
+    bool wake_acquired{};
+    bool wake_released{};
     bool isolated_event{};
     int peeks{};
 };
 
 void on_event(void* context, ElarisLadybirdEvent const* event) {
     auto& events = *static_cast<Events*>(context);
+    if (event->kind == ELARIS_LADYBIRD_EXTENSION_WINDOW_REQUEST) {
+        events.window_requested = true;
+        events.window_request = event->request_id;
+        events.window_json = event->text;
+    }
     if (event->kind == ELARIS_LADYBIRD_SOURCE_TAB && event->view_id == 2)
         events.source_request = event->request_id;
     if (event->kind == ELARIS_LADYBIRD_ACTIVATE)
@@ -90,11 +108,23 @@ void on_event(void* context, ElarisLadybirdEvent const* event) {
         events.popup_sized = event->value >= 240 && event->request_id >= 128;
     if (event->kind == ELARIS_LADYBIRD_EXTENSION_SIZE && event->view_id == 3 && event->request_id == 240)
         events.expanded = true;
+    if (event->kind == ELARIS_LADYBIRD_SCREEN_WAKE_LOCK && event->view_id == 6) {
+        events.wake_acquired |= event->value != 0;
+        events.wake_released |= events.wake_acquired && !event->value;
+    }
+    if (event->kind == ELARIS_LADYBIRD_VALIDATION_MESSAGE && event->view_id == 2)
+        events.validation = std::string_view(event->text) == "Check this field";
     if (event->kind == ELARIS_LADYBIRD_CLIPBOARD) {
+        if (event->clipboard && event->clipboard->html && event->view_id == 2 && !event->value)
+            events.rich_copy =
+                std::string_view(reinterpret_cast<char const*>(event->clipboard->html), event->clipboard->html_length)
+                    .find("formatted") != std::string_view::npos;
         bool expected = event->value == 1 && std::string_view(event->text) == "fixture-π";
         if (event->view_id == 3)
             events.popup_copied = expected;
-        if (event->view_id == 2)
+        if (event->view_id == 2 && event->value == 0)
+            events.page_copied = std::string_view(event->text) == "web page";
+        else if (event->view_id == 2)
             events.picker_copied = expected;
     }
     if (event->kind == ELARIS_LADYBIRD_DOWNLOAD)
@@ -105,10 +135,15 @@ void on_event(void* context, ElarisLadybirdEvent const* event) {
         return;
     events.title = event->text ? event->text : "";
     events.popup_loaded |= events.title == "Extension popup";
+    events.windows_completed |= events.title == "Window requests completed";
     events.sidebar_loaded |= event->view_id == 7 && events.title == "Extension sidebar";
     events.picker_ready |= events.title == "Picker ready";
     events.login_filled |= events.title == "Login filled";
     events.page_wrote |= events.title == "Page wrote";
+    events.file_dropped |= events.title == "File received";
+    events.internal_drop |= events.title == "Internal drop";
+    events.drag_started |= events.title == "Drag started";
+    events.drag_over |= events.title == "Drag over";
     events.saw_viewer_title = events.saw_viewer_title || events.title == "PDF.js viewer";
 }
 
@@ -183,13 +218,8 @@ bool pdf_opens_in_viewer(ElarisLadybird* bridge, Events& events, std::string con
     return true;
 }
 
-// Turns the content blocker on with two built-in lists, checks that missing lists start downloading, then turns it off
-// and reads the engine's settings back each time.
 bool content_blocker_settings_apply(ElarisLadybird* bridge) {
     auto& settings = WebView::Application::settings();
-    auto lists_need_download =
-        !WebView::Application::the().content_blocker_list_last_updated_at("easyList"sv).has_value() ||
-        !WebView::Application::the().content_blocker_list_last_updated_at("easyPrivacy"sv).has_value();
     auto enabled_list = [&](StringView identifier) {
         auto list = settings.content_blocker_list(identifier);
         return list.has_value() && list.value().enabled;
@@ -202,8 +232,9 @@ bool content_blocker_settings_apply(ElarisLadybird* bridge) {
         std::cerr << "the engine did not apply the enabled content blocker lists\n";
         return false;
     }
-    if (lists_need_download && !WebView::Application::the().content_blocker_list_update_in_progress()) {
-        std::cerr << "enabling content blocking did not start downloading missing filter lists\n";
+    if (WebView::Application::the().content_blocker_list_update_in_progress() ||
+        WebView::Application::the().content_blocking_enabled_for(WebView::Application::default_session())) {
+        std::cerr << "legacy settings activated Ladybird's updater or a session policy\n";
         return false;
     }
     if (elaris_ladybird_set_content_blocking(bridge, 1, "{") == 0) {
@@ -224,7 +255,7 @@ bool custom_content_blocker_filters_apply(ElarisLadybird* bridge) {
     if (!check(elaris_ladybird_set_custom_content_blocker_filters(bridge, "||ads.example^"),
                "set custom content blocker filters"))
         return false;
-    if (settings.custom_content_blocker_filters() != "||ads.example^"sv) {
+    if (settings.custom_content_blocker_filters() != "||ads.example^"sv || Web::ContentBlocker::the().has_rules()) {
         std::cerr << "the engine did not apply the custom filters\n";
         return false;
     }
@@ -271,6 +302,45 @@ bool custom_content_blocker_filters_apply(ElarisLadybird* bridge) {
         return false;
     }
     return true;
+}
+
+bool shields_isolate_sessions(ElarisLadybird* bridge, ElarisLadybirdView* tab, ElarisLadybirdView* private_tab,
+                              uint64_t other_id) {
+    auto& ordinary = WebView::Application::default_session();
+    auto private_session = WebView::Application::session_for_new_view(WebView::IsPrivate::Yes);
+    WebView::BrowsingSession* other = nullptr;
+    WebView::ViewImplementation::for_each_view([&](WebView::ViewImplementation& view) {
+        if (view.session().id() == other_id)
+            other = &view.session();
+        return IterationDecision::Continue;
+    });
+    if (!other || !check(elaris_ladybird_set_session_content_blocking(bridge, 0, 1, "[]"), "default policy") ||
+        !check(elaris_ladybird_set_session_shields_rules(bridge, 0, "||ordinary.test^"), "default rules") ||
+        !check(elaris_ladybird_set_session_shields_rules(bridge, other_id, "||other.test^"), "profile rules") ||
+        !check(elaris_ladybird_set_view_shields(private_tab, 1, "[]", "||private.test^"), "private rules") ||
+        !check(elaris_ladybird_set_view_shields(tab, 1, R"(["allowed.test"])", nullptr), "retain default rules") ||
+        elaris_ladybird_set_view_shields(tab, 0, "{", "||wrong.test^") == 0)
+        return false;
+
+    auto matches = [](WebView::BrowsingSession& session, StringView url) {
+        using Loader = WebView::NetworkLoader;
+        auto loader = Loader::create(Loader::client_provider_for(session, {}), Loader::ContentBlocking::Enabled,
+                                     WebView::MayReadLocalFile::No);
+        loader->set_content_blocking_session(session);
+        Web::Fetch::Engine::NetworkLoader const& engine = *loader;
+        return engine.content_blocker().is_filtered(URL::Parser::basic_parse(url).value());
+    };
+    if (!matches(ordinary, "https://ordinary.test/"sv) || matches(ordinary, "https://private.test/"sv) ||
+        !matches(*other, "https://other.test/"sv) || matches(*other, "https://ordinary.test/"sv) ||
+        !matches(*private_session, "https://private.test/"sv) || matches(*private_session, "https://other.test/"sv) ||
+        !WebView::Application::the().content_blocking_enabled_for(ordinary) ||
+        !WebView::Application::the().sites_without_content_blocking_for(ordinary).contains("allowed.test"_string) ||
+        !WebView::Application::the().sites_without_content_blocking_for(*private_session).is_empty())
+        return false;
+
+    return check(elaris_ladybird_set_view_shields(tab, 0, "[]", ""), "clear default rules") &&
+           !matches(ordinary, "https://ordinary.test/"sv) && matches(*other, "https://other.test/"sv) &&
+           matches(*private_session, "https://private.test/"sv) && !Web::ContentBlocker::the().has_rules();
 }
 
 // An extension's frame is an overlay, so it stays transparent over a page of another color scheme. Ladybird gives a
@@ -499,7 +569,8 @@ bool extension_lifecycle(ElarisLadybird*& bridge, Events& events, char const* pa
                "other session") ||
         !check(elaris_ladybird_session_view(bridge, session, 5, &other), "other tab") || events.isolated_event ||
         elaris_ladybird_extension(private_tab, ELARIS_EXTENSION_CLICK, events.serial) == 0 ||
-        elaris_ladybird_extension(other, ELARIS_EXTENSION_REMOVE, events.serial) == 0)
+        elaris_ladybird_extension(other, ELARIS_EXTENSION_REMOVE, events.serial) == 0 ||
+        !shields_isolate_sessions(bridge, tab, private_tab, session))
         return false;
     elaris_ladybird_destroy_view(private_tab);
     ElarisLadybirdView* sidebar{};
@@ -514,6 +585,11 @@ bool extension_lifecycle(ElarisLadybird*& bridge, Events& events, char const* pa
     elaris_ladybird_destroy_view(sidebar);
     elaris_ladybird_destroy_view(other);
 
+    elaris_ladybird_watch_extension_windows(bridge);
+    uint64_t tabs[] = {2};
+    int32_t bounds[] = {20, 30, 900, 700};
+    if (!check(elaris_ladybird_report_window(bridge, 101, tabs, 1, 0, 0, bounds, 0, 0, 1, 0, 0, 0), "owner window"))
+        return false;
     ElarisLadybirdView* popup{};
     if (!check(elaris_ladybird_extension(tab, ELARIS_EXTENSION_CLICK, events.serial), "click extension") ||
         !events.popup ||
@@ -535,6 +611,41 @@ bool extension_lifecycle(ElarisLadybird*& bridge, Events& events, char const* pa
         !check(elaris_ladybird_mouse_event(popup, &release), "release") ||
         !wait(events.expanded, "resize after click") || !wait(events.popup_copied, "extension popup clipboard write"))
         return false;
+    auto requested = [&](char const* kind) {
+        if (!wait(events.window_requested, kind))
+            return false;
+        events.window_requested = false;
+        return events.window_json.find(std::string{"\"kind\":\""} + kind + "\"") != std::string::npos;
+    };
+    if (!requested("SetTabPinned") || events.window_json.find("\"tab\":2") == std::string::npos ||
+        events.window_json.find("\"window\":101") == std::string::npos ||
+        !check(elaris_ladybird_report_window(bridge, 101, tabs, 1, 1, 0, bounds, 0, 0, 1, 0, 0, 0), "pin owner tab"))
+        return false;
+    elaris_ladybird_window_request_done(bridge, events.window_request, nullptr, 0);
+    if (!requested("OpenWindow") || events.window_json.find("sidebar.html") == std::string::npos ||
+        events.window_json.find("\"popup\":true") == std::string::npos)
+        return false;
+    ElarisLadybirdView* popout{};
+    uint64_t popout_tabs[] = {8};
+    int32_t frame[] = {10, 20, 420, 520};
+    auto report = [&](bool closing) {
+        return check(elaris_ladybird_report_window(bridge, 102, popout_tabs, 1, 0, 0, frame, 0, 1, 0, closing, 0, 0),
+                     "popup window");
+    };
+    if (!check(elaris_ladybird_create_view(bridge, 8, &popout), "create popout") || !report(false))
+        return false;
+    elaris_ladybird_window_request_done(bridge, events.window_request, nullptr, 102);
+    frame[2] = 480;
+    if (!requested("ChangeWindow") || events.window_json.find("\"window\":102") == std::string::npos ||
+        events.window_json.find("\"width\":480") == std::string::npos || !report(false))
+        return false;
+    elaris_ladybird_window_request_done(bridge, events.window_request, nullptr, 0);
+    if (!requested("RemoveWindow") || !report(true))
+        return false;
+    elaris_ladybird_destroy_view(popout);
+    elaris_ladybird_window_request_done(bridge, events.window_request, nullptr, 0);
+    if (!wait(events.windows_completed, "extension window promises"))
+        return false;
     // A background page has no related view. Focus is still on the popup.
     auto& app = WebView::Application::the();
     auto opened = app.open_blank_new_tab(Web::HTML::ActivateTab::Yes, nullptr, WebView::Application::MayBePrivate::No);
@@ -544,7 +655,11 @@ bool extension_lifecycle(ElarisLadybird*& bridge, Events& events, char const* pa
         !opened->on_activate_tab_and_window)
         return false;
     opened->on_activate_tab_and_window();
-    if (events.activated != 6)
+    if (events.activated != 6 || !opened->on_screen_wake_lock_state_changed)
+        return false;
+    opened->on_screen_wake_lock_state_changed(Web::ScreenWakeLockState::Acquired);
+    opened->on_screen_wake_lock_state_changed(Web::ScreenWakeLockState::Released);
+    if (!events.wake_acquired || !events.wake_released)
         return false;
     elaris_ladybird_destroy_view(child);
     app.show_extension_notice("Fixture"_string, "First"_string);
@@ -557,14 +672,45 @@ bool extension_lifecycle(ElarisLadybird*& bridge, Events& events, char const* pa
     auto login = fs::path(profile) / "login.html";
     std::ofstream(login) << R"(<form><input name="username"><input name="password" type="password"></form>
         <script>
+            document.addEventListener("dragover", event => {
+                event.preventDefault();
+                if (document.title === "Drag started") document.title = "Drag over";
+            });
+            document.addEventListener("drop", async event => {
+                event.preventDefault();
+                const file = event.dataTransfer.files[0];
+                if (file && file.name === "drop.txt" && await file.text() === "payload")
+                    document.title = "File received";
+                else if (!file && event.dataTransfer.getData("text/plain") === "internal")
+                    document.title = "Internal drop";
+            });
+            const source = document.createElement("div");
+            source.draggable = true;
+            source.style = "position:fixed;left:10px;top:100px;width:90px;height:60px";
+            source.ondragstart = event => {
+                event.dataTransfer.setData("text/plain", "internal");
+                document.title = "Drag started";
+            };
+            document.body.append(source);
             const values = {};
             document.addEventListener("input", ({target}) => values[target.name] = target.value);
             document.addEventListener("change", () => {
                 if (values.username === "example" && values.password === "fixture")
                     document.title = "Login filled";
             });
+            let copied = false;
             document.addEventListener("click", async () => {
+                if (copied) {
+                    await navigator.clipboard.write([new ClipboardItem({
+                        "text/html": new Blob(["<b>formatted</b>"], {type: "text/html"})
+                    })]);
+                    const field = document.querySelector("input");
+                    field.setCustomValidity("Check this field");
+                    field.reportValidity();
+                    return;
+                }
                 await navigator.clipboard.writeText("web page");
+                copied = true;
                 document.title = "Page wrote";
             });
         </script>)";
@@ -578,7 +724,40 @@ bool extension_lifecycle(ElarisLadybird*& bridge, Events& events, char const* pa
         !wait(events.login_filled, "fill username and password") ||
         !check(elaris_ladybird_mouse_event(tab, &press), "press page") ||
         !check(elaris_ladybird_mouse_event(tab, &release), "click page") ||
-        !wait(events.page_wrote, "ordinary page clipboard write") || !events.picker_copied)
+        !wait(events.page_wrote, "ordinary page clipboard write") ||
+        !wait(events.page_copied, "ordinary page clipboard event") || !events.picker_copied ||
+        !check(elaris_ladybird_mouse_event(tab, &press), "press rich copy") ||
+        !check(elaris_ladybird_mouse_event(tab, &release), "click rich copy") ||
+        !wait(events.rich_copy, "HTML clipboard event") || !wait(events.validation, "form validation message"))
+        return false;
+    auto path = (fs::path(profile) / "drop.txt").string();
+    std::ofstream(path) << "payload";
+    auto drag = [&](ElarisLadybirdFileDragType stage, bool files) {
+        return check(elaris_ladybird_file_drag_event(tab, stage, 210, 150, 0,
+                                                     files ? reinterpret_cast<uint8_t const*>(path.data()) : nullptr,
+                                                     files ? path.size() : 0),
+                     "file drag");
+    };
+    if (!drag(ELARIS_LADYBIRD_FILE_DRAG_START, true) || !drag(ELARIS_LADYBIRD_FILE_DRAG_MOVE, false) ||
+        !drag(ELARIS_LADYBIRD_FILE_DRAG_END, false) || !drag(ELARIS_LADYBIRD_FILE_DRAG_DROP, true) ||
+        !wait(events.file_dropped, "file contents dropped on page"))
+        return false;
+    press.y = 120;
+    auto move = press;
+    move.type = ELARIS_LADYBIRD_MOUSE_MOVE;
+    move.button = 0;
+    move.x = 65;
+    release.x = 250;
+    release.y = 120;
+    if (!check(elaris_ladybird_mouse_event(tab, &press), "press drag source") ||
+        !check(elaris_ladybird_mouse_event(tab, &move), "start internal drag") ||
+        !wait(events.drag_started, "internal dragstart"))
+        return false;
+    move.x = release.x;
+    if (!check(elaris_ladybird_mouse_event(tab, &move), "move to target") ||
+        !wait(events.drag_over, "internal dragover") ||
+        !check(elaris_ladybird_mouse_event(tab, &release), "release drag") ||
+        !wait(events.internal_drop, "internal drag data"))
         return false;
     if (!extension_frame_is_transparent(bridge, tab) || !shift_click_peeks_without_following(bridge, events, tab))
         return false;

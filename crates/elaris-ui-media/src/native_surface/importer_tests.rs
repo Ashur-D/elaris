@@ -1,4 +1,4 @@
-use super::gpu_tests::{Gpu, OFFSCREEN_FORMAT, Offscreen, draw};
+use super::gpu_tests::{Gpu, OFFSCREEN_FORMAT, Offscreen, draw, pixel, render};
 use super::*;
 
 fn bgra_frame(width: u32, height: u32, bgra: [u8; 4]) -> ByteFrame {
@@ -332,4 +332,76 @@ fn surface_importer_imports_windows_shared_texture_and_signals_fence() {
     let win = importer.windows_importer().expect("windows importer");
     assert!(win.cached_texture_names().is_empty(), "cleared surface must prune shared handles");
     assert!(win.copy_pool_counts().is_empty(), "cleared surface must prune copy ring");
+}
+
+#[test]
+fn byte_frames_take_turns_in_a_few_textures() {
+    let Some(gpu) = Gpu::headless_wgpu() else { return };
+    let mut renderer = SurfaceRenderer::new(&gpu.device, OFFSCREEN_FORMAT);
+    let surface = NativeSurface::new();
+    let shown = [draw(&surface, [0.0, 0.0, 8.0, 8.0])];
+    let mut textures = Vec::new();
+    for id in 1..=12u64 {
+        let grey = if id % 2 == 0 { 255 } else { 0 };
+        surface.push_bytes(bgra_frame(8, 8, [grey, grey, grey, 255]), id).unwrap();
+        let pixels = render(&gpu, &mut renderer, &shown, (8, 8));
+        assert_eq!(pixel(&pixels, 8, 4, 4), [grey, grey, grey, 255], "frame {id} shows its own pixels");
+        let texture = renderer.surface_texture(&gpu.queue, &surface).unwrap().unwrap().texture().clone();
+        if !textures.contains(&texture) {
+            textures.push(texture);
+        }
+    }
+    assert!(textures.len() <= 3, "{} textures for 12 frames", textures.len());
+
+    // A new size starts over rather than keeping textures of the old one.
+    surface.push_bytes(bgra_frame(4, 4, [0, 0, 0, 255]), 13).unwrap();
+    render(&gpu, &mut renderer, &shown, (8, 8));
+    assert_eq!(renderer.byte_slots(), 1);
+}
+
+#[test]
+fn a_byte_frame_still_held_is_never_written_over() {
+    let Some(gpu) = Gpu::headless_wgpu() else { return };
+    let mut renderer = SurfaceRenderer::new(&gpu.device, OFFSCREEN_FORMAT);
+    let surface = NativeSurface::new();
+    let shown = [draw(&surface, [0.0, 0.0, 8.0, 8.0])];
+    let bit = |id: u64, n: u32| if id >> n & 1 == 1 { 255 } else { 0 };
+    let color = |id: u64| [bit(id, 0), bit(id, 1), bit(id, 2), 255];
+    let held: Vec<_> = (1..=6u64)
+        .map(|id| {
+            surface.push_bytes(bgra_frame(8, 8, color(id)), id).unwrap();
+            render(&gpu, &mut renderer, &shown, (8, 8));
+            renderer.surface_texture(&gpu.queue, &surface).unwrap().unwrap()
+        })
+        .collect();
+    assert_eq!(renderer.byte_slots(), 3, "frames past the pool get textures of their own");
+    for (frame, id) in held.iter().zip(1..) {
+        let [b, g, r, a] = color(id);
+        assert_eq!(sample_bgra(&gpu, frame.texture(), OFFSCREEN_FORMAT), [r, g, b, a], "frame {id}");
+    }
+}
+
+#[test]
+fn rest_keeps_only_the_byte_frame_on_show() {
+    let Some(gpu) = Gpu::headless_wgpu() else { return };
+    let mut renderer = SurfaceRenderer::new(&gpu.device, OFFSCREEN_FORMAT);
+    let surface = NativeSurface::new();
+    let shown = [draw(&surface, [0.0, 0.0, 8.0, 8.0])];
+    for id in 1..=6u64 {
+        surface.push_bytes(bgra_frame(8, 8, [255, 255, 255, 255]), id).unwrap();
+        render(&gpu, &mut renderer, &shown, (8, 8));
+    }
+    assert!(renderer.byte_slots() > 1);
+    // The completion thread lets a drawn frame go shortly after the GPU is done with it.
+    let deadline = elaris_ui_core::time::now() + std::time::Duration::from_secs(10);
+    renderer.rest();
+    while renderer.byte_slots() > 1 && elaris_ui_core::time::now() < deadline {
+        std::thread::sleep(std::time::Duration::from_millis(1));
+        renderer.rest();
+    }
+    assert_eq!(renderer.byte_slots(), 1);
+    assert_eq!(pixel(&render(&gpu, &mut renderer, &shown, (8, 8)), 8, 4, 4), [255; 4]);
+
+    render(&gpu, &mut renderer, &[], (8, 8));
+    assert_eq!(renderer.byte_slots(), 0, "a surface no longer drawn keeps nothing");
 }

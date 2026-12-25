@@ -16,22 +16,18 @@ use elaris_ui::{
 };
 
 use crate::app::AppState;
-use crate::ui::customize::{self, Change, Page};
+use crate::ui::customize::{self, Change};
 use crate::ui::theme;
 use elaris_core::settings::Settings;
-use elaris_ui::TextEdit;
 
 struct Popover {
     settings: Settings,
-    page: Page,
-    color_input: TextEdit,
 }
 
 /// What the overlay was last given, so a poll only sends what changed.
 #[derive(Clone, PartialEq)]
 struct Shown {
     popover: NativePopover,
-    page: Page,
     settings: Settings,
 }
 
@@ -56,7 +52,7 @@ pub(crate) fn install(app: &mut App<AppState>) {
     let settings = Settings::default();
     let spec = OverlaySpec {
         name: "Elaris customize",
-        size: customize::size(Page::default()),
+        size: customize::size(),
         edge: elaris_ui::ScreenEdge::Top,
         margin: 0.0,
         align: elaris_ui::Align::Start,
@@ -69,14 +65,7 @@ pub(crate) fn install(app: &mut App<AppState>) {
         popover: Some(native(Side::Right, [0.0; 4], ColorScheme::System)),
         ..OverlayOptions::default()
     });
-    let handle = app.overlay(
-        spec,
-        Popover {
-            settings,
-            page: Page::default(),
-            color_input: TextEdit::default(),
-        },
-    );
+    let handle = app.overlay(spec, Popover { settings });
     HOST.replace(Some(Host {
         handle,
         owner: None,
@@ -88,56 +77,28 @@ pub(crate) fn install(app: &mut App<AppState>) {
 fn view(popover: &Popover, cx: &mut Cx<Popover>) -> El {
     let settings = &popover.settings;
     let theme = theme::for_settings(settings, cx.system_dark());
-    let reduced = settings.reduce_motion || cx.is_reduced_motion();
     elaris_ui::el().w_full().h_full().child(customize::panel(
         settings,
-        customize::ColorInput {
-            text: &popover.color_input,
-            edit: edit_color_input,
-            changed: color_input_changed,
-        },
-        popover.page,
         &theme,
         theme::CUSTOMIZE_PADDING,
-        reduced,
         edit,
     ))
 }
 
-fn edit_color_input(popover: &mut Popover) -> &mut TextEdit {
-    &mut popover.color_input
-}
-
-fn color_input_changed(popover: &mut Popover, tx: &mut Tx) {
-    if let Some(color) = customize::parse_color_code_live(&popover.color_input.text) {
-        let change = Change::Color(Some(color));
-        change.apply(&mut popover.settings);
-        EDITS.with_borrow_mut(|edits| edits.push(change));
-        tx.animated();
-        crate::engine::wake_all_windows();
-    }
-}
-
 fn edit(popover: &mut Popover, change: Change, _: &mut Tx) {
-    if let Change::Page(page) = change {
-        popover.page = page;
-    }
     change.apply(&mut popover.settings);
     EDITS.with_borrow_mut(|edits| edits.push(change));
     crate::engine::wake_all_windows();
 }
 
 /// Makes `window` the popover's owner; a window that had it closes its own on its next poll.
-pub(crate) fn claim(window: u64, color_input: String) {
+pub(crate) fn claim(window: u64) {
     HOST.with_borrow_mut(|host| {
         if let Some(host) = host
             && host.owner != Some(window)
         {
             host.hide();
             host.owner = Some(window);
-            host.handle.update(move |popover, _| {
-                popover.color_input = TextEdit::new(color_input);
-            });
         }
     });
 }
@@ -174,7 +135,6 @@ pub(crate) fn poll(state: &mut AppState) -> bool {
                     };
                     let next = Shown {
                         popover: native(customize::side(state), anchor, scheme),
-                        page: open.page,
                         settings: state.settings.clone(),
                     };
                     host.show(next);
@@ -196,19 +156,15 @@ impl Host {
         if first || previous.as_ref().is_some_and(|p| p.popover != next.popover) {
             self.handle.set_popover(Some(next.popover));
         }
-        if first || previous.as_ref().is_some_and(|p| p.page != next.page) {
-            self.handle.resize(customize::size(next.page));
-        }
         if first
             || previous
                 .as_ref()
-                .is_some_and(|p| p.settings != next.settings || p.page != next.page)
+                .is_some_and(|p| p.settings != next.settings)
         {
-            let (settings, page) = (next.settings, next.page);
+            let settings = next.settings;
             self.handle.update(move |popover, tx| {
                 AppState::apply_interface_font(tx, &settings.font);
                 popover.settings = settings;
-                popover.page = page;
                 // Edits the owner hasn't saved yet stay, so a control never steps back.
                 for change in EDITS.with_borrow(Clone::clone) {
                     change.apply(&mut popover.settings);

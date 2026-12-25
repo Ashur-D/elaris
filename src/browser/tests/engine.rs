@@ -6,6 +6,33 @@ use crate::tab::Tab;
 use elaris_ui::{Key as RuneKey, KeyEvent, Mods};
 
 #[test]
+fn pane_screen_origin_tracks_window_moves_scale_and_tab_switches() {
+    let (mut browser, fake) = ready();
+    let first = browser.open_tab("example.com").unwrap();
+    browser.sync_engine();
+    sent(&fake);
+    browser.layout_page_origin(Some(0), [-30.0, 80.0, 100.0, 50.0]);
+    assert_eq!(
+        sent(&fake),
+        [view(first, ViewCommand::ScreenOrigin([-30, 80]))]
+    );
+    browser.layout_page_origin(Some(0), [10.0, 40.0, 100.0, 50.0]);
+    assert_eq!(
+        sent(&fake),
+        [view(first, ViewCommand::ScreenOrigin([10, 40]))]
+    );
+    browser.note_scale(2.0);
+    browser.sync_engine();
+    assert!(sent(&fake).contains(&view(first, ViewCommand::ScreenOrigin([20, 80]))));
+    let second = browser.open_tab("second.example").unwrap();
+    browser.activate_tab(second);
+    browser.sync_engine();
+    assert!(sent(&fake).contains(&view(second, ViewCommand::ScreenOrigin([20, 80]))));
+    browser.sync_engine();
+    assert!(sent(&fake).is_empty());
+}
+
+#[test]
 fn a_tab_opened_before_the_engine_opens_once_it_connects() {
     let mut browser = Browser::default();
     let tab = browser.open_tab("example.com").unwrap();

@@ -11,7 +11,7 @@ use elaris_core::settings::{BrowsingDataKind, SettingsChange};
 use elaris_ui::Tx;
 
 use crate::engine::Engine;
-use crate::storage::HistoryMutation;
+use crate::storage::DownloadClear;
 
 static QUIT_CLEANUP: Once = Once::new();
 static QUIT_CLEANUP_NOTICE: Once = Once::new();
@@ -218,28 +218,32 @@ impl super::AppState {
             return;
         }
         let since = dialog.range.since(SystemTime::now());
-        if dialog.engine.download_history
-            && let Some(storage) = &self.storage
-        {
-            storage.clear_startup_download_history(since);
-        }
-        let failed = if dialog.history {
-            let mutation = since.map_or(HistoryMutation::Clear, |since| {
-                HistoryMutation::ClearSince(unix_micros(since))
-            });
-            let queued = self
-                .storage
-                .as_ref()
-                .is_some_and(|storage| storage.history().mutate(self.window_id, mutation).is_ok());
-            self.clear_data_pending = queued;
-            !queued
-        } else {
-            false
-        };
         self.browser.clear_browsing_data(since, dialog.engine);
-        self.clear_data_status = failed.then(|| "Could not clear browsing history.".into());
-        if !dialog.history {
+        if !dialog.history && !dialog.engine.download_history {
             self.toasts.show(tx, "Browsing data cleared");
+            return;
+        }
+        let queued = self.storage.as_ref().is_some_and(|storage| {
+            let downloads = dialog.engine.download_history.then(|| DownloadClear {
+                downloads: self.browser.all_downloads(),
+                since,
+            });
+            storage
+                .history()
+                .clear_data(
+                    self.window_id,
+                    dialog.history,
+                    since.map(unix_micros),
+                    downloads,
+                )
+                .is_ok()
+        });
+        // With no saved copy, no worker will confirm the clear.
+        if self.storage.is_none() && dialog.engine.download_history {
+            self.browser.remove_finished_downloads(since);
+        }
+        if !queued {
+            self.clear_data_status = Some("Could not clear browsing data.".into());
         }
     }
 }

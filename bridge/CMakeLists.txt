@@ -16,7 +16,7 @@ function(elaris_add_ladybird_bridge)
         Libraries/LibWebView/WorkerAgentManager.cpp
         Libraries/LibWebView/WorkerAgentManager.h
         Libraries/LibWebView/WebWorkerClient.cpp
-        THEN passkey-ceremony-succeeded session-broadcast view-session-header download-session session-policies-network extension-resources)
+        THEN passkey-ceremony-succeeded session-broadcast view-session-header download-session session-policies-network extension-resources shields-count-header)
     # Only the default session owns the profile's extension registry.
     elaris_patch_ladybird(extension-sessions
         Libraries/LibWebView/Extension.cpp
@@ -31,7 +31,7 @@ function(elaris_add_ladybird_bridge)
         Libraries/LibWebView/ViewImplementation.cpp
         Libraries/LibWebView/HeadlessWebView.cpp
         Libraries/LibWebView/HeadlessWebView.h
-        THEN view-session save-session session-policies-view)
+        THEN view-session save-session session-policies-view shields-count)
     # The audio and camera servers get the platform devices, not the synthetic ones a manual headless view would pick.
     elaris_patch_ladybird(audio-output Libraries/LibWebView/HelperProcess.cpp THEN camera-source)
     # Tells the host whether a wheel event scrolled sideways, so a sideways swipe over a scroller does not go back.
@@ -60,6 +60,20 @@ function(elaris_add_ladybird_bridge)
         Libraries/LibWebView/FileDownloader.cpp
         Libraries/LibWebView/FileDownloader.h
         THEN renderer-session persistent-session session-permissions session-downloader session-policies extension-registry application-restart)
+    elaris_patch_ladybird(session-filter-loader
+        Libraries/LibFetch/Loader/ContentBlocker.h
+        Libraries/LibFetch/Fetch/Engine/NetworkLoader.h
+        Libraries/LibFetch/Fetch/Fetching/Fetching.cpp
+        Libraries/LibWebView/FetchController.h
+        Libraries/LibWebView/FetchController.cpp
+        Libraries/LibWebView/ExtensionIdentity.cpp
+        Libraries/LibWebView/ServiceWorkerNavigationPreload.cpp
+        Libraries/LibWebView/ServiceWorkerScriptFetch.cpp)
+    get_source_file_property(fetch_dependencies
+        "${LADYBIRD_SOURCE_DIR}/Libraries/LibFetch/Fetch/Fetching/Fetching.cpp"
+        TARGET_DIRECTORY LibFetch OBJECT_DEPENDS)
+    set_property(SOURCE "${CMAKE_BINARY_DIR}/elaris-session-filter-loader/compiled/Libraries/LibFetch/Fetch/Fetching/Fetching.cpp"
+        TARGET_DIRECTORY LibFetch PROPERTY OBJECT_DEPENDS "${fetch_dependencies}")
     elaris_patch_ladybird(accessibility-text-selection Services/WebContent/ConnectionFromClient.cpp)
     if(TARGET harfbuzz AND ELARIS_VCPKG_PREFIX)
         # The installed vcpkg config incorrectly publishes `//include/harfbuzz`.

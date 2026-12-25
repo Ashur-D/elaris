@@ -369,6 +369,75 @@ fn a_kept_row_holds_its_viewport_through_a_shrink() {
     }
 }
 
+/// Revealing a row that shows already leaves the glide to a shorter end alone: as rows close below
+/// it one after another, the list glides to each new end as it would have, keeping its speed.
+#[test]
+fn a_reveal_of_a_row_in_view_leaves_the_shrink_glide_alone() {
+    use crate::el::{GrowthSpec, ScrollSpec};
+    fn view(n: &usize, _cx: &mut Cx<usize>) -> El {
+        let rows = (0..*n).map(|i| el().key(format!("r{i}")).h(100.0).w_full());
+        col().key("root").child(col().key("scroll").h(300.0).w_full().scroll(ScrollSpec { stick_bottom: false })
+            .child(col().key("stack").w_full().growth(GrowthSpec::default()).children(rows)))
+    }
+    let offsets = |reveal: bool| {
+        let mut rt = Runtime::new(20usize, view, (200.0, 300.0), Env::new(true, 2.0));
+        rt.frame(0.0);
+        rt.wheel(100.0, 100.0, -5000.0);
+        for _ in 0..30 { rt.frame(1.0 / 120.0); }
+        let mut offsets = vec![rt.scroll.scrolls.values().next().unwrap().offset];
+        for (left, frames) in [(19usize, 10), (18, 10), (17, 120)] {
+            rt.update(move |n, tx| {
+                *n = left;
+                if reveal { tx.scroll_into_view(format!("r{}", left - 1)); }
+            });
+            for _ in 0..frames {
+                rt.frame(1.0 / 120.0);
+                offsets.push(rt.scroll.scrolls.values().next().unwrap().offset);
+            }
+        }
+        offsets
+    };
+    let (asked, left_alone) = (offsets(true), offsets(false));
+    assert_eq!((left_alone[0], left_alone[140]), (1700.0, 1400.0), "from one end to the other");
+    assert_eq!(asked, left_alone);
+}
+
+/// A revealed row of a virtual list goes on to its new height through a later commit, whether it
+/// grows or shrinks, also where the list then ends above the viewport's end.
+#[test]
+fn a_revealed_row_goes_on_to_its_height_through_a_later_commit() {
+    struct Rows { count: usize, at: usize, height: f32 }
+    fn view(s: &Rows, _cx: &mut Cx<Rows>) -> El {
+        let rows = (0..s.count).map(|i| el().key(format!("r{i}")).h(if i == s.at { s.height } else { 40.0 }).w_full());
+        col().key("root").child(col().key("scroll").h(400.0).w_full().scroll(ScrollSpec { stick_bottom: false })
+            .child(col().key("rows").w_full().growth(GrowthSpec::default()).virtualize(40.0).children(rows)))
+    }
+    for (count, from, to) in [(3usize, 40.0f32, 120.0f32), (3, 120.0, 40.0), (30, 120.0, 40.0)] {
+        let case = format!("{count} rows, {from} to {to}");
+        let at = count - 2;
+        let mut rt = Runtime::new(Rows { count, at, height: from }, view, (200.0, 400.0), Env::new(true, 2.0));
+        rt.frame(0.0);
+        // The end moves as its rows are measured.
+        for _ in 0..2 {
+            rt.wheel(100.0, 100.0, -5000.0);
+            for _ in 0..60 { rt.frame(1.0 / 120.0); }
+        }
+        let end = (count as f64 * 40.0 + f64::from(from) - 440.0).max(0.0);
+        assert_eq!(rt.scroll.scrolls.values().next().unwrap().offset, end, "{case}: at the list's end");
+        let height = |rt: &Runtime<Rows>| {
+            rt.elements().into_iter().find(|e| e.key.as_deref() == Some(&*format!("r{at}"))).unwrap().rect[3]
+        };
+        rt.update(move |s, tx| { s.height = to; tx.scroll_into_view(format!("r{at}")); });
+        for _ in 0..6 { rt.frame(1.0 / 120.0); }
+        let before = height(&rt);
+        rt.update(|s, _| s.count += 1);
+        rt.frame(1.0 / 120.0);
+        let after = height(&rt);
+        let left = |h: f32| (to - h) * (to - from).signum();
+        assert!(left(before) < 79.5 && left(after) < left(before) && left(after) > 1.0, "{case}: {before} then {after}");
+    }
+}
+
 /// Content shrinking past a glide's end lands it there instead of overshooting and springing back.
 #[test]
 fn a_glide_whose_end_shrinks_past_it_lands_there() {

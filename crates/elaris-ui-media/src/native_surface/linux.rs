@@ -56,7 +56,7 @@ const DRM_FORMAT_MOD_INVALID: u64 = 0x00ff_ffff_ffff_ffff;
 /// How many imported buffers an importer keeps, and how many of their bytes: a producer cycles a
 /// few buffers per stream.
 const OPENED: usize = 16;
-const OPENED_BYTES: u64 = 512 << 20;
+const OPENED_BYTES: u64 = 256 << 20;
 /// Owned copy targets kept per active surface: enough to avoid stalling against in-flight
 /// swapchain frames while capping VRAM well below `KEPT_BINDS`.
 const COPY_SLOTS: usize = 3;

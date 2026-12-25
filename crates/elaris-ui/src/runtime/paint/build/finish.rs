@@ -33,6 +33,7 @@ pub(super) struct NodeFinish<'a> {
     pub(super) faded_slot: Option<usize>,
     pub(super) text_start: Option<usize>,
     pub(super) glyphs_clear: bool,
+    pub(super) text_near_corner: bool,
     pub(super) r: [f32; 4],
     pub(super) r_exact: [f32; 4],
     pub(super) r_paint_exact: [f32; 4],
@@ -129,6 +130,7 @@ impl RuntimeCore {
         self.paint.animated_icons = false;
         self.paint.animated_icons_shown = false;
         self.paint.node_animated_icon = false;
+        self.paint.node_image = paint_keep::NodeImage::None;
         self.paint.caret_blink_seen = false;
         self.paint.icon_anim_wake = None;
         if self.caret_blink_eligible() {
@@ -179,16 +181,16 @@ impl RuntimeCore {
 
         self.prepare_dissolve();
 
-        let paint_state_hash = self.prepare_cache_layers(&sel_ranges, &mark_ranges);
-
-        self.place_growth_rows();
         #[cfg(target_os = "macos")]
         let native_reads = self.native_views().len() * 6 + self.native_glass().len() * 2;
         #[cfg(not(target_os = "macos"))]
         let native_reads = 0;
-        if self.tree.has_above || native_reads != 0 {
+        if self.tree.has_above || self.tree.has_press_scale_of || native_reads != 0 {
             self.tree.prepare_key_index(self.commit.commit_gen(), native_reads);
         }
+        let paint_state_hash = self.prepare_cache_layers(&sel_ranges, &mark_ranges);
+
+        self.place_growth_rows();
 
         let flying = !self.motion.flying.is_empty();
         let tree_order = self.paint.needs_tree_order(&self.tree, &self.scene, flying);
@@ -219,7 +221,8 @@ impl RuntimeCore {
     pub(super) fn finish_node_paint(&mut self, d: NodeFinish<'_>) {
         let NodeFinish {
             i, n_nodes, s, p, pinh, pcold, parent_cold, first_instance, primitive_start,
-            surface_start, faded_slot, text_start, glyphs_clear, r, r_exact, r_paint_exact, rect_pt,
+            surface_start, faded_slot, text_start, glyphs_clear, text_near_corner, r, r_exact,
+            r_paint_exact, rect_pt,
             screen_r, sc, scale_target, p_scale_tracked, unscaled, can_snap, gliding, steps,
             snap_disabled, opens_snap_layer, snap_layer, snap_rest, off_d_rest, un_snapped_offset,
             direct_shape_turn, mut clip, mut fade, mut fade_origin, rounded, mut hit_clip,
@@ -269,7 +272,7 @@ impl RuntimeCore {
             let n = &self.tree.nodes[i];
             if let Some((_, radii)) = rounded {
                 for (idx, instance) in self.instances[primitive_start..].iter_mut().enumerate() {
-                    if glyphs_clear && text_start.is_some_and(|ts| primitive_start + idx >= ts) { continue; }
+                    if glyphs_clear && text_start.is_some_and(|ts| primitive_start + idx >= ts) && instance.clip != clip { continue; }
                     instance.round_clip_corners(radii);
                 }
                 let packed = crate::render::pack_clip_radii(clip, radii);
@@ -441,7 +444,9 @@ impl RuntimeCore {
             if self.tree.has_sticky {
                 self.fade_below_header(i, s);
             }
-            self.keep_painted(i, !self.paint.node_animated_icon && own_turn.is_none() && !opens_snap_layer && snap_layer == 0 && !in_cache && !skip_paint && cover.is_none() && !is_flight && !raised, Some(paint_keep::ShiftNode { screen_r, r, rect_pt, m, visible, can_snap, gliding, isolate, unmasked: p.mask.is_none(), hover_owner, effective_opacity }));
+            // What a turn holds is hit where it lies before the turn (`unturned_drawn`), which a copy
+            // doesn't bring along.
+            self.keep_painted(i, !self.paint.node_animated_icon && own_turn.is_none() && turn_index == 0 && !opens_snap_layer && snap_layer == 0 && !in_cache && !skip_paint && cover.is_none() && !is_flight && !raised, Some(paint_keep::ShiftNode { screen_r, r, rect_pt, m, visible, can_snap, gliding, isolate, unmasked: p.mask.is_none(), hover_owner, group_hidden, text_near_corner }));
     }
 
     #[inline(always)]

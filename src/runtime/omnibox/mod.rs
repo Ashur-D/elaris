@@ -651,9 +651,9 @@ fn same_page(left: &str, right: &str) -> bool {
 fn bookmark_score(query: &str, parts: &[&str], bookmark: &BookmarkHint) -> Option<BookmarkMatch> {
     let shown = (!query.contains("xn--")).then(|| editing_address(&bookmark.url));
     let folded_shown = shown
-        .as_ref()
-        .filter(|shown| shown.as_ref() != bookmark.url)
-        .map(|shown| shown.to_ascii_lowercase());
+        .as_deref()
+        .filter(|shown| *shown != bookmark.url.as_str())
+        .map(str::to_ascii_lowercase);
     let url = folded_shown
         .as_deref()
         .or(bookmark.folded_url.as_deref())

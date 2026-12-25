@@ -86,12 +86,7 @@ mod tests {
     #[test]
     fn site_control_labels_and_warnings_contrast_with_their_surfaces() {
         for dark in [false, true] {
-            let theme = super::super::theme::palette(
-                dark,
-                false,
-                100,
-                elaris_core::appearance::AccentColor::Blue,
-            );
+            let theme = super::super::theme::palette(dark, false, 100);
             let card = composite(theme.overlay_control, theme.overlay_panel);
             assert!(contrast(theme.text_muted, theme.overlay_panel) >= 4.5);
             assert!(contrast(theme.text_muted, card) >= 4.5);

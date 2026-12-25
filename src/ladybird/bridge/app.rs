@@ -285,6 +285,44 @@ impl Ladybird {
         unsafe { elaris_ladybird_watch_extension_bindings(self.owner.raw.as_ptr()) };
     }
 
+    pub fn watch_extension_windows(&mut self) {
+        unsafe { elaris_ladybird_watch_extension_windows(self.owner.raw.as_ptr()) };
+    }
+
+    pub fn report_window(&mut self, report: &crate::ladybird::WindowReport) -> Result<(), String> {
+        status_result(unsafe {
+            elaris_ladybird_report_window(
+                self.owner.raw.as_ptr(),
+                report.key,
+                report.tabs.as_ptr(),
+                report.tabs.len(),
+                report.pinned,
+                report.current.map_or(-1, |index| index as i32),
+                report.bounds.as_ptr(),
+                report.state,
+                report.popup.into(),
+                report.focused.into(),
+                report.closing.into(),
+                report.private.into(),
+                report.moved.unwrap_or_default(),
+            )
+        })
+    }
+
+    pub fn window_request_done(&mut self, request: u64, result: Result<Option<u64>, &str>) {
+        let error = result
+            .err()
+            .map(|message| CString::new(message).unwrap_or_default());
+        unsafe {
+            elaris_ladybird_window_request_done(
+                self.owner.raw.as_ptr(),
+                request,
+                error.as_ref().map_or(std::ptr::null(), |s| s.as_ptr()),
+                result.ok().flatten().unwrap_or_default(),
+            )
+        }
+    }
+
     pub fn set_spare_renderer(&mut self, enabled: bool) -> Result<(), String> {
         status_result(unsafe {
             elaris_ladybird_set_spare_renderer(self.owner.raw.as_ptr(), enabled.into())
@@ -374,97 +412,6 @@ impl Ladybird {
                 self.owner.raw.as_ptr(),
                 i32::from(enabled),
                 json.as_ptr(),
-            )
-        })
-    }
-
-    /// Turns the content blocker on or off and enables the built-in lists named by identifier.
-    pub fn set_content_blocking(&mut self, enabled: bool, lists: &[&str]) -> Result<(), String> {
-        let json = serde_json::to_string(lists).map_err(|error| error.to_string())?;
-        let json = CString::new(json).map_err(|error| error.to_string())?;
-        // SAFETY: The bridge is live on its owner thread and borrows the string for this call.
-        status_result(unsafe {
-            elaris_ladybird_set_content_blocking(
-                self.owner.raw.as_ptr(),
-                i32::from(enabled),
-                json.as_ptr(),
-            )
-        })
-    }
-
-    /// Adds and downloads an HTTP(S) content-blocker subscription.
-    pub fn add_content_blocker_subscription(&mut self, url: &str) -> Result<(), String> {
-        let url = CString::new(url).map_err(|error| error.to_string())?;
-        // SAFETY: The bridge is live on its owner thread and borrows the URL for this call.
-        status_result(unsafe {
-            elaris_ladybird_add_content_blocker_subscription(self.owner.raw.as_ptr(), url.as_ptr())
-        })
-    }
-
-    /// Reads user-added filter lists from Ladybird's persisted profile settings.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error when the bridge call or its JSON response is invalid.
-    pub fn content_blocker_lists(
-        &mut self,
-    ) -> Result<Vec<crate::ladybird::CustomContentBlockerList>, String> {
-        let mut json = std::ptr::null_mut();
-        // SAFETY: The bridge is live on its owner thread and writes an owned string on success.
-        status_result(unsafe {
-            elaris_ladybird_content_blocker_lists(self.owner.raw.as_ptr(), &mut json)
-        })?;
-        // SAFETY: The bridge returned a NUL-terminated string that stays valid until it is freed.
-        let text = unsafe { std::ffi::CStr::from_ptr(json) }
-            .to_string_lossy()
-            .into_owned();
-        // SAFETY: The string came from the bridge, which frees it, and is not used after.
-        unsafe { elaris_ladybird_free_string(json) };
-        serde_json::from_str(&text).map_err(|error| error.to_string())
-    }
-
-    /// Removes a user-added subscription or local filter list.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error when Ladybird cannot remove the named list.
-    pub fn remove_content_blocker_list(&mut self, identifier: &str) -> Result<(), String> {
-        let identifier = CString::new(identifier).map_err(|error| error.to_string())?;
-        // SAFETY: The bridge is live on its owner thread and borrows the identifier for this call.
-        status_result(unsafe {
-            elaris_ladybird_remove_content_blocker_list(
-                self.owner.raw.as_ptr(),
-                identifier.as_ptr(),
-            )
-        })
-    }
-
-    /// Copies a local content-blocker list into Ladybird's managed profile storage.
-    pub fn import_content_blocker_list(
-        &mut self,
-        name: &str,
-        contents: &str,
-    ) -> Result<(), String> {
-        let name = CString::new(name).map_err(|error| error.to_string())?;
-        let contents = CString::new(contents).map_err(|error| error.to_string())?;
-        // SAFETY: The bridge is live on its owner thread and borrows both strings for this call.
-        status_result(unsafe {
-            elaris_ladybird_import_content_blocker_list(
-                self.owner.raw.as_ptr(),
-                name.as_ptr(),
-                contents.as_ptr(),
-            )
-        })
-    }
-
-    /// Replaces the custom content-blocker rules applied to every page.
-    pub fn set_custom_content_blocker_filters(&mut self, filters: &str) -> Result<(), String> {
-        let filters = CString::new(filters).map_err(|error| error.to_string())?;
-        // SAFETY: The bridge is live on its owner thread and borrows the string for this call.
-        status_result(unsafe {
-            elaris_ladybird_set_custom_content_blocker_filters(
-                self.owner.raw.as_ptr(),
-                filters.as_ptr(),
             )
         })
     }

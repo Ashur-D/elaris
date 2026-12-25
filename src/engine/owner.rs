@@ -60,8 +60,7 @@ impl Owner {
 enum Scope {
     /// Looks of the whole application, such as the colour scheme. Any window may send it.
     Appearance,
-    /// State kept for the whole application and the default profile: filter lists, quit-time
-    /// cleanup. Needs the application's authority and a window that is not private.
+    #[cfg(feature = "ladybird-bridge")]
     Application,
     /// Reads or ends engine processes for the Task Manager, or stops the engine. Needs the
     /// application's authority; a private window may hold it, since nothing here is stored.
@@ -83,11 +82,6 @@ impl Command {
     fn scope(&self) -> Scope {
         match self {
             Self::ColorScheme(_) | Self::SelectionColors { .. } => Scope::Appearance,
-            Self::SetCustomContentBlockerFilters(..)
-            | Self::AddContentBlockerSubscription { .. }
-            | Self::ImportContentBlockerList { .. }
-            | Self::RemoveContentBlockerList { .. }
-            | Self::GetContentBlockerLists(_) => Scope::Application,
             #[cfg(feature = "ladybird-bridge")]
             Self::ClearOnQuit(..) => Scope::Application,
             Self::Processes(_) | Self::EndProcess(..) | Self::Shutdown => Scope::Diagnostic,
@@ -96,7 +90,6 @@ impl Command {
             Self::SetDownloadDirectory(_)
             | Self::SetAutoplay(..)
             | Self::SetForceDark(..)
-            | Self::SetContentBlocking(..)
             | Self::ClearBrowsingData(..)
             | Self::SetPermissionDefault(..)
             | Self::SetPermission(..) => Scope::DefaultSession,
@@ -111,19 +104,16 @@ impl Command {
     fn tab(&self) -> Option<TabId> {
         match self {
             Self::View(tab, _)
+            | Self::ShieldsSnapshot(tab, _)
             | Self::CloseForReset(tab, _)
             | Self::ForgetSleep(tab)
             | Self::PreflightClose(tab)
             | Self::ClearCacheAndReload(tab)
-            | Self::GetContentBlockerLists(tab)
             | Self::PrivateSitePermissions(tab, ..)
             | Self::PrivateSiteForceDark(tab, ..)
             | Self::Processes(tab)
             | Self::EndProcess(tab, ..)
-            | Self::Extensions(tab, ..)
-            | Self::AddContentBlockerSubscription { tab, .. }
-            | Self::ImportContentBlockerList { tab, .. }
-            | Self::RemoveContentBlockerList { tab, .. } => Some(*tab),
+            | Self::Extensions(tab, ..) => Some(*tab),
             _ => None,
         }
     }
@@ -182,6 +172,10 @@ impl Ownership {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         match command {
+            Command::ReportWindow(report) => {
+                application && owner.is_engine_default() && owner.private == report.private
+            }
+            Command::WindowRequestDone(..) => application && owner.is_engine_default(),
             Command::BindTab(tab, key, lease) => {
                 // The lease must be of the profile the context is in, or it protects another's.
                 let leased = lease
@@ -238,6 +232,9 @@ impl Ownership {
                 registry.pending.remove(tab);
                 true
             }
+            Command::Shields(key, _) => {
+                *key == owner.key() && (owner.private || owner.default_session())
+            }
             Command::SetDisplay(many, _) => many.iter().all(|tab| registry.owns(owner, tab)),
             Command::View(tab, super::ViewCommand::Extension(action)) => {
                 owner.is_engine_default()
@@ -251,14 +248,8 @@ impl Ownership {
                 Scope::Diagnostic => {
                     application && command.tab().is_none_or(|tab| registry.owns(owner, &tab))
                 }
-                Scope::Application => {
-                    application
-                        && !owner.private
-                        && command.tab().is_none_or(|tab| registry.owns(owner, &tab))
-                        // A ruleset's rejection goes back to the window that sent it, so it
-                        // cannot name another.
-                        && !matches!(command, Command::SetCustomContentBlockerFilters(_, key) if *key != owner.key())
-                }
+                #[cfg(feature = "ladybird-bridge")]
+                Scope::Application => application && !owner.private,
                 Scope::DefaultApplication => {
                     application
                         && owner.default_session()

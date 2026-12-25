@@ -175,35 +175,48 @@ impl TabDragState {
     }
 
     pub(crate) fn visual(&self) -> Option<DragVisual> {
+        let tile = |section: TabSection, members: &[TabId]| {
+            section == TabSection::Favourite
+                || section == TabSection::Pinned
+                    && matches!(members, [tab] if self.pinned_tile(*tab))
+        };
         match &self.gesture {
             Some(Gesture::Dragging(dragging)) => Some(DragVisual {
                 tab: dragging.pressed.tab,
                 section: dragging.pressed.source.section,
+                horizontal: self.horizontal,
                 to: [
                     dragging.pressed.pointer[0] - dragging.pressed.grab[0],
                     dragging.pressed.pointer[1] - dragging.pressed.grab[1],
                 ],
                 to_size: dragging.pressed.size,
                 settling: false,
+                tile: dragging.pressed.folder.is_none()
+                    && tile(dragging.pressed.source.section, &dragging.pressed.members),
             }),
-            _ => self.settling.as_ref().map(|settling| DragVisual {
-                tab: settling.tab,
-                section: if settling.start_pending {
+            _ => self.settling.as_ref().map(|settling| {
+                let section = if settling.start_pending {
                     settling.source_section
                 } else {
                     settling.target_section
-                },
-                to: if settling.start_pending {
-                    settling.from
-                } else {
-                    settling.to
-                },
-                to_size: if settling.start_pending {
-                    settling.from_size
-                } else {
-                    settling.to_size
-                },
-                settling: !settling.start_pending,
+                };
+                DragVisual {
+                    tab: settling.tab,
+                    section,
+                    horizontal: self.horizontal,
+                    to: if settling.start_pending {
+                        settling.from
+                    } else {
+                        settling.to
+                    },
+                    to_size: if settling.start_pending {
+                        settling.from_size
+                    } else {
+                        settling.to_size
+                    },
+                    settling: !settling.start_pending,
+                    tile: tile(section, &settling.members),
+                }
             }),
         }
     }

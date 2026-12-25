@@ -176,6 +176,7 @@ impl AppState {
         }
         let mut state = Self {
             window_id: reuse.unwrap_or_else(|| NEXT_WINDOW_ID.fetch_add(1, Ordering::Relaxed)),
+            extension_window: Default::default(),
             window_waker: None,
             profile_switch: None,
             load_progress_before: Vec::new(),
@@ -188,14 +189,15 @@ impl AppState {
             requested_backdrop: None,
             clear_data: None,
             clear_data_status: None,
-            clear_data_pending: false,
             content_blocking_dialog: None,
+            shields: Default::default(),
             content_blocking_error: None,
             filter_file_import: elaris_ui::Latest::default(),
             content_blocking_url: TextEdit::default(),
             custom_content_blocker_filters: TextEdit::default(),
             custom_content_blocker_lists: Vec::new(),
             custom_filter_validation: elaris_ui::Latest::default(),
+            shields_picker: None,
             find_open: false,
             tab_switcher: None,
             find_input: TextEdit::default(),
@@ -225,7 +227,6 @@ impl AppState {
             #[cfg(elaris_ui = "macos")]
             site_controls_anchor: None,
             customize: None,
-            customize_color_input: TextEdit::default(),
             site_controls_page: crate::site_controls::SiteControlsPage::Main,
             site_action_done: None,
             permission_store,
@@ -356,6 +357,7 @@ impl AppState {
             closed_overflow: std::rc::Weak::new(),
             next_closed_order: 0,
             closing_tabs: Vec::new(),
+            last_tab_closed: false,
             toolbar_customize: None,
         };
         state.browser.split_view_limit = state.settings.split_view_limit;
@@ -372,6 +374,9 @@ impl AppState {
                 super::passport::PassportState::with_shared(state.shared.passport(has_storage));
         }
         state.open_start_page(start, initial_session.as_ref());
+        if restore && start.is_none() && state.launch_link.is_none() {
+            state.ensure_horizontal_start_tab();
+        }
         if start.is_some() {
             // The page opens in one window. The others stay saved for the next launch.
             for session in state.take_restored_windows() {
@@ -562,8 +567,17 @@ impl AppState {
         state.omnibox.close();
         state.open_start_page(None, Some(&session));
         state.last_saved_session = Some(session.clone());
+        state.ensure_horizontal_start_tab();
         seed_window_session(&state.shared, state.window_id, session);
         Some(state)
+    }
+
+    pub(super) fn ensure_horizontal_start_tab(&mut self) {
+        if self.horizontal_tabs() && self.browser.active_tab().is_none() {
+            self.open_tab_in_front(InternalPage::NewTab.address())
+                .expect("valid built-in New Tab route");
+            self.sync_omnibox_tab();
+        }
     }
 
     pub(crate) fn take_restored_windows(&mut self) -> Vec<Session> {

@@ -7,11 +7,16 @@ pub(in crate::runtime) mod pose;
 mod primitives;
 pub(in crate::runtime) mod subtree;
 
-/// The node whose press scale `n` draws with, from `El::press_scale_of`. A linear scan: only
-/// the few highlights that mirror a press pay it, once per frame.
-pub(super) fn press_scale_source(nodes: &[Node], n: &Node) -> Option<NodeId> {
+/// The node whose press scale `n` draws with, from `El::press_scale_of`: the first in tree order
+/// with exactly that key. Scans until the key index is built for these nodes.
+pub(in crate::runtime) fn press_scale_source(tree: &types::TreeState, commit: u64, n: &Node) -> Option<NodeId> {
     let key = n.handlers.get()?.press_scale_of.as_deref()?;
-    nodes.iter().find(|m| m.key.as_deref() == Some(key)).map(|m| m.id)
+    let nodes = &tree.nodes;
+    match tree.key_index_for(nodes, commit) {
+        Some(index) => index.keyed(nodes, key).next(),
+        None => nodes.iter().position(|m| m.key.as_deref() == Some(key)),
+    }
+    .map(|i| nodes[i].id)
 }
 
 impl RuntimeCore {
@@ -218,7 +223,7 @@ impl RuntimeCore {
             let mut fade_origin = pcold.paint_fade_origin;
             let mut rounded = pcold.rounded;
             let has_press_scale = n.handlers.get().is_some_and(|h| h.press_scale.is_some());
-            let press_src = press_scale_source(&self.tree.nodes, n);
+            let press_src = press_scale_source(&self.tree, self.commit.commit_gen(), n);
             let press_id = press_src.unwrap_or(n.id);
             let press_k = if has_press_scale || press_src.is_some() { self.scene.get(press_id, P_PRESS_SCALE).unwrap_or(1.0) } else { 1.0 };
             let has_press_offset = n.handlers.get().is_some_and(|h| h.press_offset.is_some());
@@ -587,9 +592,11 @@ impl RuntimeCore {
                 inherit_fade(&mut fade, &mut fade_origin, [r[0] + ins[0], r[1] + ins[1], r[2] - ins[2], r[3] - ins[3]], fea);
             }
             let m = filter_margin + 2.0;
+            // What a layer holds draws unclipped (`NO_CLIP`), and the clips above cut the layer when
+            // it composites: outside them it doesn't show either.
+            let vis_clip = intersect(pinh.clip, clip);
             let visible = match node_turn {
                 None => {
-                    let vis_clip = if pinh.in_cache() { intersect(pinh.clip, clip) } else { clip };
                     // Under a clip with no area nothing draws, however near its edge.
                     vis_clip[2] > vis_clip[0] && vis_clip[3] > vis_clip[1]
                         && screen_r[2] >= vis_clip[0].max(vp[0]) - m
@@ -598,7 +605,7 @@ impl RuntimeCore {
                         && screen_r[1] <= vis_clip[3].min(vp[3]) + m
                 }
                 Some(t) => {
-                    let lc = if direct_shape_turn.is_some() { NO_CLIP } else { intersect(pinh.clip, clip) };
+                    let lc = if direct_shape_turn.is_some() { NO_CLIP } else { vis_clip };
                     let oc = t.outer_clip;
                     r[2] >= lc[0] - m && r[0] <= lc[2] + m && r[3] >= lc[1] - m && r[1] <= lc[3] + m
                         && screen_r[2] >= oc[0].max(vp[0]) - m
@@ -619,10 +626,10 @@ impl RuntimeCore {
             };
             // A loop at its brightest under one 8-bit step can't be seen: let it sleep.
             let loop_vis = match node_turn {
-                None => home[2] > clip[0].max(vp[0] - filter_margin) && home[0] < clip[2].min(vp[2] + filter_margin)
-                    && home[3] > clip[1].max(vp[1] - filter_margin) && home[1] < clip[3].min(vp[3] + filter_margin),
+                None => home[2] > vis_clip[0].max(vp[0] - filter_margin) && home[0] < vis_clip[2].min(vp[2] + filter_margin)
+                    && home[3] > vis_clip[1].max(vp[1] - filter_margin) && home[1] < vis_clip[3].min(vp[3] + filter_margin),
                 Some(t) => {
-                    let lc = if direct_shape_turn.is_some() { NO_CLIP } else { intersect(pinh.clip, clip) };
+                    let lc = if direct_shape_turn.is_some() { NO_CLIP } else { vis_clip };
                     let sh = t.bbox(home);
                     let oc = t.outer_clip;
                     home[2] > lc[0] - filter_margin && home[0] < lc[2] + filter_margin
@@ -643,6 +650,7 @@ impl RuntimeCore {
                 blur_hole,
                 effect_emitted,
                 glyphs_clear,
+                text_near_corner,
                 hit_clip,
                 hit_fade,
                 hit_origin,
@@ -696,6 +704,7 @@ impl RuntimeCore {
             // Unpulled out of sight, a video still counts, so a scroll across a clip edge doesn't commit.
             if !painted && let Some((surface, _)) = &n.vis.surface { video_signature = crate::video::fold_unpulled(video_signature, surface); }
             self.paint.node_animated_icon = false;
+            self.paint.node_image = paint_keep::NodeImage::None;
             let un_snapped_offset = n.vis.offset != [0.0; 2] && !own_offset_snapped;
             let shape_origin = if off_d_rest == [0.0; 2] {
                 [rect_pt[0], rect_pt[1]]
@@ -729,7 +738,8 @@ impl RuntimeCore {
             };
             self.finish_node_paint(finish::NodeFinish {
                 i, n_nodes, s, p: &p, pinh: &pinh, pcold: &pcold, parent_cold, first_instance,
-                primitive_start, surface_start, faded_slot, text_start, glyphs_clear, r, r_exact,
+                primitive_start, surface_start, faded_slot, text_start, glyphs_clear,
+                text_near_corner, r, r_exact,
                 r_paint_exact, rect_pt, screen_r, sc, scale_target, p_scale_tracked, unscaled,
                 can_snap, gliding, steps, snap_disabled, opens_snap_layer, snap_layer, snap_rest,
                 off_d_rest, un_snapped_offset, direct_shape_turn, clip, fade, fade_origin, rounded,

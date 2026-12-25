@@ -1,16 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! The mini window: one page under a slim header with navigation, the site, and a way to move
-//! the page into a full window.
+//! The mini window: one page under a slim header with its address and a reload button.
 
+use elaris_core::settings::ToolbarItem;
 use elaris_ui::tok::type_;
 use elaris_ui::{Cx, El, row, text};
 
-use super::components::controls;
 use super::sidebar::header;
 use super::theme::{self, Theme};
-use super::{icons, page_dialog, peek, permission_prompt, viewport};
-use crate::app::{AppState, open_in_browser};
+use super::{page_dialog, peek, permission_prompt, viewport};
+use crate::app::AppState;
 use crate::omnibox::compact_address;
 
 pub(super) fn view(
@@ -27,8 +26,7 @@ pub(super) fn view(
         .layout_size("window")
         .unwrap_or([theme::MINI_WINDOW_MIN_SIZE.0, theme::MINI_WINDOW_MIN_SIZE.1]);
     // The viewport reserves the header band on both platforms.
-    let mut window =
-        super::window::surface(state, theme, cx.env().scale, cx.system_dark()).child(page);
+    let mut window = super::window::surface(state, theme, cx.env().scale).child(page);
     if !fullscreen {
         window = window.child(toolbar(state, theme, cx));
     }
@@ -37,7 +35,6 @@ pub(super) fn view(
         super::window::page_overlays(state, theme, reduced_motion, window_size[0], &mut overlays);
     }
     viewport::menu::view(state, theme, &mut overlays, window_size[1]);
-    header::history_menu(state, theme, &mut overlays, window_size[1]);
     header::reload_menu(state, theme, &mut overlays, window_size[1]);
     overlays.extend(super::toast::view(
         state,
@@ -55,7 +52,7 @@ pub(super) fn view(
     super::window::root(window, overlays, reduced_motion)
 }
 
-/// Window controls, navigation, the page's site and the button that opens it in a full window.
+/// Window controls, the page's address and reload.
 fn toolbar(state: &AppState, theme: &Theme, _cx: &mut Cx<AppState>) -> El {
     let site = state
         .browser
@@ -80,17 +77,6 @@ fn toolbar(state: &AppState, theme: &Theme, _cx: &mut Cx<AppState>) -> El {
         bar = bar.child(header::window_controls(_cx.titlebar_inset(), theme));
     }
     bar = bar
-        .children(
-            state
-                .settings
-                .toolbar
-                .start
-                .iter()
-                .chain(&state.settings.toolbar.end)
-                .filter(|item| item.navigates())
-                .map(|&item| header::navigation_button(state, theme, item)),
-        )
-        .children(header::private_label(state, theme))
         .child(
             text(site)
                 .key("mini-site")
@@ -101,20 +87,8 @@ fn toolbar(state: &AppState, theme: &Theme, _cx: &mut Cx<AppState>) -> El {
                 .truncate()
                 .grow(1.0)
                 .label("Site"),
-        );
-    let open = controls::icon_button(
-        "mini-open-in-elaris",
-        if state.browser.private {
-            "Open in private Elaris window"
-        } else {
-            "Open in Elaris"
-        },
-        &icons::OPEN_TAB,
-        theme::ICON_BUTTON,
-        theme,
-    )
-    .on_press_tx(open_in_browser);
-    bar = bar.child(open);
+        )
+        .child(header::navigation_button(state, theme, ToolbarItem::Reload));
     #[cfg(elaris_ui = "linux")]
     {
         bar = bar.children(header::linux_window_controls(state, theme));

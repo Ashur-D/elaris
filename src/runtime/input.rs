@@ -132,9 +132,14 @@ pub(crate) fn wheel_phase(precise: bool, phase: GesturePhase, momentum: bool) ->
     }
 }
 
-/// A single logical transition. Committed input-method strings travel separately. Of the
-/// Command chords, only undo and redo are pressed in the page; the rest stay with the app. Any
-/// of them can release a letter that was pressed before the modifier.
+pub(crate) fn command_character(c: char, mods: Mods) -> char {
+    if mods.shift && cfg!(not(target_os = "macos")) {
+        c.to_ascii_uppercase()
+    } else {
+        c
+    }
+}
+
 pub(crate) fn key(event: &RuneKeyEvent, pressed: bool, repeat: bool) -> Option<KeyEvent> {
     let named = match &event.key {
         RuneKey::Text(text) => {
@@ -148,9 +153,7 @@ pub(crate) fn key(event: &RuneKeyEvent, pressed: bool, repeat: bool) -> Option<K
         RuneKey::Command(c)
             if !pressed || (event.mods.cmd && matches!(event.edit_command(), Some('z' | 'y'))) =>
         {
-            // Shift capitalises the letter a page reads, except under Command on macOS.
-            let capital = event.mods.shift && cfg!(not(target_os = "macos"));
-            Key::Character(if capital { c.to_ascii_uppercase() } else { *c })
+            Key::Character(command_character(*c, event.mods))
         }
         RuneKey::Enter => Key::Return,
         RuneKey::Backspace => Key::Backspace,
@@ -165,7 +168,10 @@ pub(crate) fn key(event: &RuneKeyEvent, pressed: bool, repeat: bool) -> Option<K
         RuneKey::End => Key::End,
         RuneKey::PageUp => Key::PageUp,
         RuneKey::PageDown => Key::PageDown,
-        RuneKey::Function(n @ 1..=12) => Key::Function(*n),
+        RuneKey::Function(n @ 1..=19) => Key::Function(*n),
+        RuneKey::CapsLock => Key::CapsLock,
+        RuneKey::NumLock => Key::NumLock,
+        RuneKey::ContextMenu => Key::ContextMenu,
         RuneKey::Insert => Key::Insert,
         RuneKey::PrintScreen => Key::PrintScreen,
         RuneKey::ScrollLock => Key::ScrollLock,
@@ -259,6 +265,36 @@ mod tests {
             ..Mods::default()
         };
         assert_eq!(modifiers(mods), modifier::SHIFT | modifier::SUPER);
+    }
+
+    #[test]
+    fn extended_named_keys_preserve_press_repeat_and_release() {
+        for (input, expected) in [
+            (RuneKey::CapsLock, Key::CapsLock),
+            (RuneKey::NumLock, Key::NumLock),
+            (RuneKey::ContextMenu, Key::ContextMenu),
+        ]
+        .into_iter()
+        .chain((1..=19).map(|n| (RuneKey::Function(n), Key::Function(n))))
+        {
+            let event = RuneKeyEvent {
+                key: input,
+                mods: Mods::default(),
+            };
+            for pressed in [true, false] {
+                let mapped = key(&event, pressed, true).unwrap();
+                assert_eq!(mapped.key, expected);
+                assert_eq!(mapped.pressed, pressed);
+                assert_eq!(mapped.repeat, pressed);
+            }
+        }
+        for n in [0, 20, 24] {
+            let event = RuneKeyEvent {
+                key: RuneKey::Function(n),
+                mods: Mods::default(),
+            };
+            assert!(key(&event, true, false).is_none());
+        }
     }
 
     #[test]

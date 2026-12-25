@@ -9,6 +9,7 @@ use std::sync::{Mutex, OnceLock};
 use elaris_ui::Tx;
 
 use super::AppState;
+use crate::engine::ViewCommand;
 use crate::tab::TabId;
 use crate::ui::viewport::focus_key;
 
@@ -16,6 +17,11 @@ use crate::ui::viewport::focus_key;
 pub(super) enum MiniStart {
     /// A web address another app asked to open.
     Url(String),
+    Link {
+        source: TabId,
+        url: String,
+        request: u64,
+    },
     /// A popup a page opened. It waits for the engine, then takes over the pending view.
     Popup { source: TabId, request: u64 },
 }
@@ -48,6 +54,33 @@ pub(super) fn forget(id: u64) {
 }
 
 impl AppState {
+    pub(crate) fn open_mini_link(&mut self, source: TabId, url: String, request: u64) {
+        if !elaris_ui::is_headless()
+            && let Some(window) = self.empty_related_window()
+        {
+            crate::queue_browser_window(
+                window.into_mini(MiniStart::Link {
+                    source,
+                    url,
+                    request,
+                }),
+                None,
+            );
+        } else {
+            self.load_mini_link(source, url, request);
+        }
+    }
+
+    fn load_mini_link(&mut self, source: TabId, url: String, request: u64) {
+        let id = self.browser.insert_tab(url);
+        if let Some(tab) = self.browser.tab_mut(id) {
+            tab.engine.pending_load = None;
+        }
+        self.browser
+            .send(id, ViewCommand::LoadPrepared { source, request });
+        self.browser.activate_tab(id);
+    }
+
     #[cfg(test)]
     fn external_window(url: String) -> Self {
         Self::build(None, false).into_mini(MiniStart::Url(url))
@@ -62,12 +95,16 @@ impl AppState {
     }
 
     fn into_mini(mut self, start: MiniStart) -> Self {
+        self.make_mini();
+        self.mini_start = Some(start);
+        self
+    }
+
+    pub(super) fn make_mini(&mut self) {
         self.omnibox.close();
         self.mini = true;
         self.sidebar.collapsed = true;
         registry().insert(self.window_id);
-        self.mini_start = Some(start);
-        self
     }
 
     pub(crate) fn is_mini(&self) -> bool {
@@ -81,7 +118,7 @@ pub(super) fn poll(state: &mut AppState, tx: &mut Tx) -> bool {
         open_external_url(state, &url, tx);
         return true;
     }
-    if !state.mini {
+    if !state.mini || state.pending_detach {
         return false;
     }
     match state.mini_start.take() {
@@ -91,6 +128,15 @@ pub(super) fn poll(state: &mut AppState, tx: &mut Tx) -> bool {
             } else {
                 tx.close_window();
             }
+            true
+        }
+        Some(MiniStart::Link {
+            source,
+            url,
+            request,
+        }) if state.browser.engine_ready() => {
+            state.load_mini_link(source, url, request);
+            tx.focus(focus_key(&state.browser), false);
             true
         }
         Some(MiniStart::Popup { source, request }) if state.browser.engine_ready() => {
@@ -286,6 +332,26 @@ mod tests {
                 elements.iter().any(|e| e.key.as_deref() == Some(key)),
                 "{key}"
             );
+        }
+        crate::app::unregister_window(runtime.state.window_id);
+    }
+
+    #[test]
+    fn mini_header_shows_only_the_address_and_reload() {
+        let mut state = AppState::external_window("https://example.com/".into());
+        super::poll(&mut state, &mut elaris_ui::Tx::default());
+        let mut runtime = elaris_ui::Runtime::new(
+            state,
+            crate::ui::view,
+            crate::ui::theme::MINI_WINDOW_MIN_SIZE,
+            elaris_ui::Env::new(false, 1.0),
+        );
+        runtime.frame(0.0);
+        let elements = runtime.elements();
+        let shown = |key: &str| elements.iter().any(|e| e.key.as_deref() == Some(key));
+        assert!(shown("mini-site") && shown("reload"));
+        for key in ["back", "forward", "mini-open-in-elaris", "private-window"] {
+            assert!(!shown(key), "{key}");
         }
         crate::app::unregister_window(runtime.state.window_id);
     }

@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! Spaces out session writes. Each one replaces the whole file, so a page that keeps changing its
-//! title must not cause one per change.
+//! Session writes, keeping the latest snapshot that failed until it or a newer one is saved.
 
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use elaris_session::Session;
@@ -12,71 +12,84 @@ use elaris_session::Session;
 use super::queue::QueueMetrics;
 use super::session::write_sessions_atomic;
 
-/// The most a crash can lose. A change after a quiet spell is still written at once.
-const SESSION_SAVE_INTERVAL: Duration = Duration::from_secs(5);
+#[cfg(not(test))]
+const RETRY_INTERVAL: Duration = Duration::from_secs(5);
+#[cfg(test)]
+const RETRY_INTERVAL: Duration = Duration::from_millis(20);
+
+pub(super) struct Snapshot {
+    pub(super) sessions: Vec<Session>,
+    pub(super) restore_on_launch: bool,
+    pub(super) queued_at: Instant,
+}
+
+struct Unsaved {
+    snapshot: Snapshot,
+    retry_at: Instant,
+}
 
 pub(super) struct SessionSaves {
     path: PathBuf,
+    /// Cleared while running when the file must stay as it is, which also stops retries.
+    writable: Arc<AtomicBool>,
     metrics: Arc<QueueMetrics>,
-    written_at: Option<Instant>,
-    /// The latest snapshot, waiting for the interval to pass.
-    held: Option<(Vec<Session>, bool, Instant)>,
+    unsaved: Option<Unsaved>,
 }
 
 impl SessionSaves {
-    pub(super) fn new(path: PathBuf, metrics: Arc<QueueMetrics>) -> Self {
+    pub(super) fn new(
+        path: PathBuf,
+        writable: Arc<AtomicBool>,
+        metrics: Arc<QueueMetrics>,
+    ) -> Self {
         Self {
             path,
+            writable,
             metrics,
-            written_at: None,
-            held: None,
+            unsaved: None,
         }
     }
 
-    /// How long until the held snapshot is due, or `None` when nothing is held.
-    pub(super) fn due_in(&self) -> Option<Duration> {
-        self.held.as_ref()?;
-        Some(self.written_at.map_or(Duration::ZERO, |at| {
-            SESSION_SAVE_INTERVAL.saturating_sub(at.elapsed())
-        }))
-    }
-
-    /// Keeps the latest snapshot for the next write, dropping any older one.
-    pub(super) fn hold(
-        &mut self,
-        sessions: Vec<Session>,
-        restore_on_launch: bool,
-        queued_at: Instant,
-    ) {
-        self.held = Some((sessions, restore_on_launch, queued_at));
-    }
-
-    /// Writes now, replacing any older held snapshot, and reports the result.
-    pub(super) fn commit(
-        &mut self,
-        sessions: &[Session],
-        restore_on_launch: bool,
-        queued_at: Instant,
-    ) -> Result<(), String> {
-        self.held = None;
-        let result = write_sessions_atomic(&self.path, sessions, restore_on_launch)
-            .map_err(|error| format!("cannot save session: {error}"));
-        self.written_at = Some(Instant::now());
-        self.metrics.session_write_finished(queued_at);
+    /// Writes an ordinary snapshot in place of any unsaved one, and keeps it to retry on failure.
+    pub(super) fn save(&mut self, snapshot: Snapshot) -> Result<(), String> {
+        let result = self.commit(&snapshot);
+        if result.is_err() {
+            self.unsaved = Some(Unsaved {
+                snapshot,
+                retry_at: Instant::now() + RETRY_INTERVAL,
+            });
+        }
         result
     }
 
-    pub(super) fn write_if_due(&mut self) {
-        if self.due_in().is_some_and(|wait| wait.is_zero()) {
-            self.write_held();
+    /// Writes a snapshot whose caller undoes its change on failure. A failed one is therefore
+    /// never retried, and an older unsaved snapshot stays the latest.
+    pub(super) fn commit(&mut self, snapshot: &Snapshot) -> Result<(), String> {
+        if !self.writable.load(Ordering::Acquire) {
+            return Err("cannot save session: the existing session file is being kept".to_owned());
         }
+        let result =
+            write_sessions_atomic(&self.path, &snapshot.sessions, snapshot.restore_on_launch)
+                .map_err(|error| format!("cannot save session: {error}"));
+        self.metrics.session_write_finished(snapshot.queued_at);
+        if result.is_ok() {
+            self.unsaved = None;
+        }
+        result
     }
 
-    pub(super) fn write_held(&mut self) {
-        if let Some((sessions, restore_on_launch, queued_at)) = self.held.take()
-            && let Err(error) = self.commit(&sessions, restore_on_launch, queued_at)
-        {
-            elaris_core::log::error!("storage", "{error}");
-        }
+    /// How long until the unsaved snapshot is due another attempt, or `None` when all is saved.
+    pub(super) fn retry_in(&self) -> Option<Duration> {
+        self.unsaved
+            .as_ref()
+            .map(|unsaved| unsaved.retry_at.saturating_duration_since(Instant::now()))
+    }
+
+    /// Tries the unsaved snapshot again now. `Ok` means no ordinary snapshot is left unsaved.
+    pub(super) fn retry(&mut self) -> Result<(), String> {
+        let Some(unsaved) = self.unsaved.take() else {
+            return Ok(());
+        };
+        self.save(unsaved.snapshot)
     }
 }

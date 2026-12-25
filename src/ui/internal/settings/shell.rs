@@ -4,7 +4,7 @@
 //! own. In narrow panes the sidebar becomes a strip above the page.
 
 use elaris_ui::tok::{space, type_};
-use elaris_ui::{El, Key, ScrollSpec, col, row, text};
+use elaris_ui::{El, Key, ScrollSpec, Tx, col, row, text};
 
 use crate::app::AppState;
 use crate::ui::components::widgets;
@@ -29,9 +29,6 @@ pub(super) fn shell(cx: &mut PageContext, current: &'static Category) -> El {
         results(cx, query)
     };
     let mut content = content(body, inset(cx));
-    if !cx.theme.dark {
-        content = content.fill(cx.theme.settings_panel);
-    }
     if cx.side_nav {
         let sidebar = col()
             .key("settings-sidebar")
@@ -39,9 +36,9 @@ pub(super) fn shell(cx: &mut PageContext, current: &'static Category) -> El {
             .w(theme::SETTINGS_SIDEBAR_WIDTH)
             .h_full()
             .min_h(0.0)
-            .px(space::S3)
-            .pt(theme::PAGE_TOP_PADDING)
-            .gap(space::S3)
+            .px(space::S3 + space::S1 / 2.0)
+            .pt(theme::PAGE_TOP_PADDING + space::S1)
+            .gap(space::S3 + space::S1)
             .child(
                 text("Settings")
                     .font(theme::PAGE_CATEGORY_TITLE)
@@ -56,7 +53,7 @@ pub(super) fn shell(cx: &mut PageContext, current: &'static Category) -> El {
                     .w_full()
                     .grow(1.0)
                     .min_h(0.0)
-                    .pb(space::S3)
+                    .pb(space::S6)
                     .scroll(ScrollSpec {
                         stick_bottom: false,
                     })
@@ -165,6 +162,18 @@ pub(super) fn heading(title: &str, summary: &str, cx: &PageContext) -> El {
         )
 }
 
+/// Results and pages share one scrolling column, so whichever replaces the other starts at its
+/// top instead of partway down.
+pub(super) fn show_from_top(tx: &mut Tx) {
+    tx.scroll_to_instant(SCROLL, 0.0, 0.0);
+}
+
+/// Empties the search, which brings back the page its results covered.
+pub(super) fn clear_search(state: &mut AppState, tx: &mut Tx) {
+    state.settings_search.clear();
+    show_from_top(tx);
+}
+
 fn search_field(cx: &PageContext) -> El {
     let theme = cx.theme;
     let input = widgets::search_editor(
@@ -174,6 +183,7 @@ fn search_field(cx: &PageContext) -> El {
         "Search settings",
         |state| &mut state.settings_search,
     )
+    .on_input_change(|_: &mut AppState, tx| show_from_top(tx))
     .on_input_key(|state: &mut AppState, event, tx| match event.key {
         Key::Enter => {
             let first = search::search(&state.settings_search.text, state, CATEGORIES)
@@ -185,7 +195,7 @@ fn search_field(cx: &PageContext) -> El {
             true
         }
         Key::Escape if !state.settings_search.text.is_empty() => {
-            state.settings_search.clear();
+            clear_search(state, tx);
             true
         }
         _ => false,
@@ -196,7 +206,7 @@ fn search_field(cx: &PageContext) -> El {
         SEARCH_FIELD,
         "settings-clear-search",
         !cx.state.settings_search.text.is_empty(),
-        |state, _| state.settings_search.clear(),
+        clear_search,
     )
     .fill(theme.settings_panel)
     .border(1.0, theme.separator)

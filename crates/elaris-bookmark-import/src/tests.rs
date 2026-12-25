@@ -60,6 +60,19 @@ fn netscape_marks_the_toolbar_folder_as_the_bar() {
 }
 
 #[test]
+fn toolbar_only_imports_stay_off_the_bar_without_an_empty_subfolder() {
+    let mut bookmarks = Bookmarks::default();
+    let mut import = sample();
+    import.other.clear();
+    merge(&mut bookmarks, import, "Chrome", 100).unwrap();
+    assert!(bookmarks.bar().is_empty());
+    let folder = &bookmarks.roots()[1].children()[0];
+    assert_eq!(folder.title, "Imported from Chrome");
+    assert_eq!(folder.children().len(), 1);
+    assert_eq!(folder.children()[0].url(), Some("https://rust-lang.org"));
+}
+
+#[test]
 fn merging_twice_adds_nothing_new() {
     let mut bookmarks = Bookmarks::default();
     let first = merge(&mut bookmarks, sample(), "Chrome", 100).unwrap();

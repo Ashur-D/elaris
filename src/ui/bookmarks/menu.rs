@@ -14,21 +14,19 @@ use elaris_core::bookmarks::Bookmark;
 
 use super::editor::EDITOR_TITLE;
 
-fn glyph(glyph: &'static elaris_ui::Icon, theme: &Theme) -> El {
-    icon(glyph, theme::ICON).color(theme.icon).a11y_hidden()
-}
-
 /// A bookmark's mark: its saved icon, the favicon of an open tab at its address, a page, or a
 /// folder.
 pub(in crate::ui) fn mark(state: &AppState, bookmark: &Bookmark, theme: &Theme) -> El {
+    sized_mark(state, bookmark, theme, theme::ICON)
+}
+
+pub(super) fn sized_mark(state: &AppState, bookmark: &Bookmark, theme: &Theme, size: f32) -> El {
+    let glyph = |symbol| icon(symbol, size).color(theme.icon).a11y_hidden();
     if bookmark.is_folder() {
-        return glyph(&icons::FOLDER, theme);
+        return glyph(&icons::FOLDER);
     }
     if let Some(pixels) = state.bookmark_icon(bookmark) {
-        return el()
-            .size(theme::ICON, theme::ICON)
-            .pixels(&pixels)
-            .a11y_hidden();
+        return el().size(size, size).pixels(&pixels).a11y_hidden();
     }
     let favicon = state
         .browser
@@ -37,17 +35,14 @@ pub(in crate::ui) fn mark(state: &AppState, bookmark: &Bookmark, theme: &Theme) 
         .find(|tab| Some(tab.url.as_str()) == bookmark.url())
         .and_then(|tab| tab.favicon.as_ref());
     match favicon {
-        Some(pixels) => el()
-            .size(theme::ICON, theme::ICON)
-            .pixels(pixels)
-            .a11y_hidden(),
-        None => glyph(&icons::PAGE, theme),
+        Some(pixels) => el().size(size, size).pixels(pixels).a11y_hidden(),
+        None => glyph(&icons::PAGE),
     }
 }
 
 /// A folder's links and subfolders as menu rows: a subfolder opens in the same menu, and `back`
 /// names the folder a leading row returns to. Open All follows when the folder holds links.
-fn folder_items(
+pub(super) fn folder_items(
     mut menu: Menu,
     state: &AppState,
     folder: &Bookmark,
@@ -59,6 +54,7 @@ fn folder_items(
         menu = menu
             .item(
                 MenuItem::new(back)
+                    .label_limit(theme::BOOKMARKS_MENU_WIDTH)
                     .icon(&icons::BACK)
                     .on_select(|state: &mut AppState| {
                         state.bookmarks.open_folders.pop();
@@ -82,11 +78,14 @@ fn folder_items(
 }
 
 /// One bookmark as a menu row: a link opens, a folder opens within the menu.
-fn entry(state: &AppState, bookmark: &Bookmark, theme: &Theme) -> MenuItem {
+pub(super) fn entry(state: &AppState, bookmark: &Bookmark, theme: &Theme) -> MenuItem {
     let id = bookmark.id;
-    let item = MenuItem::new(bookmark.label().to_owned()).lead(mark(state, bookmark, theme));
+    let item = MenuItem::new(bookmark.label().to_owned())
+        .label_limit(theme::BOOKMARKS_MENU_WIDTH)
+        .lead(sized_mark(state, bookmark, theme, theme::MENU_ICON));
     if bookmark.is_folder() {
-        item.on_select(move |state: &mut AppState| state.bookmarks.open_folders.push(id))
+        item.hint("›")
+            .on_select(move |state: &mut AppState| state.bookmarks.open_folders.push(id))
     } else {
         item.on_select_tx(move |state: &mut AppState, tx| state.open_bookmark(id, false, tx))
     }
@@ -117,7 +116,7 @@ pub(in crate::ui) fn toolbar_button(
         .trigger(trigger)
         .open(open)
         .placement(if up { Side::Top } else { Side::Bottom }, Align::Start)
-        .min_width(theme::BOOKMARKS_MENU_WIDTH)
+        .fixed_width(theme::BOOKMARKS_BAR_MENU_WIDTH)
         .on_close(|state: &mut AppState| {
             state.bookmarks.sidebar_menu = false;
             state.bookmarks.open_folders.clear();

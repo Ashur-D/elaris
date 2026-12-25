@@ -10,7 +10,6 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use toml_edit::{DocumentMut, Item, Table, Value};
 
 use crate::address::{CustomSearchEngine, SearchEngine};
-use crate::appearance::BackgroundColor;
 use crate::keybindings::KeyBindings;
 use crate::permissions::{AutoplayPolicy, PermissionKind, PermissionState, PermissionStore};
 use crate::settings::{
@@ -253,7 +252,12 @@ pub fn write_change(path: &Path, change: &SettingsChange) -> Result<(), String> 
             Value::Array(sites),
         );
     }
-    if let SettingsChange::Toolbar(toolbar) = change {
+    if let SettingsChange::Toolbar(toolbar) | SettingsChange::HorizontalToolbar(toolbar) = change {
+        let section = if matches!(change, SettingsChange::HorizontalToolbar(_)) {
+            "horizontal_toolbar"
+        } else {
+            "toolbar"
+        };
         let mut document = document;
         for (key, area) in [("start", ToolbarArea::Start), ("end", ToolbarArea::End)] {
             let keys = toolbar
@@ -263,7 +267,7 @@ pub fn write_change(path: &Path, change: &SettingsChange) -> Result<(), String> 
                 .map(ToolbarItem::config_key);
             // An unchanged list stays as written, comments and all.
             let unchanged = document
-                .get("toolbar")
+                .get(section)
                 .and_then(|table| table.get(key))
                 .and_then(Item::as_array)
                 .is_some_and(|saved| {
@@ -274,10 +278,23 @@ pub fn write_change(path: &Path, change: &SettingsChange) -> Result<(), String> 
                             .all(|(old, key)| old.as_str() == Some(key))
                 });
             if !unchanged {
-                set(&mut document, "toolbar", key, Value::Array(keys.collect()))?;
+                set(&mut document, section, key, Value::Array(keys.collect()))?;
             }
         }
         return save(path, &document);
+    }
+    if let SettingsChange::ShieldsExceptions(sites) = change {
+        let hosts = sites
+            .iter()
+            .map(String::as_str)
+            .collect::<toml_edit::Array>();
+        return put(
+            path,
+            document,
+            "content_blocking",
+            "disabled_sites",
+            Value::Array(hosts),
+        );
     }
     if let SettingsChange::ContentBlockingCustomFilters(filters) = change {
         if filters.len() > MAX_CUSTOM_CONTENT_BLOCKER_FILTERS_BYTES {
@@ -299,7 +316,9 @@ pub fn write_change(path: &Path, change: &SettingsChange) -> Result<(), String> 
         | SettingsChange::LinkRoutes(_)
         | SettingsChange::PinnedExtensions(_)
         | SettingsChange::Toolbar(_)
+        | SettingsChange::HorizontalToolbar(_)
         | SettingsChange::ContentBlockingCustomFilters(_)
+        | SettingsChange::ShieldsExceptions(_)
         | SettingsChange::SearchEngines(_)
         | SettingsChange::SearchKeyword(..)
         | SettingsChange::SiteZoom(..)
@@ -307,13 +326,42 @@ pub fn write_change(path: &Path, change: &SettingsChange) -> Result<(), String> 
         | SettingsChange::KeyBindings(_) => unreachable!("lists and tables are saved above"),
         SettingsChange::PageZoom(value) => ("pages", "zoom", value.to_string()),
         SettingsChange::Autoplay(value) => ("pages", "autoplay", value.key().to_owned()),
+        SettingsChange::TabLayout(value) => {
+            ("appearance", "tab_layout", value.config_key().to_owned())
+        }
         SettingsChange::AddressBar(value) => {
             ("appearance", "address_bar", value.config_key().to_owned())
         }
+        SettingsChange::CompactTabs(value) => ("appearance", "compact_tabs", value.to_string()),
         SettingsChange::Font(value) => ("appearance", "font", value.clone()),
         SettingsChange::CollapsedToolbar(value) => {
             ("appearance", "collapsed_toolbar", value.to_string())
         }
+        SettingsChange::ShowTabStripWhenEmpty(value) => {
+            ("appearance", "show_tab_strip_when_empty", value.to_string())
+        }
+        SettingsChange::HorizontalAddressBarFullWidth(value) => (
+            "appearance",
+            "horizontal_address_bar_full_width",
+            value.to_string(),
+        ),
+        SettingsChange::BookmarksBar(value) => ("appearance", "bookmarks_bar", value.to_string()),
+        SettingsChange::HorizontalFullPinnedTabs(value) => (
+            "appearance",
+            "horizontal_full_pinned_tabs",
+            value.to_string(),
+        ),
+        SettingsChange::PinnedTabsGrid(value) => {
+            ("appearance", "pinned_tabs_grid", value.to_string())
+        }
+        SettingsChange::HorizontalConnectedTabs(value) => {
+            ("appearance", "horizontal_connected_tabs", value.to_string())
+        }
+        SettingsChange::CloseWindowWithLastTab(value) => (
+            "appearance",
+            "close_window_with_last_tab",
+            value.to_string(),
+        ),
         SettingsChange::SidebarSide(value) => {
             ("appearance", "sidebar_side", value.config_key().to_owned())
         }
@@ -362,9 +410,6 @@ pub fn write_change(path: &Path, change: &SettingsChange) -> Result<(), String> 
         SettingsChange::SplitViewLimit(value) => {
             ("split_view", "max_panes", (*value).clamp(2, 64).to_string())
         }
-        SettingsChange::AccentColor(value) => {
-            ("appearance", "accent", value.config_key().to_owned())
-        }
         SettingsChange::SearchEngine(key) => ("search", "engine", key.clone()),
         SettingsChange::DownloadDirectory(value) => (
             "downloads",
@@ -398,15 +443,10 @@ pub fn write_change(path: &Path, change: &SettingsChange) -> Result<(), String> 
         SettingsChange::GlassStyle(value) => {
             ("appearance", "glass_style", value.config_key().to_owned())
         }
-        SettingsChange::TintOpacity(value) => ("appearance", "tint_opacity", value.to_string()),
-        SettingsChange::BackgroundColor(value) => (
-            "appearance",
-            "background_color",
-            value.map_or_else(|| "default".to_owned(), BackgroundColor::hex),
-        ),
-        SettingsChange::BackgroundOpacity(value) => {
-            ("appearance", "background_opacity", value.to_string())
+        SettingsChange::AccentColor(value) => {
+            ("appearance", "accent", value.config_key().to_owned())
         }
+        SettingsChange::TintOpacity(value) => ("appearance", "tint_opacity", value.to_string()),
         SettingsChange::GrainEnabled(value) => ("appearance", "grain_enabled", value.to_string()),
         SettingsChange::Grain(value) => ("appearance", "grain", value.to_string()),
         SettingsChange::ForceDark(value) => ("pages", "force_dark", value.to_string()),
@@ -420,6 +460,9 @@ pub fn write_change(path: &Path, change: &SettingsChange) -> Result<(), String> 
         SettingsChange::ContentBlocking(value) => {
             ("content_blocking", "enabled", value.to_string())
         }
+        SettingsChange::ShieldsAggressive(value) => {
+            ("content_blocking", "aggressive", value.to_string())
+        }
         SettingsChange::ContentBlockingList(list, value) => {
             ("content_blocking", list.config_key(), value.to_string())
         }
@@ -432,8 +475,16 @@ pub fn write_change(path: &Path, change: &SettingsChange) -> Result<(), String> 
         || key == "force_dark"
         || key == "sidebar_collapsed"
         || key == "show_feedback_bar"
+        || key == "compact_tabs"
         || key == "collapsed_toolbar"
         || key == "hide_idle_button"
+        || key == "show_tab_strip_when_empty"
+        || key == "horizontal_address_bar_full_width"
+        || key == "horizontal_full_pinned_tabs"
+        || key == "pinned_tabs_grid"
+        || key == "bookmarks_bar"
+        || key == "horizontal_connected_tabs"
+        || key == "close_window_with_last_tab"
         || key == "show_dock_tag"
         || key == "rune_compositor"
         || key == "all_titles"
@@ -446,13 +497,7 @@ pub fn write_change(path: &Path, change: &SettingsChange) -> Result<(), String> 
         Value::from(value == "true")
     } else if matches!(
         key,
-        "tint_opacity"
-            | "background_opacity"
-            | "grain"
-            | "max_panes"
-            | "zoom"
-            | "sidebar_width"
-            | "archive_hours"
+        "tint_opacity" | "grain" | "max_panes" | "zoom" | "sidebar_width" | "archive_hours"
     ) {
         Value::from(
             value

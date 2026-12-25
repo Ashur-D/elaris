@@ -34,6 +34,8 @@ pub(crate) struct SwipeView {
     pub(crate) direction: Direction,
     /// From 0 at the lock to 1 at the commit distance.
     pub(crate) progress: f32,
+    /// How far past the commit distance the fingers pull, from 0 and approaching 1.
+    pub(crate) overpull: f32,
     /// Releasing now navigates.
     pub(crate) armed: bool,
 }
@@ -81,12 +83,22 @@ struct Gesture {
 }
 
 impl Gesture {
-    fn progress(&self, direction: Direction) -> f32 {
+    /// Travel toward `direction`, in commit distances.
+    fn pull(&self, direction: Direction) -> f32 {
         let travel = match direction {
             Direction::Back => self.dx,
             Direction::Forward => -self.dx,
         };
-        (travel / COMMIT_DISTANCE).clamp(0.0, 1.0)
+        travel / COMMIT_DISTANCE
+    }
+
+    fn progress(&self, direction: Direction) -> f32 {
+        self.pull(direction).clamp(0.0, 1.0)
+    }
+
+    fn overpull(&self, direction: Direction) -> f32 {
+        let past = (self.pull(direction) - 1.0).max(0.0);
+        past / (past + 1.0)
     }
 }
 
@@ -219,6 +231,7 @@ impl Swipes {
             tab: gesture.tab,
             direction,
             progress,
+            overpull: gesture.overpull(direction),
             armed: progress >= 1.0,
         })
     }

@@ -34,11 +34,12 @@ pub fn merge(
         &format!("Imported from {source}"),
         now,
     )?;
-    let others = if import.bar.is_empty() {
-        folder
-    } else {
-        add_all(bookmarks, folder, import.bar, now, 0, &mut summary)?;
+    let has_bar = !import.bar.is_empty();
+    add_all(bookmarks, folder, import.bar, now, 0, &mut summary)?;
+    let others = if has_bar && !import.other.is_empty() {
         child_folder(bookmarks, folder, OTHER_TITLE, now)?
+    } else {
+        folder
     };
     add_all(bookmarks, others, import.other, now, 0, &mut summary)?;
     Ok(summary)

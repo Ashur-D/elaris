@@ -20,6 +20,7 @@ thread_local! {
 
 #[derive(Default)]
 pub(crate) struct ProfileShared {
+    pub(crate) shields: crate::shields::Service,
     settings: OnceLock<RwLock<Settings>>,
     permissions: OnceLock<RwLock<PermissionStore>>,
     settings_revision: AtomicU64,
@@ -156,7 +157,13 @@ impl ProfileShared {
                 .store(true, Ordering::Release);
             return;
         }
-        let encoded = browser.encoded_download_history();
+        let encoded = match browser.encoded_download_history() {
+            Ok(encoded) => encoded,
+            Err(error) => {
+                elaris_core::log::error!("storage", "cannot encode download history: {error}");
+                return;
+            }
+        };
         let mut saved = self
             .saved_download_history
             .lock()
@@ -164,7 +171,7 @@ impl ProfileShared {
         if saved.as_deref() == Some(encoded.as_str()) {
             return;
         }
-        if let Err(error) = storage.save_download_history(encoded.clone()) {
+        if let Err(error) = storage.save_download_history(browser.all_downloads()) {
             elaris_core::log::error!("storage", "cannot save download history: {error}");
             return;
         }

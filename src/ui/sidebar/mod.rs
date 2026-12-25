@@ -6,6 +6,7 @@
 //! - `header`: the titlebar row, its sidebar toggle and navigation buttons. The window draws it
 //!   over the sidebar, so it stays when the sidebar collapses.
 //! - `tabs`: the tab list and the new-tab button.
+//! - `reveal`: scrolling the tab list to the active tab.
 //! - `resize`: dragging the sidebar's edge.
 
 pub(crate) mod drag;
@@ -14,6 +15,7 @@ pub(crate) mod header;
 pub(crate) mod hover;
 mod player;
 pub(crate) mod resize;
+pub(crate) mod reveal;
 pub(crate) mod spaces;
 pub(super) mod tabs;
 
@@ -42,6 +44,7 @@ pub(crate) struct SidebarState {
     tab_navigation: elaris_ui_kit::RovingFocus,
     pub(crate) pending_background_rows: Vec<crate::tab::TabId>,
     scrub: Option<(crate::tab::TabId, f64)>,
+    reveal: reveal::Reveal,
     /// Collapsed, but floating over the page while the pointer is on it.
     pub(in crate::ui) peeking: bool,
     /// The floating sidebar is sliding out and still owns its native glass surface.
@@ -59,11 +62,15 @@ pub(crate) struct SidebarState {
     /// Where the floating sidebar sits in the window.
     pub(in crate::ui) peek_rect: [f32; 4],
     peek_area_rect: [f32; 4],
+    pub(in crate::ui) horizontal_strip_width: Option<f32>,
     /// The width the sidebar keeps from each toolbar row, by [`ToolbarArea`] (`Start`, `End`),
     /// once laid out.
     ///
     /// [`ToolbarArea`]: elaris_core::settings::ToolbarArea
     pub(in crate::ui) toolbar_reserved: [Option<f32>; 2],
+    pub(in crate::ui) overflow_menu_open: bool,
+    pub(in crate::ui) preferred_tab_widths:
+        std::cell::RefCell<std::collections::HashMap<crate::tab::TabId, f32>>,
     pub(in crate::ui) hover: hover::Hover,
     pub(crate) folder_panel: folder_panel::FolderPanel,
     /// The part of a split item under the pointer, by key: a badge grows.
@@ -88,6 +95,7 @@ impl Default for SidebarState {
             tab_navigation: elaris_ui_kit::RovingFocus::both(),
             pending_background_rows: Vec::new(),
             scrub: None,
+            reveal: reveal::Reveal::default(),
             peeking: false,
             peek_closing: false,
             close_revision: 0,
@@ -97,7 +105,10 @@ impl Default for SidebarState {
             peek_hide_at: None,
             peek_rect: [0.0; 4],
             peek_area_rect: [0.0; 4],
+            horizontal_strip_width: None,
             toolbar_reserved: [None; 2],
+            overflow_menu_open: false,
+            preferred_tab_widths: Default::default(),
             hover: hover::Hover::default(),
             folder_panel: folder_panel::FolderPanel::default(),
             split_hover_part: None,
@@ -110,6 +121,13 @@ impl Default for SidebarState {
 }
 
 impl SidebarState {
+    pub(crate) fn reset_strip(&mut self) {
+        self.horizontal_strip_width = None;
+        self.overflow_menu_open = false;
+        self.reveal = Default::default();
+        self.preferred_tab_widths.get_mut().clear();
+    }
+
     /// The sidebar as the user last left it.
     pub(crate) fn remembered(settings: &elaris_core::settings::Settings) -> Self {
         Self {
@@ -126,7 +144,7 @@ impl SidebarState {
 
 /// Shows or hides the sidebar as the user asked, and remembers it.
 pub(crate) fn toggle(state: &mut AppState, tx: &mut Tx) {
-    if state.is_mini() {
+    if state.horizontal_tabs() || state.is_mini() {
         return;
     }
     flip(state, tx);
@@ -192,9 +210,8 @@ pub(crate) fn view(
                 theme,
                 overlays,
                 reduced_motion,
-                cx.window_size().1,
                 native_address_glass,
-                (!theme::glass(&state.look())).then_some(cx),
+                (!theme::glass(&state.settings)).then_some(cx),
             ));
         if state.sidebar.promoting_peek {
             surface = surface
@@ -211,7 +228,11 @@ pub(crate) fn view(
         .h_full()
         .window_drag()
         .clip_soft(0.0)
-        .pt(theme::HEADER_HEIGHT)
+        .pt(if header::yields_to_sidebar(state) {
+            theme::SIDEBAR_PAGE_PADDING
+        } else {
+            theme::HEADER_HEIGHT
+        })
         .on_hover_change(|state: &mut AppState, inside, tx| {
             if state.sidebar.pointer_inside != inside {
                 state.sidebar.pointer_inside = inside;
@@ -317,8 +338,13 @@ pub(crate) fn peek(
     let mut panel = col()
         .key("sidebar-peek")
         .on_layout_tx(|state: &mut AppState, rect, tx| {
+            let changed = state.sidebar.peek_rect != rect;
             state.sidebar.peek_rect = rect;
-            tx.live_only();
+            // An open Customize popover reads this anchor. Relayout it when the floating
+            // sidebar's geometry changes instead of leaving the previous anchor on screen.
+            if !changed || state.customize.is_none() {
+                tx.live_only();
+            }
         })
         .w_full()
         .h_full()
@@ -339,7 +365,7 @@ pub(crate) fn peek(
         )
         .matched("sidebar-surface")
         .matched_motion(theme::SIDEBAR_TOGGLE);
-    if show_peek_header {
+    if show_peek_header && !header::peek_row_empty(state) {
         // The native controls move in with the panel, so their placeholders start at its edge.
         let controls = (titlebar_inset - peek_controls_inset(state)).max(0.0);
         panel = panel.child(header::peek_row(state, theme, controls, overlays));
@@ -418,10 +444,10 @@ pub(crate) fn peek(
         theme,
         overlays,
         reduced_motion,
-        height,
         false,
         Some(cx),
     )))
+    .child(resize::handle(state, area_width, inset))
 }
 
 /// Watches pointer moves across the whole window, without putting a hit target above page
@@ -467,7 +493,11 @@ fn at_side_edge([x, y]: [f32; 2], right: bool, [width, height]: [f32; 2]) -> boo
 /// How far the native window controls move in to sit on the floating sidebar's header, which
 /// holds them while the toolbar is hidden.
 pub(crate) fn peek_controls_inset(state: &AppState) -> f32 {
-    if floating(state) && state.toolbar_hidden() && !state.sidebar_on_right() {
+    if floating(state)
+        && state.toolbar_hidden()
+        && !state.sidebar_on_right()
+        && !state.horizontal_tabs()
+    {
         state.page_inset()
     } else {
         0.0
@@ -505,6 +535,7 @@ fn peek_held(state: &AppState) -> bool {
         || state.context_menu().is_some()
         || state.folder_style_picker().is_some()
         || state.customize.is_some()
+        || state.sidebar.overflow_menu_open
         || state.downloads_open
         || state.omnibox.open
         || (state.toolbar_hidden() && address_popover_open(state))
@@ -514,6 +545,10 @@ fn peek_held(state: &AppState) -> bool {
 }
 
 pub(super) fn address_popover_open(state: &AppState) -> bool {
+    #[cfg(elaris_ui = "macos")]
+    if permission_prompt::popover::needs_anchor(state) {
+        return true;
+    }
     state.site_permissions_open
         || matches!(
             state.zoom_menu,
@@ -578,12 +613,12 @@ fn body(
     theme: &Theme,
     overlays: &mut Vec<El>,
     reduced_motion: bool,
-    height: f32,
     native_address_glass: bool,
     native_glass_cx: Option<&mut Cx<AppState>>,
 ) -> El {
     let mut body = col()
         .key("sidebar-body")
+        .keys_scroll("tabs-scroll")
         .w(state.sidebar.width)
         .grow(1.0)
         .min_h(0.0)
@@ -595,6 +630,11 @@ fn body(
         .on_wheel({
             let width = state.sidebar.width;
             move |state: &mut AppState, wheel, tx| state.space_swipe(&wheel, width, tx)
+        })
+        // A tab dropped anywhere in the sidebar under the list lands in the list.
+        .on_layout_tx(|state: &mut AppState, rect, tx| {
+            state.tab_drag.set_sidebar_rect(rect);
+            tx.live_only();
         });
     body = body.children(spaces::edge(state, theme));
     // The page that makes a space takes the sidebar over: what is under it fades out rather than
@@ -631,39 +671,33 @@ fn body(
                 .truncate(),
         );
     }
-    body.child(fade(tabs::view(
-        state,
-        theme,
-        reduced_motion,
-        height,
-        overlays,
-    )))
-    .children(super::downloads::strip(state, theme, reduced_motion))
-    .children(super::updates::indicator(
-        theme,
-        reduced_motion,
-        &state.update_outline_trim,
-    ))
-    .children(super::feedback::trigger(state, theme).map(fade))
-    .children(player::view(state, theme).map(fade))
-    .child(
-        elaris_ui::row()
-            .key("sidebar-bottom-controls")
-            .w_full()
-            .px(theme::ICON_BUTTON_INSET)
-            .py(theme::SIDEBAR_FOOT_PADDING)
-            .center_y()
-            .children(
-                super::toolbar::area(
-                    state,
-                    theme,
-                    ToolbarArea::End,
-                    super::toolbar::Bar::Vertical,
-                    overlays,
-                )
-                .map(|row| super::toolbar::measure(row, ToolbarArea::End)),
-            ),
-    )
+    body.child(fade(tabs::view(state, theme, reduced_motion, overlays)))
+        .children(super::downloads::strip(state, theme, reduced_motion))
+        .children(super::updates::indicator(
+            theme,
+            reduced_motion,
+            &state.update_outline_trim,
+        ))
+        .children(super::feedback::trigger(state, theme).map(fade))
+        .children(player::view(state, theme).map(fade))
+        .child(
+            elaris_ui::row()
+                .key("sidebar-bottom-controls")
+                .w_full()
+                .px(theme::ICON_BUTTON_INSET)
+                .py(theme::SIDEBAR_FOOT_PADDING)
+                .center_y()
+                .children(
+                    super::toolbar::area(
+                        state,
+                        theme,
+                        ToolbarArea::End,
+                        super::toolbar::Bar::Vertical,
+                        overlays,
+                    )
+                    .map(|row| super::toolbar::measure(row, ToolbarArea::End)),
+                ),
+        )
 }
 
 fn search_launcher(

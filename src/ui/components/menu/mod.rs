@@ -63,6 +63,7 @@ pub(crate) struct Menu {
     side: Side,
     align: Align,
     min_width: f32,
+    fixed_width: bool,
     /// The scrim behind an open menu, and the Escape handler for its panel.
     dismiss: Option<(El, Apply)>,
     close: Option<Close>,
@@ -171,6 +172,7 @@ impl Menu {
             side: Side::Bottom,
             align: Align::Start,
             min_width: theme::MENU_MIN_WIDTH,
+            fixed_width: false,
             dismiss: None,
             close: None,
             native: false,
@@ -248,6 +250,12 @@ impl Menu {
         self
     }
 
+    pub(crate) fn fixed_width(mut self, width: f32) -> Self {
+        self.min_width = width;
+        self.fixed_width = true;
+        self
+    }
+
     pub(crate) fn at(mut self, x: f32, y: f32) -> Self {
         self.at = Some((x, y));
         self
@@ -301,11 +309,12 @@ impl Menu {
             .flatten();
         let key = self.key.clone();
         let min_width = self.min_width;
+        let fixed_width = self.fixed_width;
         let side = self.side;
         let header = self.header.take();
         let search = self.search.take();
         let trigger = self.anchored().attach(layer, |origin| {
-            highlight::track(panel(
+            let panel = panel(
                 entries,
                 (header, search),
                 &key,
@@ -313,7 +322,12 @@ impl Menu {
                 state,
                 theme,
                 (origin, side),
-            ))
+            );
+            highlight::track(if fixed_width {
+                panel.w(min_width)
+            } else {
+                panel
+            })
         });
         layer
             .extend(submenu.map(|(index, items)| submenu::panel(&key, index, items, state, theme)));
@@ -498,6 +512,8 @@ pub(crate) fn escape(state: &mut AppState) -> bool {
         state.pane_menu = None;
     } else if state.translate_menu.is_some() {
         state.translate_menu = None;
+    } else if state.bookmarks.bar_context.is_some() {
+        state.bookmarks.bar_context = None;
     } else if state.bookmarks.row_menu.is_some() {
         state.bookmarks.row_menu = None;
     } else if state.bookmarks.sidebar_menu || !state.bookmarks.open_folders.is_empty() {
@@ -518,6 +534,8 @@ pub(crate) fn escape(state: &mut AppState) -> bool {
         state.close_profile_editor();
     } else if state.profile_actions_menu.is_some() {
         state.profile_actions_menu = None;
+    } else if state.sidebar.overflow_menu_open {
+        state.sidebar.overflow_menu_open = false;
     } else if state.downloads_open {
         state.downloads_open = false;
     } else if state.open_dropdown.take().is_none() {

@@ -186,11 +186,11 @@ pub(crate) fn inline_preference(
 
 /// Switches stay beside their labels even in narrow panes.
 pub(crate) fn switch_setting(cx: &PageContext, title: &str, description: &str, switch: El) -> El {
-    let copy = row_title(title, cx.theme).grow(1.0).min_w(0.0).wrap();
     if description.is_empty() {
+        let copy = row_title(title, cx.theme).grow(1.0).min_w(0.0).wrap();
         inline_setting(cx, copy, switch)
     } else {
-        inline_setting(cx, copy, switch.description(description)).help(description)
+        inline_preference(cx, title, description, switch.description(description))
     }
 }
 
@@ -214,7 +214,7 @@ fn setting_copy(cx: &PageContext, title: &str, detail: El) -> El {
         .grow(1.0)
         .min_w(0.0)
         .gap(theme::PAGE_ROW_COPY_GAP)
-        .child(row_title(title, cx.theme))
+        .child(row_title(title, cx.theme).wrap())
         .child(detail)
 }
 
@@ -228,7 +228,7 @@ pub(crate) fn setting_with(cx: &PageContext, title: &str, detail: El, control: E
             .w_full()
             .gap(theme::PAGE_ROW_PADDING)
             .child(copy)
-            .child(control)
+            .child(row().w_full().child(control.shrink().min_w(0.0)))
     } else {
         inline_setting(cx, copy, control)
     }
@@ -486,11 +486,9 @@ fn message_layout(
 
 #[test]
 fn switches_ignore_page_transparency() {
-    use elaris_core::appearance::AccentColor;
-
     for dark in [false, true] {
         let colors = |glass| {
-            let theme = theme::palette(dark, glass, 20, AccentColor::ALL[0]);
+            let theme = theme::palette(dark, glass, 20);
             let c = theme.kit(theme.settings_surface).c;
             [c.knob, c.knob_on, c.bg_accent, c.layer_04]
         };

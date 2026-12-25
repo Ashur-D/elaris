@@ -377,6 +377,7 @@ impl super::AppState {
 
     /// Closes the site controls and every menu of the page on screen.
     fn close_page_ui(&mut self) {
+        self.shields_picker = None;
         self.site_permissions_open = false;
         self.dismiss_page_menu();
         self.dismiss_navigation_menu();
@@ -416,9 +417,26 @@ impl super::AppState {
         }
     }
 
-    /// Closes the tab for good, whatever the pinned close setting says.
+    /// Closes the tab for good, whatever the pinned close setting says. The only tab of a
+    /// horizontal window takes the window with it, unless the settings ask for a New Tab.
     pub(crate) fn close_now(&mut self, tab: TabId) {
+        if self.closes_window_with(tab) {
+            #[cfg(target_os = "linux")]
+            if self.holds_close_for_quit_dialog(crate::app::open_window_count()) {
+                return;
+            }
+            self.last_tab_closed |=
+                self.begin_close(vec![tab], CloseAction::Window { quit: false });
+            return;
+        }
         self.begin_close(vec![tab], CloseAction::Tabs { keep: None });
+    }
+
+    /// Tabs in other spaces count too, so closing one space's last tab never drops theirs.
+    fn closes_window_with(&self, tab: TabId) -> bool {
+        self.horizontal_tabs()
+            && self.settings.close_window_with_last_tab
+            && matches!(self.browser.tabs(), [only] if only.id() == tab)
     }
 
     pub(super) fn return_to_link_source(&mut self) -> bool {
@@ -557,7 +575,7 @@ impl super::AppState {
         self.request_window_unload(false, tx);
     }
 
-    fn request_window_unload(&mut self, quit: bool, tx: &mut Tx) {
+    pub(super) fn request_window_unload(&mut self, quit: bool, tx: &mut Tx) {
         let targets = self.browser.tabs().iter().map(Tab::id).collect();
         if !self.closing_tabs.is_empty() {
             self.show_unload_prompt();
@@ -620,7 +638,8 @@ impl super::AppState {
     }
 
     #[cfg_attr(not(target_os = "macos"), allow(unused_variables))]
-    fn close_window_cancelled(&self, quit: bool) {
+    fn close_window_cancelled(&mut self, quit: bool) {
+        self.cancel_extension_close();
         #[cfg(all(target_os = "linux", feature = "linux-updates"))]
         if quit {
             super::linux_updates::cancel_preflight();
@@ -743,7 +762,9 @@ impl super::AppState {
             self.activate(keep);
         }
         self.sync_find_tab();
-        if self.browser.tabs().is_empty() {
+        if self.horizontal_tabs() {
+            self.ensure_horizontal_start_tab();
+        } else if self.browser.tabs().is_empty() {
             self.open_omnibox(omnibox::Mode::New);
         }
         false
@@ -786,6 +807,9 @@ impl super::AppState {
     }
 
     pub(super) fn poll_tab_close(&mut self, polled: &crate::browser::Polled, tx: &mut Tx) {
+        if std::mem::take(&mut self.last_tab_closed) {
+            self.close_window_approved(false, tx);
+        }
         for close in std::mem::take(&mut self.closing_tabs) {
             self.poll_close(close, polled, tx);
         }
@@ -1100,6 +1124,7 @@ impl super::AppState {
             .count()
             .saturating_sub(usize::from(source_section == section));
         if source_section != section {
+            self.sync_folder_outline();
             let from = self.tab_drag.tab_rect(tab);
             if self
                 .tab_drag

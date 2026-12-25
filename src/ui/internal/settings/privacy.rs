@@ -3,8 +3,7 @@
 //! Privacy & security: content blocking, browsing data, what is cleared on quit, and the privacy notice.
 
 use elaris_core::settings::BrowsingDataKind;
-use elaris_ui::tok::type_;
-use elaris_ui::{El, text};
+use elaris_ui::El;
 use elaris_ui_kit::{Button, ButtonVariant};
 
 use crate::app::{self, AppState};
@@ -14,8 +13,8 @@ use crate::ui::internal::clear_data;
 
 use super::blocking;
 use super::entry::Entry;
-use super::row::{described, marked, setting};
-use super::section;
+use super::row::{described, setting};
+use super::{captioned_section, section};
 
 const NOTICE: Entry = Entry::new(
     "privacy-notice",
@@ -32,7 +31,7 @@ const CLEAR_DATA: Entry = Entry::new(
 const CLEAR_ON_QUIT: Entry = Entry::new(
     "clear-on-quit",
     "Clear on quit",
-    "Choose what to clear when Elaris quits normally. Force quit may skip cleanup.",
+    "Choose what to remove each time you quit. Force quitting may skip this.",
 )
 .keywords(&[
     "cookies",
@@ -45,6 +44,7 @@ const CLEAR_ON_QUIT: Entry = Entry::new(
 
 pub(super) const ENTRIES: &[&Entry] = &[
     &blocking::BLOCKING,
+    &blocking::MODE,
     &blocking::SUBSCRIPTION,
     &blocking::FILTER_FILE,
     &blocking::CUSTOM_RULES,
@@ -54,12 +54,12 @@ pub(super) const ENTRIES: &[&Entry] = &[
 ];
 
 pub(super) fn sections(cx: &mut PageContext) -> Vec<El> {
-    vec![
-        blocking::content_blocking(cx),
-        browsing_data(cx),
-        clear_on_quit(cx),
-        notice(cx),
-    ]
+    let mut sections = vec![blocking::content_blocking(cx)];
+    sections.extend(blocking::filter_lists(cx));
+    sections.extend(blocking::custom_filters(cx));
+    sections.extend([browsing_data(cx), clear_on_quit(cx)]);
+    sections.push(notice(cx));
+    sections
 }
 
 fn notice(cx: &mut PageContext) -> El {
@@ -80,39 +80,30 @@ fn browsing_data(cx: &mut PageContext) -> El {
         .on_press(AppState::open_clear_data)
         .build(&cx.kit)
         .key("settings-clear-data");
-    let description = cx
-        .state
-        .clear_data_status
-        .as_deref()
-        .unwrap_or(CLEAR_DATA.description);
-    let usage = cx
-        .state
-        .browsing_data_size_bytes
-        .map_or_else(|| "Calculating…".to_owned(), format_data_size);
-    let usage = text(format!(
-        "Your browsing data is currently using {usage} of disk space"
-    ))
-    .font(type_::BODY)
-    .color(cx.theme.text)
-    .wrap()
-    .key("settings-browsing-data-size");
+    let description = match (
+        &cx.state.clear_data_status,
+        cx.state.browsing_data_size_bytes,
+    ) {
+        (Some(status), _) => status.clone(),
+        (None, Some(bytes)) => {
+            format!(
+                "{} Using {}.",
+                CLEAR_DATA.description,
+                format_data_size(bytes)
+            )
+        }
+        (None, None) => CLEAR_DATA.description.to_owned(),
+    };
     section(
         "Browsing data",
         cx.theme,
-        [usage, described(cx, &CLEAR_DATA, description, open)],
+        [described(cx, &CLEAR_DATA, &description, open)],
     )
 }
 
 fn clear_on_quit(cx: &mut PageContext) -> El {
-    let message = if cx.state.previous_quit_cleanup_incomplete() {
-        "Elaris could not confirm that the last cleanup finished. You can clear browsing data manually above."
-    } else {
-        "Choose what to clear when Elaris quits normally. Force quit may skip cleanup."
-    };
-    let intro = marked(
-        cx,
-        CLEAR_ON_QUIT.key(),
-        text(message).font(type_::BODY).color(cx.theme.text).wrap(),
+    let warning = cx.state.previous_quit_cleanup_incomplete().then_some(
+        "Elaris could not confirm that the last cleanup finished. You can clear browsing data manually above.",
     );
     let rows = BrowsingDataKind::ALL.map(|kind| {
         let control = cx.switch(
@@ -133,11 +124,7 @@ fn clear_on_quit(cx: &mut PageContext) -> El {
         };
         widgets::switch_setting(cx, kind.label(), description, control).key(kind.key())
     });
-    section(
-        "Clear on quit",
-        cx.theme,
-        std::iter::once(intro).chain(rows),
-    )
+    captioned_section(cx, "Clear on quit", &CLEAR_ON_QUIT, warning, None, rows)
 }
 
 fn format_data_size(bytes: u64) -> String {

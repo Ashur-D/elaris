@@ -7,12 +7,13 @@ use elaris_ui::{El, Spring, el, row};
 
 use super::context_menu::open_tab_menu;
 use super::drag_handler::tab_drag_handler;
-use super::icon::{dim_if_asleep, tab_icon, with_audio};
-use super::split::{self, TabRowStyle};
+use super::icon::{Mark, Speaker, dim_if_asleep, looks_asleep, tab_icon, with_audio};
+use super::split;
 use crate::app::AppState;
 use crate::tab::{Tab, TabId, TabSection};
 use crate::ui::components::controls::{
-    current_row_title, icon_button_style, keyboard_reachable, row_button_titled,
+    compact_icon_button_style, current_row_title, icon_button_style, keyboard_reachable,
+    row_button_titled,
 };
 use crate::ui::components::surface;
 use crate::ui::icons;
@@ -34,7 +35,7 @@ pub(in crate::ui) fn activate_pressed(state: &mut AppState, id: TabId, tx: &mut 
 /// The viewport already replaces its pane without a transition. Let a removed
 /// sidebar row fold as it does when the engine approves the close asynchronously.
 fn close_motion(state: &AppState, id: TabId, tx: &mut elaris_ui::Tx) {
-    if state.browser.tab(id).is_some() {
+    if state.horizontal_tabs() || state.browser.tab(id).is_some() {
         tx.instant();
     } else {
         tx.animated();
@@ -46,9 +47,13 @@ pub(in crate::ui) fn close_pressed(state: &mut AppState, id: TabId, tx: &mut ela
     close_motion(state, id, tx);
 }
 
-/// The buttons at the end of a tab in `section`, shown on hover or when the tab is active. A
-/// pinned tab away from its pinned page always shows a back arrow, so the list tells which ones
-/// have wandered off; the action button sits right of it, as [`end_action`] picks.
+/// The title of the pinned page `tab` has left, where `section` draws the button back to it.
+fn left_page(tab: &Tab, section: TabSection) -> Option<&str> {
+    (section == TabSection::Pinned && tab.left_pinned_page())
+        .then(|| tab.pinned_page().map_or("", |page| page.title.as_str()))
+}
+
+/// The buttons at the end of a tab in `section` of the horizontal strip.
 pub(in crate::ui) fn end_button(
     state: &AppState,
     tab: &Tab,
@@ -56,48 +61,82 @@ pub(in crate::ui) fn end_button(
     active: bool,
     theme: &Theme,
 ) -> Option<El> {
-    let id = tab.id();
-    let away = section == TabSection::Pinned && tab.left_pinned_page();
-    let button = end_action(state, tab, section).map(|action| {
+    let action = end_action(state, tab, section);
+    let left_page = left_page(tab, section);
+    end_buttons(tab.id(), action, left_page, active, Some(section), theme)
+}
+
+/// The buttons at the end of a tab, shown on hover or when the tab is active. A pinned tab away
+/// from its pinned page always shows a back arrow, so the list tells which ones have wandered
+/// off; the action button sits right of it, as [`end_action`] picks. The horizontal strip, which
+/// passes its section as `strip`, draws them smaller, and a pin on a pinned tab at rest.
+fn end_buttons(
+    id: TabId,
+    action: Option<EndAction>,
+    left_page: Option<&str>,
+    active: bool,
+    strip: Option<TabSection>,
+    theme: &Theme,
+) -> Option<El> {
+    let button = action.map(|action| {
         let (label, glyph) = match action {
             EndAction::Close | EndAction::CloseNow => ("Close tab", &icons::CLOSE),
             EndAction::Unload(label) => (label, &icons::MINIMIZE),
         };
         let key = format!("close-{}", id.raw());
-        let button = icon_button_style(&key, label, glyph, theme::CLOSE_BUTTON, theme)
-            .hover(theme.hover)
-            // Closing is Cmd+W or the tab's menu; a stop on every row would bury the tab list.
-            // Taking no focus, it would draw its ring whenever the row draws its own.
-            .focusable(false)
-            .no_focus_ring()
-            .on_press_tx(move |state: &mut AppState, tx| {
-                if action == EndAction::CloseNow {
-                    state.close_now(id);
-                    close_motion(state, id, tx);
-                } else {
-                    close_pressed(state, id, tx);
-                }
-            });
+        let button = if strip.is_some() {
+            compact_icon_button_style(
+                &key,
+                label,
+                glyph,
+                theme::COMPACT_CLOSE_BUTTON,
+                theme::COMPACT_CLOSE_ICON,
+                theme,
+            )
+        } else {
+            icon_button_style(&key, label, glyph, theme::CLOSE_BUTTON, theme).hover(theme.hover)
+        }
+        // Closing is Cmd+W or the tab's menu; a stop on every row would bury the tab list.
+        // Taking no focus, it would draw its ring whenever the row draws its own.
+        .focusable(false)
+        .no_focus_ring()
+        .on_press_tx(move |state: &mut AppState, tx| {
+            if action == EndAction::CloseNow {
+                state.close_now(id);
+                close_motion(state, id, tx);
+            } else {
+                close_pressed(state, id, tx);
+            }
+        });
         if active {
             button
+        } else if strip == Some(TabSection::Pinned) && left_page.is_none() {
+            el().size(theme::COMPACT_CLOSE_BUTTON, theme::COMPACT_CLOSE_BUTTON)
+                .center()
+                .child(
+                    elaris_ui::icon(&icons::PIN, theme::COMPACT_CLOSE_ICON)
+                        .color(theme.text_muted)
+                        .inert()
+                        .group_opacity(1.0, 0.0),
+                )
+                .child(button.absolute(0.0, 0.0).group_opacity(0.0, 1.0))
         } else {
             button.group_opacity(0.0, 1.0)
         }
     });
-    if away {
-        Some(
-            row()
-                .center_y()
-                .child(pinned_back(tab, theme))
-                .children(button),
-        )
-    } else {
-        button
-    }
+    let Some(page) = left_page else {
+        return button;
+    };
+    Some(
+        row()
+            .center_y()
+            .child(pinned_back(id, page, theme))
+            .children(button),
+    )
 }
 
 /// What the action button at the end of a tab does.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 enum EndAction {
     /// Closes as the pinned close setting says, which for this tab closes it.
     Close,
@@ -140,19 +179,20 @@ fn end_action(state: &AppState, tab: &Tab, section: TabSection) -> Option<EndAct
     Some(EndAction::Unload(label))
 }
 
-pub(super) fn pinned_back_label(tab: &Tab) -> String {
-    match tab.pinned_page() {
-        Some(page) if !page.title.is_empty() => format!("Back to {}", page.title),
-        _ => "Back to pinned page".to_owned(),
+/// What the button back to a pinned tab's own page, titled `page`, says.
+pub(super) fn pinned_back_label(page: &str) -> String {
+    if page.is_empty() {
+        "Back to pinned page".to_owned()
+    } else {
+        format!("Back to {page}")
     }
 }
 
-/// Takes a pinned tab back to its pinned page, named in the button's tooltip.
-pub(in crate::ui) fn pinned_back(tab: &Tab, theme: &Theme) -> El {
-    let id = tab.id();
+/// Takes pinned tab `id` back to its pinned `page`, named in the button's tooltip.
+fn pinned_back(id: TabId, page: &str, theme: &Theme) -> El {
     icon_button_style(
         &format!("pinned-back-{}", id.raw()),
-        &pinned_back_label(tab),
+        &pinned_back_label(page),
         &icons::RETURN,
         theme::CLOSE_BUTTON,
         theme,
@@ -163,10 +203,12 @@ pub(in crate::ui) fn pinned_back(tab: &Tab, theme: &Theme) -> El {
     })
 }
 
+/// A tab in the favourites or the pinned grid, shown as its icon alone.
 #[allow(clippy::too_many_arguments)]
-pub(super) fn favourite_tile(
+pub(super) fn tab_tile(
     state: &AppState,
     tab: &Tab,
+    section: TabSection,
     active: bool,
     index: usize,
     count: usize,
@@ -177,10 +219,25 @@ pub(super) fn favourite_tile(
     let id = tab.id();
     let label = tab.label();
     let hidden = state.tab_drag.is_hidden(id);
+    let key = super::tab_key(state, id, section);
+    let menu_key = key.clone();
+    let pinned = section == TabSection::Pinned;
+    let (height, icon) = if pinned {
+        let icon = split_tabs::badged_icon(state, tab, active, theme::ICON, theme);
+        (
+            theme::ROW_HEIGHT,
+            with_audio(icon, Speaker::of(tab), id, active, theme),
+        )
+    } else {
+        (
+            theme::FAVOURITE_TILE_HEIGHT,
+            tab_icon(state, tab, active, theme::FAVOURITE_ICON, theme),
+        )
+    };
     let mut tile = keyboard_reachable(el())
-        .key(format!("favourite-{}", id.raw()))
+        .key(key)
         .w(width)
-        .h(theme::FAVOURITE_TILE_HEIGHT)
+        .h(height)
         .center()
         .radius(theme::FAVOURITE_TILE_RADIUS)
         .continuous_corners()
@@ -193,20 +250,19 @@ pub(super) fn favourite_tile(
         .role("tab")
         .checked(active)
         .focus_selected(active)
-        .child(
-            tab_icon(state, tab, active, theme::FAVOURITE_ICON, theme)
-                .key(format!("favourite-icon-{}", id.raw())),
-        )
+        .child(icon.key(if pinned {
+            format!("tab-icon-{}", id.raw())
+        } else {
+            format!("favourite-icon-{}", id.raw())
+        }))
         .position_in_set(index + 1, count)
         .on_press_tx(move |state: &mut AppState, tx| activate_pressed(state, id, tx))
         .on_middle_press(move |state: &mut AppState, tx| close_pressed(state, id, tx))
         .on_secondary_press(move |state: &mut AppState, press, tx| {
-            open_tab_menu(state, id, press, &format!("favourite-{}", id.raw()), tx);
+            open_tab_menu(state, id, press, &menu_key, tx);
         })
         .on_layout_tx(move |state: &mut AppState, rect, tx| {
-            let target_ready = state
-                .tab_drag
-                .record_tab_rect(TabSection::Favourite, id, rect);
+            let target_ready = state.tab_drag.record_tab_rect(section, id, rect);
             if target_ready {
                 tx.animated();
                 tx.motion(theme::TAB_REORDER_MOTION);
@@ -323,101 +379,150 @@ pub(super) fn favourite_split_tile(
     tile
 }
 
-#[allow(clippy::too_many_arguments)]
-pub(super) fn tab_row(
-    state: &AppState,
-    tab: &Tab,
+/// Everything a tab's row in the pinned or regular list shows, apart from the theme. The list
+/// keeps a row it has drawn while this stays the same, so [`TabLook::row`] gets nothing else to
+/// draw from: what a row shows has to be compared here first.
+#[derive(Hash)]
+pub(super) struct TabLook<'a> {
+    pub(super) id: TabId,
     section: TabSection,
-    active: bool,
-    index: usize,
-    count: usize,
-    theme: &Theme,
-    style: TabRowStyle,
-) -> El {
-    let id = tab.id();
-    let label = tab.label();
-    let hidden = state.tab_drag.is_hidden(id);
-    let color = if active { theme.text } else { theme.text_muted };
-    let folded = matches!(style, TabRowStyle::Grouped { folded: true, .. });
-    let icon = if folded {
-        split_tabs::badged_icon(state, tab, active, theme::ICON, theme)
-    } else {
-        tab_icon(state, tab, active, theme::ICON, theme)
-    };
-    let leading = with_audio(icon, tab, active, theme);
-    let renaming = tab_name::renaming(state, id);
-    let mut title = if renaming {
-        tab_name::field(state, id, theme)
-    } else {
-        current_row_title(tab.sidebar_title(), active, color)
-    };
-    if let TabRowStyle::Grouped { folded, .. } = style {
-        title = title
-            .opacity(if folded { 0.0 } else { 1.0 })
-            .opacity_motion(theme::spatial_motion(
-                state.reduced_motion(),
-                theme::TAB_PRESENCE_MOTION,
-            ));
-    }
-    let end = if folded {
-        split_tabs::folded_close(state, tab, theme)
-    } else {
-        end_button(state, tab, section, active, theme)
-    };
-    let mut row = row_button_titled(&format!("tab-{}", id.raw()), leading, label, title, theme)
-        .role("tab")
-        .checked(active)
-        .focus_selected(active)
-        .hover_group()
-        .children(end)
-        .position_in_set(index + 1, count);
-    if !renaming {
-        row = row.on_press_tx(move |state: &mut AppState, tx| activate_pressed(state, id, tx));
-    }
-    row = row
-        .on_middle_press(move |state: &mut AppState, tx| close_pressed(state, id, tx))
-        .on_secondary_press(move |state: &mut AppState, press, tx| {
-            open_tab_menu(state, id, press, &format!("tab-{}", id.raw()), tx);
-        });
-    match style {
-        TabRowStyle::Standalone if active => row = surface::current_tab(row, theme),
-        TabRowStyle::Standalone if state.tab_drag.is_hidden(id) || state.tab_selected(id) => {
-            row = row.fill(theme.tab_drag);
+    pub(super) active: bool,
+    label: &'a str,
+    title: &'a str,
+    mark: Mark<'a>,
+    pub(super) speaker: Option<Speaker>,
+    asleep: bool,
+    /// The title of the pinned page the tab has left, for the button back to it.
+    left_page: Option<&'a str>,
+    action: Option<EndAction>,
+    /// Lifted by a drag, which draws the tab under the pointer.
+    lifted: bool,
+    selected: bool,
+    /// Shown in the split on screen, by a mark of its own.
+    marked: bool,
+}
+
+impl<'a> TabLook<'a> {
+    pub(super) fn of(state: &AppState, tab: &'a Tab, section: TabSection, active: bool) -> Self {
+        let id = tab.id();
+        Self {
+            id,
+            section,
+            active,
+            label: tab.label(),
+            title: tab.sidebar_title(),
+            mark: Mark::of(state, tab),
+            speaker: Speaker::of(tab),
+            asleep: looks_asleep(tab),
+            left_page: left_page(tab, section),
+            action: end_action(state, tab, section),
+            lifted: state.tab_drag.is_hidden(id),
+            selected: state.tab_selected(id),
+            marked: split::marked(state, id),
         }
-        TabRowStyle::Grouped {
-            shown,
-            focused: true,
-            ..
-        } => {
-            row = row.fill(if shown {
-                theme.address_field
-            } else {
-                theme.tab_drag
-            });
-        }
-        TabRowStyle::Standalone | TabRowStyle::Grouped { .. } => {}
     }
-    if matches!(style, TabRowStyle::Standalone) && split::marked(state, id) {
-        row = row.child(split::marker(id, active, false, theme));
+
+    /// The row of a tab on its own.
+    pub(super) fn row(&self, theme: &Theme) -> El {
+        let row = self.frame(
+            self.leading(theme),
+            self.name(theme),
+            self.end(theme),
+            theme,
+        );
+        self.pressable(self.alone(row, theme))
     }
-    row = dim_if_asleep(row, tab);
-    if hidden {
-        row = row.opacity(0.0).opacity_motion(elaris_ui::Anim::INSTANT);
+
+    /// The row of a tab on its own whose name is being changed. The field in place of its title
+    /// takes the presses and drags.
+    pub(super) fn renamed_row(&self, state: &AppState, theme: &Theme) -> El {
+        let field = tab_name::field(state, self.id, theme);
+        self.alone(
+            self.frame(self.leading(theme), field, self.end(theme), theme),
+            theme,
+        )
     }
-    if !renaming {
-        row = tab_drag_handler(row, id, move |state| {
-            split_tabs::members(state, section, id).unwrap_or_else(|| vec![id])
-        });
+
+    pub(super) fn leading(&self, theme: &Theme) -> El {
+        let mark = self.mark.show(self.active, theme::ICON, theme);
+        with_audio(mark, self.speaker, self.id, self.active, theme)
     }
-    let row = row.on_layout_tx(move |state: &mut AppState, rect, tx| {
-        let target_ready = state.tab_drag.record_tab_rect(section, id, rect);
-        if target_ready {
-            tx.animated();
-            tx.motion(theme::TAB_REORDER_MOTION);
-            tx.wake_after(std::time::Duration::ZERO);
+
+    pub(super) fn name(&self, theme: &Theme) -> El {
+        let color = if self.active {
+            theme.text
         } else {
-            tx.live_only();
+            theme.text_muted
+        };
+        current_row_title(self.title, self.active, color)
+    }
+
+    /// The buttons at the end of the row.
+    pub(super) fn end(&self, theme: &Theme) -> Option<El> {
+        end_buttons(
+            self.id,
+            self.action,
+            self.left_page,
+            self.active,
+            None,
+            theme,
+        )
+    }
+
+    /// What every tab's row shares, in a split or not, around `leading`, `title` and `end`.
+    pub(super) fn frame(&self, leading: El, title: El, end: Option<El>, theme: &Theme) -> El {
+        let Self { id, section, .. } = *self;
+        let key = format!("tab-{}", id.raw());
+        let mut row = row_button_titled(&key, leading, self.label, title, theme)
+            .role("tab")
+            .checked(self.active)
+            .focus_selected(self.active)
+            .hover_group()
+            .children(end)
+            .on_middle_press(move |state: &mut AppState, tx| close_pressed(state, id, tx))
+            .on_secondary_press(move |state: &mut AppState, press, tx| {
+                open_tab_menu(state, id, press, &key, tx);
+            })
+            .on_layout_tx(move |state: &mut AppState, rect, tx| {
+                let target_ready = state.tab_drag.record_tab_rect(section, id, rect);
+                if target_ready {
+                    tx.animated();
+                    tx.motion(theme::TAB_REORDER_MOTION);
+                    tx.wake_after(std::time::Duration::ZERO);
+                } else {
+                    tx.live_only();
+                }
+            });
+        if self.asleep {
+            row = row.opacity(theme::ASLEEP_OPACITY);
         }
-    });
-    hover::attach(row, id)
+        if self.lifted {
+            row = row.opacity(0.0).opacity_motion(elaris_ui::Anim::INSTANT);
+        }
+        hover::attach(row, id)
+    }
+
+    /// A press on `row` shows its tab, and a drag moves it.
+    pub(super) fn pressable(&self, row: El) -> El {
+        let Self { id, section, .. } = *self;
+        let row = row.on_press_tx(move |state: &mut AppState, tx| activate_pressed(state, id, tx));
+        tab_drag_handler(row, id, move |state| {
+            split_tabs::members(state, section, id).unwrap_or_else(|| vec![id])
+        })
+    }
+
+    /// `row` as it looks outside a split: raised when active, filled when selected.
+    fn alone(&self, row: El, theme: &Theme) -> El {
+        let row = if self.active {
+            surface::current_tab(row, theme)
+        } else if self.lifted || self.selected {
+            row.fill(theme.tab_drag)
+        } else {
+            row
+        };
+        row.children(
+            self.marked
+                .then(|| split::marker(self.id, self.active, false, theme)),
+        )
+    }
 }

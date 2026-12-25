@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+use std::collections::HashSet;
+
 use super::{Browser, Error};
 use crate::engine::{Command, DownloadAction, SessionCommand};
 use crate::tab::TabId;
@@ -62,6 +64,11 @@ impl Browser {
             .collect()
     }
 
+    /// Every download of this profile, including private and unfinished ones.
+    pub(crate) fn all_downloads(&self) -> Vec<Download> {
+        self.download_list().all().to_vec()
+    }
+
     pub(crate) fn has_session_downloads(&self) -> bool {
         self.download_list().counts(self.private).this_session
     }
@@ -75,7 +82,7 @@ impl Browser {
         self.download_list().counts(self.private).running
     }
 
-    pub(crate) fn encoded_download_history(&self) -> String {
+    pub(crate) fn encoded_download_history(&self) -> serde_json::Result<String> {
         elaris_core::download_history::encode(self.download_list().all())
     }
 
@@ -237,14 +244,24 @@ impl Browser {
         });
     }
 
+    /// Drops downloads whose saved records were cleared, and says whether any were listed.
+    pub(crate) fn forget_cleared_downloads(&mut self, cleared: &HashSet<DownloadId>) -> bool {
+        let current = (self.download_list().index_revision(false), cleared.len());
+        if std::mem::replace(&mut self.cleared_downloads_checked, current) == current {
+            return false;
+        }
+        let mut list = self.download_list();
+        let before = list.all().len();
+        list.retain(|download| !cleared.contains(&download.id));
+        list.all().len() != before
+    }
+
+    /// Clears the engine's data. Elaris's own download list follows its saved history instead.
     pub(crate) fn clear_browsing_data(
         &self,
         since: Option<std::time::SystemTime>,
         data: elaris::engine_api::BrowsingData,
     ) {
-        if data.download_history {
-            self.remove_finished_downloads(since);
-        }
         let since_ms = since.map(|since| {
             since
                 .duration_since(std::time::UNIX_EPOCH)

@@ -20,6 +20,19 @@ pub(crate) struct NavItem {
 }
 
 pub(super) fn nav(categories: &[Category], selected: &str, cx: &PageContext) -> El {
+    let visible = categories
+        .iter()
+        .filter(|category| {
+            category.nav.key == selected
+                // About and Keyboard shortcuts register no entries but always have a page.
+                || category.entries.is_empty()
+                || category
+                    .entries
+                    .iter()
+                    .any(|entry| (entry.visible)(cx.state))
+        })
+        .collect::<Vec<_>>();
+    let categories = visible.as_slice();
     let count = categories.len();
     let browsing = cx.state.settings_search.text.trim().is_empty();
     let height = theme::FIELD_HEIGHT;
@@ -37,6 +50,7 @@ pub(super) fn nav(categories: &[Category], selected: &str, cx: &PageContext) -> 
         let item = &category.nav;
         if cx.side_nav
             && let Some(group) = item.group
+            && (index == 0 || categories[index - 1].nav.group != Some(group))
         {
             list = list.child(
                 text(group)
@@ -118,7 +132,7 @@ fn destination(cx: &PageContext, item: &NavItem, selected: bool) -> El {
         .press(theme.press)
         .on_press_tx(move |state: &mut AppState, tx| {
             state.select_settings_category(key, tx);
-            tx.scroll_to_instant(super::SCROLL, 0.0, 0.0);
+            super::shell::show_from_top(tx);
         })
         .children(selection)
         .child(

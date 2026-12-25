@@ -35,7 +35,9 @@ fn card(state: &AppState, theme: &theme::Theme, reduced: bool, peek: &peek::Peek
     let mut content = if page.page_covered {
         el().key(PAGE).w_full().h_full().inert()
     } else {
-        input::webpage(id)
+        input::webpage(id).on_screen_layout(|state: &mut AppState, rect| {
+            state.browser.layout_page_origin(None, rect);
+        })
     };
     let status = page_status(page);
     content = paint_page(content, &page.surface, status, theme);
@@ -280,21 +282,46 @@ fn extension_panel(
         .child(content);
     // The engine follows this rect, and a page asks for its height at the width it has, so the
     // panel must jump to each size rather than animate through widths the page never asked for.
+    let (anchor, align) = if state.horizontal_tabs()
+        && state
+            .toolbar()
+            .contains(elaris_core::settings::ToolbarItem::Extensions)
+    {
+        let pin = state
+            .extensions_page
+            .pin_launch
+            .as_ref()
+            .filter(|(source, id)| {
+                state.is_extension_pinned(id)
+                    && state.browser.active_tab().is_some_and(|tab| {
+                        tab.id() == *source
+                            && tab
+                                .extensions
+                                .iter()
+                                .flatten()
+                                .any(|button| button.id == *id && button.name == popup.name)
+                    })
+            });
+        (
+            pin.map_or_else(
+                || "manage-extensions".to_owned(),
+                |(_, id)| format!("toolbar-pinned-extension-{id}"),
+            ),
+            Align::End,
+        )
+    } else {
+        ("site-controls".to_owned(), Align::Center)
+    };
     el().key("extension-popover")
         .transition(elaris_ui::Transition::none())
         .token_motion(elaris_ui::Spring::NONE)
         .role("dialog")
         .label(popup.name.clone())
-        .anchored_fit(
-            "site-controls",
-            Side::Bottom,
-            Align::Center,
-            design::SECTION_GAP,
-        )
+        .anchored_fit(anchor, Side::Bottom, align, design::SECTION_GAP)
         .padding(design::PADDING)
         .fill(theme.overlay_panel)
         .liquid_glass(
-            theme::panel_glass(&state.look()),
+            theme::panel_glass(&state.settings),
             theme.overlay_glass,
             theme::OMNIBOX_BACKDROP_BLUR,
         )

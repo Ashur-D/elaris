@@ -31,8 +31,9 @@ or on the page they were last on.
 
 ## Mini windows
 
-A mini window is an `AppState` flagged `mini`: one page under a slim header (navigation, the
-site, and Open in Elaris) with no sidebar, omnibox or tab transfer. It is never part of the saved
+A mini window is an `AppState` flagged `mini`: one page under a slim header (its
+address and reload) with no sidebar, omnibox or tab transfer. **Open in Elaris** in the page's
+context menu moves it to a full window. It is never part of the saved
 session or window count, and closes with its last page.
 
 - **Links from other apps.** Every window installs Elaris UI's `on_open_url` hook. A plain `http` or

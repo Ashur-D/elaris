@@ -232,8 +232,28 @@ impl RuntimeCore {
         let [x, y, w, h] = rect;
         let [left, top, right, bottom] = inherited.clip.map(|px| px / self.env.scale);
         (self.allowed(index) && inherited.opacity > 0.001 && w > 0.0 && h > 0.0
-            && x >= left && y >= top && x + w <= right && y + h <= bottom)
+            && x >= left && y >= top && x + w <= right && y + h <= bottom
+            && !self.native_view_covered_by_overlay(index, [x, y, x + w, y + h]))
             .then_some((rect, inherited.opacity))
+    }
+
+    fn native_view_covered_by_overlay(&self, index: usize, bounds: [f32; 4]) -> bool {
+        if !self.tree.has_above { return false; }
+        let covers = |i: usize| {
+            if self.tree.nodes[i].above.is_none() { return false; }
+            let Some(inherited) = self.paint.inh_scratch.get(i) else { return false };
+            if inherited.opacity <= 0.001 { return false; }
+            let Some(&[x, y, w, h]) = self.paint.drawn.get(i) else { return false };
+            let clip = inherited.clip.map(|px| px / self.env.scale);
+            let [left, top, right, bottom] = intersect(bounds, intersect(clip, [x, y, x + w, y + h]));
+            left < right && top < bottom
+        };
+        let order = self.paint.layer_paint_order();
+        if order.is_empty() {
+            (index + 1..self.tree.nodes.len()).any(covers)
+        } else {
+            order.iter().rev().copied().take_while(|&i| i != index).any(covers)
+        }
     }
 
     #[cfg(test)]
@@ -327,6 +347,7 @@ impl RuntimeCore {
         let saved_icon_anim_wake = self.paint.icon_anim_wake;
         let saved_inh_cold_len = self.paint.inh_cold.len();
         let saved_turn_len = self.paint.turn_scratch.len();
+        let saved_cycles = std::mem::take(&mut self.paint.keep.cycles);
         let saved_unturned = std::mem::take(&mut self.paint.unturned_drawn);
         let saved_self_origin = std::mem::take(&mut self.paint.self_origin_delta);
         saved.extend(order.iter().map(|&idx| (idx, self.paint.inh_scratch[idx], self.paint.drawn[idx], self.paint.drawn_scale[idx], self.paint.seen[idx])));
@@ -363,6 +384,7 @@ impl RuntimeCore {
         self.paint.node_animated_icon = saved_node_animated_icon;
         self.paint.icon_anim_wake = saved_icon_anim_wake;
         self.paint.inh_cold.truncate(saved_inh_cold_len); self.paint.turn_scratch.truncate(saved_turn_len);
+        self.paint.keep.cycles = saved_cycles;
         self.paint.unturned_drawn = saved_unturned; self.paint.self_origin_delta = saved_self_origin;
         for (idx, inh, drawn, drawn_scale, seen) in saved.drain(..) {
             (self.paint.inh_scratch[idx], self.paint.drawn[idx], self.paint.drawn_scale[idx], self.paint.seen[idx]) = (inh, drawn, drawn_scale, seen);
@@ -759,22 +781,23 @@ impl RuntimeCore {
                 inherit_fade(&mut fade, &mut fade_origin, [r[0] + ins[0], r[1] + ins[1], r[2] - ins[2], r[3] - ins[3]], fea);
             }
             let m = filter_margin + 2.0;
+            // As in `build`: the clips above cut what a layer holds too.
+            let vis_clip = intersect(pinh.clip, clip);
             let visible = match node_turn {
                 None => {
-                    clip[2] > clip[0]
-                        && clip[3] > clip[1]
-                        && screen_r[2] >= clip[0].max(vp[0]) - m
-                        && screen_r[0] <= clip[2].min(vp[2]) + m
-                        && screen_r[3] >= clip[1].max(vp[1]) - m
-                        && screen_r[1] <= clip[3].min(vp[3]) + m
+                    vis_clip[2] > vis_clip[0]
+                        && vis_clip[3] > vis_clip[1]
+                        && screen_r[2] >= vis_clip[0].max(vp[0]) - m
+                        && screen_r[0] <= vis_clip[2].min(vp[2]) + m
+                        && screen_r[3] >= vis_clip[1].max(vp[1]) - m
+                        && screen_r[1] <= vis_clip[3].min(vp[3]) + m
                 }
                 Some(t) => {
-                    let lc = intersect(pinh.clip, clip);
                     let oc = t.outer_clip;
-                    r[2] >= lc[0] - m
-                        && r[0] <= lc[2] + m
-                        && r[3] >= lc[1] - m
-                        && r[1] <= lc[3] + m
+                    r[2] >= vis_clip[0] - m
+                        && r[0] <= vis_clip[2] + m
+                        && r[3] >= vis_clip[1] - m
+                        && r[1] <= vis_clip[3] + m
                         && screen_r[2] >= oc[0].max(vp[0]) - m
                         && screen_r[0] <= oc[2].min(vp[2]) + m
                         && screen_r[3] >= oc[1].max(vp[1]) - m
@@ -871,7 +894,7 @@ impl RuntimeCore {
             self.clip_text_instances(i, text_start, (r, r_exact), sc, text_clip, fade, fade_origin);
             if let Some((_, radii)) = rounded {
                 for (idx, instance) in self.instances[primitive_start..].iter_mut().enumerate() {
-                    if glyphs_clear && text_start.is_some_and(|ts| primitive_start + idx >= ts) {
+                    if glyphs_clear && text_start.is_some_and(|ts| primitive_start + idx >= ts) && instance.clip != clip {
                         continue;
                     }
                     instance.round_clip_corners(radii);

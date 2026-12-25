@@ -4,7 +4,6 @@
 
 mod discover;
 mod installed;
-use elaris_session::folder_style::FolderColor;
 use elaris_ui::tok::{space, type_};
 use elaris_ui::{El, col, el, icon, row, text};
 use elaris_ui_kit::{Button, ButtonVariant, SegmentedControl};
@@ -124,11 +123,7 @@ fn identity(cx: &PageContext, id: &str, name: &str, subtitle: &str) -> El {
                 .pixels(pixels),
         )
     } else {
-        let colors = FolderColor::ALL;
-        let index = id.bytes().fold(0usize, |acc, byte| {
-            acc.wrapping_mul(31).wrapping_add(byte as usize)
-        });
-        let ink = cx.theme.folder_ink(Some(colors[index % colors.len()]));
+        let ink = cx.theme.icon;
         tile.radius(theme::PAGE_GROUP_RADIUS)
             .continuous_corners()
             .fill(ink.alpha(theme::PAGE_HIGHLIGHT_ALPHA))

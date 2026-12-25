@@ -9,7 +9,6 @@ mod write;
 mod tests;
 
 pub use load::{ConfigLoad, load_or_create, parse};
-pub(crate) use write::write_atomic;
 pub use write::{reset_settings, write_autoplay, write_change, write_permission};
 
 macro_rules! default_config {
@@ -20,6 +19,7 @@ macro_rules! default_config {
             "accent = \"blue\"\nglass = true\nglass_style = \"frosted\"\ntint_opacity = 20\ngrain_enabled = false\ngrain = 40\naddress_bar = \"sidebar\"\ncollapsed_toolbar = true\n",
             $desktop_default,
             "font = \"Inter\"\nsidebar_side = \"left\"\nnew_tab_position = \"top\"\npage_style = \"card\"\n\n[pinned_tabs]\nclose = \"reset-hibernate-switch\"\nrestore_pinned_page = false\nother_sites_in_new_tab = true\n\n[linux]\nrune_compositor = false\n\n[macos]\nshow_dock_tag = true\n\n\n[split_view]\nmax_panes = 2\nall_titles = true\n\n[search]\nengine = \"google\"\n\n# Add your own search engines, then name one above:\n# [search.engines.kagi]\n# name = \"Kagi\"\n# url = \"https://kagi.com/search?q=%s\"\n# keyword = \"k\"\n\n[downloads]\ndirectory = \"default\"\nhide_idle_button = false\n\n[updates]\nautomatic_checks = true\nautomatic_downloads = true\n\n[startup]\nmode = \"restore\"\n\n[profiles]\nswitch = \"same-window\"\nclose_previous_window = false\n\n[pages]\nzoom = 100\nautoplay = \"allow\"\n\n[performance]\nreduce_motion = false\nmemory_saver = \"balanced\"\nkeep_spare_renderer = false\n",
+            "\n[content_blocking]\nenabled = true\naggressive = false\neasylist = true\neasyprivacy = true\ncookie_notices = false\nannoyances = false\ngerman = false\nfrench = false\nspanish = false\ndisabled_sites = []\n",
         )
     };
 }

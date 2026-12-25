@@ -109,6 +109,8 @@ pub(in crate::runtime) struct ActiveCache {
     /// hover group and the window-wide state in `build`'s paint hash.
     pub(in crate::runtime) paint_hash: u64,
     pub(in crate::runtime) pass: RasterPass,
+    /// `Atlas::missed` as the layer opened: a glyph missing from it isn't kept.
+    pub(in crate::runtime) atlas_missed: u64,
 }
 
 impl NodeCache {
@@ -271,7 +273,7 @@ impl RuntimeCore {
                 // Hover, press and link paint land without a commit (an instant track or a
                 // pointer move inside one text), so hash what this frame samples.
                 let links = n.text.as_ref().is_some_and(|t| !t.cold.links.is_empty());
-                let press_id = press_scale_source(&self.tree.nodes, n).unwrap_or(n.id);
+                let press_id = press_scale_source(&self.tree, self.commit.commit_gen(), n).unwrap_or(n.id);
                 if n.vis.tracks_hover_paint() || n.vis_flags.hover_group() || n.vis.tracks_press() || n.vis.brightness != 1.0 || self.scene.store().has(n.id, P_BRIGHTNESS) || n.handlers.get().is_some_and(|h| h.press_scale.is_some() || h.press_scale_of.is_some() || h.press_offset.is_some()) || links {
                     let mut ph = elaris_ui_motion::Fx::default();
                     ph.write_u64(n.id.0);
@@ -454,14 +456,9 @@ impl state::PaintState {
         let b3 = (bounds[3] + layer_grow).ceil();
         let bw = (b2 - b0).max(0.0);
         let bh = (b3 - b1).max(0.0);
-        if bw > crate::render::MAX_CACHE_DIM as f32 || bh > crate::render::MAX_CACHE_DIM as f32 {
+        if bw > crate::render::MAX_CACHE_DIM as f32 || bh > crate::render::MAX_CACHE_DIM as f32 || text.atlas.missed() != ac.atlas_missed {
             self.evict_cache(text, ac.node_id);
-            let before = instances.len();
-            let opacity = instances[start].fill[3];
-            crate::render::end_layer(instances, surfaces, marks, start, surface_start);
-            if instances.len() < before {
-                self.keep.cycles.layer_folded(start, opacity);
-            }
+            self.end_scope(nodes, instances, surfaces, marks, (ac.node_index, start, surface_start));
             return;
         }
         let mut sig = h.finish();

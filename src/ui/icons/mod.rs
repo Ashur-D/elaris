@@ -13,6 +13,7 @@ macro_rules! icon_module {
 }
 
 icon_module!(activity, ACTIVITY);
+icon_module!(tab_corner, TAB_CORNER_LEFT, TAB_CORNER_RIGHT);
 icon_module!(arrow_down, ARROW_DOWN);
 icon_module!(arrow_return, ARROW_RETURN);
 icon_module!(autoplay, AUTOPLAY);
@@ -27,7 +28,7 @@ icon_module!(close, CLOSE);
 icon_module!(contrast, CONTRAST);
 icon_module!(copy, COPY);
 icon_module!(download, DOWNLOAD, DOWNLOAD_MOTION);
-icon_module!(drop, DROP);
+
 icon_module!(duplicate, DUPLICATE);
 icon_module!(folder, FOLDER, FOLDER_MOTION);
 icon_module!(feedback, FEEDBACK);
@@ -36,6 +37,7 @@ icon_module!(forward, FORWARD);
 icon_module!(gear, SETTINGS);
 icon_module!(extension, EXTENSION, PIN, PIN_FILLED);
 icon_module!(grip, GRIP);
+icon_module!(grid, GRID);
 icon_module!(history, HISTORY);
 icon_module!(info, INFO);
 icon_module!(keyboard, KEYBOARD);
@@ -67,7 +69,7 @@ icon_module!(return_back, RETURN);
 icon_module!(search, SEARCH);
 icon_module!(security_key, SECURITY_KEY);
 icon_module!(sidebar, SIDEBAR);
-icon_module!(site_controls, SITE_CONTROLS);
+icon_module!(site_controls, SITE_CONTROLS, SHIELD);
 #[cfg(not(elaris_ui = "macos"))]
 mod site_popover_arrow;
 #[cfg(not(elaris_ui = "macos"))]
