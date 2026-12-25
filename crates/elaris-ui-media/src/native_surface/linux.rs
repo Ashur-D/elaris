@@ -18,6 +18,9 @@ use std::sync::Weak;
 use std::time::Duration;
 use wgpu::hal::api::Vulkan;
 
+mod share;
+pub use share::shareable_modifiers;
+
 const _: () = {
     assert!(dmabuf_barrier::VK_QUEUE_FAMILY_EXTERNAL == ash::vk::QUEUE_FAMILY_EXTERNAL);
     assert!(dmabuf_barrier::VK_QUEUE_FAMILY_FOREIGN_EXT == ash::vk::QUEUE_FAMILY_FOREIGN_EXT);
