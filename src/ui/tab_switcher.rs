@@ -6,6 +6,7 @@ use elaris_ui::{
 };
 
 use crate::app::AppState;
+use crate::shortcuts::{self, Shortcut};
 use crate::tab::{Tab, TabId};
 use crate::ui::components::frosted::Frosted;
 use crate::ui::components::tab_panel::{ROW, TabRows, tab_panel};
@@ -43,15 +44,24 @@ impl Switcher {
 }
 
 pub(crate) fn cycle_key(state: &mut AppState, event: &KeyEvent, tx: &mut Tx) -> bool {
-    if event.key != Key::Tab
-        || !event.mods.ctrl
+    if !event.mods.ctrl
         || event.mods.alt
         || event.mods.logo
         || (cfg!(elaris_ui = "macos") && event.mods.cmd)
     {
         return false;
     }
+    let direct = match event.key {
+        Key::Tab => None,
+        Key::PageUp if !event.mods.shift => Some(Shortcut::PreviousTab),
+        Key::PageDown if !event.mods.shift => Some(Shortcut::NextTab),
+        _ => return false,
+    };
     if state.tab_drag.is_dragging() {
+        return true;
+    }
+    if let Some(shortcut) = direct {
+        shortcuts::dispatch(state, shortcut, tx);
         return true;
     }
     reconcile(state, tx);

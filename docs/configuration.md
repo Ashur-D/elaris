@@ -360,6 +360,10 @@ reported in Settings and skipped:
 - a chord reserved for editing or the application: `mod` with `z`, `shift+z`, `x`, `c`, `v`, `a`
   or `q`, and on macOS `h` and `m`.
 
+Control+Page Up and Control+Page Down are fixed shortcuts. They switch immediately to the
+previous or next tab in the current space, wrapping at either end. Control+Tab previews
+recently used tabs instead.
+
 Escape and Control-Tab remain contextual. Use `mod+k` to search commands by name, including
 ones without a default shortcut. Numbered shortcuts follow the current order of tabs and spaces.
 With a tab open, press `mod+p`, enter a web address or search, and press Enter to preview it

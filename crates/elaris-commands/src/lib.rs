@@ -124,6 +124,7 @@ pub struct Binding {
 ///   `platform/macos/menu/construct.rs`, as every macOS app does. [`RESERVED`] keeps them free.
 /// - Escape and Ctrl+Tab depend on what is open (find bar, split picker, tab switcher, drag,
 ///   fullscreen), so `on_key` and `tab_switcher::cycle_key` handle them in order.
+/// - Ctrl+Page Up and Ctrl+Page Down are fixed shortcuts handled by `tab_switcher::cycle_key`.
 const DEFAULTS: &[Binding] = &[
     Binding {
         shortcut: Shortcut::DuplicateTab,

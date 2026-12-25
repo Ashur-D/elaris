@@ -5,6 +5,7 @@
 //! while the sidebar has focus or the pointer is on it.
 
 use super::*;
+use crate::engine::{Command, ViewCommand};
 use crate::ui::{
     BOOKMARKS_SCROLL, BOOKMARKS_SEARCH, DOWNLOADS_SCROLL, DOWNLOADS_SEARCH, HISTORY_SCROLL,
     HISTORY_SEARCH, VIEWPORT,
@@ -130,6 +131,76 @@ fn scrolled(window: &Runtime<AppState>, key: &str) -> f32 {
         .unwrap_or_else(|| panic!("no {key}"));
     let content = all.iter().find(|el| el.parent == Some(region));
     content.map_or(0.0, |el| el.scrolled[1] - all[region].scrolled[1])
+}
+
+fn control() -> Mods {
+    Mods {
+        ctrl: true,
+        cmd: cfg!(elaris_ui = "linux"),
+        ..Mods::default()
+    }
+}
+
+fn tap(window: &mut Runtime<AppState>, key: Key, mods: Mods) {
+    let event = KeyEvent { key, mods };
+    window.key(event.clone());
+    window.key_up(event);
+    settle(window);
+}
+
+#[test]
+fn control_page_keys_switch_adjacent_tabs_without_reaching_the_page() {
+    let (mut window, fake) = super::page_undo::window();
+    let first = window.state.browser.active_tab().unwrap().id();
+    let second = window.state.browser.open_tab("second.example").unwrap();
+    let third = window.state.browser.open_tab("third.example").unwrap();
+    for (key, expected) in [
+        (Key::PageDown, second),
+        (Key::PageUp, first),
+        (Key::PageUp, third),
+        (Key::PageDown, first),
+    ] {
+        tap(&mut window, key, control());
+        assert_eq!(window.state.browser.active_tab().unwrap().id(), expected);
+        assert!(window.state.tab_switcher.is_none());
+    }
+    assert!(
+        !fake
+            .commands
+            .try_iter()
+            .any(|command| matches!(command, Command::View(_, ViewCommand::Key(_))))
+    );
+
+    focus(&mut window, "toggle-sidebar");
+    tap(&mut window, Key::PageDown, control());
+    assert_eq!(window.state.browser.active_tab().unwrap().id(), second);
+}
+
+#[test]
+fn plain_page_keys_and_extra_modifiers_stay_with_the_webpage() {
+    let (mut window, fake) = super::page_undo::window();
+    let ctrl = control();
+    for mods in [
+        Mods::default(),
+        Mods {
+            shift: true,
+            ..ctrl
+        },
+        Mods { alt: true, ..ctrl },
+        Mods { logo: true, ..ctrl },
+    ] {
+        for key in [Key::PageUp, Key::PageDown] {
+            tap(&mut window, key, mods);
+            assert_eq!(
+                fake.commands
+                    .try_iter()
+                    .filter(|c| matches!(c, Command::View(_, ViewCommand::Key(_))))
+                    .count(),
+                2,
+                "{mods:?}"
+            );
+        }
+    }
 }
 
 #[test]
