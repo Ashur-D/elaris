@@ -152,6 +152,9 @@ Elaris stores:
 - `history.sqlite`: one row per visited HTTP or HTTPS URL, with its latest title, visit time and
   visit count. Internal, invalid and non-web URLs are excluded. Typed omnibox queries are never
   recorded.
+  Pages can change their title each second, so a new title waits until five seconds after the last
+  title write, and only the latest one for each address is written. Waiting titles are written sooner
+  when history is read or changed, and on close.
 - `session.json`: a versioned list of open tab URLs and titles plus the active tab index and the
   indices classified as Favourite or Pinned. A tab the user named saves the name as
   `custom_title`; the key is left out otherwise, and Elaris versions without tab names reject a

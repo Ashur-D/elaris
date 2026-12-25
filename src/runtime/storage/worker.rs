@@ -21,6 +21,7 @@ use super::history::{DownloadClear, HistoryEvent, HistoryMutation};
 use super::history_cache::{
     SharedHistory, notify, publish_history, refresh_history, update_search_cache,
 };
+use super::history_titles::HistoryTitles;
 use super::queue::QueueMetrics;
 use super::session;
 use super::session_saves::{SessionSaves, Snapshot};
@@ -208,17 +209,25 @@ pub(super) fn run_worker(
         refresh_history(history, &shared);
     }
     let mut session_saves = SessionSaves::new(session_file, session_writable, Arc::clone(&metrics));
+    let mut history_titles = HistoryTitles::default();
     let mut pending_command = None;
     loop {
         // Checked before every command, so a busy queue cannot hold up a due write.
         if let Err(error) = session_saves.retry_if_due() {
             elaris_core::log::error!("storage", "{error}");
         }
+        if let Some(history) = &history {
+            history_titles.write_if_due(history, &shared);
+        }
         let command = if let Some(command) = pending_command.take() {
             metrics.dequeued();
             command
         } else {
-            let received = match session_saves.retry_in() {
+            let next_write = [session_saves.retry_in(), history_titles.due_in()]
+                .into_iter()
+                .flatten()
+                .min();
+            let received = match next_write {
                 Some(wait) => receiver.recv_timeout(wait),
                 None => receiver.recv().map_err(RecvTimeoutError::from),
             };
@@ -231,6 +240,22 @@ pub(super) fn run_worker(
                 Err(RecvTimeoutError::Disconnected) => break,
             }
         };
+        // These read or change history, or end the wait, so waiting titles go first.
+        if matches!(
+            &command,
+            Command::RecordVisit(..)
+                | Command::ImportHistory(..)
+                | Command::Search(..)
+                | Command::HistoryPage(..)
+                | Command::Archive(..)
+                | Command::HistoryMutation(..)
+                | Command::ClearData { .. }
+                | Command::Flush(..)
+                | Command::FlushBarrier
+        ) && let Some(history) = &history
+        {
+            history_titles.write(history, &shared);
+        }
         match command {
             Command::RecordVisit(url, title) => {
                 if let Some(history) = &history {
@@ -255,10 +280,7 @@ pub(super) fn run_worker(
             }
             Command::UpdateTitle(url, title) => {
                 if let Some(history) = &history {
-                    if let Err(error) = history.update_title(&url, &title) {
-                        elaris_core::log::warn!("storage", "cannot update history title: {error}");
-                    }
-                    refresh_history(history, &shared);
+                    history_titles.update(history, &shared, url, title);
                 }
             }
             Command::Search(query) => {
@@ -531,6 +553,9 @@ pub(super) fn run_worker(
             }
             Command::Shutdown => break,
         }
+    }
+    if let Some(history) = &history {
+        history_titles.write(history, &shared);
     }
     if let Err(error) = session_saves.retry() {
         elaris_core::log::error!("storage", "{error}");

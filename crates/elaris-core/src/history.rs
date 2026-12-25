@@ -167,15 +167,25 @@ impl History {
         Ok((after - before).max(0) as usize)
     }
 
-    /// Updates the saved title for a previously visited URL.
-    pub fn update_title(&self, url: &str, title: &str) -> rusqlite::Result<()> {
-        if !title.is_empty() && is_history_url(url) {
-            self.connection.execute(
-                "UPDATE history SET title = ?1 WHERE url = ?2",
-                params![title, url],
-            )?;
+    /// Updates the saved titles of previously visited URLs, given as `(url, title)`, in one
+    /// transaction. Returns whether any title was new. The file is left alone otherwise.
+    pub fn update_titles(
+        &self,
+        titles: impl IntoIterator<Item = (String, String)>,
+    ) -> rusqlite::Result<bool> {
+        let transaction = self.connection.unchecked_transaction()?;
+        let mut changed = 0;
+        {
+            let mut update = transaction
+                .prepare_cached("UPDATE history SET title = ?1 WHERE url = ?2 AND title != ?1")?;
+            for (url, title) in titles {
+                if !title.is_empty() && is_history_url(&url) {
+                    changed += update.execute(params![title, url])?;
+                }
+            }
         }
-        Ok(())
+        transaction.commit()?;
+        Ok(changed > 0)
     }
 
     /// Returns entries ordered from most recently visited to least recently visited.
@@ -536,7 +546,7 @@ mod tests {
             .record_visit_at("https://newer.example/", "", 20)
             .unwrap();
         history
-            .update_title("https://newer.example/", "Newer page")
+            .update_titles([("https://newer.example/".into(), "Newer page".into())])
             .unwrap();
 
         let recent = history.recent(2).unwrap();
