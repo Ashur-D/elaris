@@ -2,8 +2,9 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::time::SystemTime;
 
-use super::{Layout, read_limited};
+use super::{Layout, Source, read_limited};
 
 impl Layout {
     pub(crate) fn chromium_data(self) -> Option<PathBuf> {
@@ -20,29 +21,47 @@ impl Layout {
             linux
         }))
     }
+}
 
+impl Source {
     pub(crate) fn firefox_profile(self) -> Option<PathBuf> {
-        let Self::Firefox(mac_dir, linux_dir) = self else {
+        let Layout::Firefox(mac_dir, linux_dir) = self.layout() else {
             return None;
         };
         let home = PathBuf::from(std::env::var_os("HOME")?);
         let support = support_dir(&home);
-        let profiles = if cfg!(target_os = "macos") {
-            support.join(mac_dir).join("Profiles")
+        let profile = |root: &Path| last_profile(root, |_| true, FIREFOX_FILES);
+        let legacy = home.join(linux_dir);
+        let selected = if cfg!(target_os = "macos") {
+            profile(&support.join(mac_dir).join("Profiles"))
+        } else if cfg!(target_os = "linux") && self == Self::Zen {
+            let config = if support.is_absolute() {
+                support
+            } else {
+                home.join(".config")
+            };
+            let flatpak = home.join(".var/app/app.zen_browser.zen");
+            // Zen keeps using .zen when present. Skip empty roots, then compare
+            // the most recent profiles of the native and Flatpak installations.
+            let native = profile(&legacy).or_else(|| profile(&config.join("zen")));
+            let packaged = profile(&flatpak.join(".zen"))
+                .or_else(|| profile(&flatpak.join("config/zen")))
+                .or_else(|| profile(&flatpak.join("zen")));
+            native
+                .max(packaged)
+                .or_else(|| profile(&home.join(".var/app/io.github.zen_browser.zen/.zen")))
         } else {
-            home.join(linux_dir)
+            profile(&legacy)
         };
-        last_profile(
-            &profiles,
-            |_| true,
-            &[
-                "places.sqlite",
-                "sessionstore.jsonlz4",
-                "sessionstore-backups/recovery.jsonlz4",
-            ],
-        )
+        selected.map(|(_, path)| path)
     }
 }
+
+const FIREFOX_FILES: &[&str] = &[
+    "places.sqlite",
+    "sessionstore.jsonlz4",
+    "sessionstore-backups/recovery.jsonlz4",
+];
 
 pub(super) fn has_chromium_data(data: &Path) -> bool {
     CHROMIUM_FILES.iter().any(|file| data.join(file).exists())
@@ -99,10 +118,15 @@ pub(crate) fn chromium_profile(data: &Path) -> Option<PathBuf> {
         return Some(data.join(name));
     }
     last_profile(data, chromium_name, CHROMIUM_FILES)
+        .map(|(_, path)| path)
         .or_else(|| data.is_dir().then(|| data.to_owned()))
 }
 
-fn last_profile(dir: &Path, keep: impl Fn(&str) -> bool, files: &[&str]) -> Option<PathBuf> {
+fn last_profile(
+    dir: &Path,
+    keep: impl Fn(&str) -> bool,
+    files: &[&str],
+) -> Option<(SystemTime, PathBuf)> {
     fs::read_dir(dir)
         .ok()?
         .flatten()
@@ -116,7 +140,6 @@ fn last_profile(dir: &Path, keep: impl Fn(&str) -> bool, files: &[&str]) -> Opti
             Some((modified, path))
         })
         .max()
-        .map(|(_, path)| path)
 }
 
 pub(super) fn existing(path: PathBuf) -> Option<PathBuf> {

@@ -67,7 +67,7 @@ browsers! {
     Chromium => Layout::Chromium("Chromium", "chromium"),
         &["Chromium"], &["chromium", "chromium-browser", "org.chromium.Chromium"];
     Zen => Layout::Firefox("zen", ".zen"),
-        &["Zen", "Zen Browser"], &["zen", "app.zen_browser.zen"];
+        &["Zen", "Zen Browser"], &["zen", "zen-twilight", "app.zen_browser.zen", "io.github.zen_browser.zen"];
     LibreWolf => Layout::Firefox("librewolf", ".librewolf"),
         &["LibreWolf"], &["librewolf", "io.gitlab.librewolf-community"];
     Waterfox => Layout::Firefox("Waterfox", ".waterfox"),

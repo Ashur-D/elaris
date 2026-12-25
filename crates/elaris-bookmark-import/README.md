@@ -13,8 +13,10 @@ For a browser that uses an existing format, add two entries:
 For Chromium, the two layout paths are relative to Application Support on
 macOS and the XDG config directory on Linux. For Firefox, use the directory
 above `Profiles` in Application Support and the profile root relative to the
-Linux home directory. [Profile discovery](src/source/profiles.rs) selects
-the profile; the bookmark, tab and history readers are shared by layout.
+Linux home directory. [Profile discovery](src/source/profiles.rs) also checks
+Zen’s XDG and Flatpak locations on Linux. Within each installation, Zen keeps
+using `.zen` if it contains a profile. The most recently used profile across
+installations supplies bookmarks, tabs and history together.
 
 For a new storage format, add a `Layout` variant and handle discovery and
 reading in [source](src/source.rs), [tabs](src/tabs.rs) and
