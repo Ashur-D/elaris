@@ -12,6 +12,8 @@ pub(crate) mod default_browser;
 pub(crate) mod desktop_drag;
 pub(crate) mod haptics;
 pub(crate) mod trackpad;
+#[cfg(any(target_os = "linux", test))]
+pub(crate) mod window_size;
 
 /// Tells the compositor-facing layer which colour the page shows, so frames that arrive before a page
 /// draws match it. Only Wayland needs this; elsewhere it does nothing.

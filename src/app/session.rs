@@ -193,6 +193,14 @@ impl super::AppState {
         if self.session_persistence_blocked() {
             return;
         }
+        #[cfg(target_os = "linux")]
+        if let Some(size) = self.window_size
+            && let Some(profile) = &self._profile
+            && !self.profile_has_windows(self.window_profile())
+            && let Err(error) = size.save(profile.paths())
+        {
+            elaris_core::log::warn!("storage", "cannot save window size: {error}");
+        }
         let session = self.session_snapshot();
         self.queue_session(session);
     }

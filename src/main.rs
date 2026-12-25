@@ -92,7 +92,23 @@ fn main() {
                 true,
             )
         } else {
-            configure_app(App::new(spec), false)
+            #[cfg(target_os = "linux")]
+            let app = if !gallery
+                && let Ok(paths) = storage::Paths::resolve()
+                && let Some(size) = platform::window_size::WindowSize::load(&paths)
+            {
+                spec.size = size.normal;
+                App::new(spec).maximized(size.maximized).init(move || {
+                    let mut state = app::AppState::default();
+                    state.window_size = Some(size);
+                    state
+                })
+            } else {
+                App::new(spec)
+            };
+            #[cfg(not(target_os = "linux"))]
+            let app = App::new(spec);
+            configure_app(app, false)
         }
     });
     #[cfg(target_os = "macos")]

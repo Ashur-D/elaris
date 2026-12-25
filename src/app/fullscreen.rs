@@ -22,6 +22,15 @@ enum Phase {
 impl AppState {
     pub(crate) fn on_window_geometry(&mut self, geometry: WindowGeometry, tx: &mut Tx) -> bool {
         #[cfg(target_os = "linux")]
+        if self.setup.is_none() && geometry.has_output && !geometry.full_screen {
+            crate::platform::window_size::WindowSize::observe(
+                &mut self.window_size,
+                geometry.physical_size,
+                geometry.scale_factor,
+                geometry.maximized,
+            );
+        }
+        #[cfg(target_os = "linux")]
         if geometry.full_screen {
             self.browser
                 .confirm_fullscreen_size(geometry.physical_size, geometry.scale_factor);
