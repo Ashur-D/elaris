@@ -17,7 +17,7 @@
 
 **Elaris is in public beta.** [Download Elaris](https://github.com/obliqueco/elaris/releases) for macOS (Apple Silicon) or Linux (x86-64 and ARM64). See the [install guide](docs/install.md) for requirements and checksum verification.
 
-Expect bugs and performance issues. [Report a problem](https://github.com/obliqueco/elaris/issues) with your OS, Elaris version, and steps to reproduce it.
+Expect bugs and performance issues. [Report a problem](https://github.com/obliqueco/elaris/issues) with your OS, Elaris version, and steps to reproduce it. Report security problems [privately](.github/SECURITY.md).
 
 ## What Elaris does
 

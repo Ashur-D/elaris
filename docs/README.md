@@ -8,6 +8,7 @@
 | Add filters or check supported rule syntax | [Content blocking](content-blocking.md) |
 | Build or run from source | [Development setup](../SETUP.md) |
 | Contribute a change | [Contributing](../CONTRIBUTING.md) |
+| Report a security problem | [Security policy](../.github/SECURITY.md) |
 | Review project policies | [Code of conduct](../.github/CODE_OF_CONDUCT.md), [trademarks](TRADEMARKS.md) |
 | Build or test the native engine | [Ladybird bridge](../bridge/README.md) |
 | Package or publish a release | [Release procedure](release.md), [macOS signing](macos-signing.md), [update publication setup](update-publication.md) |
