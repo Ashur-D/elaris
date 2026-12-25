@@ -4,6 +4,7 @@ use super::*;
 use crate::omnibox;
 use crate::omnibox::Action;
 use crate::omnibox::Suggestion;
+use elaris_core::address::SearchEngine;
 use elaris_core::bookmarks::BookmarkId;
 use elaris_session::internal::InternalPage;
 use elaris_ui::Mods;
@@ -139,6 +140,33 @@ fn treats_an_ordinary_start_argument_as_a_search() {
         active_url(&state),
         "https://www.google.com/search?q=not%20an%20address"
     );
+    assert_eq!(state.address_error, None);
+}
+#[test]
+fn a_start_argument_searches_with_the_engine_the_address_bar_uses() {
+    let brave = "https://search.brave.com/search?q=cats%20and%20dogs";
+    let mut state = AppState::new(None);
+    state.settings.set_search_engine(SearchEngine::Brave);
+    state.open_start_page(Some("cats and dogs"), None);
+    assert_eq!(active_url(&state), brave);
+    assert_eq!(state.address_error, None);
+
+    // The space on screen at the last exit has its own engine.
+    let mut saved = AppState::new(Some("home.example"));
+    let space = saved.browser.create_space("Reading", None, None).unwrap();
+    saved
+        .browser
+        .set_space_search_engine(space, Some("brave".into()));
+    saved.browser.focus_space(space);
+    let mut state = AppState::new(None);
+    state.open_start_page(Some("cats and dogs"), Some(&saved.session_snapshot()));
+    assert_eq!(state.settings.search_engine, SearchEngine::Google);
+    assert_eq!(active_url(&state), brave);
+}
+#[test]
+fn a_start_argument_opens_a_device_name_as_the_address_bar_does() {
+    let state = AppState::new(Some("nas:8080"));
+    assert_eq!(active_url(&state), "http://nas:8080");
     assert_eq!(state.address_error, None);
 }
 #[test]
