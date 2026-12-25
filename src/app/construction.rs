@@ -12,7 +12,9 @@ use super::window_sessions::seed_window_session;
 use crate::browser::Browser;
 use crate::omnibox;
 use crate::storage;
+use crate::tab::TabId;
 use crate::ui::SidebarState;
+use elaris_core::address::Destination;
 #[cfg(not(test))]
 use elaris_core::context::ProfileId;
 use elaris_core::permissions::PermissionStore;
@@ -593,7 +595,7 @@ impl AppState {
             }
         }
         if let Some(start) = start
-            && let Err(error) = self.open_tab_in_front(start)
+            && let Err(error) = self.open_start_argument(start)
         {
             if let Some(session) = session {
                 self.discard_startup_tab();
@@ -602,6 +604,19 @@ impl AppState {
             self.open_omnibox(omnibox::Mode::New);
             self.address_error = Some(error.to_string());
         }
+    }
+
+    /// Opens the page or search given on the command line, read as the address bar reads what is
+    /// typed into it.
+    fn open_start_argument(&mut self, start: &str) -> Result<TabId, crate::browser::Error> {
+        let url = match omnibox::destination_for_input(start) {
+            Ok(Destination::Url(url)) => url,
+            Ok(Destination::Search(query)) => self
+                .settings
+                .search_url_with(self.default_search_engine(), &query),
+            Err(error) => return Err(crate::browser::Error::Address(error)),
+        };
+        self.open_tab_in_front(&url)
     }
 }
 
