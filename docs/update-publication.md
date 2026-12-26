@@ -315,11 +315,36 @@ python3 -m venv "$work/venv"
 "$work/venv/bin/python" packaging/linux/test-publication.py
 ```
 
-The Sparkle fixture remains isolated from production. Before enabling publication, validate
-the exact signed and notarized DMG with the fixture and publication verifier, then run an
-isolated Sparkle install/relaunch. Linux needs genuine Type 2 AppImage FUSE replacement and
-relaunch validation on native x86_64 and ARM64 hardware. Keep publication disabled until those
-checks pass.
+The Sparkle publication test uses a temporary Pages tree and substitutes the macOS tools
+and GitHub asset check. It verifies that the identifier-free 0.2.0 beta appcast can be
+replaced only after verification and a build increase. The new feed must name
+`org.elarisbrowser.Elaris`. The Linux updater CI job uses a signed repository and a
+synthetic AppImage header to exercise staging, rejection, retry and file replacement.
+
+### Native upgrade and relaunch checks
+
+Record the starting and resulting versions, artifact hashes and relaunch result for each
+platform. Use isolated profiles and fresh fixtures for each run. Complete the fixture
+checks before enabling publication.
+
+- **macOS arm64:** Run the [Sparkle fixture](release.md#isolated-developer-test) with
+  `--probe`, then serve the feed and perform the interactive upgrade. The probe stops at
+  preparation. Check that a modified ZIP leaves the older app intact. Separately, use
+  the publication verifier on the exact signed and notarized DMG. Once the new signed
+  feed is live, use an isolated copy of the 0.2.0 beta app to check that it accepts the
+  production identifier, installs the update and relaunches into the new build. Check
+  the restored session and run another update check.
+- **Linux x86_64 and Linux arm64 (`aarch64`):** Run the [AppImage fixture](release.md#disposable-linux-fixture)
+  independently on each native architecture with FUSE. Interrupt a download, then confirm
+  the original file still launches with its original hash. Retry with the intact signed
+  target, approve restart and check that the same filename now has the target hash and
+  executable permissions. Confirm the relaunched browser reports the new version, restores
+  the session and offers no downgrade on the next check.
+
+After publication, repeat the upgrade from 0.2.0 with the official AppImage on each
+Linux architecture. Compare the installed bytes with the exact versioned release asset.
+
+### Emergency recovery
 
 For emergency recovery, stop publication by unsetting `ELARIS_ENABLE_PUBLIC_UPDATES`; clients
 fail closed on invalid or expired metadata. Never roll metadata back or delete historical

@@ -497,7 +497,7 @@ fn lock_file(file: &File, mode: libc::c_int) -> io::Result<()> {
 mod tests {
     use super::*;
 
-    fn installation(directory: &Path) -> Installation {
+    pub(super) fn installation(directory: &Path) -> Installation {
         let path = directory.join("Elaris.AppImage");
         let mut image = [0_u8; 20];
         image[..7].copy_from_slice(b"\x7fELF\x02\x01\x01");

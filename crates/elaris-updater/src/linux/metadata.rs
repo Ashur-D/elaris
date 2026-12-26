@@ -463,6 +463,20 @@ mod tests {
         assert!(Https::is_under(&base.join("2.root.json").unwrap(), &base));
     }
 
+    fn fixture_loader<'a>(
+        root: &'a impl AsRef<[u8]>,
+        repo: &Path,
+        state: &Path,
+    ) -> RepositoryLoader<'a> {
+        RepositoryLoader::new(
+            root,
+            Url::from_directory_path(repo.join("metadata")).unwrap(),
+            Url::from_directory_path(repo.join("targets")).unwrap(),
+        )
+        .datastore(state)
+        .transport(tough::FilesystemTransport)
+    }
+
     #[test]
     #[ignore = "requires the signed repository from packaging/linux/tuf-fixture.py"]
     fn signed_repository_checks_targets_and_rejects_bad_metadata() {
@@ -480,16 +494,7 @@ mod tests {
                     fs::copy(item.path(), path.join(item.file_name())).unwrap();
                 }
             }
-            let load = |root| {
-                RepositoryLoader::new(
-                    root,
-                    Url::from_directory_path(&metadata).unwrap(),
-                    Url::from_directory_path(&targets).unwrap(),
-                )
-                .datastore(state.path())
-                .transport(tough::FilesystemTransport)
-                .load()
-            };
+            let load = |root| fixture_loader(root, repo.path(), state.path()).load();
             let older = "0.1.0-beta.1".parse().unwrap();
             let latest = "0.1.0".parse().unwrap();
             let verified = load(&root).await.unwrap();
@@ -556,19 +561,108 @@ mod tests {
             }
 
             let timestamp = metadata.join("timestamp.json");
-            for bad in ["expired-timestamp", "replayed-timestamp"] {
-                fs::copy(source.join(bad).join("timestamp.json"), &timestamp).unwrap();
-                assert!(load(&root).await.is_err(), "accepted {bad}");
-            }
+            fs::copy(source.join("expired-timestamp/timestamp.json"), &timestamp).unwrap();
+            assert!(matches!(
+                load(&root).await,
+                Err(tough::error::Error::ExpiredMetadata { .. })
+            ));
+            fs::copy(source.join("replayed-timestamp/timestamp.json"), &timestamp).unwrap();
+            assert!(matches!(
+                load(&root).await,
+                Err(tough::error::Error::OlderMetadata {
+                    current_version: 2,
+                    new_version: 1,
+                    ..
+                })
+            ));
             let mut bad = fs::read(source.join("metadata/timestamp.json")).unwrap();
             let expires = bad.windows(7).position(|text| text == b"expires").unwrap();
             bad[expires] = b'X';
             fs::write(&timestamp, bad).unwrap();
             assert!(load(&root).await.is_err());
             fs::copy(source.join("metadata/timestamp.json"), &timestamp).unwrap();
+            let recovered = load(&root).await.unwrap();
+            assert_eq!(
+                select(&recovered, &older, Channel::Beta, arch),
+                Some((update.name, update.release))
+            );
             let unrelated = fs::read(source.join("unrelated-root.json")).unwrap();
             assert!(load(&unrelated).await.is_err());
         });
+    }
+
+    #[test]
+    #[ignore = "requires the signed repository from packaging/linux/tuf-fixture.py"]
+    fn interrupted_appimage_update_can_retry_from_signed_metadata() {
+        use crate::linux::{AvailableUpdate, replace_after_shutdown, runtime, tests::installation};
+        use std::os::unix::fs::PermissionsExt;
+
+        let source = PathBuf::from(std::env::var_os("ELARIS_TUF_TEST_REPOSITORY").unwrap());
+        let root = fs::read(source.join("trusted-root.json")).unwrap();
+        let state = tempfile::tempdir().unwrap();
+        let older = "0.1.0-beta.1".parse().unwrap();
+        let load = || {
+            let runtime = runtime().unwrap();
+            let repo = runtime
+                .block_on(fixture_loader(&root, &source, state.path()).load())
+                .unwrap();
+            let (name, release) =
+                select(&repo, &older, Channel::Beta, std::env::consts::ARCH).unwrap();
+            AvailableUpdate {
+                update: Update {
+                    repo,
+                    name,
+                    release,
+                },
+                runtime,
+            }
+        };
+
+        let temp = tempfile::tempdir().unwrap();
+        let installed = installation(temp.path());
+        let path = &installed.candidate.path;
+        let original = fs::read(path).unwrap();
+        let cancelled = AtomicBool::new(false);
+        let interrupted = load().prepare(
+            &installed,
+            &cancelled,
+            |_| cancelled.store(true, Ordering::Release),
+            || panic!("cancelled download reached verification"),
+        );
+        assert!(matches!(interrupted, Err(Failure::Download)));
+        assert_eq!(fs::read_dir(temp.path()).unwrap().count(), 1);
+        assert_eq!(fs::read(path).unwrap(), original);
+
+        cancelled.store(false, Ordering::Release);
+        let prepare = || {
+            load()
+                .prepare(&installed, &cancelled, |_| {}, || {})
+                .unwrap()
+        };
+        let partial = prepare();
+        partial.artifact.set_len(0).unwrap();
+        assert!(matches!(
+            replace_after_shutdown(&installed, partial),
+            Err(Failure::Installation)
+        ));
+        installed.revalidate().unwrap();
+        assert_eq!(fs::read(path).unwrap(), original);
+        assert_eq!(fs::read_dir(temp.path()).unwrap().count(), 1);
+
+        let mut retry = prepare();
+        assert_eq!(
+            retry.artifact.metadata().unwrap().permissions().mode() & 0o7777,
+            0o600
+        );
+        retry.expiration = 0;
+        retry.refresh_metadata(load()).unwrap();
+        assert!(!retry.metadata_expired());
+        let expected = fs::read(retry.stage.path().join("AppImage")).unwrap();
+        assert_ne!(expected, original);
+        let result = replace_after_shutdown(&installed, retry).unwrap();
+        assert!(!result.durability_warning());
+        assert_eq!(fs::read(path).unwrap(), expected);
+        assert_eq!(fs::read_dir(temp.path()).unwrap().count(), 1);
     }
 
     #[test]

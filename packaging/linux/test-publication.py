@@ -8,6 +8,7 @@ import importlib.util
 import json
 from pathlib import Path
 import shutil
+import subprocess
 import tempfile
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -344,11 +345,75 @@ class PublicationTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "bundle identifier"):
                     publish_sparkle.feed_entry(feed, previous=previous)
 
-    def test_sparkle_signing_key_matches_the_configured_appcast_public_key(self):
+    def sparkle_keys(self):
         private_key = self.directory / "sparkle-test-private-key"
         seed = bytes(range(32))
         private_key.write_text(base64.b64encode(seed).decode("ascii"), encoding="ascii")
-        expected = publish_sparkle.public_key_for_private_key(private_key)
+        return private_key, publish_sparkle.public_key_for_private_key(private_key)
+
+    def test_sparkle_transition_from_the_legacy_beta_feed(self):
+        key, public = self.sparkle_keys()
+        sdk = self.directory / "sdk"
+        feed = self.directory / "appcast.xml"
+        destination = self.site / "updates/macos/arm64/beta/appcast.xml"
+        destination.parent.mkdir(parents=True)
+        feed_url = "https://obliqueco.github.io/elaris/updates/macos/arm64/beta/appcast.xml"
+        dmg = self.directory / "Elaris-0.3.0-macos-arm64.dmg"
+        dmg.write_bytes(b"fixture")
+        verify = [sdk / "bin/sign_update", "--ed-key-file", key, "--verify"]
+
+        def appcast(version, build, *, identified=True):
+            binding = "<s:bundleIdentifier>org.elarisbrowser.Elaris</s:bundleIdentifier>" if identified else ""
+            return (
+                '<rss xmlns:s="http://www.andymatuschak.org/xml-namespaces/sparkle">'
+                f"<channel>{binding}<item><s:version>{build}</s:version>"
+                f"<s:shortVersionString>{version}</s:shortVersionString>"
+                f'<enclosure url="https://github.com/obliqueco/elaris/releases/download/v{version}/'
+                f'Elaris-{version}-macos-arm64.dmg" length="{dmg.stat().st_size}" s:edSignature="fixture"/>'
+                "</item></channel></rss>"
+            ).encode()
+
+        def publish():
+            publish_sparkle.publish(
+                self.site, feed, dmg, sdk, key, public, feed_url, public, feed_url,
+                "beta", "obliqueco/elaris",
+            )
+
+        legacy = appcast("0.2.0", "3.0.99", identified=False)
+        destination.write_bytes(legacy)
+        with (
+            patch.object(publish_sparkle.subprocess, "run") as run,
+            patch.object(publish_sparkle, "validate_dmg_bundle"),
+            patch.object(publish_sparkle, "verify_release_asset"),
+        ):
+            feed.write_bytes(appcast("0.3.0", "4.0.99", identified=False))
+            with self.assertRaisesRegex(ValueError, "bundle identifier"):
+                publish()
+            self.assertEqual(destination.read_bytes(), legacy)
+
+            for build in ("3.0.99", "3.0.98"):
+                feed.write_bytes(appcast("0.3.0", build))
+                with self.subTest(build=build), self.assertRaisesRegex(ValueError, "Refusing to replace"):
+                    publish()
+                self.assertEqual(destination.read_bytes(), legacy)
+
+            def reject_signature(command, *, check):
+                if command == verify + rejected and check:
+                    raise subprocess.CalledProcessError(1, command)
+
+            feed.write_bytes(appcast("0.3.0", "4.0.99"))
+            run.side_effect = reject_signature
+            for rejected in ([feed], [dmg, "fixture"], [destination]):
+                with self.subTest(rejected=rejected), self.assertRaises(subprocess.CalledProcessError):
+                    publish()
+                self.assertEqual(destination.read_bytes(), legacy)
+
+            run.side_effect = None
+            publish()
+            self.assertEqual(destination.read_bytes(), feed.read_bytes())
+
+    def test_sparkle_signing_key_matches_the_configured_appcast_public_key(self):
+        private_key, expected = self.sparkle_keys()
         self.assertEqual(len(base64.b64decode(expected, validate=True)), 32)
 
         wrong_public_key = base64.b64encode(bytes(reversed(range(32)))).decode("ascii")
