@@ -267,8 +267,8 @@ extern "C" int32_t elaris_ladybird_session_start_download_to(ElarisLadybird* bri
     AK::LexicalPath path{destination};
     if (!valid_download_destination(path))
         return fail("the chosen download destination is unavailable");
-    *out_download_id = session->file_downloader().download_file(
-        WebView::IsPrivate::No, url, AK::move(path), WebView::FileDownloader::MayReplaceDestination::No);
+    *out_download_id = session->file_downloader().download_file(WebView::IsPrivate::No, url, AK::move(path),
+                                                                WebView::FileDownloader::MayReplaceDestination::No);
     return succeed();
 }
 
