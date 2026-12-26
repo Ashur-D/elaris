@@ -6,11 +6,12 @@ on:
   pull_request:
   workflow_dispatch:
 
-# A newer push to the same PR supersedes the run in flight. Runs on main finish: they are the only ones that save
-# the Cargo cache pull requests restore, and cancelling each when the next merge lands left main's cache stale.
+# A newer push supersedes the run in flight, on main as well as in a PR, so the latest commit never waits behind an
+# older one. Only runs on main save the Cargo cache pull requests restore, and only when they finish, so it can lag
+# while merges land close together.
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.head_ref || github.ref }}
-  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
