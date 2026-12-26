@@ -1,7 +1,6 @@
 --- a/Libraries/LibWebView/NavigationLoader.h
 +++ b/Libraries/LibWebView/NavigationLoader.h
-@@ -102,6 +102,10 @@
-     struct ResponseBodyForDownload {
+@@ -103,7 +103,11 @@
          Requests::RequestTransferLeaseKey transfer_lease;
          int owner_client_id { -1 };
          HTTP::Cookie::SameSiteContext same_site_context;
@@ -11,9 +10,14 @@
      };
 +    Optional<ByteBuffer> take_download_bytes();
      Optional<ResponseBodyForDownload> response_body_for_a_download() const;
+     WeakPtr<Requests::Request> response_body_request() const { return m_response_body_request; }
+     // The end of the response's WebDriver BiDi events, which the caller takes over reporting.
 --- a/Libraries/LibWebView/NavigationLoader.cpp
 +++ b/Libraries/LibWebView/NavigationLoader.cpp
-@@ -781,3 +781,10 @@
+@@ -778,6 +778,13 @@
+     return true;
+ }
+ 
 +Optional<ByteBuffer> NavigationLoader::take_download_bytes()
 +{
 +    if (auto* bytes = m_result->navigation_params.get<NavigationParams>().response_body.get_pointer<ByteBuffer>())
@@ -24,7 +28,7 @@
  Optional<NavigationLoader::ResponseBodyForDownload> NavigationLoader::response_body_for_a_download() const
  {
      if (!m_response_body_request || !m_response_body_transfer_lease.has_value())
-@@ -786,5 +793,7 @@
+@@ -786,6 +793,8 @@
          .transfer_lease = *m_response_body_transfer_lease,
          .owner_client_id = m_response_body_request->request_server_client_id(),
          .same_site_context = m_same_site_context,
@@ -32,6 +36,7 @@
 +        .request = m_response_body_request,
      };
  }
+ 
 --- a/Libraries/LibWebView/WebContentPage.cpp
 +++ b/Libraries/LibWebView/WebContentPage.cpp
 @@ -188,9 +188,9 @@
@@ -46,7 +51,10 @@
      if (destination.is_error()) {
          if (!destination.error().is_errno() || destination.error().code() != ECANCELED)
              Application::the().display_error_dialog(ByteString::formatted("Unable to download {}: {}", url, destination.error()));
-@@ -209,9 +209,16 @@
+@@ -206,12 +206,19 @@
+     return download.has_value() && download->status == FileDownloader::DownloadStatus::InProgress;
+ }
+ 
 -using DownloadBody = Variant<ReadonlyBytes, NavigationLoader::ResponseBodyForDownload, NonnullRefPtr<ServiceWorkerNavigationBody>>;
 +using DownloadBody = Variant<Core::ImmutableBytes, NavigationLoader::ResponseBodyForDownload, NonnullRefPtr<ServiceWorkerNavigationBody>>;
 +static bool save_download(BrowsingSession&, URL::URL const&, Optional<u64>, DownloadBody const&, FileDownloader::MayIssueOwnRequests, Optional<FileDownloader::RequestCredentials>, FileDownloader::ResponseFinished, Optional<LexicalPath>);
@@ -65,7 +73,7 @@
      // 1. Let suggestedFilename be the result of getting the suggested filename for response.
      auto suggested_filename = Web::suggested_download_filename(response_url, header_list, proposed_filename, interface_origin);
  
-@@ -229,17 +236,38 @@
+@@ -229,19 +236,40 @@
      //    1. Run implementation-defined steps to save response for later use. If destinationFolder is not null, the user
      //       agent should save the file to that path. If the user agent needs a filename, the user agent should use the
      //       suggestedFilename.
@@ -108,11 +116,17 @@
 -        file_downloader.append_download_data(download_id, *bytes);
 +        file_downloader.append_download_data(download_id, bytes->bytes());
          file_downloader.finish_download(download_id);
-@@ -254,3 +282,3 @@
+         auto download = file_downloader.download(download_id);
+         if (!download.has_value() || download->status != FileDownloader::DownloadStatus::Completed) {
+@@ -252,7 +280,7 @@
+         return false;
+     }
      if (auto const* service_worker_body = body.get_pointer<NonnullRefPtr<ServiceWorkerNavigationBody>>()) {
 -        auto download_id = file_downloader.start_download(is_private, response_url, destination.release_value(), Web::response_content_length(header_list));
 +        auto download_id = file_downloader.start_download(is_private, response_url, destination.release_value(), length);
          if (!is_download_in_progress(file_downloader, download_id)) {
+             report_download_finished(0, nullptr, "Download failed"sv);
+             return false;
 @@ -261,13 +289,22 @@
              u64 value { 0 };
          };
@@ -140,13 +154,18 @@
              if (succeeded)
                  file_downloader.finish_download(download_id);
              else
-@@ -284,4 +321,4 @@
+@@ -282,7 +319,7 @@
+         return false;
+     }
      auto const& lease = body.get<NavigationLoader::ResponseBodyForDownload>();
 -    auto download_id = file_downloader.adopt_download(is_private, response_url, destination.release_value(), Web::response_content_length(header_list), lease.same_site_context, lease.transfer_lease.source_client_id, lease.transfer_lease.source_request_id, lease.owner_client_id, may_issue_own_requests, retry_credentials, move(report_download_finished));
 +    auto download_id = file_downloader.adopt_download(is_private, response_url, destination.release_value(), length, lease.same_site_context, lease.transfer_lease.source_client_id, lease.transfer_lease.source_request_id, lease.owner_client_id, may_issue_own_requests, retry_credentials, move(report_download_finished));
      return is_download_in_progress(file_downloader, download_id);
  }
-@@ -4792,6 +4829,7 @@
+ 
+@@ -4790,9 +4827,10 @@
+     auto webdriver_bidi_context = source_navigable.map([](auto const& navigable) { return WebDriverBiDi::navigable_id(navigable); });
+     // NB: The download is a request of the frame that the hyperlink is in.
      auto network_loader = source_navigable.has_value() ? create_network_loader(may_read_local_file, source_navigable->navigation_frame()) : create_network_loader(may_read_local_file);
 -    auto fetch_controller = WebView::fetch(session, request, move(network_loader), FetchController::ResponseBody::LeftInRequestServer, FetchController::ManualRedirects::NotProcessed,
 +    auto view_id = view_if_exists() ? Optional<u64> { view().view_id() } : Optional<u64> {};
@@ -156,6 +175,7 @@
 +            .process_response = [weak_session = session.make_weak_ptr(), network_loader, view_id, pending_download_id, request, proposed_filename = move(proposed_filename), interface_origin = source->client_context->origin, webdriver_bidi_context = move(webdriver_bidi_context)](NonnullRefPtr<Web::Fetch::Infrastructure::Response const> response, Web::Fetch::Engine::LocalBodyPresentation body) {
                  auto session = weak_session.strong_ref();
                  if (!session)
+                     return;
 @@ -4802,7 +4840,6 @@
  
                  // 1. Handle as a download response with subject's node navigable and null.
@@ -164,7 +184,8 @@
                  auto response_url = internal_response->url().value_or(request->url());
                  auto header_list = internal_response->header_list();
                  auto* bidi = WebDriverBiDi::the();
-@@ -4831,8 +4868,10 @@
+@@ -4830,9 +4867,11 @@
+                             .transfer_lease = *lease,
                              .owner_client_id = handle->request()->request_server_client_id(),
                              .same_site_context = request->same_site_context(),
 +                            .client = network_loader->client(),
@@ -196,11 +217,11 @@
                  auto const& channel = delivered_body.handle().get<NonnullRefPtr<Web::Fetch::Engine::FetchByteChannel>>();
                  auto length = internal_response->body().has_value() ? internal_response->body()->length() : Optional<u64> {};
 -                Web::Fetch::Engine::read_whole_body(Web::Fetch::Infrastructure::ResponseBody { channel, length }, [is_private, response_url, header_list, proposed_filename, interface_origin, report_download_finished = move(report_download_finished)](Web::Fetch::Engine::WholeBodyReadResult result) mutable {
+-                    auto const* bytes = result.get_pointer<ByteBuffer>();
+-                    if (!bytes) {
 +                Web::Fetch::Engine::read_whole_body(Web::Fetch::Infrastructure::ResponseBody { channel, length }, [weak_session, view_id, response_url, header_list, proposed_filename, interface_origin, report_download_finished = move(report_download_finished)](Web::Fetch::Engine::WholeBodyReadResult result) mutable {
 +                    auto session = weak_session.strong_ref();
--                    auto const* bytes = result.get_pointer<ByteBuffer>();
 +                    auto* bytes = result.get_pointer<ByteBuffer>();
--                    if (!bytes) {
 +                    if (!session || !bytes) {
                          report_download_finished(0, nullptr, "Response body could not be read"sv);
                          return;
@@ -210,7 +231,8 @@
                  }); },
              // NB: Main fetch checks the request against its client's connect-src.
              .on_violation = [source_page = source->page, environment_id = fetch_client.id](Web::ContentSecurityPolicy::RequestViolation violation) {
-@@ -4922,11 +4962,12 @@
+@@ -4921,12 +4961,13 @@
+     }
  
      //          1. Handle as a download navigationParams's response with navigable and navigationId.
 -    if (auto const* bytes = navigation_params.response_body.get_pointer<ByteBuffer>()) {

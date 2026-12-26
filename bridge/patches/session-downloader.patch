@@ -223,13 +223,10 @@
      return active_download(download_id);
  }
  
-@@ -1180,7 +1218,60 @@
-             return result.release_error();
-         auto numbered_filename = Web::numbered_download_filename(download.destination.basename(), index);
-         destination = LexicalPath::join(download.destination.dirname(), numbered_filename.view());
-+    }
-+}
-+
+@@ -1183,6 +1221,59 @@
+     }
+ }
+ 
 +// A private partial lives in its generation's directory, which can be on another filesystem. Copy it beside the
 +// destination under a hidden name, so a half-copied file never looks like a finished download, then finish with the
 +// same rename a local partial gets. The copy is skipped whenever the rename alone works.
@@ -278,12 +275,14 @@
 +    if (result.is_error()) {
 +        (void)FileSystem::remove(staged.string(), FileSystem::RecursionMode::Disallowed);
 +        return result;
-     }
++    }
 +    (void)FileSystem::remove(partial.string(), FileSystem::RecursionMode::Disallowed);
 +    return {};
- }
- 
++}
++
  void FileDownloader::finish_download(u64 id)
+ {
+     auto* download = mutable_download_or_null(id);
 @@ -1197,7 +1288,10 @@
  
      active->file = nullptr;
@@ -373,12 +372,10 @@
      active->same_site_context = record.same_site_context;
      active->created_time = record.created_time;
      active->restored_from_disk = true;
-@@ -1653,5 +1745,26 @@
-     if (auto active_download = m_active_downloads.get(id); active_download.has_value())
-         return active_download.value();
+@@ -1655,6 +1747,27 @@
      return nullptr;
  }
-+
+ 
 +bool FileDownloader::has_active_download_path(LexicalPath const& path)
 +{
 +    auto target = Core::System::stat(path.string());
@@ -399,7 +396,10 @@
 +    }
 +    return false;
 +}
-
++
+ void FileDownloader::discard_active_download(u64 id)
+ {
+     auto* active = active_download(id);
 @@ -1668,8 +1781,9 @@
      active->file = nullptr;
      (void)FileSystem::remove(active->temporary_destination.string(), FileSystem::RecursionMode::Disallowed);
@@ -412,18 +412,17 @@
      });
  }
  
-@@ -1825,8 +1939,13 @@
+@@ -1825,7 +1939,12 @@
  }
  
  FileDownloaderObserver::FileDownloaderObserver()
 -    : m_file_downloader(Application::the().file_downloader())
 +    : FileDownloaderObserver(Application::the().file_downloader())
- {
++{
 +}
 +
 +FileDownloaderObserver::FileDownloaderObserver(FileDownloader& downloader)
 +    : m_file_downloader(downloader)
-+{
+ {
      m_file_downloader->add_observer({}, *this);
  }
- 
