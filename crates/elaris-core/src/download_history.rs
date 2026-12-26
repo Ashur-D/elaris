@@ -217,6 +217,21 @@ mod tests {
     }
 
     #[test]
+    fn private_files_neither_enter_history_nor_displace_ordinary_downloads() {
+        let mut downloads = vec![finished(Status::Completed, false)];
+        let ordinary = encode(&downloads).unwrap();
+
+        downloads.extend((0..LIMIT).map(|_| finished(Status::Completed, true)));
+        downloads.push(Download::saved(
+            DownloadId::next().unwrap(),
+            "https://private.example/page".into(),
+            Err("Disk full".into()),
+            true,
+        ));
+        assert_eq!(encode(&downloads).unwrap(), ordinary);
+    }
+
+    #[test]
     fn a_transfer_resumed_after_its_profile_reloads_takes_only_its_own_row() {
         use crate::downloads::{DownloadList, Update};
 

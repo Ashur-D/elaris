@@ -353,9 +353,16 @@ mod tests {
             "profile has no default session"
         );
         drop(first);
+        assert!(contexts.end_private(|| Err("busy".into())).is_err());
+        // A failed close still needs a native reset before another profile can take over.
+        let mut reset = false;
         let second = contexts
-            .acquire(other_profile(), SessionKind::Private, || Ok(()))
+            .acquire(other_profile(), SessionKind::Private, || {
+                reset = true;
+                Ok(())
+            })
             .unwrap();
+        assert!(reset);
         assert!(
             matches!(*second, BrowsingContextId::Ephemeral(profile, _) if profile == other_profile())
         );

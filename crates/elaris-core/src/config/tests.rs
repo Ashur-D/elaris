@@ -1120,6 +1120,41 @@ fn site_permissions_round_trip_and_ask_removes_the_last_site_entry() {
 }
 
 #[test]
+fn resetting_a_permission_affects_only_its_origin_and_profile() {
+    use crate::context::ProfileId;
+    use crate::paths::Paths;
+    use crate::permissions::PermissionState::{Allow, Ask, Block};
+    use crate::profiles::ProfileRegistry;
+
+    let root = tempfile::tempdir().unwrap();
+    let registry = ProfileRegistry::open(Paths::for_profile_root(root.path())).unwrap();
+    let home = registry.acquire(ProfileId::DEFAULT).unwrap();
+    let work = registry.acquire(registry.create("Work").unwrap()).unwrap();
+    let home_file = &home.paths().config_file;
+    let work_file = &work.paths().config_file;
+    let camera = PermissionKind::Camera;
+    let site = "https://example.com";
+    let http = "http://example.com";
+    let port = "https://example.com:8443";
+
+    write_permission(home_file, site, camera, Block).unwrap();
+    write_permission(work_file, site, camera, Allow).unwrap();
+    write_permission(work_file, http, camera, Block).unwrap();
+    write_permission(work_file, port, camera, Allow).unwrap();
+    let before = load_or_create(work_file).unwrap().permissions;
+    assert_eq!(before.state(site, camera), Allow);
+
+    write_permission(work_file, "https://EXAMPLE.com:443/page", camera, Ask).unwrap();
+    let work = load_or_create(work_file).unwrap().permissions;
+    assert_eq!(work.state(site, camera), Ask);
+    assert_eq!(work.state(http, camera), Block);
+    assert_eq!(work.state(port, camera), Allow);
+    let home = load_or_create(home_file).unwrap().permissions;
+    assert_eq!(home.state(site, camera), Block);
+    assert_eq!(home.state(port, camera), Ask);
+}
+
+#[test]
 fn a_site_decision_reaches_every_spelling_of_its_origin() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("config.toml");
