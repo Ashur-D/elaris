@@ -34,19 +34,33 @@ one, so without a warm cache each release recompiles Ladybird (about an hour on 
 
 ## Check the installed helpers
 
-Use a clean test account with one installed release running normally. Linux needs `ss` from iproute2 to
-identify the renderer launcher. From the matching source checkout, serve a
-local image with `python3 -m http.server 8765 --bind 127.0.0.1 --directory assets`. Open
-`http://127.0.0.1:8765/dmg-background.png` in Elaris. Once the image appears, run this in a second terminal
-within 30 seconds, before the idle decoder exits:
+**Hold the draft until all three native targets pass:** `linux-x86_64` and `linux-aarch64` from their
+`.tar.gz` archives, and `macos-arm64` from its signed `.dmg`. The build smoke tests run before the final
+packages are available. This gate needs a normal desktop session on each target.
+
+1. Check out the release tag in Git. Put the draft artifact, its `.sha256` and the target's `.BUILD-INFO.txt`
+   together with their original names. Verify the download as above, then install a fresh copy in a clean test
+   account and start only that copy. On macOS, keep the DMG mounted for comparison and launch Elaris from
+   Applications. Running the app from the DMG blocks the check. Linux needs `ss` from iproute2.
+2. From the checkout, run `python3 -m http.server 8765 --bind 127.0.0.1 --directory assets`. Open
+   `http://127.0.0.1:8765/dmg-background.png` in Elaris. Set `candidate` to the downloaded artifact path in
+   a second terminal. Within 30 seconds of seeing the image, before the idle decoder exits, run:
 
 ```sh
-python3 -m tools.check_sandbox "$(pgrep -ix elaris)"
+umask 077
+python3 -m tools.check_sandbox "$(pgrep -ix elaris)" --candidate "$candidate" > "$candidate.sandbox.json"
 ```
 
-Use the UI PID if a launcher also matches. To cover media helpers, start a known test clip in another tab,
-reload the image and repeat during playback. Stop the server with Ctrl+C. Keep the output privately with the
-artifact checksum, `BUILD-INFO.txt`, OS version, architecture and scenario. Exclude server logs and process listings.
+Use the UI PID if a launcher also matches. For additional media coverage, play a known clip in another tab,
+reload the image and repeat with `--scenario image-media` and a separate output file. Stop the server with Ctrl+C.
+
+Accept only exit **0** with `"gate": "PASS"` and `"status": "OBSERVED"` for the `image` scenario. For each
+target, compare the JSON `sha256` to the draft's checksum and the two commits to the release checkout. The tool
+checks the artifact digest, build metadata and installed UI and helper executables against the archive or mounted
+DMG. It records the target, numeric OS version (kernel on Linux), UTC time and individual observations. Keep the
+records privately with the build information. Exclude logs and process listings. Missing records, `BLOCK`, any
+nonzero exit or a mismatch stop publication. Repeat for any replaced artifact. Running without `--candidate`
+prints diagnostics only.
 
 The [check](../tools/check_sandbox.py) matches direct children to the installed `libexec` (Linux) or `Contents/MacOS`
 (macOS) directory. [Elaris embeds Hub](../bridge/src/bridge/startup.inc), which launches the helpers. The UI/Hub,
@@ -67,8 +81,8 @@ and receives stream IPC. The launcher never satisfies the WebContent requirement
   for Seatbelt presence against an unsandboxed parent. Neither establishes the actual rules, Linux Landlock or
   file broker enforcement, or coverage of on-demand helpers marked `NOT SEEN`.
 - **PARTIAL or UNKNOWN (2):** required helpers missing, unreadable or unexpected children, unavailable OS
-  interfaces, or protections indistinguishable from inherited ones. Reload and repeat. Record unresolved gaps
-  for release review; do not count them as verified.
+  interfaces, or protections indistinguishable from inherited ones. Reload and repeat. Exit 2 also covers
+  unverified candidates, even with `OBSERVED` indicators. Check the JSON `error`, files and checkout before retrying.
 - **FAIL (1):** an expected indicator was absent. Hold publication, repeat after startup settles and
   [report confirmed problems privately](../.github/SECURITY.md).
 

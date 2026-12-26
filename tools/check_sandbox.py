@@ -4,13 +4,24 @@ from __future__ import annotations
 
 import argparse
 import ctypes
+import json
 import os
+import platform
+import plistlib
+import re
 import stat
 import subprocess
 import sys
+import tarfile
+import zlib
+from dataclasses import asdict, dataclass, field
+from datetime import datetime, timezone
 from pathlib import Path
 
-from tools.elaris_cli.release_engine import HELPERS, SERVICE_BY_HELPER
+from tools.elaris_cli.common import ROOT
+from tools.elaris_cli.release_engine import HELPERS, SERVICE_BY_HELPER, _hash
+from tools.elaris_cli.version import application_version
+from tools.release_assets import LINUX_ARCHES
 
 REQUIRED = {"WebContent", "RequestServer", "Compositor", "ImageDecoder"}
 
@@ -112,25 +123,34 @@ def assess(fields: dict[str, int], parent: dict[str, int]) -> str:
     return "UNKNOWN"
 
 
-def evidence(fields: dict[str, int]) -> str:
-    return " ".join(f"{key}={value}" for key, value in fields.items()) or "unavailable"
+@dataclass
+class Observation:
+    status: str
+    role: str
+    indicators: dict[str, int] = field(default_factory=dict)
+    reason: str = ""
+
+    def __str__(self) -> str:
+        if self.status == "NOT SEEN":
+            return f"{self.status} {self.role} ({self.reason})"
+        if self.reason and self.role in ("Elaris", "Zygote"):
+            return f"{self.status}: {self.reason}"
+        values = " ".join(f"{key}={value}" for key, value in self.indicators.items())
+        return f"{self.status} {self.role}: {self.reason or values or 'unavailable'}"
 
 
-def report(pid: int) -> int:
+def sample(pid: int) -> tuple[Path | None, list[Observation]]:
     if sys.platform not in ("linux", "darwin") or not 0 < pid < 2**31:
-        print("UNKNOWN: expected a running Elaris PID on Linux or macOS")
-        return 2
+        return None, [Observation("UNKNOWN", "Elaris", reason="expected a running Elaris PID on Linux or macOS")]
     try:
         app = executable(pid)
         mac = sys.platform == "darwin"
         if not app.match("Contents/MacOS/elaris" if mac else "bin/elaris"):
-            print("UNKNOWN: PID does not match the packaged Elaris layout")
-            return 2
+            return None, [Observation("UNKNOWN", "Elaris", reason="PID does not match the packaged Elaris layout")]
         directory = app.parent if mac else app.parent.parent / "libexec"
         helpers = children(pid)
     except (OSError, AttributeError, subprocess.CalledProcessError, ValueError):
-        print("UNKNOWN: cannot identify Elaris and its children")
-        return 2
+        return None, [Observation("UNKNOWN", "Elaris", reason="cannot identify Elaris and its children")]
 
     packaged = SERVICE_BY_HELPER.keys() if mac else HELPERS
     exceptions = {"Hub", "SystemProbe"}
@@ -138,21 +158,18 @@ def report(pid: int) -> int:
         # The pinned CameraServer/SandboxMacOS.cpp has no policy for that backend.
         exceptions.update({"CameraServer", "ProcessReaper"})
     parent = indicators(pid)
-    print(f"EXCEPTION Elaris (UI/Hub) baseline: {evidence(parent)}")
-    print("Unverified:", "Seatbelt profile rules" if mac else "seccomp rules and Landlock/file broker")
+    observations = [Observation("EXCEPTION", "Elaris (UI/Hub) baseline", parent)]
     seen = set()
-    results = set()
     for child in sorted(helpers):
         role = None
         try:
             path = executable(child)
             role = SERVICE_BY_HELPER.get(path.name)
             if path.parent != directory or role is None or path.name not in packaged:
-                print(f"UNKNOWN {role or 'child'}: unexpected executable for this package")
-                results.add("UNKNOWN")
+                observations.append(Observation("UNKNOWN", role or "child", reason="unexpected package executable"))
                 continue
             if role in exceptions:
-                print(f"EXCEPTION {role}: {evidence(indicators(child))}")
+                observations.append(Observation("EXCEPTION", role, indicators(child)))
                 continue
             fields = indicators(child)
             launcher = role == "WebContent" and fields.get("Threads") == 1 and is_zygote(child, pid)
@@ -160,33 +177,147 @@ def report(pid: int) -> int:
                 raise OSError
             if launcher:
                 if "Zygote" in seen:
-                    print("UNKNOWN: multiple renderer launchers")
-                    results.add("UNKNOWN")
+                    observations.append(Observation("UNKNOWN", "Zygote", reason="multiple renderer launchers"))
                 else:
-                    print(f"EXCEPTION Zygote: {evidence(fields)}")
+                    observations.append(Observation("EXCEPTION", "Zygote", fields))
                     seen.add("Zygote")
                 continue
             seen.add(role)
-            result = assess(fields, parent)
-            print(f"{result} {role}: {evidence(fields)}")
-            results.add(result)
+            observations.append(Observation(assess(fields, parent), role, fields))
         except (OSError, AttributeError, subprocess.CalledProcessError):
-            print(f"UNKNOWN {role or 'child'}: exited or identity unavailable")
-            results.add("UNKNOWN")
+            observations.append(Observation("UNKNOWN", role or "child", reason="exited or identity unavailable"))
 
     for role in sorted({SERVICE_BY_HELPER[name] for name in packaged} - exceptions - seen):
-        print(f"NOT SEEN {role}", "(required)" if role in REQUIRED else "(on demand)")
+        observations.append(Observation("NOT SEEN", role, reason="required" if role in REQUIRED else "on demand"))
+    return app, observations
+
+
+def matches_installation(candidate: Path, app: Path) -> bool:
+    if sys.platform == "darwin":
+        # Use the operator's mounted DMG. Never print the disk inventory or mount paths.
+        info = subprocess.check_output(["/usr/bin/hdiutil", "info", "-plist"], stderr=subprocess.DEVNULL)
+        image_path = str(candidate.resolve())
+        mounts = [
+            Path(entity["mount-point"]) / "Elaris.app/Contents/MacOS"
+            for image in plistlib.loads(info)["images"]
+            if image.get("image-path") == image_path
+            for entity in image["system-entities"] if "mount-point" in entity
+        ]
+        if len(mounts) != 1 or app.parent.samefile(mounts[0]):
+            return False
+        return all(
+            _hash(app.parent / name) == _hash(mounts[0] / name) for name in ("elaris", *SERVICE_BY_HELPER)
+        )
+
+    # Read only regular members; never extract archive paths to disk.
+    paths = {"Elaris/bin/elaris": app}
+    paths.update({f"Elaris/libexec/{name}": app.parent.parent / "libexec" / name for name in HELPERS})
+    checked = set()
+    with tarfile.open(candidate, "r|gz") as archive:
+        for member in archive:
+            if member.name not in paths:
+                continue
+            if member.name in checked or not member.isfile():
+                return False
+            packaged = archive.extractfile(member)
+            if packaged is None:
+                return False
+            with paths[member.name].open("rb") as installed, packaged:
+                for block in iter(lambda: packaged.read(1024 * 1024), b""):
+                    if installed.read(len(block)) != block:
+                        return False
+                if installed.read(1):
+                    return False
+            checked.add(member.name)
+    return checked == paths.keys()
+
+
+def verify_candidate(candidate: Path, app: Path | None, record: dict[str, object]) -> str | None:
+    mac = sys.platform == "darwin"
+    arch = platform.machine()
+    if not ((mac and arch == "arm64") or (sys.platform == "linux" and arch in LINUX_ARCHES)):
+        return "unsupported native target"
+    target = f"macos-{arch}" if mac else f"linux-{arch}"
+    record["target"] = target
+    # A local kernel suffix can contain identifying data.
+    os_version = re.match(r"[0-9]+(?:\.[0-9]+)*", platform.mac_ver()[0] if mac else platform.release())
+    if not os_version:
+        return "OS version unavailable"
+    record["os_version"] = os_version.group()
+    release = application_version()
+    stem = f"Elaris-{release}-{target}"
+    if candidate.name != stem + (".dmg" if mac else ".tar.gz"):
+        return "expected the release artifact for this checkout and native target"
+    digest = _hash(candidate)
+    record["sha256"] = digest
+    if candidate.with_name(candidate.name + ".sha256").read_bytes() != f"{digest}  {candidate.name}\n".encode():
+        return "candidate checksum mismatch"
+    commit, pin = subprocess.check_output(
+        ["git", "rev-parse", "HEAD", "HEAD:vendor/ladybird"], cwd=ROOT, text=True, stderr=subprocess.DEVNULL,
+    ).splitlines()
+    build = candidate.with_name(stem + ".BUILD-INFO.txt").read_text(encoding="utf-8").splitlines()
+    system = "macOS" if mac else "Linux"
+    if build[:3] != [f"Elaris {release} ({system} {arch})", f"Elaris commit: {commit}", f"Ladybird commit: {pin}"]:
+        return "build information does not match this checkout and target"
+    record.update(version=release, elaris_commit=commit, ladybird_commit=pin)
+    if app is None or not matches_installation(candidate, app):
+        return "cannot match installed executables to the candidate"
+    return None
+
+
+def report(pid: int, candidate: Path | None = None, scenario: str = "image") -> int:
+    # Sample first: the idle image decoder can exit while the archive is being checked.
+    app, observations = sample(pid)
+    results = {item.status for item in observations}
+    observed = {item.role for item in observations if item.status == "OBSERVED"}
     if "FAIL" in results:
-        print("FAIL: expected sandbox indicator absent")
-        return 1
-    if "UNKNOWN" in results or REQUIRED - seen:
-        print("PARTIAL" if "OBSERVED" in results else "UNKNOWN")
-        return 2
-    print("OBSERVED: required sandbox indicators present")
-    return 0
+        status, code = "FAIL", 1
+    elif "UNKNOWN" in results or REQUIRED - observed:
+        status, code = "PARTIAL" if observed else "UNKNOWN", 2
+    else:
+        status, code = "OBSERVED", 0
+    unverified = "Seatbelt profile rules" if sys.platform == "darwin" else "seccomp rules and Landlock/file broker"
+    if candidate is None:
+        for item in observations:
+            print(item)
+        if app is not None:
+            print("Unverified:", unverified)
+            print({
+                "OBSERVED": "OBSERVED: required sandbox indicators present",
+                "FAIL": "FAIL: expected sandbox indicator absent",
+            }.get(status, status))
+        return code
+
+    record: dict[str, object] = {
+        "sampled_at": datetime.now(timezone.utc).isoformat(),
+        "scenario": scenario, "status": status, "unverified": unverified,
+        "observations": [asdict(item) for item in observations],
+    }
+    try:
+        error = verify_candidate(candidate, app, record)
+    except (
+        OSError, ValueError, RuntimeError, KeyError, subprocess.CalledProcessError,
+        tarfile.TarError, EOFError, zlib.error,
+    ):
+        error = "cannot verify artifact, sidecars, checkout or installed executables"
+    if error:
+        record["error"] = error
+        code = code or 2
+    record["gate"] = "PASS" if code == 0 else "BLOCK"
+    print(json.dumps(record, sort_keys=True))
+    return code
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("pid", help="installed Elaris UI process ID")
+    parser.add_argument("--candidate", type=Path, help="verify the release DMG or tar.gz and emit JSON")
+    parser.add_argument("--scenario", choices=("image", "image-media"), default="image")
+    args = parser.parse_args()
+    # An empty or ambiguous pgrep result must not echo a process list in an argparse error.
+    pid = int(args.pid) if re.fullmatch(r"[0-9]{1,10}", args.pid) else 0
+    return report(pid, args.candidate, args.scenario)
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("pid", type=int, help="installed Elaris UI process ID")
-    sys.exit(report(parser.parse_args().pid))
+    sys.exit(main())
