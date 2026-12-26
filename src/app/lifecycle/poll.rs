@@ -197,7 +197,6 @@ pub(crate) fn poll(state: &mut AppState, clock: f64, tx: &mut Tx) -> bool {
     if !polled.downloads_changed.is_empty() && state.downloads_open {
         crate::ui::reconcile_downloads_panel(state, tx);
     }
-    announce_downloads(state, &mut polled, tx);
     recover_from_crashes(state, &mut polled, tx);
     let shelf_settled = crate::ui::settle_downloads_shelf(state, clock, tx);
     state.poll_tab_close(&polled, tx);
@@ -384,6 +383,8 @@ pub(crate) fn poll(state: &mut AppState, clock: f64, tx: &mut Tx) -> bool {
     let swipe_interrupted = std::mem::take(&mut state.spaces_ui.settle_pending);
     // After every tab change above, so a tab opened this frame has its row in this frame's commit.
     let tab_revealed = crate::ui::reveal_active_tab(state, tx);
+    // Let page notices such as validation errors take the foreground first.
+    announce_downloads(state, &mut polled, tx);
     let changed = deactivated_drag
         || swipe_interrupted
         || profile_deleted
@@ -535,29 +536,47 @@ fn present_screenshots(state: &mut AppState, polled: &crate::browser::Polled, tx
     }
 }
 
-/// Confirms started downloads to a screen reader always, and with a toast when the downloads
-/// button is out of sight. Another profile's are named only while its page is on screen.
+/// Completion is visible in every layout. Only show progress when the downloads button is hidden.
 fn announce_downloads(state: &mut AppState, polled: &mut crate::browser::Polled, tx: &mut Tx) {
+    use elaris_core::downloads::Notice;
+
     let listed = state.browser.downloads_owner();
     let on_screen = state.browser.active_tab().map(Tab::profile);
-    let started: Vec<_> = std::mem::take(&mut polled.started_downloads)
-        .into_iter()
-        .filter(|(owner, _)| *owner == listed || Some(*owner) == on_screen)
-        .map(|(_, filename)| filename)
-        .collect();
+    let visible = |owner| owner == listed || Some(owner) == on_screen;
+    let notices = std::mem::take(&mut polled.download_notices);
+    state.toasts.shown.retain(|shown| {
+        shown
+            .toast
+            .download
+            .is_none_or(|(owner, id)| visible(owner) && !notices.contains_key(&id))
+    });
+    let mut started = Vec::new();
+    for (id, (owner, notice)) in notices {
+        if !visible(owner) {
+            continue;
+        }
+        let Notice::Started(filename) = notice else {
+            continue;
+        };
+        if state.horizontal_tabs() || !state.sidebar.collapsed {
+            started.push(filename);
+            continue;
+        }
+        state.toasts.show_progress(tx, owner, id, filename);
+    }
     if let Some(message) = started_message(&started) {
         tx.announce(message, elaris_ui::LiveRegion::Polite);
     }
-    if state.horizontal_tabs() || !state.sidebar.collapsed {
-        return;
+    if let Some((owner, id)) = state.toasts.interrupted_download.take() {
+        state.browser.defer_download_completion(owner, id);
     }
-    for filename in started {
-        state.toasts.show(
-            tx,
-            crate::toast::Toast::new("Downloading")
-                .icon(&crate::ui::icons::DOWNLOAD)
-                .detail(filename),
-        );
+    if tx.window_visible()
+        && state.window_active != Some(false)
+        && state.toasts.can_show_completion()
+        && let Some((owner, id, filename)) = state.browser.take_download_completion()
+    {
+        state.toasts.show_completion(tx, owner, id, filename);
+        polled.changed = true;
     }
 }
 
@@ -873,6 +892,7 @@ fn new_window_title(state: &mut AppState) -> Option<String> {
 mod tests {
     use super::*;
     use elaris_core::context::ProfileId;
+    use elaris_core::downloads::{DownloadId, Notice, Status};
     use elaris_ui::{Env, Runtime};
 
     #[test]
@@ -955,14 +975,17 @@ mod tests {
         runtime.update(|state, tx| {
             let mut polled = crate::browser::Polled::default();
             let owner = state.browser.downloads_owner();
-            polled
-                .started_downloads
-                .push((owner, "report.pdf".to_owned()));
+            polled.download_notices.insert(
+                DownloadId::next().unwrap(),
+                (owner, Notice::Started("report.pdf".into())),
+            );
             let elsewhere = crate::profiles::other_profile_id();
-            polled
-                .started_downloads
-                .push((elsewhere, "payslip.pdf".to_owned()));
+            polled.download_notices.insert(
+                DownloadId::next().unwrap(),
+                (elsewhere, Notice::Started("payslip.pdf".into())),
+            );
             announce_downloads(state, &mut polled, tx);
+            assert!(state.toasts.shown.is_empty());
         });
         runtime.frame(1.0 / 60.0);
         let tree = runtime.accessibility_json();
@@ -976,6 +999,263 @@ mod tests {
             !spoken.iter().any(|name| name.contains("payslip")),
             "{spoken:?}"
         );
+    }
+
+    fn completed(filename: &str) -> elaris_core::downloads::Update {
+        elaris_core::downloads::Update {
+            filename: filename.into(),
+            source_url: "blob:ladybird/sample".into(),
+            destination: Some(filename.into()),
+            status: Status::Completed,
+            bytes_downloaded: 0,
+            total_bytes: None,
+            error: None,
+            private: false,
+            can_resume: false,
+            retrying: false,
+            announced: true,
+            native_id: 1,
+        }
+    }
+
+    #[test]
+    fn a_background_profile_update_leaves_completion_for_a_window_showing_it() {
+        use elaris_core::context::{ContainerId, ContextKey};
+
+        let mut background = AppState::new(Some("home.example"));
+        let mut visible = AppState::new(Some("work.example"));
+        let (engine, fake) = crate::engine::Engine::fake();
+        background.browser.connect(engine);
+        let work = crate::profiles::other_profile_id();
+        background.browser.add_profile(work, None);
+        let list = std::sync::Arc::default();
+        background
+            .browser
+            .share_profile_downloads(work, std::sync::Arc::clone(&list));
+        visible.browser.share_downloads(work, list);
+        let id = DownloadId::next().unwrap();
+        fake.updates
+            .send(crate::engine::Update::Download(
+                id,
+                completed("work.pdf"),
+                ContextKey::Persistent(work, ContainerId::DEFAULT),
+            ))
+            .unwrap();
+        let mut tx = Tx::default();
+        let mut polled = background.browser.poll();
+        assert!(polled.download_notices.contains_key(&id));
+        announce_downloads(&mut background, &mut polled, &mut tx);
+        assert!(background.toasts.shown.is_empty());
+        visible.window_active = Some(false);
+        announce_downloads(&mut visible, &mut polled, &mut tx);
+        assert!(visible.toasts.shown.is_empty());
+        visible.window_active = Some(true);
+        announce_downloads(&mut visible, &mut polled, &mut tx);
+        assert_eq!(visible.toasts.shown[0].toast.download, Some((work, id)));
+        assert_eq!(visible.browser.take_download_completion(), None);
+    }
+
+    #[test]
+    fn an_instant_pdf_download_has_one_completion_in_every_layout() {
+        use elaris_core::settings::TabLayout::{Horizontal, Vertical};
+
+        for (layout, collapsed) in [(Vertical, false), (Vertical, true), (Horizontal, false)] {
+            let mut state = AppState::new(Some("example.com"));
+            state.settings.tab_layout = layout;
+            state.sidebar.collapsed = collapsed;
+            let (engine, fake) = crate::engine::Engine::fake();
+            state.browser.connect(engine);
+            let report = |id, status| {
+                fake.updates
+                    .send(crate::engine::Update::Download(
+                        id,
+                        elaris_core::downloads::Update {
+                            status,
+                            announced: status == Status::Downloading,
+                            native_id: id.get(),
+                            ..completed("sample (1).pdf")
+                        },
+                        elaris_core::context::ContextKey::DEFAULT,
+                    ))
+                    .unwrap();
+            };
+            let saved = DownloadId::next().unwrap();
+            report(saved, Status::Downloading);
+            report(saved, Status::Completed);
+            for status in [Status::Failed, Status::Cancelled] {
+                let id = DownloadId::next().unwrap();
+                report(id, Status::Downloading);
+                report(id, status);
+            }
+            let mut runtime = Runtime::new(state, crate::ui::view, (1280., 800.), Env::default());
+            runtime.update(|state, tx| {
+                let mut polled = state.browser.poll();
+                announce_downloads(state, &mut polled, tx);
+            });
+            runtime.frame(0.0);
+            assert_eq!(runtime.state.toasts.shown.len(), 1);
+            let toast = &runtime.state.toasts.shown[0].toast;
+            assert_eq!(toast.message, "Download complete");
+            assert_eq!(toast.detail.as_deref(), Some("sample (1).pdf"));
+            assert!(toast.icon.is_some() && toast.action.is_none() && !toast.persistent);
+            let mut spoken = Vec::new();
+            collect(&runtime.accessibility_json(), &mut spoken);
+            let expected = "Download complete: sample (1).pdf";
+            assert_eq!(spoken.iter().filter(|name| *name == expected).count(), 1);
+            assert!(!spoken.iter().any(|name| name.starts_with("Downloading")));
+            report(saved, Status::Completed);
+            assert!(runtime.state.browser.poll().download_notices.is_empty());
+        }
+    }
+
+    #[test]
+    fn a_page_notice_gets_its_turn_before_a_simultaneous_completion() {
+        let mut state = AppState::new(Some("example.com"));
+        state.settings.tab_layout = elaris_core::settings::TabLayout::Vertical;
+        state.sidebar.collapsed = true;
+        let mut tx = Tx::default();
+        let mut polled = crate::browser::Polled::default();
+        let owner = state.browser.downloads_owner();
+        let id = DownloadId::next().unwrap();
+        let list = std::sync::Arc::default();
+        state
+            .browser
+            .share_downloads(owner, std::sync::Arc::clone(&list));
+        assert_eq!(
+            list.lock().unwrap().apply(id, completed("file.pdf"), false),
+            Some(Notice::Completed)
+        );
+        polled.validation_message = Some("Enter a name".into());
+        polled.download_notices.insert(
+            DownloadId::next().unwrap(),
+            (owner, Notice::Started("other.pdf".into())),
+        );
+        apply_page_updates(&mut state, &mut polled, &mut tx);
+        announce_downloads(&mut state, &mut polled, &mut tx);
+        assert_eq!(state.toasts.shown.len(), 2);
+        assert_eq!(state.toasts.shown[0].toast.message, "Downloading");
+        assert_eq!(state.toasts.shown[1].toast.message, "Check this field");
+        state.toasts.settle(f64::INFINITY);
+        announce_downloads(&mut state, &mut polled, &mut tx);
+        assert_eq!(state.toasts.shown[0].toast.download, Some((owner, id)));
+    }
+
+    #[test]
+    fn an_interrupted_completion_waits_behind_undo_without_displacing_it() {
+        use crate::toast::{MAX_VISIBLE, Toast};
+
+        let mut state = AppState::new(Some("example.com"));
+        let mut tx = Tx::default();
+        let mut polled = crate::browser::Polled::default();
+        let owner = state.browser.downloads_owner();
+        let id = DownloadId::next().unwrap();
+        let list = std::sync::Arc::default();
+        state
+            .browser
+            .share_downloads(owner, std::sync::Arc::clone(&list));
+        assert_eq!(
+            list.lock().unwrap().apply(id, completed("work.pdf"), false),
+            Some(Notice::Completed)
+        );
+        for _ in 1..MAX_VISIBLE {
+            let notice = Toast::new("Keep").action("Undo", |_, _| {}).persistent();
+            state.toasts.show(&mut tx, notice);
+        }
+        for notice in [
+            Toast::new("Closed tab").action("Undo", |_, _| {}),
+            Toast::new("Copied"),
+        ] {
+            announce_downloads(&mut state, &mut polled, &mut tx);
+            assert_eq!(
+                state.toasts.shown.last().unwrap().toast.download,
+                Some((owner, id))
+            );
+            state.toasts.show(&mut tx, notice);
+            announce_downloads(&mut state, &mut polled, &mut tx);
+            assert_eq!(state.toasts.shown.len(), MAX_VISIBLE);
+            assert!(state.toasts.shown.last().unwrap().toast.download.is_none());
+            state.toasts.settle(f64::INFINITY);
+            assert_eq!(state.toasts.shown.len(), MAX_VISIBLE - 1);
+        }
+        announce_downloads(&mut state, &mut polled, &mut tx);
+        assert_eq!(
+            state.toasts.shown.last().unwrap().toast.download,
+            Some((owner, id))
+        );
+        assert_eq!(state.browser.take_download_completion(), None);
+    }
+
+    #[test]
+    fn a_burst_of_completions_waits_for_space_and_each_gets_a_turn() {
+        use crate::toast::{MAX_VISIBLE, Toast};
+
+        let mut state = AppState::new(Some("example.com"));
+        let mut tx = Tx::default();
+        let mut polled = crate::browser::Polled::default();
+        let owner = state.browser.downloads_owner();
+        let list = std::sync::Arc::default();
+        state
+            .browser
+            .share_downloads(owner, std::sync::Arc::clone(&list));
+        for _ in 0..MAX_VISIBLE {
+            state.toasts.show(&mut tx, Toast::new("Keep").persistent());
+        }
+        let ids: Vec<_> = (0..=MAX_VISIBLE)
+            .map(|_| DownloadId::next().unwrap())
+            .collect();
+        for &id in &ids {
+            assert_eq!(
+                list.lock().unwrap().apply(id, completed("x.pdf"), false),
+                Some(Notice::Completed)
+            );
+        }
+        announce_downloads(&mut state, &mut polled, &mut tx);
+        assert!(state.toasts.shown.iter().all(|s| s.toast.persistent));
+        let first = state.toasts.shown[0].id;
+        state.toasts.dismiss(first);
+        for id in ids {
+            announce_downloads(&mut state, &mut polled, &mut tx);
+            announce_downloads(&mut state, &mut polled, &mut tx);
+            assert_eq!(state.toasts.shown.len(), MAX_VISIBLE);
+            assert_eq!(
+                state.toasts.shown.last().unwrap().toast.download,
+                Some((owner, id))
+            );
+            state.toasts.settle(f64::INFINITY);
+        }
+        assert_eq!(state.browser.take_download_completion(), None);
+    }
+
+    #[test]
+    fn completion_replaces_progress_only_for_the_same_transfer() {
+        let mut state = AppState::new(Some("example.com"));
+        state.settings.tab_layout = elaris_core::settings::TabLayout::Vertical;
+        state.sidebar.collapsed = true;
+        let owner = state.browser.downloads_owner();
+        let first = DownloadId::next().unwrap();
+        let second = DownloadId::next().unwrap();
+        let mut polled = crate::browser::Polled::default();
+        let mut tx = Tx::default();
+        for id in [first, second] {
+            polled
+                .download_notices
+                .insert(id, (owner, Notice::Started("file.zip".into())));
+        }
+        announce_downloads(&mut state, &mut polled, &mut tx);
+        let list = std::sync::Arc::default();
+        state
+            .browser
+            .share_downloads(owner, std::sync::Arc::clone(&list));
+        assert_eq!(
+            list.lock().unwrap().apply(first, completed("file.zip"), false),
+            Some(Notice::Completed)
+        );
+        announce_downloads(&mut state, &mut polled, &mut tx);
+        let shown = &state.toasts.shown;
+        assert_eq!(shown.len(), 2);
+        assert_eq!(shown[0].toast.download, Some((owner, second)));
+        assert_eq!(shown[0].toast.message, "Downloading");
+        assert_eq!(shown[1].toast.message, "Download complete");
     }
 
     #[test]

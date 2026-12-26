@@ -3,7 +3,7 @@
 use super::*;
 use crate::engine::{DownloadAction, SessionCommand, Update};
 use elaris_core::context::{ContextKey, ProfileId};
-use elaris_core::downloads::{self, Request as DownloadRequest, Status as DownloadStatus};
+use elaris_core::downloads::{self, Notice, Request as DownloadRequest, Status as DownloadStatus};
 
 #[test]
 fn download_directory_updates_are_engine_commands_and_report_without_failing_the_browser() {
@@ -198,6 +198,7 @@ fn only_current_downloads_in_the_same_mode_reveal_the_button() {
         .prepend_history(elaris_core::download_history::load(history.path()).unwrap());
     assert_eq!(browser.downloads().len(), 1);
     assert!(!browser.has_session_downloads());
+    assert!(browser.poll().download_notices.is_empty());
 
     browser.private = true;
     let private = downloads::Download::saved(
@@ -486,7 +487,7 @@ fn a_screenshot_that_cannot_be_sent_is_not_waited_for() {
 }
 
 #[test]
-fn only_a_newly_started_download_is_announced() {
+fn a_transfer_reports_completion_once_even_after_resuming() {
     let browser = Browser::default();
     let id = downloads::DownloadId::next().unwrap();
     let update = |status| downloads::Update {
@@ -507,7 +508,13 @@ fn only_a_newly_started_download_is_announced() {
         browser
             .download_list()
             .apply(id, update(DownloadStatus::Downloading), browser.private),
-        Some("file.zip".into())
+        Some(Notice::Started("file.zip".into()))
+    );
+    assert_eq!(
+        browser
+            .download_list()
+            .apply(id, update(DownloadStatus::Completed), browser.private),
+        Some(Notice::Completed)
     );
     assert_eq!(
         browser
@@ -516,6 +523,7 @@ fn only_a_newly_started_download_is_announced() {
         None
     );
     browser.remove_download(id).unwrap();
+    assert_eq!(browser.take_download_completion(), None);
     assert!(!browser.has_session_downloads());
 
     // A paused download a previous run restored only reveals the button after resuming.
@@ -527,12 +535,27 @@ fn only_a_newly_started_download_is_announced() {
         None
     );
     assert!(!browser.has_session_downloads());
-    browser.download_list().apply(
-        restored,
-        update(DownloadStatus::Downloading),
-        browser.private,
-    );
+    let resumed = update(DownloadStatus::Downloading);
+    assert_eq!(browser.download_list().apply(restored, resumed, false), None);
     assert!(browser.has_session_downloads());
+    let mut finished = update(DownloadStatus::Completed);
+    finished.filename = "file (1).zip".into();
+    assert_eq!(
+        browser.download_list().apply(restored, finished, false),
+        Some(Notice::Completed)
+    );
+    assert_eq!(
+        browser.download_list().take_completion(false),
+        Some((restored, "file (1).zip".into()))
+    );
+
+    let instant = downloads::DownloadId::next().unwrap();
+    let mut added = update(DownloadStatus::Completed);
+    added.announced = true;
+    assert_eq!(
+        browser.download_list().apply(instant, added, false),
+        Some(Notice::Completed)
+    );
 }
 
 #[test]
@@ -582,14 +605,14 @@ fn download_announcements_follow_window_privacy_in_either_poll_order() {
         } else {
             (ordinary.poll(), private.poll())
         };
-        assert_eq!(
-            ordinary_polled.started_downloads,
-            [(ProfileId::DEFAULT, "ordinary.zip".to_owned())]
-        );
-        assert_eq!(
-            private_polled.started_downloads,
-            [(ProfileId::DEFAULT, "private.zip".to_owned())]
-        );
+        let windows = [
+            (ordinary_polled, "ordinary.zip"),
+            (private_polled, "private.zip"),
+        ];
+        for (polled, name) in windows {
+            let notices = polled.download_notices.into_values().collect::<Vec<_>>();
+            assert_eq!(notices, [(ProfileId::DEFAULT, Notice::Started(name.into()))]);
+        }
         assert_eq!(ordinary.downloads().len(), 1);
         assert_eq!(private.downloads().len(), 1);
     }
@@ -623,13 +646,13 @@ fn a_closed_private_session_leaves_nothing_for_the_next_private_window() {
             ))
             .unwrap();
     }
-    assert!(ordinary.poll().started_downloads.is_empty());
+    assert!(ordinary.poll().download_notices.is_empty());
 
     let mut private = Browser::default();
     private.enter_private_mode();
     private.downloads = ordinary.downloads.clone();
     private.connect(engine);
-    assert!(private.poll().started_downloads.is_empty());
+    assert!(private.poll().download_notices.is_empty());
     assert!(private.downloads().is_empty());
 }
 
@@ -641,7 +664,11 @@ fn a_private_download_that_finishes_before_its_window_polls_still_appears() {
     private.enter_private_mode();
     private.downloads = ordinary.downloads.clone();
     ordinary.connect(engine.clone());
-    private.connect(engine);
+    private.connect(engine.clone());
+    let mut second = Browser::default();
+    second.enter_private_mode();
+    second.downloads = ordinary.downloads.clone();
+    second.connect(engine);
     let id = downloads::DownloadId::next().unwrap();
     for status in [DownloadStatus::Downloading, DownloadStatus::Completed] {
         fake.updates
@@ -665,13 +692,22 @@ fn a_private_download_that_finishes_before_its_window_polls_still_appears() {
             ))
             .unwrap();
     }
-    assert!(ordinary.poll().started_downloads.is_empty());
+    assert!(ordinary.poll().download_notices.is_empty());
+    let completed = Notice::Completed;
     assert_eq!(
-        private.poll().started_downloads,
-        [(ProfileId::DEFAULT, "private.zip".to_owned())]
+        private.poll().download_notices.get(&id),
+        Some(&(ProfileId::DEFAULT, completed))
     );
     assert_eq!(private.downloads().len(), 1);
     assert_eq!(private.downloads()[0].status, DownloadStatus::Completed);
+    assert!(second.poll().download_notices.is_empty());
+    assert_eq!(ordinary.take_download_completion(), None);
+    assert_eq!(
+        second.take_download_completion(),
+        Some((ProfileId::DEFAULT, id, "private.zip".into()))
+    );
+    assert_eq!(private.take_download_completion(), None);
+    assert_eq!(second.downloads()[0].status, DownloadStatus::Completed);
 }
 
 #[test]
@@ -706,7 +742,7 @@ fn a_private_download_that_finished_after_its_window_closed_stays_gone() {
             ))
             .unwrap();
     }
-    assert!(ordinary.poll().started_downloads.is_empty());
+    assert!(ordinary.poll().download_notices.is_empty());
     // The last private window closes before it polls.
     private.forget_private_downloads();
     drop(private);
@@ -715,7 +751,7 @@ fn a_private_download_that_finished_after_its_window_closed_stays_gone() {
     next.enter_private_mode();
     next.downloads = ordinary.downloads.clone();
     next.connect(engine);
-    assert!(next.poll().started_downloads.is_empty());
+    assert!(next.poll().download_notices.is_empty());
     assert!(next.downloads().is_empty());
 }
 
@@ -752,9 +788,10 @@ fn private_progress_reported_after_its_session_closed_stays_gone() {
     fake.updates
         .send(update(DownloadStatus::Downloading, true))
         .unwrap();
+    let started = Notice::Started("private.zip".into());
     assert_eq!(
-        closing.poll().started_downloads,
-        [(ProfileId::DEFAULT, "private.zip".to_owned())]
+        closing.poll().download_notices.get(&id),
+        Some(&(ProfileId::DEFAULT, started))
     );
     closing.forget_private_downloads();
     drop(closing);
@@ -767,7 +804,7 @@ fn private_progress_reported_after_its_session_closed_stays_gone() {
     next.enter_private_mode();
     next.downloads = ordinary.downloads.clone();
     next.connect(engine);
-    assert!(next.poll().started_downloads.is_empty());
+    assert!(next.poll().download_notices.is_empty());
     assert!(next.downloads().is_empty());
 }
 

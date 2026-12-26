@@ -85,7 +85,7 @@ accessibility tree is read back with `Runtime::accessibility_json`; it does not 
 | The running Elaris app's chrome and a loaded page are readable through the macOS accessibility API (System Events): toolbar, sidebar landmark, tab group with a `tab`, page headings, secure text field, table rows and cells, tab groups, and an `AXPress` on a page button runs the page's handler and its live text appears in the tree | Run by hand once (see below); not automated |
 | Return activates a focused control; Space already did | Set in `ui::view`; not separately tested |
 | Escape from the omnibox returns focus to the page | Headless |
-| A started download is announced politely whether or not the sidebar is visible | Headless |
+| Downloads announce progress politely in every layout. Instant downloads announce only completion and the saved filename. Completions wait for a visible window showing the profile and appear one at a time in each window. | Headless |
 | Text, muted text, icons and the focus ring meet WCAG AA against every chrome surface in light and dark for every accent | `ui::theme` tests |
 | With the system's Increase Contrast / high contrast on, copy meets 7:1, the focus ring and control borders 4.5:1, hairlines 3:1 | `ui::theme` tests, and the view following the preference |
 | Reduced motion (system setting or the in-app one) turns off animation in the surfaces that have a test for it: the tab switcher, split tabs, tab preview, folder panel and update button | Existing per-surface tests. Other surfaces use the same helpers but are not individually tested. |

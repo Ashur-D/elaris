@@ -118,6 +118,15 @@ pub enum Status {
     Cancelled,
 }
 
+/// A transition in a live transfer. Stopping clears any progress notice without reporting success.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Notice {
+    Started(String),
+    /// Clears progress here. A window showing the profile claims the filename with `take_completion`.
+    Completed,
+    Stopped,
+}
+
 /// A download's current, UI-independent state.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Download {
@@ -362,6 +371,7 @@ struct Mode {
     revision: u64,
     index_revision: u64,
     counts: std::sync::OnceLock<DownloadCounts>,
+    completions: std::collections::BTreeSet<DownloadId>,
 }
 
 /// One process-wide list. Windows retain only the last revision they observed.
@@ -461,6 +471,7 @@ impl DownloadList {
                 shifted[mode] |= removed[1 - mode];
             } else {
                 removed[mode] = true;
+                self.modes[mode].completions.remove(&item.id);
             }
             kept
         });
@@ -485,8 +496,26 @@ impl DownloadList {
         self.changed(private);
     }
 
-    /// Return the name only when a newly started transfer belongs to the observing window.
-    pub fn apply(&mut self, id: DownloadId, update: Update, private: bool) -> Option<String> {
+    /// The window applying the update can be showing a different profile. Keep completions with
+    /// the shared list until a window displaying this profile and privacy mode can show them.
+    pub fn take_completion(&mut self, private: bool) -> Option<(DownloadId, String)> {
+        while let Some(id) = self.modes[usize::from(private)].completions.pop_first() {
+            if let Some(item) = self.visible(private).rev().find(|item| item.id == id)
+                && item.status == Status::Completed
+            {
+                return Some((id, item.filename.clone()));
+            }
+        }
+        None
+    }
+
+    /// An incoming toast interrupted this completion before its timer ran out.
+    pub fn defer_completion(&mut self, private: bool, id: DownloadId) {
+        self.modes[usize::from(private)].completions.insert(id);
+    }
+
+    /// Report transitions only to the window applying the update in the matching privacy mode.
+    pub fn apply(&mut self, id: DownloadId, update: Update, private: bool) -> Option<Notice> {
         self.apply_in(id, update, private, crate::context::ContainerId::DEFAULT)
     }
 
@@ -496,12 +525,23 @@ impl DownloadList {
         update: Update,
         private: bool,
         container: crate::context::ContainerId,
-    ) -> Option<String> {
+    ) -> Option<Notice> {
         if let Some(item) = self.items.iter_mut().rev().find(|item| item.id == id) {
             let mut next = update.into_download(id);
             next.container = container;
             next.started_at = item.started_at;
             next.from_previous_session = item.from_previous_session && !next.status.is_running();
+            let notice = match next.status {
+                _ if item.private != private || next.private != private => None,
+                Status::Completed if item.status.is_active() => {
+                    self.modes[usize::from(private)].completions.insert(id);
+                    Some(Notice::Completed)
+                }
+                Status::Paused | Status::Failed | Status::Cancelled if item.status.is_running() => {
+                    Some(Notice::Stopped)
+                }
+                _ => None,
+            };
             if *item != next {
                 let old_mode = item.private;
                 let new_mode = next.private;
@@ -520,19 +560,26 @@ impl DownloadList {
                     }
                 }
             }
-            return None;
+            return notice;
         }
         // Late callbacks must not resurrect a closed private session.
         if update.private && !update.announced {
             return None;
         }
+        let notice = match update.status {
+            _ if update.private != private => None,
+            Status::Completed if update.announced => {
+                self.modes[usize::from(private)].completions.insert(id);
+                Some(Notice::Completed)
+            }
+            status if status.is_running() => Some(Notice::Started(update.filename.clone())),
+            _ => None,
+        };
         let mut item = update.into_download(id);
         item.container = container;
         item.from_previous_session = item.status == Status::Paused;
-        let started =
-            (item.private == private && item.status.is_running()).then(|| item.filename.clone());
         self.push(item);
-        started
+        notice
     }
 
     /// The downloads whose name or source contains `query` (ignoring case; all of them when it is

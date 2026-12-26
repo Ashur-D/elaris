@@ -407,12 +407,12 @@ impl Browser {
                             elaris_core::context::ContainerId::DEFAULT
                         }
                     };
-                    let started =
-                        self.downloads_of(profile)
-                            .apply_in(id, update, self.private, container);
-                    polled
-                        .started_downloads
-                        .extend(started.map(|filename| (profile, filename)));
+                    if let Some(notice) = self
+                        .downloads_of(profile)
+                        .apply_in(id, update, self.private, container)
+                    {
+                        polled.download_notices.insert(id, (profile, notice));
+                    }
                     polled.downloads_changed.push(profile);
                     polled.changed = true;
                 }

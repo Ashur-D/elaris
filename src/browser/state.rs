@@ -11,7 +11,7 @@ use super::{folders, input_routing, peek, spaces::SpaceMemory, split};
 use crate::engine::Engine;
 use crate::tab::{FolderId, Tab, TabId};
 use elaris_core::context::ProfileId;
-use elaris_core::downloads::DownloadList;
+use elaris_core::downloads::{DownloadId, DownloadList, Notice};
 use elaris_core::profiles::ProfileLease;
 use elaris_session::spaces::{SpaceId, Spaces};
 
@@ -23,8 +23,8 @@ pub(crate) struct Polled {
     pub(crate) progress_changed: bool,
     /// The profiles whose download lists changed, so their kept history may need saving.
     pub(crate) downloads_changed: Vec<ProfileId>,
-    /// File names of downloads that started in this poll, with the profile that lists each.
-    pub(crate) started_downloads: Vec<(ProfileId, String)>,
+    /// A transfer may start and finish in the same poll. Only its last notice is relevant.
+    pub(crate) download_notices: BTreeMap<DownloadId, (ProfileId, Notice)>,
     pub(crate) clipboard: Option<elaris::ladybird::ClipboardText>,
     pub(crate) validation_message: Option<String>,
     /// An image a page menu's Copy Image asked for.
