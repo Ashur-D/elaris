@@ -55,7 +55,14 @@ fn answer_sleep(state: &mut AppState, fake: &FakeEngine, tab: TabId, kept: bool)
         .send(Update::Tab(tab, TabUpdate::Slept { kept, blockers: 0 }))
         .unwrap();
     state.browser.poll();
-    if state.browser.tab(tab).unwrap().engine.closing_for_sleep.is_some() {
+    if state
+        .browser
+        .tab(tab)
+        .unwrap()
+        .engine
+        .closing_for_sleep
+        .is_some()
+    {
         fake.updates.send(Update::SleepClosed(tab, true)).unwrap();
         state.browser.poll();
     }

@@ -264,7 +264,11 @@ fn a_page_download_waits_for_an_unrelated_file_picker() {
     });
     let tab = ui.state.browser.active_tab().unwrap().id();
     fake.updates
-        .send(crate::engine::Update::DownloadPrompt(tab, 1, "report.pdf".into()))
+        .send(crate::engine::Update::DownloadPrompt(
+            tab,
+            1,
+            "report.pdf".into(),
+        ))
         .unwrap();
     settle(&mut ui);
     assert_eq!(ui.file_dialog().unwrap().0, elaris_ui::FileDialogKind::Open);

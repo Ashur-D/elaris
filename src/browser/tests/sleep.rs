@@ -137,7 +137,11 @@ fn a_save_request_keeps_the_view_through_the_dialog_even_if_sleep_was_pending() 
     sent(&fake);
     report_sleep(&fake, tab, true);
     fake.updates
-        .send(crate::engine::Update::DownloadPrompt(tab, 1, "x.pdf".into()))
+        .send(crate::engine::Update::DownloadPrompt(
+            tab,
+            1,
+            "x.pdf".into(),
+        ))
         .unwrap();
     browser.poll();
     assert_eq!(sent(&fake), [Command::ForgetSleep(tab)]);
@@ -208,7 +212,10 @@ fn a_navigation_during_sleep_follows_restoration_of_the_original_page() {
     assert_eq!(
         navigation(&fake, id),
         [
-            view(id, ViewCommand::Restore("https://background.example".into())),
+            view(
+                id,
+                ViewCommand::Restore("https://background.example".into())
+            ),
             view(id, ViewCommand::Load("https://new.example/".into())),
         ]
     );
@@ -278,7 +285,10 @@ fn repeated_reloads_of_a_sleeping_tab_wait_for_one_hard_reload_on_wake() {
     assert_eq!(
         navigation(&fake, id),
         [
-            view(id, ViewCommand::Restore("https://background.example".into())),
+            view(
+                id,
+                ViewCommand::Restore("https://background.example".into())
+            ),
             view(id, ViewCommand::ReloadBypassingCache),
         ]
     );

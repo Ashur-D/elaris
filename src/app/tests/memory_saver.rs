@@ -140,7 +140,9 @@ fn sleeping_the_last_awake_tab_shows_no_tab_without_reopening_it() {
         ))
         .unwrap();
     state.browser.poll();
-    fake.updates.send(Update::SleepClosed(active, true)).unwrap();
+    fake.updates
+        .send(Update::SleepClosed(active, true))
+        .unwrap();
     state.browser.poll();
     assert!(state.browser.tab(active).unwrap().asleep);
     assert!(state.browser.active_tab().is_none());

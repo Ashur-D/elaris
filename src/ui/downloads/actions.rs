@@ -45,14 +45,19 @@ impl Action {
             Self::Retry if state.settings.ask_download_location => {
                 let owner = state.browser.downloads_owner();
                 state.browser.download(id).map(|download| {
-                    state.choose_download_path(owner, download.filename, tx, move |state, path, tx| {
-                        if path.is_some()
-                            && state.browser.downloads_owner() == owner
-                            && state.browser.retry_download_to(id, path).is_err()
-                        {
-                            Self::Retry.show_error(state, tx);
-                        }
-                    });
+                    state.choose_download_path(
+                        owner,
+                        download.filename,
+                        tx,
+                        move |state, path, tx| {
+                            if path.is_some()
+                                && state.browser.downloads_owner() == owner
+                                && state.browser.retry_download_to(id, path).is_err()
+                            {
+                                Self::Retry.show_error(state, tx);
+                            }
+                        },
+                    );
                 })
             }
             Self::Retry => state.browser.retry_download(id).map(drop),

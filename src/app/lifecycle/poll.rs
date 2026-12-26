@@ -1248,7 +1248,9 @@ mod tests {
             .browser
             .share_downloads(owner, std::sync::Arc::clone(&list));
         assert_eq!(
-            list.lock().unwrap().apply(first, completed("file.zip"), false),
+            list.lock()
+                .unwrap()
+                .apply(first, completed("file.zip"), false),
             Some(Notice::Completed)
         );
         announce_downloads(&mut state, &mut polled, &mut tx);

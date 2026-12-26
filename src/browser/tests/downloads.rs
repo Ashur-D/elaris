@@ -536,7 +536,10 @@ fn a_transfer_reports_completion_once_even_after_resuming() {
     );
     assert!(!browser.has_session_downloads());
     let resumed = update(DownloadStatus::Downloading);
-    assert_eq!(browser.download_list().apply(restored, resumed, false), None);
+    assert_eq!(
+        browser.download_list().apply(restored, resumed, false),
+        None
+    );
     assert!(browser.has_session_downloads());
     let mut finished = update(DownloadStatus::Completed);
     finished.filename = "file (1).zip".into();
@@ -611,7 +614,10 @@ fn download_announcements_follow_window_privacy_in_either_poll_order() {
         ];
         for (polled, name) in windows {
             let notices = polled.download_notices.into_values().collect::<Vec<_>>();
-            assert_eq!(notices, [(ProfileId::DEFAULT, Notice::Started(name.into()))]);
+            assert_eq!(
+                notices,
+                [(ProfileId::DEFAULT, Notice::Started(name.into()))]
+            );
         }
         assert_eq!(ordinary.downloads().len(), 1);
         assert_eq!(private.downloads().len(), 1);

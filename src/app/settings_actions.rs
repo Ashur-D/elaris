@@ -794,9 +794,9 @@ impl super::AppState {
 
     pub(super) fn sync_download_prompt(&self) {
         if let Some(engine) = self.browser.engine() {
-            engine
-                .in_mode(false)
-                .send(Command::SetDownloadPrompt(self.settings.ask_download_location));
+            engine.in_mode(false).send(Command::SetDownloadPrompt(
+                self.settings.ask_download_location,
+            ));
         }
     }
 

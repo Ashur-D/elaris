@@ -436,9 +436,9 @@ impl Browser {
                             elaris_core::context::ContainerId::DEFAULT
                         }
                     };
-                    if let Some(notice) = self
-                        .downloads_of(profile)
-                        .apply_in(id, update, self.private, container)
+                    if let Some(notice) =
+                        self.downloads_of(profile)
+                            .apply_in(id, update, self.private, container)
                     {
                         polled.download_notices.insert(id, (profile, notice));
                     }

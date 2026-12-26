@@ -193,7 +193,10 @@ impl Runtime {
         surface: Surface,
         preview_revision: u64,
     ) -> Result<(), String> {
-        view.set_download_prompt(self.download_prompts.contains(&view.context().key().profile()));
+        view.set_download_prompt(
+            self.download_prompts
+                .contains(&view.context().key().profile()),
+        );
         if view.is_private() {
             let sites = self.private_force_dark_engine_sites();
             self.ladybird

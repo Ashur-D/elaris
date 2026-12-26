@@ -956,8 +956,12 @@ fn saving_a_search_keyword_changes_nothing_else() {
 fn download_prompt_and_folder_are_validated_separately() {
     let config = parse("[downloads]\ndirectory = 'relative'\nask_where_to_save = true\n").unwrap();
     assert!(config.settings.ask_download_location);
-    assert_eq!(config.settings.download_directory, DownloadDirectory::Default);
-    let config = parse("[downloads]\ndirectory = '/tmp/files'\nask_where_to_save = 'yes'\n").unwrap();
+    assert_eq!(
+        config.settings.download_directory,
+        DownloadDirectory::Default
+    );
+    let config =
+        parse("[downloads]\ndirectory = '/tmp/files'\nask_where_to_save = 'yes'\n").unwrap();
     assert!(!config.settings.ask_download_location);
     assert_eq!(
         config.settings.download_directory,

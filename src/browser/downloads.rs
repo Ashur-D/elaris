@@ -212,7 +212,7 @@ impl Browser {
                 (visible
                     && page.engine.download_dialog.strong_count() == 0
                     && self.page(page.id()).is_some())
-                    .then_some((request, page.id()))
+                .then_some((request, page.id()))
             })
             .min_by_key(|&(request, _)| request);
         self.download_prompts_pending = pending;
