@@ -637,7 +637,7 @@ impl Ladybird {
         Ok(id)
     }
 
-    /// Starts a direct HTTP(S) download to a destination the user chose, replacing a file already there.
+    /// Starts a direct HTTP(S) download at a chosen path, numbering the file on collision.
     pub fn start_download_to(&mut self, url: &str, destination: &Path) -> Result<u64, String> {
         let url = CString::new(url).map_err(|_| "URL contains an interior NUL byte".to_owned())?;
         let destination = CString::new(destination.as_os_str().as_encoded_bytes())

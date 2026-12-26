@@ -1,3 +1,64 @@
+static void prompt_download_path(u64 view_id, AK::ByteString const& filename,
+                                 WebView::BrowsingSession::DownloadPathReply reply) {
+    auto* bridge = s_application ? s_application->host : nullptr;
+    if (bridge && bridge->callback) {
+        for (auto* handle : bridge->views) {
+            if (handle->view->view_id() != view_id)
+                continue;
+            // A page cannot leave an unlimited number of bodies waiting on native dialogs.
+            if (!handle->id || handle->popup_closed || handle->download_prompts.size() >= 8)
+                break;
+            auto request = ++bridge->next_request;
+            handle->download_prompts.emplace(request, AK::move(reply));
+            auto name = Web::sanitize_suggested_download_filename(filename).to_byte_string();
+            emit(handle, ELARIS_LADYBIRD_DOWNLOAD_PROMPT, name.characters(), 0, request);
+            return;
+        }
+    }
+    reply({});
+}
+
+extern "C" void elaris_ladybird_set_download_prompt(ElarisLadybirdView* handle, int32_t ask) {
+    if (!handle || !on_owner_thread(handle->bridge))
+        return;
+    auto& prompt = handle->view->session().prompt_download_path;
+    if (ask)
+        prompt = prompt_download_path;
+    else
+        prompt = {};
+}
+
+extern "C" int32_t elaris_ladybird_has_download_prompt(ElarisLadybirdView* handle) {
+    return handle && on_owner_thread(handle->bridge) && !handle->download_prompts.empty();
+}
+
+// The picker returns only a path. It can't authorize replacing a particular file, so leave
+// collision handling to FileDownloader's exclusive rename at completion.
+static bool valid_download_destination(AK::LexicalPath const& path) {
+    return path.is_absolute() && !FileSystem::is_directory(path.string()) && !download_path_in_use(path);
+}
+
+extern "C" int32_t elaris_ladybird_reply_to_download(ElarisLadybirdView* handle, uint64_t request_id,
+                                                     char const* path) {
+    if (!handle || !on_owner_thread(handle->bridge))
+        return fail("download choice requires a view on its initialization thread");
+    auto pending = handle->download_prompts.extract(request_id);
+    if (pending.empty())
+        return succeed();
+    auto& reply = pending.mapped();
+    if (!path || handle->view->session().retired()) {
+        reply({});
+        return succeed();
+    }
+    AK::LexicalPath destination{path};
+    if (!valid_download_destination(destination)) {
+        reply({});
+        return fail("the chosen download destination is unavailable");
+    }
+    reply(AK::move(destination));
+    return succeed();
+}
+
 extern "C" int32_t elaris_ladybird_set_download_directory(ElarisLadybird* bridge, char const* path) {
     if (!bridge)
         return fail("bridge is required");
@@ -52,10 +113,11 @@ extern "C" int32_t elaris_ladybird_start_download_to(ElarisLadybird* bridge, cha
     if (!parsed.has_value() || !parsed->scheme().is_one_of("http"sv, "https"sv))
         return fail("download URL must use HTTP or HTTPS");
 
-    // The user chose this path in a save dialog, so an existing file there is replaced.
+    AK::LexicalPath path{destination};
+    if (!valid_download_destination(path))
+        return fail("the chosen download destination is unavailable");
     *out_download_id = s_application->file_downloader().download_file(
-        WebView::IsPrivate::No, parsed.value(), AK::LexicalPath{destination},
-        WebView::FileDownloader::MayReplaceDestination::Yes);
+        WebView::IsPrivate::No, parsed.value(), AK::move(path), WebView::FileDownloader::MayReplaceDestination::No);
     return succeed();
 }
 

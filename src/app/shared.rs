@@ -32,6 +32,7 @@ impl AppState {
                 return true;
             }
             let previous = self.engine_download_directory();
+            let prompt = self.settings.ask_download_location != settings.ask_download_location;
             self.prepare_chrome(&settings);
             let changed = self.settings.content_blocking != settings.content_blocking;
             let force_dark = self.settings.force_dark != settings.force_dark
@@ -59,6 +60,9 @@ impl AppState {
             self.browser
                 .set_split_view_limit(self.settings.split_view_limit);
             let current = self.engine_download_directory();
+            if prompt {
+                self.sync_download_prompt();
+            }
             if previous != current {
                 self.browser.set_download_directory(current);
             }
@@ -86,9 +90,11 @@ impl AppState {
                 self.browser
                     .set_other_split_limit(profile, settings.split_view_limit);
                 if let Some(engine) = self.browser.engine() {
-                    engine
-                        .for_profile(profile, Some(services.lease()))
-                        .send(super::space_profiles::force_dark_command(&settings));
+                    let owner = engine.for_profile(profile, Some(services.lease()));
+                    owner.send(super::space_profiles::force_dark_command(&settings));
+                    owner.send(crate::engine::Command::SetDownloadPrompt(
+                        settings.ask_download_location,
+                    ));
                 }
             }
         }

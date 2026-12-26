@@ -963,8 +963,8 @@ impl ProfileUsers {
     }
 }
 
-/// Gives the engine session `engine` reaches the profile's site permissions, autoplay, content
-/// blocking and forced dark mode, which it otherwise starts from its own saved state.
+/// Gives the engine session `engine` reaches the profile's download prompt, site permissions,
+/// autoplay, content blocking and forced dark mode.
 #[cfg(feature = "ladybird-bridge")]
 pub(super) fn send_preferences(
     engine: &Engine,
@@ -972,6 +972,9 @@ pub(super) fn send_preferences(
     permissions: &PermissionStore,
     shields: &crate::shields::Service,
 ) {
+    engine
+        .in_mode(false)
+        .send(Command::SetDownloadPrompt(settings.ask_download_location));
     engine.send(Command::SetPermissions(permissions.clone()));
     for kind in PermissionKind::ALL {
         if permissions.default_blocked(kind) {

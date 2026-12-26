@@ -132,10 +132,30 @@ impl Runtime {
             | SessionCommand::PermissionDefault(..)
             | SessionCommand::Permission(..)
             | SessionCommand::Permissions(_)) => self.change_session_setting(key, setting),
+            SessionCommand::DownloadPrompt(ask) => {
+                self.change_download_prompt(key.profile(), ask);
+                None
+            }
             SessionCommand::Directory(path) => self
                 .change_download_directory(key, path)
                 .err()
                 .map(|error| Update::DownloadDirectoryFailed(error, key)),
+        }
+    }
+
+    /// The same choice applies to the profile's ordinary, container and private views.
+    pub(super) fn change_download_prompt(&mut self, profile: ProfileId, ask: bool) {
+        let changed = if ask {
+            self.download_prompts.insert(profile)
+        } else {
+            self.download_prompts.remove(&profile)
+        };
+        if changed {
+            for view in self.views.values() {
+                if view.view.context().key().profile() == profile {
+                    view.view.set_download_prompt(ask);
+                }
+            }
         }
     }
 

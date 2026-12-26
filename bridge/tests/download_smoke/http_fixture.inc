@@ -408,9 +408,16 @@ request.onsuccess = () => {
             return;
         }
 
-        if (path == "/link-page") {
+        if (path == "/link-page" || path == "/blob-page") {
             std::string body = "<!doctype html><title>Download Link</title><a href=\"/link-file\" "
                                "download=\"link-suggested.txt\" style=\"font-size:24px\">Download fixture</a>";
+            if (path == "/blob-page")
+                body = R"HTML(<!doctype html><a id="save" download="viewer.pdf" style="font-size:24px">Save</a>
+                    <script>
+                    const link = document.getElementById('save');
+                    link.href = URL.createObjectURL(new Blob(['%PDF-1.7\nfixture'], {type:'application/pdf'}));
+                    document.title = 'Blob ready';
+                    </script>)HTML";
             auto header = "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nConnection: close\r\nContent-Length: " +
                           std::to_string(body.size()) + "\r\n\r\n";
             (void)send_all(socket, header.data(), header.size());

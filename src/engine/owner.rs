@@ -94,6 +94,7 @@ impl Command {
             | Self::DownloadAction(..)
             | Self::ForgetPrivateDownloads(_) => Scope::Transfer,
             Self::SetDownloadDirectory(_)
+            | Self::SetDownloadPrompt(_)
             | Self::SetAutoplay(..)
             | Self::SetForceDark(..)
             | Self::ClearBrowsingData(..)
@@ -124,6 +125,7 @@ impl Command {
             Self::View(tab, _)
             | Self::ShieldsSnapshot(tab, _)
             | Self::CloseForReset(tab, _)
+            | Self::CloseForSleep(tab)
             | Self::ForgetSleep(tab)
             | Self::PreflightClose(tab)
             | Self::ClearCacheAndReload(tab)

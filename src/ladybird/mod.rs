@@ -384,6 +384,8 @@ pub enum Event {
     },
     CloseDecision(bool),
     FormPicker(Option<(u64, FormPicker)>),
+    /// A page download waiting for the host to choose a destination or cancel.
+    DownloadPrompt(u64, String),
     ContextMenu(PageMenu),
     Clipboard(ClipboardText),
     ValidationMessage(String),

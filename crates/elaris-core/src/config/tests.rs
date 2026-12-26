@@ -953,6 +953,20 @@ fn saving_a_search_keyword_changes_nothing_else() {
 }
 
 #[test]
+fn download_prompt_and_folder_are_validated_separately() {
+    let config = parse("[downloads]\ndirectory = 'relative'\nask_where_to_save = true\n").unwrap();
+    assert!(config.settings.ask_download_location);
+    assert_eq!(config.settings.download_directory, DownloadDirectory::Default);
+    let config = parse("[downloads]\ndirectory = '/tmp/files'\nask_where_to_save = 'yes'\n").unwrap();
+    assert!(!config.settings.ask_download_location);
+    assert_eq!(
+        config.settings.download_directory,
+        DownloadDirectory::Custom("/tmp/files".into())
+    );
+    assert!(config.issues[0].contains("[downloads].ask_where_to_save"));
+}
+
+#[test]
 fn invalid_values_fall_back_with_key_specific_messages() {
     let config = parse(
         "[appearance]\ntheme = \"sepia\"\n[search]\nengine = 5\n[downloads]\ndirectory = \"relative\"\n[startup]\nmode = \"later\"\n",
@@ -1434,6 +1448,7 @@ fn every_setting_change_round_trips_through_the_shared_model() {
         SettingsChange::DownloadDirectory(DownloadDirectory::Custom(PathBuf::from(
             "/tmp/elaris-downloads",
         ))),
+        SettingsChange::AskDownloadLocation(true),
         SettingsChange::HideIdleDownloadsButton(true),
         SettingsChange::Startup(StartupMode::BlankWindow),
     ] {
@@ -1452,6 +1467,7 @@ fn every_setting_change_round_trips_through_the_shared_model() {
         loaded.settings.download_directory,
         DownloadDirectory::Custom(PathBuf::from("/tmp/elaris-downloads"))
     );
+    assert!(loaded.settings.ask_download_location);
     assert!(loaded.settings.hide_idle_downloads_button);
     assert_eq!(loaded.settings.startup, StartupMode::BlankWindow);
     fs::remove_file(path).expect("remove round-trip config");

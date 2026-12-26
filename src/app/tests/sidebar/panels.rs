@@ -297,11 +297,33 @@ fn a_finished_transfer_does_not_move_keyboard_focus_from_pause_to_an_unrelated_a
     assert_eq!(focus(&window).as_deref(), Some("downloads-panel"));
     let retry = format!("download-action-{}-Retry download", id.get());
     assert!(window.presented(&retry).is_some());
+    window.update(|state, _| state.set_ask_download_location(true));
     window.key(key(Key::Enter));
+    settle(&mut window);
+    assert_eq!(
+        window.file_dialog().unwrap().1.file_name.as_deref(),
+        Some("book.pdf")
+    );
+    window.resolve_file_dialog(None).unwrap();
+    settle(&mut window);
+    assert_eq!(
+        window.state.browser.download(id).unwrap().status,
+        Status::Failed
+    );
+    assert!(
+        fake.commands
+            .try_iter()
+            .all(|command| !matches!(command, crate::engine::Command::StartDownload(..)))
+    );
+    window.key(key(Key::Enter));
+    settle(&mut window);
+    let path = std::path::PathBuf::from("/tmp/renamed.pdf");
+    window.resolve_file_dialog(Some(path.clone())).unwrap();
     settle(&mut window);
     assert!(fake.commands.try_iter().any(|command| matches!(
         command,
-        crate::engine::Command::StartDownload(_, request) if request.url == "https://example.com/book.pdf"
+        crate::engine::Command::StartDownload(_, request)
+            if request.url == "https://example.com/book.pdf" && request.destination.as_ref() == Some(&path)
     )));
 }
 

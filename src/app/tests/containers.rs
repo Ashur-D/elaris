@@ -321,19 +321,23 @@ fn container_download_retries_in_its_session_or_fails_if_deleted() {
         .browser
         .start_download(Request::new(MAIL), site)
         .unwrap();
-    let fail = |state: &mut AppState, download| {
+    let fail = |state: &mut AppState, download, destination| {
         assert!(fake.commands.try_iter().any(|command| {
-            matches!(command, Command::InSession(scope, SessionCommand::Start(started, _))
-                if scope.key == key && started == download)
+            matches!(command, Command::InSession(scope, SessionCommand::Start(started, request))
+                if scope.key == key && started == download && request.destination == destination)
         }));
         fake.updates
             .send(Update::DownloadStartFailed(download, "offline".into(), key))
             .unwrap();
         state.browser.poll();
     };
-    fail(&mut state, first);
-    let second = state.browser.retry_download(first).unwrap();
-    fail(&mut state, second);
+    fail(&mut state, first, None);
+    let path = root.path().join("chosen.txt");
+    let second = state
+        .browser
+        .retry_download_to(first, Some(path.clone()))
+        .unwrap();
+    fail(&mut state, second, Some(path));
     lease.delete_container(id).unwrap();
     assert!(state.browser.retry_download(second).is_err());
     assert!(

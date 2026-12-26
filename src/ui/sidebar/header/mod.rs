@@ -552,7 +552,7 @@ fn history_button(state: &AppState, theme: &Theme, direction: i32) -> El {
             state.navigation_menu = Some((id, point));
             state
                 .browser
-                .send(id, ViewCommand::NavigationItems { direction, request });
+                .send_navigation(id, ViewCommand::NavigationItems { direction, request });
         })
 }
 

@@ -23,6 +23,7 @@ struct FindResult {
 struct Events {
     unsigned navigation{};
     unsigned committed_navigation{};
+    std::string committed_url;
     unsigned new_tabs{};
     uint64_t mini_link{};
     uint64_t mini_popup{};
@@ -47,6 +48,7 @@ struct Events {
     unsigned title{};
     unsigned loading_started{};
     unsigned loading_finished{};
+    bool loading{};
     unsigned frames{};
     unsigned favicons{};
     int32_t history{};
@@ -133,12 +135,14 @@ static void on_event(void* context, ElarisLadybirdEvent const* event) {
         break;
     case ELARIS_LADYBIRD_NAVIGATION_COMMITTED:
         ++events.committed_navigation;
+        events.committed_url = event->text;
         break;
     case ELARIS_LADYBIRD_TITLE:
         ++events.title;
         events.last_title = event->text;
         break;
     case ELARIS_LADYBIRD_LOADING:
+        events.loading = event->value;
         event->value ? ++events.loading_started : ++events.loading_finished;
         break;
     case ELARIS_LADYBIRD_FRAME:
@@ -367,7 +371,8 @@ static bool page_find(ElarisLadybird* bridge, ElarisLadybirdView* view, Events& 
 }
 
 // Viewing source opens a tab the host adopts, holding the page's highlighted markup.
-static bool page_source(ElarisLadybird* bridge, ElarisLadybirdView* view, uint64_t view_id, EventsByView& all_events) {
+static bool page_source(ElarisLadybird* bridge, ElarisLadybirdView* view, uint64_t view_id, EventsByView& all_events,
+                        char const* expected = nullptr) {
     constexpr uint64_t source_id = 900;
     auto& events = all_events[view_id];
     if (!check(elaris_ladybird_view_source(view), "view source") ||
@@ -384,12 +389,19 @@ static bool page_source(ElarisLadybird* bridge, ElarisLadybirdView* view, uint64
     }
     auto& source_events = all_events[source_id];
     auto loaded = pump_until(bridge, [&] { return source_events.loading_finished > 0; });
+    if (loaded && expected) {
+        loaded = check(elaris_ladybird_find(source, expected, 706), "find restored markup") &&
+                 pump_until(bridge, [&] {
+                     return !source_events.find_results.empty() && source_events.find_results.back().request_id == 706 &&
+                            source_events.find_results.back().total_match_count > 0;
+                 });
+    }
     elaris_ladybird_destroy_view(source);
     // A pending tab reports under id 0 until the host adopts it.
     all_events.erase(0);
     all_events.erase(source_id);
     if (!loaded) {
-        std::cerr << "the source tab should finish loading its highlighted markup\n";
+        std::cerr << "the source tab should show the page's highlighted markup\n";
         return false;
     }
     return true;
@@ -712,6 +724,7 @@ static bool sleep_and_wake(ElarisLadybird* bridge, EventsByView& events) {
         check(elaris_ladybird_create_view(bridge, id, &view), "wake view") &&
         check(elaris_ladybird_resize(view, 400, 300, 1), "resize woken view") &&
         elaris_ladybird_restore_discarded(view) == 1 &&
+        page_source(bridge, view, id, events, "Second") &&
         pump_until(bridge, [&] { return tab.last_title == "Second" && tab.history == ELARIS_LADYBIRD_HISTORY_BACK; });
     if (!passed)
         std::cerr << "a woken tab should show its page with its history, observed title '" << tab.last_title
@@ -719,6 +732,49 @@ static bool sleep_and_wake(ElarisLadybird* bridge, EventsByView& events) {
     // Its state was used up, so there is nothing more to restore, and forgetting it again does nothing.
     passed = passed && elaris_ladybird_restore_discarded(view) == 0;
     elaris_ladybird_forget_discarded(id);
+
+    auto restore_again = [&] {
+        tab.discarded = -1;
+        if (!pump_until(bridge, [&] { return tab.loading_finished && !tab.loading; }) ||
+            !check(elaris_ladybird_set_visible(view, 0), "hide restored view") ||
+            !check(elaris_ladybird_discard(view, 1, 0), "sleep restored view") ||
+            !pump_until(bridge, [&] { return tab.discarded == 1; }))
+            return false;
+        elaris_ladybird_destroy_view(view);
+        view = nullptr;
+        tab = {};
+        return check(elaris_ladybird_create_view(bridge, id, &view), "wake and navigate") &&
+               check(elaris_ladybird_resize(view, 400, 300, 1), "resize before navigation") &&
+               elaris_ladybird_restore_discarded(view) == 1;
+    };
+
+    // Submit the new address before Ladybird gets a chance to pump the restore.
+    constexpr auto third = "data:text/html,third";
+    constexpr auto both = ELARIS_LADYBIRD_HISTORY_BACK | ELARIS_LADYBIRD_HISTORY_FORWARD;
+    passed = passed && restore_again() &&
+             check(elaris_ladybird_load(view, third), "navigate during restore") &&
+             pump_until(bridge, [&] { return tab.committed_url == third; }) &&
+             check(elaris_ladybird_traverse_history(view, -1), "back to restored page") &&
+             pump_until(bridge, [&] {
+                 return tab.committed_url.find("Second") != std::string::npos && tab.last_title == "Second" &&
+                        tab.history == both;
+             });
+    if (!passed)
+        std::cerr << "a navigation during wake should commit and preserve both earlier entries\n";
+
+    // From Second, Back must reach First before the new address starts. It then replaces the forward trail.
+    constexpr auto latest = "data:text/html,latest";
+    passed = passed && restore_again() &&
+             check(elaris_ladybird_traverse_history(view, -1), "back during restore") &&
+             check(elaris_ladybird_load(view, "data:text/html,obsolete"), "superseded address") &&
+             check(elaris_ladybird_load(view, latest), "navigate after back during restore") &&
+             pump_until(bridge, [&] {
+                 return tab.committed_url == latest && tab.history == ELARIS_LADYBIRD_HISTORY_BACK;
+             }) &&
+             check(elaris_ladybird_traverse_history(view, -1), "back from latest address") &&
+             pump_until(bridge, [&] {
+                 return tab.last_title == "First" && tab.history == ELARIS_LADYBIRD_HISTORY_FORWARD;
+             });
     elaris_ladybird_destroy_view(view);
     return passed;
 }

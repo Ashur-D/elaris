@@ -586,6 +586,7 @@ impl Engine {
                 SessionCommand::ClearBrowsingData(since, data, reply)
             }
             Command::SetDownloadDirectory(path) => SessionCommand::Directory(path),
+            Command::SetDownloadPrompt(ask) => SessionCommand::DownloadPrompt(ask),
             Command::SetPermissionDefault(kind, blocked) => {
                 SessionCommand::PermissionDefault(kind, blocked)
             }

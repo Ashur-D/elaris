@@ -116,7 +116,7 @@ impl Browser {
             &mut self.hidden_sidebars,
         );
         for tab in self.tabs.iter_mut().chain(extra) {
-            if tab.is_internal() {
+            if tab.is_internal() || tab.engine.closing_for_sleep.is_some() {
                 continue;
             }
             let named = tab.container().and_then(|_| tab.handle(&self.engines));
@@ -249,6 +249,20 @@ impl Browser {
                     tab.note_load(&url);
                     ViewCommand::Load(url)
                 });
+            }
+            // The bridge holds a new load until Ladybird finishes reconstructing the restored page.
+            if tab.engine.pending_load.is_none() && !tab.engine.after_sleep.is_empty() {
+                for command in std::mem::take(&mut tab.engine.after_sleep) {
+                    if let Command::View(_, view) = &command {
+                        if let ViewCommand::Load(url) = view {
+                            tab.note_load(url);
+                        }
+                        if view.invalidates_preview() {
+                            tab.surface.request_preview_invalidation();
+                        }
+                    }
+                    engine.send(command);
+                }
             }
             let focused = !window.suspended && active && window.focused && window.viewport_focused;
             if tab.engine.focused != focused {

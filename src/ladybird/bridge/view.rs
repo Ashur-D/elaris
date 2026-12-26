@@ -321,6 +321,39 @@ impl WebView {
         })
     }
 
+    /// Sets the page download policy of this view's browsing session.
+    pub fn set_download_prompt(&self, ask: bool) {
+        // SAFETY: The view is live and on its owner's thread.
+        unsafe { elaris_ladybird_set_download_prompt(self.raw.as_ptr(), i32::from(ask)) }
+    }
+
+    /// Includes requests whose events have yet to reach the window.
+    pub fn has_download_prompt(&self) -> bool {
+        // SAFETY: The view is live and on its owner's thread.
+        unsafe { elaris_ladybird_has_download_prompt(self.raw.as_ptr()) != 0 }
+    }
+
+    pub fn reply_to_download(
+        &self,
+        request_id: u64,
+        destination: Option<&std::path::Path>,
+    ) -> Result<(), String> {
+        let path = destination
+            .map(|path| CString::new(path.as_os_str().as_encoded_bytes()))
+            .transpose();
+        // Always answer, including cancellation if the path cannot cross the C boundary.
+        let pointer = path
+            .as_ref()
+            .ok()
+            .and_then(Option::as_ref)
+            .map_or(std::ptr::null(), |path| path.as_ptr());
+        // SAFETY: The view and optional path live through this owner-thread call.
+        status_result(unsafe {
+            elaris_ladybird_reply_to_download(self.raw.as_ptr(), request_id, pointer)
+        })?;
+        path.map(drop).map_err(|error| error.to_string())
+    }
+
     /// Replies to the picker that still owns the request ID.
     pub fn reply_to_picker(
         &mut self,

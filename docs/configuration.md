@@ -215,14 +215,20 @@ you relaunch Elaris. To remove it for good, turn off **Show the Send feedback bu
 show_feedback_bar = false
 ```
 
-## Downloads button
+## Downloads
 
-In **Settings → General → Browser buttons**, turn on **Hide the Downloads button when idle** to show it
-only when the list has a download from this session. Finished history is still available
-with **Command+Shift+J** on macOS or **Ctrl+J** on Linux by default.
+In **Settings → General → Downloads**, **Download location** sets this profile’s folder.
+**Ask where to save each file before downloading** is off by default. Turn it on to choose
+a name and folder for each download. The dialog starts in the profile’s folder each time.
+
+**Hide the Downloads button at startup** keeps the button hidden until the first download
+of the session. You can still open the history with **Command+Shift+J** on macOS or
+**Ctrl+J** on Linux.
 
 ```toml
 [downloads]
+directory = "default"
+ask_where_to_save = false
 hide_idle_button = true
 ```
 

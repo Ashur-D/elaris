@@ -286,6 +286,7 @@ impl RuntimeCore {
             input_time: crate::input::time::current(), clock: self.polled_at(), scale: self.env.scale, focus_visible: self.kbd.focus.keyboard(),
             focused: self.focused_key_at(focused_at), focused_path: self.kbd.focus.owned(), focused_link, focus_in_view, hover: self.hover_snapshot(),
             screen_reader: self.host.system_screen_reader,
+            file_dialog_open: self.host.file_dialog.is_open(),
             assistive: self.host.a11y.is_some() || cfg!(target_arch = "wasm32"), window_hidden: !self.live_visible(), window_maximized: self.host.maximized, pointer_mode: self.pointer_mode(), raw_pointer: self.share_raw_pointer(), ..Tx::default() };
         if self.tracing() { tx.cold_mut().trace = Some(crate::el::TraceCalls::default()); }
         tx

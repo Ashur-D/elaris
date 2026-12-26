@@ -11,6 +11,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <iterator>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -58,6 +59,7 @@ struct Events {
     std::map<uint64_t, uint64_t> frames;
     std::map<uint64_t, uint64_t> callbacks;
     std::map<uint64_t, uint64_t> prompts;
+    std::map<uint64_t, std::pair<uint64_t, std::string>> download_prompts;
     std::map<uint64_t, uint64_t> authentication;
     std::map<uint64_t, uint64_t> dialogs;
     std::map<uint64_t, uint64_t> popups;
@@ -82,6 +84,8 @@ static void on_event(void* context, ElarisLadybirdEvent const* event) {
         events.dialogs[event->view_id] = event->request_id;
     if (event->kind == ELARIS_LADYBIRD_PERMISSION_PROMPT)
         events.prompts[event->view_id] = event->request_id;
+    if (event->kind == ELARIS_LADYBIRD_DOWNLOAD_PROMPT)
+        events.download_prompts[event->view_id] = {event->request_id, event->text};
     if (event->kind == ELARIS_LADYBIRD_TITLE) {
         events.titles[event->view_id] = event->text ? event->text : "";
         return;
@@ -217,6 +221,31 @@ static bool click_link(ElarisLadybirdView* link_view) {
     click.type = ELARIS_LADYBIRD_MOUSE_UP;
     click.buttons = 0;
     return passed && check(elaris_ladybird_mouse_event(link_view, &click), "release link");
+}
+
+static bool prompted_link(ElarisLadybird* bridge, ElarisLadybirdView* view, Events& events,
+                          std::filesystem::path const& destination, std::string const& name,
+                          std::string const& expected, std::filesystem::path const& saved_path) {
+    auto before = events.downloads.size();
+    events.download_prompts.erase(98);
+    if (!click_link(view) || !pump_until(bridge, [&] { return events.download_prompts.contains(98); }))
+        return false;
+    auto [request, suggested] = events.download_prompts.at(98);
+    if (!request || suggested != name || events.downloads.size() != before) {
+        std::cerr << "unexpected Save prompt or download started before approval: " << suggested << '\n';
+        return false;
+    }
+    if (!check(elaris_ladybird_reply_to_download(view, request, destination.c_str()), "choose path") ||
+        !pump_until(bridge, [&] {
+            return std::any_of(events.downloads.begin(), events.downloads.end(), [&](auto const& entry) {
+                return entry.second.destination == saved_path.string() &&
+                       entry.second.status == ELARIS_LADYBIRD_DOWNLOAD_COMPLETED;
+            });
+        }))
+        return false;
+    std::ifstream file(saved_path, std::ios::binary);
+    std::string saved((std::istreambuf_iterator<char>(file)), {});
+    return saved == expected && events.downloads.size() == before + 1;
 }
 
 #include "download_smoke/persistent_session.inc"
@@ -530,6 +559,20 @@ int main(int argc, char** argv) {
         std::cerr << "download attribute filename did not reach the download observer\n";
         passed = false;
     }
+    if (passed) {
+        elaris_ladybird_set_download_prompt(link_view, 1);
+        auto chosen = root / "renamed.txt";
+        std::ofstream(chosen) << "mine";
+        passed = prompted_link(bridge, link_view, events, chosen, "link-suggested.txt", std::string(65536, 'x'),
+                               root / "renamed (1).txt") &&
+                 fs::file_size(chosen) == 4;
+        auto frames = events.frames[98];
+        auto pdf = root / "renamed.pdf";
+        passed = passed && check(elaris_ladybird_load(link_view, fixture.url("/blob-page").c_str()), "load blob") &&
+                 pump_until(bridge, [&] { return events.titles[98] == "Blob ready" && events.frames[98] > frames; }) &&
+                 prompted_link(bridge, link_view, events, pdf, "viewer.pdf", "%PDF-1.7\nfixture", pdf);
+        elaris_ladybird_set_download_prompt(link_view, 0);
+    }
     if (link_view)
         elaris_ladybird_destroy_view(link_view);
 
@@ -552,6 +595,21 @@ int main(int argc, char** argv) {
                  return it != events.downloads.end() && it->second.status == ELARIS_LADYBIRD_DOWNLOAD_IN_PROGRESS &&
                         it->second.bytes > 0;
              });
+    if (passed) {
+        bool found_partial = false;
+        for (auto const& entry : fs::directory_iterator(downloads_dir)) {
+            if (entry.path().extension() != ".download")
+                continue;
+            found_partial = true;
+            uint64_t conflict{};
+            if (elaris_ladybird_start_download_to(bridge, fixture.url("/small").c_str(), entry.path().c_str(),
+                                                  &conflict) == 0) {
+                std::cerr << "a Save request claimed another transfer's partial file\n";
+                passed = false;
+            }
+        }
+        passed = passed && found_partial;
+    }
     if (passed)
         passed = check(elaris_ladybird_cancel_download(bridge, cancelled_id), "cancel download") &&
                  pump_until(bridge, [&] { return finished(events, cancelled_id, ELARIS_LADYBIRD_DOWNLOAD_CANCELLED); });
@@ -592,19 +650,27 @@ int main(int argc, char** argv) {
     }
 
     uint64_t ranged_id{};
-    passed = passed && start(bridge, fixture.url("/resumable"), "ranged.bin", ranged_id) && pump_until(bridge, [&] {
+    auto ranged_path = downloads_dir / "ranged.bin";
+    passed = passed &&
+             check(elaris_ladybird_start_download_to(bridge, fixture.url("/resumable").c_str(), ranged_path.c_str(),
+                                                     &ranged_id),
+                   "start chosen download") &&
+             pump_until(bridge, [&] {
                  auto it = events.downloads.find(ranged_id);
                  return it != events.downloads.end() && it->second.can_resume && it->second.bytes > 0;
              });
     passed = passed && check(elaris_ladybird_pause_download(bridge, ranged_id, 1), "pause download") &&
              pump_until(bridge, [&] { return finished(events, ranged_id, ELARIS_LADYBIRD_DOWNLOAD_PAUSED); });
+    if (passed)
+        std::ofstream(ranged_path) << "arrived during transfer";
     passed = passed && check(elaris_ladybird_pause_download(bridge, ranged_id, 0), "resume download") &&
              pump_until(bridge, [&] { return finished(events, ranged_id, ELARIS_LADYBIRD_DOWNLOAD_COMPLETED); });
     if (passed) {
         auto const& ranged = events.downloads[ranged_id];
         std::error_code error;
         auto size = std::filesystem::file_size(ranged.destination, error);
-        if (error || size != 8U * 1024U * 1024U) {
+        if (error || size != 8U * 1024U * 1024U || ranged.destination != (downloads_dir / "ranged (1).bin").string() ||
+            fs::file_size(ranged_path) != std::string_view("arrived during transfer").size()) {
             std::cerr << "a paused and resumed download did not finish whole: " << size << " bytes\n";
             passed = false;
         }

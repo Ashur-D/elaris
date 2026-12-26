@@ -66,6 +66,7 @@ pub struct Tx {
     /// `Tx::text_focused`.
     pub(crate) text_focused: bool,
     pub(crate) window_modal: bool,
+    pub(crate) file_dialog_open: bool,
     /// Full tree path of the focused element, for [`Tx::focus_within`].
     pub(crate) focused_path: Option<String>,
     /// Focused inline link id (when focus sits on a [`Link`](crate::Link)), for [`Tx::focus_within`].

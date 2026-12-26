@@ -63,6 +63,12 @@ const FEEDBACK_BAR: Entry = Entry::new(
     "Closing the button hides it only until you restart Elaris.",
 )
 .keywords(&["feedback", "report", "bug", "suggestion", "sidebar", "hide"]);
+const ASK_DOWNLOAD_LOCATION: Entry = Entry::new(
+    "ask-download-location",
+    "Ask where to save each file before downloading",
+    "",
+)
+.keywords(&["downloads", "folder", "prompt", "save as"]);
 const HIDE_IDLE_DOWNLOADS: Entry = Entry::new(
     "hide-idle-downloads",
     "Hide the Downloads button at startup",
@@ -74,6 +80,7 @@ pub(super) const ENTRIES: &[&Entry] = &[
     &QUIT,
     &DEFAULT_BROWSER,
     &DOWNLOADS,
+    &ASK_DOWNLOAD_LOCATION,
     &FEEDBACK_BAR,
     &HIDE_IDLE_DOWNLOADS,
     &PROFILE_SWITCH,
@@ -178,6 +185,12 @@ fn downloads(cx: &mut PageContext) -> El {
         cx.theme,
         [
             with_detail(cx, &DOWNLOADS, path, actions([change, restore]).flex_wrap()),
+            preference(
+                cx,
+                &ASK_DOWNLOAD_LOCATION,
+                |s| s.settings.ask_download_location,
+                AppState::set_ask_download_location,
+            ),
             preference(
                 cx,
                 &HIDE_IDLE_DOWNLOADS,

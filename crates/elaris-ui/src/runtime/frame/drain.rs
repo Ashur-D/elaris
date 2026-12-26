@@ -305,6 +305,7 @@ impl RuntimeCore {
                 let need_poll = (std::mem::take(c.handler_ran) || std::mem::take(&mut c.tx.request_poll)) && !c.rt.is_panicked();
                 if need_poll {
                     let mut one = c.rt.transaction(c.app);
+                    one.file_dialog_open |= c.tx.file_dialog_busy();
                     one.clock = poll_clock;
                     one.input_waiting = *c.frame_had_input || c.rt.frame.queue.has_input();
                     match c.rt.run_poll_step(c.app, poll_clock, &mut one, true) {

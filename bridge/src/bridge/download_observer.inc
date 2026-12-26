@@ -47,24 +47,18 @@ class ElarisDownloadObserver final : public WebView::FileDownloaderObserver {
     uint64_t m_session_id;
 };
 
-static bool download_path_is_available(AK::LexicalPath const& path) {
-    if (FileSystem::exists(path.string()))
-        return false;
+static bool download_path_in_use(AK::LexicalPath const& path) {
     if (s_application->host) {
         for (auto const& entry : s_application->host->sessions) {
-            for (auto const& download : entry.second->file_downloader().downloads()) {
-                if (WebView::FileDownloader::status_is_active(download.status) &&
-                    download.destination.string() == path.string())
-                    return false;
-            }
+            if (entry.second->file_downloader().has_active_download_path(path))
+                return true;
         }
     }
-    for (auto const& download : WebView::Application::the().file_downloader().downloads()) {
-        if (WebView::FileDownloader::status_is_active(download.status) &&
-            download.destination.string() == path.string())
-            return false;
-    }
-    return true;
+    return WebView::Application::the().file_downloader().has_active_download_path(path);
+}
+
+static bool download_path_is_available(AK::LexicalPath const& path) {
+    return !FileSystem::exists(path.string()) && !download_path_in_use(path);
 }
 
 static ErrorOr<AK::LexicalPath> unique_download_path(AK::ByteString const& directory, AK::String const& file) {

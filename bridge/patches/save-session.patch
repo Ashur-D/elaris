@@ -64,7 +64,7 @@
      // URLs with an opaque path, such as data: URLs, do not contain a usable filename, so the default filename is
      // used instead.
      auto suggested_filename = url.has_an_opaque_path() ? ByteString {} : url.basename();
-@@ -6766,17 +6772,20 @@
+@@ -6766,17 +6772,16 @@
          suggested_filename = image_filename_with_extension(move(suggested_filename), *image_mime_type);
  
      if (prompt_for_path == PromptForPath::No) {
@@ -80,12 +80,12 @@
 +        auto session = owner.strong_ref();
 +        if (!session || session->retired())
 +            return;
-         // NB: A file at a path the user chose was there when the user chose to replace it, as saving asks before replacing.
-         auto may_replace_destination = FileSystem::exists(download_path.string())
-             ? FileDownloader::MayReplaceDestination::Yes
-             : FileDownloader::MayReplaceDestination::No;
+-        // NB: A file at a path the user chose was there when the user chose to replace it, as saving asks before replacing.
+-        auto may_replace_destination = FileSystem::exists(download_path.string())
+-            ? FileDownloader::MayReplaceDestination::Yes
+-            : FileDownloader::MayReplaceDestination::No;
 -        Application::the().file_downloader().download_file(is_private, url, download_path, may_replace_destination);
-+        session->file_downloader().download_file(session->is_private(), url, download_path, may_replace_destination);
++        session->file_downloader().download_file(session->is_private(), url, download_path, FileDownloader::MayReplaceDestination::No);
      });
  }
  

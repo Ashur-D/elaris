@@ -354,6 +354,77 @@ pub(super) fn page_downloads(
     save(runtime, tabs[1], &y, "later-y.bin");
     assert_eq!(std::fs::read_dir(&engine_dir).unwrap().count(), 0);
 
+    // Keep the original HTTP response alive while the user chooses, including in private
+    // windows. The other profile can still download automatically while the dialog is open.
+    handles[0].send(Command::SetDownloadPrompt(true));
+    assert!(deliver(runtime, fake).is_empty());
+    let ask = |runtime: &mut Runtime, tab: TabId, name: &str| {
+        let view = &mut runtime.views.get_mut(&tab).unwrap().view;
+        view.load(&server.url(name)).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(20);
+        loop {
+            assert!(Instant::now() < deadline, "no Save dialog for {name}");
+            runtime
+                .ladybird
+                .wait(Some(Duration::from_millis(10)))
+                .unwrap();
+            for update in runtime.handle_events() {
+                if let Update::DownloadPrompt(source, request, filename) = update {
+                    assert_eq!(source, tab);
+                    assert_eq!(filename, name);
+                    assert!(!moved.join(name).exists());
+                    return request;
+                }
+            }
+        }
+    };
+    let cancel = ask(runtime, tabs[0], "cancel-x.bin");
+    // A Save may be waiting in Ladybird before the window has seen its event.
+    handles[0].send(Command::CloseForSleep(tabs[0]));
+    assert!(matches!(
+        deliver(runtime, fake).as_slice(),
+        [Update::SleepClosed(tab, false)] if *tab == tabs[0]
+    ));
+    assert!(runtime.views[&tabs[0]].view.has_download_prompt());
+    save(runtime, tabs[1], &y, "unprompted-y.bin");
+    let chosen = base.join("chosen-private.bin");
+    let reply = |tab, request_id, destination| {
+        Command::View(
+            tab,
+            ViewCommand::ReplyToDownload {
+                request_id,
+                destination,
+            },
+        )
+    };
+    handles[0].send(reply(tabs[0], cancel, None));
+    assert!(deliver(runtime, fake).is_empty());
+    assert!(!runtime.views[&tabs[0]].view.has_download_prompt());
+    let request = ask(runtime, tabs[2], "prompt-private.bin");
+    // Neither a stale response nor the wrong view can claim this destination.
+    handles[0].send(reply(tabs[0], cancel, Some(chosen.clone())));
+    handles[0].send(reply(tabs[0], request, Some(chosen.clone())));
+    assert!(deliver(runtime, fake).is_empty());
+    assert!(!chosen.exists());
+    private.send(reply(tabs[2], request, Some(chosen.clone())));
+    assert!(deliver(runtime, fake).is_empty());
+    pump_until(runtime, "chosen private download", || {
+        std::fs::read(&chosen).is_ok_and(|saved| saved == b"saved")
+    });
+    assert_eq!(server.hits("prompt-private.bin"), 1);
+    assert!(!moved.join("cancel-x.bin").exists());
+    assert!(!moved.join("prompt-private.bin").exists());
+    let rejected = ask(runtime, tabs[0], "invalid-x.bin");
+    handles[0].send(reply(tabs[0], rejected, Some(moved.clone())));
+    assert!(matches!(
+        deliver(runtime, fake).as_slice(),
+        [Update::DownloadPathRejected(tab)] if *tab == tabs[0]
+    ));
+    assert!(!moved.join("invalid-x.bin").exists());
+    handles[0].send(Command::SetDownloadPrompt(false));
+    assert!(deliver(runtime, fake).is_empty());
+    save(runtime, tabs[0], &moved, "automatic-again.bin");
+
     for (engine, tab) in [&handles[0], &handles[1], &private].into_iter().zip(tabs) {
         engine.send(Command::Close(tab));
     }

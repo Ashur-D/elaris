@@ -106,6 +106,10 @@ fn prompt_replies_stay_with_the_profile_that_owns_the_view() {
                 answer: None,
             },
             ViewCommand::AllowPermissionWhileVisiting { request_id: 1 },
+            ViewCommand::ReplyToDownload {
+                request_id: 1,
+                destination: Some("/tmp/chosen.pdf".into()),
+            },
             ViewCommand::ReplyToDialog {
                 request_id: 1,
                 response: Some("x".into()),
@@ -184,10 +188,11 @@ fn only_the_engines_own_profile_changes_engine_wide_state() {
         engine.send(Command::SetForceDark(true, Vec::new()));
         engine.send(Command::Shields(ContextKey::DEFAULT, Default::default()));
         engine.send(Command::SetDownloadDirectory(None));
+        engine.send(Command::SetDownloadPrompt(true));
         engine.send(Command::SetPermissionDefault(PermissionKind::Camera, true));
         engine.send(clear());
     }
-    assert_eq!(queued(&fake).len(), 5);
+    assert_eq!(queued(&fake).len(), 6);
 }
 
 fn download(private: bool) -> DownloadUpdate {
@@ -564,6 +569,7 @@ fn a_private_window_cannot_change_the_default_sessions_state() {
             Command::SetForceDark(true, Vec::new()),
             Command::Shields(ContextKey::DEFAULT, Default::default()),
             Command::SetDownloadDirectory(None),
+            Command::SetDownloadPrompt(true),
             Command::SetPermissionDefault(PermissionKind::Camera, true),
             clear(),
             Command::SetAutoplay(elaris_core::permissions::AutoplayPolicy::Block, Vec::new()),
@@ -578,7 +584,7 @@ fn a_private_window_cannot_change_the_default_sessions_state() {
     for command in default_session() {
         first.send(command);
     }
-    assert_eq!(queued(&fake).len(), 6);
+    assert_eq!(queued(&fake).len(), 7);
     // Appearance is shared by every window and stays open to a private one.
     private.send(Command::ColorScheme(true));
     assert_eq!(queued(&fake).len(), 1);
@@ -736,6 +742,7 @@ fn a_closed_tab_is_not_claimed_by_another_profile_and_a_reset_keeps_its_owner() 
     let a = TabId::next();
     open(&first, a, false);
     first.send(Command::CloseForReset(a, 1));
+    assert!(!second.try_send(Command::CloseForSleep(a)));
     // The reset reuses the identity: only its owner can open it again.
     open(&second, a, false);
     open(&first, a, false);

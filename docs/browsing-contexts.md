@@ -309,7 +309,7 @@ Production admission stays closed: only the default profile opens, and no entry 
 Still open and still blocking admission:
 
 * **One engine, one profile directory.** Resolved in Stage 4: the runtime opens a profile's views in a native session in roots that profile owns (`two_profiles`).
-* **Bridge-wide commands.** Resolved in Stage 4: autoplay, force-dark, content blocking, download directory and permissions are session commands for any other profile.
+* **Bridge-wide commands.** Resolved in Stage 4: autoplay, force-dark, content blocking, download directory, download prompts and permissions are session commands for any other profile. A profile’s prompt preference applies to its named containers and private views. A Save dialog answers only the originating view’s request in the same engine generation.
 * **Host downloads** start in the session of the window that asked (`session_host_downloads`).
 * **Session restoration** records profile and container per window session and refuses a mismatch (`a_session_restores_only_into_the_identity_that_saved_it`). Private windows never save, and no runtime handle is serialised. A refused file is preserved byte for byte: the storage holds session writes for the rest of the process (`a_refused_session_file_survives_every_later_save`). Legacy sessions without an identity restore as the default profile's. Verified through real native sessions by `session_restoration`. **Outstanding:** Space identity is not recorded or restored, since no Space model owns tabs yet.
 * **Credentials.** Prompt routing is audited and covered. Platform passkeys live in OS credential services shared by all profiles (`passkeys.md`) and must not be called isolated. Elaris has no password manager.

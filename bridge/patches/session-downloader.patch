@@ -10,16 +10,17 @@
      ~FileDownloader();
  
      // Whether the user chose to replace a file at the destination. A download never replaces any other file.
-@@ -117,6 +119,8 @@
+@@ -117,6 +119,9 @@
      void finish_download(u64 id);
      void cancel_unresumable_downloads();
      void discard_private_downloads();
 +    // Where private partial files live. Private downloads fail while it is empty.
 +    void set_private_temporary_directory(ByteString directory) { m_private_temporary_directory = move(directory); }
++    bool has_active_download_path(LexicalPath const&);
      void cancel_download(u64 id);
      void pause_download(u64 id);
      void resume_download(u64 id);
-@@ -193,14 +197,19 @@
+@@ -193,14 +198,19 @@
      HashMap<u64, NonnullOwnPtr<ActiveDownload>> m_active_downloads;
      HashMap<u64, RetryRequest> m_retry_requests;
      Vector<FileDownloaderObserver&> m_observers;
@@ -363,7 +364,43 @@
      auto size = FileSystem::size_from_stat(temporary_destination.string());
      if (size.is_error() || size.value() < highest_next_offset)
          return false;
-@@ -1668,8 +1760,9 @@
+@@ -1539,7 +1631,7 @@
+     active->effective_url = effective_url.release_value();
+     active->can_issue_own_requests = true;
+     active->can_restart_from_zero = record.can_restart_from_zero;
+-    active->may_replace_destination = record.may_replace_destination;
++    active->may_replace_destination = false;
+     active->same_site_context = record.same_site_context;
+     active->created_time = record.created_time;
+     active->restored_from_disk = true;
+@@ -1653,5 +1745,26 @@
+     if (auto active_download = m_active_downloads.get(id); active_download.has_value())
+         return active_download.value();
+     return nullptr;
+ }
++
++bool FileDownloader::has_active_download_path(LexicalPath const& path)
++{
++    auto target = Core::System::stat(path.string());
++    auto matches = [&](LexicalPath const& other) {
++        if (other.string() == path.string())
++            return true;
++        if (target.is_error())
++            return false;
++        auto file = Core::System::stat(other.string());
++        return !file.is_error() && file.value().st_dev == target.value().st_dev && file.value().st_ino == target.value().st_ino;
++    };
++    for (auto const& download : downloads()) {
++        if (!status_is_active(download.status))
++            continue;
++        auto* active = active_download(download.id);
++        if (matches(download.destination) || (active && matches(active->temporary_destination)))
++            return true;
++    }
++    return false;
++}
+
+@@ -1668,8 +1781,9 @@
      active->file = nullptr;
      (void)FileSystem::remove(active->temporary_destination.string(), FileSystem::RecursionMode::Disallowed);
  
@@ -375,7 +412,7 @@
      });
  }
  
-@@ -1825,8 +1918,13 @@
+@@ -1825,8 +1939,13 @@
  }
  
  FileDownloaderObserver::FileDownloaderObserver()

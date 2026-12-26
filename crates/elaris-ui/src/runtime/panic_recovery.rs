@@ -519,6 +519,7 @@ impl RuntimeCore {
         }
         tx.request_poll = false;
         let mut one = self.transaction(app);
+        one.file_dialog_open |= tx.file_dialog_busy();
         one.input_waiting = frame_had_input;
         match self.run_poll_step(app, self.clock, &mut one, true) {
             Some(changed) => {

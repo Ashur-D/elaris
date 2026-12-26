@@ -52,7 +52,7 @@ pub struct Request {
     pub url: String,
     /// An optional name supplied by the caller; Ladybird sanitizes it before saving.
     pub suggested_filename: Option<String>,
-    /// An exact file to write, chosen by the user. Replaces any file already there.
+    /// A path chosen by the user. Ladybird numbers the file if the name is taken.
     pub destination: Option<PathBuf>,
 }
 
@@ -93,7 +93,7 @@ impl Request {
         self
     }
 
-    /// Writes to this exact path instead of the Downloads directory.
+    /// Uses this path in place of the default download location.
     pub fn destination(mut self, path: PathBuf) -> Self {
         self.destination = Some(path);
         self

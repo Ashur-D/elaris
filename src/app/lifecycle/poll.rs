@@ -233,6 +233,7 @@ pub(crate) fn poll(state: &mut AppState, clock: f64, tx: &mut Tx) -> bool {
     #[cfg(target_os = "linux")]
     state.browser.answer_fullscreen_resize();
     crate::ui::form_picker::poll(state, &mut polled, tx);
+    state.poll_download_prompts(&mut polled, tx);
     let peek_changed = update_peek(state, previous_peek, clock, tx);
     close_site_controls_after_navigation(state, &polled);
     let page_menu_closed = close_page_menu_after_navigation(state, &polled, tx);

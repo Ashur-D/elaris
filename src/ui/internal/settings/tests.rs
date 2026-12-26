@@ -77,6 +77,7 @@ fn spacing_aligns_switches_and_dialog_actions() {
         for key in [
             "setting-confirm-quit",
             "setting-feedback-button",
+            "setting-ask-download-location",
             "setting-hide-idle-downloads",
         ] {
             let [x, y, w, h] = rect(&ui, key).unwrap();

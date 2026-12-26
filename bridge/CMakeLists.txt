@@ -47,6 +47,8 @@ function(elaris_add_ladybird_bridge)
         Libraries/LibWeb/DOM/Element.cpp
         Libraries/LibWeb/DOM/Node.cpp
         Libraries/LibWeb/Page/EventHandler.cpp
+        Libraries/LibWebView/NavigationLoader.cpp
+        Libraries/LibWebView/NavigationLoader.h
         Libraries/LibWebView/WebContentPage.cpp
         Libraries/LibWebView/ViewImplementation.h
         # Tells the host that a passkey ceremony it showed succeeded, so the prompt can say so before it goes.

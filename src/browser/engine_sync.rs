@@ -77,8 +77,9 @@ impl Browser {
                     .map(move |update| (profile, update))
             })
             .collect();
-        let mut resize_popup = false;
+        let mut sync_views = false;
         let mut popup_layout = None;
+        let mut sleep_replies = Vec::new();
         for (profile, update) in updates {
             if let Update::ViewReset(id, epoch) = &update {
                 if let Some(tab) = self.tab_mut(*id)
@@ -110,9 +111,16 @@ impl Browser {
                     polled.changed |= self.wheel_result(id, cancelled || scrolled_horizontally);
                 }
                 Update::Tab(id, crate::engine::TabUpdate::Slept { kept, blockers }) => {
-                    if self.finish_sleep(id, kept, blockers) {
+                    // A Save request later in this batch also needs the view to stay alive.
+                    sleep_replies.push((id, kept, blockers));
+                    polled.changed = true;
+                }
+                Update::SleepClosed(id, closed) => {
+                    if self.sleep_closed(id, closed) {
                         polled.slept.push(id);
                     }
+                    // The user may have returned to the tab while the engine was closing it.
+                    sync_views = true;
                     polled.changed = true;
                 }
                 Update::Tab(id, update) => {
@@ -247,6 +255,26 @@ impl Browser {
                         self.bump_tabs_revision();
                     }
                 }
+                Update::DownloadPrompt(id, request, filename) => {
+                    let page = if let Some(index) = tab_index {
+                        Some(&mut self.tabs[index])
+                    } else {
+                        views::auxiliary(
+                            &mut self.peek,
+                            &mut self.extension_sidebar,
+                            &mut self.hidden_sidebars,
+                        )
+                        .find(|page| page.id() == id)
+                    };
+                    if let Some(page) = page.filter(|page| page.engine.opened) {
+                        page.engine.download_prompts.push_back((request, filename));
+                        self.download_prompts_pending = true;
+                    }
+                }
+                Update::DownloadPathRejected(_) => {
+                    polled.download_path_rejected = true;
+                    polled.changed = true;
+                }
                 Update::FormPicker(id, picker) => {
                     polled.form_pickers.push((id, picker));
                     polled.changed = true;
@@ -314,7 +342,8 @@ impl Browser {
                         .and_then(|p| p.extension.as_mut())
                     {
                         let preferred = size.map(|n| n as f32);
-                        resize_popup |= popup.preferred != preferred;
+                        let resize_popup = popup.preferred != preferred;
+                        sync_views |= resize_popup;
                         popup.preferred = preferred;
                         let was_ready = popup.ready;
                         popup.ready |= matches!(update, Update::ExtensionSize(..));
@@ -455,7 +484,10 @@ impl Browser {
                 Update::ViewReset(..) => unreachable!("view reset barriers are handled above"),
             }
         }
-        if resize_popup {
+        for (id, kept, blockers) in sleep_replies {
+            self.finish_sleep(id, kept, blockers);
+        }
+        if sync_views {
             self.sync_engine();
         }
         if let Some((id, size)) = popup_layout

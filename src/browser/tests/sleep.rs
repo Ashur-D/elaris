@@ -3,7 +3,7 @@
 use super::*;
 use std::time::{Duration, Instant};
 
-fn answer(browser: &mut Browser, fake: &crate::engine::FakeEngine, id: TabId, kept: bool) {
+fn report_sleep(fake: &FakeEngine, id: TabId, kept: bool) {
     fake.updates
         .send(crate::engine::Update::Tab(
             id,
@@ -13,7 +13,17 @@ fn answer(browser: &mut Browser, fake: &crate::engine::FakeEngine, id: TabId, ke
             },
         ))
         .unwrap();
+}
+
+fn answer(browser: &mut Browser, fake: &FakeEngine, id: TabId, kept: bool) {
+    report_sleep(fake, id, kept);
     browser.poll();
+    if browser.tab(id).unwrap().engine.closing_for_sleep.is_some() {
+        fake.updates
+            .send(crate::engine::Update::SleepClosed(id, true))
+            .unwrap();
+        browser.poll();
+    }
 }
 
 #[test]
@@ -45,7 +55,7 @@ fn a_sleeping_tab_closes_once_ladybird_keeps_its_state_and_restores_it_when_show
     let sleeping = surface(&browser, second);
     assert_ne!(sleeping, old);
     assert_eq!(sleeping.pixels.size(), (0, 0));
-    assert_eq!(sent(&fake), [Command::Close(second)]);
+    assert_eq!(sent(&fake), [Command::CloseForSleep(second)]);
     // A sleeping tab is told nothing while hidden.
     browser.set_viewport([120.0, 50.0]);
     browser.poll();
@@ -115,6 +125,163 @@ fn a_forced_sleep_leaves_nothing_the_page_was_doing() {
     assert!(tab.asleep);
     assert!(!tab.playing_audio && !tab.web_fullscreen);
     assert!(tab.external_url.is_none() && tab.passkey.is_none());
+}
+
+#[test]
+fn a_save_request_keeps_the_view_through_the_dialog_even_if_sleep_was_pending() {
+    let (mut browser, fake) = ready();
+    browser.open_tab("active.example").unwrap();
+    let tab = browser.open_tab("background.example").unwrap();
+    browser.poll();
+    assert!(browser.sleep_tab(tab, true, false));
+    sent(&fake);
+    report_sleep(&fake, tab, true);
+    fake.updates
+        .send(crate::engine::Update::DownloadPrompt(tab, 1, "x.pdf".into()))
+        .unwrap();
+    browser.poll();
+    assert_eq!(sent(&fake), [Command::ForgetSleep(tab)]);
+    assert!(!browser.sleep_tab(tab, true, false));
+    let (_, _, reply) = browser.take_download_prompt().unwrap();
+    assert!(!browser.sleep_tab(tab, true, false));
+    reply.send(None);
+    assert!(browser.sleep_tab(tab, true, false));
+}
+
+#[test]
+fn a_save_requested_after_the_sleep_decision_keeps_the_original_view() {
+    use crate::engine::Update;
+
+    let (mut browser, fake) = ready();
+    browser.open_tab("active.example").unwrap();
+    let id = browser.open_tab("background.example").unwrap();
+    browser.poll();
+    let old = surface(&browser, id);
+    assert!(browser.sleep_tab(id, true, true));
+    sent(&fake);
+    report_sleep(&fake, id, true);
+    assert!(browser.poll().slept.is_empty());
+    assert_eq!(sent(&fake), [Command::CloseForSleep(id)]);
+    fake.updates
+        .send(Update::DownloadPrompt(id, 1, "late.pdf".into()))
+        .unwrap();
+    fake.updates.send(Update::SleepClosed(id, false)).unwrap();
+    assert!(browser.poll().slept.is_empty());
+    assert!(!browser.tab(id).unwrap().asleep);
+    assert_eq!(surface(&browser, id), old);
+    let (_, name, reply) = browser.take_download_prompt().unwrap();
+    assert_eq!(name, "late.pdf");
+    assert!(!browser.sleep_tab(id, true, true));
+    reply.send(None);
+    assert!(browser.sleep_tab(id, true, false));
+}
+
+fn navigation(fake: &FakeEngine, id: TabId) -> Vec<Command> {
+    sent(fake)
+        .into_iter()
+        .filter(|cmd| match cmd {
+            Command::View(tab, command) => *tab == id && command.invalidates_preview(),
+            Command::ClearCacheAndReload(tab) | Command::ForgetSleep(tab) => *tab == id,
+            _ => false,
+        })
+        .collect()
+}
+
+#[test]
+fn a_navigation_during_sleep_follows_restoration_of_the_original_page() {
+    use crate::engine::Update;
+
+    let (mut browser, fake) = ready();
+    browser.open_tab("active.example").unwrap();
+    let id = browser.open_tab("background.example").unwrap();
+    browser.poll();
+    assert!(browser.sleep_tab(id, true, false));
+    report_sleep(&fake, id, true);
+    browser.poll();
+    sent(&fake);
+    browser.activate_tab(id);
+    browser.navigate(id, "https://new.example/").unwrap();
+    browser.poll();
+    assert!(navigation(&fake, id).is_empty());
+    fake.updates.send(Update::SleepClosed(id, true)).unwrap();
+    browser.poll();
+    assert_eq!(
+        navigation(&fake, id),
+        [
+            view(id, ViewCommand::Restore("https://background.example".into())),
+            view(id, ViewCommand::Load("https://new.example/".into())),
+        ]
+    );
+    assert!(!browser.tab(id).unwrap().asleep);
+}
+
+#[test]
+fn history_commands_wait_for_a_retained_or_restored_view() {
+    use crate::engine::Update;
+
+    for closed in [false, true] {
+        let (mut browser, fake) = ready();
+        browser.open_tab("active.example").unwrap();
+        let id = browser.open_tab("background.example").unwrap();
+        browser.poll();
+        assert!(browser.sleep_tab(id, true, false));
+        report_sleep(&fake, id, true);
+        browser.poll();
+        sent(&fake);
+        browser.activate_tab(id);
+        browser.go_back(id);
+        browser.go_forward(id);
+        browser.traverse_to_step(id, 7);
+        browser.reload_clearing_cache(id);
+        assert!(navigation(&fake, id).is_empty());
+        fake.updates.send(Update::SleepClosed(id, closed)).unwrap();
+        browser.poll();
+        let mut expected = Vec::new();
+        if closed {
+            expected.push(view(
+                id,
+                ViewCommand::Restore("https://background.example".into()),
+            ));
+        }
+        expected.extend([
+            view(id, ViewCommand::Traverse(-1)),
+            view(id, ViewCommand::Traverse(1)),
+            view(id, ViewCommand::TraverseToStep(7)),
+            Command::ClearCacheAndReload(id),
+        ]);
+        assert_eq!(navigation(&fake, id), expected);
+        browser.poll();
+        assert!(navigation(&fake, id).is_empty());
+    }
+}
+
+#[test]
+fn repeated_reloads_of_a_sleeping_tab_wait_for_one_hard_reload_on_wake() {
+    let (mut browser, fake) = ready();
+    browser.open_tab("active.example").unwrap();
+    let id = browser.open_tab("background.example").unwrap();
+    browser.poll();
+    assert!(browser.sleep_tab(id, true, false));
+    answer(&mut browser, &fake, id, true);
+    sent(&fake);
+    for _ in 0..8 {
+        browser.reload(id);
+        browser.reload_bypassing_cache(id);
+    }
+    browser.reload(id);
+    browser.poll();
+    let tab = browser.tab(id).unwrap();
+    assert!(tab.asleep && !tab.loading);
+    assert_eq!(tab.engine.after_sleep.len(), 1);
+    assert!(navigation(&fake, id).is_empty());
+    browser.activate_tab(id);
+    assert_eq!(
+        navigation(&fake, id),
+        [
+            view(id, ViewCommand::Restore("https://background.example".into())),
+            view(id, ViewCommand::ReloadBypassingCache),
+        ]
+    );
 }
 
 #[test]
@@ -279,15 +446,7 @@ fn abandoning_a_pending_sleep_forgets_saved_state() {
         let id = browser.open_tab("example.org").unwrap();
         browser.poll();
         browser.sleep_tab(id, false, false);
-        fake.updates
-            .send(crate::engine::Update::Tab(
-                id,
-                crate::engine::TabUpdate::Slept {
-                    kept: true,
-                    blockers: 0,
-                },
-            ))
-            .unwrap();
+        report_sleep(&fake, id, true);
         sent(&fake);
         match action {
             0 => browser.close_tab(id),
@@ -353,15 +512,7 @@ fn sleeping_releases_the_accessibility_graft_and_waking_requests_a_fresh_tree() 
     assert_eq!(browser.accessibility_tree(id), Some(tree));
 
     assert!(browser.sleep_tab(id, true, false));
-    fake.updates
-        .send(Update::Tab(
-            id,
-            TabUpdate::Slept {
-                kept: true,
-                blockers: 0,
-            },
-        ))
-        .unwrap();
+    report_sleep(&fake, id, true);
     fake.updates
         .send(Update::Tab(
             id,
@@ -376,6 +527,8 @@ fn sleeping_releases_the_accessibility_graft_and_waking_requests_a_fresh_tree() 
             }),
         ))
         .unwrap();
+    browser.poll();
+    fake.updates.send(Update::SleepClosed(id, true)).unwrap();
     browser.poll();
     let changes = browser.take_accessibility_changes();
     assert_eq!(changes.removed, [tree]);

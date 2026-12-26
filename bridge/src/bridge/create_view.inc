@@ -1,3 +1,13 @@
+// History activation and the end of parsing can arrive in either order. Wait for both before reading source.
+static void show_restored_source(ElarisLadybirdView* handle) {
+    if (!handle->source_after_restore || handle->pending_restore_steps || handle->view->is_loading())
+        return;
+    handle->source_after_restore = false;
+    auto& traversable = handle->view->traversable();
+    if (traversable.active_document_is(traversable.session_history().current_entry()))
+        elaris_ladybird_view_source(handle);
+}
+
 static int32_t create_view(ElarisLadybird* bridge, uint64_t view_id, WebView::BrowsingSession& session,
                            ElarisLadybirdView** out_view, WebView::CanonicalTraversable* popup = nullptr,
                            WebView::ViewImplementation* owner = nullptr, Optional<u64> sidebar_window = {}) {
@@ -205,6 +215,8 @@ static int32_t create_view(ElarisLadybird* bridge, uint64_t view_id, WebView::Br
             finish_authentication(*handle);
     };
     handle->view->on_before_browser_initiated_navigation = [handle] {
+        handle->load_after_restore.clear();
+        handle->source_after_restore = false;
         ++*handle->snapshot_generation;
         cancel_authentication(*handle);
         finish_page_dialog(*handle, false);
@@ -236,6 +248,8 @@ static int32_t create_view(ElarisLadybird* bridge, uint64_t view_id, WebView::Br
     };
     handle->view->on_loading_state_change = [handle](bool loading) {
         emit(handle, ELARIS_LADYBIRD_LOADING, {}, loading ? 1 : 0);
+        if (!loading)
+            show_restored_source(handle);
     };
     handle->view->on_favicon_change = [handle](Optional<Gfx::Bitmap const&> favicon, Optional<URL::URL const&>) {
         emit_favicon(handle, favicon);
@@ -287,6 +301,9 @@ static int32_t create_view(ElarisLadybird* bridge, uint64_t view_id, WebView::Br
             emit(handle, ELARIS_LADYBIRD_LOAD_ERROR, "This page could not be loaded.");
     };
     handle->view->on_web_content_crashed = [handle](auto) {
+        handle->pending_restore_steps = 0;
+        handle->load_after_restore.clear();
+        handle->source_after_restore = false;
         forget_media_session(*handle);
         cancel_authentication(*handle);
         if (std::exchange(handle->page_covered, false))

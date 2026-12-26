@@ -6,6 +6,18 @@ another profile is named only while its page is on screen. Private windows have 
 profile; closing the last private window of a profile forgets that list, but does not remove files
 already saved to disk.
 
+To choose a filename and folder each time, turn on **Settings → General → Downloads →
+Ask where to save each file before downloading**. The native Save dialog starts with
+the suggested filename in the profile’s download folder, including in private windows.
+This applies to page downloads, the PDF viewer’s **Save** button and **Retry**.
+Each window shows one Save dialog at a time. If you move a tab to another window,
+any requests still waiting for a dialog follow the tab.
+Cancelling creates no file and leaves a failed or cancelled entry available to retry.
+Picking a different folder for one file keeps the profile’s **Download location** unchanged.
+**Save Link As…** and **Save Image As…** still ask once. If the chosen filename is
+already taken when the download finishes, Elaris saves a numbered copy and keeps
+the existing file, even if the system dialog offered to replace it.
+
 Named containers share the profile’s downloads list. The transfer runs in the
 initiating tab’s session, and the saved entry records the container for **Retry**.
 If that container has been removed, Elaris refuses the retry. Files already saved
@@ -17,9 +29,9 @@ Elaris uses the pinned Ladybird `LibWebView::FileDownloader` for page initiated 
 
 The vendored Ladybird revision is pinned by the `vendor/ladybird` submodule. Its `WebContentPage` reports a download URL, response suggested filename, optional content length, and any response bytes already received. `Application` routes the request to `FileDownloader`, which owns the network transfer, progress, temporary `.download` file, final rename, collision protection, cancellation, and transfer errors. The Qt front end observes these downloads and supplies open, reveal, and cancel actions.
 
-Elaris's C++ bridge observes `FileDownloader` and copies URL, filename, destination, status, byte counts, and errors into the C callback for the duration of that call. Rust copies those values into owned `Download` snapshots. The browser maps Ladybird's private numeric IDs to stable `DownloadId`s. Page initiated transfers belong to Ladybird's application, so they keep running when their source tab closes.
+Elaris's C++ bridge observes `FileDownloader` and copies URL, filename, destination, status, byte counts, and errors into the C callback for the duration of that call. Rust copies those values into owned `Download` snapshots. The browser maps Ladybird's private numeric IDs to stable `DownloadId`s. Closing the source tab cancels any unanswered destination requests. Transfers that have already started keep running.
 
-Ladybird's application uses the platform Downloads directory from `Core::StandardPaths`; its filename utilities sanitize suggested names and add collision suffixes. Elaris leaves that behavior intact by default. Page-initiated transfers use the default Downloads destination. **Save Image As…** uses the user-selected path in ordinary windows. `ELARIS_DOWNLOAD_DIR` can set an absolute destination for an Elaris process, and the low-level Rust bridge also has a per-instance directory override for isolated fixtures.
+Automatic downloads use the profile’s folder or the platform Downloads directory from `Core::StandardPaths`. Ladybird sanitizes suggested names and adds collision suffixes. While a Save dialog is open, the bridge holds the original response, so choosing a path does not issue another request. `ELARIS_DOWNLOAD_DIR` can set an absolute destination for an Elaris process, and the low-level Rust bridge also has a per-instance directory override for isolated fixtures.
 
 ## Rust API and UI
 
@@ -31,6 +43,6 @@ Ladybird keeps only resumable unfinished downloads, so Elaris keeps the list its
 
 ## Fixture coverage
 
-The C++ bridge smoke test serves local HTTP responses for a small file, streamed files, missing content length, attachment and link suggested filenames, duplicate names, a 404, cancellation, closing the source tab, and shutdown. It uses a build-directory profile and Downloads directory and refuses to clear a root inside the user's Downloads folder. `examples/ladybird_smoke.rs` exercises the Rust FFI callback, sanitized destination and cancellation using a second local fixture and an isolated profile.
+The C++ bridge smoke test covers streamed files, missing content length, attachment and link suggested filenames, duplicate names, a 404, cancellation, closing the source tab, and shutdown. It also answers Save prompts for an HTTP link and a PDF blob and compares the saved bytes. It uses a build-directory profile and Downloads directory and refuses to clear a root inside the user's Downloads folder. The Rust two-profile fixture checks cancellation, a private save, rejected destinations and another profile downloading while a prompt is pending. `examples/ladybird_smoke.rs` exercises the Rust FFI callback, sanitized destination and cancellation using a second local fixture and an isolated profile.
 
 For manual graphical checks, set `ELARIS_DOWNLOAD_DIR` to a disposable absolute directory before launching Elaris. This keeps verification downloads out of the user's actual Downloads folder.

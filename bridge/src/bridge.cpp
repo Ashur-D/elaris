@@ -283,6 +283,7 @@ struct ElarisLadybirdView {
     bool file_drag_started{};
     Web::DevicePixelPoint screen_origin{};
     std::deque<PendingPermission> permissions{};
+    std::map<uint64_t, WebView::BrowsingSession::DownloadPathReply> download_prompts{};
     ElarisLadybirdView* popup_source{};
     uint64_t popup_request{};
     bool popup_closed{};
@@ -312,6 +313,9 @@ struct ElarisLadybirdView {
     bool discard_for_memory_pressure{};
     // The user asked for this sleep, so only a visible tab stays loaded.
     bool discard_forced{};
+    size_t pending_restore_steps{};
+    Optional<URL::URL> load_after_restore{};
+    bool source_after_restore{};
     // Snapshot replies outlive navigation and may outlive this handle's reusable host id.
     std::shared_ptr<uint64_t> snapshot_generation{std::make_shared<uint64_t>(0)};
     // Declared last so it is destroyed first, while the view it unhooks from is still alive.
@@ -602,6 +606,9 @@ extern "C" void elaris_ladybird_destroy_view(ElarisLadybirdView* handle) {
         fail("view destruction must run on the initialization thread");
         return;
     }
+    handle->pending_restore_steps = 0;
+    handle->load_after_restore.clear();
+    handle->source_after_restore = false;
     end_element_preview(handle);
     cancel_element_pick(handle);
     if (handle->extension_owner.has_value())
@@ -635,6 +642,8 @@ extern "C" void elaris_ladybird_destroy_view(ElarisLadybirdView* handle) {
         elaris_ladybird_destroy_view(child);
     auto close = handle->popup_closed ? AK::Function<void()>{} : handle->view->prepare_for_close_without_prompting();
     views.erase(std::remove(views.begin(), views.end(), handle), views.end());
+    for (auto& pending : handle->download_prompts)
+        pending.second({});
     forget_media_session(*handle);
     if (handle->extension_prompt) {
         if (handle->extension_prompt == ELARIS_EXTENSION_PERMISSION)

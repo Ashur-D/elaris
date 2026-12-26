@@ -301,6 +301,10 @@ pub(crate) struct Applied {
     pub(crate) bitmap: bool,
     /// Asked to sleep, and waiting for Ladybird's answer.
     pub(crate) sleep_requested: bool,
+    /// The URL to restore if the engine closes this view, even if the address changes meanwhile.
+    pub(crate) closing_for_sleep: Option<String>,
+    /// Navigation requested while the engine decides whether to close or retain the view.
+    pub(crate) after_sleep: Vec<crate::engine::Command>,
     /// The user asked for this sleep while Memory Saver's request was out, so it sleeps even if
     /// Ladybird keeps it awake.
     pub(crate) force_sleep: bool,
@@ -309,6 +313,11 @@ pub(crate) struct Applied {
     /// The screenshot the view was asked for, listed under this profile and address when it
     /// answers. It goes with the view, so a moved tab keeps it and a closed view forgets it.
     pub(crate) screenshot: Option<(ProfileId, String)>,
+    /// Save requests waiting for a dialog. The bridge holds their responses until this view
+    /// answers or closes, including while the tab is between windows.
+    pub(crate) download_prompts: std::collections::VecDeque<(u64, String)>,
+    /// The dialog callback may be in a different window after a tab transfer.
+    pub(crate) download_dialog: std::sync::Weak<()>,
 }
 
 pub(crate) struct PageDialog {

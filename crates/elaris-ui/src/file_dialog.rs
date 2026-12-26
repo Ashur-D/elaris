@@ -508,6 +508,12 @@ impl Pending {
 }
 
 impl Tx {
+    /// Whether this window already has a file dialog open or requested in this frame.
+    /// A poll handler can leave work queued until the dialog answers.
+    pub fn file_dialog_busy(&self) -> bool {
+        self.file_dialog_open || self.cold().is_some_and(|cold| !cold.file_dialogs.is_empty())
+    }
+
     /// Show an Open dialog once this handler's frame is done. `on_answer` runs, as an action on
     /// a later frame, with the chosen file, `Ok(None)` when the user cancels (or the window
     /// hides or closes), or an error when no dialog could show: a second dialog asked for while

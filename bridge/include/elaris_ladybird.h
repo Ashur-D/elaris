@@ -110,6 +110,8 @@ typedef enum {
     /* Hide the previous page while authenticating a top-level navigation. */
     ELARIS_LADYBIRD_PAGE_COVER = 201,
     ELARIS_LADYBIRD_DATALIST = 210,
+    /* A page download: text is the suggested filename. Reply with the request_id on this view. */
+    ELARIS_LADYBIRD_DOWNLOAD_PROMPT = 211,
     /* An extension side panel was opened. `view_id` is the active tab, `request_id` names the
      * pending side-panel view and text is the extension name. Adopt it before using the view. */
     ELARIS_LADYBIRD_EXTENSION_SIDEBAR_OPEN = 220,
@@ -465,10 +467,14 @@ int32_t elaris_ladybird_create_with_options(const char* resource_dir, const char
 /* An optional destination override for the default profile's sessions. NULL restores the operating system Downloads
  * directory. */
 int32_t elaris_ladybird_set_download_directory(ElarisLadybird* bridge, const char* path);
+/* Ask before page downloads in this view's session. NULL cancels a pending choice. */
+void elaris_ladybird_set_download_prompt(ElarisLadybirdView*, int32_t ask);
+int32_t elaris_ladybird_has_download_prompt(ElarisLadybirdView*);
+int32_t elaris_ladybird_reply_to_download(ElarisLadybirdView*, uint64_t request_id, const char* path);
 /* Starts an HTTP(S) URL through Ladybird's request server and returns its Ladybird-side ID. */
 int32_t elaris_ladybird_start_download(ElarisLadybird* bridge, const char* url, const char* suggested_filename,
                                        uint64_t* out_download_id);
-/* Starts an HTTP(S) URL to a destination the user chose, replacing any file already there. */
+/* Starts an HTTP(S) URL at a chosen path. A collision saves a numbered copy. */
 int32_t elaris_ladybird_start_download_to(ElarisLadybird* bridge, const char* url, const char* destination,
                                           uint64_t* out_download_id);
 int32_t elaris_ladybird_cancel_download(ElarisLadybird* bridge, uint64_t download_id);
@@ -714,12 +720,12 @@ int32_t elaris_ladybird_preview_element(ElarisLadybirdView*, int32_t depth, int3
 /* Saves a PNG of the visible page, or of the whole page when full is nonzero, to the download directory. */
 int32_t elaris_ladybird_take_screenshot(ElarisLadybirdView*, int32_t full);
 /* Asks to put a hidden tab to sleep. Ladybird has its pages save their state, then answers with
- * ELARIS_LADYBIRD_DISCARD. With force nonzero, only a visible tab stays loaded: a tab Ladybird would keep, such as one
- * playing audio, sleeps too and keeps its history but not its sessionStorage. Once accepted, the host destroys the
- * view. */
+ * ELARIS_LADYBIRD_DISCARD. Visible tabs and tabs restoring history stay loaded. With force nonzero a busy tab, such
+ * as one playing audio, sleeps too and keeps its history but not its sessionStorage. Once accepted, the host destroys
+ * the view. */
 int32_t elaris_ladybird_discard(ElarisLadybirdView*, int32_t memory_pressure, int32_t force);
-/* Gives a new view with the sleeping tab's ID the history and state it had. Returns 1 when restored, 0 when there is
- * nothing to restore, and the host loads the page itself. */
+/* Gives a new view with the sleeping tab's ID its history and state. Returns 1 when restoration starts. The latest
+ * load waits for history reconstruction. Returns 0 if there is nothing to restore and the host must load the page. */
 int32_t elaris_ladybird_restore_discarded(ElarisLadybirdView*);
 /* Forgets what a sleeping tab had, when it closes without waking. */
 void elaris_ladybird_forget_discarded(uint64_t view_id);

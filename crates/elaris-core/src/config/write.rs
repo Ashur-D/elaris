@@ -556,6 +556,9 @@ fn set_setting(document: &mut DocumentMut, change: &SettingsChange) -> Result<()
                     .to_owned(),
             },
         ),
+        SettingsChange::AskDownloadLocation(value) => {
+            ("downloads", "ask_where_to_save", value.to_string())
+        }
         SettingsChange::HideIdleDownloadsButton(value) => {
             ("downloads", "hide_idle_button", value.to_string())
         }
@@ -611,6 +614,7 @@ fn set_setting(document: &mut DocumentMut, change: &SettingsChange) -> Result<()
         || key == "show_feedback_bar"
         || key == "compact_tabs"
         || key == "collapsed_toolbar"
+        || key == "ask_where_to_save"
         || key == "hide_idle_button"
         || key == "show_tab_strip_when_empty"
         || key == "horizontal_address_bar_full_width"

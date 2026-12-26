@@ -55,15 +55,37 @@ impl Browser {
         tab.omnibox_navigation = None;
         tab.url.clone_from(&url);
         tab.error = None;
-        // A tab the engine has not laid out yet loads once it has.
-        if open_view || self.engine.is_none() || tab.engine.pending_load.is_some() {
+        let first_load = tab.engine.pending_load.is_some()
+            && tab.engine.closing_for_sleep.is_none()
+            && !tab.engine.restore;
+        if open_view || self.engine.is_none() || first_load {
+            // A tab the engine has not laid out yet loads once it has.
             tab.engine.pending_load = Some(url);
         } else {
-            tab.note_load(&url);
-            self.send(id, ViewCommand::Load(url));
+            self.send_navigation(id, ViewCommand::Load(url));
         }
         self.bump_tabs_revision();
         Ok(())
+    }
+
+    /// Keep navigation in order until the view either survives sleep or restores its history.
+    fn deferred_navigation(&mut self, id: TabId) -> Option<&mut Vec<Command>> {
+        let tab = self.tab_mut(id)?;
+        (tab.engine.closing_for_sleep.is_some() || tab.engine.restore)
+            .then_some(&mut tab.engine.after_sleep)
+    }
+
+    pub(crate) fn send_navigation(&mut self, id: TabId, command: ViewCommand) {
+        if let Some(queue) = self.deferred_navigation(id) {
+            queue.push(Command::View(id, command));
+            return;
+        }
+        if let ViewCommand::Load(url) = &command
+            && let Some(tab) = self.tab_mut(id)
+        {
+            tab.note_load(url);
+        }
+        self.send(id, command);
     }
 
     /// Replaces a tab with an Elaris-owned page without asking Ladybird to load its address.
@@ -364,18 +386,39 @@ impl Browser {
         self.reload_page(id, ViewCommand::ReloadBypassingCache);
     }
 
+    /// A sleeping background tab may wait indefinitely for its next layout. Keep one reload,
+    /// preserving an explicit cache clear or hard reload across repeated clicks.
+    fn defer_reload(queue: &mut Vec<Command>, reload: Command) {
+        use Command::{ClearCacheAndReload, View};
+        use ViewCommand::{Reload, ReloadBypassingCache};
+
+        match (queue.last(), &reload) {
+            (Some(ClearCacheAndReload(_)), _) | (Some(View(_, ReloadBypassingCache)), View(..)) => {
+                return;
+            }
+            (Some(View(_, Reload | ReloadBypassingCache)), _) => {
+                queue.pop();
+            }
+            _ => {}
+        }
+        queue.push(reload);
+    }
+
     /// Clears this tab's session cache before reloading without cached resources.
     pub(crate) fn reload_clearing_cache(&mut self, id: TabId) {
         if self.tab(id).is_some_and(|tab| !tab.is_internal()) {
             self.invalidate_find(id);
-            if let Some(engine) = self.tab_engine(id) {
-                engine.send(Command::ClearCacheAndReload(id));
+            let command = Command::ClearCacheAndReload(id);
+            if let Some(queue) = self.deferred_navigation(id) {
+                Self::defer_reload(queue, command);
+            } else if let Some(engine) = self.tab_engine(id) {
+                engine.send(command);
             }
         }
     }
 
     pub(crate) fn view_source(&mut self, id: TabId) {
-        self.send(id, ViewCommand::ViewSource);
+        self.send_navigation(id, ViewCommand::ViewSource);
     }
 
     /// Whether a page that just crashed may reload by itself: not when it already did within
@@ -402,6 +445,10 @@ impl Browser {
     fn reload_page(&mut self, id: TabId, command: ViewCommand) {
         if self.tab(id).is_some_and(|tab| !tab.is_internal()) {
             self.invalidate_find(id);
+            if let Some(queue) = self.deferred_navigation(id) {
+                Self::defer_reload(queue, Command::View(id, command));
+                return;
+            }
             self.send(id, command);
             // Show the stop mark and loading bar at once rather than waiting for the engine to
             // report the load.
@@ -415,7 +462,7 @@ impl Browser {
     }
 
     pub(crate) fn stop_loading(&mut self, id: TabId) {
-        self.send(id, ViewCommand::StopLoading);
+        self.send_navigation(id, ViewCommand::StopLoading);
     }
 
     /// Mutes the tab's page, or plays its sound again. A sleeping tab gets the state when it wakes.
@@ -430,7 +477,7 @@ impl Browser {
 
     pub(crate) fn traverse_to_step(&mut self, id: TabId, step: i32) {
         self.invalidate_find(id);
-        self.send(id, ViewCommand::TraverseToStep(step));
+        self.send_navigation(id, ViewCommand::TraverseToStep(step));
     }
 
     fn link_source(&self, tab: &crate::tab::Tab) -> Option<TabId> {
@@ -458,7 +505,7 @@ impl Browser {
             return;
         }
         self.invalidate_find(id);
-        self.send(id, ViewCommand::Traverse(-1));
+        self.send_navigation(id, ViewCommand::Traverse(-1));
     }
 
     pub(crate) fn go_forward(&mut self, id: TabId) {
@@ -466,7 +513,7 @@ impl Browser {
             return;
         }
         self.invalidate_find(id);
-        self.send(id, ViewCommand::Traverse(1));
+        self.send_navigation(id, ViewCommand::Traverse(1));
     }
 
     fn reuse_history_settings(&mut self, id: TabId, steps: isize) -> bool {

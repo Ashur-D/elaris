@@ -42,13 +42,29 @@ impl Action {
             Self::Reveal => state.browser.reveal_download(id),
             Self::Pause => state.browser.pause_download(id),
             Self::Resume => state.browser.resume_download(id),
+            Self::Retry if state.settings.ask_download_location => {
+                let owner = state.browser.downloads_owner();
+                state.browser.download(id).map(|download| {
+                    state.choose_download_path(owner, download.filename, tx, move |state, path, tx| {
+                        if path.is_some()
+                            && state.browser.downloads_owner() == owner
+                            && state.browser.retry_download_to(id, path).is_err()
+                        {
+                            Self::Retry.show_error(state, tx);
+                        }
+                    });
+                })
+            }
             Self::Retry => state.browser.retry_download(id).map(drop),
             Self::Cancel => state.browser.cancel_download(id),
             Self::Remove => super::panel::remove(state, id, tx),
         };
-        if result.is_ok() {
-            return;
+        if result.is_err() {
+            self.show_error(state, tx);
         }
+    }
+
+    fn show_error(self, state: &mut AppState, tx: &mut Tx) {
         let message = match self {
             Self::Open => "Could not open the file",
             Self::Reveal => "Could not show the file in its folder",

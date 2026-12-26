@@ -199,6 +199,191 @@ fn settings_updates_drive_search_download_and_startup_preferences() {
     );
 }
 
+fn download_replies(fake: &crate::engine::FakeEngine) -> Vec<(TabId, u64, Option<PathBuf>)> {
+    use crate::engine::{Command, ViewCommand};
+
+    fake.commands
+        .try_iter()
+        .filter_map(|command| match command {
+            Command::View(
+                tab,
+                ViewCommand::ReplyToDownload {
+                    request_id,
+                    destination,
+                },
+            ) => Some((tab, request_id, destination)),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn page_downloads_ask_one_at_a_time_and_keep_the_profile_folder() {
+    use crate::engine::Update;
+
+    let (mut ui, fake) = page_undo::window();
+    ui.poll = Some(crate::app::poll);
+    let folder = PathBuf::from("/tmp/profile-downloads");
+    ui.update(|state, _| {
+        state.set_download_directory(DownloadDirectory::Custom(folder.clone()));
+        state.set_ask_download_location(true);
+    });
+    let tab = ui.state.browser.active_tab().unwrap().id();
+    for (request, name) in [(1, "../paper.pdf"), (2, "notes.txt")] {
+        fake.updates
+            .send(Update::DownloadPrompt(tab, request, name.into()))
+            .unwrap();
+    }
+    settle(&mut ui);
+    let (kind, options) = ui.file_dialog().unwrap();
+    assert_eq!(kind, elaris_ui::FileDialogKind::Save);
+    assert_eq!(options.file_name.as_deref(), Some("paper.pdf"));
+    assert_eq!(options.directory.as_ref(), Some(&folder));
+    assert!(download_replies(&fake).is_empty());
+    ui.resolve_file_dialog(None).unwrap();
+    settle(&mut ui);
+    assert_eq!(download_replies(&fake), [(tab, 1, None)]);
+    assert_eq!(
+        ui.file_dialog().unwrap().1.file_name.as_deref(),
+        Some("notes.txt")
+    );
+    let file = PathBuf::from("/tmp/elsewhere/renamed.txt");
+    ui.resolve_file_dialog(Some(file.clone())).unwrap();
+    settle(&mut ui);
+    assert_eq!(download_replies(&fake), [(tab, 2, Some(file))]);
+    assert!(ui.file_dialog().is_none());
+    assert_eq!(ui.state.download_directory(), folder);
+}
+
+#[test]
+fn a_page_download_waits_for_an_unrelated_file_picker() {
+    let (mut ui, fake) = page_undo::window();
+    ui.poll = Some(crate::app::poll);
+    ui.update(|_, tx| {
+        tx.open_file(Default::default(), |_: &mut AppState, _, _| {});
+    });
+    let tab = ui.state.browser.active_tab().unwrap().id();
+    fake.updates
+        .send(crate::engine::Update::DownloadPrompt(tab, 1, "report.pdf".into()))
+        .unwrap();
+    settle(&mut ui);
+    assert_eq!(ui.file_dialog().unwrap().0, elaris_ui::FileDialogKind::Open);
+    assert!(download_replies(&fake).is_empty());
+    ui.resolve_file_dialog(None).unwrap();
+    settle(&mut ui);
+    assert_eq!(ui.file_dialog().unwrap().0, elaris_ui::FileDialogKind::Save);
+    assert!(download_replies(&fake).is_empty());
+    ui.resolve_file_dialog(None).unwrap();
+    settle(&mut ui);
+    assert_eq!(download_replies(&fake), [(tab, 1, None)]);
+}
+
+#[test]
+fn a_queued_save_dialog_follows_the_tab_after_a_move_or_rollback() {
+    use crate::engine::{Engine, Update};
+
+    for rollback in [false, true] {
+        let (engine, fake) = Engine::fake();
+        let [mut source, mut destination] = ["one.example", "two.example"].map(|url| {
+            let mut state = AppState::new(Some(url));
+            state.browser.connect(engine.clone());
+            let mut ui = elaris_ui::Runtime::new(
+                state,
+                crate::ui::view,
+                (960.0, 640.0),
+                elaris_ui::Env::new(false, 1.0),
+            );
+            // Drive the handoff explicitly, independent of native drag focus.
+            ui.poll = Some(|state, _, tx| {
+                let mut polled = state.browser.poll();
+                state.poll_download_prompts(&mut polled, tx);
+                polled.changed
+            });
+            ui
+        });
+        let moved = source.state.browser.active_tab().unwrap().id();
+        let stays = source.state.browser.open_tab("stays.example").unwrap();
+        for (tab, request, name) in [(stays, 1, "first.txt"), (moved, 2, "second.pdf")] {
+            fake.updates
+                .send(Update::DownloadPrompt(tab, request, name.into()))
+                .unwrap();
+        }
+        settle(&mut source);
+        assert_eq!(
+            source.file_dialog().unwrap().1.file_name.as_deref(),
+            Some("first.txt")
+        );
+
+        destination.state.workers_started = true;
+        crate::app::transfer::tests::request(&source.state, &destination.state, &[moved], 0);
+        let tx = &mut Tx::default();
+        assert!(destination.state.advance_tab_transfer(tx));
+        assert!(source.state.advance_tab_transfer(tx));
+        // The first dialog closes while neither window owns the moving tab.
+        source.resolve_file_dialog(None).unwrap();
+        settle(&mut source);
+        assert!(source.file_dialog().is_none());
+        assert_eq!(download_replies(&fake), [(stays, 1, None)]);
+
+        if rollback {
+            assert!(source.state.cancel_tab_transfer());
+        } else {
+            assert!(destination.state.advance_tab_transfer(tx));
+            assert!(source.state.advance_tab_transfer(tx));
+        }
+        settle(&mut source);
+        settle(&mut destination);
+        let (owner, other) = if rollback {
+            (&mut source, &mut destination)
+        } else {
+            (&mut destination, &mut source)
+        };
+        assert!(other.file_dialog().is_none());
+        assert_eq!(
+            owner.file_dialog().unwrap().1.file_name.as_deref(),
+            Some("second.pdf")
+        );
+        let path = PathBuf::from("/tmp/moved.pdf");
+        owner.resolve_file_dialog(Some(path.clone())).unwrap();
+        settle(owner);
+        assert_eq!(download_replies(&fake), [(moved, 2, Some(path))]);
+        assert!(owner.file_dialog().is_none());
+    }
+}
+
+#[test]
+fn a_private_save_dialog_cannot_answer_a_restarted_engine() {
+    use crate::engine::{Engine, Update};
+
+    let mut state = AppState::new_private_window_with_url("https://example.com/");
+    let tab = state.browser.active_tab().unwrap().id();
+    let (engine, fake) = Engine::fake();
+    state.browser.connect(engine);
+    let mut ui = elaris_ui::Runtime::new(
+        state,
+        crate::ui::view,
+        (960.0, 640.0),
+        elaris_ui::Env::new(false, 1.0),
+    );
+    ui.poll = Some(crate::app::poll);
+    fake.updates
+        .send(Update::DownloadPrompt(tab, 1, "private.pdf".into()))
+        .unwrap();
+    fake.updates
+        .send(Update::DownloadPrompt(tab, 2, "queued.pdf".into()))
+        .unwrap();
+    settle(&mut ui);
+    assert!(!ui.file_dialog().unwrap().1.add_to_recent);
+    ui.state.browser.engine().unwrap().fake_restart();
+    settle(&mut ui);
+    ui.resolve_file_dialog(Some("/tmp/private.pdf".into()))
+        .unwrap();
+    settle(&mut ui);
+    assert!(ui.file_dialog().is_none());
+    assert!(download_replies(&fake).is_empty());
+    crate::app::unregister_window(ui.state.window_id);
+}
+
 #[test]
 fn content_blocking_settings_keep_the_enabled_lists() {
     let mut state = AppState::new(Some("example.com"));

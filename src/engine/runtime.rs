@@ -100,6 +100,7 @@ pub(super) struct Runtime {
     native_ids_by_download: HashMap<DownloadId, NativeDownload>,
     /// Where each session's downloads are saved, as its profile set it.
     download_dirs: HashMap<ContextKey, PathBuf>,
+    download_prompts: std::collections::HashSet<ProfileId>,
     cookie_sessions: super::backend::CookieSessions,
     interrupted: super::backend::Interrupted,
     /// Sessions that opened since the last pass. Opening one queues a report of every transfer it
@@ -220,6 +221,7 @@ impl Backend for Runtime {
                 native_download_ids: HashMap::new(),
                 native_ids_by_download: HashMap::new(),
                 download_dirs: HashMap::new(),
+                download_prompts: Default::default(),
                 cookie_sessions: cookie_sessions.clone(),
                 interrupted: interrupted.clone(),
                 restoring: vec![ContextKey::DEFAULT],

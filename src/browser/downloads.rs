@@ -3,7 +3,7 @@
 use std::collections::HashSet;
 
 use super::{Browser, Error};
-use crate::engine::{ClearReply, Command, DownloadAction, SessionCommand};
+use crate::engine::{ClearReply, Command, DownloadAction, Engine, SessionCommand, ViewCommand};
 use crate::tab::TabId;
 use elaris_core::context::ProfileId;
 use elaris_core::downloads::DownloadList;
@@ -11,6 +11,32 @@ use elaris_core::downloads::{
     self, Download, DownloadId, Request as DownloadRequest, Status as DownloadStatus,
 };
 use elaris_core::permissions::{PermissionKind, PermissionState};
+
+pub(crate) struct DownloadReply {
+    engine: Engine,
+    generation: u64,
+    tab: TabId,
+    request_id: u64,
+    keep_awake: std::sync::Arc<()>,
+}
+
+impl DownloadReply {
+    pub(crate) fn send(self, destination: Option<std::path::PathBuf>) {
+        // A restarted bridge can reuse request numbers while the dialog is open.
+        if self.engine.generation() == self.generation {
+            self.engine.send(Command::View(
+                self.tab,
+                ViewCommand::ReplyToDownload {
+                    request_id: self.request_id,
+                    destination,
+                },
+            ));
+        }
+        drop(self.keep_awake);
+        // The tab's new window may be waiting to present its next request.
+        crate::engine::wake_all_windows();
+    }
+}
 
 impl Browser {
     pub(super) fn download_list(&self) -> std::sync::MutexGuard<'_, DownloadList> {
@@ -165,8 +191,50 @@ impl Browser {
         self.downloads_owner
     }
 
+    /// Request IDs increase across views. Present the oldest eligible request even when its
+    /// tab arrived from another window, keeping background profiles' filenames out of sight.
+    pub(crate) fn take_download_prompt(&mut self) -> Option<(ProfileId, String, DownloadReply)> {
+        if !self.download_prompts_pending || self.engine_error.is_some() {
+            return None;
+        }
+        let active = self.active_tab().map(crate::tab::Tab::profile);
+        let mut pending = false;
+        let next = self
+            .tabs
+            .iter()
+            .chain(self.peek.as_ref().map(|peek| peek.page.as_ref()))
+            .chain(self.sidebar_pages())
+            .filter_map(|page| {
+                let request = page.engine.download_prompts.front()?.0;
+                pending = true;
+                let owner = page.profile();
+                let visible = owner == self.downloads_owner || Some(owner) == active;
+                (visible
+                    && page.engine.download_dialog.strong_count() == 0
+                    && self.page(page.id()).is_some())
+                    .then_some((request, page.id()))
+            })
+            .min_by_key(|&(request, _)| request);
+        self.download_prompts_pending = pending;
+        let (_, id) = next?;
+        let engine = self.tab_engine(id)?;
+        let view = &mut self.page_mut(id)?.engine;
+        let (request_id, filename) = view.download_prompts.pop_front()?;
+        let keep_awake = std::sync::Arc::new(());
+        view.download_dialog = std::sync::Arc::downgrade(&keep_awake);
+        let owner = engine.context().profile();
+        let reply = DownloadReply {
+            generation: engine.generation(),
+            engine,
+            tab: id,
+            request_id,
+            keep_awake,
+        };
+        Some((owner, filename, reply))
+    }
+
     /// The handle that reaches `profile`'s transfers: its own once connected, else the only one.
-    fn download_engine(&self, profile: ProfileId) -> Result<&crate::engine::Engine, Error> {
+    fn download_engine(&self, profile: ProfileId) -> Result<&Engine, Error> {
         if self.engines.is_empty() {
             self.engine.as_ref()
         } else {
@@ -342,12 +410,21 @@ impl Browser {
 
     /// Starts a failed or cancelled download again from its address, in place of the old record.
     pub(crate) fn retry_download(&mut self, id: DownloadId) -> Result<DownloadId, Error> {
+        self.retry_download_to(id, None)
+    }
+
+    pub(crate) fn retry_download_to(
+        &mut self,
+        id: DownloadId,
+        destination: Option<std::path::PathBuf>,
+    ) -> Result<DownloadId, Error> {
         let download = self.download(id)?;
         if !download.can_retry() {
             return Err(Error::Download(downloads::Error::InvalidState));
         }
-        let request =
+        let mut request =
             DownloadRequest::new(download.source_url).suggested_filename(download.filename);
+        request.destination = destination;
         let site = self
             .site(self.downloads_owner, download.container)
             .ok_or(Error::Download(downloads::Error::EngineUnavailable))?;
@@ -385,7 +462,7 @@ impl Browser {
         }
     }
 
-    fn download(&self, id: DownloadId) -> Result<Download, Error> {
+    pub(crate) fn download(&self, id: DownloadId) -> Result<Download, Error> {
         self.download_list()
             .visible(self.private)
             .find(|download| download.id == id)

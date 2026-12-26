@@ -113,6 +113,19 @@ fn a_folder_dialog_waits_open_as_a_folder_and_answers_with_the_folder() {
 }
 
 #[test]
+fn handlers_see_the_dialog_slot_from_request_until_answer() {
+    let mut rt = Runtime::new(Import::default(), import, (200.0, 100.0), Env::new(true, 1.0));
+    rt.update(|_, tx| {
+        assert!(!tx.file_dialog_busy());
+        tx.open_file(FileDialogOptions::default(), |_: &mut Import, _, _| {});
+        assert!(tx.file_dialog_busy());
+    });
+    rt.update(|_, tx| assert!(tx.file_dialog_busy()));
+    rt.resolve_file_dialog(None).unwrap();
+    rt.update(|_, tx| assert!(!tx.file_dialog_busy()));
+}
+
+#[test]
 fn a_second_dialog_while_one_is_open_is_refused_and_the_first_stays() {
     let mut rt = Runtime::new(Import::default(), import, (200.0, 100.0), Env::new(true, 1.0));
     rt.frame(0.0);

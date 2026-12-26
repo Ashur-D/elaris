@@ -31,6 +31,7 @@ pub(crate) struct Polled {
     pub(crate) clipboard_image: Option<elaris::engine_api::Favicon>,
     pub(crate) close_decisions: Vec<(TabId, bool)>,
     pub(crate) form_pickers: Vec<(TabId, Option<(u64, elaris::engine_api::FormPicker)>)>,
+    pub(crate) download_path_rejected: bool,
     /// Page menus of the active tab, each naming the press it answers.
     pub(crate) menus: Vec<(TabId, elaris::engine_api::PageMenu)>,
     /// A visible tab showed a frame since the last poll, so it is likely animating.
@@ -164,6 +165,8 @@ pub(crate) struct Browser {
     /// The profile whose list `downloads` is, whose handle acts on its rows.
     pub(super) downloads_owner: ProfileId,
     pub(super) download_revision: (bool, u64),
+    /// Skip looking through the pages on every frame when no Save dialog is waiting.
+    pub(super) download_prompts_pending: bool,
     pub(super) window: Window,
     /// Development timing: the last poll.
     pub(super) last_poll: Option<Instant>,
@@ -249,6 +252,7 @@ impl Default for Browser {
             profile_downloads: Default::default(),
             downloads_owner: ProfileId::DEFAULT,
             download_revision: (false, 0),
+            download_prompts_pending: false,
             window: Window {
                 scale: Cell::new(1.0),
                 dark: Cell::new(None),

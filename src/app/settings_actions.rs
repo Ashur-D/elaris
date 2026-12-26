@@ -786,6 +786,20 @@ impl super::AppState {
         self.save_setting(SettingsChange::ShowFeedbackBar(enabled));
     }
 
+    pub(crate) fn set_ask_download_location(&mut self, enabled: bool) {
+        self.settings.ask_download_location = enabled;
+        self.sync_download_prompt();
+        self.save_setting(SettingsChange::AskDownloadLocation(enabled));
+    }
+
+    pub(super) fn sync_download_prompt(&self) {
+        if let Some(engine) = self.browser.engine() {
+            engine
+                .in_mode(false)
+                .send(Command::SetDownloadPrompt(self.settings.ask_download_location));
+        }
+    }
+
     pub(crate) fn set_hide_idle_downloads_button(&mut self, enabled: bool) {
         self.settings.hide_idle_downloads_button = enabled;
         self.save_setting(SettingsChange::HideIdleDownloadsButton(enabled));
@@ -1267,6 +1281,7 @@ impl super::AppState {
         self.sync_engine_content_blocking();
         self.sync_engine_force_dark();
         self.sync_engine_spare_renderer();
+        self.sync_download_prompt();
         let download_directory = self.engine_download_directory();
         if previous_download_directory != download_directory {
             self.browser.set_download_directory(download_directory);

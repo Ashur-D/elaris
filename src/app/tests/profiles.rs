@@ -2557,6 +2557,7 @@ fn a_private_window_gives_the_engine_its_profiles_folder_and_blocked_permissions
     state.discard_startup_tab();
     state.make_private();
     state.settings.download_directory = DownloadDirectory::Custom(folder.clone());
+    state.settings.ask_download_location = true;
     let (engine, fake) = crate::engine::Engine::fake();
     let engine = engine
         .owned_by(state.engine_owner())
@@ -2606,6 +2607,12 @@ fn a_private_window_gives_the_engine_its_profiles_folder_and_blocked_permissions
     )));
     state.send_all_preferences(&engine);
     assert_eq!(folders(), [(work, Some(folder))]);
+    state.send_all_preferences(&engine);
+    assert!(fake.commands.try_iter().any(|command| matches!(
+        command,
+        Command::InSession(scope, SessionCommand::DownloadPrompt(true))
+            if scope.key.profile() == work
+    )));
     state.browser.connect(engine);
     folders();
     // A change made while private pages are open reaches them as well.
@@ -2644,6 +2651,7 @@ fn a_window_replays_what_another_window_revoked_before_the_engine_restarted() {
         PermissionState::Block,
     );
     first.set_keep_spare_renderer(true);
+    first.set_ask_download_location(true);
 
     second.set_up_restarted_engine();
 
@@ -2660,6 +2668,7 @@ fn a_window_replays_what_another_window_revoked_before_the_engine_restarted() {
         PermissionState::Block
     );
     assert!(commands.contains(&Command::SetSpareRenderer(true)));
+    assert!(commands.contains(&Command::SetDownloadPrompt(true)));
     // The window still takes the changes up itself, so its own controls redraw.
     assert!(second.sync_shared_permissions());
     assert!(second.sync_shared_settings());

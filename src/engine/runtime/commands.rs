@@ -34,6 +34,7 @@ impl Runtime {
                 command,
                 Command::Open(..)
                     | Command::Close(_)
+                    | Command::CloseForSleep(_)
                     | Command::CloseForReset(..)
                     | Command::View(_, ViewCommand::Visible(_))
             );
@@ -213,6 +214,10 @@ impl Runtime {
                 .end_process(id, pid)
                 .err()
                 .map(|error| Update::EndProcessFailed(tab, error)),
+            Command::SetDownloadPrompt(ask) => {
+                self.change_download_prompt(ContextKey::DEFAULT.profile(), ask);
+                None
+            }
             Command::SetDownloadDirectory(path) => {
                 configure_download_directory(&mut self.ladybird, path.as_deref())
                     .and_then(|_| self.change_download_directory(ContextKey::DEFAULT, path))
@@ -323,6 +328,19 @@ impl Runtime {
                 self.close_view(tab);
                 return None;
             }
+            Command::CloseForSleep(tab) => {
+                // Check and close on the callback thread, without another Ladybird pump between.
+                let pending = self
+                    .views
+                    .get(&tab)
+                    .is_some_and(|view| view.view.has_download_prompt());
+                if pending {
+                    self.ladybird.forget_discarded(tab.raw());
+                } else {
+                    self.close_view(tab);
+                }
+                return Some(Update::SleepClosed(tab, !pending));
+            }
             Command::CloseForReset(tab, epoch) => {
                 self.close_view(tab);
                 return Some(Update::ViewReset(tab, epoch));
@@ -344,6 +362,7 @@ impl Runtime {
             Command::View(tab, command) => {
                 // The browser waits for every screenshot it asked for, so each one answers.
                 let screenshot = matches!(command, ViewCommand::Screenshot { .. });
+                let download = matches!(command, ViewCommand::ReplyToDownload { .. });
                 let Some(view) = self.views.get_mut(&tab) else {
                     return screenshot
                         .then(|| Update::Screenshot(tab, Err("The page is closed".into())));
@@ -362,6 +381,9 @@ impl Runtime {
                 self.hidden_frames_dirty |= handoff && !view.visible && view.holds_full_frame();
                 if screenshot && let Err(error) = result {
                     return Some(Update::Screenshot(tab, Err(error)));
+                }
+                if download && result.is_err() {
+                    return Some(Update::DownloadPathRejected(tab));
                 }
                 if sleep && let Err(error) = &result {
                     // Ladybird won't answer a request it failed, so the browser stops waiting.
@@ -414,6 +436,7 @@ impl Runtime {
             | Command::DownloadAction(..)
             | Command::ForgetPrivateDownloads(_)
             | Command::SetDownloadDirectory(_)
+            | Command::SetDownloadPrompt(_)
             | Command::SetSpareRenderer(_)
             | Command::ClearBrowsingData(..)
             | Command::ClearOnQuit(..)

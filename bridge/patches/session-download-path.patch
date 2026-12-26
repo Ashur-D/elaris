@@ -6,12 +6,15 @@
 +#include <AK/LexicalPath.h>
  #include <AK/RefCounted.h>
  #include <AK/RefPtr.h>
-@@ -87,4 +88,8 @@
+@@ -87,4 +88,11 @@
      NonnullOwnPtr<ServiceWorkerRegistry> service_worker_registry;
  
 +    // Where the host saves what this session downloads without asking. The application's directory when unset.
 +    Function<ErrorOr<LexicalPath>(ByteString const&)> choose_download_path;
 +    ErrorOr<LexicalPath> default_path_for_downloaded_file(ByteString const& file) const;
++    // Page downloads only. The reply is a chosen path or cancellation.
++    using DownloadPathReply = Function<void(Optional<LexicalPath>)>;
++    Function<void(u64 view_id, ByteString const&, DownloadPathReply)> prompt_download_path;
 +
  private:
      explicit BrowsingSession(IsPrivate);

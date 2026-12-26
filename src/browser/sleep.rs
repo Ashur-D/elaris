@@ -14,6 +14,10 @@ use crate::tab::{Applied, Tab, TabId, TabSection};
 use elaris_memory_saver::{AwakeReason, Candidate};
 
 impl Tab {
+    fn choosing_download_path(&self) -> bool {
+        !self.engine.download_prompts.is_empty() || self.engine.download_dialog.strong_count() != 0
+    }
+
     /// What the tab is doing that closing its view would break or lose.
     pub(crate) fn awake_reasons(&self) -> Vec<AwakeReason> {
         use elaris_core::permissions::PermissionKind;
@@ -30,6 +34,7 @@ impl Tab {
             (
                 self.awaiting_close
                     || self.page_dialog.is_some()
+                    || self.choosing_download_path()
                     || self.authentication.is_some()
                     || self.page_covered
                     || self.permission_prompt.is_some()
@@ -93,6 +98,9 @@ impl Browser {
         else {
             return false;
         };
+        if tab.choosing_download_path() {
+            return false;
+        }
         if !tab.engine.opened {
             // With no view there is nothing to free and nothing to answer the request.
             tab.close_view(false);
@@ -107,34 +115,60 @@ impl Browser {
     /// history and sessionStorage among them, the view closes. A tab Ladybird kept loaded, that the
     /// user came back to meanwhile, or whose page is asking whether it may leave, stays awake and
     /// counts as just seen, so it isn't asked about again until it has been idle as long once more.
-    pub(super) fn finish_sleep(&mut self, id: TabId, kept: bool, blockers: u32) -> bool {
+    pub(super) fn finish_sleep(&mut self, id: TabId, kept: bool, blockers: u32) {
         let Some(engine) = self.tab_engine(id) else {
-            return false;
+            return;
         };
         let visible =
             self.visible_tabs().contains(&Some(id)) || self.selection.active() == Some(id);
-        let Some(tab) = self.tab_mut(id).filter(|tab| tab.engine.sleep_requested) else {
-            return false;
+        let Some(tab) = self
+            .tab_mut(id)
+            .filter(|tab| tab.engine.sleep_requested && tab.engine.closing_for_sleep.is_none())
+        else {
+            return;
         };
-        let visible = visible || tab.awaiting_close;
+        let visible = visible || tab.awaiting_close || tab.choosing_download_path();
         if std::mem::take(&mut tab.engine.force_sleep) && !kept && !visible {
             // The user asked while Memory Saver's request was out, so ask again, forced.
             request_sleep(&engine, tab, true, true);
-            return false;
+            return;
         }
-        tab.engine.sleep_requested = false;
         if visible || !kept {
+            tab.engine.sleep_requested = false;
             if kept {
                 engine.send(Command::ForgetSleep(id));
             } else {
                 tab.kept_awake = AwakeReason::from_ladybird(blockers);
             }
             tab.last_seen = Instant::now();
+            return;
+        }
+        // A prompt can arrive after this window drained its events. Only the engine can commit
+        // the sleep, and it must keep delivering events until then.
+        if engine.try_send(Command::CloseForSleep(id)) {
+            tab.engine.closing_for_sleep = Some(tab.url.clone());
+        } else {
+            tab.engine.sleep_requested = false;
+        }
+    }
+
+    pub(super) fn sleep_closed(&mut self, id: TabId, closed: bool) -> bool {
+        let Some(tab) = self.tab_mut(id) else {
+            return false;
+        };
+        let Some(fallback) = tab.engine.closing_for_sleep.take() else {
+            return false;
+        };
+        tab.engine.sleep_requested = false;
+        tab.engine.force_sleep = false;
+        if !closed {
+            tab.last_seen = Instant::now();
             return false;
         }
-        engine.discard_tab_updates(id);
-        engine.send(Command::Close(id));
+        let navigation = std::mem::take(&mut tab.engine.after_sleep);
         tab.close_view(true);
+        tab.engine.pending_load = Some(fallback);
+        tab.engine.after_sleep = navigation;
         self.forget_view_keys(id);
         true
     }

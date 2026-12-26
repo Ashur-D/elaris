@@ -288,6 +288,10 @@ impl Runtime {
                     };
                     TabUpdate::PermissionUse(kind, visible)
                 }
+                Event::DownloadPrompt(request, filename) => {
+                    updates.push(Update::DownloadPrompt(tab, request, filename));
+                    continue;
+                }
                 Event::FormPicker(picker) => {
                     updates.push(Update::FormPicker(tab, picker));
                     continue;

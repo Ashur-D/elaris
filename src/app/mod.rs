@@ -8,6 +8,7 @@ pub(crate) mod linux_updates;
 
 mod archive;
 mod construction;
+mod download_prompt;
 pub(crate) mod downloads_page;
 mod history;
 mod idle;

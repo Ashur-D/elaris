@@ -683,6 +683,9 @@ fn read(document: &DocumentMut) -> ConfigLoad {
             }
         };
     }
+    if let Some(value) = bool_value(document, "downloads", "ask_where_to_save", &mut issues) {
+        settings.ask_download_location = value;
+    }
     if let Some(value) = bool_value(document, "downloads", "hide_idle_button", &mut issues) {
         settings.hide_idle_downloads_button = value;
     }
