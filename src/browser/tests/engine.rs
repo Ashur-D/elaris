@@ -714,9 +714,12 @@ fn an_idling_window_keeps_pages_hidden_until_the_user_resumes_it() {
     let tab = browser.open_tab("example.com").unwrap();
     browser.poll();
     sent(&fake);
+    let source = surface(&browser, tab).preview_source;
+    let revision = source.revision();
 
     browser.suspend_window();
     assert_eq!(sent(&fake), [view(tab, ViewCommand::Visible(false))]);
+    assert_eq!(source.revision(), revision);
     browser.set_window_focus(true);
     browser.set_viewport_focus(true);
     browser.poll();
@@ -742,9 +745,12 @@ fn closing_a_window_releases_its_views_without_stopping_the_shared_engine() {
     let tab = browser.open_tab("example.com").unwrap();
     browser.poll();
     sent(&fake);
+    let source = surface(&browser, tab).preview_source;
+    let revision = source.revision();
 
     browser.close_window_views();
 
+    assert_ne!(source.revision(), revision);
     assert_eq!(
         sent(&fake),
         [view(tab, ViewCommand::Visible(false)), Command::Close(tab),]
