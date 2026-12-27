@@ -554,8 +554,13 @@ pub(crate) fn view(state: &AppState, theme: &Theme, layer: &mut Vec<El>) {
         if info.url.is_empty() && info.media.is_none() {
             menu = menu.separator();
         }
-        let text = info.selection.clone();
-        menu = menu.item(item(id, "Copy", move |_, tx| tx.copy(&text)).icon(&icons::COPY));
+        // The page copies its own selection: the menu's text has no line breaks or formatting.
+        menu = menu.item(
+            item(id, "Copy", move |s, _| {
+                s.browser.send(id, ViewCommand::Edit(Edit::Copy))
+            })
+            .icon(&icons::COPY),
+        );
         if !info.editable
             && opens_elsewhere(&tab.url)
             && let Some(url) = link_to_highlight(&tab.url, &info.selection)

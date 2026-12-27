@@ -901,6 +901,34 @@ fn a_link_opens_beside_its_page_in_split_view() {
 }
 
 #[test]
+fn copy_has_the_page_copy_its_selection_as_the_shortcut_does() {
+    for editable in [false, true] {
+        let (mut runtime, fake, tab) = window(false);
+        let clipboard = elaris_ui::clipboard::memory();
+        runtime.use_clipboard(&clipboard);
+        let menu = PageMenu {
+            selection: "Two paragraphs on one line".to_owned(),
+            editable,
+            ..link("")
+        };
+        open_menu(&mut runtime, &fake, tab, menu);
+        choose(&mut runtime, "Copy");
+        let copies = fake
+            .commands
+            .try_iter()
+            .filter(|command| {
+                matches!(command, Command::View(id, ViewCommand::Edit(elaris::engine_api::Edit::Copy)) if *id == tab)
+            })
+            .count();
+        assert_eq!(copies, 1);
+        assert!(
+            clipboard.text().is_none(),
+            "the page's own copy is the only one"
+        );
+    }
+}
+
+#[test]
 fn selected_text_searches_in_a_new_tab() {
     let (mut runtime, fake, tab) = window(false);
     let mut menu = link("");
