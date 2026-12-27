@@ -161,6 +161,7 @@ fn an_abandoned_creation_is_removed_but_one_in_progress_is_not() {
         document.profiles.push(Record {
             id: raw,
             name: "Half".into(),
+            import_source: None,
             state: ProfileState::Creating,
             owner: Some(owner),
             color: None,
@@ -316,6 +317,7 @@ fn crash_recovery_preserves_a_root_with_an_unrelated_marker() {
     document.profiles.push(Record {
         id: 2,
         name: "Interrupted".into(),
+        import_source: None,
         state: ProfileState::Creating,
         owner: Some([8; 16]),
         color: None,

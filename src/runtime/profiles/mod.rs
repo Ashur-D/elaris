@@ -314,6 +314,13 @@ impl Profiles {
         created
     }
 
+    pub(crate) fn imported_profile(&self, name: &str, source: &str) -> io::Result<ProfileId> {
+        let id = self.registry.imported_profile(name, source)?;
+        self.share_by_default();
+        directory_changed();
+        Ok(id)
+    }
+
     /// Renames a profile. The default one may be renamed like any other.
     #[allow(dead_code)]
     pub(crate) fn rename(&self, id: ProfileId, name: &str) -> io::Result<()> {

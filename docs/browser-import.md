@@ -1,12 +1,14 @@
 # Switch to Elaris
 
-During setup, select a browser. The sidebar shows what Elaris can import: bookmarks and folders, open tabs and up to 50,000 recent addresses. All supported categories start on. Turn off anything you don’t want, then choose **Import**. With no browser or categories selected, choose **Skip**. Elaris reads the saved data without changing the original. Keep the original browser and a backup until you’ve checked the result.
+During setup, select a browser. Elaris imports the available local profiles separately, including bookmarks and folders, open tabs and up to 50,000 recent addresses per profile. All supported categories start on. Turn off anything you don’t want, then choose **Import**. With no browser or categories selected, choose **Skip**. Elaris reads the saved data without changing the original. Keep the original browser and a backup until you’ve checked the result.
 
 For individual options or file imports, open **Settings → Bookmarks**:
 
-1. Leave **Include open tabs** on to add saved web tabs to your current space. Turn it off to bring only bookmarks and folders.
-2. Turn on **Include browsing history** if you want up to 50,000 recent addresses. This applies to the next browser import only, not file imports.
-3. Choose the browser. Look for the imported tabs in the sidebar and **Imported from …** under **Other bookmarks**. Pages load when you select them. Repeating the import skips matching tabs open in the space’s own profile and bookmarks already in the same folder.
+1. Leave **Include open tabs** on to restore saved spaces and windows alongside your existing spaces. Turn it off to skip the session.
+2. Turn on **Include browsing history** for the next browser import only. This doesn’t apply to file imports.
+3. Choose the browser. Switch to an imported space to see its profile’s bookmarks bar, other bookmarks and history. Profiles without saved tabs are available in **Settings → Profiles**. Pages load when selected.
+
+Importing the same source again reuses the imported profiles and, in the same window, the matching spaces. An existing profile or space with the same display name is not a match. Elaris adds missing items rather than overwriting edits or removing tabs. A bookmarks file, unlike a browser import, goes into **Imported from …** under **Other bookmarks** in your current profile.
 
 ## Dia
 
@@ -18,7 +20,8 @@ Markdown links become tabs. Named sections can become folders, and headings such
 
 ## What transfers
 
-- Chromium browsers and Firefox variants use the most recent profile and a saved session. Encrypted or missing sessions can’t be read. The last saved session may differ from the windows currently on screen.
-- [Arc](arc-migration.md) uses its sidebar, Safari uses `LastSession.plist` when available, and Ardia uses saved main windows, with its top tiles as favourites and its pinned folders. Favourites can’t hold folders, so a folder of top tiles becomes a pinned folder. Every Ardia profile’s tabs go in your current space. Ardia history isn’t supported.
-- Tabs are HTTP and HTTPS pages, not internal pages, local files or navigation history. Where available, Elaris keeps titles, pin state and group names. From Ardia it also keeps nested folders with their colours, names you gave tabs, the page each tab was pinned on, and site icons it has saved. A folder’s emoji goes in front of its name. It doesn’t recreate separate windows, isolated profiles, split layouts, cookies, passwords, extensions or browser settings.
+- Chromium and Firefox variants use each detected profile’s own saved session. Saved windows become separate spaces, and named tab groups become folders. Zen’s `zen-sessions.jsonlz4` supplies workspace names and nested folders when available. Encrypted or missing sessions can’t be read. The last save may differ from the windows on screen.
+- [Arc](arc-migration.md) uses its sidebar. Safari uses `LastSession.plist` when available. Ardia uses saved main windows, with its top tiles as favourites and its pinned folders. Favourites can’t hold folders, so a folder of top tiles becomes a pinned folder. Ardia history isn’t supported.
+- Elaris can keep only the identities and layout the source files expose. An import handles up to 16 profiles. A window holds 16 spaces including existing ones. If a space won’t fit, Elaris reports it rather than mixing its tabs with another space. Tab folders nest up to five levels. Deeper tabs stay in the deepest supported folder.
+- Tabs are HTTP and HTTPS pages, not internal pages, local files or back/forward navigation history. Where available, Elaris keeps titles, pins and group names. It doesn’t recreate separate operating-system windows, split layouts, cookies, passwords, extensions or browser settings.
 - If a browser isn’t detected, a bookmarks HTML export still works under **Import from a file**. It won’t restore open tabs.

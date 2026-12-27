@@ -90,6 +90,10 @@ pub struct Session {
 #[serde(deny_unknown_fields)]
 pub struct SessionSpace {
     pub id: SpaceId,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    import_source: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub remembered_tab: Option<usize>,
     pub name: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub color: Option<String>,
@@ -466,6 +470,8 @@ impl Session {
             .iter()
             .map(|space| SessionSpace {
                 id: space.id,
+                import_source: space.import_source.clone(),
+                remembered_tab: None,
                 name: space.name.clone(),
                 color: space.color.clone(),
                 symbol: space.icon.clone(),
@@ -560,6 +566,7 @@ impl Session {
         }
         Spaces::from_saved(self.spaces.iter().map(|space| Space {
             id: space.id,
+            import_source: space.import_source.clone(),
             name: space.name.clone(),
             color: space.color.clone(),
             icon: space.symbol.clone(),
@@ -756,6 +763,7 @@ impl Session {
             .collect();
         self.pinned = self.pinned.iter().filter_map(map).collect();
         for space in &mut self.spaces {
+            space.remembered_tab = space.remembered_tab.as_ref().and_then(map);
             space.tabs = space.tabs.iter().filter_map(map).collect();
         }
         let remap_split = |split: &SessionSplit| {
@@ -804,6 +812,7 @@ impl Session {
         for space in &mut self.spaces {
             if space.profile == Some(profile) {
                 space.profile = Some(crate::spaces::DEFAULT_PROFILE);
+                space.import_source = None;
             }
         }
     }
@@ -843,6 +852,8 @@ impl Session {
             };
             self.spaces.push(SessionSpace {
                 id: SpaceId::FIRST,
+                import_source: None,
+                remembered_tab: None,
                 name,
                 color: None,
                 symbol: None,
@@ -909,6 +920,11 @@ impl Session {
             self.spaces.push(SessionSpace {
                 id,
                 profile: Some(profile),
+                remembered_tab: space
+                    .remembered_tab
+                    .filter(|i| space.tabs.contains(i))
+                    .as_ref()
+                    .map(shift),
                 tabs: space.tabs.iter().map(shift).collect(),
                 ..space.clone()
             });

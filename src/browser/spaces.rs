@@ -293,6 +293,12 @@ impl Browser {
             })
     }
 
+    pub(crate) fn remember_space_tab(&mut self, space: SpaceId, tab: TabId) {
+        if self.spaces.contains(space) && self.tab(tab).is_some_and(|t| t.space() == space) {
+            self.space_memory.entry(space).or_default().last_tab = Some(tab);
+        }
+    }
+
     /// Makes sure `tab`'s space is on screen, as showing it needs.
     pub(super) fn reveal_space_of(&mut self, tab: TabId) {
         let Some(tab) = self.tab(tab).filter(|tab| !self.shows(tab)) else {
@@ -358,6 +364,22 @@ impl Browser {
         if self.spaces.rename(id, name) {
             self.mark_session_changed();
         }
+    }
+
+    pub(crate) fn import_space(
+        &mut self,
+        profile: ProfileId,
+        key: String,
+        name: &str,
+    ) -> Option<SpaceId> {
+        if let Some(space) = self.spaces.all().iter().find(|space| {
+            space.profile == profile.raw() && space.import_source.as_ref() == Some(&key)
+        }) {
+            return Some(space.id);
+        }
+        let id = self.create_space(name, None, None, profile)?;
+        self.spaces.set_import_source(id, key);
+        Some(id)
     }
 
     pub(crate) fn set_space_search_engine(&mut self, id: SpaceId, engine: Option<String>) {

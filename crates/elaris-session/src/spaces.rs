@@ -36,6 +36,8 @@ impl SpaceId {
 #[serde(deny_unknown_fields)]
 pub struct Space {
     pub id: SpaceId,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub import_source: Option<String>,
     pub name: String,
     /// The accent the window has while this space is on screen, by its settings key. Unset follows
     /// the profile.
@@ -79,6 +81,7 @@ impl Spaces {
         Self {
             list: vec![Space {
                 id: SpaceId::FIRST,
+                import_source: None,
                 name: default_name(1),
                 color: None,
                 icon: None,
@@ -177,6 +180,7 @@ impl Spaces {
         }
         self.list.push(Space {
             id,
+            import_source: None,
             name,
             color,
             icon: None,
@@ -184,6 +188,12 @@ impl Spaces {
             profile,
         });
         Some(id)
+    }
+
+    pub fn set_import_source(&mut self, id: SpaceId, source: String) {
+        if let Some(space) = self.list.iter_mut().find(|s| s.id == id) {
+            space.import_source = Some(source);
+        }
     }
 
     /// The profile the space `id` browses with.
@@ -196,6 +206,7 @@ impl Spaces {
         match self.list.iter_mut().find(|space| space.id == id) {
             Some(space) if profile != 0 && space.profile != profile => {
                 space.profile = profile;
+                space.import_source = None;
                 true
             }
             _ => false,
@@ -380,6 +391,7 @@ mod tests {
     fn saved_spaces_are_repaired() {
         let saved = |id, name: &str| Space {
             id: SpaceId(id),
+            import_source: None,
             name: name.into(),
             color: None,
             icon: None,

@@ -165,19 +165,46 @@ impl Browser {
     /// Adds `pages` after the tabs their sections hold, none of them loaded yet. Neighbours in
     /// the same folder share it; a folder deeper than [`MAX_FOLDER_DEPTH`] empties into the
     /// deepest one allowed.
-    pub(crate) fn append_deferred_tabs(&mut self, mut pages: Vec<IncomingTab>) {
+    pub(crate) fn append_deferred_tabs(&mut self, pages: Vec<IncomingTab>) {
+        self.append_in_space(self.active_space, pages, false);
+    }
+
+    pub(crate) fn append_in_space(
+        &mut self,
+        space: SpaceId,
+        mut pages: Vec<IncomingTab>,
+        migrating: bool,
+    ) -> usize {
         if pages.is_empty() {
-            return;
+            return 0;
+        }
+        let profile = self.space_profile(space);
+        let mut added = 0;
+        let mut existing = HashMap::new();
+        if migrating {
+            for tab in self
+                .tabs
+                .iter()
+                .filter(|t| t.profile() == profile && self.tab_in_space(t, space, profile))
+            {
+                let url = tab.pinned_page().map_or(&tab.url, |page| &page.url);
+                *existing
+                    .entry((tab.section(), tab.folder(), url.clone()))
+                    .or_insert(0usize) += 1;
+            }
         }
         pages.sort_by_key(|page| page.section);
         for block in pages.chunk_by(|a, b| a.section == b.section) {
             let section = block[0].section;
             let mut tabs = Vec::with_capacity(block.len());
-            // The folders around the last tab, outermost first.
             let mut open: Vec<(&str, FolderId)> = Vec::new();
+            let mut available = HashMap::new();
+            if migrating {
+                self.index_import_folders(self.space_root(section, space), None, &mut available);
+            }
             for IncomingTab { page, .. } in block {
-                let tab = self.incoming_tab(section, page);
-                if root_index(section).is_some() {
+                let mut parent = None;
+                if let Some(root) = root_index(section) {
                     let path = &page.folders[..page.folders.len().min(MAX_FOLDER_DEPTH)];
                     let shared = open
                         .iter()
@@ -185,34 +212,92 @@ impl Browser {
                         .take_while(|((key, _), folder)| *key == folder.key)
                         .count();
                     open.truncate(shared);
+                    parent = open.last().map(|(_, id)| *id);
                     for folder in &path[shared..] {
-                        let id = self.push_folder(section, &folder.name, Vec::new());
-                        if let Some(added) = self.folder_mut(id) {
-                            added.collapsed = folder.collapsed;
-                            added.color = folder.color;
-                        }
-                        let parent = open.last().map(|(_, id)| *id);
-                        self.container_mut(section, parent).push(Node::Folder(id));
+                        let name = folder_name(&folder.name);
+                        let prior = available
+                            .get_mut(&(parent, name.clone()))
+                            .and_then(Vec::pop);
+                        let id = prior.unwrap_or_else(|| {
+                            let id = self.push_folder(section, &name, Vec::new());
+                            if let Some(added) = self.folder_mut(id) {
+                                added.collapsed = folder.collapsed;
+                                added.color = folder.color;
+                            }
+                            if parent.is_none() && space != self.active_space {
+                                self.parked_roots.entry(space).or_default()[root]
+                                    .push(Node::Folder(id));
+                            } else {
+                                self.container_mut(section, parent).push(Node::Folder(id));
+                            }
+                            id
+                        });
                         open.push((&folder.key, id));
+                        parent = Some(id);
                     }
-                    let parent = open.last().map(|(_, id)| *id);
+                }
+                let url = page.pinned_url.as_ref().unwrap_or(&page.url);
+                if migrating
+                    && let Some(count) = existing.get_mut(&(section, parent, url.clone()))
+                    && *count > 0
+                {
+                    *count -= 1;
+                    continue;
+                }
+                let tab = self.incoming_tab(section, page, space);
+                if parent.is_none() {
+                    self.append_root_tab(tab.id(), section, space);
+                } else {
                     self.container_mut(section, parent)
                         .push(Node::Tab(tab.id()));
                 }
+                if page.selected && space != self.active_space {
+                    self.space_memory
+                        .entry(space)
+                        .or_default()
+                        .last_tab
+                        .get_or_insert(tab.id());
+                }
                 tabs.push(tab);
             }
-            let at = self.block_end(section, self.active_space, self.active_profile());
+            if tabs.is_empty() {
+                continue;
+            }
+            added += tabs.len();
+            let at = self.block_end(section, space, profile);
             self.invalidate_tab_views();
             self.tab_slots.take();
             self.tabs.splice(at..at, tabs);
         }
-        self.sync_tab_membership();
-        self.mark_session_changed();
+        if added > 0 {
+            self.sync_tab_membership();
+            self.mark_session_changed();
+        }
+        added
     }
 
-    fn incoming_tab(&self, section: TabSection, page: &OpenTab) -> Tab {
+    fn index_import_folders(
+        &self,
+        nodes: &[Node],
+        parent: Option<FolderId>,
+        available: &mut HashMap<(Option<FolderId>, String), Vec<FolderId>>,
+    ) {
+        for node in nodes.iter().rev() {
+            if let Node::Folder(id) = node
+                && let Some(folder) = self.folder(*id)
+            {
+                available
+                    .entry((parent, folder.name.clone()))
+                    .or_default()
+                    .push(*id);
+                self.index_import_folders(&folder.children, Some(*id), available);
+            }
+        }
+    }
+
+    fn incoming_tab(&self, section: TabSection, page: &OpenTab, space: SpaceId) -> Tab {
         let mut tab = Tab::new(TabId::next(), page.url.clone());
-        tab.set_profile(self.active_profile());
+        tab.set_profile(self.space_profile(space));
         tab.title.clone_from(&page.title);
         tab.set_custom_title(page.custom_title.as_deref());
         tab.set_favicon(page.favicon.clone());
@@ -230,9 +315,9 @@ impl Browser {
             }));
         }
         tab.set_section(section);
-        tab.set_space(self.active_space);
+        tab.set_space(space);
         if section == TabSection::Favourite {
-            self.keep_favourite_in(&mut tab, self.active_space);
+            self.keep_favourite_in(&mut tab, space);
         }
         tab
     }

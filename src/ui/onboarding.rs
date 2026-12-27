@@ -656,7 +656,7 @@ fn import_picker(state: &AppState, setup: &Setup, cx: &mut Cx<AppState>) -> El {
                     state,
                     cx,
                     "Include open tabs",
-                    label("Open tabs", 13., 520.),
+                    label("Open tabs & spaces", 13., 520.),
                     |s| s.setup.as_ref().is_some_and(|s| s.options.tabs),
                     |s, on, _| {
                         if let Some(setup) = &mut s.setup {
@@ -693,7 +693,7 @@ fn import_picker(state: &AppState, setup: &Setup, cx: &mut Cx<AppState>) -> El {
     } else {
         page(
             "Make it easier\nto switch",
-            "Import bookmarks, folders, open tabs and recent history. Passwords and signed-in sessions stay in your old browser.",
+            "Import tabs, folders, bookmarks and recent history by profile. Saved windows become spaces. Passwords and sign-ins stay behind.",
             list,
             Step::Preferences,
             action,

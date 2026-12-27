@@ -151,6 +151,13 @@ impl super::AppState {
         self.browser.park_hidden_split();
         self.restore_parked_splits(session.parked_splits.iter(), &restored);
         self.restore_folders(&session.folders, &restored, true);
+        for space in &session.spaces {
+            if let Some(index) = space.remembered_tab
+                && let Some(Some(tab)) = restored.get(index)
+            {
+                self.browser.remember_space_tab(space.id, *tab);
+            }
+        }
         self.browser.trim_splits();
         if session.blank {
             self.browser.show_no_tab();
@@ -462,6 +469,9 @@ impl super::AppState {
             },
             |index| tabs.get(index).map_or(0, |tab| tab.profile().raw()),
         );
+        for space in &mut session.spaces {
+            space.remembered_tab = self.browser.remembered_tab(space.id).and_then(tab_index);
+        }
         session.set_favourite_spaces(|index| tabs.get(index).and_then(Tab::favourite_space));
         session.set_containers(tabs.iter().map(|tab| tab.container_id().raw()));
         let shared = self.session_shared();

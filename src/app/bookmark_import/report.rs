@@ -4,6 +4,8 @@ use super::Status;
 
 #[derive(Default)]
 pub(super) struct Report {
+    pub profiles: usize,
+    pub spaces: usize,
     pub bookmarks: usize,
     pub tabs: usize,
     pub history: usize,
@@ -16,7 +18,7 @@ pub(super) struct Report {
 impl Report {
     pub fn status(self, name: &str, from_file: bool) -> Status {
         let added = self.tabs + self.bookmarks + self.history;
-        let failed = added + self.skipped == 0;
+        let failed = added + self.skipped + self.spaces == 0;
         let mut message = if added == 0 {
             format!("Nothing new from {name}")
         } else if self.tabs == 0 {
@@ -34,6 +36,15 @@ impl Report {
         };
         if self.skipped != 0 {
             message.push_str(&format!(" · {} already in Elaris", self.skipped));
+        }
+        if self.profiles != 0 {
+            message.push_str(&format!(
+                " · {}",
+                count(self.profiles, "profile", "profiles")
+            ));
+        }
+        if self.spaces != 0 {
+            message.push_str(&format!(" · {}", count(self.spaces, "space", "spaces")));
         }
         if !self.warnings.is_empty() {
             message.push_str(&format!(". {}", self.warnings.join(" ")));
