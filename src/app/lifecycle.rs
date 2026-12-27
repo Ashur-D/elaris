@@ -50,11 +50,7 @@ pub(crate) fn start_workers(state: &mut AppState, waker: elaris_ui::Waker) {
         );
     }
     state.images = elaris_ui::ImageCache::new(waker.clone());
-    state.filter_file_import.set_waker(waker.clone());
-    state.feedback.set_waker(waker.clone());
-    state.extensions_page.catalog.set_waker(waker.clone());
-    state.custom_filter_validation.set_waker(waker.clone());
-    state.default_browser_work.set_waker(waker.clone());
+    set_worker_wakers(state, waker);
     // Rune's real-time replays call both the headless setup and the native ready hook.
     if std::mem::replace(&mut state.workers_started, true) {
         return;
@@ -77,6 +73,39 @@ pub(crate) fn start_workers(state: &mut AppState, waker: elaris_ui::Waker) {
     } else {
         start_engine(state);
     }
+}
+
+fn set_worker_wakers(state: &mut AppState, waker: elaris_ui::Waker) {
+    state.bookmark_import.set_waker(waker.clone());
+    state.filter_file_import.set_waker(waker.clone());
+    state.feedback.set_waker(waker.clone());
+    state.extensions_page.catalog.set_waker(waker.clone());
+    state.custom_filter_validation.set_waker(waker.clone());
+    state.default_browser_work.set_waker(waker);
+}
+
+#[test]
+fn bookmark_import_completes_in_an_idle_window() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("bookmarks.html");
+    std::fs::write(&path, r#"<DL><DT><A HREF="https://docs.rs/">Docs</A></DL>"#).unwrap();
+    let mut state = AppState::new(None);
+    let (wake, events) = std::sync::mpsc::channel();
+    set_worker_wakers(
+        &mut state,
+        std::sync::Arc::new(move || {
+            let _ = wake.send(());
+        }),
+    );
+    state.import_bookmark_file(path, state.window_profile());
+    while state.bookmark_import.running.is_some() {
+        events
+            .recv_timeout(std::time::Duration::from_secs(5))
+            .expect("import did not wake the window");
+        assert!(state.poll_bookmark_import(&mut Tx::default()));
+    }
+    assert!(!state.bookmark_import.status.as_ref().unwrap().failed);
+    assert!(state.bookmarks().find_url("https://docs.rs/").is_some());
 }
 
 /// Ladybird starts on its own thread after Rune's first frame.

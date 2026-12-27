@@ -76,6 +76,10 @@ pub(crate) struct Status {
 }
 
 impl BookmarkImport {
+    pub(super) fn set_waker(&self, waker: elaris_ui::Waker) {
+        self.work.set_waker(waker);
+    }
+
     /// Whether `source` has importable data on this device.
     pub(crate) fn is_available(&self, source: Source) -> bool {
         self.available
