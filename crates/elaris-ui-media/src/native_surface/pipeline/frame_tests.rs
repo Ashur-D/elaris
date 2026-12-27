@@ -541,6 +541,11 @@ fn a_compile_thread_that_ends_without_its_pipeline_has_failed() {
     drop(sender);
     assert!(!renderer.punch_ready() && renderer.punch_failed());
 
+    // The thread couldn't start, and the next frame starts another.
+    renderer.punch_building = None;
+    renderer.punch_ready();
+    assert!(!renderer.punch_failed(), "compiling again");
+
     let (sender, built) = std::sync::mpsc::sync_channel(1);
     let building = super::Building {
         format: OFFSCREEN_FORMAT,

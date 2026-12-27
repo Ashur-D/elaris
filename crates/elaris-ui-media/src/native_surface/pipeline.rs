@@ -973,6 +973,7 @@ impl SurfaceRenderer {
                 return false;
             }
             self.punch_building = Some(receiver);
+            self.punch_failed = false;
         }
         match self.punch_building.as_ref().map(|b| b.try_recv()) {
             Some(Ok(p)) => {
