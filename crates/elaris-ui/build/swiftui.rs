@@ -105,6 +105,15 @@ pub(super) fn compile() -> Result<(), String> {
     }
     println!("cargo::rustc-link-search=native={}", out.display());
     println!("cargo::rustc-link-lib=static=ElarisSwiftUI");
+    // Optimized SwiftUI can reference Clang's OS-availability helper. Rust's final
+    // link uses -nodefaultlibs, so explicitly link the selected Xcode runtime.
+    let clang_resource_dir = output("xcrun", &["--sdk", "macosx", "clang", "-print-resource-dir"])?;
+    let clang_runtime_dir = Path::new(&clang_resource_dir).join("lib/darwin");
+    if !clang_runtime_dir.join("libclang_rt.osx.a").is_file() {
+        return Err(format!("missing macOS compiler runtime in {}", clang_runtime_dir.display()));
+    }
+    println!("cargo::rustc-link-search=native={}", clang_runtime_dir.display());
+    println!("cargo::rustc-link-lib=static:-bundle=clang_rt.osx");
     println!("cargo::rustc-link-lib=framework=SwiftUI");
     println!("cargo::rustc-link-lib=framework=AppKit");
     Ok(())
