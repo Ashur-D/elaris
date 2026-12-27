@@ -136,6 +136,15 @@ pub(crate) struct Theme {
 }
 
 impl Theme {
+    pub(crate) fn syntax(&self) -> [Color; 3] {
+        let lightness = if self.dark { 0.79 } else { 0.47 };
+        [
+            oklch(lightness, 0.13, 255.0),
+            oklch(lightness, 0.14, 44.0),
+            oklch(lightness, 0.11, 205.0),
+        ]
+    }
+
     pub(crate) fn window_accent_ink(&self) -> Color {
         let surfaces = [self.window];
         ink_on(self.accent, &surfaces, 4.5)

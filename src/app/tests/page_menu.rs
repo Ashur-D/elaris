@@ -107,11 +107,25 @@ fn link(url: &str) -> PageMenu {
         url: url.to_owned(),
         image: false,
         copyable_image: false,
+        can_inspect_element: false,
         editable: false,
         selection: String::new(),
         media: None,
         extensions: Vec::new(),
     }
+}
+
+#[test]
+fn inspect_element_opens_devtools_at_the_page_menu_target() {
+    let (mut runtime, fake, tab) = window(false);
+    let mut menu = link("https://target.example/a");
+    menu.can_inspect_element = true;
+    open_menu(&mut runtime, &fake, tab, menu);
+    choose(&mut runtime, "Inspect Element");
+    assert!(fake.commands.try_iter().any(|command| matches!(
+        command,
+        Command::View(id, ViewCommand::DevTools(0, elaris::engine_api::devtools::Command::Open { context: true })) if id == tab
+    )));
 }
 
 #[test]

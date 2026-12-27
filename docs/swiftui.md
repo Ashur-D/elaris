@@ -26,9 +26,10 @@ not framework dependencies. To remove the page, revert the gallery commit. For m
    and its module, re-export, dispatch and icon from [the page registry](../src/ui/internal/mod.rs).
 2. Remove the `gallery` field and initialization in `src/app/{state,construction}.rs`,
    the page entries in `src/app/tests/{accessibility,settings_shots}.rs` and `src/ui/internal/gallery/`.
-3. Delete `src/platform/macos/Gallery.swift` and its `ELARIS_SWIFTUI_SOURCES` entry in
-   [Cargo's workspace config](../.cargo/config.toml). Keep the macOS UI dependency and
-   the separate `--gallery` showcase.
+3. Remove the palette and its registration from `src/platform/macos/Gallery.swift`.
+   Keep `elarisRegisterViews`, the Swift source directory in [Cargo's workspace config](../.cargo/config.toml)
+   and the macOS UI dependency: the [Developer Tools tabs](../src/platform/macos/DevTools.swift)
+   use the same registry. Keep the separate `--gallery` showcase.
 
 ## Built-in views
 

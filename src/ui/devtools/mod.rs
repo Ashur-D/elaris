@@ -1,0 +1,179 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+mod console;
+mod dom;
+mod elements;
+mod navigator;
+mod picker;
+mod sources;
+mod styles;
+#[cfg(test)]
+mod tests;
+mod toolbar;
+
+pub(in crate::ui) use picker::{highlight, picker};
+
+use crate::app::AppState;
+use crate::browser::devtools::{Panel, State};
+use crate::tab::TabId;
+use crate::ui::components::controls::keyboard_reachable;
+use crate::ui::components::rule::hairline;
+use crate::ui::theme::Theme;
+use crate::ui::{icons, viewport};
+use elaris::engine_api::devtools::Command;
+use elaris_ui::tok::{space, type_};
+use elaris_ui::{Anim, Cursor, Cx, El, Phase, ScrollSpec, Spring, Transition, col, el, row, text};
+use elaris_ui_kit::TextInput;
+
+fn tools(state: &mut AppState, id: TabId) -> &mut State {
+    state.browser.devtools_mut(id).expect("mounted inspector")
+}
+
+fn run(state: &mut AppState, id: TabId, action: impl FnOnce(&mut State) -> Option<Command>) {
+    if let Some(command) = state.browser.devtools_mut(id).and_then(action) {
+        state.browser.inspect(id, command);
+    }
+}
+
+fn scroll(key: &'static str) -> El {
+    col()
+        .key(key)
+        .w_full()
+        .h(0.0)
+        .grow(1.0)
+        .min_h(0.0)
+        .scroll(ScrollSpec {
+            stick_bottom: false,
+        })
+}
+
+fn button(label: &str, theme: &Theme, active: bool) -> El {
+    keyboard_reachable(row())
+        .label(label)
+        .px(space::S2)
+        .h(26.0)
+        .center()
+        .radius(6.0)
+        .hover(theme.hover)
+        .press(theme.press)
+        .press_motion(Anim::INSTANT, Anim::INSTANT)
+        .child(text(label).font(type_::LABEL).color(if active {
+            theme.accent
+        } else {
+            theme.text_muted
+        }))
+}
+
+fn filter(id: TabId, state: &State, theme: &Theme, label: &'static str) -> El {
+    TextInput::new(&state.filter)
+        .width(None)
+        .height(25.0)
+        .leading_icon(&icons::SEARCH)
+        .label(label)
+        .placeholder(label)
+        .on_edit(move |s: &mut AppState| &mut tools(s, id).filter)
+        .build(&theme.kit(theme.overlay_panel))
+        .key("devtools-filter")
+        .min_w(0.0)
+        .grow(1.0)
+}
+
+fn switch(state: &mut AppState, id: TabId, index: usize) {
+    let Some(tools) = state.browser.devtools_mut(id) else {
+        return;
+    };
+    let panel = match index {
+        1 => Panel::Console,
+        2 => Panel::Sources,
+        _ => Panel::Elements,
+    };
+    if tools.panel == panel {
+        return;
+    }
+    tools.panel = panel;
+    tools.picking = false;
+    tools.hover = 0;
+    tools.filter = Default::default();
+    state.browser.inspect(id, Command::Clear);
+    if panel == Panel::Sources {
+        state.browser.inspect(id, Command::Sources);
+    }
+}
+
+pub(super) fn view(state: &AppState, cx: &mut Cx<AppState>, theme: &Theme) -> Option<El> {
+    let tab = state.browser.active_tab()?;
+    let t = tab.devtools.as_deref()?;
+    let id = tab.id();
+    let sidebar = if state.horizontal_tabs() || state.sidebar.collapsed {
+        0.0
+    } else {
+        state.sidebar.width
+    };
+    let available = super::window::size(state)[0] - sidebar;
+    let limit = (available * 0.72).max(304.0);
+    let width = t.width.clamp(304.0, limit);
+    let handle = el()
+        .key("devtools-resize")
+        .absolute(-5.0, 0.0)
+        .w(10.0)
+        .h_full()
+        .cursor(Cursor::ResizeColumn)
+        .label("Resize developer tools")
+        .on_drag(move |s: &mut AppState, drag, tx| {
+            tx.instant();
+            match drag.phase {
+                Phase::Down => drag.data = width,
+                Phase::Move | Phase::Up => {
+                    let target = if drag.cancelled() {
+                        drag.data
+                    } else {
+                        drag.data - drag.dx
+                    };
+                    tools(s, id).width = target.clamp(304.0, limit);
+                }
+            }
+        });
+    let inset = state.page_inset();
+    let right = state.sidebar_on_right() && !state.sidebar.collapsed;
+    let body = match t.panel {
+        Panel::Elements => elements::view(id, t, theme),
+        Panel::Console => console::view(id, t, theme),
+        Panel::Sources => sources::view(id, t, theme, width),
+    };
+    let panel = col()
+        .w_full()
+        .h_full()
+        .min_h(0.0)
+        .fill(theme.overlay_panel)
+        .border(1.0, theme.overlay_border)
+        .radius(state.page_radius())
+        .continuous_corners()
+        .clip_rounded(state.page_radius())
+        .child(toolbar::header(cx, id, t, theme, width - inset))
+        .child(hairline(theme.separator))
+        .children(t.error.as_ref().map(|message| {
+            text(message)
+                .font(type_::LABEL)
+                .color(theme.danger)
+                .padding(space::S2)
+        }))
+        .child(body);
+    Some(
+        col()
+            .key("devtools")
+            .transition(Transition::none())
+            .instant_changes()
+            .motion(Spring::NONE)
+            .hover_motion_within(Anim::INSTANT, Anim::INSTANT)
+            .role("group")
+            .label("Developer tools")
+            .w(width)
+            .h_full()
+            .pt(viewport::top_inset(state))
+            .pb(inset)
+            .pl(if right { inset } else { 0.0 })
+            .pr(if right { 0.0 } else { inset })
+            .child(panel)
+            .child(handle),
+    )
+}

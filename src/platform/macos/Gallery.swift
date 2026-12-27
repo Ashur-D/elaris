@@ -5,6 +5,9 @@ import SwiftUI
 @available(macOS 12.0, *)
 @MainActor
 func elarisRegisterViews(_ views: inout ElarisViewRegistry) {
+    views.register("DevToolsTabs") { model in
+        DevToolsTabs(selection: model.text)
+    }
     views.register("GalleryPalette") { model in
         GalleryPalette(selection: Int(model.props) ?? 0) { model.send(String($0)) }
     }

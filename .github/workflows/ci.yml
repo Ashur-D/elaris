@@ -58,8 +58,8 @@ jobs:
           unchanged source-only . ':(exclude,glob)*.md' ':(exclude,glob)docs/**/*.md' \
             ':(exclude,glob)bridge/**/*.md' ':(exclude)services/feedback' ':(exclude)tools/tests'
           unchanged skip-bridge bridge vendor/ladybird .gitmodules .clang-format elaris tools .github
-          unchanged skip-framework crates vendor .cargo Cargo.toml Cargo.lock rust-toolchain.toml src/platform/macos/Gallery.swift \
-            clippy.toml .clippy.toml elaris tools .github
+          unchanged skip-framework crates vendor .cargo Cargo.toml Cargo.lock rust-toolchain.toml \
+            src/platform/macos/Gallery.swift src/platform/macos/DevTools.swift clippy.toml .clippy.toml elaris tools .github
           unchanged skip-updater crates/elaris-updater ':(glob)crates/*/Cargo.toml' packaging \
             vendor .cargo Cargo.toml Cargo.lock rust-toolchain.toml build.rs clippy.toml .clippy.toml tools .github
       # Only change detection gates the platform jobs.

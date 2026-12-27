@@ -329,6 +329,7 @@ pub(super) fn glyph_for(state: &AppState, suggestion: &Suggestion, theme: &Theme
                         &icons::SEARCH
                     }
                     OpenTaskManager | OpenPerformanceInspector => &icons::ACTIVITY,
+                    ToggleDevTools => &icons::INSPECT,
                     _ => &icons::KEYBOARD,
                 },
                 _ => &icons::KEYBOARD,

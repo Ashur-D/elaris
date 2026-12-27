@@ -27,6 +27,7 @@ typedef enum {
     /* A single-word search resolved to the local HTTP URL in text; request_id echoes the lookup. */
     ELARIS_LADYBIRD_SEARCH_HOST = 250,
     ELARIS_LADYBIRD_PICKED_ELEMENT = 251,
+    ELARIS_LADYBIRD_DEVTOOLS = 252,
     ELARIS_LADYBIRD_DOWNLOAD = 12,
     ELARIS_LADYBIRD_FIND_RESULT = 13,
     ELARIS_LADYBIRD_SELECTED_TEXT = 14,
@@ -710,6 +711,7 @@ int32_t elaris_ladybird_find_end(ElarisLadybirdView*);
 /* Reads the current webpage selection and returns it asynchronously with the request ID. */
 int32_t elaris_ladybird_selected_text(ElarisLadybirdView*, uint64_t request_id);
 int32_t elaris_ladybird_pick_element(ElarisLadybirdView*, uint64_t request_id, int32_t x, int32_t y);
+int32_t elaris_ladybird_devtools(ElarisLadybirdView*, uint64_t document, char const* command);
 int32_t elaris_ladybird_preview_element(ElarisLadybirdView*, int32_t depth, int32_t x, int32_t y);
 /* Saves a PNG of the visible page, or of the whole page when full is nonzero, to the download directory. */
 int32_t elaris_ladybird_take_screenshot(ElarisLadybirdView*, int32_t full);

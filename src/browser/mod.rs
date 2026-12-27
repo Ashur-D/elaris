@@ -19,6 +19,7 @@
 
 mod accessibility;
 mod connection;
+pub(crate) mod devtools;
 mod display;
 mod downloads;
 mod engine_sync;

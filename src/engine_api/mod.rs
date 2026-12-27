@@ -3,6 +3,7 @@
 //! Shared page data and input values. Native events and frame handles stay in the adapter.
 
 mod accessibility;
+pub mod devtools;
 mod passkey;
 pub use accessibility::{AccessibilityEvent, AccessibilityNode};
 pub use passkey::{
@@ -36,6 +37,7 @@ pub struct PageMenu {
     pub image: bool,
     /// The engine holds the image the menu was opened on, so Copy Image can copy it.
     pub copyable_image: bool,
+    pub can_inspect_element: bool,
     pub editable: bool,
     pub selection: String,
     /// Set when the menu was opened on a video or audio element.

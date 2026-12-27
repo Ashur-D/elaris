@@ -522,6 +522,14 @@ pub(crate) fn dispatch_with_repeat(
         Shortcut::Reload => state.with_active_tab(Browser::reload),
         Shortcut::ReloadBypassingCache => state.with_active_tab(Browser::reload_bypassing_cache),
         Shortcut::ViewSource => state.with_active_tab(Browser::view_source),
+        Shortcut::ToggleDevTools => {
+            if !state.is_mini() && state.browser.engine_ready() {
+                tx.instant();
+                state.cancel_shields_picker();
+                state.with_active_tab(|browser, id| browser.toggle_devtools(id, false));
+                tx.focus(ui::viewport::page_focus_key(&state.browser), false);
+            }
+        }
         Shortcut::ZoomIn | Shortcut::ZoomOut | Shortcut::ResetZoom => {
             if let Some(id) = state.browser.active_tab().map(|tab| tab.id()) {
                 let delta = match shortcut {
