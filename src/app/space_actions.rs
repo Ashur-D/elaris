@@ -25,6 +25,7 @@ pub(crate) struct SpaceEditor {
     /// The space being edited, or `None` while creating one.
     pub(crate) target: Option<SpaceId>,
     pub(crate) name: TextEdit,
+    pub(crate) icon: Option<String>,
     /// The provider the space searches with, by key, or `None` to follow the browser's.
     pub(crate) engine: Option<String>,
     /// The profile to use for the space's tabs.
@@ -296,6 +297,7 @@ impl AppState {
             profile_picked: false,
             target: existing.as_ref().map(|space| space.id),
             name: TextEdit::new(existing.as_ref().map_or("", |space| space.name.as_str())),
+            icon: existing.as_ref().and_then(|space| space.icon.clone()),
             engine: existing
                 .as_ref()
                 .and_then(|space| space.search_engine.clone()),
@@ -395,8 +397,9 @@ impl AppState {
             editor.error = Some("Enter a space name.".into());
             return;
         }
-        let (target, engine, profile, picked) = (
+        let (target, icon, engine, profile, picked) = (
             editor.target,
+            editor.icon.clone(),
             editor.engine.clone(),
             editor.profile,
             editor.profile_picked,
@@ -409,6 +412,7 @@ impl AppState {
                 };
                 let edit = Space {
                     name,
+                    icon,
                     search_engine: engine,
                     profile: profile.raw(),
                     ..space
@@ -429,6 +433,7 @@ impl AppState {
             None if self.represent_profile(profile.raw()).is_none() => Err(CANNOT_OPEN.into()),
             None => match self.browser.create_space(&name, None, engine, profile) {
                 Some(id) => {
+                    self.browser.set_space_icon(id, icon);
                     self.switch_space(id, tx);
                     Ok(())
                 }
@@ -464,6 +469,7 @@ impl AppState {
 
     fn apply_space_edit(&mut self, edit: Space) {
         self.browser.rename_space(edit.id, &edit.name);
+        self.browser.set_space_icon(edit.id, edit.icon);
         self.browser
             .set_space_search_engine(edit.id, edit.search_engine);
     }

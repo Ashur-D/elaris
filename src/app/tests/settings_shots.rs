@@ -981,6 +981,8 @@ pub(super) fn fixture(key: &'static str) -> AppState {
                 )
                 .unwrap();
             state.browser.open_tab("elaris://history").unwrap();
+            state.browser.set_space_icon(work, Some("planet".into()));
+            state.browser.set_space_icon(reading, Some("flask".into()));
             state.browser.focus_space(work);
             for route in ["elaris://bookmarks", "elaris://downloads", "elaris://about"] {
                 state.browser.open_tab(route).unwrap();

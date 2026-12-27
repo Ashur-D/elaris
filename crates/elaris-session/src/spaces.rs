@@ -41,6 +41,8 @@ pub struct Space {
     /// the profile.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub color: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon: Option<String>,
     /// The search provider this space searches with, by its settings key. Unset follows the
     /// browser's default.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -79,6 +81,7 @@ impl Spaces {
                 id: SpaceId::FIRST,
                 name: default_name(1),
                 color: None,
+                icon: None,
                 search_engine: None,
                 profile,
             }],
@@ -176,6 +179,7 @@ impl Spaces {
             id,
             name,
             color,
+            icon: None,
             search_engine,
             profile,
         });
@@ -216,6 +220,16 @@ impl Spaces {
         match self.list.iter_mut().find(|space| space.id == id) {
             Some(space) if space.search_engine != engine => {
                 space.search_engine = engine;
+                true
+            }
+            _ => false,
+        }
+    }
+
+    pub fn set_icon(&mut self, id: SpaceId, icon: Option<String>) -> bool {
+        match self.list.iter_mut().find(|space| space.id == id) {
+            Some(space) if space.icon != icon => {
+                space.icon = icon;
                 true
             }
             _ => false,
@@ -368,6 +382,7 @@ mod tests {
             id: SpaceId(id),
             name: name.into(),
             color: None,
+            icon: None,
             search_engine: None,
             profile: 1,
         };

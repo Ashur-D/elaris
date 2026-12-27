@@ -366,6 +366,12 @@ impl Browser {
         }
     }
 
+    pub(crate) fn set_space_icon(&mut self, id: SpaceId, icon: Option<String>) {
+        if self.spaces.set_icon(id, icon) {
+            self.mark_session_changed();
+        }
+    }
+
     pub(crate) fn set_space_color(&mut self, id: SpaceId, color: Option<String>) {
         if self.spaces.set_color(id, color) {
             self.mark_session_changed();

@@ -93,8 +93,8 @@ pub struct SessionSpace {
     pub name: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub color: Option<String>,
-    #[serde(default, rename = "icon", skip_serializing)]
-    legacy_icon: Option<String>,
+    #[serde(default, alias = "icon", skip_serializing_if = "Option::is_none")]
+    symbol: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub search_engine: Option<String>,
     /// The registry's raw profile number. Required from version 7; older spaces take the
@@ -404,6 +404,7 @@ impl Session {
             || self.spaces.iter().any(|space| {
                 space.name != crate::spaces::default_name(1)
                     || space.color.is_some()
+                    || space.symbol.is_some()
                     || space.search_engine.is_some()
                     || space
                         .profile
@@ -467,7 +468,7 @@ impl Session {
                 id: space.id,
                 name: space.name.clone(),
                 color: space.color.clone(),
-                legacy_icon: None,
+                symbol: space.icon.clone(),
                 search_engine: space.search_engine.clone(),
                 profile: Some(space.profile),
                 legacy_theme: None,
@@ -561,6 +562,7 @@ impl Session {
             id: space.id,
             name: space.name.clone(),
             color: space.color.clone(),
+            icon: space.symbol.clone(),
             search_engine: space.search_engine.clone(),
             profile: space.profile.unwrap_or(owner),
         }))
@@ -843,7 +845,7 @@ impl Session {
                 id: SpaceId::FIRST,
                 name,
                 color: None,
-                legacy_icon: None,
+                symbol: None,
                 search_engine: None,
                 profile: None,
                 legacy_theme: None,
@@ -1952,6 +1954,18 @@ mod tests {
         assert_eq!(reads.get(), assignments.len());
         assert_eq!(session.spaces[0].tabs, [2]);
         assert_eq!(session.spaces[1].tabs, [0, 4]);
+    }
+
+    #[test]
+    fn a_space_symbol_survives_a_save_and_can_be_cleared() {
+        let mut spaces = Spaces::default();
+        let id = spaces.first();
+        assert!(spaces.set_icon(id, Some("planet".into())));
+        let saved = encode(&[v7(1, &spaces)], true).unwrap();
+        let mut restored = decode(&saved).unwrap().unwrap()[0].saved_spaces();
+        assert_eq!(restored.get(id).unwrap().icon.as_deref(), Some("planet"));
+        assert!(restored.set_icon(id, None));
+        assert!(!v7(1, &restored).has_configured_spaces());
     }
 
     #[test]
