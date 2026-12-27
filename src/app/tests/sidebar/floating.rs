@@ -115,6 +115,7 @@ fn overshooting_the_window_edge_keeps_the_floating_sidebar_longer_than_other_exi
             ([edge, 320.0], true, true),
             ([edge, 320.0], false, false),
             ([from_edge(side, 2.0), 623.0], true, true),
+            ([from_edge(side, 2.0), 624.0], true, false),
             ([from_edge(side, 4.0), 639.0], true, false),
             ([from_edge(side, 2.0), 632.0], true, false),
             ([from_edge(side, 100.0), 639.0], true, false),
@@ -174,6 +175,30 @@ fn coming_back_near_the_floating_sidebar_as_its_time_runs_out_keeps_it() {
             (1..7).contains(&kept),
             "{side:?}: the deadline is among them"
         );
+    });
+}
+
+#[test]
+fn page_that_a_leaving_sidebar_has_uncovered_does_not_bring_it_back() {
+    each_layout(|side, toolbar| {
+        let mut runtime = peeking_runtime(collapsed(side, toolbar));
+        let shown = runtime.presented("sidebar-peek").unwrap().0[0];
+        runtime.pointer_move(480.0, 320.0);
+        for _ in 0..60 {
+            let x = runtime.presented("sidebar-peek").unwrap().0[0];
+            if (x - shown).abs() > 150.0 {
+                break;
+            }
+            run(&mut runtime, 0.01);
+        }
+        assert!(!runtime.state.sidebar.peeking, "{side:?}");
+        assert!(element_rect(&runtime, "sidebar-peek").is_some(), "{side:?}");
+
+        runtime.pointer_move(from_edge(side, 200.0), 320.0);
+        run(&mut runtime, 0.05);
+        assert!(!runtime.state.sidebar.peeking, "{side:?}");
+        run(&mut runtime, 1.0);
+        assert!(element_rect(&runtime, "sidebar-peek").is_none(), "{side:?}");
     });
 }
 

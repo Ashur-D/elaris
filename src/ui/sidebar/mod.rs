@@ -65,6 +65,8 @@ pub(crate) struct SidebarState {
     /// Where the floating sidebar sits in the window.
     pub(in crate::ui) peek_rect: [f32; 4],
     peek_area_rect: [f32; 4],
+    /// Where the last frame drew that area, which slides.
+    peek_area_drawn: elaris_ui::Live<[f32; 4]>,
     pub(in crate::ui) horizontal_strip_width: Option<f32>,
     /// The width the sidebar keeps from each toolbar row, by [`ToolbarArea`] (`Start`, `End`),
     /// once laid out.
@@ -110,6 +112,7 @@ impl Default for SidebarState {
             peek_hide_at: None,
             peek_rect: [0.0; 4],
             peek_area_rect: [0.0; 4],
+            peek_area_drawn: elaris_ui::Live::new([0.0; 4]),
             horizontal_strip_width: None,
             toolbar_reserved: [None; 2],
             overflow_menu_open: false,
@@ -416,6 +419,7 @@ pub(crate) fn peek(
         } else {
             Transition::offset(slide, 0.0).springs(theme::SIDEBAR_PEEK_MOTION)
         })
+        .drawn_rect_into(&state.sidebar.peek_area_drawn)
         .on_layout_tx(|state: &mut AppState, rect, tx| {
             let near = peek_near(state);
             state.sidebar.peek_area_rect = rect;
@@ -482,7 +486,7 @@ pub(crate) fn observe_edges(window: El, state: &AppState) -> El {
                 let from_corner = point.y.min(point.h - point.y);
                 state.sidebar.peek_faces_edge = point.y >= top
                     && distance <= reach
-                    && from_corner >= theme::SIDEBAR_PEEK_CORNER
+                    && from_corner > theme::SIDEBAR_PEEK_CORNER
                     && distance < from_corner;
                 changed |= track_pointer(state, Some([point.x, point.y]), tx);
             }
@@ -514,9 +518,14 @@ fn track_pointer(state: &mut AppState, point: Option<[f32; 2]>, tx: &mut Tx) -> 
     state.sidebar.peeking && peek_near(state) != near
 }
 
-/// The pointer is on the floating sidebar or no more than [`theme::SIDEBAR_PEEK_SLOP`] past it.
+/// The pointer is on the floating sidebar or no more than [`theme::SIDEBAR_PEEK_SLOP`] past it,
+/// or past what still shows of one sliding out.
 fn peek_near(state: &AppState) -> bool {
-    let [left, top, width, _] = state.sidebar.peek_area_rect;
+    let [left, top, width, _] = if state.sidebar.peek_closing {
+        state.sidebar.peek_area_drawn.get()
+    } else {
+        state.sidebar.peek_area_rect
+    };
     let slop = theme::SIDEBAR_PEEK_SLOP - state.page_inset();
     state.sidebar.peek_pointer.is_some_and(|[x, y]| {
         y >= top
