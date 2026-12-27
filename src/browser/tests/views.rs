@@ -142,6 +142,59 @@ fn restored_background_tabs_load_only_when_selected() {
 }
 
 #[test]
+fn a_live_background_view_follows_its_slot_past_deferred_tabs() {
+    let (mut browser, fake) = ready();
+    let first = browser.open_tab("first.example").unwrap();
+    for _ in 0..64 {
+        browser.restore_tab("later.example", "Later", true).unwrap();
+    }
+    let last = browser.open_tab("last.example").unwrap();
+    browser.poll();
+    sent(&fake);
+    assert_eq!(browser.view_slots.as_deref(), Some([0, 65].as_slice()));
+
+    browser.move_tab(last, 1).unwrap();
+    browser.tab_mut(last).unwrap().engine.hosted = true;
+    browser.set_hosted_pages_allowed(false);
+    browser.poll();
+    assert_eq!(sent(&fake), [view(last, ViewCommand::HostLayer(false))]);
+    assert_eq!(browser.view_slots.as_deref(), Some([0, 1].as_slice()));
+
+    let deferred = browser.tabs()[42].id();
+    browser.activate_tab(deferred);
+    let commands = sent(&fake);
+    assert!(commands.contains(&view(first, ViewCommand::Visible(false))));
+    assert!(commands.contains(&view(
+        deferred,
+        ViewCommand::Load("https://later.example".into())
+    )));
+    assert_eq!(browser.view_slots.as_deref(), Some([0, 1, 42].as_slice()));
+}
+
+#[test]
+fn making_a_foreign_split_pane_a_favourite_hides_it_before_the_next_poll() {
+    let (mut browser, fake) = ready();
+    let other = crate::profiles::other_profile_id();
+    browser.add_profile(other, None);
+    browser.create_space("Work", None, None, other).unwrap();
+    browser.open_tab("elaris://settings").unwrap();
+    let local = browser.open_tab("home.example").unwrap();
+    let foreign = browser.open_tab_as("work.example", other).unwrap();
+    browser.begin_split(local, 0);
+    browser.place_split(foreign, 1);
+    assert_eq!(browser.selection.active(), Some(foreign));
+    assert!(!browser.tab(foreign).unwrap().engine.hidden);
+    sent(&fake);
+
+    browser
+        .move_tab_to(foreign, crate::tab::TabSection::Favourite, 0)
+        .unwrap();
+
+    assert_eq!(browser.selection.active(), Some(local));
+    assert!(sent(&fake).contains(&view(foreign, ViewCommand::Visible(false))));
+}
+
+#[test]
 fn split_views_keep_their_own_sizes_input_and_frames() {
     let (mut browser, fake) = ready();
     browser.set_viewport([1008.0, 500.0]);

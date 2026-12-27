@@ -13,9 +13,20 @@ mod index;
 impl Browser {
     /// Lets every load bar that was just drawn empty grow toward its progress.
     pub(crate) fn release_load_progress(&mut self) -> bool {
-        self.tabs.iter_mut().fold(false, |released, tab| {
-            tab.load_progress.release() | released
-        })
+        if self.resetting_loads.is_empty() {
+            return false;
+        }
+        let mut pending = std::mem::take(&mut self.resetting_loads);
+        let mut released = false;
+        pending.retain(|&id| {
+            let Some(tab) = self.tab_mut(id) else {
+                return false;
+            };
+            released |= tab.load_progress.release();
+            tab.load_progress.resetting
+        });
+        self.resetting_loads = pending;
+        released
     }
 
     pub(crate) fn tabs(&self) -> &[Tab] {
@@ -58,6 +69,10 @@ impl Browser {
     pub(super) fn bump_tab_membership_revision(&mut self) {
         self.tab_membership_revision = self.tab_membership_revision.wrapping_add(1);
         self.bump_tabs_revision();
+    }
+
+    pub(crate) fn take_extension_tabs_changed(&mut self) -> bool {
+        std::mem::take(&mut self.extension_tabs_changed)
     }
 
     /// Notes a change to the tabs the suggestions read, invalidating any cached suggestions.

@@ -60,6 +60,31 @@ impl Browser {
         let scale = window.scale.get();
         let split = self.displayed_split();
         let selected = self.selection.active();
+        // Live background views still need global settings and asynchronous hosting changes.
+        // A dormant page joins them as soon as it is selected or shown in any pane.
+        let mut slots = self.view_slots.take().unwrap_or_else(|| {
+            self.tabs
+                .iter()
+                .enumerate()
+                .filter(|(_, tab)| {
+                    !tab.is_internal()
+                        && !tab.asleep
+                        && (tab.engine.opened || !tab.engine.deferred_load)
+                })
+                .map(|(slot, _)| slot)
+                .collect()
+        });
+        for id in selected
+            .into_iter()
+            .chain(split.iter().flat_map(|s| s.tabs()))
+        {
+            if let Some(slot) = self.tab_slot(id)
+                && !self.tabs[slot].is_internal()
+                && let Err(at) = slots.binary_search(&slot)
+            {
+                slots.insert(at, slot);
+            }
+        }
         let peek_id = self.peek.as_ref().map(|peek| peek.page.id());
         let peek_origin = match self.extension_popup() {
             Some(popup) => popup.bounds.map(|[x, y, ..]| [x, y]),
@@ -115,9 +140,9 @@ impl Browser {
             &mut self.extension_sidebar,
             &mut self.hidden_sidebars,
         );
-        for tab in self.tabs.iter_mut().chain(extra) {
+        let mut sync = |tab: &mut Tab| {
             if tab.is_internal() || tab.engine.closing_for_sleep.is_some() {
-                continue;
+                return;
             }
             let named = tab.container().and_then(|_| tab.handle(&self.engines));
             let batch = named.as_ref().map(|engine| pass.through(engine));
@@ -126,7 +151,7 @@ impl Browser {
             } else {
                 batches.get(&tab.profile())
             }) else {
-                continue;
+                return;
             };
             let id = tab.id();
             let active = input_page == Some(id);
@@ -144,10 +169,11 @@ impl Browser {
                 tab.last_seen = now;
                 tab.kept_awake.clear();
             } else if tab.asleep || (!tab.engine.opened && tab.engine.deferred_load) {
-                continue;
+                return;
             }
             if tab.asleep || !tab.engine.opened {
                 setup.open(engine, tab, None);
+                self.extension_tabs_changed = true;
             }
             if let Some(command) = tab.selection_colors_command(selection_colors) {
                 engine.send(command);
@@ -269,6 +295,11 @@ impl Browser {
                 tab.engine.focused = focused;
                 send(ViewCommand::Focus(focused));
             }
+        };
+        for &slot in &slots {
+            sync(&mut self.tabs[slot]);
         }
+        extra.for_each(sync);
+        self.view_slots = Some(slots);
     }
 }

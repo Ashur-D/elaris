@@ -190,6 +190,7 @@ impl Browser {
     /// Gives the browser the engine that shows its tabs, opening a view for each.
     #[cfg(any(feature = "ladybird-bridge", test))]
     pub(crate) fn connect(&mut self, engine: Engine) {
+        self.invalidate_tab_views();
         // Whether its views are private is the browser's own, whichever handle it was given.
         let engine = engine.in_mode(self.private).for_browser();
         self.engine_error = None;

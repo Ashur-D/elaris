@@ -169,6 +169,7 @@ impl Browser {
         tab.close_view(true);
         tab.engine.pending_load = Some(fallback);
         tab.engine.after_sleep = navigation;
+        self.invalidate_tab_views();
         self.forget_view_keys(id);
         true
     }
@@ -195,6 +196,7 @@ impl Browser {
         for tab in &mut self.tabs {
             tab.lose_view(tab.handle(&self.engines).as_ref());
         }
+        self.invalidate_tab_views();
     }
 }
 

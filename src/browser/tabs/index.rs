@@ -6,7 +6,7 @@ use crate::tab::FolderId;
 const INDEX_AT: usize = 32;
 
 impl Browser {
-    pub(in crate::browser) fn tab_slot(&self, id: TabId) -> Option<usize> {
+    pub(crate) fn tab_slot(&self, id: TabId) -> Option<usize> {
         let last = self.last_tab_slot.get();
         if self.tabs.get(last).is_some_and(|tab| tab.id() == id) {
             return Some(last);
@@ -32,7 +32,22 @@ impl Browser {
             .copied()
     }
 
+    /// A split can switch focus and sync views before the enclosing move finishes.
+    pub(in crate::browser) fn invalidate_tab_views(&mut self) {
+        self.view_slots = None;
+        self.extension_tabs_changed = true;
+    }
+
+    fn note_incoming_tab(&mut self, tab: &Tab) {
+        self.invalidate_tab_views();
+        // A transferred tab or promoted Peek can arrive mid-load.
+        if tab.load_progress.resetting {
+            self.resetting_loads.insert(tab.id());
+        }
+    }
+
     pub(in crate::browser) fn insert_in_order(&mut self, slot: usize, tab: Tab) {
+        self.note_incoming_tab(&tab);
         if slot != self.tabs.len() {
             self.tab_slots.take();
         } else if let Some(slots) = self.tab_slots.get_mut() {
@@ -42,6 +57,8 @@ impl Browser {
     }
 
     pub(in crate::browser) fn replace_in_order(&mut self, slot: usize, tab: Tab) -> Tab {
+        self.resetting_loads.remove(&self.tabs[slot].id());
+        self.note_incoming_tab(&tab);
         let id = tab.id();
         let old = std::mem::replace(&mut self.tabs[slot], tab);
         if let Some(slots) = self.tab_slots.get_mut() {
@@ -53,6 +70,8 @@ impl Browser {
 
     pub(in crate::browser) fn take_from_order(&mut self, slot: usize) -> Tab {
         let tab = self.tabs.remove(slot);
+        self.invalidate_tab_views();
+        self.resetting_loads.remove(&tab.id());
         let len = self.tabs.len();
         if len.max(INDEX_AT) < self.tabs.capacity() / 4 {
             self.tabs.shrink_to(2 * len.max(INDEX_AT));
@@ -70,6 +89,8 @@ impl Browser {
         order: impl ExactSizeIterator<Item = (TabId, Option<FolderId>)>,
     ) {
         debug_assert_eq!(self.tabs.len(), order.len());
+        // Switching spaces can change the shown prefix even when no slots move.
+        self.invalidate_tab_views();
         for (slot, (id, folder)) in order.enumerate() {
             let displaced = self.tabs[slot].id();
             if displaced != id {
