@@ -417,10 +417,13 @@ pub(crate) fn peek(
             Transition::offset(slide, 0.0).springs(theme::SIDEBAR_PEEK_MOTION)
         })
         .on_layout_tx(|state: &mut AppState, rect, tx| {
+            let near = peek_near(state);
             state.sidebar.peek_area_rect = rect;
             // It can move out from under a resting pointer.
             schedule_hide(state, tx);
-            tx.live_only();
+            if !state.sidebar.peeking || peek_near(state) == near {
+                tx.live_only();
+            }
         })
         .observes_resize_edges()
         .on_hover_change(|state: &mut AppState, inside, tx| {
@@ -476,9 +479,11 @@ pub(crate) fn observe_edges(window: El, state: &AppState) -> El {
             if let Some(right) = side {
                 let distance = if right { point.w - point.x } else { point.x };
                 // Clear of the corners, which resize the window diagonally.
-                let from_corner = point.y.min(point.h - point.y) - theme::SIDEBAR_PEEK_CORNER;
-                state.sidebar.peek_faces_edge =
-                    point.y >= top && distance <= reach && distance < from_corner;
+                let from_corner = point.y.min(point.h - point.y);
+                state.sidebar.peek_faces_edge = point.y >= top
+                    && distance <= reach
+                    && from_corner >= theme::SIDEBAR_PEEK_CORNER
+                    && distance < from_corner;
                 changed |= track_pointer(state, Some([point.x, point.y]), tx);
             }
             if !changed {
@@ -499,6 +504,12 @@ pub(crate) fn observe_edges(window: El, state: &AppState) -> El {
 fn track_pointer(state: &mut AppState, point: Option<[f32; 2]>, tx: &mut Tx) -> bool {
     let near = peek_near(state);
     state.sidebar.peek_pointer = point;
+    if state.sidebar.peek_closing && peek_near(state) {
+        state.sidebar.peeking = true;
+        state.sidebar.peek_closing = false;
+        tx.animated();
+        return true;
+    }
     schedule_hide(state, tx);
     state.sidebar.peeking && peek_near(state) != near
 }

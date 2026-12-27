@@ -114,6 +114,7 @@ fn overshooting_the_window_edge_keeps_the_floating_sidebar_longer_than_other_exi
         for (from, focused, overshoots) in [
             ([edge, 320.0], true, true),
             ([edge, 320.0], false, false),
+            ([from_edge(side, 2.0), 623.0], true, true),
             ([from_edge(side, 4.0), 639.0], true, false),
             ([from_edge(side, 2.0), 632.0], true, false),
             ([from_edge(side, 100.0), 639.0], true, false),
@@ -148,6 +149,31 @@ fn coming_back_after_overshooting_the_window_edge_keeps_the_floating_sidebar() {
         run(&mut runtime, 1.0);
         assert!(runtime.state.sidebar.peeking, "{side:?}");
         assert_eq!(runtime.presented("sidebar-peek").unwrap().0, shown);
+    });
+}
+
+#[test]
+fn coming_back_near_the_floating_sidebar_as_its_time_runs_out_keeps_it() {
+    each_layout(|side, toolbar| {
+        // The frames around the deadline, one of which passes it before it hears the move.
+        let mut kept = 0;
+        for frames in 22..=28 {
+            let mut runtime = peeking_runtime(collapsed(side, toolbar));
+            let reach = runtime.state.page_inset() + runtime.state.sidebar.width;
+            runtime.pointer_move(480.0, 320.0);
+            run(&mut runtime, f64::from(frames) * 0.01);
+            if !runtime.state.sidebar.peeking {
+                break;
+            }
+            runtime.pointer_move(from_edge(side, reach + 8.0), 320.0);
+            run(&mut runtime, 0.4);
+            assert!(runtime.state.sidebar.peeking, "{side:?}, {frames} frames");
+            kept += 1;
+        }
+        assert!(
+            (1..7).contains(&kept),
+            "{side:?}: the deadline is among them"
+        );
     });
 }
 
