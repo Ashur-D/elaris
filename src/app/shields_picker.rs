@@ -38,7 +38,7 @@ pub(crate) struct Review {
     pub choices: Vec<String>,
     pub index: usize,
     pub restoring: bool,
-    original: String,
+    pub(super) original: String,
 }
 
 fn host(tab: &Tab) -> Option<String> {
@@ -70,6 +70,7 @@ impl AppState {
 
     pub(crate) fn can_start_shields_picker(&self) -> bool {
         self.shields_picker.is_none()
+            && self.filter_save.is_none()
             && self.picker_target().and_then(host).is_some()
             && self.page_owner().is_ok()
     }
@@ -158,7 +159,8 @@ impl AppState {
     }
 
     pub(crate) fn element_pending(&self) -> bool {
-        self.custom_filter_validation.is_pending()
+        self.filter_save.is_some()
+            || self.custom_filter_validation.is_pending()
             || self.shields_picker.as_ref().is_some_and(|p| p.request.is_some())
     }
 

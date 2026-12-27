@@ -309,7 +309,7 @@ fn subscription_dialog(cx: &mut PageContext) {
 }
 
 fn custom_rules_dialog(cx: &mut PageContext) {
-    let validating = cx.state.custom_filter_validation.is_pending();
+    let validating = cx.state.element_pending();
     let editor = TextArea::new(&cx.state.custom_content_blocker_filters)
         .label("Custom content-blocking rules")
         .placeholder("||ads.example^")

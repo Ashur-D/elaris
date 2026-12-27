@@ -50,6 +50,7 @@ pub(super) enum Command {
     ClearHistory(Option<i64>, Sender<Result<(), String>>),
     SaveSessions(Snapshot, Option<Sender<Result<(), String>>>),
     SaveConfig(ConfigChange),
+    ReplaceFilters(String, String, Sender<Result<(), String>>),
     SaveSharing(Arc<crate::profiles::Sharing>),
     /// A profile's ordinary downloads; only the finished ones are written.
     SaveDownloads(Vec<Download>),
@@ -401,6 +402,10 @@ pub(super) fn run_worker(
             }
             Command::SaveSessions(snapshot, Some(finished)) => {
                 let _ = finished.send(session_saves.commit(&snapshot));
+            }
+            Command::ReplaceFilters(expected, filters, finished) => {
+                let _ = finished.send(config_saves.replace_filters(&expected, filters));
+                notify(&shared);
             }
             Command::SaveConfig(change) => {
                 let privacy_control = matches!(

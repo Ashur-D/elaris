@@ -461,6 +461,19 @@ impl Storage {
         Ok(())
     }
 
+    pub(crate) fn replace_filters(
+        &self,
+        expected: String,
+        filters: String,
+    ) -> Result<Receiver<Result<(), String>>, String> {
+        let (finished, pending) = mpsc::channel();
+        self.metrics
+            .enqueue(&self.commands, Command::ReplaceFilters(expected, filters, finished))
+            .map_err(|_| "Configuration storage worker has stopped".to_owned())?;
+        self.config_writes.fetch_add(1, Ordering::Release);
+        Ok(pending)
+    }
+
     pub(crate) fn pending_gpc(&self) -> Option<bool> {
         let config = self.config.lock().expect("configuration lock poisoned");
         (config.pending_gpc_writes > 0).then_some(config.requested_gpc)

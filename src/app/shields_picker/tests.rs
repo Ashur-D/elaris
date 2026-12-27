@@ -131,7 +131,12 @@ fn picker_preserves_skipped_legacy_rules_when_blocking_and_restoring() {
 }
 
 fn check_review(keep: &str) {
+    let root = tempfile::tempdir().unwrap();
+    let paths = crate::storage::Paths::for_profile_root(root.path());
+    let storage = crate::storage::Storage::open(paths).unwrap();
+    storage.replace_filters(String::new(), keep.into()).unwrap().recv().unwrap().unwrap();
     let (mut state, fake, id) = page();
+    state.storage = Some(std::sync::Arc::new(storage));
     state.settings.content_blocking.custom_filters = keep.into();
     let mut ui = Runtime::new(state, crate::ui::view, (960., 640.), Env::default());
     ui.frame(0.);
@@ -168,7 +173,7 @@ fn check_review(keep: &str) {
                     }
                 }
             });
-            if ui.state.element_review().is_none() {
+            if ui.state.element_review().is_none() && ui.state.filter_save.is_none() {
                 return;
             }
             std::thread::sleep(std::time::Duration::from_millis(5));
@@ -225,4 +230,29 @@ fn stale_highlights_and_changed_targets_cannot_confirm_a_pick() {
     assert!(state.poll_shields_picker(&replies, &mut tx));
     assert!(!state.picking_element(id));
     assert!(state.settings.content_blocking.custom_filters.is_empty());
+}
+
+#[test]
+fn rejected_write_does_not_publish_the_rule_or_offer_undo() {
+    let root = tempfile::tempdir().unwrap();
+    let paths = crate::storage::Paths::for_profile_root(root.path());
+    let config = paths.config_file.clone();
+    let (mut state, _fake, id) = page();
+    state.storage = Some(std::sync::Arc::new(crate::storage::Storage::open(paths).unwrap()));
+    let mut tx = elaris_ui::Tx::default();
+    state.start_shields_picker(&mut tx);
+    state.review_elements(vec!["news.example###ad".into()], false);
+    let edited = "[content_blocking]\ncustom_filters = 'news.example###ad'\n";
+    std::fs::write(&config, edited).unwrap();
+    state.commit_custom_content_blocker_rules(state.custom_content_blocker_filters.text.clone(), &mut tx);
+    assert!(!state.picking_element(id));
+    assert!(state.settings.content_blocking.custom_filters.is_empty());
+    state.storage.as_ref().unwrap().flush_on_close().unwrap();
+    state.poll_content_blocker_results(&Polled::default(), &mut tx);
+    assert!(state.filter_save.is_none());
+    assert!(state.settings.content_blocking.custom_filters.is_empty());
+    let notice = &state.toasts.shown.last().unwrap().toast;
+    assert!(notice.message.contains("Couldn’t save"));
+    assert!(notice.action.is_none());
+    assert_eq!(std::fs::read_to_string(config).unwrap(), edited);
 }

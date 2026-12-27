@@ -222,6 +222,8 @@ impl AppState {
             custom_content_blocker_filters: TextEdit::default(),
             custom_content_blocker_lists: Vec::new(),
             custom_filter_validation: elaris_ui::Latest::default(),
+            filter_save: None,
+            filter_editor_original: None,
             shields_picker: None,
             find_open: false,
             tab_switcher: None,

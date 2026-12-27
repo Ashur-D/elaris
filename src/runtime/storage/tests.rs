@@ -1860,3 +1860,32 @@ fn a_waiting_title_is_written_by_the_worker_and_on_close() {
     storage.flush_on_close().expect("save 2");
     assert_eq!(on_disk(), Some(ticking("2")));
 }
+
+#[test]
+fn filter_save_and_undo_refuse_external_edits_without_retrying_them() {
+    let temp = TempDir::new();
+    let paths = Paths::for_profile_root(&temp.0);
+    let config = paths.config_file.clone();
+    let storage = Storage::open(paths).unwrap();
+    let replace = |before: &str, after: &str| {
+        storage
+            .replace_filters(before.into(), after.into())
+            .unwrap()
+            .recv()
+            .unwrap()
+    };
+    let rule = "news.example###promotion";
+    replace("", rule).unwrap();
+    let edited = format!("[content_blocking]\ncustom_filters = '''{rule}\n! hand edit'''\n");
+    fs::write(&config, &edited).unwrap();
+    assert!(replace(rule, "").is_err());
+    assert!(replace(rule, "! new").is_err());
+    assert_eq!(fs::read_to_string(&config).unwrap(), edited);
+
+    fs::remove_file(&config).unwrap();
+    fs::create_dir(&config).unwrap();
+    assert!(replace("", rule).is_err());
+    fs::remove_dir(&config).unwrap();
+    storage.reload_configuration().unwrap();
+    assert!(wait_for_reload(&storage).settings.content_blocking.custom_filters.is_empty());
+}

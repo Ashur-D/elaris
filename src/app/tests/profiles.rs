@@ -2279,7 +2279,15 @@ fn picking_and_restoring_elements_edits_only_the_pages_profile_in_place() {
     let services = host.services(work).unwrap();
     let mut settings = elaris_core::settings::Settings::default();
     settings.content_blocking.custom_filters = "! work".into();
-    services.shared().publish_settings(&settings);
+    let publish = |settings: &elaris_core::settings::Settings| {
+        services.storage().save_setting(
+            elaris_core::settings::SettingsChange::ContentBlockingCustomFilters(
+                settings.content_blocking.custom_filters.clone(),
+            ),
+        ).unwrap();
+        services.shared().publish_settings(settings);
+    };
+    publish(&settings);
     state.settings.content_blocking.custom_filters = "! home".into();
     let home = state.browser.active_space();
     let mut tx = elaris_ui::Tx::default();
@@ -2308,7 +2316,7 @@ fn picking_and_restoring_elements_edits_only_the_pages_profile_in_place() {
     let confirm = |state: &mut AppState, tx: &mut elaris_ui::Tx| {
         state.save_custom_content_blocker_rules(tx);
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-        while state.element_review().is_some() {
+        while state.element_review().is_some() || state.filter_save.is_some() {
             state.poll_content_blocker_results(&crate::browser::Polled::default(), tx);
             for command in fake.commands.try_iter() {
                 if let Command::View(id, ViewCommand::RecheckElement { request_id, depth }) = command {
@@ -2334,7 +2342,7 @@ fn picking_and_restoring_elements_edits_only_the_pages_profile_in_place() {
 
     // A second window changed Work's rules while the removal was being reviewed.
     settings.content_blocking.custom_filters = "! edited\nwork.example###ad".into();
-    services.shared().publish_settings(&settings);
+    publish(&settings);
     assert!(state.poll_shields_picker(&polled, &mut tx));
     assert!(state.element_review().is_none());
     assert!(state.content_blocking_dialog.is_none());
