@@ -26,7 +26,7 @@ fn shadow(blur: f32) -> Shadow {
     }
 }
 
-pub(super) fn swatch(mix: SpaceTheme, size: f32, theme: &Theme) -> El {
+fn swatch(mix: SpaceTheme, size: f32, theme: &Theme) -> El {
     let [first, mid, last] = mix.colors.map(theme::mix_color);
     let chip = el()
         .size(size, size)
@@ -335,10 +335,7 @@ fn percent<S: 'static>(
 pub(super) fn linux_material(state: &crate::app::AppState, theme: &Theme, content: El) -> El {
     use crate::app::AppState;
     use elaris_ui::{col, text};
-    if !theme::glass_supported()
-        || state.color_mix().is_some()
-        || state.customize.is_some_and(|open| open.from_button)
-    {
+    if !theme::glass_supported() || state.color_mix().is_some() {
         return content;
     }
     let settings = &state.settings;

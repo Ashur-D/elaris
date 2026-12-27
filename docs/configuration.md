@@ -11,7 +11,8 @@ The window follows the system light or dark appearance by default. Adjust the ac
 
 ## Space themes
 
-Click the colour circle in the sidebar or horizontal toolbar to customise the current space.
+Right-click empty space in the sidebar or horizontal tab bar and choose **Customize…**.
+You can also assign a shortcut to **Customize appearance** in Settings → Keyboard shortcuts.
 Drag a dot to reveal the colour wheel. Use **−** and **+** for one to three colours, pick a
 swatch or roll the die. The sun, half-circle and moon choose light, system or dark for
 the browser, not websites. Click outside to keep the mix or press Escape to undo this edit.

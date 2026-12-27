@@ -10,12 +10,9 @@ mod mixer;
 pub(crate) use mixer::{Change, Mixer};
 
 use crate::app::AppState;
-use crate::ui::components::controls::icon_button_frame;
 use crate::ui::theme::{self, Theme};
 use elaris_session::spaces::{SpaceId, SpaceTheme};
 use elaris_ui::{Cx, El, Side, Tx, el};
-
-const TRIGGER: &str = "customize-button";
 
 /// The open popover.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -23,7 +20,6 @@ pub(crate) struct Customize {
     pub(crate) space: SpaceId,
     pub(crate) previous: Option<SpaceTheme>,
     pub(crate) mixer: Mixer,
-    pub(crate) from_button: bool,
     /// The anchor in global screen points, once laid out, for the native popover.
     pub(crate) screen_anchor: Option<[f32; 4]>,
 }
@@ -35,41 +31,28 @@ impl Customize {
             space: state.browser.active_space(),
             previous,
             mixer: Mixer::new(previous),
-            from_button: false,
             screen_anchor: None,
         }
     }
-}
-
-pub(super) fn button(state: &AppState, theme: &Theme) -> El {
-    let chip = controls::swatch(state.space_theme().unwrap_or_default(), 18.0, theme);
-    icon_button_frame(TRIGGER, "Customize this space", theme::ICON_BUTTON, theme)
-        .hover_group()
-        .child(chip.group_scale(1.0, 1.12))
-        .on_press(|state: &mut AppState| {
-            if state.customize.take().is_none() {
-                state.open_customize();
-                if let Some(open) = &mut state.customize {
-                    open.from_button = true;
-                }
-            }
-        })
 }
 
 #[cfg(elaris_ui = "macos")]
 pub(crate) fn size() -> (f32, f32) {
     (theme::CUSTOMIZE_WIDTH, theme::CUSTOMIZE_HEIGHT)
 }
+
 fn anchor(state: &AppState, cx: &Cx<AppState>) -> ([f32; 4], Side) {
-    let window = crate::ui::window::size(state);
-    if side(state) == Side::Bottom
-        && let Some(rect) = cx.window_layout(TRIGGER)
-    {
-        return (rect, Side::Bottom);
-    }
-    if state.horizontal_tabs() {
-        let height = crate::ui::horizontal_tabs::chrome_height(state);
-        return ([0.0, 0.0, window[0], height], Side::Bottom);
+    let (width, height) = cx.window_size();
+    let side = side(state);
+    if side == Side::Bottom {
+        let bar_height = if state.horizontal_tabs() {
+            crate::ui::horizontal_tabs::chrome_height(state)
+        } else if crate::ui::sidebar::header::shown(state) {
+            crate::ui::sidebar::header::height(state)
+        } else {
+            1.0
+        };
+        return ([0.0, 0.0, width, bar_height], side);
     }
     let rect = if crate::ui::sidebar::floating(state) {
         let [x, y, width, height] = state.sidebar.peek_rect;
@@ -80,16 +63,17 @@ fn anchor(state: &AppState, cx: &Cx<AppState>) -> ([f32; 4], Side) {
         };
         [edge, y, 1.0, height]
     } else if state.sidebar_on_right() {
-        [window[0] - state.sidebar.width - 1.0, 0.0, 1.0, window[1]]
+        [width - state.sidebar.width - 1.0, 0.0, 1.0, height]
     } else {
-        [state.sidebar.width, 0.0, 1.0, window[1]]
+        [state.sidebar.width, 0.0, 1.0, height]
     };
-    (rect, side(state))
+    (rect, side)
 }
 
 /// The side of its anchor the popover opens on: over the page, away from the sidebar.
 pub(crate) fn side(state: &AppState) -> Side {
-    if state.horizontal_tabs() || state.customize.is_some_and(|c| c.from_button) {
+    if state.horizontal_tabs() || (state.sidebar.collapsed && !crate::ui::sidebar::floating(state))
+    {
         Side::Bottom
     } else if state.sidebar_on_right() {
         Side::Left
@@ -104,7 +88,12 @@ pub(crate) fn screen_anchor(state: &AppState, cx: &Cx<AppState>, layer: &mut Vec
     if state.customize.is_none() {
         return;
     }
-    let ([x, y, w, h], _) = anchor(state, cx);
+    let ([x, y, w, h], side) = anchor(state, cx);
+    let (y, h) = if side == Side::Bottom {
+        (y, h)
+    } else {
+        (y + h / 2.0 - 1.0, 2.0)
+    };
     layer.push(
         el().key("customize-anchor")
             .absolute(x, y)
@@ -169,15 +158,7 @@ pub(crate) fn view(
     } else {
         content
     };
-    let align = if side == Side::Bottom {
-        if state.horizontal_tabs() || state.sidebar_on_right() || state.collapsed_bar() {
-            elaris_ui::Align::End
-        } else {
-            elaris_ui::Align::Start
-        }
-    } else {
-        elaris_ui::Align::Center
-    };
+    let align = elaris_ui::Align::Center;
     let panel = surface(
         "customize",
         "dialog",
@@ -188,7 +169,6 @@ pub(crate) fn view(
         content,
     )
     .radius(23.0)
-    .focus_return(TRIGGER)
     .label("Customize this space");
     layer.push(scrim);
     layer.push(panel.anchored_fit("customize-point", side, align, gap));
@@ -303,6 +283,7 @@ mod tests {
             let tab = runtime.state.browser.active_tab().unwrap().id();
             let [tx, ty, tw, th] = runtime.presented(&format!("tab-{}", tab.raw())).unwrap().0;
             let [_, py, _, ph] = runtime.presented("sidebar-peek").unwrap().0;
+            assert!(runtime.find("customize-button").is_none());
             // Right-click empty sidebar space below the tab to open the sidebar menu.
             let (x, y) = (tx + tw / 2.0, ((ty + th) + (py + ph)) / 2.0);
             runtime.secondary_down(x, y);

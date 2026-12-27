@@ -44,8 +44,53 @@ fn click(ui: &mut Runtime<AppState>, key: &str) {
     ui.frame(0.016);
 }
 
+fn open_mixer(ui: &mut Runtime<AppState>) {
+    assert!(ui.find("customize-button").is_none());
+    ui.update(|state, tx| {
+        crate::shortcuts::dispatch(state, crate::shortcuts::Shortcut::CustomizeAppearance, tx);
+    });
+    ui.frame(0.016);
+    ui.frame(0.016);
+    assert!(ui.state.customize.is_some());
+}
+
 #[test]
-fn both_toolbars_open_the_mixer_under_the_swatch() {
+fn mixer_opens_centred_beside_either_sidebar() {
+    use elaris_core::settings::SidebarSide;
+    for side in [SidebarSide::Left, SidebarSide::Right] {
+        let mut state = AppState::new(Some("elaris://newtab"));
+        state.set_tab_layout(TabLayout::Vertical);
+        state.set_sidebar_side(side);
+        let mut ui = Runtime::new(state, crate::ui::view, (1100., 720.), Env::default());
+        ui.set_system_reduced_motion(true);
+        ui.frame(0.016);
+        ui.frame(0.016);
+        open_mixer(&mut ui);
+        for (width, height) in [(1100., 720.), (1280., 900.)] {
+            ui.set_viewport((width, height), 1.0);
+            ui.frame(0.016);
+            ui.frame(0.016);
+            #[cfg(elaris_ui = "macos")]
+            let ([x, y, w, h], gap) = (ui.presented("customize-anchor").unwrap().0, 0.);
+            #[cfg(not(elaris_ui = "macos"))]
+            let ([x, y, w, h], gap) = (
+                ui.presented("customize-menu").unwrap().0,
+                1. + theme::CUSTOMIZE_ANCHOR_GAP,
+            );
+            assert_eq!(y + h / 2., height / 2.);
+            if side == SidebarSide::Left {
+                assert_eq!(super::side(&ui.state), Side::Right);
+                assert_eq!(x, ui.state.sidebar.width + gap);
+            } else {
+                assert_eq!(super::side(&ui.state), Side::Left);
+                assert_eq!(x + w, width - ui.state.sidebar.width - gap);
+            }
+        }
+    }
+}
+
+#[test]
+fn customize_appearance_opens_without_a_toolbar_button_in_both_layouts() {
     for layout in [TabLayout::Vertical, TabLayout::Horizontal] {
         let mut state = AppState::new(Some("elaris://newtab"));
         state.set_tab_layout(layout);
@@ -53,16 +98,26 @@ fn both_toolbars_open_the_mixer_under_the_swatch() {
         ui.set_system_reduced_motion(true);
         ui.frame(0.016);
         ui.frame(0.016);
-        click(&mut ui, TRIGGER);
-        ui.frame(0.016);
-        assert!(ui.state.customize.unwrap().from_button);
-        let button = ui.presented(TRIGGER).unwrap().0;
-        #[cfg(elaris_ui = "macos")]
-        assert_eq!(ui.presented("customize-anchor").unwrap().0, button);
+        open_mixer(&mut ui);
+        if layout == TabLayout::Horizontal {
+            let bar = crate::ui::horizontal_tabs::chrome_height(&ui.state);
+            assert_eq!(side(&ui.state), Side::Bottom);
+            #[cfg(elaris_ui = "macos")]
+            assert_eq!(
+                ui.presented("customize-anchor").unwrap().0,
+                [0., 0., 1100., bar]
+            );
+            #[cfg(not(elaris_ui = "macos"))]
+            {
+                let [x, y, w, _] = ui.presented("customize-menu").unwrap().0;
+                assert_eq!(x + w / 2., 550.);
+                assert_eq!(y, bar + theme::CUSTOMIZE_ANCHOR_GAP);
+            }
+        }
         #[cfg(not(elaris_ui = "macos"))]
         {
             let [x, y, w, h] = ui.presented("customize-menu").unwrap().0;
-            assert!(y >= button[1] + button[3] && x + w <= 1100. && y + h <= 720.);
+            assert!(x + w <= 1100. && y + h <= 720.);
             click(&mut ui, "customize-shuffle");
             assert!(ui.state.space_theme().is_some());
             ui.key(elaris_ui::KeyEvent {
@@ -72,8 +127,7 @@ fn both_toolbars_open_the_mixer_under_the_swatch() {
             ui.frame(0.016);
             assert!(ui.state.customize.is_none());
             assert_eq!(ui.state.space_theme(), None);
-            click(&mut ui, TRIGGER);
-            ui.frame(0.016);
+            open_mixer(&mut ui);
             click(&mut ui, "customize-shuffle");
             let roll = ui.state.space_theme().unwrap();
             ui.pointer_move(520., 660.);
@@ -106,9 +160,7 @@ fn right_sidebar_and_compact_tabs_keep_the_mixer_reachable() {
         for _ in 0..3 {
             ui.frame(0.016);
         }
-        click(&mut ui, TRIGGER);
-        ui.frame(0.016);
-        assert!(ui.state.customize.unwrap().from_button);
+        open_mixer(&mut ui);
         #[cfg(not(elaris_ui = "macos"))]
         {
             let [x, y, w, h] = ui.presented("customize-menu").unwrap().0;
