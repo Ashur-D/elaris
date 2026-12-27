@@ -29,7 +29,7 @@ typedef enum {
     ELARIS_LADYBIRD_PICKED_ELEMENT = 251,
     ELARIS_LADYBIRD_DEVTOOLS = 252,
     /* A bounded reader snapshot in text, empty when unavailable. Echoes request_id. */
-    ELARIS_LADYBIRD_READER = 253,
+    ELARIS_LADYBIRD_READER = 254,
     ELARIS_LADYBIRD_DOWNLOAD = 12,
     ELARIS_LADYBIRD_FIND_RESULT = 13,
     ELARIS_LADYBIRD_SELECTED_TEXT = 14,

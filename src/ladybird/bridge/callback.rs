@@ -45,7 +45,7 @@ const FIND_RESULT: i32 = 13;
 const SELECTED_TEXT: i32 = 14;
 const PICKED_ELEMENT: i32 = 251;
 const DEVTOOLS: i32 = 252;
-const READER: i32 = 253;
+const READER: i32 = 254;
 
 pub(super) type EventCallback = unsafe extern "C" fn(*mut c_void, *const RawEvent);
 
