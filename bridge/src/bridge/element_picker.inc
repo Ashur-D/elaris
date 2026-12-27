@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-static HashTable<String> unique_element_ids(JsonObject const& tree) {
+// An incomplete scan cannot establish ID uniqueness. Reject the whole pick at the limit.
+static Optional<HashTable<String>> unique_element_ids(JsonObject const& tree) {
+    size_t visited = 0;
+    size_t elements = 0;
     HashTable<String> ids;
     HashTable<String> duplicates;
     Vector<JsonObject const*> pending;
@@ -10,8 +13,12 @@ static HashTable<String> unique_element_ids(JsonObject const& tree) {
         if (!children.has_value())
             continue;
         for (auto const& child : children->values()) {
+            if (++visited > 500'000)
+                return {};
             if (!child.is_object() || child.as_object().get_string("type"sv).value_or({}) != "element"sv)
                 continue;
+            if (++elements > 100'000)
+                return {};
             auto const& node = child.as_object();
             pending.append(&node);
             if (auto attributes = node.get_object("attributes"sv); attributes.has_value()) {
@@ -203,8 +210,12 @@ static void read_element_path(ElarisLadybirdView* handle, uint64_t request_id, W
     handle->view->on_received_dom_tree = [handle, request_id, target](JsonObject tree) {
         JsonArray path;
         Vector<Web::UniqueNodeID> nodes;
-        if (!element_document_current(*handle) ||
-            !picked_element_path(tree, target, path, nodes, unique_element_ids(tree), 0)) {
+        if (!element_document_current(*handle)) {
+            finish_element_pick(handle, request_id);
+            return;
+        }
+        auto ids = unique_element_ids(tree);
+        if (!ids.has_value() || !picked_element_path(tree, target, path, nodes, *ids, 0)) {
             finish_element_pick(handle, request_id);
             return;
         }

@@ -428,5 +428,7 @@ coordinates are discarded. Engines without the query use the native highlight.
 Depth −2 releases the callbacks and cancels pending work. Before saving,
 `elaris_ladybird_recheck_element` reads the path of the same node in the same
 document again. Rust checks the host, unique IDs, simple classes and child
-positions and refuses selectors based on position alone.
+positions and refuses selectors based on position alone. Ladybird serializes
+the DOM before the bridge can limit its work. The ID scan stops at 100,000
+elements or 500,000 child entries, and the selected path at 64 levels.
 No script resources are loaded by the bridge.
