@@ -11,7 +11,7 @@ pub(in crate::ui) fn top_inset(state: &AppState) -> f32 {
     if state.browser.fullscreen_tab().is_some() {
         0.0
     } else if state.horizontal_tabs() {
-        if state.settings.bookmarks_bar
+        if state.bookmarks_bar_visible()
             || state.compact_tabs()
             || !crate::ui::horizontal_tabs::tab_bar_visible(state)
         {

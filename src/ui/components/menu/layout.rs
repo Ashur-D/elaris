@@ -2,7 +2,7 @@
 
 //! The registered browser layout presets shared by the sidebar menus.
 
-use elaris_core::settings::LAYOUT_PRESETS;
+use elaris_core::settings::{BookmarksBar, LAYOUT_PRESETS};
 use elaris_ui::Tx;
 
 use crate::app::AppState;
@@ -29,16 +29,22 @@ pub(crate) fn layout_presets(state: &AppState, menu: Menu, close: fn(&mut AppSta
     if !state.horizontal_tabs() {
         return menu;
     }
-    menu.item(
-        MenuItem::new(if state.settings.bookmarks_bar {
-            "Hide Bookmarks Bar"
-        } else {
-            "Show Bookmarks Bar"
-        })
-        .shortcut_of(crate::shortcuts::Shortcut::ToggleBookmarksBar)
-        .on_select(move |state: &mut AppState| {
-            close(state);
-            state.toggle_bookmarks_bar();
+    let toggle = state.toggled_bookmarks_bar();
+    menu.submenu(
+        "Show Bookmarks Bar",
+        BookmarksBar::ALL.map(|mode| {
+            let item = MenuItem::new(mode.label())
+                .checked(state.settings.bookmarks_bar == mode)
+                .on_select(move |state: &mut AppState| {
+                    state.open_menu_submenu = None;
+                    close(state);
+                    state.set_bookmarks_bar(mode);
+                });
+            if mode == toggle {
+                item.shortcut_of(crate::shortcuts::Shortcut::ToggleBookmarksBar)
+            } else {
+                item
+            }
         }),
     )
 }

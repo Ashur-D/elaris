@@ -16,12 +16,12 @@ use elaris_core::permissions::{AutoplayPolicy, PermissionKind, PermissionState, 
 #[cfg(elaris_ui = "linux")]
 use elaris_core::settings::WindowDecorations;
 use elaris_core::settings::{
-    AddressBarPosition, CompactToolbarStyle, ContentBlockList, DownloadDirectory, LAYOUT_PRESETS,
-    LayoutPresetId, NewTabPosition, PageStyle, PinnedClose, ProfileSwitchMode, Settings,
-    SettingsChange, SidebarSide, SiteForceDark, StartupMode, TabLayout, Toolbar,
+    AddressBarPosition, BookmarksBar, CompactToolbarStyle, ContentBlockList, DownloadDirectory,
+    LAYOUT_PRESETS, LayoutPresetId, NewTabPosition, PageStyle, PinnedClose, ProfileSwitchMode,
+    Settings, SettingsChange, SidebarSide, SiteForceDark, StartupMode, TabLayout, Toolbar,
 };
 use elaris_core::shared_settings::SettingsGroup;
-use elaris_session::internal::InternalPage;
+use elaris_session::internal::{InternalPage, InternalRoute};
 
 impl super::AppState {
     pub(crate) fn global_privacy_control(&self) -> bool {
@@ -338,17 +338,45 @@ impl super::AppState {
         }
     }
 
+    pub(crate) fn bookmarks_bar_visible(&self) -> bool {
+        self.horizontal_tabs()
+            && self.browser.fullscreen_tab().is_none()
+            && self.bookmarks_bar_on_page()
+    }
+
+    fn bookmarks_bar_on_page(&self) -> bool {
+        match self.settings.bookmarks_bar {
+            BookmarksBar::Hidden => false,
+            BookmarksBar::Always => true,
+            BookmarksBar::NewTab => self.browser.active_tab().is_some_and(|tab| {
+                tab.internal.as_ref().is_some_and(InternalRoute::is_new_tab)
+                    || (tab.url.starts_with("moz-extension://")
+                        && self.browser.extension_new_tab_of(tab.profile()).as_deref()
+                            == Some(tab.url.as_str()))
+            }),
+        }
+    }
+
+    pub(crate) fn toggled_bookmarks_bar(&self) -> BookmarksBar {
+        if self.bookmarks_bar_on_page() {
+            BookmarksBar::Hidden
+        } else {
+            BookmarksBar::Always
+        }
+    }
+
     pub(crate) fn toggle_bookmarks_bar(&mut self) {
         self.follow_space_profile();
-        if !self.horizontal_tabs() {
+        self.set_bookmarks_bar(self.toggled_bookmarks_bar());
+    }
+
+    pub(crate) fn set_bookmarks_bar(&mut self, mode: BookmarksBar) {
+        if !self.horizontal_tabs() || self.settings.bookmarks_bar == mode {
             return;
         }
-        self.bookmarks.bar_context = None;
-        if !self.bookmarks.sidebar_menu {
-            self.bookmarks.open_folders.clear();
-        }
-        self.settings.bookmarks_bar = !self.settings.bookmarks_bar;
-        self.save_setting(SettingsChange::BookmarksBar(self.settings.bookmarks_bar));
+        self.bookmarks.close_bar_menus();
+        self.settings.bookmarks_bar = mode;
+        self.save_setting(SettingsChange::BookmarksBar(mode));
     }
 
     pub(crate) fn sidebar_on_right(&self) -> bool {

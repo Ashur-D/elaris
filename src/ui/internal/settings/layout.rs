@@ -12,8 +12,8 @@ use crate::ui::components::menu::Dropdown;
 use crate::ui::internal::PageContext;
 use crate::ui::theme;
 use elaris_core::settings::{
-    AddressBarPosition, CompactToolbarStyle, LAYOUT_PRESETS, NewTabPosition, PinnedClose,
-    SidebarSide,
+    AddressBarPosition, BookmarksBar, CompactToolbarStyle, LAYOUT_PRESETS, NewTabPosition,
+    PinnedClose, SidebarSide,
 };
 
 use super::entry::Entry;
@@ -61,6 +61,13 @@ const SIDEBAR_PINNED: Entry = Entry::new(
 )
 .keywords(&["grid", "icons", "compact", "tiles", "rows"])
 .when(vertical);
+const BOOKMARKS_BAR: Entry = Entry::new(
+    "bookmarks-bar",
+    "Bookmarks bar",
+    "Choose when to show bookmarks below the toolbar.",
+)
+.keywords(&["show", "hide", "new tab", "favorites", "favourites"])
+.when(horizontal);
 const LAST_TAB: Entry = Entry::new(
     "close-last-tab",
     "When closing the last tab",
@@ -198,6 +205,7 @@ pub(super) const ENTRIES: &[&Entry] = &[
     &HORIZONTAL_PINNED,
     &CONNECTED_TABS,
     &EMPTY_ADDRESS_BAR,
+    &BOOKMARKS_BAR,
     &LAST_TAB,
     &NEW_TAB_BUTTON,
     &SIDEBAR_PINNED,
@@ -304,6 +312,16 @@ fn layout(cx: &mut PageContext) -> El {
                 Some(theme::SIDEBAR_TOGGLE),
             ),
         ]);
+        let bar = Dropdown::new("settings-bookmarks-bar", BOOKMARKS_BAR.title)
+            .options([
+                (BookmarksBar::Hidden, "Always hide"),
+                (BookmarksBar::Always, "Always show"),
+                (BookmarksBar::NewTab, "New Tab page only"),
+            ])
+            .current(settings.bookmarks_bar)
+            .on_choose(AppState::set_bookmarks_bar)
+            .build(state, theme, cx.overlays);
+        rows.push(setting(cx, &BOOKMARKS_BAR, bar));
         let last_tab = Dropdown::new("settings-close-last-tab", LAST_TAB.title)
             .options([(true, "Close the window"), (false, "Open a new tab")])
             .current(settings.close_window_with_last_tab)

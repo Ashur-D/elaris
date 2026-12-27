@@ -87,6 +87,7 @@ pub(in crate::ui) fn bar(state: &AppState, theme: &Theme, overlays: &mut Vec<El>
 }
 
 fn toggle_folder(state: &mut AppState, id: BookmarkId) {
+    state.omnibox.close();
     let was_sidebar = std::mem::take(&mut state.bookmarks.sidebar_menu);
     let open = &mut state.bookmarks.open_folders;
     let was_open = !was_sidebar && open.first() == Some(&id);

@@ -306,9 +306,11 @@ start = ["back", "forward", "reload"]
 end = ["downloads", "extensions", "profile", "menu"]
 ```
 
-With horizontal tabs, right-click empty space on the tab strip or toolbar and choose
-**Show Bookmarks Bar**, or press `mod+alt+shift+b`. The `bookmarks_bar` setting
-remembers your choice. Vertical tabs keep their existing bookmarks menu.
+With horizontal tabs, right-click empty space on the tab strip or toolbar and open
+**Show Bookmarks Bar**, or go to **Settings → Tabs & sidebar → Bookmarks bar**.
+Set `bookmarks_bar` to `false` (always hide, the default), `true` (always show)
+or `"new_tab"` (show only on the New Tab page). Press `mod+alt+shift+b` to
+toggle the bar. Vertical tabs keep their existing bookmarks menu.
 
 Choose **Connected** under **Tab style** (`horizontal_connected_tabs`) to curve the
 active tab into the toolbar in Horizontal and Dynamic layouts. This uses edge-to-edge

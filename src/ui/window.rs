@@ -147,8 +147,7 @@ fn layout(
             .children(super::devtools::view(state, cx, theme, overlays))
             .children(extension_sidebar::view(state, theme));
         let bar = state
-            .settings
-            .bookmarks_bar
+            .bookmarks_bar_visible()
             .then(|| super::bookmarks::bar(state, theme, overlays));
         window = window.child(
             elaris_ui::col()
