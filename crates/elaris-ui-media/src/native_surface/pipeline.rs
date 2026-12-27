@@ -147,6 +147,18 @@ pub struct Building {
     /// the renderer takes the receiver.
     #[cfg(not(target_arch = "wasm32"))]
     punch: std::sync::Mutex<Option<std::sync::mpsc::Receiver<wgpu::RenderPipeline>>>,
+    /// The thread ended without sending the pipeline.
+    #[cfg(not(target_arch = "wasm32"))]
+    failed: std::sync::atomic::AtomicBool,
+}
+
+#[cfg(target_os = "linux")]
+impl Building {
+    /// The pipeline will never come.
+    #[doc(hidden)]
+    pub fn failed(&self) -> bool {
+        self.failed.load(std::sync::atomic::Ordering::Relaxed)
+    }
 }
 
 #[cfg(any(not(target_arch = "wasm32"), feature = "web-video"))]
@@ -518,6 +530,9 @@ pub struct SurfaceRenderer {
     punch: Option<wgpu::RenderPipeline>,
     #[cfg(not(target_arch = "wasm32"))]
     punch_building: Option<std::sync::mpsc::Receiver<wgpu::RenderPipeline>>,
+    /// The thread compiling the punch ended without it, or couldn't start.
+    #[cfg(not(target_arch = "wasm32"))]
+    punch_failed: bool,
     srgb_blend: bool,
     /// The owning `Renderer`'s uploads, when it has one; queue writes otherwise.
     staging: Option<elaris_ui_staging::Staging>,
@@ -587,7 +602,13 @@ impl SurfaceRenderer {
                 drop(punch_sender);
             });
             let ok = spawned.is_ok();
-            Building { format, layout, built: ok.then_some(built), punch: std::sync::Mutex::new(ok.then_some(punch)) }
+            Building {
+                format,
+                layout,
+                built: ok.then_some(built),
+                punch: std::sync::Mutex::new(ok.then_some(punch)),
+                failed: std::sync::atomic::AtomicBool::new(false),
+            }
         }
     }
 
@@ -602,7 +623,14 @@ impl SurfaceRenderer {
         #[cfg(not(target_arch = "wasm32"))]
         {
             let pipeline = match &building.built {
-                Some(built) => built.try_recv().ok()?,
+                Some(built) => match built.try_recv() {
+                    Ok(pipeline) => pipeline,
+                    Err(e) => {
+                        let failed = e == std::sync::mpsc::TryRecvError::Disconnected;
+                        building.failed.store(failed, std::sync::atomic::Ordering::Relaxed);
+                        return None;
+                    }
+                },
                 None => Self::pipeline(device, &building.layout, building.format, Blend::SourceOver),
             };
             let mut renderer = Self::with_pipeline(device, building.format, building.layout.clone(), pipeline);
@@ -674,6 +702,8 @@ impl SurfaceRenderer {
             punch: None,
             #[cfg(not(target_arch = "wasm32"))]
             punch_building: None,
+            #[cfg(not(target_arch = "wasm32"))]
+            punch_failed: false,
             srgb_blend: matches!(format, wgpu::TextureFormat::Bgra8Unorm | wgpu::TextureFormat::Rgba8Unorm),
             staging: None,
             #[cfg(test)]
@@ -939,15 +969,28 @@ impl SurfaceRenderer {
                 .name("rune-video-punch".into())
                 .spawn(move || drop(sender.send(Self::pipeline_with(&device, &layout, format, PUNCH))));
             if spawned.is_err() {
+                self.punch_failed = true;
                 return false;
             }
             self.punch_building = Some(receiver);
         }
-        if let Some(p) = self.punch_building.as_ref().and_then(|b| b.try_recv().ok()) {
-            self.punch = Some(p);
-            self.punch_building = None;
+        match self.punch_building.as_ref().map(|b| b.try_recv()) {
+            Some(Ok(p)) => {
+                self.punch = Some(p);
+                self.punch_building = None;
+                self.punch_failed = false;
+            }
+            Some(Err(std::sync::mpsc::TryRecvError::Disconnected)) => self.punch_failed = true,
+            _ => {}
         }
         self.punch.is_some()
+    }
+
+    /// The punch pipeline isn't coming (`punch_ready`), so waiting for it draws for nothing.
+    #[cfg(target_os = "linux")]
+    #[doc(hidden)]
+    pub fn punch_failed(&self) -> bool {
+        self.punch_failed
     }
 }
 
