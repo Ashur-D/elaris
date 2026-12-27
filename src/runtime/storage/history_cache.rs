@@ -35,7 +35,10 @@ impl HistorySnapshot {
             SearchResults::Complete => {
                 // SQLite LIKE stops at NUL and rejects patterns over 50,000 bytes.
                 // Escaping can double the length, plus the two surrounding wildcards.
-                if needle.contains('\0') || needle.len() > (50_000 - 2) / 2 {
+                // Some SQLite versions also read U+FFFE and U+FFFF as U+FFFD.
+                if needle.contains(['\0', '\u{FFFD}', '\u{FFFE}', '\u{FFFF}'])
+                    || needle.len() > (50_000 - 2) / 2
+                {
                     return None;
                 }
                 HISTORY_CACHE_LIMIT
@@ -235,6 +238,30 @@ mod tests {
                 .searches
                 .contains_key(&oversized)
         );
+    }
+
+    #[test]
+    fn characters_sqlite_may_conflate_skip_the_complete_prefix() {
+        let temp = TempDir::new();
+        let history = History::open(&temp.0.join("history.sqlite")).unwrap();
+        history
+            .import([
+                ("https://a.example/", "t\u{FFFD}", 30, 1),
+                ("https://b.example/", "t\u{FFFE}", 20, 1),
+                ("https://c.example/", "t\u{FFFF}", 10, 1),
+            ])
+            .unwrap();
+        let shared = SharedHistory::default();
+        update_search_cache(Some(&history), &shared, "t".into());
+        for query in ["t\u{FFFD}", "t\u{FFFE}", "t\u{FFFF}"] {
+            let snapshot = shared.snapshot.read().unwrap();
+            let narrowed = snapshot.narrow_search(query, SearchResults::Complete);
+            drop(snapshot);
+            update_search_cache(Some(&history), &shared, query.into());
+            let expected = history.search(query, HISTORY_CACHE_LIMIT).unwrap();
+            assert_eq!(shared.snapshot.read().unwrap().searches[query], expected);
+            assert!(narrowed.is_none());
+        }
     }
 
     #[test]
