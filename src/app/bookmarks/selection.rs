@@ -136,7 +136,7 @@ impl AppState {
         id: BookmarkId,
         position: DropPosition,
     ) {
-        self.change_bookmarks(|bookmarks| {
+        let _ = self.change_bookmarks(|bookmarks| {
             let (folder, index) = position.destination(bookmarks, id)?;
             bookmarks.move_many(ids, folder, Some(index))
         });
@@ -160,6 +160,7 @@ impl AppState {
 
     pub(crate) fn choose_bookmark_destination(&mut self) {
         self.bookmarks.row_menu = None;
+        self.bookmarks.error = None;
         let page = &self.bookmarks.page;
         let folder = self
             .bookmarks()
@@ -177,12 +178,17 @@ impl AppState {
             return;
         };
         let ids = self.bookmarks.page.selection();
-        self.bookmarks.page.set_dialog(None);
-        self.change_bookmarks(|bookmarks| bookmarks.move_many(&ids, folder, None));
+        if self
+            .change_bookmarks(|bookmarks| bookmarks.move_many(&ids, folder, None))
+            .is_ok()
+        {
+            self.bookmarks.page.set_dialog(None);
+        }
     }
 
     pub(crate) fn delete_selected_bookmarks(&mut self, tx: &mut Tx) {
         self.bookmarks.row_menu = None;
+        self.bookmarks.error = None;
         let page = &mut self.bookmarks.page;
         match page.selected_count() {
             0 => {}
@@ -193,10 +199,9 @@ impl AppState {
 
     pub(crate) fn confirm_delete_bookmarks(&mut self, tx: &mut Tx) {
         let ids = self.bookmarks.page.selection();
-        self.bookmarks.page.set_dialog(None);
         if self
             .change_bookmarks(|bookmarks| bookmarks.remove_many(&ids))
-            .is_some()
+            .is_ok()
         {
             self.bookmarks.page.clear_selection();
             self.toasts.show(

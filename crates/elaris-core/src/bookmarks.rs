@@ -14,6 +14,9 @@ use std::sync::Arc;
 use serde::{Deserialize, Serialize};
 
 mod file;
+mod merge;
+
+pub use merge::FolderMerge;
 
 /// The file's format; a newer one is not read, so it is never overwritten with less.
 const VERSION: u32 = 1;
@@ -64,6 +67,18 @@ pub enum Kind {
 }
 
 impl Bookmark {
+    fn new(next_id: &mut u64, title: &str, kind: Kind, added: u64) -> Self {
+        let id = BookmarkId(*next_id);
+        *next_id += 1;
+        Self {
+            id,
+            title: title.trim().to_owned(),
+            added,
+            favicon: None,
+            kind,
+        }
+    }
+
     pub fn url(&self) -> Option<&str> {
         match &self.kind {
             Kind::Link { url } => Some(url),
@@ -441,21 +456,20 @@ impl Bookmarks {
         kind: Kind,
         added: u64,
     ) -> Result<BookmarkId, Error> {
-        let id = BookmarkId(self.next_id);
-        let children = self
-            .get_mut(folder)
+        let (children, next_id) = self.for_insert(folder)?;
+        let bookmark = Bookmark::new(next_id, title, kind, added);
+        let id = bookmark.id;
+        children.push(bookmark);
+        Ok(id)
+    }
+
+    fn for_insert(&mut self, folder: BookmarkId) -> Result<(&mut Vec<Bookmark>, &mut u64), Error> {
+        let children = find_mut(&mut self.bar, folder)
+            .or_else(|| find_mut(&mut self.other, folder))
             .ok_or(Error::NotFound)?
             .children_mut()
             .ok_or(Error::NotAFolder)?;
-        children.push(Bookmark {
-            id,
-            title: title.trim().to_owned(),
-            added,
-            favicon: None,
-            kind,
-        });
-        self.next_id += 1;
-        Ok(id)
+        Ok((children, &mut self.next_id))
     }
 
     /// Fills in what bookmarks of `url` lack: an empty title from `title`, a missing icon from
@@ -466,16 +480,23 @@ impl Bookmarks {
         title: Option<&str>,
         favicon: Option<&Favicon>,
     ) -> bool {
-        fn walk(
+        self.fill_details_from(|address| (address == url).then_some((title, favicon)))
+    }
+
+    /// Apply a batch of titles and icons in one pass, including repeated bookmarks.
+    pub fn fill_details_from<'a>(
+        &mut self,
+        lookup: impl Fn(&str) -> Option<(Option<&'a str>, Option<&'a Favicon>)>,
+    ) -> bool {
+        fn walk<'a>(
             node: &mut Bookmark,
-            url: &str,
-            title: Option<&str>,
-            favicon: Option<&Favicon>,
+            lookup: &impl Fn(&str) -> Option<(Option<&'a str>, Option<&'a Favicon>)>,
         ) -> bool {
             let mut changed = false;
-            if node.url() == Some(url) {
+            if let Some((title, favicon)) = node.url().and_then(lookup) {
                 if let Some(title) = title.map(str::trim).filter(|title| !title.is_empty())
                     && !node.has_title()
+                    && node.title != title
                 {
                     node.title = title.to_owned();
                     changed = true;
@@ -489,12 +510,12 @@ impl Bookmarks {
             }
             if let Some(children) = node.children_mut() {
                 for child in children {
-                    changed |= walk(child, url, title, favicon);
+                    changed |= walk(child, lookup);
                 }
             }
             changed
         }
-        walk(&mut self.bar, url, title, favicon) | walk(&mut self.other, url, title, favicon)
+        walk(&mut self.bar, &lookup) | walk(&mut self.other, &lookup)
     }
 
     /// Renames a bookmark, and changes a link's address when `url` is given.
@@ -629,14 +650,6 @@ impl Bookmarks {
     }
 
     fn get_mut(&mut self, id: BookmarkId) -> Option<&mut Bookmark> {
-        fn find_mut(node: &mut Bookmark, id: BookmarkId) -> Option<&mut Bookmark> {
-            if node.id == id {
-                return Some(node);
-            }
-            node.children_mut()?
-                .iter_mut()
-                .find_map(|child| find_mut(child, id))
-        }
         find_mut(&mut self.bar, id).or_else(|| find_mut(&mut self.other, id))
     }
 
@@ -674,6 +687,15 @@ fn find(node: &Bookmark, id: BookmarkId) -> Option<&Bookmark> {
         return Some(node);
     }
     node.children().iter().find_map(|child| find(child, id))
+}
+
+fn find_mut(node: &mut Bookmark, id: BookmarkId) -> Option<&mut Bookmark> {
+    if node.id == id {
+        return Some(node);
+    }
+    node.children_mut()?
+        .iter_mut()
+        .find_map(|child| find_mut(child, id))
 }
 
 #[cfg(test)]

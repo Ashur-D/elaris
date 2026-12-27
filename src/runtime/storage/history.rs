@@ -9,7 +9,7 @@ use std::sync::{Arc, MutexGuard};
 use elaris_core::downloads::{Download, DownloadId};
 use elaris_core::history::{Cursor, Entry, Page};
 
-use super::history_cache::SharedHistory;
+use super::history_cache::{SearchResults, SharedHistory};
 use super::queue::QueueMetrics;
 use super::worker::Command;
 
@@ -135,24 +135,9 @@ impl HistoryHandle {
             }
             return entries;
         }
-        let needle = query.to_lowercase();
-        let Some((_, entries)) = snapshot
-            .searches
-            .iter()
-            .filter(|(earlier, _)| needle.starts_with(&earlier.to_lowercase()))
-            .max_by_key(|(earlier, _)| earlier.len())
-        else {
-            return Vec::new();
-        };
-        entries
-            .iter()
-            .filter(|entry| {
-                entry.url.to_lowercase().contains(&needle)
-                    || entry.title.to_lowercase().contains(&needle)
-            })
-            .take(limit)
-            .cloned()
-            .collect()
+        snapshot
+            .narrow_search(query, SearchResults::Interim(limit))
+            .unwrap_or_default()
     }
 
     /// Whether the worker has answered `query` itself since the last history change.

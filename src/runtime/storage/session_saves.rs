@@ -13,6 +13,9 @@ use elaris_session::WindowSessions;
 use super::queue::QueueMetrics;
 use super::session::write_sessions_atomic;
 
+/// Bound how far a crash can roll back tab selection during a run of switches.
+const SELECTION_INTERVAL: Duration = Duration::from_secs(1);
+
 /// How long a failed write waits for another attempt, and new titles and icons for their turn.
 #[cfg(not(test))]
 const RETRY_INTERVAL: Duration = Duration::from_secs(5);
@@ -59,22 +62,38 @@ impl SessionSaves {
 
     /// Writes an ordinary snapshot in place of any unsaved one, and keeps it to retry on failure.
     ///
-    /// Every write replaces the whole file, and a page can change its title each second. A snapshot
-    /// with only new titles or icons therefore waits until `RETRY_INTERVAL` after the last write.
+    /// Every write replaces the whole file. Measure the wait from the last successful write,
+    /// so more switches cannot push the deadline back. A switch can bring a waiting title forward.
     pub(super) fn save(&mut self, snapshot: Snapshot) -> Result<(), String> {
-        let Some((_, saved_at)) = self
-            .saved
-            .as_ref()
-            .filter(|(saved, _)| snapshot.sessions.differs_only_in_labels(&saved.sessions))
-        else {
+        let Some((saved, saved_at)) = &self.saved else {
             return self.write(snapshot);
         };
+        if !snapshot
+            .sessions
+            .differs_only_in_labels_or_selection(&saved.sessions)
+        {
+            return self.write(snapshot);
+        }
+        let switched = snapshot
+            .sessions
+            .open()
+            .zip(saved.sessions.open())
+            .any(|(a, b)| a.active_tab != b.active_tab);
+        let retry_at = *saved_at
+            + if switched {
+                SELECTION_INTERVAL
+            } else {
+                RETRY_INTERVAL
+            };
         if let Some(unsaved) = &mut self.unsaved {
             unsaved.snapshot = snapshot;
+            if !unsaved.failed {
+                unsaved.retry_at = unsaved.retry_at.min(retry_at);
+            }
         } else {
             self.unsaved = Some(Unsaved {
                 snapshot,
-                retry_at: *saved_at + RETRY_INTERVAL,
+                retry_at,
                 failed: false,
             });
         }

@@ -162,8 +162,12 @@ impl Browser {
         self.window.focused = focused;
     }
 
-    /// Suspends every live page while the Rune window is closed but the app remains running.
+    /// Pauses the window's pages until the window becomes visible again.
     pub(crate) fn suspend_window(&mut self) {
+        self.hide_window_views(false);
+    }
+
+    pub(super) fn hide_window_views(&mut self, closing: bool) {
         self.set_window_focus(false);
         self.window.suspended = true;
         self.dismiss_peek();
@@ -180,6 +184,10 @@ impl Browser {
             }
             if !tab.engine.hidden {
                 tab.engine.hidden = true;
+                if closing {
+                    // This view will be destroyed before it can use a final preview.
+                    tab.surface.request_preview_invalidation();
+                }
                 engine.send(Command::View(tab.id(), ViewCommand::Visible(false)));
             }
         }

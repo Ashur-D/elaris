@@ -303,23 +303,17 @@ impl Storage {
 
     pub(crate) fn save_bookmarks(&self, encoded: String) -> Result<(), String> {
         let (finished, pending) = mpsc::channel();
-        self.enqueue_bookmarks(encoded, Some(finished))?;
+        self.metrics
+            .enqueue(&self.commands, Command::SaveBookmarks(encoded, finished))
+            .map_err(|_| "Bookmarks storage worker has stopped".to_owned())?;
         pending
             .recv()
             .map_err(|_| "Bookmarks storage worker has stopped".to_owned())?
     }
 
-    pub(crate) fn save_bookmark_details(&self, encoded: String) -> Result<(), String> {
-        self.enqueue_bookmarks(encoded, None)
-    }
-
-    fn enqueue_bookmarks(
-        &self,
-        encoded: String,
-        finished: Option<Sender<Result<(), String>>>,
-    ) -> Result<(), String> {
+    pub(crate) fn save_bookmark_details(&self, bookmarks: Arc<Bookmarks>) -> Result<(), String> {
         self.metrics
-            .enqueue(&self.commands, Command::SaveBookmarks(encoded, finished))
+            .enqueue(&self.commands, Command::SaveBookmarkDetails(bookmarks))
             .map_err(|_| "Bookmarks storage worker has stopped".to_owned())
     }
 
@@ -582,7 +576,7 @@ impl Storage {
     }
 
     /// Queues a snapshot. The worker retries a failed write until it or a newer one is saved, and
-    /// lets one with only new titles or icons wait a few seconds.
+    /// coalesces changes to the selected tab, titles and icons between writes.
     pub(crate) fn save_sessions_for_launch(&self, sessions: &WindowSessions) -> Result<(), String> {
         self.ensure_session_writable()?;
         self.metrics

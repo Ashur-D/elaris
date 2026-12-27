@@ -133,13 +133,117 @@ fn toolbar_only_imports_stay_off_the_bar_without_an_empty_subfolder() {
 #[test]
 fn merging_twice_adds_nothing_new() {
     let mut bookmarks = Bookmarks::default();
-    let first = merge(&mut bookmarks, sample(), "Chrome", 100).unwrap();
-    let second = merge(&mut bookmarks, sample(), "Chrome", 200).unwrap();
+    let empty = merge(&mut bookmarks, Default::default(), "Chrome", 99).unwrap();
+    assert_eq!(empty, crate::Summary::default());
+    let input = sample();
+    let first = crate::merge_ref(&mut bookmarks, &input, "Chrome", 100).unwrap();
+    let second = merge(&mut bookmarks, input, "Chrome", 200).unwrap();
     assert_eq!((first.added, first.skipped), (2, 0));
     assert_eq!((second.added, second.skipped), (0, 2));
     let other = bookmarks.get(BookmarkId::OTHER).unwrap();
     assert_eq!(other.children().len(), 1);
     assert_eq!(other.children()[0].title, "Imported from Chrome");
+}
+
+#[test]
+fn blank_addresses_do_not_make_an_empty_file_importable() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("bookmarks.html");
+    std::fs::write(&file, r#"<DL><DT><A HREF="  ">Blank</A></DL>"#).unwrap();
+    assert_eq!(crate::read_file(&file), Err(crate::Error::Empty));
+}
+
+#[test]
+fn merging_repeated_folders_uses_the_first_and_keeps_link_order() {
+    let mut bookmarks = Bookmarks::default();
+    let root = bookmarks
+        .add_folder(BookmarkId::OTHER, "Imported from Zen", 1)
+        .unwrap();
+    let first = bookmarks.add_folder(root, "Reading", 2).unwrap();
+    let second = bookmarks.add_folder(root, "Reading", 3).unwrap();
+    bookmarks
+        .add_link(first, "Original", "https://a.test/", 4)
+        .unwrap();
+    let import = Import {
+        bar: vec![
+            Node::folder(
+                " Reading ",
+                5,
+                vec![
+                    Node::link("Duplicate", " https://a.test/ ", 6),
+                    Node::link("Next", " https://b.test/Page ", 0),
+                ],
+            ),
+            Node::link("Different parent", "https://a.test/", 7),
+            Node::link("Blank address", "  ", 7),
+            Node::folder(
+                "Reading",
+                8,
+                vec![
+                    Node::link("Duplicate", "https://b.test/Page", 9),
+                    Node::link("Distinct", "https://b.test/page", 10),
+                ],
+            ),
+            Node::folder(
+                "Other bookmarks",
+                11,
+                vec![Node::link("Earlier", "https://c.test/", 12)],
+            ),
+        ],
+        other: vec![Node::link("Duplicate", "https://c.test/", 13)],
+    };
+    let summary = merge(&mut bookmarks, import.clone(), "Zen", 100).unwrap();
+    assert_eq!((summary.added, summary.skipped), (4, 3));
+    assert!(bookmarks.get(second).unwrap().children().is_empty());
+    let entries = bookmarks.get(first).unwrap().children();
+    assert_eq!(entries[1].url(), Some("https://b.test/Page"));
+    assert_eq!(entries[1].added, 100);
+    assert_eq!(
+        bookmarks.links().map(|b| b.label()).collect::<Vec<_>>(),
+        [
+            "Original",
+            "Next",
+            "Distinct",
+            "Different parent",
+            "Earlier"
+        ]
+    );
+    let before = bookmarks.clone();
+    let again = merge(&mut bookmarks, import, "Zen", 200).unwrap();
+    assert_eq!((again.added, again.skipped), (0, 7));
+    assert_eq!(bookmarks, before);
+}
+
+#[test]
+fn flattened_folders_share_their_parents_duplicate_checks() {
+    let link = Node::link("First", "https://example.org/", 1);
+    let mut nodes = vec![
+        link.clone(),
+        Node::folder(
+            "Too deep",
+            0,
+            vec![link, Node::link("Second", "https://example.org/2", 2)],
+        ),
+    ];
+    for i in 0..32 {
+        nodes = vec![Node::folder(i.to_string(), 0, nodes)];
+    }
+    let mut bookmarks = Bookmarks::default();
+    let summary = merge(
+        &mut bookmarks,
+        Import {
+            bar: nodes,
+            other: vec![],
+        },
+        "Zen",
+        3,
+    )
+    .unwrap();
+    assert_eq!((summary.added, summary.skipped), (2, 1));
+    let deepest = bookmarks.folders().last().unwrap().1;
+    assert_eq!(deepest.title, "0");
+    assert_eq!(deepest.children().len(), 2);
+    assert_eq!(deepest.children()[1].label(), "Second");
 }
 
 #[test]

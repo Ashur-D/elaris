@@ -92,8 +92,9 @@ pub(crate) struct Browser {
     pub(super) extension_tabs_changed: bool,
     pub(super) resetting_loads: std::collections::HashSet<TabId>,
     /// Bumped whenever the tabs change in a way the omnibox suggestions read: the list itself,
-    /// or a tab's url, title or section. Lets the suggestion cache reuse its result across
-    /// frames that change nothing.
+    /// or a tab's URL, title or section. The suggestion cache reuses results while this stays
+    /// the same. Every reorder must bump this revision so `session_selection` cannot reuse
+    /// a stale tab order.
     pub(super) tabs_revision: u64,
     pub(super) tab_membership_revision: u64,
     /// The active tab in this window.
@@ -177,6 +178,9 @@ pub(crate) struct Browser {
     pub(super) last_poll: Option<Instant>,
     /// Changes to the fields saved in a browser session.
     pub(super) session_revision: u64,
+    /// A requested navigation can change the URL before the engine reports a session change.
+    /// Reuse the last snapshot only while its tab revision still matches.
+    pub(super) snapshot_tabs_revision: Option<u64>,
     /// Loads the user asked for in any tab. Redirects and links followed inside a page don't
     /// count.
     pub(crate) navigations: u64,
@@ -276,6 +280,7 @@ impl Default for Browser {
             },
             last_poll: None,
             session_revision: 0,
+            snapshot_tabs_revision: None,
             navigations: 0,
             fetches: Vec::new(),
         }
@@ -284,7 +289,24 @@ impl Default for Browser {
 
 impl Browser {
     pub(crate) fn mark_session_changed(&mut self) {
+        self.snapshot_tabs_revision = None;
+        self.advance_session_revision();
+    }
+
+    pub(super) fn advance_session_revision(&mut self) {
         self.session_revision = self.session_revision.wrapping_add(1);
+    }
+
+    pub(crate) fn note_session_snapshot(&mut self) {
+        self.snapshot_tabs_revision = Some(self.tabs_revision);
+    }
+
+    /// The current tab's position if only selection changed since the last snapshot.
+    pub(crate) fn session_selection(&self) -> Option<usize> {
+        if self.snapshot_tabs_revision != Some(self.tabs_revision) {
+            return None;
+        }
+        self.tab_slot(self.selection.active()?)
     }
 
     pub(crate) fn session_revision(&self) -> u64 {
