@@ -386,3 +386,193 @@ fn showing_a_favourite_that_has_since_closed_changes_nothing() {
     });
     assert_eq!(runtime.state.browser.active_space(), space);
 }
+
+/// Four favourites, whose favicons are a badge on a colour, one colour, grey and none, then a
+/// pinned and a regular tab with a colour.
+fn coloured_favourites() -> (elaris_ui::Runtime<AppState>, [TabId; 6]) {
+    let icon = |pixel: fn(usize) -> [u8; 4]| {
+        crate::engine::TabUpdate::Favicon(Some(elaris::engine_api::Favicon {
+            width: 8,
+            height: 8,
+            rgba: (0..64).flat_map(pixel).collect(),
+        }))
+    };
+    let purple = |_: usize| [92, 88, 240, 255];
+    let badge = |at: usize| {
+        if at % 8 > 3 && at / 8 > 3 {
+            [226, 30, 40, 255]
+        } else {
+            [92, 88, 240, 255]
+        }
+    };
+    let mut state = AppState::new(Some("badge.example"));
+    // The pinned tab is a tile too.
+    state.set_pinned_tabs_grid(true);
+    let first = state.browser.active_tab().unwrap().id();
+    let mut open = |url| state.browser.open_tab(url).unwrap();
+    let tabs = [
+        first,
+        open("purple.example"),
+        open("grey.example"),
+        open("missing.example"),
+        open("pinned.example"),
+        open("regular.example"),
+    ];
+    for (index, section) in [TabSection::Favourite; 4]
+        .into_iter()
+        .chain([TabSection::Pinned])
+        .enumerate()
+    {
+        let at = if section == TabSection::Pinned {
+            0
+        } else {
+            index
+        };
+        state.browser.move_tab_to(tabs[index], section, at).unwrap();
+    }
+    for (tab, icon) in [
+        (tabs[0], icon(badge)),
+        (tabs[1], icon(purple)),
+        (tabs[2], icon(|_| [90, 90, 92, 255])),
+        (tabs[4], icon(purple)),
+        (tabs[5], icon(purple)),
+    ] {
+        state.browser.tab_mut(tab).unwrap().update(icon);
+    }
+    let mut runtime = elaris_ui::Runtime::new(
+        state,
+        crate::ui::view,
+        (960.0, 640.0),
+        elaris_ui::Env::new(false, 1.0),
+    );
+    settle(&mut runtime);
+    (runtime, tabs)
+}
+
+fn bordered(runtime: &elaris_ui::Runtime<AppState>) -> Vec<String> {
+    runtime
+        .elements()
+        .into_iter()
+        .filter_map(|element| element.key.filter(|key| key.contains("favicon-border")))
+        .collect()
+}
+
+#[test]
+fn only_the_favourite_on_screen_takes_a_border_from_its_favicon() {
+    let (mut runtime, tabs) = coloured_favourites();
+    let [badge, purple, grey, missing, pinned, regular] = tabs;
+    for (tab, has_border) in [
+        (badge, true),
+        (purple, true),
+        (grey, false),
+        (missing, false),
+        (pinned, false),
+        (regular, false),
+    ] {
+        runtime.update(|state, _| state.activate(tab));
+        settle(&mut runtime);
+        let border = format!("favicon-border-{}", tab.raw());
+        let expected: Vec<_> = has_border.then(|| border.clone()).into_iter().collect();
+        assert_eq!(bordered(&runtime), expected);
+        if has_border {
+            let tile = element_rect(&runtime, &format!("favourite-{}", tab.raw()));
+            assert_eq!(element_rect(&runtime, &border), tile);
+        }
+    }
+
+    // Asleep, a favourite keeps its colours. A new favicon brings its own.
+    runtime.update(|state, _| {
+        state.activate(badge);
+        state.browser.tab_mut(badge).unwrap().asleep = true;
+    });
+    settle(&mut runtime);
+    assert_eq!(bordered(&runtime).len(), 1);
+    runtime.update(|state, _| {
+        let tab = state.browser.tab_mut(badge).unwrap();
+        tab.update(crate::engine::TabUpdate::Favicon(Some(
+            elaris::engine_api::Favicon {
+                width: 1,
+                height: 1,
+                rgba: vec![90, 90, 92, 255],
+            },
+        )));
+    });
+    settle(&mut runtime);
+    assert!(bordered(&runtime).is_empty());
+}
+
+#[test]
+fn a_favourite_split_on_screen_takes_the_border_of_its_focused_pane() {
+    let (mut runtime, [badge, purple, _, _, _, regular]) = coloured_favourites();
+    runtime.update(|state, _| {
+        state.activate(badge);
+        state.place_split_tab(purple, 1);
+    });
+    for focused in [badge, purple] {
+        runtime.update(|state, _| state.activate(focused));
+        settle(&mut runtime);
+        let border = format!("favicon-border-{}", focused.raw());
+        assert_eq!(bordered(&runtime), [border.as_str()]);
+        assert_eq!(
+            element_rect(&runtime, &border),
+            element_rect(&runtime, &crate::ui::split_tabs::group_key(badge)),
+            "it goes round the whole tile"
+        );
+    }
+    runtime.update(|state, _| state.activate(regular));
+    settle(&mut runtime);
+    assert!(bordered(&runtime).is_empty());
+}
+
+#[test]
+fn a_dragged_favourite_carries_its_border() {
+    let (mut runtime, [badge, purple, ..]) = coloured_favourites();
+    for (tab, carried) in [(badge, true), (purple, false)] {
+        runtime.update(|state, _| state.activate(badge));
+        settle(&mut runtime);
+        let [x, y, w, h] = element_rect(&runtime, &format!("favourite-{}", tab.raw())).unwrap();
+        let (x, y) = (x + w / 2.0, y + h / 2.0);
+        runtime.pointer_move(x, y);
+        runtime.pointer_down(x, y);
+        runtime.frame(0.0);
+        runtime.pointer_move(x + 10.0, y + 4.0);
+        runtime.frame(1.0 / 60.0);
+        assert!(runtime.state.tab_drag.is_dragging());
+        let card = bordered(&runtime).contains(&"drag-favicon-border".to_owned());
+        assert_eq!(card, carried, "only the favourite on screen has one");
+        runtime.pointer_up(x + 10.0, y + 4.0);
+        settle(&mut runtime);
+    }
+}
+
+#[test]
+fn a_card_landing_in_another_section_has_no_border_until_its_tile_shows() {
+    let (mut runtime, [badge, .., regular]) = coloured_favourites();
+    runtime.update(|state, _| state.activate(regular));
+    settle(&mut runtime);
+    let centre = |runtime: &elaris_ui::Runtime<AppState>, key: &str| {
+        let [x, y, w, h] = element_rect(runtime, key).unwrap();
+        [x + w / 2.0, y + h / 2.0]
+    };
+    let from = centre(&runtime, &format!("tab-{}", regular.raw()));
+    let to = centre(&runtime, &format!("favourite-{}", badge.raw()));
+    runtime.pointer_move(from[0], from[1]);
+    runtime.pointer_down(from[0], from[1]);
+    runtime.frame(0.0);
+    runtime.pointer_move(to[0], to[1]);
+    runtime.frame(1.0 / 60.0);
+    runtime.pointer_up(to[0], to[1]);
+    let mut landing = 0;
+    for _ in 0..240 {
+        runtime.frame(1.0 / 60.0);
+        if runtime.state.tab_drag.has_settle() {
+            landing += 1;
+            assert!(!bordered(&runtime).contains(&"drag-favicon-border".to_owned()));
+        }
+    }
+    assert!(landing > 1, "the card was seen landing");
+    let tab = runtime.state.browser.tab(regular).unwrap();
+    assert_eq!(tab.section(), TabSection::Favourite);
+    let border = format!("favicon-border-{}", regular.raw());
+    assert_eq!(bordered(&runtime), [border]);
+}

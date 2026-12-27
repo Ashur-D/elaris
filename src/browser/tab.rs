@@ -3,6 +3,7 @@
 //! A tab: its stable identity, what the interface shows about its page, and what the engine was
 //! last told about it. The browser owns every tab and is the only one to change them.
 
+mod favicon_colors;
 mod surface;
 
 use crate::engine::{TabUpdate, Thumbnail};
@@ -17,6 +18,8 @@ pub(crate) use elaris_session::tabs::{FolderId, TabId, TabSection};
 use elaris_ui::Pixels;
 use std::cell::Cell;
 use std::sync::OnceLock;
+
+pub(crate) use favicon_colors::FaviconColors;
 
 /// How far and how fast scrolling must go to fold the floating toolbar. Returning takes more
 /// than shrinking, and a change holds for a while, so a bounce at the end of a scroll or a
@@ -239,6 +242,7 @@ pub(crate) struct Tab {
     pub(crate) extension_prompt: Option<elaris::ladybird::ExtensionPrompt>,
     pub(crate) extension_review: Option<Box<ExtensionReview>>,
     greyscale_favicon: OnceLock<Pixels>,
+    favicon_colors: OnceLock<Option<FaviconColors>>,
     pub(crate) favicon_data: Option<std::sync::Arc<elaris_session::SessionFavicon>>,
     pub(crate) shields: Option<elaris::engine_api::ShieldsSnapshot>,
     pub(crate) error: Option<String>,
@@ -514,6 +518,7 @@ impl Tab {
             extension_prompt: None,
             extension_review: None,
             greyscale_favicon: OnceLock::new(),
+            favicon_colors: OnceLock::new(),
             favicon_data: None,
             shields: None,
             error: None,
@@ -629,6 +634,14 @@ impl Tab {
         )
     }
 
+    /// The colours of the favicon, worked out once for each favicon.
+    pub(crate) fn favicon_colors(&self) -> Option<FaviconColors> {
+        let favicon = self.favicon_data.as_ref()?;
+        *self
+            .favicon_colors
+            .get_or_init(|| FaviconColors::of(favicon.width, favicon.height, favicon.rgba()))
+    }
+
     /// Moves the tab into `section`. A tab entering Favourites or Pinned from the regular list is
     /// pinned on its current page; one going back to the list forgets its pinned page.
     pub(crate) fn set_section(&mut self, section: TabSection) {
@@ -697,6 +710,7 @@ impl Tab {
         favicon: Option<std::sync::Arc<elaris_session::SessionFavicon>>,
     ) {
         self.greyscale_favicon.take();
+        self.favicon_colors.take();
         self.favicon = favicon.as_deref().map(favicon_pixels);
         self.favicon_data = favicon;
     }

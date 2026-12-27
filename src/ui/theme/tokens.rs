@@ -749,6 +749,8 @@ pub(crate) const TAB_DRAG_SHADOW_BLUR: f32 = 8.0;
 pub(crate) const FAVOURITE_TILE_HEIGHT: f32 = 48.0;
 pub(crate) const FAVOURITE_TILE_MIN_WIDTH: f32 = 40.0;
 pub(crate) const FAVOURITE_TILE_RADIUS: f32 = radius::MD;
+/// The border in the favicon's colours round the favourite on screen.
+pub(crate) const FAVICON_BORDER: f32 = 2.0;
 pub(crate) const FAVOURITE_GAP: f32 = space::S2;
 pub(crate) const FAVOURITE_COLUMNS: usize = 4;
 pub(crate) const FAVOURITE_ICON: f32 = 20.0;

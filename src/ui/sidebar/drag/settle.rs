@@ -20,6 +20,13 @@ impl TabDragState {
             .is_some_and(|settling| settling.selection)
     }
 
+    /// Whether the landing card came from another section, so it changes shape on the way.
+    pub(crate) fn settles_across(&self) -> bool {
+        self.settling
+            .as_ref()
+            .is_some_and(|settling| settling.source_section != settling.target_section)
+    }
+
     pub(crate) fn is_incoming_settle(&self, tab: TabId) -> bool {
         self.settling
             .as_ref()

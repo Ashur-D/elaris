@@ -11,6 +11,7 @@ use elaris_ui::{El, Spring, el, row};
 
 use super::context_menu::open_tab_menu;
 use super::drag_handler::tab_drag_handler;
+use super::favicon_border;
 use super::icon::{Mark, Speaker, dim_if_asleep, looks_asleep, with_audio};
 use super::split;
 use crate::app::AppState;
@@ -300,9 +301,22 @@ pub(super) fn tab_tile(
     } else {
         tile = tile.fill(theme.address_field);
     }
+    let border = (active && !pinned)
+        .then(|| favicon_border::colors(tab, theme))
+        .flatten();
     if split::marked(state, id) {
-        tile = tile.child(split::marker(id, active, true, theme));
+        let marker = split::marker(id, active, true, theme);
+        // The marker sits just inside the border.
+        tile = tile.child(if border.is_some() {
+            marker.pb(theme::FAVICON_BORDER)
+        } else {
+            marker
+        });
     }
+    tile =
+        tile.children(border.map(|colors| {
+            favicon_border::view(format!("favicon-border-{}", id.raw()), colors, width)
+        }));
     if tab.asleep {
         tile = tile.description_static("Hibernated");
     }
@@ -397,7 +411,18 @@ pub(super) fn favourite_split_tile(
         pane = tab_drag_handler(dim_if_asleep(pane, tab), id, move |_| members.clone());
         tile = tile.child(hover::attach(pane, id));
     }
-    tile
+    let border = state
+        .browser
+        .tab(item.focus)
+        .filter(|_| item.shown)
+        .and_then(|tab| favicon_border::colors(tab, theme));
+    tile.children(border.map(|colors| {
+        favicon_border::view(
+            format!("favicon-border-{}", item.focus.raw()),
+            colors,
+            width,
+        )
+    }))
 }
 
 /// Everything a tab's row in the pinned or regular list shows, apart from the theme. The list
