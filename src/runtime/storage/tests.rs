@@ -1676,6 +1676,88 @@ fn ticking_snapshot(title: &str) -> Snapshot {
     }
 }
 
+fn two_tabs(active_tab: usize) -> Session {
+    let mut window = titled_session("first");
+    Arc::make_mut(&mut window.tabs).extend(titled_session("second").tabs.iter().cloned());
+    window.active_tab = active_tab;
+    window
+}
+
+#[test]
+fn tab_selection_waits_for_one_deadline_but_never_delays_a_window_change() {
+    let temp = TempDir::new();
+    let path = temp.0.join("session.json");
+    let writable = Arc::new(AtomicBool::new(true));
+    let mut saves = SessionSaves::new(path.clone(), writable, Arc::default());
+    let snapshot = |id, active_tab| {
+        let mut sessions = WindowSessions::default();
+        sessions.store(id, two_tabs(active_tab));
+        sessions.store(10, titled_session("other"));
+        Snapshot {
+            sessions,
+            queued_at: std::time::Instant::now(),
+        }
+    };
+    let active = || load_session(&path).unwrap().unwrap().active_tab;
+    saves.save(snapshot(1, 0)).unwrap();
+    saves.save(snapshot(1, 1)).unwrap();
+    assert_eq!(active(), 0);
+    let wait = saves.retry_in().unwrap();
+    assert!(wait <= std::time::Duration::from_secs(1));
+    saves.save(snapshot(1, 1)).unwrap();
+    assert!(saves.retry_in().unwrap() <= wait);
+    // Replacing a window with another, even with identical contents, cannot wait.
+    saves.save(snapshot(2, 1)).unwrap();
+    assert_eq!(active(), 1);
+    assert!(saves.retry_in().is_none());
+
+    saves.save(snapshot(2, 0)).unwrap();
+    let mut changed = snapshot(2, 0);
+    changed.sessions.store(10, titled_session("navigated"));
+    saves.save(changed).unwrap();
+    assert_eq!(active(), 0);
+    assert!(saves.retry_in().is_none());
+    assert_eq!(
+        load_sessions(&path).unwrap().unwrap().windows[1],
+        titled_session("navigated")
+    );
+}
+
+#[test]
+fn pending_selection_survives_a_failed_commit_but_yields_to_a_successful_one() {
+    let temp = TempDir::new();
+    let path = temp.0.join("session.json");
+    let writable = Arc::new(AtomicBool::new(true));
+    let mut saves = SessionSaves::new(path.clone(), Arc::clone(&writable), Arc::default());
+    let snapshot = |session: Session| Snapshot {
+        sessions: std::iter::once(session).collect(),
+        queued_at: std::time::Instant::now(),
+    };
+    saves.save(snapshot(two_tabs(0))).unwrap();
+    saves.save(snapshot(two_tabs(1))).unwrap();
+    assert!(saves.retry_in().is_some());
+    block_session_writes(&path);
+    saves
+        .commit(&snapshot(titled_session("undone")))
+        .unwrap_err();
+    saves.retry().unwrap_err();
+    fs::remove_dir(&path).unwrap();
+    saves.retry().unwrap();
+    assert_eq!(load_session(&path).unwrap(), Some(two_tabs(1)));
+
+    saves.save(snapshot(two_tabs(0))).unwrap();
+    let cleared = Session::new(Vec::new(), 0);
+    saves.commit(&snapshot(cleared.clone())).unwrap();
+    saves.retry().unwrap();
+    assert_eq!(load_session(&path).unwrap(), Some(cleared));
+
+    saves.save(snapshot(two_tabs(0))).unwrap();
+    saves.save(snapshot(two_tabs(1))).unwrap();
+    writable.store(false, Ordering::Release);
+    saves.retry().unwrap_err();
+    assert_eq!(load_session(&path).unwrap().unwrap().active_tab, 0);
+}
+
 #[test]
 fn title_changes_wait_and_only_the_latest_is_written() {
     let temp = TempDir::new();
