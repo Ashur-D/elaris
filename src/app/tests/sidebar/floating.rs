@@ -3,12 +3,13 @@
 use super::*;
 use elaris_core::settings::PageStyle;
 
-/// Runs `seconds` of short frames, polling the peek timer after each as the app does.
+/// Runs `seconds` of short frames, each polling the peek timer before it handles input as the
+/// app does.
 fn run(runtime: &mut elaris_ui::Runtime<AppState>, seconds: f64) {
     const FRAME: f64 = 0.01;
+    runtime.poll = Some(crate::ui::settle_sidebar_peek);
     for _ in 0..(seconds / FRAME).round() as usize {
         runtime.frame(FRAME);
-        runtime.update_if(|state, tx| crate::ui::settle_sidebar_peek(state, tx.clock(), tx));
     }
 }
 
@@ -53,6 +54,19 @@ fn only_a_rest_on_the_window_edge_floats_the_sidebar_in() {
             runtime.pointer_move(from_edge(side, 30.0), 320.0);
             run(&mut runtime, 0.1);
             assert!(!runtime.state.sidebar.peeking, "{side:?}: a brush");
+
+            runtime.pointer_move(from_edge(side, 2.0), 320.0);
+            run(&mut runtime, 0.05);
+            runtime.pointer_move(from_edge(side, 30.0), 320.0);
+            runtime.frame(0.02);
+            run(&mut runtime, 0.1);
+            assert!(!runtime.state.sidebar.peeking, "{side:?}: a late frame");
+
+            runtime.pointer_move(from_edge(side, 2.0), 320.0);
+            run(&mut runtime, 0.01);
+            runtime.pointer_leave();
+            run(&mut runtime, 0.1);
+            assert!(!runtime.state.sidebar.peeking, "{side:?}: a throw past it");
         }
         runtime.pointer_move(from_edge(side, 2.0), 320.0);
         run(&mut runtime, 0.1);
@@ -101,6 +115,7 @@ fn overshooting_the_window_edge_keeps_the_floating_sidebar_longer_than_other_exi
             ([edge, 320.0], true, true),
             ([edge, 320.0], false, false),
             ([from_edge(side, 4.0), 639.0], true, false),
+            ([from_edge(side, 2.0), 632.0], true, false),
             ([from_edge(side, 100.0), 639.0], true, false),
             ([480.0, 320.0], true, false),
         ] {
@@ -145,9 +160,12 @@ fn a_leaving_sidebar_turns_back_from_where_it_is() {
         };
         let shown = x(&runtime);
         runtime.pointer_move(480.0, 320.0);
-        while runtime.state.sidebar.peeking {
-            run(&mut runtime, 0.01);
+        for _ in 0..30 {
+            if runtime.state.sidebar.peeking {
+                run(&mut runtime, 0.01);
+            }
         }
+        assert!(!runtime.state.sidebar.peeking, "{side:?}: it starts out");
         run(&mut runtime, 0.05);
         assert!(x(&runtime) != shown, "{side:?}: it is on its way out");
 
@@ -445,6 +463,23 @@ fn a_floating_sidebar_stays_while_its_edge_is_dragged_past_its_limit() {
         let kept = if cancel { start } else { SIDEBAR_MAX_WIDTH };
         assert_eq!(runtime.state.sidebar.width, kept);
     }
+}
+
+#[test]
+fn a_floating_sidebar_that_shrinks_from_under_a_resting_pointer_leaves() {
+    each_layout(|side, toolbar| {
+        let mut state = collapsed(side, toolbar);
+        state.settings.page_style = PageStyle::EdgeToEdge;
+        let mut runtime = peeking_runtime(state);
+        let width = runtime.state.sidebar.width;
+        runtime.pointer_move(from_edge(side, width + 8.0), 320.0);
+        run(&mut runtime, 0.5);
+        assert!(runtime.state.sidebar.peeking, "{side:?}: within its slop");
+
+        runtime.update(|state, _| state.sidebar.width -= 20.0);
+        run(&mut runtime, 0.4);
+        assert!(!runtime.state.sidebar.peeking, "{side:?}");
+    });
 }
 
 #[test]

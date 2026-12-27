@@ -55,7 +55,7 @@ fn peeking_runtime(state: AppState) -> elaris_ui::Runtime<AppState> {
 fn rest_on_edge(runtime: &mut elaris_ui::Runtime<AppState>, x: f32, y: f32) {
     runtime.pointer_move(x, y);
     runtime.frame(0.0);
-    settle_peek(runtime, crate::ui::theme::SIDEBAR_PEEK_DWELL);
+    settle_peek(runtime, crate::ui::theme::SIDEBAR_PEEK_DWELL.as_secs_f64());
 }
 
 fn click(runtime: &mut elaris_ui::Runtime<AppState>, key: &str) {

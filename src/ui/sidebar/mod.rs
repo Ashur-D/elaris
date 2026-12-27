@@ -56,13 +56,10 @@ pub(crate) struct SidebarState {
     pub(in crate::ui) promoting_peek: bool,
     /// The pointer is on the floating sidebar.
     pub(in crate::ui) peek_inside: bool,
-    /// The pointer is in the window, on the floating sidebar's side and no more than
-    /// [`theme::SIDEBAR_PEEK_SLOP`] past where it sits.
-    peek_near: bool,
+    /// The pointer's last position in the window, until it leaves.
+    peek_pointer: Option<[f32; 2]>,
     /// From its last position, leaving the window crosses the sidebar's own edge of it.
     peek_faces_edge: bool,
-    /// When the sidebar floats in, on the window clock, while the pointer rests on the edge.
-    peek_open_at: Option<f64>,
     /// When the floating sidebar leaves, on the window clock, once the pointer has left it.
     pub(in crate::ui) peek_hide_at: Option<f64>,
     /// Where the floating sidebar sits in the window.
@@ -108,9 +105,8 @@ impl Default for SidebarState {
             close_revision: 0,
             promoting_peek: false,
             peek_inside: false,
-            peek_near: false,
+            peek_pointer: None,
             peek_faces_edge: false,
-            peek_open_at: None,
             peek_hide_at: None,
             peek_rect: [0.0; 4],
             peek_area_rect: [0.0; 4],
@@ -181,7 +177,6 @@ pub(crate) fn flip(state: &mut AppState, tx: &mut Tx) {
     state.sidebar.close_revision = state.sidebar.close_revision.wrapping_add(1);
     state.sidebar.peeking = false;
     state.sidebar.peek_closing = false;
-    state.sidebar.peek_open_at = None;
     state.sidebar.peek_hide_at = None;
     // The address bar moves between the toolbar and the sidebar's overlay, so close it mid-edit.
     if state.inline_omnibox() != inline && state.omnibox.open {
@@ -327,16 +322,17 @@ pub(crate) fn peek(
         return along_edge(el().key("sidebar-peek-zone"))
             .w(width)
             .observes_resize_edges()
+            .hover_delays(theme::SIDEBAR_PEEK_DWELL, std::time::Duration::ZERO)
             .on_hover_change(|state: &mut AppState, inside, tx| {
-                if inside {
-                    let due = tx.clock() + theme::SIDEBAR_PEEK_DWELL;
-                    state.sidebar.peek_near = true;
-                    state.sidebar.peek_open_at = Some(due);
-                    tx.wake_at(due);
-                } else if !left_across_edge(state, tx) {
-                    state.sidebar.peek_open_at = None;
+                if !inside {
+                    tx.live_only();
+                    return;
                 }
-                tx.live_only();
+                state.sidebar.peeking = true;
+                state.sidebar.collapsing = false;
+                state.sidebar.peek_closing = false;
+                schedule_hide(state, tx);
+                tx.animated();
             });
     }
     let inset = state.page_inset();
@@ -422,6 +418,8 @@ pub(crate) fn peek(
         })
         .on_layout_tx(|state: &mut AppState, rect, tx| {
             state.sidebar.peek_area_rect = rect;
+            // It can move out from under a resting pointer.
+            schedule_hide(state, tx);
             tx.live_only();
         })
         .observes_resize_edges()
@@ -468,7 +466,7 @@ pub(crate) fn observe_edges(window: El, state: &AppState) -> El {
     } else {
         header::height(state)
     };
-    let reach = state.page_inset() + state.sidebar.width + theme::SIDEBAR_PEEK_SLOP;
+    let reach = state.page_inset() + state.sidebar.width;
     window
         .observes_resize_edges()
         .on_pointer_move_local(move |state: &mut AppState, point, tx| {
@@ -477,9 +475,11 @@ pub(crate) fn observe_edges(window: El, state: &AppState) -> El {
             });
             if let Some(right) = side {
                 let distance = if right { point.w - point.x } else { point.x };
-                let near = point.y >= top && distance <= reach;
-                state.sidebar.peek_faces_edge = near && distance < point.y.min(point.h - point.y);
-                changed |= set_near(state, near, tx);
+                // Clear of the corners, which resize the window diagonally.
+                let from_corner = point.y.min(point.h - point.y) - theme::SIDEBAR_PEEK_CORNER;
+                state.sidebar.peek_faces_edge =
+                    point.y >= top && distance <= reach && distance < from_corner;
+                changed |= track_pointer(state, Some([point.x, point.y]), tx);
             }
             if !changed {
                 tx.live_only();
@@ -488,7 +488,7 @@ pub(crate) fn observe_edges(window: El, state: &AppState) -> El {
         .on_hover_change(move |state: &mut AppState, inside, tx| {
             let left = !inside;
             let mut changed = left && reveal.is_some() && header::set_top_hover(state, false, tx);
-            changed |= left && side.is_some() && set_near(state, false, tx);
+            changed |= left && side.is_some() && track_pointer(state, None, tx);
             if !changed {
                 tx.live_only();
             }
@@ -496,10 +496,25 @@ pub(crate) fn observe_edges(window: El, state: &AppState) -> El {
 }
 
 /// Returns whether the view changes with it.
-fn set_near(state: &mut AppState, near: bool, tx: &mut Tx) -> bool {
-    let changed = std::mem::replace(&mut state.sidebar.peek_near, near) != near;
+fn track_pointer(state: &mut AppState, point: Option<[f32; 2]>, tx: &mut Tx) -> bool {
+    let near = peek_near(state);
+    state.sidebar.peek_pointer = point;
     schedule_hide(state, tx);
-    changed && state.sidebar.peeking
+    state.sidebar.peeking && peek_near(state) != near
+}
+
+/// The pointer is on the floating sidebar or no more than [`theme::SIDEBAR_PEEK_SLOP`] past it.
+fn peek_near(state: &AppState) -> bool {
+    let [left, top, width, _] = state.sidebar.peek_area_rect;
+    let slop = theme::SIDEBAR_PEEK_SLOP - state.page_inset();
+    state.sidebar.peek_pointer.is_some_and(|[x, y]| {
+        y >= top
+            && if state.sidebar_on_right() {
+                x >= left - slop
+            } else {
+                x <= left + width + slop
+            }
+    })
 }
 
 /// The pointer left the window across the edge the sidebar floats in from, rather than for the
@@ -530,7 +545,7 @@ pub(in crate::ui) fn floating(state: &AppState) -> bool {
 /// The pointer is on the sidebar, docked or floating, which reveals the address field's buttons.
 fn pointer_on_sidebar(state: &AppState) -> bool {
     if state.sidebar.collapsed {
-        state.sidebar.peeking && (state.sidebar.peek_inside || state.sidebar.peek_near)
+        state.sidebar.peeking && (state.sidebar.peek_inside || peek_near(state))
     } else {
         state.sidebar.pointer_inside
     }
@@ -584,11 +599,7 @@ pub(super) fn address_popover_open(state: &AppState) -> bool {
 /// Keeps the floating sidebar while the pointer is on it or something holds it, and otherwise
 /// gives the pointer a moment to come back. A later exit can only bring the end closer.
 fn schedule_hide(state: &mut AppState, tx: &mut Tx) {
-    if !state.sidebar.peeking
-        || state.sidebar.peek_inside
-        || state.sidebar.peek_near
-        || peek_held(state)
-    {
+    if !state.sidebar.peeking || state.sidebar.peek_inside || peek_near(state) || peek_held(state) {
         state.sidebar.peek_hide_at = None;
         return;
     }
@@ -604,20 +615,9 @@ fn schedule_hide(state: &mut AppState, tx: &mut Tx) {
     }
 }
 
-/// Floats the sidebar in once the pointer has rested on its edge, and out once it has been gone
-/// for long enough with nothing holding the sidebar open.
+/// Slides the floating sidebar out once the pointer has been gone for long enough with nothing
+/// holding it open.
 pub(crate) fn settle_peek(state: &mut AppState, clock: f64, tx: &mut Tx) -> bool {
-    if state.sidebar.peek_open_at.is_some_and(|at| clock >= at) {
-        state.sidebar.peek_open_at = None;
-        if state.sidebar.peek_near || left_across_edge(state, tx) {
-            state.sidebar.peeking = true;
-            state.sidebar.collapsing = false;
-            state.sidebar.peek_closing = false;
-            schedule_hide(state, tx);
-            tx.animated();
-            return true;
-        }
-    }
     schedule_hide(state, tx);
     if state.sidebar.peek_hide_at.is_none_or(|at| clock < at) {
         return false;
