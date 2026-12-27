@@ -394,6 +394,10 @@ impl Runtime {
                     updates.push(Update::DevTools(tab, document, Box::new(event)));
                     continue;
                 }
+                Event::Reader(request, snapshot) => {
+                    updates.push(Update::Reader(tab, request, snapshot));
+                    continue;
+                }
                 Event::PickedElement { request_id, path } => {
                     updates.push(Update::PickedElement(tab, request_id, path));
                     continue;

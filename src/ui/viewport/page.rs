@@ -316,6 +316,7 @@ pub(super) fn page(
     let id = state.browser.visible_tabs()[side];
     let focused = state.browser.focused_side() == side;
     let mut internal = false;
+    let mut reading = false;
     if let Some(tab) = id.and_then(|id| state.browser.tab(id)) {
         if tab.page_covered {
             return page.w_full().h_full().inert().a11y_hidden();
@@ -365,7 +366,21 @@ pub(super) fn page(
                 })
                 .child(element_picker(state, theme));
         }
-        if let Some(route) = &tab.internal {
+        if let crate::browser::reader::Reader::Open(article) = &tab.reader {
+            internal = true;
+            reading = true;
+            let inset = if super::toolbar::overlays_pane(state) {
+                theme::COMPACT_TOOLBAR_HEIGHT
+            } else if state.browser.displayed_split().is_some() {
+                super::arrange::GRIP_BAND
+            } else {
+                0.0
+            };
+            let scroll = format!("reader-scroll-{}", article.request);
+            page = page
+                .child(crate::ui::reader::view(tab, article, theme.dark, inset, &scroll))
+                .keys_scroll(scroll);
+        } else if let Some(route) = &tab.internal {
             internal = true;
             let (content, region) = crate::ui::internal::view(
                 state,
@@ -412,7 +427,7 @@ pub(super) fn page(
         internal = true;
         page = page.child(crate::ui::internal::blank_page(state, theme));
     }
-    if internal && let Some(mix) = state.space_theme() {
+    if internal && !reading && let Some(mix) = state.space_theme() {
         page = page.child(
             crate::ui::components::grain::layer(true, mix.noise, cx.env().scale)
                 .key(format!("pane-grain-{side}"))
@@ -442,7 +457,7 @@ pub(super) fn page(
         })
         .focusable(true)
         .no_focus_ring()
-        .label("Web page")
+        .label(if reading { "Reader View" } else { "Web page" })
         .pointer_buttons([
             PointerButton::Middle,
             PointerButton::Back,
@@ -454,6 +469,9 @@ pub(super) fn page(
             state.dismiss_find();
             tx.focus(pane_key(side), false);
             state.dismiss_page_menu();
+            if reading {
+                return;
+            }
             if internal {
                 state.page_menu.open_internal(id, p.window());
                 return;

@@ -259,6 +259,12 @@ struct Inspector {
     RefPtr<Core::Timer> refresh;
 };
 
+struct ReaderRequest {
+    u64 id;
+    RefPtr<Core::Timer> timeout;
+    std::weak_ptr<u64> tree_owner;
+};
+
 struct ElarisLadybirdView {
     ElarisLadybird* bridge{};
     uint64_t id{};
@@ -273,6 +279,7 @@ struct ElarisLadybirdView {
     std::deque<uint64_t> pending_find_requests{};
     RefPtr<Core::Timer> element_pick_wait{};
     std::unique_ptr<Inspector> inspector{};
+    std::unique_ptr<ReaderRequest> reader{};
     bool hovering_element { false };
     Vector<Web::UniqueNodeID> picked_nodes{};
     PendingPageDialog dialog{};
@@ -525,6 +532,7 @@ void ElarisApplication::open_navigation_in_new_tab(Web::HTML::PreparedNavigation
 #include "bridge/startup.inc"
 #include "bridge/downloads.inc"
 #include "bridge/element_picker.inc"
+#include "bridge/reader.inc"
 #include "bridge/devtools.inc"
 #include "bridge/network.inc"
 #include "bridge/create_view.inc"
@@ -637,6 +645,7 @@ extern "C" void elaris_ladybird_destroy_view(ElarisLadybirdView* handle) {
     handle->source_after_restore = false;
     end_element_preview(handle);
     cancel_element_pick(handle);
+    cancel_reader(handle);
     detach_inspector(handle);
     if (handle->extension_owner.has_value())
         s_application->close_extension_popup(*handle->extension_owner);

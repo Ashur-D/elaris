@@ -109,8 +109,9 @@ impl Browser {
             })
             .or(self.selection.active())
             .filter(|&id| {
-                self.page(id)
-                    .is_some_and(|tab| tab.authentication.is_none() && !tab.page_covered)
+                self.page(id).is_some_and(|tab| {
+                    tab.authentication.is_none() && !tab.page_covered && !tab.reading()
+                })
             })
     }
 

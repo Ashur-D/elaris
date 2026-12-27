@@ -96,11 +96,9 @@ impl Browser {
 
     /// Runs an assistive client's request on a page node, if it names one of this window's pages.
     pub(crate) fn accessibility_action(&self, request: &ActionRequest) -> bool {
-        let Some(tab) = self
-            .tabs
-            .iter()
-            .find(|tab| !tab.asleep && tree_id(tab.id().raw()) == request.target_tree)
-        else {
+        let Some(tab) = self.tabs.iter().find(|tab| {
+            !tab.asleep && !tab.reading() && tree_id(tab.id().raw()) == request.target_tree
+        }) else {
             return false;
         };
         let node = request.target_node.0 as i64;

@@ -485,6 +485,12 @@ pub(crate) fn view(state: &AppState, theme: &Theme, layer: &mut Vec<El>) {
             }))
             .separator();
         menu = bookmark_item(menu, state, tab).separator();
+        if let Some((id, label)) = crate::ui::reader::action(state) {
+            menu = menu.item(
+                item(id, label, move |s, tx| crate::ui::reader::toggle(s, id, tx))
+                    .icon(&icons::BOOK),
+            );
+        }
         menu = translation_items(menu, tab);
     }
     if !info.selection.is_empty() {

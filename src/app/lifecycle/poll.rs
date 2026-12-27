@@ -158,6 +158,15 @@ pub(crate) fn poll(state: &mut AppState, clock: f64, tx: &mut Tx) -> bool {
     }
     polled.changed |= state.return_to_link_source();
     polled.changed |= state.poll_shields_picker(&polled, tx);
+    if let Some(id) = polled.reader_unavailable
+        && state.browser.input_page() == Some(id)
+    {
+        state.toasts.show(
+            tx,
+            crate::toast::Toast::new("Reader View unavailable")
+                .detail("No readable article found. Try another page."),
+        );
+    }
     let content_blocking_changed = state.poll_content_blocker_results(&polled, tx);
     let mini_changed = super::super::mini::poll(state, tx);
     open_popups(state, &mut polled);

@@ -124,7 +124,7 @@ fn zoom_control(
     let tab = state
         .browser
         .active_tab()
-        .filter(|tab| !tab.is_internal())?;
+        .filter(|tab| !tab.is_internal() && !tab.reading())?;
     let id = tab.id();
     let flashing = state.zoom_chip.is_some_and(|(shown, _)| shown == id);
     let menu = state.zoom_menu.filter(|(tab, _)| *tab == id);

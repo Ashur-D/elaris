@@ -350,6 +350,7 @@ fn launcher(bar: El, state: &AppState, theme: &Theme, reduced: bool, overlays: &
                 .children(
                     actions
                         .into_iter()
+                        .chain(crate::ui::reader::button(state, theme))
                         .chain(translate::button(state, theme, overlays))
                         .chain(zoom.map(|chip| chip.mx(theme::NAV_GAP)))
                         .map(El::ride_trailing),
@@ -378,6 +379,7 @@ fn launcher(bar: El, state: &AppState, theme: &Theme, reduced: bool, overlays: &
             launcher
                 .child(title.grow(1.0))
                 .children(activity)
+                .children(crate::ui::reader::button(state, theme))
                 .children(translate)
                 .children(star)
                 .children(crate::ui::toolbar::address_pins(state, theme))

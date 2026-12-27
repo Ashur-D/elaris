@@ -335,3 +335,74 @@ fn the_link_address_goes_when_the_pointer_leaves_the_page() {
     window.frame(0.016);
     assert!(!shown(&window));
 }
+
+#[test]
+fn reader_owns_page_keys_and_size_until_escape() {
+    use crate::browser::reader::Reader;
+    use crate::engine::TabUpdate;
+    use elaris::ladybird::ReaderSnapshot;
+
+    let (mut ui, fake) = page_window();
+    let id = ui.state.browser.active_tab().unwrap().id();
+    ui.update(|state, _| {
+        let tab = state.browser.tab_mut(id).unwrap();
+        tab.engine.pending_load = None;
+        tab.update(TabUpdate::NavigationCommitted("https://example.com/".into()));
+        tab.update(TabUpdate::Loading(false));
+    });
+    settle(&mut ui);
+    let click = |ui: &mut Runtime<AppState>, key: &str| {
+        let (x, y) = ui.find(key).unwrap();
+        ui.pointer_down(x, y);
+        ui.pointer_up(x, y);
+        settle(ui);
+    };
+    click(&mut ui, "reader-button");
+    let token = fake
+        .commands
+        .try_iter()
+        .find_map(|command| match command {
+            Command::View(tab, ViewCommand::RequestReader(n)) if tab == id => Some(n),
+            _ => None,
+        })
+        .unwrap();
+    let article = serde_json::json!({
+        "base":"https://example.com/",
+        "nodes":[{"tag":"p","children":[{"text":"A long paragraph in a story. ".repeat(200)}]}]
+    });
+    fake.updates
+        .send(Update::Reader(
+            id,
+            token,
+            ReaderSnapshot(article.to_string()),
+        ))
+        .unwrap();
+    ui.update(|state, _| {
+        state.browser.poll();
+    });
+    settle(&mut ui);
+    assert!(ui.presented(&format!("reader-{token}-exit")).is_some());
+    let block = format!("reader-{token}-block-0");
+    let top = ui.presented(&block).unwrap().0[1];
+    press(&mut ui, Key::PageDown);
+    settle(&mut ui);
+    assert!(ui.presented(&block).unwrap().0[1] < top);
+    click(&mut ui, &format!("reader-{token}-larger"));
+    click(&mut ui, &format!("reader-{token}-theme"));
+    let Reader::Open(article) = &ui.state.browser.tab(id).unwrap().reader else {
+        panic!("reader closed while adjusting the text");
+    };
+    assert_eq!(article.size, 21);
+    assert!(article.dark.is_some());
+    assert!(fake.commands.try_iter().all(|command| !matches!(
+        command,
+        Command::View(
+            _,
+            ViewCommand::Key(_) | ViewCommand::SetZoom(_) | ViewCommand::Load(_)
+        )
+    )));
+    press(&mut ui, Key::Escape);
+    settle(&mut ui);
+    assert!(!ui.state.browser.tab(id).unwrap().reading());
+    assert_eq!(ui.state.browser.input_page(), Some(id));
+}

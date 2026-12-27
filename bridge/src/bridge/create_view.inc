@@ -295,6 +295,7 @@ static int32_t create_view(ElarisLadybird* bridge, uint64_t view_id, WebView::Br
                  (view.can_navigate_forward() ? ELARIS_LADYBIRD_HISTORY_FORWARD : 0));
     };
     handle->view->on_top_level_navigation_commit = [handle] {
+        cancel_reader(handle);
         if (handle->inspector)
             inspect_document(handle);
         forget_media_session(*handle, handle->view->traversable().active_document().id());

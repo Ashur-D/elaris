@@ -363,7 +363,6 @@ impl Theme {
 }
 
 /// The palette for a dark or light interface, as the appearance setting alone makes it.
-#[cfg(test)]
 pub(crate) fn palette(dark: bool, glass_enabled: bool, tint_opacity: u8) -> Theme {
     let alpha = if glass_enabled {
         f32::from(tint_opacity.min(100)) / 100.0

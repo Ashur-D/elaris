@@ -365,6 +365,7 @@ impl Browser {
     }
 
     pub(crate) fn toggle_devtools(&mut self, id: TabId, context: bool) {
+        self.exit_reader(id);
         let Some(tab) = self
             .tab_mut(id)
             .filter(|tab| !tab.is_internal() && !tab.asleep)

@@ -274,6 +274,16 @@ impl std::ops::Deref for ClipboardText {
     }
 }
 
+/// The document may contain private text and links. Keep them out of event diagnostics.
+#[derive(Clone, PartialEq, Eq)]
+pub struct ReaderSnapshot(pub String);
+
+impl std::fmt::Debug for ReaderSnapshot {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("ReaderSnapshot(..)")
+    }
+}
+
 /// What a view raised, delivered with the id it was created with.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Event {
@@ -431,6 +441,7 @@ pub enum Event {
         text: String,
     },
     DevTools(u64, String),
+    Reader(u64, ReaderSnapshot),
     PickedElement {
         request_id: u64,
         path: String,

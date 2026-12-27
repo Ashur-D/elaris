@@ -154,6 +154,7 @@ impl From<ProfileId> for Site {
 }
 
 pub(crate) struct Tab {
+    pub(crate) reader: super::reader::Reader,
     pub(crate) devtools: Option<Box<super::devtools::State>>,
     id: TabId,
     section: TabSection,
@@ -486,6 +487,7 @@ impl Tab {
             page_dialog: None,
             authentication: None,
             devtools: None,
+            reader: Default::default(),
             page_covered: false,
             permission_prompt: None,
             private_site_permissions: None,
@@ -814,6 +816,19 @@ impl Tab {
 
     pub(crate) fn update(&mut self, update: TabUpdate) -> bool {
         use crate::omnibox::Navigation;
+        if matches!(
+            update,
+            TabUpdate::Navigation(_)
+                | TabUpdate::NavigationCommitted(_)
+                | TabUpdate::Loading(true)
+                | TabUpdate::Crashed(Some(_))
+                | TabUpdate::LoadError(_)
+                | TabUpdate::Error(_)
+                | TabUpdate::FullscreenAsked(true)
+                | TabUpdate::WebFullscreen(true)
+        ) {
+            self.reader = Default::default();
+        }
         if self.first_load_finished
             && let TabUpdate::Navigation(url) | TabUpdate::NavigationCommitted(url) = &update
             && url != &self.url

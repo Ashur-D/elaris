@@ -109,6 +109,9 @@ pub(in crate::ui) fn page_key(state: &mut AppState, key: &KeyEvent, tx: &mut Tx)
     if state.omnibox.open || state.page_menu.open() {
         return false;
     }
+    if key.key == Key::Escape && !datalist && state.browser.exit_reader(id) {
+        return true;
+    }
     if let Some(action) = crate::shortcuts::shortcut(key) {
         if action == crate::shortcuts::Shortcut::PastePlainText {
             paste(id, true, tx);

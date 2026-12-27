@@ -1,0 +1,311 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+use std::ops::Range;
+
+use reqwest::Url;
+use serde::Deserialize;
+
+use super::{Block, Kind, Link};
+use crate::browser::web_address;
+
+#[derive(Deserialize)]
+struct Snapshot {
+    base: String,
+    nodes: Vec<Node>,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(default)]
+struct Node {
+    tag: String,
+    text: String,
+    href: String,
+    children: Vec<Node>,
+}
+
+/// Pick the strongest article, falling back to the main region and then the page's prose.
+/// Link directories, menus and collections of headings alone don't qualify.
+pub(super) fn extract(json: &str) -> Option<Vec<Block>> {
+    if json.len() > 4 * 1024 * 1024 {
+        return None;
+    }
+    let snapshot: Snapshot = serde_json::from_str(json).ok()?;
+    let mut article = Extractor {
+        base: web_address(&snapshot.base),
+        ..Default::default()
+    };
+    article.walk(&snapshot.nodes, None, Kind::Paragraph)?;
+    article.flush();
+    article.consider(0, 0);
+    let (_, _, range) = article.best?;
+    Some(article.blocks.drain(range).collect())
+}
+
+#[derive(Default)]
+struct Extractor {
+    base: Option<Url>,
+    blocks: Vec<Block>,
+    current: Block,
+    space: bool,
+    lists: Vec<Option<usize>>,
+    best: Option<(u8, usize, Range<usize>)>,
+    links: usize,
+}
+
+impl Extractor {
+    fn consider(&mut self, priority: u8, start: usize) {
+        let mut prose = 0;
+        let mut linked = 0;
+        for block in &self.blocks[start..] {
+            if !matches!(block.kind, Kind::Paragraph | Kind::Quote | Kind::Item(_)) {
+                continue;
+            }
+            let length = block.text.chars().count();
+            let links: usize = block
+                .links
+                .iter()
+                .map(|link| block.text[link.range.clone()].chars().count())
+                .sum();
+            linked += links;
+            if length - links >= 40 {
+                prose += length - links;
+            }
+        }
+        if prose >= 120
+            && prose > linked
+            && self
+                .best
+                .as_ref()
+                .is_none_or(|(p, n, _)| (priority, prose) > (*p, *n))
+        {
+            self.best = Some((priority, prose, start..self.blocks.len()));
+        }
+    }
+
+    fn flush(&mut self) {
+        if !self.current.text.is_empty() {
+            if let Kind::Item(number) = self.current.kind {
+                let prefix = number.map_or_else(|| "• ".to_owned(), |n| format!("{n}. "));
+                self.current.text.insert_str(0, &prefix);
+                for link in &mut self.current.links {
+                    link.range.start += prefix.len();
+                    link.range.end += prefix.len();
+                }
+            }
+            self.blocks.push(std::mem::take(&mut self.current));
+        }
+        self.space = false;
+    }
+
+    fn push(&mut self, text: &str, kind: Kind, link: Option<&str>) -> Option<()> {
+        let block = &mut self.current;
+        let mut start = block.text.len();
+        for ch in text.chars() {
+            if ch.is_whitespace() && kind != Kind::Pre {
+                self.space = !block.text.is_empty();
+                continue;
+            }
+            if ch.is_control() && !matches!(ch, '\n' | '\t') {
+                continue;
+            }
+            if self.space {
+                if start == block.text.len() {
+                    start += 1;
+                }
+                block.text.push(' ');
+                self.space = false;
+            }
+            block.text.push(ch);
+        }
+        if block.text.len() > 64 * 1024 || self.blocks.len() >= 2000 {
+            return None;
+        }
+        if start < block.text.len() {
+            block.kind = kind;
+            if let Some(url) = link {
+                self.links += 1;
+                if self.links > 512 {
+                    return None;
+                }
+                block.links.push(Link {
+                    range: start..block.text.len(),
+                    url: url.to_owned(),
+                });
+            }
+        }
+        Some(())
+    }
+
+    fn walk(&mut self, nodes: &[Node], link: Option<&str>, kind: Kind) -> Option<()> {
+        for node in nodes {
+            let tag = node.tag.as_str();
+            match tag {
+                "" => self.push(&node.text, kind, link)?,
+                "br" => {
+                    self.space = false;
+                    self.current.text.push('\n');
+                }
+                "img" => {
+                    let alt = node.text.trim();
+                    if !matches!(
+                        alt.to_ascii_lowercase().as_str(),
+                        "" | "image" | "photo" | "icon" | "logo"
+                    ) {
+                        self.flush();
+                        self.push(alt, Kind::Caption, link)?;
+                        self.flush();
+                    }
+                }
+                "a" => {
+                    let url = self.link(&node.href);
+                    self.walk(&node.children, url.as_deref(), kind)?;
+                }
+                "span" | "strong" | "em" | "b" | "i" | "u" | "s" | "small" | "sup" | "sub"
+                | "code" | "time" | "abbr" | "cite" | "q" | "mark" | "del" | "ins" | "bdi" => {
+                    self.walk(&node.children, link, kind)?;
+                }
+                "article" | "main" | "body" | "html" | "section" | "div" | "header" | "p" | "h1"
+                | "h2" | "h3" | "h4" | "h5" | "h6" | "blockquote" | "ul" | "ol" | "li" | "pre"
+                | "figure" | "picture" | "figcaption" | "dl" | "dt" | "dd" => {
+                    self.flush();
+                    let start = self.blocks.len();
+                    let child_kind = match tag {
+                        "h1" | "h2" | "h3" | "h4" | "h5" | "h6" => {
+                            Kind::Heading(tag.as_bytes()[1] - b'0')
+                        }
+                        "blockquote" => Kind::Quote,
+                        "pre" => Kind::Pre,
+                        "figcaption" => Kind::Caption,
+                        "ul" | "ol" => {
+                            self.lists.push((tag == "ol").then_some(0));
+                            Kind::Paragraph
+                        }
+                        "li" => Kind::Item(self.lists.last_mut().and_then(Option::as_mut).map(|n| {
+                            *n += 1;
+                            *n
+                        })),
+                        _ => kind,
+                    };
+                    self.walk(&node.children, link, child_kind)?;
+                    self.flush();
+                    match tag {
+                        "article" => self.consider(2, start),
+                        "main" => self.consider(1, start),
+                        "ul" | "ol" => {
+                            self.lists.pop();
+                        }
+                        _ => {}
+                    }
+                }
+                _ => {}
+            }
+        }
+        Some(())
+    }
+
+    fn link(&self, href: &str) -> Option<String> {
+        if href.trim().is_empty() || href.len() > 4096 || href.chars().any(char::is_control) {
+            return None;
+        }
+        let url = Url::options()
+            .base_url(self.base.as_ref())
+            .parse(href)
+            .ok()?;
+        web_address(url.as_str()).map(|url| url.to_string())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    const PROSE: &str = "A river bends across the floodplain. A line of trees marks the old channel, \
+                         where the water ran before it found a shorter route to the sea.";
+
+    #[test]
+    fn prefers_the_article_and_keeps_structure_and_utf8_link_ranges() {
+        let snapshot = json!({
+            "base": "https://example.org/edition/current/",
+            "nodes": [{"tag":"main","children":[
+                {"tag":"p","children":[{"text":"Outside the article"}]},
+                {"tag":"article","children":[
+                    {"tag":"h1","children":[{"text":"Waterways"}]},
+                    {"tag":"p","children":[{"text":PROSE}]},
+                    {"tag":"h3","children":[{"text":"Surveys"}]},
+                    {"tag":"ol","children":[
+                        {"tag":"li","children":[
+                            {"text":"See  "},
+                            {"tag":"a","href":"../map","children":[{"text":"café map"}]}
+                        ]},
+                        {"tag":"li","children":[{"text":"Next"}]}
+                    ]},
+                    {"tag":"img","text":"Old river channel","src":"https://tracker.example/"},
+                    {"tag":"img","text":" "},
+                    {"tag":"blockquote","children":[
+                        {"tag":"p","children":[{"text":"One bend downstream."}]}
+                    ]}
+                ]}
+            ]}]
+        });
+        let blocks = extract(&snapshot.to_string()).unwrap();
+        assert_eq!(blocks.len(), 7);
+        assert!(matches!(blocks[0].kind, Kind::Heading(1)));
+        assert_eq!(blocks[1].text, PROSE);
+        assert!(matches!(blocks[2].kind, Kind::Heading(3)));
+        assert_eq!(blocks[3].text, "1. See café map");
+        let link = &blocks[3].links[0];
+        assert_eq!(&blocks[3].text[link.range.clone()], "café map");
+        assert_eq!(link.url, "https://example.org/edition/map");
+        assert_eq!(blocks[4].text, "2. Next");
+        assert!(matches!(blocks[5].kind, Kind::Caption));
+        assert_eq!(blocks[5].text, "Old river channel");
+        assert!(matches!(blocks[6].kind, Kind::Quote));
+    }
+
+    #[test]
+    fn only_safe_web_links_survive_and_markup_stays_literal() {
+        let links = [
+            "javascript:alert(1)",
+            "data:text/html,secret",
+            "file:///tmp/a",
+            "elaris://settings",
+            "https://user:pass@example.org/",
+            "java\nscript:bad",
+            "//example.com/ok",
+        ];
+        let nodes: Vec<_> = links
+            .iter()
+            .map(|href| json!({"tag":"a","href":href,"children":[{"text":"label "}]}))
+            .collect();
+        let json = json!({"base":"https://example.org/", "nodes":[
+            {"tag":"script","children":[{"text":"not visible"}]},
+            {"tag":"iframe","children":[{"text":"foreign document"}]},
+            {"tag":"form","children":[{"text":"credential"}]},
+            {"tag":"p","children":[{"text":PROSE},{"text":" <script>literal</script>"}]},
+            {"tag":"p","children":nodes}
+        ]});
+        let blocks = extract(&json.to_string()).unwrap();
+        assert_eq!(blocks.len(), 2);
+        assert_eq!(blocks[0].text, format!("{PROSE} <script>literal</script>"));
+        assert_eq!(blocks[1].text.matches("label").count(), links.len());
+        assert_eq!(blocks[1].links.len(), 1);
+        assert_eq!(blocks[1].links[0].url, "https://example.com/ok");
+    }
+
+    #[test]
+    fn rejects_malformed_oversized_or_non_article_content() {
+        for input in ["", "{", "null", r#"{"base":"","nodes":true}"#] {
+            assert!(extract(input).is_none());
+        }
+        for node in [
+            json!({"tag":"p","children":[{"text":"Sign in"}]}),
+            json!({"tag":"h1","children":[{"text":PROSE}]}),
+            json!({"tag":"a","href":"/index","children":[{"text":PROSE}]}),
+            json!({"tag":"p","children":[{"text":"x".repeat(65537)}]}),
+        ] {
+            let snapshot = json!({"base":"https://example.org/", "nodes":[node]});
+            assert!(extract(&snapshot.to_string()).is_none());
+        }
+    }
+}

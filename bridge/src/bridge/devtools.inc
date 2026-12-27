@@ -165,6 +165,7 @@ static void attach_inspector(ElarisLadybirdView* handle) {
         return;
     }
     cancel_element_pick(handle);
+    finish_reader(handle);
     end_element_preview(handle);
     handle->inspector = std::make_unique<Inspector>();
     handle->inspector->refresh =

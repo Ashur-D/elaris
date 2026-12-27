@@ -135,6 +135,27 @@ for top-level elements. Remove it when Ladybird exposes an equivalent read-only 
 After `./elaris engine build --tests`, use the Rust boundary environment below with
 `cargo test --locked --features ladybird-bridge --test ladybird_devtools`.
 
+## Reader View
+
+On request, `elaris_ladybird_request_reader` uses the pinned Ladybird
+`ViewImplementation::resolve_dom_node_url` with an empty reference for the
+document base, then `inspect_dom_tree`. The tagged URL reply precedes ownership
+of the shared DOM callback. Reader View yields to DevTools and the Shields
+picker. A zero request ID cancels, and navigation invalidates pending results.
+
+The [bridge](src/bridge/reader.inc) projects rendered HTML from the top document
+into text, structural tags, image descriptions and link destinations. The walk
+stops at 48 levels, 16,000 visited nodes or 1 MiB of projected fields.
+The [extractor](../src/browser/reader/extract.rs) selects prose and resolves
+HTTP(S) links without credentials. Elaris draws native text without running
+page code, loading markup, fetching resources or saving a copy. The original
+page stays loaded behind the reader and can still update. Following a link
+uses normal navigation. PDFs use the separate PDF viewer.
+
+With the Rust boundary environment below, run
+`cargo test --locked --features ladybird-bridge --test ladybird_reader` for the
+local fixture, including hidden content, relative links and the inspector handoff.
+
 ## macOS media keys
 
 Play/Pause targets the first playing view in creation order, even when another tab has focus.

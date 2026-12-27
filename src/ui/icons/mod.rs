@@ -35,7 +35,7 @@ icon_module!(download, DOWNLOAD, DOWNLOAD_MOTION);
 icon_module!(duplicate, DUPLICATE);
 icon_module!(folder, FOLDER, FOLDER_MOTION);
 icon_module!(feedback, FEEDBACK);
-icon_module!(folder_style, folder_icon);
+icon_module!(folder_style, BOOK, folder_icon);
 icon_module!(forward, FORWARD);
 icon_module!(gear, SETTINGS);
 icon_module!(extension, EXTENSION, PIN, PIN_FILLED);

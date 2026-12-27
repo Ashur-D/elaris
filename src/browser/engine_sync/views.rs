@@ -163,9 +163,9 @@ impl Browser {
             let panel_size = panel
                 .filter(|(owner, _)| *owner == id)
                 .map(|(_, size)| size);
-            let on_screen =
-                !window.suspended && (is_peek || side.is_some() || panel_size.is_some());
-            if on_screen {
+            let shown = !window.suspended && (is_peek || side.is_some() || panel_size.is_some());
+            let on_screen = shown && !tab.reading();
+            if shown {
                 tab.last_seen = now;
                 tab.kept_awake.clear();
             } else if tab.asleep || (!tab.engine.opened && tab.engine.deferred_load) {

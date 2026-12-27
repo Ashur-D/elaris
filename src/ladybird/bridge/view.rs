@@ -407,6 +407,11 @@ impl WebView {
         })
     }
 
+    pub fn request_reader(&mut self, request_id: u64) -> Result<(), String> {
+        // SAFETY: The view is live on its owner's thread.
+        status_result(unsafe { elaris_ladybird_request_reader(self.raw.as_ptr(), request_id) })
+    }
+
     pub fn pick_element(&mut self, request_id: u64, [x, y]: [i32; 2]) -> Result<(), String> {
         // SAFETY: The view is live on its owner's thread.
         status_result(unsafe { elaris_ladybird_pick_element(self.raw.as_ptr(), request_id, x, y) })

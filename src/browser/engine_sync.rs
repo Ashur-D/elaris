@@ -223,7 +223,9 @@ impl Browser {
                         polled.crashed.push((id, crash.clone()));
                     }
                     let progress = tab.load_progress;
+                    let reading = tab.reading();
                     polled.changed |= tab.update(update);
+                    sync_views |= reading && !tab.reading();
                     polled.progress_changed |= tab.load_progress != progress;
                     let started = !progress.resetting && tab.load_progress.resetting;
                     if committed {
@@ -413,6 +415,9 @@ impl Browser {
                             self.inspect(id, command);
                         }
                     }
+                }
+                Update::Reader(id, request, snapshot) => {
+                    self.receive_reader(id, request, &snapshot.0, &mut polled);
                 }
                 Update::PickedElement(id, request, path) => {
                     if self.input_page() == Some(id) {
