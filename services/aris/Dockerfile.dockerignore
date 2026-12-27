@@ -1,0 +1,7 @@
+**
+!README.md
+!docs/*.md
+!services/feedback/*.mjs
+!services/aris/package*.json
+!services/aris/*.mjs
+**/*.test.mjs
