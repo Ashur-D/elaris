@@ -43,7 +43,7 @@ impl Browser {
         self.find_step(id, true)
     }
 
-    /// Requests selected webpage text asynchronously for Find's initial query.
+    /// Requests selected webpage text asynchronously, for Find's initial query or a page menu.
     pub(crate) fn request_selected_text(&self, id: TabId, request_id: u64) -> Result<(), Error> {
         let tab = self.tab(id).ok_or(Error::NoSuchTab(id))?;
         if tab.is_internal() {

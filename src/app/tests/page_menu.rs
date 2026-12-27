@@ -923,6 +923,155 @@ fn selected_text_searches_in_a_new_tab() {
 }
 
 #[test]
+fn selected_text_copies_a_link_that_finds_it_in_the_page() {
+    let long = "word ".repeat(80);
+    for (page, target, selection, copied) in [
+        (
+            "https://source.example/a?q=1&utm_source=x",
+            "",
+            "  well-known,  fast & small ",
+            "https://source.example/a?q=1#:~:text=well%2Dknown%2C%20fast%20%26%20small",
+        ),
+        // The text is in this page, not in the one the link under the pointer leads to.
+        (
+            "https://source.example/a#part",
+            "https://target.example/b",
+            "caf\u{e9}",
+            "https://source.example/a#part:~:text=caf%C3%A9",
+        ),
+        (
+            "https://source.example/a#part:~:text=old",
+            "",
+            "new",
+            "https://source.example/a#part:~:text=new",
+        ),
+        // Text is matched within one block, so several are given by their ends.
+        (
+            "https://source.example/a",
+            "",
+            "A title\n\nThe first of many words here\nand the last six words end\n",
+            "https://source.example/a#:~:text=A%20title,the%20last%20six%20words%20end",
+        ),
+        (
+            "https://source.example/a",
+            "",
+            long.as_str(),
+            "https://source.example/a#:~:text=word%20word%20word%20word%20word,word%20word%20word%20word%20word",
+        ),
+    ] {
+        let (mut runtime, fake, tab) = window(false);
+        let clipboard = elaris_ui::clipboard::memory();
+        runtime.use_clipboard(&clipboard);
+        runtime.state.browser.tab_mut(tab).unwrap().url = page.to_owned();
+        // The engine's menu has the selection on one line, and answers with its lines when asked.
+        let menu = PageMenu {
+            selection: selection.split_whitespace().collect::<Vec<_>>().join(" "),
+            ..link(target)
+        };
+        let request = open_menu_asking_for_lines(&mut runtime, &fake, tab, menu);
+        poll(
+            &mut runtime,
+            &fake,
+            vec![Update::FindSelection(tab, request, selection.to_owned())],
+        );
+        choose(&mut runtime, "Copy Link to Highlight");
+        assert_eq!(
+            clipboard.text().as_deref().map(String::as_str),
+            Some(copied)
+        );
+        assert!(runtime.state.toasts.shown.is_empty());
+    }
+}
+
+/// Opens `menu` on selected text. Returns the request it sent for the text with its line breaks.
+fn open_menu_asking_for_lines(
+    runtime: &mut Runtime<AppState>,
+    fake: &FakeEngine,
+    tab: TabId,
+    menu: PageMenu,
+) -> u64 {
+    let press = right_click(runtime, fake);
+    let menu = PageMenu { press, ..menu };
+    poll(runtime, fake, vec![Update::ContextMenu(tab, menu)]);
+    for step in 1..20 {
+        runtime.frame(0.5 + f64::from(step) * 0.016);
+    }
+    let requests: Vec<_> = fake
+        .commands
+        .try_iter()
+        .filter_map(|command| match command {
+            Command::View(id, ViewCommand::SelectedText { request_id }) if id == tab => {
+                Some(request_id)
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(requests.len(), 1);
+    requests[0]
+}
+
+#[test]
+fn a_link_to_a_highlight_uses_the_menus_text_unless_its_own_lines_arrive() {
+    for answer in [None, Some("another\nselection"), Some("")] {
+        let (mut runtime, fake, tab) = window(false);
+        let clipboard = elaris_ui::clipboard::memory();
+        runtime.use_clipboard(&clipboard);
+        runtime.state.browser.tab_mut(tab).unwrap().url = "https://source.example/a".to_owned();
+        let mut menu = link("");
+        menu.selection = "A title".to_owned();
+        let request = open_menu_asking_for_lines(&mut runtime, &fake, tab, menu);
+        if let Some(text) = answer {
+            let update = Update::FindSelection(tab, request, text.to_owned());
+            poll(&mut runtime, &fake, vec![update]);
+        }
+        choose(&mut runtime, "Copy Link to Highlight");
+        assert_eq!(
+            clipboard.text().as_deref().map(String::as_str),
+            Some("https://source.example/a#:~:text=A%20title")
+        );
+    }
+}
+
+#[test]
+fn a_link_to_a_highlight_that_is_not_copied_says_so() {
+    let (mut runtime, fake, tab) = window(false);
+    let clipboard = elaris_ui::clipboard::memory();
+    clipboard.fail_writes(Some("busy"));
+    runtime.use_clipboard(&clipboard);
+    let mut menu = link("");
+    menu.selection = "text".to_owned();
+    open_menu(&mut runtime, &fake, tab, menu);
+    choose(&mut runtime, "Copy Link to Highlight");
+    runtime.frame(1.1);
+    assert_eq!(runtime.state.toasts.shown.len(), 1);
+}
+
+#[test]
+fn a_link_to_a_highlight_is_offered_only_for_page_text_with_a_shareable_address() {
+    for (page, selection, editable, offered) in [
+        ("https://source.example/", "text", false, true),
+        ("https://source.example/", "text", true, false),
+        ("https://source.example/", "", false, false),
+        ("https://source.example/", " \n ", false, false),
+        ("about:blank", "text", false, false),
+    ] {
+        let (mut runtime, fake, tab) = window(false);
+        runtime.state.browser.tab_mut(tab).unwrap().url = page.to_owned();
+        let menu = PageMenu {
+            selection: selection.to_owned(),
+            editable,
+            ..link("")
+        };
+        open_menu(&mut runtime, &fake, tab, menu);
+        assert_eq!(
+            labels(&runtime).contains(&"Copy Link to Highlight".to_owned()),
+            offered,
+            "{page} {selection:?} editable={editable}"
+        );
+    }
+}
+
+#[test]
 fn the_page_menu_bookmarks_the_page_and_removes_the_bookmark() {
     let (mut runtime, fake, tab) = window(false);
     open_menu(&mut runtime, &fake, tab, link(""));

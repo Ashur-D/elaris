@@ -251,7 +251,7 @@ pub(crate) fn poll(state: &mut AppState, clock: f64, tx: &mut Tx) -> bool {
     state.sync_find_tab();
     state.sync_downloads_filter();
     state.sync_omnibox_tab();
-    update_find_selection(state, &polled);
+    update_selections(state, &polled);
     let folders_opened = state
         .browser
         .set_open_folders_on_peek(state.horizontal_tabs());
@@ -656,8 +656,9 @@ fn close_page_menu_after_navigation(
     left
 }
 
-fn update_find_selection(state: &mut AppState, polled: &crate::browser::Polled) {
+fn update_selections(state: &mut AppState, polled: &crate::browser::Polled) {
     for (tab, request_id, text) in &polled.find_selections {
+        state.page_menu.receive_lines(*tab, *request_id, text);
         if state.find_open
             && state.find_tab == Some(*tab)
             && state.find_selection_request == *request_id
@@ -842,6 +843,9 @@ fn apply_page_updates(state: &mut AppState, polled: &mut crate::browser::Polled,
     copy_ready_image(state, tx);
     for (id, menu) in std::mem::take(&mut polled.menus) {
         if !state.omnibox.open && state.page_menu.receive(id, menu) {
+            if let Some((tab, request)) = state.page_menu.lines_request() {
+                let _ = state.browser.request_selected_text(tab, request);
+            }
             // The menu arrives from the engine rather than from input, so ask Rune to animate it.
             tx.animated();
             // `present_native` already ran this poll without this menu, so the poll that shows it
