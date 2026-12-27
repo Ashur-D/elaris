@@ -435,6 +435,8 @@ pub(super) fn run_worker(
             }
             Command::SaveBookmarkDetails(bookmarks) => {
                 let _ = bookmark_file.save(bookmarks.encode_toml(), false);
+                // A window can apply the next batch only once the tree is unique again.
+                drop(bookmarks);
                 notify(&shared);
             }
             Command::ReloadBookmarks(previous, finished) => {
