@@ -153,9 +153,11 @@ impl super::AppState {
         self.ensure_horizontal_start_tab();
     }
 
-    /// The compact toolbar stays visible while its editor opens in the floating panel.
+    /// Page fullscreen hides the toolbar, so use the same floating editor as the compact toolbar.
     pub(crate) fn inline_omnibox(&self) -> bool {
-        self.toolbar_address_bar() && !self.compact_toolbar()
+        self.browser.fullscreen_tab().is_none()
+            && self.toolbar_address_bar()
+            && !self.compact_toolbar()
     }
 
     /// The horizontal layout always has its toolbar, and a hidden
@@ -178,7 +180,7 @@ impl super::AppState {
 
     /// Whether the address bar takes the horizontal layout's style.
     pub(crate) fn horizontal_bar(&self) -> bool {
-        self.horizontal_tabs() || self.collapsed_bar()
+        self.inline_omnibox() && (self.horizontal_tabs() || self.sidebar.collapsed)
     }
 
     /// Whether the hidden sidebar takes the toolbar with it, leaving the page the whole window.
