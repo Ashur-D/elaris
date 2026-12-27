@@ -56,6 +56,9 @@
 #include <LibGfx/SharedImageBuffer.h>
 #include <LibGfx/SystemTheme.h>
 #include <LibHTTP/Header.h>
+#include <LibRequests/CacheState.h>
+#include <LibRequests/NetworkError.h>
+#include <LibRequests/RequestTimingInfo.h>
 #include <LibURL/Parser.h>
 #include <LibURL/URL.h>
 #include <LibUnicode/DisplayNames.h>
@@ -239,7 +242,17 @@ struct PendingPermission {
     std::string requesting_origin;
 };
 
+struct InspectorRequest {
+    u64 sequence{};
+    bool text{};
+    bool truncated{};
+    std::string preview;
+};
+
 struct Inspector {
+    std::map<u64, InspectorRequest> requests;
+    bool recording{true};
+    u64 sequence{};
     u64 document{};
     i64 overlay_node{};
     std::deque<i64> properties;
@@ -513,6 +526,7 @@ void ElarisApplication::open_navigation_in_new_tab(Web::HTML::PreparedNavigation
 #include "bridge/downloads.inc"
 #include "bridge/element_picker.inc"
 #include "bridge/devtools.inc"
+#include "bridge/network.inc"
 #include "bridge/create_view.inc"
 #include "bridge/picture_in_picture.inc"
 #include "extensions.inc"

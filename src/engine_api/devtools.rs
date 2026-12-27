@@ -12,6 +12,9 @@ pub enum Command {
     },
     Close,
     Refresh,
+    Record {
+        enabled: bool,
+    },
     Hover {
         x: i32,
         y: i32,
@@ -139,6 +142,50 @@ pub struct Overlay {
 }
 
 #[derive(Debug, Deserialize)]
+pub struct Request {
+    pub id: u64,
+    pub url: String,
+    pub method: String,
+    pub initiator: String,
+    pub headers: Vec<(String, String)>,
+    pub payload: Option<String>,
+    #[serde(default)]
+    pub truncated: bool,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct Response {
+    pub id: u64,
+    pub status: u32,
+    pub reason: Option<String>,
+    pub headers: Vec<(String, String)>,
+    pub cache: String,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct Transfer {
+    pub id: u64,
+    pub size: u64,
+    pub elapsed: i64,
+    pub dns: i64,
+    pub connect: i64,
+    pub wait: i64,
+    pub download: i64,
+    pub error: Option<String>,
+    pub preview: Option<String>,
+    #[serde(default)]
+    pub truncated: bool,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(tag = "phase", rename_all = "lowercase")]
+pub enum NetworkEvent {
+    Start(Request),
+    Headers(Response),
+    Finish(Transfer),
+}
+
+#[derive(Debug, Deserialize)]
 #[serde(tag = "kind", rename_all = "lowercase")]
 pub enum Event {
     Unavailable,
@@ -167,6 +214,7 @@ pub enum Event {
     },
     Edited,
     Console(Message),
+    Network(NetworkEvent),
     Sources {
         #[serde(deserialize_with = "scripts")]
         sources: Vec<Source>,

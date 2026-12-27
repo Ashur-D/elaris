@@ -4,6 +4,7 @@ mod console;
 mod dom;
 mod elements;
 mod navigator;
+mod network;
 mod picker;
 mod sources;
 mod styles;
@@ -27,6 +28,14 @@ use elaris_ui_kit::TextInput;
 
 fn tools(state: &mut AppState, id: TabId) -> &mut State {
     state.browser.devtools_mut(id).expect("mounted inspector")
+}
+
+fn inspector(state: &AppState, id: TabId) -> &State {
+    state
+        .browser
+        .tab(id)
+        .and_then(|tab| tab.devtools.as_deref())
+        .expect("mounted inspector")
 }
 
 fn run(state: &mut AppState, id: TabId, action: impl FnOnce(&mut State) -> Option<Command>) {
@@ -85,6 +94,7 @@ fn switch(state: &mut AppState, id: TabId, index: usize) {
     let panel = match index {
         1 => Panel::Console,
         2 => Panel::Sources,
+        3 => Panel::Network,
         _ => Panel::Elements,
     };
     if tools.panel == panel {
@@ -100,7 +110,12 @@ fn switch(state: &mut AppState, id: TabId, index: usize) {
     }
 }
 
-pub(super) fn view(state: &AppState, cx: &mut Cx<AppState>, theme: &Theme) -> Option<El> {
+pub(super) fn view(
+    state: &AppState,
+    cx: &mut Cx<AppState>,
+    theme: &Theme,
+    overlays: &mut Vec<El>,
+) -> Option<El> {
     let tab = state.browser.active_tab()?;
     let t = tab.devtools.as_deref()?;
     let id = tab.id();
@@ -139,6 +154,7 @@ pub(super) fn view(state: &AppState, cx: &mut Cx<AppState>, theme: &Theme) -> Op
         Panel::Elements => elements::view(id, t, theme),
         Panel::Console => console::view(id, t, theme),
         Panel::Sources => sources::view(id, t, theme, width),
+        Panel::Network => network::view(id, t, theme, width - inset),
     };
     let panel = col()
         .w_full()
@@ -149,7 +165,14 @@ pub(super) fn view(state: &AppState, cx: &mut Cx<AppState>, theme: &Theme) -> Op
         .radius(state.page_radius())
         .continuous_corners()
         .clip_rounded(state.page_radius())
-        .child(toolbar::header(cx, id, t, theme, width - inset))
+        .child(toolbar::header(
+            cx,
+            id,
+            state,
+            theme,
+            width - inset,
+            overlays,
+        ))
         .child(hairline(theme.separator))
         .children(t.error.as_ref().map(|message| {
             text(message)

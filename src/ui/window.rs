@@ -144,7 +144,7 @@ fn layout(
             .grow(1.0)
             .min_h(0.0)
             .child(viewport::view(state, cx, theme, overlays, reduced_motion))
-            .children(super::devtools::view(state, cx, theme))
+            .children(super::devtools::view(state, cx, theme, overlays))
             .children(extension_sidebar::view(state, theme));
         let bar = state
             .settings
@@ -184,7 +184,7 @@ fn layout(
         // and the page; `paint_order` keeps them drawn over both.
         window = window.children(header.map(|header| header.paint_order(HEADER_PAINT_ORDER)));
         let panel = extension_sidebar::view(state, theme);
-        let tools = super::devtools::view(state, cx, theme);
+        let tools = super::devtools::view(state, cx, theme, overlays);
         window = if state.sidebar_on_right() {
             window
                 .child(page)

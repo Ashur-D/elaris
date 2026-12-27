@@ -112,6 +112,15 @@ override, or select an attribute to edit it. Press Enter or Apply to update
 the live document. The Console and
 Sources → Snippet run JavaScript in that page; only run code you trust.
 
+Network records while the dock is open, including while another panel is
+selected. Reload to capture the page load. Filter by URL, method, initiator
+or status, then select a request for headers, text payloads, response and
+timing. Pause stops new recordings; in-flight requests can finish. The last
+256 requests stay in memory across navigation until cleared or closed.
+Text previews are limited to 32 KiB each. The bridge masks cookie,
+authorization and X-API-Key headers, but URLs and bodies can contain private
+data. Review them before sharing a capture.
+
 `elaris_ladybird_devtools` sends the [typed commands](../src/engine_api/devtools.rs)
 to `ViewImplementation` on the engine thread. Replies use `ELARIS_LADYBIRD_DEVTOOLS`;
 the request ID identifies the inspected document so commands from before a navigation

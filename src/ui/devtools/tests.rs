@@ -5,6 +5,93 @@ use crate::engine::{Command as Request, Engine, Update, ViewCommand};
 use elaris::engine_api::devtools::Event;
 use elaris_ui::{Env, Runtime};
 
+#[test]
+fn overflow_opens_network_and_keeps_the_selection_when_resized() {
+    let mut state = AppState::new(Some("example.com"));
+    let (engine, _fake) = Engine::fake();
+    state.browser.connect(engine);
+    let id = state.browser.active_tab().unwrap().id();
+    state.browser.toggle_devtools(id, false);
+    tools(&mut state, id).width = 304.0;
+    let mut ui = Runtime::new(state, crate::ui::view, (1200.0, 800.0), Env::new(true, 1.0));
+    ui.set_system_reduced_motion(true);
+    for _ in 0..5 {
+        ui.frame(0.016);
+    }
+    click(&mut ui, "devtools-more");
+    for _ in 0..5 {
+        ui.frame(0.016);
+    }
+    click(&mut ui, "devtools-panels-item3");
+    for (width, strip, menu) in [
+        (304., 182., true),
+        (420., 258., true),
+        (500., 304., false),
+        (304., 182., true),
+    ] {
+        ui.update(|s, _| tools(s, id).width = width);
+        for _ in 0..5 {
+            ui.frame(0.016);
+        }
+        assert!(tools(&mut ui.state, id).panel == Panel::Network);
+        assert!(ui.presented("network-record").is_some());
+        let [x, _, w, _] = ui.presented("devtools-tabs").unwrap().0;
+        assert_eq!(w, strip);
+        assert_eq!(ui.presented("devtools-more").is_some(), menu);
+        let center = |key: &str| {
+            let [x, _, width, _] = ui.presented(key).unwrap().0;
+            x + width / 2.0
+        };
+        assert!(
+            (x + w / 2.0 - (center("devtools-pick") + center("devtools-close")) / 2.0).abs() < 1.
+        );
+    }
+}
+
+#[test]
+fn network_follows_navigation_filters_and_ignores_cleared_transfers() {
+    let mut state = AppState::new(Some("example.com"));
+    let (engine, fake) = Engine::fake();
+    state.browser.connect(engine);
+    let id = state.browser.active_tab().unwrap().id();
+    state.browser.toggle_devtools(id, false);
+    switch(&mut state, id, 3);
+    let t = tools(&mut state, id);
+    let event = |json| serde_json::from_str(json).unwrap();
+    t.receive(1, Event::Reset);
+    t.receive(1,event(r#"{"kind":"network","phase":"start","id":3,"url":"https://example.com/page","method":"GET","initiator":"document","headers":[]}"#));
+    t.receive(2, Event::Reset);
+    t.receive(
+        2,
+        event(
+            r#"{"kind":"network","phase":"headers","id":3,"status":200,"cache":"","headers":[]}"#,
+        ),
+    );
+    t.receive(2,event(r#"{"kind":"network","phase":"start","id":4,"url":"https://example.com/other","method":"POST","initiator":"fetch","headers":[]}"#));
+    t.filter.replace_text("page");
+    let mut ui = Runtime::new(state, crate::ui::view, (1200.0, 800.0), Env::new(true, 1.0));
+    ui.set_system_reduced_motion(true);
+    for _ in 0..5 {
+        ui.frame(0.016);
+    }
+    assert!(ui.presented("request-4").is_none());
+    click(&mut ui, "request-3");
+    click(&mut ui, "network-detail-1");
+    assert!(ui.presented("request-3-details-1").is_some());
+    click(&mut ui, "network-record");
+    assert!(fake.commands.try_iter().any(|request| matches!(
+        request,
+        Request::View(
+            _,
+            ViewCommand::DevTools(2, Command::Record { enabled: false })
+        )
+    )));
+    click(&mut ui, "network-clear");
+    let t = tools(&mut ui.state, id);
+    t.receive(2,event(r#"{"kind":"network","phase":"finish","id":3,"size":5,"elapsed":7,"dns":0,"connect":0,"wait":3,"download":4,"preview":"hello"}"#));
+    assert!(t.network.entries.is_empty() && t.network.selected.is_none() && t.network.paused);
+}
+
 fn click(ui: &mut Runtime<AppState>, key: &str) {
     let ([x, y, w, h], _) = ui.presented(key).unwrap_or_else(|| panic!("missing {key}"));
     let (x, y) = (x + w / 2.0, y + h / 2.0);

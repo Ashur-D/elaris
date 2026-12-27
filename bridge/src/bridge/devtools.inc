@@ -8,6 +8,8 @@ static void inspector_event(ElarisLadybirdView* handle, StringView kind, JsonObj
     emit(handle, ELARIS_LADYBIRD_DEVTOOLS, {json.characters(), json.length()}, 0, handle->inspector->document);
 }
 
+static void attach_network(ElarisLadybirdView*);
+
 static void inspector_error(ElarisLadybirdView* handle, StringView message) {
     JsonObject event;
     event.set("message"sv, message);
@@ -136,6 +138,10 @@ static void detach_inspector(ElarisLadybirdView* handle) {
     view.on_dom_mutation_received = nullptr;
     view.on_finished_editing_dom_node = nullptr;
     view.on_console_message = nullptr;
+    view.on_network_request_started = nullptr;
+    view.on_network_response_headers_received = nullptr;
+    view.on_network_response_body_received = nullptr;
+    view.on_network_request_finished = nullptr;
     view.on_received_js_console_result = nullptr;
     view.on_received_devtools_source.clear();
     view.on_received_devtools_sources.clear();
@@ -211,6 +217,7 @@ static void attach_inspector(ElarisLadybirdView* handle) {
         inspector_event(handle, "console"sv, AK::move(event));
     };
     view.did_connect_devtools_client();
+    attach_network(handle);
     inspect_document(handle);
     view.start_sending_console_output(true, true);
 }
@@ -312,6 +319,11 @@ extern "C" int32_t elaris_ladybird_devtools(ElarisLadybirdView* handle, uint64_t
     }
     if (kind == "close"sv) {
         detach_inspector(handle);
+        return succeed();
+    }
+    if (kind == "record"sv) {
+        if (handle->inspector)
+            handle->inspector->recording = args.get_bool("enabled"sv).value_or(true);
         return succeed();
     }
     if (!handle->inspector || document != handle->inspector->document || !inspector_ready(handle))

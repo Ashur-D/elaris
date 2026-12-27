@@ -2,8 +2,10 @@
 
 #![cfg(feature = "ladybird-bridge")]
 
-use elaris::engine_api::devtools::{Command, Event};
+use elaris::engine_api::devtools::{Command, Event, NetworkEvent};
 use elaris::ladybird::{self, Ladybird};
+use std::io::{BufRead, BufReader, Write};
+use std::net::TcpListener;
 use std::sync::mpsc::channel;
 use std::time::{Duration, Instant};
 
@@ -115,5 +117,100 @@ fn inspect_pick_edit_evaluate_and_read_script() {
     while !matches!(receive().1, Event::Source { text, .. } if (0..text.row_count()).any(|i| text.row(i).1.contains("ready")))
     {
     }
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let origin = format!("http://{}", listener.local_addr().unwrap());
+    let server = std::thread::spawn(move || {
+        let large = "a".repeat(40 * 1024);
+        for stream in listener.incoming() {
+            let mut stream = stream.unwrap();
+            let mut lines = BufReader::new(&stream).lines();
+            let Some(Ok(request)) = lines.next() else {
+                continue;
+            };
+            while matches!(lines.next(), Some(Ok(line)) if !line.is_empty()) {}
+            let (mime, body) = if request.contains(" /page ") {
+                ("text/html", "<script>fetch('/entry.json')</script>")
+            } else if request.contains(" /resumed ") {
+                ("text/plain", large.as_str())
+            } else {
+                ("application/json", r#"{"entry":"coast"}"#)
+            };
+            write!(stream, "HTTP/1.1 200 OK\r\nContent-Type: {mime}\r\nSet-Cookie: fixture=test\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).unwrap();
+            if request.contains(" /resumed ") {
+                break;
+            }
+        }
+    });
+    view.load(&format!("{origin}/page")).unwrap();
+    let (document, id) = loop {
+        if let (document, Event::Network(NetworkEvent::Start(request))) = receive()
+            && request.url == format!("{origin}/entry.json")
+        {
+            assert_eq!(request.method, "GET");
+            break (document, request.id);
+        }
+    };
+    loop {
+        match receive().1 {
+            Event::Network(NetworkEvent::Headers(response)) if response.id == id => {
+                assert_eq!(response.status, 200);
+                assert!(
+                    response
+                        .headers
+                        .iter()
+                        .any(|(k, v)| k.eq_ignore_ascii_case("set-cookie") && v == "[redacted]")
+                );
+                break;
+            }
+            Event::Network(NetworkEvent::Finish(done)) if done.id == id => {
+                panic!("missing headers")
+            }
+            _ => {}
+        }
+    }
+    loop {
+        if let Event::Network(NetworkEvent::Finish(done)) = receive().1
+            && done.id == id
+        {
+            assert_eq!(done.preview.as_deref(), Some(r#"{"entry":"coast"}"#));
+            assert!(done.size > 0 && done.elapsed > 0);
+            break;
+        }
+    }
+    let mut send = |command| view.devtools(document, command).unwrap();
+    send(Command::Record { enabled: false });
+    send(Command::Evaluate {
+        text: "fetch('/paused').then(() => console.log('paused-done'))".into(),
+    });
+    loop {
+        match receive().1 {
+            Event::Network(NetworkEvent::Start(request)) => {
+                assert!(!request.url.ends_with("/paused"))
+            }
+            Event::Console(message) if message.args.iter().any(|v| v == "paused-done") => break,
+            _ => {}
+        }
+    }
+    send(Command::Record { enabled: true });
+    send(Command::Evaluate {
+        text: "fetch('/resumed')".into(),
+    });
+    let resumed = loop {
+        if let Event::Network(NetworkEvent::Start(r)) = receive().1
+            && r.url.ends_with("/resumed")
+        {
+            break r.id;
+        }
+    };
+    loop {
+        if let Event::Network(NetworkEvent::Finish(t)) = receive().1
+            && t.id == resumed
+        {
+            assert!(t.truncated);
+            assert_eq!(t.preview.unwrap().len(), 32 * 1024);
+            break;
+        }
+    }
+    server.join().unwrap();
     send(Command::Close);
 }

@@ -8,12 +8,15 @@ use elaris_ui::TextEdit;
 use serde_json::Value;
 use std::collections::{HashMap, HashSet, VecDeque};
 
+pub(crate) mod network;
+
 #[derive(Default, PartialEq, Eq, Clone, Copy)]
 pub(crate) enum Panel {
     #[default]
     Elements,
     Console,
     Sources,
+    Network,
 }
 
 #[derive(Default)]
@@ -103,6 +106,7 @@ pub(crate) struct State {
     pub log: VecDeque<Message>,
     pub log_revision: u64,
     pub level: usize,
+    pub network: network::Network,
     pub sources: Vec<Source>,
     pub source: Option<(i64, u64)>,
     pub code: ScriptText,
@@ -288,6 +292,7 @@ impl State {
                     panel: self.panel,
                     width: self.width,
                     detail: self.detail,
+                    network: std::mem::take(&mut self.network),
                     ..Self::default()
                 };
                 return (self.panel == Panel::Sources).then_some(Command::Sources);
@@ -312,6 +317,7 @@ impl State {
             Event::Styles { node, value } if node == self.selected => self.styles = value,
             Event::Computed { node, value } if node == self.selected => self.computed = value,
             Event::Console(message) => self.push(message),
+            Event::Network(event) => self.network.receive(event),
             Event::Sources { sources } => {
                 self.source_revision += 1;
                 self.sources = sources;

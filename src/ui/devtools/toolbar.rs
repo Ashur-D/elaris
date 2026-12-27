@@ -2,24 +2,82 @@
 
 use super::*;
 use crate::ui::components::controls::icon_button_style;
+use crate::ui::components::menu::{Menu, MenuItem};
 use elaris_ui_kit::SegmentedControl;
 
-fn tabs(cx: &mut Cx<AppState>, id: TabId, theme: &Theme, panel: Panel, width: f32) -> El {
-    let fallback = SegmentedControl::new(&["Elements", "Console", "Sources"], Some(panel as usize))
-        .width(Some(width))
+const PANELS: [&str; 4] = ["Elements", "Console", "Sources", "Network"];
+const MENU: &str = "devtools-panels";
+const SEGMENT: f32 = 76.0;
+const OVERFLOW: f32 = 30.0;
+const ACTIONS: f32 = 140.0;
+
+fn tabs(
+    cx: &mut Cx<AppState>,
+    id: TabId,
+    app: &AppState,
+    theme: &Theme,
+    width: f32,
+    overlays: &mut Vec<El>,
+) -> El {
+    let active = inspector(app, id).panel as usize;
+    let count = (2..=PANELS.len())
+        .rev()
+        .find(|&n| tab_width(n) + ACTIONS <= width)
+        .unwrap_or(2);
+    let width = tab_width(count);
+    let mut visible: Vec<_> = (0..count).collect();
+    let selected = active.min(count - 1);
+    visible[selected] = active;
+    let labels = visible.iter().map(|&i| PANELS[i]).collect::<Vec<_>>();
+    let mut kit = theme.kit(theme.overlay_panel);
+    if let Some(metrics) = &mut kit.metrics.segmented {
+        metrics.padding_x = space::S1;
+    }
+    let segments = SegmentedControl::new(&labels, Some(selected))
+        .width(Some(count as f32 * SEGMENT))
         .label("Developer tools")
-        .on_pick(move |s: &mut AppState, index, _| switch(s, id, index))
-        .build(&theme.kit(theme.overlay_panel));
+        .on_pick(move |s: &mut AppState, index, _| switch(s, id, visible[index]))
+        .build(&kit);
+    let mut fallback = row().w(width).center().child(segments);
+    if count < PANELS.len() {
+        let trigger = icon_button_style(
+            "devtools-more",
+            "All panels",
+            &icons::CHEVRON_DOWN,
+            OVERFLOW,
+            theme,
+        )
+        .on_press(|s: &mut AppState| {
+            s.open_keyed_dropdown(MENU);
+        });
+        let mut menu = Menu::new(MENU)
+            .trigger(trigger)
+            .open(app.open_dropdown == Some(MENU))
+            .on_close(|s| s.open_dropdown = None);
+        for (i, label) in PANELS.into_iter().enumerate() {
+            menu = menu.item(
+                MenuItem::new(label)
+                    .checked(active == i)
+                    .on_select(move |s| {
+                        s.open_dropdown = None;
+                        switch(s, id, i);
+                    }),
+            );
+        }
+        fallback = fallback.child(
+            menu.build(app, theme, overlays)
+                .transition(Transition::none()),
+        );
+    }
     #[cfg(all(target_os = "macos", elaris_ui = "macos"))]
     {
-        let fallback = row().center().child(fallback);
         let view =
-            elaris_ui::SwiftView::custom("DevToolsTabs", (panel as usize).to_string(), fallback)
+            elaris_ui::SwiftView::custom("DevToolsTabs", format!("{count}:{active}"), fallback)
                 .color_scheme(theme.glass_scheme());
         cx.native_view("devtools-tabs", view)
             .size(width, 40.0)
             .on_native_message(move |s: &mut AppState, message| {
-                if let Ok(index) = message.parse() {
+                if let Some(index) = message.split_once(':').and_then(|(_, i)| i.parse().ok()) {
                     switch(s, id, index);
                 }
             })
@@ -31,13 +89,19 @@ fn tabs(cx: &mut Cx<AppState>, id: TabId, theme: &Theme, panel: Panel, width: f3
     }
 }
 
+fn tab_width(count: usize) -> f32 {
+    count as f32 * SEGMENT + if count < PANELS.len() { OVERFLOW } else { 0.0 }
+}
+
 pub(super) fn header(
     cx: &mut Cx<AppState>,
     id: TabId,
-    state: &State,
+    app: &AppState,
     theme: &Theme,
     width: f32,
+    overlays: &mut Vec<El>,
 ) -> El {
+    let state = inspector(app, id);
     let action = |key, label, icon| {
         icon_button_style(key, label, icon, 26.0, theme)
             .press_scale(1.0)
@@ -80,8 +144,7 @@ pub(super) fn header(
             tx.focus(viewport::page_focus_key(&s.browser), false);
         },
     );
-    let roomy = width >= 370.0;
-    let w = (width - if roomy { 138.0 } else { 80.0 }).min(242.0);
+    let roomy = width >= tab_width(2) + ACTIONS;
     let actions = || row().w(0.0).grow(1.0).center_y().gap(space::S1);
     row()
         .w_full()
@@ -90,11 +153,14 @@ pub(super) fn header(
         .px(space::S2)
         .gap(space::S1)
         .child(actions().child(toggle))
-        .child(tabs(cx, id, theme, state.panel, w).animated_changes())
+        .child(tabs(cx, id, app, theme, width, overlays).animated_changes())
         .child(
             actions()
                 .justify_end()
-                .children((roomy && state.panel != Panel::Console).then_some(refresh))
+                .children(
+                    (roomy && matches!(state.panel, Panel::Elements | Panel::Sources))
+                        .then_some(refresh),
+                )
                 .child(close),
         )
 }

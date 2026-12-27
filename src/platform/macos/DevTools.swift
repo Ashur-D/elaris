@@ -3,25 +3,26 @@
 import AppKit
 import SwiftUI
 
-private let panels = ["Elements", "Console", "Sources"]
+private let panels = ["Elements", "Console", "Sources", "Network"]
 
 #if compiler(>=6.4)
 @available(macOS 27, *)
 private struct PanelSwitcher: NSViewRepresentable {
-    @Binding var selection: String
+    @Binding var selection: Int
+    let labels: [String]
 
     @MainActor
     final class Coordinator: NSObject {
-        var selection: Binding<String>
+        var selection: Binding<Int>
 
-        init(selection: Binding<String>) {
+        init(selection: Binding<Int>) {
             self.selection = selection
         }
 
         @objc func picked(_ sender: NSSegmentedControl) {
             let index = sender.selectedSegment
-            if panels.indices.contains(index) {
-                selection.wrappedValue = String(index)
+            if index >= 0 && sender.isEnabled(forSegment: index) {
+                selection.wrappedValue = index
             }
         }
     }
@@ -29,14 +30,16 @@ private struct PanelSwitcher: NSViewRepresentable {
     func makeCoordinator() -> Coordinator { Coordinator(selection: $selection) }
 
     func makeNSView(context: Context) -> NSSegmentedControl {
-        let control = NSSegmentedControl(labels: panels + [""], trackingMode: .selectOne,
+        let control = NSSegmentedControl(labels: labels + (labels.count < panels.count ? [""] : []), trackingMode: .selectOne,
                                          target: context.coordinator, action: #selector(Coordinator.picked))
         control.role = .tabs
         control.controlSize = .large
         control.font = .systemFont(ofSize: 12, weight: .semibold)
         control.setAccessibilityLabel("Developer tools")
-        control.setWidth(28, forSegment: panels.count)
-        control.setEnabled(false, forSegment: panels.count)
+        if labels.count < panels.count {
+            control.setWidth(28, forSegment: labels.count)
+            control.setEnabled(false, forSegment: labels.count)
+        }
         return control
     }
 
@@ -46,8 +49,10 @@ private struct PanelSwitcher: NSViewRepresentable {
 
     func updateNSView(_ control: NSSegmentedControl, context: Context) {
         context.coordinator.selection = $selection
-        let index = Int(selection) ?? 0
-        if control.selectedSegment != index { control.selectedSegment = index }
+        for (slot, label) in labels.enumerated() where control.label(forSegment: slot) != label {
+            control.setLabel(label, forSegment: slot)
+        }
+        if control.selectedSegment != selection { control.selectedSegment = selection }
     }
 }
 #endif
@@ -58,10 +63,21 @@ struct DevToolsTabs: View {
     @GestureState private var drag: CGFloat?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private var index: Int { Int(selection) ?? 0 }
+    private var count: Int {
+        let value = selection.split(separator: ":").first.flatMap { Int($0) } ?? panels.count
+        return min(panels.count, max(1, value))
+    }
+
+    private var active: Int { selection.split(separator: ":").last.flatMap { Int($0) } ?? 0 }
+    private var index: Int { min(active, count - 1) }
+    private var visible: [Int] {
+        var slots = Array(0..<count)
+        slots[index] = active
+        return slots
+    }
 
     private func select(_ target: Int) {
-        if index != target { selection = String(target) }
+        if active != target { selection = "\(count):\(target)" }
     }
 
     @ViewBuilder
@@ -81,33 +97,25 @@ struct DevToolsTabs: View {
         let start = value.startLocation.x / width
         let grabbed = Int(start) == index
         let position = grabbed ? CGFloat(index) + value.translation.width / width : value.location.x / width - 0.5
-        return min(max(position, 0), CGFloat(panels.count - 1))
+        return min(max(position, 0), CGFloat(count - 1))
     }
 
     var body: some View {
+        switcher
+            .id(count)
+            .overlay(alignment: .trailing) {
+                if count < panels.count { overflow }
+            }
+    }
+
+    @ViewBuilder
+    private var switcher: some View {
         #if compiler(>=6.4)
         if #available(macOS 27, *) {
-            PanelSwitcher(selection: $selection)
+            let slots = visible
+            PanelSwitcher(selection: Binding(get: { index }, set: { select(slots[$0]) }),
+                          labels: slots.map { panels[$0] })
                 .controlSize(.large)
-                .overlay(alignment: .trailing) {
-                    Menu {
-                        Picker("Developer tools", selection: $selection) {
-                            ForEach(panels.indices, id: \.self) { i in
-                                Text(panels[i]).tag(String(i))
-                            }
-                        }
-                        .pickerStyle(.inline)
-                        .labelsHidden()
-                    } label: {
-                        Image(systemName: "chevron.down")
-                            .font(.system(size: 12, weight: .semibold))
-                            .frame(width: 30, height: 28)
-                    }
-                    .menuStyle(.borderlessButton)
-                    .menuIndicator(.hidden)
-                    .accessibilityLabel("All panels")
-                    .frame(width: 30)
-                }
         } else {
             legacyTabs
         }
@@ -116,9 +124,29 @@ struct DevToolsTabs: View {
         #endif
     }
 
+    private var overflow: some View {
+        Menu {
+            Picker("Developer tools", selection: Binding(get: { active }, set: select)) {
+                ForEach(panels.indices, id: \.self) { i in
+                    Text(panels[i]).tag(i)
+                }
+            }
+            .pickerStyle(.inline)
+            .labelsHidden()
+        } label: {
+            Image(systemName: "chevron.down")
+                .font(.system(size: 12, weight: .semibold))
+                .frame(width: 30, height: 28)
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .accessibilityLabel("All panels")
+        .frame(width: 30)
+    }
+
     private var legacyTabs: some View {
         GeometryReader { bounds in
-            let width = max(1, bounds.size.width / CGFloat(panels.count))
+            let width = max(1, (bounds.size.width - (count < panels.count ? 30 : 0)) / CGFloat(count))
             let position = drag ?? CGFloat(index)
             let held = drag != nil && !reduceMotion
             ZStack(alignment: .leading) {
@@ -130,9 +158,9 @@ struct DevToolsTabs: View {
                     .animation(held || reduceMotion ? nil : .spring(response: 0.27, dampingFraction: 0.85), value: position)
                     .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: held)
                 HStack(spacing: 0) {
-                    ForEach(panels.indices, id: \.self) { i in
-                        Button { select(i) } label: {
-                            Text(panels[i])
+                    ForEach(0..<count, id: \.self) { i in
+                        Button { select(visible[i]) } label: {
+                            Text(panels[visible[i]])
                                 .font(.system(size: 12, weight: .medium))
                                 .lineLimit(1)
                                 .minimumScaleFactor(0.85)
@@ -143,7 +171,9 @@ struct DevToolsTabs: View {
                         .accessibilityAddTraits(i == index ? .isSelected : [])
                     }
                 }
+                .frame(width: width * CGFloat(count))
                 Color.clear
+                    .frame(width: width * CGFloat(count))
                     .contentShape(Capsule())
                     .accessibilityHidden(true)
                     .gesture(DragGesture(minimumDistance: 0)
@@ -151,7 +181,7 @@ struct DevToolsTabs: View {
                             state = self.position(value, width: width)
                         }
                         .onEnded { value in
-                            select(Int(self.position(value, width: width).rounded()))
+                            select(visible[Int(self.position(value, width: width).rounded())])
                         })
             }
         }
