@@ -142,7 +142,7 @@ fn each_sidebar_row_spaces_its_buttons_and_takes_the_sidebar_toggle() {
 }
 
 #[test]
-fn sidebar_content_fills_an_empty_top_row_on_linux_only() {
+fn sidebar_content_fills_an_empty_top_row_on_linux_unless_a_spacer_keeps_it() {
     use crate::ui::theme::{HEADER_HEIGHT, SIDEBAR_PAGE_PADDING};
     use elaris_core::settings::{AddressBarPosition, SidebarSide};
 
@@ -164,19 +164,26 @@ fn sidebar_content_fills_an_empty_top_row_on_linux_only() {
             let top = |window: &Runtime<AppState>| rect(window, "sidebar-body").unwrap()[1];
             assert_eq!(top(&window), HEADER_HEIGHT, "{position:?} {side:?}");
 
-            // A spacer alone draws nothing.
-            for start in [vec![], vec![ToolbarItem::Spacer]] {
-                window.update(|state, _| state.settings.toolbar.start = start);
-                window.frame(2.0);
-                window.frame(3.0);
-                assert_eq!(top(&window), empty_top, "{position:?} {side:?}");
-            }
+            window.update(|state, _| state.settings.toolbar.start.clear());
+            window.frame(2.0);
+            window.frame(3.0);
+            assert_eq!(top(&window), empty_top, "{position:?} {side:?}");
 
             // Customizing brings the row back to drop buttons into.
             window.update(|state, tx| state.open_toolbar_customize(tx));
             window.frame(4.0);
             window.frame(5.0);
             assert_eq!(top(&window), HEADER_HEIGHT, "{position:?} {side:?}");
+
+            // A spacer alone keeps the row, so leaving Customize Toolbar moves nothing.
+            window.update(|state, tx| {
+                state.settings.toolbar.start = vec![ToolbarItem::Spacer];
+                state.close_toolbar_customize(tx);
+            });
+            for _ in 0..30 {
+                window.frame(1.0 / 60.0);
+                assert_eq!(top(&window), HEADER_HEIGHT, "{position:?} {side:?}");
+            }
         }
     }
 }
@@ -186,12 +193,17 @@ fn sidebar_content_fills_an_empty_top_row_on_linux_only() {
 fn window_controls_stay_clear_of_sidebar_content_in_the_top_row() {
     use elaris_core::settings::SidebarSide;
 
-    for side in [SidebarSide::Left, SidebarSide::Right] {
+    for (side, start) in [
+        (SidebarSide::Left, vec![]),
+        (SidebarSide::Right, vec![]),
+        (SidebarSide::Left, vec![ToolbarItem::Spacer]),
+        (SidebarSide::Right, vec![ToolbarItem::Spacer]),
+    ] {
         let mut state = AppState::new(Some("one.example"));
         state.titlebar = crate::app::LinuxTitlebar::hover_for_tests();
         state.settings.address_bar = elaris_core::settings::AddressBarPosition::Sidebar;
         state.settings.sidebar_side = side;
-        state.settings.toolbar.start.clear();
+        state.settings.toolbar.start = start;
         let mut window = runtime(state);
         assert!(rect(&window, "close-window").is_none());
         window.update(|state, tx| {

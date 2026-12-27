@@ -154,14 +154,14 @@ pub(in crate::ui) fn start_in_sidebar(state: &AppState) -> bool {
 }
 
 /// Whether the sidebar's content takes the toolbar row's place: on Linux, once customizing leaves
-/// no button in it. On macOS the row still holds the native window controls. It holds while the
-/// sidebar slides shut, so its content keeps its place.
+/// nothing in it, not even a spacer. On macOS the row still holds the native window controls. It
+/// holds while the sidebar slides shut, so its content keeps its place.
 pub(super) fn yields_to_sidebar(state: &AppState) -> bool {
     cfg!(elaris_ui = "linux")
         && state.toolbar_customize.is_none()
         && !state.browser.private
         && state.settings.address_bar != AddressBarPosition::Toolbar
-        && !toolbar::has_buttons(state, ToolbarArea::Start)
+        && !toolbar::holds_row(state, ToolbarArea::Start)
 }
 
 /// Whether the floating sidebar's own toolbar row has nothing to show.
