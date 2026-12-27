@@ -486,6 +486,8 @@ pub(crate) fn shut_down(state: &mut AppState, _: &mut Tx) {
     }
     #[cfg(target_os = "macos")]
     crate::platform::macos::menu::unregister_window(state.window_id);
+    state.release_bookmark_fetches();
+    state.finish_bookmark_saves();
     state.persist_session();
     for storage in closing_stores(state) {
         let Err(error) = storage.flush_on_close() else {
@@ -570,6 +572,7 @@ pub(crate) fn window_closed(state: &mut AppState, _: &mut Tx) {
     }
     #[cfg(target_os = "macos")]
     crate::platform::macos::menu::unregister_window(state.window_id);
+    state.keep_import_tabs_on_close();
     state.persist_session();
     state.release_bookmark_fetches();
     state.browser.close_window_views();

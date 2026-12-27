@@ -77,8 +77,8 @@ impl AppState {
         if self.bookmark_import.running.is_some() {
             return;
         }
-        let profile = self.window_profile();
-        tx.open_file(file.options(), move |state: &mut AppState, result, _| {
+        let destination = self.import_destination();
+        tx.open_file(file.options(), move |state: &mut AppState, result, tx| {
             if state.bookmark_import.running.is_some() {
                 return;
             }
@@ -89,10 +89,10 @@ impl AppState {
                     }
                     state
                         .bookmark_import
-                        .start("File", true, profile, move || file.read(&path));
+                        .start("File", true, destination, move || file.read(&path));
                 }
                 Ok(None) => {}
-                Err(error) => state.file_error(error.to_string()),
+                Err(error) => state.file_error(tx, error.to_string()),
             }
         });
     }
@@ -104,12 +104,21 @@ impl AppState {
         path: std::path::PathBuf,
         profile: elaris_core::context::ProfileId,
     ) {
-        self.bookmark_import.start("File", true, profile, move || {
-            File::BrowserExport.read(&path)
-        });
+        let destination = super::Destination {
+            profile,
+            space: self.browser.active_space(),
+        };
+        self.bookmark_import
+            .start("File", true, destination, move || {
+                File::BrowserExport.read(&path)
+            });
     }
 
-    fn file_error(&mut self, message: String) {
+    fn file_error(&mut self, tx: &mut Tx, message: String) {
+        if self.bookmark_import.running.is_some() {
+            self.toasts.show(tx, message);
+            return;
+        }
         self.bookmark_import.from_file = true;
         self.bookmark_import.fail(message, false);
     }
@@ -132,11 +141,13 @@ impl AppState {
                             state.bookmark_import.status = None;
                             state.toasts.show(tx, "Bookmarks exported");
                         }
-                        Err(error) => state.file_error(format!("Couldn't save the file: {error}")),
+                        Err(error) => {
+                            state.file_error(tx, format!("Couldn't save the file: {error}"))
+                        }
                     }
                 }
                 Ok(None) => {}
-                Err(error) => state.file_error(error.to_string()),
+                Err(error) => state.file_error(tx, error.to_string()),
             }),
         );
     }

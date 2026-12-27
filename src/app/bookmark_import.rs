@@ -11,17 +11,31 @@ mod message_tests;
 #[cfg(test)]
 use report::imported_message;
 
-use elaris_bookmark_import::{Error, OpenTab, Source, TabKind};
+use elaris_bookmark_import::{Error, OpenTab, Source, Summary, TabKind};
 use elaris_core::context::ProfileId;
+use elaris_session::spaces::SpaceId;
 use elaris_ui::{Latest, Tx};
-use std::cell::OnceCell;
+use std::cell::{OnceCell, RefCell};
 use std::collections::{HashMap, HashSet};
+use std::sync::mpsc;
+use std::thread::JoinHandle;
 
 use super::AppState;
 use crate::browser::folders::IncomingTab;
 use crate::storage::Storage;
 use crate::tab::TabSection;
 use load::Loaded;
+
+thread_local! {
+    // Rune runs every window's quit hook on the same event loop. Accepted saves
+    // outlive their window, including those still preparing the original tree.
+    static SAVES: RefCell<Vec<JoinHandle<()>>> = const { RefCell::new(Vec::new()) };
+}
+
+struct Saving {
+    data: Loaded,
+    result: mpsc::Receiver<Result<Summary, String>>,
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct ImportOptions {
@@ -49,11 +63,19 @@ impl ImportOptions {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct Destination {
+    profile: ProfileId,
+    space: SpaceId,
+}
+
 #[derive(Default)]
 pub(crate) struct BookmarkImport {
     work: Latest<Result<Loaded, Error>>,
-    /// The profile whose data the read in flight goes into, chosen when it was asked for.
-    profile: Option<ProfileId>,
+    saving: Option<Saving>,
+    waker: Option<elaris_ui::Waker>,
+    /// Bookmarks and history belong to the profile, tabs to the space that requested them.
+    destination: Option<Destination>,
     pub(crate) skip_tabs: bool,
     pub(crate) include_history: bool,
     /// What the read in flight is from, which the page shows while it runs.
@@ -78,8 +100,64 @@ pub(crate) struct Status {
 }
 
 impl BookmarkImport {
-    pub(super) fn set_waker(&self, waker: elaris_ui::Waker) {
-        self.work.set_waker(waker);
+    pub(super) fn set_waker(&mut self, waker: elaris_ui::Waker) {
+        self.work.set_waker(waker.clone());
+        self.waker = Some(waker);
+    }
+
+    fn save(
+        &mut self,
+        data: Loaded,
+        save: impl FnOnce() -> Result<Summary, String> + Send + 'static,
+    ) {
+        let (send, receive) = mpsc::channel();
+        let wake = self.waker.clone();
+        match std::thread::Builder::new()
+            .name("bookmark-import".into())
+            .spawn(move || {
+                if send.send(save()).is_ok()
+                    && let Some(wake) = wake
+                {
+                    wake();
+                }
+            }) {
+            Ok(job) => {
+                SAVES.with_borrow_mut(|saves| {
+                    saves.retain(|job| !job.is_finished());
+                    saves.push(job);
+                });
+                self.saving = Some(Saving {
+                    data,
+                    result: receive,
+                });
+            }
+            Err(error) => self.fail(
+                format!("Couldn't start the bookmark import: {error}"),
+                false,
+            ),
+        }
+    }
+
+    fn take_saved(&mut self) -> Option<Loaded> {
+        let result = match self.saving.as_ref()?.result.try_recv() {
+            Ok(result) => result,
+            Err(mpsc::TryRecvError::Empty) => return None,
+            Err(mpsc::TryRecvError::Disconnected) => {
+                Err("The import worker stopped unexpectedly.".into())
+            }
+        };
+        let mut data = self.saving.take()?.data;
+        match result {
+            Ok(summary) => {
+                data.report.bookmarks = summary.added;
+                data.report.skipped += summary.skipped;
+            }
+            Err(reason) => data
+                .report
+                .warnings
+                .push(format!("Couldn't import bookmarks. {reason}")),
+        }
+        Some(data)
     }
 
     /// Whether `source` has importable data on this device.
@@ -94,12 +172,12 @@ impl BookmarkImport {
             .contains(&source)
     }
 
-    /// Reads into `profile`, unless another read is running.
+    /// Reads into `destination`, unless another read is running.
     fn start(
         &mut self,
         name: &str,
         from_file: bool,
-        profile: ProfileId,
+        destination: Destination,
         read: impl FnOnce() -> Result<Loaded, Error> + Send + 'static,
     ) {
         if self.running.is_some() {
@@ -107,7 +185,7 @@ impl BookmarkImport {
         }
         self.running = Some(name.to_owned());
         self.from_file = from_file;
-        self.profile = Some(profile);
+        self.destination = Some(destination);
         self.status = None;
         self.work.request((), move |()| read());
     }
@@ -126,6 +204,46 @@ impl BookmarkImport {
 }
 
 impl AppState {
+    fn import_destination(&self) -> Destination {
+        Destination {
+            profile: self.window_profile(),
+            space: self.browser.active_space(),
+        }
+    }
+
+    fn at_import_destination(&self) -> bool {
+        self.bookmark_import.destination == Some(self.import_destination())
+            && self.browser.active_profile() == self.window_profile()
+    }
+
+    /// The last window can close before quit. Its tabs must be in the saved
+    /// session before the views disappear, even if the bookmark write fails.
+    pub(super) fn keep_import_tabs_on_close(&mut self) {
+        if !self.session_persistence_blocked()
+            && self.at_import_destination()
+            && let Some(saving) = &mut self.bookmark_import.saving
+        {
+            let tabs = std::mem::take(&mut saving.data.tabs);
+            self.restore_imported_tabs(tabs);
+        }
+    }
+
+    pub(super) fn finish_bookmark_saves(&mut self) {
+        for save in SAVES.take() {
+            if save.join().is_err() {
+                elaris_core::log::error!("bookmarks", "bookmark import worker panicked");
+            }
+        }
+        // Each window consumes only its own accepted save. Never advance a read
+        // or a Dia prompt while quitting.
+        if let Some(data) = self.bookmark_import.take_saved() {
+            self.bookmark_import.running = None;
+            if !self.session_persistence_blocked() && self.at_import_destination() {
+                self.restore_imported_tabs(data.tabs);
+            }
+        }
+    }
+
     pub(crate) fn import_bookmarks_from(&mut self, source: Source) {
         if self.bookmark_import.running.is_none() {
             let history = std::mem::take(&mut self.bookmark_import.include_history);
@@ -141,10 +259,10 @@ impl AppState {
     }
 
     pub(super) fn import_browser_data(&mut self, source: Source, options: ImportOptions) {
-        let profile = self.window_profile();
+        let destination = self.import_destination();
         let read = self.storage_job(move |storage| Loaded::browser(source, options, storage));
         self.bookmark_import
-            .start(source.label(), false, profile, read);
+            .start(source.label(), false, destination, read);
     }
 
     /// A background job over the window's storage. It keeps the profile open until it is done:
@@ -165,14 +283,19 @@ impl AppState {
     }
 
     pub(super) fn poll_bookmark_import(&mut self, tx: &mut Tx) -> bool {
-        let Some(result) = self.bookmark_import.work.take() else {
+        let result = if self.bookmark_import.saving.is_some() {
+            self.bookmark_import.take_saved().map(Ok)
+        } else {
+            self.bookmark_import.work.take()
+        };
+        let Some(result) = result else {
             return false;
         };
-        if self.bookmark_import.profile != Some(self.window_profile()) {
+        if self.bookmark_import.destination.map(|d| d.profile) != Some(self.window_profile()) {
             // A save already accepted by the original profile cannot be undone. Keep
             // its paths, source name and any pending tabs out of the new profile.
             if let Ok(data) = result
-                && (data.report.bookmarks > 0 || data.report.history > 0 || data.report.skipped > 0)
+                && (data.report.bookmarks > 0 || data.report.history > 0)
             {
                 let partial = !data.tabs.is_empty()
                     || !data.bookmarks.bar.is_empty()
@@ -239,31 +362,32 @@ impl AppState {
         if !data.bookmarks.bar.is_empty() || !data.bookmarks.other.is_empty() {
             let list = self.bookmarks.shared_list();
             let import = std::mem::take(&mut data.bookmarks);
+            let name = data.name.clone();
             let now = super::bookmarks::now();
             let save = self.storage_job(move |storage| {
-                if import.link_count() > 0 {
-                    match list.import(storage, |bookmarks| {
-                        elaris_bookmark_import::merge(bookmarks, &import, &data.name, now)
-                    }) {
-                        Ok(summary) => {
-                            data.report.bookmarks = summary.added;
-                            data.report.skipped += summary.skipped;
-                        }
-                        Err(reason) => data
-                            .report
-                            .warnings
-                            .push(format!("Couldn't import bookmarks. {reason}")),
-                    }
+                if import.link_count() == 0 {
+                    return Ok(Summary::default());
                 }
-                Ok(data)
+                list.import(storage, |bookmarks| {
+                    elaris_bookmark_import::merge_ref(bookmarks, &import, &name, now)
+                })
             });
-            self.bookmark_import.work.request((), move |()| save());
+            self.bookmark_import.save(data, save);
             return;
         }
         let mut report = data.report;
-        let (tabs, skipped) = self.restore_imported_tabs(data.tabs);
-        report.tabs = tabs;
-        report.skipped += skipped;
+        if !data.tabs.is_empty() {
+            if self.at_import_destination() {
+                let (tabs, skipped) = self.restore_imported_tabs(data.tabs);
+                report.tabs = tabs;
+                report.skipped += skipped;
+            } else {
+                report.warnings.push(
+                    "Tabs weren’t restored because the space changed. Switch back to import them."
+                        .into(),
+                );
+            }
+        }
         let status = report.status(&data.name, self.bookmark_import.from_file);
         if self.setup.is_none() {
             self.toasts.show(tx, status.message.clone());

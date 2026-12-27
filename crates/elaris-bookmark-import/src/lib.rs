@@ -24,7 +24,7 @@ mod tests;
 pub use arc::recover_arc_tabs;
 pub use error::Error;
 pub use history::{MAX_VISITS, Visit};
-pub use merge::{Summary, merge};
+pub use merge::{Summary, merge, merge_ref};
 pub use netscape::export_html;
 pub use source::Source;
 pub use tabs::{OpenTab, TabFolder, TabKind, read_dia_export};

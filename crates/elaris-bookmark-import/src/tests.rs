@@ -133,8 +133,11 @@ fn toolbar_only_imports_stay_off_the_bar_without_an_empty_subfolder() {
 #[test]
 fn merging_twice_adds_nothing_new() {
     let mut bookmarks = Bookmarks::default();
-    let first = merge(&mut bookmarks, sample(), "Chrome", 100).unwrap();
-    let second = merge(&mut bookmarks, sample(), "Chrome", 200).unwrap();
+    let empty = merge(&mut bookmarks, Default::default(), "Chrome", 99).unwrap();
+    assert_eq!(empty, crate::Summary::default());
+    let input = sample();
+    let first = crate::merge_ref(&mut bookmarks, &input, "Chrome", 100).unwrap();
+    let second = merge(&mut bookmarks, input, "Chrome", 200).unwrap();
     assert_eq!((first.added, first.skipped), (2, 0));
     assert_eq!((second.added, second.skipped), (0, 2));
     let other = bookmarks.get(BookmarkId::OTHER).unwrap();

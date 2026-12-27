@@ -3,7 +3,6 @@
 //! Adding imported bookmarks to Elaris without disturbing what is there.
 
 use elaris_core::bookmarks::{BookmarkId, Bookmarks, Error, FolderMerge};
-use std::borrow::Borrow;
 
 use crate::{Import, Node};
 
@@ -24,11 +23,20 @@ pub struct Summary {
 /// fills the same folder and skips links it already holds, so it can be repeated safely.
 pub fn merge(
     bookmarks: &mut Bookmarks,
-    import: impl Borrow<Import>,
+    import: Import,
     source: &str,
     now: u64,
 ) -> Result<Summary, Error> {
-    let import = import.borrow();
+    merge_ref(bookmarks, &import, source, now)
+}
+
+/// Like [`merge`], retaining the input for retries against a newer bookmark list.
+pub fn merge_ref(
+    bookmarks: &mut Bookmarks,
+    import: &Import,
+    source: &str,
+    now: u64,
+) -> Result<Summary, Error> {
     bookmarks.merge_into(BookmarkId::OTHER, |other| {
         let mut summary = Summary::default();
         let mut folder = other.folder(&format!("Imported from {source}"), now);
