@@ -15,9 +15,19 @@ function link(text) {
 export function chat({ guildId, channels }, ask, offer, now = Date.now) {
   const sessions = new Map();
   const pending = new Set();
+  const rooms = new Map();
   let requests = [];
   let day;
   let count = 0;
+
+  // Unpinged messages only make sense next to what others just said.
+  function remember(channelId, author, text) {
+    const time = now();
+    const lines = (rooms.get(channelId) ?? []).filter(line => time - line.time < 10 * minute);
+    const recent = lines.map(line => `${line.author}: ${line.text}`).join("\n");
+    rooms.set(channelId, [...lines, { time, author, text: shorten(text, 300) }].slice(-8));
+    return recent;
+  }
 
   return async message => {
     if (message.guildId !== guildId || !channels.has(message.channelId) ||
@@ -26,11 +36,14 @@ export function chat({ guildId, channels }, ask, offer, now = Date.now) {
     const id = message.client.user.id;
     const ping = new RegExp(`<@!?${id}>`, "g");
     const reply = message.mentions.repliedUser?.id === id;
-    const direct = reply || message.mentions.users.has(id) || /\baris\b/i.test(message.content);
-    if (message.type === MessageType.Reply && !direct) return;
+    const direct = reply || message.mentions.users.has(id);
+    const named = /\baris\b/i.test(message.content);
+    if (message.type === MessageType.Reply && !direct && !named) return;
     const text = message.content.replace(ping, "").replace(/<(@[!&]?|#)\d+>/g, "[$1]").trim();
     if (!text && !direct) return;
     const user = message.author.id;
+    const recent = remember(message.channelId, `Member ${user.slice(-4)}`, text);
+    if (!direct && /<@|@everyone|@here/.test(message.content)) return;
     const key = `${message.channelId}:${user}`;
     const time = now();
     const today = Math.floor(time / 86_400_000);
@@ -58,7 +71,7 @@ export function chat({ guildId, channels }, ask, offer, now = Date.now) {
       }
       let answer;
       try {
-        answer = await ask({ direct, history, question });
+        answer = await ask({ direct, named, recent, history, question });
       } catch (error) {
         console.warn(`Luna request failed. ${error.message}`);
         if (direct) await message.reply("I can’t reach Luna right now. Please try again shortly.");
@@ -68,6 +81,7 @@ export function chat({ guildId, channels }, ask, offer, now = Date.now) {
       const content = answer.report ? "I showed you an issue draft to confirm." : shorten(answer, 350);
       const sent = answer.report ? await offer(message, answer.report) :
         await message.reply({ content: link(content), flags: MessageFlags.SuppressEmbeds });
+      remember(message.channelId, "Aris", content);
       const turns = [...history.slice(-2), { role: "user", content: question }, { role: "assistant", content }];
       clearTimeout(sessions.get(key)?.expiry);
       const expiry = setTimeout(() => sessions.delete(key), 10 * minute).unref();

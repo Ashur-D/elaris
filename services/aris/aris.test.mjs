@@ -90,6 +90,20 @@ test("chatter stays silent and even an overlong model answer stays short", async
   assert.equal(replies[0].flags, MessageFlags.SuppressEmbeds);
 });
 
+test("unpinged messages carry the recent chat, and ones aimed at other members never reach Luna", async () => {
+  const calls = [];
+  const send = chat(scope, luna(async request => { calls.push(request); return "SKIP"; }));
+  await send(message({ content: "<@456> try it now" }));
+  await send(message({ content: "@everyone new release" }));
+  assert.equal(calls.length, 0);
+  await send(message({ content: "in general" }));
+  assert.match(calls[0].notes, /Member rson: \[@\] try it now/);
+  assert.match(calls[0].rules, /SKIP by default/);
+  await send(message({ channelId: "help", content: "aris is so dumb" }));
+  assert.doesNotMatch(calls[1].notes, /try it now/);
+  assert.match(calls[1].rules, /talking about you or the name, return only SKIP/);
+});
+
 test("rate limits per user and server before calling Luna, then resets", async () => {
   let time = 0;
   let count = 0;

@@ -3,7 +3,8 @@
 Aris is a Discord Gateway bot for Elaris support. In the channels you select,
 members can ask ordinary browser questions, mention Aris or reply to it.
 GPT-6 Luna gets the project overview and matching sections of the local guides.
-It can stay silent on unrelated conversation. Replies are capped at 350 characters.
+It always answers mentions and replies. Otherwise it speaks only when a message is clearly an Elaris
+question, and stays quiet when unsure. Replies are capped at 350 characters.
 
 ## Connect Discord and Luna
 
@@ -43,8 +44,9 @@ Aris also reads the public issues and pull requests in `obliqueco/elaris`, witho
 checks for changes every five minutes. It reads titles and descriptions, not comments.
 
 Only listed channels in that server are eligible. DMs, bots, webhooks and
-attachments aren't forwarded. Aris keeps two exchanges per member per channel
-in memory for ten minutes, doesn't log message bodies and uses ephemeral Codex threads.
+attachments aren't forwarded. Aris keeps two exchanges per member and the last
+eight messages per channel in memory for ten minutes. It sends those recent messages along with each question so Luna
+can follow the conversation. Replies between members are left out unless they name Aris. It doesn't log message bodies and uses ephemeral Codex threads.
 The provider's own retention policy still applies. Answers come from `guide.md` and the docs of the release named in `luna.mjs`.
 Update both after a release, then restart Aris.
 
