@@ -1699,11 +1699,14 @@ fn tab_selection_waits_for_one_deadline_but_never_delays_a_window_change() {
         }
     };
     let active = || load_session(&path).unwrap().unwrap().active_tab;
+    let interval = std::time::Duration::from_secs(1);
+    let earliest_deadline = std::time::Instant::now() + interval;
     saves.save(snapshot(1, 0)).unwrap();
     saves.save(snapshot(1, 1)).unwrap();
     assert_eq!(active(), 0);
     let wait = saves.retry_in().unwrap();
-    assert!(wait <= std::time::Duration::from_secs(1));
+    assert!(std::time::Instant::now() + wait >= earliest_deadline);
+    assert!(wait <= interval);
     saves.save(snapshot(1, 1)).unwrap();
     assert!(saves.retry_in().unwrap() <= wait);
     // Replacing a window with another, even with identical contents, cannot wait.
