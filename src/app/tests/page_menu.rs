@@ -545,6 +545,51 @@ fn visible_background_links_do_not_need_a_switch_toast() {
 }
 
 #[test]
+fn switching_to_link_tabs_swaps_which_clicks_open_in_front() {
+    for (switch, activate) in [(false, false), (false, true), (true, false), (true, true)] {
+        let (mut runtime, fake, source) = window(false);
+        runtime.update(|state, _| state.set_switch_to_link_tabs(switch));
+        let update = Update::NewTab(source, "https://target.example/".into(), 1, activate);
+        poll(&mut runtime, &fake, vec![update]);
+        assert_eq!(runtime.state.browser.tabs().len(), 2);
+        let in_front = runtime.state.browser.active_tab().unwrap().id() != source;
+        assert_eq!(in_front, switch != activate, "{switch} {activate}");
+    }
+}
+
+#[test]
+fn a_shift_click_opens_a_window_when_it_no_longer_previews() {
+    let url = "https://target.example/a";
+    let (mut runtime, fake, tab) = window(false);
+    runtime.update(|state, _| state.set_shift_click_peek(false));
+    runtime.state.browser.shift_click_peek = false;
+    fake.updates.send(Update::Peek(tab, url.into(), 9)).unwrap();
+    let polled = runtime.state.browser.poll();
+    assert_eq!(polled.window_links, [(tab, url.to_owned())]);
+    assert!(runtime.state.browser.peek.is_none());
+    assert!(
+        fake.commands
+            .try_iter()
+            .any(|command| command == Command::View(tab, ViewCommand::DiscardPrepared(9)))
+    );
+    fake.updates
+        .send(Update::Peek(tab, "javascript:void(0)".into(), 10))
+        .unwrap();
+    assert!(runtime.state.browser.poll().window_links.is_empty());
+
+    // The menu's Peek Link asks by name, so it still previews, once.
+    open_menu(&mut runtime, &fake, tab, link(url));
+    choose(&mut runtime, "Peek Link");
+    poll(&mut runtime, &fake, vec![Update::Peek(tab, url.into(), 11)]);
+    assert!(runtime.state.browser.peek.is_some());
+    runtime.state.browser.dismiss_peek();
+    fake.updates
+        .send(Update::Peek(tab, url.into(), 12))
+        .unwrap();
+    assert_eq!(runtime.state.browser.poll().window_links.len(), 1);
+}
+
+#[test]
 fn offscreen_background_links_still_offer_a_switch() {
     let (mut runtime, fake, source) = window(false);
     runtime.update(|state, _| {

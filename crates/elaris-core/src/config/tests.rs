@@ -586,6 +586,24 @@ fn archive_interval_and_ordered_link_rules_round_trip() {
 }
 
 #[test]
+fn link_settings_keep_the_old_behaviour_by_default_and_round_trip() {
+    let directory = std::env::temp_dir().join(format!(
+        "elaris-config-links-{}-{}",
+        std::process::id(),
+        NEXT_TEMP_FILE.fetch_add(1, Ordering::Relaxed)
+    ));
+    let path = directory.join("config.toml");
+    let defaults = parse(DEFAULT_CONFIG).unwrap().settings;
+    assert!(!defaults.switch_to_link_tabs && defaults.shift_click_peek);
+    write_change(&path, &SettingsChange::SwitchToLinkTabs(true)).unwrap();
+    write_change(&path, &SettingsChange::ShiftClickPeek(false)).unwrap();
+    let result = parse(&fs::read_to_string(&path).unwrap()).unwrap();
+    assert!(result.issues.is_empty(), "{:?}", result.issues);
+    assert!(result.settings.switch_to_link_tabs && !result.settings.shift_click_peek);
+    fs::remove_dir_all(directory).unwrap();
+}
+
+#[test]
 fn pinned_tab_settings_default_like_zen_and_round_trip() {
     let directory = std::env::temp_dir().join(format!(
         "elaris-config-pinned-{}-{}",

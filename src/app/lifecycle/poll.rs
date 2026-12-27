@@ -147,6 +147,8 @@ pub(crate) fn poll(state: &mut AppState, clock: f64, tx: &mut Tx) -> bool {
     if restarted {
         state.set_up_restarted_engine();
     }
+    state.browser.switch_to_link_tabs = state.settings.switch_to_link_tabs;
+    state.browser.shift_click_peek = state.settings.shift_click_peek;
     let mut polled = state.browser.poll_noticed();
     // A prepared foreground link can activate its opener's space inside poll.
     state.follow_space_profile();
@@ -160,7 +162,7 @@ pub(crate) fn poll(state: &mut AppState, clock: f64, tx: &mut Tx) -> bool {
     polled.changed |= state.poll_shields_picker(&polled, tx);
     let content_blocking_changed = state.poll_content_blocker_results(&polled, tx);
     let mini_changed = super::super::mini::poll(state, tx);
-    open_popups(state, &mut polled);
+    open_popups(state, &mut polled, tx);
     if let Some(tab) = polled.activate
         && state.browser.tab(tab).is_some()
     {
@@ -591,7 +593,11 @@ fn started_message(started: &[String]) -> Option<String> {
 }
 
 /// Headless tooling opens no windows, so a popup is a tab there.
-fn open_popups(state: &mut AppState, polled: &mut crate::browser::Polled) {
+fn open_popups(state: &mut AppState, polled: &mut crate::browser::Polled, tx: &mut Tx) {
+    for (source, url) in std::mem::take(&mut polled.window_links) {
+        state.open_link_window(source, &url, state.browser.private, tx);
+        polled.changed = true;
+    }
     for (source, url, request) in std::mem::take(&mut polled.mini_links) {
         state.open_mini_link(source, url, request);
         polled.changed = true;

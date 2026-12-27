@@ -302,7 +302,15 @@ impl Browser {
                     }
                 }
                 Update::Peek(source, url, request) => {
-                    polled.changed |= self.open_peek(source, url, request);
+                    let from_menu = self.menu_peek.take_if(|page| *page == source).is_some();
+                    if from_menu || self.shift_click_peek {
+                        polled.changed |= self.open_peek(source, url, request);
+                    } else {
+                        self.send(source, ViewCommand::DiscardPrepared(request));
+                        if self.can_peek(source, &url) {
+                            polled.window_links.push((source, url));
+                        }
+                    }
                 }
                 Update::MiniLink(source, url, request) => {
                     if self.page(source).is_some_and(|tab| !tab.is_internal())
@@ -381,6 +389,7 @@ impl Browser {
                     polled.changed = true;
                 }
                 Update::NewTab(source, url, request, activate) => {
+                    let activate = activate != self.switch_to_link_tabs;
                     // The new tab browses with its opener's profile, in the opener's space,
                     // whichever space is on screen by the time the engine asks.
                     if self.page(source).is_some_and(|tab| !tab.is_internal())

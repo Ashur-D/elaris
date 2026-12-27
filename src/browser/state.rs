@@ -57,6 +57,8 @@ pub(crate) struct Polled {
     /// Popups pages opened, as (opener, request, activate), for the app to give a window.
     pub(crate) popups: Vec<(TabId, u64, bool)>,
     pub(crate) mini_links: Vec<(TabId, String, u64)>,
+    /// Shift-clicked links to open in a new window, as Peek is off for them.
+    pub(crate) window_links: Vec<(TabId, String)>,
     /// What pages loaded in hidden views reported.
     pub(crate) fetched: Vec<super::Fetched>,
     /// Tabs that fell asleep, for Memory Saver to count the memory they freed.
@@ -109,6 +111,11 @@ pub(crate) struct Browser {
     pub(crate) extension_sidebar: Option<super::extension_sidebar::ExtensionSidebar>,
     pub(super) hidden_sidebars: Vec<super::extension_sidebar::ExtensionSidebar>,
     pub(super) peek_origin: Option<(TabId, [f32; 2])>,
+    /// The page whose menu asked to preview a link, until the engine answers or the page is pressed.
+    pub(super) menu_peek: Option<TabId>,
+    /// The window's settings of the same names, set before each poll.
+    pub(crate) switch_to_link_tabs: bool,
+    pub(crate) shift_click_peek: bool,
     pub(super) promoted_visit: Option<(TabId, elaris_core::context::ProfileId, String, String)>,
     pub(crate) split: Option<split::Split>,
     /// Splits put away while another page is on screen. Each comes back when one of its tabs is
@@ -232,6 +239,9 @@ impl Default for Browser {
             extension_sidebar: None,
             hidden_sidebars: Vec::new(),
             peek_origin: None,
+            menu_peek: None,
+            switch_to_link_tabs: false,
+            shift_click_peek: true,
             promoted_visit: None,
             split: None,
             parked_splits: Vec::new(),

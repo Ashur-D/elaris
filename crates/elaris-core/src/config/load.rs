@@ -275,6 +275,12 @@ fn read(document: &DocumentMut) -> ConfigLoad {
     if let Some(value) = bool_value(document, "pinned_tabs", "separate_favourites", &mut issues) {
         settings.separate_favourites = value;
     }
+    if let Some(value) = bool_value(document, "tabs", "switch_to_link_tabs", &mut issues) {
+        settings.switch_to_link_tabs = value;
+    }
+    if let Some(value) = bool_value(document, "tabs", "shift_click_peek", &mut issues) {
+        settings.shift_click_peek = value;
+    }
     if let Some(hours) = integer_value(document, "tabs", "archive_hours", &mut issues) {
         match hours {
             0 | 12 | 24 | 72 | 168 | 720 => settings.archive_hours = hours as u16,

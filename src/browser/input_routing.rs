@@ -120,6 +120,7 @@ impl Browser {
                     .is_some_and(|p| p.page.id() == id),
             );
             self.input.cmd_press = mods.cmd;
+            self.menu_peek = None;
             // Pane clicks can be delivered before the next frame's focus poll.
             if self.split.is_some() {
                 self.set_viewport_focus(true);

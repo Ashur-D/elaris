@@ -892,6 +892,11 @@ pub struct Settings {
     /// Each favourite shows in one space instead of in every space of its profile.
     pub separate_favourites: bool,
     pub archive_hours: u16,
+    /// A link a page opens in a background tab comes to the front instead, and one it opens in
+    /// front stays in the background.
+    pub switch_to_link_tabs: bool,
+    /// Shift-clicking a link previews it in Peek. Off, it opens in a new window.
+    pub shift_click_peek: bool,
     pub link_routes: Vec<(String, String)>,
     pub toolbar: Toolbar,
     pub horizontal_toolbar: Toolbar,
@@ -987,6 +992,8 @@ impl Default for Settings {
             pinned_other_sites_in_new_tab: true,
             separate_favourites: false,
             archive_hours: 0,
+            switch_to_link_tabs: false,
+            shift_click_peek: true,
             link_routes: Vec::new(),
             toolbar: Toolbar::default(),
             horizontal_toolbar: Toolbar::horizontal(),
@@ -1319,6 +1326,8 @@ pub enum SettingsChange {
     PinnedOtherSitesInNewTab(bool),
     SeparateFavourites(bool),
     ArchiveHours(u16),
+    SwitchToLinkTabs(bool),
+    ShiftClickPeek(bool),
     LinkRoutes(Vec<(String, String)>),
     Toolbar(Toolbar),
     HorizontalToolbar(Toolbar),

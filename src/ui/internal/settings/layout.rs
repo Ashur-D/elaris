@@ -124,6 +124,22 @@ const AUTO_ARCHIVE: Entry = Entry::new(
     "Archive tabs you haven\u{2019}t used",
     "Closes old tabs and keeps them in History → Tab archive. Pinned tabs, folders, splits and tabs playing audio stay open.",
 ).keywords(&["automatically", "inactive", "cleanup", "idle", "history"]);
+const SWITCH_TO_LINK_TABS: Entry = Entry::new(
+    "switch-to-link-tabs",
+    "Switch to links opened in new tabs",
+    if cfg!(target_os = "macos") {
+        "Applies when you \u{2318}-click, middle-click or use the menu. Add Shift to a \u{2318}-click to do the opposite."
+    } else {
+        "Applies when you Ctrl-click, middle-click or use the menu. Add Shift to a Ctrl-click to do the opposite."
+    },
+)
+.keywords(&["background", "foreground", "immediately", "focus", "new tab"]);
+const SHIFT_CLICK_PEEK: Entry = Entry::new(
+    "shift-click-peek",
+    "Preview links with Shift-click",
+    "Shows the page in Peek, over the current tab. When off, Shift-click opens a new window.",
+)
+.keywords(&["peek", "glance", "preview", "new window"]);
 pub(super) const LINK_ROUTES: Entry = Entry::new(
     "link-routes",
     "Open links in",
@@ -203,6 +219,8 @@ pub(super) const ENTRIES: &[&Entry] = &[
     &SIDEBAR_PINNED,
     &FOLDER_DELETE,
     &AUTO_ARCHIVE,
+    &SWITCH_TO_LINK_TABS,
+    &SHIFT_CLICK_PEEK,
     &LINK_ROUTES,
     &PINNED_CLOSE,
     &PINNED_RESTORE,
@@ -226,6 +244,7 @@ pub(super) fn sections(cx: &mut PageContext) -> Vec<El> {
         tabs(cx),
         pinned_tabs(cx),
         split_view(cx),
+        links(cx),
         super::link_routes::view(cx),
     ]);
     sections
@@ -371,6 +390,28 @@ fn tabs(cx: &mut PageContext) -> El {
         .build(state, theme, cx.overlays);
     rows.push(setting(cx, &AUTO_ARCHIVE, archive));
     section("Tabs", theme, rows)
+}
+
+/// What clicking a page's link with a key held or the middle button does.
+fn links(cx: &mut PageContext) -> El {
+    section(
+        "Links",
+        cx.theme,
+        [
+            preference(
+                cx,
+                &SWITCH_TO_LINK_TABS,
+                |s| s.settings.switch_to_link_tabs,
+                AppState::set_switch_to_link_tabs,
+            ),
+            preference(
+                cx,
+                &SHIFT_CLICK_PEEK,
+                |s| s.settings.shift_click_peek,
+                AppState::set_shift_click_peek,
+            ),
+        ],
+    )
 }
 
 /// What favourites and pinned tabs do on close, on launch, and when the address bar leaves their

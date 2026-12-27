@@ -638,8 +638,7 @@ fn link_destinations(menu: Menu, state: &AppState, id: TabId, request: u64, url:
     )
     .item(item(id, "Peek Link", move |s, _| {
         let point = s.page_menu.point_in_page;
-        s.browser.note_peek_origin(id, point);
-        s.browser.send(id, ViewCommand::PeekContext(request));
+        s.browser.peek_context_link(id, point, request);
     }))
 }
 

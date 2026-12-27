@@ -401,6 +401,20 @@ impl super::AppState {
         }
     }
 
+    pub(crate) fn set_switch_to_link_tabs(&mut self, enabled: bool) {
+        if self.settings.switch_to_link_tabs != enabled {
+            self.settings.switch_to_link_tabs = enabled;
+            self.save_setting(SettingsChange::SwitchToLinkTabs(enabled));
+        }
+    }
+
+    pub(crate) fn set_shift_click_peek(&mut self, enabled: bool) {
+        if self.settings.shift_click_peek != enabled {
+            self.settings.shift_click_peek = enabled;
+            self.save_setting(SettingsChange::ShiftClickPeek(enabled));
+        }
+    }
+
     pub(crate) fn set_new_tab_position(&mut self, position: NewTabPosition) {
         if self.settings.new_tab_position != position {
             self.settings.new_tab_position = position;

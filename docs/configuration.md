@@ -244,6 +244,24 @@ again puts each back in its space.
 separate_favourites = true
 ```
 
+## Links
+
+In **Settings → Tabs & sidebar → Links**, **Switch to links opened in new tabs** brings a link to
+the front when you Ctrl-click it (Command-click on macOS), middle-click it or choose **Open Link in
+New Tab**. Adding Shift to the Ctrl-click or Command-click then opens it in the background. It is off
+by default, which is the other way round.
+
+**Preview links with Shift-click** is on by default and opens the link in Peek. When it is off,
+Shift-click opens the link in a new window. **Peek Link** in the page menu works either way.
+
+Neither changes an ordinary click, or a link the website itself opens in a new tab or window.
+
+```toml
+[tabs]
+switch_to_link_tabs = false
+shift_click_peek = true
+```
+
 ## Page zoom
 
 Set the default under **Settings → Site settings**. Zooming with the shortcut or zoom menu

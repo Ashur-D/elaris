@@ -125,22 +125,32 @@ impl Browser {
         self.start_peek(source, url.to_owned(), None)
     }
 
-    fn start_peek(&mut self, source: TabId, url: String, request: Option<u64>) -> bool {
+    /// Opens the link the page menu `request` was opened on in Peek, whatever Shift-click does.
+    pub(crate) fn peek_context_link(&mut self, source: TabId, point: [f32; 2], request: u64) {
+        self.note_peek_origin(source, point);
+        self.menu_peek = Some(source);
+        self.send(source, ViewCommand::PeekContext(request));
+    }
+
+    /// Whether the page `source` is on screen, in Peek or a pane, and `url` is one Peek opens.
+    pub(super) fn can_peek(&self, source: TabId, url: &str) -> bool {
         let is_preview = self
             .peek
             .as_ref()
             .is_some_and(|peek| peek.page.id() == source);
+        (is_preview || self.visible_tabs().contains(&Some(source)))
+            && matches!(
+                url.split_once(':').map(|(scheme, _)| scheme),
+                Some("http" | "https" | "file")
+            )
+    }
+
+    fn start_peek(&mut self, source: TabId, url: String, request: Option<u64>) -> bool {
         // Peek browses with the profile of the page it came from.
         let owner = self
             .page(source)
             .and_then(|tab| Some((tab.site(), tab.handle(&self.engines)?)));
-        if (!is_preview && !self.visible_tabs().contains(&Some(source)))
-            || !matches!(
-                url.split_once(':').map(|(scheme, _)| scheme),
-                Some("http" | "https" | "file")
-            )
-            || owner.is_none()
-        {
+        if !self.can_peek(source, &url) || owner.is_none() {
             if let Some(request) = request {
                 self.send(source, ViewCommand::DiscardPrepared(request));
             }
