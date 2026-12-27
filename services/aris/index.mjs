@@ -1,5 +1,6 @@
 import { Client, Events, GatewayIntentBits, Options } from "discord.js";
 import { chat } from "./chat.mjs";
+import { codex } from "./codex.mjs";
 import { command, issues } from "./issues.mjs";
 import { luna } from "./luna.mjs";
 
@@ -15,7 +16,8 @@ if (![guildId, ...channels].every(id => /^\d{17,20}$/.test(id))) {
   throw new Error("Set a Discord server ID and comma-separated channel IDs.");
 }
 const token = required("DISCORD_TOKEN");
-const onMessage = chat({ guildId, channels }, luna(required("OPENAI_API_KEY")));
+const run = codex();
+const onMessage = chat({ guildId, channels }, luna(run));
 const onCommand = issues({ guildId, channels });
 const client = new Client({
   intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMessages, GatewayIntentBits.MessageContent],
@@ -43,7 +45,10 @@ client.on(Events.InteractionCreate, interaction => {
   onCommand(interaction).catch(() => console.warn("Discord interaction failed."));
 });
 for (const signal of ["SIGTERM", "SIGINT"]) {
-  process.once(signal, () => client.destroy());
+  process.once(signal, () => {
+    run.stop();
+    client.destroy();
+  });
 }
 try {
   await client.login(token);

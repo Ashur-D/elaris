@@ -1,0 +1,117 @@
+import { spawn } from "node:child_process";
+import { mkdtempSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
+import { join } from "node:path";
+import { createInterface } from "node:readline";
+
+const inherited = ["PATH", "HOME", "USER", "TMPDIR", "SSL_CERT_FILE"];
+
+export function codex({ command = "codex", args = ["app-server"], timeout = 30_000 } = {}) {
+  const cwd = mkdtempSync(join(tmpdir(), "aris-"));
+  const env = Object.fromEntries(inherited.filter(name => process.env[name]).map(name => [name, process.env[name]]));
+  env.CODEX_HOME = process.env.ARIS_CODEX_HOME || join(homedir(), ".codex-aris");
+  let server;
+
+  function start() {
+    const child = spawn(command, args, { cwd, env, stdio: ["pipe", "pipe", "ignore"] });
+    const calls = new Map();
+    const turns = new Map();
+    let nextId = 0;
+    const send = message => child.stdin.write(`${JSON.stringify(message)}\n`);
+    const call = (method, params) => new Promise((resolve, reject) => {
+      const id = ++nextId;
+      calls.set(id, { resolve, reject });
+      send({ id, method, params });
+    });
+    const stop = () => {
+      if (server?.child === child) server = undefined;
+      for (const { reject } of [...calls.values(), ...turns.values()]) reject(new Error("Codex stopped"));
+      calls.clear();
+      turns.clear();
+    };
+    child.on("error", stop);
+    child.on("exit", stop);
+    child.stdin.on("error", stop);
+    createInterface({ input: child.stdout }).on("line", line => {
+      const { id, method, params, result, error } = JSON.parse(line);
+      if (method && id !== undefined) {
+        send({ id, error: { code: -32601, message: "Not supported" } });
+      } else if (id !== undefined) {
+        const pending = calls.get(id);
+        calls.delete(id);
+        if (error) pending?.reject(new Error("Codex rejected the request"));
+        else pending?.resolve(result);
+      } else {
+        const turn = turns.get(params?.threadId);
+        if (method === "item/completed" && params.item.type === "agentMessage") {
+          if (turn) turn.text = params.item.text;
+        } else if (method === "turn/completed" && turn) {
+          if (params.turn.status === "completed") turn.resolve(turn.text);
+          else turn.reject(new Error(`Codex turn failed: ${JSON.stringify(params.turn.error?.codexErrorInfo ?? "unknown")}`));
+        }
+      }
+    });
+    const ready = call("initialize", {
+      clientInfo: { name: "elaris-aris", version: "1" },
+      capabilities: { experimentalApi: true },
+    }).then(() => send({ method: "initialized" }));
+    return { child, call, turns, ready };
+  }
+
+  async function ask({ rules, notes, history, question }, { call, turns, ready }) {
+    await ready;
+    const started = await call("thread/start", {
+      model: "gpt-6-luna",
+      cwd,
+      ephemeral: true,
+      isolatedDynamicTools: true,
+      environments: [],
+      sandbox: "read-only",
+      approvalPolicy: "never",
+      serviceTier: "default",
+      baseInstructions: rules,
+      developerInstructions: notes,
+    });
+    const threadId = started.thread.id;
+    try {
+      // Older Codex versions ignore this option and would give Discord members a shell.
+      if (started.isolatedDynamicTools !== true) throw new Error("Codex is not isolated");
+      if (history.length) {
+        await call("thread/inject_items", {
+          threadId,
+          items: history.map(({ role, content }) => ({
+            type: "message", role, content: [{ type: role === "user" ? "input_text" : "output_text", text: content }],
+          })),
+        });
+      }
+      const answer = new Promise((resolve, reject) => turns.set(threadId, { resolve, reject }));
+      const [text] = await Promise.all([
+        answer,
+        call("turn/start", { threadId, effort: "low", input: [{ type: "text", text: question }] }),
+      ]);
+      return text;
+    } finally {
+      turns.delete(threadId);
+      call("thread/unsubscribe", { threadId }).catch(() => {});
+    }
+  }
+
+  const run = async request => {
+    const current = server ??= start();
+    let timer;
+    const expired = new Promise((_, reject) => {
+      timer = setTimeout(() => {
+        reject(new Error("Codex timed out"));
+        if (server === current) server = undefined;
+        current.child.kill();
+      }, timeout);
+    });
+    try {
+      return await Promise.race([ask(request, current), expired]);
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+  run.stop = () => server?.child.kill();
+  return run;
+}

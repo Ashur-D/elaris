@@ -55,8 +55,8 @@ export function chat({ guildId, channels }, ask, now = Date.now) {
       let answer;
       try {
         answer = await ask({ direct, history, question });
-      } catch {
-        console.warn("Luna request failed.");
+      } catch (error) {
+        console.warn(`Luna request failed. ${error.message}`);
         if (direct) await message.reply("I can’t reach Luna right now. Please try again shortly.");
         return;
       }

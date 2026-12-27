@@ -14,10 +14,16 @@ It can stay silent on unrelated conversation. Replies are capped at 350 characte
    Grant **View Channel**, **Send Messages** and **Read Message History** in
    the selected help channels, not Administrator. Members need **Use Application Commands**.
    Under **User Settings → Advanced**, enable Developer Mode to copy server and channel IDs.
-3. Use a dedicated OpenAI project key with Responses API access to `gpt-6-luna`.
-   If using [subscription API credits](https://help.openai.com/en/articles/20001626-api-credits-benefit-for-eligible-chatgpt-subscriptions),
-   claim them first and check the receiving organization and its billing settings.
-   A ChatGPT login isn't an API key. API usage beyond available credits can cost money.
+3. Install the [Codex CLI](https://developers.openai.com/codex/cli) and sign in with the ChatGPT
+   account whose Codex allowance Aris should use. Its login is separate from your own:
+
+   ```sh
+   mkdir -p -m 700 ~/.codex-aris
+   CODEX_HOME=~/.codex-aris codex login
+   ```
+
+   Every member's question draws from that account's limit. OpenAI's terms don't
+   normally allow this, so only run it with OpenAI's permission.
 4. Set these values in the host's secret manager, or for local testing in
    `services/aris/.env` (ignored by Git, restrict permissions to the owner):
 
@@ -25,7 +31,6 @@ It can stay silent on unrelated conversation. Replies are capped at 350 characte
    DISCORD_TOKEN=
    DISCORD_GUILD_ID=
    DISCORD_CHANNEL_IDS=
-   OPENAI_API_KEY=
    ```
 
    Channel IDs are comma-separated. Use dedicated text channels and tell
@@ -36,8 +41,8 @@ It can stay silent on unrelated conversation. Replies are capped at 350 characte
 
 Only listed channels in that server are eligible. DMs, bots, webhooks and
 attachments aren't forwarded. Aris keeps two exchanges per member per channel
-in memory for ten minutes, doesn't log message bodies and requests `store: false`.
-The provider's own retention policy still applies. Rebuild after updating the guides.
+in memory for ten minutes, doesn't log message bodies and uses ephemeral Codex threads.
+The provider's own retention policy still applies. Restart Aris after updating the guides.
 
 ## Run
 
@@ -50,20 +55,19 @@ npm test
 npm start
 ```
 
-For continuous availability, run **one replica** on an always-on host with
-outbound HTTPS and WebSocket access. No public port or Discord webhook is needed.
-From the checkout root:
+Run **one copy** on a machine that stays awake, with outbound HTTPS and WebSocket
+access. No public port or Discord webhook is needed.
 
-```sh
-docker build -f services/aris/Dockerfile -t elaris-aris .
-docker run -d --name aris --restart unless-stopped --env-file services/aris/.env elaris-aris
-```
+Aris starts `codex app-server` and gives each question a new isolated thread with no
+tools, files, MCP servers or inherited instructions. It refuses to answer if Codex
+doesn't confirm that isolation. Codex 0.179.0 is known to work. Set `ARIS_CODEX_HOME`
+to use a different login folder.
 
 The ready log follows registration of the server's `/issue` command. Test
 `How do I import my bookmarks?` without a ping, reply `What about Arc?`,
 then mention Aris. Check that other channels stay quiet. Luna requests are
 limited to six per member per minute, 30 per minute overall and 500 per UTC
-day. Limits are in memory and reset on restart, not a hard billing cap.
+day. Limits are in memory and reset on restart, not a cap on Codex usage.
 
 ## Public issues
 

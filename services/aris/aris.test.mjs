@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { MessageFlags, MessageType } from "discord.js";
 import { chat } from "./chat.mjs";
+import { codex } from "./codex.mjs";
 import { command, issues } from "./issues.mjs";
 import { luna } from "./luna.mjs";
 import { handle } from "../feedback/worker.mjs";
@@ -23,14 +24,9 @@ function message(overrides = {}) {
 test("unpinged questions use Luna with local guides; replies and mentions use scoped history", async () => {
   const calls = [];
   const replies = [];
-  const ask = luna("fixture", async (url, options) => {
-    assert.equal(url, "https://api.openai.com/v1/responses");
-    assert.equal(options.headers.Authorization, "Bearer fixture");
-    calls.push(JSON.parse(options.body));
-    return Response.json({ output: [
-      { type: "reasoning" },
-      { type: "message", content: [{ type: "output_text", text: "Try Settings → Bookmarks." }] },
-    ] });
+  const ask = luna(async request => {
+    calls.push(request);
+    return "Try Settings → Bookmarks.";
   });
   const send = chat(scope, ask);
   await send(message({ reply: async result => {
@@ -38,24 +34,23 @@ test("unpinged questions use Luna with local guides; replies and mentions use sc
     return { id: "first" };
   } }));
   assert.equal(replies[0].content, "Try Settings → Bookmarks.");
-  assert.equal(calls[0].model, "gpt-6-luna");
-  assert.equal(calls[0].store, false);
-  assert.match(calls[0].instructions, /docs\/browser-import.md/);
-  assert.match(calls[0].instructions, /SKIP/);
+  assert.match(calls[0].notes, /docs\/browser-import.md/);
+  assert.match(calls[0].rules, /SKIP/);
   await send(message({
     type: MessageType.Reply, mentions: { repliedUser: bot }, reference: { messageId: "first" }, content: "From Arc too?",
   }));
-  assert.match(calls[1].instructions, /addressed directly/);
-  assert.deepEqual(calls[1].input, [
+  assert.match(calls[1].rules, /addressed directly/);
+  assert.equal(calls[1].question, "From Arc too?");
+  assert.deepEqual(calls[1].history, [
     { role: "user", content: "How do I import bookmarks?" },
     { role: "assistant", content: replies[0].content },
-    { role: "user", content: "From Arc too?" },
   ]);
   await send(message({ channelId: "help", mentions: { users: new Set([bot.id]) }, content: "<@123> Hello" }));
-  assert.deepEqual(calls[2].input, [{ role: "user", content: "Hello" }]);
-  assert.match(calls[2].instructions, /addressed directly/);
+  assert.equal(calls[2].question, "Hello");
+  assert.deepEqual(calls[2].history, []);
+  assert.match(calls[2].rules, /addressed directly/);
   await send(message({ author: { id: "other" } }));
-  assert.equal(calls[3].input.length, 1);
+  assert.deepEqual(calls[3].history, []);
 });
 
 test("a new member replying to Aris gets the public answer as context, not the original user's history", async () => {
@@ -86,9 +81,7 @@ test("chatter stays silent and even an overlong model answer stays short", async
     replies.push(result);
     return { id: "answer" };
   };
-  const ask = luna("fixture", async () => Response.json({
-    output: [{ type: "message", content: [{ type: "output_text", text: "SKIP" }] }],
-  }));
+  const ask = luna(async () => "SKIP");
   await chat(scope, ask)(message({ content: "lunch time", reply }));
   assert.equal(replies.length, 0);
   await chat(scope, async () => "Long reply. ".repeat(100))(message({ reply }));
@@ -107,6 +100,65 @@ test("rate limits per user and server before calling Luna, then resets", async (
   time += 60000;
   await send(message());
   assert.equal(count, 31);
+});
+
+const appServer = `
+  const send = message => console.log(JSON.stringify(message));
+  const seen = [];
+  require("node:readline").createInterface({ input: process.stdin }).on("line", line => {
+    const { id, method, params } = JSON.parse(line);
+    if (!method) return;
+    seen.push({ method, params });
+    if (id === undefined) return;
+    if (method === "turn/start" && params.input[0].text === "crash") process.exit(1);
+    send({ id, result: method === "thread/start"
+      ? { thread: { id: "t" }, isolatedDynamicTools: process.argv[1] === "isolated" && params.isolatedDynamicTools }
+      : {} });
+    if (method !== "turn/start" || params.input[0].text === "hang") return;
+    const failed = params.input[0].text === "fail";
+    const text = JSON.stringify({ seen, env: Object.keys(process.env), home: process.env.CODEX_HOME });
+    send({ method: "item/completed", params: { threadId: "t", item: { type: "agentMessage", text } } });
+    send({ method: "turn/completed", params: { threadId: "t", turn: { status: failed ? "failed" : "completed" } } });
+  });
+`;
+const fakeCodex = (mode, timeout) => codex({ command: process.execPath, args: ["-e", appServer, mode], timeout });
+const prompt = (question, history = []) => ({ rules: "Rules", notes: "Notes", history, question });
+
+test("Codex runs Luna without tools, files or Aris's Discord secrets", async () => {
+  process.env.DISCORD_TOKEN = "fixture";
+  const run = fakeCodex("isolated");
+  try {
+    const { seen, env, home } = JSON.parse(await run(prompt("Hello", [{ role: "assistant", content: "Hi" }])));
+    const thread = seen.find(entry => entry.method === "thread/start").params;
+    assert.equal(thread.model, "gpt-6-luna");
+    assert.equal(thread.isolatedDynamicTools, true);
+    assert.deepEqual(thread.environments, []);
+    assert.equal(thread.ephemeral, true);
+    assert.equal(thread.sandbox, "read-only");
+    assert.equal(thread.approvalPolicy, "never");
+    assert.equal(seen.find(entry => entry.method === "thread/inject_items").params.items[0].content[0].text, "Hi");
+    assert.ok(!env.includes("DISCORD_TOKEN"));
+    assert.match(home, /\.codex-aris$/);
+  } finally {
+    run.stop();
+    delete process.env.DISCORD_TOKEN;
+  }
+});
+
+test("Codex is refused without isolation, and recovers after failures, crashes and timeouts", async () => {
+  const open = fakeCodex("open");
+  await assert.rejects(open(prompt("Hello")), /not isolated/);
+  open.stop();
+  const run = fakeCodex("isolated", 1000);
+  try {
+    await assert.rejects(run(prompt("fail")), /turn failed/);
+    await assert.rejects(run(prompt("crash")), /stopped/);
+    assert.ok(await run(prompt("Hello")));
+    await assert.rejects(run(prompt("hang")), /timed out/);
+    assert.ok(await run(prompt("Hello")));
+  } finally {
+    run.stop();
+  }
 });
 
 const fields = {
