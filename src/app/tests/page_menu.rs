@@ -152,12 +152,11 @@ fn a_link_opens_in_another_window_split_view_or_peek_and_saves() {
     assert_eq!(
         labels(&runtime),
         [
-            "Open Link",
             "Open Link in New Tab",
             "Open Link in New Window",
-            "Open Link in Private Window",
-            "Open Link in Mini Window",
             "Open Link in Split View",
+            "Open Link in Incognito Window",
+            "Open Link in Mini Window",
             "Peek Link",
             "Save Link As…",
             "Copy Link Address",
@@ -805,7 +804,7 @@ fn a_private_window_keeps_links_private_and_saves_nothing() {
     assert!(
         !labels
             .iter()
-            .any(|label| label == "Open Link in Private Window")
+            .any(|label| label == "Open Link in Incognito Window")
     );
     assert!(!labels.iter().any(|label| label == "Save Link As…"));
 }
@@ -849,9 +848,9 @@ fn links_that_only_work_in_their_page_stay_there() {
         let labels = labels(&runtime);
         for elsewhere in [
             "Open Link in New Window",
-            "Open Link in Private Window",
-            "Open Link in Mini Window",
             "Open Link in Split View",
+            "Open Link in Incognito Window",
+            "Open Link in Mini Window",
             "Peek Link",
         ] {
             assert!(
