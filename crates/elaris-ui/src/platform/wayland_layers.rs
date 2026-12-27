@@ -261,6 +261,16 @@ impl SurfaceLayers {
     }
 }
 
+/// Which of the surfaces `shown` under the window this frame punches out, and whether it covers
+/// them instead because the punch is still compiling. Then the window needs another frame: what the
+/// app commits to a surface draws none, so the surface would stay covered.
+pub(crate) fn punched(shown: Vec<usize>, see_through: bool, ready: impl FnOnce() -> bool) -> (Vec<usize>, bool) {
+    if shown.is_empty() || !see_through {
+        return (Vec::new(), false);
+    }
+    if ready() { (shown, false) } else { (Vec::new(), true) }
+}
+
 impl Layer {
     /// Moves and sizes the surface for the window's next commit, or, once its place holds, lets
     /// it commit on its own again.
@@ -330,5 +340,19 @@ impl Drop for SurfaceLayers {
             painter.pixels.destroy();
         }
         self.queue.flush().ok();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::punched;
+
+    #[test]
+    fn a_window_covering_its_surfaces_draws_until_the_punch_is_ready() {
+        assert_eq!(punched(vec![7], true, || false), (vec![], true));
+        assert_eq!(punched(vec![7], true, || true), (vec![7], false));
+        // Nothing to punch out: the window may rest however long the punch takes.
+        assert_eq!(punched(vec![], true, || false), (vec![], false));
+        assert_eq!(punched(vec![7], false, || false), (vec![], false));
     }
 }
