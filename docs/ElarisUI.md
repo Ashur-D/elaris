@@ -160,7 +160,10 @@ Elaris UI is first-party code. It keeps Rune's lint strictness where the code al
   `undocumented_unsafe_blocks` are denied.
 - **`unwrap`/`expect`/`todo`.** The crates still `allow` `unwrap_used` (373 hits in non-test code), `expect_used` (162) and
   `todo` (0). They are temporary allowances. `tools/check_ui_lints.py` counts them per crate and fails CI when a count rises above
-  `tools/ui_lint_baseline.json`; lower the baseline with `--update` after removing some. Tests may use them.
+  `tools/ui_lint_baseline.json` on macOS or `tools/ui_lint_baseline_linux.json` on Linux. The native backend code differs
+  between hosts, so CI checks both macOS and x86-64 Linux independently. The original baseline commit (`3a2c807e`) also counted 320
+  `elaris-ui` unwraps on Linux with Rust 1.98; the Linux baseline starts at the current, lower count of 318.
+  Lower the appropriate baseline with `--update` on that host after removing some. Tests may use them.
 - **`type_complexity`** is allowed in `elaris-ui` only; its signatures are inherited.
 - **`needless_range_loop`** is allowed in `elaris-ui` (temporary; Rust 1.100's clippy flags its indexed loops). **`default_constructed_unit_structs`**
   is allowed in `elaris-ui-media` because `backend::Native` is a unit struct only on some platforms. A few `needless_bool` cases are allowed

@@ -144,7 +144,8 @@ jobs:
         if: runner.os == 'Linux' && runner.arch == 'X64'
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - name: Check the unwrap, expect and todo ratchet
-        if: runner.os == 'macOS' && needs.changes.outputs.skip-framework != 'true'
+        # The native backend warning counts differ on Linux and macOS. Ratchet both.
+        if: needs.changes.outputs.skip-framework != 'true' && (runner.os == 'macOS' || (runner.os == 'Linux' && runner.arch == 'X64'))
         run: ./elaris check --only ui-lints
 
   # Link the browser tests in parallel with workspace Clippy. Neither the
