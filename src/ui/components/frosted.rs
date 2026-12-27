@@ -15,6 +15,10 @@ pub(crate) trait Frosted {
     /// what Rune draws behind it by `sigma` under `tint`. Otherwise the element keeps its own
     /// fill, which also shows wherever the glass can't be drawn.
     fn liquid_glass(self, on: bool, tint: Color, sigma: f32) -> Self;
+
+    /// Applies the shared glass treatment while preserving an authored fallback on platforms
+    /// without a native material.
+    fn glass_surface(self, on: bool, tint: Color, sigma: f32, radius: f32) -> Self;
 }
 
 impl Frosted for El {
@@ -35,5 +39,11 @@ impl Frosted for El {
         } else {
             self.frosted(true, tint, sigma)
         }
+    }
+
+    fn glass_surface(self, on: bool, tint: Color, sigma: f32, radius: f32) -> Self {
+        self.radius(radius)
+            .clip_rounded(radius)
+            .liquid_glass(on, tint, sigma)
     }
 }
