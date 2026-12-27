@@ -461,8 +461,8 @@ mod tests {
                 1278.0
             };
             runtime.pointer_move(edge, 320.0);
-            runtime.frame(1.0);
-            runtime.frame(1.0);
+            runtime.frame(0.0);
+            settle_peek(runtime, 1.0);
             customize(runtime, window.nested);
             settle(runtime);
             let panel = rect(runtime, "sidebar-peek");
@@ -628,8 +628,8 @@ mod tests {
             runtime.update(|state, _| state.sidebar.collapsed = true);
             runtime.frame(0.0);
             runtime.pointer_move(2.0, 320.0);
-            runtime.frame(1.0);
-            runtime.frame(1.0);
+            runtime.frame(0.0);
+            settle_peek(runtime, 1.0);
             assert!(runtime.presented("sidebar-peek").is_some());
             customize(runtime, window.nested);
             assert!(open(runtime));

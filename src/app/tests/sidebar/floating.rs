@@ -3,53 +3,174 @@
 use super::*;
 use elaris_core::settings::PageStyle;
 
-#[test]
-fn floating_sidebar_stays_open_only_across_its_window_edge() {
+/// Runs `seconds` of short frames, polling the peek timer after each as the app does.
+fn run(runtime: &mut elaris_ui::Runtime<AppState>, seconds: f64) {
+    const FRAME: f64 = 0.01;
+    for _ in 0..(seconds / FRAME).round() as usize {
+        runtime.frame(FRAME);
+        runtime.update_if(|state, tx| crate::ui::settle_sidebar_peek(state, tx.clock(), tx));
+    }
+}
+
+fn collapsed(side: SidebarSide, toolbar: bool) -> AppState {
+    let mut state = AppState::new(Some("one.example"));
+    state.settings.sidebar_side = side;
+    state.settings.collapsed_toolbar = toolbar;
+    state.sidebar.collapsed = true;
+    state
+}
+
+/// The x of a point `distance` in from the window edge the sidebar floats in from.
+fn from_edge(side: SidebarSide, distance: f32) -> f32 {
+    match side {
+        SidebarSide::Left => distance,
+        SidebarSide::Right => 960.0 - distance,
+    }
+}
+
+/// Runs `test` with the sidebar on both sides, and the toolbar hidden and shown.
+fn each_layout(test: impl Fn(SidebarSide, bool)) {
     for side in [SidebarSide::Left, SidebarSide::Right] {
-        let mut state = AppState::new(Some("one.example"));
-        state.settings.sidebar_side = side;
-        state.sidebar.collapsed = true;
-        let mut runtime = peeking_runtime(state);
-
-        let edge = if side == SidebarSide::Right {
-            959.0
-        } else {
-            1.0
-        };
-        runtime.pointer_move(edge, 320.0);
-        runtime.frame(0.0);
-        runtime.pointer_leave();
-        settle_peek(&mut runtime, 0.0);
-        settle_peek(&mut runtime, 0.2);
-        assert!(element_rect(&runtime, "sidebar-peek").is_some());
-
-        runtime.pointer_move(480.0, 320.0);
-        settle_peek(&mut runtime, 0.0);
-        settle_peek(&mut runtime, 0.2);
-        assert!(element_rect(&runtime, "sidebar-peek").is_none());
+        for toolbar in [false, true] {
+            test(side, toolbar);
+        }
     }
 }
 
 #[test]
-fn where_the_pointer_opens_the_floating_sidebar_decides_whether_leaving_keeps_it() {
-    for (point, stays) in [([2.0, 320.0], true), ([4.0, 639.0], false)] {
-        let mut state = AppState::new(Some("one.example"));
-        state.sidebar.collapsed = true;
+fn only_a_rest_on_the_window_edge_floats_the_sidebar_in() {
+    each_layout(|side, toolbar| {
         let mut runtime = elaris_ui::Runtime::new(
-            state,
+            collapsed(side, toolbar),
             crate::ui::view,
             (960.0, 640.0),
             elaris_ui::Env::new(false, 1.0),
         );
         runtime.frame(0.0);
-        runtime.pointer_move(point[0], point[1]);
-        runtime.frame(1.0);
-        runtime.frame(1.0);
+        for _ in 0..3 {
+            runtime.pointer_move(from_edge(side, 2.0), 320.0);
+            run(&mut runtime, 0.04);
+            runtime.pointer_move(from_edge(side, 30.0), 320.0);
+            run(&mut runtime, 0.1);
+            assert!(!runtime.state.sidebar.peeking, "{side:?}: a brush");
+        }
+        runtime.pointer_move(from_edge(side, 2.0), 320.0);
+        run(&mut runtime, 0.1);
+        assert!(runtime.state.sidebar.peeking, "{side:?}: a rest");
+    });
+}
+
+#[test]
+fn the_floating_sidebar_forgives_a_short_way_past_its_edge() {
+    each_layout(|side, toolbar| {
+        let mut runtime = peeking_runtime(collapsed(side, toolbar));
+        let reach = runtime.state.page_inset() + runtime.state.sidebar.width;
+        runtime.pointer_move(from_edge(side, reach + 11.0), 320.0);
+        run(&mut runtime, 1.0);
+        assert!(runtime.state.sidebar.peeking, "{side:?}");
+
+        runtime.pointer_move(from_edge(side, reach + 13.0), 320.0);
+        run(&mut runtime, 0.2);
+        assert!(runtime.state.sidebar.peeking, "{side:?}");
+        run(&mut runtime, 0.1);
+        assert!(!runtime.state.sidebar.peeking, "{side:?}");
+    });
+}
+
+#[test]
+fn a_short_slip_onto_the_page_never_moves_the_floating_sidebar() {
+    each_layout(|side, toolbar| {
+        let mut runtime = peeking_runtime(collapsed(side, toolbar));
+        let shown = runtime.presented("sidebar-peek").unwrap().0;
+        for _ in 0..3 {
+            for (x, seconds) in [(480.0, 0.2), (from_edge(side, 100.0), 0.4)] {
+                runtime.pointer_move(x, 320.0);
+                run(&mut runtime, seconds);
+                assert!(runtime.state.sidebar.peeking, "{side:?}");
+                assert_eq!(runtime.presented("sidebar-peek").unwrap().0, shown);
+            }
+        }
+    });
+}
+
+#[test]
+fn overshooting_the_window_edge_keeps_the_floating_sidebar_longer_than_other_exits() {
+    each_layout(|side, toolbar| {
+        let edge = from_edge(side, 1.0);
+        for (from, focused, overshoots) in [
+            ([edge, 320.0], true, true),
+            ([edge, 320.0], false, false),
+            ([from_edge(side, 4.0), 639.0], true, false),
+            ([from_edge(side, 100.0), 639.0], true, false),
+            ([480.0, 320.0], true, false),
+        ] {
+            let mut runtime = peeking_runtime(collapsed(side, toolbar));
+            runtime.pointer_move(from[0], from[1]);
+            runtime.pointer_leave();
+            runtime.update(|state, _| state.browser.set_window_focus(focused));
+            let exit = format!("{side:?} from {from:?}, focused: {focused}");
+            run(&mut runtime, 0.2);
+            assert!(runtime.state.sidebar.peeking, "{exit}");
+            run(&mut runtime, 0.1);
+            assert_eq!(runtime.state.sidebar.peeking, overshoots, "{exit}");
+            run(&mut runtime, 0.15);
+            assert_eq!(runtime.state.sidebar.peeking, overshoots, "{exit}");
+            run(&mut runtime, 0.1);
+            assert!(!runtime.state.sidebar.peeking, "{exit}");
+        }
+    });
+}
+
+#[test]
+fn coming_back_after_overshooting_the_window_edge_keeps_the_floating_sidebar() {
+    each_layout(|side, toolbar| {
+        let mut runtime = peeking_runtime(collapsed(side, toolbar));
+        let shown = runtime.presented("sidebar-peek").unwrap().0;
+        runtime.pointer_move(from_edge(side, 1.0), 320.0);
         runtime.pointer_leave();
-        settle_peek(&mut runtime, 0.0);
-        settle_peek(&mut runtime, 0.2);
-        assert_eq!(element_rect(&runtime, "sidebar-peek").is_some(), stays);
-    }
+        run(&mut runtime, 0.4);
+        runtime.pointer_move(from_edge(side, 1.0), 320.0);
+        run(&mut runtime, 1.0);
+        assert!(runtime.state.sidebar.peeking, "{side:?}");
+        assert_eq!(runtime.presented("sidebar-peek").unwrap().0, shown);
+    });
+}
+
+#[test]
+fn a_leaving_sidebar_turns_back_from_where_it_is() {
+    each_layout(|side, toolbar| {
+        let mut runtime = peeking_runtime(collapsed(side, toolbar));
+        let x = |runtime: &elaris_ui::Runtime<AppState>| {
+            runtime.presented("sidebar-peek").unwrap().0[0]
+        };
+        let shown = x(&runtime);
+        runtime.pointer_move(480.0, 320.0);
+        while runtime.state.sidebar.peeking {
+            run(&mut runtime, 0.01);
+        }
+        run(&mut runtime, 0.05);
+        assert!(x(&runtime) != shown, "{side:?}: it is on its way out");
+
+        runtime.pointer_move(from_edge(side, 2.0), 320.0);
+        let away: Vec<f32> = (0..60)
+            .map(|_| {
+                run(&mut runtime, 0.01);
+                (x(&runtime) - shown).abs()
+            })
+            .collect();
+        // The spring carries its speed into the turn, so it slows down before coming back.
+        let turn = (0..away.len())
+            .max_by(|&a, &b| away[a].total_cmp(&away[b]))
+            .unwrap();
+        assert!(turn < 8, "{side:?}: it turns at once, {away:?}");
+        assert!(away[turn] < 260.0, "{side:?}: before it is gone, {away:?}");
+        assert!(
+            away[turn..].windows(2).all(|pair| pair[1] <= pair[0] + 0.5),
+            "{side:?}: and comes straight back, {away:?}"
+        );
+        assert!(runtime.state.sidebar.peeking, "{side:?}");
+        assert!(away[59] < 0.5, "{side:?}: it is back");
+    });
 }
 
 #[test]
@@ -138,7 +259,7 @@ fn a_collapsed_sidebar_floats_over_the_page_while_the_pointer_is_on_its_edge() {
         element_rect(&runtime, "sidebar-peek").is_some(),
         "a slip off its edge keeps it"
     );
-    settle_peek(&mut runtime, 0.2);
+    settle_peek(&mut runtime, crate::ui::theme::SIDEBAR_PEEK_KEEP);
     assert!(element_rect(&runtime, "sidebar-peek").is_none());
     assert!(element_rect(&runtime, "sidebar-peek-zone").is_some());
 }

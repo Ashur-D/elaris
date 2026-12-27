@@ -653,7 +653,10 @@ fn the_floating_sidebar_keeps_a_toggle_the_toolbar_lacks() {
         };
         let mut runtime = runtime(state);
         runtime.pointer_move(2.0, 320.0);
+        runtime.frame(0.0);
         runtime.frame(1.0);
+        runtime.update_if(|state, tx| crate::ui::settle_sidebar_peek(state, tx.clock(), tx));
+        runtime.frame(0.0);
         runtime.frame(1.0);
         let [x, y, w, h] = rect(&runtime, "sidebar-peek").expect("the sidebar floats in");
         let shown = runtime

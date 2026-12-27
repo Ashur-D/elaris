@@ -47,10 +47,15 @@ fn peeking_runtime(state: AppState) -> elaris_ui::Runtime<AppState> {
         elaris_ui::Env::new(false, 1.0),
     );
     runtime.frame(0.0);
-    runtime.pointer_move(edge, 320.0);
-    runtime.frame(1.0);
-    runtime.frame(1.0);
+    rest_on_edge(&mut runtime, edge, 320.0);
     runtime
+}
+
+/// Rests the pointer at a point on the window's edge until the collapsed sidebar floats in.
+fn rest_on_edge(runtime: &mut elaris_ui::Runtime<AppState>, x: f32, y: f32) {
+    runtime.pointer_move(x, y);
+    runtime.frame(0.0);
+    settle_peek(runtime, crate::ui::theme::SIDEBAR_PEEK_DWELL);
 }
 
 fn click(runtime: &mut elaris_ui::Runtime<AppState>, key: &str) {

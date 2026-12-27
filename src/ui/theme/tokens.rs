@@ -192,8 +192,17 @@ pub(crate) const SPLIT_MARKER_THICKNESS: f32 = 2.0;
 pub(crate) const HEADER_HEIGHT: f32 = 38.0;
 /// The window-edge target that floats a collapsed sidebar over the page.
 pub(crate) const SIDEBAR_HOT_ZONE: f32 = 6.0;
-/// Seconds a floating sidebar stays after the pointer leaves it, so a slip off its edge keeps it.
-pub(crate) const SIDEBAR_PEEK_KEEP: f64 = 0.15;
+/// Seconds the pointer rests on that target before the sidebar floats in, so brushing the
+/// window's edge doesn't bring it.
+pub(crate) const SIDEBAR_PEEK_DWELL: f64 = 0.06;
+/// How far past the floating sidebar the pointer still counts as on it.
+pub(crate) const SIDEBAR_PEEK_SLOP: f32 = 12.0;
+/// Seconds a floating sidebar stays after the pointer leaves it for the page, so a slip off its
+/// edge keeps it.
+pub(crate) const SIDEBAR_PEEK_KEEP: f64 = 0.25;
+/// Seconds it stays after the pointer leaves the window across the sidebar's own edge, where
+/// aiming at that edge easily overshoots.
+pub(crate) const SIDEBAR_PEEK_OUTSIDE_KEEP: f64 = 0.5;
 /// The top-edge target that reveals the Linux toolbar while it is hidden.
 #[cfg(elaris_ui = "linux")]
 pub(crate) const TITLEBAR_HOT_ZONE: f32 = 10.0;
