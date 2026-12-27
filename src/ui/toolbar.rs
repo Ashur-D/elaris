@@ -311,9 +311,14 @@ fn arrange(
 }
 
 /// The buttons `area` holds in `bar`. A hidden sidebar's toolbar keeps the start area of the
-/// vertical layout and ends like the horizontal one.
+/// vertical layout and ends like the horizontal one. While customizing, both areas must
+/// belong to the toolbar being edited, even if the sidebar is hidden by a shortcut.
 fn area_items(state: &AppState, area: ToolbarArea, bar: Bar) -> &[ToolbarItem] {
-    if state.collapsed_bar() && bar == Bar::Horizontal && area == ToolbarArea::End {
+    if state.toolbar_customize.is_none()
+        && state.collapsed_bar()
+        && bar == Bar::Horizontal
+        && area == ToolbarArea::End
+    {
         state.settings.horizontal_toolbar.area(area)
     } else {
         state.toolbar().area(area)

@@ -131,6 +131,26 @@ fn releasing_a_reordered_button_keeps_the_preview_positions() {
 }
 
 #[test]
+fn collapsing_the_sidebar_while_customizing_keeps_the_row_being_edited() {
+    let mut state = AppState::new(Some("one.example"));
+    state.set_address_bar(elaris_core::settings::AddressBarPosition::Toolbar);
+    let mut window = runtime(state);
+    window.update(|state, tx| state.open_toolbar_customize(tx));
+    settle(&mut window);
+    window.update(crate::ui::toggle_sidebar);
+    settle(&mut window);
+    assert!(window.state.collapsed_bar());
+    let from = center(&window, "toolbar-tile-history");
+    let [x, y] = center(&window, "toolbar-settings");
+    drag(&mut window, from, [x + 8.0, y]);
+    assert_eq!(
+        window.state.toolbar().end.last(),
+        Some(&ToolbarItem::History)
+    );
+    assert!(rect(&window, "toolbar-history").is_some());
+}
+
+#[test]
 fn a_rejected_drop_clears_the_preview_without_changing_the_toolbar() {
     let mut window = runtime(AppState::new(Some("one.example")));
     window.update(|state, tx| {
