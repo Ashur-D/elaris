@@ -1,18 +1,105 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use elaris::engine_api::PlaybackAction;
+use elaris::engine_api::{Playback, PlaybackAction};
 use elaris_ui::tok::type_;
-use elaris_ui::{Cx, El, Key, Phase, col, el, row, text};
+use elaris_ui::{Cx, El, Key, Phase, ScrollSpec, Tx, col, el, row, text};
 
 use crate::app::AppState;
 use crate::engine::ViewCommand;
-use crate::tab::TabId;
+use crate::tab::{Tab, TabId};
 use crate::ui::components::controls::{icon_button, keyboard_reachable};
 use crate::ui::icons;
 use crate::ui::theme::{self, Theme};
 
+const STACK: &str = "sidebar-player";
+const PREVIEW_LAYERS: usize = 2;
+
 pub(super) fn view(state: &AppState, cx: &mut Cx<AppState>, theme: &Theme) -> Option<El> {
-    let (tab, session) = state.browser.background_player()?;
+    let mut players = state.browser.background_players();
+    let order = &state.sidebar.expanded_players;
+    let expanded = !order.is_empty();
+    if expanded {
+        players.sort_by_key(|(tab, _)| order.get(&tab.id()).copied().unwrap_or(usize::MAX));
+    } else {
+        players.truncate(PREVIEW_LAYERS + 1);
+    }
+    let (&(front, session), others) = players.split_first()?;
+    let mut stack = col().key(STACK).w_full();
+    if expanded || !others.is_empty() {
+        stack = stack
+            .on_hover_change(|state: &mut AppState, inside, tx| {
+                expand(
+                    state,
+                    inside || (tx.focus_visible() && tx.focus_within(STACK)),
+                    tx,
+                );
+            })
+            .on_focus_within_change(|state: &mut AppState, focused, tx| {
+                expand(
+                    state,
+                    (focused && tx.focus_visible()) || tx.is_hovered(STACK),
+                    tx,
+                );
+            });
+        if expanded && !others.is_empty() {
+            stack = stack
+                .max_h(cx.window_size().1 * 0.45)
+                .scroll(ScrollSpec { stick_bottom: true });
+        }
+        for (index, &(tab, playback)) in others.iter().enumerate().rev() {
+            let slot = col()
+                .key(format!("player-layer-{}", tab.id().raw()))
+                .w_full()
+                .clip_soft(0.0);
+            stack = stack.child(if expanded {
+                slot.pb(theme::SIDEBAR_GAP)
+                    .child(card(state, cx, theme, tab, playback, true))
+            } else {
+                let depth = (index + 1) as f32;
+                slot.h(theme::TOAST_PEEK)
+                    .px(depth * theme::SIDEBAR_GAP)
+                    .a11y_hidden()
+                    .child(
+                        el().w_full()
+                            .h(theme::ICON_BUTTON)
+                            .radius(state.chrome_radius())
+                            .continuous_corners()
+                            .fill(theme.overlay_border)
+                            .opacity(1.0 - depth * theme::TOAST_STACK_FADE),
+                    )
+            });
+        }
+    }
+    Some(stack.child(card(state, cx, theme, front, session, !others.is_empty())))
+}
+
+fn expand(state: &mut AppState, open: bool, tx: &mut Tx) {
+    let order = &mut state.sidebar.expanded_players;
+    if open != order.is_empty() {
+        return;
+    }
+    if open {
+        for (rank, (tab, _)) in state.browser.background_players().into_iter().enumerate() {
+            order.insert(tab.id(), rank);
+        }
+    } else {
+        order.clear();
+        if tx.focus_within(STACK) {
+            tx.blur();
+        }
+    }
+    tx.animated();
+    tx.motion(theme::TOAST_STACK);
+}
+
+fn card(
+    state: &AppState,
+    cx: &mut Cx<AppState>,
+    theme: &Theme,
+    tab: &Tab,
+    session: &Playback,
+    multiple: bool,
+) -> El {
     let id = tab.id();
     let title = match session.title.trim() {
         "" => tab.sidebar_title(),
@@ -38,8 +125,15 @@ pub(super) fn view(state: &AppState, cx: &mut Cx<AppState>, theme: &Theme) -> Op
             theme,
         )),
     };
+    let key = |name: &str| {
+        if multiple {
+            format!("{name}-{}", id.raw())
+        } else {
+            name.to_owned()
+        }
+    };
     let source = keyboard_reachable(row())
-        .key("player-source")
+        .key(key("player-source"))
         .role("button")
         .label(format!("Go to tab: {title}"))
         .help(tab.label())
@@ -72,8 +166,8 @@ pub(super) fn view(state: &AppState, cx: &mut Cx<AppState>, theme: &Theme) -> Op
                 ),
         )
         .on_press(move |state: &mut AppState| state.activate(id));
-    let button = |key, label, glyph, action| {
-        icon_button(key, label, glyph, size, theme).on_press(move |state: &mut AppState| {
+    let button = |name, label, glyph, action| {
+        icon_button(&key(name), label, glyph, size, theme).on_press(move |state: &mut AppState| {
             state.browser.send(id, ViewCommand::Playback(action))
         })
     };
@@ -110,22 +204,26 @@ pub(super) fn view(state: &AppState, cx: &mut Cx<AppState>, theme: &Theme) -> Op
         }));
     let padding = theme::SIDEBAR_GAP;
     let player = col()
-        .key("sidebar-player")
+        .key(format!("player-card-{}", id.raw()))
         .w_full()
         .px(padding)
         .pt(padding)
         .radius(state.chrome_radius())
         .continuous_corners()
-        .fill(theme.address_field)
+        .fill(if multiple {
+            theme.tab_active
+        } else {
+            theme.address_field
+        })
         .child(controls);
-    Some(match session.elapsed.zip(session.duration) {
+    match session.elapsed.zip(session.duration) {
         Some((elapsed, duration))
             if duration.is_finite() && duration > 0.0 && elapsed.is_finite() =>
         {
             player.child(scrubber(state, cx, theme, id, elapsed, duration))
         }
         _ => player.pb(padding),
-    })
+    }
 }
 
 fn scrubber(

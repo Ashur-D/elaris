@@ -44,6 +44,7 @@ pub(crate) struct SidebarState {
     tab_navigation: elaris_ui_kit::RovingFocus,
     pub(crate) pending_background_rows: Vec<crate::tab::TabId>,
     scrub: Option<(crate::tab::TabId, f64)>,
+    expanded_players: std::collections::HashMap<crate::tab::TabId, usize>,
     reveal: reveal::Reveal,
     /// Collapsed, but floating over the page while the pointer is on it.
     pub(in crate::ui) peeking: bool,
@@ -95,6 +96,7 @@ impl Default for SidebarState {
             tab_navigation: elaris_ui_kit::RovingFocus::both(),
             pending_background_rows: Vec::new(),
             scrub: None,
+            expanded_players: Default::default(),
             reveal: reveal::Reveal::default(),
             peeking: false,
             peek_closing: false,
