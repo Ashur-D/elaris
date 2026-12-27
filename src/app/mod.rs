@@ -8,6 +8,8 @@ pub(crate) mod linux_updates;
 
 mod archive;
 mod construction;
+mod default_browser;
+pub(crate) use default_browser::DefaultBrowserBanner;
 mod download_prompt;
 pub(crate) mod downloads_page;
 mod history;

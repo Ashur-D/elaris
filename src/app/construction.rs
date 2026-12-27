@@ -349,8 +349,7 @@ impl AppState {
             configuration_save_issue: None,
             default_browser: None,
             default_browser_error: None,
-            default_browser_work: elaris_ui::Latest::default(),
-            default_browser_setting: false,
+            default_browser_banner: None,
             #[cfg(feature = "ladybird-bridge")]
             storage_error: _storage_error,
             last_saved_session: initial_session.clone(),

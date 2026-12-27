@@ -120,6 +120,8 @@ fn settings_screenshots() {
                 "tab-routing-editor",
                 "transfers",
                 "private",
+                "new-tab-default",
+                "new-tab-review",
                 "mini-private",
                 "commands",
                 "omnibox-links",
@@ -468,6 +470,7 @@ pub(super) fn fixture(key: &'static str) -> AppState {
         return state;
     }
     let route = match key {
+        "new-tab-default" | "new-tab-review" => "elaris://newtab",
         "library" | "library-empty" | "library-selection" => "elaris://bookmarks",
         "tab-archive" | "visits" | "visits-empty" | "confirm" | "clear-data" => "elaris://history",
         "page-downloads-empty" | "page-downloads" => "elaris://downloads",
@@ -504,6 +507,8 @@ pub(super) fn fixture(key: &'static str) -> AppState {
     // Glass over an empty offscreen target only greys the window.
     state.settings.glass_enabled = false;
     match key {
+        "new-tab-default" => state.default_browser_banner = Some(DefaultBrowserBanner::Offer),
+        "new-tab-review" => state.default_browser_banner = Some(DefaultBrowserBanner::Review),
         "page-gallery" => state.gallery = crate::ui::internal::Gallery::rune_only(),
         "site-shields-summary" | "site-shields" => {
             if key == "site-shields" {

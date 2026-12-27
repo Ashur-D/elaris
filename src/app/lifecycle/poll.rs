@@ -23,7 +23,7 @@ pub(crate) fn poll(state: &mut AppState, clock: f64, tx: &mut Tx) -> bool {
     let startup_data_changed = state.poll_startup_data();
     let filter_file_import_changed = state.poll_filter_file_import(tx);
     let bookmark_import_changed = state.poll_bookmark_import(tx);
-    let default_browser_changed = state.poll_default_browser();
+    let default_browser_changed = state.poll_default_browser_prompt(tx);
     let feedback_changed = state.feedback.poll();
     state.browser.sync_pointer_lock(clock, tx);
     let idle_changed = state.poll_idle(tx) | crate::ui::viewport::poll_handle(state, clock, tx);
