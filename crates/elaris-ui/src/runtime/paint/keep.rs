@@ -109,6 +109,7 @@ pub(in crate::runtime) struct PaintKeep {
     /// subtree is as it was.
     old: Vec<u32>,
     end: Vec<u32>,
+    indexed_gen: Option<u64>,
     clean: Vec<bool>,
     fits: Vec<bool>,
     pub(super) fits_stamp: Option<(u64, u32, usize)>,
@@ -358,25 +359,7 @@ impl RuntimeCore {
         for r in sel.iter().chain(marks) {
             if let Some(at) = k.ranged.get_mut(r.0) { *at = true; }
         }
-        // Last paint's index of each node: in order, as kept regions leave them.
-        k.old.clear();
-        k.old.resize(n, NONE);
-        // Scratch kept from paint to paint: a frame allocates nothing here.
-        k.by_id.clear();
-        let mut cursor = 0usize;
-        for i in 0..n {
-            let id = self.tree.nodes[i].id;
-            let o = if k.prev.get(cursor).is_some_and(|r| r.id == id) { Some(cursor) } else {
-                if k.by_id.is_empty() {
-                    k.by_id.extend(k.prev.iter().enumerate().map(|(o, r)| (r.id, o as u32)));
-                }
-                k.by_id.get(&id).map(|&o| o as usize)
-            };
-            if let Some(o) = o {
-                k.old[i] = o as u32;
-                cursor = o + 1;
-            }
-        }
+        k.index_tree(&self.tree);
         scan::fill_fits(self);
         let k = &mut self.paint.keep;
         if !k.on {
@@ -389,12 +372,9 @@ impl RuntimeCore {
                 k.moved_at[i] = true;
             }
         }
-        // One past each subtree, and whether each node is as it was.
-        k.end.clear();
-        k.end.resize(n, n as u32);
+        // Whether each node is as it was.
         k.clean.clear();
         k.clean.resize(n, false);
-        k.open.clear();
         k.own_at.clear();
         k.keep_at.clear();
         let scan_ctx = scan::ScanCtx::new(self);
@@ -404,11 +384,6 @@ impl RuntimeCore {
             let k = &mut self.paint.keep;
             k.own_at.push(own);
             k.keep_at.push(fit);
-            while let Some(&r) = k.open.last() && parent.is_none_or(|p| r > p) {
-                k.end[r] = i as u32;
-                k.open.pop();
-            }
-            k.open.push(i);
             let o = k.old[i];
             if logging() {
                 let why = if !fit { 0 } else if o == NONE { 1 } else if k.moved_at[i] { 2 } else if k.prev[o as usize].epoch != self.tree.nodes[i].epoch { 3 } else if k.prev[o as usize].own != own { 4 } else { 5 };
@@ -425,7 +400,6 @@ impl RuntimeCore {
             };
         }
         let k = &mut self.paint.keep;
-        k.open.clear();
         for i in (1..n).rev() {
             if !k.clean[i] && let Some(p) = self.tree.nodes[i].parent {
                 k.clean[p] = false;
@@ -450,7 +424,7 @@ impl RuntimeCore {
             up: self.tree.nodes[i].parent.map_or(0, |p| (i - p) as u32),
             own,
             inh: 0,
-            end: 0,
+            end: self.paint.keep.end[i],
             inst: [self.instances.len() as u32; 2],
             hits: [self.hit.hits.len() as u32; 2],
             wheel: [self.hit.wheel_hits.len() as u32; 2],
@@ -606,7 +580,7 @@ impl RuntimeCore {
         for d in 0..len {
             let p = k.prev[o + d];
             k.recs[i + d] = PaintRec {
-                end: p.end - o as u32 + i as u32,
+                end: k.end[i + d],
                 inst: shift(p.inst, r.inst[0], at[0]),
                 hits: shift(p.hits, r.hits[0], at[1]),
                 wheel: shift(p.wheel, r.wheel[0], at_wheel),
@@ -729,21 +703,9 @@ impl RuntimeCore {
             k.recs.clear();
             return;
         }
-        // Subtree ends, from the tree: a record holds one past its subtree.
-        let n = self.tree.nodes.len();
-        let open = &mut k.open;
-        debug_assert!(open.is_empty(), "paint closed every subtree");
-        for i in 0..n {
-            let parent = self.tree.nodes[i].parent;
-            while let Some(&r) = open.last() && parent.is_none_or(|p| r > p) {
-                k.recs[r].end = i as u32;
-                open.pop();
-            }
-            open.push(i);
-        }
-        for r in open.drain(..) { k.recs[r].end = n as u32; }
-        k.moved.clear();
+        debug_assert!(k.open.is_empty(), "paint closed every subtree");
         if logging() {
+            let n = self.tree.nodes.len();
             eprintln!("rune: paint keep: {} of {} nodes copied, {} of them scrolled (on: {}; unfit {}, new {}, moved {}, rebuilt {}, rows {}, as they were {})", k.kept, n, k.shifted, k.on, k.why[0], k.why[1], k.why[2], k.why[3], k.why[4], k.why[5]);
             k.why = [0; 6];
         }
@@ -844,6 +806,7 @@ impl PaintKeep {
         self.fits_stamp = None;
         self.base_cache = None;
         shrink_clear(&mut self.end, nf);
+        self.indexed_gen = None;
         shrink_clear(&mut self.clean, nf);
         shrink_clear(&mut self.fits, nf);
         shrink_clear(&mut self.ranged, nf);

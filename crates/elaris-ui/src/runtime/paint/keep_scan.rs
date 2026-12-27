@@ -139,6 +139,48 @@ impl ScanCtx {
     }
 }
 
+impl PaintKeep {
+    /// Node ids, order and subtree boundaries survive animation ticks. A paint that
+    /// didn't record (e.g. a lifted flight) leaves `prev` empty even for the same tree.
+    pub(super) fn index_tree(&mut self, tree: &types::TreeState) {
+        let n = tree.nodes.len();
+        self.old.clear();
+        if self.indexed_gen == Some(tree.nodes_gen()) && self.prev.len() == n && self.end.len() == n {
+            self.old.extend(0..n as u32);
+            return;
+        }
+
+        self.old.reserve(n);
+        self.end.clear();
+        self.end.resize(n, n as u32);
+        self.by_id.clear();
+        let mut cursor = 0usize;
+        for (i, node) in tree.nodes.iter().enumerate() {
+            while let Some(&r) = self.open.last() && node.parent.is_none_or(|p| r > p) {
+                self.end[r] = i as u32;
+                self.open.pop();
+            }
+            self.open.push(i);
+
+            // Kept regions usually follow the previous paint's order.
+            let old = if self.prev.get(cursor).is_some_and(|r| r.id == node.id) {
+                Some(cursor as u32)
+            } else if self.prev.is_empty() {
+                None
+            } else {
+                if self.by_id.is_empty() {
+                    self.by_id.extend(self.prev.iter().enumerate().map(|(o, r)| (r.id, o as u32)));
+                }
+                self.by_id.get(&node.id).copied()
+            };
+            self.old.push(old.unwrap_or(NONE));
+            if let Some(o) = old { cursor = o as usize + 1; }
+        }
+        self.open.clear();
+        self.indexed_gen = Some(tree.nodes_gen());
+    }
+}
+
 /// Fills `k.fits` (`static_ok` per node), reusing the whole slice across non-committing frames
 /// when neither `nodes_gen` nor `EPOCH` moved.
 pub(super) fn fill_fits(rt: &mut RuntimeCore) {

@@ -802,7 +802,7 @@ pub(super) fn copy_shifted(rt: &mut RuntimeCore, i: usize, o: usize, end: usize,
         k.shift[idx] = ps;
         k.recs[idx] = PaintRec {
             inh: new_inh,
-            end: p.end - o as u32 + i as u32,
+            end: k.end[idx],
             inst: shift_range(p.inst, r.inst[0], at[0]),
             hits: shift_range(p.hits, r.hits[0], at[1]),
             wheel: shift_range(p.wheel, r.wheel[0], at_wheel),
