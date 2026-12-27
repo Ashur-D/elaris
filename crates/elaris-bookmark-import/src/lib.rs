@@ -24,7 +24,7 @@ mod tests;
 pub use arc::recover_arc_tabs;
 pub use error::Error;
 pub use history::{MAX_VISITS, Visit};
-pub use merge::{Summary, merge};
+pub use merge::{Summary, merge, merge_ref};
 pub use netscape::export_html;
 pub use source::Source;
 pub use tabs::{OpenTab, TabFolder, TabKind, read_dia_export};
@@ -73,12 +73,15 @@ pub struct Import {
 }
 
 impl Import {
-    /// How many links, counting those inside folders.
+    /// How many links have an address, counting those inside folders.
     pub fn link_count(&self) -> usize {
         fn count(nodes: &[Node]) -> usize {
             nodes
                 .iter()
-                .map(|node| usize::from(node.url.is_some()) + count(&node.children))
+                .map(|node| {
+                    usize::from(node.url.as_ref().is_some_and(|url| !url.trim().is_empty()))
+                        + count(&node.children)
+                })
                 .sum()
         }
         count(&self.bar) + count(&self.other)

@@ -231,6 +231,13 @@ pub(super) fn dialog(
                 .pb(theme::DIALOG_INSET)
                 .gap(theme::PAGE_SECTION_GAP)
                 .child(body)
+                .children(state.bookmarks.error.as_ref().map(|error| {
+                    text(error.clone())
+                        .font(type_::LABEL)
+                        .color(theme.text)
+                        .wrap()
+                        .role("alert")
+                }))
                 .child(actions),
         )
         .build(&kit, overlays);
