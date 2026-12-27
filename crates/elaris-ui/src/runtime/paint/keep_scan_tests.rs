@@ -34,11 +34,59 @@ fn idx(rt: &Runtime<State>, key: &str) -> usize {
     rt.core().tree.nodes.iter().position(|n| n.key.as_deref() == Some(key)).unwrap()
 }
 
-fn assert_same(copy: &Runtime<State>, fresh: &Runtime<State>, label: &str) {
+fn assert_same<S: 'static>(copy: &Runtime<S>, fresh: &Runtime<S>, label: &str) {
     assert_eq!(bytemuck::cast_slice::<Instance, u8>(&copy.core().instances), bytemuck::cast_slice::<Instance, u8>(&fresh.core().instances), "{label}: instances differ");
     assert_eq!(copy.core().marks, fresh.core().marks, "{label}: marks differ");
     assert_eq!(copy.core().hit.hits, fresh.core().hit.hits, "{label}: hits differ");
     assert_eq!(copy.core().paint.drawn, fresh.core().paint.drawn, "{label}: drawn rects differ");
+}
+
+#[test]
+fn animated_paint_matches_fresh_across_same_size_tree_change() {
+    fn view(right: &bool, _: &mut Cx<bool>) -> El {
+        let fade = elaris_ui_motion::Curve::linear(1.2);
+        let side = |second: bool| {
+            let count = if second == *right { 3 } else { 2 };
+            col().key(if second { "right" } else { "left" }).children((0..count).map(|i| {
+                el().key(format!("row-{i}")).size(80.0, 4.0).on_press(|_: &mut bool| {})
+                    .child(el().size(60.0, 3.0).fill(Color::WHITE))
+            }))
+        };
+        col().w_full().h_full()
+            .child(el().key("button").size(64.0, 24.0).fill(Color::BLACK).hover(Color::WHITE).hover_motion(fade, fade))
+            .child(crate::row().child(side(false)).child(side(true)))
+    }
+    let make = || Runtime::new(false, view, (200.0, 64.0), Env::new(true, 1.0));
+    let (mut copy, mut fresh) = (make(), make());
+    copy.core_mut().paint.keep.force_copy = true;
+    for rt in [&mut copy, &mut fresh] {
+        rt.frame(0.0);
+        rt.pointer_move(10.0, 10.0);
+        rt.frame(1.0 / 120.0);
+    }
+    let tree = &copy.core().tree;
+    let len = tree.nodes.len();
+    let left = tree.nodes.iter().position(|n| n.key.as_deref() == Some("left")).unwrap();
+    let left_end = tree.subtree_end(left);
+    for frame in 0..8 {
+        if frame == 4 {
+            // Remove the old row immediately so no exiting nodes change the tree length.
+            for rt in [&mut copy, &mut fresh] { rt.update(|right, tx| { tx.instant(); *right = true; }); }
+        }
+        let ink = copy.core().instances[0].fill[0];
+        copy.frame(1.0 / 120.0);
+        fresh.core_mut().paint.keep.off_once = true;
+        fresh.frame(1.0 / 120.0);
+        assert_same(&copy, &fresh, &format!("frame {frame}"));
+        let core = copy.core();
+        assert!(core.instances[0].fill[0] > ink, "hover stalled at frame {frame}");
+        assert_eq!(core.tree.nodes.len(), len);
+        assert_eq!(core.tree.subtree_end(left), if frame < 4 { left_end } else { left_end - 2 });
+        if frame == 3 || frame == 7 { assert!(core.paint.keep.last_kept > 0); }
+        for (i, rec) in core.paint.keep.recs.iter().enumerate() {
+            assert_eq!(rec.end as usize, core.tree.subtree_end(i) + 1);
+        }
+    }
 }
 
 #[test]
