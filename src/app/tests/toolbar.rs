@@ -113,6 +113,24 @@ fn the_horizontal_end_takes_a_drop_during_the_first_preview_frame() {
 }
 
 #[test]
+fn releasing_a_reordered_button_keeps_the_preview_positions() {
+    let mut state = AppState::new(Some("one.example"));
+    state.set_tab_layout(elaris_core::settings::TabLayout::Horizontal);
+    let mut window = runtime(state);
+    window.update(|state, tx| state.open_toolbar_customize(tx));
+    settle(&mut window);
+    let from = center(&window, "toolbar-back");
+    let [x, y] = center(&window, "toolbar-reload");
+    hover_drag(&mut window, from, [x + 8.0, y]);
+    settle(&mut window);
+    let slot = window.presented("toolbar-drop-box").unwrap().0;
+    window.pointer_up(x + 8.0, y);
+    window.frame(0.016);
+    assert_eq!(window.presented("toolbar-back").unwrap().0, slot);
+    assert_eq!(center(&window, "toolbar-forward"), from);
+}
+
+#[test]
 fn a_rejected_drop_clears_the_preview_without_changing_the_toolbar() {
     let mut window = runtime(AppState::new(Some("one.example")));
     window.update(|state, tx| {

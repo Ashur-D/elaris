@@ -231,7 +231,10 @@ pub(in crate::ui) fn area_with_glass(
     if items.is_empty() {
         parts.push((ToolbarItem::Back, empty_slot(theme, area)));
     }
-    let row = arrange(area, bar, parts, true, spacer, theme::ICON_BUTTON).key("toolbar-targets");
+    // The preview owns the reorder motion. On release the controls take its places at once.
+    let row = arrange(area, bar, parts, true, spacer, theme::ICON_BUTTON)
+        .key("toolbar-targets")
+        .instant_changes();
     let targets = takes_drops(row, bar, move |_| Target::Slot((area, last)));
     let frame = match &customizing.preview {
         Some(preview) => preview.show(state, theme, area, bar, targets),

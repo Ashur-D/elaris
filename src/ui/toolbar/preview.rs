@@ -103,6 +103,6 @@ impl Preview {
                     .w(buttons_width(original.len().max(1)))
             }
         };
-        frame.child(targets.dim(0.0).instant_changes()).child(view)
+        frame.child(targets.dim(0.0)).child(view)
     }
 }
