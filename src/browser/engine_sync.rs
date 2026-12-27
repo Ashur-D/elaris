@@ -225,6 +225,7 @@ impl Browser {
                     let progress = tab.load_progress;
                     polled.changed |= tab.update(update);
                     polled.progress_changed |= tab.load_progress != progress;
+                    let started = !progress.resetting && tab.load_progress.resetting;
                     if committed {
                         // A menu reported before the commit is for the page that just left.
                         polled.menus.retain(|(owner, _)| *owner != id);
@@ -244,6 +245,9 @@ impl Browser {
                             tab.committed_url.clone(),
                             tab.title.clone(),
                         ));
+                    }
+                    if started {
+                        self.resetting_loads.insert(id);
                     }
                     if session_changed {
                         self.mark_session_changed();

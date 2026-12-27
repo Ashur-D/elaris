@@ -86,6 +86,11 @@ pub(crate) struct Browser {
     pub(super) tabs: Vec<Tab>,
     pub(super) tab_slots: OnceCell<HashMap<TabId, usize>>,
     pub(super) last_tab_slot: Cell<usize>,
+    /// Sorted slots of pages with a view or an immediate first load. Rebuilt after reordering.
+    pub(super) view_slots: Option<Vec<usize>>,
+    /// The order or availability of the views reported to extensions may have changed.
+    pub(super) extension_tabs_changed: bool,
+    pub(super) resetting_loads: std::collections::HashSet<TabId>,
     /// Bumped whenever the tabs change in a way the omnibox suggestions read: the list itself,
     /// or a tab's url, title or section. Lets the suggestion cache reuse its result across
     /// frames that change nothing.
@@ -210,6 +215,9 @@ impl Default for Browser {
             tabs: Vec::new(),
             tab_slots: OnceCell::new(),
             last_tab_slot: Cell::new(0),
+            view_slots: None,
+            extension_tabs_changed: false,
+            resetting_loads: Default::default(),
             tabs_revision: 0,
             tab_membership_revision: 0,
             selection: Default::default(),

@@ -100,6 +100,7 @@ impl Browser {
         page.muted = tab.muted;
         page.zoom_override = tab.zoom_override;
         *self.tab_mut(id).unwrap() = page;
+        self.invalidate_tab_views();
         self.bump_tabs_revision();
         self.mark_session_changed();
         self.sync_engine();
@@ -715,6 +716,8 @@ impl Browser {
             id.release();
         }
         self.tabs.clear();
+        self.invalidate_tab_views();
+        self.resetting_loads.clear();
         self.tab_slots.take();
         self.sync_tab_membership();
         self.selection = Default::default();

@@ -202,6 +202,7 @@ impl Browser {
                 tabs.push(tab);
             }
             let at = self.block_end(section, self.active_space, self.active_profile());
+            self.invalidate_tab_views();
             self.tab_slots.take();
             self.tabs.splice(at..at, tabs);
         }

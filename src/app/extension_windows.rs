@@ -60,6 +60,7 @@ impl AppState {
     }
 
     fn report_window(&mut self, closing: bool, moved: Option<u64>) {
+        let tabs_changed = self.browser.take_extension_tabs_changed();
         let tabs = self.browser.shown_tabs();
         let active = self.browser.selection.active();
         let mut report = WindowReport {
@@ -94,22 +95,26 @@ impl AppState {
                 .map(|tab| if known(tab) { tab.id().raw() } else { 0 })
         };
         report.pinned = tabs.partition_point(|tab| tab.section() != TabSection::Regular);
-        report.current = tabs
-            .iter()
-            .position(|tab| Some(tab.id()) == active && tab.default_context());
-        if moved.is_none()
-            && let Some(last) = &self.extension_window.last
-            && last.bounds == report.bounds
-            && last.state == report.state
-            && last.focused == report.focused
-            && last.closing == closing
-            && last.pinned == report.pinned
-            && last.current == report.current
-            && ids().eq(last.tabs.iter().copied())
+        report.current = active
+            .and_then(|id| self.browser.tab_slot(id))
+            .filter(|&slot| tabs.get(slot).is_some_and(Tab::default_context));
+        if let Some(last) = &mut self.extension_window.last
+            && (!tabs_changed || ids().eq(last.tabs.iter().copied()))
         {
-            return;
+            if moved.is_none()
+                && last.bounds == report.bounds
+                && last.state == report.state
+                && last.focused == report.focused
+                && last.closing == closing
+                && last.pinned == report.pinned
+                && last.current == report.current
+            {
+                return;
+            }
+            report.tabs = std::mem::take(&mut last.tabs);
+        } else {
+            report.tabs = ids().collect();
         }
-        report.tabs = ids().collect();
         self.extension_window.last = Some(report.clone());
         report.moved = moved;
         self.send_to_extensions(Command::ReportWindow(Box::new(report)));
@@ -502,6 +507,98 @@ mod tests {
                 .any(|c| matches!(c, Command::WindowRequestDone(17, Err(_))))
         );
         assert!(state.browser.tab(tab).is_some());
+    }
+
+    fn check_report(state: &mut AppState, fake: &crate::engine::FakeEngine, tabs: &[u64]) {
+        state.browser.poll();
+        state.report_window(false, None);
+        state.report_window(false, None);
+        let commands = sent(fake);
+        let [Command::ReportWindow(report)] = commands.as_slice() else {
+            panic!("{commands:?}");
+        };
+        assert_eq!(report.current, Some(0));
+        assert_eq!(report.tabs, tabs);
+    }
+
+    #[test]
+    fn a_shared_favourite_stays_current_while_the_reported_tab_list_changes() {
+        let mut state = AppState::new(Some("https://shared.example"));
+        let shared = state.browser.active_tab().unwrap().id();
+        state
+            .browser
+            .move_tab_to(shared, TabSection::Favourite, 0)
+            .unwrap();
+        let home = state.browser.active_space();
+        let empty = state
+            .browser
+            .create_space("Empty", None, None, ProfileId::DEFAULT)
+            .unwrap();
+        let local = state.browser.open_tab("home.example").unwrap();
+        let (engine, fake) = Engine::fake();
+        state.browser.connect(engine);
+        check_report(&mut state, &fake, &[shared.raw(), local.raw()]);
+        state.browser.enter_space(empty);
+        assert_eq!(state.browser.tabs()[1].id(), local);
+        check_report(&mut state, &fake, &[shared.raw()]);
+        state.browser.enter_space(home);
+        check_report(&mut state, &fake, &[shared.raw(), local.raw()]);
+    }
+
+    #[test]
+    fn extension_ids_follow_background_views_without_a_selection_change() {
+        let mut state = AppState::new(Some("https://active.example"));
+        let active = state.browser.active_tab().unwrap().id();
+        let later = state
+            .browser
+            .restore_tab("later.example", "Later", true)
+            .unwrap();
+        let (engine, fake) = Engine::fake();
+        state.browser.connect(engine);
+        let check =
+            |state: &mut AppState, second| check_report(state, &fake, &[active.raw(), second]);
+        check(&mut state, 0);
+        state.browser.activate_tab(later);
+        state.browser.activate_tab(active);
+        check(&mut state, later.raw());
+        let settings = elaris_session::internal::InternalRoute::parse("elaris://settings").unwrap();
+        state.browser.navigate_internal(later, settings).unwrap();
+        check(&mut state, 0);
+        state.browser.navigate(later, "again.example").unwrap();
+        check(&mut state, later.raw());
+        state.browser.engine().unwrap().fake_restart();
+        check(&mut state, 0);
+    }
+
+    #[test]
+    fn replacing_a_transferred_page_in_another_profile_hides_its_id() {
+        let mut source = AppState::new(Some("https://source.example"));
+        let mut target = AppState::new(Some("https://target.example"));
+        let first = target.browser.active_tab().unwrap().id();
+        let moved = source.browser.active_tab().unwrap().id();
+        let (engine, fake) = Engine::fake();
+        source.browser.connect(engine.clone());
+        target.browser.connect(engine);
+        check_report(&mut target, &fake, &[first.raw()]);
+        source
+            .browser
+            .hand_over_tab(&mut target.browser, moved, TabSection::Regular, 1)
+            .unwrap();
+        check_report(&mut target, &fake, &[first.raw(), moved.raw()]);
+        let other = crate::profiles::other_profile_id();
+        target.browser.add_profile(other, None);
+        let space = target.browser.active_space();
+        target
+            .browser
+            .reopen_space_tabs(space, other, &[first, moved])
+            .unwrap();
+        target.browser.poll();
+        target.report_window(false, None);
+        let commands = sent(&fake);
+        assert!(
+            matches!(commands.as_slice(), [Command::ReportWindow(report)]
+            if report.current.is_none() && report.tabs == [0, 0])
+        );
     }
 
     #[test]
