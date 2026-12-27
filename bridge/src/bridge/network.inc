@@ -106,11 +106,12 @@ static void attach_network(ElarisLadybirdView* handle) {
             return;
         auto const& request = it->second;
         auto event = network_event("finish"sv, request.sequence);
+        auto phase = [](i64 start, i64 end) -> i64 { return end > start ? end - start : 0; };
         event.set("size"sv, size);
-        event.set("dns"sv, timing.domain_lookup_end_microseconds - timing.domain_lookup_start_microseconds);
-        event.set("connect"sv, timing.connect_end_microseconds - timing.connect_start_microseconds);
-        event.set("wait"sv, timing.response_start_microseconds - timing.request_start_microseconds);
-        event.set("download"sv, timing.response_end_microseconds - timing.response_start_microseconds);
+        event.set("dns"sv, phase(timing.domain_lookup_start_microseconds, timing.domain_lookup_end_microseconds));
+        event.set("connect"sv, phase(timing.connect_start_microseconds, timing.connect_end_microseconds));
+        event.set("wait"sv, phase(timing.request_start_microseconds, timing.response_start_microseconds));
+        event.set("download"sv, phase(timing.response_start_microseconds, timing.response_end_microseconds));
         event.set("elapsed"sv, timing.response_end_microseconds);
         if (error.has_value())
             event.set("error"sv, Requests::network_error_to_string(*error));
