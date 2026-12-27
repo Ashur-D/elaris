@@ -374,6 +374,70 @@ mod tests {
     }
 
     #[test]
+    fn a_window_leaving_with_partial_details_wakes_another_to_fetch_the_rest() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        let url = "https://tab.test/";
+        for (saved_title, fills_title) in [("Known", false), ("", true)] {
+            let profile = crate::profiles::ProfileShared::detached();
+            let mut state = AppState::new_in(&profile, Some(url));
+            let mut other = AppState::new_in(&profile, None);
+            let list = state.bookmarks.shared_list();
+            list.lock()
+                .add_link(BookmarkId::BAR, saved_title, url, 1)
+                .unwrap();
+            for window in [&mut state, &mut other] {
+                let (engine, _fake) = crate::engine::Engine::fake();
+                window.browser.connect(engine);
+                window.bookmarks.sidebar_menu = true;
+            }
+            let mut tx = Tx::default();
+            state.poll_bookmark_details(&Polled::default(), &mut tx);
+            assert_eq!(state.browser.fetch_urls().next(), Some(url));
+
+            // The tab's title arrives during a commit, before the fetch finds an icon.
+            let writer = list.writer();
+            let tab = state.browser.active_tab().unwrap().id();
+            let page = state.browser.tab_mut(tab).unwrap();
+            page.loading = false;
+            page.title = "Known".into();
+            state.poll_bookmark_details(
+                &Polled {
+                    changed: true,
+                    ..Default::default()
+                },
+                &mut tx,
+            );
+            assert!(state.bookmarks.pending_details[url].favicon.is_none());
+            drop(writer);
+            other.poll_bookmark_details(&Polled::default(), &mut tx);
+            assert!(!other.browser.fetching());
+
+            // Wakers are process-wide, so count only wakes sent from this test's thread.
+            let wakes = Arc::new(AtomicUsize::new(0));
+            let (count, thread) = (Arc::clone(&wakes), std::thread::current().id());
+            crate::engine::register_window_waker(
+                other.window_id,
+                Arc::new(move || {
+                    if std::thread::current().id() == thread {
+                        count.fetch_add(1, Ordering::SeqCst);
+                    }
+                }),
+            );
+            let revision = list.revision();
+            state.release_bookmark_fetches();
+            state.browser.cancel_fetches();
+            crate::engine::unregister_window_waker(other.window_id);
+
+            assert_eq!(wakes.load(Ordering::SeqCst), 1, "saved as {saved_title:?}");
+            assert_eq!(list.revision() != revision, fills_title);
+            assert_eq!(list.lock().bar()[0].title, "Known");
+            other.poll_bookmark_details(&Polled::default(), &mut tx);
+            assert_eq!(other.browser.fetch_urls().next(), Some(url));
+        }
+    }
+
+    #[test]
     fn a_pending_tab_title_does_not_release_a_completed_fetch_on_close() {
         let url = "https://example.org/";
         let mut state = AppState::new(Some(url));

@@ -163,12 +163,17 @@ impl BookmarkList {
 
     /// Pair the handoff with the import's last empty check and writer release.
     /// Neither side holds the handoff lock across a tree traversal or storage wait.
-    fn leave(&self, pending: HashMap<String, Details>, storage: Option<&crate::storage::Storage>) {
+    /// Returns whether it woke the windows; the commit wakes them after a handoff.
+    fn leave(
+        &self,
+        pending: HashMap<String, Details>,
+        storage: Option<&crate::storage::Storage>,
+    ) -> bool {
         let mut departing = self.departing();
         let Ok(writer) = self.try_writer() else {
             if departing.is_empty() {
                 *departing = pending;
-                return;
+                return false;
             }
             for (url, details) in pending {
                 let entry = departing.entry(url).or_default();
@@ -176,14 +181,21 @@ impl BookmarkList {
                 entry.favicon = entry.favicon.take().or(details.favicon);
                 entry.release_claim = details.release_claim.or(entry.release_claim);
             }
-            return;
+            return false;
         };
         drop(departing);
-        let changed = self.fill_details(&pending, storage, true);
+        let releasing = pending
+            .values()
+            .any(|details| details.release_claim.is_some());
+        let changed = self.fill_details(&pending, storage, true) == Some(true);
         drop(writer);
-        if changed == Some(true) {
+        if changed {
             self.changed();
+        } else if releasing {
+            // Another window can now fetch what these details still lack.
+            crate::engine::wake_all_windows();
         }
+        changed || releasing
     }
 }
 
@@ -693,10 +705,9 @@ impl AppState {
             }
         }
         drop(fetched);
-        if !pending.is_empty() {
-            self.bookmarks.list.leave(pending, self.storage.as_deref());
-        }
-        if released {
+        let woken =
+            !pending.is_empty() && self.bookmarks.list.leave(pending, self.storage.as_deref());
+        if released && !woken {
             crate::engine::wake_all_windows();
         }
     }
