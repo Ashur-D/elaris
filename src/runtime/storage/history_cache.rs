@@ -22,6 +22,55 @@ pub(super) struct HistorySnapshot {
     pub(super) revision: u64,
 }
 
+pub(super) enum SearchResults {
+    Interim(usize),
+    Complete,
+}
+
+impl HistorySnapshot {
+    pub(super) fn narrow_search(&self, query: &str, results: SearchResults) -> Option<Vec<Entry>> {
+        let needle = query.to_lowercase();
+        let limit = match results {
+            SearchResults::Interim(limit) => limit,
+            SearchResults::Complete => {
+                // SQLite LIKE stops at NUL and rejects patterns over 50,000 bytes.
+                // Escaping can double the length, plus the two surrounding wildcards.
+                if needle.contains('\0') || needle.len() > (50_000 - 2) / 2 {
+                    return None;
+                }
+                HISTORY_CACHE_LIMIT
+            }
+        };
+        let (_, entries) = self
+            .searches
+            .iter()
+            .filter(|(earlier, entries)| {
+                // A full page may omit matches. Compare folded strings because appending
+                // a letter can change how the preceding one lowercases (Greek sigma).
+                if matches!(results, SearchResults::Complete)
+                    && (entries.len() >= HISTORY_CACHE_LIMIT
+                        || self.stale_searches.contains(*earlier))
+                {
+                    return false;
+                }
+                needle.starts_with(&earlier.to_lowercase())
+            })
+            .max_by_key(|(earlier, _)| earlier.len())?;
+        let matches = |text: &str| {
+            let text = text.split_once('\0').map_or(text, |(before, _)| before);
+            text.to_lowercase().contains(&needle)
+        };
+        Some(
+            entries
+                .iter()
+                .filter(|entry| matches(&entry.url) || matches(&entry.title))
+                .take(limit)
+                .cloned()
+                .collect(),
+        )
+    }
+}
+
 pub(super) type Notify = Arc<dyn Fn() + Send + Sync>;
 
 #[derive(Default)]
@@ -75,7 +124,7 @@ pub(super) fn update_search_cache(
     shared: &SharedHistory,
     query: String,
 ) {
-    {
+    let narrowed = {
         let snapshot = shared
             .snapshot
             .read()
@@ -83,15 +132,21 @@ pub(super) fn update_search_cache(
         if snapshot.searches.contains_key(&query) && !snapshot.stale_searches.contains(&query) {
             return;
         }
-    }
-    let matches = match history.map(|history| history.search(&query, HISTORY_CACHE_LIMIT)) {
-        Some(Ok(matches)) => matches,
-        // Left as it was, so the next request for this query searches again.
-        Some(Err(error)) => {
-            elaris_core::log::warn!("storage", "cannot search history: {error}");
-            return;
+        snapshot.narrow_search(&query, SearchResults::Complete)
+    };
+    let matches = if let Some(matches) = narrowed {
+        matches
+    } else if let Some(history) = history {
+        match history.search(&query, HISTORY_CACHE_LIMIT) {
+            Ok(matches) => matches,
+            // Left as it was, so the next request for this query searches again.
+            Err(error) => {
+                elaris_core::log::warn!("storage", "cannot search history: {error}");
+                return;
+            }
         }
-        None => Vec::new(),
+    } else {
+        Vec::new()
     };
     let mut snapshot = shared
         .snapshot
@@ -130,8 +185,81 @@ pub(super) fn notify(shared: &SharedHistory) {
 
 #[cfg(test)]
 mod tests {
+    use super::{HISTORY_CACHE_LIMIT, SearchResults, SharedHistory, update_search_cache};
     use crate::storage::{HistoryMutation, Paths, Storage, tests::TempDir};
+    use elaris_core::history::History;
     use elaris_core::paths::Platform;
+
+    #[test]
+    fn complete_prefix_matches_sqlite_order_and_literal_substrings() {
+        let temp = TempDir::new();
+        let history = History::open(&temp.0.join("history.sqlite")).unwrap();
+        history
+            .import([
+                ("https://a.example/", r"École%_\ notes", 50, 3),
+                (r"https://b.example/école%_\", "Other", 20, 5),
+                ("https://c.example/", r"École%_\", 30, 5),
+                ("https://d.example/", "École\0école%_\\", 40, 7),
+                ("https://e.example/", "École%a", 10, 3),
+            ])
+            .unwrap();
+        let shared = SharedHistory::default();
+        update_search_cache(Some(&history), &shared, "ÉCO".into());
+        for query in [
+            "école",
+            "école%",
+            "école%_",
+            r"école%_\",
+            "écoleX",
+            "écoleXY",
+        ] {
+            let expected = history.search(query, HISTORY_CACHE_LIMIT).unwrap();
+            let snapshot = shared.snapshot.read().unwrap();
+            assert_eq!(
+                snapshot
+                    .narrow_search(query, SearchResults::Complete)
+                    .unwrap(),
+                expected
+            );
+            drop(snapshot);
+            update_search_cache(Some(&history), &shared, query.into());
+            assert_eq!(shared.snapshot.read().unwrap().searches[query], expected);
+        }
+        let oversized = format!("école{}", "%".repeat(25_000));
+        update_search_cache(Some(&history), &shared, oversized.clone());
+        assert!(
+            !shared
+                .snapshot
+                .read()
+                .unwrap()
+                .searches
+                .contains_key(&oversized)
+        );
+    }
+
+    #[test]
+    fn incomplete_or_differently_folded_prefix_cannot_hide_matches() {
+        let temp = TempDir::new();
+        let history = History::open(&temp.0.join("history.sqlite")).unwrap();
+        let urls: Vec<_> = (0..HISTORY_CACHE_LIMIT)
+            .map(|n| format!("https://example.org/{n}"))
+            .collect();
+        history
+            .import(urls.iter().map(|url| (url.as_str(), "common", 10, 2)))
+            .unwrap();
+        history
+            .record_visit("https://other.org/", "commonplace ΟΣΑ")
+            .unwrap();
+        let shared = SharedHistory::default();
+        for (prefix, query) in [("common", "commonplace"), ("ΟΣ", "ΟΣΑ")] {
+            update_search_cache(Some(&history), &shared, prefix.into());
+            update_search_cache(Some(&history), &shared, query.into());
+            assert_eq!(
+                shared.snapshot.read().unwrap().searches[query][0].url,
+                "https://other.org/"
+            );
+        }
+    }
 
     #[test]
     fn history_searches_refresh_on_demand_after_visits_and_titles() {
@@ -177,8 +305,10 @@ mod tests {
         history
             .record_visit("https://example.org/", "Another")
             .unwrap();
+        history.request_search("example.org").unwrap();
         history.request_search("example").unwrap();
         storage.flush_on_close().unwrap();
+        assert_eq!(history.search("example.org", 10).len(), 1);
         assert_eq!(history.search("example", 10).len(), 2);
 
         history
