@@ -306,7 +306,10 @@ impl RuntimeCore {
         w.entering.clear();
         let has = |inside: &[usize], path: &str| inside.iter().any(|&j| self.tree.nodes[j].path == path);
         if self.tree.has_hover_change && let Some(top) = top {
-            for i in std::iter::successors(Some(top), |&i| self.tree.nodes[i].parent) {
+            let ancestors = |from| std::iter::successors(from, |&i: &usize| self.tree.nodes[i].parent);
+            let below = self.pointer.pos.and_then(|(x, y)| self.below_resize_edge(top, x, y));
+            let observing = ancestors(below).filter(|&i| self.tree.nodes[i].focus.observes_edges && !self.node_holds(i, top));
+            for i in ancestors(Some(top)).chain(observing) {
                 let n = &self.tree.nodes[i];
                 if n.handlers.get().is_some_and(|h| h.on_hover_change.is_some())
                     && self.hover_allowed(i) && self.tree.node_index.get(&n.id) == Some(&i)
