@@ -77,6 +77,8 @@ pub(crate) struct SidebarState {
     pub(in crate::ui) split_hover_part: Option<String>,
     /// The pointer is over the sidebar, which reveals the omnibox's buttons.
     pub(in crate::ui) pointer_inside: bool,
+    /// Focus is on the button that clears regular tabs, which shows it with the pointer away.
+    pub(in crate::ui) clear_focused: bool,
     pub(in crate::ui) compact_bar_hovered: bool,
     /// When the copy-link button stops showing its tick, on the window clock.
     pub(in crate::ui) link_copied_until: Option<f64>,
@@ -113,6 +115,7 @@ impl Default for SidebarState {
             folder_panel: folder_panel::FolderPanel::default(),
             split_hover_part: None,
             pointer_inside: false,
+            clear_focused: false,
             compact_bar_hovered: false,
             link_copied_until: None,
             link_tick_shown: false,
@@ -228,6 +231,8 @@ pub(crate) fn view(
         .h_full()
         .window_drag()
         .clip_soft(0.0)
+        // Shows what the sidebar keeps back until the pointer is on it.
+        .hover_group_pointer()
         .pt(if header::yields_to_sidebar(state) {
             theme::SIDEBAR_PAGE_PADDING
         } else {
@@ -396,6 +401,7 @@ pub(crate) fn peek(
     let mut area = along_edge(col().key("sidebar-peek-area"))
         .w(area_width)
         .padding(inset)
+        .hover_group_pointer()
         .pt(if show_peek_header { inset } else { 0.0 })
         .offset(if closing { slide } else { 0.0 }, 0.0)
         .offset_motion(if reduced_motion {
