@@ -216,7 +216,7 @@ mod tests {
         assert_eq!(replacement.bar()[0].label(), "Manual edit");
         assert!(replacement.get(id).is_none());
         storage
-            .save_bookmark_details(replacement.encode_toml())
+            .save_bookmark_details(Arc::new(replacement.clone()))
             .unwrap();
         storage.flush_on_close().unwrap();
         assert_eq!(fs::read_to_string(&paths.bookmarks_file).unwrap(), edited);

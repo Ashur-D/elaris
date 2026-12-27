@@ -76,7 +76,7 @@ impl Browser {
             self.leave_fullscreen_tab();
         }
         if self.selection.select(id) {
-            self.mark_session_changed();
+            self.advance_session_revision();
         }
         self.peek_out(id);
     }

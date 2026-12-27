@@ -110,6 +110,26 @@ fn overlapping_search_results_open_once_move_together_and_require_delete_confirm
 }
 
 #[test]
+fn a_busy_save_keeps_the_selected_destination_for_retry() {
+    let mut state = AppState::new(Some("elaris://bookmarks"));
+    let list = state.bookmarks.shared_list();
+    let id = link(&mut list.lock(), BookmarkId::BAR, "move");
+    state.bookmarks.page.rows(&list.lock(), 0);
+    state.bookmarks.page.select_all();
+    let destination = SelectionDialog::Move(BookmarkId::OTHER);
+    state.bookmarks.page.set_dialog(Some(destination));
+    let writer = list.writer();
+    state.move_selected_bookmarks();
+    assert_eq!(state.bookmarks.page.dialog(), Some(destination));
+    assert!(state.bookmarks.page.selected(id));
+    assert!(state.bookmarks.error.is_some());
+    drop(writer);
+    state.move_selected_bookmarks();
+    assert_eq!(state.bookmarks.page.dialog(), None);
+    assert_eq!(list.lock().parent(id), Some((BookmarkId::OTHER, 0)));
+}
+
+#[test]
 fn stale_and_protected_items_never_partially_move_or_delete() {
     let mut bookmarks = Bookmarks::default();
     let id = link(&mut bookmarks, BookmarkId::BAR, "kept");

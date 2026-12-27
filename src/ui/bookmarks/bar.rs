@@ -133,9 +133,12 @@ fn context_menu(
             state.edit_bookmark(id, BookmarkEditorOrigin::Page);
         }))
         .item(
-            MenuItem::new("Move to Other Bookmarks").on_select(move |state| {
+            MenuItem::new("Move to Other Bookmarks").on_select_tx(move |state, tx| {
                 close(state);
                 state.move_bookmark(id, BookmarkId::OTHER, usize::MAX);
+                if let Some(error) = &state.bookmarks.error {
+                    state.toasts.show(tx, error.clone());
+                }
             }),
         )
         .separator()
