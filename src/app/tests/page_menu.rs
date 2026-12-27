@@ -116,6 +116,19 @@ fn link(url: &str) -> PageMenu {
 }
 
 #[test]
+fn page_menu_ends_with_view_page_source_then_inspect_element() {
+    let (mut runtime, fake, tab) = window(false);
+    let mut menu = link("");
+    menu.can_inspect_element = true;
+    open_menu(&mut runtime, &fake, tab, menu);
+    let rows = labels(&runtime);
+    assert!(
+        rows.ends_with(&["View Page Source".into(), "Inspect Element".into()]),
+        "{rows:?}"
+    );
+}
+
+#[test]
 fn inspect_element_opens_devtools_at_the_page_menu_target() {
     let (mut runtime, fake, tab) = window(false);
     let mut menu = link("https://target.example/a");

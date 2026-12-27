@@ -338,6 +338,7 @@ pub(crate) fn view(state: &AppState, theme: &Theme, layer: &mut Vec<El>) {
     };
     let id = *id;
     let request = info.request;
+    let page_actions = info.url.is_empty() && info.media.is_none();
     let mut menu = context_menu(KEY, el(), Some(*point), crate::ui::window::size(state)[1])
         .native(move |s| s.page_menu.answers(id, request))
         .on_close(|s: &mut AppState| s.dismiss_page_menu());
@@ -469,14 +470,11 @@ pub(crate) fn view(state: &AppState, theme: &Theme, layer: &mut Vec<El>) {
         if cleaned {
             menu = menu.item(item(id, "Copy Original Link", move |_, tx| tx.copy(&url)));
         }
-    } else if info.media.is_none() {
+    } else if page_actions {
         menu = with_header(menu, tab, theme, state.browser.can_go_back(tab))
             .separator()
             .item(item(id, "Reload Without Cache", move |s, _| {
                 s.browser.reload_bypassing_cache(id)
-            }))
-            .item(item(id, "View Page Source", move |s, _| {
-                s.browser.view_source(id)
             }))
             .separator()
             .item(item(id, "Take Screenshot", move |s, _| {
@@ -490,7 +488,7 @@ pub(crate) fn view(state: &AppState, theme: &Theme, layer: &mut Vec<El>) {
         menu = translation_items(menu, tab);
     }
     if !info.selection.is_empty() {
-        if info.url.is_empty() && info.media.is_none() {
+        if page_actions {
             menu = menu.separator();
         }
         let text = info.selection.clone();
@@ -544,13 +542,20 @@ pub(crate) fn view(state: &AppState, theme: &Theme, layer: &mut Vec<El>) {
         }
     }
     menu = extensions::add(menu, id, &info.extensions, native_menus());
-    if info.can_inspect_element && !state.is_mini() {
-        menu = menu
-            .separator()
-            .item(item(id, "Inspect Element", move |s, tx| {
-                tx.instant();
-                s.browser.toggle_devtools(id, true);
-            }));
+    let inspect = info.can_inspect_element && !state.is_mini();
+    if page_actions || inspect {
+        menu = menu.separator();
+    }
+    if page_actions {
+        menu = menu.item(item(id, "View Page Source", move |s, _| {
+            s.browser.view_source(id)
+        }));
+    }
+    if inspect {
+        menu = menu.item(item(id, "Inspect Element", move |s, tx| {
+            tx.instant();
+            s.browser.toggle_devtools(id, true);
+        }));
     }
     menu.build(state, theme, layer);
 }
