@@ -168,6 +168,14 @@ The smoke executable checks invalid arguments and a failed profile initializatio
 
 The `elaris_ladybird_engine_features` test checks that the bundled site compatibility rules hide Ladybird from `cnn.com` while leaving `example.com` alone. It sets `XDG_DOWNLOAD_DIR` to a fresh folder in the test profile so Ladybird uses its default download path. It opens `tests/sample.pdf` there in the pdf.js viewer without a download, clicks Save after the first page renders and checks for the original and a byte-identical numbered copy. Run it with `ctest --test-dir build/cpp-ladybird --output-on-failure -R elaris_ladybird_engine_features`.
 
+Elaris stages the pinned PDF.js distribution under `build/cpp-ladybird/elaris-pdfjs` before Ladybird
+collects its resources. [viewer.css](pdf/viewer.css) and [viewer.mjs](pdf/viewer.mjs) extend the
+upstream stylesheet and module in that build directory only. The viewer HTML, security policy,
+Ladybird transport, PDF worker and download path stay upstream. Run `./elaris build --ladybird`
+after editing the viewer and reopen the PDF in a new tab. On a PDF.js upgrade, check the toolbar
+IDs and editor events against the new distribution. Test page navigation, Fit to width, Find,
+Markup and Save with the sidebar both open and closed.
+
 The focused `elaris_ladybird_form_pickers` test loads a webpage and answers its picker requests through the bridge. It checks file contents, multiple files, color and date choices, grouped select options, disabled options, and cancellation. Run it with `ctest --test-dir build/cpp-ladybird --output-on-failure -R elaris_ladybird_form_pickers`. The pinned Ladybird revision accepts individual files and has no directory-upload request.
 
 `elaris_ladybird_fullscreen` presses a key on a page that cancels it and toggles fullscreen, as a video player's shortcut does. It checks that the key enters, leaves and enters fullscreen again without a click, and on Linux that the bridge reports when the page has laid out.

@@ -5,6 +5,23 @@ set(ELARIS_BRIDGE_DIR "${CMAKE_CURRENT_LIST_DIR}")
 
 include("${ELARIS_BRIDGE_DIR}/Peek.cmake")
 
+set(pdfjs_source "${ELARIS_VCPKG_PREFIX}/share/pdfjs")
+if(EXISTS "${pdfjs_source}/web/viewer.html")
+    set(PDFJS_DIR "${CMAKE_BINARY_DIR}/elaris-pdfjs")
+    file(MAKE_DIRECTORY "${PDFJS_DIR}/web")
+    foreach(dir IN ITEMS build web/images web/locale web/wasm)
+        file(CREATE_LINK "${pdfjs_source}/${dir}" "${PDFJS_DIR}/${dir}" SYMBOLIC)
+    endforeach()
+    configure_file("${pdfjs_source}/web/viewer.html" "${PDFJS_DIR}/web/viewer.html" COPYONLY)
+    foreach(file IN ITEMS viewer.css viewer.mjs)
+        set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+            "${pdfjs_source}/web/${file}" "${ELARIS_BRIDGE_DIR}/pdf/${file}")
+        file(READ "${pdfjs_source}/web/${file}" upstream)
+        file(READ "${ELARIS_BRIDGE_DIR}/pdf/${file}" elaris)
+        file(CONFIGURE OUTPUT "${PDFJS_DIR}/web/${file}" CONTENT "@upstream@\n@elaris@" @ONLY)
+    endforeach()
+endif()
+
 set(ELARIS_RUST_DIR "${CMAKE_BINARY_DIR}/elaris-rust-dependencies")
 file(GLOB_RECURSE compositor_sources CONFIGURE_DEPENDS RELATIVE "${CMAKE_SOURCE_DIR}"
     "${CMAKE_SOURCE_DIR}/Services/Compositor/Rust/*.rs"
