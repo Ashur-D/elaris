@@ -17,8 +17,8 @@ if (![guildId, ...channels].every(id => /^\d{17,20}$/.test(id))) {
 }
 const token = required("DISCORD_TOKEN");
 const run = codex();
-const onMessage = chat({ guildId, channels }, luna(run));
 const onCommand = issues({ guildId, channels });
+const onMessage = chat({ guildId, channels }, luna(run), onCommand.offer);
 const client = new Client({
   intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMessages, GatewayIntentBits.MessageContent],
   allowedMentions: { parse: [], repliedUser: false },

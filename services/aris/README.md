@@ -71,12 +71,16 @@ day. Limits are in memory and reset on restart, not a cap on Codex usage.
 
 ## Public issues
 
+Ask Aris in chat to file a bug or suggestion, or use `/issue`. In chat, Luna drafts the
+issue from what the member said and asks for a missing version or OS. The draft is visible
+in the channel, and only that member can post it.
+
 `/issue` takes a kind, title, description, Elaris version and OS. Only the
 requester sees the preview. Try **Cancel** to test without posting. **Post publicly**
 within two minutes sends only those fields and consent to the
 [feedback Worker](../feedback/README.md). The Worker uses the existing
 `elaris-feedback` GitHub App. Aris needs no GitHub token or private key.
-Chat, names and attachments are not added. Luna cannot publish anything.
+Names, attachments and other chat are not added. Luna cannot publish anything itself.
 Report [security problems privately](https://github.com/obliqueco/elaris/security/advisories/new).
 
 Aris allows one submission per member every ten minutes. The Worker also

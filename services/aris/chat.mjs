@@ -8,7 +8,7 @@ function shorten(text, limit) {
   return `${start.replace(/\s+\S*$/, "").trimEnd()}…`;
 }
 
-export function chat({ guildId, channels }, ask, now = Date.now) {
+export function chat({ guildId, channels }, ask, offer, now = Date.now) {
   const sessions = new Map();
   const pending = new Set();
   let requests = [];
@@ -61,8 +61,9 @@ export function chat({ guildId, channels }, ask, now = Date.now) {
         return;
       }
       if (!answer) return;
-      const content = shorten(answer, 350);
-      const sent = await message.reply({ content, flags: MessageFlags.SuppressEmbeds });
+      const content = answer.report ? "I showed you an issue draft to confirm." : shorten(answer, 350);
+      const sent = answer.report ? await offer(message, answer.report) :
+        await message.reply({ content, flags: MessageFlags.SuppressEmbeds });
       const turns = [...history.slice(-2), { role: "user", content: question }, { role: "assistant", content }];
       clearTimeout(sessions.get(key)?.expiry);
       const expiry = setTimeout(() => sessions.delete(key), 10 * minute).unref();

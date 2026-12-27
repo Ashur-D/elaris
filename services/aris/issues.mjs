@@ -42,41 +42,64 @@ async function publish(report, request) {
 
 export function issues({ guildId, channels }, request = fetch) {
   const submitted = new Set();
-  return async interaction => {
-    if (!interaction.isChatInputCommand() || interaction.commandName !== command.name ||
-        interaction.guildId !== guildId) return;
-    const tell = content => interaction.reply({ content, flags: MessageFlags.Ephemeral });
-    if (!channels.has(interaction.channelId)) return tell("Use /issue in an Aris help channel.");
-    const user = interaction.user.id;
-    const limited = "Please wait 10 minutes between reports.";
-    if (submitted.has(user)) return tell(limited);
-    const fields = Object.fromEntries(command.options.map(({ name }) => [name, interaction.options.getString(name, true)]));
-    const report = validate({ ...fields, public: true });
-    if (!report) return tell("Check your version (e.g. 0.1.0-beta.1), title and description (at least 10 characters).");
+  const limited = "Please wait 10 minutes between reports.";
+
+  function preview(report) {
     const { title, body } = issueContent(report);
     const text = `${title}\n\n${body}`.replaceAll("`", "`\u200b");
-    if (text.length > 1700) return tell("Too many lines to preview. Please shorten the description.");
-    const buttons = new ActionRowBuilder().addComponents(
-      new ButtonBuilder().setCustomId("publish").setLabel("Post publicly").setStyle(ButtonStyle.Danger),
-      new ButtonBuilder().setCustomId("cancel").setLabel("Cancel").setStyle(ButtonStyle.Secondary),
-    );
-    const preview = await interaction.reply({
+    if (text.length > 1700) return null;
+    return {
       content: `Post this publicly to **obliqueco/elaris**? Remove private data. [Report security issues privately](${security}).\n` +
         `\`\`\`\n${text}\n\`\`\``,
-      components: [buttons],
-      flags: MessageFlags.Ephemeral | MessageFlags.SuppressEmbeds,
-      withResponse: true,
-    });
-    const click = await preview.resource.message.awaitMessageComponent({
+      components: [new ActionRowBuilder().addComponents(
+        new ButtonBuilder().setCustomId("publish").setLabel("Post publicly").setStyle(ButtonStyle.Danger),
+        new ButtonBuilder().setCustomId("cancel").setLabel("Cancel").setStyle(ButtonStyle.Secondary),
+      )],
+    };
+  }
+
+  async function confirm(prompt, user, report, edit) {
+    const click = await prompt.awaitMessageComponent({
       filter: button => button.user.id === user,
       time: 120000,
     }).catch(() => null);
-    if (!click) return interaction.editReply({ content: "Preview expired. Nothing posted.", components: [] });
+    if (!click) return edit({ content: "Preview expired. Nothing posted.", components: [] });
     if (click.customId !== "publish") return click.update({ content: "Cancelled. Nothing posted.", components: [] });
     if (submitted.has(user)) return click.update({ content: limited, components: [] });
     submitted.add(user);
     setTimeout(() => submitted.delete(user), 600000).unref();
     await click.update({ content: "Posting to GitHub…", components: [] });
-    await interaction.editReply({ content: await publish(report, request) });
+    await edit({ content: await publish(report, request) });
+  }
+
+  const onCommand = async interaction => {
+    if (!interaction.isChatInputCommand() || interaction.commandName !== command.name ||
+        interaction.guildId !== guildId) return;
+    const tell = content => interaction.reply({ content, flags: MessageFlags.Ephemeral });
+    if (!channels.has(interaction.channelId)) return tell("Use /issue in an Aris help channel.");
+    const user = interaction.user.id;
+    if (submitted.has(user)) return tell(limited);
+    const fields = Object.fromEntries(command.options.map(({ name }) => [name, interaction.options.getString(name, true)]));
+    const report = validate({ ...fields, public: true });
+    if (!report) return tell("Check your version (e.g. 0.1.0-beta.1), title and description (at least 10 characters).");
+    const draft = preview(report);
+    if (!draft) return tell("Too many lines to preview. Please shorten the description.");
+    const shown = await interaction.reply({
+      ...draft,
+      flags: MessageFlags.Ephemeral | MessageFlags.SuppressEmbeds,
+      withResponse: true,
+    });
+    await confirm(shown.resource.message, user, report, data => interaction.editReply(data));
   };
+
+  onCommand.offer = async (message, report) => {
+    const user = message.author.id;
+    if (submitted.has(user)) return message.reply(limited);
+    const draft = preview(report);
+    if (!draft) return message.reply("That’s too long to preview. Please give me a shorter description.");
+    const sent = await message.reply({ ...draft, flags: MessageFlags.SuppressEmbeds });
+    confirm(sent, user, report, data => sent.edit(data)).catch(() => console.warn("Issue confirmation failed."));
+    return sent;
+  };
+  return onCommand;
 }

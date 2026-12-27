@@ -92,7 +92,7 @@ test("chatter stays silent and even an overlong model answer stays short", async
 test("rate limits per user and server before calling Luna, then resets", async () => {
   let time = 0;
   let count = 0;
-  const send = chat(scope, async () => { count++; }, () => time);
+  const send = chat(scope, async () => { count++; }, undefined, () => time);
   for (let i = 0; i < 7; i++) await send(message());
   assert.equal(count, 6);
   for (let i = 0; i < 30; i++) await send(message({ author: { id: String(i) } }));
@@ -213,6 +213,39 @@ test("only the author's confirmation sends the previewed fields through the feed
   const duplicate = interaction("publish");
   await submit(duplicate);
   assert.match(duplicate.replies[0].content, /wait 10 minutes/);
+});
+
+test("asking Aris in chat drafts an issue that only the requester's click can post", async () => {
+  const url = "https://github.com/obliqueco/elaris/issues/124";
+  const said = "Aris, file a bug: closing one of two tabs loses focus. 0.1.0-beta.1 on Linux";
+  const attempt = async (choice, clicker = user, content = said) => {
+    const shown = [];
+    const posted = [];
+    const record = data => shown.push(data);
+    const { offer } = issues(scope, async (_, options) => {
+      posted.push(JSON.parse(options.body));
+      return Response.json({ url }, { status: 201 });
+    });
+    const ask = luna(async () => `ISSUE ${JSON.stringify(fields)}`);
+    await chat(scope, ask, offer)(message({ content, reply: async data => {
+      record(data);
+      return { id: "draft", edit: record, awaitMessageComponent: async ({ filter }) => {
+        if (!filter({ user: clicker })) throw new Error("timeout");
+        return { customId: choice, update: record };
+      } };
+    } }));
+    await new Promise(setImmediate);
+    return { shown, posted };
+  };
+  const filed = await attempt("publish");
+  assert.ok(filed.shown[0].content.includes(issueContent(fields).body));
+  assert.deepEqual(filed.posted, [{ ...fields, public: true }]);
+  assert.equal(filed.shown.at(-1).content, `Filed: <${url}>`);
+  assert.deepEqual((await attempt("cancel")).posted, []);
+  assert.deepEqual((await attempt("publish", { id: "someone-else" })).posted, []);
+  const invented = await attempt("publish", user, "Aris, file a bug about tabs");
+  assert.deepEqual(invented.posted, []);
+  assert.match(invented.shown[0].content, /exact version/);
 });
 
 test("cancellation, expiry, other users, invalid versions and disallowed channels cannot publish", async () => {
