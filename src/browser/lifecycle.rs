@@ -694,7 +694,7 @@ impl Browser {
     /// Releases every view owned by a window that is being destroyed. The engine itself remains
     /// shared with the other live windows.
     pub(crate) fn close_window_views(&mut self) {
-        self.suspend_window();
+        self.hide_window_views(true);
         self.close_all_sidebars();
         self.dismiss_peek();
         self.cancel_fetches();
