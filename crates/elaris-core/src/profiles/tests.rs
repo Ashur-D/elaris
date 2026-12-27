@@ -225,6 +225,36 @@ fn an_interrupted_deletion_finishes_at_the_next_open() {
 }
 
 #[test]
+fn a_deletion_that_cannot_finish_does_not_block_the_other_profiles() {
+    let dir = tempfile::tempdir().unwrap();
+    let registry = registry(dir.path());
+    let stuck = registry.create("Stuck").unwrap();
+    let leaving = registry.create("Leaving").unwrap();
+    let marker = registry.root(stuck).join(OWNER_FILE);
+    let owner = fs::read(&marker).unwrap();
+    fs::write(&marker, [0; 16]).unwrap();
+    let mut document = registry.load().unwrap();
+    for record in document.profiles.iter_mut().filter(|r| r.id != 1) {
+        record.state = ProfileState::Deleting;
+    }
+    registry.save(&document).unwrap();
+
+    let open = || ProfileRegistry::open(Paths::for_profile_root(dir.path())).unwrap();
+    let reopened = open();
+    assert!(reopened.acquire(ProfileId::DEFAULT).is_ok());
+    assert!(reopened.get(leaving).is_err());
+    assert!(!reopened.root(leaving).exists());
+    // It stays fenced with its files, and its id isn't given to another profile.
+    assert!(reopened.acquire(stuck).is_err());
+    assert!(reopened.root(stuck).exists());
+    assert_ne!(reopened.create("Next").unwrap(), stuck);
+
+    fs::write(&marker, owner).unwrap();
+    assert!(open().get(stuck).is_err());
+    assert!(!reopened.root(stuck).exists());
+}
+
+#[test]
 fn a_damaged_registry_fails_and_is_left_for_the_user() {
     let cases = [
         "not json",
