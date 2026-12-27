@@ -131,7 +131,7 @@ fn picker_preserves_skipped_legacy_rules_when_blocking_and_restoring() {
 }
 
 fn check_review(keep: &str) {
-    let (mut state, _fake, id) = page();
+    let (mut state, fake, id) = page();
     state.settings.content_blocking.custom_filters = keep.into();
     let mut ui = Runtime::new(state, crate::ui::view, (960., 640.), Env::default());
     ui.frame(0.);
@@ -158,6 +158,15 @@ fn check_review(keep: &str) {
         for _ in 0..100 {
             ui.update(|state, tx| {
                 state.poll_content_blocker_results(&Polled::default(), tx);
+                for command in fake.commands.try_iter() {
+                    if let Command::View(tab, ViewCommand::RecheckElement { request_id, depth }) = command {
+                        assert_eq!((tab, depth), (id, 1));
+                        let mut polled = Polled::default();
+                        let path = r#"[{"tag":"DIV","id":"promotion","index":1},{"tag":"BODY","index":2},{"tag":"HTML","index":1}]"#;
+                        polled.picked_elements.push((id, request_id, path.into()));
+                        state.poll_shields_picker(&polled, tx);
+                    }
+                }
             });
             if ui.state.element_review().is_none() {
                 return;
@@ -183,4 +192,37 @@ fn check_review(keep: &str) {
     });
     confirm(&mut ui);
     assert_eq!(ui.state.settings.content_blocking.custom_filters, keep);
+}
+
+#[test]
+fn stale_highlights_and_changed_targets_cannot_confirm_a_pick() {
+    let (mut state, _fake, id) = page();
+    let mut tx = elaris_ui::Tx::default();
+    state.start_shields_picker(&mut tx);
+    state.preview_element(id, Some([2., 3.]));
+    let preview = state.shields_picker.as_ref().unwrap().preview;
+    let mut replies = Polled::default();
+    replies.element_overlays.push((
+        id,
+        preview,
+        r#"{"x":1,"y":1,"width":60,"height":40}"#.into(),
+    ));
+    assert!(state.poll_shields_picker(&replies, &mut tx));
+    assert!(state.shields_picker.as_ref().unwrap().bounds.is_some());
+    state.preview_element(id, None);
+    state.preview_element(id, Some([4., 5.]));
+    assert!(!state.poll_shields_picker(&replies, &mut tx));
+    assert!(state.shields_picker.as_ref().unwrap().bounds.is_none());
+
+    state.pick_shields_element(id, [4., 5.]);
+    let request = state.shields_picker.as_ref().unwrap().request.unwrap();
+    replies.picked_elements.push((id, request, PATH.into()));
+    assert!(state.poll_shields_picker(&replies, &mut tx));
+    state.recheck_element();
+    let recheck = state.shields_picker.as_ref().unwrap().request.unwrap();
+    assert!(!state.poll_shields_picker(&replies, &mut tx));
+    replies.picked_elements.push((id, recheck, PATH.replace("ad", "other")));
+    assert!(state.poll_shields_picker(&replies, &mut tx));
+    assert!(!state.picking_element(id));
+    assert!(state.settings.content_blocking.custom_filters.is_empty());
 }

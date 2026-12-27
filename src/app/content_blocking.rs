@@ -100,6 +100,9 @@ impl AppState {
     }
 
     pub(crate) fn save_custom_content_blocker_rules(&mut self, _tx: &mut Tx) {
+        if self.element_pending() {
+            return;
+        }
         let filters = self.custom_content_blocker_filters.text.clone();
         if filters.len() > elaris_core::settings::MAX_CUSTOM_CONTENT_BLOCKER_FILTERS_BYTES {
             self.content_blocking_error = Some("Custom filters must not exceed 4 MiB.".to_owned());
@@ -160,6 +163,9 @@ impl AppState {
             && self.content_blocking_dialog == Some(Dialog::CustomRules)
         {
             match result {
+                Ok(()) if self.element_review().is_some_and(|review| !review.restoring) => {
+                    self.recheck_element();
+                }
                 Ok(()) => self.commit_custom_content_blocker_rules(filters, tx),
                 Err(error) => {
                     self.content_blocking_error = Some(format!("Invalid filter rule: {error}"));
@@ -170,7 +176,7 @@ impl AppState {
         changed
     }
 
-    fn commit_custom_content_blocker_rules(&mut self, filters: String, tx: &mut Tx) {
+    pub(super) fn commit_custom_content_blocker_rules(&mut self, filters: String, tx: &mut Tx) {
         let review = self.element_review().map(|review| review.restoring);
         let next = filters.clone();
         // The filters that were there, when saving `filters` changes them.

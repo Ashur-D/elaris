@@ -36,7 +36,7 @@ static bool picked_element_path(JsonObject const& parent, Web::UniqueNodeID targ
         if (!child.is_object())
             continue;
         auto const& node = child.as_object();
-        if (node.get_string("type"sv).value_or({}) != "element"sv)
+        if (node.has("pseudo-element"sv) || node.get_string("type"sv).value_or({}) != "element"sv)
             continue;
         ++index;
         bool picked = node.get_i64("id"sv) == target.value();
@@ -51,6 +51,8 @@ static bool picked_element_path(JsonObject const& parent, Web::UniqueNodeID targ
         if (auto attributes = node.get_object("attributes"sv); attributes.has_value()) {
             if (auto id = attributes->get_string("id"sv); id.has_value() && unique_ids.contains(*id))
                 step.set("id"sv, *id);
+            if (auto classes = attributes->get_string("class"sv); classes.has_value() && classes->bytes().size() <= 160)
+                step.set("classes"sv, *classes);
         }
         auto node_id = node.get_i64("id"sv);
         if (!node_id.has_value())
@@ -62,21 +64,67 @@ static bool picked_element_path(JsonObject const& parent, Web::UniqueNodeID targ
     return false;
 }
 
+static void request_element_overlay(ElarisWebView& view, Web::UniqueNodeID id) {
+    JsonObject options;
+    options.set("elarisOverlay"sv, true);
+    view.inspect_dom_node(id, WebView::DOMNodeProperties::Type::Layout, {}, AK::move(options));
+}
+
+static bool element_document_current(ElarisLadybirdView& handle) {
+    auto& view = *handle.view;
+    return view.has_traversable() && view.traversable().display_page() &&
+           handle.element_document == view.traversable().active_document().id();
+}
+
+static void preview_node(ElarisLadybirdView& handle, Web::UniqueNodeID id) {
+    handle.element_overlay_node = id.value();
+    request_element_overlay(*handle.view, id);
+}
+
+static void element_geometry(ElarisLadybirdView& handle, WebView::DOMNodeProperties result) {
+    if (!element_document_current(handle) || !handle.element_overlay_node ||
+        result.type != WebView::DOMNodeProperties::Type::Layout)
+        return;
+    JsonObject rect;
+    auto const* layout = result.properties.is_object() ? &result.properties.as_object() : nullptr;
+    auto node = layout ? layout->get_i64("overlayNode"sv) : Optional<i64>{};
+    if (!node.has_value()) {
+        // An engine without the overlay query inspected the node instead.
+        handle.view->clear_inspected_dom_node();
+        handle.view->highlight_dom_node(Web::UniqueNodeID(handle.element_overlay_node), {});
+    } else if (*node != handle.element_overlay_node) {
+        return;
+    } else if (layout->get_bool("top"sv).value_or(false)) {
+        for (auto key : {"x"sv, "y"sv, "width"sv, "height"sv})
+            rect.set(key, layout->get_double_with_precision_loss(key).value_or(0));
+    }
+    auto json = rect.serialized().to_byte_string();
+    emit(&handle, ELARIS_LADYBIRD_ELEMENT_OVERLAY, {json.characters(), json.length()}, 0, handle.element_preview);
+}
+
 static void end_element_preview(ElarisLadybirdView* handle) {
     auto& view = *handle->view;
-    if (view.has_traversable() && view.traversable().display_page()) {
-        if (handle->hovering_element)
-            view.stop_node_picker();
-        else if (!handle->picked_nodes.is_empty() && !view.has_devtools_client())
-            view.clear_highlighted_dom_node();
+    if (handle->element_preview) {
+        view.on_received_dom_node_properties = nullptr;
+        if (view.has_traversable() && view.traversable().display_page() && !view.has_devtools_client()) {
+            if (handle->hovering_element)
+                view.stop_node_picker();
+            else
+                view.clear_highlighted_dom_node();
+            view.clear_inspected_dom_node();
+        }
     }
+    handle->element_preview = 0;
+    handle->element_overlay_node = 0;
     handle->hovering_element = false;
+    handle->element_document.clear();
     handle->picked_nodes.clear();
 }
 
 static bool cancel_element_pick(ElarisLadybirdView*);
 
-extern "C" int32_t elaris_ladybird_preview_element(ElarisLadybirdView* handle, int32_t depth, int32_t x, int32_t y) {
+extern "C" int32_t elaris_ladybird_preview_element(ElarisLadybirdView* handle, uint64_t request_id, int32_t depth,
+                                                  int32_t x, int32_t y) {
     if (!handle || !on_owner_thread(handle->bridge))
         return fail("element preview requires the initialization thread");
     auto& view = *handle->view;
@@ -85,26 +133,35 @@ extern "C" int32_t elaris_ladybird_preview_element(ElarisLadybirdView* handle, i
         end_element_preview(handle);
         return succeed();
     }
-    if (view.is_private() == WebView::IsPrivate::Yes || !view.has_traversable() || !view.traversable().display_page() ||
-        view.has_devtools_client() || handle->element_pick_wait)
+    if (!request_id || view.is_private() == WebView::IsPrivate::Yes || !view.has_traversable() ||
+        !view.traversable().display_page() || view.has_devtools_client() || handle->inspector ||
+        handle->element_pick_wait || (!handle->element_preview && view.on_received_dom_node_properties))
         return succeed();
     if (depth >= 0) {
-        if (static_cast<size_t>(depth) < handle->picked_nodes.size())
-            view.highlight_dom_node(handle->picked_nodes[depth], {});
-        return succeed();
-    }
-    if (!handle->hovering_element) {
+        if (!element_document_current(*handle) || static_cast<size_t>(depth) >= handle->picked_nodes.size())
+            return succeed();
+    } else if (!handle->hovering_element) {
         if (view.is_node_picker_active())
             return succeed();
         end_element_preview(handle);
+        handle->element_document = view.traversable().active_document().id();
         handle->hovering_element = true;
         using Pick = DevTools::DevToolsDelegate::NodePickerEvent;
         view.start_node_picker([handle](Pick event) {
-            if (event.type == Pick::Type::Hovered && event.node_id.has_value())
-                handle->view->highlight_dom_node(*event.node_id, {});
+            if (event.type == Pick::Type::Hovered && event.node_id.has_value() && element_document_current(*handle))
+                preview_node(*handle, *event.node_id);
         });
     }
-    view.node_picker_hover({x, y});
+    if (!handle->element_preview) {
+        view.on_received_dom_node_properties = [handle](WebView::DOMNodeProperties result) {
+            element_geometry(*handle, AK::move(result));
+        };
+    }
+    handle->element_preview = request_id;
+    if (depth >= 0)
+        preview_node(*handle, handle->picked_nodes[depth]);
+    else
+        view.node_picker_hover({x, y});
     return succeed();
 }
 
@@ -124,48 +181,71 @@ static void finish_element_pick(ElarisLadybirdView* handle, uint64_t request_id,
         emit(handle, ELARIS_LADYBIRD_PICKED_ELEMENT, AK::move(path), 0, request_id);
 }
 
-extern "C" int32_t elaris_ladybird_pick_element(ElarisLadybirdView* handle, uint64_t request_id, int32_t x, int32_t y) {
-    if (!handle || !on_owner_thread(handle->bridge))
-        return fail("element picking requires a view on the initialization thread");
-    end_element_preview(handle);
+static bool begin_element_pick(ElarisLadybirdView* handle, uint64_t request_id) {
     auto& view = *handle->view;
     if (view.is_private() == WebView::IsPrivate::Yes || !view.has_traversable() || !view.traversable().display_page() ||
-        view.has_devtools_client() || view.is_node_picker_active() || view.on_received_dom_tree) {
-        emit(handle, ELARIS_LADYBIRD_PICKED_ELEMENT, {}, 0, request_id);
-        return succeed();
-    }
-    auto const& document = view.traversable().active_document();
-    auto scheme = document.creation_url().scheme();
-    if (scheme != "https"sv && scheme != "http"sv) {
-        emit(handle, ELARIS_LADYBIRD_PICKED_ELEMENT, {}, 0, request_id);
-        return succeed();
-    }
+        view.has_devtools_client() || handle->inspector || handle->element_pick_wait || view.is_node_picker_active() ||
+        view.on_received_dom_tree)
+        return false;
+    auto scheme = view.traversable().active_document().creation_url().scheme();
+    if (scheme != "https"sv && scheme != "http"sv)
+        return false;
     handle->element_pick_wait = Core::Timer::create_single_shot(AK::Duration::from_seconds(5),
                                                                 [weak = view.make_weak_ptr(), handle, request_id] {
                                                                     if (weak)
                                                                         finish_element_pick(handle, request_id);
                                                                 });
     handle->element_pick_wait->start();
-    using Pick = DevTools::DevToolsDelegate::NodePickerEvent;
-    view.start_node_picker([handle, request_id, document_id = document.id()](Pick pick) {
-        auto& view = *handle->view;
-        if (pick.type != Pick::Type::Picked || !pick.node_id.has_value() ||
-            view.traversable().active_document().id() != document_id) {
+    return true;
+}
+
+static void read_element_path(ElarisLadybirdView* handle, uint64_t request_id, Web::UniqueNodeID target) {
+    handle->view->on_received_dom_tree = [handle, request_id, target](JsonObject tree) {
+        JsonArray path;
+        Vector<Web::UniqueNodeID> nodes;
+        if (!element_document_current(*handle) ||
+            !picked_element_path(tree, target, path, nodes, unique_element_ids(tree), 0)) {
             finish_element_pick(handle, request_id);
             return;
         }
-        view.on_received_dom_tree = [handle, request_id, document_id, target = *pick.node_id](JsonObject tree) {
-            JsonArray path;
-            if (handle->view->traversable().active_document().id() != document_id ||
-                !picked_element_path(tree, target, path, handle->picked_nodes, unique_element_ids(tree), 0)) {
-                finish_element_pick(handle, request_id);
-                return;
-            }
-            auto json = path.serialized().to_byte_string();
-            finish_element_pick(handle, request_id, {json.characters(), json.length()});
-        };
-        view.inspect_dom_tree();
+        if (handle->picked_nodes.is_empty())
+            handle->picked_nodes = AK::move(nodes);
+        auto json = path.serialized().to_byte_string();
+        finish_element_pick(handle, request_id, {json.characters(), json.length()});
+    };
+    handle->view->inspect_dom_tree();
+}
+
+extern "C" int32_t elaris_ladybird_pick_element(ElarisLadybirdView* handle, uint64_t request_id, int32_t x, int32_t y) {
+    if (!handle || !on_owner_thread(handle->bridge))
+        return fail("element picking requires a view on the initialization thread");
+    end_element_preview(handle);
+    if (!begin_element_pick(handle, request_id)) {
+        emit(handle, ELARIS_LADYBIRD_PICKED_ELEMENT, {}, 0, request_id);
+        return succeed();
+    }
+    auto& view = *handle->view;
+    handle->element_document = view.traversable().active_document().id();
+    using Pick = DevTools::DevToolsDelegate::NodePickerEvent;
+    view.start_node_picker([handle, request_id](Pick pick) {
+        if (pick.type != Pick::Type::Picked || !pick.node_id.has_value() || !element_document_current(*handle)) {
+            finish_element_pick(handle, request_id);
+            return;
+        }
+        read_element_path(handle, request_id, *pick.node_id);
     });
     view.node_picker_pick({x, y});
+    return succeed();
+}
+
+extern "C" int32_t elaris_ladybird_recheck_element(ElarisLadybirdView* handle, uint64_t request_id, uint8_t depth) {
+    if (!handle || !on_owner_thread(handle->bridge))
+        return fail("element recheck requires a view on the initialization thread");
+    if (!element_document_current(*handle) || depth >= handle->picked_nodes.size() ||
+        !begin_element_pick(handle, request_id)) {
+        emit(handle, ELARIS_LADYBIRD_PICKED_ELEMENT, {}, 0, request_id);
+        return succeed();
+    }
+    read_element_path(handle, request_id, handle->picked_nodes[depth]);
     return succeed();
 }

@@ -385,14 +385,23 @@ impl WebView {
         status_result(unsafe { elaris_ladybird_selected_text(self.raw.as_ptr(), request_id) })
     }
 
+    pub fn recheck_element(&mut self, request_id: u64, depth: u8) -> Result<(), String> {
+        // SAFETY: The view is live on its owner's thread.
+        status_result(unsafe { elaris_ladybird_recheck_element(self.raw.as_ptr(), request_id, depth) })
+    }
+
     pub fn preview_element(
         &mut self,
+        request_id: u64,
         point: Option<[i32; 2]>,
         depth: Option<u8>,
     ) -> Result<(), String> {
         let mode = depth.map_or(if point.is_some() { -1 } else { -2 }, i32::from);
         let [x, y] = point.unwrap_or_default();
-        status_result(unsafe { elaris_ladybird_preview_element(self.raw.as_ptr(), mode, x, y) })
+        // SAFETY: The view is live on its owner's thread.
+        status_result(unsafe {
+            elaris_ladybird_preview_element(self.raw.as_ptr(), request_id, mode, x, y)
+        })
     }
 
     pub fn devtools(

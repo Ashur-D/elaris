@@ -273,7 +273,10 @@ struct ElarisLadybirdView {
     std::deque<uint64_t> pending_find_requests{};
     RefPtr<Core::Timer> element_pick_wait{};
     std::unique_ptr<Inspector> inspector{};
-    bool hovering_element { false };
+    bool hovering_element{};
+    uint64_t element_preview{};
+    i64 element_overlay_node{};
+    Optional<Web::HTML::CrossProcessId> element_document{};
     Vector<Web::UniqueNodeID> picked_nodes{};
     PendingPageDialog dialog{};
     uint64_t authentication_token{};

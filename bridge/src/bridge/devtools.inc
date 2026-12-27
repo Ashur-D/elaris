@@ -271,9 +271,7 @@ static void inspector_overlay(ElarisLadybirdView* handle, Web::UniqueNodeID id) 
     auto& view = *handle->view;
     handle->inspector->overlay_node = id.value();
     view.clear_highlighted_dom_node();
-    JsonObject options;
-    options.set("elarisOverlay"sv, true);
-    view.inspect_dom_node(id, InspectorProperty::Layout, {}, AK::move(options));
+    request_element_overlay(view, id);
 }
 
 static void inspector_pick(ElarisLadybirdView* handle, bool pick, Web::DevicePixelPoint point) {

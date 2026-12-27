@@ -14,10 +14,22 @@ use crate::browser::Polled;
 use crate::engine::ViewCommand;
 use crate::tab::{Tab, TabId};
 
+static NEXT_REQUEST: AtomicU64 = AtomicU64::new(1);
+
+#[derive(serde::Deserialize)]
+struct Bounds {
+    x: f32,
+    y: f32,
+    width: f32,
+    height: f32,
+}
+
 pub(super) struct Picker {
     tab: TabId,
     url: String,
     request: Option<u64>,
+    preview: u64,
+    bounds: Option<Bounds>,
     above: bool,
     review: Option<Review>,
 }
@@ -31,6 +43,7 @@ pub(crate) struct Review {
 
 fn host(tab: &Tab) -> Option<String> {
     let host = PermissionStore::host(&tab.committed_url)?;
+    let host = host.strip_suffix('.').unwrap_or(&host).to_owned();
     selector::valid_host(&host).then_some(host)
 }
 
@@ -72,6 +85,8 @@ impl AppState {
             tab: tab.id(),
             url: tab.committed_url.clone(),
             request: None,
+            preview: 0,
+            bounds: None,
             above: false,
             review: None,
         });
@@ -95,6 +110,7 @@ impl AppState {
             self.browser.send(
                 picker.tab,
                 ViewCommand::PreviewElement {
+                    request_id: 0,
                     point: None,
                     depth: None,
                 },
@@ -105,20 +121,63 @@ impl AppState {
         }
     }
 
-    pub(crate) fn preview_element(&self, id: TabId, point: [f32; 2]) {
-        if self
-            .shields_picker
-            .as_ref()
-            .is_some_and(|p| p.tab == id && p.request.is_none() && p.review.is_none())
-        {
-            self.browser.send(
-                id,
-                ViewCommand::PreviewElement {
-                    point: Some(point.map(|pos| crate::input::device(pos, self.browser.scale()))),
-                    depth: None,
-                },
-            );
+    pub(crate) fn preview_element(&mut self, id: TabId, point: Option<[f32; 2]>) {
+        let Some(picker) = &mut self.shields_picker else {
+            return;
+        };
+        if picker.tab != id || picker.request.is_some() || picker.review.is_some() {
+            return;
         }
+        if point.is_none() {
+            picker.preview = 0;
+            picker.bounds = None;
+        } else if picker.preview == 0 {
+            picker.preview = NEXT_REQUEST.fetch_add(1, Ordering::Relaxed);
+        }
+        let scale = self.browser.scale();
+        self.browser.send(
+            id,
+            ViewCommand::PreviewElement {
+                request_id: picker.preview,
+                point: point.map(|p| p.map(|pos| crate::input::device(pos, scale))),
+                depth: None,
+            },
+        );
+    }
+
+    pub(crate) fn element_bounds(&self, tab: &Tab) -> Option<[f32; 4]> {
+        let picker = self.shields_picker.as_ref().filter(|p| p.tab == tab.id())?;
+        let rect = picker.bounds.as_ref()?;
+        let (width, height, scale) = tab.engine.viewport?;
+        let zoom = f32::from(self.browser.page_zoom(tab)) / 100.0;
+        let x = (rect.x * zoom).max(0.0);
+        let y = (rect.y * zoom).max(0.0);
+        let right = ((rect.x + rect.width) * zoom).min(width as f32 / scale as f32);
+        let bottom = ((rect.y + rect.height) * zoom).min(height as f32 / scale as f32);
+        (right > x && bottom > y).then_some([x, y, right - x, bottom - y])
+    }
+
+    pub(crate) fn element_pending(&self) -> bool {
+        self.custom_filter_validation.is_pending()
+            || self.shields_picker.as_ref().is_some_and(|p| p.request.is_some())
+    }
+
+    pub(super) fn recheck_element(&mut self) {
+        let Some(picker) = &mut self.shields_picker else {
+            return;
+        };
+        let Some(review) = &picker.review else {
+            return;
+        };
+        let request_id = NEXT_REQUEST.fetch_add(1, Ordering::Relaxed);
+        picker.request = Some(request_id);
+        self.browser.send(
+            picker.tab,
+            ViewCommand::RecheckElement {
+                request_id,
+                depth: review.index as u8,
+            },
+        );
     }
 
     pub(crate) fn element_review(&self) -> Option<&Review> {
@@ -181,6 +240,9 @@ impl AppState {
     }
 
     pub(crate) fn select_element(&mut self, index: usize) {
+        if self.element_pending() {
+            return;
+        }
         let Some(picker) = &mut self.shields_picker else {
             return;
         };
@@ -198,9 +260,12 @@ impl AppState {
                 .filter(|line| line.trim() != rule)
                 .collect();
         } else {
+            picker.bounds = None;
+            picker.preview = NEXT_REQUEST.fetch_add(1, Ordering::Relaxed);
             self.browser.send(
                 picker.tab,
                 ViewCommand::PreviewElement {
+                    request_id: picker.preview,
                     point: None,
                     depth: Some(index as u8),
                 },
@@ -219,7 +284,6 @@ impl AppState {
     }
 
     pub(crate) fn pick_shields_element(&mut self, id: TabId, point: [f32; 2]) {
-        static NEXT_REQUEST: AtomicU64 = AtomicU64::new(1);
         if self.picking_element(id)
             && let Some(picker) = &mut self.shields_picker
             && picker.request.is_none()
@@ -227,6 +291,8 @@ impl AppState {
         {
             let request_id = NEXT_REQUEST.fetch_add(1, Ordering::Relaxed);
             picker.request = Some(request_id);
+            picker.preview = 0;
+            picker.bounds = None;
             picker.above = self
                 .browser
                 .tab(id)
@@ -249,6 +315,17 @@ impl AppState {
             self.cancel_shields_picker();
             return true;
         }
+        let picker = self.shields_picker.as_mut().unwrap();
+        let mut changed = false;
+        if picker.preview != 0
+            && let Some((_, _, json)) = polled.element_overlays.iter().rev().find(|(id, request, _)| {
+                *id == picker.tab && *request == picker.preview
+            })
+        {
+            picker.bounds = serde_json::from_str(json).ok();
+            changed = true;
+        }
+        let picker = self.shields_picker.as_ref().unwrap();
         if let Some(review) = &picker.review {
             if review.original != self.site_preferences().0.content_blocking.custom_filters {
                 self.cancel_shields_picker();
@@ -256,20 +333,30 @@ impl AppState {
                     .show(tx, "Filters changed. Select the element again.");
                 return true;
             }
-            return false;
         }
         let Some((_, _, path)) = polled
             .picked_elements
             .iter()
             .find(|(id, request, _)| *id == picker.tab && Some(*request) == picker.request)
         else {
-            return false;
+            return changed;
         };
         let Some(host) = self.picker_target().and_then(host) else {
             self.cancel_shields_picker();
             return true;
         };
-        let Some(choices) = selector::choices(&host, path) else {
+        let choices = selector::choices(&host, path);
+        if let Some(review) = &picker.review {
+            if choices.as_ref().and_then(|rules| rules.first()) == review.choices.get(review.index) {
+                let filters = self.custom_content_blocker_filters.text.clone();
+                self.commit_custom_content_blocker_rules(filters, tx);
+            } else {
+                self.cancel_shields_picker();
+                self.toasts.show(tx, "The page changed. Select the element again.");
+            }
+            return true;
+        }
+        let Some(choices) = choices else {
             self.cancel_shields_picker();
             self.toasts.show(
                 tx,
@@ -277,6 +364,7 @@ impl AppState {
             );
             return true;
         };
+        self.shields_picker.as_mut().unwrap().request = None;
         self.review_elements(choices, false);
         true
     }

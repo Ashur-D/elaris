@@ -227,7 +227,7 @@ fn element_picker(state: &AppState, theme: &Theme) -> El {
         format!("Block this element on {host}?")
     };
     let kit = theme.kit(theme.overlay_panel);
-    let pending = state.custom_filter_validation.is_pending();
+    let pending = state.element_pending();
     let mut panel = panel
         .key("shields-picker-review")
         .w(280.0)
@@ -344,8 +344,13 @@ pub(super) fn page(
                     elaris_ui::Cursor::Crosshair
                 })
                 .on_pointer_move_local(move |state: &mut AppState, pointer, tx| {
-                    state.preview_element(id, [pointer.x, pointer.y]);
+                    state.preview_element(id, Some([pointer.x, pointer.y]));
                     tx.live_only();
+                })
+                .on_hover_change(move |state: &mut AppState, inside, _| {
+                    if !inside {
+                        state.preview_element(id, None);
+                    }
                 })
                 .label("Pick an element to hide. Press Escape to cancel.")
                 .on_key(|state: &mut AppState, event, _| {
@@ -363,6 +368,19 @@ pub(super) fn page(
                         state.pick_shields_element(id, [p.x, p.y]);
                     }
                 })
+                .children(state.element_bounds(tab).map(|[x, y, width, height]| {
+                    el().key("shields-picker-highlight")
+                        .instant_changes()
+                        .motion(Spring::NONE)
+                        .transition(Transition::none())
+                        .inert()
+                        .a11y_hidden()
+                        .absolute(x, y)
+                        .size(width, height)
+                        .fill(theme.accent.alpha(0.16))
+                        .border(2.0, theme.accent)
+                        .radius(theme::FIELD_RADIUS.min(width.min(height) / 2.0))
+                }))
                 .child(element_picker(state, theme));
         }
         if let Some(route) = &tab.internal {

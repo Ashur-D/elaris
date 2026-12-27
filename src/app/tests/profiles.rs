@@ -2310,6 +2310,14 @@ fn picking_and_restoring_elements_edits_only_the_pages_profile_in_place() {
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
         while state.element_review().is_some() {
             state.poll_content_blocker_results(&crate::browser::Polled::default(), tx);
+            for command in fake.commands.try_iter() {
+                if let Command::View(id, ViewCommand::RecheckElement { request_id, depth }) = command {
+                    assert_eq!((id, depth), (tab, 0));
+                    let mut reply = crate::browser::Polled::default();
+                    reply.picked_elements.push((id, request_id, path.into()));
+                    state.poll_shields_picker(&reply, tx);
+                }
+            }
             assert!(
                 std::time::Instant::now() < deadline,
                 "filter validation timed out"

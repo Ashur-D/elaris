@@ -421,8 +421,12 @@ Remove these hooks when upstream provides per-navigation totals and equivalent
 privacy controls. `elaris_ladybird_pick_element` uses the existing inspector's
 one-shot node hit test and tree callback. It returns only the selected ancestor
 path, refuses private views and times out rather than taking over an active picker.
-`elaris_ladybird_preview_element` uses device coordinates at depth −1 to highlight
-the hovered node. A nonnegative depth highlights the picked node (0) or one of
-its ancestors. Depth −2 cancels any outstanding pick and clears the highlight.
-Only unique IDs from the top document are used as selector anchors.
+`elaris_ladybird_preview_element` takes a preview ID and device coordinates at
+depth −1, or a picked ancestor depth starting at zero. It shares the dock's
+layout query and returns only top-level viewport bounds to Shields. Frame-local
+coordinates are discarded. Engines without the query use the native highlight.
+Depth −2 releases the callbacks and cancels pending work. Before saving,
+`elaris_ladybird_recheck_element` reads the path of the same node in the same
+document again. Rust checks the host, unique IDs, simple classes and child
+positions and refuses selectors based on position alone.
 No script resources are loaded by the bridge.

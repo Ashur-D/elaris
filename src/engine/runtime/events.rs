@@ -394,6 +394,10 @@ impl Runtime {
                     updates.push(Update::DevTools(tab, document, Box::new(event)));
                     continue;
                 }
+                Event::ElementOverlay(request, json) => {
+                    updates.push(Update::ElementOverlay(tab, request, json));
+                    continue;
+                }
                 Event::PickedElement { request_id, path } => {
                     updates.push(Update::PickedElement(tab, request_id, path));
                     continue;
