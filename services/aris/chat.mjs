@@ -8,6 +8,10 @@ function shorten(text, limit) {
   return `${start.replace(/\s+\S*$/, "").trimEnd()}…`;
 }
 
+function link(text) {
+  return text.replace(/#(\d+)/g, "[#$1](<https://github.com/obliqueco/elaris/issues/$1>)");
+}
+
 export function chat({ guildId, channels }, ask, offer, now = Date.now) {
   const sessions = new Map();
   const pending = new Set();
@@ -63,7 +67,7 @@ export function chat({ guildId, channels }, ask, offer, now = Date.now) {
       if (!answer) return;
       const content = answer.report ? "I showed you an issue draft to confirm." : shorten(answer, 350);
       const sent = answer.report ? await offer(message, answer.report) :
-        await message.reply({ content, flags: MessageFlags.SuppressEmbeds });
+        await message.reply({ content: link(content), flags: MessageFlags.SuppressEmbeds });
       const turns = [...history.slice(-2), { role: "user", content: question }, { role: "assistant", content }];
       clearTimeout(sessions.get(key)?.expiry);
       const expiry = setTimeout(() => sessions.delete(key), 10 * minute).unref();

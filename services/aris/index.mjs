@@ -3,6 +3,7 @@ import { chat } from "./chat.mjs";
 import { codex } from "./codex.mjs";
 import { command, issues } from "./issues.mjs";
 import { luna } from "./luna.mjs";
+import { tracker } from "./tracker.mjs";
 
 function required(name) {
   const value = process.env[name]?.trim();
@@ -17,8 +18,12 @@ if (![guildId, ...channels].every(id => /^\d{17,20}$/.test(id))) {
 }
 const token = required("DISCORD_TOKEN");
 const run = codex();
+const github = tracker();
+const sync = () => github.sync().catch(error => console.warn(`GitHub sync failed. ${error.message}`));
+sync();
+setInterval(sync, 5 * 60_000).unref();
 const onCommand = issues({ guildId, channels });
-const onMessage = chat({ guildId, channels }, luna(run), onCommand.offer);
+const onMessage = chat({ guildId, channels }, luna(run, github.search), onCommand.offer);
 const client = new Client({
   intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMessages, GatewayIntentBits.MessageContent],
   allowedMentions: { parse: [], repliedUser: false },

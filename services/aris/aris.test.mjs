@@ -5,6 +5,7 @@ import { chat } from "./chat.mjs";
 import { codex } from "./codex.mjs";
 import { command, issues } from "./issues.mjs";
 import { luna } from "./luna.mjs";
+import { tracker } from "./tracker.mjs";
 import { handle } from "../feedback/worker.mjs";
 import { issueContent } from "../feedback/github.mjs";
 
@@ -100,6 +101,35 @@ test("rate limits per user and server before calling Luna, then resets", async (
   time += 60000;
   await send(message());
   assert.equal(count, 31);
+});
+
+test("Aris reads public issues and PRs, and links only to ones that exist", async () => {
+  const item = (number, title, extra) => ({ number, title, state: "open", body: "", ...extra });
+  const urls = [];
+  const github = tracker(async (url, { headers }) => {
+    urls.push(url);
+    assert.equal(headers.Authorization, undefined);
+    const next = "https://api.github.com/page2";
+    return url === next
+      ? Response.json([item(7, "Tabs crash on launch", { state: "closed" })])
+      : Response.json([item(9, "Add tab groups", { state: "closed", pull_request: { merged_at: "2026-12-20T00:00:00Z" } }),
+        item(8, "Reader View")], { headers: { link: `<${next}>; rel="next"` } });
+  });
+  assert.match(github.search("tabs"), /aren't loaded/);
+  await github.sync();
+  await github.sync();
+  assert.equal(urls.length, 4);
+  assert.match(urls[2], /since=/);
+  assert.match(github.search("tabs crash"), /#7 issue, closed: Tabs crash on launch/);
+  assert.match(github.search("what is PR 9"), /Best matches\n#9 PR, merged 2026-12-20: Add tab groups/);
+  const replies = [];
+  const ask = luna(async ({ notes }) => {
+    assert.match(notes, /#8 issue, open: Reader View/);
+    return "See #8, not #404.";
+  }, github.search);
+  await chat(scope, ask)(message({ content: "reader view?", reply: async data => { replies.push(data); return { id: "r" }; } }));
+  assert.equal(replies[0].content,
+    "See [#8](<https://github.com/obliqueco/elaris/issues/8>), not 404.");
 });
 
 const appServer = `

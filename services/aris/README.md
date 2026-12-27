@@ -39,10 +39,14 @@ It can stay silent on unrelated conversation. Replies are capped at 350 characte
    > Aris reads this channel to answer Elaris questions using OpenAI. Don't share
    > secrets or private data. Use `/issue` to preview a public bug or suggestion.
 
+Aris also reads the public issues and pull requests in `obliqueco/elaris`, without a GitHub token, and
+checks for changes every five minutes. It reads titles and descriptions, not comments.
+
 Only listed channels in that server are eligible. DMs, bots, webhooks and
 attachments aren't forwarded. Aris keeps two exchanges per member per channel
 in memory for ten minutes, doesn't log message bodies and uses ephemeral Codex threads.
-The provider's own retention policy still applies. Restart Aris after updating the guides.
+The provider's own retention policy still applies. Answers come from `guide.md` and the docs of the release named in `luna.mjs`.
+Update both after a release, then restart Aris.
 
 ## Run
 
