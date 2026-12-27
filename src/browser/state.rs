@@ -87,8 +87,9 @@ pub(crate) struct Browser {
     pub(super) tab_slots: OnceCell<HashMap<TabId, usize>>,
     pub(super) last_tab_slot: Cell<usize>,
     /// Bumped whenever the tabs change in a way the omnibox suggestions read: the list itself,
-    /// or a tab's url, title or section. Lets the suggestion cache reuse its result across
-    /// frames that change nothing.
+    /// or a tab's URL, title or section. The suggestion cache reuses results while this stays
+    /// the same. Every reorder must bump this revision so `session_selection` cannot reuse
+    /// a stale tab order.
     pub(super) tabs_revision: u64,
     pub(super) tab_membership_revision: u64,
     /// The active tab in this window.
