@@ -72,6 +72,7 @@ pub(super) fn apply_to_view(
             credentials,
         } => web.reply_to_authentication(request_id, credentials.as_ref()),
         ViewCommand::SelectedText { request_id } => web.selected_text(request_id),
+        ViewCommand::DevTools(document, command) => web.devtools(document, command),
         ViewCommand::PreviewElement { point, depth } => web.preview_element(point, depth),
         ViewCommand::PickElement { request_id, point } => web.pick_element(request_id, point),
         ViewCommand::Screenshot { full } => web.take_screenshot(full),

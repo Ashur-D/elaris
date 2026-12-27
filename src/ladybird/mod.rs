@@ -418,6 +418,7 @@ pub enum Event {
         request_id: u64,
         text: String,
     },
+    DevTools(u64, String),
     PickedElement {
         request_id: u64,
         path: String,

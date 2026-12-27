@@ -154,6 +154,7 @@ impl From<ProfileId> for Site {
 }
 
 pub(crate) struct Tab {
+    pub(crate) devtools: Option<Box<super::devtools::State>>,
     id: TabId,
     section: TabSection,
     /// The space a pinned or regular tab belongs to. For a favourite it means nothing: see
@@ -484,6 +485,7 @@ impl Tab {
             page_cursor: elaris_ui::Cursor::Default,
             page_dialog: None,
             authentication: None,
+            devtools: None,
             page_covered: false,
             permission_prompt: None,
             private_site_permissions: None,

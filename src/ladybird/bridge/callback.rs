@@ -44,6 +44,7 @@ const HISTORY_FORWARD: i32 = 2;
 const FIND_RESULT: i32 = 13;
 const SELECTED_TEXT: i32 = 14;
 const PICKED_ELEMENT: i32 = 251;
+const DEVTOOLS: i32 = 252;
 
 pub(super) type EventCallback = unsafe extern "C" fn(*mut c_void, *const RawEvent);
 
@@ -126,6 +127,7 @@ pub(super) unsafe extern "C" fn dispatch(context: *mut c_void, raw: *const RawEv
                 url: text,
                 image: raw.value & 1 != 0,
                 copyable_image: raw.value & 128 != 0,
+                can_inspect_element: raw.value & 256 != 0,
                 editable: raw.value & 2 != 0,
                 media: (raw.value & 4 != 0).then_some(crate::ladybird::MediaMenu {
                     playing: raw.value & 8 != 0,
@@ -436,6 +438,7 @@ pub(super) unsafe extern "C" fn dispatch(context: *mut c_void, raw: *const RawEv
                 request_id: raw.request_id,
                 text,
             },
+            DEVTOOLS => Event::DevTools(raw.request_id, text),
             PICKED_ELEMENT => Event::PickedElement {
                 request_id: raw.request_id,
                 path: text,

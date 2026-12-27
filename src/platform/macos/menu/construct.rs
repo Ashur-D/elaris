@@ -323,10 +323,10 @@ pub(crate) fn install(app: elaris_ui::AppHandle<AppState>) {
     );
     let developer = menu(
         "Developer",
-        &[shortcut_item(
-            "Performance Inspector",
-            Shortcut::OpenPerformanceInspector,
-        )],
+        &[
+            shortcut_item("Developer Tools", Shortcut::ToggleDevTools),
+            shortcut_item("Performance Inspector", Shortcut::OpenPerformanceInspector),
+        ],
         mtm,
         &target,
         &mut items,

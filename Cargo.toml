@@ -122,6 +122,7 @@ features = ["accessibility", "embedded-fonts", "frame-profile", "metal-backend",
 [dependencies.elaris-ui-kit]
 path = "crates/elaris-ui-kit"
 default-features = false
+features = ["syntax"]
 
 [dependencies.elaris-updater]
 path = "crates/elaris-updater"

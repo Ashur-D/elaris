@@ -1,0 +1,32 @@
+--- a/Services/WebContent/ConnectionFromClient.cpp
++++ b/Services/WebContent/ConnectionFromClient.cpp
+@@ -102,4 +102,5 @@
+ #include <LibWeb/UIEvents/InputTypes.h>
+ #include <LibWeb/WebDriver/BiDi/Network.h>
++#include <LibWeb/WebDriver/ElementReference.h>
+ #include <LibWeb/WebExtensions/ContentScripts.h>
+ #include <LibWeb/WebExtensions/ExtensionAPI.h>
+@@ -1853,1 +1854,23 @@
++    if (property_type == WebView::DOMNodeProperties::Type::Layout && options_value.is_object() && options_value.as_object().get_bool("elarisOverlay"sv).value_or(false)) {
++        JsonObject overlay;
++        overlay.set("overlayNode"sv, node_id.value());
++        auto* node = Web::DOM::Node::from_unique_id(node_id);
++        if (node && node->is_element() && &node->document().page() == &page->page() && node->document().is_fully_active()) {
++            auto& element = as<Web::DOM::Element>(*node);
++            auto rect = Web::WebDriver::bounding_client_rect(element);
++            overlay.set("x"sv, rect.x().to_double());
++            overlay.set("y"sv, rect.y().to_double());
++            overlay.set("width"sv, rect.width().to_double());
++            overlay.set("height"sv, rect.height().to_double());
++            overlay.set("top"sv, element.document().navigable()->is_top_level_traversable());
++            overlay.set("focusable"sv, element.is_focusable());
++            if (auto role = element.role_or_default(); role.has_value())
++                overlay.set("role"sv, MUST(String::from_utf16_with_replacement_character(Web::ARIA::role_name(*role))));
++            if (auto name = element.accessible_name(element.document()); !name.is_error())
++                overlay.set("name"sv, MUST(String::from_utf16_with_replacement_character(name.value())));
++        }
++        async_did_inspect_dom_node(page_id, { property_type, move(overlay) });
++        return;
++    }
++
+     clear_inspected_dom_node(page_id);

@@ -9,7 +9,7 @@ import sys
 from collections.abc import Iterator
 from pathlib import Path
 
-DEPENDENCIES = ("crates/elaris-ui*", "crates/procwatch", "vendor", ":!vendor/ladybird", "src/platform/macos/Gallery.swift")
+DEPENDENCIES = ("crates/elaris-ui*", "crates/procwatch", "vendor", ":!vendor/ladybird", "src/platform/macos/*.swift")
 SWIFTUI = Path("crates/elaris-ui/src/platform/macos/swiftui")
 PATCH_CONSUMERS = (
     "parley", "wgpu", "wgpu-core", "wgpu-core-deps-apple", "wgpu-core-deps-wasm",

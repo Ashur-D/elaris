@@ -371,6 +371,15 @@ impl Runtime {
                     updates.push(Update::FindSelection(tab, request_id, text));
                     continue;
                 }
+                Event::DevTools(document, json) => {
+                    let event = serde_json::from_str(&json).unwrap_or_else(|_| {
+                        elaris::engine_api::devtools::Event::Error {
+                            message: "Could not read the inspector response.".into(),
+                        }
+                    });
+                    updates.push(Update::DevTools(tab, document, Box::new(event)));
+                    continue;
+                }
                 Event::PickedElement { request_id, path } => {
                     updates.push(Update::PickedElement(tab, request_id, path));
                     continue;

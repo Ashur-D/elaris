@@ -401,6 +401,15 @@ impl Browser {
                     polled.changed = true;
                 }
                 Update::FindSelection(..) => {}
+                Update::DevTools(id, document, event) => {
+                    if let Some(tools) = self.devtools_mut(id) {
+                        let command = tools.receive(document, *event);
+                        polled.changed = true;
+                        if let Some(command) = command {
+                            self.inspect(id, command);
+                        }
+                    }
+                }
                 Update::PickedElement(id, request, path) => {
                     if self.input_page() == Some(id) {
                         polled.picked_elements.push((id, request, path));

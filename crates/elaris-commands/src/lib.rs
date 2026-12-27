@@ -96,6 +96,7 @@ pub enum Shortcut {
     OpenTaskManager,
     /// Open the separate native frame diagnostics window.
     OpenPerformanceInspector,
+    ToggleDevTools,
     /// Add an empty split pane to the right, starting a split when there is none.
     AddSplitPane,
     /// Add an empty split pane in a new row below.
@@ -269,7 +270,14 @@ const DEFAULTS: &[Binding] = &[
         chord: Chord::new('/', true, false),
     },
     bind(Shortcut::OpenSettings, ',', false),
-    bind(Shortcut::OpenPerformanceInspector, 'i', true),
+    Binding {
+        shortcut: Shortcut::ToggleDevTools,
+        chord: Chord::new('i', !cfg!(target_os = "macos"), cfg!(target_os = "macos")),
+    },
+    Binding {
+        shortcut: Shortcut::OpenPerformanceInspector,
+        chord: Chord::new('i', true, !cfg!(target_os = "macos")),
+    },
     bind(Shortcut::BookmarkPage, 'd', false),
     bind(Shortcut::BookmarkAllTabs, 'd', true),
     Binding {
@@ -479,7 +487,10 @@ const GROUPS: &[(&str, &[(Shortcut, &str)])] = &[
     ),
     (
         "Developer",
-        &[(Shortcut::OpenPerformanceInspector, "Performance inspector")],
+        &[
+            (Shortcut::ToggleDevTools, "Developer tools"),
+            (Shortcut::OpenPerformanceInspector, "Performance inspector"),
+        ],
     ),
 ];
 
@@ -546,6 +557,7 @@ const NAMES: &[(Shortcut, &str)] = &[
     (Shortcut::Reload, "reload"),
     (Shortcut::ReloadBypassingCache, "reload_bypassing_cache"),
     (Shortcut::ViewSource, "view_source"),
+    (Shortcut::ToggleDevTools, "toggle_devtools"),
     (Shortcut::ZoomIn, "zoom_in"),
     (Shortcut::ZoomOut, "zoom_out"),
     (Shortcut::ResetZoom, "reset_zoom"),

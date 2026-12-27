@@ -320,6 +320,13 @@ pub(super) fn page(
         if tab.page_covered {
             return page.w_full().h_full().inert().a11y_hidden();
         }
+        if focused && let Some(tools) = tab.devtools.as_deref() {
+            let zoom = f32::from(state.browser.page_zoom(tab)) / 100.0;
+            page = page.children(crate::ui::devtools::highlight(tools, zoom, theme));
+            if tools.picking {
+                return crate::ui::devtools::picker(page, tab.id(), side, tools, zoom, theme);
+            }
+        }
         if state.picking_element(tab.id()) {
             let id = tab.id();
             return page

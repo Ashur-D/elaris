@@ -43,6 +43,7 @@ impl AppState {
                 && self.browser.input_page() == Some(tab.id())
                 && (self.content_blocking_dialog.is_none() || self.element_review().is_some())
                 && !tab.is_internal()
+                && tab.devtools.is_none()
                 && !tab.asleep
                 && !tab.loading
                 && !tab.web_fullscreen

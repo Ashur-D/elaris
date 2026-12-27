@@ -246,10 +246,17 @@ static int32_t create_view(ElarisLadybird* bridge, uint64_t view_id, WebView::Br
     handle->view->on_title_change = [handle](auto const& title) {
         emit(handle, ELARIS_LADYBIRD_TITLE, to_utf8(title));
     };
+    handle->view->on_inspect_element_request = [handle](Web::UniqueNodeID id) {
+        JsonObject event;
+        event.set("node"sv, id.value());
+        inspector_event(handle, "picked"sv, AK::move(event));
+    };
     handle->view->on_loading_state_change = [handle](bool loading) {
         emit(handle, ELARIS_LADYBIRD_LOADING, {}, loading ? 1 : 0);
         if (!loading)
             show_restored_source(handle);
+        if (!loading && handle->inspector)
+            refresh_inspector(handle);
     };
     handle->view->on_favicon_change = [handle](Optional<Gfx::Bitmap const&> favicon, Optional<URL::URL const&>) {
         emit_favicon(handle, favicon);
@@ -288,6 +295,8 @@ static int32_t create_view(ElarisLadybird* bridge, uint64_t view_id, WebView::Br
                  (view.can_navigate_forward() ? ELARIS_LADYBIRD_HISTORY_FORWARD : 0));
     };
     handle->view->on_top_level_navigation_commit = [handle] {
+        if (handle->inspector)
+            inspect_document(handle);
         forget_media_session(*handle, handle->view->traversable().active_document().id());
         ++*handle->snapshot_generation;
         cancel_authentication(*handle);
@@ -440,7 +449,7 @@ static int32_t create_view(ElarisLadybird* bridge, uint64_t view_id, WebView::Br
         event.text = url.c_str();
         event.selection = selection.characters();
         event.value = (menu.kind == WebView::ContextMenuKind::Image ? 1 : 0) | (menu.is_editable ? 2 : 0) |
-                      (handle->menu_image_copyable ? 128 : 0);
+                      (handle->menu_image_copyable ? 128 : 0) | (menu.can_inspect_element ? 256 : 0);
         if (menu.kind == WebView::ContextMenuKind::Media && menu.media.has_value()) {
             // Bits 4 to 64: the menu is for media, and what state that media is in.
             event.value |= 4;

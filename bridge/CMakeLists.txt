@@ -124,7 +124,7 @@ function(elaris_add_ladybird_bridge)
         Services/WebContent/ConnectionFromClient.cpp
         Services/WebContent/ConnectionFromClient.h
         Services/WebContent/WebContentServer.ipc
-        THEN filter-snapshots-renderer)
+        THEN filter-snapshots-renderer devtools-overlay)
     elaris_patch_ladybird(private-session-blocks
         Libraries/LibWebView/PermissionManager.cpp
         Libraries/LibWebView/PermissionManager.h)

@@ -395,6 +395,18 @@ impl WebView {
         status_result(unsafe { elaris_ladybird_preview_element(self.raw.as_ptr(), mode, x, y) })
     }
 
+    pub fn devtools(
+        &mut self,
+        document: u64,
+        command: crate::engine_api::devtools::Command,
+    ) -> Result<(), String> {
+        let json = serde_json::to_vec(&command).map_err(|error| error.to_string())?;
+        let json = CString::new(json).map_err(|error| error.to_string())?;
+        status_result(unsafe {
+            elaris_ladybird_devtools(self.raw.as_ptr(), document, json.as_ptr())
+        })
+    }
+
     pub fn pick_element(&mut self, request_id: u64, [x, y]: [i32; 2]) -> Result<(), String> {
         // SAFETY: The view is live on its owner's thread.
         status_result(unsafe { elaris_ladybird_pick_element(self.raw.as_ptr(), request_id, x, y) })

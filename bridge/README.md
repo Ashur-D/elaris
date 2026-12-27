@@ -103,6 +103,29 @@ the retired session's clients. Ladybird's `request_server_client_sessions` test 
 clients to remain connected for views that survive reset, so that assertion does not apply to
 the patched engine. Use `elaris_ladybird_download_smoke` to check the private reset in Elaris.
 
+## Page developer tools
+
+Use **Developer → Developer Tools** (Command-Option-I on macOS, Control-Shift-I on
+Linux) or **Inspect Element** in the page menu. The dock belongs to the tab. Use
+the crosshair to pick an element. Click a CSS declaration to draft an inline
+override, or select an attribute to edit it. Press Enter or Apply to update
+the live document. The Console and
+Sources → Snippet run JavaScript in that page; only run code you trust.
+
+`elaris_ladybird_devtools` sends the [typed commands](../src/engine_api/devtools.rs)
+to `ViewImplementation` on the engine thread. Replies use `ELARIS_LADYBIRD_DEVTOOLS`;
+the request ID identifies the inspected document so commands from before a navigation
+cannot edit the next page. No remote debugging port is opened. Closing the dock
+releases the callbacks, mutation listener and picker. The Shields picker needs
+the same callbacks and is only available when the dock is closed.
+
+The [overlay patch](patches/devtools-overlay.patch) adds one opt-in layout query
+to WebContent. It returns viewport geometry and accessibility data without changing
+the inspected node on hover. This replaces the built-in debug label and highlight
+for top-level elements. Remove it when Ladybird exposes an equivalent read-only query.
+After `./elaris engine build --tests`, use the Rust boundary environment below with
+`cargo test --locked --features ladybird-bridge --test ladybird_devtools`.
+
 ## macOS media keys
 
 Play/Pause targets the first playing view in creation order, even when another tab has focus.

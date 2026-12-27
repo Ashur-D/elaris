@@ -392,6 +392,7 @@ pub(crate) enum ViewCommand {
     SelectedText {
         request_id: u64,
     },
+    DevTools(u64, elaris::engine_api::devtools::Command),
     PreviewElement {
         point: Option<[i32; 2]>,
         depth: Option<u8>,

@@ -558,6 +558,14 @@ pub(crate) fn view(state: &AppState, theme: &Theme, layer: &mut Vec<El>) {
         }
     }
     menu = extensions::add(menu, id, &info.extensions, native_menus());
+    if info.can_inspect_element && !state.is_mini() {
+        menu = menu
+            .separator()
+            .item(item(id, "Inspect Element", move |s, tx| {
+                tx.instant();
+                s.browser.toggle_devtools(id, true);
+            }));
+    }
     menu.build(state, theme, layer);
 }
 
