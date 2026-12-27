@@ -781,11 +781,16 @@ impl Tab {
         std::mem::replace(&mut self.hovered_link_right, right) != right
     }
 
-    pub(crate) fn clear_page_hover(&mut self) {
+    pub(crate) fn clear_page_hover(&mut self) -> bool {
+        let changed = self.hovered_link_right
+            || !self.hovered_link.is_empty()
+            || !self.tooltip.is_empty()
+            || self.page_cursor != elaris_ui::Cursor::Default;
         self.hovered_link_right = false;
         self.hovered_link.clear();
         self.tooltip.clear();
         self.page_cursor = elaris_ui::Cursor::Default;
+        changed
     }
 
     pub(crate) fn favicon_matches(&self, favicon: Option<&elaris::engine_api::Favicon>) -> bool {
@@ -1422,6 +1427,20 @@ mod tests {
         assert!(!tab.permissions_in_use[PermissionKind::Camera.index()]);
         tab.update(TabUpdate::Crashed(None));
         assert_eq!(tab.crash, None);
+    }
+
+    #[test]
+    fn leaving_a_page_reports_each_hover_change_once() {
+        let mut tab = tab("https://example.com/");
+        for update in [
+            TabUpdate::Tooltip("Details".into()),
+            TabUpdate::Cursor("Hand".into()),
+            TabUpdate::HoveredLink("https://example.com/link".into()),
+        ] {
+            tab.update(update);
+            assert!(tab.clear_page_hover());
+            assert!(!tab.clear_page_hover());
+        }
     }
 
     #[test]
