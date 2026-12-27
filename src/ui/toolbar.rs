@@ -115,7 +115,8 @@ const GROUPS: [(&str, &[ToolbarItem]); 4] = [
     ),
 ];
 
-const TILE: f32 = 88.0;
+const TILE_WIDTH: f32 = 96.0;
+const TILE_HEIGHT: f32 = 72.0;
 const DROP_LINE: f32 = 2.0;
 /// The narrowest a spacer gets outside Customize Toolbar, and its width in a horizontal toolbar.
 const SPACER: f32 = theme::HEADER_GROUP_GAP - theme::NAV_GAP;
@@ -1175,9 +1176,14 @@ fn tile(state: &AppState, theme: &Theme, item: ToolbarItem, dragging: Option<Dra
             .radius(theme::ICON_BUTTON_RADIUS / 2.0)
             .border(1.5, theme.icon),
     };
+    let caption = match item {
+        ToolbarItem::Extensions => "Extensions",
+        ToolbarItem::Menu => "Menu",
+        _ => item.label(),
+    };
     let tile = col()
         .key(format!("toolbar-tile-{}", item.config_key()))
-        .size(TILE, TILE * 0.8)
+        .size(TILE_WIDTH, TILE_HEIGHT)
         .center()
         .gap(space::S2)
         .radius(theme::ICON_BUTTON_RADIUS * 1.5)
@@ -1187,7 +1193,7 @@ fn tile(state: &AppState, theme: &Theme, item: ToolbarItem, dragging: Option<Dra
         .label(item.label())
         .child(mark)
         .child(
-            text(item.label())
+            text(caption)
                 .font(type_::LABEL)
                 .color(theme.text)
                 .single_line(),
