@@ -329,6 +329,7 @@ static int32_t create_view(ElarisLadybird* bridge, uint64_t view_id, WebView::Br
         cancel_external_url(*handle);
         emit(handle, ELARIS_LADYBIRD_PERMISSION_USE, "location", false);
         emit(handle, ELARIS_LADYBIRD_PERMISSION_USE, "microphone", false);
+        emit(handle, ELARIS_LADYBIRD_PERMISSION_USE, "camera", false);
         cancel_form_picker(*handle, false);
         handle->dialog = {};
         emit_page_dialog(*handle);

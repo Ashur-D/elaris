@@ -349,6 +349,7 @@ pub(super) fn address_indicators(tab: &crate::tab::Tab, theme: &Theme) -> Vec<El
             &icons::MICROPHONE,
             "Microphone in use",
         ),
+        (PermissionKind::Camera, &icons::CAMERA, "Camera in use"),
         (
             PermissionKind::Location,
             &icons::LOCATION,

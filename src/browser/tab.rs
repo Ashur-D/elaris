@@ -897,6 +897,7 @@ impl Tab {
                 self.load_progress = LoadProgress::default();
                 self.playing_audio = false;
                 self.screen_wake_lock = false;
+                self.permissions_in_use = [false; PermissionKind::ALL.len()];
                 self.playback = None;
                 self.artwork = None;
                 self.crash = crash;
@@ -1410,6 +1411,7 @@ mod tests {
     fn a_crash_is_kept_until_a_reload_recovers_the_tab() {
         let mut tab = tab("https://example.com/");
         tab.loading = true;
+        tab.permissions_in_use[PermissionKind::Camera.index()] = true;
         let crash = elaris::engine_api::Crash {
             url: "https://example.com/".into(),
             out_of_memory: true,
@@ -1417,6 +1419,7 @@ mod tests {
         tab.update(TabUpdate::Crashed(Some(crash.clone())));
         assert_eq!(tab.crash, Some(crash));
         assert!(!tab.loading && tab.busy());
+        assert!(!tab.permissions_in_use[PermissionKind::Camera.index()]);
         tab.update(TabUpdate::Crashed(None));
         assert_eq!(tab.crash, None);
     }
