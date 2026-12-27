@@ -5,6 +5,137 @@ use std::collections::{BTreeMap, HashSet};
 use std::sync::Mutex;
 
 #[test]
+fn selection_reuses_saved_tabs_only_while_the_snapshot_is_current() {
+    let _registry = super::session_registry_guard();
+    let (root, paths, storage) = closed_window_storage("selection");
+    let mut state = window_with_tabs(&storage, "selection");
+    let first = state.browser.tabs()[0].id();
+    let second = state.browser.tabs()[1].id();
+    let initial = state.last_saved_session.clone().unwrap();
+    state.activate(second);
+    state.persist_session_if_changed();
+    let selected = state.last_saved_session.as_ref().unwrap();
+    assert_eq!(selected.active_tab, 1);
+    assert!(Arc::ptr_eq(&initial.tabs, &selected.tabs));
+    assert_eq!(initial.active_tab, 0);
+
+    // A requested navigation has changed the URL even before the engine reports a load.
+    state
+        .browser
+        .navigate(second, "https://next.example/")
+        .unwrap();
+    state.activate(first);
+    state.persist_session_if_changed();
+    let saved = state.last_saved_session.as_ref().unwrap();
+    assert_eq!(saved.tabs[1].url, "https://next.example/");
+    assert_eq!(saved.active_tab, 0);
+
+    state.browser.place_split(second, 0);
+    state.activate(first);
+    state.persist_session_if_changed();
+    assert!(state.last_saved_session.as_ref().unwrap().split.is_some());
+    state.browser.show_no_tab();
+    state.persist_session_if_changed();
+    assert!(state.last_saved_session.as_ref().unwrap().blank);
+    state.activate(second);
+    state.persist_session_if_changed();
+    assert_eq!(state.last_saved_session, Some(state.session_snapshot()));
+
+    let profile = elaris_core::context::ProfileId::DEFAULT;
+    let work = state
+        .browser
+        .create_space("Work", None, None, profile)
+        .unwrap();
+    state.browser.focus_space(work);
+    state.browser.open_tab("https://work.example/").unwrap();
+    state.persist_session_if_changed();
+    state.activate(first);
+    state.persist_session_if_changed();
+    assert_eq!(state.last_saved_session, Some(state.session_snapshot()));
+
+    // Clearing history updates the shared registry before the window's local snapshot.
+    state.clear_saved_history(profile).unwrap();
+    state.activate(second);
+    state.persist_session_if_changed();
+    storage.flush_on_close().unwrap();
+    assert!(restored_urls(&paths).1.is_empty());
+    drop(state);
+    drop(storage);
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[cfg(unix)]
+#[test]
+#[ignore = "manual session write measurement, run alone with --nocapture"]
+fn tab_selection_write_cost() {
+    use std::os::unix::fs::MetadataExt;
+    use std::time::{Duration, Instant};
+
+    let _registry = super::session_registry_guard();
+    let (root, paths, storage) = closed_window_storage("switch");
+    let mut state = AppState::new(None);
+    state.storage = Some(Arc::clone(&storage));
+    let tabs = (0..500)
+        .map(|i| SessionTab {
+            url: format!("https://example.com/{i}"),
+            title: format!("Tab {i}"),
+            custom_title: None,
+            pinned_page: None,
+            favicon: Some(Arc::new(elaris_session::SessionFavicon::new(
+                32,
+                32,
+                vec![i as u8; 32 * 32 * 4],
+            ))),
+        })
+        .collect();
+    state.restore_session(&Session::new(tabs, 0));
+    state.persist_session();
+    storage.flush_on_close().unwrap();
+    let initial = storage.queue_metrics().session_writes;
+    let mut inode = std::fs::metadata(&paths.session_file).unwrap().ino();
+    let mut replacements = 0;
+    let mut bytes = 0;
+    let start = Instant::now();
+    let mut last = Duration::ZERO;
+    for index in 1..=20 {
+        state.activate(state.browser.tabs()[index].id());
+        state.persist_session_if_changed();
+        // Include the final deadline without asking the worker to flush.
+        let until = Duration::from_millis(170 * index as u64 + if index == 20 { 1500 } else { 0 });
+        while start.elapsed() < until {
+            std::thread::sleep(Duration::from_millis(5));
+            let file = std::fs::metadata(&paths.session_file).unwrap();
+            if file.ino() != inode {
+                inode = file.ino();
+                replacements += 1;
+                bytes += file.len();
+                last = start.elapsed();
+            }
+        }
+    }
+    let expected = state.session_snapshot();
+    assert_eq!(expected.active_tab, 20);
+    let saved = elaris_session::read(&std::fs::read(&paths.session_file).unwrap()).unwrap();
+    assert_eq!(saved.windows, std::slice::from_ref(&expected));
+    storage.flush_on_close().unwrap();
+    assert_eq!(
+        storage.queue_metrics().session_writes - initial,
+        replacements
+    );
+    forget_registered(state.window_id);
+    drop(state);
+    drop(storage);
+    let reopened = Storage::open(paths).unwrap().take_sessions().unwrap();
+    assert_eq!(reopened, [expected]);
+    println!(
+        "500 tabs, 20 switches: replacements={replacements} bytes={bytes} last_ms={} reopened={}",
+        last.as_millis(),
+        reopened[0].active_tab
+    );
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn concurrent_window_churn_keeps_the_final_session_snapshot_complete() {
     const WINDOWS: usize = 6;
     const UPDATES_PER_WINDOW: usize = 64;
@@ -140,7 +271,7 @@ fn quitting_with_a_window_open_restores_its_tabs() {
         let mut state = AppState::new(Some("https://first.example/"));
         state.storage = Some(Arc::clone(storage));
         let first = state.browser.active_tab().expect("first tab exists").id();
-        state
+        let second = state
             .browser
             .open_tab("https://second.example/")
             .expect("open second tab");
@@ -148,7 +279,13 @@ fn quitting_with_a_window_open_restores_its_tabs() {
             .browser
             .open_tab("https://third.example/")
             .expect("open third tab");
+        state.activate(second);
+        state.persist_session();
+        storage
+            .flush_on_close()
+            .expect("save the earlier selection");
         state.activate(first);
+        state.persist_session_if_changed();
         let expected = state.session_snapshot();
         (state, expected)
     }

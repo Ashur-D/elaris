@@ -364,9 +364,8 @@ impl Session {
         !self.favourites.is_empty() || !self.pinned.is_empty()
     }
 
-    /// Whether nothing but tab titles and icons, which pages change on their own, sets the two
-    /// apart.
-    pub(crate) fn differs_only_in_labels(&self, other: &Self) -> bool {
+    /// Only the selected index and page-supplied titles and icons may wait for a later save.
+    pub(crate) fn differs_only_in_labels_or_selection(&self, other: &Self) -> bool {
         let relabelled = |tab: &SessionTab, other: &SessionTab| {
             // Every field is named, so a new one has to be put on one side or the other.
             let SessionTab {
@@ -380,12 +379,14 @@ impl Session {
                 && *pinned_page == other.pinned_page
                 && *custom_title == other.custom_title
         };
-        self.tabs.len() == other.tabs.len()
-            && std::iter::zip(&*self.tabs, &*other.tabs)
-                .all(|(tab, other)| Arc::ptr_eq(tab, other) || relabelled(tab, other))
+        (Arc::ptr_eq(&self.tabs, &other.tabs)
+            || self.tabs.len() == other.tabs.len()
+                && std::iter::zip(&*self.tabs, &*other.tabs)
+                    .all(|(tab, other)| Arc::ptr_eq(tab, other) || relabelled(tab, other)))
             && *self
                 == Self {
                     tabs: Arc::clone(&self.tabs),
+                    active_tab: self.active_tab,
                     ..other.clone()
                 }
     }
@@ -1343,7 +1344,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn only_titles_and_icons_count_as_labels() {
+    fn only_titles_icons_and_selection_can_wait() {
         let tab = SessionTab {
             url: "https://a.example/".into(),
             title: "A".into(),
@@ -1358,11 +1359,16 @@ mod tests {
             Session::new(vec![tab.clone(), changed], 0)
         };
 
-        assert!(with(|tab| tab.title = "B".into()).differs_only_in_labels(&session));
+        assert!(with(|tab| tab.title = "B".into()).differs_only_in_labels_or_selection(&session));
         assert!(
             with(|tab| tab.favicon = Some(Arc::new(SessionFavicon::new(1, 1, vec![0; 4]))))
-                .differs_only_in_labels(&session)
+                .differs_only_in_labels_or_selection(&session)
         );
+        let mut selected = session.clone();
+        selected.active_tab = 1;
+        assert!(selected.differs_only_in_labels_or_selection(&session));
+        selected.blank = true;
+        assert!(!selected.differs_only_in_labels_or_selection(&session));
 
         for changed in [
             with(|tab| tab.url = "https://b.example/".into()),
@@ -1375,14 +1381,26 @@ mod tests {
                     landing: None,
                 });
             }),
-            Session::new(vec![tab.clone(), tab.clone()], 1),
             Session::new(vec![tab.clone()], 0),
             Session {
                 favourites: vec![0],
                 ..session.clone()
             },
+            Session {
+                active_tab: 1,
+                identity: Some(SessionIdentity {
+                    profile: 2,
+                    container: 1,
+                }),
+                ..session.clone()
+            },
+            Session {
+                active_tab: 1,
+                active_space: Some(SpaceId::FIRST),
+                ..session.clone()
+            },
         ] {
-            assert!(!changed.differs_only_in_labels(&session));
+            assert!(!changed.differs_only_in_labels_or_selection(&session));
         }
     }
 
