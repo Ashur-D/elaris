@@ -3,7 +3,7 @@
 //! Versioned session snapshots. File permissions and atomic writes belong to the storage worker.
 use crate::folder_style::{FolderColor, FolderIcon};
 use crate::internal::InternalPage;
-use crate::spaces::{MAX_SPACES, Space, SpaceId, Spaces};
+use crate::spaces::{MAX_SPACES, Space, SpaceId, SpaceTheme, Spaces};
 use crate::split::{MAX_PANES, Split};
 use crate::tabs::{TabId, TabSection};
 use serde::{Deserialize, Serialize};
@@ -105,8 +105,12 @@ pub struct SessionSpace {
     /// session's identity.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub profile: Option<u64>,
-    #[serde(default, rename = "theme", skip_serializing)]
-    legacy_theme: Option<String>,
+    #[serde(
+        default,
+        deserialize_with = "SpaceTheme::read",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub theme: Option<SpaceTheme>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub tabs: Vec<usize>,
 }
@@ -165,8 +169,8 @@ pub struct SessionFolder {
 }
 
 /// Reads a value that does not parse as its default, so a session from another build keeps its
-/// tabs and only loses the folder metadata it cannot read.
-fn lenient<'de, D, T>(deserializer: D) -> Result<T, D::Error>
+/// tabs and only loses the metadata it cannot read.
+pub(crate) fn lenient<'de, D, T>(deserializer: D) -> Result<T, D::Error>
 where
     D: serde::Deserializer<'de>,
     T: serde::de::DeserializeOwned + Default,
@@ -408,6 +412,7 @@ impl Session {
             || self.spaces.iter().any(|space| {
                 space.name != crate::spaces::default_name(1)
                     || space.color.is_some()
+                    || space.theme.is_some()
                     || space.symbol.is_some()
                     || space.search_engine.is_some()
                     || space
@@ -477,7 +482,7 @@ impl Session {
                 symbol: space.icon.clone(),
                 search_engine: space.search_engine.clone(),
                 profile: Some(space.profile),
-                legacy_theme: None,
+                theme: space.theme,
                 tabs: Vec::new(),
             })
             .collect();
@@ -569,6 +574,7 @@ impl Session {
             import_source: space.import_source.clone(),
             name: space.name.clone(),
             color: space.color.clone(),
+            theme: space.theme,
             icon: space.symbol.clone(),
             search_engine: space.search_engine.clone(),
             profile: space.profile.unwrap_or(owner),
@@ -859,7 +865,7 @@ impl Session {
                 symbol: None,
                 search_engine: None,
                 profile: None,
-                legacy_theme: None,
+                theme: None,
                 tabs: Vec::new(),
             });
         }
@@ -1970,6 +1976,60 @@ mod tests {
         assert_eq!(reads.get(), assignments.len());
         assert_eq!(session.spaces[0].tabs, [2]);
         assert_eq!(session.spaces[1].tabs, [0, 4]);
+    }
+
+    #[test]
+    fn a_mix_alone_keeps_an_empty_window_restorable() {
+        let mut spaces = Spaces::default();
+        let mut theme = SpaceTheme {
+            count: 2,
+            mode: crate::spaces::ThemeMode::Light,
+            intensity: 0,
+            noise: 100,
+            ..SpaceTheme::default()
+        };
+        theme.colors[0].hue = 359;
+        assert!(spaces.set_theme(spaces.first(), Some(theme)));
+        let saved = encode(&[v7(0, &spaces)], true).unwrap();
+        let restored = decode(&saved).unwrap().unwrap().remove(0);
+        assert!(!restored.is_empty());
+        assert!(restored.has_restorable_tabs());
+        assert_eq!(restored.saved_spaces(), spaces);
+        spaces.set_theme(spaces.first(), None);
+        let cleared = v7(0, &spaces);
+        assert!(cleared.is_empty());
+        assert!(
+            serde_json::to_value(cleared).unwrap()["spaces"][0]
+                .get("theme")
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn a_malformed_mix_does_not_cost_the_space_its_tabs_or_accent() {
+        use serde_json::json;
+        let mut spaces = Spaces::default();
+        let id = spaces.first();
+        spaces.set_color(id, Some("green".into()));
+        let mut saved = serde_json::to_value(v7(1, &spaces)).unwrap();
+        for (field, value) in [
+            ("/count", json!(0)),
+            ("/count", json!(4)),
+            ("/noise", json!(101)),
+            ("/intensity", json!(-1)),
+            ("/mode", json!("unknown")),
+            ("/colors", json!([])),
+            ("/colors/0/hue", json!(360)),
+            ("/colors/2/saturation", json!(101)),
+        ] {
+            let mut theme = json!(SpaceTheme::default());
+            *theme.pointer_mut(field).unwrap() = value;
+            saved["spaces"][0]["theme"] = theme;
+            let bytes = serde_json::to_vec(&saved).unwrap();
+            let restored = decode(&bytes).unwrap().unwrap().remove(0);
+            assert_eq!(restored.saved_spaces(), spaces);
+            assert_eq!(restored.tabs.len(), 1);
+        }
     }
 
     #[test]
