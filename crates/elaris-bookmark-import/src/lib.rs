@@ -73,12 +73,15 @@ pub struct Import {
 }
 
 impl Import {
-    /// How many links, counting those inside folders.
+    /// How many links have an address, counting those inside folders.
     pub fn link_count(&self) -> usize {
         fn count(nodes: &[Node]) -> usize {
             nodes
                 .iter()
-                .map(|node| usize::from(node.url.is_some()) + count(&node.children))
+                .map(|node| {
+                    usize::from(node.url.as_ref().is_some_and(|url| !url.trim().is_empty()))
+                        + count(&node.children)
+                })
                 .sum()
         }
         count(&self.bar) + count(&self.other)
