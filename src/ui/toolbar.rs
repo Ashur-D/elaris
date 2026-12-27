@@ -4,12 +4,14 @@
 //! area becomes a workbench of every button, dragged onto the toolbar or back off it.
 
 mod extensions;
+mod preview;
 
 use elaris_ui::tok::{space, type_};
 use elaris_ui::{
     DragPayload, El, Icon, PayloadHover, PointerEvent, ScrollSpec, Tx, col, el, icon, row, text,
 };
 use elaris_ui_kit::{Button, ButtonVariant};
+use preview::Preview;
 
 use crate::app::{self, AppState};
 use crate::shortcuts::Shortcut;
@@ -28,7 +30,7 @@ pub(crate) struct Customizing {
     /// The button being dragged, and the pointer in window points once a target has seen it.
     dragging: Option<(Dragged, Option<[f32; 2]>)>,
     /// Where a drop would place the dragged button.
-    drop: Option<Target>,
+    preview: Option<Preview>,
 }
 
 impl Customizing {
@@ -117,7 +119,7 @@ const GROUPS: [(&str, &[ToolbarItem]); 4] = [
 
 const TILE_WIDTH: f32 = 96.0;
 const TILE_HEIGHT: f32 = 72.0;
-const DROP_LINE: f32 = 2.0;
+const CENTER_MARK: f32 = 2.0;
 /// The narrowest a spacer gets outside Customize Toolbar, and its width in a horizontal toolbar.
 const SPACER: f32 = theme::HEADER_GROUP_GAP - theme::NAV_GAP;
 
@@ -186,7 +188,6 @@ pub(in crate::ui) fn area_with_glass(
         return (!parts.is_empty()).then(|| arrange(area, bar, parts, false, spacer, dock_width));
     };
     let spacer = RowSize::measure(items.iter().copied()).customize_spacer(reserved, bar);
-    let drop = customizing.drop;
     let dragging = customizing.dragging.map(|(dragged, _)| dragged);
     let last = items.len();
     let can_center = bar == Bar::Vertical
@@ -205,22 +206,18 @@ pub(in crate::ui) fn area_with_glass(
         let button = customize_button(theme, item, area, bar, index);
         let mut button =
             drags(button, dragged).opacity(if dragging == Some(dragged) { 0.35 } else { 1.0 });
-        if drop == Some(Target::Slot((area, index))) {
-            button = button.child(drop_line(theme, true));
-        }
-        if index + 1 == last && drop == Some(Target::Slot((area, last))) {
-            button = button.child(drop_line(theme, false));
+        if dragging.is_some() {
+            // The control under the pointer can move away in the preview.
+            button.set_help("");
         }
         let center = can_center && item == ToolbarItem::Spacer;
         if center {
-            let color = if drop == Some(Target::Center(area)) {
-                theme.tab_drop_indicator
-            } else {
-                theme.control_border
-            };
-            button = button
-                .center()
-                .child(el().w(DROP_LINE).h(theme::ICON).fill(color).inert());
+            button = button.center().child(
+                el().w(CENTER_MARK)
+                    .h(theme::ICON)
+                    .fill(theme.control_border)
+                    .inert(),
+            );
         }
         let button = takes_drops(button, bar, move |point| {
             if center && (point.x - point.w / 2.0).abs() <= point.w / 6.0 {
@@ -232,24 +229,22 @@ pub(in crate::ui) fn area_with_glass(
         parts.push((item, button));
     }
     if items.is_empty() {
-        let over = drop == Some(Target::Slot((area, 0)));
-        let slot = el()
-            .key(format!("toolbar-{}-slot", area.config_key()))
-            .size(theme::ICON_BUTTON, theme::ICON_BUTTON)
-            .radius(theme::ICON_BUTTON_RADIUS)
-            .border(
-                1.0,
-                if over {
-                    theme.tab_drop_indicator
-                } else {
-                    theme.control_border
-                },
-            )
-            .label("Empty toolbar area");
-        parts.push((ToolbarItem::Back, slot));
+        parts.push((ToolbarItem::Back, empty_slot(theme, area)));
     }
-    let row = arrange(area, bar, parts, true, spacer, theme::ICON_BUTTON);
-    Some(takes_drops(row, bar, move |_| Target::Slot((area, last))))
+    let row = arrange(area, bar, parts, true, spacer, theme::ICON_BUTTON).key("toolbar-targets");
+    let targets = takes_drops(row, bar, move |_| Target::Slot((area, last)));
+    Some(match &customizing.preview {
+        Some(preview) => preview.show(state, theme, area, bar, targets),
+        None => area_row(area, bar).child(targets),
+    })
+}
+
+fn empty_slot(theme: &Theme, area: ToolbarArea) -> El {
+    el().key(format!("toolbar-{}-slot", area.config_key()))
+        .size(theme::ICON_BUTTON, theme::ICON_BUTTON)
+        .radius(theme::ICON_BUTTON_RADIUS)
+        .border(1.0, theme.control_border)
+        .label("Empty toolbar area")
 }
 
 /// Lays out `area`'s row from its items and the elements built for them. In the sidebar,
@@ -545,7 +540,11 @@ fn customize_width(items: &[ToolbarItem], reserved: Option<f32>) -> f32 {
 pub(in crate::ui) fn area_width(state: &AppState, area: ToolbarArea) -> f32 {
     let items = area_items(state, area, Bar::Horizontal);
     let step = theme::ICON_BUTTON + theme::NAV_GAP;
-    if state.toolbar_customize.is_some() {
+    if let Some(customizing) = &state.toolbar_customize {
+        let items = customizing
+            .preview
+            .as_ref()
+            .map_or(items, |preview| preview.toolbar.area(area));
         return items.len().max(1) as f32 * step;
     }
     let pins = pin_count(state);
@@ -627,18 +626,16 @@ pub(crate) fn sidebar_min_width(state: &AppState) -> f32 {
         .min(theme::SIDEBAR_MAX_WIDTH)
 }
 
-/// Whether dropping `dragged` at `to` leaves its sidebar row room for every button, also once
+/// The layout after dropping `dragged` at `to` if its row has room for every button, also once
 /// customizing ends and each pinned extension has its own. A row with no room left still takes a
 /// drop that makes it no wider.
-fn fits(state: &AppState, dragged: Dragged, to: Target, bar: Bar) -> bool {
+fn fitting_layout(state: &AppState, dragged: Dragged, to: Target, bar: Bar) -> Option<Toolbar> {
     let (Target::Slot((area, _)) | Target::Center(area)) = to;
+    let mut toolbar = state.toolbar().clone();
+    to.place(&mut toolbar, dragged);
     if bar == Bar::Horizontal {
-        let mut toolbar = state.toolbar().clone();
-        let slots = |toolbar: &elaris_core::settings::Toolbar| {
-            toolbar.start.len().max(1) + toolbar.end.len().max(1)
-        };
-        let before = slots(&toolbar);
-        to.place(&mut toolbar, dragged);
+        let slots = |toolbar: &Toolbar| toolbar.start.len().max(1) + toolbar.end.len().max(1);
+        let before = slots(state.toolbar());
         let width = state
             .sidebar
             .horizontal_strip_width
@@ -649,12 +646,12 @@ fn fits(state: &AppState, dragged: Dragged, to: Target, bar: Bar) -> bool {
             } else {
                 2.0 * theme::HORIZONTAL_VIEWPORT_INSET
             };
-        return slots(&toolbar) <= before || buttons_width(slots(&toolbar)) + reserve <= width;
+        return (slots(&toolbar) <= before || buttons_width(slots(&toolbar)) + reserve <= width)
+            .then_some(toolbar);
     }
     let (Bar::Vertical, Some(reserved)) = (bar, reserved(state, area)) else {
-        return true;
+        return Some(toolbar);
     };
-    let mut toolbar = state.toolbar().clone();
     let pins = pin_count(state);
     let widths = |items: &[ToolbarItem]| {
         (
@@ -662,12 +659,12 @@ fn fits(state: &AppState, dragged: Dragged, to: Target, bar: Bar) -> bool {
             sidebar_row_width(state, area, items, pins, reserved),
         )
     };
-    let (before, before_shown) = widths(toolbar.area(area));
-    to.place(&mut toolbar, dragged);
+    let (before, before_shown) = widths(state.toolbar().area(area));
     let (after, after_shown) = widths(toolbar.area(area));
     let fits_in = |sidebar: f32, width: f32| width <= sidebar - reserved + 0.5;
-    (after <= before || fits_in(state.sidebar.width, after))
-        && (after_shown <= before_shown || fits_in(theme::SIDEBAR_MAX_WIDTH, after_shown))
+    ((after <= before || fits_in(state.sidebar.width, after))
+        && (after_shown <= before_shown || fits_in(theme::SIDEBAR_MAX_WIDTH, after_shown)))
+    .then_some(toolbar)
 }
 
 fn area_row(area: ToolbarArea, bar: Bar) -> El {
@@ -960,27 +957,6 @@ fn customize_button(
     button.fill(theme.hover)
 }
 
-/// The accent line in the gap before a button, or after the last one.
-fn drop_line(theme: &Theme, before: bool) -> El {
-    let offset = -(theme::NAV_GAP + DROP_LINE) / 2.0;
-    let (left, right) = if before {
-        (Some(offset), None)
-    } else {
-        (None, Some(offset))
-    };
-    el().key(if before {
-        "toolbar-drop-before"
-    } else {
-        "toolbar-drop-after"
-    })
-    .pin(left, Some(0.0), right, Some(0.0))
-    .w(DROP_LINE)
-    .radius(DROP_LINE / 2.0)
-    .fill(theme.tab_drop_indicator)
-    .inert()
-    .a11y_hidden()
-}
-
 fn drags(source: El, dragged: Dragged) -> El {
     source
         .drag_payload(dragged)
@@ -993,7 +969,7 @@ fn drags(source: El, dragged: Dragged) -> El {
         .on_payload_drag_end(|state: &mut AppState, _, tx: &mut Tx| {
             if let Some(customizing) = &mut state.toolbar_customize {
                 customizing.dragging = None;
-                customizing.drop = None;
+                customizing.preview = None;
                 tx.animated();
             }
         })
@@ -1004,7 +980,7 @@ fn drags(source: El, dragged: Dragged) -> El {
 fn takes_drops(target: El, bar: Bar, at: impl Fn(&PointerEvent) -> Target + Copy + 'static) -> El {
     target
         .accepts_payload(ours)
-        .on_payload_hover(move |state: &mut AppState, hover: &PayloadHover, _| {
+        .on_payload_hover(move |state: &mut AppState, hover: &PayloadHover, tx| {
             let dragged = state
                 .toolbar_customize
                 .as_ref()
@@ -1014,15 +990,19 @@ fn takes_drops(target: El, bar: Bar, at: impl Fn(&PointerEvent) -> Target + Copy
             };
             let room = |point: &PointerEvent| {
                 let to = at(point);
-                fits(state, dragged, to, bar).then_some(to)
+                Preview::new(fitting_layout(state, dragged, to, bar)?, dragged, to)
             };
             let drop = hover.point().as_ref().and_then(room);
-            follow(state, hover, |_| drop);
+            follow(state, hover, drop);
+            tx.motion(theme::spatial_motion(
+                state.reduced_motion(),
+                theme::TAB_REORDER_MOTION,
+            ));
         })
         .on_payload_drop_as(
             move |state: &mut AppState, &dragged: &Dragged, point, tx: &mut Tx| {
                 let to = at(&point);
-                if fits(state, dragged, to, bar) {
+                if fitting_layout(state, dragged, to, bar).is_some() {
                     state.edit_toolbar(|toolbar| to.place(toolbar, dragged));
                 }
                 tx.animated();
@@ -1041,16 +1021,12 @@ fn ours(state: &AppState, payload: &DragPayload) -> bool {
 }
 
 /// Tracks the pointer for the dragged button and the place a drop at it would take.
-fn follow(
-    state: &mut AppState,
-    hover: &PayloadHover,
-    drop: impl FnOnce(&PointerEvent) -> Option<Target>,
-) {
+fn follow(state: &mut AppState, hover: &PayloadHover, preview: Option<Preview>) {
     let Some(customizing) = &mut state.toolbar_customize else {
         return;
     };
     let point = hover.point();
-    customizing.drop = point.as_ref().and_then(drop);
+    customizing.preview = preview;
     if let (Some((_, pointer)), Some(point)) = (&mut customizing.dragging, point) {
         *pointer = Some([point.window_x, point.window_y]);
     }
@@ -1063,7 +1039,7 @@ pub(in crate::ui) fn track_drags(state: &AppState, window: El) -> El {
     }
     window.accepts_payload(ours).on_payload_hover(
         |state: &mut AppState, hover: &PayloadHover, _| {
-            follow(state, hover, |_| None);
+            follow(state, hover, None);
         },
     )
 }
@@ -1156,7 +1132,7 @@ pub(in crate::ui) fn workbench(state: &AppState, theme: &Theme, overlays: &mut V
     board
         .accepts_payload(ours)
         .on_payload_hover(|state: &mut AppState, hover: &PayloadHover, _| {
-            follow(state, hover, |_| None);
+            follow(state, hover, None);
         })
         .on_payload_drop_as(|state: &mut AppState, &dragged: &Dragged, _, tx: &mut Tx| {
             state.edit_toolbar(|toolbar| toolbar.remove(dragged.item, dragged.from));

@@ -25,16 +25,112 @@ fn center(runtime: &Runtime<AppState>, key: &str) -> [f32; 2] {
     [x + w / 2.0, y + h / 2.0]
 }
 
-fn drag(runtime: &mut Runtime<AppState>, from: [f32; 2], to: [f32; 2]) {
+fn hover_drag(runtime: &mut Runtime<AppState>, from: [f32; 2], to: [f32; 2]) {
     runtime.pointer_move(from[0], from[1]);
     runtime.pointer_down(from[0], from[1]);
     runtime.pointer_move(from[0] + 20.0, from[1] + 20.0);
     runtime.frame(1.1);
     runtime.pointer_move(to[0], to[1]);
     runtime.frame(1.2);
+}
+
+fn drag(runtime: &mut Runtime<AppState>, from: [f32; 2], to: [f32; 2]) {
+    hover_drag(runtime, from, to);
     runtime.pointer_up(to[0], to[1]);
     runtime.frame(1.3);
     runtime.frame(2.0);
+}
+
+#[test]
+fn toolbar_drop_box_matches_the_landing_slot_without_moving_the_target() {
+    use ToolbarItem::*;
+    use elaris_core::settings::TabLayout::{Horizontal, Vertical};
+    let sidebar = (Vertical, false);
+    let strip = (Horizontal, false);
+    let compact = (Horizontal, true);
+    for ((layout, compact), source, target, after, landed) in [
+        (sidebar, "tile-spacer", "back", false, "spacer-start-1"),
+        (sidebar, "spacer-end-1", "reload", true, "spacer-start-4"),
+        (strip, "tile-bookmarks", "extensions", false, "bookmarks"),
+        (compact, "back", "reload", true, "back"),
+        (compact, "tile-spacer", "menu", true, "spacer-end-4"),
+    ] {
+        let mut state = AppState::new(Some("one.example"));
+        state.set_tab_layout(layout);
+        state.set_compact_tabs(compact);
+        state.sidebar.width = 340.0;
+        state.reset_toolbar();
+        state.settings.toolbar.start = vec![SidebarToggle, Back, Forward, Reload];
+        let mut window = runtime(state);
+        window.update(|state, tx| state.open_toolbar_customize(tx));
+        window.frame(1.0);
+        let before = window.state.toolbar().clone();
+        let from = center(&window, &format!("toolbar-{source}"));
+        let [x, y, w, h] = rect(&window, &format!("toolbar-{target}")).unwrap();
+        let to = [x + if after { w - 2.0 } else { 2.0 }, y + h / 2.0];
+        hover_drag(&mut window, from, to);
+        settle(&mut window);
+        let slot = rect(&window, "toolbar-drop-box").expect(source);
+        assert_eq!(window.state.toolbar(), &before);
+        window.pointer_move(to[0], to[1] + 1.0);
+        settle(&mut window);
+        assert_eq!(rect(&window, "toolbar-drop-box"), Some(slot), "{source}");
+        window.pointer_up(to[0], to[1] + 1.0);
+        settle(&mut window);
+        assert_eq!(
+            rect(&window, &format!("toolbar-{landed}")),
+            Some(slot),
+            "{source}"
+        );
+        assert!(rect(&window, "toolbar-drop-box").is_none());
+    }
+}
+
+#[test]
+fn a_rejected_drop_clears_the_preview_without_changing_the_toolbar() {
+    let mut window = runtime(AppState::new(Some("one.example")));
+    window.update(|state, tx| {
+        state.settings.toolbar = crowded();
+        state.settings.toolbar.start.clear();
+        state.open_toolbar_customize(tx);
+    });
+    window.frame(1.0);
+    let tile = center(&window, "toolbar-tile-spacer");
+    let empty = center(&window, "toolbar-start-slot");
+    let [x, y] = center(&window, "toolbar-settings");
+    hover_drag(&mut window, tile, empty);
+    assert!(rect(&window, "toolbar-drop-box").is_some());
+    window.pointer_move(x, y);
+    window.frame(1.0);
+    assert!(rect(&window, "toolbar-drop-box").is_none());
+    window.pointer_up(x, y);
+    window.frame(1.0);
+    assert!(window.state.toolbar().start.is_empty());
+    assert_eq!(window.state.toolbar().end, crowded().end);
+}
+
+#[test]
+fn cancelling_a_center_drop_leaves_the_spacer_intact() {
+    use ToolbarItem::*;
+    let mut window = runtime(AppState::new(Some("one.example")));
+    window.update(|state, tx| {
+        state.settings.toolbar.end = vec![Downloads, Spacer, Settings];
+        state.open_toolbar_customize(tx);
+    });
+    window.frame(1.0);
+    let before = window.state.toolbar().clone();
+    let tile = center(&window, "toolbar-tile-history");
+    let gap = center(&window, "toolbar-spacer-end-1");
+    hover_drag(&mut window, tile, gap);
+    let row = center(&window, "toolbar-end");
+    assert_eq!(center(&window, "toolbar-drop-box"), row);
+    window.key(elaris_ui::KeyEvent {
+        key: elaris_ui::Key::Escape,
+        mods: Default::default(),
+    });
+    window.frame(1.0);
+    assert!(rect(&window, "toolbar-drop-box").is_none());
+    assert_eq!(window.state.toolbar(), &before);
 }
 
 #[cfg(elaris_ui = "macos")]
