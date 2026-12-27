@@ -183,7 +183,18 @@ pub(in crate::ui) fn area_with_glass(
                 (item, button(state, theme, item, slot, bar, &pins, layer))
             })
             .collect();
-        return (!parts.is_empty()).then(|| arrange(area, bar, parts, false, spacer, dock_width));
+        let strip =
+            (!parts.is_empty()).then(|| arrange(area, bar, parts, false, spacer, dock_width));
+        if bar == Bar::Horizontal && area == ToolbarArea::End && state.has_spaces() {
+            return Some(
+                row()
+                    .gap(theme::NAV_GAP)
+                    .center_y()
+                    .children(strip)
+                    .child(crate::ui::customize::button(state, theme)),
+            );
+        }
+        return strip;
     };
     let spacer = RowSize::measure(items.iter().copied()).customize_spacer(reserved, bar);
     let drop = customizing.drop;
@@ -549,14 +560,20 @@ pub(in crate::ui) fn area_width(state: &AppState, area: ToolbarArea) -> f32 {
         return items.len().max(1) as f32 * step;
     }
     let pins = pin_count(state);
-    shown(state, area, Bar::Horizontal, pins)
-        .into_iter()
-        .map(|(_, item)| match item {
-            ToolbarItem::Spacer => SPACER + theme::NAV_GAP,
-            ToolbarItem::Extensions => step + horizontal_pin_width(state, pins),
-            _ => step,
-        })
-        .sum()
+    let mixer = if area == ToolbarArea::End && state.has_spaces() {
+        step
+    } else {
+        0.0
+    };
+    mixer
+        + shown(state, area, Bar::Horizontal, pins)
+            .into_iter()
+            .map(|(_, item)| match item {
+                ToolbarItem::Spacer => SPACER + theme::NAV_GAP,
+                ToolbarItem::Extensions => step + horizontal_pin_width(state, pins),
+                _ => step,
+            })
+            .sum::<f32>()
 }
 
 /// Makes a sidebar row note how much of the sidebar's width it can't use, which sets how many

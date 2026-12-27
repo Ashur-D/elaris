@@ -110,7 +110,7 @@ fn accent_color_control(selected: Accent, theme: &Theme) -> El {
         .center_y();
 
     for (index, accent) in AccentColor::ALL.into_iter().enumerate() {
-        let is_selected = selected == Accent::Named(accent);
+        let is_selected = theme.wash.is_none() && selected == Accent::Named(accent);
         let mut choice = el()
             .key(format!("accent-colour-{}", accent.config_key()))
             .role("radio")
@@ -272,7 +272,25 @@ fn material(cx: &mut PageContext) -> El {
         |s| s.settings.reduce_motion,
         AppState::set_reduce_motion,
     ));
-    section("Window effects", cx.theme, rows)
+    if let Some(mix) = state.space_theme() {
+        let reset = crate::ui::components::controls::settings_button("Remove space theme")
+            .on_press(|s: &mut AppState| s.set_space_theme(None))
+            .build(&cx.kit);
+        super::captioned_section(
+            cx,
+            "Window effects",
+            &GLASS,
+            Some(if mix.noise_only {
+                "This space uses its own noise level instead of the profile default."
+            } else {
+                "This space uses its own tint, blur and noise instead of the profile defaults below."
+            }),
+            Some(reset),
+            rows,
+        )
+    } else {
+        section("Window effects", cx.theme, rows)
+    }
 }
 
 const FONT_SEARCH: &str = "settings-font-search";

@@ -22,6 +22,7 @@ use elaris_core::settings::{
 };
 use elaris_core::shared_settings::SettingsGroup;
 use elaris_session::internal::{InternalPage, InternalRoute};
+use elaris_session::spaces::SpaceTheme;
 
 impl super::AppState {
     pub(crate) fn global_privacy_control(&self) -> bool {
@@ -645,6 +646,22 @@ impl super::AppState {
         self.site_permissions_open = false;
     }
 
+    pub(crate) fn space_theme(&self) -> Option<SpaceTheme> {
+        self.browser
+            .spaces()
+            .get(self.browser.active_space())?
+            .theme
+    }
+
+    pub(crate) fn color_mix(&self) -> Option<SpaceTheme> {
+        self.space_theme().filter(|mix| !mix.noise_only)
+    }
+
+    pub(crate) fn set_space_theme(&mut self, theme: Option<SpaceTheme>) {
+        self.browser
+            .set_space_theme(self.browser.active_space(), theme);
+    }
+
     /// The accent the user gave the space on screen, if it is one Elaris knows.
     fn space_accent(&self) -> Option<AccentColor> {
         let spaces = self.browser.spaces();
@@ -912,23 +929,34 @@ impl super::AppState {
         self.save_setting(SettingsChange::TintOpacity(opacity));
     }
 
-    /// Opens the Customize popover beside the sidebar, docked or floating.
     pub(crate) fn open_customize(&mut self) {
         use crate::ui::customize::Customize;
-        self.customize = Some(Customize {
-            screen_anchor: None,
-        });
+        self.customize = Some(Customize::new(self));
         #[cfg(elaris_ui = "macos")]
         crate::platform::macos::customize::claim(self.window_id);
     }
 
-    /// Applies and saves an edit from the Customize popover.
     pub(crate) fn apply_customize(&mut self, change: crate::ui::customize::Change) {
         use crate::ui::customize::Change;
+        let Some(open) = &mut self.customize else {
+            return;
+        };
+        if open.space != self.browser.active_space() {
+            self.customize = None;
+            return;
+        }
         match change {
-            #[cfg(target_os = "linux")]
-            Change::Glass(enabled) => self.set_glass_enabled(enabled),
-            Change::Blur(value) => self.set_tint_opacity(value),
+            Change::Close => self.customize = None,
+            Change::Cancel => {
+                let previous = open.previous;
+                self.customize = None;
+                self.set_space_theme(previous);
+            }
+            _ => {
+                open.mixer.apply(change);
+                let next = open.mixer.theme;
+                self.set_space_theme(next);
+            }
         }
     }
 
@@ -1218,7 +1246,7 @@ impl super::AppState {
         let spaces = self.browser.spaces().all();
         let coloured: Vec<_> = spaces
             .iter()
-            .filter(|space| space.color.is_some())
+            .filter(|space| space.color.is_some() || space.theme.is_some())
             .map(|space| space.id)
             .filter(|space| self.browser.space_profile(*space) == profile)
             .collect();

@@ -52,7 +52,7 @@ pub(crate) fn view(state: &AppState, cx: &mut Cx<AppState>) -> El {
         );
     }
     state.browser.note_scale(cx.env().scale);
-    state.browser.note_dark(theme.dark);
+    state.browser.note_dark(cx.system_dark());
     let (light_selection, dark_selection) = theme::page_selection_colors(state.accent());
     state
         .browser
@@ -62,7 +62,9 @@ pub(crate) fn view(state: &AppState, cx: &mut Cx<AppState>) -> El {
             .browser
             .active_tab()
             .filter(|tab| !tab.is_internal())
-            .map_or(theme.page, |tab| tab.surface.background_or(theme.page)),
+            .map_or(theme.web_page(), |tab| {
+                tab.surface.background_or(theme.web_page())
+            }),
     );
     if state.is_mini() {
         return mini::view(state, cx, &theme, reduced_motion);
@@ -283,7 +285,7 @@ fn collect_overlays(
     sidebar::tabs::context_menu(state, theme, overlays);
     overlays.extend(tab_name::card(state, cx, theme));
     #[cfg(elaris_ui = "macos")]
-    customize::screen_anchor(state, overlays);
+    customize::screen_anchor(state, cx, overlays);
     #[cfg(not(elaris_ui = "macos"))]
     customize::view(state, cx, theme, overlays, reduced_motion);
     sidebar::header::history_menu(state, theme, overlays);
@@ -336,7 +338,11 @@ pub(super) fn surface(state: &AppState, theme: &theme::Theme, scale: f32) -> El 
         });
     }
     let look = &state.settings;
-    let glass_enabled = theme::glass(look);
+    let mix = state.color_mix();
+    let glass_enabled = theme::window_glass(state);
+    if mix.is_some() && state.browser.fullscreen_tab().is_some() {
+        return window.fill(theme.web_page());
+    }
 
     let base = theme.window.alpha(1.0);
     // macOS glass replaces the fill, while compositor blur keeps it as a tint. The tint layers
@@ -347,7 +353,11 @@ pub(super) fn surface(state: &AppState, theme: &theme::Theme, scale: f32) -> El 
         base
     });
     if cfg!(elaris_ui = "macos") && glass_enabled {
-        window = window.system_material(glass_material(look.glass_style));
+        window = window.system_material(if mix.is_some() {
+            SystemMaterial::Glass
+        } else {
+            glass_material(look.glass_style)
+        });
     }
     // Keep the effect layers mounted as their settings change. Stable children let the renderer
     // update their opacity in place instead of rebuilding the window's content tree.
@@ -368,8 +378,8 @@ pub(super) fn surface(state: &AppState, theme: &theme::Theme, scale: f32) -> El 
             .absolute(0.0, 0.0)
             .w_full()
             .h_full()
-            .opacity(if theme::frosts(look) {
-                f32::from(look.tint_opacity) / 100.0
+            .opacity(if theme::frosts(state) {
+                f32::from(mix.map_or(look.tint_opacity, |mix| mix.intensity)) / 100.0
             } else {
                 0.0
             });
@@ -379,12 +389,25 @@ pub(super) fn surface(state: &AppState, theme: &theme::Theme, scale: f32) -> El 
             frost
         });
     }
-    window = window.child(tint_layer("window-tint", theme.window, glass_enabled));
-    window.child(components::grain::layer(
-        look.grain_enabled,
-        look.grain,
-        scale,
-    ))
+    let tint = if let Some(wash) = theme.wash {
+        let angle = if state.horizontal_tabs() {
+            98.0_f32
+        } else {
+            175.0
+        };
+        let [start, middle, end] = wash.colors;
+        tint_layer("window-tint", elaris_ui::Color::TRANSPARENT, true).linear_gradient(
+            angle.to_radians(),
+            [(0.0, start), (0.5, middle), (1.0, end)],
+        )
+    } else {
+        tint_layer("window-tint", theme.window, glass_enabled)
+    };
+    let grain = match state.space_theme() {
+        Some(mix) => components::grain::layer(true, mix.noise, scale),
+        None => components::grain::layer(look.grain_enabled, look.grain, scale),
+    };
+    window.child(tint).child(grain)
 }
 
 fn tint_layer(key: impl Into<String>, color: elaris_ui::Color, shown: bool) -> El {
@@ -403,5 +426,66 @@ fn glass_material(style: GlassStyle) -> SystemMaterial {
     match style {
         GlassStyle::Frosted => SystemMaterial::Popover,
         GlassStyle::Liquid => SystemMaterial::Glass,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use elaris_session::spaces::SpaceTheme;
+    use elaris_ui::{Env, Runtime, WindowBackdrop};
+
+    #[test]
+    fn wave_changes_the_material_and_dial_changes_only_the_grain() {
+        let mut state = AppState::new(Some("elaris://newtab"));
+        state.settings.glass_enabled = false;
+        state.settings.grain_enabled = false;
+        let mut ui = Runtime::new(state, view, (960.0, 640.0), Env::default());
+        ui.set_system_reduced_motion(true);
+        ui.set_window_backdrop_supported(WindowBackdrop::Blur, true);
+        let opacity = |ui: &Runtime<AppState>, key: &str| {
+            ui.elements()
+                .into_iter()
+                .find(|e| e.key.as_deref() == Some(key))
+                .unwrap()
+                .opacity
+        };
+        let draw = |ui: &mut Runtime<AppState>, intensity, noise| {
+            ui.update(move |state, tx| {
+                state.set_space_theme(Some(SpaceTheme {
+                    intensity,
+                    noise,
+                    ..Default::default()
+                }));
+                tx.instant();
+            });
+            ui.frame(0.016);
+            theme::for_window(&ui.state, false)
+        };
+        ui.frame(0.016);
+        assert!(ui.find("new-tab-planet").is_none());
+        let low = draw(&mut ui, 20, 0);
+        assert!(ui.find("new-tab-planet").is_some());
+        assert_eq!(opacity(&ui, "window-solid"), 0.0);
+        assert_eq!(opacity(&ui, "window-grain"), 0.0);
+        if cfg!(elaris_ui = "macos") {
+            assert_eq!(opacity(&ui, "window-frost"), 0.2);
+        }
+        let high = draw(&mut ui, 80, 0);
+        assert!(low.window.a < high.window.a && high.window.a < 1.0);
+        assert_eq!(draw(&mut ui, 80, 100).digest(), high.digest());
+        assert!(opacity(&ui, "window-grain") > 0.0);
+        assert_eq!(opacity(&ui, "window-grain"), opacity(&ui, "pane-grain-0"));
+        if cfg!(elaris_ui = "macos") {
+            assert_eq!(opacity(&ui, "window-frost"), 0.8);
+        }
+        ui.set_system_reduced_transparency(true);
+        ui.frame(0.016);
+        assert_eq!(opacity(&ui, "window-solid"), 1.0);
+        assert!(opacity(&ui, "window-grain") > 0.0);
+        ui.set_system_reduced_transparency(false);
+        draw(&mut ui, 0, 100);
+        assert_eq!(opacity(&ui, "window-solid"), 1.0);
+        assert!(!ui.state.settings.glass_enabled && !ui.state.settings.grain_enabled);
     }
 }

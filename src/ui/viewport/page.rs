@@ -410,7 +410,14 @@ pub(super) fn page(
         }
     } else {
         internal = true;
-        page = page.child(crate::ui::internal::blank_page());
+        page = page.child(crate::ui::internal::blank_page(state, theme));
+    }
+    if internal && let Some(mix) = state.space_theme() {
+        page = page.child(
+            crate::ui::components::grain::layer(true, mix.noise, cx.env().scale)
+                .key(format!("pane-grain-{side}"))
+                .transition(Transition::none()),
+        );
     }
     page = page.children(super::arrange::grip(
         state,

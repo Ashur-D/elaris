@@ -12,7 +12,7 @@
 use std::collections::HashMap;
 
 use elaris_core::context::ProfileId;
-use elaris_session::spaces::{SpaceId, Spaces};
+use elaris_session::spaces::{SpaceId, SpaceTheme, Spaces};
 
 use super::folders::Node;
 use super::{Browser, Error};
@@ -396,6 +396,12 @@ impl Browser {
 
     pub(crate) fn set_space_color(&mut self, id: SpaceId, color: Option<String>) {
         if self.spaces.set_color(id, color) {
+            self.mark_session_changed();
+        }
+    }
+
+    pub(crate) fn set_space_theme(&mut self, id: SpaceId, theme: Option<SpaceTheme>) {
+        if self.spaces.set_theme(id, theme) {
             self.mark_session_changed();
         }
     }

@@ -290,7 +290,12 @@ pub(crate) fn poll(state: &mut AppState, clock: f64, tx: &mut Tx) -> bool {
         use elaris_ui::WindowBackdrop;
 
         polled.changed |= state.blur.poll();
-        let backdrop = if state.settings.glass_enabled && !state.blur.disabled && !page_fullscreen {
+        let enabled = if state.color_mix().is_some() {
+            crate::ui::theme::window_glass(state)
+        } else {
+            state.settings.glass_enabled
+        };
+        let backdrop = if enabled && !state.blur.disabled && !page_fullscreen {
             WindowBackdrop::Blur
         } else {
             WindowBackdrop::None
@@ -301,8 +306,7 @@ pub(crate) fn poll(state: &mut AppState, clock: f64, tx: &mut Tx) -> bool {
         }
     }
     // A page leaving fullscreen goes back to the window's own drawing while it still looks the same.
-    let can_host =
-        !crate::ui::theme::glass(&state.settings) || (page_fullscreen && wants_fullscreen);
+    let can_host = !crate::ui::theme::window_glass(state) || (page_fullscreen && wants_fullscreen);
     let hosted_pages_allowed = if cfg!(target_os = "linux") {
         can_host
     } else {

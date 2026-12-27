@@ -114,6 +114,9 @@ pub(in crate::ui) fn peek_row(
         lead = with_toggle(lead, state, theme);
     }
     lead = lead.children(start_area(state, theme, layer, None).map(measured));
+    if state.has_spaces() && state.toolbar_customize.is_none() && state.toolbar_hidden() {
+        lead = lead.child(crate::ui::customize::button(state, theme));
+    }
     row()
         .key("sidebar-peek-header")
         .w_full()
@@ -345,6 +348,9 @@ fn header_content(
     } else {
         start.map(measured)
     });
+    if state.has_spaces() && state.toolbar_customize.is_none() && !yields_to_sidebar(state) {
+        lead = lead.child(crate::ui::customize::button(state, theme));
+    }
 
     let mut header = row()
         .key("header")

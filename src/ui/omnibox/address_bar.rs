@@ -102,7 +102,7 @@ pub(in crate::ui) fn address_bar(
             .browser
             .active_tab()
             .filter(|tab| !tab.is_internal())
-            .map(|tab| tab.surface.toolbar_background(theme.page));
+            .map(|tab| tab.surface.toolbar_background(theme.web_page()));
         let page_theme = page_background.map(|background| theme::toolbar_theme(state, background));
         let theme = page_theme.as_ref().unwrap_or(theme);
         // Over the page, a field that does not blur it is opaque, so the page cannot show through.
@@ -154,7 +154,7 @@ pub(in crate::ui) fn address_bar(
     if !editing {
         #[cfg(target_os = "macos")]
         if blurred {
-            if !theme::glass(&state.settings) {
+            if !theme::window_glass(state) {
                 return theme.native_glass_panel(
                     cx,
                     true,

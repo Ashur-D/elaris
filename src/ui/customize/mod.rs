@@ -1,54 +1,72 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! The Customize popover: what fills the window behind the interface. On macOS it is a native
-//! popover beside the sidebar (`platform::macos::customize`); elsewhere a Rune panel in the same
-//! place. Both draw [`panel`].
+//! The active space's theme mixer. Both the native popover and the in-window version draw [`panel`].
 
 mod controls;
+#[cfg(test)]
+mod interactions;
+mod mixer;
 
-use std::f32::consts::FRAC_PI_2;
+pub(crate) use mixer::{Change, Mixer};
 
 use crate::app::AppState;
+use crate::ui::components::controls::icon_button_frame;
 use crate::ui::theme::{self, Theme};
-use controls::{labelled, slider};
-use elaris_core::settings::Settings;
-use elaris_ui::{Cx, El, Side, Tx, col, el};
+use elaris_session::spaces::{SpaceId, SpaceTheme};
+use elaris_ui::{Cx, El, Side, Tx, el};
+
+const TRIGGER: &str = "customize-button";
 
 /// The open popover.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Customize {
+    pub(crate) space: SpaceId,
+    pub(crate) previous: Option<SpaceTheme>,
+    pub(crate) mixer: Mixer,
+    pub(crate) from_button: bool,
     /// The anchor in global screen points, once laid out, for the native popover.
     pub(crate) screen_anchor: Option<[f32; 4]>,
 }
 
-/// One edit from the popover.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) enum Change {
-    #[cfg(target_os = "linux")]
-    Glass(bool),
-    /// Glass tint, 0 through 100. On macOS this also blends in the frosted material.
-    Blur(u8),
+impl Customize {
+    pub(crate) fn new(state: &AppState) -> Self {
+        let previous = state.space_theme();
+        Self {
+            space: state.browser.active_space(),
+            previous,
+            mixer: Mixer::new(previous),
+            from_button: false,
+            screen_anchor: None,
+        }
+    }
+}
+
+pub(super) fn button(state: &AppState, theme: &Theme) -> El {
+    let chip = controls::swatch(state.space_theme().unwrap_or_default(), 18.0, theme);
+    icon_button_frame(TRIGGER, "Customize this space", theme::ICON_BUTTON, theme)
+        .hover_group()
+        .child(chip.group_scale(1.0, 1.12))
+        .on_press(|state: &mut AppState| {
+            if state.customize.take().is_none() {
+                state.open_customize();
+                if let Some(open) = &mut state.customize {
+                    open.from_button = true;
+                }
+            }
+        })
 }
 
 #[cfg(elaris_ui = "macos")]
-impl Change {
-    pub(crate) fn apply(self, settings: &mut Settings) {
-        let Self::Blur(value) = self;
-        settings.set_tint_opacity(value);
-    }
-}
-#[cfg(elaris_ui = "macos")]
 pub(crate) fn size() -> (f32, f32) {
-    (
-        theme::CUSTOMIZE_WIDTH,
-        theme::CUSTOMIZE_PADDING * 2.0
-            + theme::CUSTOMIZE_THUMB
-            + theme::CUSTOMIZE_LABEL_GAP
-            + theme::CUSTOMIZE_LABEL_HEIGHT,
-    )
+    (theme::CUSTOMIZE_WIDTH, theme::CUSTOMIZE_HEIGHT)
 }
-/// The rect the popover points at in window points, and the side it opens on.
-pub(crate) fn anchor(state: &AppState, window: [f32; 2]) -> ([f32; 4], Side) {
+fn anchor(state: &AppState, cx: &Cx<AppState>) -> ([f32; 4], Side) {
+    let window = crate::ui::window::size(state);
+    if side(state) == Side::Bottom
+        && let Some(rect) = cx.window_layout(TRIGGER)
+    {
+        return (rect, Side::Bottom);
+    }
     if state.horizontal_tabs() {
         let height = crate::ui::horizontal_tabs::chrome_height(state);
         return ([0.0, 0.0, window[0], height], Side::Bottom);
@@ -71,7 +89,9 @@ pub(crate) fn anchor(state: &AppState, window: [f32; 2]) -> ([f32; 4], Side) {
 
 /// The side of its anchor the popover opens on: over the page, away from the sidebar.
 pub(crate) fn side(state: &AppState) -> Side {
-    if state.sidebar_on_right() {
+    if state.horizontal_tabs() || state.customize.is_some_and(|c| c.from_button) {
+        Side::Bottom
+    } else if state.sidebar_on_right() {
         Side::Left
     } else {
         Side::Right
@@ -80,11 +100,11 @@ pub(crate) fn side(state: &AppState) -> Side {
 
 /// Lays out an empty element over the anchor, so the native popover learns where it is on screen.
 #[cfg(elaris_ui = "macos")]
-pub(crate) fn screen_anchor(state: &AppState, layer: &mut Vec<El>) {
+pub(crate) fn screen_anchor(state: &AppState, cx: &Cx<AppState>, layer: &mut Vec<El>) {
     if state.customize.is_none() {
         return;
     }
-    let ([x, y, w, h], _) = anchor(state, crate::ui::window::size(state));
+    let ([x, y, w, h], _) = anchor(state, cx);
     layer.push(
         el().key("customize-anchor")
             .absolute(x, y)
@@ -111,104 +131,94 @@ pub(crate) fn view(
     reduced: bool,
 ) {
     use crate::ui::components::menu::{dismissal, origin, reveal, surface};
-    if state.customize.is_none() {
-        return;
-    }
-    let ([ax, ay, aw, ah], side) = anchor(state, crate::ui::window::size(state));
+    let Some(open) = state.customize else { return };
+    let ([ax, ay, aw, ah], side) = anchor(state, cx);
     let gap = theme::CUSTOMIZE_ANCHOR_GAP;
-    // The popover changes height as glass is enabled or becomes unavailable.
     layer.push(
         el().key("customize-point")
             .absolute(ax, ay)
             .size(aw, ah)
             .instant_changes(),
     );
-    let close = |state: &mut AppState| state.customize = None;
-    let (scrim, escape) = dismissal("customize", close);
+    let close = |state: &mut AppState| state.apply_customize(Change::Close);
+    let (scrim, _) = dismissal("customize", close);
     let content = panel(
-        cx,
-        &state.settings,
+        open.mixer,
         theme,
         theme::CUSTOMIZE_PADDING - theme::MENU_INSET,
-        |state: &mut AppState, change, _| state.apply_customize(change),
+        |state: &mut AppState, change, tx| {
+            tx.motion(theme::CUSTOMIZE_SPRING);
+            state.apply_customize(change);
+        },
     );
+    #[cfg(target_os = "linux")]
+    let content = controls::linux_material(state, theme, content);
+    let top = if side == Side::Bottom {
+        ay + ah + gap
+    } else {
+        0.0
+    };
+    let content = if cx.window_size().1 - top < theme::CUSTOMIZE_HEIGHT + 104.0 {
+        elaris_ui::col()
+            .key("customize-scroll")
+            .w(theme::CUSTOMIZE_WIDTH - 2.0 * theme::MENU_INSET)
+            .shrink()
+            .min_h(0.0)
+            .scroll(elaris_ui::ScrollSpec::default())
+            .child(content)
+    } else {
+        content
+    };
+    let align = if side == Side::Bottom {
+        if state.horizontal_tabs() || state.sidebar_on_right() || state.collapsed_bar() {
+            elaris_ui::Align::End
+        } else {
+            elaris_ui::Align::Start
+        }
+    } else {
+        elaris_ui::Align::Center
+    };
     let panel = surface(
         "customize",
         "dialog",
         theme::CUSTOMIZE_WIDTH,
-        reveal(reduced, origin(side, elaris_ui::Align::Center)),
+        reveal(reduced, origin(side, align)),
         theme.overlay_panel,
         theme,
         content,
     )
-    .label("Customize");
+    .radius(23.0)
+    .focus_return(TRIGGER)
+    .label("Customize this space");
     layer.push(scrim);
-    layer.push(escape(panel).anchored_fit("customize-point", side, elaris_ui::Align::Center, gap));
+    layer.push(panel.anchored_fit("customize-point", side, align, gap));
 }
 
 pub(crate) fn panel<S: 'static>(
-    cx: &mut Cx<S>,
-    settings: &Settings,
+    mixer: Mixer,
     theme: &Theme,
     padding: f32,
     apply: fn(&mut S, Change, &mut Tx),
 ) -> El {
-    let panel = col()
-        .key("customize")
-        .w(theme::CUSTOMIZE_WIDTH - (theme::CUSTOMIZE_PADDING - padding) * 2.0)
-        .padding(padding)
-        .items_start();
-    if !theme::glass_supported() {
-        return panel.child(elaris_ui::text("Glass unavailable").color(theme.text_muted));
-    }
-    #[cfg(target_os = "linux")]
-    let panel = {
-        let material = elaris_ui_kit::SegmentedControl::new(
-            &["Solid", "Frosted"],
-            Some(usize::from(settings.glass_enabled)),
+    let mix = mixer.theme.unwrap_or_default();
+    let inset = (theme::CUSTOMIZE_PADDING - padding) * 2.0;
+    el().key("customize")
+        .on_escape(move |state, tx| apply(state, Change::Cancel, tx))
+        .size(
+            theme::CUSTOMIZE_WIDTH - inset,
+            theme::CUSTOMIZE_HEIGHT - inset,
         )
-        .width(None)
-        .label("Window background")
-        .on_pick(move |state: &mut S, index, tx| apply(state, Change::Glass(index == 1), tx))
-        .build(&theme.kit(theme.overlay_panel));
-        let panel = panel.gap(theme::CUSTOMIZE_PADDING).child(material);
-        if !settings.glass_enabled {
-            return panel;
-        }
-        panel
-    };
-    panel.child(glass(cx, settings, theme, apply))
-}
-fn glass<S: 'static>(
-    cx: &mut Cx<S>,
-    settings: &Settings,
-    theme: &Theme,
-    apply: fn(&mut S, Change, &mut Tx),
-) -> El {
-    let linux = cfg!(elaris_ui = "linux");
-    let label = if linux { "Transparency" } else { "Blur" };
-    let convert = move |value| {
-        if linux {
-            100u8.saturating_sub(value)
-        } else {
-            value
-        }
-    };
-    let value = convert(settings.tint_opacity);
-    let track = el().fill(theme.overlay_control).linear_gradient(
-        FRAC_PI_2,
-        [(0.0, theme.overlay_control), (1.0, theme.text_muted)],
-    );
-    let slider = slider(
-        cx,
-        theme,
-        "customize-blur",
-        label,
-        value,
-        track,
-        move |state, next, tx| apply(state, Change::Blur(convert(next)), tx),
-    );
-    labelled("customize-glass", slider, label, value, theme)
+        .child(
+            el().absolute(-inset / 2.0, -inset / 2.0)
+                .size(theme::CUSTOMIZE_WIDTH, theme::CUSTOMIZE_HEIGHT)
+                .child(
+                    controls::field(mixer, theme, apply)
+                        .absolute(theme::CUSTOMIZE_PADDING, theme::CUSTOMIZE_PADDING),
+                )
+                .child(controls::presets(mixer, theme, apply))
+                .child(controls::wave(mix, theme, apply))
+                .child(controls::noise(mix, theme, apply)),
+        )
 }
 
 #[cfg(all(test, not(elaris_ui = "macos")))]

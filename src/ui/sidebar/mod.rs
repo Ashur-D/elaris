@@ -804,7 +804,7 @@ fn search_field(
     let Some(cx) = native_glass_cx else {
         return launcher;
     };
-    let launcher = if theme::glass(&state.settings) {
+    let launcher = if theme::window_glass(state) {
         launcher.system_material(SystemMaterial::Glass)
     } else {
         launcher

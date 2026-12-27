@@ -26,6 +26,9 @@ icon_module!(chevron_up, CHEVRON_UP);
 icon_module!(check, CHECK);
 icon_module!(close, CLOSE);
 icon_module!(contrast, CONTRAST);
+icon_module!(dice, DICE);
+icon_module!(sun, SUN);
+icon_module!(moon, MOON);
 icon_module!(copy, COPY);
 icon_module!(download, DOWNLOAD, DOWNLOAD_MOTION);
 
