@@ -3,8 +3,7 @@
 use super::*;
 use crate::app::ContentBlockingDialog;
 use crate::engine::{Command, Engine, FakeEngine, TabUpdate, Update};
-use elaris_core::context::ProfileId;
-use elaris_ui::{Env, Key, KeyEvent, Runtime};
+use elaris_ui::{Env, Runtime};
 
 const PAGE: &str = "https://news.example:8443/story";
 const PATH: &str =
@@ -255,4 +254,122 @@ fn rejected_write_does_not_publish_the_rule_or_offer_undo() {
     assert!(notice.message.contains("Couldn’t save"));
     assert!(notice.action.is_none());
     assert_eq!(std::fs::read_to_string(config).unwrap(), edited);
+}
+
+#[test]
+fn shortcut_respects_site_policy_private_windows_and_docked_tools() {
+    let (mut state, _fake, id) = page();
+    let mut tx = elaris_ui::Tx::default();
+    let toggle = |state: &mut AppState, tx: &mut elaris_ui::Tx| {
+        crate::shortcuts::dispatch(state, crate::shortcuts::Shortcut::ZapElement, tx);
+    };
+    state.browser.private = true;
+    toggle(&mut state, &mut tx);
+    assert!(state.shields_picker.is_none());
+    state.browser.private = false;
+    state.settings.content_blocking.enabled = false;
+    toggle(&mut state, &mut tx);
+    assert!(state.shields_picker.is_none());
+    state.settings.content_blocking.enabled = true;
+    state.browser.toggle_devtools(id, false);
+    toggle(&mut state, &mut tx);
+    assert!(state.shields_picker.is_none());
+    state.browser.toggle_devtools(id, false);
+    toggle(&mut state, &mut tx);
+    assert!(state.picking_element(id));
+    toggle(&mut state, &mut tx);
+    assert!(state.shields_picker.is_none());
+}
+
+#[test]
+fn review_keys_change_depth_and_escape_discards_confirmation() {
+    let (state, fake, id) = page();
+    let mut ui = Runtime::new(state, crate::ui::view, (960., 640.), Env::default());
+    ui.on_key = Some(crate::shortcuts::on_key);
+    ui.frame(0.);
+    ui.update(|state, tx| {
+        tx.focus(crate::ui::viewport::page_focus_key(&state.browser), false);
+    });
+    ui.frame(0.1);
+    ui.key(KeyEvent {
+        key: Key::Command('x'),
+        mods: elaris_ui::Mods {
+            cmd: true,
+            shift: true,
+            ..Default::default()
+        },
+    });
+    ui.frame(0.1);
+    assert!(ui.state.picking_element(id));
+    ui.update(|state, _| {
+        state.review_elements(
+            vec!["news.example###ad".into(), "news.example###banner".into()],
+            false,
+        );
+    });
+    ui.frame(0.1);
+    for (key, index) in [(Key::Up, 1), (Key::Up, 1), (Key::Down, 0)] {
+        ui.key(key.into());
+        ui.frame(0.1);
+        assert_eq!(ui.state.element_review().unwrap().index, index);
+    }
+    ui.key(Key::Enter.into());
+    ui.key(Key::Escape.into());
+    ui.frame(0.1);
+    ui.update(|state, tx| {
+        state.poll_content_blocker_results(&Polled::default(), tx);
+    });
+    assert!(!ui.state.picking_element(id));
+    assert!(ui.state.settings.content_blocking.custom_filters.is_empty());
+    assert!(!fake.commands.try_iter().any(|command| {
+        matches!(command, Command::View(_, ViewCommand::Key(_) | ViewCommand::RecheckElement { .. }))
+    }));
+}
+
+#[test]
+fn keyboard_undo_is_limited_to_the_visible_notice_and_yields_to_typing() {
+    let root = tempfile::tempdir().unwrap();
+    let paths = crate::storage::Paths::for_profile_root(root.path());
+    let config = paths.config_file.clone();
+    let (mut state, _fake, _id) = page();
+    state.storage = Some(std::sync::Arc::new(crate::storage::Storage::open(paths).unwrap()));
+    let mut ui = Runtime::new(state, crate::ui::view, (960., 640.), Env::default());
+    ui.frame(0.);
+    let save = |ui: &mut Runtime<AppState>| {
+        ui.update(|state, tx| {
+            state.start_shields_picker(tx);
+            state.review_elements(vec!["news.example###ad".into()], false);
+            let filters = state.custom_content_blocker_filters.text.clone();
+            state.commit_custom_content_blocker_rules(filters, tx);
+        });
+        ui.frame(0.1);
+        ui.update(|state, tx| {
+            state.storage.as_ref().unwrap().flush_on_close().unwrap();
+            state.poll_content_blocker_results(&Polled::default(), tx);
+        });
+        ui.frame(0.1);
+        assert!(ui.state.filter_undo.is_some());
+    };
+    let undo = || KeyEvent {
+        key: Key::Command('z'),
+        mods: elaris_ui::Mods {
+            cmd: true,
+            ..Default::default()
+        },
+    };
+    save(&mut ui);
+    ui.key(undo());
+    ui.update(|state, tx| {
+        state.storage.as_ref().unwrap().flush_on_close().unwrap();
+        state.poll_content_blocker_results(&Polled::default(), tx);
+    });
+    assert!(ui.state.settings.content_blocking.custom_filters.is_empty());
+    assert!(!std::fs::read_to_string(&config).unwrap().contains("news.example###ad"));
+
+    save(&mut ui);
+    ui.key(Key::Text("a".into()).into());
+    ui.key(undo());
+    assert!(ui.state.filter_undo.is_none());
+    assert!(ui.state.filter_save.is_none());
+    assert_eq!(ui.state.settings.content_blocking.custom_filters, "news.example###ad");
 }

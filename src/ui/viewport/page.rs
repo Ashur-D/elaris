@@ -211,9 +211,13 @@ fn element_picker(state: &AppState, theme: &Theme) -> El {
         .gap(theme::TAB_GAP);
     let Some(review) = state.element_review() else {
         return panel.key("shields-picker-hint").inert().child(
-            text("Click to select · Esc to cancel")
-                .font(type_::LABEL)
-                .color(theme.text),
+            text(if state.element_pending() {
+                "Selecting… · Esc to cancel"
+            } else {
+                "Click an element to hide · Esc to cancel"
+            })
+            .font(type_::LABEL)
+            .color(theme.text),
         );
     };
     let index = review.index;
@@ -224,7 +228,7 @@ fn element_picker(state: &AppState, theme: &Theme) -> El {
     let title = if restoring {
         format!("Hidden on {host} · {} of {count}", index + 1)
     } else {
-        format!("Block this element on {host}?")
+        format!("Hide this element on {host}?")
     };
     let kit = theme.kit(theme.overlay_panel);
     let pending = state.element_pending();
@@ -240,29 +244,43 @@ fn element_picker(state: &AppState, theme: &Theme) -> El {
                 .truncate_middle(),
         )
         .child(
-            text(selector.to_owned())
-                .font(type_::BODY)
-                .color(theme.text_muted)
-                .single_line()
-                .truncate_middle()
-                .help(rule.clone()),
+            text(if restoring {
+                selector.to_owned()
+            } else {
+                "Applies to this site and its subdomains".to_owned()
+            })
+            .font(type_::BODY)
+            .color(theme.text_muted)
+            .single_line()
+            .truncate_middle()
+            .label(rule.clone())
+            .help(rule.clone()),
         );
     if count > 1 {
         let step = |label: &'static str, to: usize| {
             Button::new(label)
                 .variant(ButtonVariant::Neutral)
                 .disabled(pending || to >= count)
-                .on_press(move |state: &mut AppState| state.select_element(to))
+                .on_press_tx(move |state: &mut AppState, tx| {
+                    state.select_element(to);
+                    tx.focus(crate::ui::viewport::page_focus_key(&state.browser), false);
+                })
                 .build(&kit)
         };
         panel = panel.child(
             row()
                 .gap(theme::TAB_GAP)
+                .center_y()
                 .child(step(
                     if restoring { "Previous" } else { "Smaller" },
                     index.wrapping_sub(1),
                 ))
-                .child(step(if restoring { "Next" } else { "Larger" }, index + 1)),
+                .child(step(if restoring { "Next" } else { "Larger" }, index + 1))
+                .children((!restoring).then(|| {
+                    text(format!("{} of {count}", index + 1))
+                        .font(type_::LABEL)
+                        .color(theme.text_muted)
+                })),
         );
     }
     if let Some(error) = &state.content_blocking_error {
@@ -282,7 +300,9 @@ fn element_picker(state: &AppState, theme: &Theme) -> El {
             .child(
                 Button::new("Cancel")
                     .variant(ButtonVariant::Neutral)
-                    .on_press(AppState::cancel_shields_picker)
+                    .on_press_tx(|state: &mut AppState, tx| {
+                        state.dismiss_element_picker(tx);
+                    })
                     .build(&kit),
             )
             .child(el().grow(1.0))
@@ -292,7 +312,7 @@ fn element_picker(state: &AppState, theme: &Theme) -> El {
                 } else if restoring {
                     "Restore"
                 } else {
-                    "Block"
+                    "Hide"
                 })
                 .variant(ButtonVariant::Submit)
                 .disabled(pending)
@@ -352,16 +372,19 @@ pub(super) fn page(
                         state.preview_element(id, None);
                     }
                 })
-                .label("Pick an element to hide. Press Escape to cancel.")
-                .on_key(|state: &mut AppState, event, _| {
-                    if event.key == elaris_ui::Key::Escape {
-                        state.cancel_shields_picker();
-                        return true;
+                .on_wheel(move |state: &mut AppState, wheel, _| {
+                    if state.element_review().is_none() && !state.element_pending() {
+                        let point = [wheel.x, wheel.y];
+                        state.preview_element(id, None);
+                        state.browser.wheel_page(id, wheel);
+                        state.preview_element(id, Some(point));
                     }
-                    false
+                    true
                 })
-                .on_secondary_press_local(|state: &mut AppState, _, _| {
-                    state.cancel_shields_picker()
+                .label("Pick an element to hide. Up and Down resize. Enter confirms. Escape cancels.")
+                .on_key(AppState::element_key)
+                .on_secondary_press_local(|state: &mut AppState, _, tx| {
+                    state.dismiss_element_picker(tx);
                 })
                 .on_press_tx(move |state: &mut AppState, tx| {
                     if let Some(p) = tx.press_point() {

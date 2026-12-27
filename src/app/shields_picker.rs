@@ -6,8 +6,9 @@ mod tests;
 
 use std::sync::atomic::{AtomicU64, Ordering};
 
+use elaris_core::context::ProfileId;
 use elaris_core::permissions::PermissionStore;
-use elaris_ui::Tx;
+use elaris_ui::{Key, KeyEvent, Tx};
 
 use super::AppState;
 use crate::browser::Polled;
@@ -26,6 +27,7 @@ struct Bounds {
 
 pub(super) struct Picker {
     tab: TabId,
+    profile: ProfileId,
     url: String,
     request: Option<u64>,
     preview: u64,
@@ -75,6 +77,88 @@ impl AppState {
             && self.page_owner().is_ok()
     }
 
+    pub(crate) fn toggle_element_picker(&mut self, tx: &mut Tx) {
+        if self.dismiss_element_picker(tx) {
+            return;
+        }
+        let message = if self.browser.private {
+            "Hide elements in a regular window"
+        } else if self.filter_save.is_some() {
+            "Saving custom filters…"
+        } else if self
+            .browser
+            .active_tab()
+            .is_some_and(|tab| tab.devtools.is_some())
+        {
+            "Close Developer Tools to hide elements"
+        } else if self
+            .site_shields()
+            .is_some_and(|site| !site.enabled || site.paused || site.excluded)
+        {
+            "Turn on Shields for this site to hide elements"
+        } else if !self.can_start_shields_picker() {
+            "Open a loaded web page to hide elements"
+        } else {
+            self.start_shields_picker(tx);
+            return;
+        };
+        self.toasts.show(tx, message);
+    }
+
+    pub(crate) fn dismiss_element_picker(&mut self, tx: &mut Tx) -> bool {
+        if self.shields_picker.is_none() {
+            return false;
+        }
+        self.cancel_shields_picker();
+        tx.focus(crate::ui::viewport::page_focus_key(&self.browser), false);
+        true
+    }
+
+    pub(crate) fn element_key(&mut self, event: &KeyEvent, tx: &mut Tx) -> bool {
+        if event.key == Key::Escape {
+            return self.dismiss_element_picker(tx);
+        }
+        if event.mods != Default::default() {
+            return false;
+        }
+        let Some(review) = self.element_review() else {
+            return false;
+        };
+        let index = review.index;
+        match event.key {
+            Key::Up => self.select_element(index + 1),
+            Key::Down => self.select_element(index.saturating_sub(1)),
+            Key::Enter if !tx.key_repeat() => self.save_custom_content_blocker_rules(tx),
+            Key::Enter => {}
+            _ => return false,
+        }
+        true
+    }
+
+    pub(crate) fn forget_filter_undo(&mut self) {
+        self.filter_undo = None;
+    }
+
+    pub(crate) fn undo_element(&mut self, tx: &mut Tx) -> bool {
+        let Some((tab, Some(toast))) = self.filter_undo else {
+            return false;
+        };
+        if tx.focused() != Some(crate::ui::viewport::page_focus_key(&self.browser))
+            || self.omnibox.open
+            || self.find_open
+            || self.page_menu.open()
+            || self.shields_picker.is_some()
+            || self
+                .picker_target()
+                .is_none_or(|t| t.id() != tab || t.ime_caret.is_some())
+            || self.toasts.shown.last().is_none_or(|shown| shown.id != toast)
+        {
+            return false;
+        }
+        crate::toast::Toasts::run_action(self, toast, tx);
+        true
+    }
+
     pub(crate) fn start_shields_picker(&mut self, tx: &mut Tx) {
         if !self.can_start_shields_picker() {
             return;
@@ -82,8 +166,10 @@ impl AppState {
         let Some(tab) = self.browser.active_tab() else {
             return;
         };
+        let id = tab.id();
         self.shields_picker = Some(Picker {
-            tab: tab.id(),
+            tab: id,
+            profile: tab.profile(),
             url: tab.committed_url.clone(),
             request: None,
             preview: 0,
@@ -91,6 +177,9 @@ impl AppState {
             above: false,
             review: None,
         });
+        self.filter_undo = None;
+        self.browser.begin_element_pick(id);
+        self.omnibox.close();
         self.site_permissions_open = false;
         self.dismiss_find();
         self.dismiss_page_menu();
@@ -100,9 +189,11 @@ impl AppState {
     pub(crate) fn picking_element(&self, id: TabId) -> bool {
         self.shields_picker.as_ref().is_some_and(|picker| {
             picker.tab == id
-                && self
-                    .picker_target()
-                    .is_some_and(|tab| tab.id() == id && tab.committed_url == picker.url)
+                && self.picker_target().is_some_and(|tab| {
+                    tab.id() == id
+                        && tab.profile() == picker.profile
+                        && tab.committed_url == picker.url
+                })
         })
     }
 
@@ -307,10 +398,22 @@ impl AppState {
     }
 
     pub(super) fn poll_shields_picker(&mut self, polled: &Polled, tx: &mut Tx) -> bool {
+        if let Some((id, toast)) = self.filter_undo
+            && (polled.engine_restarted
+                || polled.committed.iter().any(|(tab, ..)| *tab == id)
+                || self.picker_target().is_none_or(|tab| tab.id() != id)
+                || toast.is_some_and(|id| !self.toasts.shown.iter().any(|shown| shown.id == id)))
+        {
+            self.filter_undo = None;
+        }
         let Some(picker) = &self.shields_picker else {
             return false;
         };
         if !self.picking_element(picker.tab)
+            || self.omnibox.open
+            || self.find_open
+            || self.page_menu.open()
+            || self.page_owner().is_err()
             || polled.engine_restarted
             || polled.committed.iter().any(|(id, ..)| *id == picker.tab)
         {
@@ -328,13 +431,13 @@ impl AppState {
             changed = true;
         }
         let picker = self.shields_picker.as_ref().unwrap();
-        if let Some(review) = &picker.review {
-            if review.original != self.site_preferences().0.content_blocking.custom_filters {
-                self.cancel_shields_picker();
-                self.toasts
-                    .show(tx, "Filters changed. Select the element again.");
-                return true;
-            }
+        if let Some(review) = &picker.review
+            && review.original != self.site_preferences().0.content_blocking.custom_filters
+        {
+            self.cancel_shields_picker();
+            self.toasts
+                .show(tx, "Filters changed. Select the element again.");
+            return true;
         }
         let Some((_, _, path)) = polled
             .picked_elements
@@ -347,6 +450,14 @@ impl AppState {
             self.cancel_shields_picker();
             return true;
         };
+        if self
+            .site_shields()
+            .is_none_or(|site| !site.enabled || site.paused || site.excluded)
+        {
+            self.cancel_shields_picker();
+            self.toasts.show(tx, "Shields is off for this site");
+            return true;
+        }
         let choices = selector::choices(&host, path);
         if let Some(review) = &picker.review {
             if choices.as_ref().and_then(|rules| rules.first()) == review.choices.get(review.index) {
@@ -359,10 +470,12 @@ impl AppState {
             return true;
         }
         let Some(choices) = choices else {
-            self.cancel_shields_picker();
+            let picker_tab = picker.tab;
+            self.shields_picker.as_mut().unwrap().request = None;
+            self.preview_element(picker_tab, None);
             self.toasts.show(
                 tx,
-                "Couldn’t select this element. Try another part of the page.",
+                "No safe filter for this element. Try another or press Esc.",
             );
             return true;
         };

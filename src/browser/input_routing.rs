@@ -494,7 +494,6 @@ impl Browser {
     }
 
     // Wayland can take keyboard focus between a fullscreen shortcut and its release.
-    #[cfg(target_os = "linux")]
     pub(super) fn release_window_keys(&mut self) {
         while let Some((id, _, key)) = self.input.keys.pop() {
             self.send(
@@ -507,6 +506,15 @@ impl Browser {
                 }),
             );
         }
+    }
+
+    pub(crate) fn begin_element_pick(&mut self, id: TabId) {
+        self.release_pointer_lock();
+        self.release_window_keys();
+        if let Some((owner, _)) = self.input.drag {
+            self.cancel_pointer(owner);
+        }
+        self.hover_page(id, MouseKind::Leave, [0.0; 2], Mods::default());
     }
 
     pub(super) fn reset_input(&mut self) {

@@ -1,9 +1,15 @@
 # Shields filter syntax
 
-In a regular window, open **Elaris Shields → Block an element…** and click
-the highlighted item. Use **Larger** to select its container or **Smaller**
-to step back. **Block** saves a site rule; Escape cancels without saving.
-This hides matching elements, not the network requests that load them.
+In a regular window, open **Elaris Shields → Hide an element…** and click
+the highlighted item. **Larger** (Up) selects a container and **Smaller**
+(Down) steps back. Hover over the scope description to see the filter.
+**Hide** (Enter) saves it. Escape cancels without saving.
+
+The picker uses the inspector without running scripts on the page. A rule
+needs an ID or class anchor. Before saving, Elaris checks that the selected
+node still produces the same rule. The rule can match on other pages of the
+host and its subdomains, including after layout changes. Hiding an element
+does not stop the requests that load it.
 
 To undo a block, open **Elaris Shields → Restore hidden elements…** on
 the same host. The latest rule appears first. Select a rule and choose

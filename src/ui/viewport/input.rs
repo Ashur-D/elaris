@@ -26,6 +26,7 @@ pub(crate) fn paste(id: TabId, plain_text_only: bool, tx: &mut Tx) {
         if !s.omnibox.open
             && tx.focused() == Some(page_focus_key(&s.browser))
             && s.browser.input_page() == Some(id)
+            && !s.picking_element(id)
             && has_content
         {
             let pasted = PastedContent {
@@ -40,6 +41,7 @@ pub(crate) fn paste(id: TabId, plain_text_only: bool, tx: &mut Tx) {
                     .map(|image| image.png().to_vec()),
                 plain_text_only,
             };
+            s.forget_filter_undo();
             s.browser.send(id, ViewCommand::Edit(Edit::Paste(pasted)));
         }
     });
@@ -66,6 +68,12 @@ pub(crate) fn menu_edit(state: &mut AppState, edit: PageEdit, tx: &mut Tx) -> bo
     }) else {
         return false;
     };
+    if state.picking_element(id) {
+        return true;
+    }
+    if matches!(edit, PageEdit::Cut | PageEdit::Paste) {
+        state.forget_filter_undo();
+    }
     match edit {
         PageEdit::Cut => state.browser.send(id, ViewCommand::Edit(Edit::Cut)),
         PageEdit::Copy => state.browser.send(id, ViewCommand::Edit(Edit::Copy)),
@@ -108,6 +116,18 @@ pub(in crate::ui) fn page_key(state: &mut AppState, key: &KeyEvent, tx: &mut Tx)
     };
     if state.omnibox.open || state.page_menu.open() {
         return false;
+    }
+    if key.edit_command() == Some('z')
+        && !key.mods.shift
+        && !tx.key_repeat()
+        && state.undo_element(tx)
+    {
+        return true;
+    }
+    if matches!(key.key, Key::Text(_) | Key::Backspace | Key::Delete | Key::Enter)
+        || matches!(key.edit_command(), Some('x' | 'v' | 'z' | 'y'))
+    {
+        state.forget_filter_undo();
     }
     if let Some(action) = crate::shortcuts::shortcut(key) {
         if action == crate::shortcuts::Shortcut::PastePlainText {
@@ -193,7 +213,7 @@ pub(crate) fn redo(state: &mut AppState, tx: &mut Tx) -> bool {
         .browser
         .input_page()
         .and_then(|id| state.browser.page(id))
-        .is_some_and(|tab| !tab.is_internal() && tab.ime_caret.is_some());
+        .is_some_and(|tab| !tab.is_internal() && !state.picking_element(tab.id()) && tab.ime_caret.is_some());
     if !editing || tx.focused() != Some(page_focus_key(&state.browser)) || state.page_menu.open() {
         return false;
     }
@@ -227,12 +247,19 @@ pub(crate) fn ime(state: &mut AppState, event: &Ime, tx: &mut Tx) -> bool {
     else {
         return false;
     };
+    let id = tab.id();
+    if state.picking_element(id) {
+        return true;
+    }
     let edit = match event {
         Ime::Preedit(text, ..) => Edit::Mark(text.clone()),
         Ime::Commit(text) => Edit::Commit(text.clone()),
         Ime::Disabled => Edit::Mark(String::new()),
         _ => return false,
     };
-    state.browser.send(tab.id(), ViewCommand::Edit(edit));
+    if matches!(event, Ime::Commit(_) | Ime::Preedit(..)) {
+        state.forget_filter_undo();
+    }
+    state.browser.send(id, ViewCommand::Edit(edit));
     true
 }

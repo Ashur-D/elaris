@@ -173,7 +173,7 @@ fn action_row<S: 'static>(
                 "Pause until restart"
             },
         ),
-        Action::Pick => ("site-shields-pick", &icons::SEARCH, "Block an element…"),
+        Action::Pick => ("site-shields-pick", &icons::SEARCH, "Hide an element…"),
         Action::Restore => (
             "site-shields-restore",
             &icons::HISTORY,

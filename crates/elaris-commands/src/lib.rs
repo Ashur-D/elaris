@@ -61,6 +61,7 @@ pub enum Shortcut {
     ReloadBypassingCache,
     /// Open the active page's source in a new tab.
     ViewSource,
+    ZapElement,
     ZoomIn,
     ZoomOut,
     ResetZoom,
@@ -249,6 +250,7 @@ const DEFAULTS: &[Binding] = &[
         shortcut: Shortcut::ViewSource,
         chord: Chord::new('u', false, true),
     },
+    bind(Shortcut::ZapElement, 'x', true),
     bind(Shortcut::Back, '[', false),
     bind(Shortcut::Forward, ']', false),
     bind(Shortcut::ZoomIn, '=', false),
@@ -483,6 +485,7 @@ const GROUPS: &[(&str, &[(Shortcut, &str)])] = &[
             (Shortcut::ZoomOut, "Zoom out"),
             (Shortcut::ResetZoom, "Reset zoom"),
             (Shortcut::ViewSource, "View page source"),
+            (Shortcut::ZapElement, "Hide an element"),
         ],
     ),
     (
@@ -596,6 +599,7 @@ const NAMES: &[(Shortcut, &str)] = &[
     (Shortcut::Reload, "reload"),
     (Shortcut::ReloadBypassingCache, "reload_bypassing_cache"),
     (Shortcut::ViewSource, "view_source"),
+    (Shortcut::ZapElement, "zap_element"),
     (Shortcut::ToggleDevTools, "toggle_devtools"),
     (Shortcut::ZoomIn, "zoom_in"),
     (Shortcut::ZoomOut, "zoom_out"),
@@ -1112,6 +1116,18 @@ mod tests {
     }
 
     #[test]
+    fn element_picker_can_be_reassigned_without_taking_cut() {
+        assert_eq!(press('x', true), Some(Shortcut::ZapElement));
+        let (map, issues) = resolve(&overrides(&[("zap_element", &["mod+alt+x"])]));
+        assert!(issues.is_empty());
+        assert_eq!(shortcut_in(&map, Chord::new('x', true, false)), None);
+        assert_eq!(
+            shortcut_in(&map, Chord::new('x', false, true)),
+            Some(Shortcut::ZapElement)
+        );
+    }
+
+    #[test]
     fn menus_show_the_registry_chord() {
         let back = Shortcut::Back.binding().unwrap();
         assert_eq!(back.chord, Chord::new('[', false, false));
@@ -1127,6 +1143,6 @@ mod tests {
         assert_eq!(press('0', true), None);
         assert_eq!(press('q', false), None);
         assert_eq!(press('c', false), None);
-        assert_eq!(press('x', true), None);
+        assert_eq!(press('x', false), None);
     }
 }

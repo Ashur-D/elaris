@@ -3,7 +3,6 @@
 //! User-authored content-blocker subscriptions and rules.
 
 use std::path::Path;
-
 use std::sync::mpsc::{Receiver, TryRecvError};
 
 use crate::shields::Job;
@@ -198,7 +197,11 @@ impl AppState {
 
     pub(super) fn commit_custom_content_blocker_rules(&mut self, filters: String, tx: &mut Tx) {
         let (owner, edit, original) = if let Some(review) = self.element_review() {
-            let Some(tab) = self.browser.active_tab().filter(|tab| self.picking_element(tab.id())) else {
+            let Some(tab) = self
+                .browser
+                .active_tab()
+                .filter(|tab| self.picking_element(tab.id()))
+            else {
                 self.cancel_shields_picker();
                 return;
             };
@@ -247,6 +250,10 @@ impl AppState {
         }
         match result {
             Ok(reply) => {
+                self.filter_undo = match edit {
+                    Edit::Hide(id) | Edit::Restore(id) => Some((id, None)),
+                    _ => None,
+                };
                 self.filter_save = Some(FilterSave {
                     owner,
                     edit,
@@ -268,7 +275,8 @@ impl AppState {
             } else {
                 "Couldn’t save the element filter"
             };
-            self.toasts.show(tx, crate::toast::Toast::new(message).detail(error));
+            self.toasts
+                .show(tx, crate::toast::Toast::new(message).detail(error));
         }
     }
 
@@ -289,6 +297,7 @@ impl AppState {
             ..
         } = self.filter_save.take().unwrap();
         if let Err(error) = result {
+            self.filter_undo = None;
             self.filter_write_error(edit, error, tx);
             return true;
         }
@@ -303,13 +312,16 @@ impl AppState {
             true
         });
         if current != Some(true) {
+            self.filter_undo = None;
             self.toasts.show(tx, "Filters changed again. Check the saved rules.");
             return true;
         }
         self.filters_changed_in(owner);
         let message = match edit {
             Edit::Editor => {
-                if owner == self.window_profile() && self.filter_editor_original.as_ref() == Some(&original) {
+                if owner == self.window_profile()
+                    && self.filter_editor_original.as_ref() == Some(&original)
+                {
                     if self.custom_content_blocker_filters.text == filters {
                         self.close_content_blocking_dialog();
                     } else {
@@ -326,12 +338,16 @@ impl AppState {
             Edit::Hide(_) => "Element hidden",
             Edit::Restore(_) => "Element filter removed",
         };
-        self.toasts.show(
+        let toast = self.toasts.show_with_id(
             tx,
             crate::toast::Toast::new(message).action("Undo", move |state, tx| {
+                state.filter_undo = None;
                 state.write_filters(owner, Edit::Undo, filters, original, tx);
             }),
         );
+        if let Some((_, id)) = &mut self.filter_undo {
+            *id = Some(toast);
+        }
         true
     }
 

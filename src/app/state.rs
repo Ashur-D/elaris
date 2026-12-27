@@ -167,6 +167,8 @@ pub(crate) struct AppState {
     pub(crate) custom_content_blocker_lists: Vec<elaris::engine_api::CustomContentBlockerList>,
     /// Checks a proposed ruleset against the supported syntax off the UI thread.
     pub(crate) custom_filter_validation: elaris_ui::Latest<(String, Result<(), String>)>,
+    /// The page that can undo the last picker edit and its toast once storage confirms it.
+    pub(super) filter_undo: Option<(TabId, Option<u64>)>,
     pub(super) filter_save: Option<super::content_blocking::FilterSave>,
     pub(super) filter_editor_original: Option<String>,
     pub(super) shields_picker: Option<super::shields_picker::Picker>,
