@@ -55,7 +55,8 @@ pub(super) enum Command {
     SaveDownloads(Vec<Download>),
     ClearDownloads(DownloadClear, Sender<Result<(), String>>),
     StartupApplied,
-    SaveBookmarks(String, Option<Sender<Result<(), String>>>),
+    SaveBookmarks(String, Sender<Result<(), String>>),
+    SaveBookmarkDetails(Arc<Bookmarks>),
     ReloadBookmarks(Box<Bookmarks>, Sender<Result<Bookmarks, String>>),
     /// The Passport as `Passport::encode` wrote it.
     SavePassport(String),
@@ -429,10 +430,11 @@ pub(super) fn run_worker(
                 notify(&shared);
             }
             Command::SaveBookmarks(encoded, finished) => {
-                let result = bookmark_file.save(encoded, finished.is_some());
-                if let Some(finished) = finished {
-                    let _ = finished.send(result);
-                }
+                let _ = finished.send(bookmark_file.save(encoded, true));
+                notify(&shared);
+            }
+            Command::SaveBookmarkDetails(bookmarks) => {
+                let _ = bookmark_file.save(bookmarks.encode_toml(), false);
                 notify(&shared);
             }
             Command::ReloadBookmarks(previous, finished) => {

@@ -4,6 +4,7 @@
 //! and opening a bookmark. Bookmarks are saved links, apart from Favourites, which are live tabs;
 //! a bookmark can be added to Favourites, and a tab bookmarked.
 
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
@@ -16,6 +17,7 @@ use elaris_core::bookmarks::{Bookmark, BookmarkId, Bookmarks, Error, Favicon};
 use elaris_core::context::ProfileId;
 use elaris_session::internal::InternalPage;
 
+mod import;
 mod page;
 mod selection;
 pub(crate) use page::Rows;
@@ -24,20 +26,23 @@ pub(crate) use selection::{DropPosition, SelectionDialog};
 pub(crate) type SharedBookmarks = Arc<BookmarkList>;
 
 pub(crate) struct BookmarkList {
-    bookmarks: Mutex<Bookmarks>,
+    bookmarks: Mutex<Arc<Bookmarks>>,
+    /// Serialize commits and reloads without keeping readers waiting for storage.
+    writer: Mutex<()>,
     /// Counts changes to this list, so every window of its profile redraws after one.
     revision: AtomicU64,
     reload_revision: AtomicU64,
     ready: std::sync::atomic::AtomicBool,
     /// Pages fetched this run for their title and icon, by the window that fetched each. Each is
     /// fetched once, until a bookmark is moved to it.
-    fetched: Mutex<std::collections::HashMap<String, u64>>,
+    fetched: Mutex<HashMap<String, u64>>,
 }
 
 impl Default for BookmarkList {
     fn default() -> Self {
         Self {
             bookmarks: Mutex::default(),
+            writer: Mutex::default(),
             revision: AtomicU64::default(),
             reload_revision: AtomicU64::default(),
             ready: std::sync::atomic::AtomicBool::new(true),
@@ -47,14 +52,24 @@ impl Default for BookmarkList {
 }
 
 impl BookmarkList {
-    fn fetched_pages(&self) -> MutexGuard<'_, std::collections::HashMap<String, u64>> {
+    fn fetched_pages(&self) -> MutexGuard<'_, HashMap<String, u64>> {
         self.fetched
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
-    pub(super) fn lock(&self) -> MutexGuard<'_, Bookmarks> {
+    fn current(&self) -> MutexGuard<'_, Arc<Bookmarks>> {
         self.bookmarks
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    pub(super) fn lock(&self) -> BookmarkGuard<'_> {
+        BookmarkGuard(self.current())
+    }
+
+    fn writer(&self) -> MutexGuard<'_, ()> {
+        self.writer
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
@@ -79,14 +94,32 @@ impl BookmarkList {
         if storage.is_some() && !self.ready.load(Ordering::Acquire) {
             return Err(BOOKMARKS_LOADING.to_owned());
         }
-        let mut bookmarks = self.lock();
-        let mut updated = bookmarks.clone();
+        let _writer = self.writer();
+        let current = Arc::clone(&self.current());
+        let mut updated = (*current).clone();
         let value = change(&mut updated).map_err(|error| error.to_string())?;
         if let Some(storage) = storage {
             storage.save_bookmarks(updated.encode_toml())?;
         }
-        *bookmarks = updated;
+        *self.current() = Arc::new(updated);
         Ok(value)
+    }
+}
+
+pub(crate) struct BookmarkGuard<'a>(MutexGuard<'a, Arc<Bookmarks>>);
+
+impl std::ops::Deref for BookmarkGuard<'_> {
+    type Target = Bookmarks;
+
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
+
+#[cfg(test)]
+impl std::ops::DerefMut for BookmarkGuard<'_> {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        Arc::make_mut(&mut self.0)
     }
 }
 
@@ -94,8 +127,15 @@ const BOOKMARKS_LOADING: &str = "Bookmarks are still loading.";
 const PROFILE_UNAVAILABLE: &str = "This profile cannot be opened.";
 
 #[derive(Default)]
+struct Details {
+    title: Option<String>,
+    favicon: Option<Favicon>,
+}
+
+#[derive(Default)]
 pub(crate) struct BookmarksState {
     list: SharedBookmarks,
+    pending_details: HashMap<String, Details>,
     /// The last change this window drew.
     seen: u64,
     seen_reload: u64,
@@ -175,7 +215,7 @@ pub(crate) fn new_list(has_storage: bool) -> SharedBookmarks {
 impl BookmarkList {
     /// Fills the list with what storage read at launch.
     pub(crate) fn apply_startup(&self, bookmarks: Bookmarks) {
-        *self.lock() = bookmarks;
+        *self.current() = Arc::new(bookmarks);
         self.ready.store(true, Ordering::Release);
         self.revision.fetch_add(1, Ordering::Release);
         crate::engine::wake_all_windows();
@@ -189,7 +229,6 @@ pub(super) fn now() -> u64 {
 }
 
 impl BookmarksState {
-    #[cfg(test)]
     pub(super) fn shared_list(&self) -> SharedBookmarks {
         Arc::clone(&self.list)
     }
@@ -210,7 +249,7 @@ impl AppState {
         self.bookmarks.list.revision()
     }
 
-    pub(crate) fn bookmarks(&self) -> MutexGuard<'_, Bookmarks> {
+    pub(crate) fn bookmarks(&self) -> BookmarkGuard<'_> {
         self.bookmarks.list.lock()
     }
 
@@ -320,11 +359,12 @@ impl AppState {
         }
         let Some(storage) = &self.storage else { return };
         let result = {
-            let mut bookmarks = self.bookmarks();
+            let _writer = self.bookmarks.list.writer();
+            let current = Arc::clone(&self.bookmarks.list.current());
             storage
-                .reload_bookmarks(bookmarks.clone())
+                .reload_bookmarks((*current).clone())
                 .map(|replacement| {
-                    *bookmarks = replacement;
+                    *self.bookmarks.list.current() = Arc::new(replacement);
                 })
         };
         match result {
@@ -462,18 +502,29 @@ impl AppState {
         {
             return false;
         }
-        let mut found: Vec<(String, Option<String>, Option<Favicon>)> = polled
-            .fetched
-            .iter()
-            .filter(|fetch| fetch.profile == self.window_profile())
-            .map(|fetched| {
-                (
-                    fetched.url.clone(),
-                    fetched.title.clone(),
+        let mut found = std::mem::take(&mut self.bookmarks.pending_details);
+        let mut collect = |url: &str, title: Option<&str>, favicon: Option<Favicon>| {
+            let title = title.map(str::trim).filter(|title| !title.is_empty());
+            if title.is_none() && favicon.is_none() {
+                return;
+            }
+            let details = found.entry(url.to_owned()).or_default();
+            if details.title.is_none() {
+                details.title = title.map(str::to_owned);
+            }
+            if details.favicon.is_none() {
+                details.favicon = favicon;
+            }
+        };
+        for fetched in &polled.fetched {
+            if fetched.profile == self.window_profile() {
+                collect(
+                    &fetched.url,
+                    fetched.title.as_deref(),
                     fetched.favicon.clone(),
-                )
-            })
-            .collect();
+                );
+            }
+        }
         // Tabs only gain titles and icons in polls that changed something.
         if polled.changed {
             let bookmarks = self.bookmarks();
@@ -492,30 +543,39 @@ impl AppState {
                         .favicon_data
                         .as_ref()
                         .and_then(|icon| Favicon::new(icon.width, icon.height, icon.rgba()));
-                    let title = (!tab.title.trim().is_empty()).then(|| tab.title.clone());
-                    if title.is_some() || favicon.is_some() {
-                        found.push((tab.url.clone(), title, favicon));
-                    }
+                    collect(&tab.url, Some(&tab.title), favicon);
                 }
             }
         }
         let mut changed = false;
         if !found.is_empty() {
-            {
-                let mut bookmarks = self.bookmarks();
-                for (url, title, favicon) in &found {
-                    changed |= bookmarks.fill_details(url, title.as_deref(), favicon.as_ref());
-                }
+            // A save can take several frames. Keep fetched results until it has finished.
+            let list = &self.bookmarks.list;
+            let writer = match list.writer.try_lock() {
+                Ok(writer) => Some(writer),
+                Err(std::sync::TryLockError::Poisoned(error)) => Some(error.into_inner()),
+                Err(std::sync::TryLockError::WouldBlock) => None,
+            };
+            if let Some(_writer) = writer {
+                let mut bookmarks = list.current();
+                let tree = Arc::make_mut(&mut bookmarks);
+                changed = tree.fill_details_from(|url| {
+                    found
+                        .get(url)
+                        .map(|details| (details.title.as_deref(), details.favicon.as_ref()))
+                });
                 if changed
                     && let Some(storage) = &self.storage
-                    && let Err(error) = storage.save_bookmark_details(bookmarks.encode_toml())
+                    && let Err(error) = storage.save_bookmark_details(Arc::clone(&bookmarks))
                 {
                     elaris_core::log::error!("storage", "cannot save bookmark details: {error}");
                 }
+            } else {
+                self.bookmarks.pending_details = found;
             }
-            if changed {
-                self.bookmarks_changed();
-            }
+        }
+        if changed {
+            self.bookmarks_changed();
         }
         if self.browser.can_fetch_page() {
             self.start_bookmark_fetches();

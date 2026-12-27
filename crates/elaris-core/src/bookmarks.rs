@@ -480,16 +480,23 @@ impl Bookmarks {
         title: Option<&str>,
         favicon: Option<&Favicon>,
     ) -> bool {
-        fn walk(
+        self.fill_details_from(|address| (address == url).then_some((title, favicon)))
+    }
+
+    /// Apply a batch of titles and icons in one pass, including repeated bookmarks.
+    pub fn fill_details_from<'a>(
+        &mut self,
+        lookup: impl Fn(&str) -> Option<(Option<&'a str>, Option<&'a Favicon>)>,
+    ) -> bool {
+        fn walk<'a>(
             node: &mut Bookmark,
-            url: &str,
-            title: Option<&str>,
-            favicon: Option<&Favicon>,
+            lookup: &impl Fn(&str) -> Option<(Option<&'a str>, Option<&'a Favicon>)>,
         ) -> bool {
             let mut changed = false;
-            if node.url() == Some(url) {
+            if let Some((title, favicon)) = node.url().and_then(lookup) {
                 if let Some(title) = title.map(str::trim).filter(|title| !title.is_empty())
                     && !node.has_title()
+                    && node.title != title
                 {
                     node.title = title.to_owned();
                     changed = true;
@@ -503,12 +510,12 @@ impl Bookmarks {
             }
             if let Some(children) = node.children_mut() {
                 for child in children {
-                    changed |= walk(child, url, title, favicon);
+                    changed |= walk(child, lookup);
                 }
             }
             changed
         }
-        walk(&mut self.bar, url, title, favicon) | walk(&mut self.other, url, title, favicon)
+        walk(&mut self.bar, &lookup) | walk(&mut self.other, &lookup)
     }
 
     /// Renames a bookmark, and changes a link's address when `url` is given.

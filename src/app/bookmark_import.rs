@@ -5,6 +5,8 @@ mod load;
 mod report;
 
 #[cfg(test)]
+mod commit_tests;
+#[cfg(test)]
 mod message_tests;
 #[cfg(test)]
 use report::imported_message;
@@ -167,11 +169,36 @@ impl AppState {
             return false;
         };
         if self.bookmark_import.profile != Some(self.window_profile()) {
-            self.bookmark_import.fail(
-                "The space on screen changed profile before the import finished. Import again."
-                    .to_owned(),
-                false,
-            );
+            // A save already accepted by the original profile cannot be undone. Keep
+            // its paths, source name and any pending tabs out of the new profile.
+            if let Ok(data) = result
+                && (data.report.bookmarks > 0 || data.report.history > 0 || data.report.skipped > 0)
+            {
+                let partial = !data.tabs.is_empty()
+                    || !data.bookmarks.bar.is_empty()
+                    || !data.bookmarks.other.is_empty()
+                    || !data.report.warnings.is_empty()
+                    || data.try_dia;
+                self.bookmark_import.running = None;
+                self.bookmark_import.status = Some(Status {
+                    from_file: self.bookmark_import.from_file,
+                    message: if partial {
+                        "Some items were imported into the original profile. Switch back to import the rest."
+                    } else {
+                        "The import finished in the original profile."
+                    }.to_owned(),
+                    failed: false,
+                    needs_disk_access: false,
+                    dia_export: false,
+                    partial,
+                });
+            } else {
+                self.bookmark_import.fail(
+                    "The space on screen changed profile before the import finished. Import again."
+                        .to_owned(),
+                    false,
+                );
+            }
             return true;
         }
         match result {
@@ -191,6 +218,7 @@ impl AppState {
                         Ok(data)
                     });
                 } else {
+                    data.try_dia = false;
                     data.report.dia_export = true;
                     self.apply_import(data, tx);
                 }
@@ -205,22 +233,34 @@ impl AppState {
         true
     }
 
-    fn apply_import(&mut self, data: Loaded, tx: &mut Tx) {
-        let mut report = data.report;
-        if data.bookmarks.link_count() > 0 {
+    fn apply_import(&mut self, mut data: Loaded, tx: &mut Tx) {
+        // The read has passed the profile check. Keep its list and storage together
+        // until the save finishes, then check the profile again before restoring tabs.
+        if !data.bookmarks.bar.is_empty() || !data.bookmarks.other.is_empty() {
+            let list = self.bookmarks.shared_list();
+            let import = std::mem::take(&mut data.bookmarks);
             let now = super::bookmarks::now();
-            if let Some(summary) = self.change_bookmarks(|bookmarks| {
-                elaris_bookmark_import::merge(bookmarks, data.bookmarks, &data.name, now)
-            }) {
-                report.bookmarks = summary.added;
-                report.skipped += summary.skipped;
-            } else {
-                let reason = self.bookmarks.error.take().unwrap_or_default();
-                report
-                    .warnings
-                    .push(format!("Couldn't import bookmarks. {reason}"));
-            }
+            let save = self.storage_job(move |storage| {
+                if import.link_count() > 0 {
+                    match list.import(storage, |bookmarks| {
+                        elaris_bookmark_import::merge(bookmarks, &import, &data.name, now)
+                    }) {
+                        Ok(summary) => {
+                            data.report.bookmarks = summary.added;
+                            data.report.skipped += summary.skipped;
+                        }
+                        Err(reason) => data
+                            .report
+                            .warnings
+                            .push(format!("Couldn't import bookmarks. {reason}")),
+                    }
+                }
+                Ok(data)
+            });
+            self.bookmark_import.work.request((), move |()| save());
+            return;
         }
+        let mut report = data.report;
         let (tabs, skipped) = self.restore_imported_tabs(data.tabs);
         report.tabs = tabs;
         report.skipped += skipped;
