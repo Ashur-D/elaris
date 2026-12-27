@@ -25,12 +25,16 @@ fn center(runtime: &Runtime<AppState>, key: &str) -> [f32; 2] {
     [x + w / 2.0, y + h / 2.0]
 }
 
-fn hover_drag(runtime: &mut Runtime<AppState>, from: [f32; 2], to: [f32; 2]) {
+fn begin_drag(runtime: &mut Runtime<AppState>, from: [f32; 2], to: [f32; 2]) {
     runtime.pointer_move(from[0], from[1]);
     runtime.pointer_down(from[0], from[1]);
     runtime.pointer_move(from[0] + 20.0, from[1] + 20.0);
     runtime.frame(1.1);
     runtime.pointer_move(to[0], to[1]);
+}
+
+fn hover_drag(runtime: &mut Runtime<AppState>, from: [f32; 2], to: [f32; 2]) {
+    begin_drag(runtime, from, to);
     runtime.frame(1.2);
 }
 
@@ -84,6 +88,28 @@ fn toolbar_drop_box_matches_the_landing_slot_without_moving_the_target() {
         );
         assert!(rect(&window, "toolbar-drop-box").is_none());
     }
+}
+
+#[test]
+fn the_horizontal_end_takes_a_drop_during_the_first_preview_frame() {
+    use ToolbarItem::*;
+    let mut state = AppState::new(Some("one.example"));
+    state.set_tab_layout(elaris_core::settings::TabLayout::Horizontal);
+    state.set_compact_tabs(false);
+    let mut window = runtime(state);
+    window.update(|state, tx| state.open_toolbar_customize(tx));
+    settle(&mut window);
+    let tile = center(&window, "toolbar-tile-bookmarks");
+    let [left, top, _, h] = rect(&window, "toolbar-extensions").unwrap();
+    let (x, y) = (left + 2.0, top + h / 2.0);
+    begin_drag(&mut window, tile, [x, y]);
+    window.frame(0.016);
+    window.pointer_up(x, y);
+    settle(&mut window);
+    assert_eq!(
+        window.state.toolbar().end,
+        [Downloads, Bookmarks, Extensions, Profile, Menu]
+    );
 }
 
 #[test]

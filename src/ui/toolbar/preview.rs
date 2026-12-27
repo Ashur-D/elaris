@@ -3,7 +3,7 @@
 //! The proposed layout paints over the original drop targets without moving them.
 
 use elaris_core::settings::{Toolbar, ToolbarArea, ToolbarItem, ToolbarSlot};
-use elaris_ui::{El, Spring, Transition, el};
+use elaris_ui::{El, Transition, el};
 
 use super::{
     Bar, Dragged, RowSize, Target, area_row, arrange, buttons_width, customize_button, reserved,
@@ -103,9 +103,6 @@ impl Preview {
                     .w(buttons_width(original.len().max(1)))
             }
         };
-        frame
-            .motion(Spring::NONE)
-            .child(targets.dim(0.0).instant_changes())
-            .child(view)
+        frame.child(targets.dim(0.0).instant_changes()).child(view)
     }
 }

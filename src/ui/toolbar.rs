@@ -233,10 +233,11 @@ pub(in crate::ui) fn area_with_glass(
     }
     let row = arrange(area, bar, parts, true, spacer, theme::ICON_BUTTON).key("toolbar-targets");
     let targets = takes_drops(row, bar, move |_| Target::Slot((area, last)));
-    Some(match &customizing.preview {
+    let frame = match &customizing.preview {
         Some(preview) => preview.show(state, theme, area, bar, targets),
         None => area_row(area, bar).child(targets),
-    })
+    };
+    Some(frame.frame_motion(elaris_ui::Anim::INSTANT))
 }
 
 fn empty_slot(theme: &Theme, area: ToolbarArea) -> El {
