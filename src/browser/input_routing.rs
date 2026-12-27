@@ -508,13 +508,15 @@ impl Browser {
         }
     }
 
-    pub(crate) fn begin_element_pick(&mut self, id: TabId) {
+    pub(crate) fn begin_element_pick(&mut self, id: TabId) -> [f32; 2] {
+        let point = self.input.pointer_point;
         self.release_pointer_lock();
         self.release_window_keys();
         if let Some((owner, _)) = self.input.drag {
             self.cancel_pointer(owner);
         }
-        self.hover_page(id, MouseKind::Leave, [0.0; 2], Mods::default());
+        self.hover_page(id, MouseKind::Leave, point, Mods::default());
+        point
     }
 
     pub(super) fn reset_input(&mut self) {

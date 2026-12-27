@@ -364,8 +364,14 @@ pub(super) fn page(
                     elaris_ui::Cursor::Crosshair
                 })
                 .on_pointer_move_local(move |state: &mut AppState, pointer, tx| {
+                    let highlighted = |state: &AppState| {
+                        state.browser.tab(id).and_then(|tab| state.element_bounds(tab))
+                    };
+                    let previous = highlighted(state);
                     state.preview_element(id, Some([pointer.x, pointer.y]));
-                    tx.live_only();
+                    if previous == highlighted(state) {
+                        tx.live_only();
+                    }
                 })
                 .on_hover_change(move |state: &mut AppState, inside, _| {
                     if !inside {

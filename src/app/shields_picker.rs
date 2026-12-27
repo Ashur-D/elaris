@@ -32,6 +32,7 @@ pub(super) struct Picker {
     request: Option<u64>,
     preview: u64,
     bounds: Option<Bounds>,
+    pointer: Option<[f32; 2]>,
     above: bool,
     review: Option<Review>,
 }
@@ -174,11 +175,15 @@ impl AppState {
             request: None,
             preview: 0,
             bounds: None,
+            pointer: None,
             above: false,
             review: None,
         });
         self.filter_undo = None;
-        self.browser.begin_element_pick(id);
+        let point = self.browser.begin_element_pick(id);
+        if tx.is_hovered(crate::ui::viewport::page_focus_key(&self.browser)) {
+            self.preview_element(id, Some(point));
+        }
         self.omnibox.close();
         self.site_permissions_open = false;
         self.dismiss_find();
@@ -220,6 +225,7 @@ impl AppState {
         if picker.tab != id || picker.request.is_some() || picker.review.is_some() {
             return;
         }
+        picker.pointer = point;
         if point.is_none() {
             picker.preview = 0;
             picker.bounds = None;
@@ -246,6 +252,12 @@ impl AppState {
         let y = (rect.y * zoom).max(0.0);
         let right = ((rect.x + rect.width) * zoom).min(width as f32 / scale as f32);
         let bottom = ((rect.y + rect.height) * zoom).min(height as f32 / scale as f32);
+        // A hit test that misses produces no callback. Never leave an earlier outline behind.
+        if let Some([px, py]) = picker.pointer
+            && (px < x || px > right || py < y || py > bottom)
+        {
+            return None;
+        }
         (right > x && bottom > y).then_some([x, y, right - x, bottom - y])
     }
 
@@ -309,6 +321,11 @@ impl AppState {
         .collect();
         if !choices.is_empty() {
             self.start_shields_picker(tx);
+            if let Some(picker) = &self.shields_picker
+                && picker.preview != 0
+            {
+                self.preview_element(picker.tab, None);
+            }
             self.review_elements(choices, true);
         }
     }
@@ -384,6 +401,7 @@ impl AppState {
         {
             let request_id = NEXT_REQUEST.fetch_add(1, Ordering::Relaxed);
             picker.request = Some(request_id);
+            picker.pointer = None;
             picker.preview = 0;
             picker.bounds = None;
             picker.above = self

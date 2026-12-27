@@ -212,7 +212,11 @@ fn stale_highlights_and_changed_targets_cannot_confirm_a_pick() {
         r#"{"x":1,"y":1,"width":60,"height":40}"#.into(),
     ));
     assert!(state.poll_shields_picker(&replies, &mut tx));
-    assert!(state.shields_picker.as_ref().unwrap().bounds.is_some());
+    state.browser.tab_mut(id).unwrap().engine.viewport = Some((200, 100, 2.0));
+    let bounds = |state: &AppState| state.element_bounds(state.browser.tab(id).unwrap());
+    assert_eq!(bounds(&state), Some([1., 1., 60., 40.]));
+    state.preview_element(id, Some([90., 15.]));
+    assert_eq!(bounds(&state), None);
     state.preview_element(id, None);
     state.preview_element(id, Some([4., 5.]));
     assert!(!state.poll_shields_picker(&replies, &mut tx));
