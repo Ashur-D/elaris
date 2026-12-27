@@ -420,7 +420,6 @@ pub(crate) fn poll(state: &mut AppState, clock: f64, tx: &mut Tx) -> bool {
         || settling
         || link_copy_settled
         || font_changed
-        || peek_settled
         || site_action_settled
         || highlight_settled
         || press_ripple_advanced
@@ -443,7 +442,12 @@ pub(crate) fn poll(state: &mut AppState, clock: f64, tx: &mut Tx) -> bool {
         || tab_drag_changed
         || folders_opened;
     // A reveal needs that commit even in an inactive window: it finds the row in what was built.
-    idle_changed || tab_revealed || gpc_changed || (changed && state.window_active != Some(false))
+    // A floating sidebar slides out of one the pointer left for another app.
+    idle_changed
+        || tab_revealed
+        || gpc_changed
+        || peek_settled
+        || (changed && state.window_active != Some(false))
 }
 
 fn update_browsing_data_size(

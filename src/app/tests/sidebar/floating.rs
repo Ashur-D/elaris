@@ -248,6 +248,20 @@ fn floating_sidebar_closes_on_focus_loss_or_leaving_away_from_its_edge() {
 }
 
 #[test]
+fn a_floating_sidebar_leaves_an_inactive_window() {
+    let mut runtime = peeking_runtime(collapsed(SidebarSide::Left, false));
+    runtime.pointer_move(480.0, 320.0);
+    runtime.frame(0.0);
+    runtime.set_live_visible(false);
+    runtime.update(|state, tx| {
+        crate::app::poll(state, tx.clock(), tx);
+        assert_eq!(state.window_active, Some(false));
+        assert!(crate::app::poll(state, tx.clock() + 1.0, tx), "it redraws");
+        assert!(!state.sidebar.peeking);
+    });
+}
+
+#[test]
 fn a_collapsed_sidebar_floats_over_the_page_while_the_pointer_is_on_its_edge() {
     let mut state = AppState::new(Some("one.example"));
     state.settings.collapsed_toolbar = true;
