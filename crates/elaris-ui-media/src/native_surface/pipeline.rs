@@ -530,7 +530,7 @@ pub struct SurfaceRenderer {
     punch: Option<wgpu::RenderPipeline>,
     #[cfg(not(target_arch = "wasm32"))]
     punch_building: Option<std::sync::mpsc::Receiver<wgpu::RenderPipeline>>,
-    /// The thread compiling the punch ended without it, or couldn't start.
+    /// The thread compiling the punch ended without it.
     #[cfg(not(target_arch = "wasm32"))]
     punch_failed: bool,
     srgb_blend: bool,
@@ -969,17 +969,15 @@ impl SurfaceRenderer {
                 .name("rune-video-punch".into())
                 .spawn(move || drop(sender.send(Self::pipeline_with(&device, &layout, format, PUNCH))));
             if spawned.is_err() {
-                self.punch_failed = true;
+                // The window draws again meanwhile, which tries again.
                 return false;
             }
             self.punch_building = Some(receiver);
-            self.punch_failed = false;
         }
         match self.punch_building.as_ref().map(|b| b.try_recv()) {
             Some(Ok(p)) => {
                 self.punch = Some(p);
                 self.punch_building = None;
-                self.punch_failed = false;
             }
             Some(Err(std::sync::mpsc::TryRecvError::Disconnected)) => self.punch_failed = true,
             _ => {}
