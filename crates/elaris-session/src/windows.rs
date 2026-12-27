@@ -38,14 +38,13 @@ impl WindowSessions {
         self.skipped.extend(sessions.into_iter().map(Arc::new));
     }
 
-    /// Only live windows receive title and icon updates. Changes to skipped windows must be
-    /// saved immediately, even when the open tabs are unchanged.
-    pub fn differs_only_in_labels(&self, other: &Self) -> bool {
+    /// Changes to skipped windows must be saved immediately, even when the open tabs are unchanged.
+    pub fn differs_only_in_labels_or_selection(&self, other: &Self) -> bool {
         self.last_closed == other.last_closed
             && self.skipped == other.skipped
             && self.windows.len() == other.windows.len()
             && std::iter::zip(&self.windows, &other.windows).all(|((id, a), (other_id, b))| {
-                id == other_id && (Arc::ptr_eq(a, b) || a.differs_only_in_labels(b))
+                id == other_id && (Arc::ptr_eq(a, b) || a.differs_only_in_labels_or_selection(b))
             })
     }
 

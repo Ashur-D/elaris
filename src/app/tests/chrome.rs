@@ -479,8 +479,12 @@ fn completed_load_retires_the_glow_before_the_next_navigation() {
 
 #[test]
 fn the_load_bar_grows_from_empty_and_glides_between_milestones() {
-    let state = AppState::new(Some("one.example"));
+    use crate::engine::{Engine, TabUpdate, Update};
+
+    let mut state = AppState::new(Some("one.example"));
     let id = state.browser.active_tab().unwrap().id();
+    let (engine, fake) = Engine::fake();
+    state.browser.connect(engine);
     let mut window = runtime(state, 960.0);
     window.update(|state, _| {
         state.set_address_bar(elaris_core::settings::AddressBarPosition::Toolbar);
@@ -493,20 +497,22 @@ fn the_load_bar_grows_from_empty_and_glides_between_milestones() {
         widths.push(window.presented(&key).expect("load bar").0[2]);
     };
     let load = |update| {
+        let updates = &fake.updates;
         move |state: &mut AppState, _: &mut elaris_ui::Tx| {
-            state.browser.tab_mut(id).unwrap().update(update);
+            updates.send(Update::Tab(id, update)).unwrap();
+            state.browser.poll();
         }
     };
 
     // Page updates arrive during the poll, after it releases any bar drawn empty.
-    window.update(load(crate::engine::TabUpdate::Loading(true)));
+    window.update(load(TabUpdate::Loading(true)));
     window.poll = None;
     step(&mut window);
     window.poll = Some(crate::app::poll);
     for _ in 0..5 {
         step(&mut window);
     }
-    window.update(load(crate::engine::TabUpdate::Title("One".into())));
+    window.update(load(TabUpdate::Title("One".into())));
     for _ in 0..5 {
         step(&mut window);
     }

@@ -467,6 +467,33 @@ fn shared_engine_updates_are_demultiplexed_to_the_owning_browser_window() {
 }
 
 #[test]
+fn a_held_reload_and_a_started_load_follow_their_tabs_between_windows() {
+    let (mut source, fake) = ready();
+    let mut target = Browser::default();
+    target.connect(source.engine.clone().unwrap());
+    let held = source.open_tab("reload.example").unwrap();
+    let started = source.open_tab("started.example").unwrap();
+    source.poll();
+    source.reload(held);
+    fake.updates
+        .send(Update::Tab(started, TabUpdate::Loading(true)))
+        .unwrap();
+    source.poll();
+    for id in [held, started] {
+        source
+            .hand_over_tab(&mut target, id, crate::tab::TabSection::Regular, 0)
+            .unwrap();
+    }
+    assert!(!source.release_load_progress());
+    assert!(target.release_load_progress());
+    assert!(!target.tab(started).unwrap().load_progress.resetting);
+    assert!(target.tab(held).unwrap().load_progress.resetting);
+    assert!(target.release_load_progress());
+    assert!(!target.tab(held).unwrap().load_progress.resetting);
+    assert!(!target.release_load_progress());
+}
+
+#[test]
 fn mixed_window_bursts_only_advance_their_own_load_bars() {
     let (engine, fake) = Engine::fake();
     let mut first = Browser::default();
@@ -714,9 +741,12 @@ fn an_idling_window_keeps_pages_hidden_until_the_user_resumes_it() {
     let tab = browser.open_tab("example.com").unwrap();
     browser.poll();
     sent(&fake);
+    let source = surface(&browser, tab).preview_source;
+    let revision = source.revision();
 
     browser.suspend_window();
     assert_eq!(sent(&fake), [view(tab, ViewCommand::Visible(false))]);
+    assert_eq!(source.revision(), revision);
     browser.set_window_focus(true);
     browser.set_viewport_focus(true);
     browser.poll();
@@ -742,9 +772,12 @@ fn closing_a_window_releases_its_views_without_stopping_the_shared_engine() {
     let tab = browser.open_tab("example.com").unwrap();
     browser.poll();
     sent(&fake);
+    let source = surface(&browser, tab).preview_source;
+    let revision = source.revision();
 
     browser.close_window_views();
 
+    assert_ne!(source.revision(), revision);
     assert_eq!(
         sent(&fake),
         [view(tab, ViewCommand::Visible(false)), Command::Close(tab),]

@@ -630,7 +630,8 @@ fn an_import_never_lands_in_a_profile_switched_to_while_it_read() {
     let mut tx = Tx::default();
     let mut finish = |state: &mut AppState| {
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-        while !state.poll_bookmark_import(&mut tx) {
+        while state.bookmark_import.running.is_some() {
+            state.poll_bookmark_import(&mut tx);
             assert!(
                 std::time::Instant::now() < deadline,
                 "the read never finished"

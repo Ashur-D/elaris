@@ -64,6 +64,9 @@ impl Browser {
         } else {
             self.send_navigation(id, ViewCommand::Load(url));
         }
+        if open_view {
+            self.invalidate_tab_views();
+        }
         self.bump_tabs_revision();
         Ok(())
     }
@@ -142,6 +145,7 @@ impl Browser {
         internal.muted = tab.muted;
         internal.zoom_override = tab.zoom_override;
         *tab = internal;
+        self.invalidate_tab_views();
         self.forget_view_keys(id);
         if let Some(engine) = self.tab_engine(id) {
             if !asleep {
@@ -220,6 +224,7 @@ impl Browser {
             setup.open(&engine.batch(), &mut fresh, None);
         }
         *tab = fresh;
+        self.invalidate_tab_views();
         self.forget_view_keys(id);
         self.bump_tabs_revision();
         self.mark_session_changed();
@@ -457,6 +462,7 @@ impl Browser {
             {
                 tab.update(TabUpdate::Loading(true));
                 tab.load_progress.hold_until_poll();
+                self.resetting_loads.insert(id);
             }
         }
     }

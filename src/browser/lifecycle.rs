@@ -100,6 +100,7 @@ impl Browser {
         page.muted = tab.muted;
         page.zoom_override = tab.zoom_override;
         *self.tab_mut(id).unwrap() = page;
+        self.invalidate_tab_views();
         self.bump_tabs_revision();
         self.mark_session_changed();
         self.sync_engine();
@@ -694,7 +695,7 @@ impl Browser {
     /// Releases every view owned by a window that is being destroyed. The engine itself remains
     /// shared with the other live windows.
     pub(crate) fn close_window_views(&mut self) {
-        self.suspend_window();
+        self.hide_window_views(true);
         self.close_all_sidebars();
         self.dismiss_peek();
         self.cancel_fetches();
@@ -715,6 +716,8 @@ impl Browser {
             id.release();
         }
         self.tabs.clear();
+        self.invalidate_tab_views();
+        self.resetting_loads.clear();
         self.tab_slots.take();
         self.sync_tab_membership();
         self.selection = Default::default();

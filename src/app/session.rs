@@ -334,12 +334,37 @@ impl super::AppState {
             return;
         }
         self.retire_unused_profiles();
-        let session = self.session_snapshot();
+        let session = self
+            .selection_snapshot()
+            .unwrap_or_else(|| self.session_snapshot());
         if self.last_saved_session.as_ref() != Some(&session) {
             self.queue_session(session);
         } else {
+            self.browser.note_session_snapshot();
             self.saved_session_revision = revision;
         }
+    }
+
+    /// A launch can lose its link when the user switches tabs. After a history clear the saved
+    /// tabs can be a filtered subset of the live ones, so their indices are no longer equivalent.
+    fn selection_snapshot(&self) -> Option<Session> {
+        let active_tab = self.browser.session_selection()?;
+        let saved = self.last_saved_session.as_ref()?;
+        if saved.launched.is_some()
+            || saved.tabs.len() != self.browser.tabs().len()
+            || !self
+                .session_shared()
+                .history_cleared
+                .read()
+                .expect("history cutoff lock poisoned")
+                .is_empty()
+        {
+            return None;
+        }
+        let mut session = saved.clone();
+        session.active_tab = active_tab;
+        session.blank = false;
+        Some(session)
     }
 
     pub(super) fn persist_session(&mut self) {
@@ -516,6 +541,7 @@ impl super::AppState {
                 &storage,
             );
             self.last_saved_session = Some(session);
+            self.browser.note_session_snapshot();
         }
         self.saved_session_revision = self.browser.session_revision();
     }
