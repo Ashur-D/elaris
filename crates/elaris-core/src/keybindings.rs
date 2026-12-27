@@ -7,7 +7,7 @@
 use std::collections::BTreeMap;
 use std::fmt;
 
-/// One key combination that runs a browser shortcut. Every chord includes the shortcut modifier.
+/// One key combination that runs a browser shortcut.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Chord {
     /// The unshifted key, lowercased, as menus show it.
@@ -15,11 +15,54 @@ pub struct Chord {
     pub shift: bool,
     /// Option on macOS, Alt elsewhere.
     pub option: bool,
+    pub control: bool,
 }
 
 impl Chord {
     pub const fn new(key: char, shift: bool, option: bool) -> Self {
-        Self { key, shift, option }
+        Self {
+            key,
+            shift,
+            option,
+            control: false,
+        }
+    }
+
+    pub const PAGE_UP: char = '\u{f72c}';
+    pub const PAGE_DOWN: char = '\u{f72d}';
+
+    pub const fn function(number: u8, shift: bool) -> Self {
+        assert!(number >= 1 && number <= 19);
+        Self::new(
+            char::from_u32(0xf703 + number as u32).unwrap(),
+            shift,
+            false,
+        )
+    }
+
+    pub fn function_number(self) -> Option<u8> {
+        ('\u{f704}'..='\u{f716}')
+            .contains(&self.key)
+            .then(|| (self.key as u32 - 0xf703) as u8)
+    }
+
+    pub const fn control(key: char, shift: bool, option: bool) -> Self {
+        Self {
+            control: cfg!(target_os = "macos"),
+            ..Self::new(key, shift, option)
+        }
+    }
+
+    pub fn key_name(self) -> String {
+        if let Some(n) = self.function_number() {
+            return format!("f{n}");
+        }
+        match self.key {
+            '\t' => "tab".into(),
+            Self::PAGE_UP => "pageup".into(),
+            Self::PAGE_DOWN => "pagedown".into(),
+            key => key.to_string(),
+        }
     }
 
     /// Reads a chord such as `"mod+t"`, `"mod+shift+["` or `"mod+alt+b"`. Case and spaces around
@@ -28,12 +71,14 @@ impl Chord {
         let mut parts: Vec<&str> = text.split('+').map(str::trim).collect();
         let key = parts.pop().unwrap_or_default().to_ascii_lowercase();
         let (mut primary, mut shift, mut option) = (false, false, false);
+        let mut control = false;
         for part in parts {
             let flag = match part.to_ascii_lowercase().as_str() {
                 "mod" => &mut primary,
+                "ctrl" | "control" => &mut control,
                 "shift" => &mut shift,
                 "alt" | "option" => &mut option,
-                "cmd" | "command" | "ctrl" | "control" => {
+                "cmd" | "command" => {
                     return Err(format!(
                         "{text:?} uses {part:?}; write mod, which is Command on macOS and Control elsewhere"
                     ));
@@ -45,34 +90,55 @@ impl Chord {
             }
             *flag = true;
         }
-        if !primary {
-            return Err(format!("{text:?} must include mod"));
+        if !primary
+            && !control
+            && !option
+            && let Some(n @ 1..=19) = key.strip_prefix('f').and_then(|n| n.parse::<u8>().ok())
+        {
+            return Ok(Self::function(n, shift));
+        }
+        if primary == control {
+            return Err(format!("{text:?} must include either mod or ctrl"));
         }
         let key = match key.as_str() {
             "plus" => '=',
+            "tab" => '\t',
+            "pageup" => Self::PAGE_UP,
+            "pagedown" => Self::PAGE_DOWN,
             _ => {
                 let mut chars = key.chars();
                 match (chars.next(), chars.next()) {
-                    (Some(key), None) if !key.is_control() => lowercase(key),
+                    (Some(key), None)
+                        if !key.is_control() && !('\u{f700}'..='\u{f8ff}').contains(&key) =>
+                    {
+                        lowercase(key)
+                    }
                     _ => return Err(format!("{text:?} must end in a single key")),
                 }
             }
         };
-        Ok(Self { key, shift, option })
+        Ok(if control {
+            Self::control(key, shift, option)
+        } else {
+            Self::new(key, shift, option)
+        })
     }
 }
 
 /// Written the way `[keybindings]` reads it back.
 impl fmt::Display for Chord {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("mod")?;
+        if let Some(n) = self.function_number() {
+            return write!(f, "{}f{n}", if self.shift { "shift+" } else { "" });
+        }
+        f.write_str(if self.control { "ctrl" } else { "mod" })?;
         if self.shift {
             f.write_str("+shift")?;
         }
         if self.option {
             f.write_str("+alt")?;
         }
-        write!(f, "+{}", self.key)
+        write!(f, "+{}", self.key_name())
     }
 }
 
@@ -136,7 +202,7 @@ mod tests {
             "t",
             "shift+t",
             "mod+",
-            "mod+tab",
+            "mod+ctrl+tab",
             "mod+mod+t",
             "mod+hyper+t",
             "mod+ ",
@@ -153,6 +219,11 @@ mod tests {
     #[test]
     fn displays_as_it_parses() {
         for text in [
+            "mod+tab",
+            "f6",
+            "shift+f6",
+            "mod+shift+pageup",
+            "mod+pagedown",
             "mod+t",
             "mod+shift+[",
             "mod+alt+b",

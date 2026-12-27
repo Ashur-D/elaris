@@ -59,20 +59,19 @@ fn menu(
             FULL_SCREEN_ITEM.with(|slot| *slot.borrow_mut() = Some(item.clone()));
         }
         if !spec.key.is_empty() {
-            set_modifiers(&item, spec.shift, spec.option, spec.control);
+            set_modifiers(&item, spec.shift, spec.option, spec.control, true);
         }
         menu.addItem(&item);
     }
     menu
 }
 
-/// Command plus the given modifiers, for an item that has a key equivalent.
-fn set_modifiers(item: &NSMenuItem, shift: bool, option: bool, control: bool) {
+fn set_modifiers(item: &NSMenuItem, shift: bool, option: bool, control: bool, command: bool) {
     let flag = |on: bool, flag: NSEventModifierFlags| {
         if on { flag } else { NSEventModifierFlags(0) }
     };
     item.setKeyEquivalentModifierMask(
-        NSEventModifierFlags::NSEventModifierFlagCommand
+        flag(command, NSEventModifierFlags::NSEventModifierFlagCommand)
             | flag(shift, NSEventModifierFlags::NSEventModifierFlagShift)
             | flag(option, NSEventModifierFlags::NSEventModifierFlagOption)
             | flag(control, NSEventModifierFlags::NSEventModifierFlagControl),
@@ -143,7 +142,13 @@ pub(crate) fn apply_key_equivalents() {
             let key = chord.map_or(String::new(), |chord| chord.key.to_string());
             unsafe { item.setKeyEquivalent(&NSString::from_str(&key)) };
             if let Some(chord) = chord {
-                set_modifiers(item, chord.shift, chord.option, false);
+                set_modifiers(
+                    item,
+                    chord.shift,
+                    chord.option,
+                    chord.control,
+                    !chord.control && chord.function_number().is_none(),
+                );
             }
         }
     });

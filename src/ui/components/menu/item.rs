@@ -293,12 +293,16 @@ fn native_symbol(icon: &'static Icon) -> Option<&'static str> {
 /// The current binding in the UI framework's native menu representation.
 fn key_equivalent(shortcut: elaris_commands::Shortcut) -> Option<elaris_ui::Shortcut> {
     let chord = shortcut.binding()?.chord;
+    if chord.function_number().is_some() {
+        return chord.to_string().parse().ok();
+    }
     let key = if chord.key == '=' {
         "equal".to_owned()
     } else {
-        chord.key.to_string()
+        chord.key_name()
     };
     let shift = if chord.shift { "shift+" } else { "" };
     let option = if chord.option { "alt+" } else { "" };
-    format!("mod+{option}{shift}{key}").parse().ok()
+    let primary = if chord.control { "ctrl" } else { "mod" };
+    format!("{primary}+{option}{shift}{key}").parse().ok()
 }

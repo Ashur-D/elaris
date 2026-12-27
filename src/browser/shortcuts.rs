@@ -14,30 +14,44 @@ pub(crate) use elaris_commands::{
     title,
 };
 
-fn command_chord(event: &KeyEvent) -> Option<Chord> {
-    let Key::Command(typed) = event.key else {
-        return None;
-    };
-    Some(elaris_commands::typed_chord(
-        typed,
-        event.mods.shift,
-        event.mods.alt,
-    ))
-}
-
-/// Recording cannot express a separate Control modifier on macOS.
 pub(crate) fn chord_of(event: &KeyEvent) -> Option<Chord> {
-    if cfg!(target_os = "macos") && event.mods.ctrl {
+    let mods = event.mods;
+    if cfg!(target_os = "macos") && mods.ctrl && (mods.cmd || mods.logo)
+        || !cfg!(target_os = "macos") && mods.logo
+    {
         return None;
     }
-    command_chord(event)
+    let key = match &event.key {
+        Key::Function(n @ 1..=19) if !mods.cmd && !mods.ctrl && !mods.alt && !mods.logo => {
+            return Some(Chord::function(*n, mods.shift));
+        }
+        Key::Command(c) => *c,
+        _ if !mods.cmd && !mods.ctrl => return None,
+        Key::Tab => '\t',
+        Key::PageUp => Chord::PAGE_UP,
+        Key::PageDown => Chord::PAGE_DOWN,
+        Key::Text(text) if mods.ctrl && text.chars().count() == 1 => text
+            .chars()
+            .next()
+            .filter(|c| !c.is_control() && !c.is_whitespace())?,
+        _ => return None,
+    };
+    let mut chord = elaris_commands::typed_chord(key, mods.shift, mods.alt);
+    chord.control = cfg!(target_os = "macos") && mods.ctrl;
+    Some(chord)
 }
 
 pub(crate) fn shortcut(event: &KeyEvent) -> Option<Shortcut> {
-    let chord = command_chord(event)?;
+    let chord = chord_of(event)?;
     #[cfg(test)]
-    if let Some(shortcut) = installed_override(chord) {
-        return Some(shortcut);
+    if !installed().is_empty() {
+        return installed_override(chord).or_else(|| {
+            elaris_commands::shortcut(chord).filter(|action| {
+                !action
+                    .name()
+                    .is_some_and(|name| installed().contains_key(name))
+            })
+        });
     }
     elaris_commands::shortcut(chord)
 }
@@ -73,6 +87,9 @@ fn installed_override(chord: Chord) -> Option<Shortcut> {
 }
 
 pub(crate) fn extension_shortcut(browser: &Browser, event: &KeyEvent, tx: &Tx) -> bool {
+    if shortcut(event).is_some() {
+        return false;
+    }
     let Some((id, page)) = browser
         .input_page()
         .and_then(|id| Some((id, browser.page(id)?)))
@@ -287,6 +304,8 @@ pub(crate) fn dispatch_with_repeat(
             shortcut,
             Shortcut::NextTab
                 | Shortcut::PreviousTab
+                | Shortcut::PageNextTab
+                | Shortcut::PagePreviousTab
                 | Shortcut::PreviousSpace
                 | Shortcut::NextSpace
                 | Shortcut::FocusNextPane
@@ -504,6 +523,18 @@ pub(crate) fn dispatch_with_repeat(
         Shortcut::FocusOmnibox => focus_omnibox(state, tx),
         Shortcut::CopyAddress => copy_address(state, tx),
         Shortcut::Find => state.open_find(tx),
+        Shortcut::FocusNextRegion | Shortcut::FocusPreviousRegion => {
+            ui::focus_regions::cycle(state, shortcut == Shortcut::FocusPreviousRegion, tx);
+        }
+        Shortcut::PastePlainText => {
+            if let Some(id) = state.browser.input_page() {
+                ui::viewport::paste(id, true, tx);
+            }
+        }
+        Shortcut::CycleRecentTab | Shortcut::CycleRecentTabBack => {
+            ui::tab_switcher::cycle(state, shortcut == Shortcut::CycleRecentTabBack, false, tx);
+            ui::tab_switcher::commit(state, tx);
+        }
         Shortcut::FindNext | Shortcut::FindPrevious => {
             if !state.find_open {
                 state.open_find(tx);
@@ -563,6 +594,8 @@ pub(crate) fn dispatch_with_repeat(
         Shortcut::NextSpace => state.switch_space_beside(1, tx),
         Shortcut::PreviousTab
         | Shortcut::NextTab
+        | Shortcut::PagePreviousTab
+        | Shortcut::PageNextTab
         | Shortcut::SelectTab(_)
         | Shortcut::SelectLastTab => {
             if let Some(tab) = target(&state.browser, shortcut) {
@@ -603,8 +636,8 @@ pub(crate) fn open_file(state: &AppState, tx: &mut Tx) {
 fn target(browser: &Browser, shortcut: Shortcut) -> Option<TabId> {
     let active = || browser.active_tab().map(Tab::id);
     match shortcut {
-        Shortcut::PreviousTab => browser.tab_beside(active()?, -1),
-        Shortcut::NextTab => browser.tab_beside(active()?, 1),
+        Shortcut::PreviousTab | Shortcut::PagePreviousTab => browser.tab_beside(active()?, -1),
+        Shortcut::NextTab | Shortcut::PageNextTab => browser.tab_beside(active()?, 1),
         Shortcut::SelectTab(index) => browser.space_tabs().nth(index).map(Tab::id),
         Shortcut::SelectLastTab => browser.space_tabs().last().map(Tab::id),
         _ => None,

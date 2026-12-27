@@ -66,6 +66,13 @@ pub enum Shortcut {
     ResetZoom,
     PreviousTab,
     NextTab,
+    CycleRecentTab,
+    CycleRecentTabBack,
+    PagePreviousTab,
+    PageNextTab,
+    PastePlainText,
+    FocusNextRegion,
+    FocusPreviousRegion,
     /// The tab at this position, from zero.
     SelectTab(usize),
     SelectLastTab,
@@ -123,9 +130,6 @@ pub struct Binding {
 /// Chords kept out of this table on purpose:
 /// - Native macOS keys (Cmd+Z/X/C/V/A, Cmd+Q, Cmd+H, Cmd+M, Ctrl+Cmd+F) are wired by AppKit in
 ///   `platform/macos/menu/construct.rs`, as every macOS app does. [`RESERVED`] keeps them free.
-/// - Escape and Ctrl+Tab depend on what is open (find bar, split picker, tab switcher, drag,
-///   fullscreen), so `on_key` and `tab_switcher::cycle_key` handle them in order.
-/// - Ctrl+Page Up and Ctrl+Page Down are fixed shortcuts handled by `tab_switcher::cycle_key`.
 const DEFAULTS: &[Binding] = &[
     Binding {
         shortcut: Shortcut::DuplicateTab,
@@ -253,6 +257,31 @@ const DEFAULTS: &[Binding] = &[
     bind(Shortcut::ResetZoom, '0', false),
     bind(Shortcut::PreviousTab, '[', true),
     bind(Shortcut::NextTab, ']', true),
+    Binding {
+        shortcut: Shortcut::CycleRecentTab,
+        chord: Chord::control('\t', false, false),
+    },
+    Binding {
+        shortcut: Shortcut::CycleRecentTabBack,
+        chord: Chord::control('\t', true, false),
+    },
+    Binding {
+        shortcut: Shortcut::PagePreviousTab,
+        chord: Chord::control(Chord::PAGE_UP, false, false),
+    },
+    Binding {
+        shortcut: Shortcut::PageNextTab,
+        chord: Chord::control(Chord::PAGE_DOWN, false, false),
+    },
+    bind(Shortcut::PastePlainText, 'v', true),
+    Binding {
+        shortcut: Shortcut::FocusNextRegion,
+        chord: Chord::function(6, false),
+    },
+    Binding {
+        shortcut: Shortcut::FocusPreviousRegion,
+        chord: Chord::function(6, true),
+    },
     bind(Shortcut::SelectLastTab, '9', false),
     Binding {
         shortcut: Shortcut::PreviousSpace,
@@ -356,6 +385,10 @@ const GROUPS: &[(&str, &[(Shortcut, &str)])] = &[
             (Shortcut::TogglePin, "Pin or unpin tab"),
             (Shortcut::PreviousTab, "Previous tab"),
             (Shortcut::NextTab, "Next tab"),
+            (Shortcut::CycleRecentTab, "Cycle recent tabs forward"),
+            (Shortcut::CycleRecentTabBack, "Cycle recent tabs backward"),
+            (Shortcut::PagePreviousTab, "Previous tab (alternate)"),
+            (Shortcut::PageNextTab, "Next tab (alternate)"),
             (Shortcut::SelectLastTab, "Last tab"),
             (Shortcut::ToggleSidebar, "Show or hide the sidebar"),
         ],
@@ -438,6 +471,12 @@ const GROUPS: &[(&str, &[(Shortcut, &str)])] = &[
         "Page",
         &[
             (Shortcut::Find, "Find in page"),
+            (Shortcut::PastePlainText, "Paste as plain text in page"),
+            (Shortcut::FocusNextRegion, "Focus next window region"),
+            (
+                Shortcut::FocusPreviousRegion,
+                "Focus previous window region",
+            ),
             (Shortcut::FindNext, "Find next"),
             (Shortcut::FindPrevious, "Find previous"),
             (Shortcut::ZoomIn, "Zoom in"),
@@ -563,6 +602,13 @@ const NAMES: &[(Shortcut, &str)] = &[
     (Shortcut::ResetZoom, "reset_zoom"),
     (Shortcut::PreviousTab, "previous_tab"),
     (Shortcut::NextTab, "next_tab"),
+    (Shortcut::CycleRecentTab, "cycle_recent_tab"),
+    (Shortcut::CycleRecentTabBack, "cycle_recent_tab_back"),
+    (Shortcut::PagePreviousTab, "page_previous_tab"),
+    (Shortcut::PageNextTab, "page_next_tab"),
+    (Shortcut::PastePlainText, "paste_plain_text"),
+    (Shortcut::FocusNextRegion, "focus_next_region"),
+    (Shortcut::FocusPreviousRegion, "focus_previous_region"),
     (Shortcut::SelectLastTab, "select_last_tab"),
     (Shortcut::PreviousSpace, "previous_space"),
     (Shortcut::NextSpace, "next_space"),
@@ -699,12 +745,32 @@ pub fn chord_label(chord: Chord) -> String {
 /// A chord as one label per key, modifiers first, for drawing each as a keycap. The platform
 /// picks the names: glyphs on macOS, words elsewhere.
 pub fn chord_keycaps(chord: Chord) -> Vec<String> {
-    let key = chord.key.to_ascii_uppercase().to_string();
+    if let Some(n) = chord.function_number() {
+        let mut caps = Vec::new();
+        if chord.shift {
+            caps.push(
+                if cfg!(target_os = "macos") {
+                    "⇧"
+                } else {
+                    "Shift"
+                }
+                .into(),
+            );
+        }
+        caps.push(format!("F{n}"));
+        return caps;
+    }
+    let key = match chord.key {
+        '\t' => "Tab".into(),
+        Chord::PAGE_UP => "Page Up".into(),
+        Chord::PAGE_DOWN => "Page Down".into(),
+        key => key.to_ascii_uppercase().to_string(),
+    };
     let mut caps = Vec::with_capacity(4);
     if cfg!(target_os = "macos") {
         caps.extend(chord.option.then(|| "⌥".to_owned()));
         caps.extend(chord.shift.then(|| "⇧".to_owned()));
-        caps.push("⌘".to_owned());
+        caps.push(if chord.control { "⌃" } else { "⌘" }.to_owned());
     } else {
         caps.push("Ctrl".to_owned());
         caps.extend(chord.shift.then(|| "Shift".to_owned()));
@@ -818,6 +884,7 @@ mod tests {
     #[test]
     fn keycaps_list_modifiers_first_then_the_key() {
         let chord = Chord {
+            control: false,
             key: 't',
             shift: true,
             option: true,
@@ -829,6 +896,7 @@ mod tests {
         };
         assert_eq!(chord_keycaps(chord), expected);
         let plain = Chord {
+            control: false,
             key: 'w',
             shift: false,
             option: false,
@@ -910,6 +978,31 @@ mod tests {
                 ((*name).to_owned(), chords)
             })
             .collect()
+    }
+
+    #[test]
+    fn all_default_shortcuts_are_listed_remappable_and_clearable() {
+        for binding in DEFAULTS {
+            let action = binding.shortcut;
+            let name = action.name().unwrap();
+            assert!(
+                settings_list().iter().any(|(_, entry, _)| *entry == action),
+                "{name}"
+            );
+            assert_eq!(Chord::parse(&binding.chord.to_string()), Ok(binding.chord));
+            let (changed, errors) = resolve(&overrides(&[(name, &["mod+shift+alt+j"])]));
+            assert!(errors.is_empty(), "{name}: {errors:?}");
+            assert_eq!(
+                shortcut_in(&changed, Chord::new('j', true, true)),
+                Some(action)
+            );
+            assert_eq!(shortcut_in(&changed, binding.chord), None, "{name}");
+            let (cleared, _) = resolve(&overrides(&[(name, &[])]));
+            assert!(
+                !cleared.iter().any(|entry| entry.shortcut == action),
+                "{name}"
+            );
+        }
     }
 
     #[test]

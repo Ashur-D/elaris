@@ -108,11 +108,23 @@ pub fn extension_chord(chord: elaris_core::keybindings::Chord) -> Option<String>
     if chord.option {
         key.push_str("Alt+");
     }
-    key.push_str("Ctrl+");
+    if chord.function_number().is_none() {
+        key.push_str(if chord.control { "MacCtrl+" } else { "Ctrl+" });
+    }
     if chord.shift {
         key.push_str("Shift+");
     }
-    key.push_str(&extension_character(chord.key)?);
+    match chord.key {
+        elaris_core::keybindings::Chord::PAGE_UP => key.push_str("PageUp"),
+        elaris_core::keybindings::Chord::PAGE_DOWN => key.push_str("PageDown"),
+        _ => {
+            if let Some(n) = chord.function_number() {
+                key.push_str(&format!("F{n}"));
+            } else {
+                key.push_str(&extension_character(chord.key)?);
+            }
+        }
+    }
     Some(key)
 }
 

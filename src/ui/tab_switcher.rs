@@ -29,6 +29,7 @@ const STRIDE: f32 = CARD + GAP;
 const HEIGHT: f32 = 166.0;
 
 pub(crate) struct Switcher {
+    control: bool,
     origin: Option<TabId>,
     previous_focus: Option<String>,
     candidates: Vec<TabId>,
@@ -53,45 +54,48 @@ impl Switcher {
 }
 
 pub(crate) fn cycle_key(state: &mut AppState, event: &KeyEvent, tx: &mut Tx) -> bool {
-    if !event.mods.ctrl
-        || event.mods.alt
-        || event.mods.logo
-        || (cfg!(elaris_ui = "macos") && event.mods.cmd)
-    {
-        return false;
-    }
-    let direct = match event.key {
-        Key::Tab => None,
-        Key::PageUp if !event.mods.shift => Some(Shortcut::PreviousTab),
-        Key::PageDown if !event.mods.shift => Some(Shortcut::NextTab),
+    let backwards = match shortcuts::shortcut(event) {
+        Some(Shortcut::CycleRecentTab) => false,
+        Some(Shortcut::CycleRecentTabBack) => true,
+        Some(action @ (Shortcut::PagePreviousTab | Shortcut::PageNextTab)) => {
+            if !state.tab_drag.is_dragging() {
+                shortcuts::dispatch(state, action, tx);
+            }
+            return true;
+        }
         _ => return false,
     };
-    if state.tab_drag.is_dragging() {
-        return true;
+    cycle(state, backwards, event.mods.ctrl, tx);
+    if !event.mods.cmd && !event.mods.ctrl {
+        commit(state, tx);
     }
-    if let Some(shortcut) = direct {
-        shortcuts::dispatch(state, shortcut, tx);
-        return true;
+    true
+}
+
+pub(crate) fn cycle(state: &mut AppState, backwards: bool, control: bool, tx: &mut Tx) {
+    if state.tab_drag.is_dragging() {
+        return;
     }
     reconcile(state, tx);
     if let Some(switcher) = &mut state.tab_switcher {
-        switcher.advance(event.mods.shift);
+        switcher.advance(backwards);
         tx.motion(theme::TAB_REORDER_MOTION);
     } else {
         let candidates = state.browser.recent_tabs();
         if candidates.len() < 2 {
-            return true;
+            return;
         }
         let origin = state.browser.active_tab().map(Tab::id);
         let mut switcher = Switcher {
+            control,
             origin,
             previous_focus: tx.focused().map(str::to_owned),
             selected: candidates[0],
             membership_revision: state.browser.tab_membership_revision(),
             candidates,
         };
-        if origin.is_some() || event.mods.shift {
-            switcher.advance(event.mods.shift);
+        if origin.is_some() || backwards {
+            switcher.advance(backwards);
         }
         state.dismiss_context_menu();
         state.dismiss_page_menu();
@@ -99,7 +103,14 @@ pub(crate) fn cycle_key(state: &mut AppState, event: &KeyEvent, tx: &mut Tx) -> 
         tx.focus(PANEL, false);
         tx.motion(theme::TAB_PRESENCE_MOTION);
     }
-    true
+}
+
+pub(crate) fn commit(state: &mut AppState, tx: &mut Tx) {
+    let target = state
+        .tab_switcher
+        .as_ref()
+        .map(|switcher| switcher.selected);
+    finish(state, target, tx);
 }
 
 pub(crate) fn finish(state: &mut AppState, target: Option<TabId>, tx: &mut Tx) {
@@ -153,15 +164,19 @@ pub(crate) fn reconcile(state: &mut AppState, tx: &mut Tx) -> bool {
 
 fn physical(state: &mut AppState, input: &PhysicalInput, tx: &mut Tx) -> bool {
     match input {
-        PhysicalInput::Modifiers(mods) if !mods.ctrl => {
-            let Some(target) = state
-                .tab_switcher
-                .as_ref()
-                .map(|switcher| switcher.selected)
-            else {
+        PhysicalInput::Modifiers(mods) => {
+            let Some(switcher) = &state.tab_switcher else {
                 return false;
             };
-            finish(state, Some(target), tx);
+            let held = if switcher.control {
+                mods.ctrl
+            } else {
+                mods.cmd
+            };
+            if held {
+                return false;
+            }
+            commit(state, tx);
             true
         }
         _ => false,
@@ -180,13 +195,7 @@ fn key(state: &mut AppState, event: &KeyEvent, tx: &mut Tx) -> bool {
                 tx.motion(theme::TAB_REORDER_MOTION);
             }
         }
-        Key::Enter => {
-            let selected = state
-                .tab_switcher
-                .as_ref()
-                .map(|switcher| switcher.selected);
-            finish(state, selected, tx);
-        }
+        Key::Enter => commit(state, tx),
         _ if event.mods.cmd || event.mods.logo => return false,
         _ => {}
     }
@@ -404,6 +413,40 @@ mod tests {
     fn release(runtime: &mut Runtime<AppState>) {
         runtime.physical_input(PhysicalInput::Modifiers(Mods::default()));
         runtime.frame(0.0);
+    }
+
+    #[test]
+    fn recorded_switcher_uses_its_new_direction_and_modifier() {
+        let (mut runtime, ids) = runtime();
+        let event = KeyEvent {
+            key: Key::Command('j'),
+            mods: Mods {
+                cmd: true,
+                shift: true,
+                alt: true,
+                ..Mods::default()
+            },
+        };
+        runtime.state.toggle_recording(Shortcut::CycleRecentTab);
+        assert!(runtime.state.record_key(&event));
+        assert!(runtime.state.shortcut_recorder.recording.is_none());
+        cycle(&mut runtime, false);
+        assert!(runtime.state.tab_switcher.is_none());
+        runtime.key(event);
+        runtime.frame(0.0);
+        runtime.physical_input(PhysicalInput::Modifiers(Mods {
+            cmd: true,
+            ..Mods::default()
+        }));
+        assert_eq!(
+            runtime.state.tab_switcher.as_ref().unwrap().selected,
+            ids[1]
+        );
+        release(&mut runtime);
+        assert_eq!(runtime.state.browser.active_tab().unwrap().id(), ids[1]);
+        runtime.state.reset_shortcut(Shortcut::CycleRecentTab);
+        cycle(&mut runtime, false);
+        assert!(runtime.state.tab_switcher.is_some());
     }
 
     #[test]

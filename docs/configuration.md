@@ -464,11 +464,12 @@ toggle_sidebar = ["mod+shift+s", "mod+e"]  # several; menus show the first
 copy_address = ""                          # no keys at all
 ```
 
-A chord is `mod`, then optionally `shift` and `alt`, then one key, joined with `+`. `mod` is the
+A chord is `mod` or `ctrl`, then optionally `shift` and `alt`, then one key, joined with `+`. `mod` is the
 platform's shortcut modifier: Command on macOS and Control on Linux, so one file works on both.
 `alt` (or `option`) is Option on macOS. Write the key unshifted, `[` rather than `{`, and the `+`
-key as `plus`. Modifier names are case-insensitive. Chords that use `cmd` or `ctrl` are rejected,
-so their meaning on another platform is never a surprise.
+key as `plus`. Use `ctrl` for physical Control on either platform. Named keys include `tab`,
+`pageup` and `pagedown`. Function keys `f1` to `f19` can be used alone or with `shift`.
+Modifier names are case-insensitive.
 
 Overrides win: a chord you assign is removed from whichever action had it by default. These are
 reported in Settings and skipped:
@@ -478,11 +479,13 @@ reported in Settings and skipped:
 - a chord reserved for editing or the application: `mod` with `z`, `shift+z`, `x`, `c`, `v`, `a`
   or `q`, and on macOS `h` and `m`.
 
-Control+Page Up and Control+Page Down are fixed shortcuts. They switch immediately to the
-previous or next tab in the current space, wrapping at either end. Control+Tab previews
-recently used tabs instead.
+By default, Control+Page Up and Control+Page Down switch immediately to the previous or
+next tab in the current space. Control+Tab and Control+Shift+Tab preview recently used
+tabs until you release Control. Rebind each direction separately in Settings → Keyboard.
+With a `mod` binding, release Command on macOS or Control on Linux to select the tab.
+Function keys without a primary modifier switch immediately.
 
-Escape and Control-Tab remain contextual. Use `mod+k` to search commands by name, including
+Escape remains contextual. Use `mod+k` to search commands by name, including
 ones without a default shortcut. Numbered shortcuts follow the current order of tabs and spaces.
 With a tab open, press `mod+p`, enter a web address or search, and press Enter to preview it
 in Peek. Escape closes the preview without replacing the original tab.
@@ -559,6 +562,13 @@ in Peek. Escape closes the preview without replacing the original tab.
 | `reset_zoom` | `mod+0` |
 | `previous_tab` | `mod+shift+[` |
 | `next_tab` | `mod+shift+]` |
+| `cycle_recent_tab` | `ctrl+tab` |
+| `cycle_recent_tab_back` | `ctrl+shift+tab` |
+| `page_previous_tab` | `ctrl+pageup` |
+| `page_next_tab` | `ctrl+pagedown` |
+| `focus_next_region` | `f6` |
+| `focus_previous_region` | `shift+f6` |
+| `paste_plain_text` | `mod+shift+v` |
 | `select_last_tab` | `mod+9` |
 | `toggle_sidebar` | `mod+s` |
 | `open_history` | `mod+y` on macOS, `mod+h` on Linux |

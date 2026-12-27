@@ -70,7 +70,7 @@ impl AppState {
         }
         let Some(chord) = shortcuts::chord_of(event) else {
             let modifier = if cfg!(target_os = "macos") {
-                "⌘ Command"
+                "⌘ Command or ⌃ Control"
             } else {
                 "Ctrl"
             };

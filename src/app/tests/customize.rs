@@ -238,6 +238,48 @@ fn holding_a_conflicting_chord_does_not_confirm_reassignment() {
 }
 
 #[test]
+fn keyboard_settings_can_transfer_control_tab_and_restore_the_switcher() {
+    let mut state = AppState::new(Some("elaris://settings"));
+    state.show_settings_category("settings-keyboard");
+    state.shortcut_filter.text = "recent tabs".into();
+    let mut runtime = elaris_ui::Runtime::new(
+        state,
+        crate::ui::view,
+        (1280.0, 800.0),
+        elaris_ui::Env::new(false, 1.0),
+    );
+    runtime.set_on_key_capture(Some(crate::ui::focus_regions::capture));
+    runtime.frame(0.0);
+    assert!(find(&runtime, "shortcut-keys-cycle_recent_tab").is_some());
+    let [x, y, w, h] = find(&runtime, "shortcut-keys-cycle_recent_tab_back").unwrap();
+    runtime.pointer_down(x + w / 2.0, y + h / 2.0);
+    runtime.pointer_up(x + w / 2.0, y + h / 2.0);
+    runtime.frame(0.0);
+    let tab = || KeyEvent {
+        key: Key::Tab,
+        mods: Mods {
+            ctrl: true,
+            ..Mods::default()
+        },
+    };
+    runtime.key(tab());
+    runtime.frame(0.0);
+    assert!(runtime.state.shortcut_recorder.pending.is_some());
+    runtime.key(tab());
+    runtime.frame(0.0);
+    assert_eq!(
+        crate::shortcuts::shortcut(&tab()),
+        Some(Shortcut::CycleRecentTabBack)
+    );
+    assert!(runtime.state.tab_switcher.is_none());
+    runtime.state.reset_shortcut(Shortcut::CycleRecentTabBack);
+    assert_eq!(
+        crate::shortcuts::shortcut(&tab()),
+        Some(Shortcut::CycleRecentTab)
+    );
+}
+
+#[test]
 fn the_keyboard_page_records_a_chord_before_it_runs_as_a_shortcut() {
     let mut state = AppState::new(Some("elaris://settings"));
     state.show_settings_category("settings-keyboard");
