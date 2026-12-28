@@ -143,6 +143,8 @@ fn settings_screenshots() {
                 "tab-switcher",
                 "horizontal-tabs",
                 "horizontal-spaces",
+                "horizontal-browser-menu",
+                "sidebar-browser-menu",
                 "horizontal-bookmarks",
                 "horizontal-bookmarks-menu",
                 "horizontal-site-hover",
@@ -564,6 +566,7 @@ pub(super) fn fixture(key: &'static str) -> AppState {
         "page-privacy" => "elaris://privacy",
         "page-unknown" => "elaris://nothing-here",
         "sidebar-address-idle" => "google.com",
+        "horizontal-browser-menu" | "sidebar-browser-menu" => "https://example.com/",
         "site-shields-summary" | "site-shields" => "https://news.example.com/",
         "http-authentication" => "https://accounts.example.com/",
         "form-suggestions" | "extension-sidebar" => "example.com",
@@ -823,6 +826,18 @@ pub(super) fn fixture(key: &'static str) -> AppState {
             {
                 state.browser.open_tab(route).unwrap();
             }
+        }
+        "horizontal-browser-menu" | "sidebar-browser-menu" => {
+            if key.starts_with("horizontal-") {
+                state.set_layout_preset(elaris_core::settings::LayoutPresetId::Horizontal);
+            }
+            let other = state
+                .browser
+                .create_space("Work", None, None, state.browser.active_profile())
+                .unwrap();
+            state.browser.set_space_icon(other, Some("folder".into()));
+            state.open_keyed_dropdown("toolbar-menu");
+            state.open_menu_submenu = Some(("browser-menu-space".into(), 0));
         }
         "horizontal-spaces" => {
             state.set_layout_preset(elaris_core::settings::LayoutPresetId::Horizontal);

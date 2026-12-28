@@ -320,10 +320,10 @@ fn the_bottom_row_fits_inside_the_sidebar_with_the_dock_centred() {
         .expect("the bottom row");
     let width = row_x + row_w;
     let ([x, _, w, _], _) = window
-        .presented("sidebar-settings")
-        .expect("settings button");
+        .presented("toolbar-menu")
+        .expect("browser menu button");
     let ([dock_x, _, dock_w, _], _) = window.presented("space-dock").expect("the dock");
-    assert!(x + w <= width, "settings ends at {} of {width}", x + w);
+    assert!(x + w <= width, "menu ends at {} of {width}", x + w);
     // The dock sits in the middle of the row, give or take the buttons' uneven sides.
     let off = (dock_x + dock_w / 2.0 - (row_x + row_w / 2.0)).abs();
     assert!(off < 8.0, "the dock is {off} points off centre");
@@ -1152,16 +1152,16 @@ fn a_crowded_dock_leaves_room_for_the_buttons_beside_it() {
         let rect = |key: &str| window.presented(key).expect(key).0;
         let [row_x, _, row_w, _] = rect("toolbar-end");
         let [dock_x, _, dock_w, _] = rect("space-dock");
-        let [settings_x, _, settings_w, _] = rect("sidebar-settings");
+        let [menu_x, _, menu_w, _] = rect("toolbar-menu");
         assert!(
-            dock_x + dock_w <= settings_x,
-            "the dock ends at {} over Settings at {settings_x}",
+            dock_x + dock_w <= menu_x,
+            "the dock ends at {} over the menu at {menu_x}",
             dock_x + dock_w
         );
         assert!(
-            settings_x + settings_w <= row_x + row_w,
-            "Settings ends at {} past the row's end at {}",
-            settings_x + settings_w,
+            menu_x + menu_w <= row_x + row_w,
+            "Menu ends at {} past the row's end at {}",
+            menu_x + menu_w,
             row_x + row_w
         );
     }
@@ -1250,6 +1250,11 @@ fn tab_reaches_settings_and_the_arrows_stay_among_the_spaces() {
     use elaris_ui::{Key, KeyEvent, Mods};
 
     let mut window = window();
+    window.update(|state, _| {
+        *state.settings.toolbar.end.last_mut().unwrap() =
+            elaris_core::settings::ToolbarItem::Settings;
+    });
+    window.frame(1.0);
     let ids: Vec<_> = window
         .state
         .browser
