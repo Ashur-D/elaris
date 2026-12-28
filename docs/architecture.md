@@ -84,8 +84,9 @@ Native pages choose a standard scrolling frame or provide a custom view. Setting
 `src/app/lifecycle/poll.rs` runs the frame in order. A phase that asks for a rebuild must not
 skip later phases: accumulate changes with `|=`, not a short-circuiting `||`. The browser's
 `Polled` result also carries effects such as visits and download notices. Process those even
-when the window is inactive. Idle transitions, revealing a tab and a visible Global Privacy
-Control switch can request a commit independently of the active-window check.
+when the window is inactive. Idle transitions, revealing a tab, closing the floating sidebar
+and a visible Global Privacy Control switch can request a commit independently of the
+active-window check.
 
 The storage worker publishes two revisions per profile. Visits and title changes invalidate
 both the History list and site suggestions. Completing a search only invalidates suggestions.

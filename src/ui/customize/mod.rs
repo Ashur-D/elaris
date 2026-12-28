@@ -278,7 +278,10 @@ mod tests {
                 1278.0
             };
             runtime.pointer_move(edge, 320.0);
+            runtime.frame(0.0);
             runtime.frame(1.0);
+            runtime.update_if(|state, tx| crate::ui::settle_sidebar_peek(state, tx.clock(), tx));
+            runtime.frame(0.0);
             runtime.frame(1.0);
             let tab = runtime.state.browser.active_tab().unwrap().id();
             let [tx, ty, tw, th] = runtime.presented(&format!("tab-{}", tab.raw())).unwrap().0;

@@ -389,6 +389,7 @@ impl super::AppState {
     pub(crate) fn set_sidebar_side(&mut self, side: SidebarSide) {
         if self.settings.sidebar_side != side {
             self.reset_tab_chrome();
+            self.sidebar.forget_exit();
             self.settings.sidebar_side = side;
             self.save_setting(SettingsChange::SidebarSide(side));
         }
@@ -581,6 +582,9 @@ impl super::AppState {
         };
         if shape(&self.settings) != shape(next) {
             self.reset_chrome();
+        }
+        if self.settings.sidebar_side != next.sidebar_side {
+            self.sidebar.forget_exit();
         }
         if self.settings.pinned_close != next.pinned_close {
             self.forget_close_prompt();

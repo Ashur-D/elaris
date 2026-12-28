@@ -46,6 +46,8 @@ pub(crate) struct Handlers {
     pub on_middle_press: Option<PressFn>,
     /// `El::on_any_press`: passive window-wide mouse button-down observer.
     pub on_any_press: Option<AnyPressFn>,
+    /// `El::on_pointer_exit`.
+    pub on_pointer_exit: Option<PressFn>,
     pub on_hover: Option<PressFn>,
     pub on_hover_change: Option<WindowFocusFn>,
     /// `El::on_focus_change`: this element gained (`true`) or lost (`false`) focus.
@@ -201,6 +203,7 @@ impl Empty for Handlers {
         on_secondary_press: None,
         on_middle_press: None,
         on_any_press: None,
+        on_pointer_exit: None,
         on_hover: None,
         on_hover_change: None,
         on_focus_change: None,
