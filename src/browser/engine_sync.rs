@@ -227,7 +227,10 @@ impl Browser {
                     let progress = tab.load_progress;
                     let reading = tab.reading();
                     polled.changed |= tab.update(update);
-                    sync_views |= reading && !tab.reading();
+                    if reading && !tab.reading() {
+                        sync_views = true;
+                        polled.changed = true;
+                    }
                     polled.progress_changed |= tab.load_progress != progress;
                     let started = !progress.resetting && tab.load_progress.resetting;
                     if committed {

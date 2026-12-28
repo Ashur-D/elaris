@@ -56,6 +56,23 @@ fn reply(fake: &FakeEngine, id: TabId, request: u64) {
 }
 
 #[test]
+fn reader_fullscreen_request_redraws_the_restored_page_without_a_frame() {
+    let (mut browser, fake, id) = page(false);
+    let token = request(&mut browser, &fake, id);
+    reply(&fake, id, token);
+    browser.poll();
+    assert!(browser.tab(id).unwrap().reading());
+    sent(&fake);
+    fake.updates
+        .send(Update::Tab(id, TabUpdate::FullscreenAsked(true)))
+        .unwrap();
+    let polled = browser.poll();
+    assert!(!browser.tab(id).unwrap().reading());
+    assert!(polled.changed, "closing Reader needs a redraw");
+    assert!(sent(&fake).contains(&view(id, ViewCommand::Visible(true))));
+}
+
+#[test]
 fn reader_uses_the_same_view_and_back_restores_it_without_navigation() {
     for private in [false, true] {
         let (mut browser, fake, id) = page(private);
