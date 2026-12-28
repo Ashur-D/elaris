@@ -1,17 +1,19 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use elaris_ui::tok::type_;
-use elaris_ui::{El, Link, LinkPaint, ScrollSpec, Span, TextStyle, Tx, col, row, text};
-use elaris_ui_kit::Button;
+use elaris_ui::{
+    El, Link, LinkPaint, LiveRegion, ScrollSpec, Span, TextStyle, Tx, col, el, row, text,
+};
 
 use super::components::controls;
+use super::components::widgets::block_pointer;
 use super::theme::{self, Theme};
 use super::{icons, viewport};
 use crate::app::AppState;
 use crate::browser::reader::{Article, Block, Kind, Reader};
 use crate::tab::{Tab, TabId};
 
-pub(super) fn action(state: &AppState) -> Option<(TabId, &'static str)> {
+pub(crate) fn action(state: &AppState) -> Option<(TabId, &'static str)> {
     let tab = state.browser.active_tab()?;
     let id = tab.id();
     if state.is_mini() || state.picking_element(id) {
@@ -26,7 +28,7 @@ pub(super) fn action(state: &AppState) -> Option<(TabId, &'static str)> {
     Some((id, label))
 }
 
-pub(super) fn toggle(state: &mut AppState, id: TabId, tx: &mut Tx) {
+pub(crate) fn toggle(state: &mut AppState, id: TabId, tx: &mut Tx) {
     if action(state).is_none_or(|(target, _)| target != id) {
         return;
     }
@@ -39,20 +41,6 @@ pub(super) fn toggle(state: &mut AppState, id: TabId, tx: &mut Tx) {
     tx.focus(viewport::focus_key(&state.browser), false);
 }
 
-pub(super) fn button(state: &AppState, theme: &Theme) -> Option<El> {
-    let (id, label) = action(state)?;
-    Some(
-        controls::icon_button(
-            "reader-button",
-            label,
-            &icons::BOOK,
-            theme::ICON_BUTTON,
-            theme,
-        )
-        .on_press_tx(move |state: &mut AppState, tx| toggle(state, id, tx)),
-    )
-}
-
 pub(super) fn view(tab: &Tab, article: &Article, dark: bool, inset: f32, scroll: &str) -> El {
     let id = tab.id();
     let request = article.request;
@@ -62,7 +50,8 @@ pub(super) fn view(tab: &Tab, article: &Article, dark: bool, inset: f32, scroll:
         .w_full()
         .max_w((size * 38.0).min(840.0))
         .px(theme::PAGE_SECTION_GAP)
-        .py(theme::PAGE_CATEGORY_GAP)
+        .pt(theme::FIND_INSET + theme::FIND_HEIGHT + theme::PAGE_CATEGORY_GAP)
+        .pb(theme::PAGE_CATEGORY_GAP)
         .gap(size * 0.85)
         .child(
             text(tab.url.as_str())
@@ -113,10 +102,6 @@ pub(super) fn view(tab: &Tab, article: &Article, dark: bool, inset: f32, scroll:
         .h_full()
         .min_h(0.0)
         .pt(inset)
-        .scroll(ScrollSpec {
-            stick_bottom: false,
-        })
-        .child(toolbar(id, article, &theme))
         .child(
             col()
                 .key(scroll)
@@ -127,6 +112,13 @@ pub(super) fn view(tab: &Tab, article: &Article, dark: bool, inset: f32, scroll:
                     stick_bottom: false,
                 })
                 .child(row().w_full().justify_center().child(body)),
+        )
+        .child(
+            row()
+                .key(format!("reader-{request}-controls-position"))
+                .pin(Some(0.0), Some(inset + theme::FIND_INSET), Some(0.0), None)
+                .justify_center()
+                .child(toolbar(id, article, &theme)),
         )
 }
 
@@ -144,63 +136,106 @@ fn select_article(state: &mut AppState, id: TabId, request: u64) -> Option<&mut 
 }
 
 fn toolbar(id: TabId, article: &Article, theme: &Theme) -> El {
-    let kit = theme.kit(theme.internal_page);
     let dark = theme.dark;
     let request = article.request;
-    let resize = |label: &'static str, help: &'static str, delta, disabled| {
-        Button::new(label)
-            .help(help)
-            .disabled(disabled)
-            .on_press(move |state: &mut AppState| {
-                if let Some(article) = select_article(state, id, request) {
-                    article.resize(delta);
-                }
-            })
-            .build(&kit)
-            .label(help)
+    let button = |name: &str, label: &str, glyph, disabled: bool| {
+        controls::compact_icon_button_style(
+            &format!("reader-{request}-{name}"),
+            label,
+            glyph,
+            theme::FIND_BUTTON,
+            theme::FIND_ICON,
+            theme,
+        )
+        .continuous_corners()
+        .role("button")
+        .focusable(!disabled)
+        .disabled(disabled)
+        .opacity(if disabled {
+            theme.disabled_opacity
+        } else {
+            1.0
+        })
     };
-    row()
-        .w_full()
+    let resize = |name: &str, label: &str, glyph, delta, disabled| {
+        button(name, label, glyph, disabled).on_press(move |state: &mut AppState| {
+            if let Some(article) = select_article(state, id, request) {
+                article.resize(delta);
+            }
+        })
+    };
+    let divider = || {
+        el().size(theme::OMNIBOX_BORDER_WIDTH, theme::FIND_CLOSE_RULE)
+            .fill(theme.overlay_border)
+    };
+    block_pointer(row())
+        .key(format!("reader-{request}-controls"))
+        .h(theme::FIND_HEIGHT)
+        .px(theme::FIND_PADDING)
+        .gap(theme::FIND_GAP)
         .center_y()
-        .justify_center()
-        .flex_wrap()
-        .gap(theme::TAB_GAP)
-        .padding(theme::ROW_PADDING)
+        .radius(theme::FIND_RADIUS)
+        .continuous_corners()
+        .fill(theme.overlay_panel)
+        .border(theme::OMNIBOX_BORDER_WIDTH, theme.overlay_border)
+        .shadow(
+            theme::FIND_SHADOW_Y,
+            theme::FIND_SHADOW_BLUR,
+            theme.overlay_shadow.alpha(theme::FIND_SHADOW_ALPHA),
+        )
+        .role("group")
+        .label("Reader View controls")
         .child(
-            Button::new("Exit Reader View")
-                .icon(&icons::BACK)
-                .on_press_tx(move |state: &mut AppState, tx| {
+            button("exit", "Exit Reader View", &icons::BACK, false).on_press_tx(
+                move |state: &mut AppState, tx| {
                     if select_article(state, id, request).is_some() {
                         state.browser.exit_reader(id);
                         tx.focus(viewport::focus_key(&state.browser), false);
                     }
-                })
-                .build(&kit)
-                .key(format!("reader-{request}-exit")),
+                },
+            ),
         )
-        .child(
-            resize("A−", "Decrease text size", -1, article.size == Article::MIN)
-                .key(format!("reader-{request}-smaller")),
-        )
+        .child(divider())
+        .child(resize(
+            "smaller",
+            "Decrease text size",
+            &icons::MINIMIZE,
+            -1,
+            article.size == Article::MIN,
+        ))
         .child(
             text(article.size.to_string())
-                .font(type_::LABEL)
-                .color(theme.text),
+                .key(format!("reader-{request}-size"))
+                .font(theme::FIND_COUNT_TEXT.features("'tnum' 1"))
+                .color(theme.text)
+                .single_line()
+                .label(format!("Text size {}", article.size))
+                .live_region(LiveRegion::Polite),
         )
+        .child(resize(
+            "larger",
+            "Increase text size",
+            &icons::PLUS,
+            1,
+            article.size == Article::MAX,
+        ))
+        .child(divider())
         .child(
-            resize("A+", "Increase text size", 1, article.size == Article::MAX)
-                .key(format!("reader-{request}-larger")),
-        )
-        .child(
-            Button::new(if dark { "Light" } else { "Dark" })
-                .icon(if dark { &icons::SUN } else { &icons::MOON })
-                .on_press(move |state: &mut AppState| {
-                    if let Some(article) = select_article(state, id, request) {
-                        article.dark = Some(!dark);
-                    }
-                })
-                .build(&kit)
-                .key(format!("reader-{request}-theme")),
+            button(
+                "theme",
+                if dark {
+                    "Use light page"
+                } else {
+                    "Use dark page"
+                },
+                if dark { &icons::SUN } else { &icons::MOON },
+                false,
+            )
+            .on_press(move |state: &mut AppState| {
+                if let Some(article) = select_article(state, id, request) {
+                    article.dark = Some(!dark);
+                }
+            }),
         )
 }
 

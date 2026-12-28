@@ -657,6 +657,7 @@ fn connection(
 
 fn action_tiles<S: 'static>(panel: &Panel, apply: Edit<'_, S>) -> El {
     let Panel {
+        site,
         done,
         theme,
         reduced,
@@ -668,6 +669,12 @@ fn action_tiles<S: 'static>(panel: &Panel, apply: Edit<'_, S>) -> El {
         .gap(design::ACTION_GAP);
     for action in SiteControlAction::ALL {
         let confirmed = done == Some(action);
+        let (label, enabled) = match action {
+            SiteControlAction::Reader => {
+                (site.reader.unwrap_or(action.label()), site.reader.is_some())
+            }
+            _ => (action.label(), true),
+        };
         let glyph = match action {
             SiteControlAction::CopyUrl => controls::confirm_glyph(
                 "site-action-copy",
@@ -683,6 +690,7 @@ fn action_tiles<S: 'static>(panel: &Panel, apply: Edit<'_, S>) -> El {
             SiteControlAction::Reload => {
                 icon(&icons::RELOAD, design::ACTION_GLYPH).color(theme.text)
             }
+            SiteControlAction::Reader => icon(&icons::BOOK, design::ACTION_GLYPH).color(theme.text),
             SiteControlAction::Settings => {
                 icon(&icons::SETTINGS, design::ACTION_GLYPH).color(theme.text)
             }
@@ -700,22 +708,30 @@ fn action_tiles<S: 'static>(panel: &Panel, apply: Edit<'_, S>) -> El {
                 theme::ACTIVE_SHADOW_BLUR,
                 theme.tab_active_shadow,
             )
-            .hover(theme.hover)
-            .press(theme.press)
-            .press_scale(if reduced { 1.0 } else { theme::PRESS_SCALE })
             .focus_ring(theme::FOCUS_WIDTH, 1.0, theme.focus)
-            .label(action.label())
+            .label(label)
             .help(if confirmed {
-                action.confirmation().unwrap_or(action.label())
+                action.confirmation().unwrap_or(label)
             } else {
-                action.label()
+                label
             })
             .help_side(elaris_ui::Side::Right)
             .help_open(confirmed)
             .role("button")
-            .focusable(true)
+            .focusable(enabled)
+            .disabled(!enabled)
             .child(glyph);
-        actions = actions.child(press(tile, apply, SiteControlEvent::Action(action)));
+        actions = actions.child(if enabled {
+            press(
+                tile.hover(theme.hover)
+                    .press(theme.press)
+                    .press_scale(if reduced { 1.0 } else { theme::PRESS_SCALE }),
+                apply,
+                SiteControlEvent::Action(action),
+            )
+        } else {
+            tile.opacity(theme.disabled_opacity)
+        });
     }
     actions
 }

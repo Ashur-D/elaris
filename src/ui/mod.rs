@@ -34,7 +34,7 @@ pub(crate) mod press_ripple;
 mod profiles;
 mod prompt_card;
 mod quit_dialog;
-mod reader;
+pub(crate) mod reader;
 mod shortcuts_panel;
 mod sidebar;
 pub(crate) mod spaces;

@@ -455,6 +455,7 @@ fn reader_follows_the_document_through_same_document_navigation() {
 fn reader_owns_page_keys_and_size_until_escape() {
     use crate::browser::reader::Reader;
     use crate::engine::TabUpdate;
+    use crate::site_controls::SiteControlAction;
     use elaris::ladybird::ReaderSnapshot;
 
     let (mut ui, fake) = page_window();
@@ -474,7 +475,31 @@ fn reader_owns_page_keys_and_size_until_escape() {
         ui.pointer_up(x, y);
         settle(ui);
     };
-    click(&mut ui, "reader-button");
+    // Only the page's own controls offer Reader View, never the address.
+    assert!(ui.presented("reader-button").is_none());
+    let tile = format!("site-action-{}", SiteControlAction::Reader as usize);
+    let shown = |ui: &mut Runtime<AppState>| {
+        ui.update(|state, _| state.site_permissions_open = true);
+        settle(ui);
+        let elements = ui.elements();
+        let found = elements
+            .iter()
+            .find(|el| el.key.as_deref() == Some(&*tile) && !el.exiting)
+            .unwrap();
+        (found.label.clone().unwrap(), found.focusable)
+    };
+    ui.update(move |state, _| state.browser.tab_mut(id).unwrap().loading = true);
+    assert_eq!(shown(&mut ui), ("Show Reader View".into(), false));
+    click(&mut ui, &tile);
+    assert!(
+        fake.commands
+            .try_iter()
+            .all(|command| !matches!(command, Command::View(_, ViewCommand::RequestReader(_))))
+    );
+    ui.update(move |state, _| state.browser.tab_mut(id).unwrap().loading = false);
+    assert_eq!(shown(&mut ui), ("Show Reader View".into(), true));
+    click(&mut ui, &tile);
+    assert!(!ui.state.site_permissions_open);
     let token = fake
         .commands
         .try_iter()
@@ -499,11 +524,18 @@ fn reader_owns_page_keys_and_size_until_escape() {
     });
     settle(&mut ui);
     assert!(ui.presented(&format!("reader-{token}-exit")).is_some());
+    assert_eq!(shown(&mut ui), ("Exit Reader View".into(), true));
+    ui.update(|state, _| state.site_permissions_open = false);
+    settle(&mut ui);
     let block = format!("reader-{token}-block-0");
     let top = ui.presented(&block).unwrap().0[1];
     press(&mut ui, Key::PageDown);
     settle(&mut ui);
-    assert!(ui.presented(&block).unwrap().0[1] < top);
+    let paged = ui.presented(&block).unwrap().0[1];
+    assert!(paged < top);
+    ui.wheel(500.0, 400.0, -60.0);
+    settle(&mut ui);
+    assert!(ui.presented(&block).unwrap().0[1] < paged);
     click(&mut ui, &format!("reader-{token}-larger"));
     click(&mut ui, &format!("reader-{token}-theme"));
     let Reader::Open(article) = &ui.state.browser.tab(id).unwrap().reader else {

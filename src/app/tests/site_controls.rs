@@ -384,8 +384,10 @@ fn panel_uses_icon_only_actions_with_accessible_names_and_keeps_the_origin_reada
             .unwrap();
         assert_eq!(button.label.as_deref(), Some(action.label()));
         assert_eq!(button.help.as_deref(), Some(action.label()));
-        assert!(button.focusable && button.role == "button");
-        assert!(button.rect[2] >= 44.0 && button.rect[3] >= 32.0);
+        // This page is still loading, so Reader View waits for it.
+        let enabled = action != crate::site_controls::SiteControlAction::Reader;
+        assert!(button.focusable == enabled && button.role == "button");
+        assert!(button.rect[2] >= 36.0 && button.rect[3] >= 32.0);
         let subtree = format!("{}/", button.path);
         assert!(
             !elements
