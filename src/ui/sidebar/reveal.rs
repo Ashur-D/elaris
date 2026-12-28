@@ -39,6 +39,8 @@ struct View {
     height: f32,
     offset: f32,
     shown: bool,
+    /// Where the list started in the window, below the favourites.
+    start: Option<f32>,
     /// The collapsed folder whose header stood for the row, and how far below the top of the list
     /// the row or header was while it showed whole.
     covering: Option<FolderId>,
@@ -112,12 +114,13 @@ impl Reveal {
     }
 }
 
-/// Notes where the row of the tab that was active last is. Runs before a poll drops the rows of a
-/// space that was left.
+/// Notes where the list and the row of the tab that was active last are. Runs before a poll drops
+/// the rows of a space that was left.
 pub(crate) fn measure_row(state: &mut AppState) {
     let reveal = &mut state.sidebar.reveal;
     if reveal.listed.is_some() && reveal.listed == reveal.space {
         let view = &mut reveal.view;
+        view.start = state.tab_drag.sidebar_viewport().map(|rect| rect[1]);
         view.row = view
             .active
             .and_then(|place| state.tab_drag.row_top(place.tab, view.covering));
@@ -129,8 +132,15 @@ pub(crate) fn measure_row(state: &mut AppState) {
 pub(crate) fn place_preview(state: &AppState, space: SpaceId, tx: &mut Tx) {
     let view = state.sidebar.reveal.left.get(&space);
     let left = view.map_or(0.0, |view| view.offset);
+    // The preview lies below the favourites of the space on screen, which can take more or less
+    // room than the ones of `space`.
+    let start = view.and_then(|view| view.start);
+    let shift = start
+        .filter(|_| state.browser.separate_favourites())
+        .zip(state.tab_drag.sidebar_viewport())
+        .map_or(0.0, |(start, rect)| start - rect[1]);
     let Some(tab) = state.browser.tab_to_show(space) else {
-        tx.scroll_from("space-ghost", left);
+        tx.scroll_from("space-ghost", (left - shift).max(0.0));
         return;
     };
     let unchanged = view.filter(|view| view.active.is_some_and(|place| place.tab == tab));
@@ -140,11 +150,11 @@ pub(crate) fn place_preview(state: &AppState, space: SpaceId, tx: &mut Tx) {
         (None, Some((_, offset, top))) => (*offset, *top),
         (None, None) => (left, None),
     };
-    tx.scroll_from("space-ghost", offset);
+    tx.scroll_from("space-ghost", (offset - shift).max(0.0));
     let row = format!("ghost-{}", tab.raw());
-    let height = state.tab_drag.list_height();
+    let height = state.tab_drag.list_height() - shift;
     if let Some(top) = top.filter(|top| fits(*top, height)) {
-        tx.scroll_key_to(row, top);
+        tx.scroll_key_to(row, top + shift);
     } else if top.is_some() || unchanged.is_none() {
         tx.scroll_into_view_in("space-ghost", row);
     }

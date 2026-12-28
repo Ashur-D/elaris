@@ -189,6 +189,50 @@ fn a_swipe_in_a_window_that_got_smaller_previews_the_active_tab() {
     assert!((landed - previewed).abs() < 1.0, "{landed} vs {previewed}");
 }
 
+/// The list of each space starts below its own favourites, however many the other one has.
+#[test]
+fn a_swipe_between_spaces_with_more_or_fewer_favourites_previews_the_list_where_it_opens() {
+    for (home_favourites, work_favourites) in [(1, 9), (9, 1)] {
+        for extra in [0.0, 1000.0] {
+            let (mut window, [(home, tabs), (work, work_tabs)]) = two_spaces();
+            window.update(|state, _| state.set_separate_favourites(true));
+            for (space, tabs, count) in [
+                (work, &work_tabs, work_favourites),
+                (home, &tabs, home_favourites),
+            ] {
+                switch(&mut window, space);
+                window.update(|state, _| {
+                    for (index, tab) in tabs[..count].iter().enumerate() {
+                        let favourite = TabSection::Favourite;
+                        state.browser.move_tab_to(*tab, favourite, index).unwrap();
+                    }
+                });
+                run(&mut window);
+            }
+            let y = settle_mid_list(&mut window, &tabs) + extra;
+            scroll_to(&mut window, y);
+            // The active tab, or one in the middle of the list once that is scrolled away.
+            let shown: Vec<_> = tabs.iter().filter(|tab| in_view(&window, **tab)).collect();
+            let tab = if extra == 0.0 {
+                tabs[60]
+            } else {
+                assert!(!in_view(&window, tabs[60]));
+                *shown[shown.len() / 2]
+            };
+            let list = window.presented("tabs-scroll").unwrap().0[1];
+            switch(&mut window, work);
+            let other = window.presented("tabs-scroll").unwrap().0[1];
+            assert!((list - other).abs() > 20.0, "{list} vs {other}");
+            let previewed = swipe(&mut window, -1.0, tab);
+            assert_eq!(window.state.browser.active_space(), home);
+            run(&mut window);
+            let landed = row_top(&window, tab).unwrap();
+            assert!((landed - previewed).abs() < 1.0, "{landed} vs {previewed}");
+            assert!((offset(&window) - y).abs() < 0.5);
+        }
+    }
+}
+
 /// As a list scrolled by hand stays put, it also does across a visit to another space.
 #[test]
 fn a_list_left_scrolled_away_from_its_active_tab_comes_back_there() {
