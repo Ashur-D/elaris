@@ -51,7 +51,7 @@ impl Drop for SessionRegistryGuard {
 }
 
 mod accessibility;
-mod bookmarks;
+pub(super) mod bookmarks;
 mod chrome;
 mod compact_layout;
 mod containers;
