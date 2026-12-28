@@ -122,7 +122,7 @@ pub(crate) struct PressRipple {
     pub(crate) until: f64,
 }
 
-type BookmarkHintCache = ((ProfileId, u64), Rc<[omnibox::BookmarkHint]>);
+type BookmarkHintCache = ((ProfileId, u64, Option<u64>), Rc<[omnibox::BookmarkHint]>);
 
 /// State for one Rune window. Its Browser owns its tabs; process services are shared separately.
 pub(crate) struct AppState {
@@ -141,7 +141,7 @@ pub(crate) struct AppState {
     /// The last omnibox suggestions, with every input they were computed from, so a frame that
     /// changed none of them reuses the result instead of recomputing it.
     pub(crate) suggestion_cache: RefCell<Option<(SuggestionCacheKey, Rc<[omnibox::Suggestion]>)>>,
-    pub(super) omnibox_history_revision: Option<(ProfileId, u64)>,
+    pub(super) omnibox_history_revision: Option<(ProfileId, (u64, u64))>,
     /// The open Clear Browsing Data dialog.
     pub(crate) clear_data: Option<clear_data::ClearDataDialog>,
     /// Why the last Clear Browsing Data request of a profile failed.
