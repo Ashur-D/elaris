@@ -116,7 +116,7 @@ const answers = review(scope, async data => {
   if (logChannel) await (await client.channels.fetch(logChannel)).send(data);
 });
 const onCommand = issues(scope, fetch, filed.add);
-const onMessage = chat(scope, luna(run, github.search, { taught: taught.search, latest: github.latest, pages, code: code.search, project: code.project, diffs: pulls(github.get) }), onCommand.offer, Date.now, {
+const onMessage = chat(scope, luna(run, github.search, { taught: taught.search, latest: github.latest, pages, code: code.search, project: code.project, diffs: pulls(github) }), onCommand.offer, Date.now, {
   ...answers, usage: () => used, account: () => usageText(windows), health: status, greet: welcome(`${import.meta.dirname}/.welcomed.json`),
   notes: memory(new URL("memory.md", import.meta.url)),
 });

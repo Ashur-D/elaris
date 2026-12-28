@@ -19,7 +19,7 @@ export function luna(run, search = () => "", { taught = () => "", latest = () =>
     });
     const topic = [...history.filter(turn => turn.role === "user").slice(-2).map(turn => turn.content), question].join(" ");
     const [excerpts, conventions, changes] = open ? await Promise.all([
-      lookUp("source", code(topic)), lookUp("project rules", project()), lookUp("pull request", diffs(question, history)),
+      lookUp("source", code(topic)), lookUp("project rules", project()), lookUp("pull request", diffs(question, history, name)),
     ]) : ["", "", ""];
     const outdated = newest && newest.name !== described;
     const rules = `You are Aris, the friendly support bot in the Elaris browser Discord.
@@ -63,7 +63,8 @@ question allows and as long as it needs, up to 1800 characters. Use Discord Mark
 The notes end with excerpts from Elaris's source on main that may match the question. Use the relevant ones and name the file. Main is ahead of
 the release. If what you need isn't there, say which file or output to paste. You can't open other files, change code, run anything, browse
 the web, or see private issues or anyone's computer.
-When someone names a pull request by number, its changes are in the notes. Read them before you answer. For a review, start with real bugs and risks,
+When someone asks about pull requests by number, author or as a group, their full changes are in the notes. Read them before you answer.
+Discord names can be short for GitHub ones, like ash for Ashur-D. You can't see test results or approvals, so tell them to check those before merging. For a review, start with real bugs and risks,
 each with its file and why it matters, and say so if you don't find any. Name any files the notes say you couldn't see in full. Never say you ran or tested it.
 The project's rules are in the notes too. Follow them in what you suggest for Elaris, and point them out when a change breaks one. The parts about
 committing, pushing and reporting are for coding agents, not you.

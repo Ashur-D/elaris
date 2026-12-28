@@ -11,7 +11,7 @@ function status(item) {
 }
 
 function line(item) {
-  return `#${item.number} ${item.pull_request ? "PR" : "issue"}, ${status(item)}: ${item.title}`;
+  return `#${item.number} ${item.pull_request ? `PR${item.author ? ` by ${item.author}` : ""}` : "issue"}, ${status(item)}: ${item.title}`;
 }
 
 export function tracker(request = fetch, file) {
@@ -23,7 +23,8 @@ export function tracker(request = fetch, file) {
   try {
     const saved = JSON.parse(readFileSync(file, "utf8"));
     items = new Map(saved.items.map(item => [item.number, item]));
-    since = saved.since;
+    // Copies saved before authors were kept are downloaded again.
+    since = saved.items.every(item => "author" in item) ? saved.since : undefined;
   } catch {}
 
   async function get(url) {
@@ -61,9 +62,9 @@ export function tracker(request = fetch, file) {
     let url = since ? `${first}&since=${since}` : first;
     while (url) {
       const response = await get(url);
-      for (const { number, title, body, state, state_reason, draft, closed_at, pull_request } of await response.json()) {
+      for (const { number, title, body, state, state_reason, draft, closed_at, pull_request, user } of await response.json()) {
         items.set(number, {
-          number, title: title.slice(0, 200), body: (body ?? "").slice(0, 3000), state, state_reason, draft, closed_at,
+          number, title: title.slice(0, 200), body: (body ?? "").slice(0, 3000), state, state_reason, draft, closed_at, author: user?.login ?? null,
           pull_request: pull_request && { merged_at: pull_request.merged_at },
         });
       }
@@ -96,5 +97,6 @@ export function tracker(request = fetch, file) {
     ].join("\n");
   }
 
-  return { sync, search, releases, latest, get: number => items.get(number) };
+  return { sync, search, releases, latest, get: number => items.get(number),
+    openPulls: () => [...items.values()].filter(item => item.pull_request && item.state === "open").sort((a, b) => b.number - a.number) };
 }

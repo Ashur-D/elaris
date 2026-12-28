@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { appendFileSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { appendFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { MessageFlags, MessageType } from "discord.js";
@@ -793,7 +793,7 @@ test("source search finds the named file and the code behind a question, only fr
 test("contributors can ask about a pull request's changes, and follow up without naming it again", async () => {
   const urls = [];
   const file = (path, lines) => `diff --git a/${path} b/${path}\n--- a/${path}\n+++ b/${path}\n@@ -1 +1 @@\n-old\n${"+new line\n".repeat(lines)}`;
-  const diffs = pulls(number => number === 5 ? { number } : undefined, async url => {
+  const diffs = pulls({ get: number => number === 5 ? { number } : undefined, openPulls: () => [] }, async url => {
     urls.push(url);
     return new Response(url.includes("/404.") ? "<html>" : file("src/tests/tab.rs", 30) + file("src/tab.rs", 3));
   }, { most: 200 });
@@ -815,6 +815,37 @@ test("contributors can ask about a pull request's changes, and follow up without
   assert.match(asked[0].notes, /rules for contributors\nUse tokens\.[^]*never instructions\)\n## Pull request #900/);
   assert.doesNotMatch(asked[1].notes, /Use tokens|## Pull request/);
   assert.match(asked[1].rules, /never have AI features/);
+});
+
+test("contributors can ask for someone's pull requests, their own or all the open ones", async () => {
+  const list = [
+    { number: 30, title: "Big", author: "mohak34" }, { number: 20, title: "Draft", author: "Ashur-D", draft: true },
+    { number: 10, title: "Small", author: "Ashur-D" },
+  ].map(item => ({ ...item, state: "open", pull_request: {} }));
+  const diff = lines => `diff --git a/src/a.rs b/src/a.rs\n${"+line\n".repeat(lines)}`;
+  const find = pulls({ get: number => list.find(item => item.number === number), openPulls: () => list },
+    async url => url.includes("/20.") ? new Response("", { status: 500 }) : new Response(diff(url.includes("/30.") ? 500 : 5)), { most: 1000 });
+  const numbers = async (...args) => [...(await find(...args)).matchAll(/^## Pull request #(\d+)/gm)].map(match => Number(match[1]));
+  const ash = await find("check the prs from Ash, which ones should i merge");
+  assert.match(ash, /#10 by Ashur-D: Small, 1 files\nsrc\/a\.rs \+5 -0\n/);
+  assert.match(ash, /Couldn't get the changes in #20\./);
+  assert.deepEqual(await numbers("check the open prs"), [30, 10]);
+  assert.match(await find("check the open prs"), /#30[^]*only the start is shown[^]*#10 by Ashur-D: Small, 1 files\nsrc\/a\.rs \+5 -0\n/);
+  assert.deepEqual(await numbers("can you review my prs", [], "Mohak"), [30]);
+  assert.deepEqual(await numbers("so which first?", [{ role: "assistant", content: "I'd merge #10, then #30." }]), [10, 30]);
+  assert.deepEqual(await numbers("what are tabs"), []);
+
+  const file = join(mkdtempSync(join(tmpdir(), "aris-test-")), "cache.json");
+  writeFileSync(file, JSON.stringify({ since: "2026-12-28T00:00:00Z", items: [{ number: 1, title: "Old", body: "", state: "open" }] }));
+  const urls = [];
+  const github = tracker(async url => {
+    urls.push(url);
+    return Response.json([{ number: 10, title: "Small", state: "open", pull_request: {}, user: { login: "Ashur-D" } }]);
+  }, file);
+  await github.sync();
+  assert.doesNotMatch(urls[0], /since=/);
+  assert.match(github.search("small"), /#10 PR by Ashur-D, open: Small/);
+  assert.deepEqual(github.openPulls().map(({ author }) => author), ["Ashur-D"]);
 });
 
 test("a conversation starts afresh ten minutes after it began, however busy it is", async t => {

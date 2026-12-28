@@ -134,7 +134,8 @@ For each question there, it sends OpenAI:
 - Up to 14,000 characters of matching source from `main`. Aris fetches `main` from GitHub every ten minutes into its own ref, `refs/aris/main`, so
   your branches and files don't change. It never reads local edits.
 - `AGENTS.md` and `CONTRIBUTING.md`, so its suggestions follow the project's rules.
-- The public diff of up to two pull requests named by number, up to 60,000 characters. Tests and docs are cut first, and it's told what it can't see.
+- The public diffs of pull requests someone asks about: by number, by author ("the PRs from Ash"), their own ("my PRs") or all the open ones.
+  That's up to 12 pull requests and 500,000 characters. If it's more, the biggest lose tests and docs first, and Aris is told what it can't see.
 
 It still can't run anything or open files. Everyone in these channels shares the account's Codex limit, so keep them private.
 
