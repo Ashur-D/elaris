@@ -2,7 +2,7 @@ use elaris::ladybird::{Event, Ladybird};
 use elaris_core::downloads::{Status as DownloadStatus, Update as DownloadUpdate};
 use std::cell::Cell;
 use std::env;
-use std::io::{Read, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -212,7 +212,9 @@ impl LocalDownloads {
         let thread = thread::spawn(move || {
             while !should_stop.load(Ordering::Relaxed) {
                 match listener.accept() {
-                    Ok((stream, _)) => serve_download(stream),
+                    Ok((stream, _)) => {
+                        let _ = serve_download(stream);
+                    }
                     Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
                         thread::sleep(Duration::from_millis(2));
                     }
@@ -241,30 +243,42 @@ impl Drop for LocalDownloads {
     }
 }
 
-fn serve_download(mut stream: TcpStream) {
-    let mut request = [0; 1024];
-    let _ = stream.read(&mut request);
-    let path = String::from_utf8_lossy(&request);
-    let body = if path.contains("/slow ") {
-        let header = b"HTTP/1.1 200 OK\r\nContent-Length: 16777216\r\nConnection: close\r\n\r\n";
-        if stream.write_all(header).is_err() {
-            return;
-        }
+fn serve_download(mut stream: TcpStream) -> std::io::Result<()> {
+    stream.set_nonblocking(false)?;
+    let timeout = Some(Duration::from_secs(5));
+    stream.set_read_timeout(timeout)?;
+    stream.set_write_timeout(timeout)?;
+    let mut lines = BufReader::new((&stream).take(16 * 1024))
+        .lines()
+        .map_while(Result::ok);
+    let Some(request) = lines.next() else {
+        return Ok(());
+    };
+    if !lines.any(|line| line.is_empty()) {
+        return Ok(());
+    }
+
+    if request.starts_with("GET /slow ") {
+        stream.write_all(
+            b"HTTP/1.1 200 OK\r\nContent-Length: 16777216\r\nConnection: close\r\n\r\n",
+        )?;
         let chunk = [b'x'; 16 * 1024];
         for _ in 0..1024 {
-            if stream.write_all(&chunk).is_err() {
-                return;
-            }
+            stream.write_all(&chunk)?;
             thread::sleep(Duration::from_millis(4));
         }
-        return;
+    } else if request.starts_with("GET /small ") {
+        let body = b"Rust FFI download fixture\n";
+        write!(
+            stream,
+            "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+            body.len()
+        )?;
+        stream.write_all(body)?;
     } else {
-        b"Rust FFI download fixture\n".as_slice()
-    };
-    let header = format!(
-        "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
-        body.len()
-    );
-    let _ = stream.write_all(header.as_bytes());
-    let _ = stream.write_all(body);
+        stream.write_all(
+            b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+        )?;
+    }
+    Ok(())
 }

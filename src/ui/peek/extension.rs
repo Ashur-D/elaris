@@ -84,7 +84,7 @@ pub(super) fn panel(
     };
     let card = el()
         .size(width, height)
-        .fill(theme.page)
+        .fill(theme.web_page())
         .radius(theme::MENU_ITEM_RADIUS)
         .continuous_corners()
         .clip_rounded(theme::MENU_ITEM_RADIUS)

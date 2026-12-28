@@ -4,7 +4,7 @@ use super::*;
 use crate::profiles::ProfileShared;
 use crate::tab::TabSection;
 use elaris_core::bookmarks::BookmarkId;
-use elaris_core::settings::TabLayout;
+use elaris_core::settings::{BookmarksBar, TabLayout};
 use elaris_session::internal::{InternalPage, InternalRoute};
 use elaris_ui::Tx;
 use std::sync::Arc;
@@ -851,16 +851,16 @@ fn the_bookmarks_bar_follows_the_profile_of_the_space() {
     add_a_folder(&state);
     state.set_tab_layout(TabLayout::Horizontal);
     state.toggle_bookmarks_bar();
-    assert!(state.settings.bookmarks_bar);
+    assert_eq!(state.settings.bookmarks_bar, BookmarksBar::Always);
 
     state.browser.focus_space(work_space);
     state.follow_space_profile();
-    assert!(!state.settings.bookmarks_bar);
+    assert_eq!(state.settings.bookmarks_bar, BookmarksBar::Hidden);
     assert!(state.bookmarks().bar().is_empty());
 
     state.browser.focus_space(home_space);
     state.follow_space_profile();
-    assert!(state.settings.bookmarks_bar);
+    assert_eq!(state.settings.bookmarks_bar, BookmarksBar::Always);
     assert_eq!(state.bookmarks().bar().len(), 1);
 }
 
@@ -880,16 +880,16 @@ fn toggling_the_bookmarks_bar_right_after_a_switch_changes_the_new_profile() {
     state.set_tab_layout(TabLayout::Horizontal);
     state.browser.focus_space(home_space);
     state.follow_space_profile();
-    assert!(!state.settings.bookmarks_bar);
+    assert_eq!(state.settings.bookmarks_bar, BookmarksBar::Hidden);
 
     state.browser.focus_space(work_space);
     state.toggle_bookmarks_bar();
     assert_eq!(state.window_profile(), work.id());
-    assert!(state.settings.bookmarks_bar);
+    assert_eq!(state.settings.bookmarks_bar, BookmarksBar::Always);
 
     state.browser.focus_space(home_space);
     state.follow_space_profile();
-    assert!(!state.settings.bookmarks_bar);
+    assert_eq!(state.settings.bookmarks_bar, BookmarksBar::Hidden);
 }
 
 #[test]

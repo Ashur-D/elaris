@@ -169,16 +169,22 @@ impl PageAccessibility {
     ) -> Option<f64> {
         let slider = self.nodes.get(&node)?;
         let current = slider.value_numeric?;
-        let step = slider.value_step.filter(|step| *step > 0.0).unwrap_or(1.0);
+        let step = slider
+            .value_step
+            .filter(|step| step.is_finite() && *step > 0.0)
+            .unwrap_or(1.0);
         let target = match (action, data) {
             (Action::SetValue, Some(ActionData::NumericValue(value))) => *value,
             (Action::Increment, _) => current + step,
             (Action::Decrement, _) => current - step,
             _ => return None,
         };
-        let low = slider.value_minimum.unwrap_or(f64::MIN);
-        let high = slider.value_maximum.unwrap_or(f64::MAX);
-        Some(target.clamp(low, high))
+        let end = |value: Option<f64>| value.filter(|value| value.is_finite());
+        let low = end(slider.value_minimum).unwrap_or(f64::MIN);
+        let high = end(slider.value_maximum).unwrap_or(f64::MAX);
+        // The page sets both ends, and `clamp` panics when they cross. As with an HTML range, the
+        // minimum wins.
+        target.is_finite().then(|| target.min(high).max(low))
     }
 
     /// Converts every node again after the page zoom changed.
@@ -1038,5 +1044,30 @@ mod tests {
         assert!(
             slider.supports_action(Action::Increment) && slider.supports_action(Action::SetValue)
         );
+    }
+
+    #[test]
+    fn a_slider_with_a_broken_range_does_not_panic() {
+        let value = |minimum, maximum| {
+            let mut slider = node(2, "slider", &[]);
+            slider.value_numeric = Some(5.0);
+            slider.value_minimum = minimum;
+            slider.value_maximum = maximum;
+            let mut page = PageAccessibility::default();
+            page.apply(
+                tree_id(1),
+                AccessibilityEvent::Tree {
+                    seq: 1,
+                    nodes: vec![node(1, "document", &[2]), slider],
+                },
+                1.0,
+            );
+            page.slider_value(2, Action::Increment, None)
+        };
+        assert_eq!(value(Some(10.0), Some(0.0)), Some(10.0));
+        assert_eq!(value(Some(f64::NAN), Some(3.0)), Some(3.0));
+        assert_eq!(value(Some(0.0), Some(f64::NAN)), Some(6.0));
+        assert_eq!(value(Some(f64::INFINITY), None), Some(6.0));
+        assert_eq!(value(None, Some(f64::NEG_INFINITY)), Some(6.0));
     }
 }

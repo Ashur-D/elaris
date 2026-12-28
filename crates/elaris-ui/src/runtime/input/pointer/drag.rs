@@ -17,7 +17,7 @@ impl RuntimeCore {
         self.pointer.clear_tint();
         self.pointer.clear_buttons_down();
         self.pointer.gesture_owners.clear();
-        self.pointer_leave();
+        self.drop_pointer();
         self.drag_files_leave();
     }
 
@@ -155,7 +155,7 @@ impl RuntimeCore {
         self.frame.queue.push(Action::DragStart(path.clone()));
         self.pointer.drag_out_request = Some(crate::drag_out::DragOutStart { path, item, rect, bounds: r, press });
         self.drop_press();
-        self.pointer_leave();
+        self.drop_pointer();
         true
     }
 
@@ -171,7 +171,7 @@ impl RuntimeCore {
     pub(in crate::runtime) fn leave_after_release(&mut self, left: bool) {
         if self.pointer_captured() { return; }
         if left || self.pointer.pos.is_some_and(|(x, y)| !self.in_viewport(x, y)) {
-            self.pointer_leave();
+            self.drop_pointer();
         }
     }
 }

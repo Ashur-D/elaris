@@ -38,10 +38,18 @@ impl Source {
     /// Reads up to [`MAX_VISITS`] of this browser's most recently visited addresses.
     pub fn load_history(self) -> Result<Vec<Visit>, Error> {
         let (path, read) = self.history_file().ok_or(Error::NotFound(self.label()))?;
+        self.read_history(&path, read)
+    }
+
+    pub(crate) fn read_history(
+        self,
+        path: &Path,
+        read: HistoryReader,
+    ) -> Result<Vec<Visit>, Error> {
         let scratch = tempfile::tempdir().map_err(Error::invalid)?;
-        let database = open_copy(&path, scratch.path()).map_err(|error| match error {
+        let database = open_copy(path, scratch.path()).map_err(|error| match error {
             Error::Invalid(_)
-                if fs::File::open(&path)
+                if fs::File::open(path)
                     .is_err_and(|e| e.kind() == std::io::ErrorKind::PermissionDenied) =>
             {
                 Error::Denied(self.label())

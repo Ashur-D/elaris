@@ -19,7 +19,7 @@ for popovers, glass and presentation.
 | `elaris-ui-core`, `-text`, `-gpu`, `-image`, `-media`, `-motion`, `-staging`, `-taffy`, `-edit`, `-spell`, `-highlights`, `-mermaid` | Rendering, text, GPU, media and layout building blocks |
 | `elaris-ui-theme-opencode` | A theme used by the kit's tests and examples only |
 | `procwatch` | Process sampling helper |
-| `vendor/` | Patched third-party crates (`winit`, `wgpu-hal`, `naga`, `parley_engine`, `sctk-adwaita`, `accesskit_*`, `tiny-skia-path`), each with a `.patch` that records the change and a `scripts/vendor-*.sh` that regenerates it. The engine's own patched crate, `adblock`, is in `bridge/vendor/` |
+| `vendor/` | Patched third-party crates (`winit`, `wgpu-hal`, `naga`, `parley_engine`, `sctk-adwaita`, `accesskit_*`, `tiny-skia-path`), each with a `.patch` that records the change and a `scripts/vendor-*.sh` that regenerates it. |
 
 Browser behaviour (tabs, history, sessions, permissions, downloads, navigation policy) stays in `src/` and
 `crates/elaris-core`. The framework never depends on them. See the layering in the ADR.
@@ -160,7 +160,10 @@ Elaris UI is first-party code. It keeps Rune's lint strictness where the code al
   `undocumented_unsafe_blocks` are denied.
 - **`unwrap`/`expect`/`todo`.** The crates still `allow` `unwrap_used` (373 hits in non-test code), `expect_used` (162) and
   `todo` (0). They are temporary allowances. `tools/check_ui_lints.py` counts them per crate and fails CI when a count rises above
-  `tools/ui_lint_baseline.json`; lower the baseline with `--update` after removing some. Tests may use them.
+  `tools/ui_lint_baseline.json` on macOS or `tools/ui_lint_baseline_linux.json` on Linux. The native backend code differs
+  between hosts, so CI checks both macOS and x86-64 Linux independently. The original baseline commit (`3a2c807e`) also counted 320
+  `elaris-ui` unwraps on Linux with Rust 1.98; the Linux baseline starts at the current, lower count of 318.
+  Lower the appropriate baseline with `--update` on that host after removing some. Tests may use them.
 - **`type_complexity`** is allowed in `elaris-ui` only; its signatures are inherited.
 - **`needless_range_loop`** is allowed in `elaris-ui` (temporary; Rust 1.100's clippy flags its indexed loops). **`default_constructed_unit_structs`**
   is allowed in `elaris-ui-media` because `backend::Native` is a unit struct only on some platforms. A few `needless_bool` cases are allowed

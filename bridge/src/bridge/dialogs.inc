@@ -71,8 +71,8 @@ static void cancel_form_picker(ElarisLadybirdView& handle, bool notify_page) {
     auto picker = handle.picker;
     handle.picker = FormPicker::None;
     handle.picker_id = 0;
-    auto select_request_id = handle.select_request_id;
-    handle.select_request_id = 0;
+    auto engine_picker_id = handle.engine_picker_id;
+    handle.engine_picker_id = 0;
     handle.picker_document.clear();
     handle.picker_options.clear();
     handle.picker_allows_multiple = false;
@@ -83,17 +83,17 @@ static void cancel_form_picker(ElarisLadybirdView& handle, bool notify_page) {
         case FormPicker::None:
             break;
         case FormPicker::File:
-            handle.view->file_picker_closed({});
+            handle.view->file_picker_closed(engine_picker_id, {});
             break;
         case FormPicker::Color:
-            handle.view->color_picker_update({}, Web::HTML::ColorPickerUpdateState::Closed);
+            handle.view->color_picker_update(engine_picker_id, {}, Web::HTML::ColorPickerUpdateState::Closed);
             break;
         case FormPicker::Date:
-            handle.view->date_picker_closed({});
+            handle.view->date_picker_closed(engine_picker_id, {});
             break;
         case FormPicker::Select:
         case FormPicker::Datalist:
-            handle.view->select_dropdown_closed(select_request_id, {});
+            handle.view->select_dropdown_closed(engine_picker_id, {});
             break;
         }
     }
@@ -118,10 +118,16 @@ static void show_form_picker(ElarisLadybirdView& handle, FormPicker picker, AK::
 }
 
 static void install_form_pickers(ElarisLadybirdView& handle) {
-    handle.view->on_request_file_picker = [&handle](auto const& filter, auto multiple) {
-        if (handle.picker == FormPicker::File)
-            return;
+    auto withdraw = [&handle](FormPicker picker) {
+        if (handle.picker == picker)
+            cancel_form_picker(handle, false);
+    };
+    handle.view->on_withdraw_file_picker = [withdraw] { withdraw(FormPicker::File); };
+    handle.view->on_withdraw_color_picker = [withdraw] { withdraw(FormPicker::Color); };
+    handle.view->on_withdraw_date_picker = [withdraw] { withdraw(FormPicker::Date); };
+    handle.view->on_request_file_picker = [&handle](u64 id, auto const& filter, auto multiple) {
         cancel_form_picker(handle, true);
+        handle.engine_picker_id = id;
         // Extensions without their dot, MIME types, and ranges such as image/*.
         AK::JsonArray accept;
         for (auto const& item : filter.filters) {
@@ -148,21 +154,19 @@ static void install_form_pickers(ElarisLadybirdView& handle) {
         payload.set("accept"sv, AK::move(accept));
         show_form_picker(handle, FormPicker::File, payload);
     };
-    handle.view->on_request_color_picker = [&handle](auto color) {
-        if (handle.picker == FormPicker::Color)
-            return;
+    handle.view->on_request_color_picker = [&handle](u64 id, auto color) {
         cancel_form_picker(handle, true);
+        handle.engine_picker_id = id;
         AK::JsonObject payload;
         payload.set("kind"sv, "color"sv);
         payload.set("value"sv,
                     MUST(String::formatted("#{:02x}{:02x}{:02x}", color.red(), color.green(), color.blue())));
         show_form_picker(handle, FormPicker::Color, payload);
     };
-    handle.view->on_request_date_picker = [&handle](auto const& type, auto const& value, auto const& minimum,
+    handle.view->on_request_date_picker = [&handle](u64 id, auto const& type, auto const& value, auto const& minimum,
                                                     auto const& maximum) {
-        if (handle.picker == FormPicker::Date)
-            return;
         cancel_form_picker(handle, true);
+        handle.engine_picker_id = id;
         AK::JsonObject payload;
         payload.set("kind"sv, "date"sv);
         payload.set("input_type"sv, type.to_utf8());
@@ -179,11 +183,11 @@ static void install_form_pickers(ElarisLadybirdView& handle) {
                                                         Vector<Web::HTML::SelectItem> items) {
         auto datalist = !items.is_empty() && items.first().has<Web::HTML::DataListSuggestion>();
         // An updated menu supersedes the earlier UI but must not dismiss the new request.
-        if (datalist && handle.picker == FormPicker::Datalist && handle.select_request_id == request_id)
+        if (datalist && handle.picker == FormPicker::Datalist && handle.engine_picker_id == request_id)
             handle.picker_options.clear();
         else
             cancel_form_picker(handle, handle.picker != FormPicker::Select && handle.picker != FormPicker::Datalist);
-        handle.select_request_id = request_id;
+        handle.engine_picker_id = request_id;
         if (datalist && rect.is_empty()) {
             handle.picker = FormPicker::Datalist;
             cancel_form_picker(handle, true);

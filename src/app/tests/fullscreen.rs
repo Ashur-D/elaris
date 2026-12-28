@@ -64,6 +64,50 @@ fn compositor_blur_follows_window_glass_and_page_fullscreen() {
 }
 
 #[test]
+fn fullscreen_omnibox_shortcuts_show_the_focused_input() {
+    use elaris_core::settings::{AddressBarPosition, TabLayout};
+
+    for (layout, shortcut) in [
+        (TabLayout::Vertical, 't'),
+        (TabLayout::Vertical, 'l'),
+        (TabLayout::Horizontal, 'l'),
+    ] {
+        let (mut runtime, fake) = super::page_undo::window();
+        runtime.poll = Some(crate::app::poll);
+        runtime.update(|state, _| {
+            state.set_tab_layout(layout);
+            state.set_address_bar(AddressBarPosition::Toolbar);
+        });
+        let id = runtime.state.browser.active_tab().unwrap().id();
+        fake.updates
+            .send(Update::Tab(id, TabUpdate::WebFullscreen(true)))
+            .unwrap();
+        runtime.set_full_screen(true);
+        settle(&mut runtime);
+        assert!(runtime.state.browser.fullscreen_tab().is_some());
+
+        runtime.key(KeyEvent {
+            key: Key::Command(shortcut),
+            mods: super::page_undo::primary(false),
+        });
+        settle(&mut runtime);
+        assert!(
+            runtime.presented("omnibox-input").is_some(),
+            "{layout:?} {shortcut}"
+        );
+        runtime.update(|_, tx| assert_eq!(tx.focused(), Some("omnibox-input")));
+        assert!(!page_takes_f(&mut runtime, &fake, id));
+        assert_eq!(runtime.state.omnibox.input.text, "f");
+        runtime.key(KeyEvent {
+            key: Key::Escape,
+            mods: Mods::default(),
+        });
+        settle(&mut runtime);
+        assert!(page_takes_f(&mut runtime, &fake, id));
+    }
+}
+
+#[test]
 fn fullscreen_reentry_keeps_page_keys() {
     for split in [false, true] {
         let (mut runtime, fake) = super::page_undo::window();

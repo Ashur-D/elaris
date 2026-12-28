@@ -1,7 +1,7 @@
 --- a/Libraries/LibWebView/Extension.cpp
 +++ b/Libraries/LibWebView/Extension.cpp
 @@ -93,7 +93,10 @@
- 
+
  bool Extension::may_run_in(IsPrivate is_private) const
  {
 -    return is_private == IsPrivate::No || m_private_browsing_allowed;
@@ -10,7 +10,7 @@
 +    auto session = Application::private_session_if_open();
 +    return m_private_browsing_allowed && (!session || session->extensions_enabled());
  }
- 
+
  void Extension::permissions_did_change(Badge<ExtensionRegistry>)
 --- a/Libraries/LibWebView/ExtensionContentScripts.cpp
 +++ b/Libraries/LibWebView/ExtensionContentScripts.cpp
@@ -21,7 +21,7 @@
 -    return extension.may_run_in(page.client().is_private()) && !document.is_the_browsers_own();
 +    return page.client().session().extensions_enabled() && extension.may_run_in(page.client().is_private()) && !document.is_the_browsers_own();
  }
- 
+
  static String fallback_origin(NavigationLoader const& loader, Web::HTML::DocumentInitialization const& document)
 @@ -152,7 +152,7 @@
  static void for_each_hosted_navigable(Function<void(WebContentPage&, CanonicalNavigable const&)> const& callback)
@@ -35,13 +35,13 @@
 --- a/Libraries/LibWebView/ExtensionTabs.cpp
 +++ b/Libraries/LibWebView/ExtensionTabs.cpp
 @@ -168,7 +168,7 @@
- 
+
  bool is_tab(ViewImplementation const& view)
  {
 -    return view.is_exposed_to_webdriver();
 +    return view.is_exposed_to_webdriver() && view.session().extensions_enabled();
  }
- 
+
  bool is_tab_of(Extension const& extension, ViewImplementation const& view)
 --- a/Libraries/LibWebView/ExtensionWebRequests.cpp
 +++ b/Libraries/LibWebView/ExtensionWebRequests.cpp
@@ -54,8 +54,8 @@
              client.async_set_urls_that_extensions_observe(observed_urls(is_private));
          return IterationDecision::Continue;
      });
-@@ -856,7 +856,7 @@
- 
+@@ -858,7 +858,7 @@
+
  void will_start_request(RefPtr<BrowsingSession> const& session, int client_id, DecisionID web_request_id, u64 web_request_chain_id, ExtensionWebRequest request, Requests::RequestControlClient::DecideWebRequest decide_request)
  {
 -    if (!session || !observed_events(session->is_private()).before_request) {
@@ -63,7 +63,7 @@
          decide_request({});
          return;
      }
-@@ -921,7 +921,7 @@
+@@ -923,7 +923,7 @@
  // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/webRequest/onSendHeaders
  void will_send_headers(RefPtr<BrowsingSession> const& session, DecisionID web_request_id, ExtensionWebRequest request, Requests::RequestControlClient::DecideWebRequest decide_request)
  {
@@ -72,7 +72,7 @@
          decide_request({});
          return;
      }
-@@ -939,7 +939,7 @@
+@@ -941,7 +941,7 @@
  // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/webRequest/onResponseStarted
  void headers_received(RefPtr<BrowsingSession> const& session, DecisionID web_request_id, ExtensionWebRequest request, bool takes_supplied_credentials, Requests::RequestControlClient::DecideWebRequest decide_request)
  {
@@ -81,7 +81,7 @@
          decide_request({});
          return;
      }
-@@ -1023,7 +1023,7 @@
+@@ -1025,7 +1025,7 @@
          for (auto token : tokens)
              decide(token);
      }
@@ -93,7 +93,7 @@
 --- a/Libraries/LibWebView/WebUI/ExtensionsUI.cpp
 +++ b/Libraries/LibWebView/WebUI/ExtensionsUI.cpp
 @@ -50,6 +50,8 @@
- 
+
  void ExtensionsUI::register_interfaces()
  {
 +    if (!has_client() || &client().session() != &Application::default_session())

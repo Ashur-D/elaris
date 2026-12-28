@@ -11,6 +11,10 @@ pub(crate) struct PaintState {
     #[cfg(target_os = "macos")]
     pub(super) hosted_glass: Vec<NodeId>,
     pub(super) hosted_native_views: HashSet<NodeId>,
+    #[cfg(target_os = "macos")]
+    pub(crate) native_snapshots: HashMap<NodeId, crate::Pixels>,
+    #[cfg(target_os = "macos")]
+    pub(crate) native_snapshots_dirty: bool,
     /// Root currently being rendered into its transparent native-glass drawable.
     #[cfg(target_os = "macos")]
     pub(super) native_glass_capture: Option<NodeId>,
@@ -216,6 +220,10 @@ impl PaintState {
             #[cfg(target_os = "macos")]
             hosted_glass: Vec::new(),
             hosted_native_views: HashSet::default(),
+            #[cfg(target_os = "macos")]
+            native_snapshots: HashMap::default(),
+            #[cfg(target_os = "macos")]
+            native_snapshots_dirty: false,
             #[cfg(target_os = "macos")]
             native_glass_capture: None,
             turn_scratch: Vec::new(),

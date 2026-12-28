@@ -125,7 +125,8 @@ pub(crate) fn drop_preview(
 
 pub(crate) fn over_page(state: &AppState, point: [f32; 2]) -> bool {
     let [x, y, width, height] = state.split_rect;
-    !crate::ui::sidebar::covers(state, point)
+    !crate::ui::toolbar::covers_page(state)
+        && !crate::ui::sidebar::covers(state, point)
         && (x..x + width).contains(&point[0])
         && (y..y + height).contains(&point[1])
 }

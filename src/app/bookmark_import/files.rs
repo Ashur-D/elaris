@@ -53,7 +53,14 @@ impl File {
             }
             _ => {
                 data.name = "Dia".into();
-                data.tabs = read_dia_export(path)?;
+                let tabs = read_dia_export(path)?;
+                if tabs.iter().any(|t| !t.profile.is_empty()) {
+                    let mut migration = elaris_bookmark_import::BrowserData::default();
+                    migration.add_dia_tabs(tabs);
+                    data.migration = Some(migration);
+                } else {
+                    data.tabs = tabs;
+                }
             }
         }
         Ok(data)

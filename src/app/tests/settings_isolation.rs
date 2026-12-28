@@ -695,6 +695,68 @@ fn spaces_of_one_profile_have_their_own_accents() {
 }
 
 #[test]
+fn switching_and_restoring_spaces_of_one_profile_keeps_distinct_mixes() {
+    use crate::ui::customize::Change;
+    use elaris_session::spaces::ThemeMode;
+
+    let mut desk = Desk::new();
+    let reading = desk
+        .state
+        .browser
+        .create_space("Reading", None, None, ProfileId::DEFAULT)
+        .unwrap();
+    desk.state.open_customize();
+    desk.state.apply_customize(Change::Preset(3));
+    desk.state.apply_customize(Change::Noise(0));
+    let green = desk.state.space_theme().unwrap();
+    desk.show(reading);
+    assert!(desk.state.customize.is_none());
+    assert_eq!(desk.state.space_theme(), None);
+    desk.state.open_customize();
+    desk.state.apply_customize(Change::Preset(6));
+    desk.state.apply_customize(Change::Mode(ThemeMode::Dark));
+    desk.state.apply_customize(Change::Intensity(85));
+    let night = desk.state.space_theme().unwrap();
+    assert_ne!(green, night);
+    desk.show(desk.personal);
+    assert_eq!(desk.state.space_theme(), Some(green));
+    let bytes = elaris_session::encode(&[desk.state.session_snapshot()], true).unwrap();
+    let session = elaris_session::decode(&bytes).unwrap().unwrap().remove(0);
+    let mut restored = AppState::new(None);
+    restored.restore_session(&session);
+    assert_eq!(restored.space_theme(), Some(green));
+    restored.switch_space(reading, &mut Tx::default());
+    assert_eq!(restored.space_theme(), Some(night));
+}
+
+#[test]
+fn space_themes_are_session_changes_not_shared_profile_settings() {
+    let mut desk = Desk::sharing_by_default();
+    let config = desk.config(ProfileId::DEFAULT);
+    let theme = Some(elaris_session::spaces::SpaceTheme::default());
+    let before = desk.state.browser.session_revision();
+    desk.state.set_space_theme(theme);
+    let changed = desk.state.browser.session_revision();
+    assert_ne!(before, changed);
+    desk.state.set_space_theme(theme);
+    assert_eq!(changed, desk.state.browser.session_revision());
+    assert_eq!(desk.config(ProfileId::DEFAULT), config);
+    desk.show(desk.office);
+    assert_eq!(desk.state.space_theme(), None);
+    desk.state.set_space_theme(theme);
+    desk.show(desk.personal);
+    assert_eq!(desk.state.space_theme(), theme);
+    desk.state.reset_settings();
+    finish_config_load(&mut desk.state);
+    assert_eq!(desk.state.space_theme(), None);
+    desk.show(desk.office);
+    assert_eq!(desk.state.space_theme(), theme);
+    desk.state.set_accent_color(AccentColor::Pink);
+    assert_eq!(desk.state.space_theme(), None);
+    assert_eq!(desk.state.accent(), Accent::Named(AccentColor::Pink));
+}
+
+#[test]
 fn an_accent_a_space_cannot_use_falls_back_to_the_profiles() {
     let mut desk = Desk::new();
     desk.state.settings.set_accent_color(AccentColor::Orange);

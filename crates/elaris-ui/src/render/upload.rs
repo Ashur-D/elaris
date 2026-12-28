@@ -521,6 +521,17 @@ impl Renderer {
         self.surfaces.as_mut().is_some_and(crate::native_surface::SurfaceRenderer::punch_ready)
     }
 
+    /// Whether the punch pipeline has compiled (`surface_punch_ready`); None when it never will.
+    #[cfg(target_os = "linux")]
+    pub(crate) fn surface_punch(&mut self) -> Option<bool> {
+        let ready = self.surface_punch_ready();
+        let failed = match &self.surfaces {
+            Some(surfaces) => surfaces.punch_failed(),
+            None => self.surfaces_building.as_ref().is_some_and(crate::native_surface::Building::failed),
+        };
+        (ready || !failed).then_some(ready)
+    }
+
     /// Whether the last frame drew surface `key` inside an isolated layer; None when it didn't
     /// draw it.
     #[cfg(target_os = "windows")]

@@ -66,7 +66,7 @@ impl SuggestionCacheKey {
         if key.scope.searches_sites() {
             key.history_revision = state
                 .omnibox_storage()
-                .map_or(0, |storage| storage.history().revision());
+                .map_or(0, |storage| storage.history().search_revision());
             key.bookmarks_revision = state
                 .bookmarks_of(key.profile)
                 .map_or(0, |list| list.revision());
@@ -328,11 +328,24 @@ impl super::AppState {
         }
     }
 
-    /// Completes what was typed once a history search that was still running arrives.
-    pub(crate) fn complete_pending_omnibox(&mut self) {
+    pub(super) fn poll_omnibox_history(&mut self) -> bool {
+        if !self.omnibox.open
+            || !self.omnibox.scope.searches_sites()
+            || self.omnibox.query().trim().is_empty()
+        {
+            return false;
+        }
+        let revision = self
+            .omnibox_storage()
+            .map(|storage| (self.omnibox.owner, storage.history().search_revision()));
+        if self.omnibox_history_revision == revision {
+            return false;
+        }
+        self.omnibox_history_revision = revision;
         if self.omnibox.completion_pending() {
             self.complete_omnibox();
         }
+        true
     }
 
     /// Completes from history already in memory, the most visited sites with the search for what

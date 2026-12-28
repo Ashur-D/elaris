@@ -13,7 +13,7 @@ use super::row::{favourite_split_tile, tab_tile};
 use crate::app;
 use crate::app::AppState;
 use crate::tab::{FolderId, TabId, TabSection};
-use crate::ui::components::controls::{CommandHint, row_button};
+use crate::ui::components::controls::{CommandHint, keyboard_reachable, row_button};
 use crate::ui::components::rule::hairline;
 use crate::ui::icons;
 use crate::ui::sidebar::drag::{
@@ -163,8 +163,9 @@ pub(super) fn favourites(
 
 /// A hairline between sidebar sections, from the rows' icon column to their trailing icon. Its
 /// vertical spacing comes from `SIDEBAR_DIVIDER_PADDING` alone.
-/// With `clear`, the hairline ends in a button that clears regular tabs.
-pub(super) fn divider(key: &'static str, clear: bool, theme: &Theme) -> El {
+/// With `clear`, the hairline ends in a button that clears regular tabs, which shows while the
+/// pointer is on the sidebar.
+pub(super) fn divider(state: &AppState, key: &'static str, clear: bool, theme: &Theme) -> El {
     row()
         .key(key)
         .w_full()
@@ -173,17 +174,51 @@ pub(super) fn divider(key: &'static str, clear: bool, theme: &Theme) -> El {
         .gap(theme::ROW_GAP)
         .center_y()
         .child(hairline(theme.overlay_border).grow(1.0))
-        .children(clear.then(|| clear_button(theme)))
+        .children(clear.then(|| clear_slot(state, theme)))
+}
+
+/// The clear button's place at the end of the divider, which the hairline runs on through while
+/// the button is hidden. Hiding only changes what is painted, so no row moves and the button
+/// stays in the tab order and the accessibility tree. Focus shows it too, and so does touch,
+/// which has no hover.
+fn clear_slot(state: &AppState, theme: &Theme) -> El {
+    let touch = state.hover_none.get();
+    let rest = if touch || state.sidebar.clear_focused {
+        1.0
+    } else {
+        0.0
+    };
+    row()
+        // A new key drops the press of the tap that brings the button up, which hit a bare line.
+        .key(if touch {
+            "clear-tabs-touch-slot"
+        } else {
+            "clear-tabs-slot"
+        })
+        .center_y()
+        .child(
+            col()
+                .key("clear-tabs-line")
+                .pin(Some(-theme::ROW_GAP), Some(0.0), Some(0.0), Some(0.0))
+                .justify_center()
+                .child(hairline(theme.overlay_border))
+                .group_opacity(1.0 - rest, 0.0)
+                .inert()
+                .a11y_hidden(),
+        )
+        .child(clear_button(touch, theme).group_opacity(rest, 1.0))
 }
 
 /// The divider's trailing button that closes every regular tab, leaving favourites open.
-fn clear_button(theme: &Theme) -> El {
-    row()
+/// Unless it shows for `touch`, a tap finds it hidden and does nothing.
+fn clear_button(touch: bool, theme: &Theme) -> El {
+    keyboard_reachable(row())
         .key("clear-tabs")
         .gap(theme::SIDEBAR_CLEAR_GAP)
         .center_y()
         .press_scale(theme::PRESS_SCALE)
-        .focus_ring(theme::FOCUS_WIDTH, 1.0, theme.focus)
+        .focus_ring(theme::FOCUS_WIDTH, 2.0, theme.focus)
+        .focus_ring_radius(theme::ICON_BUTTON_RADIUS)
         .label("Clear tabs")
         .hover_group()
         .child(
@@ -198,7 +233,14 @@ fn clear_button(theme: &Theme) -> El {
                 .group_color(theme.text)
                 .single_line(),
         )
-        .on_press(|state: &mut AppState| state.clear_inactive_tabs())
+        .on_focus_within_change(|state: &mut AppState, focused, _| {
+            state.sidebar.clear_focused = focused;
+        })
+        .on_press_tx(move |state: &mut AppState, tx| {
+            if touch || !tx.touch_tap() {
+                state.clear_inactive_tabs();
+            }
+        })
 }
 
 /// The button that opens a new tab, at the top or bottom of the tab list.

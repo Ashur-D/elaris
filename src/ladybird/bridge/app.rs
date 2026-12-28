@@ -722,7 +722,7 @@ fn string_cstring(text: &str) -> Result<CString, String> {
 }
 
 pub(super) fn path_cstring(path: &Path) -> Result<CString, String> {
-    CString::new(path.to_string_lossy().as_bytes())
+    CString::new(path.as_os_str().as_encoded_bytes())
         .map_err(|_| "path contains an interior NUL byte".to_owned())
 }
 

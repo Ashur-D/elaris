@@ -3,18 +3,49 @@
 //! What a tab shows once its page's process has crashed or been ended for its memory use, in
 //! place of the blank page the engine stands in with, until a reload brings the page back.
 
-use elaris_ui::{El, el};
+use elaris_ui::tok::{space, type_};
+use elaris_ui::{El, col, el, icon, row, text};
 use elaris_ui_kit::Button;
 
 use crate::app::AppState;
+use crate::shields::Action;
 use crate::tab::Tab;
-use crate::ui::components::widgets::message;
 use crate::ui::icons;
 use crate::ui::theme::{self, Theme};
 
 pub(super) fn crash_page(tab: &Tab, theme: &Theme) -> Option<El> {
+    if tab.shields_blocked && tab.crash.is_none() {
+        let id = tab.id();
+        let url = tab.committed_url.clone();
+        let host = elaris_core::permissions::PermissionStore::host(&url)?;
+        let allow = Button::new("Allow Anyway")
+            .on_press_tx(move |state: &mut AppState, tx| {
+                if !state.browser.active_tab().is_some_and(|active| {
+                    active.id() == id && active.shields_blocked && active.committed_url == url
+                }) {
+                    return;
+                }
+                if let Some(site) = state.site_shields() {
+                    if site.paused || site.excluded || !site.enabled {
+                        state.reload(id);
+                    } else {
+                        state.apply_shields(Action::TogglePause, tx);
+                    }
+                }
+            })
+            .build(&theme.kit(theme.page));
+        return Some(error_card(
+            tab,
+            theme,
+            &icons::SHIELD,
+            "This Page Was Blocked",
+            format!(
+                "Elaris Shields stopped {host} from loading. Allow Anyway pauses Shields for this site for the rest of this session."
+            ),
+            Some(allow),
+        ));
+    }
     let crash = tab.crash.as_ref()?;
-    let id = tab.id();
     let site = elaris_core::permissions::PermissionStore::origin(&crash.url).map_or_else(
         || crash.url.clone(),
         |origin| origin.split("://").nth(1).unwrap_or(&origin).to_owned(),
@@ -34,19 +65,63 @@ pub(super) fn crash_page(tab: &Tab, theme: &Theme) -> Option<El> {
             format!("Something went wrong while showing {site}. Reloading usually brings it back."),
         )
     };
-    let reload = Button::new("Reload")
+    Some(error_card(tab, theme, glyph, title, detail, None))
+}
+
+fn error_card(
+    tab: &Tab,
+    theme: &Theme,
+    glyph: &'static elaris_ui::Icon,
+    title: &str,
+    detail: String,
+    allow: Option<El>,
+) -> El {
+    let id = tab.id();
+    let reload = Button::new("Try Again")
         .on_press(move |state: &mut AppState| state.reload(id))
         .build(&theme.kit(theme.page));
-    Some(
-        el().key(format!("crash-{}", id.raw()))
-            .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-            .fill(theme.page)
-            .center()
-            .role("alert")
-            .child(
-                message(glyph, title, &detail, theme)
-                    .w(theme::CRASH_PAGE_WIDTH)
-                    .child(reload),
-            ),
-    )
+    el().key(format!("page-error-{}", id.raw()))
+        .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+        .fill(theme.page)
+        .center()
+        .role("alert")
+        .child(
+            col()
+                .w_full()
+                .max_w(theme::CRASH_PAGE_WIDTH)
+                .gap(space::S3)
+                .child(
+                    col()
+                        .w_full()
+                        .gap(space::S3)
+                        .px(theme::PAGE_GROUP_PADDING)
+                        .py(theme::PAGE_GROUP_PADDING)
+                        .fill(theme.settings_surface)
+                        .radius(theme::PAGE_GROUP_RADIUS)
+                        .border(1.0, theme.control_border)
+                        .child(
+                            row()
+                                .size(42.0, 42.0)
+                                .center()
+                                .radius(12.0)
+                                .fill(theme.syntax()[1])
+                                .child(icon(glyph, 26.0).color(theme.page)),
+                        )
+                        .child(
+                            text(title)
+                                .font(theme::PAGE_SECTION_TITLE)
+                                .color(theme.text)
+                                .wrap()
+                                .role("heading"),
+                        )
+                        .child(
+                            text(detail)
+                                .font(type_::BODY)
+                                .color(theme.text_muted)
+                                .w_full()
+                                .wrap(),
+                        ),
+                )
+                .child(row().gap(space::S2).child(reload).children(allow)),
+        )
 }

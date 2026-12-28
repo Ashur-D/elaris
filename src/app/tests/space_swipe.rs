@@ -962,6 +962,41 @@ fn new_space_modal_offers_a_name_profile_and_engine_and_discards_without_creatin
 }
 
 #[test]
+fn space_icons_can_be_chosen_discarded_and_cleared() {
+    let mut window = window();
+    let click = |window: &mut Runtime<AppState>, key: &str| {
+        window.frame(1.0);
+        let (x, y) = window.find(key).unwrap();
+        window.pointer_move(x, y);
+        window.pointer_down(x, y);
+        window.pointer_up(x, y);
+        window.frame(1.0);
+    };
+    window.update(|state, tx| state.open_space_editor(None, tx));
+    window.state.spaces_ui.editor.as_mut().unwrap().name = elaris_ui::TextEdit::new("Lab");
+    click(&mut window, "space-icon-flask");
+    click(&mut window, "space-save");
+    let id = window.state.browser.active_space();
+    let mark = format!("space-mark-{}", id.raw());
+    let icon =
+        |window: &Runtime<AppState>| window.state.browser.spaces().get(id).unwrap().icon.clone();
+    assert_eq!(icon(&window).as_deref(), Some("flask"));
+    assert!(window.presented(&mark).unwrap().0[2] > crate::ui::theme::SPACE_DOT_SQUEEZED);
+    window.update(|state, tx| state.open_space_editor(Some(id), tx));
+    click(&mut window, "space-icon-planet");
+    click(&mut window, "space-cancel");
+    assert_eq!(icon(&window).as_deref(), Some("flask"));
+    window.update(|state, tx| state.open_space_editor(Some(id), tx));
+    click(&mut window, "space-icon-none");
+    click(&mut window, "space-save");
+    assert_eq!(icon(&window), None);
+    assert_eq!(
+        window.presented(&mark).unwrap().0[2],
+        crate::ui::theme::SPACE_DOT_SQUEEZED
+    );
+}
+
+#[test]
 fn a_new_space_keeps_the_engine_picked_after_its_profile() {
     let mut window = window();
     let other = crate::profiles::other_profile_id();

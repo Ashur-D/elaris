@@ -38,6 +38,12 @@ pub(super) struct SessionSettings {
 /// own session's settings, which belong to another profile.
 const DEFAULT_AUTOPLAY: AutoplayPolicy = AutoplayPolicy::BlockAudio;
 
+/// Logs why the engine refused a Shields policy; the window only hears that it did.
+pub(super) fn shields_rejected(key: ContextKey, error: &str) -> Update {
+    elaris_core::log::warn!("engine", "could not apply the Shields policy: {error}");
+    Update::ContentBlockerRulesRejected("Could not apply Shields policy".into(), key)
+}
+
 impl Runtime {
     /// Settings are profile-wide, but each native session needs its own copy before first load.
     pub(super) fn inherit_settings(&mut self, key: ContextKey) {
@@ -199,12 +205,10 @@ impl Runtime {
                 }
             }
             SessionCommand::Shields(policy) => {
-                return self.change_shields(key, policy).err().map(|_| {
-                    Update::ContentBlockerRulesRejected(
-                        "Could not apply Shields policy".into(),
-                        key,
-                    )
-                });
+                return self
+                    .change_shields(key, policy)
+                    .err()
+                    .map(|error| shields_rejected(key, &error));
             }
             SessionCommand::Start(..)
             | SessionCommand::Action(..)

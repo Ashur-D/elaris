@@ -139,13 +139,17 @@ pub(in crate::ui) fn with_toggle(lead: El, state: &AppState, theme: &Theme) -> E
         .child(el().w(theme::HEADER_GROUP_GAP - theme::NAV_GAP))
 }
 
-/// Whether the toolbar row spans the window rather than sitting over the sidebar. On macOS a
-/// right-hand sidebar leaves the window controls over the page, so the row spans the window as it
-/// does with the sidebar hidden. On Linux the row sits over the sidebar on either side, unless it
-/// holds the address bar.
+/// A hidden sidebar always leaves the toolbar the full window width.
 fn spans_window(state: &AppState) -> bool {
-    state.sidebar.collapsed
-        || (state.sidebar_on_right() && (!cfg!(elaris_ui = "linux") || state.toolbar_address_bar()))
+    state.sidebar.collapsed || spans_window_when_docked(state)
+}
+
+/// On macOS a right-hand sidebar leaves the window controls over the page. On Linux the row
+/// sits over the sidebar on either side unless it holds the address bar when docked.
+pub(in crate::ui) fn spans_window_when_docked(state: &AppState) -> bool {
+    state.sidebar_on_right()
+        && (!cfg!(elaris_ui = "linux")
+            || (!state.is_mini() && state.settings.address_bar != AddressBarPosition::Sidebar))
 }
 
 /// Whether the start area shares the sidebar's width, docked or floating.
@@ -259,25 +263,20 @@ pub(super) fn reveal_height(state: &AppState) -> f32 {
     }
 }
 
-/// Hides the header revealed from the top edge once the pointer leaves the window.
+/// Reveals the header while the pointer is along the window's top edge. Returns whether that
+/// changed it.
 #[cfg(elaris_ui = "linux")]
-pub(super) fn observe_top_leave(window: El) -> El {
-    window.on_hover_change(|state: &mut AppState, inside, tx| {
-        if inside {
-            tx.live_only();
-        } else {
-            update_top_hover(state, false, tx);
-        }
-    })
+pub(super) fn set_top_hover(state: &mut AppState, hovered: bool, tx: &mut elaris_ui::Tx) -> bool {
+    let changed = state.titlebar.set_top_hovered(hovered);
+    if changed {
+        titlebar_visibility_changed(tx);
+    }
+    changed
 }
 
-#[cfg(elaris_ui = "linux")]
-pub(super) fn update_top_hover(state: &mut AppState, hovered: bool, tx: &mut elaris_ui::Tx) {
-    if state.titlebar.set_top_hovered(hovered) {
-        titlebar_visibility_changed(tx);
-    } else {
-        tx.live_only();
-    }
+#[cfg(not(elaris_ui = "linux"))]
+pub(super) fn set_top_hover(_: &mut AppState, _: bool, _: &mut elaris_ui::Tx) -> bool {
+    false
 }
 
 #[cfg(elaris_ui = "linux")]

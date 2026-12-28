@@ -98,6 +98,7 @@ pub(super) fn parse(bytes: &[u8]) -> Result<Vec<OpenTab>, Error> {
     }
     let mut tabs = BTreeMap::<i32, Tab>::new();
     let mut groups = HashMap::<[u8; 16], String>::new();
+    let mut selected = HashMap::new();
     let mut rest = &bytes[8..];
     while !rest.is_empty() {
         let invalid = || Error::invalid("incomplete Chromium session");
@@ -125,6 +126,9 @@ pub(super) fn parse(bytes: &[u8]) -> Result<Vec<OpenTab>, Error> {
                     .insert(index, (url, name));
             }
             7 => tabs.entry(id).or_default().selected = Some(second()?),
+            8 => {
+                selected.insert(id, second()?);
+            }
             11 => tabs.entry(id).or_default().prune(0, second()?),
             12 => tabs.entry(id).or_default().pinned = *data.get(4).ok_or_else(invalid)? != 0,
             24 => tabs
@@ -164,7 +168,16 @@ pub(super) fn parse(bytes: &[u8]) -> Result<Vec<OpenTab>, Error> {
                 .group
                 .and_then(|id| groups.get(&id))
                 .map_or("", String::as_str);
-            OpenTab::new(url, title, kind, group)
+            let mut page = OpenTab::new(url, title, kind, group)?;
+            let window = tab.window?;
+            page.window = window.to_string();
+            page.selected = selected.get(&window) == Some(&tab.position);
+            if let Some(id) = tab.group {
+                let mut folder = super::TabFolder::named(group);
+                folder.key = format!("{:032x}", u128::from_le_bytes(id));
+                page.folders = vec![folder];
+            }
+            Some(page)
         })
         .collect())
 }

@@ -20,6 +20,7 @@ pub(crate) struct MenuItem {
     icon: Option<&'static Icon>,
     lead: Option<El>,
     checked: Option<bool>,
+    selected: bool,
     disabled: bool,
     /// The keys that do the same, shown at the trailing edge, such as "⌘D".
     shortcut: Option<String>,
@@ -40,6 +41,7 @@ impl MenuItem {
             icon: None,
             lead: None,
             checked: None,
+            selected: false,
             disabled: false,
             shortcut: None,
             key_equivalent: None,
@@ -83,6 +85,11 @@ impl MenuItem {
     /// Anything before the label, such as a search engine's mark.
     pub(crate) fn lead(mut self, lead: El) -> Self {
         self.lead = Some(lead);
+        self
+    }
+
+    pub(super) fn selected(mut self, selected: bool) -> Self {
+        self.selected = selected;
         self
     }
 
@@ -171,7 +178,7 @@ impl MenuItem {
             .press(theme.press)
             .focus_highlight(theme.overlay_selected)
             .focusable(!disabled)
-            .focus_selected(self.checked == Some(true))
+            .focus_selected(self.selected || self.checked == Some(true))
             .disabled(disabled)
             .enter_delay(if reduced { 0.0 } else { delay })
             .transition(theme::overlay_row_transition(reduced, side))

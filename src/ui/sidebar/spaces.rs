@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! Spaces in the sidebar: the dock of dots, which sits in the bottom toolbar row where
+//! Spaces in the sidebar: the dock of icons and dots, which sits in the bottom toolbar row where
 //! Customize Toolbar can move it, and the pager that carries the tab list aside as a swipe pulls
 //! it and brings the next space's tabs in beside it.
 
@@ -54,14 +54,20 @@ pub(crate) fn dock(
     let spaces = state.browser.spaces();
     let reduced = state.reduced_motion();
     let open = spaces.index_of(state.browser.active_space()).unwrap_or(0);
-    let width = cell_width(spaces.len(), room);
+    let icons = spaces
+        .all()
+        .iter()
+        .any(|entry| crate::ui::spaces::symbol(entry.icon.as_deref()).is_some());
+    let width = if icons {
+        let count = spaces.len() as f32;
+        let inset = (room - count * (theme::ICON + 2.0)).clamp(0.0, elaris_ui::tok::space::S2);
+        ((room - inset) / count).min(theme::SPACE_CELL_MAX)
+    } else {
+        cell_width(spaces.len(), room)
+    };
     let height = theme::SPACE_PILL_HEIGHT;
     let pill_width = (width * spaces.len() as f32 + 16.0).min(room);
-    let tint = if theme.dark {
-        Color::WHITE.alpha(0.12)
-    } else {
-        Color::BLACK.alpha(0.35)
-    };
+    let accent = theme.window_accent_ink();
     let ui = &state.spaces_ui;
     let motion = if ui.swiping() || reduced {
         Spring::NONE
@@ -77,6 +83,12 @@ pub(crate) fn dock(
     for (at, entry) in spaces.all().iter().enumerate() {
         let id = entry.id;
         let lit = ink(at, open, spaces.len(), ui.position);
+        let selected = lit > 0.5 || (lit == 0.5 && at == open);
+        let (fill, foreground) = if selected {
+            (accent, theme.window.alpha(1.0))
+        } else {
+            (Color::TRANSPARENT, theme.text)
+        };
         radios = radios.child(
             el().key(tab_key(id))
                 .role("radio")
@@ -86,15 +98,16 @@ pub(crate) fn dock(
                 .focus_selected(at == open)
                 .position_in_set(at + 1, spaces.len())
                 .focusable(true)
+                .hover_group()
                 .w(width)
                 .h(height)
-                .radius(width / 2.0)
+                .radius(width.min(height) / 2.0)
                 .center()
                 .focus_ring(theme::FOCUS_WIDTH, 1.0, theme.focus)
                 .continuous_corners()
-                .fill(elaris_ui::Color::TRANSPARENT)
-                .hover(elaris_ui::Color::TRANSPARENT)
-                .press(Color::TRANSPARENT)
+                .fill(fill)
+                .hover(if selected { fill } else { theme.hover })
+                .press(if selected { fill } else { theme.press })
                 .on_press_tx(move |state: &mut AppState, tx| state.switch_space(id, tx))
                 .on_double_press_tx(move |state: &mut AppState, tx| {
                     state.open_space_editor(Some(id), tx);
@@ -102,7 +115,7 @@ pub(crate) fn dock(
                 .on_secondary_press(move |state: &mut AppState, _, tx| {
                     state.open_space_editor(Some(id), tx);
                 })
-                .child(mark(entry, lit, motion, width)),
+                .child(mark(entry, lit, motion, width, reduced, foreground)),
         );
     }
     let pill = el()
@@ -112,8 +125,8 @@ pub(crate) fn dock(
         .press_motion(Spring::new(0.2, 0.24), theme::SIDEBAR_SETTLE)
         .size(pill_width, height)
         .radius(height / 2.0)
-        .fill(tint)
-        .border(0.5, Color::WHITE.alpha(0.16))
+        .fill(theme.window.alpha(0.8))
+        .border(0.5, theme.control_border)
         .center()
         .child(radios);
     let pill = if let Some(cx) = cx {
@@ -130,13 +143,24 @@ pub(crate) fn dock(
     )
 }
 
-fn mark(space: &Space, lit: f32, motion: Spring, cell: f32) -> El {
+fn mark(space: &Space, lit: f32, motion: Spring, cell: f32, reduced: bool, color: Color) -> El {
     let opacity = theme::SPACE_DIM_OPACITY + (1.0 - theme::SPACE_DIM_OPACITY) * lit;
-    let diameter = theme::SPACE_DOT_SQUEEZED.min((cell - 2.0).max(0.0));
-    let mark = el()
-        .size(diameter, diameter)
-        .radius(diameter / 2.0)
-        .fill(Color::WHITE);
+    let mark = match crate::ui::spaces::symbol(space.icon.as_deref()) {
+        Some(glyph) => {
+            let size = theme::ICON.min((cell - 2.0).max(0.0));
+            let glyph = icon(glyph, size).color(color);
+            if reduced {
+                glyph
+            } else {
+                glyph
+                    .scale(0.84 + 0.16 * lit)
+                    .scale_motion(motion)
+                    .group_scale(1.0, 1.12)
+                    .group_motion(motion, motion)
+            }
+        }
+        None => crate::ui::spaces::dot(cell, color),
+    };
     mark.key(format!("space-mark-{}", space.id.raw()))
         .matched(creation_match(space.id))
         .matched_motion(theme::SPACE_CREATOR_LAND)
