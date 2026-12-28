@@ -432,6 +432,60 @@ fn a_sidebar_kept_by_an_exit_does_not_outlast_fullscreen_or_docking() {
 }
 
 #[test]
+fn changing_sides_forgets_an_exit_across_the_old_side() {
+    let choose: fn(&mut AppState, SidebarSide) = AppState::set_sidebar_side;
+    // Chosen in another window, or by the profile of the space shown next.
+    let adopt: fn(&mut AppState, SidebarSide) = |state, side| {
+        let mut settings = state.settings.clone();
+        settings.sidebar_side = side;
+        state.prepare_chrome(&settings);
+        state.settings = settings;
+    };
+    each_layout(|side, toolbar| {
+        let other = match side {
+            SidebarSide::Left => SidebarSide::Right,
+            SidebarSide::Right => SidebarSide::Left,
+        };
+        for change in [choose, adopt] {
+            let mut runtime = elaris_ui::Runtime::new(
+                collapsed(side, toolbar),
+                crate::ui::view,
+                (960.0, 640.0),
+                elaris_ui::Env::new(false, 1.0),
+            );
+            // No resize band beside the strip that opens it, so the pointer rests clear of it.
+            runtime.set_maximized(true);
+            runtime.frame(0.0);
+            runtime.pointer_move(from_edge(side, 8.0), 320.0);
+            run(&mut runtime, 0.2);
+            assert!(!runtime.state.sidebar.peeking, "{side:?}: resting");
+            runtime.update(|state, _| change(state, other));
+            runtime.pointer_leave();
+            run(&mut runtime, 0.05);
+            assert!(!runtime.state.sidebar.peeking, "{side:?}: opened");
+
+            for left_first in [true, false] {
+                let mut runtime = peeking_runtime(collapsed(side, toolbar));
+                if left_first {
+                    runtime.pointer_leave();
+                    run(&mut runtime, 1.0);
+                    assert!(runtime.state.sidebar.peeking, "{side:?}: kept");
+                }
+                runtime.update(|state, _| change(state, other));
+                if !left_first {
+                    runtime.pointer_leave();
+                }
+                run(&mut runtime, 1.0);
+                assert!(
+                    !runtime.state.sidebar.peeking,
+                    "{side:?}: held, left first: {left_first}"
+                );
+            }
+        }
+    });
+}
+
+#[test]
 fn coming_back_near_the_floating_sidebar_as_its_time_runs_out_keeps_it() {
     each_layout(|side, toolbar| {
         // The frames around the deadline, one of which passes it before it hears the move.

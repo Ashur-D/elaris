@@ -141,6 +141,13 @@ impl SidebarState {
         self.preferred_tab_widths.get_mut().clear();
     }
 
+    /// Forgets how the pointer left or may leave the window, which counts only for the side the
+    /// sidebar was on.
+    pub(crate) fn forget_exit(&mut self) {
+        self.peek_exit = None;
+        self.peek_left_across = false;
+    }
+
     /// The sidebar as the user last left it.
     pub(crate) fn remembered(settings: &elaris_core::settings::Settings) -> Self {
         Self {
@@ -185,8 +192,7 @@ pub(crate) fn flip(state: &mut AppState, tx: &mut Tx) {
     state.sidebar.close_revision = state.sidebar.close_revision.wrapping_add(1);
     state.sidebar.peeking = false;
     state.sidebar.peek_closing = false;
-    state.sidebar.peek_exit = None;
-    state.sidebar.peek_left_across = false;
+    state.sidebar.forget_exit();
     state.sidebar.peek_hide_at = None;
     // The address bar moves between the toolbar and the sidebar's overlay, so close it mid-edit.
     if state.inline_omnibox() != inline && state.omnibox.open {
