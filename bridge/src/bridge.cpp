@@ -258,6 +258,12 @@ struct Inspector {
     RefPtr<Core::Timer> refresh;
 };
 
+// A picked element or one around it, with the class names that the bits of a class mask stand for.
+struct PickedNode {
+    Web::UniqueNodeID id;
+    Vector<String> classes;
+};
+
 struct ElarisLadybirdView {
     ElarisLadybird* bridge{};
     uint64_t id{};
@@ -284,7 +290,7 @@ struct ElarisLadybirdView {
     HashMap<i64, i64> element_containers{};
     Optional<MonotonicTime> element_containers_read{};
     Optional<Web::HTML::CrossProcessId> element_document{};
-    Vector<Web::UniqueNodeID> picked_nodes{};
+    Vector<PickedNode> picked_nodes{};
     PendingPageDialog dialog{};
     uint64_t authentication_token{};
     uint64_t authentication_id{};

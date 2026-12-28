@@ -245,18 +245,29 @@ static bool element_document_current(ElarisLadybirdView& handle) {
            handle.element_document == view.traversable().active_document().id();
 }
 
+static void emit_element_outlines(ElarisLadybirdView& handle) {
+    auto json = handle.element_outlines.serialized().to_byte_string();
+    emit(&handle, ELARIS_LADYBIRD_ELEMENT_OVERLAY, {json.characters(), json.length()}, 0, handle.element_preview);
+}
+
 static void preview_nodes(ElarisLadybirdView& handle, Vector<Web::UniqueNodeID> nodes) {
     handle.element_overlay_nodes = AK::move(nodes);
     handle.element_outlines.clear();
+    if (handle.element_overlay_nodes.is_empty())
+        emit_element_outlines(handle);
     for (auto id : handle.element_overlay_nodes)
         request_element_overlay(*handle.view, id);
 }
 
 // Outlines the picked node and the elements with its tag and the classes in the mask.
-static void preview_matching_nodes(ElarisLadybirdView& handle, Web::UniqueNodeID picked, u32 mask) {
+static void preview_matching_nodes(ElarisLadybirdView& handle, PickedNode const& picked, u32 mask) {
     // Each outline costs the page a layout query, and a page can hold thousands of matches.
     static constexpr size_t limit = 200;
-    read_dom_tree(handle, [&handle, picked, mask](JsonObject tree) {
+    Vector<String> wanted;
+    for (size_t bit = 0; bit < picked.classes.size(); ++bit)
+        if (mask & (1u << bit))
+            wanted.append(picked.classes[bit]);
+    read_dom_tree(handle, [&handle, picked = picked.id, wanted = AK::move(wanted)](JsonObject tree) {
         if (!element_document_current(handle))
             return;
         Vector<JsonObject const*> elements;
@@ -272,20 +283,20 @@ static void preview_matching_nodes(ElarisLadybirdView& handle, Web::UniqueNodeID
         }
         if (!target)
             return;
-        Vector<StringView> wanted;
-        auto names = rule_classes(*target);
-        for (size_t bit = 0; bit < names.size(); ++bit)
-            if (mask & (1u << bit))
-                wanted.append(names[bit]);
-        Vector<Web::UniqueNodeID> nodes{picked};
+        auto matches = [&](JsonObject const& element) {
+            auto classes = element_classes(element);
+            return all_of(wanted, [&](auto const& name) { return classes.contains_slow(name.bytes_as_string_view()); });
+        };
+        Vector<Web::UniqueNodeID> nodes;
+        if (matches(*target))
+            nodes.append(picked);
         for (auto const* element : elements) {
             if (nodes.size() == limit)
                 break;
             auto id = element->get_i64("id"sv);
             if (element == target || !id.has_value() || element->get_string("name"sv) != target->get_string("name"sv))
                 continue;
-            auto classes = element_classes(*element);
-            if (all_of(wanted, [&](auto name) { return classes.contains_slow(name); }))
+            if (matches(*element))
                 nodes.append(Web::UniqueNodeID(*id));
         }
         preview_nodes(handle, AK::move(nodes));
@@ -353,10 +364,8 @@ static void element_geometry(ElarisLadybirdView& handle, WebView::DOMNodePropert
         read_element_containers(handle);
     }
     handle.element_outlines.must_append(AK::move(rect));
-    if (handle.element_outlines.size() < handle.element_overlay_nodes.size())
-        return;
-    auto json = handle.element_outlines.serialized().to_byte_string();
-    emit(&handle, ELARIS_LADYBIRD_ELEMENT_OVERLAY, {json.characters(), json.length()}, 0, handle.element_preview);
+    if (handle.element_outlines.size() == handle.element_overlay_nodes.size())
+        emit_element_outlines(handle);
 }
 
 static void end_element_preview(ElarisLadybirdView* handle) {
@@ -427,7 +436,7 @@ extern "C" int32_t elaris_ladybird_preview_element(ElarisLadybirdView* handle, u
         if (classes)
             preview_matching_nodes(*handle, handle->picked_nodes[depth], classes);
         else
-            preview_nodes(*handle, {handle->picked_nodes[depth]});
+            preview_nodes(*handle, {handle->picked_nodes[depth].id});
     } else
         view.node_picker_hover({x, y});
     return succeed();
@@ -510,15 +519,19 @@ static void read_element_path(ElarisLadybirdView* handle, uint64_t request_id, W
             return;
         }
         auto path = describe_picked_path(tree, picked);
-        Vector<Web::UniqueNodeID> nodes;
-        for (auto const& step : picked)
-            nodes.append(Web::UniqueNodeID(step.node->get_i64("id"sv).value_or(0)));
-        if (!path.has_value() || nodes.contains_slow(Web::UniqueNodeID(0))) {
+        Vector<PickedNode> nodes;
+        for (auto const& step : picked) {
+            PickedNode node{Web::UniqueNodeID(step.node->get_i64("id"sv).value_or(0)), {}};
+            for (auto name : rule_classes(*step.node))
+                node.classes.append(MUST(String::from_utf8(name)));
+            nodes.append(AK::move(node));
+        }
+        if (!path.has_value() || any_of(nodes, [](auto const& node) { return node.id == Web::UniqueNodeID(0); })) {
             finish_element_pick(handle, request_id);
             return;
         }
         if (handle->picked_nodes.is_empty()) {
-            auto roots = Vector<Web::UniqueNodeID>{nodes[nodes.size() - 2], nodes.last()};
+            auto roots = Vector<Web::UniqueNodeID>{nodes[nodes.size() - 2].id, nodes.last().id};
             handle->picked_nodes = AK::move(nodes);
             finish_with_scroll_locks(handle, request_id, path.release_value(), AK::move(roots));
             return;
@@ -560,6 +573,6 @@ extern "C" int32_t elaris_ladybird_recheck_element(ElarisLadybirdView* handle, u
         emit(handle, ELARIS_LADYBIRD_PICKED_ELEMENT, {}, 0, request_id);
         return succeed();
     }
-    read_element_path(handle, request_id, handle->picked_nodes[depth]);
+    read_element_path(handle, request_id, handle->picked_nodes[depth].id);
     return succeed();
 }
