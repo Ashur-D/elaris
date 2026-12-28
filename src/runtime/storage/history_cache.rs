@@ -19,7 +19,8 @@ pub(super) struct HistorySnapshot {
     pub(super) frequent: Vec<Entry>,
     pub(super) searches: HashMap<String, Vec<Entry>>,
     pub(super) stale_searches: HashSet<String>,
-    pub(super) revision: u64,
+    pub(super) search_revision: u64,
+    pub(super) list_revision: u64,
 }
 
 pub(super) enum SearchResults {
@@ -117,7 +118,8 @@ pub(super) fn refresh_history(history: &History, shared: &SharedHistory) {
         snapshot.recent = recent;
         snapshot.frequent = frequent;
         snapshot.stale_searches = snapshot.searches.keys().cloned().collect();
-        snapshot.revision = snapshot.revision.wrapping_add(1);
+        snapshot.search_revision = snapshot.search_revision.wrapping_add(1);
+        snapshot.list_revision = snapshot.list_revision.wrapping_add(1);
     }
     notify(shared);
 }
@@ -175,7 +177,7 @@ pub(super) fn update_search_cache(
     }
     snapshot.stale_searches.remove(&query);
     snapshot.searches.insert(query, matches);
-    snapshot.revision = snapshot.revision.wrapping_add(1);
+    snapshot.search_revision = snapshot.search_revision.wrapping_add(1);
     drop(snapshot);
     notify(shared);
 }

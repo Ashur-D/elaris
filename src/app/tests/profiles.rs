@@ -2134,7 +2134,7 @@ fn a_download_clear_reaches_only_its_own_profiles_list_and_file() {
             since: None,
         });
         answer.recv().unwrap().unwrap();
-        assert!(state.poll_history_page(&mut Tx::default(), false));
+        assert!(state.poll_history_page(&mut Tx::default()));
         assert_eq!(kept(&state, profile, &paths), (0, 0));
         // The next save has nothing to bring back either.
         state.persist_download_history(profile);

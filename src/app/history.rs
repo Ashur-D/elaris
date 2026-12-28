@@ -35,7 +35,8 @@ pub(crate) struct HistoryPage {
     pub(crate) previous: Vec<Cursor>,
     /// Addresses ticked for removal on the current page.
     pub(crate) selected: BTreeSet<String>,
-    revision: u64,
+    list_revision: Option<u64>,
+    request_revision: u64,
 }
 
 impl HistoryPage {
@@ -53,7 +54,8 @@ impl HistoryPage {
             active: None,
             previous: Vec::new(),
             selected: BTreeSet::new(),
-            revision: 0,
+            list_revision: None,
+            request_revision: 0,
         }
     }
 
@@ -62,24 +64,24 @@ impl HistoryPage {
     pub(super) fn bind(&mut self, owner: ProfileId) {
         if self.owner != owner {
             *self = Self {
-                revision: self.revision.wrapping_add(1),
+                request_revision: self.request_revision.wrapping_add(1),
                 ..Self::new(owner)
             };
         }
     }
 
     pub(crate) fn request(&mut self) -> u64 {
-        self.revision = self.revision.wrapping_add(1);
+        self.request_revision = self.request_revision.wrapping_add(1);
         self.loading = true;
         self.load_error = None;
-        self.revision
+        self.request_revision
     }
 
     pub(crate) fn receive(&mut self, event: HistoryEvent) -> bool {
         let HistoryEvent::Page(_, revision, result) = event else {
             return false;
         };
-        if revision != self.revision {
+        if revision != self.request_revision {
             return false;
         }
         self.loading = false;
@@ -150,6 +152,7 @@ impl AppState {
         }
         self.bind_history_page();
         let revision = self.history_page.request();
+        self.history_page.list_revision = self.history_list_revision();
         let history = &self.history_page;
         let result = self.history_storage(history.owner).is_some_and(|storage| {
             storage
@@ -335,7 +338,12 @@ impl AppState {
         }
     }
 
-    pub(super) fn poll_history_page(&mut self, tx: &mut Tx, visits_changed: bool) -> bool {
+    fn history_list_revision(&self) -> Option<u64> {
+        self.history_storage(self.history_page.owner)
+            .map(|storage| storage.history().list_revision())
+    }
+
+    pub(super) fn poll_history_page(&mut self, tx: &mut Tx) -> bool {
         self.bind_history_page();
         let active = self.active_history_tab();
         let mut changed = active != self.history_page.active;
@@ -343,10 +351,9 @@ impl AppState {
             self.history_page.active = active;
             self.history_page.confirming = None;
             self.history_page.selected.clear();
-        }
-        if active.is_some() && (changed || visits_changed) {
-            self.request_history_page();
-            changed = true;
+            if active.is_some() {
+                self.request_history_page();
+            }
         }
         for (profile, storage) in self.history_storages() {
             changed |= self
@@ -413,9 +420,14 @@ impl AppState {
                 _ => {}
             }
         }
-        if active.is_some()
-            && !self.history_page.loading
-            && self.history_page.load_error.is_none()
+        if active.is_none() || self.browser.private || self.history_page.loading {
+            return changed;
+        }
+        if self.history_page.list_revision != self.history_list_revision() {
+            self.request_history_page();
+            return true;
+        }
+        if self.history_page.load_error.is_none()
             && let Some(page) = &self.history_page.page
         {
             use std::time::{Duration, SystemTime, UNIX_EPOCH};

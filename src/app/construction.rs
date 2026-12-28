@@ -202,6 +202,7 @@ impl AppState {
             gallery: Default::default(),
             bookmark_hint_cache: std::cell::RefCell::new(None),
             suggestion_cache: std::cell::RefCell::new(None),
+            omnibox_history_revision: None,
             page_guards: Default::default(),
             fullscreen: Default::default(),
             #[cfg(target_os = "linux")]
@@ -358,7 +359,6 @@ impl AppState {
             restored_windows,
             recoverable_windows,
             session_recovery_incomplete,
-            history_revision: 0,
             history_page: HistoryPage::new(owner),
             archive: Default::default(),
             downloads_page: Default::default(),

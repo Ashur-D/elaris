@@ -312,7 +312,7 @@ pub(super) fn run_worker(
                         .snapshot
                         .write()
                         .expect("history snapshot lock poisoned");
-                    snapshot.revision = snapshot.revision.wrapping_add(1);
+                    snapshot.list_revision = snapshot.list_revision.wrapping_add(1);
                 } else {
                     elaris_core::log::warn!("storage", "could not save tab archive");
                 }

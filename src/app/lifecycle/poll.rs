@@ -339,10 +339,8 @@ pub(crate) fn poll(state: &mut AppState, clock: f64, tx: &mut Tx) -> bool {
     record_history_updates(state, &polled);
     refresh_find_after_navigation(state, &polled);
     state.persist_session_if_changed();
-    let (history_page_changed, history_changed) = poll_history(state, &polled, tx);
-    if history_changed {
-        state.complete_pending_omnibox();
-    }
+    let history_changed =
+        state.poll_history_page(tx) | state.poll_clear_data(tx) | state.poll_omnibox_history();
     state.note_tab_memory(&polled);
     let task_manager_changed = state.poll_task_manager(&mut polled, tx);
     let extensions_changed = state.poll_extensions(&mut polled);
@@ -411,7 +409,6 @@ pub(crate) fn poll(state: &mut AppState, clock: f64, tx: &mut Tx) -> bool {
         || toolbar_changed
         || preview_changed
         || history_changed
-        || history_page_changed
         || task_manager_changed
         || extensions_changed
         || bookmarks_changed
@@ -780,24 +777,6 @@ fn refresh_find_after_navigation(state: &mut AppState, polled: &crate::browser::
         let query = state.find_input.text.clone();
         let _ = state.browser.find(id, &query);
     }
-}
-
-fn poll_history(
-    state: &mut AppState,
-    polled: &crate::browser::Polled,
-    tx: &mut Tx,
-) -> (bool, bool) {
-    // Pages of any profile here can be on screen, so a change to any of their histories counts.
-    let revision = state.history_storages().fold(0u64, |sum, (_, storage)| {
-        sum.wrapping_add(storage.history().revision())
-    });
-    let history_changed = std::mem::replace(&mut state.history_revision, revision) != revision;
-    let page_changed = state.poll_history_page(
-        tx,
-        history_changed || !polled.committed.is_empty() || !polled.titles.is_empty(),
-    );
-    let cleared = state.poll_clear_data(tx);
-    (page_changed || cleared, history_changed)
 }
 
 /// Copies the image Copy Image asked for once Rune has prepared it, which wakes the window.
