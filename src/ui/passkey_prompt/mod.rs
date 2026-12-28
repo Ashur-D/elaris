@@ -424,7 +424,7 @@ impl<'a> Step<'a> {
     fn actions<const N: usize>(&self, buttons: [El; N]) -> El {
         buttons.into_iter().fold(
             row().key("passkey-actions").w_full().gap(space::S2),
-            |row, button| row.child(button.grow(1.0)),
+            |row, button| row.child(button.w(0.0).grow(1.0)),
         )
     }
 }

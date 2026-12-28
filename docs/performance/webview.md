@@ -122,8 +122,9 @@ The holds left are refreshes for which the Compositor produced no frame.
 
 ### Linux (untested on a GPU)
 
-Wayland and X11 try to share Ladybird's own backing stores as DMA-BUFs by default.
-`ELARIS_GPU_FRAMES=0` turns this off in development builds. The engine requests GPU frames
+Wayland and X11 desktop tabs require Ladybird's own backing stores as DMA-BUFs.
+Only headless runs and development builds explicitly opting out with `ELARIS_GPU_FRAMES=0`
+use bitmap page frames. The engine requests GPU frames
 before Ladybird starts (`elaris_ladybird_request_gpu_frames`), and the bridge applies that
 choice when creating each view. It returns a duplicate of the store's descriptor with its
 stride, offset, format and modifier. The compositor's DRM device takes precedence over
@@ -168,8 +169,12 @@ since the Compositor would otherwise paint into it (`ElarisWebView::release_back
 frame Rune replaced before drawing it is covered by the next one it read.
 
 The native Linux build requires `USE_VULKAN_DMABUF_IMAGES` (see [setup](../../SETUP.md#already-have-the-system-packages)).
-If Vulkan can't start, the driver has no safe sharing path, Ladybird allocates a bitmap or
-neither renderer can import a frame, Elaris can still use CPU bitmaps. This does not guarantee 60 FPS.
+Unlike the Qt browser, Elaris does not switch desktop tabs to CPU bitmaps. If Vulkan can't
+start on hardware or the driver has no safe sharing path, the page shows a graphics error
+instead of opening a web view. Install or update the Vulkan driver and restart Elaris.
+If Ladybird allocates a bitmap or neither renderer can import a frame, only the affected
+page stops presenting. **Try Again** reloads it using the GPU. Native settings and other
+internal pages don't depend on Ladybird's frame sharing.
 Thumbnails and page edge colours come from Compositor snapshots,
 since the CPU can't read the dmabufs. They follow the macOS capture schedule above: page changes,
 a one-second follow-up after the first success, a 10-second visible fallback, one-second retries

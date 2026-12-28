@@ -570,13 +570,9 @@ fn edit_dialog(state: &AppState, theme: &Theme, overlays: &mut Vec<El>) {
     Dialog::new("bookmarks-edit", "Edit Bookmark")
         .open(true)
         .fit()
+        .width(theme::PAGE_DIALOG_WIDTH)
         .on_close(|state: &mut AppState| state.close_bookmark_editor())
-        .child(
-            col()
-                .px(theme::DIALOG_INSET)
-                .pb(theme::DIALOG_INSET)
-                .child(body),
-        )
+        .child(body)
         .build(&kit, overlays);
     overlays.extend(body_layer);
 }

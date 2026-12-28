@@ -282,6 +282,7 @@ pub(crate) struct AppState {
     pub(crate) pane_grip: Option<usize>,
     /// Whether the focused pane's handle shows after focus moved to it.
     pub(crate) pane_handle: crate::ui::viewport::PaneHandle,
+    pub(crate) swipe_motion: Box<crate::ui::viewport::SwipeMotion>,
     /// The tab whose split pane menu is open.
     pub(crate) pane_menu: Option<TabId>,
     pub(crate) pane_drag: Option<crate::ui::viewport::PaneDrag>,
@@ -331,8 +332,7 @@ pub(crate) struct AppState {
     pub(crate) settings_reset_confirm: bool,
     /// The groups picked in the shared settings dialog while it is open.
     pub(crate) sharing_editor: Option<BTreeSet<SettingsGroup>>,
-    /// The row a Settings search result opened, and when its highlight ends.
-    pub(crate) settings_highlight: Option<(String, f64)>,
+    pub(crate) settings_highlight: Option<(String, super::settings_search::Highlight)>,
     /// Active ripples for interactables that opt into the shared press feedback.
     pub(crate) press_ripples: Vec<PressRipple>,
     pub(crate) press_ripple_id: u64,
@@ -430,8 +430,6 @@ pub(crate) struct AppState {
     pub(crate) toasts: crate::toast::Toasts,
     /// The pinned tab or favourite the close shortcut last asked about, and the toast asking.
     pub(crate) close_prompt: Option<(TabId, u64)>,
-    /// The notice that pages are painted on the CPU has already appeared in this window.
-    pub(crate) cpu_notice_shown: bool,
     pub(crate) navigation_menu: Option<(TabId, PointerPress)>,
     pub(crate) reload_menu: Option<(TabId, PointerPress)>,
     pub(super) context_menu: Option<(Option<TabId>, PointerPress)>,

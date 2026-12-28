@@ -13,6 +13,28 @@ use crate::tab::Tab;
 use crate::ui::icons;
 use crate::ui::theme::{self, Theme};
 
+pub(super) fn graphics_error(tab: &Tab, theme: &Theme) -> El {
+    #[cfg(target_os = "linux")]
+    let retry = tab.surface.gpu.is_some();
+    #[cfg(not(target_os = "linux"))]
+    let retry = false;
+    let detail = if retry {
+        "Elaris couldn’t display this page using the GPU. Try reloading it. If this keeps happening, update your graphics driver and restart Elaris."
+    } else {
+        "Web pages need a Vulkan driver that supports DMA-BUF sharing. Install or update your graphics driver, then restart Elaris."
+    };
+    error_card(
+        tab,
+        theme,
+        &icons::INFO,
+        "GPU rendering unavailable",
+        detail.to_owned(),
+        None,
+        retry,
+    )
+    .transition(elaris_ui::Transition::none())
+}
+
 pub(super) fn crash_page(tab: &Tab, theme: &Theme) -> Option<El> {
     if tab.shields_blocked && tab.crash.is_none() {
         let id = tab.id();
@@ -43,6 +65,7 @@ pub(super) fn crash_page(tab: &Tab, theme: &Theme) -> Option<El> {
                 "Elaris Shields stopped {host} from loading. Allow Anyway pauses Shields for this site for the rest of this session."
             ),
             Some(allow),
+            true,
         ));
     }
     let crash = tab.crash.as_ref()?;
@@ -65,7 +88,7 @@ pub(super) fn crash_page(tab: &Tab, theme: &Theme) -> Option<El> {
             format!("Something went wrong while showing {site}. Reloading usually brings it back."),
         )
     };
-    Some(error_card(tab, theme, glyph, title, detail, None))
+    Some(error_card(tab, theme, glyph, title, detail, None, true))
 }
 
 fn error_card(
@@ -75,11 +98,15 @@ fn error_card(
     title: &str,
     detail: String,
     allow: Option<El>,
+    retry: bool,
 ) -> El {
     let id = tab.id();
-    let reload = Button::new("Try Again")
-        .on_press(move |state: &mut AppState| state.reload(id))
-        .build(&theme.kit(theme.page));
+    let actions = retry.then(|| {
+        let reload = Button::new("Try Again")
+            .on_press(move |state: &mut AppState| state.reload(id))
+            .build(&theme.kit(theme.page));
+        row().gap(space::S2).child(reload).children(allow)
+    });
     el().key(format!("page-error-{}", id.raw()))
         .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
         .fill(theme.page)
@@ -122,6 +149,6 @@ fn error_card(
                                 .wrap(),
                         ),
                 )
-                .child(row().gap(space::S2).child(reload).children(allow)),
+                .children(actions),
         )
 }

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! Settings search: opening a result and the highlight it leaves on the row it found.
+//! Settings navigation and the highlights for sidebar sections and search results.
 
 use std::time::Duration;
 
@@ -8,6 +8,11 @@ use elaris_ui::Tx;
 
 use crate::ui::theme;
 use elaris_session::internal::{InternalPage, InternalRoute};
+
+pub(crate) enum Highlight {
+    Section,
+    SearchUntil(f64),
+}
 
 impl super::AppState {
     /// The Settings category the active tab shows: its route's section, or General.
@@ -50,18 +55,26 @@ impl super::AppState {
         self.shortcut_filter.clear();
         self.site_filter.clear();
         tx.scroll_into_view(target.clone());
-        self.highlight_setting(target, tx);
+        let until = tx.clock() + theme::SETTINGS_HIGHLIGHT_SECONDS;
+        self.settings_highlight = Some((target, Highlight::SearchUntil(until)));
+        tx.wake_after(Duration::from_secs_f64(theme::SETTINGS_HIGHLIGHT_SECONDS));
     }
 
-    pub(crate) fn highlight_setting(&mut self, target: String, tx: &mut Tx) {
-        self.settings_highlight = Some((target, tx.clock() + theme::SETTINGS_HIGHLIGHT_SECONDS));
-        tx.wake_after(Duration::from_secs_f64(theme::SETTINGS_HIGHLIGHT_SECONDS));
+    pub(crate) fn select_settings_section(&mut self, key: String) {
+        self.settings_highlight = Some((key, Highlight::Section));
+    }
+
+    pub(crate) fn selected_settings_section(&self) -> Option<&str> {
+        match &self.settings_highlight {
+            Some((key, Highlight::Section)) => Some(key),
+            _ => None,
+        }
     }
 
     /// Ends the highlight once it has shown long enough. Returns whether it changed.
     pub(crate) fn settle_settings_highlight(&mut self, clock: f64, tx: &mut Tx) -> bool {
         match &self.settings_highlight {
-            Some((_, until)) if clock >= *until => {
+            Some((_, Highlight::SearchUntil(until))) if clock >= *until => {
                 self.settings_highlight = None;
                 tx.animated();
                 true

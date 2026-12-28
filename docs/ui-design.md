@@ -267,7 +267,8 @@ affect, or pass an empty hint if a caption or the controls already explain it.
 
 On wide screens the selected primary category lists its visible `settings-section-` groups
 directly beneath it. A section link scrolls only as far as needed to reveal the group.
-Only search results highlight their destination. Keyboard activation also moves focus
+The sidebar highlights the chosen section until scrolling takes over. Only search results
+highlight their destination in the main pane. Keyboard activation also moves focus
 to its first control. Advanced, Experimental and About stay at the bottom of the sidebar.
 Search hides the outline and category selection until the query is cleared.
 

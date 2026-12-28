@@ -32,6 +32,75 @@ fn capture_scale() -> f32 {
         .filter(|scale: &f32| *scale >= 1.0)
         .unwrap_or(DEFAULT_SCALE)
 }
+
+#[test]
+fn modal_actions_follow_the_panel_corners_and_stay_clear_of_content() {
+    for (fixture_key, panel, cancel, submit, last) in [
+        (
+            "reset-settings",
+            "reset-settings-dialog",
+            "reset-settings-cancel",
+            "reset-settings-confirm",
+            "dialog-message",
+        ),
+        (
+            "spaces-new",
+            "space-creator",
+            "space-cancel",
+            "space-save",
+            "space-search-engine-field",
+        ),
+        (
+            "spaces-edit",
+            "space-editor",
+            "space-cancel",
+            "space-save",
+            "space-delete",
+        ),
+    ] {
+        for (_, size) in SIZES {
+            let mut ui = elaris_ui::Runtime::new(
+                fixture(fixture_key),
+                crate::ui::view,
+                size,
+                elaris_ui::Env::new(true, 2.0),
+            );
+            ui.frame(1.0);
+            let elements = ui.elements();
+            let find = |key: &str| {
+                elements
+                    .iter()
+                    .find(|e| !e.exiting && e.key.as_deref() == Some(key))
+                    .unwrap_or_else(|| panic!("{fixture_key} missing {key} at {size:?}"))
+            };
+            let surface = find(panel);
+            let [left, top, width, height] = surface.rect;
+            let [x, y, w, h] = find(cancel).rect;
+            let [sx, sy, sw, sh] = find(submit).rect;
+            let inset = x - left;
+            let close = |a: f32, b: f32| {
+                assert!(
+                    (a - b).abs() <= 0.5,
+                    "{fixture_key} at {size:?}: {a} != {b}"
+                )
+            };
+            close(w, sw);
+            close(y, sy);
+            close(h, sh);
+            close(sx - x - w, elaris_ui::tok::space::S2);
+            close(inset, left + width - sx - sw);
+            close(inset, top + height - y - h);
+            close(surface.radius, inset + h / 2.0);
+            assert!(surface.border_color.is_some());
+            let content = find(last);
+            assert!(
+                content.rect[1] + content.rect[3] <= y - inset + 0.5,
+                "{fixture_key} at {size:?}"
+            );
+        }
+    }
+}
+
 #[test]
 #[ignore = "writes screenshots to $ELARIS_SETTINGS_SHOTS"]
 fn settings_screenshots() {
@@ -105,6 +174,7 @@ fn settings_screenshots() {
                 "sidebar-player-stack",
                 "sidebar-player-stack-hover",
                 "confirm",
+                "reset-settings",
                 "clear-data",
                 "quit",
                 "peek",
@@ -115,6 +185,7 @@ fn settings_screenshots() {
                 "form-suggestions",
                 "extension-sidebar",
                 "library",
+                "library-edit",
                 "library-selection",
                 "visits",
                 "tab-archive",
@@ -489,7 +560,7 @@ pub(super) fn fixture(key: &'static str) -> AppState {
         "visits-private" => "elaris://history",
         "page-extensions-unmatched" => "elaris://extensions",
         "new-tab-default" | "new-tab-review" => "elaris://newtab",
-        "library" | "library-empty" | "library-selection" => "elaris://bookmarks",
+        "library" | "library-empty" | "library-selection" | "library-edit" => "elaris://bookmarks",
         "tab-archive" | "visits" | "visits-empty" | "confirm" | "clear-data" => "elaris://history",
         "page-downloads-empty" | "page-downloads" => "elaris://downloads",
         "page-downloads-filtered" => "elaris://downloads?q=report",
@@ -642,6 +713,10 @@ pub(super) fn fixture(key: &'static str) -> AppState {
                 });
         }
         "confirm" => state.history_page.confirming = Some(crate::app::HistoryConfirm::Clear),
+        "reset-settings" => {
+            state.show_settings_category("settings-advanced");
+            state.settings_reset_confirm = true;
+        }
         "clear-data" => state.open_clear_data(),
         "peek" => {
             state.browser.peek = Some(crate::browser::peek::PeekState {
@@ -927,6 +1002,11 @@ pub(super) fn fixture(key: &'static str) -> AppState {
         "library-unmatched" => {
             seed_bookmarks(&mut state);
             state.bookmarks.page.search.text = "zzzz".into();
+        }
+        "library-edit" => {
+            seed_bookmarks(&mut state);
+            let id = state.bookmarks().links().next().unwrap().id;
+            state.edit_bookmark(id, crate::app::BookmarkEditorOrigin::Page);
         }
         "library-selection" => {
             seed_bookmarks(&mut state);

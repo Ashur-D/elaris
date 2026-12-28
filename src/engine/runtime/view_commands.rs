@@ -7,6 +7,33 @@ pub(super) fn apply_to_view(
     command: ViewCommand,
     bitmap_spare: &mut BitmapSpare,
 ) -> Result<(), String> {
+    #[cfg(target_os = "linux")]
+    if view.surface.graphics_error() {
+        if command.invalidates_preview() {
+            view.retry_presentation()?;
+        } else {
+            match command {
+                ViewCommand::Visible(visible) => {
+                    view.visible = visible;
+                    return Ok(());
+                }
+                ViewCommand::HostLayer(hosted) => {
+                    view.hosted = hosted;
+                    return Ok(());
+                }
+                ViewCommand::Mouse(_)
+                | ViewCommand::Key(_)
+                | ViewCommand::Pinch(_)
+                | ViewCommand::Edit(_)
+                | ViewCommand::AccessibilityAction { .. }
+                | ViewCommand::AccessibilitySetValue { .. }
+                | ViewCommand::AccessibilitySetText { .. }
+                | ViewCommand::AccessibilitySelect { .. }
+                | ViewCommand::FileDrag { .. } => return Ok(()),
+                _ => {}
+            }
+        }
+    }
     #[cfg(any(target_os = "macos", target_os = "linux"))]
     if matches!(command, ViewCommand::Visible(false))
         && view.visible
@@ -184,10 +211,6 @@ pub(super) fn apply_to_view(
             #[cfg(target_os = "linux")]
             {
                 if let Some(gpu) = &view.surface.gpu {
-                    if hosted && view.bitmap_requested && gpu.can_host() {
-                        web.set_gpu_frames(true)?;
-                        view.bitmap_requested = false;
-                    }
                     gpu.set_hosted(hosted);
                 }
                 view.gpu_waiting = false;

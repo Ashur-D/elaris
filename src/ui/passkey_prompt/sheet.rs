@@ -112,13 +112,15 @@ impl<'a> Sheet<'a> {
         }
         // The content clips to the sheet's corners, since what a step takes away fades where it
         // was, which can be past the sheet's new edge. The surface around it keeps its shadow.
+        let radius = theme::PASSKEY_SHEET_PADDING + theme::ACTION_HEIGHT / 2.0;
         let mut content = col()
             .key("passkey-content")
             .w_full()
             .padding(theme::PASSKEY_SHEET_PADDING)
             .gap(theme::PASSKEY_SHEET_GAP)
             .items_center()
-            .clip_rounded(theme::DIALOG_RADIUS)
+            .continuous_corners()
+            .clip_rounded(radius)
             // In a page too short for it, the sheet keeps inside and its content scrolls.
             .shrink()
             .min_h(0.0)
@@ -136,7 +138,7 @@ impl<'a> Sheet<'a> {
             .max_w(theme::PASSKEY_SHEET_WIDTH)
             .shrink()
             .min_h(0.0)
-            .radius(theme::DIALOG_RADIUS)
+            .radius(radius)
             .continuous_corners()
             .fill(theme.overlay_panel)
             .border(theme::OMNIBOX_BORDER_WIDTH, theme.overlay_border)
