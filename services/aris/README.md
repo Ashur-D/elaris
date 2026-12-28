@@ -49,8 +49,9 @@ files aren't forwarded. Pictures are: up to three PNG, JPEG, WebP or GIF images 
 considers answering, or from the message a member pings Aris about. A picture posted on its own isn't sent. Aris keeps two exchanges per member and the last
 twenty messages per channel in memory for ten minutes, and starts each conversation afresh ten minutes after it began. It sends those recent messages, including replies between members, and everyone's
 display names along with each question so Luna can follow the conversation. It doesn't log message bodies and uses ephemeral Codex threads.
-The provider's own retention policy still applies. Answers come from `guide.md` and the docs of the release named in `luna.mjs`.
-Update both after a release, then restart Aris.
+The provider's own retention policy still applies. Answers come from `guide.md` and the docs of the release
+named at the top of it. When a newer stable release comes out, Aris switches to that release's docs and notes by itself, and tells the
+review channel that `guide.md` needs updating.
 
 ## Files you can edit
 
@@ -91,7 +92,7 @@ When Discord posts a join message in a listed channel, Aris replies with `welcom
 name. Each person is greeted once, and at most five a minute. `.welcomed.json` keeps their Discord IDs.
 
 Set `DISCORD_RELEASE_CHANNEL_ID` to have Aris post a short summary of each new stable GitHub release there, within about ten
-minutes. The first run only records the current release. Until `release` in `luna.mjs` is updated, Aris also answers from the new notes.
+minutes. The first run only records the current release. Until the version at the top of `guide.md` is updated, Aris also answers from the new notes.
 
 ## Run
 

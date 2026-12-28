@@ -1,4 +1,5 @@
 import { MessageFlags } from "discord.js";
+import { guideVersion } from "./docs.mjs";
 import { gameStore } from "./game-store.mjs";
 
 const rules = `Summarize these Elaris release notes for the browser's Discord server.
@@ -7,7 +8,7 @@ If the notes warn about updating or losing data, add one last line starting with
 Use plain, friendly words. Return only those lines: no title, links, mentions or em dashes. Use only facts from the notes.`;
 
 // Posts once for each new stable release. The first run only records the current one.
-export function releases(github, run, post, file) {
+export function releases(github, run, post, file, tellStaff = async () => {}) {
   const store = gameStore(file);
 
   async function summarize(release) {
@@ -34,6 +35,11 @@ export function releases(github, run, post, file) {
       });
     }
     store.save({ name: release.name, published: release.published });
+    const described = guideVersion();
+    if (published && described !== release.name) {
+      await tellStaff(`📦 Elaris ${release.name} is out, but \`guide.md\` still describes ${described}. I’m using the ${release.name} release notes and docs ` +
+        `until it’s updated. Change the version at the top, then move what shipped out of “Coming after ${described}”.`);
+    }
   }
 
   return { check };

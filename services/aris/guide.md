@@ -175,6 +175,8 @@ No release date is announced. Don't tell people to use these in 0.3.0.
 - Importing every profile of a browser separately, with saved windows as spaces. In 0.3.0 the most recent profile is imported into the current space.
 - Rebinding Ctrl+Tab and Ctrl+Page Up or Page Down.
 - A redesigned PDF reader.
+- Several media players stack in the sidebar and expand when you hover over them.
+- Opening the address bar while a page is full screen.
 
 ## Requested, not available
 

@@ -5,6 +5,8 @@ import { chat, link } from "./chat.mjs";
 import { codex } from "./codex.mjs";
 import { daily, dailyCommand } from "./daily.mjs";
 import { missedPosts } from "./forum.mjs";
+import { docs } from "./docs.mjs";
+import { health } from "./health.mjs";
 import { command, issues } from "./issues.mjs";
 import { lessons } from "./lessons.mjs";
 import { luna } from "./luna.mjs";
@@ -82,12 +84,14 @@ const filed = reports(github, async ({ user, channel }, text) => {
   });
 }, new URL(".reports.json", import.meta.url));
 const news = releases(github, run, async data => (await client.channels.fetch(releaseChannel)).send(data),
-  `${import.meta.dirname}/.release.json`);
+  `${import.meta.dirname}/.release.json`, tellStaff);
+const pages = docs();
 const taught = lessons(new URL("answers.md", import.meta.url));
 const sync = async () => {
   try {
     await github.sync();
     await github.releases();
+    await pages.update(github.latest()?.name).catch(error => console.warn(`Couldn't get the new release's docs. ${error.message}`));
     if (!client.isReady()) return;
     if (releaseChannel) await news.check();
     await filed.check();
@@ -104,8 +108,8 @@ const answers = review(scope, async data => {
   if (logChannel) await (await client.channels.fetch(logChannel)).send(data);
 });
 const onCommand = issues(scope, fetch, filed.add);
-const onMessage = chat(scope, luna(run, github.search, { taught: taught.search, latest: github.latest }), onCommand.offer, Date.now, {
-  ...answers, usage: () => used, greet: welcome(`${import.meta.dirname}/.welcomed.json`),
+const onMessage = chat(scope, luna(run, github.search, { taught: taught.search, latest: github.latest, pages }), onCommand.offer, Date.now, {
+  ...answers, usage: () => used, health: status, greet: welcome(`${import.meta.dirname}/.welcomed.json`),
   notes: memory(new URL("memory.md", import.meta.url)),
 });
 

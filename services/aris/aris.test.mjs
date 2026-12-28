@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { MessageFlags, MessageType } from "discord.js";
 import { chat } from "./chat.mjs";
 import { codex } from "./codex.mjs";
+import { docs, guideVersion } from "./docs.mjs";
 import { missedPosts } from "./forum.mjs";
 import { health } from "./health.mjs";
 import { command, issues } from "./issues.mjs";
@@ -688,6 +689,40 @@ test("a lost sign-in alerts staff once, tells members once, and missed questions
   assert.equal(status.down(), true);
   assert.ok(status.checked(3));
   assert.equal(alerts.length, 2);
+});
+
+test("a new release switches Aris to its docs and tells staff the guide is behind", async t => {
+  const version = guideVersion();
+  const asked = [];
+  let status = 500;
+  const pages = docs(async url => {
+    asked.push(url);
+    if (url.includes("arc-migration")) return new Response("", { status: 404 });
+    return new Response("# Quantum tabs\nTurn on quantum tabs in Settings.", { status });
+  });
+  await pages.update(version);
+  assert.equal(asked.length, 0);
+  await assert.rejects(pages.update("9.0.0"), /500/);
+  assert.match(pages.search("import bookmarks"), new RegExp(`blob/v${version}/docs/browser-import`));
+  status = 200;
+  await pages.update("9.0.0");
+  assert.match(asked.at(-1), /elaris\/v9\.0\.0\/docs\//);
+  assert.match(pages.search("quantum"), /blob\/v9\.0\.0\/docs\/[^]*Turn on quantum tabs/);
+
+  let input;
+  const latest = () => ({ name: "9.0.0", body: "Quantum tabs are here", url: "link", published: "2027-05-01" });
+  await luna(async request => { input = request; return "ok"; }, undefined, { latest, pages })({ direct: true, history: [], question: "quantum?" });
+  assert.match(input.rules, /9\.0\.0 is out now[^]*only released if those say so/);
+  assert.doesNotMatch(input.rules, /say it isn't released yet/);
+
+  const told = [];
+  const file = folder(t)("release.json");
+  const check = found => releases({ latest: () => found }, async () => "- New", async () => {}, file, async text => { told.push(text); }).check();
+  await check({ ...latest(), name: version, published: "2027-01-01" });
+  await check(latest());
+  await check(latest());
+  assert.equal(told.length, 1);
+  assert.match(told[0], /9\.0\.0 is out, but `guide\.md` still describes/);
 });
 
 test("a conversation starts afresh ten minutes after it began, however busy it is", async t => {
