@@ -43,11 +43,7 @@ impl ViewSetup {
         } else {
             engine.open(id, surface, self.private, self.display);
         }
-        if tab.asleep {
-            tab.asleep = false;
-            tab.engine.deferred_load = false;
-        }
-        tab.engine.opened = true;
+        tab.view_opened();
         let default = self
             .zoom
             .iter()

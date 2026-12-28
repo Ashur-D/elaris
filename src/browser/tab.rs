@@ -616,6 +616,15 @@ impl Tab {
         self.folder = folder;
     }
 
+    pub(super) fn view_opened(&mut self) {
+        self.engine.opened = true;
+        if self.asleep {
+            self.asleep = false;
+            self.engine.deferred_load = false;
+            self.greyscale_favicon.take();
+        }
+    }
+
     /// Cache a sleeping tab's greyscale favicon without changing its saved favicon.
     pub(crate) fn sleeping_favicon(&self) -> Option<&Pixels> {
         if !self.asleep {
@@ -1332,8 +1341,10 @@ mod tests {
         assert_eq!(grey.rgba(), [54, 54, 54, 90]);
         assert!(std::ptr::eq(grey, tab.sleeping_favicon().unwrap()));
 
-        tab.asleep = false;
+        tab.view_opened();
+        assert!(!tab.asleep);
         assert!(tab.sleeping_favicon().is_none());
+        assert!(tab.greyscale_favicon.get().is_none());
         assert_eq!(tab.favicon.as_ref().unwrap().rgba(), [255, 0, 0, 90]);
 
         tab.asleep = true;
