@@ -6,6 +6,49 @@ struct PickedStep {
     unsigned nth;
 };
 
+static void inspector_tree(ElarisLadybirdView*, JsonObject const&);
+
+// Drops the reader and every tree still on its way to it.
+static void supersede_dom_trees(ElarisLadybirdView& handle) {
+    handle.dom_tree_reader = nullptr;
+    handle.dom_trees_superseded = handle.dom_trees_due;
+}
+
+// For a page that is gone, whose trees may never arrive.
+static void forget_dom_trees(ElarisLadybirdView& handle) {
+    handle.dom_trees_due = 0;
+    supersede_dom_trees(handle);
+}
+
+static void inspect_dom_tree(ElarisLadybirdView& handle) {
+    auto& view = *handle.view;
+    if (!view.on_received_dom_tree) {
+        // Ladybird's own DevTools server takes the callback and clears it after use.
+        handle.dom_trees_due = handle.dom_trees_superseded = 0;
+        view.on_received_dom_tree = [&handle](JsonObject tree) {
+            if (handle.dom_trees_due)
+                --handle.dom_trees_due;
+            if (handle.dom_trees_superseded) {
+                --handle.dom_trees_superseded;
+                return;
+            }
+            if (handle.inspector)
+                inspector_tree(&handle, tree);
+            else if (auto reader = std::exchange(handle.dom_tree_reader, {}))
+                reader(AK::move(tree));
+        };
+    }
+    ++handle.dom_trees_due;
+    view.inspect_dom_tree();
+}
+
+// Reads the page as it is now, in place of any read still under way.
+static void read_dom_tree(ElarisLadybirdView& handle, Function<void(JsonObject)> reader) {
+    supersede_dom_trees(handle);
+    handle.dom_tree_reader = AK::move(reader);
+    inspect_dom_tree(handle);
+}
+
 static bool is_element(JsonValue const& child) {
     return child.is_object() && child.as_object().get_string("type"sv) == "element"sv &&
            !child.as_object().has("pseudo-element"sv);
@@ -213,8 +256,7 @@ static void preview_nodes(ElarisLadybirdView& handle, Vector<Web::UniqueNodeID> 
 static void preview_matching_nodes(ElarisLadybirdView& handle, Web::UniqueNodeID picked, u32 mask) {
     // Each outline costs the page a layout query, and a page can hold thousands of matches.
     static constexpr size_t limit = 200;
-    handle.view->on_received_dom_tree = [&handle, picked, mask](JsonObject tree) {
-        handle.view->on_received_dom_tree = nullptr;
+    read_dom_tree(handle, [&handle, picked, mask](JsonObject tree) {
         if (!element_document_current(handle))
             return;
         Vector<JsonObject const*> elements;
@@ -247,8 +289,7 @@ static void preview_matching_nodes(ElarisLadybirdView& handle, Web::UniqueNodeID
                 nodes.append(Web::UniqueNodeID(*id));
         }
         preview_nodes(handle, AK::move(nodes));
-    };
-    handle.view->inspect_dom_tree();
+    });
 }
 
 static void preview_hovered_node(ElarisLadybirdView& handle, i64 id) {
@@ -258,14 +299,12 @@ static void preview_hovered_node(ElarisLadybirdView& handle, i64 id) {
 
 // Finds which nodes sit in frames and shadow trees, so hovering outlines the element a pick would select.
 static void read_element_containers(ElarisLadybirdView& handle) {
-    auto& view = *handle.view;
     auto now = MonotonicTime::now();
-    if (view.on_received_dom_tree || (handle.element_containers_read.has_value() &&
-                                      now - *handle.element_containers_read < AK::Duration::from_seconds(1)))
+    if (handle.dom_tree_reader || (handle.element_containers_read.has_value() &&
+                                   now - *handle.element_containers_read < AK::Duration::from_seconds(1)))
         return;
     handle.element_containers_read = now;
-    view.on_received_dom_tree = [&handle](JsonObject tree) {
-        handle.view->on_received_dom_tree = nullptr;
+    read_dom_tree(handle, [&handle](JsonObject tree) {
         if (!element_document_current(handle))
             return;
         HashMap<i64, i64> containers;
@@ -290,8 +329,7 @@ static void read_element_containers(ElarisLadybirdView& handle) {
         handle.element_containers = AK::move(containers);
         if (handle.element_hovered_node && handle.element_containers.contains(handle.element_hovered_node))
             preview_hovered_node(handle, handle.element_hovered_node);
-    };
-    view.inspect_dom_tree();
+    });
 }
 
 static void element_geometry(ElarisLadybirdView& handle, WebView::DOMNodeProperties result) {
@@ -333,7 +371,7 @@ static void end_element_preview(ElarisLadybirdView* handle) {
             view.clear_inspected_dom_node();
         }
         if (!handle->element_pick_wait)
-            view.on_received_dom_tree = nullptr;
+            supersede_dom_trees(*handle);
     }
     handle->element_preview = 0;
     handle->element_overlay_nodes.clear();
@@ -385,7 +423,7 @@ extern "C" int32_t elaris_ladybird_preview_element(ElarisLadybirdView* handle, u
     }
     handle->element_preview = request_id;
     if (depth >= 0) {
-        view.on_received_dom_tree = nullptr;
+        supersede_dom_trees(*handle);
         if (classes)
             preview_matching_nodes(*handle, handle->picked_nodes[depth], classes);
         else
@@ -402,7 +440,7 @@ static bool cancel_element_pick(ElarisLadybirdView* handle) {
     wait->stop();
     if (handle->view->has_traversable() && handle->view->traversable().display_page())
         handle->view->stop_node_picker();
-    handle->view->on_received_dom_tree = nullptr;
+    supersede_dom_trees(*handle);
     // A review keeps its outline while the pick is checked again.
     if (!handle->element_preview)
         handle->view->on_received_dom_node_properties = nullptr;
@@ -417,7 +455,7 @@ static void finish_element_pick(ElarisLadybirdView* handle, uint64_t request_id,
 static bool begin_element_pick(ElarisLadybirdView* handle, uint64_t request_id) {
     auto& view = *handle->view;
     if (!view.has_traversable() || !view.traversable().display_page() || view.has_devtools_client() ||
-        handle->inspector || handle->element_pick_wait || view.is_node_picker_active() || view.on_received_dom_tree)
+        handle->inspector || handle->element_pick_wait || view.is_node_picker_active())
         return false;
     auto scheme = view.traversable().active_document().creation_url().scheme();
     if (scheme != "https"sv && scheme != "http"sv)
@@ -465,7 +503,7 @@ static void finish_with_scroll_locks(ElarisLadybirdView* handle, uint64_t reques
 }
 
 static void read_element_path(ElarisLadybirdView* handle, uint64_t request_id, Web::UniqueNodeID target) {
-    handle->view->on_received_dom_tree = [handle, request_id, target](JsonObject tree) {
+    read_dom_tree(*handle, [handle, request_id, target](JsonObject tree) {
         Vector<PickedStep> picked;
         if (!element_document_current(*handle) || !find_picked_path(tree, target, picked, 0) || picked.size() < 3) {
             finish_element_pick(handle, request_id);
@@ -489,8 +527,7 @@ static void read_element_path(ElarisLadybirdView* handle, uint64_t request_id, W
         recheck.set("path"sv, path.release_value());
         auto json = recheck.serialized().to_byte_string();
         finish_element_pick(handle, request_id, {json.characters(), json.length()});
-    };
-    handle->view->inspect_dom_tree();
+    });
 }
 
 extern "C" int32_t elaris_ladybird_pick_element(ElarisLadybirdView* handle, uint64_t request_id, int32_t x, int32_t y) {
@@ -518,9 +555,6 @@ extern "C" int32_t elaris_ladybird_pick_element(ElarisLadybirdView* handle, uint
 extern "C" int32_t elaris_ladybird_recheck_element(ElarisLadybirdView* handle, uint64_t request_id, uint8_t depth) {
     if (!handle || !on_owner_thread(handle->bridge))
         return fail("element recheck requires a view on the initialization thread");
-    // Saving does not wait for the outlines of similar elements.
-    if (handle->element_preview && !handle->element_pick_wait)
-        handle->view->on_received_dom_tree = nullptr;
     if (!element_document_current(*handle) || depth >= handle->picked_nodes.size() ||
         !begin_element_pick(handle, request_id)) {
         emit(handle, ELARIS_LADYBIRD_PICKED_ELEMENT, {}, 0, request_id);

@@ -303,6 +303,7 @@ static int32_t create_view(ElarisLadybird* bridge, uint64_t view_id, WebView::Br
     handle->view->on_top_level_navigation_commit = [handle] {
         cancel_element_pick(handle);
         end_element_preview(handle);
+        forget_dom_trees(*handle);
         if (handle->inspector)
             inspect_document(handle);
         forget_media_session(*handle, handle->view->traversable().active_document().id());
@@ -335,6 +336,7 @@ static int32_t create_view(ElarisLadybird* bridge, uint64_t view_id, WebView::Br
         handle->menu_target.clear();
         handle->menu_image_copyable = false;
         handle->pending_find_requests.clear();
+        forget_dom_trees(*handle);
         handle->source_requested = false;
         cancel_permissions(*handle);
         cancel_external_url(*handle);

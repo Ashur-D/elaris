@@ -271,6 +271,10 @@ struct ElarisLadybirdView {
     // ViewImplementation reports find callbacks in the order its page IPC handles requests.
     std::deque<uint64_t> pending_find_requests{};
     RefPtr<Core::Timer> element_pick_wait{};
+    // DOM trees carry no request ID either. The oldest `dom_trees_superseded` of those still due have no reader.
+    size_t dom_trees_due{};
+    size_t dom_trees_superseded{};
+    Function<void(JsonObject)> dom_tree_reader{};
     std::unique_ptr<Inspector> inspector{};
     bool hovering_element{};
     uint64_t element_preview{};

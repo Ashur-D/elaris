@@ -108,7 +108,7 @@ static bool inspector_ready(ElarisLadybirdView* handle) {
 
 static void refresh_inspector(ElarisLadybirdView* handle) {
     if (handle->inspector && inspector_ready(handle))
-        handle->view->inspect_dom_tree();
+        inspect_dom_tree(*handle);
 }
 
 static void inspect_document(ElarisLadybirdView* handle) {
@@ -133,7 +133,7 @@ static void detach_inspector(ElarisLadybirdView* handle) {
     handle->inspector->refresh->stop();
     handle->inspector.reset();
     auto& view = *handle->view;
-    view.on_received_dom_tree = nullptr;
+    supersede_dom_trees(*handle);
     view.on_received_dom_node_properties = nullptr;
     view.on_dom_mutation_received = nullptr;
     view.on_finished_editing_dom_node = nullptr;
@@ -174,7 +174,6 @@ static void attach_inspector(ElarisLadybirdView* handle) {
         if (!timer.is_active())
             timer.start();
     };
-    view.on_received_dom_tree = [handle](JsonObject tree) { inspector_tree(handle, tree); };
     view.on_received_dom_node_properties = [handle](WebView::DOMNodeProperties result) {
         if (result.type == InspectorProperty::Layout && result.properties.is_object()) {
             auto const& layout = result.properties.as_object();
