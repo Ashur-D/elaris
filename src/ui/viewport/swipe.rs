@@ -1,0 +1,108 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+use elaris_ui::{Anim, Animated, El, ElementShader, Live, ShaderSpec, Transition, Tx, el};
+
+use crate::browser::swipe::{Direction, SwipeView};
+use crate::ui::theme;
+
+pub(crate) struct SwipeMotion {
+    snap: Animated<f32>,
+    release: Animated<f32>,
+    phases: Live<[f32; 2]>,
+}
+
+impl Default for SwipeMotion {
+    fn default() -> Self {
+        Self {
+            snap: Animated::new(0.0),
+            release: Animated::new(1.0),
+            phases: Live::new([0.0, 0.0]),
+        }
+    }
+}
+
+impl SwipeMotion {
+    pub(crate) fn tick(&mut self, swipe: Option<SwipeView>, clock: f64, tx: &mut Tx) {
+        if let Some(swipe) = swipe {
+            if self.release.target() != 0.0 {
+                self.snap.set(0.0);
+                self.release.set(0.0);
+                self.phases = Live::new([0.0, 0.0]);
+            }
+            let spring = if swipe.armed {
+                theme::SWIPE_SNAP
+            } else {
+                theme::SWIPE_REJOIN
+            };
+            self.snap.animate_to(f32::from(swipe.armed), spring, clock);
+        } else if self.release.target() == 0.0 {
+            self.release
+                .animate_to(1.0, exit_curve(self.snap.target() == 1.0), clock);
+        } else if self.release.is_settled(clock) {
+            return;
+        }
+        self.phases
+            .set([self.snap.sample(clock), self.release.sample(clock)]);
+        if !self.snap.is_settled(clock) || !self.release.is_settled(clock) {
+            tx.wake_after(std::time::Duration::ZERO);
+        }
+    }
+
+    pub(super) fn layer(&self, swipe: Option<SwipeView>, reduced: bool) -> El {
+        el().key("swipe-layer")
+            .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+            .inert()
+            .a11y_hidden()
+            .children(swipe.map(|swipe| self.indicator(swipe, reduced)))
+    }
+
+    fn indicator(&self, swipe: SwipeView, reduced: bool) -> El {
+        thread_local! {
+            static LIQUID: ShaderSpec = ShaderSpec::new(include_str!("swipe.wgsl"));
+        }
+        let (left, right, inward) = match swipe.direction {
+            Direction::Back => (Some(0.0), None, 1.0),
+            Direction::Forward => (None, Some(0.0), -1.0),
+        };
+        let reach = theme::SWIPE_REACH * swipe.progress + theme::SWIPE_STRETCH * swipe.overpull;
+        let radius = theme::SWIPE_RADIUS;
+        let extent = 2.5 * radius;
+        let shader = LIQUID.with(|spec| {
+            ElementShader::new(spec).uniform_vec4([inward, reach, radius, f32::from(swipe.armed)])
+        });
+        let shader = if reduced {
+            shader.uniform_vec2([f32::from(swipe.armed), 0.0])
+        } else {
+            shader.live_vec2(&self.phases)
+        };
+        let travel = if swipe.armed { 6.0 } else { -reach };
+        let track = el()
+            .key("swipe-indicator")
+            .pin(left, Some(0.0), right, Some(0.0))
+            .w(2.0 * extent)
+            .center()
+            .offset(inward * (reach - radius - extent), 0.0)
+            .offset_motion(Anim::INSTANT)
+            .child(
+                el().key("swipe-indicator-disc")
+                    .size(2.0 * extent, 2.0 * extent)
+                    .transition(Transition::none())
+                    .shader(shader),
+            );
+        if reduced {
+            track.transition(Transition::none())
+        } else {
+            track
+                .transition(Transition::offset(inward * travel, 0.0).fade_last(0.02))
+                .transition_motion(Anim::INSTANT, exit_curve(swipe.armed))
+        }
+    }
+}
+
+fn exit_curve(armed: bool) -> elaris_ui::Curve {
+    if armed {
+        theme::SWIPE_COMMIT
+    } else {
+        theme::SWIPE_CANCEL
+    }
+}

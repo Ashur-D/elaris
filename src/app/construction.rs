@@ -284,6 +284,7 @@ impl AppState {
             split_preview: None,
             pane_grip: None,
             pane_handle: Default::default(),
+            swipe_motion: Default::default(),
             pane_menu: None,
             pane_drag: None,
             divider_drag_start: None,
