@@ -418,6 +418,40 @@ fn the_link_address_goes_when_the_pointer_leaves_the_page() {
 }
 
 #[test]
+fn reader_follows_the_document_through_same_document_navigation() {
+    use crate::engine::TabUpdate;
+
+    let (mut ui, _fake) = page_window();
+    let id = ui.state.browser.active_tab().unwrap().id();
+    let mut can_read = |updates: Vec<TabUpdate>| {
+        let tab = ui.state.browser.tab_mut(id).unwrap();
+        tab.engine.pending_load = None;
+        for update in updates {
+            tab.update(update);
+        }
+        ui.state.browser.can_read(id)
+    };
+    let same_document = |url: &str| {
+        vec![
+            TabUpdate::DocumentUrl(url.into()),
+            TabUpdate::Navigation(url.into()),
+        ]
+    };
+    assert!(can_read(vec![
+        TabUpdate::NavigationCommitted("https://example.com/".into()),
+        TabUpdate::Loading(false),
+    ]));
+    assert!(can_read(same_document("https://example.com/#history")));
+    assert!(can_read(same_document("https://example.com/story/2")));
+    // A pending load shows its address before its document, even at one this document had.
+    for pending in ["https://example.com/", "https://example.org/"] {
+        assert!(!can_read(vec![TabUpdate::Navigation(pending.into())]));
+    }
+    // Stopping that load shows the document's own address again.
+    assert!(can_read(same_document("https://example.com/story/2")));
+}
+
+#[test]
 fn reader_owns_page_keys_and_size_until_escape() {
     use crate::browser::reader::Reader;
     use crate::engine::TabUpdate;

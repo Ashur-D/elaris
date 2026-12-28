@@ -294,6 +294,8 @@ pub enum Event {
     Navigation(String),
     /// The active top-level document committed this URL, or a history traversal completed.
     NavigationCommitted(String),
+    /// The shown document's own URL, sent before the `Navigation` that shows it.
+    DocumentUrl(String),
     SearchHost {
         request: u64,
         url: String,

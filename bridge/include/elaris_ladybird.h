@@ -30,6 +30,9 @@ typedef enum {
     ELARIS_LADYBIRD_DEVTOOLS = 252,
     /* A bounded reader snapshot in text, empty when unavailable. Echoes request_id. */
     ELARIS_LADYBIRD_READER = 254,
+    /* The shown document's own URL in text, sent before the NAVIGATION that shows it. A pending load sends
+     * NAVIGATION alone. */
+    ELARIS_LADYBIRD_DOCUMENT_URL = 255,
     ELARIS_LADYBIRD_DOWNLOAD = 12,
     ELARIS_LADYBIRD_FIND_RESULT = 13,
     ELARIS_LADYBIRD_SELECTED_TEXT = 14,

@@ -65,12 +65,12 @@ pub(super) fn view(tab: &Tab, article: &Article, dark: bool, inset: f32, scroll:
         .py(theme::PAGE_CATEGORY_GAP)
         .gap(size * 0.85)
         .child(
-            text(tab.committed_url.as_str())
+            text(tab.url.as_str())
                 .font(type_::LABEL)
                 .color(theme.text_muted)
                 .single_line()
                 .truncate_middle()
-                .help(tab.committed_url.as_str()),
+                .help(tab.url.as_str()),
         );
     if !tab.title.is_empty()
         && !article

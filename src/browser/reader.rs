@@ -88,8 +88,8 @@ impl Browser {
                     && !tab.engine.sleep_requested
                     && tab.engine.closing_for_sleep.is_none()
                     && tab.engine.pending_load.is_none()
-                    && tab.url == tab.committed_url
-                    && web_address(&tab.url)
+                    && tab.url == tab.document_url
+                    && web_address(&tab.committed_url)
                         .is_some_and(|url| !url.path().to_ascii_lowercase().ends_with(".pdf"))
             })
     }

@@ -98,6 +98,7 @@ pub(crate) enum TabUpdate {
     },
     Navigation(String),
     NavigationCommitted(String),
+    DocumentUrl(String),
     SearchHost {
         request: u64,
         url: String,

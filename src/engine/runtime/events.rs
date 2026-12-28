@@ -349,6 +349,7 @@ impl Runtime {
                         _ => unreachable!(),
                     }
                 }
+                Event::DocumentUrl(url) => TabUpdate::DocumentUrl(url),
                 Event::SearchHost { request, url } => TabUpdate::SearchHost { request, url },
                 Event::Title(title) => TabUpdate::Title(title),
                 Event::Loading(loading) => {

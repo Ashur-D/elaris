@@ -194,6 +194,7 @@ pub(super) unsafe extern "C" fn dispatch(context: *mut c_void, raw: *const RawEv
                 Event::WindowRequest(raw.request_id, serde_json::from_str(&text).ok())
             }
             11 => Event::NavigationCommitted(text),
+            255 => Event::DocumentUrl(text),
             250 => Event::SearchHost {
                 request: raw.request_id,
                 url: text,

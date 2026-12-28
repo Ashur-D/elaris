@@ -47,6 +47,7 @@ impl Browser {
             tab.surface = Default::default();
             tab.engine = Default::default();
             tab.committed_url.clear();
+            tab.document_url.clear();
             if let Some(engine) = tab.handle(&self.engines) {
                 setup.open(&engine.batch(), tab, None);
             }
@@ -223,6 +224,7 @@ impl Browser {
         fresh.last_seen = tab.last_seen;
         fresh.pending_view_reset = pending_view_reset;
         fresh.committed_url.clear();
+        fresh.document_url.clear();
         fresh.close_view(false);
         if !sleep && let Some(engine) = &engine {
             setup.open(&engine.batch(), &mut fresh, None);

@@ -180,6 +180,9 @@ pub(crate) struct Tab {
     pub(crate) url: String,
     /// Last top-level URL Ladybird confirmed as committed.
     pub(crate) committed_url: String,
+    /// The shown document's own URL. Unlike `committed_url` it follows fragments and history
+    /// state, and unlike `url` it never names a load that is still pending.
+    pub(crate) document_url: String,
     pub(crate) omnibox_navigation: Option<crate::omnibox::Navigation>,
     /// The page's own title, which history, bookmarks and the session keep.
     pub(crate) title: String,
@@ -477,6 +480,7 @@ impl Tab {
             awaiting_pinned_landing: false,
             url,
             committed_url: String::new(),
+            document_url: String::new(),
             navigated_at: std::time::Instant::now(),
             omnibox_navigation: None,
             title: String::new(),
@@ -1053,6 +1057,10 @@ impl Tab {
                 };
                 return std::mem::replace(&mut self.page_cursor, cursor) != cursor;
             }
+            TabUpdate::DocumentUrl(url) => {
+                self.document_url = url;
+                return false;
+            }
             TabUpdate::Navigation(url) => {
                 self.toolbar_fold.reset();
                 self.thumbnail = None;
@@ -1076,6 +1084,7 @@ impl Tab {
                 self.thumbnail = None;
                 self.clear_page_hover();
                 self.url.clone_from(&url);
+                self.document_url.clone_from(&url);
                 self.committed_url = url;
                 self.load_progress.reach(LoadProgress::COMMITTED);
                 self.private_site_permissions = None;
