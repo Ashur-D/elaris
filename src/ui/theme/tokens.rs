@@ -8,9 +8,8 @@ use elaris_ui::{Anim, Color, Curve, Easing, Side, Spring, SpringPair, Transition
 /// The sidebar left of the page: its width at launch, and the range dragging its edge keeps it
 /// in.
 pub(crate) const SIDEBAR_WIDTH: f32 = 260.0;
-/// The floating sidebar comes in a little quicker than it leaves, both without bounce.
-pub(crate) const SIDEBAR_PEEK_MOTION: SpringPair =
-    SpringPair::new(Spring::new(0.20, 0.0), SIDEBAR_TOGGLE);
+/// How the floating sidebar comes in and leaves, a little quicker than the docked one.
+pub(crate) const SIDEBAR_PEEK_MOTION: Spring = Spring::new(0.20, 0.0);
 /// Never narrower than the header, whose buttons must all fit.
 pub(crate) const SIDEBAR_MIN_WIDTH: f32 = HEADER_MIN_WIDTH;
 pub(crate) const SIDEBAR_MAX_WIDTH: f32 = 400.0;
@@ -193,15 +192,16 @@ pub(crate) const SPLIT_MARKER_THICKNESS: f32 = 2.0;
 pub(crate) const HEADER_HEIGHT: f32 = 38.0;
 /// How far in from the window's edge the target that floats a collapsed sidebar over the page
 /// reaches.
-pub(crate) const SIDEBAR_HOT_ZONE: f32 = 12.0;
+pub(crate) const SIDEBAR_HOT_ZONE: f32 = 6.0;
 /// How far past the floating sidebar the pointer still counts as on it.
-pub(crate) const SIDEBAR_PEEK_SLOP: f32 = 12.0;
+pub(crate) const SIDEBAR_PEEK_SLOP: f32 = 8.0;
 /// Seconds a floating sidebar stays after the pointer leaves it for the page, so a slip off its
 /// edge keeps it.
-pub(crate) const SIDEBAR_PEEK_KEEP: f64 = 0.25;
-/// Seconds it stays after the pointer leaves the window across the sidebar's own edge, where
-/// aiming at that edge easily overshoots.
-pub(crate) const SIDEBAR_PEEK_OUTSIDE_KEEP: f64 = 0.5;
+pub(crate) const SIDEBAR_PEEK_KEEP: f64 = 0.15;
+/// How close to the sidebar's edge of the window the pointer was last seen when leaving the window
+/// counts as crossing that edge, which floats the sidebar in even if the pointer skipped the hot
+/// zone.
+pub(crate) const SIDEBAR_PEEK_EXIT: f32 = 10.0;
 /// How far from the window's top and bottom that edge starts, past the corners.
 pub(crate) const SIDEBAR_PEEK_CORNER: f32 = 16.0;
 /// The top-edge target that reveals the Linux toolbar while it is hidden.
