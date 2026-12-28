@@ -110,18 +110,44 @@ pub(super) fn nav(
     nav.child(list)
 }
 
+fn current_section(cx: &PageContext, links: &[(&str, &str)]) -> usize {
+    if let Some(key) = cx.state.selected_settings_section()
+        && let Some(index) = links.iter().position(|&(target, _)| target == key)
+    {
+        return index;
+    }
+    let Some([_, top, _, height]) = cx.rune.window_layout(SCROLL) else {
+        return 0;
+    };
+    let starts = links
+        .iter()
+        .map(|(key, _)| cx.rune.layout_in(SCROLL, key).map_or(0.0, |r| r[1] - top))
+        .collect::<Vec<_>>();
+    cx.rune
+        .window_layout_in_with(SCROLL, super::shell::CONTENT, move |[_, y, _, total]| {
+            let progress = ((top - y) / (total - height).max(1.0)).clamp(0.0, 1.0);
+            let active = progress * total + style::SECTION_GAP / 2.0;
+            starts
+                .partition_point(|&start| start <= active)
+                .saturating_sub(1)
+        })
+        .unwrap_or_default()
+}
+
 fn section_index(cx: &PageContext, sections: &[El]) -> Option<El> {
-    let mut links = sections
+    let links = sections
         .iter()
         .filter_map(El::key_ref)
         .filter_map(|key| Some((key, key.strip_prefix(SECTION_PREFIX)?)))
-        .peekable();
-    links.peek()?;
+        .collect::<Vec<_>>();
+    links.first()?;
+    let current = current_section(cx, &links);
     let theme = cx.theme;
-    let items = links.map(|(key, title)| {
+    let items = links.into_iter().enumerate().map(|(index, (key, title))| {
         let target = key.to_owned();
         let link = row()
             .key(format!("jump-{key}"))
+            .motion(Spring::NONE)
             .w_full()
             .min_h(theme::PAGE_NAV_ROW_HEIGHT - space::S1)
             .center_y()
@@ -142,7 +168,7 @@ fn section_index(cx: &PageContext, sections: &[El]) -> Option<El> {
                 }
                 tx.scroll_into_view_in(SCROLL, &target);
                 tx.scroll_into_view_in(SCROLL, format!("{target}/section-heading"));
-                state.highlight_setting(target.clone(), tx);
+                state.select_settings_section(target.clone());
             })
             .child(
                 icon(style::section_icon(title), theme::ICON)
@@ -158,15 +184,11 @@ fn section_index(cx: &PageContext, sections: &[El]) -> Option<El> {
                     .wrap()
                     .a11y_hidden(),
             );
-        if cx
-            .state
-            .settings_highlight
-            .as_ref()
-            .is_some_and(|(target, _)| target == key)
-        {
+        if index == current {
             link.current(Current::Location)
+                .fill(theme.accent.alpha(theme::PAGE_HIGHLIGHT_ALPHA * 0.65))
         } else {
-            link
+            link.fill(Color::TRANSPARENT)
         }
     });
     Some(
