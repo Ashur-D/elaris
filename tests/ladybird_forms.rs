@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use elaris::ladybird::{
-    AuthenticationCredentials, Event, FormPicker, Key, KeyEvent, Ladybird, StartupOptions,
+    AuthenticationCredentials, Event, FormPicker, Key, KeyEvent, Ladybird, StartupOptions, WebView,
 };
 use elaris_core::context::{ContextKey, ProfileId};
 use std::io::{BufRead, BufReader, Write};
@@ -65,8 +65,15 @@ fn respond(mut stream: TcpStream) {
         Some("/picker") => (
             "200 OK",
             "",
-            r#"<!doctype html><section id="promotion"><div id="repeat" style="height:100px">Sponsor</div></section><aside id="repeat"></aside>
-            <script>setInterval(() => document.title = document.querySelector("div").offsetHeight ? "visible" : "hidden", 50)</script>"#,
+            r#"<!doctype html><section id="promotion" class="ad promo"><div id="repeat" style="height:100px">Sponsor</div></section><aside id="repeat"></aside>
+            <section class="promo">Similar</section><section class="AD">Other case</section><p style="height:2000px">Tall</p>
+            <script>onkeydown = event => {
+                if (event.key === "s") return scrollBy(0, 30);
+                promotion.className = "promo ad";
+                document.querySelector("p").insertAdjacentHTML("beforebegin", '<section class="promo">Late</section>');
+            };
+            onscroll = () => document.title = "scrolled";
+            setInterval(() => document.title = document.querySelector("div").offsetHeight ? "visible" : "hidden", 50)</script>"#,
         ),
         Some("/cookies") => (
             "200 OK",
@@ -204,8 +211,29 @@ fn authentication_datalist_session_cookies_and_global_privacy_control() {
             _ => None,
         });
         let rect: serde_json::Value = serde_json::from_str(&rect).unwrap();
-        assert_eq!(rect["height"].as_f64(), Some(100.0));
-        assert!(rect.get("name").is_none());
+        assert_eq!(rect[0]["height"].as_f64(), Some(100.0));
+        assert!(rect[0].get("name").is_none());
+        let press = |character, view: &mut WebView| {
+            for pressed in [true, false] {
+                view.key_event(KeyEvent {
+                    key: Key::Character(character),
+                    pressed,
+                    modifiers: 0,
+                    repeat: false,
+                })
+                .unwrap();
+            }
+        };
+        press('s', &mut view);
+        title_is("scrolled", &mut app);
+        view.preview_element(40, Some([20, 16]), None, 0).unwrap();
+        let scrolled = wait_for(&mut app, &events, |event| match event {
+            Event::ElementOverlay(40, json) => Some(json),
+            _ => None,
+        });
+        let scrolled: serde_json::Value = serde_json::from_str(&scrolled).unwrap();
+        assert_eq!(scrolled[0]["height"].as_f64(), Some(100.0));
+        assert!(scrolled[0]["y"].as_f64() < rect[0]["y"].as_f64());
         view.pick_element(42, [20, 16]).unwrap();
         let path = wait_for(&mut app, &events, |event| match event {
             Event::PickedElement {
@@ -215,10 +243,19 @@ fn authentication_datalist_session_cookies_and_global_privacy_control() {
             _ => None,
         });
         let steps: serde_json::Value = serde_json::from_str(&path).unwrap();
-        assert_eq!(steps[0]["tag"], "DIV");
-        assert!(steps[0].get("id").is_none());
-        assert_eq!(steps[1]["id"], "promotion");
-        view.preview_element(43, None, Some(1), 0).unwrap();
+        assert_eq!(steps["path"][0]["tag"], "DIV");
+        assert!(steps["path"][0].get("id").is_none());
+        assert_eq!(steps["path"][1]["id"], "promotion");
+        // Rules name neither of two classes that differ only by case, which a page in quirks mode mixes up.
+        assert_eq!(
+            steps["path"][1]["classes"],
+            serde_json::json!(["", "promo"])
+        );
+        let promo = 0b10;
+        view.preview_element(43, None, Some(1), promo).unwrap();
+        // The page changes after it answered the preview, whose reply is still unread at the recheck.
+        press('n', &mut view);
+        std::thread::sleep(Duration::from_millis(500));
         view.recheck_element(44, 1).unwrap();
         let checked = wait_for(&mut app, &events, |event| match event {
             Event::PickedElement {
@@ -228,7 +265,18 @@ fn authentication_datalist_session_cookies_and_global_privacy_control() {
             _ => None,
         });
         let checked: serde_json::Value = serde_json::from_str(&checked).unwrap();
-        assert_eq!(checked[0]["id"], "promotion");
+        assert_eq!(checked["path"][0]["id"], "promotion");
+        assert_eq!(
+            checked["path"][0]["classes"],
+            serde_json::json!(["promo", ""])
+        );
+        view.preview_element(45, None, Some(1), promo).unwrap();
+        let similar = wait_for(&mut app, &events, |event| match event {
+            Event::ElementOverlay(45, json) => Some(json),
+            _ => None,
+        });
+        let similar: serde_json::Value = serde_json::from_str(&similar).unwrap();
+        assert_eq!(similar.as_array().unwrap().len(), 3);
         view.preview_element(0, None, None, 0).unwrap();
         view.set_shields(true, &[], Some(c"127.0.0.1###promotion > div:nth-child(1)"))
             .unwrap();
