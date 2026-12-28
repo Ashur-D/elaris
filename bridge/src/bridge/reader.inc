@@ -71,7 +71,8 @@ struct ReaderSnapshot {
                 continue;
             }
             for (auto key : {"text"sv, "href"sv, "tag"sv}) {
-                auto size = row.get_string(key).value_or({}).bytes().size();
+                auto value = row.get_string(key);
+                auto size = value.has_value() ? value->bytes().size() : 0;
                 if (size > remaining_bytes)
                     return false;
                 remaining_bytes -= size;
