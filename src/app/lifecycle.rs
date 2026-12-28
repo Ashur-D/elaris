@@ -566,7 +566,9 @@ pub(crate) fn window_closed(state: &mut AppState, tx: &mut Tx) {
     super::linux_updates::unregister_window(state.window_id);
     super::unregister_window(state.window_id);
     crate::engine::unregister_window_waker(state.window_id);
-    if state.browser.private && super::private_windows_of(state.engine_owner().profile) == 0 {
+    let last_private =
+        state.browser.private && super::private_windows_of(state.engine_owner().profile) == 0;
+    if last_private {
         // Another profile's private windows keep theirs.
         state.shared.shields.clear_private();
         state.browser.forget_private_downloads();
@@ -587,6 +589,10 @@ pub(crate) fn window_closed(state: &mut AppState, tx: &mut Tx) {
     state.persist_session();
     state.release_bookmark_fetches();
     state.browser.close_window_views();
+    if last_private {
+        // The engine keeps the last policy it was sent, private filters and pauses included.
+        state.send_shields_policy();
+    }
     if !state.pending_detach
         && !state.merged_away
         && !state.mini

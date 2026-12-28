@@ -731,3 +731,33 @@ fn a_changed_number_of_similar_elements_is_confirmed_again() {
         "news.example##div.promo"
     );
 }
+
+#[test]
+fn the_engine_forgets_private_filters_with_the_last_private_window() {
+    let (mut state, _, _) = page();
+    state.browser.private = true;
+    let (engine, fake) = Engine::fake();
+    state.browser.connect(engine.owned_by(crate::engine::Owner {
+        private: true,
+        ..crate::engine::Owner::DEFAULT
+    }));
+    let mut tx = elaris_ui::Tx::default();
+    state
+        .shared
+        .shields
+        .replace_private_filters("", "news.example###ad")
+        .unwrap();
+    state.send_shields_policy();
+    let policies = || {
+        fake.commands
+            .try_iter()
+            .filter_map(|command| match command {
+                Command::Shields(_, policy) => Some(policy.rules.to_str().unwrap().to_owned()),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    assert!(policies().last().unwrap().contains("news.example###ad"));
+    crate::app::window_closed(&mut state, &mut tx);
+    assert_eq!(policies(), [""]);
+}
