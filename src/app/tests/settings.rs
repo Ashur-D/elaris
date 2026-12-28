@@ -112,7 +112,7 @@ fn settings_navigation_hover_stays_in_place_while_selection_is_instant() {
     runtime.frame(0.016);
     assert_eq!(runtime.state.press_ripples.len(), 1);
     let ripple_started = runtime.state.press_ripples[0].started;
-    let initial_scale = runtime.state.press_ripples[0].scale;
+    let initial_scale = runtime.state.press_ripples[0].scale.get();
     runtime.update(|state, tx| {
         crate::ui::press_ripple::advance(
             state,
@@ -121,8 +121,8 @@ fn settings_navigation_hover_stays_in_place_while_selection_is_instant() {
         );
     });
     let ripple = &runtime.state.press_ripples[0];
-    assert!(ripple.scale > initial_scale, "ripple radius expands");
-    assert!(ripple.opacity < 1.0, "ripple fades as it expands");
+    assert!(ripple.scale.get() > initial_scale, "ripple radius expands");
+    assert!(ripple.opacity.get() < 1.0, "ripple fades as it expands");
     assert_eq!(
         rect(&runtime, "settings-advanced-nav-icon").unwrap(),
         setup_icon
@@ -169,10 +169,91 @@ fn settings_navigation_hover_stays_in_place_while_selection_is_instant() {
 
     // Leaving the list does not leave a separate hover overlay behind.
     runtime.pointer_move(1.0, 790.0);
-    for _ in 0..60 {
-        runtime.frame(0.016);
-    }
+    settle(&mut runtime);
     assert!(rect(&runtime, "page-nav-hover").is_none());
+}
+
+fn ripple_window(state: AppState) -> elaris_ui::Runtime<AppState> {
+    let mut runtime = elaris_ui::Runtime::new(
+        state,
+        crate::ui::view,
+        (1280.0, 800.0),
+        elaris_ui::Env::new(false, 1.0),
+    );
+    runtime.poll = Some(crate::ui::press_ripple::advance);
+    settle(&mut runtime);
+    runtime
+}
+
+fn click_category(runtime: &mut elaris_ui::Runtime<AppState>, key: &str) {
+    let [x, y, w, h] = runtime.presented(key).unwrap().0;
+    let (x, y) = (x + w / 2.0, y + h / 2.0);
+    runtime.pointer_down(x, y);
+    runtime.pointer_up(x, y);
+    runtime.frame(0.0);
+}
+
+#[test]
+fn settings_press_ripple_animates_without_rebuilding_the_window() {
+    let mut runtime = ripple_window(AppState::new(Some("elaris://settings")));
+    click_category(&mut runtime, "settings-privacy-nav");
+    assert_eq!(runtime.state.settings_category(), "settings-privacy");
+    let key = format!("press-ripple-{}", runtime.state.press_ripples[0].id);
+    let ripple = |runtime: &elaris_ui::Runtime<AppState>| {
+        runtime
+            .elements()
+            .into_iter()
+            .find(|element| element.key.as_deref() == Some(&key) && !element.exiting)
+            .unwrap()
+    };
+    let initial = ripple(&runtime);
+    assert!((initial.scale - crate::ui::theme::PRESS_RIPPLE_START_SCALE).abs() < 0.001);
+    let commits = runtime.stats.commits;
+    runtime.frame(0.12);
+    let early = ripple(&runtime);
+    runtime.frame(0.24);
+    let late = ripple(&runtime);
+    assert!(initial.scale < early.scale && early.scale < late.scale && late.scale >= 0.99);
+    assert!(late.opacity > 0.0 && late.opacity < early.opacity);
+    assert!(late.inert && !late.focusable);
+    assert_eq!(runtime.stats.commits, commits);
+    runtime.frame(0.08);
+    assert!(runtime.state.press_ripples.is_empty());
+    assert_eq!(runtime.stats.commits, commits + 1);
+}
+
+#[test]
+fn settings_press_ripples_restart_independently_and_expire_off_page() {
+    let mut state = AppState::new(Some("elaris://settings"));
+    let settings = state.browser.active_tab().unwrap().id();
+    let other = state.browser.open_tab("elaris://history").unwrap();
+    let mut runtime = ripple_window(state);
+    click_category(&mut runtime, "settings-privacy-nav");
+    runtime.frame(0.18);
+    click_category(&mut runtime, "settings-privacy-nav");
+    assert_eq!(runtime.state.press_ripples.len(), 2);
+    let first = runtime.state.press_ripples[0].id;
+    let second = runtime.state.press_ripples[1].id;
+    let scale = |id| {
+        runtime
+            .presented_pose(&format!("press-ripple-{id}"))
+            .unwrap()
+            .scale()
+    };
+    assert!(scale(first) > scale(second));
+    runtime.update(|state, _| state.activate(other));
+    runtime.frame(0.26);
+    assert_eq!(runtime.state.press_ripples.len(), 1);
+    assert_eq!(runtime.state.press_ripples[0].id, second);
+    runtime.frame(0.18);
+    assert!(runtime.state.press_ripples.is_empty());
+
+    runtime.set_system_reduced_motion(true);
+    runtime.update(|state, _| state.activate(settings));
+    runtime.frame(0.0);
+    click_category(&mut runtime, "settings-general-nav");
+    assert_eq!(runtime.state.settings_category(), "settings-general");
+    assert!(runtime.state.press_ripples.is_empty());
 }
 
 #[test]

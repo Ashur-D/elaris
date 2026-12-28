@@ -4,7 +4,7 @@
 
 use std::time::Duration;
 
-use elaris_ui::{Anim, El, PointerButton, Tx, el};
+use elaris_ui::{El, Live, PointerButton, Tx, el};
 
 use crate::app::{AppState, PressRipple};
 
@@ -48,10 +48,8 @@ pub(crate) fn attach(
                 .absolute(ripple.x - ripple.radius, ripple.y - ripple.radius)
                 .size(diameter, diameter)
                 .radius(ripple.radius)
-                .scale(ripple.scale)
-                .scale_motion(Anim::INSTANT)
-                .opacity(ripple.opacity)
-                .opacity_motion(Anim::INSTANT)
+                .live_scale(&ripple.scale)
+                .live_opacity(&ripple.opacity)
                 .fill(theme.accent.alpha(theme::PRESS_RIPPLE_ALPHA))
                 .inert()
                 .a11y_hidden()
@@ -69,8 +67,8 @@ fn start(state: &mut AppState, key: &str, x: f32, y: f32, width: f32, height: f3
         x,
         y,
         radius: x.max(width - x).hypot(y.max(height - y)),
-        scale: theme::PRESS_RIPPLE_START_SCALE,
-        opacity: 1.0,
+        scale: Live::new(theme::PRESS_RIPPLE_START_SCALE),
+        opacity: Live::new(1.0),
         id: state.press_ripple_id,
         started,
         until: started + theme::PRESS_RIPPLE_SECONDS,
@@ -79,16 +77,16 @@ fn start(state: &mut AppState, key: &str, x: f32, y: f32, width: f32, height: f3
     tx.animated();
 }
 
-/// Advances every active ripple and schedules the next frame while any remain.
+/// Publishes the current pose without rebuilding the window. Only removal needs a commit.
 pub(crate) fn advance(state: &mut AppState, clock: f64, tx: &mut Tx) -> bool {
     if state.press_ripples.is_empty() {
         return false;
     }
 
-    let mut changed = false;
-    state.press_ripples.retain_mut(|ripple| {
+    let mut expired = false;
+    state.press_ripples.retain(|ripple| {
         if clock >= ripple.until {
-            changed = true;
+            expired = true;
             return false;
         }
         let age = (clock - ripple.started).max(0.0);
@@ -96,18 +94,18 @@ pub(crate) fn advance(state: &mut AppState, clock: f64, tx: &mut Tx) -> bool {
         let fade = ((age - theme::PRESS_RIPPLE_FADE_START_SECONDS)
             / (theme::PRESS_RIPPLE_SECONDS - theme::PRESS_RIPPLE_FADE_START_SECONDS))
             .clamp(0.0, 1.0) as f32;
-        ripple.scale = theme::PRESS_RIPPLE_START_SCALE
+        let scale = theme::PRESS_RIPPLE_START_SCALE
             + (1.0 - theme::PRESS_RIPPLE_START_SCALE) * (1.0 - (1.0 - expand).powi(3));
-        ripple.opacity = 1.0 - fade;
-        changed = true;
+        ripple.scale.set(scale);
+        ripple.opacity.set(1.0 - fade);
         true
     });
 
     if !state.press_ripples.is_empty() {
         tx.wake_after(Duration::from_millis(16));
     }
-    if changed {
+    if expired {
         tx.animated();
     }
-    changed
+    expired
 }
