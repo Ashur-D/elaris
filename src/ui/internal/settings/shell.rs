@@ -7,7 +7,7 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use elaris_ui::tok::space;
-use elaris_ui::{El, Key, ScrollSource, ScrollSpec, Tx, col, row, text};
+use elaris_ui::{El, Key, ScrollPos, ScrollSource, ScrollSpec, Tx, col, row, text};
 
 use crate::app::AppState;
 use crate::ui::components::widgets;
@@ -15,13 +15,12 @@ use crate::ui::internal::PageContext;
 use crate::ui::theme;
 
 use super::entry::Category;
-use super::nav::nav;
+use super::nav::{nav, section_index};
 use super::results::results;
 use super::search;
 use super::{CATEGORIES, SCROLL, style};
 
 pub(super) const SEARCH_FIELD: &str = "settings-search-field";
-pub(super) const CONTENT: &str = "settings-content";
 
 pub(super) fn shell(cx: &mut PageContext, current: &'static Category) -> El {
     let query = cx.state.settings_search.text.trim();
@@ -30,13 +29,19 @@ pub(super) fn shell(cx: &mut PageContext, current: &'static Category) -> El {
     } else {
         Vec::new()
     };
-    let nav = nav(CATEGORIES, current.nav.key, &sections, cx);
+    let selected = cx.state.selected_settings_section().filter(|key| {
+        sections
+            .iter()
+            .any(|section| section.key_ref() == Some(key))
+    });
+    let (index, follow) = section_index(cx, current.nav.key, &sections, selected).unzip();
+    let nav = nav(CATEGORIES, current.nav.key, index, cx);
     let body = if query.is_empty() {
         page(cx, current, sections)
     } else {
         results(cx, query)
     };
-    let mut content = content(body, cx);
+    let mut content = content(body, inset(cx), follow, selected.is_some());
     if cx.side_nav {
         let sidebar = col()
             .key("settings-sidebar")
@@ -99,34 +104,40 @@ pub(super) fn shell(cx: &mut PageContext, current: &'static Category) -> El {
 }
 
 /// The scrolling column, its content centred and capped in width.
-fn content(body: El, cx: &PageContext) -> El {
-    let inset = inset(cx);
-    let moved = Rc::new(Cell::new(false));
-    let manual = moved.clone();
-    let scroll = col()
-        .key(SCROLL)
-        .scroll(ScrollSpec::default())
-        .on_scroll_offset(move |pos| {
-            if matches!(pos.source, ScrollSource::Direct | ScrollSource::Momentum) {
-                manual.set(true);
-            }
-        });
+fn content(
+    body: El,
+    inset: f32,
+    follow: Option<impl Fn(ScrollPos) + 'static>,
+    clicked: bool,
+) -> El {
+    let mut scroll = col().key(SCROLL).scroll(ScrollSpec::default());
     let mut column = col()
-        .key(CONTENT)
         .w_full()
         .max_w(theme::PAGE_CONTENT_WIDTH)
         .px(inset)
         .pt(inset)
         .pb(theme::PAGE_CATEGORY_GAP)
         .child(body);
-    if cx.state.selected_settings_section().is_some() {
-        column = column.on_layout_tx(move |state: &mut AppState, _, tx| {
-            if moved.get() && state.selected_settings_section().is_some() {
-                state.settings_highlight = None;
-            } else {
-                tx.live_only();
+    if let Some(follow) = follow {
+        let moved = Rc::new(Cell::new(false));
+        let manual = moved.clone();
+        scroll = scroll.on_scroll_offset(move |pos| {
+            if matches!(pos.source, ScrollSource::Direct | ScrollSource::Momentum) {
+                manual.set(true);
+            }
+            if !clicked || manual.get() {
+                follow(pos);
             }
         });
+        if clicked {
+            column = column.on_layout_tx(move |state: &mut AppState, _, tx| {
+                if moved.get() && state.selected_settings_section().is_some() {
+                    state.settings_highlight = None;
+                } else {
+                    tx.live_only();
+                }
+            });
+        }
     }
     scroll.child(row().w_full().justify_center().child(column))
 }
