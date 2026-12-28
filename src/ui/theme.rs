@@ -44,6 +44,8 @@ thread_local! {
     /// Whether the compositor advertises Wayland `ext_background_effect_v1` blur or KDE blur.
     /// This can change while running and does not guarantee that blur is switched on.
     static COMPOSITOR_BLUR: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// Whether the desktop is known to blend windows in encoded sRGB rather than linear light.
+    static SRGB_DESKTOP: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     static REDUCED_TRANSPARENCY: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
@@ -54,7 +56,9 @@ pub(super) fn follow_system(
     follow_system_contrast(cx.system_increased_contrast());
     let blur = cx.window_backdrop_supported(elaris_ui::WindowBackdrop::Blur);
     #[cfg(target_os = "linux")]
-    let blur = blur && !_state.blur.disabled;
+    let blur = blur && !_state.blur.disabled();
+    #[cfg(target_os = "linux")]
+    SRGB_DESKTOP.set(_state.blur.srgb());
     follow_compositor_blur(blur);
     REDUCED_TRANSPARENCY.set(cx.system_reduced_transparency());
 }
@@ -397,11 +401,12 @@ fn with_accent(settings: &Settings, accent: Accent, system_dark: bool) -> Theme 
     }
     #[cfg(target_os = "linux")]
     if theme.window.a < 1.0 {
-        // Linear blending gives the brightest backdrop, encoded sRGB the darkest.
+        let over = over_desktop(theme.window, system_dark);
+        // The app may blend its own press in either space, so take the one with less contrast.
         let pressed = if system_dark {
-            paint(theme.press, paint(theme.window, Color::WHITE))
+            paint(theme.press, over)
         } else {
-            srgb_over(theme.press, srgb_over(theme.window, Color::BLACK))
+            srgb_over(theme.press, over)
         };
         // Sleeping tabs fade to 90%. On a light surface that costs more contrast.
         let minimum = if system_dark { 5.0 } else { 7.5 };
@@ -489,14 +494,32 @@ pub(super) fn panel_alpha(look: &Settings, dark: bool) -> f32 {
     }
     let tint = f32::from(look.tint_opacity.min(100)) / 100.0;
     if cfg!(target_os = "linux") {
-        // A compositor can accept a blur region yet leave every wallpaper pixel sharp.
-        // Bound the light that can reach the tab titles even at maximum transparency.
-        let minimum = if dark { 0.92 } else { 0.82 };
+        let minimum = min_glass_alpha(dark);
         minimum + (1.0 - minimum) * tint
     } else if cfg!(elaris_ui = "linux") {
         0.85 * tint * (2.0 - tint)
     } else {
         tint * GLASS_MAX_TINT
+    }
+}
+
+/// The least opaque a window tint gets over compositor blur. Blur does not dim the wallpaper, so
+/// this keeps tab titles readable over a white desktop in dark mode and a black one in light mode.
+fn min_glass_alpha(dark: bool) -> f32 {
+    match (dark, SRGB_DESKTOP.get()) {
+        (true, true) => 0.70,
+        (true, false) => 0.92,
+        (false, _) if cfg!(target_os = "linux") => 0.67,
+        (false, _) => 0.82,
+    }
+}
+
+/// A window `tint` over the wallpaper that leaves its text the least contrast.
+fn over_desktop(tint: Color, dark: bool) -> Color {
+    match (dark, SRGB_DESKTOP.get()) {
+        (true, false) => paint(tint, Color::WHITE),
+        (true, true) => srgb_over(tint, Color::WHITE),
+        (false, _) => srgb_over(tint, Color::BLACK),
     }
 }
 

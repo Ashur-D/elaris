@@ -168,7 +168,7 @@ pub(super) fn poll_backdrop(state: &mut AppState, tx: &mut Tx, page_fullscreen: 
     } else {
         state.settings.glass_enabled
     };
-    let backdrop = if enabled && !state.blur.disabled && !page_fullscreen {
+    let backdrop = if enabled && !state.blur.disabled() && !page_fullscreen {
         WindowBackdrop::Blur
     } else {
         WindowBackdrop::None

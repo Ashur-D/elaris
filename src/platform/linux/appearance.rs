@@ -10,8 +10,24 @@ use elaris_ui::{DesktopSetting, DesktopSettingWatch, desktop_setting};
 /// Hyprland advertises Wayland blur even when its global blur switch is off.
 #[derive(Default)]
 pub(crate) struct Blur {
-    check: Option<(std::path::PathBuf, elaris_ui::Latest<bool>)>,
-    pub(crate) disabled: bool,
+    check: Option<(std::path::PathBuf, elaris_ui::Latest<Backdrop>)>,
+    pub(crate) desktop: Backdrop,
+}
+
+/// What the desktop says about blur, beyond the support it advertises.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) enum Backdrop {
+    /// Not a desktop we can ask, so its advertised support stands.
+    #[default]
+    Unasked,
+    /// The desktop has not answered, or its last answer made no sense.
+    Unknown,
+    Off,
+    On {
+        /// Whether it is known to blend windows in encoded sRGB. Linear blending lets far more of
+        /// a bright wallpaper through the same tint.
+        srgb: bool,
+    },
 }
 
 impl Blur {
@@ -29,42 +45,79 @@ impl Blur {
             .join("hypr")
             .join(instance)
             .join(".socket.sock");
-        self.disabled = true;
+        self.desktop = Backdrop::Unknown;
         self.check = Some((socket, elaris_ui::Latest::new(waker)));
         self.refresh();
     }
 
     pub(crate) fn refresh(&self) {
         if let Some((socket, check)) = &self.check {
-            check.request_opt(socket.clone(), hyprland_blur);
+            check.request(socket.clone(), |socket| {
+                hyprland_backdrop(|request| hyprland(&socket, request))
+            });
         }
     }
 
     pub(crate) fn poll(&mut self) -> bool {
-        let Some(enabled) = self.check.as_ref().and_then(|(_, check)| check.take()) else {
+        let Some(backdrop) = self.check.as_ref().and_then(|(_, check)| check.take()) else {
             return false;
         };
-        let disabled = !enabled;
-        std::mem::replace(&mut self.disabled, disabled) != disabled
+        std::mem::replace(&mut self.desktop, backdrop) != backdrop
+    }
+
+    /// Whether the window should stay solid without asking the compositor for blur.
+    pub(crate) fn disabled(&self) -> bool {
+        matches!(self.desktop, Backdrop::Unknown | Backdrop::Off)
+    }
+
+    pub(crate) fn srgb(&self) -> bool {
+        self.desktop == Backdrop::On { srgb: true }
     }
 }
 
-fn hyprland_blur(socket: std::path::PathBuf) -> Option<bool> {
+fn hyprland_backdrop(ask: impl Fn(&str) -> Option<serde_json::Value>) -> Backdrop {
+    match ask("j/getoption decoration:blur:enabled").and_then(|option| enabled(&option)) {
+        None => Backdrop::Unknown,
+        Some(false) => Backdrop::Off,
+        Some(true) => Backdrop::On {
+            srgb: ask("j/getoption render:fp16_sdr_tf")
+                .is_some_and(|option| enabled(&option) == Some(false))
+                && ask("j/monitors").is_some_and(|monitors| all_sdr(&monitors)),
+        },
+    }
+}
+
+fn enabled(option: &serde_json::Value) -> Option<bool> {
+    option["bool"]
+        .as_bool()
+        .or_else(|| option["int"].as_i64().map(|value| value != 0))
+}
+
+/// Hyprland always blends in linear light on HDR monitors, and on others only when
+/// `render:fp16_sdr_tf` asks for it.
+fn all_sdr(monitors: &serde_json::Value) -> bool {
+    const SDR: [&str; 6] = ["srgb", "wide", "edid", "dcip3", "dp3", "adobe"];
+    monitors.as_array().is_some_and(|monitors| {
+        !monitors.is_empty()
+            && monitors.iter().all(|monitor| {
+                monitor["colorManagementPreset"]
+                    .as_str()
+                    .is_some_and(|preset| SDR.contains(&preset))
+            })
+    })
+}
+
+fn hyprland(socket: &std::path::Path, request: &str) -> Option<serde_json::Value> {
     use std::io::{Read, Write};
     use std::os::unix::net::UnixStream;
     let timeout = Some(std::time::Duration::from_millis(250));
     let mut stream = UnixStream::connect(socket).ok()?;
     stream.set_read_timeout(timeout).ok()?;
     stream.set_write_timeout(timeout).ok()?;
-    stream
-        .write_all(b"j/getoption decoration:blur:enabled")
-        .ok()?;
+    stream.write_all(request.as_bytes()).ok()?;
     let mut bytes = Vec::new();
-    stream.take(1024).read_to_end(&mut bytes).ok()?;
-    let reply: serde_json::Value = serde_json::from_slice(&bytes).ok()?;
-    reply["bool"]
-        .as_bool()
-        .or_else(|| reply["int"].as_i64().map(|value| value != 0))
+    stream.take(1 << 20).read_to_end(&mut bytes).ok()?;
+    serde_json::from_slice(&bytes).ok()
 }
 
 struct Appearance {
@@ -216,6 +269,66 @@ mod tests {
     use elaris_core::appearance::Accent;
     use elaris_core::appearance::AccentColor;
     use elaris_core::config;
+
+    #[test]
+    fn hyprland_blur_is_trusted_only_as_far_as_it_answers() {
+        use serde_json::{Value, json};
+        let monitors = |presets: &[&str]| -> Value {
+            presets
+                .iter()
+                .map(|preset| json!({ "colorManagementPreset": preset }))
+                .collect()
+        };
+        let on = |transfer: Value, monitors: Value| {
+            hyprland_backdrop(|request| match request {
+                "j/getoption decoration:blur:enabled" => Some(json!({ "bool": true })),
+                "j/getoption render:fp16_sdr_tf" => Some(transfer.clone()),
+                _ => Some(monitors.clone()),
+            })
+        };
+        let encoded = json!({ "int": 0 });
+        assert_eq!(
+            on(encoded.clone(), monitors(&["srgb", "wide"])),
+            Backdrop::On { srgb: true }
+        );
+        for (transfer, monitors) in [
+            (encoded.clone(), monitors(&["srgb", "hdr"])),
+            (encoded.clone(), monitors(&["hdredid"])),
+            (encoded.clone(), monitors(&["future"])),
+            (encoded.clone(), json!([])),
+            (encoded, json!([{}])),
+            (json!({ "int": 1 }), monitors(&["srgb"])),
+            (json!({}), monitors(&["srgb"])),
+        ] {
+            assert_eq!(on(transfer, monitors), Backdrop::On { srgb: false });
+        }
+
+        let asked = std::cell::Cell::new(0);
+        let off = hyprland_backdrop(|_| {
+            asked.set(asked.get() + 1);
+            Some(json!({ "int": 0 }))
+        });
+        assert_eq!((off, asked.get()), (Backdrop::Off, 1));
+        assert_eq!(hyprland_backdrop(|_| None), Backdrop::Unknown);
+    }
+
+    #[test]
+    fn a_failed_check_turns_off_blur_that_was_on() {
+        let directory = tempfile::tempdir().unwrap();
+        let waker = std::sync::Arc::new(|| {});
+        let mut blur = Blur {
+            check: Some((directory.path().join("gone"), elaris_ui::Latest::new(waker))),
+            desktop: Backdrop::On { srgb: true },
+        };
+        blur.refresh();
+        let started = std::time::Instant::now();
+        while !blur.poll() {
+            assert!(started.elapsed().as_secs() < 10, "no answer");
+            std::thread::yield_now();
+        }
+        assert_eq!(blur.desktop, Backdrop::Unknown);
+        assert!(blur.disabled() && !blur.srgb());
+    }
 
     #[test]
     fn reads_family_lists_without_pango_styles_or_qfont_metadata() {

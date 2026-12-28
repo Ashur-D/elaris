@@ -6,14 +6,17 @@ use elaris_ui::{Key, KeyEvent, Mods};
 #[cfg(target_os = "linux")]
 #[test]
 fn disabled_compositor_blur_overrides_advertised_support_without_changing_glass() {
+    use crate::platform::linux::appearance::Backdrop;
     use elaris_ui::WindowBackdrop;
 
     let (mut runtime, _fake) = super::page_undo::window();
     runtime.set_window_backdrop_supported(WindowBackdrop::Blur, true);
     runtime.poll = Some(crate::app::poll);
     runtime.update(|state, _| state.set_glass_enabled(true));
-    for disabled in [false, true, false] {
-        runtime.update(|state, _| state.blur.disabled = disabled);
+    let on = Backdrop::On { srgb: true };
+    for desktop in [on, Backdrop::Off, on, Backdrop::Unknown, on] {
+        let disabled = desktop != on;
+        runtime.update(|state, _| state.blur.desktop = desktop);
         runtime.frame(0.016);
         let settings = &runtime.state.settings;
         assert!(settings.glass_enabled);

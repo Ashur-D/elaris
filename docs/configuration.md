@@ -52,9 +52,12 @@ Glass** to show the desktop through a tint. Existing profiles keep their saved c
 
 The compositor controls the blur. If it offers no blur support or the system asks for reduced
 transparency, Elaris uses a solid background. On Hyprland, Elaris also checks the desktop’s
-blur switch at startup and when the window regains focus. Glass returns when blur is available
-again. The tint keeps a minimum strength even at maximum transparency for compositors that
-advertise blur without applying it.
+blur switch at startup and when the window regains focus. While the switch is off or cannot be
+read, the window is solid and asks for no blur. Glass returns when blur is on again.
+
+The tint keeps a minimum strength even at maximum transparency, so text stays readable over any
+wallpaper. In dark mode that minimum is much stronger unless Hyprland confirms standard dynamic
+range blending, because HDR and linear blending let more of a bright wallpaper through.
 
 ## Spare renderer
 

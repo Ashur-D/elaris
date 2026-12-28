@@ -64,10 +64,9 @@ pub(crate) fn for_mix(settings: &Settings, mix: SpaceTheme, system_dark: bool) -
         1.0
     } else if cfg!(elaris_ui = "macos") && dark == system_dark {
         0.55 + 0.40 * strength
-    } else if dark {
-        0.92 + 0.07 * strength
     } else {
-        0.82 + 0.17 * strength
+        let minimum = super::min_glass_alpha(dark);
+        minimum + (0.99 - minimum) * strength
     };
     let points = &mix.colors[..usize::from(mix.count.clamp(1, 3))];
     let first = points[0];
@@ -118,10 +117,8 @@ pub(crate) fn for_mix(settings: &Settings, mix: SpaceTheme, system_dark: bool) -
     let pressed = colors.map(|stop| {
         let background = if cfg!(elaris_ui = "macos") && dark == system_dark {
             stop.alpha(1.0)
-        } else if dark {
-            paint(stop, Color::WHITE)
         } else {
-            super::srgb_over(stop, Color::BLACK)
+            super::over_desktop(stop, dark)
         };
         paint(theme.press, background)
     });
