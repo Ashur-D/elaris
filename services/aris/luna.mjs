@@ -9,7 +9,7 @@ const overview = read("README.md").split("## Find your guide")[0].split("</p>").
 const local = name => readFileSync(new URL(name, import.meta.url), "utf8");
 const numbered = (letter, notes) => notes.map((note, i) => `${letter}${i + 1}. ${note}`).join("\n") || "Nothing yet.";
 export function luna(run, search = () => "", { taught = () => "", latest = () => null, pages = docs(), code = async () => "", project = async () => "", diffs = async () => "" } = {}) {
-  return async ({ direct, named, name = "this member", recent, history, question, images, voiceMode, post, earlier, answering, open, account, draws, remembered = { everyone: [], member: [] } }) => {
+  return async ({ direct, named, name = "this member", recent, history, question, images, voiceMode, post, earlier, answering, open, others, engaged, account, draws, remembered = { everyone: [], member: [] } }) => {
     // Read for every message, so edits to these files apply without a restart.
     const described = guideVersion();
     const newest = latest();
@@ -36,10 +36,20 @@ Never return SKIP here.` : direct || named ? "Someone is talking to you. Answer 
 something you asked, agreeing to file it, or asking for help. Return only SKIP if they're talking to someone else or just adding a comment.`}
 When they agree to file it, use what they wrote in this post, including the title, for the ISSUE draft.` : direct ? "You were addressed directly. Answer the newest message, using the recent chat to work out what it means." : named ?
     "Someone said your name. Answer anything said to you, including questions about yourself. If they're talking about you, like \"aris is so dumb\", don't write back: return only SKIP or a fitting REACT." : answering ?
-    "You just asked this member something, and this is probably their answer, even if it's short or vague. Carry on helping them, using the recent chat. If you still don't know what happened, ask one specific question. Return only SKIP if the message is clearly for someone else." : open ?
-    `Nobody pinged you. You're overhearing contributors talk. Answer only if someone asks the channel for help, or a question on any topic
-that you can answer usefully, or carries on their own conversation with you. Return only SKIP when they're talking to each other, and for
-statements, jokes and reactions.` :
+    "You just asked this member something, and this is probably their answer, even if it's short or vague. Carry on helping them, using the recent chat. If you still don't know what happened, ask one specific question. Return only SKIP if the message is clearly for someone else." : others ?
+    `Nobody pinged you. ${name} is in a conversation with ${others}, and this message is almost certainly part of it, so return only SKIP by default.
+Answer only if you're sure it's for you, because:
+- it speaks to you as the bot, like "what model are you", or asks for something only you do here, like a picture or a voice message
+- it directly answers a question you just asked ${name}, and makes no sense as part of their conversation${open ? "" : `
+- ${name} needs help using Elaris, like "how do I import my bookmarks?" or "my tabs disappeared", and isn't asking the person they're talking to`}
+Knowing the answer isn't a reason to speak, and neither is a message about Elaris, its code, settings or design. "Both of them?", "so people
+can change it" and "it should be in the shortcuts, right?" are for the other person. When in doubt, return SKIP. Never REACT.` : engaged ?
+    `Nobody pinged you, but you answered ${name} a moment ago and nobody else has spoken since, so this may be for you. Answer if it asks
+you something, asks you to do something or replies to what you said. Return only SKIP for a comment that needs no reply, like "nice", "okay"
+or "damn", for news or a remark to everyone, like "releasing today btw guys", and when it's clearly for someone else.` : open ?
+    `Nobody pinged you. Nobody else has spoken here for a few minutes. Answer a question or request you can handle on any topic, like
+"check Ash's pull requests", or if they're carrying on their own conversation with you. Return only SKIP when it's for a person, like
+"ash can you test this?" or asking what people think of something they posted, and for statements, jokes and reactions.` :
     `Nobody pinged you. You're overhearing people chat, and most messages aren't for you, so return only SKIP by default.
 Speak only if the message is clearly one of these:
 - a question, problem or request about the Elaris browser that you can answer from the guide or notes. It may not name
@@ -186,7 +196,7 @@ ${changes}` : ""}${excerpts ? `
 ${excerpts}` : ""}
 # Who you're answering
 The newest message is from ${name}.`;
-    const effort = direct || named || post || answering ? "medium" : "low";
+    const effort = direct || named || post || answering || others || engaged ? "medium" : "low";
     const reply = (await run({ rules, notes, effort, history, question, images, timeout: open ? 90_000 : undefined }))?.trim()
       .replace(/\s*—\s*|\s+–\s+/g, ", ");
     // The model doesn't always write the colon, or puts VOICE or CHAT before another word like BAD.

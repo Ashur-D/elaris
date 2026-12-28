@@ -173,7 +173,13 @@ silly things uses up their small talk for an hour straight away. If at least two
 games still work.
 
 Unpinged messages are only sent if they look like they're about Elaris, come within two minutes of Aris answering that
-member, or come within five minutes of Aris asking them something.
+member (five in contributor channels), or come within five minutes of Aris asking them something. In contributor channels, any question or mention
+of a pull request is sent too.
+
+Aris is told who the member was last talking with. If someone else has spoken since Aris answered them, or they've just replied to or
+pinged another person, it stays out unless the message is clearly for it. In public channels it still helps someone new with a question.
+Saying "aris quiet" stops all unpinged replies in that channel for 30 minutes, or until someone talks to Aris again.
+
 They pause for 15 minutes when the Codex allowance runs out. Aris checks the account's Codex limits every two minutes. Once either
 is 80% used, it stops small talk for everyone.
 

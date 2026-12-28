@@ -10,7 +10,8 @@ const minute = 60_000;
 const working = { down: () => false, answered() {}, failed() {} };
 // How long Aris remembers a conversation, and how much of it, in public channels and in the open ones for contributors.
 const brief = { memory: 10 * minute, quote: 300, question: 1500, answer: 350, turns: 2, attention: 2 * minute };
-const roomy = { memory: 60 * minute, quote: 1500, question: 4000, answer: 1900, turns: 10, attention: 10 * minute };
+const roomy = { memory: 60 * minute, quote: 1500, question: 4000, answer: 1900, turns: 10, attention: 5 * minute };
+const quiet = /^\W*(?:(?:aris|please|pls|can you|just|ok(?:ay)?|be|stay|go)\W+)*(?:quiet|silent|silence|shush|shh+|hush|shut up|stfu|stop (?:talking|replying|responding|listening|butting in))(?:\W+(?:aris|please|pls|now|for now|bro|man))*\W*$/i;
 const sorry = "I can’t answer right now.";
 const topics = new RegExp(`elaris|ladybird|brows|\\btabs?\\b|\\bspaces?\\b|split|peek|bookmark|favou?rite|import|extension|shield|block|setting|` +
   `shortcut|sidebar|theme|dark mode|private|profile|histor|download|instal|updat|version|releas|crash|freez|slow|\\bbugs?\\b|issue|` +
@@ -50,6 +51,7 @@ export function chat(scope, ask, offer, now = Date.now, {
   const saving = new Map();
   const slowed = new Map();
   const excused = new Map();
+  const hushed = new Map();
   let pausedUntil = 0;
 
   // Unpinged messages only make sense next to what others just said.
@@ -98,8 +100,23 @@ export function chat(scope, ask, offer, now = Date.now, {
     const time = message.createdTimestamp ?? now();
     const replied = message.mentions.repliedUser;
     const to = replied && (replied.id === id ? "Aris" : named(members?.get(replied.id), replied, message.guild?.ownerId));
-    const lines = remember(message.channelId, { time, user, author: name, to, text, files, id: message.id });
+    const aimed = replied ? replied.id !== id : [...users?.keys() ?? []].some(other => other !== id);
+    const lines = remember(message.channelId, { time, user, author: name, to, text, files, aimed, id: message.id });
     return { id, reply, direct, called, text, files, user, name, lines };
+  }
+
+  // Who an unpinged message is probably for: whoever this member last talked with, going by the last few minutes.
+  // Someone new in a public channel may just need help, but contributors mostly talk to each other.
+  function facing(lines, user, id, time, attention, open) {
+    const joined = open || lines.some(line => line.user === user && time - line.time < 5 * minute);
+    for (const line of lines.toReversed()) {
+      if (time - line.time > 5 * minute) break;
+      if (line.user === id) {
+        if (line.toId === user && !line.overheard && time - line.time < attention) return { engaged: true };
+      } else if (line.user !== user) return joined ? { others: line.author } : {};
+      else if (line.aimed) return { others: "someone else" };
+    }
+    return {};
   }
 
   function converse(key, history, question, content, sent, support, size) {
@@ -141,6 +158,19 @@ export function chat(scope, ask, offer, now = Date.now, {
     if (message.type === MessageType.Reply && !direct && !called) return;
     if (inForum && !poster && !direct && !called) return;
     const time = now();
+    const overheard = !direct && !called && !inForum;
+    // Being told to be quiet stops unpinged replies in that channel, even one on its way, until someone talks to Aris again.
+    const hush = () => overheard && now() - (hushed.get(message.channelId) ?? -Infinity) < 30 * minute;
+    if (hush()) return;
+    if (!overheard && !inForum) {
+      hushed.delete(message.channelId);
+      if (quiet.test(text)) {
+        hushed.set(message.channelId, time);
+        await message.react("🤐");
+        return;
+      }
+    }
+    const { others, engaged } = overheard ? facing(lines, user, id, time, size.attention, open) : {};
     const asker = lines.findLast(line => line.toId === user);
     const answering = !inForum && !direct && !called && !!asker?.asked && time - asker.time < 5 * minute;
     const blank = !text && !(answering && files.length);
@@ -157,7 +187,7 @@ export function chat(scope, ask, offer, now = Date.now, {
     const onTopic = open || inForum || topics.test(asked) || files.length > 0 || answering || sessions.get(key)?.support;
     // Overhearing everything would use up the account, so unpinged messages only count if they could be about Elaris.
     const answered = lines.some(line => line.toId === user && time - line.time < size.attention);
-    if (!direct && !called && !poster && !topics.test(text) && !(open && text.includes("?")) && !answered && !answering) return;
+    if (!direct && !called && !poster && !topics.test(text) && !(open && /\?|\bprs?\b|\bpull requests?\b/i.test(text)) && !answered && !answering) return;
     if (!onTopic && !picture.test(asked) && limit.chattedOut(user)) return refuse(message, direct || called);
     if (!onTopic && usage() >= 80) {
       if ((direct || called) && time - (saving.get(user) ?? -Infinity) > 6 * 60 * minute) {
@@ -237,7 +267,8 @@ export function chat(scope, ask, offer, now = Date.now, {
       try {
         images = shown.length ? await load(shown, request) : [];
         answer = await ask({
-          direct, named: called, name, recent, history, question, images, remembered: notes?.recall(user), voiceMode, post, answering, open,
+          // What they told Aris before makes a message to someone else look like it carries on from that.
+          direct, named: called, name, recent, history: others ? [] : history, question, images, remembered: notes?.recall(user), voiceMode, post, answering, open, others, engaged,
           account: open || (user === message.guild?.ownerId) ? account() : "",
           // Pictures use the account several times faster than words, so they stop first.
           draws: !inForum && !!draw && usage() < 80,
@@ -256,7 +287,7 @@ export function chat(scope, ask, offer, now = Date.now, {
         return;
       }
       health.answered();
-      if (!answer || turn.replaced || (!turn.direct && !post && pending.get(user) !== turn)) return;
+      if (!answer || turn.replaced || hush() || (!turn.direct && !post && pending.get(user) !== turn)) return;
       const speak = voiceMode && (answer.voice || (voiceMode === "requested" && (typeof answer === "string" || answer.unsure || answer.bad || answer.chat)));
       if (answer.block) {
         limit.block(user);
@@ -298,7 +329,7 @@ export function chat(scope, ask, offer, now = Date.now, {
         return;
       }
       if (answer.react) {
-        if (!direct && !called && time - (reacted.get(message.channelId) ?? -Infinity) < 5 * minute) return;
+        if (others || !direct && !called && time - (reacted.get(message.channelId) ?? -Infinity) < 5 * minute) return;
         reacted.set(message.channelId, time);
         await message.react(answer.react);
         return;
@@ -327,7 +358,8 @@ export function chat(scope, ask, offer, now = Date.now, {
         sent ??= await message.reply({ content: link(content), flags: MessageFlags.SuppressEmbeds });
       }
       remember(message.channelId, { time: now(), user: id, author: "Aris", to: name, toId: user, text: content, files: kept, shownAt, id: sent.id,
-        asked: !chatting && content.includes("?"),
+        // Joining someone else's conversation by mistake mustn't make the next messages look like they're for Aris.
+        overheard: !!others, asked: !others && !chatting && content.includes("?"),
       });
       converse(key, history, question, content, sent, !chatting, size);
     } finally {
