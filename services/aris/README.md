@@ -67,6 +67,14 @@ help with Elaris, like someone's system or setup, and turns down jokes and made-
 only when answering them. Only members with **Manage Server** can save or remove notes for everyone. Notes are sent to OpenAI
 with questions. Aris keeps up to 15 per member and 50 for everyone.
 
+## Forums
+
+Set `DISCORD_FORUM_IDS` to a comma-separated list of forum channels, such as bug reports and feature requests. Aris needs
+**View Channel**, **Send Messages in Posts** and **Read Message History** there. It answers each new post once: it links a matching
+issue, explains the fix, asks for a missing version or OS, or offers to file the issue. After that it only replies to the post's
+author when they answer it or ask for help, and to anyone who mentions it. It reads up to 40 messages of a post from Discord each
+time, and sends the last 20 to OpenAI. It leaves posts from before it was set up alone until their author writes again.
+
 ## Review answers
 
 Set `DISCORD_LOG_CHANNEL_ID` to a private channel where Aris can **View Channel** and **Send Messages**.

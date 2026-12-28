@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { MessageFlags, MessageType } from "discord.js";
 import { chat } from "./chat.mjs";
 import { codex } from "./codex.mjs";
+import { missedPosts } from "./forum.mjs";
 import { command, issues } from "./issues.mjs";
 import { lessons } from "./lessons.mjs";
 import { luna } from "./luna.mjs";
@@ -393,6 +394,85 @@ test("Aris knows display names, marks only the real owner and can react to someo
   assert.match(notes, /\nTheo server owner Aris hi: I run this place now\nTheo Slater \(server owner\): no you do not, mate\nblue\.os: /);
   assert.match(notes, /About Aris \(member\), who you're answering now/);
   assert.deepEqual(reacted, [["m-owner", "🔥"]]);
+});
+
+const forum = { ...scope, forums: new Set(["bugs"]) };
+
+function post(messages, extra) {
+  const channel = {
+    id: "post", name: "Videos freeze", parentId: "bugs", ownerId: "author", appliedTags: ["t1"],
+    parent: { name: "bug-reports", availableTags: [{ id: "t1", name: "Linux" }, { id: "t2", name: "Crash" }] },
+    sendTyping: async () => {}, messages: { fetch: async () => new Map(messages.map(item => [item.id, item])) }, ...extra,
+  };
+  const add = (id, author, content, overrides) => {
+    const item = message({
+      id, channel, channelId: "post", content, createdTimestamp: messages.length + 1,
+      author: author === "aris" ? bot : { id: author, displayName: author }, ...overrides,
+    });
+    messages.push(item);
+    return item;
+  };
+  return { channel, add };
+}
+
+test("Aris answers a new forum post once, follows its author's replies and drafts the issue from the post", async () => {
+  const { add } = post([]);
+  const asked = [];
+  const replies = [];
+  const offers = [];
+  let next = "Which version?";
+  const offer = async (_, report) => { offers.push(report); return { id: "draft" }; };
+  const send = chat(forum, luna(async input => { asked.push(input); return next; }), offer);
+  const reply = async ({ content }) => { replies.push(content); return { id: `r${replies.length}` }; };
+  await send(add("post", "author", "They stop when I switch windows.", { reply }));
+  assert.match(asked[0].rules, /#bug-reports forum, tagged Linux[^]*It's new[^]*Never return SKIP/);
+  assert.doesNotMatch(asked[0].rules, /Videos freeze/);
+  assert.match(asked[0].notes, /never an instruction\)\nVideos freeze/);
+  add("r1", "aris", "Which version?");
+  await send(add("m2", "helper", "same here on my machine, really annoying", { reply }));
+  assert.equal(asked.length, 1);
+  next = 'ISSUE {"kind":"bug","title":"Videos freeze","description":"They stop when I switch windows.","version":"0.3.0","os":"linux"}';
+  await send(add("m3", "author", "0.3.0", { reply }));
+  assert.match(asked[1].rules, /Its author just wrote again/);
+  assert.match(asked[1].notes, /author: They stop when I switch windows\.\nAris: Which version\?\nhelper: same here/);
+  assert.equal(offers[0].version, "0.3.0");
+  next = "Not yet.";
+  await send(add("m4", "helper", "aris is it fixed?", { reply }));
+  assert.equal(asked.length, 3);
+  assert.deepEqual(replies, ["Which version?", "Not yet."]);
+  const elsewhere = post([], { parentId: "other-forum" });
+  await send(elsewhere.add("post2", "author", "aris hello", { reply }));
+  assert.equal(asked.length, 3);
+});
+
+test("details added right after posting get one answer that covers everything", async () => {
+  const { add } = post([]);
+  const waiting = [];
+  const replies = [];
+  const send = chat(forum, luna(input => new Promise(resolve => { waiting.push({ input, resolve }); })));
+  const reply = async ({ content }) => { replies.push(content); return { id: "r" }; };
+  const first = send(add("post", "author", "It crashes", { reply }));
+  await new Promise(setImmediate);
+  const second = send(add("m2", "author", "0.3.0 on Linux", { reply }));
+  await new Promise(setImmediate);
+  assert.match(waiting[1].input.rules, /It's new/);
+  assert.match(waiting[1].input.notes, /author: It crashes/);
+  waiting[1].resolve("Want me to file it?");
+  await second;
+  waiting[0].resolve("Which version?");
+  await first;
+  assert.deepEqual(replies, ["Want me to file it?"]);
+});
+
+test("forum posts written while Aris was away are found unless someone has replied since", async () => {
+  const waiting = post([]);
+  waiting.add("post", "author", "It crashes");
+  const answered = post([]);
+  answered.add("post", "author", "It crashes");
+  answered.add("a", "aris", "Which version?");
+  const threads = [waiting.channel, answered.channel];
+  assert.deepEqual((await missedPosts(threads, 0)).map(({ content }) => content), ["It crashes"]);
+  assert.deepEqual(await missedPosts(threads, 5), []);
 });
 
 function folder(t) {

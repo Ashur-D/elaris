@@ -3,6 +3,7 @@ import {
 } from "discord.js";
 import { validate } from "../feedback/worker.mjs";
 import { issueContent } from "../feedback/github.mjs";
+import { place } from "./forum.mjs";
 
 const endpoint = "https://elaris-feedback.theoslater1.workers.dev/v1/report";
 const security = "https://github.com/obliqueco/elaris/security/advisories/new";
@@ -40,7 +41,7 @@ async function publish(report, request) {
   return "I couldn’t confirm submission. Check <https://github.com/obliqueco/elaris/issues> before retrying.";
 }
 
-export function issues({ guildId, channels }, request = fetch, onFiled = () => {}) {
+export function issues(scope, request = fetch, onFiled = () => {}) {
   const submitted = new Set();
   const limited = "Please wait 10 minutes between reports.";
 
@@ -59,10 +60,10 @@ export function issues({ guildId, channels }, request = fetch, onFiled = () => {
     };
   }
 
-  async function confirm(prompt, user, report, edit, channel) {
+  async function confirm(prompt, user, report, edit, channel, minutes = 2) {
     const click = await prompt.awaitMessageComponent({
       filter: button => button.user.id === user,
-      time: 120000,
+      time: minutes * 60000,
     }).catch(() => null);
     if (!click) return edit({ content: "Preview expired. Nothing posted.", components: [] });
     if (click.customId !== "publish") return click.update({ content: "Cancelled. Nothing posted.", components: [] });
@@ -78,9 +79,9 @@ export function issues({ guildId, channels }, request = fetch, onFiled = () => {
 
   const onCommand = async interaction => {
     if (!interaction.isChatInputCommand() || interaction.commandName !== command.name ||
-        interaction.guildId !== guildId) return;
+        interaction.guildId !== scope.guildId) return;
     const tell = content => interaction.reply({ content, flags: MessageFlags.Ephemeral });
-    if (!channels.has(interaction.channelId)) return tell("Use /issue in an Aris help channel.");
+    if (!place(scope, interaction)) return tell("Use /issue in an Aris help channel.");
     const user = interaction.user.id;
     if (submitted.has(user)) return tell(limited);
     const fields = Object.fromEntries(command.options.map(({ name }) => [name, interaction.options.getString(name, true)]));
@@ -102,7 +103,9 @@ export function issues({ guildId, channels }, request = fetch, onFiled = () => {
     const draft = preview(report, "here");
     if (!draft) return message.reply("That’s too long to preview. Please give me a shorter description.");
     const sent = await message.reply({ ...draft, flags: MessageFlags.SuppressEmbeds });
-    confirm(sent, user, report, data => sent.edit(data), message.channelId).catch(() => console.warn("Issue confirmation failed."));
+    // People come back to forum posts hours later, so those drafts stay open for a day.
+    const minutes = place(scope, message) === "forum" ? 24 * 60 : 2;
+    confirm(sent, user, report, data => sent.edit(data), message.channelId, minutes).catch(() => console.warn("Issue confirmation failed."));
     return sent;
   };
   return onCommand;

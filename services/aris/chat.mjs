@@ -1,4 +1,5 @@
 import { MessageFlags, MessageType, PermissionFlagsBits } from "discord.js";
+import { place, readPost } from "./forum.mjs";
 import { load, pictures } from "./images.mjs";
 import { voiceReplies } from "./voice.mjs";
 
@@ -22,7 +23,7 @@ export function link(text) {
   return text.replace(/#(\d+)/g, "[#$1](<https://github.com/obliqueco/elaris/issues/$1>)");
 }
 
-export function chat({ guildId, channels }, ask, offer, now = Date.now, {
+export function chat(scope, ask, offer, now = Date.now, {
   unsure = async () => {}, bad = async () => {}, greet = () => null, notes, request, voice = voiceReplies(now),
 } = {}) {
   const sessions = new Map();
@@ -44,7 +45,7 @@ export function chat({ guildId, channels }, ask, offer, now = Date.now, {
   }
 
   function ours(message) {
-    return message.guildId === guildId && channels.has(message.channelId) && !message.author.bot && !message.webhookId;
+    return place(scope, message) && !message.author.bot && !message.webhookId;
   }
 
   const eligible = message => ours(message) && [MessageType.Default, MessageType.Reply].includes(message.type);
@@ -87,12 +88,15 @@ export function chat({ guildId, channels }, ask, offer, now = Date.now, {
     if (message.id) seen.add(message.id);
     if (joined(message)) return join(message);
     const { id, reply, direct, called, text, files, user, name, lines } = read(message);
+    const inForum = place(scope, message) === "forum";
+    const poster = inForum && message.channel.ownerId === user;
     if (message.type === MessageType.Reply && !direct && !called) return;
-    if (!direct && (!text || /<@|@everyone|@here/.test(message.content))) return;
+    if (inForum && !poster && !direct && !called) return;
+    if (!direct && !poster && (!text || /<@|@everyone|@here/.test(message.content))) return;
     const key = `${message.channelId}:${user}`;
     const time = now();
     if (!direct) {
-      const fragment = !called && !sessions.has(key) && !text.includes("?") && text.split(/\s+/).length < 3;
+      const fragment = !called && !poster && !sessions.has(key) && !text.includes("?") && text.split(/\s+/).length < 3;
       if (fragment || time < pausedUntil) return;
     }
     const today = Math.floor(time / 86_400_000);
@@ -102,7 +106,8 @@ export function chat({ guildId, channels }, ask, offer, now = Date.now, {
     }
     requests = requests.filter(entry => time - entry.time < minute);
     // Pinging Aris right after an unpinged message replaces it, so only the ping gets an answer.
-    if (pending.has(user) && !direct && !called) return;
+    const before = pending.get(user);
+    if (before && !poster && !direct && !called) return;
     if (requests.filter(entry => entry.user === user).length >= 6) return;
     if (count >= 500 || requests.length >= 30) {
       if (direct) await message.reply("I’m at my chat limit. Try again later or use /issue for feedback.");
@@ -110,8 +115,20 @@ export function chat({ guildId, channels }, ask, offer, now = Date.now, {
     }
     count++;
     requests.push({ user, time });
-    const turn = { direct: direct || called };
+    // People often add details right after posting. The newest message gets one answer that covers them all.
+    if (poster && before?.post === message.channelId) before.replaced = true;
+    const turn = { direct: direct || called, post: poster && !direct && !called ? message.channelId : undefined };
     pending.set(user, turn);
+    let post;
+    if (inForum) {
+      try {
+        post = await readPost(message, other => named(other.member, other.author, message.guild?.ownerId));
+      } catch (error) {
+        if (pending.get(user) === turn) pending.delete(user);
+        throw error;
+      }
+      turn.direct ||= post.first;
+    }
     // Discord hides the typing indicator after ten seconds.
     const type = () => message.channel?.sendTyping().catch(() => {});
     const typing = turn.direct ? setInterval(type, 8000).unref() : undefined;
@@ -121,6 +138,10 @@ export function chat({ guildId, channels }, ask, offer, now = Date.now, {
       const latest = new Map(lines.map(line => [line.user, line]));
       const repeated = line => latest.get(line.user) === line && lines.some(other => other !== line && other.user === line.user);
       let recent = lines.map(line => `${line.author}${repeated(line) ? " (latest)" : ""}: ${line.text}${line.files.length && line.user !== id ? " [picture]" : ""}`).join("\n");
+      if (post) {
+        recent = post.recent;
+        if (!shown.length) shown = post.files;
+      }
       if (message.type === MessageType.Reply && !reply) {
         const original = await message.fetchReference().catch(() => null);
         if (original?.content) recent += `\nThe message being replied to: ${shorten(original.content, 1000)}`;
@@ -142,12 +163,12 @@ export function chat({ guildId, channels }, ask, offer, now = Date.now, {
           history = [{ role: "assistant", content: shorten(referenced.content, 350) }];
         }
       }
-      const voiceMode = turn.direct && !catchingUp ? voice?.mode(question) : undefined;
+      const voiceMode = turn.direct && !catchingUp && !post ? voice?.mode(question) : undefined;
       let answer;
       try {
         const images = shown.length ? await load(shown, request) : [];
         answer = await ask({
-          direct, named: called, name, recent, history, question, images, remembered: notes?.recall(user), voiceMode,
+          direct, named: called, name, recent, history, question, images, remembered: notes?.recall(user), voiceMode, post,
         });
       } catch (error) {
         console.warn(`Luna request failed. ${error.message}`);
@@ -155,7 +176,7 @@ export function chat({ guildId, channels }, ask, offer, now = Date.now, {
         if (turn.direct) await message.reply("I can’t answer right now. Please try again shortly.");
         return;
       }
-      if (!answer || (!turn.direct && pending.get(user) !== turn)) return;
+      if (!answer || turn.replaced || (!turn.direct && !post && pending.get(user) !== turn)) return;
       const speak = voiceMode && (answer.voice || (voiceMode === "requested" && typeof answer === "string"));
       if (answer.voice) answer = answer.text;
       if (answer.react && answer.to && turn.direct) {

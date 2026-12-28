@@ -1,4 +1,5 @@
 import { MessageFlags } from "discord.js";
+import { place } from "./forum.mjs";
 
 const missing = "(The question was deleted or had no text.)";
 const quote = text => text.slice(0, 550).toWellFormed().replace(/^/gm, "> ");
@@ -17,7 +18,7 @@ export function questionIn(content) {
 }
 
 // Posts answers that need work to a private channel, so the guide can be improved.
-export function review({ guildId, channels }, post) {
+export function review(scope, post) {
   const seen = new Set();
 
   async function send(heading, message, question, answer, complaint) {
@@ -35,8 +36,7 @@ export function review({ guildId, channels }, post) {
 
   async function onReaction(reaction, user) {
     const { message } = reaction;
-    if (!reaction.emoji.name?.startsWith("👎") || user.bot || message.guildId !== guildId ||
-        !channels.has(message.channelId) || seen.has(message.id)) return;
+    if (!reaction.emoji.name?.startsWith("👎") || user.bot || !place(scope, message) || seen.has(message.id)) return;
     seen.add(message.id);
     const answer = await message.fetch();
     if (answer.author.id !== answer.client.user.id || !answer.content) return;

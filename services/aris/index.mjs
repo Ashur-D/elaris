@@ -4,6 +4,7 @@ import { arena, arenaCommand } from "./arena.mjs";
 import { chat, link } from "./chat.mjs";
 import { codex } from "./codex.mjs";
 import { daily, dailyCommand } from "./daily.mjs";
+import { missedPosts } from "./forum.mjs";
 import { command, issues } from "./issues.mjs";
 import { lessons } from "./lessons.mjs";
 import { luna } from "./luna.mjs";
@@ -33,12 +34,13 @@ if (dailyChannel && !channels.has(dailyChannel)) {
 }
 const logChannel = process.env.DISCORD_LOG_CHANNEL_ID?.trim();
 const releaseChannel = process.env.DISCORD_RELEASE_CHANNEL_ID?.trim();
-if (![guildId, ...channels, ...[logChannel, releaseChannel].filter(Boolean)].every(id => /^\d{17,20}$/.test(id))) {
+const forums = new Set((process.env.DISCORD_FORUM_IDS ?? "").split(",").map(id => id.trim()).filter(Boolean));
+if (![guildId, ...channels, ...forums, ...[logChannel, releaseChannel].filter(Boolean)].every(id => /^\d{17,20}$/.test(id))) {
   throw new Error("Set a Discord server ID and comma-separated channel IDs.");
 }
 const token = required("DISCORD_TOKEN");
 const run = codex();
-const scope = { guildId, channels };
+const scope = { guildId, channels, forums };
 const game = daily(scope, `${import.meta.dirname}/.daily.json`);
 const github = tracker(fetch, new URL(".github-cache.json", import.meta.url));
 const onVote = vote(scope, `${import.meta.dirname}/.vote.json`, github);
@@ -81,7 +83,8 @@ const answers = review(scope, async data => {
 });
 const onCommand = issues(scope, fetch, filed.add);
 const onMessage = chat(scope, luna(run, github.search, { taught: taught.search, latest: github.latest }), onCommand.offer, Date.now, {
-  ...answers, greet: welcome(`${import.meta.dirname}/.welcomed.json`), notes: memory(new URL("memory.md", import.meta.url)),
+  ...answers, greet: welcome(`${import.meta.dirname}/.welcomed.json`),
+  notes: memory(new URL("memory.md", import.meta.url)),
 });
 
 client.on(Events.Error, () => console.error("Discord connection error."));
@@ -133,6 +136,16 @@ client.on(Events.ShardReady, async () => {
       await onMessage.catchUp(messages.values(), online);
     } catch (error) {
       console.warn(`Couldn't catch up on a channel. ${error.message}`);
+    }
+  }
+  if (forums.size) {
+    try {
+      const { threads } = await guild.channels.fetchActiveThreads();
+      for (const message of await missedPosts([...threads.filter(thread => forums.has(thread.parentId)).values()], online)) {
+        await onMessage(message, true);
+      }
+    } catch (error) {
+      console.warn(`Couldn't catch up on the forums. ${error.message}`);
     }
   }
   caughtUp = true;
