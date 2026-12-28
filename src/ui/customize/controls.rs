@@ -346,7 +346,8 @@ pub(super) fn linux_material(state: &crate::app::AppState, theme: &Theme, conten
     .width(None)
     .label("Profile background")
     .on_pick(|state: &mut AppState, i, _| state.set_glass_enabled(i == 1))
-    .build(&theme.kit(theme.overlay_panel));
+    .build(&theme.kit(theme.overlay_panel))
+    .shrink();
     let mut defaults = col()
         .padding(theme::CUSTOMIZE_PADDING)
         .gap(theme::CUSTOMIZE_PADDING)
