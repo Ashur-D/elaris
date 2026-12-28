@@ -32,8 +32,8 @@ pub(crate) fn mix_color(point: ThemePoint) -> Color {
     )
 }
 
-pub(super) fn glass(mix: SpaceTheme) -> bool {
-    mix.intensity > 0 && super::glass_supported() && !REDUCED_TRANSPARENCY.get()
+pub(super) fn glass_requested(mix: SpaceTheme) -> bool {
+    mix.intensity > 0 && !REDUCED_TRANSPARENCY.get()
 }
 
 fn tone(point: ThemePoint, dark: bool, strength: f32, depth: f32) -> Color {
@@ -59,7 +59,7 @@ fn tone(point: ThemePoint, dark: bool, strength: f32, depth: f32) -> Color {
 pub(crate) fn for_mix(settings: &Settings, mix: SpaceTheme, system_dark: bool) -> Theme {
     let dark = mix.dark(system_dark);
     let strength = f32::from(mix.intensity) / 100.0;
-    let glass = glass(mix);
+    let glass = super::glass_supported() && glass_requested(mix);
     let alpha = if !glass {
         1.0
     } else if cfg!(elaris_ui = "macos") && dark == system_dark {

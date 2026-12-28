@@ -435,9 +435,14 @@ pub(crate) fn glass(look: &Settings) -> bool {
 }
 
 pub(crate) fn window_glass(state: &crate::app::AppState) -> bool {
+    glass_supported() && window_glass_requested(state)
+}
+
+/// The compositor request is made before the view records this frame's blur support.
+pub(crate) fn window_glass_requested(state: &crate::app::AppState) -> bool {
     match state.color_mix() {
-        Some(mix) => mix::glass(mix),
-        None => glass(&state.settings),
+        Some(mix) => mix::glass_requested(mix),
+        None => state.settings.glass_enabled && !REDUCED_TRANSPARENCY.get(),
     }
 }
 

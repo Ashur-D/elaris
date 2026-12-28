@@ -5,29 +5,49 @@ use elaris_ui::{Key, KeyEvent, Mods};
 
 #[cfg(target_os = "linux")]
 #[test]
-fn disabled_compositor_blur_overrides_advertised_support_without_changing_glass() {
-    use crate::platform::linux::appearance::Backdrop;
+fn unfocused_windows_follow_desktop_blur_and_colour_changes_without_changing_glass() {
+    use crate::platform::linux::appearance::{Backdrop, Blur};
+    use elaris_session::spaces::SpaceTheme;
     use elaris_ui::WindowBackdrop;
 
-    let (mut runtime, _fake) = super::page_undo::window();
-    runtime.set_window_backdrop_supported(WindowBackdrop::Blur, true);
-    runtime.poll = Some(crate::app::poll);
-    runtime.update(|state, _| state.set_glass_enabled(true));
-    let on = Backdrop::On { srgb: true };
-    for desktop in [on, Backdrop::Off, on, Backdrop::Unknown, on] {
-        let disabled = desktop != on;
-        runtime.update(|state, _| state.blur.desktop = desktop);
+    for mix in [None, Some(SpaceTheme::default())] {
+        let (mut runtime, _fake) = super::page_undo::window();
+        runtime.set_window_backdrop_supported(WindowBackdrop::Blur, true);
+        runtime.poll = Some(crate::app::poll);
+        let (desktop, changes) = tokio::sync::watch::channel(Backdrop::Unknown);
+        runtime.update(|state, tx| {
+            state.set_glass_enabled(true);
+            state.set_space_theme(mix);
+            state.blur = Blur::subscribe(changes);
+            crate::app::on_window_focus(state, false, tx);
+        });
         runtime.frame(0.016);
-        let settings = &runtime.state.settings;
-        assert!(settings.glass_enabled);
-        assert_eq!(
-            runtime.state.requested_backdrop == Some(WindowBackdrop::None),
-            disabled
-        );
-        assert_eq!(
-            crate::ui::theme::for_settings(settings, true).window.a == 1.0,
-            disabled
-        );
+        let on = Backdrop::On { srgb: true };
+        for next in [
+            on,
+            Backdrop::On { srgb: false },
+            Backdrop::Off,
+            on,
+            Backdrop::Unknown,
+            on,
+        ] {
+            desktop.send(next).unwrap();
+            runtime.frame(0.016);
+            let state = &runtime.state;
+            assert!(!state.browser.window_focused());
+            assert!(state.settings.glass_enabled);
+            assert_eq!(state.blur.srgb(), next == on);
+            let blur = matches!(next, Backdrop::On { .. });
+            assert_eq!(
+                state.requested_backdrop == Some(WindowBackdrop::Blur),
+                blur,
+                "{mix:?} {next:?}"
+            );
+            assert_eq!(
+                crate::ui::theme::for_window(state, true).window.a < 1.0,
+                blur
+            );
+        }
     }
 }
 

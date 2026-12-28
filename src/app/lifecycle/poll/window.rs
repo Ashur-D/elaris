@@ -163,11 +163,7 @@ pub(super) fn poll_backdrop(state: &mut AppState, tx: &mut Tx, page_fullscreen: 
     use elaris_ui::WindowBackdrop;
 
     let changed = state.blur.poll();
-    let enabled = if state.color_mix().is_some() {
-        crate::ui::theme::window_glass(state)
-    } else {
-        state.settings.glass_enabled
-    };
+    let enabled = crate::ui::theme::window_glass_requested(state);
     let backdrop = if enabled && !state.blur.disabled() && !page_fullscreen {
         WindowBackdrop::Blur
     } else {

@@ -20,7 +20,6 @@ pub(crate) fn start_workers(state: &mut AppState, waker: elaris_ui::Waker) {
     #[cfg(target_os = "linux")]
     if !elaris_ui::is_headless() {
         crate::platform::linux::appearance::start();
-        state.blur.start(waker.clone());
     }
     #[cfg(all(feature = "update-preview", debug_assertions))]
     crate::ui::updates::start_preview();
@@ -426,10 +425,6 @@ pub(crate) fn on_window_focus(state: &mut AppState, focused: bool, tx: &mut Tx) 
         && !state.is_mini()
     {
         state.refresh_default_browser();
-    }
-    #[cfg(target_os = "linux")]
-    if focused {
-        state.blur.refresh();
     }
     #[cfg(target_os = "macos")]
     crate::platform::macos::menu::set_active_window(state.window_id, focused);

@@ -5,14 +5,16 @@
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, OnceLock};
+use std::time::Duration;
 
 use elaris_core::settings::Settings;
 use elaris_ui::{DesktopSetting, DesktopSettingWatch, desktop_setting};
+use tokio::sync::watch;
 
 /// Hyprland advertises Wayland blur even when its global blur switch is off.
 pub(crate) struct Blur {
-    check: Option<(PathBuf, elaris_ui::Latest<Backdrop>)>,
-    pub(crate) desktop: Backdrop,
+    changes: Option<watch::Receiver<Backdrop>>,
+    desktop: Backdrop,
 }
 
 /// What the desktop says about blur, beyond the support it advertises.
@@ -58,41 +60,44 @@ fn hyprland_socket(
 impl Default for Blur {
     fn default() -> Self {
         // The first frame can request a backdrop before the native ready hook runs.
-        let socket = if cfg!(test) || elaris_ui::is_headless() {
-            Err(Backdrop::Unasked)
-        } else {
+        static WATCH: OnceLock<Result<watch::Receiver<Backdrop>, Backdrop>> = OnceLock::new();
+        match WATCH.get_or_init(|| {
+            if cfg!(test) || elaris_ui::is_headless() {
+                return Err(Backdrop::Unasked);
+            }
             hyprland_socket(
                 &std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default(),
                 std::env::var_os("XDG_RUNTIME_DIR").as_deref(),
                 std::env::var_os("HYPRLAND_INSTANCE_SIGNATURE").as_deref(),
             )
-        };
-        Self {
-            desktop: socket.as_ref().err().copied().unwrap_or(Backdrop::Unknown),
-            check: socket.ok().map(|path| (path, elaris_ui::Latest::default())),
+            .map(watch_hyprland)
+        }) {
+            Ok(changes) => Self::subscribe(changes.clone()),
+            Err(desktop) => Self {
+                changes: None,
+                desktop: *desktop,
+            },
         }
     }
 }
 
 impl Blur {
-    pub(crate) fn start(&mut self, waker: elaris_ui::Waker) {
-        if let Some((_, check)) = &mut self.check {
-            check.set_waker(waker);
-            self.refresh();
-        }
-    }
-
-    pub(crate) fn refresh(&self) {
-        if let Some((socket, check)) = &self.check {
-            check.request(socket.clone(), |socket| {
-                hyprland_backdrop(|request| hyprland(&socket, request))
-            });
+    pub(crate) fn subscribe(mut changes: watch::Receiver<Backdrop>) -> Self {
+        let desktop = *changes.borrow_and_update();
+        Self {
+            changes: Some(changes),
+            desktop,
         }
     }
 
     pub(crate) fn poll(&mut self) -> bool {
-        let Some(backdrop) = self.check.as_ref().and_then(|(_, check)| check.take()) else {
+        let Some(changes) = &mut self.changes else {
             return false;
+        };
+        let backdrop = match changes.has_changed() {
+            Ok(false) => return false,
+            Ok(true) => *changes.borrow_and_update(),
+            Err(_) => Backdrop::Unknown,
         };
         std::mem::replace(&mut self.desktop, backdrop) != backdrop
     }
@@ -105,6 +110,28 @@ impl Blur {
     pub(crate) fn srgb(&self) -> bool {
         self.desktop == Backdrop::On { srgb: true }
     }
+}
+
+/// Live blur toggles need not emit a Hyprland event. A single worker checks for all windows
+/// and wakes them only when the switch or the display blending mode changes.
+fn watch_hyprland(socket: PathBuf) -> watch::Receiver<Backdrop> {
+    let (sender, changes) = watch::channel(Backdrop::Unknown);
+    std::thread::spawn(move || {
+        let Ok(runtime) = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+        else {
+            return;
+        };
+        while !sender.is_closed() {
+            let backdrop = hyprland_backdrop(|request| hyprland(&runtime, &socket, request));
+            if sender.send_if_modified(|old| std::mem::replace(old, backdrop) != backdrop) {
+                crate::engine::wake_all_windows();
+            }
+            std::thread::sleep(Duration::from_secs(1));
+        }
+    });
+    changes
 }
 
 fn hyprland_backdrop(ask: impl Fn(&str) -> Option<serde_json::Value>) -> Backdrop {
@@ -139,17 +166,23 @@ fn all_sdr(monitors: &serde_json::Value) -> bool {
     })
 }
 
-fn hyprland(socket: &std::path::Path, request: &str) -> Option<serde_json::Value> {
-    use std::io::{Read, Write};
-    use std::os::unix::net::UnixStream;
-    let timeout = Some(std::time::Duration::from_millis(250));
-    let mut stream = UnixStream::connect(socket).ok()?;
-    stream.set_read_timeout(timeout).ok()?;
-    stream.set_write_timeout(timeout).ok()?;
-    stream.write_all(request.as_bytes()).ok()?;
-    let mut bytes = Vec::new();
-    stream.take(1 << 20).read_to_end(&mut bytes).ok()?;
-    serde_json::from_slice(&bytes).ok()
+fn hyprland(
+    runtime: &tokio::runtime::Runtime,
+    socket: &Path,
+    request: &str,
+) -> Option<serde_json::Value> {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    runtime.block_on(async {
+        tokio::time::timeout(Duration::from_millis(250), async {
+            let mut stream = tokio::net::UnixStream::connect(socket).await.ok()?;
+            stream.write_all(request.as_bytes()).await.ok()?;
+            let mut bytes = Vec::new();
+            stream.take(1 << 20).read_to_end(&mut bytes).await.ok()?;
+            serde_json::from_slice(&bytes).ok()
+        })
+        .await
+        .ok()?
+    })
 }
 
 struct Appearance {
@@ -370,21 +403,45 @@ mod tests {
     }
 
     #[test]
-    fn a_failed_check_turns_off_blur_that_was_on() {
-        let directory = tempfile::tempdir().unwrap();
-        let waker = std::sync::Arc::new(|| {});
-        let mut blur = Blur {
-            check: Some((directory.path().join("gone"), elaris_ui::Latest::new(waker))),
-            desktop: Backdrop::On { srgb: true },
+    fn one_watcher_updates_multiple_windows_when_the_socket_disappears() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        use tokio::net::UnixListener;
+
+        let test = async {
+            let directory = tempfile::tempdir().unwrap();
+            let socket = directory.path().join("hypr.sock");
+            let listener = UnixListener::bind(&socket).unwrap();
+            let mut changes = watch_hyprland(socket);
+            let mut windows = [
+                Blur::subscribe(changes.clone()),
+                Blur::subscribe(changes.clone()),
+            ];
+            let (mut stream, _) = listener.accept().await.unwrap();
+            drop(listener);
+            const REQUEST: &[u8] = b"j/getoption decoration:blur:enabled";
+            let mut request = [0; REQUEST.len()];
+            stream.read_exact(&mut request).await.unwrap();
+            assert_eq!(&request, REQUEST);
+            stream.write_all(br#"{"bool":true}"#).await.unwrap();
+            drop(stream);
+            for expected in [Backdrop::On { srgb: false }, Backdrop::Unknown] {
+                changes.changed().await.unwrap();
+                for window in &mut windows {
+                    assert!(window.poll());
+                    assert_eq!(window.desktop, expected);
+                    assert!(!window.poll());
+                }
+            }
         };
-        blur.refresh();
-        let started = std::time::Instant::now();
-        while !blur.poll() {
-            assert!(started.elapsed().as_secs() < 10, "no answer");
-            std::thread::yield_now();
-        }
-        assert_eq!(blur.desktop, Backdrop::Unknown);
-        assert!(blur.disabled() && !blur.srgb());
+        tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap()
+            .block_on(async {
+                tokio::time::timeout(Duration::from_secs(5), test)
+                    .await
+                    .unwrap()
+            });
     }
 
     #[test]
