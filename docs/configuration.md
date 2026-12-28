@@ -47,9 +47,8 @@ glass_style = "frosted" # or "liquid"
 
 On Linux, the interface follows the desktop font family and accent colour when available, unless set explicitly.
 
-New and reset profiles start with a **Solid** window. In a space without a mix, right-click the sidebar and choose
-**Customize → Frosted** to show the desktop through a tint. This uses the same Glass switch as
-**Settings → Appearance → Window effects**. Existing profiles keep their saved choice.
+New and reset profiles start with a solid window. Turn on **Settings → Appearance → Window effects →
+Glass** to show the desktop through a tint. Existing profiles keep their saved choice.
 
 The compositor controls the blur. If it offers no blur support or the system asks for reduced
 transparency, Elaris uses a solid background. On Hyprland, Elaris also checks the desktop’s
