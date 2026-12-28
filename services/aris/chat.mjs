@@ -127,12 +127,17 @@ export function chat(scope, ask, offer, now = Date.now, {
     sessions.set(key, { turns, lastId: sent.id, support, expiry });
   }
 
-  // Contributors can ask about anything said in their channel, or in a public one they name. Public channels never get this,
-  // so nothing from a private channel can end up in them.
+  // Contributors can ask about their own channel or a named, listed channel whose history is public to everyone.
+  // A listed channel is not necessarily public: Discord channel overwrites are the authority.
   async function lookBack(message, text) {
     const nameOf = other => other.author.id === message.client.user.id ? "Aris" : named(other.member, other.author, message.guild?.ownerId);
-    const others = [...message.guild?.channels?.cache?.values() ?? []].filter(({ id, name }) => scope.channels.has(id) && !scope.open.has(id) &&
-      (message.content.includes(`<#${id}>`) || new RegExp(`(?<![\\w-])${RegExp.escape(name)}(?![\\w-])`, "i").test(text)));
+    const everyone = message.guild?.roles?.everyone;
+    const others = [...message.guild?.channels?.cache?.values() ?? []].filter(channel => {
+      const { id, name } = channel;
+      return scope.channels.has(id) && !scope.open.has(id) && everyone && channel.messages?.fetch &&
+        channel.permissionsFor?.(everyone)?.has([PermissionFlagsBits.ViewChannel, PermissionFlagsBits.ReadMessageHistory]) &&
+        (message.content.includes(`<#${id}>`) || new RegExp(`(?<![\\w-])${RegExp.escape(name)}(?![\\w-])`, "i").test(text));
+    });
     const parts = await Promise.all([[message.channel, { before: message.id }], ...others.map(channel => [channel, {}])].map(async ([channel, options]) => {
       const found = await readBack(channel, nameOf, options).catch(error => {
         console.warn(`Couldn't read back. ${error.message}`);
