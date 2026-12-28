@@ -28,7 +28,7 @@ file(GLOB_RECURSE compositor_sources CONFIGURE_DEPENDS RELATIVE "${CMAKE_SOURCE_
     "${CMAKE_SOURCE_DIR}/Services/Compositor/Rust/*.toml")
 elaris_stage_ladybird("${ELARIS_RUST_DIR}"
     "Cargo.lock;Cargo.toml;Meta/CMake/rust_crate.cmake;Meta/CMake/licenses.cmake;${compositor_sources}"
-    rust-dependencies compact-tile-surfaces ctrl-wheel-compositor)
+    rust-dependencies compact-tile-surfaces ctrl-wheel-compositor peek-compositor)
 file(GLOB rust_peers RELATIVE "${CMAKE_SOURCE_DIR}" "${CMAKE_SOURCE_DIR}/Services/*" "${CMAKE_SOURCE_DIR}/Meta/*")
 list(REMOVE_ITEM rust_peers Services/Compositor Meta/CMake)
 foreach(peer IN ITEMS AK Libraries Tests Utilities ${rust_peers})

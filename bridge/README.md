@@ -331,7 +331,9 @@ their upstream activation paths.
 People choose the click that previews a link, so the patch names no key for it. The host decides from its settings and
 sets `link_click` on the button release it sends: `LINK_PEEK` or `LINK_WINDOW`. The bridge adds a mark from
 [link_click.h](src/link_click.h) to the event's modifiers, in a bit Ladybird leaves free, and the patch keeps it on the
-DOM `click` event so the page does not follow the link as well. The page reads only the keys that were really held. A
+DOM `click` event so the page does not follow the link as well. The compositor checks every mouse event on its way to
+the page and drops its connection over an unknown modifier, so the [compositor patch](patches/peek-compositor.patch)
+lets the two marks through on the release of the primary button. The page reads only the keys that were really held. A
 changed setting applies from the next click because no page process stores it. Drop the marks if Ladybird lets a host
 decide what a modified click on a link does.
 
