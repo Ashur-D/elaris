@@ -30,7 +30,7 @@ pub(super) fn section_icon(title: &str) -> &'static Icon {
         "Developer" => &icons::INSPECT,
         "Pinned tabs" => &icons::PIN,
         "Split view" => &icons::SPLIT_VIEW,
-        "Links from other apps" => &icons::LINK,
+        "Links" | "Links from other apps" => &icons::LINK,
         "Address bar" | "Your search engines" => &icons::SEARCH,
         "Browsing data" => &icons::HISTORY,
         "Website privacy" => &icons::LOCK,

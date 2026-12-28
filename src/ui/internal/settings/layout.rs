@@ -412,7 +412,7 @@ fn tabs(cx: &mut PageContext) -> El {
 
 /// What clicking a page's link with a key held or the middle button does.
 fn links(cx: &mut PageContext) -> El {
-    let click = Dropdown::new("peek-click", PEEK_CLICK.title)
+    let click = Dropdown::setting("peek-click", PEEK_CLICK.title)
         .options(PeekClick::ALL.map(|click| (click, click.label())))
         .current(cx.state.settings.peek_click)
         .on_choose(AppState::set_peek_click)
