@@ -253,8 +253,7 @@ impl Tab {
         self.clear_page_hover();
         self.ime_caret = None;
         self.find.invalidate();
-        self.accessibility = Default::default();
-        self.accessibility_events.clear();
+        self.accessibility = None;
         self.translation = Default::default();
         // What the page was doing ends with its view, which a forced sleep closes even mid-way.
         self.leave_fullscreen();

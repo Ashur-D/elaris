@@ -123,6 +123,11 @@ impl Browser {
                     sync_views = true;
                     polled.changed = true;
                 }
+                Update::Tab(_, crate::engine::TabUpdate::Accessibility(_))
+                    if !self.accessibility =>
+                {
+                    continue;
+                }
                 Update::Tab(id, update) => {
                     if matches!(
                         update,

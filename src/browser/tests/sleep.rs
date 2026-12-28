@@ -500,6 +500,7 @@ fn sleeping_releases_the_accessibility_graft_and_waking_requests_a_fresh_tree() 
     let id = browser.open_tab("sleep.example").unwrap();
     browser.poll();
     browser.set_accessibility(true);
+    assert!(browser.tab(id).unwrap().accessibility.is_none());
     sent(&fake);
     let tree = crate::page_accessibility::tree_id(id.raw());
     fake.updates
@@ -544,13 +545,14 @@ fn sleeping_releases_the_accessibility_graft_and_waking_requests_a_fresh_tree() 
     assert_eq!(changes.removed, [tree]);
     assert!(changes.updates.is_empty());
     assert_eq!(browser.accessibility_tree(id), None);
-    assert!(browser.tab(id).unwrap().accessibility_events.is_empty());
+    assert!(browser.tab(id).unwrap().accessibility.is_none());
     sent(&fake);
 
     browser.activate_tab(id);
     browser.poll();
     assert!(sent(&fake).contains(&view(id, ViewCommand::SetAccessibility(true))));
     assert!(browser.take_accessibility_changes().updates.is_empty());
+    assert!(browser.tab(id).unwrap().accessibility.is_none());
     fake.updates
         .send(Update::Tab(
             id,
@@ -571,4 +573,17 @@ fn sleeping_releases_the_accessibility_graft_and_waking_requests_a_fresh_tree() 
     assert_eq!(changes.updates[0].focus, NodeId(9));
     assert!(changes.updates[0].tree.is_some());
     assert_eq!(browser.accessibility_tree(id), Some(tree));
+
+    browser.set_accessibility(false);
+    fake.updates
+        .send(Update::Tab(
+            id,
+            TabUpdate::Accessibility(AccessibilityEvent::Tree {
+                seq: 4,
+                nodes: Vec::new(),
+            }),
+        ))
+        .unwrap();
+    assert!(!browser.poll().changed);
+    assert!(browser.tab(id).unwrap().accessibility.is_none());
 }

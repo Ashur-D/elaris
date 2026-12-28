@@ -204,9 +204,7 @@ pub(crate) struct Tab {
     pub(crate) external_url: Option<elaris::engine_api::ExternalUrl>,
     /// The step of a site's passkey ceremony that waits for the user.
     pub(crate) passkey: Option<Box<crate::passkey::PasskeyState>>,
-    /// Accessibility reports not yet applied; the browser applies them with the page zoom.
-    pub(crate) accessibility_events: Vec<elaris::engine_api::AccessibilityEvent>,
-    pub(crate) accessibility: crate::page_accessibility::PageAccessibility,
+    pub(super) accessibility: Option<Box<super::accessibility::TabAccessibility>>,
     /// Whether the page shows in fullscreen.
     pub(crate) web_fullscreen: bool,
     /// The fullscreen state the page is laying out for, while its old layout still shows.
@@ -492,8 +490,7 @@ impl Tab {
             private_site_force_dark: SiteForceDark::FollowGlobal,
             external_url: None,
             passkey: None,
-            accessibility_events: Vec::new(),
-            accessibility: Default::default(),
+            accessibility: None,
             web_fullscreen: false,
             fullscreen_change: None,
             playing_audio: false,
@@ -951,7 +948,10 @@ impl Tab {
                 if self.asleep {
                     return false;
                 }
-                self.accessibility_events.push(event);
+                self.accessibility
+                    .get_or_insert_default()
+                    .pending
+                    .push(event);
             }
             TabUpdate::PermissionUse(kind, visible) => {
                 return std::mem::replace(&mut self.permissions_in_use[kind.index()], visible)
