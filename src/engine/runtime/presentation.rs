@@ -13,6 +13,39 @@ use super::{BitmapSpare, Verdict, View};
 use elaris_core::perf::{self, Count, Stage};
 
 impl View {
+    #[cfg(target_os = "linux")]
+    pub(super) fn fail_presentation(&mut self, serial: u64, reason: &str) {
+        elaris_core::log::warn!("engine", "GPU page presentation stopped: {reason}");
+        self.frame_route = None;
+        self.gpu_waiting = false;
+        self.gate.reject_frame(serial);
+        self.showing_fallback = false;
+        if let Some(gpu) = &self.surface.gpu {
+            gpu.fail_presentation(serial);
+        }
+        let _ = self.view.set_visible(false);
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(super) fn retry_presentation(&mut self) -> Result<(), String> {
+        if let Some(gpu) = &self.surface.gpu
+            && gpu.presentation_failed()
+        {
+            self.view.set_gpu_frames(true)?;
+            self.view.set_visible(self.visible)?;
+            gpu.retry_presentation(self.hosted);
+        }
+        Ok(())
+    }
+
+    #[cfg(target_os = "linux")]
+    fn note_frame_route(&mut self, route: &'static str, width: u32, height: u32) {
+        if self.frame_route != Some(route) {
+            self.frame_route = Some(route);
+            elaris_core::log::debug!("engine", "page frames: {route}, {width}x{height}");
+        }
+    }
+
     /// Whether the view shows its frames from GPU memory.
     fn shows_gpu_frames(&self) -> bool {
         #[cfg(any(target_os = "macos", target_os = "linux"))]
@@ -59,6 +92,10 @@ pub(super) fn show_frame(
     sample: bool,
     spare: &mut BitmapSpare,
 ) -> Result<Option<Sample>, String> {
+    #[cfg(target_os = "linux")]
+    if view.surface.graphics_error() {
+        return Ok(None);
+    }
     if waits_until_visible(
         view.visible,
         view.showing_fallback,
@@ -122,27 +159,40 @@ pub(super) fn show_frame(
         if view.showing_fallback {
             view.view.set_gpu_frames(true)?;
         }
-        match perf::time(Stage::Copy, || view.view.gpu_frame())? {
+        let polled = perf::time(Stage::Copy, || view.view.gpu_frame());
+        #[cfg(target_os = "linux")]
+        if let Err(error) = &polled {
+            view.fail_presentation(frame.serial, error);
+            return Ok(None);
+        }
+        match polled? {
             GpuPoll::Frame(gpu) => {
                 #[cfg(target_os = "linux")]
                 request_thumbnail(view, sample)?;
-                show_gpu_frame(view, skipped, gpu)?;
+                let shown = show_gpu_frame(view, skipped, gpu);
+                #[cfg(target_os = "linux")]
+                if let Err(error) = &shown {
+                    view.fail_presentation(frame.serial, error);
+                    return Ok(None);
+                }
+                shown?;
                 return Ok(None);
             }
             #[cfg(target_os = "linux")]
             GpuPoll::Bitmap => {
-                let sample = show_bitmap(view, sample, &frame, skipped, spare)?;
-                if let Some(gpu) = &view.surface.gpu {
-                    if !view.bitmap_requested && !gpu.shows_bitmap() {
-                        elaris_core::log::warn!(
-                            "engine",
-                            "Ladybird returned a bitmap-only frame, switching to bitmaps"
-                        );
+                if super::super::gpu::bitmaps_allowed() {
+                    let sample = show_bitmap(view, sample, &frame, skipped, spare)?;
+                    if let Some(gpu) = &view.surface.gpu {
+                        gpu.set_bitmap(true);
+                        gpu.complete_bitmap(frame.serial);
                     }
-                    gpu.set_bitmap(true);
-                    gpu.complete_bitmap(frame.serial);
+                    return Ok(sample);
                 }
-                return Ok(sample);
+                view.fail_presentation(
+                    frame.serial,
+                    "Ladybird could not allocate a shared GPU frame",
+                );
+                return Ok(None);
             }
             GpuPoll::NoFrame => return Ok(None),
             GpuPoll::Busy => {
@@ -165,6 +215,8 @@ fn show_bitmap(
     let rgba = perf::time(Stage::Copy, || {
         view.view.copy_frame_into(frame, spare.take(frame))
     })?;
+    #[cfg(target_os = "linux")]
+    view.note_frame_route("CPU bitmap", frame.width, frame.height);
     let thumbnail = if sample && wants_thumbnail(view) {
         view.sample_bitmap(frame.width, frame.height, &rgba)
     } else {
@@ -185,28 +237,17 @@ fn show_bitmap(
 }
 
 /// Shows the view's newest frame from GPU memory: a copy Rune draws on macOS, and on Linux the
-/// dmabuf itself, in the tab's own Wayland subsurface or drawn by Rune. On Linux, Ladybird can
-/// also return a bitmap when it cannot share a dmabuf.
+/// dmabuf itself, in the tab's own Wayland subsurface or drawn by Rune.
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 fn show_gpu_frame(view: &mut View, skipped: u64, frame: GpuFrame) -> Result<(), String> {
     let Some(gpu) = view.surface.gpu.as_ref() else {
         return Err("a GPU frame arrived for a surface without a GPU".to_owned());
     };
     let (width, height, serial) = (frame.width, frame.height, frame.serial);
-    #[cfg(target_os = "linux")]
-    if view.bitmap_requested {
-        // A frame queued before the switch can still arrive while we wait for fresh pixels.
-        return Ok(());
-    }
-    #[cfg(target_os = "linux")]
-    if gpu.shows_bitmap() && view.hosted {
-        gpu.set_hosted(true);
-    }
     use super::super::gpu::Shown;
-    let redraws_window = match perf::time(Stage::Set, || gpu.show(frame))? {
+    let shown = perf::time(Stage::Set, || gpu.show(frame))?;
+    let redraws_window = match shown {
         Shown::Rune => true,
-        #[cfg(target_os = "linux")]
-        Shown::RuneWaiting => true,
         // The page's subsurface commits itself, so only the first frame needs the window.
         #[cfg(target_os = "linux")]
         Shown::Subsurface => view.surface.frames() == 0,
@@ -217,13 +258,19 @@ fn show_gpu_frame(view: &mut View, skipped: u64, frame: GpuFrame) -> Result<(), 
         }
         #[cfg(target_os = "linux")]
         Shown::NeedsBitmap => {
-            view.view.set_gpu_frames(false)?;
-            view.bitmap_requested = true;
-            return Ok(());
+            return Err("Neither Wayland nor Vulkan can import this page frame".into());
         }
     };
     #[cfg(target_os = "linux")]
-    gpu.set_bitmap(false);
+    {
+        let route = if matches!(shown, Shown::Subsurface) {
+            "Wayland DMA-BUF"
+        } else {
+            "Vulkan texture import"
+        };
+        gpu.set_bitmap(false);
+        view.note_frame_route(route, width, height);
+    }
     if redraws_window {
         view.surface.count_frame();
     }

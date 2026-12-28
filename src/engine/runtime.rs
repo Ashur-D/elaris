@@ -57,15 +57,14 @@ struct View {
     preview_committed: bool,
     thumbnail_capture: ThumbnailCapture,
     timing: Timing,
+    #[cfg(target_os = "linux")]
+    frame_route: Option<&'static str>,
     /// The newest GPU frame serial the bridge was told the host renderer finished using.
     #[cfg(any(target_os = "macos", target_os = "linux"))]
     released_serial: u64,
     /// A new frame is waiting for Rune's GPU to finish with a surface.
     #[cfg(any(target_os = "macos", target_os = "linux"))]
     gpu_waiting: bool,
-    /// A tiled buffer could not be shown, and the engine was asked for CPU frames instead.
-    #[cfg(target_os = "linux")]
-    bitmap_requested: bool,
     /// The Compositor shows the frames in a layer of its own (`ViewCommand::HostLayer`).
     hosted: bool,
     /// The fullscreen state the page is laying out for. The last frame stays until it is done.

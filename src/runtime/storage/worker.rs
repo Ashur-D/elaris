@@ -664,8 +664,20 @@ fn mutate_history(
         .snapshot
         .write()
         .expect("history snapshot lock poisoned");
-    for entries in snapshot.searches.values_mut() {
-        entries.clear();
+    snapshot.frequent.clear();
+    if matches!(mutation, HistoryMutation::Clear) {
+        snapshot.searches.clear();
+        snapshot.stale_searches.clear();
+        snapshot.last_clear = Some(
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_secs(),
+        );
+    } else {
+        for entries in snapshot.searches.values_mut() {
+            entries.clear();
+        }
     }
     snapshot.list_revision.removals = snapshot.list_revision.removals.wrapping_add(1);
     drop(snapshot);

@@ -234,6 +234,7 @@ impl View {
             || !self.preview_committed
             || self.surface.preview_source.revision() != self.preview_revision
             || self.showing_fallback
+            || self.surface.graphics_error()
             || self.laying_out.is_some()
         {
             return None;

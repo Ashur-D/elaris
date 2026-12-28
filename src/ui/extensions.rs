@@ -8,6 +8,7 @@ use elaris_ui_kit::{Button, ButtonVariant, Dialog};
 
 use crate::app::AppState;
 use crate::tab::Tab;
+use crate::ui::components::widgets;
 use crate::ui::theme::{self, Theme};
 
 pub(super) fn dialog(
@@ -36,15 +37,16 @@ pub(super) fn dialog(
         }
     };
     let kit = theme.dialog_kit();
-    let mut actions = row().w_full().justify_end().gap(space::S2);
-    if prompt.kind != ExtensionPromptKind::Notice {
-        actions = actions.child(
-            Button::new("Cancel")
-                .on_press(respond(false))
-                .build(&kit)
-                .autofocus(),
-        );
-    }
+    let cancel = (prompt.kind != ExtensionPromptKind::Notice).then(|| {
+        Button::new("Cancel")
+            .on_press(respond(false))
+            .build(&kit)
+            .autofocus()
+    });
+    let accept = Button::new(action)
+        .variant(ButtonVariant::Submit)
+        .on_press(respond(true))
+        .build(&kit);
     let dialog = Dialog::new(format!("extension-{}-{visit:?}-{token}", id.raw()), title);
     let dialog = match scope {
         Some(host) => dialog.scope(host),
@@ -62,26 +64,14 @@ pub(super) fn dialog(
                 .shrink()
                 .min_h(0.0)
                 .px(theme::DIALOG_INSET)
-                .pb(theme::DIALOG_INSET)
+                .scroll(ScrollSpec::default())
                 .gap(space::S3)
-                .child(
-                    col()
-                        .w_full()
-                        .shrink()
-                        .min_h(0.0)
-                        .scroll(ScrollSpec::default())
-                        .gap(space::S3)
-                        .children(parse(&prompt.message).iter().map(|block| block.view(theme))),
-                )
-                .child(
-                    actions.child(
-                        Button::new(action)
-                            .variant(ButtonVariant::Submit)
-                            .on_press(respond(true))
-                            .build(&kit),
-                    ),
-                ),
+                .children(parse(&prompt.message).iter().map(|block| block.view(theme))),
         )
+        .child(widgets::dialog_actions(
+            &kit,
+            cancel.into_iter().chain([accept]),
+        ))
         .build(&kit, layer);
 }
 

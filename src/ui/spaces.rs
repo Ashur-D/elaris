@@ -2,6 +2,7 @@
 
 mod editor;
 mod fields;
+mod switcher;
 
 use super::{components::identity, icons, theme};
 use elaris_ui::{Color, El, Icon, el};
@@ -36,3 +37,4 @@ pub(super) fn dot(cell: f32, color: Color) -> El {
 pub(super) use editor::view as editor;
 #[cfg(test)]
 pub(crate) use fields::engine_options;
+pub(super) use switcher::{switcher, titlebar_width};

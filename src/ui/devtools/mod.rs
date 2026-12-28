@@ -100,11 +100,20 @@ fn switch(state: &mut AppState, id: TabId, index: usize) {
     if tools.panel == panel {
         return;
     }
+    let elements_changed = tools.panel == Panel::Elements || panel == Panel::Elements;
     tools.panel = panel;
     tools.picking = false;
     tools.hover = 0;
     tools.filter = Default::default();
     state.browser.inspect(id, Command::Clear);
+    if elements_changed {
+        state.browser.inspect(
+            id,
+            Command::Elements {
+                visible: panel == Panel::Elements,
+            },
+        );
+    }
     if panel == Panel::Sources {
         state.browser.inspect(id, Command::Sources);
     }

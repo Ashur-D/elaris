@@ -38,13 +38,13 @@ const NOTICE: Entry = Entry::new(
 const CLEAR_DATA: Entry = Entry::new(
     "clear-browsing-data",
     "Clear browsing data",
-    "Choose which history, cookies, site data and cached files to remove.",
+    "Pick a time range and what to delete. Removing cookies can sign you out of websites.",
 )
 .keywords(&["delete", "cookies", "cache", "history", "wipe"]);
 const CLEAR_ON_QUIT: Entry = Entry::new(
     "clear-on-quit",
     "Clear on quit",
-    "Choose what Elaris deletes when you quit.",
+    "Automatically delete selected browsing data each time you quit Elaris.",
 )
 .keywords(&[
     "cookies",
@@ -81,6 +81,7 @@ pub(super) fn sections(cx: &mut PageContext) -> Vec<El> {
     let mut sections = vec![
         browsing_data(cx),
         website_privacy(cx),
+        super::row::related(cx, &["settings-sites"]),
         blocking::content_blocking(cx),
     ];
     sections.extend(blocking::filter_lists(cx));
@@ -110,7 +111,12 @@ fn website_privacy(cx: &mut PageContext) -> El {
             text(value).font(type_::BODY).color(cx.theme.text_muted),
         )
     };
-    section("Website privacy", cx.theme, [row])
+    section(
+        "Website privacy",
+        "The request Elaris sends to sites",
+        cx.theme,
+        [row],
+    )
 }
 
 fn notice(cx: &mut PageContext) -> El {
@@ -119,7 +125,12 @@ fn notice(cx: &mut PageContext) -> El {
         .on_press_tx(app::open_privacy_notice)
         .build(&cx.kit)
         .key("settings-privacy-notice");
-    section("Privacy notice", cx.theme, [setting(cx, &NOTICE, control)])
+    section(
+        "Privacy notice",
+        "",
+        cx.theme,
+        [setting(cx, &NOTICE, control)],
+    )
 }
 
 fn browsing_data(cx: &mut PageContext) -> El {
@@ -153,7 +164,7 @@ fn browsing_data(cx: &mut PageContext) -> El {
     } else if expanded {
         "Clear the selected data each time you quit. Force quitting may skip this.".to_owned()
     } else if chosen.is_empty() {
-        "Off. Nothing is set to clear automatically.".to_owned()
+        "Off. Choose which data to delete automatically each time you quit.".to_owned()
     } else {
         chosen
             .iter()
@@ -176,7 +187,12 @@ fn browsing_data(cx: &mut PageContext) -> El {
     if expanded {
         rows.extend(clear_on_quit(cx));
     }
-    super::settings_rows(cx.theme, rows)
+    section(
+        "Browsing data",
+        "History, cookies and cached files",
+        cx.theme,
+        rows,
+    )
 }
 
 fn clear_on_quit(cx: &mut PageContext) -> [El; 4] {

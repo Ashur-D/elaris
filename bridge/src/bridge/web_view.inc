@@ -18,7 +18,6 @@ static void post_to_owner(std::shared_ptr<OwnerLink> const& link, AK::Function<v
 }
 #endif
 
-// A headless view whose frames the host reads from CPU memory, as Ladybird's TerminalWebView does.
 class ElarisWebView final : public WebView::HeadlessWebView {
   public:
     static AK::ErrorOr<AK::NonnullOwnPtr<ElarisWebView>>
@@ -34,7 +33,11 @@ class ElarisWebView final : public WebView::HeadlessWebView {
             TRY(view->initialize_tab(Web::HTML::VisibilityState::Visible, *popup));
         else
             TRY(view->initialize_tab(Web::HTML::VisibilityState::Visible));
+#if defined(AK_OS_LINUX) && defined(USE_VULKAN_DMABUF_IMAGES)
+        view->set_gpu_frames(s_gpu_frames_requested);
+#else
         view->set_presents_from_cpu_memory(true);
+#endif
         return view;
     }
 

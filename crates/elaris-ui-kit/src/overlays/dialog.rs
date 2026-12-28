@@ -175,8 +175,15 @@ impl Dialog {
         if let Some(description) = self.description.clone() {
             title = title.child(text(description).font(k.ty.ui.lh(20.0)).color(k.c.text_muted).wrap().w_full());
         }
-        let mut header =
-            row().key("header").w_full().padding(dm.padding).items_start().child(title).children(self.action);
+        let mut header = row()
+            .key("header")
+            .w_full()
+            .padding(dm.padding)
+            .pb(k.metrics.dialog_header_gap.unwrap_or(dm.padding).max(0.0))
+            .gap(8.0)
+            .items_start()
+            .child(title)
+            .children(self.action);
         if let Some(button) = self.button.filter(|_| self.close_button) {
             let close_label = self
                 .close_label
@@ -189,13 +196,18 @@ impl Dialog {
                 .disabled(self.close_disabled)
                 .build(k)
                 .key("close");
-            let dismiss =
-                if self.close_disabled { dismiss } else { button(dismiss) }.size(20.0, 20.0).mt(-2.0).mr(-2.0);
+            let size = k.icon_button_metrics(ControlSize::Regular).size;
+            let offset = (title_font.line_px() - size) / 2.0;
+            let dismiss = if self.close_disabled { dismiss } else { button(dismiss) }.mt(offset).mb(offset).mr(offset);
             header = header.child(dismiss);
         }
         let body = col().key("body").w_full().shrink().min_h(0.0).children(self.body);
         let (panel, body) = if self.fit { (col(), body) } else { (col().h(368.0), body.grow(1.0)) };
         let panel = panel.description(self.description.unwrap_or_default());
+        let panel = match k.metrics.dialog_border {
+            Some(color) => panel.border(1.0, color),
+            None => panel,
+        };
         let panel = k.elevate(
             panel
                 .key(format!("{}-dialog", self.key))

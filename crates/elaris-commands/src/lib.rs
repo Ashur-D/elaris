@@ -205,6 +205,17 @@ mod tests {
     }
 
     #[test]
+    fn shift_i_inspects_the_page_and_option_shift_i_inspects_performance() {
+        assert_eq!(press('I', true), Some(Shortcut::ToggleDevTools));
+        assert_eq!(
+            press_alt('I', true),
+            Some(Shortcut::OpenPerformanceInspector)
+        );
+        #[cfg(target_os = "macos")]
+        assert_eq!(press_alt('i', false), Some(Shortcut::ToggleDevTools));
+    }
+
+    #[test]
     fn every_binding_answers_to_its_own_chord() {
         // A chord shadowed by an earlier entry, or listed twice, fails here.
         for binding in DEFAULTS {

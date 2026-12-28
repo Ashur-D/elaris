@@ -14,6 +14,7 @@ mod panel;
 mod panes;
 mod picker;
 mod shell;
+mod swipe;
 mod toolbar;
 
 pub(crate) use arrange::{PaneDrag, PaneHandle, poll_handle};
@@ -28,6 +29,7 @@ pub(crate) use panes::{DropPreview, drop_preview, focus_key, over_page, page_foc
 pub(crate) use picker::PICKER;
 pub(super) use shell::top_inset;
 pub(crate) use shell::view;
+pub(crate) use swipe::SwipeMotion;
 pub(super) use toolbar::{
     field_width, floating as floating_toolbar, hovered as toolbar_hovered, opaque_over,
     shrunk as toolbar_shrunk,

@@ -60,7 +60,7 @@ pub(super) fn engine_picker(
         .as_ref()
         .and_then(|editor| editor.engine.clone());
     let picker = Dropdown::new(AppState::SPACE_SEARCH_ENGINE_PICKER, "Search engine")
-        .pill()
+        .pill(super::editor::field_height(state))
         .width(width)
         .options(engine_options(state))
         .current(current)
@@ -100,7 +100,7 @@ pub(super) fn profile_picker(
         options.insert(0, (current, name.to_owned()));
     }
     let picker = Dropdown::new(AppState::SPACE_PROFILE_PICKER, "Profile")
-        .pill()
+        .pill(super::editor::field_height(state))
         .width(width)
         .options(options)
         .current(current)

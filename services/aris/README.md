@@ -40,8 +40,10 @@ question, and stays quiet when unsure. Sometimes it reacts with an emoji instead
    > Aris reads this channel to answer Elaris questions using OpenAI. Don't share
    > secrets or private data. Use `/issue` to preview a public bug or suggestion.
 
-Aris also reads the public issues and pull requests in `obliqueco/elaris`, without a GitHub token, and
-checks for changes every ten minutes. It reads titles and descriptions, not comments. It saves them in
+Aris also reads the public issues and pull requests in `obliqueco/elaris`, without a GitHub token. It
+checks for changes every five minutes, and again right before answering a question about GitHub if the last check was over a minute ago. GitHub allows
+60 requests an hour, so those extra checks stop when 15 are left. It also fetches `main` and the release tags into refs of its own, under
+`refs/aris/`, so it can tell what's fixed but not released. It reads titles, descriptions, dates and labels, not comments. It saves them in
 `.github-cache.json`, so a restart only asks for what changed, and it waits when GitHub's hourly limit runs out.
 
 Only listed channels in that server are eligible. DMs, bots, webhooks and
@@ -119,7 +121,7 @@ access. No public port or Discord webhook is needed.
 Aris starts `codex app-server` and gives each question a new isolated thread with no
 tools, files, MCP servers or inherited instructions. It refuses to answer if Codex
 doesn't confirm that isolation. Codex 0.179.0 is known to work. Set `ARIS_CODEX_HOME`
-to use a different login folder. A reply that takes over 12 seconds is retried once.
+to use a different login folder. A reply that takes over 20 seconds is retried once.
 
 The ready log follows registration of `/issue`, `/daily`, `/arena` and `/vote` on the server. Test
 `How do I import my bookmarks?` without a ping, reply `What about Arc?`,
@@ -131,8 +133,11 @@ Set `DISCORD_OPEN_CHANNEL_IDS` to private channels, also listed in `DISCORD_CHAN
 message or small-talk limits there, remembers an hour of conversation, writes up to 1,900 characters and can use up to 90 seconds.
 For each question there, it sends OpenAI:
 
-- Up to 14,000 characters of matching source from `main`. Aris fetches `main` from GitHub every ten minutes into its own ref, `refs/aris/main`, so
+- Up to 14,000 characters of matching source from `main`. Aris reads it from its own ref, so
   your branches and files don't change. It never reads local edits.
+- Up to 300 earlier messages, or 40,000 characters, from that channel when someone talks to Aris, and from a listed public channel they name. They come from
+  Discord each time and aren't saved. Named channels must allow everyone to view the channel and read its message history;
+  public channels never get these older messages.
 - `AGENTS.md` and `CONTRIBUTING.md`, so its suggestions follow the project's rules.
 - The public diffs of pull requests someone asks about: by number, by author ("the PRs from Ash"), their own ("my PRs") or all the open ones.
   That's up to 12 pull requests and 500,000 characters. If it's more, the biggest lose tests and docs first, and Aris is told what it can't see.

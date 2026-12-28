@@ -63,7 +63,7 @@ fn always(_: &AppState) -> bool {
 /// A page of Settings: its place in the navigation, its entries and its sections.
 pub(super) struct Category {
     pub(super) nav: NavItem,
-    /// One line under the page's heading.
+    /// Accessible description of the page's heading.
     pub(super) summary: &'static str,
     pub(super) entries: &'static [&'static Entry],
     pub(super) sections: fn(&mut PageContext) -> Vec<El>,
