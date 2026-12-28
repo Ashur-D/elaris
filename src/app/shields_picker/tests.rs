@@ -338,6 +338,9 @@ fn review_keys_change_depth_and_escape_discards_confirmation() {
         assert_eq!(ui.state.element_review().unwrap().index, index);
     }
     ui.key(Key::Enter.into());
+    ui.frame(0.1);
+    let validation = &ui.state.custom_filter_validation;
+    assert!(validation.is_pending() || validation.take().is_some());
     ui.key(Key::Escape.into());
     ui.frame(0.1);
     ui.update(|state, tx| {
@@ -351,6 +354,41 @@ fn review_keys_change_depth_and_escape_discards_confirmation() {
             Command::View(_, ViewCommand::Key(_) | ViewCommand::RecheckElement { .. })
         )
     }));
+}
+
+#[test]
+fn review_controls_activate_with_enter_and_space_without_saving() {
+    for key in [Key::Text(" ".into()), Key::Enter] {
+        let (state, _fake, id) = page();
+        let mut ui = Runtime::new(state, crate::ui::view, (960., 640.), Env::default());
+        ui.frame(0.);
+        ui.update(|state, tx| {
+            state.start_shields_picker(tx);
+            state.review_elements(
+                proposal(&["news.example###ad", "news.example###banner"]),
+                false,
+            );
+        });
+        ui.frame(0.1);
+        for (control, index) in [
+            ("shields-picker-next", Some(1)),
+            ("shields-picker-previous", Some(0)),
+            ("shields-picker-close", None),
+        ] {
+            ui.update(|_, tx| tx.focus(control, true));
+            ui.frame(0.1);
+            ui.key(key.clone().into());
+            ui.frame(0.1);
+            assert_eq!(
+                ui.state.element_review().map(|r| r.index),
+                index,
+                "{control} {key:?}"
+            );
+            assert!(!ui.state.element_pending());
+            assert!(ui.state.custom_filter_validation.take().is_none());
+        }
+        assert!(!ui.state.picking_element(id));
+    }
 }
 
 #[test]

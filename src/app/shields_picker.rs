@@ -228,8 +228,14 @@ impl AppState {
         match event.key {
             Key::Up => self.select_element(index + 1),
             Key::Down => self.select_element(index.saturating_sub(1)),
-            Key::Enter if !tx.key_repeat() => self.save_custom_content_blocker_rules(tx),
-            Key::Enter => {}
+            Key::Enter => {
+                if tx.focused() != Some(crate::ui::viewport::page_focus_key(&self.browser)) {
+                    return false;
+                }
+                if !tx.key_repeat() {
+                    self.save_custom_content_blocker_rules(tx);
+                }
+            }
             _ => return false,
         }
         true
