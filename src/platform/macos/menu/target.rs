@@ -24,19 +24,19 @@ unsafe extern "C" fn menu_action(_: &AnyObject, _: Sel, sender: &AnyObject) {
         .with(Cell::get)
         .and_then(|id| APP_HANDLES.with(|handles| handles.borrow().get(&id).cloned()))
         .or_else(|| APP_HANDLES.with(|handles| handles.borrow().values().next().cloned()));
-    if let Some(handle) = handle {
-        // AppKit dispatches key equivalents before the window sees them. Read repeat state
-        // now; the queued update's transaction doesn't carry this event.
-        let key_repeat = matches!(
-            action,
-            Action::Shortcut(Shortcut::Close | Shortcut::ClosePinnedTab)
-        ) && MainThreadMarker::new()
+    // AppKit dispatches key equivalents before the window sees them. Read repeat state
+    // now; the queued update's transaction doesn't carry this event.
+    let key_repeat = matches!(action, Action::Shortcut(_))
+        && MainThreadMarker::new()
             .and_then(|mtm| NSApplication::sharedApplication(mtm).currentEvent())
             .is_some_and(|event| {
                 // SAFETY: isARepeat is only valid on keyboard events.
                 unsafe { event.r#type() == NSEventType::KeyDown && event.isARepeat() }
             });
+    if let Some(handle) = handle {
         handle.update(move |state, tx| perform_action(state, action, key_repeat, tx));
+    } else if key_repeat {
+        // The first press is still opening a window.
     } else if action == Action::Shortcut(Shortcut::NewWindow) {
         crate::open_browser_window();
     } else if action == Action::Shortcut(Shortcut::NewPrivateWindow) {
