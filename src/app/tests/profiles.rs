@@ -2250,6 +2250,59 @@ fn shields_choices_go_to_the_pages_profile() {
 }
 
 #[test]
+fn a_window_closed_while_saving_an_element_filter_still_gives_it_to_the_profile() {
+    use crate::engine::{Command, ViewCommand};
+    let root = tempfile::tempdir().unwrap();
+    let host =
+        crate::profiles::host(elaris_core::paths::Paths::for_profile_root(root.path())).unwrap();
+    let (mut state, tab, fake) = with_a_loaded_work_page(&host);
+    let work = state.browser.tab(tab).unwrap().profile();
+    let services = host.services(work).unwrap();
+    let mut tx = elaris_ui::Tx::default();
+    state.start_shields_picker(&mut tx);
+    state.pick_shields_element(tab, [20., 30.]);
+    let request = fake
+        .commands
+        .try_iter()
+        .find_map(|command| match command {
+            Command::View(_, ViewCommand::PickElement { request_id, .. }) => Some(request_id),
+            _ => None,
+        })
+        .unwrap();
+    let mut polled = crate::browser::Polled::default();
+    let path = r#"{"path":[{"nth":1,"tag":"IMG","id":"ad"},{"nth":1,"tag":"BODY"},{"nth":1,"tag":"HTML"}]}"#;
+    polled.picked_elements.push((tab, request, path.into()));
+    assert!(state.poll_shields_picker(&polled, &mut tx));
+    let filters = state.custom_content_blocker_filters.text.clone();
+    state.commit_custom_content_blocker_rules(filters, &mut tx);
+    assert!(state.filter_save.is_some());
+
+    crate::app::window_closed(&mut state, &mut tx);
+
+    let shared = services.shared();
+    let config = shared
+        .settings(elaris_core::settings::Settings::default())
+        .0
+        .content_blocking;
+    assert_eq!(config.custom_filters, "work.example###ad");
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while !shared
+        .shields
+        .policy(&config, false)
+        .rules
+        .to_str()
+        .unwrap()
+        .contains("work.example###ad")
+    {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the other windows never got the filter"
+        );
+        std::thread::yield_now();
+    }
+}
+
+#[test]
 fn picking_and_restoring_elements_edits_only_the_pages_profile_in_place() {
     use crate::engine::{Command, ViewCommand};
     let root = tempfile::tempdir().unwrap();

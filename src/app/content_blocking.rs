@@ -310,17 +310,35 @@ impl AppState {
             Err(TryRecvError::Disconnected) => Err("Configuration storage stopped.".into()),
             Ok(result) => result,
         };
-        let FilterSave {
+        self.filters_saved(result, tx);
+        true
+    }
+
+    /// Waits for a filter save that a closing window started. Only that window knows of it, so it
+    /// has to pass the filters on to the profile's other windows.
+    pub(super) fn finish_filter_save(&mut self, tx: &mut Tx) {
+        if let Some(pending) = &self.filter_save {
+            let result = pending.reply.recv();
+            let result = result.unwrap_or_else(|_| Err("Configuration storage stopped.".into()));
+            self.filters_saved(result, tx);
+        }
+    }
+
+    fn filters_saved(&mut self, result: Result<(), String>, tx: &mut Tx) {
+        let Some(FilterSave {
             owner,
             edit,
             original,
             filters,
             ..
-        } = self.filter_save.take().unwrap();
+        }) = self.filter_save.take()
+        else {
+            return;
+        };
         if let Err(error) = result {
             self.filter_undo = None;
             self.filter_write_error(edit, error, tx);
-            return true;
+            return;
         }
         self.sync_shared_settings();
         let current = self.as_profile(owner, |state| {
@@ -336,11 +354,10 @@ impl AppState {
             self.filter_undo = None;
             self.toasts
                 .show(tx, "Filters changed again. Check the saved rules.");
-            return true;
+            return;
         }
         self.filters_changed_in(owner);
         self.filters_written(owner, edit, original, filters, tx);
-        true
     }
 
     /// Reports a finished filter change, with an undo for the ones the element picker makes.
