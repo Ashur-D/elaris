@@ -190,8 +190,9 @@ pub(crate) const MENU_SHORTCUT_GAP: f32 = space::S6;
 pub(crate) const BOOKMARKS_TREE_INDENT: f32 = space::S3;
 pub(crate) const SPLIT_MARKER_THICKNESS: f32 = 2.0;
 pub(crate) const HEADER_HEIGHT: f32 = 38.0;
-/// The window-edge target that floats a collapsed sidebar over the page.
-pub(crate) const SIDEBAR_HOT_ZONE: f32 = 6.0;
+/// How far in from the window's edge the target that floats a collapsed sidebar over the page
+/// reaches.
+pub(crate) const SIDEBAR_HOT_ZONE: f32 = 12.0;
 /// How long the pointer stays on that target before the sidebar floats in, so brushing the
 /// window's edge doesn't bring it.
 pub(crate) const SIDEBAR_PEEK_DWELL: std::time::Duration = std::time::Duration::from_millis(60);

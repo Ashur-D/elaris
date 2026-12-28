@@ -68,11 +68,27 @@ fn only_a_rest_on_the_window_edge_floats_the_sidebar_in() {
             run(&mut runtime, 0.1);
             assert!(!runtime.state.sidebar.peeking, "{side:?}: a throw past it");
         }
-        runtime.pointer_move(from_edge(side, 2.0), 320.0);
-        run(&mut runtime, 0.05);
-        assert!(!runtime.state.sidebar.peeking, "{side:?}: too soon");
-        run(&mut runtime, 0.03);
-        assert!(runtime.state.sidebar.peeking, "{side:?}: a rest");
+        // Wider than the token where the window's own resize band covers its edge.
+        let zone = element_rect(&runtime, "sidebar-peek-zone").unwrap()[2];
+        runtime.pointer_move(from_edge(side, zone + 0.5), 320.0);
+        run(&mut runtime, 1.0);
+        assert!(!runtime.state.sidebar.peeking, "{side:?}: just outside");
+
+        for distance in [2.0, 11.5] {
+            let mut runtime = elaris_ui::Runtime::new(
+                collapsed(side, toolbar),
+                crate::ui::view,
+                (960.0, 640.0),
+                elaris_ui::Env::new(false, 1.0),
+            );
+            runtime.frame(0.0);
+            runtime.pointer_move(from_edge(side, distance), 320.0);
+            run(&mut runtime, 0.05);
+            let rest = format!("{side:?}: {distance} in");
+            assert!(!runtime.state.sidebar.peeking, "{rest}, too soon");
+            run(&mut runtime, 0.03);
+            assert!(runtime.state.sidebar.peeking, "{rest}, a rest");
+        }
     });
 }
 
