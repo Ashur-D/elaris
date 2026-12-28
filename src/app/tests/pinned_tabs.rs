@@ -921,6 +921,68 @@ fn a_second_action_on_a_tab_being_checked_is_ignored() {
 }
 
 #[test]
+fn a_pending_bulk_close_leaves_newly_pinned_tabs_and_the_rest_of_the_batch_alone() {
+    for close_others in [true, false] {
+        let (mut state, fake, pinned, first) = window(true);
+        let fake = fake.unwrap();
+        let second = state.browser.open_tab("https://third.example/").unwrap();
+        for tab in [first, second] {
+            state.browser.tab_mut(tab).unwrap().engine.pending_load = None;
+        }
+        if close_others {
+            state.close_others(pinned);
+        } else {
+            state.clear_regular_tabs();
+        }
+        approve_close(&mut state, &fake, first);
+        state.move_tab_to_section_animated(first, TabSection::Pinned, &mut Tx::default());
+        assert_eq!(
+            state.browser.tab(first).unwrap().section(),
+            TabSection::Pinned
+        );
+        approve_close(&mut state, &fake, second);
+        assert!(state.browser.tab(first).is_some());
+        assert!(state.browser.tab(second).is_some());
+        assert!(state.recently_closed().is_empty());
+    }
+}
+
+#[test]
+fn clear_regular_tabs_does_not_follow_a_page_moved_to_another_space() {
+    let (mut state, fake, _, regular) = window(true);
+    state.browser.tab_mut(regular).unwrap().engine.pending_load = None;
+    let work = state
+        .browser
+        .create_space("Work", None, None, state.browser.active_profile())
+        .unwrap();
+    state.clear_regular_tabs();
+    state.move_tab_to_space(regular, work, &mut Tx::default());
+    assert_eq!(state.browser.tab(regular).unwrap().space(), work);
+    approve_close(&mut state, &fake.unwrap(), regular);
+    assert_eq!(state.browser.space_tab_count(work), 1);
+    assert!(state.recently_closed().is_empty());
+}
+
+#[test]
+fn close_others_finishes_in_the_original_space_without_switching_back() {
+    let (mut state, fake, pinned, regular) = window(true);
+    state.browser.tab_mut(regular).unwrap().engine.pending_load = None;
+    let work = state
+        .browser
+        .create_space("Work", None, None, state.browser.active_profile())
+        .unwrap();
+    state.close_others(pinned);
+    state.switch_space(work, &mut Tx::default());
+    let current = state.browser.open_tab("work.example").unwrap();
+    state.activate(current);
+    approve_close(&mut state, &fake.unwrap(), regular);
+    assert!(state.browser.tab(regular).is_none());
+    assert!(state.browser.tab(pinned).is_some());
+    assert_eq!(state.browser.active_tab().map(Tab::id), Some(current));
+    assert_eq!(state.browser.active_space(), work);
+}
+
+#[test]
 fn the_tab_close_others_keeps_can_go_home_but_not_close_while_a_page_asks() {
     let (mut state, fake, pinned, regular) = window(true);
     let fake = fake.unwrap();
