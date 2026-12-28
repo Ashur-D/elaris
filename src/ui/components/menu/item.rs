@@ -90,6 +90,16 @@ impl MenuItem {
         self
     }
 
+    /// [`Self::shortcut_of`] while `same` holds: pressing `shortcut` now runs this row's command on
+    /// this row's target. Most shortcuts act on the active tab, which a context menu may not be for.
+    pub(crate) fn shortcut_if(self, same: bool, shortcut: crate::shortcuts::Shortcut) -> Self {
+        if same {
+            self.shortcut_of(shortcut)
+        } else {
+            self
+        }
+    }
+
     /// Muted text at the trailing edge, in the shortcut's place, such as a count.
     pub(crate) fn hint(mut self, hint: impl Into<String>) -> Self {
         self.hint = Some(hint.into());

@@ -848,6 +848,36 @@ fn a_floating_sidebar_stays_while_its_edge_is_dragged_past_its_limit() {
 }
 
 #[test]
+fn a_spacer_alone_keeps_the_floating_sidebars_top_row() {
+    use elaris_core::settings::{AddressBarPosition, Toolbar, ToolbarItem};
+
+    for side in [SidebarSide::Left, SidebarSide::Right] {
+        let mut state = AppState::new(Some("one.example"));
+        state.settings.address_bar = AddressBarPosition::Sidebar;
+        state.settings.sidebar_side = side;
+        state.settings.collapsed_toolbar = false;
+        state.settings.toolbar = Toolbar {
+            start: vec![ToolbarItem::Spacer],
+            end: vec![ToolbarItem::SidebarToggle],
+        };
+        state.sidebar.collapsed = true;
+        let mut runtime = peeking_runtime(state);
+        let row = element_rect(&runtime, "sidebar-peek-header").expect("the spacer's row");
+        let body = element_rect(&runtime, "sidebar-body").unwrap();
+        assert_eq!(row[3], crate::ui::theme::HEADER_HEIGHT, "{side:?}");
+        assert_eq!(body[1], row[1] + row[3], "{side:?}");
+
+        runtime.update(|state, _| state.settings.toolbar.start.clear());
+        settle(&mut runtime);
+        assert_eq!(
+            element_rect(&runtime, "sidebar-peek-header").is_none(),
+            cfg!(elaris_ui = "linux"),
+            "{side:?}"
+        );
+    }
+}
+
+#[test]
 fn a_floating_sidebar_that_shrinks_from_under_a_resting_pointer_leaves() {
     each_layout(|side, toolbar| {
         let mut state = collapsed(side, toolbar);

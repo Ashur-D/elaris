@@ -4,7 +4,7 @@ use super::bookmark_import::ImportOptions;
 use crate::ui::components::browser_logo::{self, BrowserLogo};
 use elaris_bookmark_import::Source;
 use elaris_core::paths::Paths;
-use elaris_ui::Tx;
+use elaris_ui::{LiveRegion, Tx};
 use std::{fs, path::PathBuf, sync::Arc};
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -25,6 +25,17 @@ pub(crate) struct Transfer {
     /// When the outcome showed, in `elapsed` seconds: once the read finished and the hand-over
     /// had run for at least [`TRANSFER_MIN_SECONDS`].
     pub landed: Option<f32>,
+}
+
+impl Transfer {
+    pub fn new(source: Source) -> Self {
+        Self {
+            source,
+            started: None,
+            elapsed: 0.,
+            landed: None,
+        }
+    }
 }
 
 /// The hand-over always plays this long, so a fast read still reads as a transfer.
@@ -170,6 +181,7 @@ impl super::AppState {
                 tx.wake_after(std::time::Duration::from_millis(100));
             }
         }
+        let mut landed = false;
         if setup.step == Step::Bookmarks
             && !setup.finishing
             && let Some(transfer) = setup.transfer.as_mut()
@@ -181,6 +193,7 @@ impl super::AppState {
                 && (reduced || transfer.elapsed >= TRANSFER_MIN_SECONDS)
             {
                 transfer.landed = Some(transfer.elapsed);
+                landed = true;
             }
             let settled = transfer
                 .landed
@@ -191,13 +204,33 @@ impl super::AppState {
             }
         }
         if setup.finishing && setup.progress >= 1. {
-            let should_ask_default = setup.make_default && !self.is_known_default_browser();
-            self.setup = None;
-            if should_ask_default {
-                self.make_default_browser();
+            self.end_setup(tx);
+        }
+        if landed && let Some(status) = &self.bookmark_import.status {
+            let mut spoken = status.message.clone();
+            if !status.failed {
+                spoken.push_str(". Passwords and site sign-ins weren’t imported.");
             }
+            tx.announce(spoken, LiveRegion::Polite);
         }
         changed
+    }
+
+    fn end_setup(&mut self, tx: &mut Tx) {
+        let Some(setup) = self.setup.take() else {
+            return;
+        };
+        // The import step never got to show this result. One still running reports when it ends.
+        if setup
+            .transfer
+            .is_some_and(|transfer| transfer.landed.is_none())
+            && self.bookmark_import.running.is_none()
+        {
+            self.show_missed_import(tx);
+        }
+        if setup.make_default && !self.is_known_default_browser() {
+            self.make_default_browser();
+        }
     }
 
     pub(crate) fn setup_confirm_import(&mut self, tx: &mut Tx) {
@@ -216,13 +249,9 @@ impl super::AppState {
             return;
         };
         setup.selected = None;
-        setup.transfer = Some(Transfer {
-            source,
-            started: None,
-            elapsed: 0.,
-            landed: None,
-        });
+        setup.transfer = Some(Transfer::new(source));
         self.import_browser_data(source, options);
+        self.bookmark_import.from_setup = true;
         if !self.reduced_motion() {
             tx.animated();
             tx.motion(crate::ui::theme::SETUP_TRANSFER_FLIGHT);
@@ -277,12 +306,8 @@ impl super::AppState {
                 elaris_core::log::error!("setup", "Cannot finish setup: {error}");
             }
             if reduced {
-                let should_ask_default = setup.make_default && !self.is_known_default_browser();
-                self.setup = None;
                 tx.instant();
-                if should_ask_default {
-                    self.make_default_browser();
-                }
+                self.end_setup(tx);
             } else {
                 setup.intro = false;
                 setup.finishing = true;
@@ -391,6 +416,154 @@ pub(crate) mod tests {
         assert!(landed(&state).is_some());
     }
 
+    fn importing(step: Step, reduced: bool) -> crate::app::AppState {
+        let mut state =
+            crate::app::AppState::new_in(&crate::profiles::ProfileShared::detached(), None);
+        state.settings.reduce_motion = reduced;
+        state.setup = Some(Setup {
+            transfer: Some(Transfer::new(Source::Chrome)),
+            make_default: false,
+            ..setup_at(step)
+        });
+        state.bookmark_import.from_setup = true;
+        state
+    }
+
+    fn finish(state: &mut crate::app::AppState, tx: &mut Tx) {
+        state.setup_step(None, tx);
+        state.poll_setup(0., tx);
+        state.poll_setup(5., tx);
+        assert!(state.setup.is_none());
+    }
+
+    #[test]
+    fn an_import_setup_never_showed_is_reported_once_setup_ends() {
+        for reduced in [false, true] {
+            // Leaving the import step early, then finishing setup after the read.
+            let mut state = importing(Step::DefaultBrowser, reduced);
+            state.bookmark_import.show_result("result");
+            let mut tx = Tx::default();
+            state.poll_setup(0., &mut tx);
+            assert!(state.toasts.shown.is_empty(), "setup covers the toasts");
+            finish(&mut state, &mut tx);
+            let toast = &state.toasts.shown.last().expect("the result").toast;
+            assert!(toast.message.starts_with("Imported 34 tabs"));
+            assert_eq!(toast.action.as_ref().unwrap().label, "Details");
+            let id = state.toasts.shown.last().unwrap().id;
+            crate::toast::Toasts::run_action(&mut state, id, &mut tx);
+            assert_eq!(state.settings_category(), "settings-bookmarks");
+
+            // A result the import step showed isn't repeated.
+            let mut state = importing(Step::Bookmarks, reduced);
+            state.bookmark_import.show_result("result");
+            state.poll_setup(0., &mut tx);
+            state.poll_setup(5., &mut tx);
+            finish(&mut state, &mut tx);
+            assert!(state.toasts.shown.is_empty());
+        }
+    }
+
+    #[test]
+    fn an_import_that_outlives_setup_reports_when_it_ends() {
+        let mut state = importing(Step::DefaultBrowser, true);
+        let mut tx = Tx::default();
+        state.fail_setup_import(elaris_bookmark_import::Error::Empty);
+        finish(&mut state, &mut tx);
+        assert!(state.toasts.shown.is_empty(), "still reading");
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while !state.poll_bookmark_import(&mut tx) {
+            assert!(std::time::Instant::now() < deadline);
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        let toast = &state.toasts.shown.last().unwrap().toast;
+        assert_eq!(toast.message, "Nothing was imported during setup");
+    }
+
+    #[test]
+    fn the_import_result_reads_aloud_and_fits_the_smallest_setup_window() {
+        use elaris_ui::{Env, Key, KeyEvent, Mods, Runtime};
+        for key in ["result", "result-repeat", "result-partial", "result-ardia"] {
+            let mut state =
+                crate::app::AppState::new_in(&crate::profiles::ProfileShared::detached(), None);
+            state.setup = Some(setup_landed(state.bookmark_import.show_result(key)));
+            let source = state.setup.as_ref().unwrap().transfer.as_ref().unwrap();
+            let browser = source.source.label();
+            let (w, h) = crate::ui::theme::SETUP_SIZE;
+            let mut ui = Runtime::new(state, crate::ui::view, (w, h), Env::new(false, 1.));
+            ui.set_system_reduced_motion(true);
+            ui.add_font(include_bytes!("../../assets/fonts/allo/AlloVariable.ttf").as_slice());
+            for _ in 0..4 {
+                ui.frame(0.016);
+            }
+            let tree = ui.accessibility_tree();
+            let labels: Vec<_> = tree.nodes.iter().filter_map(|(_, n)| n.label()).collect();
+            for expected in [
+                format!("Passwords: Stay in {browser}"),
+                "Site sign-ins: Sign in again in Elaris".into(),
+            ] {
+                assert!(labels.contains(&&*expected), "{key}: {labels:?}");
+            }
+            let sidebar = ui.presented("setup-sidebar").unwrap().0[0];
+            let [x, y, width, height] = ui.presented("setup-result").unwrap().0;
+            assert!(x >= 0. && x + width <= sidebar, "{key}");
+            assert!(y >= 0. && y + height <= h, "{key}");
+            for row in ["Bookmarks", "Open tabs", "Recent history", "Passwords"] {
+                let row = ui.presented(&format!("import-result-{row}")).unwrap().0;
+                assert!(row[0] >= x && row[0] + row[2] <= x + width, "{key}");
+            }
+            ui.update(|_, tx| tx.focus("setup-Continue", true));
+            ui.frame(0.016);
+            ui.key(KeyEvent {
+                key: Key::Enter,
+                mods: Mods::default(),
+            });
+            ui.frame(0.016);
+            assert!(ui.state.setup.as_ref().unwrap().step == Step::DefaultBrowser);
+        }
+    }
+
+    #[test]
+    fn a_dia_tab_export_picked_in_setup_shows_its_result_there() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("tabs.md");
+        fs::write(&path, "[Notes](https://notes.test)").unwrap();
+        let mut state = importing(Step::Bookmarks, true);
+        state
+            .setup
+            .as_mut()
+            .unwrap()
+            .transfer
+            .as_mut()
+            .unwrap()
+            .landed = Some(0.);
+        let mut ui = elaris_ui::Runtime::new(
+            state,
+            crate::ui::view,
+            crate::ui::theme::SETUP_SIZE,
+            elaris_ui::Env::default(),
+        );
+        ui.update(crate::app::AppState::import_dia_tabs);
+        ui.resolve_file_dialog(Some(path)).unwrap();
+        ui.frame(0.016);
+        let transfer = ui.state.setup.as_ref().unwrap().transfer.as_ref().unwrap();
+        assert!(transfer.source == Source::Dia && transfer.landed.is_none());
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while ui.state.bookmark_import.running.is_some() {
+            assert!(std::time::Instant::now() < deadline);
+            ui.update(|state, tx| {
+                state.poll_bookmark_import(tx);
+            });
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        ui.update(|state, tx| {
+            state.poll_setup(9., tx);
+        });
+        ui.frame(0.016);
+        assert!(ui.presented("import-result-Open tabs").is_some());
+        assert!(ui.presented("import-result-Passwords").is_some());
+        assert!(ui.state.toasts.shown.is_empty());
+    }
+
     #[test]
     fn exit_keeps_setup_mounted_during_expansion_unless_motion_is_reduced() {
         for reduced in [false, true] {
@@ -473,6 +646,19 @@ pub(crate) mod tests {
         assert!(replay.pending.is_none());
         assert!(replay.selected.is_none());
         assert!(Setup::detect(&paths, false).is_none());
+    }
+
+    /// The import step showing how a transfer from `source` went.
+    pub(crate) fn setup_landed(source: Source) -> Setup {
+        Setup {
+            transfer: Some(Transfer {
+                source,
+                started: Some(-10.),
+                elapsed: 10.,
+                landed: Some(2.),
+            }),
+            ..setup_at(Step::Bookmarks)
+        }
     }
 
     pub(crate) fn setup_at(step: Step) -> Setup {

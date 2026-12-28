@@ -101,6 +101,8 @@ fn authentication_suggestions_and_extension_sidebars_name_their_controls() {
         ("http-authentication", "Sign in"),
         ("form-suggestions", "London"),
         ("extension-sidebar", "Close extension sidebar"),
+        ("import-result", "Passwords: Stay in Chrome"),
+        ("import-result-partial", "Open tabs: Couldn’t import"),
     ] {
         let runtime = scene(super::settings_shots::fixture(key), (1080.0, 720.0));
         assert_named(key, &runtime);

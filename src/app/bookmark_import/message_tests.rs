@@ -222,3 +222,122 @@ fn a_page_open_in_another_profile_still_comes_over_into_the_one_importing() {
         }
     }
 }
+
+#[test]
+fn each_browser_lists_every_kind_of_item_it_can_and_cannot_hand_over() {
+    for source in Source::ALL {
+        let report = Report {
+            source: Some((source, ImportOptions::ALL.for_source(source))),
+            bookmarks: Tally::of(1200, 0),
+            ..Default::default()
+        };
+        let status = report.status(source.label(), false);
+        let rows = status.rows.iter().map(|row| (row.name, &*row.outcome));
+        let history = match source {
+            Source::Ardia => "Can’t be imported from Ardia",
+            _ => "None found",
+        };
+        assert_eq!(
+            rows.collect::<Vec<_>>(),
+            [
+                ("Bookmarks", "1,200 added"),
+                ("Open tabs", "None found"),
+                ("Recent history", history),
+            ]
+        );
+    }
+}
+
+#[test]
+fn a_result_never_counts_what_was_skipped_unread_or_switched_off_as_imported() {
+    let outcomes = |report: Report| {
+        let rows = report.status("Chrome", false).rows;
+        rows.into_iter().map(|row| row.outcome).collect::<Vec<_>>()
+    };
+    let missing = |added, skipped| Tally {
+        incomplete: true,
+        ..Tally::of(added, skipped)
+    };
+    let report = Report {
+        source: Some((
+            Source::Chrome,
+            ImportOptions {
+                history: false,
+                ..ImportOptions::ALL
+            },
+        )),
+        bookmarks: missing(3, 2),
+        tabs: missing(0, 0),
+        ..Default::default()
+    };
+    assert_eq!(
+        outcomes(report),
+        [
+            "3 added · 2 already in Elaris · some missing",
+            "Couldn’t import",
+            "Not selected"
+        ]
+    );
+
+    // A browser with a profile that wouldn't open may still hold more of everything.
+    let mut report = Report {
+        source: Some((Source::Chrome, ImportOptions::ALL)),
+        tabs: Tally::of(4, 0),
+        ..Default::default()
+    };
+    report.missing_profiles();
+    assert_eq!(
+        outcomes(report),
+        [
+            "Couldn’t import",
+            "4 added · some missing",
+            "Couldn’t import"
+        ]
+    );
+}
+
+#[test]
+fn a_repeat_import_groups_the_digits_of_what_was_already_there() {
+    let report = Report {
+        history: Tally::of(0, 12408),
+        ..Default::default()
+    };
+    let status = report.status("Chrome", false);
+    assert_eq!(
+        status.message,
+        "Nothing new from Chrome · 12,408 already in Elaris"
+    );
+}
+
+#[test]
+fn a_picked_file_lists_only_what_it_held_and_an_empty_result_lists_nothing() {
+    let report = Report {
+        tabs: Tally::of(2, 0),
+        ..Default::default()
+    };
+    let status = report.status("Dia", true);
+    assert!(status.source.is_none());
+    assert_eq!(status.rows.len(), 1);
+    assert_eq!(status.rows[0].name, "Open tabs");
+
+    let report = Report {
+        source: Some((Source::Chrome, ImportOptions::ALL)),
+        ..Default::default()
+    };
+    let status = report.status("Chrome", false);
+    assert!(status.failed && status.rows.is_empty());
+}
+
+#[test]
+fn keeping_dia_tabs_out_is_a_choice_rather_than_a_failure() {
+    let mut data = Loaded {
+        try_dia: true,
+        ..Default::default()
+    };
+    data.report.source = Some((Source::Dia, ImportOptions::ALL));
+    data.report.bookmarks.added = 1;
+    data.skip_dia_tabs();
+    let status = data.report.status("Dia", false);
+    assert!(status.dia_export && !status.partial && !data.try_dia);
+    assert_eq!(status.rows[1].outcome, "Not selected");
+}
