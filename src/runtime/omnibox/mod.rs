@@ -289,7 +289,8 @@ fn match_score(query: &str, title: &str, url: &str) -> Option<u8> {
         return Some(0);
     }
     let title = title.to_lowercase();
-    let url_lower = editing_address(url).to_ascii_lowercase();
+    let shown = editing_address(url);
+    let url_lower = shown.to_lowercase();
     let domain = address::host_for_address(&url_lower);
     if title == query || domain == query {
         Some(0)
@@ -297,7 +298,9 @@ fn match_score(query: &str, title: &str, url: &str) -> Option<u8> {
         Some(1)
     } else if title.contains(query) || domain.contains(query) {
         Some(2)
-    } else if url_lower.contains(query) || (url.contains("xn--") && url.contains(query)) {
+    } else if url_lower.contains(query)
+        || (shown != url && url.contains("xn--") && url.to_lowercase().contains(query))
+    {
         Some(3)
     } else {
         None

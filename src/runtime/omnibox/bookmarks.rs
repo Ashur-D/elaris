@@ -51,13 +51,9 @@ impl BookmarkHint {
             folded_title: title.to_lowercase().into_boxed_str(),
             folded_url: url
                 .bytes()
-                .any(|byte| byte.is_ascii_uppercase())
-                .then(|| url.to_ascii_lowercase().into_boxed_str()),
-            folded_display_url: (shown != url).then(|| {
-                let mut shown = shown.into_owned();
-                shown.make_ascii_lowercase();
-                shown.into_boxed_str()
-            }),
+                .any(|byte| !byte.is_ascii() || byte.is_ascii_uppercase())
+                .then(|| url.to_lowercase().into_boxed_str()),
+            folded_display_url: (shown != url).then(|| shown.to_lowercase().into_boxed_str()),
         }
     }
 

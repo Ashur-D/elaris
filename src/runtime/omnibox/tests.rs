@@ -230,6 +230,24 @@ fn titles_match_whatever_case_non_ascii_letters_are_typed_in() {
 }
 
 #[test]
+fn bookmark_search_matches_unicode_paths_without_changing_the_destination() {
+    let url = "https://docs.example/НОВОСТИ";
+    let bookmarks = [hint("Index", url, "")];
+    for query in ["новости", "НОВОСТИ"] {
+        let expected = Action::VisitRecent(url.into());
+        assert!(
+            find(query, &bookmarks, &[])
+                .iter()
+                .any(|row| row.action == expected)
+        );
+        assert_eq!(
+            bookmark_suggestions(query, &[], &bookmarks, &[])[0].action,
+            expected
+        );
+    }
+}
+
+#[test]
 fn bookmarks_match_displayed_hosts_but_explicit_punycode_uses_the_stored_url() {
     let bookmarks = [
         hint("Encoded", "https://www.xn--bcher-kva.de/Guide", ""),

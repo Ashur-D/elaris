@@ -768,6 +768,20 @@ fn offers(state: &mut AppState, storage: &Storage, typed: &str, url: &str) -> bo
 }
 
 #[test]
+fn history_search_keeps_matches_in_mixed_case_unicode_paths() {
+    let root = tempfile::tempdir().unwrap();
+    let storage = Arc::new(Storage::open(storage::Paths::for_profile_root(root.path())).unwrap());
+    let mut state = AppState::new(None);
+    state.storage = Some(storage.clone());
+    let url = "https://docs.example/Übersicht";
+    storage.history().record_visit(url, "Index").unwrap();
+    state.open_omnibox(omnibox::Mode::New);
+    for query in ["übersicht", "ÜBERSICHT"] {
+        assert!(offers(&mut state, &storage, query, url), "{query}");
+    }
+}
+
+#[test]
 fn editing_a_page_of_another_profile_uses_that_profiles_history_and_bookmarks() {
     let dir = tempfile::tempdir().unwrap();
     let (mut state, _, work) = super::bookmarks::with_a_work_tab(&dir);
