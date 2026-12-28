@@ -49,6 +49,34 @@ fn overflow_opens_network_and_keeps_the_selection_when_resized() {
 }
 
 #[test]
+fn only_elements_subscribes_to_dom_changes() {
+    let mut state = AppState::new(Some("example.com"));
+    let (engine, fake) = Engine::fake();
+    state.browser.connect(engine);
+    let id = state.browser.active_tab().unwrap().id();
+    state.browser.toggle_devtools(id, false);
+    tools(&mut state, id).receive(9, Event::Reset);
+    for panel in [1, 2, 3] {
+        switch(&mut state, id, panel);
+        assert_eq!(tools(&mut state, id).receive(9, tree()), None);
+    }
+    switch(&mut state, id, 0);
+    let subscriptions: Vec<_> = fake
+        .commands
+        .try_iter()
+        .filter_map(|request| match request {
+            Request::View(tab, ViewCommand::DevTools(9, Command::Elements { visible }))
+                if tab == id =>
+            {
+                Some(visible)
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(subscriptions, [false, true]);
+}
+
+#[test]
 fn network_follows_navigation_filters_and_ignores_cleared_transfers() {
     let mut state = AppState::new(Some("example.com"));
     let (engine, fake) = Engine::fake();
