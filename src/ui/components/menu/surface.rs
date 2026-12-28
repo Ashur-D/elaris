@@ -8,6 +8,8 @@ use elaris_ui::{
 };
 
 use super::Apply;
+use crate::app::AppState;
+use crate::ui::components::frosted::Frosted;
 use crate::ui::components::widgets::block_pointer;
 use crate::ui::theme::{self, MENU_SCALE_FROM, Theme};
 
@@ -104,17 +106,37 @@ pub(crate) fn dismissal<S: 'static>(
     (scrim, escape)
 }
 
+/// Corner radius of a menu or popover panel, matching the window's chrome layout.
+pub(super) fn menu_radius(state: &AppState) -> f32 {
+    state.chrome_radius()
+}
+
+/// Corner radius of rows and cards inset inside a menu panel, concentric with its outer edge.
+pub(super) fn item_radius(state: &AppState) -> f32 {
+    (menu_radius(state) - theme::MENU_INSET).max(0.0)
+}
+
 /// The rounded container every menu, popover and dropdown panel draws.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn surface(
     key: &str,
     role: &'static str,
     min_width: f32,
+    radius: f32,
     reveal: Transition,
     fill: Color,
+    state: &AppState,
     theme: &Theme,
     content: El,
 ) -> El {
-    crate::ui::components::surface::popover(block_pointer(col()), theme::MENU_RADIUS, fill, theme)
+    let glass = theme::window_panel_glass(state);
+    crate::ui::components::surface::popover(block_pointer(col()), radius, fill, theme)
+        .glass_surface(
+            glass,
+            theme.menu_glass(fill),
+            theme::MENU_BACKDROP_BLUR,
+            radius,
+        )
         .key(format!("{key}-menu"))
         .role(role)
         .focus_group()
@@ -155,4 +177,30 @@ pub(crate) fn reveal(reduced: bool, origin: Vec2) -> Transition {
         Spring::new(0.2, 0.0),
         Spring::new(0.15, 0.0),
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{item_radius, menu_radius};
+    use crate::app::AppState;
+    use crate::ui::theme;
+    use elaris_core::settings::TabLayout;
+
+    #[test]
+    fn menu_corners_follow_chrome_radius_and_stay_concentric() {
+        let mut state = AppState::new(None);
+        state.settings.tab_layout = TabLayout::Vertical;
+        assert_eq!(menu_radius(&state), theme::VIEWPORT_RADIUS);
+        assert_eq!(
+            item_radius(&state),
+            (theme::VIEWPORT_RADIUS - theme::MENU_INSET).max(0.0)
+        );
+
+        state.settings.tab_layout = TabLayout::Horizontal;
+        assert_eq!(menu_radius(&state), theme::HORIZONTAL_VIEWPORT_RADIUS);
+        assert_eq!(
+            item_radius(&state),
+            (theme::HORIZONTAL_VIEWPORT_RADIUS - theme::MENU_INSET).max(0.0)
+        );
+    }
 }

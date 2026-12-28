@@ -476,6 +476,12 @@ pub(crate) fn panel(
             .child(rows.max_h(theme::MENU_SEARCH_ROWS * theme::MENU_ROW_HEIGHT)),
         None => rows,
     };
+    let glass = theme::window_panel_glass(state);
+    let body_fill = if glass {
+        theme.menu_glass(theme.overlay_panel)
+    } else {
+        theme.overlay_panel
+    };
     let (fill, content) = match header {
         None => (theme.overlay_panel, rows),
         Some((band, lead)) => (
@@ -487,9 +493,9 @@ pub(crate) fn panel(
                     .shrink()
                     .min_h(0.0)
                     .padding(theme::MENU_INSET)
-                    .radius(theme::MENU_ITEM_RADIUS)
+                    .radius(surface::item_radius(state))
                     .continuous_corners()
-                    .fill(theme.overlay_panel)
+                    .fill(body_fill)
                     .child(lead)
                     .child(rows),
             ),
@@ -499,8 +505,10 @@ pub(crate) fn panel(
         key,
         "menu",
         min_width,
+        surface::menu_radius(state),
         reveal(reduced, origin),
         fill,
+        state,
         theme,
         content,
     )

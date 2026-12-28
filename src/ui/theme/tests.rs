@@ -593,6 +593,76 @@ fn accent_choices_update_focus_and_selection_without_changing_the_window() {
 }
 
 #[test]
+fn menu_surface_and_row_states_follow_theme_with_readable_contrast() {
+    let mut settings = Settings::default();
+    for dark in [false, true] {
+        let worst_backdrop = if dark { Color::WHITE } else { Color::BLACK };
+        for accent in AccentColor::ALL {
+            settings.set_accent_color(accent);
+            let theme = for_settings(&settings, dark);
+            assert_eq!(
+                (
+                    theme.menu_hover().r,
+                    theme.menu_hover().g,
+                    theme.menu_hover().b
+                ),
+                (theme.accent.r, theme.accent.g, theme.accent.b)
+            );
+            assert!(theme.menu_press().a > theme.menu_hover().a);
+            let frosted = paint(theme.menu_glass(theme.overlay_panel), worst_backdrop);
+            for surface in [theme.overlay_panel, frosted] {
+                assert!(
+                    contrast(theme.text, surface) >= 4.5,
+                    "menu text (dark={dark}, accent={accent:?})"
+                );
+                assert!(
+                    contrast(theme.menu_accent_ink(), surface) >= 3.0,
+                    "menu tick (dark={dark}, accent={accent:?})"
+                );
+                for state in [theme.menu_hover(), theme.menu_press()] {
+                    let bg = paint(state, surface);
+                    assert!(
+                        contrast(theme.text, bg) >= 4.5,
+                        "menu row text (dark={dark}, accent={accent:?})"
+                    );
+                    assert!(
+                        contrast(theme.icon, bg) >= 3.0,
+                        "menu row icon (dark={dark}, accent={accent:?})"
+                    );
+                }
+            }
+        }
+
+        let point = elaris_session::spaces::ThemePoint {
+            hue: 220,
+            saturation: 80,
+        };
+        let mix = elaris_session::spaces::SpaceTheme {
+            colors: [point, point, point],
+            count: 1,
+            intensity: 80,
+            mode: if dark {
+                elaris_session::spaces::ThemeMode::Dark
+            } else {
+                elaris_session::spaces::ThemeMode::Light
+            },
+            ..elaris_session::spaces::SpaceTheme::default()
+        };
+        let mixed = for_mix(&settings, mix, dark);
+        let frosted = paint(mixed.menu_glass(mixed.overlay_panel), worst_backdrop);
+        for surface in [mixed.overlay_panel, frosted] {
+            assert!(contrast(mixed.text, surface) >= 4.5);
+            assert!(contrast(mixed.menu_accent_ink(), surface) >= 3.0);
+            for state in [mixed.menu_hover(), mixed.menu_press()] {
+                let bg = paint(state, surface);
+                assert!(contrast(mixed.text, bg) >= 4.5);
+                assert!(contrast(mixed.icon, bg) >= 3.0);
+            }
+        }
+    }
+}
+
+#[test]
 fn a_digest_tells_themes_apart_by_every_part() {
     let theme = palette(false, true, 50);
     assert_eq!(theme.digest(), theme.clone().digest());

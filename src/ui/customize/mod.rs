@@ -163,12 +163,13 @@ pub(crate) fn view(
         "customize",
         "dialog",
         theme::CUSTOMIZE_WIDTH,
+        23.0,
         reveal(reduced, origin(side, align)),
         theme.overlay_panel,
+        state,
         theme,
         content,
     )
-    .radius(23.0)
     .label("Customize this space");
     layer.push(scrim);
     layer.push(panel.anchored_fit("customize-point", side, align, gap));

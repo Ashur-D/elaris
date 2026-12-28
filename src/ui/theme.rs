@@ -344,6 +344,37 @@ impl Theme {
             .mix(self.text, if self.dark { 0.012 } else { 0.075 })
     }
 
+    /// Translucent tint for a frosted menu or popover surface, keeping a higher floor in dark
+    /// mode so copy stays legible over bright pages.
+    pub(crate) fn menu_glass(&self, fill: Color) -> Color {
+        fill.alpha(if self.dark {
+            MENU_GLASS_DARK_ALPHA
+        } else {
+            MENU_GLASS_LIGHT_ALPHA
+        })
+    }
+
+    /// Accent-tinted row highlight for menus, context menus and dropdowns.
+    pub(crate) fn menu_hover(&self) -> Color {
+        self.accent.alpha(0.14)
+    }
+
+    /// Pressed row fill for menus, context menus and dropdowns.
+    pub(crate) fn menu_press(&self) -> Color {
+        self.accent.alpha(if self.dark { 0.19 } else { 0.22 })
+    }
+
+    /// Accent ink for menu checkmarks that stays legible over opaque and frosted menu surfaces.
+    pub(crate) fn menu_accent_ink(&self) -> Color {
+        let backdrop = if self.dark {
+            Color::WHITE
+        } else {
+            Color::BLACK
+        };
+        let frosted = paint(self.menu_glass(self.overlay_panel), backdrop);
+        ink_on(self.accent, &[self.overlay_panel, frosted], 3.0)
+    }
+
     pub(crate) fn dialog_kit(&self) -> Kit {
         let mut kit = self.kit(self.overlay_panel);
         if let Some(buttons) = &mut kit.metrics.button {
@@ -436,7 +467,7 @@ pub(crate) fn window_glass(state: &crate::app::AppState) -> bool {
     }
 }
 
-pub(super) fn window_panel_glass(state: &crate::app::AppState) -> bool {
+pub(crate) fn window_panel_glass(state: &crate::app::AppState) -> bool {
     if state.color_mix().is_some() {
         window_glass(state) && state.browser.fullscreen_tab().is_none()
     } else {

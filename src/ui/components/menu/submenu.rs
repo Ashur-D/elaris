@@ -120,15 +120,16 @@ pub(super) fn trigger_row(
         .px(theme::MENU_ROW_PADDING)
         .gap(theme::MENU_ICON_GAP)
         .center_y()
-        .radius(theme::MENU_ITEM_RADIUS)
+        .radius(surface::item_radius(state))
         .continuous_corners()
         .fill(if expanded {
-            theme.hover
+            theme.menu_hover()
         } else {
             elaris_ui::Color::TRANSPARENT
         })
-        .hover(theme.hover)
-        .focus_highlight(theme.hover)
+        .hover(theme.menu_hover())
+        .press(theme.menu_press())
+        .focus_highlight(theme.menu_hover())
         .focusable(true)
         .children(reserve_icon.then(|| el().w(theme::MENU_ICON).a11y_hidden()))
         .child(

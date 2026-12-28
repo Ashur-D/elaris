@@ -8,6 +8,7 @@ use elaris_ui::tok::type_;
 use elaris_ui::{El, Icon, PopupItem, Side, Tx, el, icon, row, text};
 
 use super::highlight;
+use super::surface;
 use crate::app::AppState;
 use crate::ui::theme::{self, Theme};
 
@@ -172,11 +173,11 @@ impl MenuItem {
             .pl(theme::MENU_ROW_PADDING + self.indent)
             .gap(theme::MENU_ICON_GAP)
             .center_y()
-            .radius(theme::MENU_ITEM_RADIUS)
+            .radius(surface::item_radius(state))
             .continuous_corners()
-            .hover(theme.hover)
-            .press(theme.press)
-            .focus_highlight(theme.overlay_selected)
+            .hover(theme.menu_hover())
+            .press(theme.menu_press())
+            .focus_highlight(theme.menu_hover())
             .focusable(!disabled)
             .focus_selected(self.selected || self.checked == Some(true))
             .disabled(disabled)
@@ -247,7 +248,7 @@ impl MenuItem {
                     .a11y_hidden()
                     .child(
                         icon(&crate::ui::icons::CHECK, theme::MENU_ICON)
-                            .color(theme.text)
+                            .color(theme.menu_accent_ink())
                             .opacity(if on { 1.0 } else { 0.0 }),
                     ),
             );
