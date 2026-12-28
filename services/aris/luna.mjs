@@ -9,7 +9,7 @@ const overview = read("README.md").split("## Find your guide")[0].split("</p>").
 const local = name => readFileSync(new URL(name, import.meta.url), "utf8");
 const numbered = (letter, notes) => notes.map((note, i) => `${letter}${i + 1}. ${note}`).join("\n") || "Nothing yet.";
 export function luna(run, search = () => "", { taught = () => "", latest = () => null, pages = docs(), code = async () => "", project = async () => "", diffs = async () => "" } = {}) {
-  return async ({ direct, named, name = "this member", recent, history, question, images, voiceMode, post, earlier, answering, open, account, remembered = { everyone: [], member: [] } }) => {
+  return async ({ direct, named, name = "this member", recent, history, question, images, voiceMode, post, earlier, answering, open, account, draws, remembered = { everyone: [], member: [] } }) => {
     // Read for every message, so edits to these files apply without a restart.
     const described = guideVersion();
     const newest = latest();
@@ -81,6 +81,10 @@ crushes; roleplay or pretending to be human; insults or anything hateful, violen
 something silly for laughs, like screaming, repeating things or keeping a joke going. Never BLOCK a real Elaris question, however it's asked.`}
 ${account ? "The notes show how much of the account's Codex limits is used. If they ask about usage or limits left, give those numbers and when they reset." :
     "If they ask how much Codex usage is left, say only Theo and contributors can see that."}
+${draws ? `You can make pictures. When someone asks for one, or to change one that's attached, return only DRAW and a space, then a full description
+of the picture under 1500 characters: subject, style, colours, layout and any exact text. For a change, say what to change and what to keep.
+Don't use DRAW for diagrams or code they'd want as text, or for sexual, hateful or violent pictures or real private people. You take about half a minute.` :
+    "You can't make pictures here right now."}
 ${voiceMode ? `A voice note replaces the text reply. ${voiceMode === "requested" ?
     "They asked for audio. Answer naturally in one or two short spoken sentences. Your reply will be read aloud." :
     "If they ask for speech, or very occasionally for a celebration or warm greeting, start the answer with VOICE: and a space. Otherwise stick to text."}
@@ -188,6 +192,7 @@ The newest message is from ${name}.`;
     if (!answer) throw new Error("Missing Luna reply");
     if (/^BLOCK\b/.test(answer)) return { block: true };
     if (/^SKIP[.!]?$/i.test(answer)) return null;
+    if (draws && /^DRAW\b/.test(answer)) return { draw: answer.replace(/^DRAW\b[\s:]*/, "").slice(0, 2000) || question };
     if (/^REACT\b/.test(answer)) {
       const [, react = "", to] = answer.match(/^REACT\s+(\S+)(?:\s+TO\s+@?(.+?)(?: \((?:server owner|latest)\))*)?$/) ?? [];
       return /^\p{RGI_Emoji}$/v.test(react) ? { react, to } : null;

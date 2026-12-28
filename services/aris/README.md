@@ -137,7 +137,14 @@ For each question there, it sends OpenAI:
 - The public diffs of pull requests someone asks about: by number, by author ("the PRs from Ash"), their own ("my PRs") or all the open ones.
   That's up to 12 pull requests and 500,000 characters. If it's more, the biggest lose tests and docs first, and Aris is told what it can't see.
 
-It still can't run anything or open files. Everyone in these channels shares the account's Codex limit, so keep them private.
+It can also make pictures there, or change one that's attached or replied to. Each takes about half a minute, and OpenAI says pictures use
+the account's limit three to five times faster than words, so they stop once either limit is 80% used. Aris makes two at a time at most.
+
+Codex can only offer its picture tool with isolation off, so `draw.mjs` starts a separate Codex for each picture with its other tools switched
+off, inside a macOS sandbox. It can't run commands, read your files or change Aris's Codex settings. It can only use Aris's sign-in and an empty
+folder that's deleted afterwards. This needs macOS; on Linux, Aris says it can't make pictures.
+
+Aris still can't run anything or open files. Everyone in these channels shares the account's Codex limit, so keep them private.
 
 People in these channels, and the server owner anywhere, can ask Aris how much of the Codex limits is used.
 

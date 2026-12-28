@@ -38,7 +38,7 @@ export function link(text) {
 }
 
 export function chat(scope, ask, offer, now = Date.now, {
-  usage = () => 0, account = () => "", limit = limits(now), health = working, unsure = async () => {}, bad = async () => {}, greet = () => null, notes, request, voice = voiceReplies(now),
+  usage = () => 0, account = () => "", draw, limit = limits(now), health = working, unsure = async () => {}, bad = async () => {}, greet = () => null, notes, request, voice = voiceReplies(now),
 } = {}) {
   const sessions = new Map();
   const pending = new Map();
@@ -98,6 +98,13 @@ export function chat(scope, ask, offer, now = Date.now, {
     const to = replied && (replied.id === id ? "Aris" : named(members?.get(replied.id), replied, message.guild?.ownerId));
     const lines = remember(message.channelId, { time, user, author: name, to, text, files, id: message.id });
     return { id, reply, direct, called, text, files, user, name, lines };
+  }
+
+  function converse(key, history, question, content, sent, support, size) {
+    const turns = [...history.slice(-size.turns), { role: "user", content: question }, { role: "assistant", content }];
+    // Every conversation starts afresh a while after it began, however busy it is.
+    const expiry = sessions.get(key)?.expiry ?? setTimeout(() => sessions.delete(key), size.memory).unref();
+    sessions.set(key, { turns, lastId: sent.id, support, expiry });
   }
 
   // While Codex is down, one member an hour in each channel hears why, rather than everyone who asks.
@@ -208,6 +215,8 @@ export function chat(scope, ask, offer, now = Date.now, {
       const about = told ?? (!reply && last?.user === id ? last : undefined);
       let shownAt = time;
       if (!shown.length && about?.files.length && time - about.shownAt < 3 * minute) ({ files: shown, shownAt } = about);
+      // Contributors can reply to any picture Aris made to have it changed.
+      if (open && reply && !shown.length) shown = pictures(await message.fetchReference().catch(() => null) ?? {});
       const kept = shown === about?.files && about !== told ? [] : shown;
       const question = shorten(text || mine.findLast(line => line.text)?.text ||
         (shown.length ? "(They sent a picture without text. Help with what it shows.)" : recent ?
@@ -222,11 +231,14 @@ export function chat(scope, ask, offer, now = Date.now, {
       const mode = !catchingUp && !post ? voice?.mode(question) : undefined;
       const voiceMode = turn.direct && !open || mode === "requested" ? mode : undefined;
       let answer;
+      let images = [];
       try {
-        const images = shown.length ? await load(shown, request) : [];
+        images = shown.length ? await load(shown, request) : [];
         answer = await ask({
           direct, named: called, name, recent, history, question, images, remembered: notes?.recall(user), voiceMode, post, answering, open,
           account: open || (user === message.guild?.ownerId) ? account() : "",
+          // Pictures use the account several times faster than words, so they stop first.
+          draws: open && !!draw && usage() < 80,
           earlier: !files.length && !post,
         });
       } catch (error) {
@@ -252,6 +264,22 @@ export function chat(scope, ask, offer, now = Date.now, {
       if (chatting && limit.chattedOut(user)) return refuse(message, direct || called);
       if (chatting) limit.chatted(user);
       if (answer.voice || answer.chat) answer = answer.text;
+      if (answer.draw) {
+        let picture;
+        let problem = "I couldn’t make that one. OpenAI may have turned it down, so try describing it differently.";
+        try {
+          picture = await draw(answer.draw, images);
+        } catch (error) {
+          console.warn(`Couldn't make a picture. ${error.message}`);
+          problem = error.message === "Already drawing" ? "I’m already making two pictures. Ask me again in a minute." :
+            "Something went wrong while I was making that. Please try again shortly.";
+        }
+        const sent = await message.reply(picture ? { files: [{ attachment: picture, name: "aris.png" }] } : { content: problem });
+        const content = picture ? `(You sent a picture you made: ${answer.draw})` : "(You couldn't make the picture they asked for.)";
+        remember(message.channelId, { time: now(), user: id, author: "Aris", to: name, toId: user, text: content, files: pictures(sent), shownAt: now(), id: sent.id });
+        converse(key, history, question, content, sent, true, size);
+        return;
+      }
       if (answer.react && answer.to && turn.direct) {
         const who = answer.to.toLowerCase();
         const target = lines.findLast(line => line.id && line.author.toLowerCase().startsWith(who)) ??
@@ -292,10 +320,7 @@ export function chat(scope, ask, offer, now = Date.now, {
       remember(message.channelId, { time: now(), user: id, author: "Aris", to: name, toId: user, text: content, files: kept, shownAt, id: sent.id,
         asked: !chatting && content.includes("?"),
       });
-      const turns = [...history.slice(-size.turns), { role: "user", content: question }, { role: "assistant", content }];
-      // Every conversation starts afresh a while after it began, however busy it is.
-      const expiry = sessions.get(key)?.expiry ?? setTimeout(() => sessions.delete(key), size.memory).unref();
-      sessions.set(key, { turns, lastId: sent.id, support: !chatting, expiry });
+      converse(key, history, question, content, sent, !chatting, size);
     } finally {
       clearInterval(typing);
       if (pending.get(user) === turn) pending.delete(user);

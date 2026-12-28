@@ -4,6 +4,7 @@ import { arena, arenaCommand } from "./arena.mjs";
 import { chat, link } from "./chat.mjs";
 import { codex, usageText } from "./codex.mjs";
 import { daily, dailyCommand } from "./daily.mjs";
+import { drawing } from "./draw.mjs";
 import { missedPosts } from "./forum.mjs";
 import { docs } from "./docs.mjs";
 import { health } from "./health.mjs";
@@ -117,7 +118,7 @@ const answers = review(scope, async data => {
 });
 const onCommand = issues(scope, fetch, filed.add);
 const onMessage = chat(scope, luna(run, github.search, { taught: taught.search, latest: github.latest, pages, code: code.search, project: code.project, diffs: pulls(github) }), onCommand.offer, Date.now, {
-  ...answers, usage: () => used, account: () => usageText(windows), health: status, greet: welcome(`${import.meta.dirname}/.welcomed.json`),
+  ...answers, usage: () => used, account: () => usageText(windows), draw: drawing(), health: status, greet: welcome(`${import.meta.dirname}/.welcomed.json`),
   notes: memory(new URL("memory.md", import.meta.url)),
 });
 

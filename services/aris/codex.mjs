@@ -4,6 +4,7 @@ import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 
+export const codexHome = () => process.env.ARIS_CODEX_HOME || join(homedir(), ".codex-aris");
 const inherited = ["PATH", "HOME", "USER", "TMPDIR", "SSL_CERT_FILE"];
 
 // Describes the account's Codex limits, like "5-hour limit: 12% used, resets in 2h 5m".
@@ -16,10 +17,11 @@ export function usageText(windows, now = Date.now()) {
   }).join("\n");
 }
 
-export function codex({ command = "codex", args = ["app-server"], timeout = 12_000 } = {}) {
-  const cwd = mkdtempSync(join(tmpdir(), "aris-"));
+// Set `draws` only for a command that's sandboxed, like the one in draw.mjs. It gives the model Codex's own tools and returns a picture.
+export function codex({ command = "codex", args = ["app-server"], timeout = 12_000, cwd = mkdtempSync(join(tmpdir(), "aris-")), home = codexHome(), draws = false } = {}) {
   const env = Object.fromEntries(inherited.filter(name => process.env[name]).map(name => [name, process.env[name]]));
-  env.CODEX_HOME = process.env.ARIS_CODEX_HOME || join(homedir(), ".codex-aris");
+  if (draws) env.TMPDIR = cwd;
+  env.CODEX_HOME = home;
   let server;
 
   function start() {
@@ -55,8 +57,10 @@ export function codex({ command = "codex", args = ["app-server"], timeout = 12_0
         const turn = turns.get(params?.threadId);
         if (method === "item/completed" && params.item.type === "agentMessage") {
           if (turn) turn.text = params.item.text;
+        } else if (method === "item/completed" && params.item.type === "imageGeneration") {
+          if (turn && params.item.result) turn.picture = params.item;
         } else if (method === "turn/completed" && turn) {
-          if (params.turn.status === "completed") turn.resolve(turn.text);
+          if (params.turn.status === "completed") turn.resolve(draws ? turn.picture : turn.text);
           else turn.reject(new Error(`Codex turn failed: ${JSON.stringify(params.turn.error?.codexErrorInfo ?? "unknown")}`));
         }
       }
@@ -74,7 +78,7 @@ export function codex({ command = "codex", args = ["app-server"], timeout = 12_0
       model: "gpt-6-luna",
       cwd,
       ephemeral: true,
-      isolatedDynamicTools: true,
+      ...draws ? {} : { isolatedDynamicTools: true },
       environments: [],
       sandbox: "read-only",
       approvalPolicy: "never",
@@ -85,7 +89,7 @@ export function codex({ command = "codex", args = ["app-server"], timeout = 12_0
     const threadId = started.thread.id;
     try {
       // Older Codex versions ignore this option and would give Discord members a shell.
-      if (started.isolatedDynamicTools !== true) throw new Error("Codex is not isolated");
+      if (!draws && started.isolatedDynamicTools !== true) throw new Error("Codex is not isolated");
       if (history.length) {
         await call("thread/inject_items", {
           threadId,
@@ -129,7 +133,7 @@ export function codex({ command = "codex", args = ["app-server"], timeout = 12_0
   }
 
   const run = request => attempt(request).catch(error => {
-    if (error.message !== "Codex timed out") throw error;
+    if (draws || error.message !== "Codex timed out") throw error;
     return attempt(request);
   });
   // The ChatGPT account's Codex limits, usually one for five hours and one for the week.

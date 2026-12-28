@@ -1,12 +1,14 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { appendFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { MessageFlags, MessageType } from "discord.js";
 import { chat } from "./chat.mjs";
 import { codex, usageText } from "./codex.mjs";
 import { docs, guideVersion } from "./docs.mjs";
+import { drawing, profile } from "./draw.mjs";
 import { missedPosts } from "./forum.mjs";
 import { health } from "./health.mjs";
 import { command, issues } from "./issues.mjs";
@@ -764,6 +766,52 @@ test("in contributor channels Aris has no limits, answers at length and gets mat
   assert.equal(searched.length, count);
 });
 
+test("contributors can have pictures made and changed, and nobody else can", async () => {
+  const asked = [];
+  const drawn = [];
+  const replies = [];
+  let used = 10;
+  let result = async () => Buffer.from("png");
+  const file = { contentType: "image/png", width: 1536, height: 1024, proxyURL: "https://media.discordapp.net/attachments/1/2/aris.png" };
+  const ask = luna(async input => { asked.push(input); return "DRAW a blue cloud"; });
+  const send = chat({ ...scope, open: new Set(["help"]) }, ask, undefined, () => 0, {
+    usage: () => used, draw: (...args) => { drawn.push(args); return result(); },
+    request: async () => new Response("png", { headers: { "content-type": "image/webp" } }),
+  });
+  const say = (content, overrides) => send(message({
+    channelId: "help", content, channel: { sendTyping: async () => {} },
+    reply: async data => {
+      replies.push(data);
+      return { id: "r" + replies.length, attachments: new Map(data.files ? [["1", file]] : []) };
+    }, ...overrides,
+  }));
+  await say("aris draw a cloud");
+  assert.match(asked[0].rules, /return only DRAW/);
+  assert.deepEqual(drawn[0], ["a blue cloud", []]);
+  assert.equal(replies[0].files[0].attachment.toString(), "png");
+  await say("make it green", { type: MessageType.Reply, mentions: { users: new Set(), repliedUser: bot }, reference: { messageId: "r1" }, fetchReference: async () => null });
+  assert.equal(drawn[1][1].length, 1);
+  assert.match(asked[1].history.at(-1).content, /You sent a picture you made: a blue cloud/);
+
+  result = async () => undefined;
+  await say("aris draw something else");
+  assert.match(replies.at(-1).content, /OpenAI may have turned it down/);
+  result = async () => { throw new Error("Already drawing"); };
+  await say("aris draw a tree");
+  assert.match(replies.at(-1).content, /already making two/);
+  result = async () => { throw new Error("Codex timed out"); };
+  await say("aris draw a tree");
+  assert.match(replies.at(-1).content, /Something went wrong/);
+
+  const count = drawn.length;
+  await say("aris draw a browser tab", { channelId: "support" });
+  assert.match(asked.at(-1).rules, /can't make pictures here/);
+  used = 85;
+  await say("aris draw a tree");
+  assert.match(asked.at(-1).rules, /can't make pictures here/);
+  assert.equal(drawn.length, count);
+});
+
 test("contributors and the server owner can ask how much of the Codex limits is used, and nobody else", async () => {
   const now = 1e12;
   const text = usageText([
@@ -1128,6 +1176,61 @@ test("Codex is refused without isolation, and recovers after failures, crashes a
     assert.ok(await slow);
   } finally {
     run.stop();
+  }
+});
+
+test("pictures come from a sandboxed Codex that gets the sign-in but nothing else, two at a time", async () => {
+  const folder = realpathSync(mkdtempSync(join(tmpdir(), "aris-test-")));
+  const before = { home: process.env.ARIS_CODEX_HOME, path: process.env.PATH };
+  try {
+    writeFileSync(join(folder, "auth.json"), "login");
+    mkdirSync(join(folder, "bin"));
+    writeFileSync(join(folder, "bin", "codex"), "");
+    process.env.ARIS_CODEX_HOME = folder;
+    process.env.PATH = join(folder, "bin");
+    const started = [];
+    const waiting = [];
+    const start = options => {
+      started.push({ ...options, login: readFileSync(join(options.home, "auth.json"), "utf8") });
+      return Object.assign(() => new Promise(resolve => waiting.push(resolve)), { stop() {} });
+    };
+    const draw = drawing({ platform: "darwin", start });
+    const both = [draw("a cloud"), draw("a tree")];
+    await assert.rejects(draw("a third"), /Already drawing/);
+    waiting[0]({ result: Buffer.from("png").toString("base64") });
+    waiting[1](undefined);
+    const [picture, declined] = await Promise.all(both);
+    assert.equal(picture.toString(), "png");
+    assert.equal(declined, undefined);
+    assert.equal(started[0].command, "/usr/bin/sandbox-exec");
+    assert.equal(started[0].login, "login");
+    assert.notEqual(started[0].home, folder);
+    assert.throws(() => readFileSync(join(started[0].home, "auth.json")));
+    assert.equal(readFileSync(join(folder, "auth.json"), "utf8"), "login");
+    assert.equal(drawing({ platform: "linux" }), undefined);
+  } finally {
+    process.env.PATH = before.path;
+    if (before.home === undefined) delete process.env.ARIS_CODEX_HOME;
+    else process.env.ARIS_CODEX_HOME = before.home;
+    rmSync(folder, { recursive: true, force: true });
+  }
+});
+
+test("the drawing sandbox blocks commands, other files and changes to Aris's Codex settings", { skip: process.platform !== "darwin" }, () => {
+  const folder = realpathSync(mkdtempSync(join(tmpdir(), "aris-test-")));
+  try {
+    const cwd = join(folder, "work");
+    mkdirSync(cwd);
+    writeFileSync(join(folder, "auth.json"), "login");
+    const rules = profile({ cwd, login: join(folder, "auth.json"), program: "/nonexistent" });
+    const shell = (script, allowed = rules.replace("(deny process-exec*)", "")) =>
+      spawnSync("/usr/bin/sandbox-exec", ["-p", allowed, "/bin/sh", "-c", script], { encoding: "utf8" }).status;
+    assert.notEqual(shell("true", rules), 0);
+    assert.equal(shell(`echo hi > '${cwd}/a' && cat '${cwd}/a' '${folder}/auth.json'`), 0);
+    assert.notEqual(shell(`echo hi > '${folder}/config.toml'`), 0);
+    assert.notEqual(shell(`cat '${import.meta.filename}'`), 0);
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
   }
 });
 
