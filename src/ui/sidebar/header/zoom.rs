@@ -15,8 +15,8 @@ use crate::ui::components::widgets::block_pointer;
 use crate::ui::theme::{self, Theme};
 use crate::ui::{icons, viewport};
 
-const MIN_ZOOM: u16 = 30;
-const MAX_ZOOM: u16 = 500;
+pub(in crate::ui) const MIN_ZOOM: u16 = 30;
+pub(in crate::ui) const MAX_ZOOM: u16 = 500;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ZoomAnchor {
