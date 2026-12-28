@@ -89,8 +89,10 @@ Control switch can request a commit independently of the active-window check.
 
 The storage worker publishes two revisions per profile. Visits and title changes invalidate
 both the History list and site suggestions. Completing a search only invalidates suggestions.
-`HistoryPage` tracks its own request number to reject late replies. Drain acknowledgements
-and download clears even with History closed, but don't restart an in-flight list read.
+`HistoryPage` tracks its own request number to reject late replies. Let an in-flight read
+finish for ordinary updates. A removal invalidates even queued rows: discard them before
+the next paint and request a fresh page. Drain acknowledgements and download clears even
+with History closed.
 
 Forwarding input to a page does not normally change the window tree. Use `Tx::live_only`
 only when the handler has no visible chrome change. Losing a hovered link or moving a history

@@ -47,6 +47,12 @@ pub(crate) enum HistoryMutation {
     ClearSince(i64),
 }
 
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct HistoryListRevision {
+    pub(super) entries: u64,
+    pub(crate) removals: u64,
+}
+
 pub(crate) struct HistoryHandle {
     pub(super) commands: Sender<Command>,
     pub(super) metrics: Arc<QueueMetrics>,
@@ -138,7 +144,7 @@ impl HistoryHandle {
         self.snapshot().search_revision
     }
 
-    pub(crate) fn list_revision(&self) -> u64 {
+    pub(crate) fn list_revision(&self) -> HistoryListRevision {
         self.snapshot().list_revision
     }
 

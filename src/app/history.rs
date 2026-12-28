@@ -9,7 +9,7 @@ use elaris_core::history::{Cursor, Page};
 use elaris_ui::{TextEdit, Tx};
 
 use super::AppState;
-use crate::storage::{HistoryEvent, HistoryMutation};
+use crate::storage::{HistoryEvent, HistoryListRevision, HistoryMutation};
 use crate::tab::{Tab, TabId};
 use elaris_session::internal::{InternalPage, InternalRoute};
 
@@ -35,7 +35,7 @@ pub(crate) struct HistoryPage {
     pub(crate) previous: Vec<Cursor>,
     /// Addresses ticked for removal on the current page.
     pub(crate) selected: BTreeSet<String>,
-    list_revision: Option<u64>,
+    list_revision: Option<HistoryListRevision>,
     request_revision: u64,
 }
 
@@ -338,7 +338,7 @@ impl AppState {
         }
     }
 
-    fn history_list_revision(&self) -> Option<u64> {
+    fn history_list_revision(&self) -> Option<HistoryListRevision> {
         self.history_storage(self.history_page.owner)
             .map(|storage| storage.history().list_revision())
     }
@@ -346,14 +346,12 @@ impl AppState {
     pub(super) fn poll_history_page(&mut self, tx: &mut Tx) -> bool {
         self.bind_history_page();
         let active = self.active_history_tab();
-        let mut changed = active != self.history_page.active;
-        if changed {
+        let switched = active != self.history_page.active;
+        let mut changed = switched;
+        if switched {
             self.history_page.active = active;
             self.history_page.confirming = None;
             self.history_page.selected.clear();
-            if active.is_some() {
-                self.request_history_page();
-            }
         }
         for (profile, storage) in self.history_storages() {
             changed |= self
@@ -420,14 +418,23 @@ impl AppState {
                 _ => {}
             }
         }
-        if active.is_none() || self.browser.private || self.history_page.loading {
+        if active.is_none() || self.browser.private {
             return changed;
         }
-        if self.history_page.list_revision != self.history_list_revision() {
+        let previous = self.history_page.list_revision;
+        let current = self.history_list_revision();
+        let removed = previous
+            .zip(current)
+            .is_some_and(|(old, new)| old.removals != new.removals);
+        if removed {
+            self.history_page.page = None;
+        }
+        if switched || removed || (!self.history_page.loading && previous != current) {
             self.request_history_page();
             return true;
         }
-        if self.history_page.load_error.is_none()
+        if !self.history_page.loading
+            && self.history_page.load_error.is_none()
             && let Some(page) = &self.history_page.page
         {
             use std::time::{Duration, SystemTime, UNIX_EPOCH};

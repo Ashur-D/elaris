@@ -396,6 +396,40 @@ fn background_history_only_rebuilds_windows_showing_results() {
 }
 
 #[test]
+fn a_clear_in_another_window_cannot_reveal_a_queued_history_page() {
+    for received in [false, true] {
+        let root = tempfile::tempdir().unwrap();
+        let store = Arc::new(Storage::open(storage::Paths::for_profile_root(root.path())).unwrap());
+        let mut state = AppState::new(Some("elaris://history"));
+        state.storage = Some(store.clone());
+        settle(&mut state);
+        let url = "https://cleared.example/";
+        store.history().record_visit(url, "Cleared").unwrap();
+        store.flush_on_close().unwrap();
+        let poll = |state: &mut AppState| crate::app::poll(state, 0.0, &mut Tx::default());
+        state.request_history_page();
+        store.flush_on_close().unwrap();
+        assert!(state.history_page.loading);
+        assert!(listed(&state).is_empty());
+        if received {
+            poll(&mut state);
+            assert_eq!(listed(&state), [url]);
+        }
+
+        store
+            .history()
+            .mutate(state.window_id + 1, HistoryMutation::Clear)
+            .unwrap();
+        store.flush_on_close().unwrap();
+        poll(&mut state);
+        assert!(listed(&state).is_empty(), "already received: {received}");
+        settle(&mut state);
+        assert!(listed(&state).is_empty());
+        assert!(!state.history_page.loading);
+    }
+}
+
+#[test]
 fn an_open_history_page_follows_changes_from_another_window() {
     let root = tempfile::tempdir().unwrap();
     let store =

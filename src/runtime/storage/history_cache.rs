@@ -9,7 +9,7 @@ use elaris_core::downloads::DownloadId;
 use elaris_core::history::{Entry, History};
 use elaris_core::search::lowercase_into;
 
-use super::history::HistoryEvent;
+use super::history::{HistoryEvent, HistoryListRevision};
 
 const HISTORY_CACHE_LIMIT: usize = 100;
 pub(super) const HISTORY_SEARCH_CACHE_LIMIT: usize = 32;
@@ -20,7 +20,7 @@ pub(super) struct HistorySnapshot {
     pub(super) searches: HashMap<String, Vec<Entry>>,
     pub(super) stale_searches: HashSet<String>,
     pub(super) search_revision: u64,
-    pub(super) list_revision: u64,
+    pub(super) list_revision: HistoryListRevision,
 }
 
 pub(super) enum SearchResults {
@@ -115,7 +115,7 @@ pub(super) fn refresh_history(history: &History, shared: &SharedHistory) {
         snapshot.frequent = frequent;
         snapshot.stale_searches = snapshot.searches.keys().cloned().collect();
         snapshot.search_revision = snapshot.search_revision.wrapping_add(1);
-        snapshot.list_revision = snapshot.list_revision.wrapping_add(1);
+        snapshot.list_revision.entries = snapshot.list_revision.entries.wrapping_add(1);
     }
     notify(shared);
 }
