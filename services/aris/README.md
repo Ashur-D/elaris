@@ -132,6 +132,8 @@ message or small-talk limits there, remembers an hour of conversation, writes up
 It also searches the committed source on `origin/main` for code that matches each question and sends up to 14,000 characters of it to OpenAI.
 It never reads local edits, and still can't run anything or open files. Everyone in these channels shares the account's Codex limit, so keep them private.
 
+People in these channels, and the server owner anywhere, can ask Aris how much of the Codex limits is used.
+
 ## When Codex stops working
 
 If Aris loses its ChatGPT sign-in, uses up its Codex limit or fails three times in a row, it mentions the server owner in the review

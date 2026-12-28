@@ -38,7 +38,7 @@ export function link(text) {
 }
 
 export function chat(scope, ask, offer, now = Date.now, {
-  usage = () => 0, limit = limits(now), health = working, unsure = async () => {}, bad = async () => {}, greet = () => null, notes, request, voice = voiceReplies(now),
+  usage = () => 0, account = () => "", limit = limits(now), health = working, unsure = async () => {}, bad = async () => {}, greet = () => null, notes, request, voice = voiceReplies(now),
 } = {}) {
   const sessions = new Map();
   const pending = new Map();
@@ -226,6 +226,7 @@ export function chat(scope, ask, offer, now = Date.now, {
         const images = shown.length ? await load(shown, request) : [];
         answer = await ask({
           direct, named: called, name, recent, history, question, images, remembered: notes?.recall(user), voiceMode, post, answering, open,
+          account: open || (user === message.guild?.ownerId) ? account() : "",
           earlier: !files.length && !post,
         });
       } catch (error) {

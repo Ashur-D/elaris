@@ -6,6 +6,16 @@ import { createInterface } from "node:readline";
 
 const inherited = ["PATH", "HOME", "USER", "TMPDIR", "SSL_CERT_FILE"];
 
+// Describes the account's Codex limits, like "5-hour limit: 12% used, resets in 2h 5m".
+export function usageText(windows, now = Date.now()) {
+  return windows.map(({ usedPercent, windowDurationMins: length, resetsAt }) => {
+    const left = Math.max(0, Math.round((resetsAt * 1000 - now) / 60_000));
+    const [days, hours, minutes] = [Math.floor(left / 1440), Math.floor(left / 60) % 24, left % 60];
+    const name = length === 10_080 ? "Weekly" : length % 60 ? `${length}-minute` : `${length / 60}-hour`;
+    return `${name} limit: ${usedPercent}% used, resets in ${days ? `${days}d ${hours}h` : hours ? `${hours}h ${minutes}m` : `${minutes}m`}`;
+  }).join("\n");
+}
+
 export function codex({ command = "codex", args = ["app-server"], timeout = 12_000 } = {}) {
   const cwd = mkdtempSync(join(tmpdir(), "aris-"));
   const env = Object.fromEntries(inherited.filter(name => process.env[name]).map(name => [name, process.env[name]]));
@@ -122,12 +132,12 @@ export function codex({ command = "codex", args = ["app-server"], timeout = 12_0
     if (error.message !== "Codex timed out") throw error;
     return attempt(request);
   });
-  // How much of the ChatGPT account's tightest Codex limit is used, as a percentage.
+  // The ChatGPT account's Codex limits, usually one for five hours and one for the week.
   run.usage = async () => {
     const { ready, call } = server ??= start();
     await ready;
     const { rateLimits } = await call("account/rateLimits/read");
-    return Math.max(rateLimits?.primary?.usedPercent ?? 0, rateLimits?.secondary?.usedPercent ?? 0);
+    return [rateLimits?.primary, rateLimits?.secondary].filter(Boolean);
   };
   // A fresh start picks up a new sign-in, which a running server ignores.
   run.restart = () => {

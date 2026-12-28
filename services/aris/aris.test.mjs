@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { MessageFlags, MessageType } from "discord.js";
 import { chat } from "./chat.mjs";
-import { codex } from "./codex.mjs";
+import { codex, usageText } from "./codex.mjs";
 import { docs, guideVersion } from "./docs.mjs";
 import { missedPosts } from "./forum.mjs";
 import { health } from "./health.mjs";
@@ -761,6 +761,23 @@ test("in contributor channels Aris has no limits, answers at length and gets mat
   assert.match(asked.at(-1).rules, /BLOCK/);
   assert.doesNotMatch(asked.at(-1).notes, /fn slide/);
   assert.equal(searched.length, count);
+});
+
+test("contributors and the server owner can ask how much of the Codex limits is used, and nobody else", async () => {
+  const now = 1e12;
+  const text = usageText([
+    { usedPercent: 1, windowDurationMins: 300, resetsAt: now / 1000 + 7500 },
+    { usedPercent: 5, windowDurationMins: 10080, resetsAt: now / 1000 + 6 * 86400 + 3600 },
+  ], now);
+  assert.equal(text, "5-hour limit: 1% used, resets in 2h 5m\nWeekly limit: 5% used, resets in 6d 1h");
+  const asked = [];
+  const send = chat({ ...scope, open: new Set(["help"]) }, luna(async input => { asked.push(input); return "1%"; }), undefined, () => 0, { account: () => text });
+  const say = (channelId, id) => send(message({ channelId, content: "aris what is usage at", author: { id }, guild: { ownerId: "theo" } }));
+  await say("help", "contributor");
+  await say("support", "theo");
+  await say("support", "someone");
+  assert.deepEqual(asked.map(({ notes }) => notes.includes("Weekly limit: 5% used")), [true, true, false]);
+  assert.match(asked[2].rules, /only Theo and contributors can see that/);
 });
 
 test("source search finds the named file and the code behind a question, only from committed files", async () => {

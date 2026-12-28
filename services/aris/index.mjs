@@ -2,7 +2,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { Client, Events, GatewayIntentBits, MessageFlags, Options, Partials } from "discord.js";
 import { arena, arenaCommand } from "./arena.mjs";
 import { chat, link } from "./chat.mjs";
-import { codex } from "./codex.mjs";
+import { codex, usageText } from "./codex.mjs";
 import { daily, dailyCommand } from "./daily.mjs";
 import { missedPosts } from "./forum.mjs";
 import { docs } from "./docs.mjs";
@@ -56,10 +56,12 @@ const status = health((content, ping) => {
   tellStaff(content, ping).catch(error => console.warn(`Couldn't tell staff about Codex. ${error.message}`));
 });
 let used = 0;
+let windows = [];
 async function checkUsage() {
   if (status.down()) run.restart();
   try {
-    used = await run.usage();
+    windows = await run.usage();
+    used = Math.max(0, ...windows.map(({ usedPercent }) => usedPercent));
   } catch (error) {
     console.warn(`Couldn't check the Codex limit. ${error.message}`);
     status.unchecked();
@@ -112,7 +114,7 @@ const answers = review(scope, async data => {
 });
 const onCommand = issues(scope, fetch, filed.add);
 const onMessage = chat(scope, luna(run, github.search, { taught: taught.search, latest: github.latest, pages, code: source() }), onCommand.offer, Date.now, {
-  ...answers, usage: () => used, health: status, greet: welcome(`${import.meta.dirname}/.welcomed.json`),
+  ...answers, usage: () => used, account: () => usageText(windows), health: status, greet: welcome(`${import.meta.dirname}/.welcomed.json`),
   notes: memory(new URL("memory.md", import.meta.url)),
 });
 
