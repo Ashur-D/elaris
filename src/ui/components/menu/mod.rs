@@ -36,7 +36,7 @@ use crate::ui::theme::{self, MenuStyle, Theme};
 pub(crate) use dropdown::Dropdown;
 pub(crate) use highlight::poll as poll_highlight;
 pub(crate) use item::MenuItem;
-pub(crate) use layout::layout_presets;
+pub(crate) use layout::{layout_presets, layout_tools};
 pub(crate) use native::{NativeMenus, enabled as native_menus, present as present_native};
 #[cfg(test)]
 pub(crate) use native::{forced as with_native, queued as queued_native, row_id as native_row};
@@ -87,6 +87,7 @@ pub(crate) struct Menu {
 
 pub(crate) enum Entry {
     Item(Box<MenuItem>),
+    Control(Box<El>, f32),
     Separator,
     /// A muted heading over the rows after it, stepped in by its levels.
     Label(String, usize),
@@ -101,6 +102,7 @@ pub(crate) const SEARCH_RESULTS: &str = "menu-search-results";
 
 pub(crate) struct Submenu {
     title: String,
+    icon: Option<&'static elaris_ui::Icon>,
     entries: Vec<Entry>,
     search: Option<El>,
 }
@@ -109,9 +111,20 @@ impl Submenu {
     pub(crate) fn new(title: impl Into<String>) -> Self {
         Self {
             title: title.into(),
+            icon: None,
             entries: Vec::new(),
             search: None,
         }
+    }
+
+    pub(crate) fn icon(mut self, glyph: &'static elaris_ui::Icon) -> Self {
+        self.icon = Some(glyph);
+        self
+    }
+
+    pub(crate) fn group_label(mut self, title: &str) -> Self {
+        self.entries.push(Entry::Label(title.into(), 0));
+        self
     }
 
     pub(crate) fn item(mut self, item: MenuItem) -> Self {
@@ -198,6 +211,12 @@ impl Menu {
 
     pub(crate) fn context_style(mut self) -> Self {
         self.context_style = true;
+        self
+    }
+
+    pub(crate) fn control(mut self, control: El, height: f32) -> Self {
+        self.entries
+            .push(Entry::Control(Box::new(control.h(height)), height));
         self
     }
 
@@ -309,7 +328,17 @@ impl Menu {
     }
 
     /// Adds the menu to `layer` when open and returns the trigger in its place.
-    pub(crate) fn build(mut self, state: &AppState, theme: &Theme, layer: &mut Vec<El>) -> El {
+    pub(crate) fn build(self, state: &AppState, theme: &Theme, layer: &mut Vec<El>) -> El {
+        let style = theme.menu_style(self.context_style);
+        self.build_styled(state, style, layer)
+    }
+
+    pub(crate) fn build_styled(
+        mut self,
+        state: &AppState,
+        style: MenuStyle<'_>,
+        layer: &mut Vec<El>,
+    ) -> El {
         if let (Some(current), true, Some(at)) = (self.native.take(), native::enabled(), self.at) {
             if self.open {
                 let menus = &state.native_menus;
@@ -317,7 +346,6 @@ impl Menu {
             }
             return self.trigger.take().unwrap_or_else(el);
         }
-        let style = theme.menu_style(self.context_style);
         if let (Some((_, y)), Some(window_height)) = (self.at, self.window_height) {
             self.side = self.point_side(y, window_height, style);
         }
@@ -360,6 +388,7 @@ impl Menu {
             .entries
             .iter()
             .map(|entry| match entry {
+                Entry::Control(_, height) => *height,
                 Entry::Separator => 1.0 + 2.0 * style.separator_gap,
                 Entry::Item(_) | Entry::Label(..) | Entry::Submenu(..) => style.row_height,
             })
@@ -433,6 +462,7 @@ pub(crate) fn panel(
     let mut item_index = 0;
     for (index, entry) in entries.into_iter().enumerate() {
         rows.push(match entry {
+            Entry::Control(control, _) => *control,
             Entry::Item(item) => {
                 let delay = stagger
                     .delay(item_index, items)

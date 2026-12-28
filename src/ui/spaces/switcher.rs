@@ -90,28 +90,43 @@ pub(in crate::ui) fn switcher(
                 ),
         )
     };
-    let mut menu = Menu::new(KEY)
+    let menu = Menu::new(KEY)
         .trigger(trigger)
         .focus_return(KEY)
         .placement(Side::Bottom, Align::End)
         .open(open)
         .on_close(|state: &mut AppState| state.open_dropdown = None);
-    if !open {
-        return menu.build(state, theme, layer);
-    }
-    for space in spaces.all() {
+    let menu = if open {
+        management_menu(state, theme, menu)
+    } else {
+        menu
+    };
+    menu.build(state, theme, layer)
+}
+
+pub(in crate::ui) fn space_items(
+    state: &AppState,
+    symbol: impl Fn(Option<&str>) -> El,
+) -> impl Iterator<Item = MenuItem> {
+    let active = state.browser.active_space();
+    state.browser.spaces().all().iter().map(move |space| {
         let id = space.id;
-        menu = menu.item(
-            MenuItem::new(space.name.clone())
-                .label_limit(theme::HORIZONTAL_TAB_MAX)
-                .checked_before_icon(id == active)
-                .lead(mark(space.icon.as_deref(), theme.icon))
-                .on_select_tx(move |state, tx| {
-                    state.open_dropdown = None;
-                    state.switch_space(id, tx);
-                }),
-        );
-    }
+        MenuItem::new(space.name.clone())
+            .label_limit(theme::HORIZONTAL_TAB_MAX)
+            .checked_before_icon(id == active)
+            .lead(symbol(space.icon.as_deref()))
+            .on_select_tx(move |state, tx| {
+                state.open_dropdown = None;
+                state.open_menu_submenu = None;
+                state.switch_space(id, tx);
+            })
+    })
+}
+
+pub(in crate::ui) fn management_menu(state: &AppState, theme: &Theme, menu: Menu) -> Menu {
+    let spaces = state.browser.spaces();
+    let active = state.browser.active_space();
+    let menu = space_items(state, |token| mark(token, theme.icon)).fold(menu, Menu::item);
     let mover = |label, step| {
         MenuItem::new(label)
             .disabled(state.neighbour_space(step).is_none())
@@ -151,5 +166,4 @@ pub(in crate::ui) fn switcher(
                     state.ask_delete_space();
                 }),
         )
-        .build(state, theme, layer)
 }
