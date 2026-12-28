@@ -133,6 +133,11 @@ fn settings_screenshots() {
                 "folders-panel",
                 "folders-search",
                 "split-menu",
+                "context-menu-tab",
+                "context-menu-other-tab",
+                "context-menu-split",
+                "context-menu-folder",
+                "context-menu-sidebar",
                 "split-drag",
                 "split-picker",
                 "split-undo",
@@ -290,6 +295,14 @@ fn settings_screenshots() {
                         &mut runtime,
                         "sidebar-context-menu",
                         "Set Profile",
+                    );
+                }
+                if key == "context-menu-split" {
+                    runtime.frame(0.0);
+                    crate::ui::components::menu::open_submenu(
+                        &mut runtime,
+                        "sidebar-context-menu",
+                        "Split View",
                     );
                 }
                 if key.starts_with("gallery") {
@@ -1135,6 +1148,27 @@ pub(super) fn fixture(key: &'static str) -> AppState {
             }
             let newtab = state.browser.tabs()[0].id();
             state.browser.activate_tab(newtab);
+        }
+        "context-menu-tab"
+        | "context-menu-other-tab"
+        | "context-menu-split"
+        | "context-menu-folder"
+        | "context-menu-sidebar" => {
+            let active = state.browser.open_tab("https://example.com/").unwrap();
+            let other = state.browser.open_tab("https://example.org/").unwrap();
+            let filed = state.browser.open_tab("https://example.net/").unwrap();
+            let folder = state.browser.create_folder(&[filed], "Reading").unwrap();
+            state.browser.activate_tab(active);
+            if key == "context-menu-split" {
+                state.browser.split = crate::browser::split::Split::of(&[active, other], 0.5);
+            }
+            let point = elaris_ui::PointerPress { x: 60.0, y: 60.0 };
+            match key {
+                "context-menu-folder" => state.open_folder_menu(folder, point),
+                "context-menu-sidebar" => state.open_context_menu(None, point),
+                "context-menu-other-tab" => state.open_context_menu(Some(other), point),
+                _ => state.open_context_menu(Some(active), point),
+            }
         }
         "split-menu" | "split-drag" | "split-undo" => {
             use crate::browser::split::{PaneDrop, Split};
