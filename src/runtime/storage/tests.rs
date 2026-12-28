@@ -1887,5 +1887,11 @@ fn filter_save_and_undo_refuse_external_edits_without_retrying_them() {
     assert!(replace("", rule).is_err());
     fs::remove_dir(&config).unwrap();
     storage.reload_configuration().unwrap();
-    assert!(wait_for_reload(&storage).settings.content_blocking.custom_filters.is_empty());
+    assert!(
+        wait_for_reload(&storage)
+            .settings
+            .content_blocking
+            .custom_filters
+            .is_empty()
+    );
 }

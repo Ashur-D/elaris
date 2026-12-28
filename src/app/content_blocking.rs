@@ -182,7 +182,11 @@ impl AppState {
             && self.content_blocking_dialog == Some(Dialog::CustomRules)
         {
             match result {
-                Ok(()) if self.element_review().is_some_and(|review| !review.restoring) => {
+                Ok(())
+                    if self
+                        .element_review()
+                        .is_some_and(|review| !review.restoring) =>
+                {
                     self.recheck_element();
                 }
                 Ok(()) => self.commit_custom_content_blocker_rules(filters, tx),
@@ -313,7 +317,8 @@ impl AppState {
         });
         if current != Some(true) {
             self.filter_undo = None;
-            self.toasts.show(tx, "Filters changed again. Check the saved rules.");
+            self.toasts
+                .show(tx, "Filters changed again. Check the saved rules.");
             return true;
         }
         self.filters_changed_in(owner);

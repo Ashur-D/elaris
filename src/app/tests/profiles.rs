@@ -2280,11 +2280,14 @@ fn picking_and_restoring_elements_edits_only_the_pages_profile_in_place() {
     let mut settings = elaris_core::settings::Settings::default();
     settings.content_blocking.custom_filters = "! work".into();
     let publish = |settings: &elaris_core::settings::Settings| {
-        services.storage().save_setting(
-            elaris_core::settings::SettingsChange::ContentBlockingCustomFilters(
-                settings.content_blocking.custom_filters.clone(),
-            ),
-        ).unwrap();
+        services
+            .storage()
+            .save_setting(
+                elaris_core::settings::SettingsChange::ContentBlockingCustomFilters(
+                    settings.content_blocking.custom_filters.clone(),
+                ),
+            )
+            .unwrap();
         services.shared().publish_settings(settings);
     };
     publish(&settings);
@@ -2319,7 +2322,9 @@ fn picking_and_restoring_elements_edits_only_the_pages_profile_in_place() {
         while state.element_review().is_some() || state.filter_save.is_some() {
             state.poll_content_blocker_results(&crate::browser::Polled::default(), tx);
             for command in fake.commands.try_iter() {
-                if let Command::View(id, ViewCommand::RecheckElement { request_id, depth }) = command {
+                if let Command::View(id, ViewCommand::RecheckElement { request_id, depth }) =
+                    command
+                {
                     assert_eq!((id, depth), (tab, 0));
                     let mut reply = crate::browser::Polled::default();
                     reply.picked_elements.push((id, request_id, path.into()));

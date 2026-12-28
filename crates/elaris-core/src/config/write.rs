@@ -117,7 +117,11 @@ pub fn write_changes(
 
 /// A filter editor or Undo may have been open while the file changed. Compare and
 /// edit the same document, preserving unrelated settings and their formatting.
-pub fn replace_custom_filters(path: &Path, expected: &str, filters: String) -> Result<(), WriteError> {
+pub fn replace_custom_filters(
+    path: &Path,
+    expected: &str,
+    filters: String,
+) -> Result<(), WriteError> {
     let mut document = match read_document(path)? {
         Some(document) => document,
         None => editable_document(DEFAULT_CONFIG)?,

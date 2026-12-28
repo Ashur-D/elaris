@@ -152,7 +152,11 @@ impl AppState {
             || self
                 .picker_target()
                 .is_none_or(|t| t.id() != tab || t.ime_caret.is_some())
-            || self.toasts.shown.last().is_none_or(|shown| shown.id != toast)
+            || self
+                .toasts
+                .shown
+                .last()
+                .is_none_or(|shown| shown.id != toast)
         {
             return false;
         }
@@ -264,7 +268,10 @@ impl AppState {
     pub(crate) fn element_pending(&self) -> bool {
         self.filter_save.is_some()
             || self.custom_filter_validation.is_pending()
-            || self.shields_picker.as_ref().is_some_and(|p| p.request.is_some())
+            || self
+                .shields_picker
+                .as_ref()
+                .is_some_and(|p| p.request.is_some())
     }
 
     pub(super) fn recheck_element(&mut self) {
@@ -441,9 +448,11 @@ impl AppState {
         let picker = self.shields_picker.as_mut().unwrap();
         let mut changed = false;
         if picker.preview != 0
-            && let Some((_, _, json)) = polled.element_overlays.iter().rev().find(|(id, request, _)| {
-                *id == picker.tab && *request == picker.preview
-            })
+            && let Some((_, _, json)) = polled
+                .element_overlays
+                .iter()
+                .rev()
+                .find(|(id, request, _)| *id == picker.tab && *request == picker.preview)
         {
             picker.bounds = serde_json::from_str(json).ok();
             changed = true;
@@ -478,12 +487,14 @@ impl AppState {
         }
         let choices = selector::choices(&host, path);
         if let Some(review) = &picker.review {
-            if choices.as_ref().and_then(|rules| rules.first()) == review.choices.get(review.index) {
+            if choices.as_ref().and_then(|rules| rules.first()) == review.choices.get(review.index)
+            {
                 let filters = self.custom_content_blocker_filters.text.clone();
                 self.commit_custom_content_blocker_rules(filters, tx);
             } else {
                 self.cancel_shields_picker();
-                self.toasts.show(tx, "The page changed. Select the element again.");
+                self.toasts
+                    .show(tx, "The page changed. Select the element again.");
             }
             return true;
         }

@@ -133,7 +133,12 @@ fn check_review(keep: &str) {
     let root = tempfile::tempdir().unwrap();
     let paths = crate::storage::Paths::for_profile_root(root.path());
     let storage = crate::storage::Storage::open(paths).unwrap();
-    storage.replace_filters(String::new(), keep.into()).unwrap().recv().unwrap().unwrap();
+    storage
+        .replace_filters(String::new(), keep.into())
+        .unwrap()
+        .recv()
+        .unwrap()
+        .unwrap();
     let (mut state, fake, id) = page();
     state.storage = Some(std::sync::Arc::new(storage));
     state.settings.content_blocking.custom_filters = keep.into();
@@ -229,7 +234,9 @@ fn stale_highlights_and_changed_targets_cannot_confirm_a_pick() {
     state.recheck_element();
     let recheck = state.shields_picker.as_ref().unwrap().request.unwrap();
     assert!(!state.poll_shields_picker(&replies, &mut tx));
-    replies.picked_elements.push((id, recheck, PATH.replace("ad", "other")));
+    replies
+        .picked_elements
+        .push((id, recheck, PATH.replace("ad", "other")));
     assert!(state.poll_shields_picker(&replies, &mut tx));
     assert!(!state.picking_element(id));
     assert!(state.settings.content_blocking.custom_filters.is_empty());
@@ -241,13 +248,18 @@ fn rejected_write_does_not_publish_the_rule_or_offer_undo() {
     let paths = crate::storage::Paths::for_profile_root(root.path());
     let config = paths.config_file.clone();
     let (mut state, _fake, id) = page();
-    state.storage = Some(std::sync::Arc::new(crate::storage::Storage::open(paths).unwrap()));
+    state.storage = Some(std::sync::Arc::new(
+        crate::storage::Storage::open(paths).unwrap(),
+    ));
     let mut tx = elaris_ui::Tx::default();
     state.start_shields_picker(&mut tx);
     state.review_elements(vec!["news.example###ad".into()], false);
     let edited = "[content_blocking]\ncustom_filters = 'news.example###ad'\n";
     std::fs::write(&config, edited).unwrap();
-    state.commit_custom_content_blocker_rules(state.custom_content_blocker_filters.text.clone(), &mut tx);
+    state.commit_custom_content_blocker_rules(
+        state.custom_content_blocker_filters.text.clone(),
+        &mut tx,
+    );
     assert!(!state.picking_element(id));
     assert!(state.settings.content_blocking.custom_filters.is_empty());
     state.storage.as_ref().unwrap().flush_on_close().unwrap();
@@ -326,7 +338,10 @@ fn review_keys_change_depth_and_escape_discards_confirmation() {
     assert!(!ui.state.picking_element(id));
     assert!(ui.state.settings.content_blocking.custom_filters.is_empty());
     assert!(!fake.commands.try_iter().any(|command| {
-        matches!(command, Command::View(_, ViewCommand::Key(_) | ViewCommand::RecheckElement { .. }))
+        matches!(
+            command,
+            Command::View(_, ViewCommand::Key(_) | ViewCommand::RecheckElement { .. })
+        )
     }));
 }
 
@@ -336,7 +351,9 @@ fn keyboard_undo_is_limited_to_the_visible_notice_and_yields_to_typing() {
     let paths = crate::storage::Paths::for_profile_root(root.path());
     let config = paths.config_file.clone();
     let (mut state, _fake, _id) = page();
-    state.storage = Some(std::sync::Arc::new(crate::storage::Storage::open(paths).unwrap()));
+    state.storage = Some(std::sync::Arc::new(
+        crate::storage::Storage::open(paths).unwrap(),
+    ));
     let mut ui = Runtime::new(state, crate::ui::view, (960., 640.), Env::default());
     ui.frame(0.);
     let save = |ui: &mut Runtime<AppState>| {
@@ -368,12 +385,19 @@ fn keyboard_undo_is_limited_to_the_visible_notice_and_yields_to_typing() {
         state.poll_content_blocker_results(&Polled::default(), tx);
     });
     assert!(ui.state.settings.content_blocking.custom_filters.is_empty());
-    assert!(!std::fs::read_to_string(&config).unwrap().contains("news.example###ad"));
+    assert!(
+        !std::fs::read_to_string(&config)
+            .unwrap()
+            .contains("news.example###ad")
+    );
 
     save(&mut ui);
     ui.key(Key::Text("a".into()).into());
     ui.key(undo());
     assert!(ui.state.filter_undo.is_none());
     assert!(ui.state.filter_save.is_none());
-    assert_eq!(ui.state.settings.content_blocking.custom_filters, "news.example###ad");
+    assert_eq!(
+        ui.state.settings.content_blocking.custom_filters,
+        "news.example###ad"
+    );
 }

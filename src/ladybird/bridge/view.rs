@@ -387,7 +387,9 @@ impl WebView {
 
     pub fn recheck_element(&mut self, request_id: u64, depth: u8) -> Result<(), String> {
         // SAFETY: The view is live on its owner's thread.
-        status_result(unsafe { elaris_ladybird_recheck_element(self.raw.as_ptr(), request_id, depth) })
+        status_result(unsafe {
+            elaris_ladybird_recheck_element(self.raw.as_ptr(), request_id, depth)
+        })
     }
 
     pub fn preview_element(

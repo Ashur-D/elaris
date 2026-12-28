@@ -365,7 +365,10 @@ pub(super) fn page(
                 })
                 .on_pointer_move_local(move |state: &mut AppState, pointer, tx| {
                     let highlighted = |state: &AppState| {
-                        state.browser.tab(id).and_then(|tab| state.element_bounds(tab))
+                        state
+                            .browser
+                            .tab(id)
+                            .and_then(|tab| state.element_bounds(tab))
                     };
                     let previous = highlighted(state);
                     state.preview_element(id, Some([pointer.x, pointer.y]));
@@ -387,7 +390,9 @@ pub(super) fn page(
                     }
                     true
                 })
-                .label("Pick an element to hide. Up and Down resize. Enter confirms. Escape cancels.")
+                .label(
+                    "Pick an element to hide. Up and Down resize. Enter confirms. Escape cancels.",
+                )
                 .on_key(AppState::element_key)
                 .on_secondary_press_local(|state: &mut AppState, _, tx| {
                     state.dismiss_element_picker(tx);

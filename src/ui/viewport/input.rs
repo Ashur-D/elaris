@@ -124,8 +124,10 @@ pub(in crate::ui) fn page_key(state: &mut AppState, key: &KeyEvent, tx: &mut Tx)
     {
         return true;
     }
-    if matches!(key.key, Key::Text(_) | Key::Backspace | Key::Delete | Key::Enter)
-        || matches!(key.edit_command(), Some('x' | 'v' | 'z' | 'y'))
+    if matches!(
+        key.key,
+        Key::Text(_) | Key::Backspace | Key::Delete | Key::Enter
+    ) || matches!(key.edit_command(), Some('x' | 'v' | 'z' | 'y'))
     {
         state.forget_filter_undo();
     }
@@ -213,7 +215,9 @@ pub(crate) fn redo(state: &mut AppState, tx: &mut Tx) -> bool {
         .browser
         .input_page()
         .and_then(|id| state.browser.page(id))
-        .is_some_and(|tab| !tab.is_internal() && !state.picking_element(tab.id()) && tab.ime_caret.is_some());
+        .is_some_and(|tab| {
+            !tab.is_internal() && !state.picking_element(tab.id()) && tab.ime_caret.is_some()
+        });
     if !editing || tx.focused() != Some(page_focus_key(&state.browser)) || state.page_menu.open() {
         return false;
     }

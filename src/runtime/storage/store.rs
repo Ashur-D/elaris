@@ -468,7 +468,10 @@ impl Storage {
     ) -> Result<Receiver<Result<(), String>>, String> {
         let (finished, pending) = mpsc::channel();
         self.metrics
-            .enqueue(&self.commands, Command::ReplaceFilters(expected, filters, finished))
+            .enqueue(
+                &self.commands,
+                Command::ReplaceFilters(expected, filters, finished),
+            )
             .map_err(|_| "Configuration storage worker has stopped".to_owned())?;
         self.config_writes.fetch_add(1, Ordering::Release);
         Ok(pending)

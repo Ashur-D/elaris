@@ -116,9 +116,14 @@ impl ConfigSaves {
     }
 
     /// A rejected picker or editor change must never be retried behind the user's back.
-    pub(super) fn replace_filters(&mut self, expected: &str, filters: String) -> Result<(), String> {
+    pub(super) fn replace_filters(
+        &mut self,
+        expected: &str,
+        filters: String,
+    ) -> Result<(), String> {
         self.save_unsaved()?;
-        config::replace_custom_filters(&self.path, expected, filters).map_err(WriteError::into_message)
+        config::replace_custom_filters(&self.path, expected, filters)
+            .map_err(WriteError::into_message)
     }
 
     /// The Global Privacy Control choice the last save wrote, once.
