@@ -795,22 +795,23 @@ fn an_empty_bookmark_library_leads_to_the_import_settings() {
 
 #[test]
 fn bookmarks_offer_no_import_while_loading_in_private_or_in_an_empty_folder() {
-    let bar = elaris_core::bookmarks::BookmarkId::BAR;
+    // Each case has a profile of its own, so none is left loading or filled by another.
     let offered = |prepare: fn(&mut AppState)| {
-        let mut state = AppState::new(Some("elaris://bookmarks"));
+        let profile = crate::profiles::ProfileShared::detached();
+        let mut state = AppState::new_in(&profile, Some("elaris://bookmarks"));
         prepare(&mut state);
         shown(state).presented("bookmarks-import").is_some()
     };
     assert!(offered(|_| ()));
     assert!(!offered(|state| state.set_bookmarks_ready(false)));
     assert!(!offered(|state| state.browser.private = true));
-
-    let mut state = AppState::new(Some("elaris://bookmarks"));
-    let folder = state
-        .change_bookmarks(|bookmarks| bookmarks.add_folder(bar, "Later", 0))
-        .unwrap();
-    state.bookmarks.page.open_folder(folder);
-    assert!(shown(state).presented("bookmarks-import").is_none());
+    assert!(!offered(|state| {
+        let bar = elaris_core::bookmarks::BookmarkId::BAR;
+        let folder = state
+            .change_bookmarks(|bookmarks| bookmarks.add_folder(bar, "Later", 0))
+            .unwrap();
+        state.bookmarks.page.open_folder(folder);
+    }));
 }
 
 #[test]
