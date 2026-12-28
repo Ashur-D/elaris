@@ -37,22 +37,15 @@ pub(super) fn glass(mix: SpaceTheme) -> bool {
 }
 
 fn tone(point: ThemePoint, dark: bool, strength: f32, depth: f32) -> Color {
-    let radius = f32::from(point.saturation) / 100.0;
-    let lightness = if dark {
-        let lift = if (40..195).contains(&point.hue) {
-            14.0
-        } else {
-            24.0
-        };
-        10.0 + strength * radius * lift * depth
+    let amount = f32::from(point.saturation) / 100.0 * strength * depth;
+    let [_, a, b, _] = mix_color(point).to_oklab();
+    let (lightness, chroma) = if dark {
+        (0.215 + 0.18 * amount, 0.13 * amount)
     } else {
-        96.0 - strength * radius * 28.0 * depth
+        (0.97 - 0.22 * amount, 0.125 * amount)
     };
-    let tone = hsl(
-        point.hue,
-        13.0 + radius * 86.0 * strength.powf(0.45),
-        lightness,
-    );
+    let scale = chroma / a.hypot(b).max(f32::EPSILON);
+    let tone = Color::from_oklab([lightness, a * scale, b * scale - 0.008, 1.0]);
     let y = tone.luminance();
     if dark && y > 0.065 {
         tone.mix(Color::BLACK, 1.0 - 0.065 / y)
@@ -93,8 +86,8 @@ pub(crate) fn for_mix(settings: &Settings, mix: SpaceTheme, system_dark: bool) -
     theme.wash = Some(Wash {
         colors,
         home: [
-            tone(first, dark, strength, 0.39),
-            tone(last, dark, strength, 0.45),
+            tone(first, dark, strength, if dark { 0.52 } else { 0.39 }),
+            tone(last, dark, strength, if dark { 0.60 } else { 0.45 }),
         ],
         web_page: super::page_color(system_dark),
     });

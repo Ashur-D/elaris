@@ -209,7 +209,7 @@ struct Linux {
     bitmap: std::sync::atomic::AtomicBool,
     /// Rune failed to import a frame after accepting its buffer, so the view needs bitmaps.
     rune_failed: std::sync::atomic::AtomicBool,
-    /// Each backing store's buffer as Rune imported it, which it does once per buffer.
+    /// Backing stores Rune imported for the current frame size.
     buffers: Mutex<std::collections::HashMap<RuneBufferKey, Arc<DmabufBuffer>>>,
     pending_buffer: Mutex<Option<BufferKey>>,
 }
@@ -459,7 +459,7 @@ type RuneBufferKey = (BufferKey, [u32; 2]);
 #[cfg(target_os = "linux")]
 use elaris_ui::native_surface::linux::{Dmabuf, DmabufBuffer, DmabufPlane};
 
-/// A backing store is rarely more than a handful; this only bounds a resize's leftovers.
+/// Bound the cache even when backing stores turn over without a resize.
 #[cfg(target_os = "linux")]
 const KEPT_BUFFERS: usize = 32;
 
@@ -808,15 +808,13 @@ impl GpuSurface {
                 }
             }
         }
-        let key = (key, [width, height]);
+        let frame_dimensions = [width, height];
+        let key = (key, frame_dimensions);
         let buffer = {
             let mut buffers = linux
                 .buffers
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
-            if buffers.len() >= KEPT_BUFFERS && !buffers.contains_key(&key) {
-                buffers.clear();
-            }
             match buffers.get(&key) {
                 Some(buffer) => Arc::clone(buffer),
                 None => {
@@ -831,13 +829,17 @@ impl GpuSurface {
                         plane,
                         dmabuf.size,
                         dmabuf.format,
-                        [width, height],
+                        frame_dimensions,
                     )
                     .inspect_err(|error| {
                         elaris_core::log::warn!("engine", "Rune cannot import a GPU frame: {error}")
                     }) else {
                         return Ok(Shown::NeedsBitmap);
                     };
+                    buffers.retain(|(_, size), _| *size == frame_dimensions);
+                    if buffers.len() >= KEPT_BUFFERS {
+                        buffers.clear();
+                    }
                     let buffer = Arc::new(buffer);
                     buffers.insert(key, Arc::clone(&buffer));
                     buffer
@@ -982,7 +984,12 @@ mod completion_tests {
 
     fn resized_surface() -> super::GpuSurface {
         let gpu = super::GpuSurface::new();
-        send_frames(&gpu, 1..=20);
+        send_frames(&gpu, 1..=18);
+        let file = tempfile::tempfile().unwrap();
+        file.set_len(4096).unwrap();
+        gpu.show_dmabuf(rune_frame(&file, 1, 19)).unwrap();
+        gpu.show_dmabuf(rune_frame(&file, 2, 20)).unwrap();
+        assert_eq!(gpu.linux().buffers.lock().unwrap().len(), 2);
         gpu
     }
 
@@ -1007,6 +1014,24 @@ mod completion_tests {
             };
             assert!(matches!(gpu.show_dmabuf(frame), Ok(super::Shown::Rune)));
         }
+    }
+
+    #[test]
+    fn resizing_drops_old_imports_but_waits_for_their_readers() {
+        let gpu = super::GpuSurface::new();
+        let linux = gpu.linux();
+        send_frames(&gpu, 1..=1);
+        let reader = gpu.native().latest().unwrap();
+        let first =
+            std::sync::Arc::downgrade(linux.buffers.lock().unwrap().values().next().unwrap());
+
+        send_frames(&gpu, 2..=20);
+        assert_eq!(linux.buffers.lock().unwrap().len(), 1);
+        assert_eq!(first.strong_count(), 1);
+        assert_eq!(gpu.completed(), 0);
+        drop(reader);
+        assert_eq!(first.strong_count(), 0);
+        assert_eq!(gpu.completed(), 19);
     }
 
     #[test]
@@ -1143,6 +1168,34 @@ mod completion_tests {
             scale: 1.0,
             serial,
         }
+    }
+
+    #[test]
+    fn a_full_rune_cache_reuses_same_size_buffers_until_a_valid_miss() {
+        let gpu = super::GpuSurface::new();
+        let linux = gpu.linux();
+        let file = tempfile::tempfile().unwrap();
+        file.set_len(4096).unwrap();
+        gpu.show_dmabuf(rune_frame(&file, 1, 1)).unwrap();
+        let first =
+            std::sync::Arc::downgrade(linux.buffers.lock().unwrap().values().next().unwrap());
+        let limit = super::KEPT_BUFFERS as u64;
+        for serial in 2..=limit {
+            gpu.show_dmabuf(rune_frame(&file, serial as i32, serial))
+                .unwrap();
+        }
+        gpu.show_dmabuf(rune_frame(&file, 1, limit + 1)).unwrap();
+        assert_eq!(first.strong_count(), 2);
+
+        let mut invalid = rune_frame(&file, 0, limit + 2);
+        invalid.height = 33;
+        assert!(matches!(
+            gpu.show_dmabuf(invalid),
+            Ok(super::Shown::NeedsBitmap)
+        ));
+        assert_eq!(linux.buffers.lock().unwrap().len(), super::KEPT_BUFFERS);
+        gpu.show_dmabuf(rune_frame(&file, 0, limit + 3)).unwrap();
+        assert_eq!(linux.buffers.lock().unwrap().len(), 1);
     }
 
     #[test]

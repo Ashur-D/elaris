@@ -182,13 +182,21 @@ impl Browser {
         );
     }
 
-    pub(crate) fn hover_page(&mut self, id: TabId, kind: MouseKind, point: [f32; 2], mods: Mods) {
+    /// Routes the pointer event and reports whether leaving cleared browser UI.
+    pub(crate) fn hover_page(
+        &mut self,
+        id: TabId,
+        kind: MouseKind,
+        point: [f32; 2],
+        mods: Mods,
+    ) -> bool {
         self.input.pointer_point = point;
+        let mut changed = false;
         if kind == MouseKind::Leave {
             if let Some(peek) = self.peek.as_mut().filter(|peek| peek.page.id() == id) {
-                peek.page.clear_page_hover();
+                changed = peek.page.clear_page_hover();
             } else if let Some(tab) = self.tab_mut(id) {
-                tab.clear_page_hover();
+                changed = tab.clear_page_hover();
             }
         }
         if self.input.drag.is_none() && self.accepts_pointer(id) {
@@ -205,6 +213,7 @@ impl Browser {
                 )),
             );
         }
+        changed
     }
 
     /// Sends the scroll to the page unless it is a history swipe. Returns whether the swipe just

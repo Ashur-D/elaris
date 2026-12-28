@@ -1,0 +1,183 @@
+import { readFileSync, writeFileSync } from "node:fs";
+import { Client, Events, GatewayIntentBits, MessageFlags, Options, Partials } from "discord.js";
+import { arena, arenaCommand } from "./arena.mjs";
+import { chat, link } from "./chat.mjs";
+import { codex } from "./codex.mjs";
+import { daily, dailyCommand } from "./daily.mjs";
+import { missedPosts } from "./forum.mjs";
+import { command, issues } from "./issues.mjs";
+import { lessons } from "./lessons.mjs";
+import { luna } from "./luna.mjs";
+import { memory } from "./memory.mjs";
+import { releases } from "./releases.mjs";
+import { reports } from "./reports.mjs";
+import { review } from "./review.mjs";
+import { tracker } from "./tracker.mjs";
+import { vote, voteCommand } from "./vote.mjs";
+import { welcome } from "./welcome.mjs";
+
+try {
+  process.loadEnvFile(new URL(".env", import.meta.url));
+} catch {}
+
+function required(name) {
+  const value = process.env[name]?.trim();
+  if (!value) throw new Error(`Missing ${name}`);
+  return value;
+}
+
+const guildId = required("DISCORD_GUILD_ID");
+const channels = new Set(required("DISCORD_CHANNEL_IDS").split(",").map(id => id.trim()));
+const dailyChannel = process.env.DISCORD_DAILY_CHANNEL_ID?.trim();
+if (dailyChannel && !channels.has(dailyChannel)) {
+  throw new Error("DISCORD_DAILY_CHANNEL_ID must be one of DISCORD_CHANNEL_IDS.");
+}
+const logChannel = process.env.DISCORD_LOG_CHANNEL_ID?.trim();
+const releaseChannel = process.env.DISCORD_RELEASE_CHANNEL_ID?.trim();
+const forums = new Set((process.env.DISCORD_FORUM_IDS ?? "").split(",").map(id => id.trim()).filter(Boolean));
+if (![guildId, ...channels, ...forums, ...[logChannel, releaseChannel].filter(Boolean)].every(id => /^\d{17,20}$/.test(id))) {
+  throw new Error("Set a Discord server ID and comma-separated channel IDs.");
+}
+const token = required("DISCORD_TOKEN");
+const run = codex();
+const scope = { guildId, channels, forums };
+let used = 0;
+const checkUsage = () => run.usage().then(percent => { used = percent; })
+  .catch(error => console.warn(`Couldn't check the Codex limit. ${error.message}`));
+checkUsage();
+setInterval(checkUsage, 2 * 60_000).unref();
+const game = daily(scope, `${import.meta.dirname}/.daily.json`);
+const github = tracker(fetch, new URL(".github-cache.json", import.meta.url));
+const onVote = vote(scope, `${import.meta.dirname}/.vote.json`, github);
+const client = new Client({
+  intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMessages, GatewayIntentBits.GuildMessageReactions,
+    GatewayIntentBits.MessageContent],
+  partials: [Partials.Message, Partials.Reaction, Partials.User],
+  allowedMentions: { parse: [], repliedUser: false },
+  makeCache: Options.cacheWithLimits({ ...Options.DefaultMakeCacheSettings, MessageManager: 0 }),
+});
+
+const filed = reports(github, async ({ user, channel }, text) => {
+  const target = channel ? await client.channels.fetch(channel) : await client.users.fetch(user);
+  await target.send({
+    content: channel ? `<@${user}> ${link(text)}` : link(text),
+    allowedMentions: { users: [user] }, flags: MessageFlags.SuppressEmbeds,
+  });
+}, new URL(".reports.json", import.meta.url));
+const news = releases(github, run, async data => (await client.channels.fetch(releaseChannel)).send(data),
+  `${import.meta.dirname}/.release.json`);
+const taught = lessons(new URL("answers.md", import.meta.url));
+const sync = async () => {
+  try {
+    await github.sync();
+    await github.releases();
+    if (!client.isReady()) return;
+    if (releaseChannel) await news.check();
+    await filed.check();
+  } catch (error) {
+    console.warn(`GitHub sync failed. ${error.message}`);
+  }
+};
+setInterval(sync, 10 * 60_000).unref();
+const battles = arena(scope, `${import.meta.dirname}/.arena.json`, async (channel, message, data) => {
+  const target = await client.guilds.cache.get(guildId).channels.fetch(channel);
+  return target.messages.edit(message, data);
+});
+const answers = review(scope, async data => {
+  if (logChannel) await (await client.channels.fetch(logChannel)).send(data);
+});
+const onCommand = issues(scope, fetch, filed.add);
+const onMessage = chat(scope, luna(run, github.search, { taught: taught.search, latest: github.latest }), onCommand.offer, Date.now, {
+  ...answers, usage: () => used, greet: welcome(`${import.meta.dirname}/.welcomed.json`),
+  notes: memory(new URL("memory.md", import.meta.url)),
+});
+
+client.on(Events.Error, () => console.error("Discord connection error."));
+client.once(Events.ClientReady, async ready => {
+  try {
+    const guild = ready.guilds.cache.get(guildId);
+    if (!guild) throw new Error();
+    for (const entry of [command, dailyCommand, arenaCommand, voteCommand]) await guild.commands.create(entry);
+    setInterval(() => {
+      if (client.isReady()) battles.tick().catch(() => console.warn("Arena update failed."));
+    }, 2000).unref();
+    if (dailyChannel) {
+      const post = () => game.announce(data => guild.channels.cache.get(dailyChannel).send(data))
+        .catch(() => console.warn("Couldn’t post the daily game. Check the channel and permissions."));
+      post();
+      setInterval(post, 60_000).unref();
+    }
+    console.log("Aris is ready.");
+    sync();
+  } catch {
+    console.error("Check the server ID, bot invitation and application command permissions.");
+    await client.destroy();
+    process.exitCode = 1;
+  }
+});
+const onlineFile = new URL(".online", import.meta.url);
+let online = Date.now();
+try {
+  online = Number(readFileSync(onlineFile, "utf8")) || online;
+} catch {}
+let caughtUp = false;
+function markOnline() {
+  online = Date.now();
+  writeFileSync(onlineFile, String(online));
+}
+setInterval(() => {
+  // A long gap means the computer slept, so keep the old time until Aris has caught up.
+  if (caughtUp && client.isReady() && Date.now() - online < 60_000) markOnline();
+}, 10_000).unref();
+client.on(Events.ShardResume, () => { if (caughtUp) markOnline(); });
+// Fires on startup and whenever Discord starts a new session, such as after the computer slept.
+client.on(Events.ShardReady, async () => {
+  const guild = client.guilds.cache.get(guildId);
+  for (const id of channels) {
+    try {
+      const messages = await (await client.channels.fetch(id)).messages.fetch({ limit: 50 });
+      const people = new Set(messages.filter(message => !message.author.bot).map(message => message.author.id));
+      await Promise.all([...people].map(person => guild.members.fetch(person).catch(() => null)));
+      await onMessage.catchUp(messages.values(), online);
+    } catch (error) {
+      console.warn(`Couldn't catch up on a channel. ${error.message}`);
+    }
+  }
+  if (forums.size) {
+    try {
+      const { threads } = await guild.channels.fetchActiveThreads();
+      for (const message of await missedPosts([...threads.filter(thread => forums.has(thread.parentId)).values()], online)) {
+        await onMessage(message, true);
+      }
+    } catch (error) {
+      console.warn(`Couldn't catch up on the forums. ${error.message}`);
+    }
+  }
+  caughtUp = true;
+  markOnline();
+});
+client.on(Events.MessageCreate, message => {
+  const handle = message.channelId === logChannel ? taught.onReply : onMessage;
+  handle(message).catch(() => console.warn("Discord reply failed."));
+});
+client.on(Events.MessageReactionAdd, (reaction, user) => {
+  answers.onReaction(reaction, user).catch(error => console.warn(`Couldn't log a reaction. ${error.message}`));
+});
+client.on(Events.InteractionCreate, interaction => {
+  for (const handle of [onCommand, game.interact, battles.interact, onVote]) {
+    handle(interaction).catch(() => console.warn("Discord interaction failed."));
+  }
+});
+for (const signal of ["SIGTERM", "SIGINT"]) {
+  process.once(signal, () => {
+    run.stop();
+    client.destroy();
+  });
+}
+try {
+  await client.login(token);
+} catch {
+  console.error("Discord login failed. Check the bot token and Message Content Intent.");
+  await client.destroy();
+  process.exitCode = 1;
+}

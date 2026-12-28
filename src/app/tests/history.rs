@@ -42,9 +42,9 @@ fn archive_persists_searches_reopens_in_space_and_clears_with_history() {
     state.history_page.input.replace_text("work");
     state.history_search_changed(&mut tx);
     store.flush_on_close().unwrap();
-    state.poll_history_page(&mut tx, false);
+    state.poll_history_page(&mut tx);
     store.flush_on_close().unwrap();
-    state.poll_history_page(&mut tx, false);
+    state.poll_history_page(&mut tx);
     let url = state.history_page.page.as_ref().unwrap().entries[0]
         .entry
         .url
@@ -138,7 +138,7 @@ fn download_history_reset_waits_for_storage_and_reports_failure_with_or_without_
             state.confirm_clear_data(tx);
             assert!(state.toasts.shown.is_empty());
             store.flush_on_close().unwrap();
-            state.poll_history_page(tx, false);
+            state.poll_history_page(tx);
             assert!(state.poll_clear_data(tx));
         };
         clear(&mut state, &mut tx);
@@ -172,7 +172,7 @@ fn clear_downloads(state: &mut AppState, range: ClearRange, history: bool) {
     state.confirm_clear_data(&mut tx);
     assert!(state.toasts.shown.is_empty());
     state.storage.as_ref().unwrap().flush_on_close().unwrap();
-    state.poll_history_page(&mut tx, false);
+    state.poll_history_page(&mut tx);
     assert!(state.poll_clear_data(&mut tx));
 }
 
@@ -229,7 +229,7 @@ fn bounded_download_history_clear_preserves_older_records_before_and_after_start
                 state.browser.seed_download(download.clone());
             }
             store.mark_startup_data_applied();
-            assert!(state.poll_history_page(&mut Tx::default(), false));
+            assert!(state.poll_history_page(&mut Tx::default()));
         }
         let mut listed: Vec<_> = state
             .browser
@@ -287,7 +287,7 @@ fn a_failed_download_history_clear_leaves_every_record_for_the_next_save() {
         assert_eq!(state.clear_data_failure(), Some(DOWNLOADS_NOT_CLEARED));
         if !applied {
             apply(&state);
-            state.poll_history_page(&mut Tx::default(), false);
+            state.poll_history_page(&mut Tx::default());
         }
         assert_eq!(state.browser.downloads().len(), 2);
 
@@ -359,6 +359,77 @@ fn bounded_download_history_clear_reports_encoding_errors() {
 }
 
 #[test]
+fn background_history_only_rebuilds_windows_showing_results() {
+    let root = tempfile::tempdir().unwrap();
+    let store = Arc::new(Storage::open(storage::Paths::for_profile_root(root.path())).unwrap());
+    let mut state = AppState::new(Some("https://current.example/"));
+    state.storage = Some(store.clone());
+    let mut window =
+        elaris_ui::Runtime::new(state, crate::ui::view, (960.0, 640.0), Default::default());
+    window.poll = Some(crate::app::poll);
+    store.flush_on_close().unwrap();
+    super::settle(&mut window);
+    let before = window.stats.commits;
+    for i in 0..8 {
+        store
+            .history()
+            .record_visit(&format!("https://saved-{i}.example/"), "Saved")
+            .unwrap();
+        store.flush_on_close().unwrap();
+        window.frame(0.01);
+    }
+    assert_eq!(window.stats.commits - before, 0);
+
+    window.update(|state, _| {
+        state.open_omnibox(crate::omnibox::Mode::New);
+        state.omnibox.input.insert("saved");
+        state.omnibox_edited();
+    });
+    super::settle(&mut window);
+    assert!(window.state.omnibox.completion_pending());
+    let before = window.stats.commits;
+    store.history().request_search("saved").unwrap();
+    store.flush_on_close().unwrap();
+    window.frame(0.01);
+    assert!(window.stats.commits > before);
+    assert!(!window.state.omnibox.completion_pending());
+}
+
+#[test]
+fn a_clear_in_another_window_cannot_reveal_a_queued_history_page() {
+    for received in [false, true] {
+        let root = tempfile::tempdir().unwrap();
+        let store = Arc::new(Storage::open(storage::Paths::for_profile_root(root.path())).unwrap());
+        let mut state = AppState::new(Some("elaris://history"));
+        state.storage = Some(store.clone());
+        settle(&mut state);
+        let url = "https://cleared.example/";
+        store.history().record_visit(url, "Cleared").unwrap();
+        store.flush_on_close().unwrap();
+        let poll = |state: &mut AppState| crate::app::poll(state, 0.0, &mut Tx::default());
+        state.request_history_page();
+        store.flush_on_close().unwrap();
+        assert!(state.history_page.loading);
+        assert!(listed(&state).is_empty());
+        if received {
+            poll(&mut state);
+            assert_eq!(listed(&state), [url]);
+        }
+
+        store
+            .history()
+            .mutate(state.window_id + 1, HistoryMutation::Clear)
+            .unwrap();
+        store.flush_on_close().unwrap();
+        poll(&mut state);
+        assert!(listed(&state).is_empty(), "already received: {received}");
+        settle(&mut state);
+        assert!(listed(&state).is_empty());
+        assert!(!state.history_page.loading);
+    }
+}
+
+#[test]
 fn an_open_history_page_follows_changes_from_another_window() {
     let root = tempfile::tempdir().unwrap();
     let store =
@@ -380,6 +451,11 @@ fn an_open_history_page_follows_changes_from_another_window() {
     store.flush_on_close().unwrap();
     settle(&mut state);
     assert_eq!(shown(&state), 1);
+
+    store.history().request_search("saved").unwrap();
+    store.flush_on_close().unwrap();
+    crate::app::poll(&mut state, 0.0, &mut Tx::default());
+    assert!(!state.history_page.loading);
 
     state.toggle_history_selection(url);
     state.history_page.confirming = Some(crate::app::HistoryConfirm::Delete);
@@ -430,7 +506,7 @@ fn clearing_browsing_data_in_a_private_window_keeps_saved_data() {
         state.confirm_clear_data(&mut Tx::default());
         assert!(state.clear_data.is_none());
         store.flush_on_close().unwrap();
-        state.poll_history_page(&mut Tx::default(), false);
+        state.poll_history_page(&mut Tx::default());
         let visits = db.list_page("", None, false).unwrap().entries.len();
         let downloads = state
             .browser
@@ -824,14 +900,14 @@ fn history_mutation_preserves_tabs_and_query_on_success_or_failure() {
     };
     let pump = |state: &mut AppState| {
         state.storage.as_ref().unwrap().flush_on_close().unwrap();
-        state.poll_history_page(&mut Tx::default(), false);
+        state.poll_history_page(&mut Tx::default());
     };
 
     let url = "https://example.com/";
     record(&state, url);
     record(&state, "https://example.org/");
     state.history_page.input.replace_text("example");
-    state.poll_history_page(&mut Tx::default(), false);
+    state.poll_history_page(&mut Tx::default());
     pump(&mut state);
     assert_eq!(state.history_page.page.as_ref().unwrap().entries.len(), 2);
 
@@ -902,12 +978,12 @@ fn with_a_work_history_tab(
 /// Runs what the history page asked for, including the reload that follows a change.
 fn settle(state: &mut AppState) {
     for _ in 0..3 {
-        state.poll_history_page(&mut Tx::default(), false);
+        state.poll_history_page(&mut Tx::default());
         for (_, storage) in state.history_storages() {
             storage.flush_on_close().unwrap();
         }
     }
-    state.poll_history_page(&mut Tx::default(), false);
+    state.poll_history_page(&mut Tx::default());
 }
 
 fn listed(state: &AppState) -> Vec<&str> {
@@ -961,10 +1037,10 @@ fn a_late_result_never_shows_in_another_profiles_history_tab() {
     let dir = tempfile::tempdir().unwrap();
     let (mut state, _, work) = with_a_work_history_tab(&dir);
     // Work's page is loaded but not yet received when the space's own tab comes on screen.
-    state.poll_history_page(&mut Tx::default(), false);
+    state.poll_history_page(&mut Tx::default());
     work.storage().flush_on_close().unwrap();
     open_history(&mut state, &mut Tx::default());
-    state.poll_history_page(&mut Tx::default(), false);
+    state.poll_history_page(&mut Tx::default());
     assert!(!listed(&state).contains(&"https://work-visit.example/"));
     settle(&mut state);
     assert_eq!(listed(&state), ["https://home-visit.example/"]);

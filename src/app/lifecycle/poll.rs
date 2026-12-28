@@ -3,8 +3,11 @@
 use elaris_ui::Tx;
 
 use super::super::{APP_NAME, AppState};
-use crate::tab::{Tab, TabId, TabSection};
+use crate::browser::Polled;
+use crate::tab::{Tab, TabId};
 use elaris_session::internal::InternalPage;
+
+mod window;
 
 /// Rune's per-frame hook: forwards UI changes to the browser and shows what it reported.
 pub(crate) fn poll(state: &mut AppState, clock: f64, tx: &mut Tx) -> bool {
@@ -19,75 +22,17 @@ pub(crate) fn poll(state: &mut AppState, clock: f64, tx: &mut Tx) -> bool {
     state.follow_space_profile();
     state.report_incomplete_quit_cleanup(tx);
     state.offer_session_recovery(tx);
-    let profile_deleted = state.poll_profile_deletion(tx);
+    let mut changed = state.poll_profile_deletion(tx);
     let startup_data_changed = state.poll_startup_data();
-    let filter_file_import_changed = state.poll_filter_file_import(tx);
-    let bookmark_import_changed = state.poll_bookmark_import(tx);
-    let default_browser_changed = state.poll_default_browser_prompt(tx);
-    let feedback_changed = state.feedback.poll();
+    changed |= startup_data_changed;
+    changed |= state.poll_filter_file_import(tx);
+    changed |= state.poll_bookmark_import(tx);
+    changed |= state.poll_default_browser_prompt(tx);
+    changed |= state.feedback.poll();
     state.browser.sync_pointer_lock(clock, tx);
-    let idle_changed = state.poll_idle(tx) | crate::ui::viewport::poll_handle(state, clock, tx);
-    #[cfg(any(
-        all(feature = "update-preview", debug_assertions),
-        all(target_os = "linux", feature = "linux-updates"),
-        all(target_os = "macos", feature = "sparkle")
-    ))]
-    let idle_changed = idle_changed | {
-        let revision = crate::ui::updates::revision();
-        let changed = state.update_revision != revision;
-        if changed {
-            state.update_revision = revision;
-            crate::ui::updates::sync_outline(&state.update_outline_trim);
-            #[cfg(all(
-                target_os = "macos",
-                feature = "sparkle",
-                not(all(feature = "update-preview", debug_assertions))
-            ))]
-            elaris_updater::sparkle::install(true);
-            #[cfg(all(
-                target_os = "linux",
-                feature = "linux-updates",
-                not(all(feature = "update-preview", debug_assertions))
-            ))]
-            if super::super::linux_updates::request_restart() && state.update_can_restart(tx) {
-                super::super::linux_updates::preflight_restart();
-            }
-            tx.animated();
-        }
-        changed
-    };
-    #[cfg(target_os = "macos")]
-    let deactivated_drag = super::super::transfer::in_progress()
-        && !crate::platform::macos::window::application_active()
-        && super::cancel_deactivated_drag(state, tx);
-    #[cfg(not(target_os = "macos"))]
-    let deactivated_drag = false;
-    // Before a released drag from another window picks its target.
-    if state.browser.section_root(TabSection::Pinned).is_empty() {
-        state
-            .tab_drag
-            .forget_empty_pinned(state.browser.shown_tabs());
-    }
-    state.tab_drag.sync_membership(&state.browser);
-    if state
-        .renaming_tab
-        .is_some_and(|tab| state.browser.tab(tab).is_none())
-    {
-        state.cancel_tab_rename();
-    }
-    let incoming_drag = super::super::cross_window_drag::poll(state, tx);
-    let transferred = state.advance_tab_transfer(tx);
-    #[cfg(target_os = "macos")]
-    let native_preview_changed = crate::platform::macos::drag_overlay::poll(state, tx);
-    #[cfg(not(target_os = "macos"))]
-    let native_preview_changed = false;
-    #[cfg(elaris_ui = "macos")]
-    let customize_changed = crate::platform::macos::customize::poll(state)
-        | crate::platform::macos::folder_style::poll(state)
-        | crate::platform::macos::site_controls::poll(state, tx);
-    #[cfg(not(elaris_ui = "macos"))]
-    let customize_changed = false;
-    super::super::detach::poll(state, tx);
+    let idle_changed = window::poll_idle(state, clock, tx);
+    changed |= window::poll_interactions(state, tx);
+
     let page_key = crate::ui::viewport::page_focus_key(&state.browser);
     let focused = tx.focused() == Some(page_key);
     let focus_changed = state.browser.set_viewport_focus(focused);
@@ -96,51 +41,95 @@ pub(crate) fn poll(state: &mut AppState, clock: f64, tx: &mut Tx) -> bool {
     if refocusing {
         tx.focus_when_shown(page_key, false);
     }
+    changed |= focus_changed;
     // Before this frame's page updates, so a load that starts now is drawn empty once first.
     let load_released = state.browser.release_load_progress();
-    let settling = crate::ui::settle_sidebar(state, tx);
-    let link_copy_settled = crate::ui::settle_copy_link(state, clock);
-    #[cfg(not(target_os = "linux"))]
-    let font_changed = state.sync_font(tx);
+    changed |= load_released;
+    changed |= window::settle_chrome(state, clock, tx);
     let peek_settled = crate::ui::settle_sidebar_peek(state, clock, tx);
-    let site_action_settled = crate::ui::settle_site_action(state, clock);
-    let highlight_settled = state.settle_settings_highlight(clock, tx);
-    let press_ripple_advanced = crate::ui::press_ripple::advance(state, clock, tx);
-    let zoom_chip_settled = crate::ui::settle_zoom_chip(state, clock);
-    let animated_icons_settled = crate::ui::components::animated_icon::settle(state, clock, tx);
-    let cpu_notice = !state.cpu_notice_shown && crate::engine::cpu_fallback();
-    if cpu_notice {
-        state.cpu_notice_shown = true;
-        state.toasts.show(
-            tx,
-            crate::toast::Toast::new("GPU unavailable. Using CPU rendering")
-                .icon(&crate::ui::icons::INFO)
-                .detail("Scrolling and animations may be slower.")
-                .persistent(),
-        );
-    }
-    let toast_settled = state.toasts.settle(clock);
-    if toast_settled {
-        tx.animated();
-    }
-    let zoom_chip_shown = match state.browser.take_zoom_changed() {
-        Some(id) => {
-            state.zoom_chip = Some((id, clock + crate::ui::theme::ZOOM_CHIP_SECONDS));
-            tx.wake_after(std::time::Duration::from_secs_f64(
-                crate::ui::theme::ZOOM_CHIP_SECONDS,
-            ));
-            true
-        }
-        None => false,
-    };
-    // A poll commit mounts and unmounts at once unless asked: the chip's enter and exit need this.
-    if zoom_chip_settled || zoom_chip_shown {
-        tx.animated();
-    }
+
     let previous_peek = state.browser.peek.as_ref().map(|peek| peek.page.id());
     let tab_count = state.browser.tabs().len();
     let previous_fullscreen = state.browser.fullscreen_tab().is_some();
     state.browser.expire_fullscreen_resize(clock);
+    let mut polled = poll_browser(state, tx);
+    changed |= state.poll_content_blocker_results(&polled, tx);
+    changed |= super::super::mini::poll(state, tx);
+    open_popups(state, &mut polled);
+    present_opened_tabs(state, &mut polled, tx);
+    present_screenshots(state, &polled, tx);
+    if !polled.downloads_changed.is_empty() && state.downloads_open {
+        crate::ui::reconcile_downloads_panel(state, tx);
+    }
+    recover_from_crashes(state, &mut polled, tx);
+    changed |= crate::ui::settle_downloads_shelf(state, clock, tx);
+    state.poll_tab_close(&polled, tx);
+    polled.changed |= state.poll_archive(tx);
+    let page_fullscreen = state.browser.fullscreen_tab().is_some();
+    let fullscreen_changed = previous_fullscreen != page_fullscreen;
+    let wants_fullscreen =
+        window::sync_fullscreen(state, clock, tx, fullscreen_changed, page_key, refocusing);
+    changed |= poll_page_controls(state, clock, tx, &mut polled, previous_peek);
+
+    // A reload can break up a split, which the drag then has to see before the view builds.
+    changed |= update_configuration(state, &polled, tx);
+    changed |= update_tab_drag(state, clock, tx);
+    let showing_privacy_settings = shows_privacy_settings(state);
+    changed |= update_browsing_data_size(state, clock, tx, showing_privacy_settings);
+    changed |= state.sync_shared_settings();
+    changed |= state.sync_separate_favourites();
+    state.follow_keybindings();
+    let gpc = showing_privacy_settings.then(|| state.gpc_switch_value());
+    let gpc_changed = std::mem::replace(&mut state.displayed_gpc, gpc) != gpc && gpc.is_some();
+    #[cfg(target_os = "linux")]
+    {
+        polled.changed |= window::poll_backdrop(state, tx, page_fullscreen);
+    }
+    window::sync_hosted_pages(state, page_fullscreen, wants_fullscreen);
+    #[cfg(target_os = "linux")]
+    {
+        changed |= crate::platform::linux::appearance::sync(&mut state.settings);
+        changed |= state.sync_font(tx);
+    }
+    changed |= state.sync_profile_directory();
+    changed |= crate::ui::widen_sidebar(state, tx);
+    changed |= state.sync_shared_permissions();
+    changed |= crate::ui::permission_prompt::poll(state, clock, tx);
+    persist_downloads(state, &polled, startup_data_changed);
+    update_accessibility(state, tx);
+
+    polled.changed |= state.poll_omnibox_navigation(&polled, tx);
+    record_history_updates(state, &polled);
+    refresh_find_after_navigation(state, &polled);
+    state.persist_session_if_changed();
+    changed |= poll_services(state, clock, tx, &mut polled);
+    apply_page_updates(state, &mut polled, tx);
+    window::sync_wake_lock(state, tx);
+    // A poll commit lands at once unless asked, which would snap the load bar to its progress.
+    if load_released || polled.progress_changed || state.browser.tabs().len() != tab_count {
+        tx.animated();
+    }
+    changed |= poll_previews(state, clock, tx, &polled);
+    if cfg!(target_os = "linux") && fullscreen_changed {
+        // The page already has its new layout, so the sidebar must not slide after it.
+        tx.instant();
+    }
+    changed |= std::mem::take(&mut state.spaces_ui.settle_pending);
+    // After every tab change above, so a tab opened this frame has its row in this frame's commit.
+    let tab_revealed = crate::ui::reveal_active_tab(state, tx);
+    // Let page notices such as validation errors take the foreground first.
+    announce_downloads(state, &mut polled, tx);
+    changed |= polled.changed;
+    // A reveal needs that commit even in an inactive window: it finds the row in what was built.
+    // A floating sidebar slides out of one the pointer left for another app.
+    idle_changed
+        || tab_revealed
+        || gpc_changed
+        || peek_settled
+        || (changed && state.window_active != Some(false))
+}
+
+fn poll_browser(state: &mut AppState, tx: &mut Tx) -> Polled {
     // A restarted engine starts from nothing, so it takes the settings before its pages open.
     let restarted = state.browser.notice_restart();
     #[cfg(feature = "ladybird-bridge")]
@@ -158,9 +147,10 @@ pub(crate) fn poll(state: &mut AppState, clock: f64, tx: &mut Tx) -> bool {
     }
     polled.changed |= state.return_to_link_source();
     polled.changed |= state.poll_shields_picker(&polled, tx);
-    let content_blocking_changed = state.poll_content_blocker_results(&polled, tx);
-    let mini_changed = super::super::mini::poll(state, tx);
-    open_popups(state, &mut polled);
+    polled
+}
+
+fn present_opened_tabs(state: &mut AppState, polled: &mut Polled, tx: &mut Tx) {
     if let Some(tab) = polled.activate
         && state.browser.tab(tab).is_some()
     {
@@ -193,65 +183,35 @@ pub(crate) fn poll(state: &mut AppState, clock: f64, tx: &mut Tx) -> bool {
             tx.wake_after(std::time::Duration::ZERO);
         }
     }
-    present_screenshots(state, &polled, tx);
-    if !polled.downloads_changed.is_empty() && state.downloads_open {
-        crate::ui::reconcile_downloads_panel(state, tx);
-    }
-    recover_from_crashes(state, &mut polled, tx);
-    let shelf_settled = crate::ui::settle_downloads_shelf(state, clock, tx);
-    state.poll_tab_close(&polled, tx);
-    polled.changed |= state.poll_archive(tx);
-    let page_fullscreen = state.browser.fullscreen_tab().is_some();
-    let new_page_key = crate::ui::viewport::page_focus_key(&state.browser);
-    if previous_fullscreen != page_fullscreen && page_key != new_page_key {
-        // A split's active page moves to the only pane and back.
-        if refocusing {
-            tx.focus_when_shown(new_page_key, false);
-        } else if tx.focused() == Some(page_key) {
-            tx.return_focus(new_page_key, false);
-        }
-    }
-    let wants_fullscreen = state
-        .browser
-        .active_tab()
-        .is_some_and(crate::tab::Tab::wants_fullscreen);
-    let window_change = state.fullscreen.update_page(wants_fullscreen);
-    if let Some(fullscreen) = window_change {
-        tx.set_full_screen(fullscreen);
-    }
-    if cfg!(target_os = "linux")
-        && (window_change.is_some() || previous_fullscreen != page_fullscreen)
-    {
-        // The page area has its old size until the window lays out anew. A compositor may decline
-        // the request or keep the same window size.
-        let timeout = std::time::Duration::from_millis(50);
-        state
-            .browser
-            .defer_fullscreen_resize(clock + timeout.as_secs_f64());
-        tx.wake_after(timeout);
-    }
-    #[cfg(target_os = "linux")]
-    state.browser.answer_fullscreen_resize();
-    crate::ui::form_picker::poll(state, &mut polled, tx);
-    state.poll_download_prompts(&mut polled, tx);
-    let peek_changed = update_peek(state, previous_peek, clock, tx);
-    close_site_controls_after_navigation(state, &polled);
-    let page_menu_closed = close_page_menu_after_navigation(state, &polled, tx);
+}
+
+fn poll_page_controls(
+    state: &mut AppState,
+    clock: f64,
+    tx: &mut Tx,
+    polled: &mut Polled,
+    previous_peek: Option<TabId>,
+) -> bool {
+    crate::ui::form_picker::poll(state, polled, tx);
+    state.poll_download_prompts(polled, tx);
+    let mut changed = update_peek(state, previous_peek, clock, tx);
+    close_site_controls_after_navigation(state, polled);
+    let page_menu_closed = close_page_menu_after_navigation(state, polled, tx);
     let page_ui_closed = state.sync_page_ui() || page_menu_closed;
     if page_ui_closed {
         // The native site controls popover was polled above, and closes on the next poll.
         tx.wake_after(std::time::Duration::ZERO);
     }
 
-    let context_menu_changed = crate::ui::components::menu::poll_highlight(state, tx);
+    changed |= crate::ui::components::menu::poll_highlight(state, tx);
     let context_menu_open =
         state.context_menu().is_some() || state.page_menu.open() || state.reload_menu.is_some();
     crate::ui::components::menu::present_native(state, tx, context_menu_open);
-    let switcher_changed = crate::ui::tab_switcher::reconcile(state, tx);
+    changed |= crate::ui::tab_switcher::reconcile(state, tx);
     state.sync_find_tab();
     state.sync_downloads_filter();
     state.sync_omnibox_tab();
-    update_find_selection(state, &polled);
+    update_find_selection(state, polled);
     let folders_opened = state
         .browser
         .set_open_folders_on_peek(state.horizontal_tabs());
@@ -259,16 +219,17 @@ pub(crate) fn poll(state: &mut AppState, clock: f64, tx: &mut Tx) -> bool {
         tx.animated();
     }
     state.follow_space_profile();
-    // A reload can break up a split, which the drag then has to see before the view builds.
-    let configuration_changed = update_configuration(state, &polled, tx);
-    let tab_drag_changed = update_tab_drag(state, clock, tx);
+    changed || page_ui_closed || folders_opened
+}
+
+fn shows_privacy_settings(state: &AppState) -> bool {
     let shows_privacy = |tab: &Tab| {
         tab.internal.as_ref().is_some_and(|route| {
             route.page() == Some(InternalPage::Settings)
                 && crate::ui::internal::settings_category(route.section()) == "settings-privacy"
         })
     };
-    let showing_privacy_settings = state.browser.displayed_split().map_or_else(
+    state.browser.displayed_split().map_or_else(
         || state.browser.active_tab().is_some_and(shows_privacy),
         |split| {
             split
@@ -277,49 +238,10 @@ pub(crate) fn poll(state: &mut AppState, clock: f64, tx: &mut Tx) -> bool {
                 .flatten()
                 .any(|&id| state.browser.tab(id).is_some_and(shows_privacy))
         },
-    );
-    let browsing_data_changed =
-        update_browsing_data_size(state, clock, tx, showing_privacy_settings);
-    let shared_settings_changed = state.sync_shared_settings() | state.sync_separate_favourites();
-    state.follow_keybindings();
-    let gpc = showing_privacy_settings.then(|| state.gpc_switch_value());
-    let gpc_changed = std::mem::replace(&mut state.displayed_gpc, gpc) != gpc && gpc.is_some();
+    )
+}
 
-    #[cfg(target_os = "linux")]
-    {
-        use elaris_ui::WindowBackdrop;
-
-        polled.changed |= state.blur.poll();
-        let enabled = if state.color_mix().is_some() {
-            crate::ui::theme::window_glass(state)
-        } else {
-            state.settings.glass_enabled
-        };
-        let backdrop = if enabled && !state.blur.disabled && !page_fullscreen {
-            WindowBackdrop::Blur
-        } else {
-            WindowBackdrop::None
-        };
-        if state.requested_backdrop != Some(backdrop) {
-            tx.set_window_backdrop(backdrop);
-            state.requested_backdrop = Some(backdrop);
-        }
-    }
-    // A page leaving fullscreen goes back to the window's own drawing while it still looks the same.
-    let can_host = !crate::ui::theme::window_glass(state) || (page_fullscreen && wants_fullscreen);
-    let hosted_pages_allowed = if cfg!(target_os = "linux") {
-        can_host
-    } else {
-        cfg!(target_os = "macos") || (!state.settings.rune_compositor && can_host)
-    };
-    state.browser.set_hosted_pages_allowed(hosted_pages_allowed);
-    #[cfg(target_os = "linux")]
-    let font_changed =
-        crate::platform::linux::appearance::sync(&mut state.settings) | state.sync_font(tx);
-    let profiles_changed = state.sync_profile_directory();
-    let sidebar_widened = crate::ui::widen_sidebar(state, tx);
-    let shared_permissions_changed = state.sync_shared_permissions();
-    let guards_changed = crate::ui::permission_prompt::poll(state, clock, tx);
+fn persist_downloads(state: &mut AppState, polled: &Polled, startup_data_changed: bool) {
     for &profile in &polled.downloads_changed {
         state.persist_download_history(profile);
     }
@@ -328,6 +250,9 @@ pub(crate) fn poll(state: &mut AppState, clock: f64, tx: &mut Tx) -> bool {
     if startup_data_changed || !polled.downloads_changed.is_empty() {
         state.retire_unused_profiles();
     }
+}
+
+fn update_accessibility(state: &mut AppState, tx: &mut Tx) {
     let accessibility = state.browser.take_accessibility_changes();
     for tree in accessibility.removed {
         tx.remove_accessibility_subtree(tree);
@@ -335,39 +260,24 @@ pub(crate) fn poll(state: &mut AppState, clock: f64, tx: &mut Tx) -> bool {
     for update in accessibility.updates {
         tx.update_accessibility_subtree(update);
     }
-    polled.changed |= state.poll_omnibox_navigation(&polled, tx);
-    record_history_updates(state, &polled);
-    refresh_find_after_navigation(state, &polled);
-    state.persist_session_if_changed();
-    let (history_page_changed, history_changed) = poll_history(state, &polled, tx);
-    if history_changed {
-        state.complete_pending_omnibox();
-    }
-    state.note_tab_memory(&polled);
-    let task_manager_changed = state.poll_task_manager(&mut polled, tx);
-    let extensions_changed = state.poll_extensions(&mut polled);
+}
+
+fn poll_services(state: &mut AppState, clock: f64, tx: &mut Tx, polled: &mut Polled) -> bool {
+    let mut changed = state.poll_history_page(tx);
+    changed |= state.poll_clear_data(tx);
+    changed |= state.poll_omnibox_history();
+    state.note_tab_memory(polled);
+    changed |= state.poll_task_manager(polled, tx);
+    changed |= state.poll_extensions(polled);
     state.poll_memory_saver(tx);
-    let bookmarks_changed = state.poll_bookmarks() | state.poll_bookmark_details(&polled, tx);
-    let passport_changed = state.poll_passport(clock, tx);
-    let fonts_changed = state.poll_installed_fonts();
-    apply_page_updates(state, &mut polled, tx);
-    let holds_lock = |id| {
-        state
-            .browser
-            .tab(id)
-            .is_some_and(|tab| tab.screen_wake_lock)
-    };
-    tx.set_keep_awake(
-        state.browser.selection.active().is_some_and(holds_lock)
-            || state
-                .browser
-                .displayed_split()
-                .is_some_and(|split| split.panes().iter().flatten().copied().any(holds_lock)),
-    );
-    // A poll commit lands at once unless asked, which would snap the load bar to its progress.
-    if load_released || polled.progress_changed || state.browser.tabs().len() != tab_count {
-        tx.animated();
-    }
+    changed |= state.poll_bookmarks();
+    changed |= state.poll_bookmark_details(polled, tx);
+    changed |= state.poll_passport(clock, tx);
+    changed |= state.poll_installed_fonts();
+    changed
+}
+
+fn poll_previews(state: &mut AppState, clock: f64, tx: &mut Tx, polled: &Polled) -> bool {
     let folder_panel_changed = crate::ui::poll_folder_panel(state, clock, tx);
     let toolbar_changed = state.compact_toolbar()
         && state
@@ -381,73 +291,7 @@ pub(crate) fn poll(state: &mut AppState, clock: f64, tx: &mut Tx) -> bool {
     let preview_changed = folder_panel_changed | crate::ui::poll_tab_preview(state, clock, tx)
         || crate::ui::displayed_tab_preview(state)
             .is_some_and(|id| polled.thumbnails_ready.contains(&id));
-    if cfg!(target_os = "linux") && previous_fullscreen != page_fullscreen {
-        // The page already has its new layout, so the sidebar must not slide after it.
-        tx.instant();
-    }
-    let swipe_interrupted = std::mem::take(&mut state.spaces_ui.settle_pending);
-    // After every tab change above, so a tab opened this frame has its row in this frame's commit.
-    let tab_revealed = crate::ui::reveal_active_tab(state, tx);
-    // Let page notices such as validation errors take the foreground first.
-    announce_downloads(state, &mut polled, tx);
-    let changed = deactivated_drag
-        || swipe_interrupted
-        || profile_deleted
-        || startup_data_changed
-        || filter_file_import_changed
-        || bookmark_import_changed
-        || default_browser_changed
-        || feedback_changed
-        || mini_changed
-        || native_preview_changed
-        || customize_changed
-        || incoming_drag
-        || transferred
-        || polled.changed
-        || content_blocking_changed
-        || guards_changed
-        || peek_changed
-        || shelf_settled
-        || toolbar_changed
-        || preview_changed
-        || history_changed
-        || history_page_changed
-        || task_manager_changed
-        || extensions_changed
-        || bookmarks_changed
-        || passport_changed
-        || fonts_changed
-        || settling
-        || link_copy_settled
-        || font_changed
-        || site_action_settled
-        || highlight_settled
-        || press_ripple_advanced
-        || zoom_chip_settled
-        || zoom_chip_shown
-        || animated_icons_settled
-        || cpu_notice
-        || toast_settled
-        || focus_changed
-        || load_released
-        || configuration_changed
-        || browsing_data_changed
-        || shared_settings_changed
-        || profiles_changed
-        || sidebar_widened
-        || shared_permissions_changed
-        || context_menu_changed
-        || switcher_changed
-        || page_ui_closed
-        || tab_drag_changed
-        || folders_opened;
-    // A reveal needs that commit even in an inactive window: it finds the row in what was built.
-    // A floating sidebar slides out of one the pointer left for another app.
-    idle_changed
-        || tab_revealed
-        || gpc_changed
-        || peek_settled
-        || (changed && state.window_active != Some(false))
+    toolbar_changed || preview_changed
 }
 
 fn update_browsing_data_size(
@@ -481,7 +325,7 @@ fn update_browsing_data_size(
 /// Tells the user when a page or the web engine crashed, and brings back what it can without
 /// being asked: a crashed page reloads in the background, unless it ran out of memory or already
 /// crashed again straight after such a reload, and a restarted engine reopens the tabs.
-fn recover_from_crashes(state: &mut AppState, polled: &mut crate::browser::Polled, tx: &mut Tx) {
+fn recover_from_crashes(state: &mut AppState, polled: &mut Polled, tx: &mut Tx) {
     use crate::toast::Toast;
     use crate::ui::icons;
     for (id, crash) in std::mem::take(&mut polled.crashed) {
@@ -520,7 +364,7 @@ fn recover_from_crashes(state: &mut AppState, polled: &mut crate::browser::Polle
 
 /// Shows finished screenshots in the downloads panel. One the panel does not list, or cannot show
 /// over what is open, is confirmed with a toast.
-fn present_screenshots(state: &mut AppState, polled: &crate::browser::Polled, tx: &mut Tx) {
+fn present_screenshots(state: &mut AppState, polled: &Polled, tx: &mut Tx) {
     if polled.screenshots.is_empty() {
         return;
     }
@@ -546,7 +390,7 @@ fn present_screenshots(state: &mut AppState, polled: &crate::browser::Polled, tx
 }
 
 /// Completion is visible in every layout. Only show progress when the downloads button is hidden.
-fn announce_downloads(state: &mut AppState, polled: &mut crate::browser::Polled, tx: &mut Tx) {
+fn announce_downloads(state: &mut AppState, polled: &mut Polled, tx: &mut Tx) {
     use elaris_core::downloads::Notice;
 
     let listed = state.browser.downloads_owner();
@@ -599,7 +443,7 @@ fn started_message(started: &[String]) -> Option<String> {
 }
 
 /// Headless tooling opens no windows, so a popup is a tab there.
-fn open_popups(state: &mut AppState, polled: &mut crate::browser::Polled) {
+fn open_popups(state: &mut AppState, polled: &mut Polled) {
     for (source, url, request) in std::mem::take(&mut polled.mini_links) {
         state.open_mini_link(source, url, request);
         polled.changed = true;
@@ -637,7 +481,7 @@ fn update_peek(state: &mut AppState, previous: Option<TabId>, clock: f64, tx: &m
     crate::ui::peek::advance(state, clock, tx)
 }
 
-fn close_site_controls_after_navigation(state: &mut AppState, polled: &crate::browser::Polled) {
+fn close_site_controls_after_navigation(state: &mut AppState, polled: &Polled) {
     if state.site_permissions_open
         && let Some(active_tab) = state.browser.active_tab().map(Tab::id)
         && polled.committed.iter().any(|(tab, ..)| *tab == active_tab)
@@ -648,11 +492,7 @@ fn close_site_controls_after_navigation(state: &mut AppState, polled: &crate::br
 
 /// Closes the page menu of a tab that loaded another document, a reload of the same address
 /// included, and forgets a press the page has yet to answer. Whether there was one.
-fn close_page_menu_after_navigation(
-    state: &mut AppState,
-    polled: &crate::browser::Polled,
-    tx: &mut Tx,
-) -> bool {
+fn close_page_menu_after_navigation(state: &mut AppState, polled: &Polled, tx: &mut Tx) -> bool {
     let left = polled
         .committed
         .iter()
@@ -664,7 +504,7 @@ fn close_page_menu_after_navigation(
     left
 }
 
-fn update_find_selection(state: &mut AppState, polled: &crate::browser::Polled) {
+fn update_find_selection(state: &mut AppState, polled: &Polled) {
     for (tab, request_id, text) in &polled.find_selections {
         if state.find_open
             && state.find_tab == Some(*tab)
@@ -724,7 +564,7 @@ fn update_tab_drag(state: &mut AppState, clock: f64, tx: &mut Tx) -> bool {
 
 pub(in crate::app) fn update_configuration(
     state: &mut AppState,
-    polled: &crate::browser::Polled,
+    polled: &Polled,
     tx: &mut Tx,
 ) -> bool {
     let window = state.window_profile();
@@ -754,7 +594,7 @@ pub(in crate::app) fn update_configuration(
     changed
 }
 
-fn record_history_updates(state: &AppState, polled: &crate::browser::Polled) {
+fn record_history_updates(state: &AppState, polled: &Polled) {
     if state.browser.private {
         return;
     }
@@ -775,7 +615,7 @@ fn record_history_updates(state: &AppState, polled: &crate::browser::Polled) {
     }
 }
 
-fn refresh_find_after_navigation(state: &mut AppState, polled: &crate::browser::Polled) {
+fn refresh_find_after_navigation(state: &mut AppState, polled: &Polled) {
     if state.find_open
         && let Some(id) = state.find_tab
         && polled.committed.iter().any(|(tab, ..)| *tab == id)
@@ -784,24 +624,6 @@ fn refresh_find_after_navigation(state: &mut AppState, polled: &crate::browser::
         let query = state.find_input.text.clone();
         let _ = state.browser.find(id, &query);
     }
-}
-
-fn poll_history(
-    state: &mut AppState,
-    polled: &crate::browser::Polled,
-    tx: &mut Tx,
-) -> (bool, bool) {
-    // Pages of any profile here can be on screen, so a change to any of their histories counts.
-    let revision = state.history_storages().fold(0u64, |sum, (_, storage)| {
-        sum.wrapping_add(storage.history().revision())
-    });
-    let history_changed = std::mem::replace(&mut state.history_revision, revision) != revision;
-    let page_changed = state.poll_history_page(
-        tx,
-        history_changed || !polled.committed.is_empty() || !polled.titles.is_empty(),
-    );
-    let cleared = state.poll_clear_data(tx);
-    (page_changed || cleared, history_changed)
 }
 
 /// Copies the image Copy Image asked for once Rune has prepared it, which wakes the window.
@@ -817,7 +639,7 @@ fn copy_ready_image(state: &mut AppState, tx: &mut Tx) {
     }
 }
 
-fn apply_page_updates(state: &mut AppState, polled: &mut crate::browser::Polled, tx: &mut Tx) {
+fn apply_page_updates(state: &mut AppState, polled: &mut Polled, tx: &mut Tx) {
     if let Some(message) = polled.validation_message.take() {
         state.toasts.show(
             tx,
@@ -898,408 +720,4 @@ fn new_window_title(state: &mut AppState) -> Option<String> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use elaris_core::context::ProfileId;
-    use elaris_core::downloads::{DownloadId, Notice, Status};
-    use elaris_ui::{Env, Runtime};
-
-    #[test]
-    fn visits_and_titles_go_to_the_history_of_the_page_profile() {
-        let root = tempfile::tempdir().unwrap();
-        let profiles =
-            crate::profiles::Profiles::open(crate::storage::Paths::for_profile_root(root.path()))
-                .unwrap();
-        let work = profiles.registry().create("Work").unwrap();
-        let home = profiles.services(ProfileId::DEFAULT).unwrap();
-        let away = profiles.services(work).unwrap();
-        let mut state = AppState::new_in(home.shared(), Some("https://home.example/"));
-        state.storage = Some(std::sync::Arc::clone(home.storage()));
-        state._profile = Some(std::sync::Arc::clone(&home));
-        state.browser.add_profile(work, None);
-        state.represented.insert(work, std::sync::Arc::clone(&away));
-        let space = state
-            .browser
-            .create_space("Work", None, None, work)
-            .unwrap();
-        state.browser.focus_space(space);
-        let tab = state.browser.open_tab("https://work.example/").unwrap();
-        state.browser.focus_space(state.browser.spaces().first());
-
-        let mut polled = crate::browser::Polled::default();
-        let url = "https://work.example/".to_owned();
-        // A popup can commit and close in one poll: its visit still goes to its own profile.
-        state.browser.close_tab(tab);
-        polled
-            .committed
-            .push((tab, work, url.clone(), "Work".into()));
-        polled.titles.push((work, url.clone(), "Renamed".into()));
-        record_history_updates(&state, &polled);
-        for services in [&home, &away] {
-            services.storage().flush_on_close().unwrap();
-        }
-
-        let titles = |services: &crate::profiles::ProfileServices| -> Vec<String> {
-            let db = rusqlite::Connection::open(&services.paths().history_file).unwrap();
-            // A profile that never recorded anything may not have made its table yet.
-            let Ok(mut query) = db.prepare("SELECT title FROM history") else {
-                return Vec::new();
-            };
-            query
-                .query_map([], |row| row.get(0))
-                .unwrap()
-                .collect::<Result<_, _>>()
-                .unwrap()
-        };
-        assert_eq!(titles(&away), ["Renamed"]);
-        assert!(titles(&home).is_empty());
-    }
-
-    #[test]
-    fn a_started_download_is_named_or_counted() {
-        assert_eq!(started_message(&[]), None);
-        assert_eq!(
-            started_message(&["report.pdf".to_owned()]).as_deref(),
-            Some("Downloading report.pdf")
-        );
-        assert_eq!(
-            started_message(&["a.zip".to_owned(), "b.zip".to_owned()]).as_deref(),
-            Some("Downloading 2 files")
-        );
-    }
-
-    #[test]
-    fn a_download_is_announced_even_with_the_sidebar_in_view() {
-        let mut runtime = Runtime::new(
-            AppState::new(Some("example.com")),
-            crate::ui::view,
-            (1280.0, 800.0),
-            Env::new(false, 1.0),
-        );
-        runtime.frame(0.0);
-        assert!(
-            !runtime.state.sidebar.collapsed,
-            "the downloads button is in view"
-        );
-        runtime.update(|state, tx| {
-            let mut polled = crate::browser::Polled::default();
-            let owner = state.browser.downloads_owner();
-            polled.download_notices.insert(
-                DownloadId::next().unwrap(),
-                (owner, Notice::Started("report.pdf".into())),
-            );
-            let elsewhere = crate::profiles::other_profile_id();
-            polled.download_notices.insert(
-                DownloadId::next().unwrap(),
-                (elsewhere, Notice::Started("payslip.pdf".into())),
-            );
-            announce_downloads(state, &mut polled, tx);
-            assert!(state.toasts.shown.is_empty());
-        });
-        runtime.frame(1.0 / 60.0);
-        let tree = runtime.accessibility_json();
-        let mut spoken = Vec::new();
-        collect(&tree, &mut spoken);
-        assert!(
-            spoken.iter().any(|name| name == "Downloading report.pdf"),
-            "{spoken:?}"
-        );
-        assert!(
-            !spoken.iter().any(|name| name.contains("payslip")),
-            "{spoken:?}"
-        );
-    }
-
-    fn completed(filename: &str) -> elaris_core::downloads::Update {
-        elaris_core::downloads::Update {
-            filename: filename.into(),
-            source_url: "blob:ladybird/sample".into(),
-            destination: Some(filename.into()),
-            status: Status::Completed,
-            bytes_downloaded: 0,
-            total_bytes: None,
-            error: None,
-            private: false,
-            can_resume: false,
-            retrying: false,
-            announced: true,
-            native_id: 1,
-        }
-    }
-
-    #[test]
-    fn a_background_profile_update_leaves_completion_for_a_window_showing_it() {
-        use elaris_core::context::{ContainerId, ContextKey};
-
-        let mut background = AppState::new(Some("home.example"));
-        let mut visible = AppState::new(Some("work.example"));
-        let (engine, fake) = crate::engine::Engine::fake();
-        background.browser.connect(engine);
-        let work = crate::profiles::other_profile_id();
-        background.browser.add_profile(work, None);
-        let list = std::sync::Arc::default();
-        background
-            .browser
-            .share_profile_downloads(work, std::sync::Arc::clone(&list));
-        visible.browser.share_downloads(work, list);
-        let id = DownloadId::next().unwrap();
-        fake.updates
-            .send(crate::engine::Update::Download(
-                id,
-                completed("work.pdf"),
-                ContextKey::Persistent(work, ContainerId::DEFAULT),
-            ))
-            .unwrap();
-        let mut tx = Tx::default();
-        let mut polled = background.browser.poll();
-        assert!(polled.download_notices.contains_key(&id));
-        announce_downloads(&mut background, &mut polled, &mut tx);
-        assert!(background.toasts.shown.is_empty());
-        visible.window_active = Some(false);
-        announce_downloads(&mut visible, &mut polled, &mut tx);
-        assert!(visible.toasts.shown.is_empty());
-        visible.window_active = Some(true);
-        announce_downloads(&mut visible, &mut polled, &mut tx);
-        assert_eq!(visible.toasts.shown[0].toast.download, Some((work, id)));
-        assert_eq!(visible.browser.take_download_completion(), None);
-    }
-
-    #[test]
-    fn an_instant_pdf_download_has_one_completion_in_every_layout() {
-        use elaris_core::settings::TabLayout::{Horizontal, Vertical};
-
-        for (layout, collapsed) in [(Vertical, false), (Vertical, true), (Horizontal, false)] {
-            let mut state = AppState::new(Some("example.com"));
-            state.settings.tab_layout = layout;
-            state.sidebar.collapsed = collapsed;
-            let (engine, fake) = crate::engine::Engine::fake();
-            state.browser.connect(engine);
-            let report = |id, status| {
-                fake.updates
-                    .send(crate::engine::Update::Download(
-                        id,
-                        elaris_core::downloads::Update {
-                            status,
-                            announced: status == Status::Downloading,
-                            native_id: id.get(),
-                            ..completed("sample (1).pdf")
-                        },
-                        elaris_core::context::ContextKey::DEFAULT,
-                    ))
-                    .unwrap();
-            };
-            let saved = DownloadId::next().unwrap();
-            report(saved, Status::Downloading);
-            report(saved, Status::Completed);
-            for status in [Status::Failed, Status::Cancelled] {
-                let id = DownloadId::next().unwrap();
-                report(id, Status::Downloading);
-                report(id, status);
-            }
-            let mut runtime = Runtime::new(state, crate::ui::view, (1280., 800.), Env::default());
-            runtime.update(|state, tx| {
-                let mut polled = state.browser.poll();
-                announce_downloads(state, &mut polled, tx);
-            });
-            runtime.frame(0.0);
-            assert_eq!(runtime.state.toasts.shown.len(), 1);
-            let toast = &runtime.state.toasts.shown[0].toast;
-            assert_eq!(toast.message, "Download complete");
-            assert_eq!(toast.detail.as_deref(), Some("sample (1).pdf"));
-            assert!(toast.icon.is_some() && toast.action.is_none() && !toast.persistent);
-            let mut spoken = Vec::new();
-            collect(&runtime.accessibility_json(), &mut spoken);
-            let expected = "Download complete: sample (1).pdf";
-            assert_eq!(spoken.iter().filter(|name| *name == expected).count(), 1);
-            assert!(!spoken.iter().any(|name| name.starts_with("Downloading")));
-            report(saved, Status::Completed);
-            assert!(runtime.state.browser.poll().download_notices.is_empty());
-        }
-    }
-
-    #[test]
-    fn a_page_notice_gets_its_turn_before_a_simultaneous_completion() {
-        let mut state = AppState::new(Some("example.com"));
-        state.settings.tab_layout = elaris_core::settings::TabLayout::Vertical;
-        state.sidebar.collapsed = true;
-        let mut tx = Tx::default();
-        let mut polled = crate::browser::Polled::default();
-        let owner = state.browser.downloads_owner();
-        let id = DownloadId::next().unwrap();
-        let list = std::sync::Arc::default();
-        state
-            .browser
-            .share_downloads(owner, std::sync::Arc::clone(&list));
-        assert_eq!(
-            list.lock().unwrap().apply(id, completed("file.pdf"), false),
-            Some(Notice::Completed)
-        );
-        polled.validation_message = Some("Enter a name".into());
-        polled.download_notices.insert(
-            DownloadId::next().unwrap(),
-            (owner, Notice::Started("other.pdf".into())),
-        );
-        apply_page_updates(&mut state, &mut polled, &mut tx);
-        announce_downloads(&mut state, &mut polled, &mut tx);
-        assert_eq!(state.toasts.shown.len(), 2);
-        assert_eq!(state.toasts.shown[0].toast.message, "Downloading");
-        assert_eq!(state.toasts.shown[1].toast.message, "Check this field");
-        state.toasts.settle(f64::INFINITY);
-        announce_downloads(&mut state, &mut polled, &mut tx);
-        assert_eq!(state.toasts.shown[0].toast.download, Some((owner, id)));
-    }
-
-    #[test]
-    fn an_interrupted_completion_waits_behind_undo_without_displacing_it() {
-        use crate::toast::{MAX_VISIBLE, Toast};
-
-        let mut state = AppState::new(Some("example.com"));
-        let mut tx = Tx::default();
-        let mut polled = crate::browser::Polled::default();
-        let owner = state.browser.downloads_owner();
-        let id = DownloadId::next().unwrap();
-        let list = std::sync::Arc::default();
-        state
-            .browser
-            .share_downloads(owner, std::sync::Arc::clone(&list));
-        assert_eq!(
-            list.lock().unwrap().apply(id, completed("work.pdf"), false),
-            Some(Notice::Completed)
-        );
-        for _ in 1..MAX_VISIBLE {
-            let notice = Toast::new("Keep").action("Undo", |_, _| {}).persistent();
-            state.toasts.show(&mut tx, notice);
-        }
-        for notice in [
-            Toast::new("Closed tab").action("Undo", |_, _| {}),
-            Toast::new("Copied"),
-        ] {
-            announce_downloads(&mut state, &mut polled, &mut tx);
-            assert_eq!(
-                state.toasts.shown.last().unwrap().toast.download,
-                Some((owner, id))
-            );
-            state.toasts.show(&mut tx, notice);
-            announce_downloads(&mut state, &mut polled, &mut tx);
-            assert_eq!(state.toasts.shown.len(), MAX_VISIBLE);
-            assert!(state.toasts.shown.last().unwrap().toast.download.is_none());
-            state.toasts.settle(f64::INFINITY);
-            assert_eq!(state.toasts.shown.len(), MAX_VISIBLE - 1);
-        }
-        announce_downloads(&mut state, &mut polled, &mut tx);
-        assert_eq!(
-            state.toasts.shown.last().unwrap().toast.download,
-            Some((owner, id))
-        );
-        assert_eq!(state.browser.take_download_completion(), None);
-    }
-
-    #[test]
-    fn a_burst_of_completions_waits_for_space_and_each_gets_a_turn() {
-        use crate::toast::{MAX_VISIBLE, Toast};
-
-        let mut state = AppState::new(Some("example.com"));
-        let mut tx = Tx::default();
-        let mut polled = crate::browser::Polled::default();
-        let owner = state.browser.downloads_owner();
-        let list = std::sync::Arc::default();
-        state
-            .browser
-            .share_downloads(owner, std::sync::Arc::clone(&list));
-        for _ in 0..MAX_VISIBLE {
-            state.toasts.show(&mut tx, Toast::new("Keep").persistent());
-        }
-        let ids: Vec<_> = (0..=MAX_VISIBLE)
-            .map(|_| DownloadId::next().unwrap())
-            .collect();
-        for &id in &ids {
-            assert_eq!(
-                list.lock().unwrap().apply(id, completed("x.pdf"), false),
-                Some(Notice::Completed)
-            );
-        }
-        announce_downloads(&mut state, &mut polled, &mut tx);
-        assert!(state.toasts.shown.iter().all(|s| s.toast.persistent));
-        let first = state.toasts.shown[0].id;
-        state.toasts.dismiss(first);
-        for id in ids {
-            announce_downloads(&mut state, &mut polled, &mut tx);
-            announce_downloads(&mut state, &mut polled, &mut tx);
-            assert_eq!(state.toasts.shown.len(), MAX_VISIBLE);
-            assert_eq!(
-                state.toasts.shown.last().unwrap().toast.download,
-                Some((owner, id))
-            );
-            state.toasts.settle(f64::INFINITY);
-        }
-        assert_eq!(state.browser.take_download_completion(), None);
-    }
-
-    #[test]
-    fn completion_replaces_progress_only_for_the_same_transfer() {
-        let mut state = AppState::new(Some("example.com"));
-        state.settings.tab_layout = elaris_core::settings::TabLayout::Vertical;
-        state.sidebar.collapsed = true;
-        let owner = state.browser.downloads_owner();
-        let first = DownloadId::next().unwrap();
-        let second = DownloadId::next().unwrap();
-        let mut polled = crate::browser::Polled::default();
-        let mut tx = Tx::default();
-        for id in [first, second] {
-            polled
-                .download_notices
-                .insert(id, (owner, Notice::Started("file.zip".into())));
-        }
-        announce_downloads(&mut state, &mut polled, &mut tx);
-        let list = std::sync::Arc::default();
-        state
-            .browser
-            .share_downloads(owner, std::sync::Arc::clone(&list));
-        assert_eq!(
-            list.lock()
-                .unwrap()
-                .apply(first, completed("file.zip"), false),
-            Some(Notice::Completed)
-        );
-        announce_downloads(&mut state, &mut polled, &mut tx);
-        let shown = &state.toasts.shown;
-        assert_eq!(shown.len(), 2);
-        assert_eq!(shown[0].toast.download, Some((owner, second)));
-        assert_eq!(shown[0].toast.message, "Downloading");
-        assert_eq!(shown[1].toast.message, "Download complete");
-    }
-
-    #[test]
-    fn a_screenshot_opens_the_downloads_panel_only_for_the_profile_it_lists() {
-        let mut runtime = Runtime::new(
-            AppState::new(Some("example.com")),
-            crate::ui::view,
-            (1280.0, 800.0),
-            Env::new(false, 1.0),
-        );
-        runtime.frame(0.0);
-        let own = runtime.state.browser.downloads_owner();
-        for (owner, opens) in [(crate::profiles::other_profile_id(), false), (own, true)] {
-            runtime.update(|state, tx| {
-                state.omnibox.close();
-                let polled = crate::browser::Polled {
-                    screenshots: vec![(owner, true)],
-                    ..Default::default()
-                };
-                present_screenshots(state, &polled, tx);
-            });
-            assert_eq!(runtime.state.downloads_open, opens);
-        }
-    }
-
-    fn collect(node: &serde_json::Value, out: &mut Vec<String>) {
-        if node["role"] == "status"
-            && let Some(name) = node["name"].as_str()
-        {
-            out.push(name.to_owned());
-        }
-        for child in node["children"].as_array().into_iter().flatten() {
-            collect(child, out);
-        }
-    }
-}
+mod tests;

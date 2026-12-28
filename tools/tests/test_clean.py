@@ -34,7 +34,7 @@ class AutoCleanTests(unittest.TestCase):
     def run_auto_clean(self, command: str, roll: float, gib: float, env: Optional[dict] = None) -> mock.Mock:
         with tempfile.TemporaryDirectory() as tmp:
             (Path(tmp) / "target").mkdir()
-            with mock.patch.dict(os.environ, env or {}), \
+            with mock.patch.dict(os.environ, env or {}, clear=True), \
                     mock.patch.object(clean, "directory_kib", return_value=int(gib * 2**20)), \
                     mock.patch.object(clean.subprocess, "run", return_value=mock.Mock(returncode=0)) as run:
                 clean.maybe_auto_clean(command, roll=roll, root=Path(tmp))

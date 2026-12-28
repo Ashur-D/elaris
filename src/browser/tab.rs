@@ -169,7 +169,7 @@ pub(crate) struct Tab {
     folder: Option<FolderId>,
     /// Where a favourite or pinned tab was pinned, which resetting it goes back to. Only
     /// favourites and pinned tabs have one.
-    pinned_page: Option<elaris_session::PinnedPage>,
+    pinned_page: Option<Box<elaris_session::PinnedPage>>,
     /// The browser asked to load the pinned page, so the next commit is where it lands.
     awaiting_pinned_landing: bool,
     /// The page's address, once Ladybird has committed it; the address asked for until then.
@@ -193,20 +193,18 @@ pub(crate) struct Tab {
     pub(crate) hovered_link_right: bool,
     pub(crate) tooltip: String,
     pub(crate) page_cursor: elaris_ui::Cursor,
-    pub(crate) page_dialog: Option<PageDialog>,
+    pub(crate) page_dialog: Option<Box<PageDialog>>,
     pub(crate) authentication: Option<Box<AuthenticationDialog>>,
     pub(crate) page_covered: bool,
-    pub(crate) permission_prompt: Option<elaris::engine_api::PermissionPrompt>,
+    pub(crate) permission_prompt: Option<std::sync::Arc<elaris::engine_api::PermissionPrompt>>,
     /// Read-back for the open private Site Control Centre, never written to storage.
     pub(crate) private_site_permissions: Option<[PermissionState; PermissionKind::ALL.len()]>,
     /// Read-back for the private site's temporary force-dark choice.
     pub(crate) private_site_force_dark: SiteForceDark,
-    pub(crate) external_url: Option<elaris::engine_api::ExternalUrl>,
+    pub(crate) external_url: Option<std::sync::Arc<elaris::engine_api::ExternalUrl>>,
     /// The step of a site's passkey ceremony that waits for the user.
     pub(crate) passkey: Option<Box<crate::passkey::PasskeyState>>,
-    /// Accessibility reports not yet applied; the browser applies them with the page zoom.
-    pub(crate) accessibility_events: Vec<elaris::engine_api::AccessibilityEvent>,
-    pub(crate) accessibility: crate::page_accessibility::PageAccessibility,
+    pub(super) accessibility: Option<Box<super::accessibility::TabAccessibility>>,
     /// Whether the page shows in fullscreen.
     pub(crate) web_fullscreen: bool,
     /// The fullscreen state the page is laying out for, while its old layout still shows.
@@ -322,8 +320,10 @@ pub(crate) struct Applied {
 }
 
 pub(crate) struct PageDialog {
-    pub(crate) request: elaris::engine_api::PageDialog,
-    pub(crate) response: Box<elaris_ui::TextEdit>,
+    pub(crate) request_id: u64,
+    pub(crate) kind: elaris::engine_api::PageDialogKind,
+    pub(crate) message: String,
+    pub(crate) response: elaris_ui::TextEdit,
 }
 
 pub(crate) struct AuthenticationDialog {
@@ -492,8 +492,7 @@ impl Tab {
             private_site_force_dark: SiteForceDark::FollowGlobal,
             external_url: None,
             passkey: None,
-            accessibility_events: Vec::new(),
-            accessibility: Default::default(),
+            accessibility: None,
             web_fullscreen: false,
             fullscreen_change: None,
             playing_audio: false,
@@ -616,6 +615,15 @@ impl Tab {
         self.folder = folder;
     }
 
+    pub(super) fn view_opened(&mut self) {
+        self.engine.opened = true;
+        if self.asleep {
+            self.asleep = false;
+            self.engine.deferred_load = false;
+            self.greyscale_favicon.take();
+        }
+    }
+
     /// Cache a sleeping tab's greyscale favicon without changing its saved favicon.
     pub(crate) fn sleeping_favicon(&self) -> Option<&Pixels> {
         if !self.asleep {
@@ -657,11 +665,11 @@ impl Tab {
     }
 
     pub(crate) fn pinned_page(&self) -> Option<&elaris_session::PinnedPage> {
-        self.pinned_page.as_ref()
+        self.pinned_page.as_deref()
     }
 
     pub(crate) fn set_pinned_page(&mut self, page: Option<elaris_session::PinnedPage>) {
-        self.pinned_page = page;
+        self.pinned_page = page.map(Box::new);
     }
 
     pub(crate) fn clear_navigation_items(&mut self) -> u64 {
@@ -781,11 +789,16 @@ impl Tab {
         std::mem::replace(&mut self.hovered_link_right, right) != right
     }
 
-    pub(crate) fn clear_page_hover(&mut self) {
+    pub(crate) fn clear_page_hover(&mut self) -> bool {
+        let changed = self.hovered_link_right
+            || !self.hovered_link.is_empty()
+            || !self.tooltip.is_empty()
+            || self.page_cursor != elaris_ui::Cursor::Default;
         self.hovered_link_right = false;
         self.hovered_link.clear();
         self.tooltip.clear();
         self.page_cursor = elaris_ui::Cursor::Default;
+        changed
     }
 
     pub(crate) fn favicon_matches(&self, favicon: Option<&elaris::engine_api::Favicon>) -> bool {
@@ -914,7 +927,9 @@ impl Tab {
                 #[cfg(not(target_os = "macos"))]
                 let _ = context_id;
             }
-            TabUpdate::PermissionPrompt(prompt) => self.permission_prompt = prompt,
+            TabUpdate::PermissionPrompt(prompt) => {
+                self.permission_prompt = prompt.map(std::sync::Arc::new)
+            }
             TabUpdate::PrivateSitePermissions(origin, permissions) => {
                 if PermissionStore::origin(&self.committed_url).as_deref() != Some(origin.as_str())
                 {
@@ -929,7 +944,7 @@ impl Tab {
                 }
                 self.private_site_force_dark = choice;
             }
-            TabUpdate::ExternalUrl(request) => self.external_url = request,
+            TabUpdate::ExternalUrl(request) => self.external_url = request.map(std::sync::Arc::new),
             TabUpdate::Passkey(prompt) => {
                 crate::passkey::PasskeyState::apply(&mut self.passkey, prompt)
             }
@@ -937,7 +952,10 @@ impl Tab {
                 if self.asleep {
                     return false;
                 }
-                self.accessibility_events.push(event);
+                self.accessibility
+                    .get_or_insert_default()
+                    .pending
+                    .push(event);
             }
             TabUpdate::PermissionUse(kind, visible) => {
                 return std::mem::replace(&mut self.permissions_in_use[kind.index()], visible)
@@ -955,9 +973,14 @@ impl Tab {
             TabUpdate::PageCover(covered) => self.page_covered = covered,
             TabUpdate::PageDialog(dialog) => {
                 self.page_dialog = dialog.map(|request| {
-                    let mut response = Box::<elaris_ui::TextEdit>::default();
-                    response.replace_text(request.default_text.clone());
-                    PageDialog { request, response }
+                    let mut response = elaris_ui::TextEdit::default();
+                    response.replace_text(request.default_text);
+                    Box::new(PageDialog {
+                        request_id: request.request_id,
+                        kind: request.kind,
+                        message: request.message,
+                        response,
+                    })
                 });
             }
             TabUpdate::HoveredLink(url) => {
@@ -1327,8 +1350,10 @@ mod tests {
         assert_eq!(grey.rgba(), [54, 54, 54, 90]);
         assert!(std::ptr::eq(grey, tab.sleeping_favicon().unwrap()));
 
-        tab.asleep = false;
+        tab.view_opened();
+        assert!(!tab.asleep);
         assert!(tab.sleeping_favicon().is_none());
+        assert!(tab.greyscale_favicon.get().is_none());
         assert_eq!(tab.favicon.as_ref().unwrap().rgba(), [255, 0, 0, 90]);
 
         tab.asleep = true;
@@ -1422,6 +1447,20 @@ mod tests {
         assert!(!tab.permissions_in_use[PermissionKind::Camera.index()]);
         tab.update(TabUpdate::Crashed(None));
         assert_eq!(tab.crash, None);
+    }
+
+    #[test]
+    fn leaving_a_page_reports_each_hover_change_once() {
+        let mut tab = tab("https://example.com/");
+        for update in [
+            TabUpdate::Tooltip("Details".into()),
+            TabUpdate::Cursor("Hand".into()),
+            TabUpdate::HoveredLink("https://example.com/link".into()),
+        ] {
+            tab.update(update);
+            assert!(tab.clear_page_hover());
+            assert!(!tab.clear_page_hover());
+        }
     }
 
     #[test]

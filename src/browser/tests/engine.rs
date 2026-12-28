@@ -842,6 +842,65 @@ fn window_with_a_tab_to_move() -> (Browser, Browser, FakeEngine, TabId) {
 }
 
 #[test]
+fn a_live_tab_gets_a_fresh_accessibility_tree_in_its_new_window() {
+    use crate::tab::TabSection;
+    use elaris_ui::accesskit::NodeId;
+
+    for enabled in [false, true] {
+        let (mut source, mut target, fake, tab) = window_with_a_tab_to_move();
+        let tree = crate::page_accessibility::tree_id(tab.raw());
+        source.set_accessibility(true);
+        target.set_accessibility(enabled);
+        report_document(&fake, tab, 1, 5);
+        source.poll();
+        assert_eq!(
+            source.take_accessibility_changes().updates[0].focus,
+            NodeId(5)
+        );
+        sent(&fake);
+
+        source
+            .transfer_tab(&mut target, tab, TabSection::Regular, 0)
+            .unwrap();
+        assert_eq!(source.take_accessibility_changes().removed, [tree]);
+        assert!(target.tab(tab).unwrap().accessibility.is_none());
+        report_document(&fake, tab, 2, 6);
+        target.poll();
+        let updates = target.take_accessibility_changes().updates;
+        if enabled {
+            assert_eq!(updates[0].focus, NodeId(6));
+        } else {
+            assert!(updates.is_empty());
+            assert!(target.tab(tab).unwrap().accessibility.is_none());
+        }
+        target
+            .transfer_tab(&mut source, tab, TabSection::Regular, 1)
+            .unwrap();
+        source.poll();
+        let commands = sent(&fake);
+        let policy: Vec<_> = commands
+            .iter()
+            .filter_map(|command| match command {
+                Command::View(id, ViewCommand::SetAccessibility(on)) if *id == tab => Some(*on),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(policy, [enabled, true]);
+        assert!(
+            !commands
+                .iter()
+                .any(|cmd| matches!(cmd, Command::Open(..) | Command::Close(_)))
+        );
+        assert!(source.take_accessibility_changes().updates.is_empty());
+        report_document(&fake, tab, 3, 7);
+        source.poll();
+        let changes = source.take_accessibility_changes();
+        assert_eq!(changes.updates[0].focus, NodeId(7));
+        assert!(changes.updates[0].tree.is_some());
+    }
+}
+
+#[test]
 fn a_tab_moved_between_windows_that_noticed_a_restart_apart_opens_once() {
     for (case, source_noticed, destination_noticed) in [
         ("neither noticed", false, false),

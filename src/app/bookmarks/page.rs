@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::rc::Rc;
 
 use elaris_core::bookmarks::{Bookmark, BookmarkId, Bookmarks};
@@ -45,6 +46,7 @@ pub(crate) struct Rows {
     open: usize,
     pub(crate) folders: Vec<Folder>,
     pub(crate) ids: Vec<BookmarkId>,
+    pub(crate) key_version: u64,
     hits: Vec<(usize, usize)>,
 }
 
@@ -63,11 +65,13 @@ impl Rows {
         folder: &Bookmark,
         query: &str,
     ) -> Self {
-        let ids = if query.is_empty() {
+        let ids: Vec<_> = if query.is_empty() {
             folder.children().iter().map(|item| item.id).collect()
         } else {
             tree.search(query).into_iter().map(|item| item.id).collect()
         };
+        let mut keys = DefaultHasher::new();
+        ids.hash(&mut keys);
         let mut rows = Self {
             revision,
             query: query.to_owned(),
@@ -75,6 +79,7 @@ impl Rows {
             open: 0,
             folders: Vec::new(),
             ids,
+            key_version: keys.finish(),
             hits: Vec::new(),
         };
         for (slot, root) in tree.roots().into_iter().enumerate() {
@@ -185,6 +190,22 @@ mod tests {
     use super::*;
 
     #[test]
+    fn row_keys_change_with_the_results_not_the_search_text() {
+        let mut tree = Bookmarks::default();
+        for name in ["alpha", "beta"] {
+            tree.add_link(BookmarkId::BAR, name, "https://example.org", 0)
+                .unwrap();
+        }
+        let mut page = Page::default();
+        page.search.replace_text("al");
+        let first = page.rows(&tree, 1);
+        page.search.replace_text("alpha");
+        assert_eq!(page.rows(&tree, 1).key_version, first.key_version);
+        page.search.replace_text("beta");
+        assert_ne!(page.rows(&tree, 1).key_version, first.key_version);
+    }
+
+    #[test]
     fn folder_rows_and_search_hits_follow_their_ids_through_moves_and_removals() {
         let mut tree = Bookmarks::default();
         let root = tree.add_folder(BookmarkId::BAR, "Work", 0).unwrap();
@@ -225,6 +246,7 @@ mod tests {
         assert_eq!(path(&tree, 0), "Other Bookmarks › Links");
         let moved = page.rows(&tree, 2);
         assert_eq!(moved.ids, [beta, gamma, alpha]);
+        assert_ne!(moved.key_version, filtered.key_version);
         assert_eq!(
             moved.item(&tree, 2).unwrap().1.as_deref(),
             Some("Other Bookmarks › Links")

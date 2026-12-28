@@ -4,6 +4,8 @@ use super::{Browser, TabId};
 use crate::tab::TabSection;
 use elaris_core::context::ProfileId;
 
+mod placement;
+
 pub(crate) use elaris_session::split::{DIVIDER, MAX_PANES, PaneDrop, Split, widths};
 /// A split as it was before Remove Pane or Exit Split View, for Undo. See
 /// [`Browser::split_change`].
@@ -235,16 +237,12 @@ impl Browser {
             return;
         }
         self.park_split();
+        self.split = Some(placement::picker(id, side));
+        self.finish_split_placement(id);
+    }
+
+    fn finish_split_placement(&mut self, id: TabId) {
         self.release_parked(id);
-        let mut panes = [None; MAX_PANES];
-        let pane_count = 2;
-        panes[side.min(pane_count - 1)] = Some(id);
-        self.split = Some(Split {
-            panes,
-            pane_count,
-            dividers: [0.0; MAX_PANES],
-            rows: None,
-        });
         self.mark_session_changed();
         self.activate_tab(id);
     }
@@ -260,39 +258,27 @@ impl Browser {
             };
             self.begin_split(partner, usize::from(side == 0));
         }
-        if let Some(mut split) = self.split {
-            if split.panes().contains(&Some(id)) && split.panes().get(side) == Some(&None) {
-                return;
-            }
+        if let Some(split) = self.split {
             let limit = self.split_limit(split.tabs());
-            while side >= split.pane_count && side < limit {
-                split = split.grown();
-            }
-            let side = side.min(split.pane_count.saturating_sub(1));
-            if let Some(existing) = split.panes.iter().position(|pane| *pane == Some(id)) {
-                split.panes.swap(existing, side);
-            } else {
-                split.panes[side] = Some(id);
-            }
-            self.split = Some(split);
+            let Some(placed) = placement::at_side(split, id, side, limit) else {
+                return;
+            };
+            self.split = Some(placed);
         }
-        self.release_parked(id);
-        self.mark_session_changed();
-        self.activate_tab(id);
+        self.finish_split_placement(id);
     }
 
     /// Split Left and Split Right on a split that is full on screen: moves `id` to its first or
     /// last pane, adding a pane below the Maximum panes limit and replacing that edge's page at it.
     /// Without a split on screen, `id` pairs with the page there as [`Self::place_split`] does.
     pub(crate) fn split_to_edge(&mut self, id: TabId, left: bool) {
-        if self.tab(id).is_none() {
-            return;
-        }
         let Some(split) = self.displayed_split() else {
             self.place_split(id, usize::from(!left));
             return;
         };
-        let limit = self.split_limit(split.tabs());
+        if self.tab(id).is_none() {
+            return;
+        }
         let edge = if left {
             split.panes().first()
         } else {
@@ -303,42 +289,8 @@ impl Browser {
             self.activate_tab(id);
             return;
         }
-        // A pane added at an edge joins the first or last row of a split arranged by hand.
-        let mut panes: Vec<_> = (0..split.panes().len())
-            .filter_map(|index| {
-                let tab = split.panes[index].filter(|tab| *tab != id)?;
-                Some((tab, split.rows.map_or(0, |rows| rows[index])))
-            })
-            .collect();
-        // A replaced pane hands its row to `id`.
-        let replaced = if panes.len() < limit {
-            None
-        } else if left {
-            Some(panes.remove(0))
-        } else {
-            panes.pop()
-        };
-        if left {
-            let row = replaced.or(panes.first().copied()).map_or(0, |pane| pane.1);
-            panes.insert(0, (id, row));
-        } else {
-            let row = replaced.or(panes.last().copied()).map_or(0, |pane| pane.1);
-            panes.push((id, row));
-        }
-        let tabs: Vec<_> = panes.iter().map(|pane| pane.0).collect();
-        self.split = Split::of(&tabs, 0.5).map(|mut new| {
-            if split.rows.is_some() {
-                let mut rows = [0; MAX_PANES];
-                for (row, pane) in rows.iter_mut().zip(&panes) {
-                    *row = pane.1;
-                }
-                new.rows = Some(rows);
-            }
-            new.keep_dividers(&split)
-        });
-        self.release_parked(id);
-        self.mark_session_changed();
-        self.activate_tab(id);
+        self.split = placement::at_edge(&split, id, left, self.split_limit(split.tabs()));
+        self.finish_split_placement(id);
     }
 
     /// The tab a new split pairs with `id`: the page on screen, or the last one used when `id`
