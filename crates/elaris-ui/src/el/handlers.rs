@@ -566,6 +566,30 @@ impl El {
         self.handlers.on_any_press = Some(Rc::new(move |s, btn, p, tx| f(downcast::<S>(s), btn, p, tx)));
         self
     }
+    /// Passively observes the pointer itself leaving the window, wherever in it this element is.
+    ///
+    /// [`El::on_hover_change`] also ends when the pointer stays where it is: the window loses
+    /// focus, or something opens above the element. This hears only the leave the platform
+    /// reports, after the hover it ends, and still hears it once losing focus has ended that
+    /// hover. It comes at once while a button is held. Inert and exiting elements and those
+    /// behind an open modal are skipped.
+    ///
+    /// ```
+    /// # use elaris_ui::{Cx, El, Env, Runtime, el};
+    /// # fn view(_: &u32, _: &mut Cx<u32>) -> El {
+    /// el().size(200.0, 120.0).on_pointer_exit(|exits: &mut u32, _| *exits += 1)
+    /// # }
+    /// # let mut rt = Runtime::new(0, view, (200.0, 120.0), Env::new(true, 1.0));
+    /// # rt.frame(0.0);
+    /// # rt.pointer_move(40.0, 20.0);
+    /// # rt.pointer_leave();
+    /// # rt.frame(0.0);
+    /// # assert_eq!(rt.state, 1);
+    /// ```
+    pub fn on_pointer_exit<S: 'static>(mut self, f: impl Fn(&mut S, &mut Tx) + 'static) -> Self {
+        self.handlers.on_pointer_exit = Some(Rc::new(move |s, tx| f(downcast::<S>(s), tx)));
+        self
+    }
     /// Requests declarative pointer lock on this element for relative mouse-look (games, 3D
     /// viewports) on desktop windows and web browsers.
     ///

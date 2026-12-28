@@ -172,7 +172,23 @@ impl RuntimeCore {
             || self.pointer.app_drag.has_hover()
     }
 
+    /// The platform reported the pointer leaving the window.
     pub fn pointer_leave(&mut self) {
+        if self.pointer_position_locked() { return; }
+        self.drop_pointer();
+        for i in 0..self.tree.nodes.len() {
+            if self.tree.nodes[i].handlers.get().is_some_and(|h| h.on_pointer_exit.is_some())
+                && self.allowed(i)
+                && !self.subtree_exiting(i)
+            {
+                self.frame.queue.push(Action::PointerExit(self.tree.nodes[i].path.clone()));
+            }
+        }
+    }
+
+    /// Ends what the pointer hovers, as if it had left the window. It may still be there: the
+    /// window lost focus, or a touch lifted.
+    pub(in crate::runtime) fn drop_pointer(&mut self) {
         if self.pointer_position_locked() { return; }
         self.wheel_lost();
         self.host.titlebar.leave();

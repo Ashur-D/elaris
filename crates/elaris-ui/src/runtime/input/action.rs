@@ -38,6 +38,8 @@ pub(in crate::runtime) enum Action {
     MiddlePress(String, Option<PointerEvent>),
     /// `El::on_any_press`: passive window-wide mouse button-down observer.
     AnyPress(String, crate::PointerButton, PointerEvent),
+    /// `El::on_pointer_exit`.
+    PointerExit(String),
     /// A text's link and the button that clicked it (the primary or the middle).
     Link(String, usize, crate::PointerButton),
     /// `El::on_link_secondary`: the text, its link and the press.
@@ -227,6 +229,7 @@ pub(in crate::runtime) fn live_only_handler(action: &Action) -> Option<&'static 
         Action::DoublePress(..) => "on_double_press",
         Action::MiddlePress(..) | Action::ButtonRepost { .. } => "on_middle_press",
         Action::AnyPress(..) => "on_any_press",
+        Action::PointerExit(_) => "on_pointer_exit",
         Action::Link(..) => "on_link",
         Action::LinkSecondary(..) => "on_link_secondary",
         Action::LinkHover(..) => "on_link_hover",
@@ -253,7 +256,7 @@ pub(in crate::runtime) fn live_only_handler(action: &Action) -> Option<&'static 
 #[cfg(debug_assertions)]
 pub(in crate::runtime) fn action_path(action: &Action) -> Option<&str> {
     match action {
-        Action::PointerMove(path, _) | Action::PointerLockMotion(path, _) | Action::DrawnLayout(path, ..) | Action::Layout(path, _) | Action::ScreenLayout(path, _) | Action::Hover(path) | Action::HoverChange(path, _) | Action::SelectionChange(path, _) | Action::Press(path, ..) | Action::DoublePress(path, ..) | Action::MiddlePress(path, ..) | Action::AnyPress(path, ..)
+        Action::PointerMove(path, _) | Action::PointerLockMotion(path, _) | Action::DrawnLayout(path, ..) | Action::Layout(path, _) | Action::ScreenLayout(path, _) | Action::Hover(path) | Action::HoverChange(path, _) | Action::SelectionChange(path, _) | Action::Press(path, ..) | Action::DoublePress(path, ..) | Action::MiddlePress(path, ..) | Action::AnyPress(path, ..) | Action::PointerExit(path)
         | Action::Link(path, ..) | Action::LinkSecondary(path, ..) | Action::LinkHover(path, ..) | Action::SecondaryPress(path, _) | Action::Drag(path, ..) | Action::DragRepeat(path, ..) | Action::DragStart(path)
         | Action::DragEnd(path, _) | Action::EdgeDrag(path, _) | Action::Visible(path, _) => Some(path),
         Action::NativePress(_, path) | Action::NativeValue(_, path, _) => Some(path),
@@ -588,6 +591,12 @@ impl RuntimeCore {
                 log_event!(self, "any press {path}");
                 one.button = button;
                 f(app.states(), button, point, one);
+                true
+            }
+            Action::PointerExit(path) => {
+                let Some(i) = self.live_index(&path).filter(|&i| self.allowed(i)) else { return false };
+                let Some(f) = self.tree.nodes[i].handlers.on_pointer_exit.clone() else { return false };
+                f(app.states(), one);
                 true
             }
             Action::Link(path, k, button) => {
