@@ -672,19 +672,15 @@ fn confirmation(confirm: HistoryConfirm, archive: bool, theme: &Theme, overlays:
             "history-confirm-delete",
         ),
     };
-    let actions = row()
-        .w_full()
-        .gap(space::S2)
-        .justify_end()
-        .child(
+    let actions = widgets::dialog_actions(
+        &kit,
+        [
             Button::new("Cancel")
                 .variant(ButtonVariant::Neutral)
                 .on_press(|state: &mut AppState| state.history_page.confirming = None)
                 .build(&kit)
                 .key("history-cancel")
                 .autofocus(),
-        )
-        .child(
             Button::new(label)
                 .variant(ButtonVariant::Danger)
                 .on_press(move |state: &mut AppState| match confirm {
@@ -693,27 +689,16 @@ fn confirmation(confirm: HistoryConfirm, archive: bool, theme: &Theme, overlays:
                 })
                 .build(&kit)
                 .key(key),
-        );
+        ],
+    );
     Dialog::new("history-confirm", title)
         .open(true)
         .fit()
         .width(DIALOG_WIDTH)
         .click_outside(false)
         .on_close(|state: &mut AppState| state.history_page.confirming = None)
-        .child(
-            col()
-                .w_full()
-                .px(theme::DIALOG_INSET)
-                .pb(theme::DIALOG_INSET)
-                .gap(SECTION_GAP)
-                .child(
-                    text(detail)
-                        .font(type_::BODY)
-                        .color(theme.text_muted)
-                        .wrap(),
-                )
-                .child(actions),
-        )
+        .child(widgets::dialog_message(theme, detail))
+        .child(actions)
         .build(&kit, overlays);
 }
 

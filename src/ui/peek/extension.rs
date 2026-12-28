@@ -39,6 +39,14 @@ pub(super) fn panel(
     let panel = surface::popover(el(), theme::MENU_RADIUS, theme.overlay_panel, theme)
         .anchored_fit(anchor, Side::Bottom, align, theme::MENU_GAP);
     let panel = surface::quick_reveal(panel, reduced);
+    if page.surface.graphics_error() {
+        return panel.role("alert").child(
+            text("GPU rendering unavailable. Check your Vulkan driver and restart Elaris.")
+                .font(type_::BODY)
+                .color(theme.text)
+                .wrap(),
+        );
+    }
     if !popup.ready {
         let label = format!("Opening {}…", popup.name);
         return panel
@@ -80,7 +88,11 @@ pub(super) fn panel(
     let content = if page.page_covered {
         content.inert().a11y_hidden()
     } else {
-        viewport::page_hover(viewport::page_surface(content, &page.surface), page, theme)
+        viewport::page_hover(
+            viewport::page_surface(content, &page.surface, theme),
+            page,
+            theme,
+        )
     };
     let card = el()
         .size(width, height)

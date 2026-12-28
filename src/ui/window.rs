@@ -46,11 +46,12 @@ pub(crate) fn view(state: &AppState, cx: &mut Cx<AppState>) -> El {
             .paint_order(100)
     });
     if state.setup.as_ref().is_some_and(|setup| !setup.finishing) {
-        return root(
-            elaris_ui::el(),
-            onboarding.into_iter().collect(),
-            reduced_motion,
+        let mut overlays: Vec<_> = onboarding.into_iter().collect();
+        overlays.extend(
+            toast::view(state, &theme, size(state)[0], reduced_motion)
+                .map(|stack| stack.paint_order(101)),
         );
+        return root(elaris_ui::el(), overlays, reduced_motion);
     }
     state.browser.note_scale(cx.env().scale);
     state.browser.note_dark(cx.system_dark());

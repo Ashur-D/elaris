@@ -7,10 +7,33 @@ use std::rc::Rc;
 use elaris_ui::tok::type_;
 use elaris_ui::{El, Icon, PopupItem, Side, Tx, el, icon, row, text};
 
-use super::highlight;
-use super::surface;
+use super::{Entry, highlight};
 use crate::app::AppState;
-use crate::ui::theme::{self, Theme};
+use crate::ui::theme::{self, MenuStyle};
+
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Slot {
+    None,
+    Icon,
+    Check,
+}
+
+impl Slot {
+    pub(super) fn for_entries(entries: &[Entry], style: MenuStyle<'_>) -> Self {
+        let mut slot = Self::None;
+        for entry in entries {
+            if let Entry::Item(item) = entry {
+                if item.icon.is_some() || item.lead.is_some() {
+                    return Self::Icon;
+                }
+                if style.context && item.checked.is_some() {
+                    slot = Self::Check;
+                }
+            }
+        }
+        slot
+    }
+}
 
 /// What choosing a row does. Shared so a native menu can run it after the platform reports the pick.
 pub(crate) type Select = Rc<dyn Fn(&mut AppState, &mut Tx)>;
@@ -21,6 +44,7 @@ pub(crate) struct MenuItem {
     icon: Option<&'static Icon>,
     lead: Option<El>,
     checked: Option<bool>,
+    leading_check: bool,
     selected: bool,
     disabled: bool,
     /// The keys that do the same, shown at the trailing edge, such as "⌘D".
@@ -42,6 +66,7 @@ impl MenuItem {
             icon: None,
             lead: None,
             checked: None,
+            leading_check: false,
             selected: false,
             disabled: false,
             shortcut: None,
@@ -100,6 +125,11 @@ impl MenuItem {
         self
     }
 
+    pub(crate) fn checked_before_icon(mut self, on: bool) -> Self {
+        self.leading_check = true;
+        self.checked(on)
+    }
+
     pub(crate) fn disabled(mut self, disabled: bool) -> Self {
         self.disabled = disabled;
         self
@@ -144,19 +174,16 @@ impl MenuItem {
         self.select.clone().filter(|_| !self.disabled)
     }
 
-    pub(super) fn has_icon(&self) -> bool {
-        self.icon.is_some() || self.lead.is_some()
-    }
-
     pub(super) fn build(
         self,
         key: &str,
         index: usize,
         (delay, side): (f32, Side),
-        reserve_icon: bool,
+        slot: Slot,
         state: &AppState,
-        theme: &Theme,
+        style: MenuStyle<'_>,
     ) -> El {
+        let theme = style.theme;
         let reduced = state.reduced_motion();
         let owner = format!("{key}-item{index}");
         let disabled = self.disabled;
@@ -168,16 +195,16 @@ impl MenuItem {
                 "menuitem"
             })
             .label(self.label.clone())
-            .h(theme::MENU_ROW_HEIGHT)
-            .px(theme::MENU_ROW_PADDING)
-            .pl(theme::MENU_ROW_PADDING + self.indent)
+            .h(style.row_height)
+            .px(style.row_padding)
+            .pl(style.row_padding + self.indent)
             .gap(theme::MENU_ICON_GAP)
             .center_y()
-            .radius(surface::item_radius(state))
+            .radius(style.row_radius())
             .continuous_corners()
-            .hover(theme.menu_hover())
-            .press(theme.menu_press())
-            .focus_highlight(theme.menu_hover())
+            .hover(style.hover)
+            .press(style.press)
+            .focus_highlight(style.focus)
             .focusable(!disabled)
             .focus_selected(self.selected || self.checked == Some(true))
             .disabled(disabled)
@@ -195,13 +222,34 @@ impl MenuItem {
         let ink = if disabled {
             theme.text_muted
         } else {
-            theme.text
+            style.text
         };
-        if reserve_icon {
+        let tick = |on: bool| {
+            el().key(format!("{key}-{index}-tick"))
+                .size(theme::MENU_ICON, theme::MENU_ICON)
+                .center()
+                .a11y_hidden()
+                .child(
+                    icon(&crate::ui::icons::CHECK, theme::MENU_ICON)
+                        .color(if self.leading_check {
+                            theme.text_muted
+                        } else {
+                            theme.menu_accent_ink()
+                        })
+                        .opacity(if on { 1.0 } else { 0.0 }),
+                )
+        };
+        if self.leading_check {
+            entry = entry.child(tick(self.checked == Some(true)));
+        }
+        if slot != Slot::None {
             let glyph = match (self.lead, self.icon) {
                 (Some(lead), _) => Some(lead),
                 (None, Some(icon_glyph)) => {
                     Some(icon(icon_glyph, theme::MENU_ICON).color(theme.icon))
+                }
+                (None, None) if slot == Slot::Check && self.checked == Some(true) => {
+                    Some(icon(&crate::ui::icons::CHECK, theme::MENU_ICON).color(theme.text_muted))
                 }
                 (None, None) => None,
             };
@@ -238,20 +286,14 @@ impl MenuItem {
         }
         if let Some(on) = self.checked {
             entry = entry.checked(on);
+        }
+        if let Some(on) = self
+            .checked
+            .filter(|_| !self.leading_check && slot != Slot::Check)
+        {
             // A growing label measures as no width, so the panel could not widen to it; a spacer
             // pushes the tick to the trailing edge instead.
-            entry = entry.child(el().grow(1.0));
-            entry = entry.child(
-                el().key(format!("{key}-{index}-tick"))
-                    .size(theme::MENU_ICON, theme::MENU_ICON)
-                    .center()
-                    .a11y_hidden()
-                    .child(
-                        icon(&crate::ui::icons::CHECK, theme::MENU_ICON)
-                            .color(theme.menu_accent_ink())
-                            .opacity(if on { 1.0 } else { 0.0 }),
-                    ),
-            );
+            entry = entry.child(el().grow(1.0)).child(tick(on));
         }
         match self.select {
             Some(select) if !disabled => {

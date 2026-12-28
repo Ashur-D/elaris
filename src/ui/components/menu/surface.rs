@@ -111,11 +111,6 @@ pub(super) fn menu_radius(state: &AppState) -> f32 {
     state.chrome_radius()
 }
 
-/// Corner radius of rows and cards inset inside a menu panel, concentric with its outer edge.
-pub(super) fn item_radius(state: &AppState) -> f32 {
-    (menu_radius(state) - theme::MENU_INSET).max(0.0)
-}
-
 /// The rounded container every menu, popover and dropdown panel draws.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn surface(
@@ -181,7 +176,7 @@ pub(crate) fn reveal(reduced: bool, origin: Vec2) -> Transition {
 
 #[cfg(test)]
 mod tests {
-    use super::{item_radius, menu_radius};
+    use super::menu_radius;
     use crate::app::AppState;
     use crate::ui::theme;
     use elaris_core::settings::TabLayout;
@@ -189,17 +184,21 @@ mod tests {
     #[test]
     fn menu_corners_follow_chrome_radius_and_stay_concentric() {
         let mut state = AppState::new(None);
+        let theme = theme::for_window(&state, true);
+
         state.settings.tab_layout = TabLayout::Vertical;
-        assert_eq!(menu_radius(&state), theme::VIEWPORT_RADIUS);
+        let vertical = theme.menu_style(false).with_radius(menu_radius(&state));
+        assert_eq!(vertical.radius, theme::VIEWPORT_RADIUS);
         assert_eq!(
-            item_radius(&state),
+            vertical.row_radius(),
             (theme::VIEWPORT_RADIUS - theme::MENU_INSET).max(0.0)
         );
 
         state.settings.tab_layout = TabLayout::Horizontal;
-        assert_eq!(menu_radius(&state), theme::HORIZONTAL_VIEWPORT_RADIUS);
+        let horizontal = theme.menu_style(false).with_radius(menu_radius(&state));
+        assert_eq!(horizontal.radius, theme::HORIZONTAL_VIEWPORT_RADIUS);
         assert_eq!(
-            item_radius(&state),
+            horizontal.row_radius(),
             (theme::HORIZONTAL_VIEWPORT_RADIUS - theme::MENU_INSET).max(0.0)
         );
     }

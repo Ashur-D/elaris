@@ -74,22 +74,19 @@ pub(super) fn dialog(cx: &mut PageContext, preview: &Card) {
             .child(card::card(preview, PREVIEW_WIDTH, &[]))
             .child(fields)
     };
-    let actions = row()
-        .w_full()
-        .gap(space::S2)
-        .justify_end()
-        .child(
+    let actions = widgets::dialog_actions(
+        &kit,
+        [
             Button::new("Cancel")
                 .variant(ButtonVariant::Neutral)
                 .on_press(AppState::cancel_passport_editor)
                 .build(&kit),
-        )
-        .child(
             Button::new("Save")
                 .variant(ButtonVariant::Submit)
                 .on_press(AppState::save_passport_editor)
                 .build(&kit),
-        );
+        ],
+    );
     Dialog::new("passport-editor", "Edit Passport")
         .open(true)
         .fit()
@@ -103,11 +100,12 @@ pub(super) fn dialog(cx: &mut PageContext, preview: &Card) {
         .child(
             col()
                 .w_full()
+                .shrink()
+                .min_h(0.0)
+                .scroll(elaris_ui::ScrollSpec::default())
                 .px(theme::DIALOG_INSET)
-                .pb(theme::DIALOG_INSET)
-                .gap(theme::PAGE_SECTION_GAP)
-                .child(body)
-                .child(actions),
+                .child(body),
         )
+        .child(actions)
         .build(&kit, cx.overlays);
 }

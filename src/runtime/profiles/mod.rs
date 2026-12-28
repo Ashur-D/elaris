@@ -238,6 +238,7 @@ impl Profiles {
             Arc::clone(&unsaved),
             held,
             (id == ProfileId::DEFAULT).then(|| Arc::clone(&self.global_privacy_control)),
+            Storage::last_history_clear(&self.default_paths, id),
         )?;
         let shared =
             ProfileShared::starting_with(unsaved.take_last_seen(), Arc::clone(&self.sharing));

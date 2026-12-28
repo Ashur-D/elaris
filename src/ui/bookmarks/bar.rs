@@ -107,6 +107,7 @@ fn context_menu(
     let id = item.id;
     let close = |state: &mut AppState| state.bookmarks.bar_context = None;
     let mut menu = Menu::new("bookmarks-bar-context")
+        .context_style()
         .trigger(trigger)
         .open(true)
         .placement(Side::Bottom, Align::Start)

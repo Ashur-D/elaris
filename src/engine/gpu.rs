@@ -54,54 +54,17 @@ pub(super) fn enabled() -> bool {
         })
     }
     #[cfg(target_os = "linux")]
-    {
-        static ENABLED: OnceLock<bool> = OnceLock::new();
-        *ENABLED.get_or_init(|| {
-            if elaris_ui::is_headless() {
-                return false;
-            }
-            let wayland = super::wayland::session();
-            let wanted = linux::wants_dmabufs(
-                wayland,
-                std::env::var_os("DISPLAY").is_some_and(|display| !display.is_empty()),
-                elaris_core::dev::var(GPU_FRAMES_VARIABLE).is_some_and(|value| value == "0"),
-                desktop_takes_gpu_frames,
-            );
-            #[cfg(feature = "ladybird-bridge")]
-            if wanted {
-                if wayland && let Some(presentation) = super::wayland::compositor_presentation() {
-                    elaris::ladybird::set_presentation_device(
-                        presentation.device,
-                        &presentation.modifiers,
-                    );
-                } else if let Some(device) = linux::render_device() {
-                    elaris::ladybird::set_presentation_device(device, &[]);
-                }
-                if !elaris::ladybird::gpu_frames_supported() {
-                    CPU_FALLBACK.store(true, Ordering::Release);
-                    elaris_core::log::warn!(
-                        "engine",
-                        "Vulkan page sharing unavailable; using bitmaps"
-                    );
-                    return false;
-                }
-            }
-            wanted
-        })
-    }
+    return linux::frame_mode() == linux::FrameMode::Gpu;
 }
 
-/// Set only when Vulkan fails to start. Ladybird can still paint on the GPU and read pixels
-/// back for a view that needs bitmap frames.
 #[cfg(target_os = "linux")]
-static CPU_FALLBACK: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+pub(super) fn cpu_fallback() -> bool {
+    linux::frame_mode() == linux::FrameMode::Unavailable
+}
 
-/// Whether pages are painted on the CPU because the GPU path failed, not because it was off.
-pub(crate) fn cpu_fallback() -> bool {
-    #[cfg(target_os = "linux")]
-    return CPU_FALLBACK.load(Ordering::Acquire);
-    #[cfg(not(target_os = "linux"))]
-    false
+#[cfg(all(target_os = "linux", feature = "ladybird-bridge"))]
+pub(super) fn bitmaps_allowed() -> bool {
+    linux::frame_mode() == linux::FrameMode::Bitmap
 }
 
 /// Whether the desktop's GPU can be handed page frames. Without the proprietary NVIDIA driver it
@@ -199,6 +162,8 @@ pub(crate) struct GpuSurface {
     background: Arc<std::sync::Mutex<Option<[f32; 4]>>>,
     #[cfg(target_os = "linux")]
     linux: Arc<Mutex<Arc<Linux>>>,
+    #[cfg(target_os = "linux")]
+    presentation_failed: Arc<std::sync::atomic::AtomicBool>,
 }
 
 /// What the Linux path remembers between frames.
@@ -218,7 +183,6 @@ struct Linux {
     refused: std::sync::atomic::AtomicBool,
     /// The view is showing a bitmap in Rune rather than a native GPU surface.
     bitmap: std::sync::atomic::AtomicBool,
-    /// Rune failed to import a frame after accepting its buffer, so the view needs bitmaps.
     rune_failed: std::sync::atomic::AtomicBool,
     /// Backing stores Rune imported for the current frame size.
     buffers: Mutex<std::collections::HashMap<RuneBufferKey, Arc<DmabufBuffer>>>,
@@ -452,6 +416,16 @@ struct RuneFrame {
 }
 
 #[cfg(target_os = "linux")]
+impl RuneFrame {
+    fn import_failed(&self) {
+        let state = self.linux.completion.state();
+        if self.serial > state.superseded {
+            self.linux.rune_failed.store(true, Ordering::Release);
+        }
+    }
+}
+
+#[cfg(target_os = "linux")]
 impl Drop for RuneFrame {
     fn drop(&mut self) {
         if !self.linux.completion.rune_finished(self.serial) {
@@ -489,6 +463,7 @@ impl GpuSurface {
     #[cfg(target_os = "linux")]
     #[cfg_attr(not(feature = "ladybird-bridge"), allow(dead_code))]
     pub(super) fn begin_view(&self) {
+        self.presentation_failed.store(false, Ordering::Release);
         self.set_hosted(false);
         self.native.clear();
         *self
@@ -506,6 +481,8 @@ impl GpuSurface {
             background: Arc::default(),
             #[cfg(target_os = "linux")]
             linux: Arc::default(),
+            #[cfg(target_os = "linux")]
+            presentation_failed: Arc::default(),
         }
     }
 
@@ -824,7 +801,6 @@ impl GpuSurface {
                         stride: dmabuf.stride,
                         modifier: dmabuf.modifier,
                     };
-                    // If Rune cannot import the buffer, request bitmap frames.
                     let Ok(buffer) = DmabufBuffer::new_cropped(
                         plane,
                         dmabuf.size,
@@ -856,10 +832,8 @@ impl GpuSurface {
         };
         let read = Dmabuf::new(buffer).on_read(move |result| {
             if let Err(error) = result {
-                // The frame never shows, but the store must still go back to Ladybird. Dropping
-                // `frame` wakes the engine, which then switches the view to bitmaps.
                 elaris_core::log::warn!("engine", "a GPU frame could not be shown: {error}");
-                frame.linux.rune_failed.store(true, Ordering::Release);
+                frame.import_failed();
             }
             drop(frame);
         });

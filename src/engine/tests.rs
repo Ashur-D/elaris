@@ -261,6 +261,111 @@ fn an_idle_window_presents_the_first_page_frame_and_tracks_renderer_handoffs() {
     }
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+fn missing_vulkan_shows_driver_guidance_only_on_web_pages() {
+    for (url, web) in [("example.com", true), ("elaris://settings", false)] {
+        let (engine, _fake) = Engine::fake();
+        let mut state = crate::app::AppState::new(Some(url));
+        state.browser.connect(engine);
+        let id = state.browser.active_tab().unwrap().id();
+        let surface = &mut state.browser.tab_mut(id).unwrap().surface;
+        surface.gpu = None;
+        surface.gpu_unavailable = true;
+        let mut window = elaris_ui::Runtime::new(
+            state,
+            crate::ui::view,
+            (960.0, 640.0),
+            elaris_ui::Env::default(),
+        );
+        window.poll = Some(crate::app::poll);
+        window.set_system_reduced_motion(true);
+        window.frame(0.0);
+        window.frame(1.0);
+        assert_eq!(
+            window
+                .presented(&format!("page-error-{}", id.raw()))
+                .is_some(),
+            web
+        );
+        assert!(window.presented("page-pixels-surface").is_none());
+        let elements = window.elements();
+        assert_eq!(
+            elements.iter().any(|item| item
+                .text
+                .as_deref()
+                .is_some_and(|text| text.contains("Vulkan driver"))),
+            web
+        );
+        assert!(
+            !elements
+                .iter()
+                .any(|item| item.text.as_deref() == Some("Try Again"))
+        );
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_graphics_failure_replaces_the_page_and_recovers_without_mounting_pixels() {
+    let (engine, fake) = Engine::fake();
+    let mut state = crate::app::AppState::new(Some("example.com"));
+    state.browser.connect(engine);
+    let id = state.browser.active_tab().unwrap().id();
+    let surface = &mut state.browser.tab_mut(id).unwrap().surface;
+    let gpu = gpu::GpuSurface::new();
+    surface.gpu = Some(gpu.clone());
+    let surface = surface.clone();
+    let mut window = elaris_ui::Runtime::new(
+        state,
+        crate::ui::view,
+        (960.0, 640.0),
+        elaris_ui::Env::default(),
+    );
+    window.poll = Some(crate::app::poll);
+    window.set_system_reduced_motion(true);
+    let error_key = format!("page-error-{}", id.raw());
+    window.frame(0.0);
+    surface.fake_frame();
+    window.frame(1.0);
+    assert_eq!(window.surfaces.len(), 1);
+    gpu.fail_presentation(1);
+    window.frame(0.016);
+    assert_eq!(window.presented(&error_key).unwrap().1, 1.0);
+    assert!(window.surfaces.is_empty());
+    assert!(window.presented("page-pixels-surface").is_none());
+    assert!(
+        window
+            .elements()
+            .iter()
+            .any(|item| item.text.as_deref() == Some("GPU rendering unavailable"))
+    );
+    window.frame(1.0);
+    let [x, y, width, height] = window
+        .elements()
+        .into_iter()
+        .find(|item| item.text.as_deref() == Some("Try Again"))
+        .unwrap()
+        .rect;
+    let (x, y) = (x + width / 2.0, y + height / 2.0);
+    fake.commands.try_iter().for_each(drop);
+    window.pointer_move(x, y);
+    window.pointer_down(x, y);
+    window.pointer_up(x, y);
+    window.frame(0.0);
+    assert!(
+        fake.commands
+            .try_iter()
+            .any(|sent| sent == Command::View(id, ViewCommand::Reload))
+    );
+    gpu.retry_presentation(false);
+    surface.fake_frame();
+    window.frame(0.016);
+    assert!(window.presented(&error_key).is_none());
+    assert_eq!(window.surfaces.len(), 1);
+    assert!(window.presented("page-pixels-surface").is_none());
+}
+
 #[test]
 fn switching_tabs_wakes_once_and_preserves_command_order() {
     let (engine, fake) = Engine::fake();

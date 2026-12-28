@@ -99,6 +99,9 @@ pub(super) fn page_point(state: &AppState, point: [f32; 2], reduced: bool) -> Op
 }
 
 fn page_status(page: &Tab) -> Option<&str> {
+    if page.surface.graphics_error() {
+        return Some("GPU rendering unavailable. Check your Vulkan driver and restart Elaris.");
+    }
     if page.page_covered {
         return Some("Loading preview…");
     }
@@ -114,7 +117,7 @@ fn paint_page(content: El, frame: &Surface, status: Option<&str>, theme: &theme:
             .center()
             .child(text(status).font(type_::BODY).color(theme.text_muted))
     } else {
-        super::viewport::page_surface(content, frame)
+        super::viewport::page_surface(content, frame, theme)
     }
 }
 

@@ -809,6 +809,44 @@ fn sidebar_section_links_stay_still_and_reveal_only_offscreen_groups() {
 }
 
 #[test]
+fn current_sidebar_section_follows_clicks_and_scrolling() {
+    let mut ui = runtime(settings_state("settings-general"));
+    let selected = |ui: &Runtime<AppState>| {
+        ui.elements()
+            .into_iter()
+            .filter(|e| !e.exiting && e.fill.a > 0.0)
+            .filter_map(|e| Some(e.key?.strip_prefix("jump-settings-section-")?.to_owned()))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(selected(&ui), ["Browser"]);
+    let before = rect(&ui, "settings-section-Startup & quitting");
+    click(&mut ui, "jump-settings-section-Startup & quitting");
+    ui.update(|state, tx| {
+        state.settle_settings_highlight(tx.clock() + 60.0, tx);
+    });
+    ui.frame(0.016);
+    assert_eq!(rect(&ui, "settings-section-Startup & quitting"), before);
+    assert_eq!(selected(&ui), ["Startup & quitting"]);
+    assert!(rect(&ui, "setting-highlight").is_none());
+    let [x, y, w, h] = rect(&ui, SCROLL).unwrap();
+    for (delta, title) in [
+        (-200.0, "Downloads"),
+        (-2000.0, "Help & feedback"),
+        (2000.0, "Browser"),
+    ] {
+        ui.wheel(x + w / 2.0, y + h / 2.0, delta);
+        for _ in 0..40 {
+            ui.frame(0.016);
+        }
+        assert_eq!(selected(&ui), [title]);
+    }
+    click(&mut ui, "jump-settings-section-Profiles");
+    assert_eq!(selected(&ui), ["Profiles"]);
+    click(&mut ui, "settings-bookmarks-nav");
+    assert_eq!(selected(&ui), ["Import options"]);
+}
+
+#[test]
 fn jumping_to_a_section_taller_than_the_pane_reveals_its_heading() {
     let mut ui = runtime_sized(settings_state("settings-layout"), (1280.0, 540.0));
     let [_, top, _, height] = rect(&ui, SCROLL).unwrap();

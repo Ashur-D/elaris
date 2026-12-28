@@ -3,8 +3,11 @@
 //! The Settings frame: a sidebar of search and categories beside the page, which scrolls on its
 //! own. In narrow panes the sidebar becomes a strip above the page.
 
+use std::cell::Cell;
+use std::rc::Rc;
+
 use elaris_ui::tok::space;
-use elaris_ui::{El, Key, ScrollSpec, Tx, col, row, text};
+use elaris_ui::{El, Key, ScrollPos, ScrollSource, ScrollSpec, Tx, col, row, text};
 
 use crate::app::AppState;
 use crate::ui::components::widgets;
@@ -12,7 +15,7 @@ use crate::ui::internal::PageContext;
 use crate::ui::theme;
 
 use super::entry::Category;
-use super::nav::nav;
+use super::nav::{nav, section_index};
 use super::results::results;
 use super::search;
 use super::{CATEGORIES, SCROLL, style};
@@ -26,13 +29,19 @@ pub(super) fn shell(cx: &mut PageContext, current: &'static Category) -> El {
     } else {
         Vec::new()
     };
-    let nav = nav(CATEGORIES, current.nav.key, &sections, cx);
+    let selected = cx.state.selected_settings_section().filter(|key| {
+        sections
+            .iter()
+            .any(|section| section.key_ref() == Some(key))
+    });
+    let (index, follow) = section_index(cx, current.nav.key, &sections, selected).unzip();
+    let nav = nav(CATEGORIES, current.nav.key, index, cx);
     let body = if query.is_empty() {
         page(cx, current, sections)
     } else {
         results(cx, query)
     };
-    let mut content = content(body, inset(cx));
+    let mut content = content(body, inset(cx), follow, selected.is_some());
     if cx.side_nav {
         let sidebar = col()
             .key("settings-sidebar")
@@ -95,23 +104,42 @@ pub(super) fn shell(cx: &mut PageContext, current: &'static Category) -> El {
 }
 
 /// The scrolling column, its content centred and capped in width.
-fn content(body: El, inset: f32) -> El {
-    col()
-        .key(SCROLL)
-        .scroll(ScrollSpec {
-            stick_bottom: false,
-        })
-        .child(
-            row().w_full().justify_center().child(
-                col()
-                    .w_full()
-                    .max_w(theme::PAGE_CONTENT_WIDTH)
-                    .px(inset)
-                    .pt(inset)
-                    .pb(theme::PAGE_CATEGORY_GAP)
-                    .child(body),
-            ),
-        )
+fn content(
+    body: El,
+    inset: f32,
+    follow: Option<impl Fn(ScrollPos) + 'static>,
+    clicked: bool,
+) -> El {
+    let mut scroll = col().key(SCROLL).scroll(ScrollSpec::default());
+    let mut column = col()
+        .w_full()
+        .max_w(theme::PAGE_CONTENT_WIDTH)
+        .px(inset)
+        .pt(inset)
+        .pb(theme::PAGE_CATEGORY_GAP)
+        .child(body);
+    if let Some(follow) = follow {
+        let moved = Rc::new(Cell::new(false));
+        let manual = moved.clone();
+        scroll = scroll.on_scroll_offset(move |pos| {
+            if matches!(pos.source, ScrollSource::Direct | ScrollSource::Momentum) {
+                manual.set(true);
+            }
+            if !clicked || manual.get() {
+                follow(pos);
+            }
+        });
+        if clicked {
+            column = column.on_layout_tx(move |state: &mut AppState, _, tx| {
+                if moved.get() && state.selected_settings_section().is_some() {
+                    state.settings_highlight = None;
+                } else {
+                    tx.live_only();
+                }
+            });
+        }
+    }
+    scroll.child(row().w_full().justify_center().child(column))
 }
 
 fn inset(cx: &PageContext) -> f32 {
@@ -165,6 +193,7 @@ pub(super) fn show_from_top(tx: &mut Tx) {
 /// Empties the search, which brings back the page its results covered.
 pub(super) fn clear_search(state: &mut AppState, tx: &mut Tx) {
     state.settings_search.clear();
+    state.settings_highlight = None;
     state.expanded_search_groups.clear();
     show_from_top(tx);
 }
@@ -179,6 +208,7 @@ fn search_field(cx: &PageContext) -> El {
         |state| &mut state.settings_search,
     )
     .on_input_change(|state: &mut AppState, tx| {
+        state.settings_highlight = None;
         state.expanded_search_groups.clear();
         show_from_top(tx);
     })

@@ -2,9 +2,12 @@
 
 //! Settings navigation. The same ordered destinations form a grouped rail or a compact strip.
 
+use std::cell::Cell;
+
 use elaris_ui::tok::{space, type_};
 use elaris_ui::{
-    Color, Current, Cursor, El, Icon, ScrollSpec, Spring, Tx, col, el, icon, row, text,
+    Color, Current, Cursor, El, Icon, Live, ScrollPos, ScrollSpec, Spring, Tx, col, el, icon, row,
+    text,
 };
 
 use crate::app::AppState;
@@ -24,7 +27,7 @@ pub(crate) struct NavItem {
 pub(super) fn nav(
     categories: &[Category],
     selected: &str,
-    sections: &[El],
+    mut index: Option<El>,
     cx: &PageContext,
 ) -> El {
     let visible = categories
@@ -54,15 +57,12 @@ pub(super) fn nav(
         let mut primary = col().w_full().gap(space::S1 / 2.0).pb(space::S3);
         let mut utility = col().w_full().gap(space::S1 / 2.0);
         for (key, active, entry) in choices {
-            if matches!(
-                key,
-                "settings-advanced" | "settings-experimental" | ABOUT_CATEGORY
-            ) {
+            if utility_category(key) {
                 utility = utility.child(entry);
             } else {
                 primary = primary.child(entry);
-                if active && sections.len() > 1 {
-                    primary = primary.children(section_index(cx, sections));
+                if active {
+                    primary = primary.children(index.take());
                 }
             }
         }
@@ -110,18 +110,50 @@ pub(super) fn nav(
     nav.child(list)
 }
 
-fn section_index(cx: &PageContext, sections: &[El]) -> Option<El> {
-    let mut links = sections
+fn utility_category(key: &str) -> bool {
+    matches!(
+        key,
+        "settings-advanced" | "settings-experimental" | ABOUT_CATEGORY
+    )
+}
+
+pub(super) fn section_index(
+    cx: &PageContext,
+    category: &str,
+    sections: &[El],
+    selected: Option<&str>,
+) -> Option<(El, impl Fn(ScrollPos) + use<>)> {
+    if !cx.side_nav || sections.len() < 2 || utility_category(category) {
+        return None;
+    }
+    let links = sections
         .iter()
         .filter_map(El::key_ref)
         .filter_map(|key| Some((key, key.strip_prefix(SECTION_PREFIX)?)))
-        .peekable();
-    links.peek()?;
+        .collect::<Vec<_>>();
+    links.first()?;
+    let selected = links.iter().position(|&(key, _)| selected == Some(key));
+    let top = cx.rune.layout_with(SCROLL, |r| r[1]).unwrap_or_default();
+    let mut fills = Vec::with_capacity(links.len());
     let theme = cx.theme;
-    let items = links.map(|(key, title)| {
+    let tint = theme.accent.alpha(theme::PAGE_HIGHLIGHT_ALPHA * 0.65);
+    let items = links.into_iter().enumerate().map(|(i, (key, title))| {
         let target = key.to_owned();
+        let start = cx
+            .rune
+            .layout_in_with(SCROLL, key, |r| r[1])
+            .unwrap_or_default()
+            - top;
+        let fill = Live::new(if selected == Some(i) {
+            tint
+        } else {
+            Color::TRANSPARENT
+        });
+        fills.push((start, fill.clone()));
         let link = row()
             .key(format!("jump-{key}"))
+            .motion(Spring::NONE)
+            .live_fill(&fill)
             .w_full()
             .min_h(theme::PAGE_NAV_ROW_HEIGHT - space::S1)
             .center_y()
@@ -142,7 +174,7 @@ fn section_index(cx: &PageContext, sections: &[El]) -> Option<El> {
                 }
                 tx.scroll_into_view_in(SCROLL, &target);
                 tx.scroll_into_view_in(SCROLL, format!("{target}/section-heading"));
-                state.highlight_setting(target.clone(), tx);
+                state.select_settings_section(target.clone());
             })
             .child(
                 icon(style::section_icon(title), theme::ICON)
@@ -158,38 +190,33 @@ fn section_index(cx: &PageContext, sections: &[El]) -> Option<El> {
                     .wrap()
                     .a11y_hidden(),
             );
-        if cx
-            .state
-            .settings_highlight
-            .as_ref()
-            .is_some_and(|(target, _)| target == key)
-        {
+        if selected == Some(i) {
             link.current(Current::Location)
         } else {
             link
         }
     });
-    Some(
-        col()
-            .key("settings-section-index")
-            .instant_changes()
-            .w_full()
-            .pl(theme::PAGE_NAV_ROW_PADDING + theme::ICON / 2.0)
-            .py(space::S1)
-            .child(
-                col()
-                    .w_full()
-                    .child(
-                        el().pin(Some(0.0), Some(space::S1), None, Some(space::S1))
-                            .w(2.0)
-                            .radius(1.0)
-                            .fill(theme.text.alpha(0.12))
-                            .inert()
-                            .a11y_hidden(),
-                    )
-                    .children(items),
-            ),
-    )
+    let index = col()
+        .key("settings-section-index")
+        .instant_changes()
+        .w_full()
+        .pl(theme::PAGE_NAV_ROW_PADDING + theme::ICON / 2.0)
+        .py(space::S1)
+        .children(items);
+    let active = Cell::new(selected);
+    let follow = move |pos: ScrollPos| {
+        let progress = (pos.offset[1] / pos.max[1].max(1.0)).clamp(0.0, 1.0);
+        let at = progress * (pos.max[1] + pos.viewport[1]) + style::SECTION_GAP / 2.0;
+        let next = fills.partition_point(|(y, _)| *y <= at).saturating_sub(1);
+        let previous = active.replace(Some(next));
+        if previous != Some(next) {
+            if let Some(old) = previous {
+                fills[old].1.set(Color::TRANSPARENT);
+            }
+            fills[next].1.set(tint);
+        }
+    };
+    Some((index, follow))
 }
 
 pub(super) fn open_category(state: &mut AppState, key: &'static str, tx: &mut Tx) {
