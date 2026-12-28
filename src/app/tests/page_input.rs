@@ -428,7 +428,9 @@ fn reader_owns_page_keys_and_size_until_escape() {
     ui.update(|state, _| {
         let tab = state.browser.tab_mut(id).unwrap();
         tab.engine.pending_load = None;
-        tab.update(TabUpdate::NavigationCommitted("https://example.com/".into()));
+        tab.update(TabUpdate::NavigationCommitted(
+            "https://example.com/".into(),
+        ));
         tab.update(TabUpdate::Loading(false));
     });
     settle(&mut ui);

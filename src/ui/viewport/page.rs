@@ -378,7 +378,9 @@ pub(super) fn page(
             };
             let scroll = format!("reader-scroll-{}", article.request);
             page = page
-                .child(crate::ui::reader::view(tab, article, theme.dark, inset, &scroll))
+                .child(crate::ui::reader::view(
+                    tab, article, theme.dark, inset, &scroll,
+                ))
                 .keys_scroll(scroll);
         } else if let Some(route) = &tab.internal {
             internal = true;
@@ -427,7 +429,10 @@ pub(super) fn page(
         internal = true;
         page = page.child(crate::ui::internal::blank_page(state, theme));
     }
-    if internal && !reading && let Some(mix) = state.space_theme() {
+    if internal
+        && !reading
+        && let Some(mix) = state.space_theme()
+    {
         page = page.child(
             crate::ui::components::grain::layer(true, mix.noise, cx.env().scale)
                 .key(format!("pane-grain-{side}"))

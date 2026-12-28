@@ -47,7 +47,8 @@ struct ReaderSnapshot {
                         continue;
                     if (tag == "img"sv && visible) {
                         auto alt = attrs->get_string("alt"sv);
-                        if (alt.has_value() && alt->bytes().size() <= 2048 && !role.is_one_of("none"sv, "presentation"sv))
+                        if (alt.has_value() && alt->bytes().size() <= 2048 &&
+                            !role.is_one_of("none"sv, "presentation"sv))
                             row.set("text"sv, *alt);
                     } else if (tag == "a"sv) {
                         auto href = attrs->get_string("href"sv);
@@ -127,9 +128,11 @@ extern "C" int32_t elaris_ladybird_request_reader(ElarisLadybirdView* handle, ui
             finish_reader(handle);
     });
     handle->reader->timeout->start();
-    auto same_page = [handle, generation = *handle->snapshot_generation, document = view.traversable().active_document().id()] {
+    auto same_page = [handle, generation = *handle->snapshot_generation,
+                      document = view.traversable().active_document().id()] {
         return generation == *handle->snapshot_generation && handle->view->has_traversable() &&
-               handle->view->traversable().display_page() && handle->view->traversable().active_document().id() == document;
+               handle->view->traversable().display_page() &&
+               handle->view->traversable().active_document().id() == document;
     };
     // The tagged base-URL reply also drains older, untagged DOM replies on this page's IPC channel
     // before we claim the single tree callback.
@@ -142,7 +145,8 @@ extern "C" int32_t elaris_ladybird_request_reader(ElarisLadybirdView* handle, ui
         }
         auto owner = std::make_shared<u64>(request_id);
         handle->reader->tree_owner = owner;
-        handle->view->on_received_dom_tree = [handle, owner, same_page, base = result.release_value()](JsonObject tree) {
+        handle->view->on_received_dom_tree = [handle, owner, same_page,
+                                              base = result.release_value()](JsonObject tree) {
             if (!handle->reader || handle->reader->id != *owner)
                 return;
             JsonArray nodes;

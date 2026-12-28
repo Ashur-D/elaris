@@ -164,9 +164,9 @@ impl Extractor {
                 | "code" | "time" | "abbr" | "cite" | "q" | "mark" | "del" | "ins" | "bdi" => {
                     self.walk(&node.children, link, kind)?;
                 }
-                "article" | "main" | "body" | "html" | "section" | "div" | "header" | "p" | "h1"
-                | "h2" | "h3" | "h4" | "h5" | "h6" | "blockquote" | "ul" | "ol" | "li" | "pre"
-                | "figure" | "picture" | "figcaption" | "dl" | "dt" | "dd" => {
+                "article" | "main" | "body" | "html" | "section" | "div" | "header" | "p"
+                | "h1" | "h2" | "h3" | "h4" | "h5" | "h6" | "blockquote" | "ul" | "ol" | "li"
+                | "pre" | "figure" | "picture" | "figcaption" | "dl" | "dt" | "dd" => {
                     self.flush();
                     let start = self.blocks.len();
                     let child_kind = match tag {
@@ -180,10 +180,12 @@ impl Extractor {
                             self.lists.push((tag == "ol").then_some(0));
                             Kind::Paragraph
                         }
-                        "li" => Kind::Item(self.lists.last_mut().and_then(Option::as_mut).map(|n| {
-                            *n += 1;
-                            *n
-                        })),
+                        "li" => {
+                            Kind::Item(self.lists.last_mut().and_then(Option::as_mut).map(|n| {
+                                *n += 1;
+                                *n
+                            }))
+                        }
                         _ => kind,
                     };
                     self.walk(&node.children, link, child_kind)?;

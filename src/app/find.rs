@@ -107,7 +107,8 @@ impl super::AppState {
             let _ = self.browser.clear_find(previous);
         }
         self.find_tab = active;
-        if self.active_history_tab().is_some() || self.browser.active_tab().is_some_and(Tab::reading)
+        if self.active_history_tab().is_some()
+            || self.browser.active_tab().is_some_and(Tab::reading)
         {
             self.dismiss_find();
             return;
