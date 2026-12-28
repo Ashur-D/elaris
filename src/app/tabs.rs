@@ -100,8 +100,6 @@ impl super::AppState {
             .or_else(|| self.browser.active_tab()?.error.as_deref())
     }
 
-    #[cfg(target_os = "macos")]
-    #[cfg_attr(elaris_ui = "linux", allow(dead_code))]
     pub(crate) fn can_reopen_closed_tab(&self) -> bool {
         !self.recently_closed.is_empty()
     }
