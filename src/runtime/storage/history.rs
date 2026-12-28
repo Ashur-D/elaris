@@ -98,11 +98,6 @@ impl HistoryHandle {
             .expect("history snapshot lock poisoned")
     }
 
-    #[cfg(test)]
-    pub(crate) fn recent(&self, limit: usize) -> Vec<Entry> {
-        self.snapshot().recent.iter().take(limit).cloned().collect()
-    }
-
     pub(crate) fn frequent(&self, limit: usize) -> Vec<Entry> {
         self.snapshot()
             .frequent

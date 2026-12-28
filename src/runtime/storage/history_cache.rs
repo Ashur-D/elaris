@@ -15,7 +15,6 @@ pub(super) const HISTORY_SEARCH_CACHE_LIMIT: usize = 32;
 
 #[derive(Default)]
 pub(super) struct HistorySnapshot {
-    pub(super) recent: Vec<Entry>,
     pub(super) frequent: Vec<Entry>,
     pub(super) searches: HashMap<String, Vec<Entry>>,
     pub(super) stale_searches: HashSet<String>,
@@ -100,10 +99,6 @@ pub(super) fn publish_history(shared: &SharedHistory, event: HistoryEvent) {
 }
 
 pub(super) fn refresh_history(history: &History, shared: &SharedHistory) {
-    let recent = history.recent(HISTORY_CACHE_LIMIT).unwrap_or_else(|error| {
-        elaris_core::log::warn!("storage", "cannot read recent history: {error}");
-        Vec::new()
-    });
     let frequent = history
         .frequent(HISTORY_CACHE_LIMIT)
         .unwrap_or_else(|error| {
@@ -115,7 +110,6 @@ pub(super) fn refresh_history(history: &History, shared: &SharedHistory) {
             .snapshot
             .write()
             .expect("history snapshot lock poisoned");
-        snapshot.recent = recent;
         snapshot.frequent = frequent;
         snapshot.stale_searches = snapshot.searches.keys().cloned().collect();
         snapshot.search_revision = snapshot.search_revision.wrapping_add(1);

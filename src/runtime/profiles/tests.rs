@@ -246,7 +246,7 @@ fn deleting_a_profile_waits_for_its_open_window_and_leaves_the_others_untouched(
         "the profile's data is gone"
     );
     assert!(
-        !home_services.storage().history().recent(10).is_empty(),
+        !home_services.storage().history().frequent(10).is_empty(),
         "another profile keeps its data"
     );
 }
