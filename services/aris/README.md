@@ -3,7 +3,7 @@
 Aris is a Discord Gateway bot for Elaris support. In the channels you select,
 members can ask ordinary browser questions, mention Aris or reply to it.
 GPT-6 Luna gets the project overview and matching sections of the local guides.
-It always answers mentions and replies. Otherwise it speaks only when a message is clearly an Elaris
+It shows a typing indicator and always answers mentions and replies. A bare ping answers the message before it. Otherwise it speaks only when a message is clearly an Elaris
 question, and stays quiet when unsure. Sometimes it reacts with an emoji instead. Replies are capped at 350 characters.
 
 ## Connect Discord and Luna
@@ -46,8 +46,9 @@ checks for changes every ten minutes. It reads titles and descriptions, not comm
 
 Only listed channels in that server are eligible. DMs, bots, webhooks and
 attachments aren't forwarded. Aris keeps two exchanges per member and the last
-eight messages per channel in memory for ten minutes. It sends those recent messages along with each question so Luna
-can follow the conversation. Replies between members are left out unless they name Aris. It doesn't log message bodies and uses ephemeral Codex threads.
+twelve messages per channel in memory for ten minutes. It sends those recent messages along with each question so Luna
+can follow the conversation. Replies between members are left out unless they name Aris
+or someone pings Aris in a reply to one. It doesn't log message bodies and uses ephemeral Codex threads.
 The provider's own retention policy still applies. Answers come from `guide.md` and the docs of the release named in `luna.mjs`.
 Update both after a release, then restart Aris.
 
@@ -68,7 +69,7 @@ access. No public port or Discord webhook is needed.
 Aris starts `codex app-server` and gives each question a new isolated thread with no
 tools, files, MCP servers or inherited instructions. It refuses to answer if Codex
 doesn't confirm that isolation. Codex 0.179.0 is known to work. Set `ARIS_CODEX_HOME`
-to use a different login folder.
+to use a different login folder. A reply that takes over 12 seconds is retried once.
 
 The ready log follows registration of the server's `/issue` command. Test
 `How do I import my bookmarks?` without a ping, reply `What about Arc?`,

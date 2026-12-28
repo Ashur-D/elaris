@@ -6,7 +6,7 @@ import { createInterface } from "node:readline";
 
 const inherited = ["PATH", "HOME", "USER", "TMPDIR", "SSL_CERT_FILE"];
 
-export function codex({ command = "codex", args = ["app-server"], timeout = 30_000 } = {}) {
+export function codex({ command = "codex", args = ["app-server"], timeout = 12_000 } = {}) {
   const cwd = mkdtempSync(join(tmpdir(), "aris-"));
   const env = Object.fromEntries(inherited.filter(name => process.env[name]).map(name => [name, process.env[name]]));
   env.CODEX_HOME = process.env.ARIS_CODEX_HOME || join(homedir(), ".codex-aris");
@@ -55,10 +55,10 @@ export function codex({ command = "codex", args = ["app-server"], timeout = 30_0
       clientInfo: { name: "elaris-aris", version: "1" },
       capabilities: { experimentalApi: true },
     }).then(() => send({ method: "initialized" }));
-    return { child, call, turns, ready };
+    return { child, call, turns, ready, active: 0, retired: false };
   }
 
-  async function ask({ rules, notes, effort = "low", history, question }, { call, turns, ready }) {
+  async function ask({ rules, notes, effort, history, question }, { call, turns, ready }) {
     await ready;
     const started = await call("thread/start", {
       model: "gpt-6-luna",
@@ -96,22 +96,30 @@ export function codex({ command = "codex", args = ["app-server"], timeout = 30_0
     }
   }
 
-  const run = async request => {
+  async function attempt(request) {
     const current = server ??= start();
+    current.active++;
     let timer;
     const expired = new Promise((_, reject) => {
       timer = setTimeout(() => {
         reject(new Error("Codex timed out"));
         if (server === current) server = undefined;
-        current.child.kill();
+        current.retired = true;
       }, timeout);
     });
     try {
       return await Promise.race([ask(request, current), expired]);
     } finally {
       clearTimeout(timer);
+      // One stuck reply mustn't cut off the others still running on the same server.
+      if (--current.active === 0 && current.retired) current.child.kill();
     }
-  };
+  }
+
+  const run = request => attempt(request).catch(error => {
+    if (error.message !== "Codex timed out") throw error;
+    return attempt(request);
+  });
   run.stop = () => server?.child.kill();
   return run;
 }

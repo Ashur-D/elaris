@@ -106,7 +106,38 @@ test("unpinged messages carry the recent chat, and ones aimed at other members n
   assert.match(calls[0].rules, /SKIP by default/);
   await send(message({ channelId: "help", content: "aris is so dumb" }));
   assert.doesNotMatch(calls[1].notes, /try it now/);
-  assert.match(calls[1].rules, /talking about you or the name, return only SKIP/);
+  assert.match(calls[1].rules, /talking about you, .*return only SKIP/);
+});
+
+test("a bare ping answers the message before it, or the one it replies to", async () => {
+  const asked = [];
+  const answers = [];
+  const waiting = [];
+  let typed = 0;
+  const channel = { sendTyping: async () => { typed++; } };
+  const send = chat(scope, input => {
+    asked.push(input);
+    return new Promise(resolve => waiting.push(resolve));
+  });
+  const reply = async ({ content }) => { answers.push(content); return { id: "r" }; };
+  const ping = { content: "<@123>", mentions: { users: new Set([bot.id]) }, reply, channel };
+  const first = send(message({ content: "can you modify elaris code", reply, channel }));
+  assert.equal(typed, 0);
+  const second = send(message(ping));
+  assert.equal(typed, 1);
+  assert.equal(asked[1].question, "can you modify elaris code");
+  waiting[1]("No, but I can draft an issue.");
+  waiting[0]("Late answer");
+  await Promise.all([first, second]);
+  assert.deepEqual(answers, ["No, but I can draft an issue."]);
+  const third = send(message({
+    ...ping, author: { id: "other" }, type: MessageType.Reply, fetchReference: async () => ({ content: "How do I pin a tab?" }),
+  }));
+  await new Promise(setImmediate);
+  assert.match(asked[2].recent, /being replied to: How do I pin a tab\?/);
+  assert.match(asked[2].question, /without text/);
+  waiting[2]("Right-click it.");
+  await third;
 });
 
 test("Aris can react instead of replying, but only now and then when nobody asked", async () => {
@@ -219,8 +250,10 @@ const appServer = `
     if (method !== "turn/start" || params.input[0].text === "hang") return;
     const failed = params.input[0].text === "fail";
     const text = JSON.stringify({ seen, env: Object.keys(process.env), home: process.env.CODEX_HOME });
-    send({ method: "item/completed", params: { threadId: "t", item: { type: "agentMessage", text } } });
-    send({ method: "turn/completed", params: { threadId: "t", turn: { status: failed ? "failed" : "completed" } } });
+    setTimeout(() => {
+      send({ method: "item/completed", params: { threadId: "t", item: { type: "agentMessage", text } } });
+      send({ method: "turn/completed", params: { threadId: "t", turn: { status: failed ? "failed" : "completed" } } });
+    }, params.input[0].text === "slow" ? 600 : 0);
   });
 `;
 const fakeCodex = (mode, timeout) => codex({ command: process.execPath, args: ["-e", appServer, mode], timeout });
@@ -258,6 +291,11 @@ test("Codex is refused without isolation, and recovers after failures, crashes a
     assert.ok(await run(prompt("Hello")));
     await assert.rejects(run(prompt("hang")), /timed out/);
     assert.ok(await run(prompt("Hello")));
+    const stuck = assert.rejects(run(prompt("hang")), /timed out/);
+    await new Promise(resolve => setTimeout(resolve, 700));
+    const slow = run(prompt("slow"));
+    await stuck;
+    assert.ok(await slow);
   } finally {
     run.stop();
   }

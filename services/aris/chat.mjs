@@ -14,7 +14,7 @@ function link(text) {
 
 export function chat({ guildId, channels }, ask, offer, now = Date.now) {
   const sessions = new Map();
-  const pending = new Set();
+  const pending = new Map();
   const rooms = new Map();
   const reacted = new Map();
   let pausedUntil = 0;
@@ -26,9 +26,8 @@ export function chat({ guildId, channels }, ask, offer, now = Date.now) {
   function remember(channelId, author, text) {
     const time = now();
     const lines = (rooms.get(channelId) ?? []).filter(line => time - line.time < 10 * minute);
-    const recent = lines.map(line => `${line.author}: ${line.text}`).join("\n");
-    rooms.set(channelId, [...lines, { time, author, text: shorten(text, 300) }].slice(-8));
-    return recent;
+    rooms.set(channelId, text ? [...lines, { time, author, text: shorten(text, 300) }].slice(-12) : lines);
+    return lines;
   }
 
   return async message => {
@@ -38,13 +37,15 @@ export function chat({ guildId, channels }, ask, offer, now = Date.now) {
     const id = message.client.user.id;
     const ping = new RegExp(`<@!?${id}>`, "g");
     const reply = message.mentions.repliedUser?.id === id;
-    const direct = reply || message.mentions.users.has(id);
+    const greeting = /^(\w+\W+)?aris\W*$/i.test(message.content);
+    const direct = reply || greeting || message.mentions.users.has(id);
     const named = /\baris\b/i.test(message.content);
     if (message.type === MessageType.Reply && !direct && !named) return;
     const text = message.content.replace(ping, "").replace(/<(@[!&]?|#)\d+>/g, "[$1]").trim();
     if (!text && !direct) return;
     const user = message.author.id;
-    const recent = remember(message.channelId, `Member ${user.slice(-4)}`, text);
+    const name = `Member ${user.slice(-4)}`;
+    const lines = remember(message.channelId, name, text);
     if (!direct && /<@|@everyone|@here/.test(message.content)) return;
     const key = `${message.channelId}:${user}`;
     const time = now();
@@ -58,16 +59,31 @@ export function chat({ guildId, channels }, ask, offer, now = Date.now) {
       count = 0;
     }
     requests = requests.filter(entry => time - entry.time < minute);
-    if (pending.has(user) || requests.filter(entry => entry.user === user).length >= 6) return;
+    // Pinging Aris right after an unpinged message replaces it, so only the ping gets an answer.
+    if (pending.has(user) && !direct && !named) return;
+    if (requests.filter(entry => entry.user === user).length >= 6) return;
     if (count >= 500 || requests.length >= 30) {
       if (direct) await message.reply("I’m at my chat limit. Try again later or use /issue for feedback.");
       return;
     }
     count++;
     requests.push({ user, time });
-    pending.add(user);
+    const turn = { direct: direct || named };
+    pending.set(user, turn);
+    // Discord hides the typing indicator after ten seconds.
+    const type = () => message.channel?.sendTyping().catch(() => {});
+    const typing = turn.direct ? setInterval(type, 8000) : undefined;
+    if (turn.direct) type();
     try {
-      const question = shorten(text || "Hi Aris", 1500);
+      let recent = lines.map(line => `${line.author}: ${line.text}`).join("\n");
+      if (message.type === MessageType.Reply && !reply) {
+        const original = await message.fetchReference().catch(() => null);
+        if (original?.content) recent += `\nThe message being replied to: ${shorten(original.content, 1000)}`;
+      }
+      // A bare ping is about whatever they said just before it.
+      const before = lines.findLast(line => line.author === name && time - line.time < 3 * minute)?.text;
+      const question = shorten(text || before ||
+        (recent ? "(They pinged you without text. Respond to the latest message in the recent chat.)" : "Hi Aris"), 1500);
       let history = sessions.get(key)?.turns ?? [];
       if (reply && message.reference?.messageId && message.reference.messageId !== sessions.get(key)?.lastId) {
         const referenced = await message.fetchReference().catch(() => null);
@@ -81,10 +97,10 @@ export function chat({ guildId, channels }, ask, offer, now = Date.now) {
       } catch (error) {
         console.warn(`Luna request failed. ${error.message}`);
         if (error.message.includes("usageLimitExceeded")) pausedUntil = time + 15 * minute;
-        if (direct) await message.reply("I can’t answer right now. Please try again shortly.");
+        if (turn.direct) await message.reply("I can’t answer right now. Please try again shortly.");
         return;
       }
-      if (!answer) return;
+      if (!answer || (!turn.direct && pending.get(user) !== turn)) return;
       if (answer.react) {
         if (!direct && !named && time - (reacted.get(message.channelId) ?? -Infinity) < 5 * minute) return;
         reacted.set(message.channelId, time);
@@ -100,7 +116,8 @@ export function chat({ guildId, channels }, ask, offer, now = Date.now) {
       const expiry = setTimeout(() => sessions.delete(key), 10 * minute).unref();
       sessions.set(key, { turns, lastId: sent.id, expiry });
     } finally {
-      pending.delete(user);
+      clearInterval(typing);
+      if (pending.get(user) === turn) pending.delete(user);
     }
   };
 }
