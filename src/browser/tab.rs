@@ -237,6 +237,8 @@ pub(crate) struct Tab {
     pub(crate) permissions_in_use: [bool; PermissionKind::ALL.len()],
     pub(crate) awaiting_close: bool,
     pub(crate) favicon: Option<Pixels>,
+    pub(crate) theme_color: Option<[u8; 3]>,
+    pub(crate) background_color: Option<[u8; 3]>,
     pub(crate) extensions: Option<Vec<std::sync::Arc<TabExtensionButton>>>,
     pub(crate) extension_prompt: Option<elaris::ladybird::ExtensionPrompt>,
     pub(crate) extension_review: Option<Box<ExtensionReview>>,
@@ -515,6 +517,8 @@ impl Tab {
             permissions_in_use: [false; PermissionKind::ALL.len()],
             awaiting_close: false,
             favicon: None,
+            theme_color: None,
+            background_color: None,
             extensions: None,
             extension_prompt: None,
             extension_review: None,
@@ -1042,6 +1046,8 @@ impl Tab {
                 self.error = None;
             }
             TabUpdate::NavigationCommitted(url) => {
+                self.theme_color = None;
+                self.background_color = None;
                 self.shields_blocked = false;
                 self.navigated_at = std::time::Instant::now();
                 self.shields = None;
@@ -1099,6 +1105,12 @@ impl Tab {
                 }
             }
             TabUpdate::ExtensionPrompt(prompt) => self.extension_prompt = prompt,
+            TabUpdate::BackgroundColor(color) => {
+                return std::mem::replace(&mut self.background_color, color) != color;
+            }
+            TabUpdate::ThemeColor(color) => {
+                return std::mem::replace(&mut self.theme_color, color) != color;
+            }
             TabUpdate::Favicon(favicon) => {
                 let progress = self.load_progress;
                 self.load_progress.reach(LoadProgress::DECORATED);

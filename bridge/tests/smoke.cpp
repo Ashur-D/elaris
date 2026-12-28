@@ -47,6 +47,7 @@ struct Events {
     std::string clipboard;
     bool editing{};
     unsigned title{};
+    uint32_t theme_color{};
     unsigned loading_started{};
     unsigned loading_finished{};
     bool loading{};
@@ -137,6 +138,9 @@ static void on_event(void* context, ElarisLadybirdEvent const* event) {
     case ELARIS_LADYBIRD_NAVIGATION_COMMITTED:
         ++events.committed_navigation;
         events.committed_url = event->text;
+        break;
+    case ELARIS_LADYBIRD_THEME_COLOR:
+        events.theme_color = static_cast<uint32_t>(event->value);
         break;
     case ELARIS_LADYBIRD_TITLE:
         ++events.title;
@@ -990,7 +994,8 @@ int main(int argc, char** argv) {
         }
         if (events.navigation == 0 || events.committed_navigation == 0 || events.title == 0 ||
             events.loading_started == 0 || events.loading_finished == 0 || events.frames == 0 || events.favicons == 0 ||
-            events.favicon_width <= 0 || events.favicon_height <= 0 || events.last_title != "Elaris Bridge Smoke") {
+            events.theme_color != 0xff1864ab || events.favicon_width <= 0 || events.favicon_height <= 0 ||
+            events.last_title != "Elaris Bridge Smoke") {
             std::cerr << "view " << view_id << " smoke callbacks: navigation=" << events.navigation
                       << " committed=" << events.committed_navigation << " titles=" << events.title << " last_title='"
                       << events.last_title << "' started=" << events.loading_started

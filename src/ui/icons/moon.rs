@@ -5,5 +5,5 @@ use elaris_ui::Icon;
 
 pub(crate) static MOON: Icon = icon(
     "moon",
-    r#"<path fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" d="M14.2 9A6.3 6.3 0 1 1 7 1.8 5.5 5.5 0 0 0 14.2 9Z"/>"#,
+    r#"<g transform="scale(0.6666667)" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18.88 14.38A8 8 0 1 1 9.62 5.12A7 7 0 0 0 18.88 14.38Z"/></g>"#,
 );

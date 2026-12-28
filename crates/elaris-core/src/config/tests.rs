@@ -248,6 +248,19 @@ fn page_style_defaults_to_card_and_round_trips() {
 }
 
 #[test]
+fn webpage_themes_are_opt_in_and_round_trip() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("config.toml");
+    assert!(!parse("").unwrap().settings.webpage_themes);
+    for enabled in [true, false] {
+        write_change(&path, &SettingsChange::WebpageThemes(enabled)).unwrap();
+        let loaded = parse(&fs::read_to_string(&path).unwrap()).unwrap();
+        assert!(loaded.issues.is_empty());
+        assert_eq!(loaded.settings.webpage_themes, enabled);
+    }
+}
+
+#[test]
 fn spare_renderer_is_opt_in_and_round_trips_as_a_boolean() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("config.toml");

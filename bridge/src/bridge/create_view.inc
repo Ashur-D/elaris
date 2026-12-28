@@ -243,6 +243,12 @@ static int32_t create_view(ElarisLadybird* bridge, uint64_t view_id, WebView::Br
         ++*handle->snapshot_generation;
         emit(handle, ELARIS_LADYBIRD_NAVIGATION, to_utf8(url));
     };
+    handle->view->on_theme_color_change = [handle](Gfx::Color color) {
+        emit(handle, ELARIS_LADYBIRD_THEME_COLOR, {}, static_cast<int32_t>(color.value()));
+    };
+    handle->view->on_page_background_color_change = [handle](Gfx::Color color) {
+        emit(handle, ELARIS_LADYBIRD_BACKGROUND_COLOR, {}, static_cast<int32_t>(color.value()));
+    };
     handle->view->on_title_change = [handle](auto const& title) {
         emit(handle, ELARIS_LADYBIRD_TITLE, to_utf8(title));
     };

@@ -5,5 +5,5 @@ use elaris_ui::Icon;
 
 pub(crate) static PIZZA: Icon = icon(
     "pizza",
-    r#"<path fill="currentColor" fill-rule="evenodd" d="M.6 3Q8-1 15.4 3l-1 1.8Q8 1.5 1.6 4.8ZM2.1 5.8Q8 2.7 13.9 5.8L8 15.5ZM7.3 7a1.15 1.15 0 1 0-2.3 0 1.15 1.15 0 1 0 2.3 0M11 7.5a1 1 0 1 0-2 0 1 1 0 1 0 2 0M9 10.6a1 1 0 1 0-2 0 1 1 0 1 0 2 0"/>"#,
+    r#"<g transform="scale(0.6666667)" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="4" rx="2"/><path d="M4.42 8H19.58A.5.5 0 0 1 19.99 8.77L13.26 19.08A1.5 1.5 0 0 1 10.74 19.08L4.01 8.77A.5.5 0 0 1 4.42 8Z"/><path d="M10 12h0"/><path d="M14 11h0"/><path d="M12 15h0"/></g>"#,
 );

@@ -131,7 +131,8 @@ pub(super) fn populate(
         return (rows, boxes);
     }
     let rows = rows.number_items();
-    if count < WINDOWED_ROWS {
+    // Folding a folder must not switch a long list to mounting every remaining row.
+    if count.max(layout.lines.expanded_count) < WINDOWED_ROWS {
         let rows = rows.children((0..count).map(|index| layout.row(state, index, theme)));
         return (rows, boxes);
     }

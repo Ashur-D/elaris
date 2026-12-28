@@ -810,6 +810,115 @@ test("contributors can have any number of pictures made and changed, until the a
   assert.equal(drawn.length, count);
 });
 
+test("Aris stays out of other people's conversations, and stops when told to be quiet", async () => {
+  let time = 0;
+  let answer = async () => "SKIP";
+  const asked = [];
+  const replies = [];
+  const reactions = [];
+  const send = chat({ ...scope, open: new Set(["help"]) }, luna(async input => { asked.push(input); return answer(); }), undefined, () => time);
+  const say = (who, content, overrides) => {
+    time += 5000;
+    return send(message({
+      channelId: "help", content, author: { id: who, displayName: who }, channel: { sendTyping: async () => {} }, react: async emoji => reactions.push(emoji),
+      reply: async data => { replies.push(data.content); return { id: "r" + replies.length }; }, ...overrides,
+    }));
+  };
+  const rules = () => asked.at(-1).rules;
+  await say("theo", "can someone check the settings page?");
+  assert.match(rules(), /Nobody else has spoken here/);
+  await say("ash", "yay or nay");
+  answer = async () => "Which two?";
+  await say("theo", "both of them?");
+  assert.match(rules(), /theo is in a conversation with ash/);
+  answer = async () => "REACT 🎉";
+  await say("theo", "this should be a setting");
+  // Its own mistaken question doesn't pull Aris further in.
+  assert.match(rules(), /theo is in a conversation with ash/);
+  assert.deepEqual(reactions, []);
+
+  answer = async () => "Sure.";
+  await say("theo", "aris what does a spacer do");
+  await say("theo", "and in the sidebar?");
+  assert.match(rules(), /you answered theo a moment ago/);
+  await say("theo", "<@55> could you look at the settings?", { mentions: { users: new Map([["55", { id: "55", displayName: "ash" }]]) } });
+  await say("theo", "is it in the settings?");
+  assert.match(rules(), /theo is in a conversation with someone else/);
+  assert.equal(asked.at(-1).history.length, 0);
+
+  let finish;
+  answer = () => new Promise(resolve => { finish = resolve; });
+  const count = replies.length;
+  const late = say("theo", "and the toolbar settings?");
+  await new Promise(setImmediate);
+  await say("theo", "aris quiet");
+  finish("Yes.");
+  await late;
+  const heard = asked.length;
+  await say("theo", "is there a setting for tabs?");
+  assert.equal(asked.length, heard);
+  assert.equal(replies.length, count);
+  assert.deepEqual(reactions, ["🤐"]);
+  answer = async () => "Right-click it.";
+  await say("theo", "aris how do I pin a tab?");
+  await say("theo", "and unpin it?");
+  assert.equal(replies.length, count + 2);
+});
+
+test("reopening a quiet channel does not revive old unprompted replies", async () => {
+  let time = 0;
+  const replies = [];
+  const reactions = [];
+  const old = Promise.withResolvers();
+  const elsewhere = Promise.withResolvers();
+  const send = chat({ ...scope, open: new Set(["help"]) }, async ({ question }) => {
+    if (question === "Can someone check settings?") return old.promise;
+    if (question === "How do I import bookmarks?") return elsewhere.promise;
+    return "New answer.";
+  }, undefined, () => time);
+  const say = (who, content, channelId = "help") => {
+    time += 5000;
+    return send(message({
+      channelId, content, author: { id: who }, channel: { sendTyping: async () => {} },
+      react: async emoji => reactions.push(emoji),
+      reply: async data => { replies.push([who, data.content]); return { id: "r" + replies.length }; },
+    }));
+  };
+  const late = say("a", "Can someone check settings?");
+  const other = say("d", "How do I import bookmarks?", "support");
+  await new Promise(setImmediate);
+  await say("b", "aris quiet");
+  await say("c", "aris how do I pin a tab?");
+  old.resolve("Old answer.");
+  elsewhere.resolve("Import answer.");
+  await Promise.all([late, other]);
+  assert.deepEqual(reactions, ["🤐"]);
+  assert.deepEqual(replies, [["c", "New answer."], ["d", "Import answer."]]);
+  await say("a", "Is there a setting for tabs?");
+  assert.deepEqual(replies.at(-1), ["a", "New answer."]);
+});
+
+test("quiet retires an unprompted picture already being drawn", async () => {
+  const started = Promise.withResolvers();
+  const finished = Promise.withResolvers();
+  const replies = [];
+  const send = chat({ ...scope, open: new Set(["help"]) }, async ({ question }) =>
+    question === "Can someone draw a picture?" ? { draw: "a picture" } : "New answer.", undefined, Date.now, {
+    draw: async () => { started.resolve(); return finished.promise; },
+  });
+  const say = (who, content) => send(message({
+    channelId: "help", content, author: { id: who }, channel: { sendTyping: async () => {} },
+    react: async () => {}, reply: async data => { replies.push(data.files ? "picture" : data.content); return { id: "r" + replies.length }; },
+  }));
+  const drawing = say("a", "Can someone draw a picture?");
+  await started.promise;
+  await say("b", "aris quiet");
+  await say("c", "aris how do I pin a tab?");
+  finished.resolve(Buffer.from("png"));
+  await drawing;
+  assert.deepEqual(replies, ["New answer."]);
+});
+
 test("everyone else gets two pictures an hour, separate from small talk", async () => {
   let time = 0;
   let answer = "Ha.";
