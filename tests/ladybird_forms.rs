@@ -74,7 +74,7 @@ fn respond(mut stream: TcpStream) {
                 document.querySelector("p").insertAdjacentHTML("beforebegin", '<section class="promo">Late</section>');
             };
             onscroll = () => document.title = "scrolled";
-            setInterval(() => document.title = document.querySelector("div").offsetHeight ? "visible" : "hidden", 50)</script>"#,
+            document.title = "picker"</script>"#,
         ),
         // In quirks mode, `a.promo` hides both the HTML link and the first SVG one.
         Some("/quirks") => (
@@ -225,7 +225,7 @@ fn authentication_datalist_session_cookies_and_global_privacy_control() {
                 matches!(event, Event::Title(s) if s == expected).then_some(())
             });
         };
-        title_is("visible", &mut app);
+        title_is("picker", &mut app);
         view.preview_element(41, Some([20, 16]), None, 0).unwrap();
         let rect = wait_for(&mut app, &events, |event| match event {
             Event::ElementOverlay(41, json) => Some(json),
@@ -255,15 +255,22 @@ fn authentication_datalist_session_cookies_and_global_privacy_control() {
         let scrolled: serde_json::Value = serde_json::from_str(&scrolled).unwrap();
         assert_eq!(scrolled[0]["height"].as_f64(), Some(100.0));
         assert!(scrolled[0]["y"].as_f64() < rect[0]["y"].as_f64());
-        // A wheel moves only a page that has been painted.
-        let deadline = Instant::now() + Duration::from_secs(20);
-        while view.frame().unwrap().is_none_or(|frame| {
-            let pixels = view.copy_frame(&frame).unwrap();
-            pixels[40 * frame.stride + 400 * 4..][..3] != [0, 255, 0]
-        }) {
-            assert!(Instant::now() < deadline, "the page was not painted");
-            app.wait(Some(Duration::from_millis(20))).unwrap();
-        }
+        // Observe the presented frame. A script reading layout can itself wake an idle page.
+        let wait_for_banner = |app: &mut Ladybird, view: &mut WebView, visible: bool| {
+            let expected = if visible { [0, 255, 0] } else { [255; 3] };
+            let deadline = Instant::now() + Duration::from_secs(20);
+            while view.frame().unwrap().is_none_or(|frame| {
+                let pixels = view.copy_frame(&frame).unwrap();
+                pixels[16 * frame.stride + 400 * 4..][..3] != expected
+            }) {
+                assert!(
+                    Instant::now() < deadline,
+                    "expected banner visible={visible}"
+                );
+                app.wait(Some(Duration::from_millis(20))).unwrap();
+            }
+        };
+        wait_for_banner(&mut app, &mut view, true);
         // The outline is asked for before the page can handle the wheel, and nothing else follows.
         view.mouse_event(MouseEvent {
             kind: MouseKind::Wheel,
@@ -335,9 +342,9 @@ fn authentication_datalist_session_cookies_and_global_privacy_control() {
         view.preview_element(0, None, None, 0).unwrap();
         view.set_shields(true, &[], Some(c"127.0.0.1###promotion > div:nth-child(1)"))
             .unwrap();
-        title_is("hidden", &mut app);
+        wait_for_banner(&mut app, &mut view, false);
         view.set_shields(true, &[], Some(c"")).unwrap();
-        title_is("visible", &mut app);
+        wait_for_banner(&mut app, &mut view, true);
         view.load(&format!("{origin}/quirks")).unwrap();
         title_is("BackCompat", &mut app);
         view.pick_element(47, [20, 16]).unwrap();

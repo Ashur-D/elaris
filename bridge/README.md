@@ -412,6 +412,7 @@ The filter removes ad metadata from `ytInitialPlayerResponse` and from direct or
 The browser process compiles a session's rules once. Each page process then reads the compiled filters from one read-only file instead of parsing the lists and keeping its own engine. Sessions with the same rules share one snapshot.
 
 - The `session-policies` patch uses Ladybird's `ContentBlocker::compile_rules`, read-only file helper and `set_content_blockers` IPC for each session. An empty snapshot clears the rules without creating a file.
+- The [shields-repaint patch](patches/shields-repaint.patch) requests a frame for each page when the renderer invalidates its user styles. Without it, an idle page can keep showing the old filters until the next input. Remove the patch when Ladybird schedules that frame itself.
 - A page process must not be able to change the file, since every other page reads it. On macOS it is an unlinked file whose only shared descriptor was opened for reading. On Linux it is a memory file sealed against writes and resizing.
 
 The `elaris_ladybird_engine_features` test compares an engine opened from a file with one compiled from the same rules, tries to write to the file and checks that a page gets, changes and loses its hiding rules. [Tab cost](../benchmarks/tab-cost.md) measures the effect.

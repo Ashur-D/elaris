@@ -73,6 +73,7 @@ function(elaris_add_ladybird_bridge)
     elaris_patch_ladybird(extension-frame-canvas Libraries/LibWeb/Painting/PaintingRustBridge.cpp)
     elaris_patch_ladybird(file-picker-document Libraries/LibWeb/Page/Page.cpp)
     elaris_patch_ladybird(shields-player Libraries/LibWeb/DOM/Document.cpp)
+    elaris_patch_ladybird(shields-repaint Services/WebContent/PageHost.cpp)
     configure_file("${ELARIS_BRIDGE_DIR}/src/shields/YouTubeFilter.h"
         "${CMAKE_BINARY_DIR}/elaris-shields-player/compiled/Libraries/LibWeb/DOM/YouTubeFilter.h" COPYONLY)
     elaris_patch_ladybird(external-url-host
