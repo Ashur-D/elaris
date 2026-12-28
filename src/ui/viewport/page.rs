@@ -310,6 +310,48 @@ pub(super) fn page(
     if !internal && let Some(tree) = id.and_then(|id| state.browser.accessibility_tree(id)) {
         page = page.accessibility_graft(tree);
     }
+    let focus = move |state: &mut AppState, tx: &mut elaris_ui::Tx| {
+        if let Some(id) = id
+            && state.browser.active_tab().map(crate::tab::Tab::id) != Some(id)
+        {
+            state.activate(id);
+        }
+        tx.focus(pane_key(side), false);
+    };
+    // An ancestor drag handler claims the selection drag of selectable text.
+    page = if reading {
+        page.on_background_press_tx(move |state: &mut AppState, tx| {
+            focus(state, tx);
+            if tx.button() == PointerButton::Back
+                && let Some(id) = id
+            {
+                state.browser.go_back(id);
+            }
+        })
+        .press_on_down()
+    } else {
+        page.on_drag(move |state: &mut AppState, drag, tx| {
+            if drag.phase == Phase::Down {
+                focus(state, tx);
+            }
+            // Ladybird paints a selection as it grows. A press can move focus between panes, and
+            // a release can open Peek.
+            if drag.phase == Phase::Move && !internal {
+                tx.live_only();
+            }
+            // A mouse's back and forward buttons reach the page like any other, and Ladybird
+            // traverses history on their release unless the page cancels it.
+            if !internal {
+                state.browser.drag_pointer(
+                    mouse_kind(drag.phase, drag.cancelled()),
+                    [drag.x, drag.y],
+                    tx.button(),
+                    tx.mods(),
+                    drag.clicks,
+                );
+            }
+        })
+    };
     page = page
         .on_screen_layout_tx(move |state: &mut AppState, rect, tx| {
             state.browser.layout_page_origin(Some(side), rect);
@@ -339,39 +381,6 @@ pub(super) fn page(
             let press = state.browser.press_page_menu(id, [p.x, p.y], tx.mods());
             state.page_menu.anchor = Some((id, p.window(), press));
             state.page_menu.point_in_page = [p.x, p.y];
-        })
-        .on_drag(move |state: &mut AppState, drag, tx| {
-            if drag.phase == Phase::Down {
-                if let Some(id) = id
-                    && state.browser.active_tab().map(crate::tab::Tab::id) != Some(id)
-                {
-                    state.activate(id);
-                }
-                tx.focus(pane_key(side), false);
-            }
-            // Ladybird paints a selection as it grows. A press can move focus between panes, and
-            // a release can open Peek.
-            if drag.phase == Phase::Move && !internal {
-                tx.live_only();
-            }
-            // A mouse's back and forward buttons reach the page like any other, and Ladybird
-            // traverses history on their release unless the page cancels it.
-            if !internal {
-                state.browser.drag_pointer(
-                    mouse_kind(drag.phase, drag.cancelled()),
-                    [drag.x, drag.y],
-                    tx.button(),
-                    tx.mods(),
-                    drag.clicks,
-                );
-            } else if reading
-                && drag.phase == Phase::Up
-                && !drag.cancelled()
-                && tx.button() == PointerButton::Back
-                && let Some(id) = id
-            {
-                state.browser.go_back(id);
-            }
         })
         .on_pointer_move_local(move |state: &mut AppState, pointer, tx| {
             let mut changed = super::arrange::track_grip(state, side, Some(pointer.y));

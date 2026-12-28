@@ -706,3 +706,29 @@ fn reader_link_still_opens_from_the_keyboard() {
         "https://example.com/next"
     );
 }
+
+#[test]
+fn reader_drag_selects_plain_text_and_focuses_the_pane() {
+    let mut ui = reader_window();
+    ui.update(|_, tx| tx.focus("reader-7-exit", false));
+    settle(&mut ui);
+    let [x, y, _, _] = ui.presented("reader-7-block-1").unwrap().0;
+    let y = y + 14.0;
+    ui.pointer_down(x + 1.0, y);
+    settle(&mut ui);
+    ui.pointer_move(x + 150.0, y);
+    settle(&mut ui);
+    ui.pointer_up(x + 150.0, y);
+    settle(&mut ui);
+    let selected = ui.selected_text().unwrap_or_default();
+    assert!(
+        selected.starts_with("A river") && !selected.contains("sea"),
+        "selected {selected:?}"
+    );
+    ui.update(|state, tx| {
+        assert_eq!(
+            tx.focused(),
+            Some(crate::ui::viewport::page_focus_key(&state.browser))
+        )
+    });
+}
