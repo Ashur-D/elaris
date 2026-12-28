@@ -328,7 +328,11 @@ fn area_items(state: &AppState, area: ToolbarArea, bar: Bar) -> &[ToolbarItem] {
 /// Whether a hidden sidebar's toolbar already shows `item`, so that `area` leaves it out: its end
 /// skips what its start has, and the floating sidebar's bottom row skips what its end has.
 fn shown_elsewhere(state: &AppState, area: ToolbarArea, bar: Bar, item: ToolbarItem) -> bool {
-    if !state.collapsed_bar() || area != ToolbarArea::End || item == ToolbarItem::Spacer {
+    if state.toolbar_customize.is_some()
+        || !state.collapsed_bar()
+        || area != ToolbarArea::End
+        || item == ToolbarItem::Spacer
+    {
         return false;
     }
     match bar {
@@ -642,7 +646,7 @@ fn fitting_layout(state: &AppState, dragged: Dragged, to: Target, bar: Bar) -> O
     let (Target::Slot((area, _)) | Target::Center(area)) = to;
     let mut toolbar = state.toolbar().clone();
     to.place(&mut toolbar, dragged);
-    if bar == Bar::Horizontal {
+    let budget = if bar == Bar::Horizontal {
         let slots = |toolbar: &Toolbar| toolbar.start.len().max(1) + toolbar.end.len().max(1);
         let before = slots(state.toolbar());
         let width = state
@@ -655,10 +659,18 @@ fn fitting_layout(state: &AppState, dragged: Dragged, to: Target, bar: Bar) -> O
             } else {
                 2.0 * theme::HORIZONTAL_VIEWPORT_INSET
             };
-        return (slots(&toolbar) <= before || buttons_width(slots(&toolbar)) + reserve <= width)
-            .then_some(toolbar);
-    }
-    let (Bar::Vertical, Some(reserved)) = (bar, reserved(state, area)) else {
+        if slots(&toolbar) > before && buttons_width(slots(&toolbar)) + reserve > width {
+            return None;
+        }
+        if !state.collapsed_bar() {
+            return Some(toolbar);
+        }
+        // The same items must still fit their measured sidebar row when it reopens.
+        state.sidebar.toolbar_reserved[area as usize]
+    } else {
+        reserved(state, area)
+    };
+    let Some(reserved) = budget else {
         return Some(toolbar);
     };
     let pins = pin_count(state);

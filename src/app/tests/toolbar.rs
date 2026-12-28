@@ -151,6 +151,33 @@ fn collapsing_the_sidebar_while_customizing_keeps_the_row_being_edited() {
 }
 
 #[test]
+fn a_collapsed_toolbar_rejects_a_spacer_that_would_overflow_the_sidebar() {
+    use ToolbarItem::*;
+    let mut state = AppState::new(Some("one.example"));
+    state.set_address_bar(elaris_core::settings::AddressBarPosition::Toolbar);
+    state.sidebar.width = crate::ui::theme::SIDEBAR_MAX_WIDTH;
+    state.settings.toolbar = Toolbar {
+        start: vec![SidebarToggle],
+        end: vec![
+            Spacer, History, Settings, Back, Forward, Reload, NewTab, Bookmarks, Menu,
+        ],
+    };
+    let mut window = runtime(state);
+    window.update(|state, tx| state.open_toolbar_customize(tx));
+    settle(&mut window);
+    window.update(crate::ui::toggle_sidebar);
+    settle(&mut window);
+    let before = window.state.toolbar().clone();
+    let from = center(&window, "toolbar-tile-spacer");
+    let [x, y] = center(&window, "toolbar-history");
+    hover_drag(&mut window, from, [x + 8.0, y]);
+    assert!(rect(&window, "toolbar-drop-box").is_none());
+    window.pointer_up(x + 8.0, y);
+    settle(&mut window);
+    assert_eq!(window.state.toolbar(), &before);
+}
+
+#[test]
 fn a_rejected_drop_clears_the_preview_without_changing_the_toolbar() {
     let mut window = runtime(AppState::new(Some("one.example")));
     window.update(|state, tx| {
