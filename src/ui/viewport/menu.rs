@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+use crate::site_controls::SiteControlAction;
 use crate::ui::components::menu::{Menu, MenuItem, context_menu, native_menus};
 use crate::ui::components::tab_panel::{tab_labels, tab_symbol};
 use crate::ui::icons;
@@ -486,12 +487,13 @@ pub(crate) fn view(state: &AppState, theme: &Theme, layer: &mut Vec<El>) {
             }))
             .separator();
         menu = bookmark_item(menu, state, tab).separator();
-        if let Some((id, label)) = crate::ui::reader::action(state) {
-            menu = menu.item(
-                item(id, label, move |s, tx| crate::ui::reader::toggle(s, id, tx))
-                    .icon(&icons::BOOK),
-            );
-        }
+        let reader = crate::ui::reader::action(state).filter(|(target, _)| *target == id);
+        let label = reader.map_or(SiteControlAction::Reader.label(), |(_, label)| label);
+        menu = menu.item(
+            item(id, label, move |s, tx| crate::ui::reader::toggle(s, id, tx))
+                .icon(&icons::BOOK)
+                .disabled(reader.is_none()),
+        );
         menu = translation_items(menu, tab);
     }
     if !info.selection.is_empty() {

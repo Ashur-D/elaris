@@ -43,7 +43,11 @@ impl AppState {
                 && self.browser.input_page() == Some(tab.id())
                 && (self.content_blocking_dialog.is_none() || self.element_review().is_some())
                 && !tab.is_internal()
-                && matches!(tab.reader, crate::browser::reader::Reader::Off)
+                && matches!(
+                    tab.reader,
+                    crate::browser::reader::Reader::Off
+                        | crate::browser::reader::Reader::Unavailable
+                )
                 && tab.devtools.is_none()
                 && !tab.asleep
                 && !tab.loading

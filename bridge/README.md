@@ -151,6 +151,10 @@ page code, loading markup, fetching resources or saving a copy. The original
 page stays loaded behind the reader and can still update. Following a link
 uses normal navigation. PDFs use the separate PDF viewer.
 
+`elaris_ladybird_measure_text` asks for the page's rendered text and passes on
+only its length. Opening Site Controls or the page menu uses it to disable the
+command on a page with too little text for an article.
+
 With the Rust boundary environment below, run
 `cargo test --locked --features ladybird-bridge --test ladybird_reader` for the
 local fixture, including hidden content, relative links and the inspector handoff.

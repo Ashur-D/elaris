@@ -68,6 +68,15 @@ fn reader_projects_only_the_visible_document_and_yields_to_the_inspector() {
     }
     assert!(!snapshot.contains("private") && !snapshot.contains("data:,"));
 
+    // The heading, paragraph and alternative text are all the page shows.
+    view.measure_text().unwrap();
+    let length = loop {
+        if let Event::PageText(length) = next() {
+            break length;
+        }
+    };
+    assert!((27..60).contains(&length), "{length}");
+
     // Cancelled and replaced requests are never answered, and don't disturb the one that follows.
     for request in [10, 0, 11, 12] {
         view.request_reader(request).unwrap();

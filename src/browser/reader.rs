@@ -14,6 +14,8 @@ pub(crate) enum Reader {
     Off,
     Pending(u64),
     Open(Box<Article>),
+    /// The page held no article. Another load, or enough new text, allows another try.
+    Unavailable,
 }
 
 pub(crate) struct Article {
@@ -66,6 +68,42 @@ impl Tab {
     pub(crate) fn reading(&self) -> bool {
         matches!(self.reader, Reader::Open(_))
     }
+
+    pub(super) fn forget_reader(&mut self) {
+        self.reader = Reader::Off;
+        self.page_text = None;
+    }
+
+    /// Too little text can't be an article. After a failure, only an article's worth of new text
+    /// makes another try worthwhile. Returns whether the command changed.
+    pub(super) fn receive_page_text(&mut self, length: usize) -> bool {
+        let short = length < extract::MIN_PROSE;
+        let before = self.page_text;
+        match self.reader {
+            Reader::Off => {
+                self.page_text = Some(length);
+                if short {
+                    self.reader = Reader::Unavailable;
+                }
+                short
+            }
+            Reader::Unavailable => {
+                let grown = !short
+                    && before.is_some_and(|before| {
+                        before < extract::MIN_PROSE || length >= before + extract::MIN_PROSE
+                    });
+                if grown {
+                    self.reader = Reader::Off;
+                }
+                self.page_text = Some(match before {
+                    Some(before) if !grown => before.min(length),
+                    _ => length,
+                });
+                grown
+            }
+            Reader::Pending(_) | Reader::Open(_) => false,
+        }
+    }
 }
 
 impl Browser {
@@ -110,12 +148,32 @@ impl Browser {
         let Some(tab) = self.tab_mut(id) else {
             return false;
         };
-        match std::mem::take(&mut tab.reader) {
-            Reader::Off => return false,
-            Reader::Pending(_) => self.send(id, ViewCommand::CancelReader),
-            Reader::Open(_) => self.sync_engine(),
+        match tab.reader {
+            Reader::Off | Reader::Unavailable => return false,
+            Reader::Pending(_) => {
+                tab.reader = Reader::Off;
+                self.send(id, ViewCommand::CancelReader);
+            }
+            Reader::Open(_) => {
+                tab.reader = Reader::Off;
+                self.sync_engine();
+            }
         }
         true
+    }
+
+    /// Asks how much text the page shows when a menu with the Reader View command opens. A page
+    /// that could hold an article is asked only once.
+    pub(crate) fn check_reader(&mut self, id: TabId) {
+        if self.can_read(id)
+            && self.tab(id).is_some_and(|tab| match tab.reader {
+                Reader::Off => tab.page_text.is_none(),
+                Reader::Unavailable => true,
+                Reader::Pending(_) | Reader::Open(_) => false,
+            })
+        {
+            self.send(id, ViewCommand::MeasureText);
+        }
     }
 
     pub(super) fn receive_reader(
@@ -138,6 +196,8 @@ impl Browser {
             return;
         }
         let Some(blocks) = extract::extract(json) else {
+            tab.reader = Reader::Unavailable;
+            tab.page_text = None;
             polled.reader_unavailable = Some(id);
             return;
         };

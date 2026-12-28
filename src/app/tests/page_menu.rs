@@ -4,7 +4,7 @@ use super::*;
 use crate::engine::{Command, Engine, FakeEngine, TabUpdate, Update, ViewCommand};
 use crate::tab::TabId;
 use elaris::engine_api::PageMenu;
-use elaris_ui::{Env, Runtime};
+use elaris_ui::{Env, Key, KeyEvent, Runtime};
 
 const PAGE: [f32; 2] = [700.0, 400.0];
 
@@ -533,6 +533,81 @@ fn reader_view_ends_the_menu_of_the_page_it_covers() {
             .try_iter()
             .any(|command| matches!(command, Command::View(_, ViewCommand::OpenContext { .. })))
     );
+}
+
+/// Both menus keep the command in place, and neither offers it while it could only fail.
+#[test]
+fn reader_view_stays_disabled_in_both_menus_until_another_page_loads() {
+    fn enabled(runtime: &mut Runtime<AppState>, fake: &FakeEngine, tab: TabId) -> [bool; 2] {
+        let find = |runtime: &Runtime<AppState>, role: &str| {
+            let mut all = runtime.elements().into_iter();
+            all.find(|element| {
+                !element.exiting
+                    && element.role == role
+                    && element.label.as_deref() == Some("Show Reader View")
+            })
+            .unwrap_or_else(|| panic!("no {role} in {:?}", labels(runtime)))
+            .focusable
+        };
+        open_menu(runtime, fake, tab, link(""));
+        let page = find(runtime, "menuitem");
+        choose(runtime, "Show Reader View");
+        let asked = fake.commands.try_iter().any(|command| {
+            matches!(command, Command::View(_, ViewCommand::RequestReader(id)) if id != 0)
+        });
+        assert_eq!(asked, page);
+        runtime.update(move |state, _| {
+            state.browser.exit_reader(tab);
+            state.dismiss_context_menu();
+            state.site_permissions_open = true;
+        });
+        for step in 1..20 {
+            runtime.frame(2.0 + f64::from(step) * 0.016);
+        }
+        let site = find(runtime, "button");
+        runtime.update(|state, _| state.site_permissions_open = false);
+        for step in 1..20 {
+            runtime.frame(3.0 + f64::from(step) * 0.016);
+        }
+        [page, site]
+    }
+
+    let (mut runtime, fake, tab) = window(false);
+    // Still loading.
+    assert_eq!(enabled(&mut runtime, &fake, tab), [false; 2]);
+
+    let Update::Reader(_, token, _) = article(&mut runtime, &fake, tab) else {
+        unreachable!()
+    };
+    let nothing = elaris::ladybird::ReaderSnapshot(String::new());
+    poll(
+        &mut runtime,
+        &fake,
+        vec![Update::Reader(tab, token, nothing)],
+    );
+    assert_eq!(enabled(&mut runtime, &fake, tab), [false; 2]);
+
+    // Neither menu, a click nor a key press changes the page.
+    runtime.pointer_down(PAGE[0], PAGE[1]);
+    runtime.pointer_up(PAGE[0], PAGE[1]);
+    runtime.key(KeyEvent {
+        key: Key::Text("j".into()),
+        mods: Default::default(),
+    });
+    runtime.frame(4.0);
+    assert_eq!(enabled(&mut runtime, &fake, tab), [false; 2]);
+
+    let page = runtime.state.browser.tab_mut(tab).unwrap();
+    page.update(TabUpdate::Loading(true));
+    page.update(TabUpdate::Loading(false));
+    assert_eq!(enabled(&mut runtime, &fake, tab), [true; 2]);
+    // Site Controls can ask first too.
+    poll(
+        &mut runtime,
+        &fake,
+        vec![Update::Tab(tab, TabUpdate::PageText(40))],
+    );
+    assert_eq!(enabled(&mut runtime, &fake, tab), [false; 2]);
 }
 
 /// A busy page can answer a right-click after the next one has landed, at the same place in the same

@@ -171,3 +171,31 @@ extern "C" int32_t elaris_ladybird_request_reader(ElarisLadybirdView* handle, ui
         handle->reader->base_request = max(handler.key, handle->reader->base_request.value_or(0));
     return succeed();
 }
+
+// Only the length leaves the bridge. It is never below what the reader could show as prose.
+extern "C" int32_t elaris_ladybird_measure_text(ElarisLadybirdView* handle) {
+    if (!handle || !on_owner_thread(handle->bridge))
+        return fail("measuring text requires a view on the initialization thread");
+    auto& view = *handle->view;
+    if (!reader_available(handle))
+        return succeed();
+    view.request_internal_page_info(WebView::PageInfoType::Text)
+        ->when_resolved([handle, weak = std::weak_ptr(handle->snapshot_generation),
+                         generation = *handle->snapshot_generation,
+                         document = view.traversable().active_document().id()](String const& text) {
+            auto current = weak.lock();
+            if (!current || *current != generation || !handle->view->has_traversable() ||
+                handle->view->traversable().active_document().id() != document)
+                return;
+            int32_t length = 0;
+            bool space = false;
+            for (auto code_point : text.code_points()) {
+                auto blank = is_ascii_space(code_point);
+                if ((!blank || !space) && length < NumericLimits<int32_t>::max())
+                    ++length;
+                space = blank;
+            }
+            emit(handle, ELARIS_LADYBIRD_PAGE_TEXT, {}, length);
+        });
+    return succeed();
+}

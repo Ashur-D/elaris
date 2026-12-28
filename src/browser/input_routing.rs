@@ -161,6 +161,7 @@ impl Browser {
         );
         if opens_menu {
             event.press = self.input.menu_press;
+            self.check_reader(id);
         }
         self.send(id, ViewCommand::Mouse(event));
         peek_click

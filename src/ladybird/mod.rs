@@ -446,6 +446,8 @@ pub enum Event {
     },
     DevTools(u64, String),
     Reader(u64, ReaderSnapshot),
+    /// How many characters the page shows.
+    PageText(usize),
     PickedElement {
         request_id: u64,
         path: String,

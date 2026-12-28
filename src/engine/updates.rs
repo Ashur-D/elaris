@@ -105,6 +105,8 @@ pub(crate) enum TabUpdate {
     },
     ImeCaret(Option<[i32; 4]>),
     Title(String),
+    /// How many characters the page shows.
+    PageText(usize),
     Loading(bool),
     Favicon(Option<Favicon>),
     ThemeColor(Option<[u8; 3]>),

@@ -158,6 +158,8 @@ impl From<ProfileId> for Site {
 
 pub(crate) struct Tab {
     pub(crate) reader: super::reader::Reader,
+    /// How many characters the document showed when a menu last asked.
+    pub(super) page_text: Option<usize>,
     pub(crate) devtools: Option<Box<super::devtools::State>>,
     id: TabId,
     section: TabSection,
@@ -499,6 +501,7 @@ impl Tab {
             authentication: None,
             devtools: None,
             reader: Default::default(),
+            page_text: None,
             page_covered: false,
             permission_prompt: None,
             private_site_permissions: None,
@@ -864,7 +867,7 @@ impl Tab {
                 | TabUpdate::FullscreenAsked(true)
                 | TabUpdate::WebFullscreen(true)
         ) {
-            self.reader = Default::default();
+            self.forget_reader();
         }
         if self.first_load_finished
             && let TabUpdate::Navigation(url) | TabUpdate::NavigationCommitted(url) = &update
@@ -1099,6 +1102,7 @@ impl Tab {
                 }
                 self.title = title;
             }
+            TabUpdate::PageText(length) => return !self.loading && self.receive_page_text(length),
             TabUpdate::Loading(loading) => {
                 if loading {
                     self.shields = None;

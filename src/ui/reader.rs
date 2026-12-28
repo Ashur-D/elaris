@@ -13,6 +13,7 @@ use crate::app::AppState;
 use crate::browser::reader::{Article, Block, Kind, Reader};
 use crate::tab::{Tab, TabId};
 
+/// What the Reader View command does now, or `None` while it has to show as disabled.
 pub(crate) fn action(state: &AppState) -> Option<(TabId, &'static str)> {
     let tab = state.browser.active_tab()?;
     let id = tab.id();
@@ -23,7 +24,7 @@ pub(crate) fn action(state: &AppState) -> Option<(TabId, &'static str)> {
         Reader::Open(_) => "Exit Reader View",
         Reader::Pending(_) => "Cancel Reader View",
         Reader::Off if state.browser.can_read(id) => "Show Reader View",
-        Reader::Off => return None,
+        Reader::Off | Reader::Unavailable => return None,
     };
     Some((id, label))
 }

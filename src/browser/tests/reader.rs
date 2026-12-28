@@ -132,6 +132,43 @@ fn page_navigation_reveals_the_original_view_and_reader_zoom_does_not_follow_it(
 }
 
 #[test]
+fn page_text_rules_out_short_pages_and_only_new_text_ends_a_failure() {
+    let (mut browser, fake, id) = page(false);
+    let open_menu = |browser: &mut Browser, length| {
+        browser.check_reader(id);
+        let asked = sent(&fake).contains(&view(id, ViewCommand::MeasureText));
+        if asked {
+            let update = TabUpdate::PageText(length);
+            fake.updates.send(Update::Tab(id, update)).unwrap();
+            browser.poll();
+        }
+        let dimmed = matches!(browser.tab(id).unwrap().reader, Reader::Unavailable);
+        (asked, dimmed)
+    };
+    assert_eq!(open_menu(&mut browser, 119), (true, true));
+    assert_eq!(open_menu(&mut browser, 119), (true, true));
+    // The story arrived after the first menu.
+    assert_eq!(open_menu(&mut browser, 900), (true, false));
+    assert_eq!(open_menu(&mut browser, 0), (false, false));
+
+    // The extractor found no article in those 900.
+    let tab = browser.tab_mut(id).unwrap();
+    tab.reader = Reader::Unavailable;
+    tab.page_text = None;
+    for length in [900, 960, 1019] {
+        assert_eq!(open_menu(&mut browser, length), (true, true));
+    }
+    assert_eq!(open_menu(&mut browser, 1020), (true, false));
+
+    // An answer about the page being left says nothing about the next one.
+    let tab = browser.tab_mut(id).unwrap();
+    tab.update(TabUpdate::Loading(true));
+    tab.update(TabUpdate::PageText(3));
+    tab.update(TabUpdate::Loading(false));
+    assert!(matches!(tab.reader, Reader::Off) && tab.page_text.is_none());
+}
+
+#[test]
 fn unavailable_reader_leaves_the_page_visible_and_skips_known_non_articles() {
     let (mut browser, fake, id) = page(false);
     let token = request(&mut browser, &fake, id);
@@ -142,6 +179,25 @@ fn unavailable_reader_leaves_the_page_visible_and_skips_known_non_articles() {
     assert_eq!(browser.input_page(), Some(id));
     assert_eq!(browser.tab(id).unwrap().url, URL);
     assert!(sent(&fake).is_empty());
+    assert!(matches!(
+        browser.tab(id).unwrap().reader,
+        Reader::Unavailable
+    ));
+    browser.request_reader(id);
+    assert!(!browser.exit_reader(id) && sent(&fake).is_empty());
+    for update in [
+        TabUpdate::Navigation("https://news.example/story#part-three".into()),
+        TabUpdate::NavigationCommitted(URL.into()),
+        TabUpdate::Loading(true),
+    ] {
+        let tab = browser.tab_mut(id).unwrap();
+        tab.reader = Reader::Unavailable;
+        tab.update(update);
+        assert!(matches!(tab.reader, Reader::Off));
+    }
+    let tab = browser.tab_mut(id).unwrap();
+    tab.update(TabUpdate::NavigationCommitted(URL.into()));
+    tab.update(TabUpdate::Loading(false));
     assert!(browser.can_read(id));
     browser.tab_mut(id).unwrap().update(TabUpdate::LoadError(
         "Elaris Shields blocked this page.".into(),
