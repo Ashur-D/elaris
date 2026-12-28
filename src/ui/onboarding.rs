@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+use super::components::bookmark_import::{Tone, import_summary};
 use super::components::browser_logo::BrowserLogo;
 use super::{components, icons, theme};
 use crate::app::{
@@ -110,7 +111,7 @@ fn status_text(value: &str) -> El {
     col()
         .key("setup-status")
         .w(WIDTH)
-        .max_h(48.)
+        .max_h(72.)
         .scroll(elaris_ui::ScrollSpec::default())
         .child(
             detail(value)
@@ -684,6 +685,20 @@ fn import_picker(state: &AppState, setup: &Setup, cx: &mut Cx<AppState>) -> El {
                 .size(inner, 38.),
             );
         }
+        switches = switches.child(
+            label(
+                &format!(
+                    "Passwords, site sign-ins, extensions and settings stay in {}.",
+                    source.label()
+                ),
+                13.,
+                460.,
+            )
+            .color(WHITE.alpha(0.8))
+            .w(inner)
+            .pt(space::S2)
+            .wrap(),
+        );
         split_page(
             &format!("Import from {}", source.label()),
             switches,
@@ -739,7 +754,11 @@ fn transfer_stage(state: &AppState, setup: &Setup, transfer: &Transfer) -> El {
 
     // Bookmarks travel along an arc: a ribbon of dots that thins out once the read has ended.
     let stream_out = after.map_or(0., |t| ease_out(span(t, 0., 0.35)));
-    let mut path = el().size(if complete { 0. } else { gap }, theme::SETUP_TRANSFER_LOGO);
+    let mut path = if complete {
+        el().size(0., 0.)
+    } else {
+        el().size(gap, theme::SETUP_TRANSFER_LOGO)
+    };
     if !reduced && stream_out < 1. {
         for i in 0..theme::SETUP_TRANSFER_DOTS {
             let phase = (e * 0.62 + i as f32 / theme::SETUP_TRANSFER_DOTS as f32).fract();
@@ -762,7 +781,12 @@ fn transfer_stage(state: &AppState, setup: &Setup, transfer: &Transfer) -> El {
     // Elaris swells as the last bookmarks land, with a ring rippling out of it.
     let pulse = arrived.map_or(0., |t| (std::f32::consts::PI * span(t, 0., 0.5)).sin());
     let ring = arrived.map_or(0., |t| ease_out(span(t, 0., 0.9)));
-    let size = theme::SETUP_TRANSFER_LOGO;
+    // The summary needs the room once it is there.
+    let size = if complete && import.status.as_ref().is_some_and(|s| !s.rows.is_empty()) {
+        theme::SETUP_RESULT_LOGO
+    } else {
+        theme::SETUP_TRANSFER_LOGO
+    };
     let receiver = el()
         .size(size * 1.3, size)
         .center()
@@ -787,7 +811,24 @@ fn transfer_stage(state: &AppState, setup: &Setup, transfer: &Transfer) -> El {
             el()
         });
 
+    let summary = import
+        .status
+        .as_ref()
+        .filter(|status| after.is_some() && !status.rows.is_empty());
     let caption = match (after, &import.status) {
+        _ if let Some(status) = summary => panel(
+            import_summary(status, Some(source), WHITE.alpha(0.12), |value, tone| {
+                let (weight, alpha) = match tone {
+                    Tone::Name => (590., 1.),
+                    Tone::Outcome => (480., 0.9),
+                    Tone::Quiet => (460., 0.75),
+                };
+                label(value, 14., weight).color(WHITE.alpha(alpha))
+            })
+            .w(WIDTH)
+            .px(16.)
+            .py(space::S3),
+        ),
         (Some(_), Some(status)) => status_text(&status.message),
         (Some(_), None) => detail("Import complete"),
         _ => detail(&format!("Importing from {}…", source.label())),
@@ -818,9 +859,9 @@ fn transfer_stage(state: &AppState, setup: &Setup, transfer: &Transfer) -> El {
             .child(label("Import from another browser", 14., 560.).color(color("#b9deff"))),
         );
     }
-    col()
+    let stage = col()
         .items_center()
-        .gap(space::S6)
+        .gap(if summary.is_some() { 16. } else { space::S6 })
         .child(
             row()
                 .items_center()
@@ -828,7 +869,21 @@ fn transfer_stage(state: &AppState, setup: &Setup, transfer: &Transfer) -> El {
                 .child(path)
                 .child(receiver),
         )
-        .child(info)
+        .child(info);
+    if summary.is_none() {
+        return stage;
+    }
+    // Several notes and actions can outgrow a small window.
+    let h = STAGE.get().window.1;
+    col()
+        .key("setup-result")
+        .w(WIDTH + 2. * 16.)
+        .max_h(h - 2. * 16.)
+        .py(space::S2)
+        .items_center()
+        .scroll(elaris_ui::ScrollSpec::default())
+        .scroll_edge_fade(8.)
+        .child(stage)
 }
 
 fn bookmarks(state: &AppState, setup: &Setup, cx: &mut Cx<AppState>) -> El {
@@ -838,19 +893,29 @@ fn bookmarks(state: &AppState, setup: &Setup, cx: &mut Cx<AppState>) -> El {
     let status = state.bookmark_import.status.as_ref();
     let completed = transfer.landed.is_some() && !status.is_some_and(|s| s.failed);
     let partial = completed && status.is_some_and(|s| s.partial);
+    let failed = transfer.landed.is_some() && !completed;
     let body = transfer_stage(state, setup, transfer);
+    let browser = transfer.source.label();
     page(
         if partial {
             "Some items didn’t transfer"
+        } else if completed && status.is_some_and(|s| s.nothing_new) {
+            "Nothing new to import"
         } else if completed {
             "Import complete"
+        } else if failed {
+            "Nothing was imported"
         } else {
             "Bring your browser with you"
         },
-        if completed {
-            "You can import more later in Settings → Bookmarks."
+        &if completed {
+            format!(
+                "Keep {browser} until you’ve signed in to your sites here. Any saved passwords are still there. You can import more later in Settings → Bookmarks."
+            )
+        } else if failed {
+            "You can try again later in Settings → Bookmarks.".to_owned()
         } else {
-            "You can continue setting up Elaris at any time."
+            "You can continue setting up Elaris at any time.".to_owned()
         },
         body,
         Step::Preferences,

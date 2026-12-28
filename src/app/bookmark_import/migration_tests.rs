@@ -46,6 +46,10 @@ fn fixture() -> Loaded {
     }
     Loaded {
         name: "Arc".into(),
+        report: Report {
+            source: Some((Source::Arc, ImportOptions::ALL)),
+            ..Default::default()
+        },
         migration: Some(migration),
         ..Default::default()
     }
@@ -67,6 +71,12 @@ fn import(state: &mut AppState) {
     assert!(!status.failed && !status.partial, "{}", status.message);
 }
 
+fn outcomes(status: &Status) -> Vec<String> {
+    let rows = status.rows.iter();
+    rows.map(|row| format!("{}: {}", row.name, row.outcome))
+        .collect()
+}
+
 #[test]
 fn migration_preserves_profiles_spaces_and_folder_paths_after_restart_and_retry() {
     let _guard = crate::app::tests::session_registry_guard();
@@ -77,6 +87,16 @@ fn migration_preserves_profiles_spaces_and_folder_paths_after_restart_and_retry(
     let mut state = AppState::new(Some("https://existing.test/"));
     let active = state.browser.active_tab().unwrap().id();
     import(&mut state);
+    let status = state.bookmark_import.status.as_ref().unwrap();
+    assert_eq!(status.origin, "Arc · 2 profiles · 3 spaces");
+    assert_eq!(
+        outcomes(status),
+        [
+            "Bookmarks: 2 added",
+            "Open tabs: 6 added",
+            "Recent history: 2 added"
+        ]
+    );
     assert_eq!(state.browser.active_tab().unwrap().id(), active);
     assert_eq!(host.list().unwrap().len(), 4);
     let spaces = state.browser.spaces().all();
@@ -119,6 +139,16 @@ fn migration_preserves_profiles_spaces_and_folder_paths_after_restart_and_retry(
             .unwrap()
             .message
             .contains("10 already")
+    );
+    let status = state.bookmark_import.status.as_ref().unwrap();
+    assert!(status.nothing_new);
+    assert_eq!(
+        outcomes(status),
+        [
+            "Bookmarks: Nothing new · 2 already in Elaris",
+            "Open tabs: Nothing new · 6 already in Elaris",
+            "Recent history: Nothing new · 2 already in Elaris",
+        ]
     );
     for (index, key) in ["a", "b", "c"].iter().enumerate() {
         let space = state.browser.spaces().all()[index + 1].id;
