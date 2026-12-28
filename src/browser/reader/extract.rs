@@ -165,13 +165,22 @@ impl Extractor {
                     let url = self.link(&node.href);
                     self.walk(&node.children, url.as_deref(), kind)?;
                 }
-                "span" | "strong" | "em" | "b" | "i" | "u" | "s" | "small" | "sup" | "sub"
-                | "code" | "time" | "abbr" | "cite" | "q" | "mark" | "del" | "ins" | "bdi" => {
+                // Not prose, not rendered by the page itself, or able to take input.
+                "head" | "title" | "meta" | "link" | "base" | "script" | "style" | "noscript"
+                | "template" | "iframe" | "frame" | "frameset" | "noframes" | "object"
+                | "embed" | "applet" | "param" | "audio" | "video" | "source" | "track"
+                | "canvas" | "svg" | "math" | "area" | "form" | "input" | "textarea" | "select"
+                | "option" | "optgroup" | "datalist" | "button" | "progress" | "meter"
+                | "dialog" | "nav" | "aside" | "footer" | "rt" | "rp" => {}
+                "td" | "th" => {
+                    self.space = !self.current.text.is_empty();
                     self.walk(&node.children, link, kind)?;
                 }
                 "article" | "main" | "body" | "html" | "section" | "div" | "header" | "p"
-                | "h1" | "h2" | "h3" | "h4" | "h5" | "h6" | "blockquote" | "ul" | "ol" | "li"
-                | "pre" | "figure" | "picture" | "figcaption" | "dl" | "dt" | "dd" => {
+                | "h1" | "h2" | "h3" | "h4" | "h5" | "h6" | "blockquote" | "ul" | "ol" | "menu"
+                | "li" | "pre" | "figure" | "picture" | "figcaption" | "dl" | "dt" | "dd"
+                | "table" | "thead" | "tbody" | "tfoot" | "tr" | "caption" | "details"
+                | "summary" | "address" | "hgroup" | "center" | "fieldset" | "legend" | "hr" => {
                     self.flush();
                     let start = self.blocks.len();
                     let child_kind = match tag {
@@ -180,8 +189,8 @@ impl Extractor {
                         }
                         "blockquote" => Kind::Quote,
                         "pre" => Kind::Pre,
-                        "figcaption" => Kind::Caption,
-                        "ul" | "ol" => {
+                        "figcaption" | "caption" => Kind::Caption,
+                        "ul" | "ol" | "menu" => {
                             self.lists.push((tag == "ol").then_some(0));
                             Kind::Paragraph
                         }
@@ -198,13 +207,14 @@ impl Extractor {
                     match tag {
                         "article" => self.consider(2, start),
                         "main" => self.consider(1, start),
-                        "ul" | "ol" => {
+                        "ul" | "ol" | "menu" => {
                             self.lists.pop();
                         }
                         _ => {}
                     }
                 }
-                _ => {}
+                // Any other element is inline, so its text joins the line around it.
+                _ => self.walk(&node.children, link, kind)?,
             }
         }
         Some(())
@@ -323,6 +333,37 @@ mod tests {
             let snapshot = json!({"base":"https://example.org/", "nodes":[node]});
             assert!(extract(&snapshot.to_string()).is_none());
         }
+    }
+
+    #[test]
+    fn keeps_the_text_of_inline_tables_and_open_details() {
+        let text = |tag: &str, text: &str| json!({"tag":tag,"children":[{"text":text}]});
+        let snapshot = json!({"base":"https://example.org/", "nodes":[{"tag":"article","children":[
+            {"tag":"p","children":[{"text":PROSE},{"text":" Press "},text("kbd", "Ctrl"),
+                {"text":" and "},text("unknown", "then"),{"text":" wait."}]},
+            {"tag":"table","children":[
+                text("caption", "Depths"),
+                {"tag":"tbody","children":[
+                    {"tag":"tr","children":[text("th", "Bend"),text("td", "4 m")]},
+                    {"tag":"tr","children":[text("th", "Mouth"),text("td", "9 m")]}
+                ]}
+            ]},
+            {"tag":"details","children":[text("summary", "Method"),text("p", "By sounding line.")]},
+            text("select", "choice"),text("button", "Subscribe"),text("dialog", "Accept")
+        ]}]});
+        let blocks = extract(&snapshot.to_string()).unwrap();
+        let lines: Vec<_> = blocks.iter().map(|block| block.text.as_str()).collect();
+        assert_eq!(
+            lines,
+            [
+                &format!("{PROSE} Press Ctrl and then wait."),
+                "Depths",
+                "Bend 4 m",
+                "Mouth 9 m",
+                "Method",
+                "By sounding line.",
+            ]
+        );
     }
 
     #[test]
