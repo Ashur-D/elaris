@@ -813,6 +813,7 @@ fn customizing_keeps_a_row_of_spacers_in_the_widest_sidebar() {
 fn a_top_row_outside_the_sidebar_does_not_hold_its_width() {
     let mut state = AppState::new(Some("one.example"));
     state.settings.address_bar = elaris_core::settings::AddressBarPosition::Toolbar;
+    state.sidebar.width = crate::ui::theme::SIDEBAR_MIN_WIDTH;
     let toolbar = crowded();
     state.settings.toolbar = Toolbar {
         start: toolbar.end,
@@ -826,6 +827,18 @@ fn a_top_row_outside_the_sidebar_does_not_hold_its_width() {
     runtime.frame(2.0);
     runtime.frame(3.0);
     assert_eq!(crate::ui::toolbar::sidebar_min_width(&runtime.state), min);
+
+    runtime.update(|state, tx| state.open_toolbar_customize(tx));
+    settle(&mut runtime);
+    runtime.update(crate::ui::toggle_sidebar);
+    settle(&mut runtime);
+    let tile = center(&runtime, "toolbar-tile-spacer");
+    let [x, y] = center(&runtime, "toolbar-back");
+    hover_drag(&mut runtime, tile, [x + 8.0, y]);
+    assert!(rect(&runtime, "toolbar-drop-box").is_some());
+    runtime.pointer_up(x + 8.0, y);
+    settle(&mut runtime);
+    assert_eq!(runtime.state.toolbar().start[1], ToolbarItem::Spacer);
 }
 
 #[test]

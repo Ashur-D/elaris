@@ -662,7 +662,9 @@ fn fitting_layout(state: &AppState, dragged: Dragged, to: Target, bar: Bar) -> O
         if slots(&toolbar) > before && buttons_width(slots(&toolbar)) + reserve > width {
             return None;
         }
-        if !state.collapsed_bar() {
+        if !state.collapsed_bar()
+            || (area == ToolbarArea::Start && header::spans_window_when_docked(state))
+        {
             return Some(toolbar);
         }
         // The same items must still fit their measured sidebar row when it reopens.
