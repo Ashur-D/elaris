@@ -82,7 +82,7 @@ impl Preview {
         if items.is_empty() {
             parts.push((ToolbarItem::Back, super::empty_slot(theme, area)));
         }
-        let view = arrange(area, bar, parts, false, spacing, theme::ICON_BUTTON)
+        let view = arrange(area, bar, parts, spacing, theme::ICON_BUTTON)
             .key("toolbar-preview")
             .motion(motion)
             .transition(Transition::none())

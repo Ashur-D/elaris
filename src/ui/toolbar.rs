@@ -189,7 +189,7 @@ pub(in crate::ui) fn area_with_glass(
             spacer,
             centered: true,
         };
-        return (!parts.is_empty()).then(|| arrange(area, bar, parts, false, spacing, dock_width));
+        return (!parts.is_empty()).then(|| arrange(area, bar, parts, spacing, dock_width));
     };
     let spacing = customize_spacing(state, area, bar, items);
     let dragging = customizing.dragging.map(|(dragged, _)| dragged);
@@ -223,6 +223,9 @@ pub(in crate::ui) fn area_with_glass(
                     .inert(),
             );
         }
+        if index + 1 < last {
+            button = button.child(gap_target(area, index + 1, bar));
+        }
         let button = takes_drops(button, bar, move |point| {
             if center && (point.x - point.w / 2.0).abs() <= point.w / 6.0 {
                 Target::Center(area)
@@ -236,7 +239,7 @@ pub(in crate::ui) fn area_with_glass(
         parts.push((ToolbarItem::Back, empty_slot(theme, area)));
     }
     // The preview owns the reorder motion. On release the controls take its places at once.
-    let row = arrange(area, bar, parts, true, spacing, theme::ICON_BUTTON)
+    let row = arrange(area, bar, parts, spacing, theme::ICON_BUTTON)
         .key("toolbar-targets")
         .instant_changes();
     let targets = takes_drops(row, bar, move |_| Target::Slot((area, last)));
@@ -263,17 +266,24 @@ fn empty_slot(theme: &Theme, area: ToolbarArea) -> El {
         .label("Empty toolbar area")
 }
 
+/// Takes drops in the gap after a button, its parent, for the slot `index` past the gap.
+fn gap_target(area: ToolbarArea, index: usize, bar: Bar) -> El {
+    let gap = el()
+        .key("gap")
+        .pin(None, Some(0.0), Some(-theme::NAV_GAP), None)
+        .size(theme::NAV_GAP, theme::ICON_BUTTON);
+    takes_drops(gap, bar, move |_| Target::Slot((area, index)))
+}
+
 /// Lays out `area`'s row from its items and the elements built for them. In the sidebar,
 /// spacers take the room the buttons leave. The first spacer and the buttons before it share one
 /// end of the row with the last spacer and the buttons after it, so two spacers put the buttons
 /// between them at the center, or as near it as `spacing` leaves room for. A horizontal toolbar
-/// keeps each spacer a narrow gap. While `customizing`, the gaps around an end's buttons take
-/// drops beside them.
+/// keeps each spacer a narrow gap.
 fn arrange(
     area: ToolbarArea,
     bar: Bar,
     parts: Vec<(ToolbarItem, El)>,
-    customizing: bool,
     Spacing { spacer, centered }: Spacing,
     dock_width: f32,
 ) -> El {
@@ -302,28 +312,21 @@ fn arrange(
         Some((a, b)) if centered => (a.max(b), a.max(b)),
         ends => ends.unwrap_or((start, 0.0)),
     };
-    let end = |name: &str, children: Vec<El>, at: usize, minimum: f32| {
-        let end = elaris_ui::row()
+    let end = |name: &str, children: Vec<El>, minimum: f32| {
+        elaris_ui::row()
             .key(format!("toolbar-{}-{name}", area.config_key()))
             .h(theme::ICON_BUTTON)
             .gap(theme::NAV_GAP)
             .center_y()
             .grow(1.0)
             .min_w(minimum)
-            .children(children);
-        if customizing {
-            takes_drops(end, bar, move |_| Target::Slot((area, at)))
-        } else {
-            end
-        }
+            .children(children)
     };
     let tail = (first != last).then(|| parts.split_off(last));
     let middle = parts.split_off(first + 1);
-    let row = row
-        .child(end("start", parts, first, start_min))
-        .children(middle);
+    let row = row.child(end("start", parts, start_min)).children(middle);
     match tail {
-        Some(tail) => row.child(end("end", tail, last + 1, end_min)),
+        Some(tail) => row.child(end("end", tail, end_min)),
         None => row,
     }
 }

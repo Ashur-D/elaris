@@ -188,6 +188,80 @@ fn a_button_dropped_between_two_spacers_stays_centred_without_widening_the_sideb
 }
 
 #[test]
+fn a_drop_in_the_gap_between_buttons_lands_between_them() {
+    use ToolbarItem::*;
+    use elaris_core::settings::TabLayout;
+    let row = vec![
+        SidebarToggle,
+        Bookmarks,
+        Spacer,
+        Menu,
+        NewTab,
+        Spacer,
+        Back,
+        Forward,
+        Reload,
+    ];
+    let vertical = |area| {
+        let mut toolbar = Toolbar {
+            start: vec![Settings],
+            end: vec![Settings],
+        };
+        match area {
+            ToolbarArea::Start => toolbar.start = row.clone(),
+            ToolbarArea::End => toolbar.end = row.clone(),
+        }
+        customizing_with_room(toolbar, area, 340.0)
+    };
+    let horizontal = |_| {
+        let mut state = AppState::new(Some("one.example"));
+        state.set_tab_layout(TabLayout::Horizontal);
+        let mut window = runtime(state);
+        window.update(|state, tx| state.open_toolbar_customize(tx));
+        settle(&mut window);
+        window
+    };
+    // The gap before `target`, in a row's start group, its middle and its end group, and at the
+    // edges of the spacers.
+    let gaps = [
+        (ToolbarArea::Start, "bookmarks", 1),
+        (ToolbarArea::Start, "spacer-start-2", 2),
+        (ToolbarArea::Start, "menu", 3),
+        (ToolbarArea::Start, "new_tab", 4),
+        (ToolbarArea::Start, "spacer-start-5", 5),
+        (ToolbarArea::Start, "back", 6),
+        (ToolbarArea::Start, "forward", 7),
+        (ToolbarArea::Start, "reload", 8),
+        (ToolbarArea::End, "new_tab", 4),
+        (ToolbarArea::End, "forward", 7),
+    ];
+    let vertical = gaps.map(|(area, target, index)| (vertical(area), area, target, index));
+    let horizontal = [
+        (ToolbarArea::Start, "forward", 1),
+        (ToolbarArea::End, "profile", 2),
+    ]
+    .map(|(area, target, index)| (horizontal(area), area, target, index));
+    for (mut window, area, target, index) in vertical.into_iter().chain(horizontal) {
+        let mut expected = window.state.toolbar().area(area).to_vec();
+        expected.insert(index, History);
+        let tile = center(&window, "toolbar-tile-history");
+        let [x, y, _, h] = rect(&window, &format!("toolbar-{target}")).unwrap();
+        let to = [x - 2.0, y + h / 2.0];
+        hover_drag(&mut window, tile, to);
+        settle(&mut window);
+        let slot = rect(&window, "toolbar-drop-box").expect(target);
+        // The preview moves the buttons, but not the targets.
+        window.pointer_move(to[0], to[1] + 1.0);
+        settle(&mut window);
+        assert_eq!(rect(&window, "toolbar-drop-box"), Some(slot), "{target}");
+        window.pointer_up(to[0], to[1] + 1.0);
+        settle(&mut window);
+        assert_eq!(window.state.toolbar().area(area), expected, "{target}");
+        assert_eq!(rect(&window, "toolbar-history"), Some(slot), "{target}");
+    }
+}
+
+#[test]
 fn a_row_too_full_to_centre_takes_buttons_until_it_runs_out_of_room() {
     use ToolbarItem::*;
     let mut window = customizing_with_room(
