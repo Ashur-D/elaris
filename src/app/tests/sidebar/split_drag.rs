@@ -2,10 +2,51 @@
 
 use super::*;
 
-/// Drags the split pair by its first tab onto the pinned section, or onto its drop spot.
-fn drag_split_pair_to_pinned(with_pinned: bool) -> Vec<Option<TabSection>> {
+fn hold_split_over_pinned(
+    state: AppState,
+    members: &[TabId],
+    pinned: Option<TabId>,
+) -> (elaris_ui::Runtime<AppState>, [f32; 2]) {
     use elaris_ui::{Env, Runtime};
 
+    let first = members[0];
+    assert_eq!(state.browser.split_members(first), members);
+    let mut runtime = Runtime::new(state, crate::ui::view, (960.0, 640.0), Env::new(false, 1.0));
+    runtime.frame(0.0);
+    assert!(element_rect(&runtime, &format!("split-tab-group-{}", first.raw())).is_some());
+
+    let (x, y) = runtime.find(&format!("tab-{}", first.raw())).unwrap();
+    runtime.pointer_move(x, y);
+    runtime.pointer_down(x, y);
+    runtime.frame(0.0);
+    runtime.pointer_move(x + 30.0, y);
+    settle(&mut runtime);
+
+    let target = match pinned {
+        Some(id) => format!("tab-{}", id.raw()),
+        None => "pinned-drop-placeholder".to_owned(),
+    };
+    let (x, y) = runtime
+        .find(&target)
+        .unwrap_or_else(|| panic!("no {target}"));
+    runtime.pointer_move(x, y);
+    settle(&mut runtime);
+
+    let drag = &runtime.state.tab_drag;
+    let browser = &runtime.state.browser;
+    assert!(drag.is_dragging());
+    assert_eq!(drag.card_members(), members);
+    let preview = drag.preview_items(browser.shown_tabs(), TabSection::Pinned);
+    assert_eq!(
+        preview.len(),
+        browser.section_tabs(TabSection::Pinned).count() + 1,
+        "the drag must open a pinned slot over {target}: {preview:?}"
+    );
+    (runtime, [x, y])
+}
+
+/// Drags the split pair by its first tab onto the pinned section, or onto its drop spot.
+fn drag_split_pair_to_pinned(with_pinned: bool) -> Vec<Option<TabSection>> {
     let mut state = AppState::new(Some("one.example"));
     let first = state.browser.active_tab().unwrap().id();
     let second = state.browser.open_tab("two.example").unwrap();
@@ -18,36 +59,12 @@ fn drag_split_pair_to_pinned(with_pinned: bool) -> Vec<Option<TabSection>> {
     }
     state.activate(first);
     state.place_split_tab(second, 1);
-    let mut runtime = Runtime::new(state, crate::ui::view, (960.0, 640.0), Env::new(false, 1.0));
-    runtime.frame(0.0);
-    assert!(element_rect(&runtime, &format!("split-tab-group-{}", first.raw())).is_some());
-
-    let [x, y, w, h] = element_rect(&runtime, &format!("tab-{}", first.raw())).unwrap();
-    let [x, y] = [x + w / 2.0, y + h / 2.0];
-    runtime.pointer_move(x, y);
-    runtime.pointer_down(x, y);
-    runtime.frame(0.0);
-    runtime.pointer_move(x + 30.0, y);
-    for frame in 1..60 {
-        runtime.frame(f64::from(frame) / 60.0);
-    }
-    let target = if with_pinned {
-        format!("tab-{}", pinned.raw())
-    } else {
-        "pinned-drop-placeholder".to_owned()
-    };
-    let [tx, ty, tw, th] = element_rect(&runtime, &target).unwrap();
-    let [x, y] = [tx + tw / 2.0, ty + th / 2.0];
-    runtime.pointer_move(x, y);
-    for frame in 60..90 {
-        runtime.frame(f64::from(frame) / 60.0);
-    }
+    let pair = [first, second];
+    let (mut runtime, [x, y]) = hold_split_over_pinned(state, &pair, with_pinned.then_some(pinned));
     runtime.pointer_up(x, y);
-    for frame in 90..160 {
-        runtime.frame(f64::from(frame) / 60.0);
-    }
-    [first, second]
-        .iter()
+    settle(&mut runtime);
+    assert_eq!(runtime.state.browser.split_members(first), pair);
+    pair.iter()
         .map(|id| runtime.state.browser.tab(*id).map(Tab::section))
         .collect()
 }
@@ -70,8 +87,6 @@ fn dragging_a_split_pair_onto_the_pin_spot_pins_both() {
 
 #[test]
 fn a_split_that_breaks_up_mid_drag_drops_nothing() {
-    use elaris_ui::{Env, Runtime};
-
     let mut state = AppState::new(Some("one.example"));
     state.browser.split_view_limit = 3;
     let first = state.browser.active_tab().unwrap().id();
@@ -81,31 +96,16 @@ fn a_split_that_breaks_up_mid_drag_drops_nothing() {
     state.place_split_tab(second, 1);
     assert!(state.browser.add_split_pane(false));
     state.place_split_tab(third, 2);
-    let mut runtime = Runtime::new(state, crate::ui::view, (960.0, 640.0), Env::new(false, 1.0));
-    runtime.frame(0.0);
+    let tabs = [first, second, third];
+    let (mut runtime, [x, y]) = hold_split_over_pinned(state, &tabs, None);
 
-    let [x, y, w, h] = element_rect(&runtime, &format!("tab-{}", first.raw())).unwrap();
-    let [x, y] = [x + w / 2.0, y + h / 2.0];
-    runtime.pointer_move(x, y);
-    runtime.pointer_down(x, y);
-    runtime.frame(0.0);
-    runtime.pointer_move(x + 30.0, y);
-    for frame in 1..60 {
-        runtime.frame(f64::from(frame) / 60.0);
-    }
-    let [tx, ty, tw, th] = element_rect(&runtime, "pinned-drop-placeholder").unwrap();
-    let [x, y] = [tx + tw / 2.0, ty + th / 2.0];
-    runtime.pointer_move(x, y);
-    for frame in 60..90 {
-        runtime.frame(f64::from(frame) / 60.0);
-    }
     // A config reload lowers the pane limit while the card is held: the third tab leaves.
-    runtime.state.browser.set_split_view_limit(2);
+    runtime.update(|state, _| state.browser.set_split_view_limit(2));
+    assert_eq!(runtime.state.browser.split_members(first), [first, second]);
     runtime.pointer_up(x, y);
-    for frame in 90..160 {
-        runtime.frame(f64::from(frame) / 60.0);
-    }
-    for id in [first, second, third] {
+    settle(&mut runtime);
+    assert!(!runtime.state.tab_drag.is_dragging());
+    for id in tabs {
         assert_eq!(
             runtime.state.browser.tab(id).map(Tab::section),
             Some(TabSection::Regular)
@@ -115,41 +115,24 @@ fn a_split_that_breaks_up_mid_drag_drops_nothing() {
 
 #[test]
 fn a_split_pair_that_loses_a_tab_mid_drag_drops_nothing() {
-    use elaris_ui::{Env, Runtime};
-
     let mut state = AppState::new(Some("one.example"));
     let first = state.browser.active_tab().unwrap().id();
     let second = state.browser.open_tab("two.example").unwrap();
     state.activate(first);
     state.place_split_tab(second, 1);
-    let mut runtime = Runtime::new(state, crate::ui::view, (960.0, 640.0), Env::new(false, 1.0));
-    runtime.frame(0.0);
+    let pair = [first, second];
+    let (mut runtime, [x, y]) = hold_split_over_pinned(state, &pair, None);
 
-    let [x, y, w, h] = element_rect(&runtime, &format!("tab-{}", first.raw())).unwrap();
-    let [x, y] = [x + w / 2.0, y + h / 2.0];
-    runtime.pointer_move(x, y);
-    runtime.pointer_down(x, y);
-    runtime.frame(0.0);
-    runtime.pointer_move(x + 30.0, y);
-    for frame in 1..60 {
-        runtime.frame(f64::from(frame) / 60.0);
-    }
-    let [tx, ty, tw, th] = element_rect(&runtime, "pinned-drop-placeholder").unwrap();
-    let [x, y] = [tx + tw / 2.0, ty + th / 2.0];
-    runtime.pointer_move(x, y);
-    for frame in 60..90 {
-        runtime.frame(f64::from(frame) / 60.0);
-    }
     // The split ends while the card is held, so the held row draws again as a lone tab.
-    runtime.state.browser.remove_from_split(second);
-    for frame in 90..100 {
-        runtime.frame(f64::from(frame) / 60.0);
-    }
+    runtime.update(|state, _| state.browser.remove_from_split(second));
+    settle(&mut runtime);
+    assert_eq!(runtime.state.browser.split_members(first), [first]);
+    assert!(runtime.state.tab_drag.is_dragging());
+    assert_eq!(runtime.state.tab_drag.card_members(), pair);
     runtime.pointer_up(x, y);
-    for frame in 100..170 {
-        runtime.frame(f64::from(frame) / 60.0);
-    }
-    for id in [first, second] {
+    settle(&mut runtime);
+    assert!(!runtime.state.tab_drag.is_dragging());
+    for id in pair {
         assert_eq!(
             runtime.state.browser.tab(id).map(Tab::section),
             Some(TabSection::Regular)
