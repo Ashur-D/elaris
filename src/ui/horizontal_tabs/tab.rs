@@ -19,8 +19,9 @@ use crate::ui::sidebar::drag::{PreviewItem, RowKind};
 use crate::ui::sidebar::hover;
 use crate::ui::sidebar::tabs::{
     Speaker, activate_pressed, clear_at_once, close_pressed, dim_if_asleep, drop_boxes, end_button,
-    line_key, open_tab_menu, outgoing_slot, slot_shows_box, spoken_label, tab_drag_handler,
-    tab_icon, with_audio, with_owner_badge, with_owner_mark,
+    favourite_split_fill, hint_if_asleep, line_key, open_tab_menu, outgoing_slot, slot_shows_box,
+    spoken_label, tab_drag_handler, tab_icon, tile_fill, with_audio, with_owner_badge,
+    with_owner_mark,
 };
 use crate::ui::split_tabs::{self, SplitItem, Unit, units};
 use crate::ui::tab_name;
@@ -315,6 +316,9 @@ fn split_view(
     } else {
         surface::split_tab(group, false, theme)
     };
+    if section == TabSection::Favourite && !item.shown {
+        group = group.fill(favourite_split_fill(state, &item.panes, theme));
+    }
     if item.panes.iter().all(|id| state.tab_drag.is_hidden(*id)) {
         group = group.opacity(0.0).opacity_motion(elaris_ui::Anim::INSTANT);
     }
@@ -335,7 +339,8 @@ fn split_view(
             .get(&id)
             .copied()
             .unwrap_or(theme::HORIZONTAL_COMPACT_TAB);
-        let mut pane = if capsule || (!folded && icon_only(tab, width)) {
+        let bare = capsule || (!folded && icon_only(tab, width));
+        let mut pane = if bare {
             el().key(key(id))
                 .center()
                 .child(split_tabs::badged_icon(
@@ -412,6 +417,7 @@ fn split_view(
             state,
             tab,
             active,
+            bare || folded,
             item.panes.clone(),
         ));
     }
@@ -545,7 +551,7 @@ pub(super) fn tab_view(state: &AppState, tab: &Tab, width: f32, theme: &Theme) -
     } else if state.tab_selected(id) {
         tile = tile.fill(theme.tab_drag);
     } else if section == TabSection::Favourite {
-        tile = tile.fill(theme.address_field);
+        tile = tile.fill(tile_fill(tab.asleep, theme));
     }
     if split_tabs::scattered(state, id) {
         tile = tile.child(
@@ -571,12 +577,20 @@ pub(super) fn tab_view(state: &AppState, tab: &Tab, width: f32, theme: &Theme) -
                 ),
         );
     }
-    tab_actions(tile, state, tab, active, vec![id])
+    tab_actions(tile, state, tab, active, icon_only(tab, width), vec![id])
 }
 
 /// What every tab in the strip answers to: its label and role, presses, its place for drops,
-/// dragging `members` with it, and the hover preview.
-fn tab_actions(tile: El, state: &AppState, tab: &Tab, active: bool, members: Vec<TabId>) -> El {
+/// dragging `members` with it, and the hover preview or, asleep, a tooltip. A `bare` tab shows no
+/// title.
+fn tab_actions(
+    tile: El,
+    state: &AppState,
+    tab: &Tab,
+    active: bool,
+    bare: bool,
+    members: Vec<TabId>,
+) -> El {
     let id = tab.id();
     let section = tab.section();
     let mut tile = tile;
@@ -590,6 +604,7 @@ fn tab_actions(tile: El, state: &AppState, tab: &Tab, active: bool, members: Vec
         .checked(active)
         .focusable(true);
     if !renaming {
+        tile = hint_if_asleep(tile, tab.asleep, active, bare.then(|| tab.label()));
         tile = tile.on_press_tx(move |state: &mut AppState, tx| {
             activate_pressed(state, id, tx);
         });

@@ -14,18 +14,25 @@ use crate::ui::components::controls::icon_button_frame;
 use crate::ui::icons;
 use crate::ui::theme::{self, Theme};
 
+/// What hovering a sleeping tab says.
+const SLEEP_HINT: &str = "Hibernated, click to wake";
+
 /// What a tab's leading mark shows.
 pub(super) enum Mark<'a> {
     Picture(&'a Pixels),
+    /// A sleeping tab's favicon, grey and faded.
+    Faded(&'a Pixels),
     Sleeping,
-    Loading { spins: bool },
+    Loading {
+        spins: bool,
+    },
     Page(&'static Icon),
 }
 
 impl<'a> Mark<'a> {
     pub(super) fn of(state: &AppState, tab: &'a Tab) -> Self {
         if looks_asleep(tab) {
-            return tab.sleeping_favicon().map_or(Self::Sleeping, Self::Picture);
+            return tab.sleeping_favicon().map_or(Self::Sleeping, Self::Faded);
         }
         if tab.loading {
             let spins = !state.reduced_motion();
@@ -41,6 +48,11 @@ impl<'a> Mark<'a> {
         let glyph = |glyph| icon(glyph, size).color(ink(active, theme));
         match *self {
             Self::Picture(favicon) => el().size(size, size).center().pixels(favicon),
+            Self::Faded(favicon) => el()
+                .size(size, size)
+                .center()
+                .pixels(favicon)
+                .opacity(theme::ASLEEP_ICON_OPACITY),
             Self::Sleeping => glyph(&icons::BED).label("Hibernated"),
             Self::Loading { spins } => {
                 let mark = glyph(&icons::LOADING).label("Loading");
@@ -61,7 +73,7 @@ impl Hash for Mark<'_> {
     fn hash<H: Hasher>(&self, state: &mut H) {
         std::mem::discriminant(self).hash(state);
         match *self {
-            Self::Picture(favicon) => favicon.signature().hash(state),
+            Self::Picture(favicon) | Self::Faded(favicon) => favicon.signature().hash(state),
             Self::Sleeping => {}
             Self::Loading { spins } => spins.hash(state),
             Self::Page(glyph) => std::ptr::hash(glyph, state),
@@ -151,7 +163,49 @@ pub(in crate::ui) fn dim_if_asleep(element: El, tab: &Tab) -> El {
     }
 }
 
-/// Whether the tab shows that it sleeps. Favourites never do: people find them by their icons.
+/// Says that a sleeping tab hibernates: aloud, and in a tooltip where a click wakes it. A sleeping
+/// tab has no hover preview, so one that shows no title passes it as `untitled` to start the tooltip.
+pub(in crate::ui) fn hint_if_asleep(
+    element: El,
+    asleep: bool,
+    active: bool,
+    untitled: Option<&str>,
+) -> El {
+    if !asleep {
+        return element;
+    }
+    let element = element.description_static("Hibernated");
+    if active {
+        element
+    } else if let Some(title) = untitled {
+        element.help(title).help_row(SLEEP_HINT)
+    } else {
+        element.help(SLEEP_HINT)
+    }
+}
+
+/// A tile's fill, fainter behind a sleeping tab. It is the only part of a favourite that fades.
+pub(in crate::ui) fn tile_fill(asleep: bool, theme: &Theme) -> elaris_ui::Color {
+    let fill = theme.address_field;
+    if asleep {
+        fill.alpha(fill.a * theme::ASLEEP_FILL)
+    } else {
+        fill
+    }
+}
+
+/// The fill of a favourite split that is off screen, fainter once all its `panes` sleep.
+pub(in crate::ui) fn favourite_split_fill(
+    state: &AppState,
+    panes: &[TabId],
+    theme: &Theme,
+) -> elaris_ui::Color {
+    let asleep = |id: &TabId| state.browser.tab(*id).is_some_and(|tab| tab.asleep);
+    tile_fill(panes.iter().all(asleep), theme)
+}
+
+/// Whether the tab's icon and title fade while it sleeps. A favourite's never do: people find
+/// them by their icons.
 pub(super) fn looks_asleep(tab: &Tab) -> bool {
     tab.asleep && tab.section() != TabSection::Favourite
 }
@@ -174,13 +228,14 @@ mod tests {
     #[test]
     fn favourites_keep_their_favicon_at_full_strength_while_asleep_or_unloaded() {
         let mut state = AppState::new(Some("https://active.example/"));
-        let [asleep, unloaded, regular] = [
+        let [awake, asleep, unloaded, regular] = [
+            "https://awake.example/",
             "https://asleep.example/",
             "https://unloaded.example/",
             "https://regular.example/",
         ]
         .map(|url| state.browser.open_tab(url).unwrap());
-        for (index, tab) in [asleep, unloaded].into_iter().enumerate() {
+        for (index, tab) in [asleep, unloaded, awake].into_iter().enumerate() {
             state
                 .browser
                 .move_tab_to(tab, TabSection::Favourite, index)
@@ -217,10 +272,125 @@ mod tests {
                 .unwrap();
             assert_ne!(icon.label.as_deref(), Some("Hibernated"));
         }
+        let fill = |tab: TabId| {
+            let key = format!("favourite-{}", tab.raw());
+            let elements = runtime.elements();
+            let tile = elements.iter().find(|e| e.key.as_deref() == Some(&key));
+            tile.unwrap().fill.a
+        };
+        assert!(fill(asleep) < fill(awake), "only the tile behind it fades");
         let (_, opacity) = runtime
             .presented(&format!("tab-{}", regular.raw()))
             .unwrap();
         assert_eq!(opacity, theme::ASLEEP_OPACITY);
+    }
+
+    /// Rests the pointer on `key` and returns the tooltip that shows.
+    fn tooltip(window: &mut Runtime<AppState>, key: &str) -> Option<String> {
+        window.pointer_leave();
+        window.frame(1.0);
+        let ([x, y, w, h], _) = window.presented(key).unwrap();
+        window.pointer_move(x + w / 2.0, y + h / 2.0);
+        for _ in 0..150 {
+            window.frame(1.0 / 60.0);
+        }
+        window.help_tooltip().map(|(text, _)| text.to_owned())
+    }
+
+    #[test]
+    fn hovering_a_sleeping_tab_says_a_click_wakes_it_in_every_layout() {
+        for horizontal in [false, true] {
+            let mut state = AppState::new(Some("https://active.example/"));
+            let active = state.browser.active_tab().unwrap().id();
+            let [regular, pinned, favourite, awake] = ["regular", "pinned", "favourite", "awake"]
+                .map(|name| {
+                    let url = format!("https://{name}.example/");
+                    let id = state.browser.open_tab(&url).unwrap();
+                    state.browser.tab_mut(id).unwrap().title = name.into();
+                    id
+                });
+            for (tab, section) in [
+                (pinned, TabSection::Pinned),
+                (favourite, TabSection::Favourite),
+            ] {
+                state.browser.move_tab_to(tab, section, 0).unwrap();
+            }
+            for tab in [active, regular, pinned, favourite] {
+                state.browser.tab_mut(tab).unwrap().asleep = true;
+            }
+            state.browser.activate_tab(active);
+            state.browser.tab_mut(active).unwrap().asleep = true;
+            if horizontal {
+                state.set_layout_preset(elaris_core::settings::LayoutPresetId::Horizontal);
+            }
+            let mut window = Runtime::new(state, crate::ui::view, (1200.0, 640.0), Env::default());
+            window.set_system_reduced_motion(true);
+            window.frame(0.0);
+            window.frame(0.5);
+            for (tab, expected) in [
+                (regular, Some("Hibernated, click to wake")),
+                (pinned, Some("Hibernated, click to wake")),
+                (favourite, Some("favourite\nHibernated, click to wake")),
+                (awake, None),
+                (active, None),
+            ] {
+                let section = window.state.browser.tab(tab).unwrap().section();
+                let key = super::super::tab_key(&window.state, tab, section);
+                let shown = tooltip(&mut window, &key);
+                assert_eq!(
+                    shown.as_deref(),
+                    expected,
+                    "{key}, horizontal: {horizontal}"
+                );
+                let element = window
+                    .elements()
+                    .into_iter()
+                    .find(|element| element.key.as_deref() == Some(&key))
+                    .unwrap();
+                let spoken = (tab != awake).then_some("Hibernated");
+                assert_eq!(element.description.as_deref(), spoken, "{key}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_favourite_split_fades_once_all_its_panes_sleep() {
+        for horizontal in [false, true] {
+            let mut state = AppState::new(Some("https://active.example/"));
+            let active = state.browser.active_tab().unwrap().id();
+            let panes = ["https://left.example/", "https://right.example/"]
+                .map(|url| state.browser.open_tab(url).unwrap());
+            for (index, tab) in panes.into_iter().enumerate() {
+                state
+                    .browser
+                    .move_tab_to(tab, TabSection::Favourite, index)
+                    .unwrap();
+            }
+            state.browser.activate_tab(panes[0]);
+            state.browser.place_split(panes[1], 1);
+            state.browser.activate_tab(active);
+            if horizontal {
+                state.set_layout_preset(elaris_core::settings::LayoutPresetId::Horizontal);
+            }
+            let split = crate::ui::split_tabs::group_key(panes[0]);
+            let mut window = Runtime::new(state, crate::ui::view, (1200.0, 640.0), Env::default());
+            window.set_system_reduced_motion(true);
+            let mut fill = |asleep: usize| {
+                window.update(|state, _| {
+                    for (index, tab) in panes.into_iter().enumerate() {
+                        state.browser.tab_mut(tab).unwrap().asleep = index < asleep;
+                    }
+                });
+                window.frame(0.5);
+                window.frame(0.5);
+                let elements = window.elements();
+                let group = elements.iter().find(|e| e.key.as_deref() == Some(&split));
+                group.unwrap().fill.a
+            };
+            let awake = fill(0);
+            assert_eq!(fill(1), awake, "one pane awake, horizontal: {horizontal}");
+            assert!(fill(2) < awake, "horizontal: {horizontal}");
+        }
     }
 
     #[test]

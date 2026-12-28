@@ -130,6 +130,10 @@ fn settings_screenshots() {
                 "folders",
                 "folders-nested",
                 "folders-unloaded",
+                "sleeping-tabs",
+                "sleeping-tabs-hover",
+                "sleeping-favourite-hover",
+                "horizontal-sleeping-hover",
                 "folders-panel",
                 "folders-search",
                 "split-menu",
@@ -341,6 +345,9 @@ fn settings_screenshots() {
                         runtime.frame(0.016);
                     }
                 }
+                if key.starts_with("sleeping-") || key == "horizontal-sleeping-hover" {
+                    hover_sleeping_tab(&mut runtime, key);
+                }
                 if key == "gallery-hover" {
                     let ([x, y, w, h], _) = runtime
                         .presented(crate::ui::gallery::PRIMARY_BUTTON)
@@ -391,6 +398,74 @@ fn settings_screenshots() {
     }
     assert!(captured > 0, "no matching surfaces");
     assert!(changes.is_empty(), "changed screenshots: {changes:?}");
+}
+
+/// Awake and sleeping tabs side by side in every section, with a split of one of each.
+fn seed_sleeping_tabs(state: &mut AppState, key: &str) {
+    use crate::tab::TabSection;
+    let newtab = state.browser.active_tab().unwrap().id();
+    let mut open = |title: &str, colour: Option<[u8; 3]>, section, asleep| {
+        let url = format!("https://{}.example/", title.to_lowercase());
+        let id = state.browser.open_tab(&url).unwrap();
+        if section != TabSection::Regular {
+            let tabs = state.browser.tabs();
+            let end = tabs.iter().filter(|tab| tab.section() == section).count();
+            state.browser.move_tab_to(id, section, end).unwrap();
+        }
+        let tab = state.browser.tab_mut(id).unwrap();
+        tab.title = title.into();
+        if let Some([r, g, b]) = colour {
+            tab.update(crate::engine::TabUpdate::Favicon(Some(
+                elaris::engine_api::Favicon {
+                    width: 1,
+                    height: 1,
+                    rgba: vec![r, g, b, 255],
+                },
+            )));
+        }
+        tab.asleep = asleep;
+        id
+    };
+    let (blue, red, green) = ([40, 110, 240], [225, 60, 50], [30, 160, 90]);
+    open("Mail", Some(blue), TabSection::Favourite, false);
+    open("Music", Some(red), TabSection::Favourite, true);
+    open("Maps", None, TabSection::Favourite, true);
+    open("Calendar", Some(green), TabSection::Pinned, false);
+    open("Board", Some(blue), TabSection::Pinned, true);
+    open("Guide", Some(red), TabSection::Regular, false);
+    open("News", Some(red), TabSection::Regular, true);
+    open("Recipes", None, TabSection::Regular, true);
+    let left = open("Draft", Some(green), TabSection::Regular, false);
+    let right = open("Sources", Some(green), TabSection::Regular, true);
+    state.browser.activate_tab(left);
+    state.browser.place_split(right, 1);
+    state.browser.activate_tab(newtab);
+    state.browser.tab_mut(right).unwrap().asleep = true;
+    if key.starts_with("horizontal-") {
+        state.set_layout_preset(elaris_core::settings::LayoutPresetId::Horizontal);
+    }
+}
+
+/// Rests the pointer on a sleeping tab long enough for its tooltip.
+fn hover_sleeping_tab(runtime: &mut elaris_ui::Runtime<AppState>, key: &str) {
+    let title = match key {
+        "sleeping-tabs-hover" | "horizontal-sleeping-hover" => "News",
+        "sleeping-favourite-hover" => "Music",
+        _ => return,
+    };
+    let tabs = runtime.state.browser.tabs();
+    let id = tabs.iter().find(|tab| tab.title == title).unwrap().id();
+    let prefix = match key {
+        "sleeping-favourite-hover" => "favourite",
+        "horizontal-sleeping-hover" => "horizontal-tab",
+        _ => "tab",
+    };
+    let target = format!("{prefix}-{}", id.raw());
+    let ([x, y, w, h], _) = runtime.presented(&target).unwrap();
+    runtime.pointer_move(x + w / 2.0, y + h / 2.0);
+    for _ in 0..120 {
+        runtime.frame(0.016);
+    }
 }
 
 fn site_panel(state: &AppState, cx: &mut elaris_ui::Cx<AppState>) -> elaris_ui::El {
@@ -497,12 +572,30 @@ pub(super) fn fixture(key: &'static str) -> AppState {
         "form-suggestions" | "extension-sidebar" => "example.com",
         "peek" | "extension-popup" | "extension-opening" | "extension-install" | "address-idle"
         | "address-loading" => "example.com",
-        "private" | "transfers" | "commands" | "omnibox-links" | "commands-inline" | "folders"
-        | "folders-nested" | "folders-unloaded" | "folders-panel" | "folders-search"
-        | "folders-split" | "tab-name-card" | "folders-style" | "spaces" | "spaces-new"
-        | "spaces-edit" | "spaces-delete" | "spaces-swipe" | "spaces-pull" | "spaces-pull-part" => {
-            "elaris://newtab"
-        }
+        "private"
+        | "transfers"
+        | "commands"
+        | "omnibox-links"
+        | "commands-inline"
+        | "folders"
+        | "folders-nested"
+        | "folders-unloaded"
+        | "folders-panel"
+        | "folders-search"
+        | "sleeping-tabs"
+        | "sleeping-tabs-hover"
+        | "sleeping-favourite-hover"
+        | "horizontal-sleeping-hover"
+        | "folders-split"
+        | "tab-name-card"
+        | "folders-style"
+        | "spaces"
+        | "spaces-new"
+        | "spaces-edit"
+        | "spaces-delete"
+        | "spaces-swipe"
+        | "spaces-pull"
+        | "spaces-pull-part" => "elaris://newtab",
         _ => "elaris://settings",
     };
     // Running the whole suite must show the same layout and data as --only. Seeded
@@ -1111,6 +1204,10 @@ pub(super) fn fixture(key: &'static str) -> AppState {
             let newtab = state.browser.tabs()[0].id();
             state.browser.activate_tab(newtab);
         }
+        "sleeping-tabs"
+        | "sleeping-tabs-hover"
+        | "sleeping-favourite-hover"
+        | "horizontal-sleeping-hover" => seed_sleeping_tabs(&mut state, key),
         "folders-panel" | "folders-search" => {
             // A closed folder with five pages, two of them asleep, used in this order.
             let pages = [

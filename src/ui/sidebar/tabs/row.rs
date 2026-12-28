@@ -12,7 +12,10 @@ use elaris_ui::{El, Spring, el, row};
 use super::context_menu::open_tab_menu;
 use super::drag_handler::tab_drag_handler;
 use super::favicon_border;
-use super::icon::{Mark, Speaker, dim_if_asleep, looks_asleep, with_audio};
+use super::icon::{
+    Mark, Speaker, dim_if_asleep, favourite_split_fill, hint_if_asleep, looks_asleep, tile_fill,
+    with_audio,
+};
 use super::split;
 use crate::app::AppState;
 use crate::tab::{Tab, TabId, TabSection};
@@ -299,7 +302,7 @@ pub(super) fn tab_tile(
     } else if state.tab_selected(id) {
         tile = tile.fill(theme.tab_drag);
     } else {
-        tile = tile.fill(theme.address_field);
+        tile = tile.fill(tile_fill(tab.asleep, theme));
     }
     let border = (active && !pinned)
         .then(|| favicon_border::colors(tab, theme))
@@ -317,9 +320,7 @@ pub(super) fn tab_tile(
         tile.children(border.map(|colors| {
             favicon_border::view(format!("favicon-border-{}", id.raw()), colors, width)
         }));
-    if tab.asleep {
-        tile = tile.description_static("Hibernated");
-    }
+    tile = hint_if_asleep(tile, tab.asleep, active, Some(tab.label()));
     tile = dim_if_asleep(tile, tab);
     if hidden {
         tile = tile.opacity(0.0).opacity_motion(elaris_ui::Anim::INSTANT);
@@ -361,6 +362,9 @@ pub(super) fn favourite_split_tile(
             }
         });
     let mut tile = surface::split_tab(tile, item.shown, theme);
+    if !item.shown {
+        tile = tile.fill(favourite_split_fill(state, &item.panes, theme));
+    }
     if item.panes.iter().all(|id| state.tab_drag.is_hidden(*id)) {
         tile = tile.opacity(0.0).opacity_motion(elaris_ui::Anim::INSTANT);
     }
@@ -404,9 +408,7 @@ pub(super) fn favourite_split_tile(
         } else if item.shown && id == item.focus {
             pane = pane.fill(theme.address_field);
         }
-        if tab.asleep {
-            pane = pane.description_static("Hibernated");
-        }
+        pane = hint_if_asleep(pane, tab.asleep, Some(id) == active, Some(tab.label()));
         let members = item.panes.clone();
         pane = tab_drag_handler(dim_if_asleep(pane, tab), id, move |_| members.clone());
         tile = tile.child(hover::attach(pane, id));
@@ -484,7 +486,7 @@ impl<'a> TabLook<'a> {
             self.end(theme),
             theme,
         );
-        self.pressable(self.alone(row, theme))
+        self.pressable(self.hinted(self.alone(row, theme), None))
     }
 
     /// The row of a tab on its own whose name is being changed. The field in place of its title
@@ -560,6 +562,11 @@ impl<'a> TabLook<'a> {
             row = row.opacity(0.0).opacity_motion(elaris_ui::Anim::INSTANT);
         }
         hover::attach(row, id)
+    }
+
+    /// `row` with what it says while its tab sleeps, `untitled` when it does not show its title.
+    pub(super) fn hinted(&self, row: El, untitled: Option<&str>) -> El {
+        hint_if_asleep(row, self.asleep, self.active, untitled)
     }
 
     /// A press on `row` shows its tab, and a drag moves it.
