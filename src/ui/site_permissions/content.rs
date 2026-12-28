@@ -138,6 +138,9 @@ fn main_page<S: 'static>(cx: &mut elaris_ui::Cx<S>, panel: &Panel, apply: Edit<'
     if let Some(shields) = &site.shields {
         main =
             main.child(shields::summary(cx, theme, site, shields, apply).mt(design::SECTION_GAP));
+        if shields.suggests_pause() {
+            main = main.child(shields::pause_hint(theme, apply));
+        }
     }
     let main = match &site.extensions {
         Some(buttons) => main.child(extensions(theme, site, buttons, apply)),
@@ -489,10 +492,14 @@ pub(crate) fn height(site: &SiteControlPresentation, page: SiteControlsPage) -> 
             + rows.saturating_sub(1) as f32 * design::ACTION_GAP
     });
     let rule = HAIRLINE + design::SECTION_GAP;
-    let summary = site
-        .shields
-        .as_ref()
-        .map_or(0.0, |_| design::SECTION_GAP + design::FOOTER_HEIGHT);
+    let summary = site.shields.as_ref().map_or(0.0, |shields| {
+        let hint = if shields.suggests_pause() {
+            shields::HINT_HEIGHT
+        } else {
+            0.0
+        };
+        design::SECTION_GAP + design::FOOTER_HEIGHT + hint
+    });
     let subpage = |body: f32| design::HEADER_HEIGHT + rule + body;
     match page {
         SiteControlsPage::Main if site.origin.is_none() => {

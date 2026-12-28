@@ -25,9 +25,10 @@ impl Tab {
         [
             (self.playing_audio, AwakeReason::PlayingAudio),
             (
-                using(PermissionKind::Microphone) || using(PermissionKind::Camera),
+                using(PermissionKind::Microphone),
                 AwakeReason::UsingMicrophone,
             ),
+            (using(PermissionKind::Camera), AwakeReason::UsingCamera),
             (using(PermissionKind::Location), AwakeReason::UsingLocation),
             (self.loading, AwakeReason::Loading),
             (self.wants_fullscreen(), AwakeReason::Fullscreen),

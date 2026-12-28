@@ -225,6 +225,8 @@ pub(crate) struct Tab {
     /// The page's process crashed or ran out of memory; a reload recovers it.
     pub(crate) crash: Option<elaris::engine_api::Crash>,
     pub(crate) shields_blocked: bool,
+    /// The page shown is the engine's error page, whatever stopped it from loading.
+    pub(crate) load_failed: bool,
     /// When a crash last reloaded this page by itself, so a page that keeps crashing isn't
     /// reloaded in a loop.
     pub(crate) crash_reloaded: Option<std::time::Instant>,
@@ -517,6 +519,7 @@ impl Tab {
             muted: false,
             crash: None,
             shields_blocked: false,
+            load_failed: false,
             crash_reloaded: None,
             translation: Default::default(),
             asleep: false,
@@ -1074,6 +1077,7 @@ impl Tab {
                 self.theme_color = None;
                 self.background_color = None;
                 self.shields_blocked = false;
+                self.load_failed = false;
                 self.navigated_at = std::time::Instant::now();
                 self.shields = None;
                 self.authentication = None;
@@ -1165,6 +1169,7 @@ impl Tab {
                 self.sync_history();
             }
             TabUpdate::LoadError(reason) => {
+                self.load_failed = true;
                 self.shields_blocked = reason == "Elaris Shields blocked this page.";
             }
             TabUpdate::Error(error) => self.error = Some(error),
