@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use elaris_ui::{Anim, Animated, El, ElementShader, Live, ShaderSpec, Transition, Tx, el};
+use elaris_ui::{Anim, Animated, Color, El, ElementShader, Live, ShaderSpec, Transition, Tx, el};
 
 use crate::browser::swipe::{Direction, SwipeView};
-use crate::ui::theme;
+use crate::ui::theme::{self, Theme};
 
 pub(crate) struct SwipeMotion {
     snap: Animated<f32>,
@@ -48,15 +48,15 @@ impl SwipeMotion {
         }
     }
 
-    pub(super) fn layer(&self, swipe: Option<SwipeView>, reduced: bool) -> El {
+    pub(super) fn layer(&self, swipe: Option<SwipeView>, theme: &Theme, reduced: bool) -> El {
         el().key("swipe-layer")
             .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
             .inert()
             .a11y_hidden()
-            .children(swipe.map(|swipe| self.indicator(swipe, reduced)))
+            .children(swipe.map(|swipe| self.indicator(swipe, theme, reduced)))
     }
 
-    fn indicator(&self, swipe: SwipeView, reduced: bool) -> El {
+    fn indicator(&self, swipe: SwipeView, theme: &Theme, reduced: bool) -> El {
         thread_local! {
             static LIQUID: ShaderSpec = ShaderSpec::new(include_str!("swipe.wgsl"));
         }
@@ -67,8 +67,20 @@ impl SwipeMotion {
         let reach = theme::SWIPE_REACH * swipe.progress + theme::SWIPE_STRETCH * swipe.overpull;
         let radius = theme::SWIPE_RADIUS;
         let extent = 2.5 * radius;
+        let glass = theme
+            .icon
+            .mix(theme.overlay_panel, if theme.dark { 0.28 } else { 0.035 })
+            .mix(theme.accent, if theme.wash.is_some() { 0.35 } else { 0.04 });
+        let ink = if theme.dark {
+            Color::BLACK
+        } else {
+            Color::WHITE
+        };
         let shader = LIQUID.with(|spec| {
-            ElementShader::new(spec).uniform_vec4([inward, reach, radius, f32::from(swipe.armed)])
+            ElementShader::new(spec)
+                .uniform_vec4([inward, reach, radius, f32::from(swipe.armed)])
+                .uniform_vec4(glass.premul_srgb(1.0))
+                .uniform_color(ink)
         });
         let shader = if reduced {
             shader.uniform_vec2([f32::from(swipe.armed), 0.0])

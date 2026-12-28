@@ -851,9 +851,8 @@ fn button(
         ToolbarItem::Settings => plain("sidebar-settings", &icons::SETTINGS)
             .command_hint(Shortcut::OpenSettings)
             .on_press_tx(app::open_settings),
-        ToolbarItem::Spaces | ToolbarItem::Profile | ToolbarItem::Menu => {
-            toolbar_menu(state, theme, item, layer)
-        }
+        ToolbarItem::Spaces => crate::ui::spaces::switcher(state, theme, layer, theme::ICON_BUTTON),
+        ToolbarItem::Profile | ToolbarItem::Menu => toolbar_menu(state, theme, item, layer),
         ToolbarItem::Extensions => row()
             .key("horizontal-extensions")
             .center_y()
@@ -927,7 +926,9 @@ fn horizontal_pin_width(state: &AppState, pins: usize) -> f32 {
         };
         // The compact strip also needs the address field, New Tab, overflow and drag region.
         // Below the normal minimum window width, keep a positive scroll viewport as space allows.
+        let switcher = crate::ui::spaces::titlebar_width(state, 0.0);
         let reserve = controls
+            + if switcher > 0.0 { step } else { 0.0 }
             + 2.0 * theme::HORIZONTAL_VIEWPORT_INSET
             + theme::TOOLBAR_ADDRESS_MIN
             + 2.0 * step
@@ -935,7 +936,11 @@ fn horizontal_pin_width(state: &AppState, pins: usize) -> f32 {
             + 2.0 * theme::NAV_GAP
             + theme::ROW_PADDING
             + tab;
-        limit.min(((width - fixed - reserve).max(0.0) / theme::ICON_BUTTON).floor() as usize)
+        let available = (width - fixed - reserve).max(0.0);
+        if pins > 0 && available < theme::ICON_BUTTON {
+            return available;
+        }
+        limit.min((available / theme::ICON_BUTTON).floor() as usize)
     } else {
         limit
     };
@@ -945,7 +950,6 @@ fn horizontal_pin_width(state: &AppState, pins: usize) -> f32 {
 fn toolbar_menu(state: &AppState, theme: &Theme, item: ToolbarItem, layer: &mut Vec<El>) -> El {
     use crate::ui::components::menu::{Menu, MenuItem, layout_presets};
     let key = match item {
-        ToolbarItem::Spaces => "toolbar-spaces",
         ToolbarItem::Profile => "toolbar-profile",
         _ => "toolbar-menu",
     };
@@ -991,23 +995,6 @@ fn toolbar_menu(state: &AppState, theme: &Theme, item: ToolbarItem, layer: &mut 
                 menu = menu.item(MenuItem::new("New Profile…").on_select(|state| {
                     state.open_dropdown = None;
                     state.edit_profile(None);
-                }));
-            }
-            ToolbarItem::Spaces => {
-                for space in state.browser.spaces().all() {
-                    let id = space.id;
-                    menu = menu.item(
-                        MenuItem::new(space.name.clone())
-                            .checked(state.browser.active_space() == id)
-                            .on_select_tx(move |state, tx| {
-                                state.open_dropdown = None;
-                                state.switch_space(id, tx);
-                            }),
-                    );
-                }
-                menu = menu.item(MenuItem::new("New Space…").on_select_tx(|state, tx| {
-                    state.open_dropdown = None;
-                    state.open_space_editor(None, tx);
                 }));
             }
             _ => {

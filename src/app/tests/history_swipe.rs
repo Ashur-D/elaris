@@ -201,5 +201,28 @@ fn liquid_swipe_pinches_off_and_rejoins_on_both_edges() {
                 assert_eq!(frame(14.0, 22.0), page(14.0, 22.0));
             }
         }
+        wheel(&mut window, 28.0 * sign, GesturePhase::Moved);
+        for dark in [true, false, true] {
+            window.set_system_dark(dark);
+            for _ in 0..20 {
+                window.frame(0.016);
+            }
+            let frame = sample(&mut window);
+            let glass = frame(80.0, 0.0);
+            let arrow = frame(61.0, 0.0);
+            if let Some(dir) = std::env::var_os("ELARIS_SETTINGS_SHOTS") {
+                let direction = if sign > 0.0 { "back" } else { "forward" };
+                let appearance = if dark { "dark" } else { "light" };
+                let path = std::path::PathBuf::from(dir)
+                    .join(format!("swipe-{direction}-{appearance}.png"));
+                elaris_ui::render::write_png(&path, width, height, &target.read(&gpu.device))
+                    .unwrap();
+            }
+            if dark {
+                assert!(glass > 145 && arrow < 40);
+            } else {
+                assert!(glass < 115 && arrow > 215);
+            }
+        }
     }
 }

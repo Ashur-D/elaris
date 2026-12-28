@@ -11,7 +11,7 @@ mod target;
 mod window;
 
 use std::cell::{Cell, RefCell};
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 use objc2_05::rc::Retained;
 use objc2_05::runtime::ProtocolObject;
@@ -22,7 +22,7 @@ use self::state::MenuState;
 use crate::app::AppState;
 
 pub(crate) use self::construct::{apply_key_equivalents, install};
-pub(crate) use self::quit::{quit_cancelled, quit_window_approved};
+pub(crate) use self::quit::{quit_cancelled, quit_confirmed};
 #[cfg_attr(elaris_ui = "linux", allow(unused_imports))]
 pub(crate) use self::window::refresh;
 pub(crate) use self::window::{register_window, set_active_window, unregister_window};
@@ -41,8 +41,6 @@ thread_local! {
     static KEYS_PAUSED: Cell<bool> = const { Cell::new(false) };
     /// Every other item's key, kept while paused: Quit, Hide, Minimize, the Edit keys and more.
     static PAUSED_KEYS: RefCell<Vec<(Retained<NSMenuItem>, Retained<NSString>)>> = const { RefCell::new(Vec::new()) };
-    /// Windows whose pages have not yet agreed to unload for a pending quit.
-    static QUIT_PENDING: RefCell<Option<HashSet<u64>>> = const { RefCell::new(None) };
     /// Lets the final `tx.quit()` through after the user and every page approved.
     static QUIT_CONFIRMED: Cell<bool> = const { Cell::new(false) };
 }

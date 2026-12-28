@@ -468,6 +468,7 @@ fn row_menu(
         selection::show_menu(state, id);
     });
     let mut menu = Menu::new(format!("bookmarks-menu-{}", id.get()))
+        .context_style()
         .trigger(trigger)
         .open(open)
         .on_close(|state: &mut AppState| state.bookmarks.row_menu = None);

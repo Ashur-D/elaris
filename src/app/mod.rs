@@ -17,6 +17,7 @@ mod idle;
 mod link_routes;
 mod linux_frame;
 pub(crate) mod onboarding;
+pub(crate) mod quit;
 mod registry;
 mod shared;
 mod state;
@@ -44,7 +45,7 @@ pub(crate) use registry::native_window;
 #[cfg(target_os = "linux")]
 pub(crate) use registry::open_window_count;
 pub(crate) use registry::{
-    PerformanceSource, performance_sources, register_performance_handle, with_performance_recorder,
+    PerformanceSource, performance_sources, register_app_handle, with_performance_recorder,
 };
 pub(crate) use registry::{
     is_private_window, open_ordinary_windows, open_windows_of, private_windows_of, register_window,

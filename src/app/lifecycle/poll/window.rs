@@ -29,7 +29,7 @@ pub(super) fn poll_idle(state: &mut AppState, clock: f64, tx: &mut Tx) -> bool {
                 not(all(feature = "update-preview", debug_assertions))
             ))]
             if crate::app::linux_updates::request_restart() && state.update_can_restart(tx) {
-                crate::app::linux_updates::preflight_restart();
+                crate::app::quit::begin(crate::app::quit::Action::Restart, None);
             }
             tx.animated();
         }
