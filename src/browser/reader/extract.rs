@@ -59,6 +59,7 @@ struct Extractor {
     current: Block,
     space: bool,
     lists: Vec<Option<usize>>,
+    marker_pending: bool,
     best: Option<(u8, usize, Range<usize>)>,
     links: usize,
     link_bytes: usize,
@@ -97,7 +98,9 @@ impl Extractor {
 
     fn flush(&mut self) {
         if !self.current.text.is_empty() {
-            if let Kind::Item(number) = self.current.kind {
+            if let Kind::Item(number) = self.current.kind
+                && std::mem::take(&mut self.marker_pending)
+            {
                 let prefix = number.map_or_else(|| "• ".to_owned(), |n| format!("{n}. "));
                 self.current.text.insert_str(0, &prefix);
                 for link in &mut self.current.links {
@@ -196,6 +199,7 @@ impl Extractor {
                 | "summary" | "address" | "hgroup" | "center" | "fieldset" | "legend" | "hr" => {
                     self.flush();
                     let start = self.blocks.len();
+                    let outer_marker = self.marker_pending;
                     let child_kind = match tag {
                         "h1" | "h2" | "h3" | "h4" | "h5" | "h6" => {
                             Kind::Heading(tag.as_bytes()[1] - b'0')
@@ -208,6 +212,7 @@ impl Extractor {
                             Kind::Paragraph
                         }
                         "li" => {
+                            self.marker_pending = true;
                             Kind::Item(self.lists.last_mut().and_then(Option::as_mut).map(|n| {
                                 *n += 1;
                                 *n
@@ -218,6 +223,7 @@ impl Extractor {
                     self.walk(&node.children, link, child_kind)?;
                     self.flush();
                     match tag {
+                        "li" => self.marker_pending = outer_marker,
                         "article" => self.consider(2, start),
                         "main" => self.consider(1, start),
                         "ul" | "ol" | "menu" => {
@@ -261,6 +267,42 @@ mod tests {
 
     const PROSE: &str = "A river bends across the floodplain. A line of trees marks the old channel, \
                          where the water ran before it found a shorter route to the sea.";
+
+    #[test]
+    fn reader_marks_each_list_item_once_across_paragraphs_and_nested_lists() {
+        let snapshot = json!({"base":"https://example.org/", "nodes":[
+            {"text":PROSE},
+            {"tag":"ol","children":[
+                {"tag":"li","children":[
+                    {"tag":"p","children":[{"text":"First"}]},
+                    {"tag":"ul","children":[{"tag":"li","children":[
+                        {"tag":"p","children":[{"text":"Nested"}]},
+                        {"tag":"p","children":[{"text":"More"}]}
+                    ]}]},
+                    {"tag":"p","children":[{"text":"See "},{"tag":"a","href":"/map","children":[{"text":"café map"}]}]}
+                ]},
+                {"tag":"li","children":[{"text":"Second"}]}
+            ]}
+        ]});
+        let blocks = extract(&snapshot.to_string()).unwrap();
+        let text: Vec<_> = blocks.iter().map(|block| block.text.as_str()).collect();
+        assert_eq!(
+            text,
+            [
+                PROSE,
+                "1. First",
+                "• Nested",
+                "More",
+                "See café map",
+                "2. Second"
+            ]
+        );
+        let continuation = &blocks[4];
+        assert_eq!(
+            &continuation.text[continuation.links[0].range.clone()],
+            "café map"
+        );
+    }
 
     #[test]
     fn prefers_the_article_and_keeps_structure_and_utf8_link_ranges() {
