@@ -74,6 +74,16 @@ fn a_tab_says_why_it_stays_awake_from_elaris_and_ladybird() {
 }
 
 #[test]
+fn a_tab_using_only_the_camera_does_not_claim_the_microphone() {
+    use elaris_core::permissions::PermissionKind;
+    let (mut state, _fake, background) = window();
+    let tab = state.browser.tab_mut(background).unwrap();
+    tab.permissions_in_use[PermissionKind::Camera.index()] = true;
+    let tab = state.browser.tab(background).unwrap();
+    assert_eq!(state.awake_reasons(tab), [AwakeReason::UsingCamera]);
+}
+
+#[test]
 fn sleeping_a_tab_now_asks_ladybird_as_under_memory_pressure() {
     let (mut state, fake, background) = window();
     fake.commands.try_iter().count();
