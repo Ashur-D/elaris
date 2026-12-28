@@ -99,6 +99,10 @@ pub(in crate::ui) fn switcher(
     if !open {
         return menu.build(state, theme, layer);
     }
+    // The longest space name must not widen the anchored menu beyond its trigger.
+    let slot = theme::MENU_ICON + theme::MENU_ICON_GAP;
+    let inset = theme::MENU_INSET + theme::MENU_ROW_PADDING;
+    menu = menu.fixed_width(theme::HORIZONTAL_TAB_MAX + 2.0 * (inset + slot));
     for space in spaces.all() {
         let id = space.id;
         menu = menu.item(
