@@ -450,7 +450,7 @@ template <typename Done> static bool pump_until(ElarisLadybird* bridge, Done don
 // Drive the fixed-position link and input in smoke.html at scale one.
 static bool page_input(ElarisLadybird* bridge, ElarisLadybirdView* view, uint64_t view_id, EventsByView& all_events) {
     auto& events = all_events.at(view_id);
-    constexpr uint64_t menu_press = 41;
+    static constexpr uint64_t menu_press = 41;
     auto click = [&](int button, int mods, int y, uint64_t press = menu_press,
                      ElarisLadybirdLinkClick link_click = ELARIS_LADYBIRD_LINK_DEFAULT) {
         ElarisLadybirdMouseEvent event{};
