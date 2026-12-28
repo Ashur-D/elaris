@@ -8,6 +8,7 @@ pub enum AwakeReason {
     PlayingAudio,
     PlayedAudioRecently,
     UsingMicrophone,
+    UsingCamera,
     UsingLocation,
     Loading,
     Dialog,
@@ -21,7 +22,6 @@ pub enum AwakeReason {
     PictureInPicture,
     DevTools,
     UnsavedEdits,
-    Downloading,
     UpdatingInBackground,
     NotRestorable,
 }
@@ -32,6 +32,7 @@ impl AwakeReason {
             Self::PlayingAudio => "Playing audio",
             Self::PlayedAudioRecently => "Played audio recently",
             Self::UsingMicrophone => "Using the microphone",
+            Self::UsingCamera => "Using the camera",
             Self::UsingLocation => "Using your location",
             Self::Loading => "Loading",
             Self::Dialog => "Waiting for you to answer",
@@ -45,14 +46,14 @@ impl AwakeReason {
             Self::PictureInPicture => "Showing Picture in Picture",
             Self::DevTools => "Open in DevTools",
             Self::UnsavedEdits => "Has unsaved changes",
-            Self::Downloading => "Downloading",
             Self::UpdatingInBackground => "Updating in the background",
             Self::NotRestorable => "Can't be restored",
         }
     }
 
     /// The reasons Ladybird gave for keeping a tab loaded, from its `DiscardBlockers` bits. The
-    /// tab being shown, which Elaris knows itself, is left out.
+    /// tab being shown, which Elaris knows itself, is left out. The bridge checks these bits against
+    /// the engine's as it compiles, since an engine update can renumber them.
     pub fn from_ladybird(blockers: u32) -> Vec<Self> {
         const REASONS: [(u32, AwakeReason); 15] = [
             (1 << 1, AwakeReason::NotRestorable),
@@ -65,11 +66,11 @@ impl AwakeReason {
             (1 << 11, AwakeReason::PictureInPicture),
             (1 << 12, AwakeReason::DevTools),
             (1 << 13, AwakeReason::UnsavedEdits),
-            (1 << 14, AwakeReason::Downloading),
-            (1 << 15, AwakeReason::Dialog),
+            (1 << 14, AwakeReason::Dialog),
+            (1 << 15, AwakeReason::UpdatingInBackground),
             (1 << 16, AwakeReason::UpdatingInBackground),
-            (1 << 17, AwakeReason::UpdatingInBackground),
-            (1 << 18, AwakeReason::Notifications),
+            (1 << 17, AwakeReason::Notifications),
+            (1 << 18, AwakeReason::UsingCamera),
         ];
         let mut reasons = Vec::new();
         for (bit, reason) in REASONS {
@@ -78,6 +79,18 @@ impl AwakeReason {
             }
         }
         reasons
+    }
+
+    /// The first two of `reasons`, and how many more there are, for where space is short.
+    pub fn summary(reasons: &[Self]) -> String {
+        let (first, rest) = reasons.split_at(reasons.len().min(2));
+        let first: Vec<_> = first.iter().map(|reason| reason.label()).collect();
+        let first = first.join(", ");
+        if rest.is_empty() {
+            first
+        } else {
+            format!("{first} and {} more", rest.len())
+        }
     }
 }
 
@@ -159,11 +172,46 @@ mod tests {
 
     #[test]
     fn ladybirds_reasons_are_named_once_each() {
-        let reasons = AwakeReason::from_ladybird((1 << 2) | (1 << 7) | (1 << 16) | (1 << 17));
+        let reasons = AwakeReason::from_ladybird((1 << 2) | (1 << 7) | (1 << 15) | (1 << 16));
         assert_eq!(
             reasons,
             [AwakeReason::PlayingAudio, AwakeReason::UpdatingInBackground]
         );
         assert_eq!(reasons[0].label(), "Playing audio");
+    }
+
+    #[test]
+    fn a_summary_names_two_reasons_and_counts_the_rest() {
+        use AwakeReason::{Favourite, Notifications, PlayingAudio, UnsavedEdits};
+        for (reasons, summary) in [
+            (&[PlayingAudio][..], "Playing audio"),
+            (
+                &[PlayingAudio, UnsavedEdits],
+                "Playing audio, Has unsaved changes",
+            ),
+            (
+                &[PlayingAudio, UnsavedEdits, Notifications, Favourite],
+                "Playing audio, Has unsaved changes and 2 more",
+            ),
+        ] {
+            assert_eq!(AwakeReason::summary(reasons), summary);
+        }
+    }
+
+    #[test]
+    fn each_of_ladybirds_bits_has_its_own_words() {
+        for (bit, label) in [
+            (13, "Has unsaved changes"),
+            (14, "Waiting for you to answer"),
+            (15, "Updating in the background"),
+            (17, "May show notifications"),
+            (18, "Using the camera"),
+        ] {
+            let labels: Vec<_> = AwakeReason::from_ladybird(1 << bit)
+                .into_iter()
+                .map(AwakeReason::label)
+                .collect();
+            assert_eq!(labels, [label], "bit {bit}");
+        }
     }
 }
