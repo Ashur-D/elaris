@@ -20,8 +20,10 @@ const CORNER: f32 = 0.7;
 const SPREAD: f32 = 0.35;
 /// The difference between a pixel's strongest and weakest channel up to which it counts as grey.
 const GREY: f32 = 0.1;
-/// The average colourfulness below which a favicon counts as grey altogether.
+/// A favicon counts as grey altogether when its coloured pixels are fainter than this on average,
+/// or fill less than this share of it.
 const COLORLESS: f32 = 0.01;
+const SPECK: f32 = 0.005;
 /// The most pixels read along each side. Larger favicons are sampled.
 const SAMPLES: u32 = 64;
 
@@ -42,7 +44,7 @@ impl FaviconColors {
         };
         // Each corner's red, green, blue and weight.
         let mut corners = [[0.0f32; 4]; 4];
-        let (mut colorfulness, mut coverage) = (0.0, 0.0);
+        let (mut colorfulness, mut colored, mut coverage) = (0.0, 0.0, 0.0);
         for y in samples(height) {
             for x in samples(width) {
                 let start = (y as usize * width as usize + x as usize) * 4;
@@ -58,6 +60,7 @@ impl FaviconColors {
                 if alpha * chroma <= 0.0 {
                     continue;
                 }
+                colored += alpha;
                 let color =
                     [red, green, blue].map(|channel| srgb_decode(f32::from(channel) / 255.0));
                 let place = |at: u32, side: u32| (at as f32 + 0.5) / side as f32 * 2.0 - 1.0;
@@ -78,7 +81,7 @@ impl FaviconColors {
                 }
             }
         }
-        if coverage <= 0.0 || colorfulness / coverage < COLORLESS {
+        if colored <= 0.0 || colored / coverage < SPECK || colorfulness / colored < COLORLESS {
             return None;
         }
         let [top_left, top_right, bottom_left, bottom_right] =
@@ -162,6 +165,24 @@ mod tests {
                 "{around:?}"
             );
         }
+    }
+
+    #[test]
+    fn a_small_mark_counts_but_a_speck_or_a_faint_tint_does_not() {
+        let mark = |size: u32, color: [u8; 4], around: [u8; 4]| {
+            colors(
+                32,
+                move |x, y| {
+                    if x < size && y < size { color } else { around }
+                },
+            )
+        };
+        for around in [WHITE, [0, 0, 0, 255], [120, 120, 124, 255]] {
+            let found = mark(3, RED, around).unwrap();
+            assert!(corners(found).into_iter().all(|color| is(color, RED)));
+            assert_eq!(mark(1, RED, around), None);
+        }
+        assert_eq!(mark(32, [200, 200, 173, 255], WHITE), None);
     }
 
     #[test]
