@@ -136,24 +136,29 @@ After `./elaris engine build --tests`, use the Rust boundary environment below w
 
 ## Reader View
 
-On request, `elaris_ladybird_request_reader` uses the pinned Ladybird
-`ViewImplementation::resolve_dom_node_url` with an empty reference for the
-document base, then `inspect_dom_tree`. The tagged URL reply precedes ownership
-of the shared DOM callback. Reader View yields to DevTools and the Shields
-picker. A zero request ID cancels, and navigation invalidates pending results.
+The [WebContent patch](patches/reader-projection.patch) handles a reserved
+`elaris:reader` reference with no node ID on Ladybird's tagged URL resolver.
+This keeps the document base and article in one reply without sharing the
+inspector's tree callback. Build the patched page process and the
+[bridge](src/bridge/reader.inc) together. A bridge-only relink against a stock
+page process cannot provide Reader View.
 
-The [bridge](src/bridge/reader.inc) projects rendered HTML from the top document
-into text, structural tags, image descriptions and link destinations. The walk
-stops at 48 levels, 16,000 visited nodes or 1 MiB of projected fields.
-The [extractor](../src/browser/reader/extract.rs) selects prose and resolves
-HTTP(S) links without credentials. Elaris draws native text without running
-page code, loading markup, fetching resources or saving a copy. The original
-page stays loaded behind the reader and can still update. Following a link
-uses normal navigation. PDFs use the separate PDF viewer.
+WebContent walks the top document's light DOM, skipping forms, editors, hidden
+text and embedded documents. It sends structural tags, rendered text, image
+descriptions and link destinations. The walk stops at 48 levels, 65,536 visited
+nodes or 1 MiB of projected fields. The base URL is limited to 8 KiB and the
+serialized reply to 4 MiB. Over-budget documents yield no partial article.
 
-`elaris_ladybird_measure_text` asks for the page's rendered text and passes on
-only its length. Opening Site Controls or the page menu uses it to disable the
-command on a page with too little text for an article.
+Site Controls and the page menu ask for a fresh projection on opening. Both
+use the same [extractor](../src/browser/reader/extract.rs) as the command itself.
+The command rechecks the live document before showing it. A five-second timeout
+allows a retry. A zero request ID cancels, and navigation invalidates pending
+results. Reader View yields to DevTools and the Shields picker.
+
+Elaris draws native text without running page code, loading markup, fetching
+resources or saving a copy. The original page stays loaded behind the reader
+and can still update. HTTP(S) links without credentials use normal navigation.
+PDFs use the separate PDF viewer.
 
 With the Rust boundary environment below, run
 `cargo test --locked --features ladybird-bridge --test ladybird_reader` for the

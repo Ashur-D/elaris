@@ -395,8 +395,6 @@ pub(crate) enum ViewCommand {
     DevTools(u64, elaris::engine_api::devtools::Command),
     RequestReader(u64),
     CancelReader,
-    /// Answered by `TabUpdate::PageText`.
-    MeasureText,
     PreviewElement {
         point: Option<[i32; 2]>,
         depth: Option<u8>,

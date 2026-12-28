@@ -418,7 +418,7 @@ impl Browser {
                     }
                 }
                 Update::Reader(id, request, snapshot) => {
-                    self.receive_reader(id, request, &snapshot.0, &mut polled);
+                    self.receive_reader(id, request, snapshot, &mut polled);
                 }
                 Update::PickedElement(id, request, path) => {
                     if self.input_page() == Some(id) {

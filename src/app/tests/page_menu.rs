@@ -488,7 +488,7 @@ fn article(runtime: &mut Runtime<AppState>, fake: &FakeEngine, tab: TabId) -> Up
         {"tag":"p","children":[{"text":text}]}
     ]});
     let snapshot = elaris::ladybird::ReaderSnapshot(snapshot.to_string());
-    Update::Reader(tab, token.unwrap(), snapshot)
+    Update::Reader(tab, token.unwrap(), Some(snapshot))
 }
 
 /// Reader View covers the page, so a menu of that page must not open over it, stay open or act.
@@ -537,8 +537,13 @@ fn reader_view_ends_the_menu_of_the_page_it_covers() {
 
 /// Both menus keep the command in place, and neither offers it while it could only fail.
 #[test]
-fn reader_view_stays_disabled_in_both_menus_until_another_page_loads() {
-    fn enabled(runtime: &mut Runtime<AppState>, fake: &FakeEngine, tab: TabId) -> [bool; 2] {
+fn reader_view_uses_the_same_article_check_in_both_menus() {
+    fn enabled(
+        runtime: &mut Runtime<AppState>,
+        fake: &FakeEngine,
+        tab: TabId,
+        content: &str,
+    ) -> [bool; 2] {
         let find = |runtime: &Runtime<AppState>, role: &str| {
             let mut all = runtime.elements().into_iter();
             all.find(|element| {
@@ -550,6 +555,20 @@ fn reader_view_stays_disabled_in_both_menus_until_another_page_loads() {
             .focusable
         };
         open_menu(runtime, fake, tab, link(""));
+        if let crate::browser::reader::Reader::Checking(request) =
+            runtime.state.browser.tab(tab).unwrap().reader
+        {
+            assert!(!find(runtime, "menuitem"));
+            let json =
+                serde_json::json!({"base":"https://example.com/", "nodes":[{"text":content}]});
+            let snapshot = elaris::ladybird::ReaderSnapshot(json.to_string());
+            poll(
+                runtime,
+                fake,
+                vec![Update::Reader(tab, request, Some(snapshot))],
+            );
+            runtime.frame(0.6);
+        }
         let page = find(runtime, "menuitem");
         choose(runtime, "Show Reader View");
         let asked = fake.commands.try_iter().any(|command| {
@@ -574,7 +593,7 @@ fn reader_view_stays_disabled_in_both_menus_until_another_page_loads() {
 
     let (mut runtime, fake, tab) = window(false);
     // Still loading.
-    assert_eq!(enabled(&mut runtime, &fake, tab), [false; 2]);
+    assert_eq!(enabled(&mut runtime, &fake, tab, "short"), [false; 2]);
 
     let Update::Reader(_, token, _) = article(&mut runtime, &fake, tab) else {
         unreachable!()
@@ -583,9 +602,9 @@ fn reader_view_stays_disabled_in_both_menus_until_another_page_loads() {
     poll(
         &mut runtime,
         &fake,
-        vec![Update::Reader(tab, token, nothing)],
+        vec![Update::Reader(tab, token, Some(nothing))],
     );
-    assert_eq!(enabled(&mut runtime, &fake, tab), [false; 2]);
+    assert_eq!(enabled(&mut runtime, &fake, tab, "short"), [false; 2]);
 
     // Neither menu, a click nor a key press changes the page.
     runtime.pointer_down(PAGE[0], PAGE[1]);
@@ -595,19 +614,16 @@ fn reader_view_stays_disabled_in_both_menus_until_another_page_loads() {
         mods: Default::default(),
     });
     runtime.frame(4.0);
-    assert_eq!(enabled(&mut runtime, &fake, tab), [false; 2]);
+    assert_eq!(enabled(&mut runtime, &fake, tab, "short"), [false; 2]);
 
     let page = runtime.state.browser.tab_mut(tab).unwrap();
     page.update(TabUpdate::Loading(true));
     page.update(TabUpdate::Loading(false));
-    assert_eq!(enabled(&mut runtime, &fake, tab), [true; 2]);
-    // Site Controls can ask first too.
-    poll(
-        &mut runtime,
-        &fake,
-        vec![Update::Tab(tab, TabUpdate::PageText(40))],
+    assert_eq!(
+        enabled(&mut runtime, &fake, tab, &"New article. ".repeat(100)),
+        [true; 2]
     );
-    assert_eq!(enabled(&mut runtime, &fake, tab), [false; 2]);
+    assert_eq!(enabled(&mut runtime, &fake, tab, "short"), [false; 2]);
 }
 
 /// A busy page can answer a right-click after the next one has landed, at the same place in the same

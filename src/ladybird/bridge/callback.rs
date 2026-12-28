@@ -45,7 +45,6 @@ const FIND_RESULT: i32 = 13;
 const SELECTED_TEXT: i32 = 14;
 const PICKED_ELEMENT: i32 = 251;
 const DEVTOOLS: i32 = 252;
-const PAGE_TEXT: i32 = 253;
 const READER: i32 = 254;
 
 pub(super) type EventCallback = unsafe extern "C" fn(*mut c_void, *const RawEvent);
@@ -451,8 +450,10 @@ pub(super) unsafe extern "C" fn dispatch(context: *mut c_void, raw: *const RawEv
                 text,
             },
             DEVTOOLS => Event::DevTools(raw.request_id, text),
-            READER => Event::Reader(raw.request_id, crate::ladybird::ReaderSnapshot(text)),
-            PAGE_TEXT => Event::PageText(raw.value.try_into().unwrap_or(0)),
+            READER => Event::Reader(
+                raw.request_id,
+                (raw.value != 0).then(|| crate::ladybird::ReaderSnapshot(text)),
+            ),
             PICKED_ELEMENT => Event::PickedElement {
                 request_id: raw.request_id,
                 path: text,

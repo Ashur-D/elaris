@@ -147,13 +147,12 @@ fn poll_browser(state: &mut AppState, tx: &mut Tx) -> Polled {
     }
     polled.changed |= state.return_to_link_source();
     polled.changed |= state.poll_shields_picker(&polled, tx);
-    if let Some(id) = polled.reader_unavailable
+    if let Some((id, reason)) = polled.reader_unavailable
         && state.browser.input_page() == Some(id)
     {
         state.toasts.show(
             tx,
-            crate::toast::Toast::new("Reader View unavailable")
-                .detail("No readable article found. Try another page."),
+            crate::toast::Toast::new("Reader View unavailable").detail(reason),
         );
     }
     polled
@@ -686,7 +685,11 @@ fn apply_page_updates(state: &mut AppState, polled: &mut Polled, tx: &mut Tx) {
     }
     copy_ready_image(state, tx);
     for (id, menu) in std::mem::take(&mut polled.menus) {
+        let page_actions = menu.url.is_empty() && menu.media.is_none();
         if !state.omnibox.open && state.page_menu.receive(id, menu) {
+            if page_actions {
+                state.browser.check_reader(id);
+            }
             // The menu arrives from the engine rather than from input, so ask Rune to animate it.
             tx.animated();
             // `present_native` already ran this poll without this menu, so the poll that shows it

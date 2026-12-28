@@ -127,7 +127,7 @@ function(elaris_add_ladybird_bridge)
         Services/WebContent/ConnectionFromClient.cpp
         Services/WebContent/ConnectionFromClient.h
         Services/WebContent/WebContentServer.ipc
-        THEN devtools-overlay)
+        THEN devtools-overlay reader-projection)
     elaris_patch_ladybird(private-session-blocks
         Libraries/LibWebView/PermissionManager.cpp
         Libraries/LibWebView/PermissionManager.h)

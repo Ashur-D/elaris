@@ -25,7 +25,7 @@ pub(crate) enum Update {
     /// Selected page text for the find bar's guarded initial query.
     FindSelection(TabId, u64, String),
     DevTools(TabId, u64, Box<elaris::engine_api::devtools::Event>),
-    Reader(TabId, u64, elaris::ladybird::ReaderSnapshot),
+    Reader(TabId, u64, Option<elaris::ladybird::ReaderSnapshot>),
     PickedElement(TabId, u64, String),
     NewTab(TabId, String, u64, bool),
     Popup(TabId, u64, bool, bool),
@@ -105,8 +105,6 @@ pub(crate) enum TabUpdate {
     },
     ImeCaret(Option<[i32; 4]>),
     Title(String),
-    /// How many characters the page shows.
-    PageText(usize),
     Loading(bool),
     Favicon(Option<Favicon>),
     ThemeColor(Option<[u8; 3]>),

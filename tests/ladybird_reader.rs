@@ -20,6 +20,8 @@ fn reader_projects_only_the_visible_document_and_yields_to_the_inspector() {
         let page = r#"<!doctype html><base href="/edition/"><article>
           <h1>Lake survey</h1><p>Follow the <a href="map" onclick="privateHandler()">map</a>.</p>
           <img alt="Gravel beach" width="32" height="32" src="data:,">
+          <p style="display:none">privateDisplay</p><p style="visibility:hidden">privateVisibility</p>
+          <div contenteditable>privateEditor</div><div role="textbox">privateTextbox</div>
           <p hidden>privateHidden</p><aside>privateSidebar</aside>
           <input value="privateInput"><textarea>privateField</textarea>
           <iframe srcdoc="<p>privateFrame</p>"></iframe>
@@ -58,7 +60,7 @@ fn reader_projects_only_the_visible_document_and_yields_to_the_inspector() {
     view.request_reader(1).unwrap();
     let snapshot = loop {
         if let Event::Reader(1, snapshot) = next() {
-            break snapshot.0;
+            break snapshot.expect("page answered").0;
         }
     };
     let json: serde_json::Value = serde_json::from_str(&snapshot).unwrap();
@@ -68,22 +70,13 @@ fn reader_projects_only_the_visible_document_and_yields_to_the_inspector() {
     }
     assert!(!snapshot.contains("private") && !snapshot.contains("data:,"));
 
-    // The heading, paragraph and alternative text are all the page shows.
-    view.measure_text().unwrap();
-    let length = loop {
-        if let Event::PageText(length) = next() {
-            break length;
-        }
-    };
-    assert!((27..60).contains(&length), "{length}");
-
     // Cancelled and replaced requests are never answered, and don't disturb the one that follows.
     for request in [10, 0, 11, 12] {
         view.request_reader(request).unwrap();
     }
     loop {
         if let Event::Reader(request, latest) = next() {
-            assert_eq!((request, latest.0), (12, snapshot));
+            assert_eq!((request, latest.unwrap().0), (12, snapshot));
             break;
         }
     }
@@ -91,15 +84,34 @@ fn reader_projects_only_the_visible_document_and_yields_to_the_inspector() {
     view.request_reader(2).unwrap();
     view.devtools(0, Command::Open { context: false }).unwrap();
     let mut cancelled = false;
-    let mut inspected = false;
-    while !cancelled || !inspected {
+    let mut inspected = None;
+    while !cancelled || inspected.is_none() {
         match next() {
-            Event::Reader(2, snapshot) => cancelled = snapshot.0.is_empty(),
-            Event::DevTools(_, json) => inspected |= json.contains(r#""kind":"tree""#),
+            Event::Reader(2, snapshot) => cancelled = snapshot.is_none(),
+            Event::DevTools(document, json) if json.contains(r#""kind":"tree""#) => {
+                inspected = Some(document)
+            }
             _ => {}
         }
     }
     view.request_reader(3).unwrap();
-    while !matches!(next(), Event::Reader(3, snapshot) if snapshot.0.is_empty()) {}
+    while !matches!(next(), Event::Reader(3, snapshot) if snapshot.is_none()) {}
+    view.devtools(
+        inspected.unwrap(),
+        Command::Evaluate {
+            text: "document.body.append('x'.repeat(1048577)); document.title = 'oversized'".into(),
+        },
+    )
+    .unwrap();
+    while !matches!(next(), Event::Title(title) if title == "oversized") {}
     view.devtools(0, Command::Close).unwrap();
+
+    // The earlier article must not escape as a partial result when the last node exceeds the budget.
+    view.request_reader(4).unwrap();
+    loop {
+        if let Event::Reader(4, answer) = next() {
+            assert!(answer.expect("page answered").0.is_empty());
+            break;
+        }
+    }
 }

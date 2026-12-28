@@ -401,7 +401,6 @@ impl Runtime {
                     updates.push(Update::Reader(tab, request, snapshot));
                     continue;
                 }
-                Event::PageText(length) => TabUpdate::PageText(length),
                 Event::PickedElement { request_id, path } => {
                     updates.push(Update::PickedElement(tab, request_id, path));
                     continue;

@@ -28,9 +28,8 @@ typedef enum {
     ELARIS_LADYBIRD_SEARCH_HOST = 250,
     ELARIS_LADYBIRD_PICKED_ELEMENT = 251,
     ELARIS_LADYBIRD_DEVTOOLS = 252,
-    /* value: how many characters the page shows, counting each run of ASCII whitespace once. */
-    ELARIS_LADYBIRD_PAGE_TEXT = 253,
-    /* A bounded reader snapshot in text, empty when unavailable. Echoes request_id. */
+    /* Echoes request_id. value: 1 when the page answered, with a bounded reader snapshot in text or an empty text for
+     * a page over the limits; 0 when it didn't, which says nothing about the page. */
     ELARIS_LADYBIRD_READER = 254,
     /* The shown document's own URL in text, sent before the NAVIGATION that shows it. A pending load sends
      * NAVIGATION alone. */
@@ -729,8 +728,6 @@ int32_t elaris_ladybird_pick_element(ElarisLadybirdView*, uint64_t request_id, i
 int32_t elaris_ladybird_devtools(ElarisLadybirdView*, uint64_t document, char const* command);
 /* Pass zero to release a pending reader request without a reply. */
 int32_t elaris_ladybird_request_reader(ElarisLadybirdView*, uint64_t request_id);
-/* Answered with PAGE_TEXT, or not at all when the page can't be read or goes away. */
-int32_t elaris_ladybird_measure_text(ElarisLadybirdView*);
 int32_t elaris_ladybird_preview_element(ElarisLadybirdView*, int32_t depth, int32_t x, int32_t y);
 /* Saves a PNG of the visible page, or of the whole page when full is nonzero, to the download directory. */
 int32_t elaris_ladybird_take_screenshot(ElarisLadybirdView*, int32_t full);

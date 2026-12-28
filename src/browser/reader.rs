@@ -5,6 +5,7 @@
 mod extract;
 
 use super::{Browser, Tab, TabId, ViewCommand, web_address};
+use elaris::ladybird::ReaderSnapshot;
 use std::ops::Range;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -12,9 +13,11 @@ use std::sync::atomic::{AtomicU64, Ordering};
 pub(crate) enum Reader {
     #[default]
     Off,
+    /// A menu is waiting for eligibility, without opening the article.
+    Checking(u64),
     Pending(u64),
     Open(Box<Article>),
-    /// The page held no article. Another load, or enough new text, allows another try.
+    /// The page held no article. The next menu asks again.
     Unavailable,
 }
 
@@ -71,39 +74,12 @@ impl Tab {
 
     pub(super) fn forget_reader(&mut self) {
         self.reader = Reader::Off;
-        self.page_text = None;
     }
+}
 
-    /// Too little text can't be an article. After a failure, only an article's worth of new text
-    /// makes another try worthwhile. Returns whether the command changed.
-    pub(super) fn receive_page_text(&mut self, length: usize) -> bool {
-        let short = length < extract::MIN_PROSE;
-        let before = self.page_text;
-        match self.reader {
-            Reader::Off => {
-                self.page_text = Some(length);
-                if short {
-                    self.reader = Reader::Unavailable;
-                }
-                short
-            }
-            Reader::Unavailable => {
-                let grown = !short
-                    && before.is_some_and(|before| {
-                        before < extract::MIN_PROSE || length >= before + extract::MIN_PROSE
-                    });
-                if grown {
-                    self.reader = Reader::Off;
-                }
-                self.page_text = Some(match before {
-                    Some(before) if !grown => before.min(length),
-                    _ => length,
-                });
-                grown
-            }
-            Reader::Pending(_) | Reader::Open(_) => false,
-        }
-    }
+fn next_request() -> u64 {
+    static NEXT: AtomicU64 = AtomicU64::new(1);
+    NEXT.fetch_add(1, Ordering::Relaxed)
 }
 
 impl Browser {
@@ -133,12 +109,11 @@ impl Browser {
     }
 
     pub(crate) fn request_reader(&mut self, id: TabId) {
-        static NEXT_REQUEST: AtomicU64 = AtomicU64::new(1);
         if self.can_read(id)
             && let Some(tab) = self.tab_mut(id)
             && matches!(tab.reader, Reader::Off)
         {
-            let request = NEXT_REQUEST.fetch_add(1, Ordering::Relaxed);
+            let request = next_request();
             tab.reader = Reader::Pending(request);
             self.send(id, ViewCommand::RequestReader(request));
         }
@@ -149,7 +124,7 @@ impl Browser {
             return false;
         };
         match tab.reader {
-            Reader::Off | Reader::Unavailable => return false,
+            Reader::Off | Reader::Checking(_) | Reader::Unavailable => return false,
             Reader::Pending(_) => {
                 tab.reader = Reader::Off;
                 self.send(id, ViewCommand::CancelReader);
@@ -162,17 +137,15 @@ impl Browser {
         true
     }
 
-    /// Asks how much text the page shows when a menu with the Reader View command opens. A page
-    /// that could hold an article is asked only once.
+    /// A page can gain or lose an article without navigating. Recheck on menu open.
     pub(crate) fn check_reader(&mut self, id: TabId) {
         if self.can_read(id)
-            && self.tab(id).is_some_and(|tab| match tab.reader {
-                Reader::Off => tab.page_text.is_none(),
-                Reader::Unavailable => true,
-                Reader::Pending(_) | Reader::Open(_) => false,
-            })
+            && let Some(tab) = self.tab_mut(id)
+            && matches!(tab.reader, Reader::Off | Reader::Unavailable)
         {
-            self.send(id, ViewCommand::MeasureText);
+            let request = next_request();
+            tab.reader = Reader::Checking(request);
+            self.send(id, ViewCommand::RequestReader(request));
         }
     }
 
@@ -180,27 +153,40 @@ impl Browser {
         &mut self,
         id: TabId,
         request: u64,
-        json: &str,
+        snapshot: Option<ReaderSnapshot>,
         polled: &mut super::Polled,
     ) {
         let eligible = self.can_read(id);
         let Some(tab) = self.tab_mut(id) else {
             return;
         };
-        if !matches!(tab.reader, Reader::Pending(expected) if expected == request) {
-            return;
-        }
+        let opening = match tab.reader {
+            Reader::Pending(expected) if expected == request => true,
+            Reader::Checking(expected) if expected == request => false,
+            _ => return,
+        };
         tab.reader = Reader::Off;
         polled.changed = true;
         if !eligible {
             return;
         }
-        let Some(blocks) = extract::extract(json) else {
-            tab.reader = Reader::Unavailable;
-            tab.page_text = None;
-            polled.reader_unavailable = Some(id);
+        let Some(ReaderSnapshot(json)) = snapshot else {
+            if opening {
+                polled.reader_unavailable = Some((id, "The page didn't respond. Try again."));
+            }
             return;
         };
+        let Some(blocks) = extract::extract(&json) else {
+            tab.reader = Reader::Unavailable;
+            if opening {
+                polled.reader_unavailable =
+                    Some((id, "No readable article found. Try another page."));
+            }
+            return;
+        };
+        if !opening {
+            return;
+        }
         tab.clear_page_hover();
         tab.reader = Reader::Open(Box::new(Article {
             request,

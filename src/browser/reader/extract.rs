@@ -24,7 +24,7 @@ struct Node {
 }
 
 /// The least prose that makes an article, in characters.
-pub(super) const MIN_PROSE: usize = 120;
+const MIN_PROSE: usize = 120;
 
 /// How many links of a page can be followed, and the room their addresses may take.
 const MAX_LINKS: usize = 4096;

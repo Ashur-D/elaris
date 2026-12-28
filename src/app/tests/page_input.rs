@@ -517,7 +517,7 @@ fn reader_owns_page_keys_and_size_until_escape() {
         .send(Update::Reader(
             id,
             token,
-            ReaderSnapshot(snapshot.to_string()),
+            Some(ReaderSnapshot(snapshot.to_string())),
         ))
         .unwrap();
     ui.update(|state, _| {
@@ -571,7 +571,7 @@ fn reader_owns_page_keys_and_size_until_escape() {
         _ => None,
     });
     let snapshot = ReaderSnapshot(snapshot.to_string());
-    let update = Update::Reader(id, token.unwrap(), snapshot);
+    let update = Update::Reader(id, token.unwrap(), Some(snapshot));
     fake.updates.send(update).unwrap();
     ui.update(|state, _| {
         state.browser.poll();

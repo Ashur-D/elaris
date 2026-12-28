@@ -75,7 +75,6 @@ pub(super) fn apply_to_view(
         ViewCommand::DevTools(document, command) => web.devtools(document, command),
         ViewCommand::RequestReader(request) => web.request_reader(request),
         ViewCommand::CancelReader => web.request_reader(0),
-        ViewCommand::MeasureText => web.measure_text(),
         ViewCommand::PreviewElement { point, depth } => web.preview_element(point, depth),
         ViewCommand::PickElement { request_id, point } => web.pick_element(request_id, point),
         ViewCommand::Screenshot { full } => web.take_screenshot(full),

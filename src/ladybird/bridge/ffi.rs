@@ -485,7 +485,6 @@ unsafe extern "C" {
         command: *const c_char,
     ) -> i32;
     pub(super) fn elaris_ladybird_request_reader(view: *mut RawView, request_id: u64) -> i32;
-    pub(super) fn elaris_ladybird_measure_text(view: *mut RawView) -> i32;
     pub(super) fn elaris_ladybird_pick_element(
         view: *mut RawView,
         request_id: u64,

@@ -445,9 +445,8 @@ pub enum Event {
         text: String,
     },
     DevTools(u64, String),
-    Reader(u64, ReaderSnapshot),
-    /// How many characters the page shows.
-    PageText(usize),
+    /// `None` when the page didn't answer, which says nothing about what it holds.
+    Reader(u64, Option<ReaderSnapshot>),
     PickedElement {
         request_id: u64,
         path: String,

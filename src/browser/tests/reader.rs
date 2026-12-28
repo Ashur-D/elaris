@@ -41,7 +41,7 @@ fn reply(fake: &FakeEngine, id: TabId, request: u64) {
             {"text":"A private paragraph of article text. ".repeat(5)}
         ]}]
     });
-    let update = Update::Reader(id, request, ReaderSnapshot(json.to_string()));
+    let update = Update::Reader(id, request, Some(ReaderSnapshot(json.to_string())));
     assert!(!format!("{update:?}").contains("private paragraph"));
     fake.updates.send(update).unwrap();
 }
@@ -132,40 +132,66 @@ fn page_navigation_reveals_the_original_view_and_reader_zoom_does_not_follow_it(
 }
 
 #[test]
-fn page_text_rules_out_short_pages_and_only_new_text_ends_a_failure() {
+fn menus_recheck_changed_content_and_ignore_answers_from_a_previous_document() {
     let (mut browser, fake, id) = page(false);
-    let open_menu = |browser: &mut Browser, length| {
+    let check = |browser: &mut Browser| {
         browser.check_reader(id);
-        let asked = sent(&fake).contains(&view(id, ViewCommand::MeasureText));
-        if asked {
-            let update = TabUpdate::PageText(length);
-            fake.updates.send(Update::Tab(id, update)).unwrap();
-            browser.poll();
-        }
-        let dimmed = matches!(browser.tab(id).unwrap().reader, Reader::Unavailable);
-        (asked, dimmed)
+        let Reader::Checking(token) = browser.tab(id).unwrap().reader else {
+            panic!("menu did not ask for an article");
+        };
+        assert_eq!(sent(&fake), [view(id, ViewCommand::RequestReader(token))]);
+        token
     };
-    assert_eq!(open_menu(&mut browser, 119), (true, true));
-    assert_eq!(open_menu(&mut browser, 119), (true, true));
-    // The story arrived after the first menu.
-    assert_eq!(open_menu(&mut browser, 900), (true, false));
-    assert_eq!(open_menu(&mut browser, 0), (false, false));
+    let directory = json!({"base":URL,"nodes":[{"tag":"a","href":"/","children":[{"text":"index ".repeat(150)}]}]});
+    let token = check(&mut browser);
+    fake.updates
+        .send(Update::Reader(
+            id,
+            token,
+            Some(ReaderSnapshot(directory.to_string())),
+        ))
+        .unwrap();
+    assert!(browser.poll().reader_unavailable.is_none());
+    assert!(matches!(
+        browser.tab(id).unwrap().reader,
+        Reader::Unavailable
+    ));
 
-    // The extractor found no article in those 900.
-    let tab = browser.tab_mut(id).unwrap();
-    tab.reader = Reader::Unavailable;
-    tab.page_text = None;
-    for length in [900, 960, 1019] {
-        assert_eq!(open_menu(&mut browser, length), (true, true));
-    }
-    assert_eq!(open_menu(&mut browser, 1020), (true, false));
+    // The article arrived before the very next menu, without a navigation or an input event.
+    let token = check(&mut browser);
+    reply(&fake, id, token);
+    assert!(browser.poll().changed);
+    assert!(matches!(browser.tab(id).unwrap().reader, Reader::Off));
 
-    // An answer about the page being left says nothing about the next one.
-    let tab = browser.tab_mut(id).unwrap();
-    tab.update(TabUpdate::Loading(true));
-    tab.update(TabUpdate::PageText(3));
-    tab.update(TabUpdate::Loading(false));
-    assert!(matches!(tab.reader, Reader::Off) && tab.page_text.is_none());
+    let stale = check(&mut browser);
+    browser
+        .tab_mut(id)
+        .unwrap()
+        .update(TabUpdate::NavigationCommitted(URL.into()));
+    fake.updates
+        .send(Update::Reader(
+            id,
+            stale,
+            Some(ReaderSnapshot(String::new())),
+        ))
+        .unwrap();
+    browser.poll();
+    assert!(matches!(browser.tab(id).unwrap().reader, Reader::Off));
+}
+
+#[test]
+fn reader_timeout_allows_retry_on_the_same_page() {
+    let (mut browser, fake, id) = page(false);
+    let first = request(&mut browser, &fake, id);
+    fake.updates.send(Update::Reader(id, first, None)).unwrap();
+    assert_eq!(browser.poll().reader_unavailable.unwrap().0, id);
+    let retry = request(&mut browser, &fake, id);
+    reply(&fake, id, first);
+    browser.poll();
+    assert!(matches!(browser.tab(id).unwrap().reader, Reader::Pending(token) if token == retry));
+    reply(&fake, id, retry);
+    browser.poll();
+    assert!(browser.tab(id).unwrap().reading());
 }
 
 #[test]
@@ -173,9 +199,13 @@ fn unavailable_reader_leaves_the_page_visible_and_skips_known_non_articles() {
     let (mut browser, fake, id) = page(false);
     let token = request(&mut browser, &fake, id);
     fake.updates
-        .send(Update::Reader(id, token, ReaderSnapshot(String::new())))
+        .send(Update::Reader(
+            id,
+            token,
+            Some(ReaderSnapshot(String::new())),
+        ))
         .unwrap();
-    assert_eq!(browser.poll().reader_unavailable, Some(id));
+    assert_eq!(browser.poll().reader_unavailable.unwrap().0, id);
     assert_eq!(browser.input_page(), Some(id));
     assert_eq!(browser.tab(id).unwrap().url, URL);
     assert!(sent(&fake).is_empty());
