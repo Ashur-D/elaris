@@ -71,11 +71,10 @@ const sync = async () => {
     console.warn(`GitHub sync failed. ${error.message}`);
   }
 };
-sync();
 setInterval(sync, 10 * 60_000).unref();
 const battles = arena(scope, `${import.meta.dirname}/.arena.json`, async (channel, message, data) => {
   const target = await client.guilds.cache.get(guildId).channels.fetch(channel);
-  await target.messages.edit(message, data);
+  return target.messages.edit(message, data);
 });
 const answers = review(scope, async data => {
   if (logChannel) await (await client.channels.fetch(logChannel)).send(data);
@@ -101,6 +100,7 @@ client.once(Events.ClientReady, async ready => {
       setInterval(post, 60_000).unref();
     }
     console.log("Aris is ready.");
+    sync();
   } catch {
     console.error("Check the server ID, bot invitation and application command permissions.");
     await client.destroy();
