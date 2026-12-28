@@ -135,7 +135,8 @@ impl AppState {
         };
         let (settings, _) = self.site_preferences();
         let config = &settings.content_blocking;
-        let snapshot = self.browser.active_tab()?.shields.as_ref();
+        let tab = self.browser.active_tab()?;
+        let snapshot = tab.shields.as_ref();
         let private = self.browser.private;
         let paused = shields.paused(private, &host);
         let excluded = config.disabled_sites.contains(&host);
@@ -146,6 +147,7 @@ impl AppState {
             excluded,
             paused,
             blocked: snapshot.map(|s| s.blocked),
+            failed: tab.load_failed || tab.crash.is_some(),
             logging,
             log: snapshot
                 .filter(|_| logging)
