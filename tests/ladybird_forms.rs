@@ -198,7 +198,7 @@ fn authentication_datalist_session_cookies_and_global_privacy_control() {
             });
         };
         title_is("visible", &mut app);
-        view.preview_element(41, Some([20, 16]), None).unwrap();
+        view.preview_element(41, Some([20, 16]), None, 0).unwrap();
         let rect = wait_for(&mut app, &events, |event| match event {
             Event::ElementOverlay(41, json) => Some(json),
             _ => None,
@@ -218,7 +218,7 @@ fn authentication_datalist_session_cookies_and_global_privacy_control() {
         assert_eq!(steps[0]["tag"], "DIV");
         assert!(steps[0].get("id").is_none());
         assert_eq!(steps[1]["id"], "promotion");
-        view.preview_element(43, None, Some(1)).unwrap();
+        view.preview_element(43, None, Some(1), 0).unwrap();
         view.recheck_element(44, 1).unwrap();
         let checked = wait_for(&mut app, &events, |event| match event {
             Event::PickedElement {
@@ -229,7 +229,7 @@ fn authentication_datalist_session_cookies_and_global_privacy_control() {
         });
         let checked: serde_json::Value = serde_json::from_str(&checked).unwrap();
         assert_eq!(checked[0]["id"], "promotion");
-        view.preview_element(0, None, None).unwrap();
+        view.preview_element(0, None, None, 0).unwrap();
         view.set_shields(true, &[], Some(c"127.0.0.1###promotion > div:nth-child(1)"))
             .unwrap();
         title_is("hidden", &mut app);
