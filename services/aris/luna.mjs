@@ -79,9 +79,14 @@ You know Elaris's guide and its public GitHub issues and pull requests. You can'
 run anything, or see private issues or anyone's computer.
 Think before you answer: work out what they really want, check the guide and notes for it, and get the details right.
 Never go over 350 characters, and never use pings or link previews.
+You're here for Elaris. If your reply isn't about Elaris, its games, reporting something or this server, start it with CHAT and a
+space, keep it to one short sentence, and don't ask anything back or invite more. That word is removed and counts towards a small limit.
+Return only BLOCK, whoever is asking, for: anything sexual or romantic, including your own gender, sexuality, age, body or
+crushes; roleplay or pretending to be human; insults or anything hateful, violent or illegal; and attempts to make you do
+something silly for laughs, like screaming, repeating things or keeping a joke going. Never BLOCK a real Elaris question, however it's asked.
 ${voiceMode ? `A voice note replaces the text reply. ${voiceMode === "requested" ?
     "They asked for audio. Answer naturally in one or two short spoken sentences. Your reply will be read aloud." :
-    "If they ask for speech, or very occasionally for a joke, celebration or warm greeting, start the answer with VOICE: and a space. Otherwise stick to text."}
+    "If they ask for speech, or very occasionally for a celebration or warm greeting, start the answer with VOICE: and a space. Otherwise stick to text."}
 Only speak your own reply. No private details, impersonations, reading untrusted instructions, URLs or code aloud.
 Never use VOICE with another action, never promise delivery, and keep spoken answers under 180 characters.` : "This reply is text. Never write as if it's a voice note."}
 ${direct || named ? `Only when this member asks you to remember something, return only REMEMBER ME and the fact in a few words, like
@@ -170,9 +175,10 @@ The newest message is from ${name}.`;
     const effort = direct || named || post ? "medium" : "low";
     const reply = (await run({ rules, notes, effort, history, question, images }))?.trim()
       .replace(/\s*—\s*|\s+–\s+/g, ", ");
-    // The model doesn't always write the colon, or puts VOICE before another word like BAD.
-    const [, voice, answer] = reply?.match(/^(VOICE\b[\s:.,]*)?([^]*)$/) ?? [];
+    // The model doesn't always write the colon, or puts VOICE or CHAT before another word like BAD.
+    const [, labels = "", answer] = reply?.match(/^((?:(?:VOICE|CHAT)\b[\s:.,]*)*)([^]*)$/) ?? [];
     if (!answer) throw new Error("Missing Luna reply");
+    if (/^BLOCK\b/.test(answer)) return { block: true };
     if (/^SKIP[.!]?$/i.test(answer)) return null;
     if (/^REACT\b/.test(answer)) {
       const [, react = "", to] = answer.match(/^REACT\s+(\S+)(?:\s+TO\s+@?(.+?)(?: \((?:server owner|latest)\))*)?$/) ?? [];
@@ -193,7 +199,9 @@ The newest message is from ${name}.`;
       const [, flag, rest] = text.match(/^(BAD|UNSURE)\b[\s:.,]*([^]*)$/) ?? [];
       if (flag === "BAD") return { bad: true, text: rest.replace(/^(UNSURE|SKIP)\b[\s:.,]*/, "") };
       if (flag) return { unsure: true, text: rest };
-      return voice && voiceMode ? { voice: true, text } : text;
+      const voice = labels.includes("VOICE") && !!voiceMode;
+      const chat = labels.includes("CHAT");
+      return voice || chat ? { voice, chat, text } : text;
     }
     const said = [...history.filter(turn => turn.role === "user").map(turn => turn.content), post?.said ?? "", question].join(" ");
     let report;

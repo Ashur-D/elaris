@@ -1,12 +1,14 @@
 import { MessageFlags, MessageType, PermissionFlagsBits } from "discord.js";
 import { place, readPost } from "./forum.mjs";
 import { load, pictures } from "./images.mjs";
+import { limits } from "./limits.mjs";
 import { voiceReplies } from "./voice.mjs";
 
 const minute = 60_000;
 const topics = new RegExp(`elaris|ladybird|brows|\\btabs?\\b|\\bspaces?\\b|split|peek|bookmark|favou?rite|import|extension|shield|block|setting|` +
   `shortcut|sidebar|theme|dark mode|private|profile|histor|download|instal|updat|version|releas|crash|freez|slow|\\bbugs?\\b|issue|` +
-  `error|broke|(?:does|is|do)n['’]?t work|not working|linux|mac(?:os)?\\b|windows|\\barc\\b|chrome|firefox|website|\\bpages?\\b|video|#\\d+`, "i");
+  `error|broke|\\bviews?\\b|password|passkey|login|sync|search|address bar|engine|zoom|scroll|button|menu|\\bicons?\\b|toolbar|window|keyboard|\\burls?\\b|` +
+  `\\bvote\\b|arena|daily|(?:does|is|do)n['’]?t work|not working|linux|mac(?:os)?\\b|windows|\\barc\\b|chrome|firefox|website|\\bpages?\\b|video|#\\d+`, "i");
 
 function shorten(text, limit) {
   if (text.length <= limit) return text;
@@ -27,7 +29,7 @@ export function link(text) {
 }
 
 export function chat(scope, ask, offer, now = Date.now, {
-  usage = () => 0, chatChannel, unsure = async () => {}, bad = async () => {}, greet = () => null, notes, request, voice = voiceReplies(now),
+  usage = () => 0, limit = limits(now), unsure = async () => {}, bad = async () => {}, greet = () => null, notes, request, voice = voiceReplies(now),
 } = {}) {
   const sessions = new Map();
   const pending = new Map();
@@ -35,15 +37,12 @@ export function chat(scope, ask, offer, now = Date.now, {
   const reacted = new Map();
   const seen = new Set();
   const saving = new Map();
-  const banter = new Map();
+  const slowed = new Map();
   let pausedUntil = 0;
-  let requests = [];
-  let day;
-  let count = 0;
 
   // Unpinged messages only make sense next to what others just said.
   function remember(channelId, line) {
-    const lines = (rooms.get(channelId) ?? []).filter(({ time }) => now() - time < 30 * minute);
+    const lines = (rooms.get(channelId) ?? []).filter(({ time }) => now() - time < 10 * minute);
     rooms.set(channelId, line.text || line.files.length ?
       [...lines, { ...line, text: shorten(line.text, 300) }].slice(-20) : lines);
     return lines;
@@ -90,15 +89,9 @@ export function chat(scope, ask, offer, now = Date.now, {
     return { id, reply, direct, called, text, files, user, name, lines };
   }
 
-  // Points people to the off-topic channel now and then when a help channel fills up with banter.
-  function nudge(channelId) {
-    if (!chatChannel || channelId === chatChannel) return "";
-    const time = now();
-    const { times = [], told = -Infinity } = banter.get(channelId) ?? {};
-    const recent = [...times.filter(other => time - other < 15 * minute), time];
-    const tell = recent.length >= 8 && time - told > 30 * minute;
-    banter.set(channelId, { times: recent, told: tell ? time : told });
-    return tell ? `\n-# Let’s carry on in <#${chatChannel}>, so help questions stay easy to spot here.` : "";
+  // Aris stops answering people who keep pushing for small talk, with a 🚫 now and then so they know why.
+  async function refuse(message, called) {
+    if (called && limit.refuse(message.author.id)) await message.react("🚫");
   }
 
   async function respond(message, catchingUp = false) {
@@ -117,18 +110,15 @@ export function chat(scope, ask, offer, now = Date.now, {
       const fragment = !called && !poster && !sessions.has(key) && !text.includes("?") && text.split(/\s+/).length < 3;
       if (fragment || time < pausedUntil) return;
     }
-    const today = Math.floor(time / 86_400_000);
-    if (day !== today) {
-      day = today;
-      count = 0;
-    }
-    requests = requests.filter(entry => time - entry.time < minute);
     // Pinging Aris right after an unpinged message replaces it, so only the ping gets an answer.
     const before = pending.get(user);
     if (before && !poster && !direct && !called) return;
-    if (requests.filter(entry => entry.user === user).length >= 6) return;
-    const onTopic = inForum || topics.test(text) || !text ||
-      sessions.get(key)?.turns.some(({ role, content }) => role === "user" && topics.test(content));
+    const asked = text || lines.findLast(line => line.user === user && line.text)?.text || "";
+    const onTopic = inForum || topics.test(asked) || files.length > 0 || sessions.get(key)?.support;
+    // Overhearing everything would use up the account, so unpinged messages only count if they could be about Elaris.
+    const answered = lines.some(line => line.toId === user && time - line.time < 2 * minute);
+    if (!direct && !called && !poster && !topics.test(text) && !answered) return;
+    if (!onTopic && limit.chattedOut(user)) return refuse(message, direct || called);
     if (!onTopic && usage() >= 80) {
       if ((direct || called) && time - (saving.get(user) ?? -Infinity) > 6 * 60 * minute) {
         saving.set(user, time);
@@ -136,12 +126,14 @@ export function chat(scope, ask, offer, now = Date.now, {
       }
       return;
     }
-    if (count >= 3000 || requests.length >= 30) {
-      if (direct) await message.reply("I’m at my chat limit. Try again later or use /issue for feedback.");
+    if (limit.busy(user)) {
+      if ((direct || called) && time - (slowed.get(user) ?? -Infinity) > 60 * minute) {
+        slowed.set(user, time);
+        await message.reply("I can only answer so many messages. Try again later, or use /issue for bugs and suggestions.");
+      }
       return;
     }
-    count++;
-    requests.push({ user, time });
+    limit.asked(user);
     // People often add details right after posting. The newest message gets one answer that covers them all.
     if (poster && before?.post === message.channelId) before.replaced = true;
     const turn = { direct: direct || called, post: poster && !direct && !called ? message.channelId : undefined };
@@ -211,8 +203,15 @@ export function chat(scope, ask, offer, now = Date.now, {
         return;
       }
       if (!answer || turn.replaced || (!turn.direct && !post && pending.get(user) !== turn)) return;
-      const speak = voiceMode && (answer.voice || (voiceMode === "requested" && (typeof answer === "string" || answer.unsure || answer.bad)));
-      if (answer.voice) answer = answer.text;
+      const speak = voiceMode && (answer.voice || (voiceMode === "requested" && (typeof answer === "string" || answer.unsure || answer.bad || answer.chat)));
+      if (answer.block) {
+        limit.block(user);
+        return refuse(message, direct || called);
+      }
+      const chatting = answer.chat || !onTopic;
+      if (chatting && limit.chattedOut(user)) return refuse(message, direct || called);
+      if (chatting) limit.chatted(user);
+      if (answer.voice || answer.chat) answer = answer.text;
       if (answer.react && answer.to && turn.direct) {
         const who = answer.to.toLowerCase();
         const target = lines.findLast(line => line.id && line.author.toLowerCase().startsWith(who)) ??
@@ -248,14 +247,13 @@ export function chat(scope, ask, offer, now = Date.now, {
       if (answer.report) sent = await offer(message, answer.report);
       else {
         if (speak) sent = await voice.reply(message, content, voiceMode === "requested");
-        const aside = turn.direct && !onTopic ? nudge(message.channelId) : "";
-        sent ??= await message.reply({ content: link(content) + aside, flags: MessageFlags.SuppressEmbeds });
+        sent ??= await message.reply({ content: link(content), flags: MessageFlags.SuppressEmbeds });
       }
       remember(message.channelId, { time: now(), user: id, author: "Aris", to: name, toId: user, text: content, files: kept, shownAt, id: sent.id });
       const turns = [...history.slice(-2), { role: "user", content: question }, { role: "assistant", content }];
-      clearTimeout(sessions.get(key)?.expiry);
-      const expiry = setTimeout(() => sessions.delete(key), 10 * minute).unref();
-      sessions.set(key, { turns, lastId: sent.id, expiry });
+      // Every conversation starts afresh ten minutes after it began, however busy it is.
+      const expiry = sessions.get(key)?.expiry ?? setTimeout(() => sessions.delete(key), 10 * minute).unref();
+      sessions.set(key, { turns, lastId: sent.id, support: !chatting, expiry });
     } finally {
       clearInterval(typing);
       if (pending.get(user) === turn) pending.delete(user);

@@ -8,6 +8,7 @@ import { chat } from "./chat.mjs";
 import { codex } from "./codex.mjs";
 import { missedPosts } from "./forum.mjs";
 import { command, issues } from "./issues.mjs";
+import { limits } from "./limits.mjs";
 import { lessons } from "./lessons.mjs";
 import { luna } from "./luna.mjs";
 import { memory } from "./memory.mjs";
@@ -21,6 +22,7 @@ import { issueContent } from "../feedback/github.mjs";
 
 const scope = { guildId: "server", channels: new Set(["support", "help"]) };
 const user = { id: "person" };
+const unlimited = { busy: () => false, asked() {}, chattedOut: () => false, chatted() {}, block() {}, refuse: () => false };
 const bot = { id: "123", bot: true };
 
 function message(overrides = {}) {
@@ -110,7 +112,9 @@ test("unpinged messages carry the recent chat, and ones aimed at other members n
   assert.equal(calls.length, 0);
   await send(message({ content: "in general" }));
   assert.equal(calls.length, 0);
-  await send(message({ content: "in general chat" }));
+  await send(message({ content: "in general chat today" }));
+  assert.equal(calls.length, 0);
+  await send(message({ content: "my tabs look nice" }));
   assert.match(calls[0].notes, /Sam: @Mo try it now/);
   assert.match(calls[0].rules, /SKIP by default/);
   await send(message({ channelId: "help", content: "aris is so dumb" }));
@@ -343,7 +347,7 @@ test("Aris remembers what members ask, privately to them, and only staff can sav
     const replies = [];
     const asked = [];
     let next;
-    const start = () => chat(scope, luna(async input => { asked.push(input); return next; }), undefined, () => 0, { notes: memory(file) });
+    const start = () => chat(scope, luna(async input => { asked.push(input); return next; }), undefined, () => 0, { notes: memory(file), limit: unlimited });
     let send = start();
     const say = async (answer, id, overrides) => {
       next = answer;
@@ -392,11 +396,11 @@ test("after a restart Aris answers only the last call it missed from each member
   const history = [
     said("1", "a", 90, "aris are you there"),
     said("2", "a", 40, "aris is so dumb"),
-    said("3", "b", 25, "aris how do I pin tabs?"),
-    said("4", "aris", 24, "Right-click one.", { reference: { messageId: "3" } }),
-    said("5", "a", 10, "aris first question"),
-    said("6", "b", 9, "just chatting here"),
-    said("7", "a", 8, "aris second question"),
+    said("3", "b", 9, "aris how do I pin tabs?"),
+    said("4", "aris", 8, "Right-click one.", { reference: { messageId: "3" } }),
+    said("5", "a", 7, "aris first question"),
+    said("6", "b", 6, "just chatting here"),
+    said("7", "a", 5, "aris second question"),
   ];
   const send = chat(scope, async input => { asked.push(input); return "Sure."; }, undefined, () => hour * 5);
   await send.catchUp([...history].reverse(), hour * 5 - 30 * 60000);
@@ -526,21 +530,58 @@ test("when the Codex limit is nearly used up, Aris saves it for Elaris questions
   assert.equal(replies.filter(text => /saving what’s left/.test(text)).length, 1);
 });
 
-test("a run of banter in a help channel gets one pointer to the chat channel", async () => {
-  const replies = [];
+test("people who keep pushing for small talk get silence and an occasional 🚫, but Elaris help still works", async () => {
   let time = 0;
-  const send = chat(scope, async () => "Ha.", undefined, () => time, { chatChannel: "help" });
-  const say = (content, channelId) => send(message({
-    content, channelId, author: { id: String(time) }, reply: async data => { replies.push(data.content); return { id: "r" }; },
-  }));
-  for (let i = 0; i < 12; i++) {
-    time += 30000;
-    await say("aris tell me a joke", "support");
-    await say("aris tell me a joke", "help");
-    await say("aris how do I pin a tab?", "support");
+  let answer = "Ha.";
+  const asked = [];
+  const replies = [];
+  const reactions = [];
+  const send = chat(scope, luna(async ({ question }) => { asked.push(question); return answer; }), undefined, () => time, {
+    limit: limits(() => time, () => 0.5),
+  });
+  const say = (content, who = "fan") => {
+    time += 25000;
+    return send(message({
+      content, author: { id: who }, react: async emoji => reactions.push(emoji),
+      reply: async data => { replies.push(data.content); return { id: "r" + replies.length }; },
+    }));
+  };
+  for (let i = 0; i < 6; i++) await say("aris tell me a joke");
+  assert.equal(asked.length, 3);
+  assert.deepEqual(reactions, ["🚫"]);
+  // Mentioning a browser doesn't get around it.
+  answer = "CHAT Tabs walk into a bar.";
+  await say("aris tell me a joke about tabs");
+  assert.equal(replies.length, 3);
+  answer = "Right-click it.";
+  await say("aris how do I pin a tab?");
+  assert.equal(replies.at(-1), "Right-click it.");
+  await say("aris and unpin it again?");
+  assert.equal(replies.length, 5);
+
+  answer = "BLOCK";
+  await say("aris who is your crush", "flirt");
+  await say("aris tell me a joke", "flirt");
+  assert.deepEqual(reactions, ["🚫", "🚫"]);
+  assert.equal(replies.length, 5);
+  answer = "CHAT Hey!";
+  await say("aris hello", "newcomer");
+  assert.equal(replies.at(-1), "Hey!");
+  time += 60 * 60000;
+  await say("aris hello", "flirt");
+  assert.equal(replies.length, 7);
+});
+
+test("a conversation starts afresh ten minutes after it began, however busy it is", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+  const asked = [];
+  const send = chat(scope, async input => { asked.push(input); return "Sure."; });
+  for (let i = 0; i < 4; i++) {
+    await send(message({ content: "aris tab question " + i, reply: async () => ({ id: "r" + i }) }));
+    t.mock.timers.tick(4 * 60000);
   }
-  assert.equal(replies.filter(text => text.includes("<#help>")).length, 1);
-  assert.match(replies.find(text => text.includes("<#help>")), /^Ha\./);
+  assert.deepEqual(asked.map(({ history }) => history.length), [0, 2, 4, 0]);
+  assert.doesNotMatch(asked[3].recent, /question 0/);
 });
 
 function folder(t) {
@@ -695,14 +736,28 @@ test("GitHub data survives a restart, and Aris waits out GitHub's limit", async 
 test("rate limits per user and server before calling Luna, then resets", async () => {
   let time = 0;
   let count = 0;
+  const replies = [];
   const send = chat(scope, async () => { count++; }, undefined, () => time);
-  for (let i = 0; i < 7; i++) await send(message());
-  assert.equal(count, 6);
-  for (let i = 0; i < 30; i++) await send(message({ author: { id: String(i) } }));
-  assert.equal(count, 30);
-  time += 60000;
+  for (let i = 0; i < 5; i++) await send(message());
+  assert.equal(count, 3);
+  for (let i = 0; i < 10; i++) await send(message({ author: { id: String(i) } }));
+  assert.equal(count, 8);
+  for (let i = 0; i < 2; i++) await send(message({ content: "aris is there a tab limit?", reply: async text => replies.push(text) }));
+  assert.equal(replies.length, 1);
+  assert.match(replies[0], /Try again later/);
+  for (let i = 0; i < 20; i++) {
+    time += 60000;
+    await send(message());
+  }
+  assert.equal(count, 20);
+  for (let i = 0; i < 100; i++) {
+    time += 15000;
+    await send(message({ author: { id: "u" + i } }));
+  }
+  assert.ok(count <= 80);
+  time += 60 * 60000;
   await send(message());
-  assert.equal(count, 31);
+  assert.ok(count <= 81);
 });
 
 test("Aris reads public issues and PRs, and links only to ones that exist", async () => {

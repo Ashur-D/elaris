@@ -34,9 +34,8 @@ if (dailyChannel && !channels.has(dailyChannel)) {
 }
 const logChannel = process.env.DISCORD_LOG_CHANNEL_ID?.trim();
 const releaseChannel = process.env.DISCORD_RELEASE_CHANNEL_ID?.trim();
-const chatChannel = process.env.DISCORD_CHAT_CHANNEL_ID?.trim();
 const forums = new Set((process.env.DISCORD_FORUM_IDS ?? "").split(",").map(id => id.trim()).filter(Boolean));
-if (![guildId, ...channels, ...forums, ...[logChannel, releaseChannel, chatChannel].filter(Boolean)].every(id => /^\d{17,20}$/.test(id))) {
+if (![guildId, ...channels, ...forums, ...[logChannel, releaseChannel].filter(Boolean)].every(id => /^\d{17,20}$/.test(id))) {
   throw new Error("Set a Discord server ID and comma-separated channel IDs.");
 }
 const token = required("DISCORD_TOKEN");
@@ -89,7 +88,7 @@ const answers = review(scope, async data => {
 });
 const onCommand = issues(scope, fetch, filed.add);
 const onMessage = chat(scope, luna(run, github.search, { taught: taught.search, latest: github.latest }), onCommand.offer, Date.now, {
-  ...answers, usage: () => used, chatChannel, greet: welcome(`${import.meta.dirname}/.welcomed.json`),
+  ...answers, usage: () => used, greet: welcome(`${import.meta.dirname}/.welcomed.json`),
   notes: memory(new URL("memory.md", import.meta.url)),
 });
 

@@ -65,6 +65,8 @@ test("a victory is announced only after the final card and saved payout, with no
   assert.deepEqual(speak.mock.calls[0].arguments, [channel, state.match.winner]);
 });
 
+const unlimited = { busy: () => false, asked() {}, chattedOut: () => false, chatted() {}, block() {}, refuse: () => false };
+
 function conversation(render) {
   let time = 100_000;
   let answer;
@@ -76,7 +78,7 @@ function conversation(render) {
     return { duration: 1, waveform: "AA==", audio: "T2dnUw==" };
   }));
   const send = chat({ guildId: "server", channels: new Set(["help", "general"]) },
-    luna(async () => answer), undefined, now, { voice });
+    luna(async () => answer), undefined, now, { voice, limit: unlimited });
   function message(content, channelId = "help") {
     return {
       type: MessageType.Default, guildId: "server", channelId, content,
@@ -114,12 +116,13 @@ test("requested speech replaces the public text, reads only the answer, and bypa
 
 test("control words never show up in a message, and asking for a voice message works without a ping", async () => {
   const chat = conversation();
-  await chat.ask("Scream in a voice message", "VOICE AAAAAH!");
+  await chat.ask("Aris, are you there?", "CHAT Yep.");
+  await chat.ask("Explain that in a voice message", "VOICE CHAT Here you go!");
   await chat.ask("new voice", "VOICE BAD, I should have asked.");
   await chat.ask("Aris, voice note please", "VOICE UNSURE I don't know that one.");
   await chat.ask("ok", "VOICE SKIP");
-  assert.deepEqual(chat.spoken, ["AAAAAH!", "I don't know that one."]);
-  assert.deepEqual(chat.sent.map(data => data.content), [undefined, "I should have asked.", undefined]);
+  assert.deepEqual(chat.spoken, ["Here you go!", "I don't know that one."]);
+  assert.deepEqual(chat.sent.map(data => data.content), ["Yep.", undefined, "I should have asked.", undefined]);
 });
 
 test("spontaneous speech is scoped, rate limited and never replays missed chat or text-only replies", async () => {

@@ -47,7 +47,7 @@ checks for changes every ten minutes. It reads titles and descriptions, not comm
 Only listed channels in that server are eligible. DMs, bots, webhooks and
 files aren't forwarded. Pictures are: up to three PNG, JPEG, WebP or GIF images go to OpenAI with a message Aris
 considers answering, or from the message a member pings Aris about. A picture posted on its own isn't sent. Aris keeps two exchanges per member and the last
-twenty messages per channel in memory for thirty minutes. It sends those recent messages, including replies between members, and everyone's
+twenty messages per channel in memory for ten minutes, and starts each conversation afresh ten minutes after it began. It sends those recent messages, including replies between members, and everyone's
 display names along with each question so Luna can follow the conversation. It doesn't log message bodies and uses ephemeral Codex threads.
 The provider's own retention policy still applies. Answers come from `guide.md` and the docs of the release named in `luna.mjs`.
 Update both after a release, then restart Aris.
@@ -121,13 +121,23 @@ to use a different login folder. A reply that takes over 12 seconds is retried o
 
 The ready log follows registration of `/issue`, `/daily`, `/arena` and `/vote` on the server. Test
 `How do I import my bookmarks?` without a ping, reply `What about Arc?`,
-then mention Aris. Check that other channels stay quiet. Luna requests are
-limited to six per member per minute, 30 per minute overall and 3,000 per UTC
-day. Unpinged fragments under three words are skipped, and unpinged messages pause for 15 minutes when the
-Codex allowance runs out. Limits are in memory and reset on restart, not a cap on Codex usage.
+then mention Aris. Check that other channels stay quiet.
 
-Aris checks the account's Codex limits every two minutes. Once either is 80% used, it only answers forum posts and messages that
-look like they're about Elaris. Set `DISCORD_CHAT_CHANNEL_ID` to have it suggest that channel when another one fills up with banter.
+## Limits
+
+`limits.mjs` caps what Aris sends to Luna. The caps are in memory, so a restart resets them.
+
+| | Per member | Whole server |
+| --- | --- | --- |
+| Messages sent to Luna | 3 a minute, 15 an hour | 8 a minute, 60 an hour, 400 a day |
+| Small talk answered | 3 an hour | 10 an hour |
+
+Once someone is out of small talk, Aris stops answering it and sometimes reacts with 🚫. Trying to get it to say sexual, romantic or
+silly things uses up their small talk for an hour straight away. Elaris questions, forum posts, `/issue` and the games still work.
+
+Unpinged messages are only sent if they look like they're about Elaris, or come within two minutes of Aris answering that member.
+They pause for 15 minutes when the Codex allowance runs out. Aris checks the account's Codex limits every two minutes. Once either
+is 80% used, it stops small talk for everyone.
 
 ## Elaris Daily
 
