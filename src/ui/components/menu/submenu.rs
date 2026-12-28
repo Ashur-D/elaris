@@ -8,11 +8,11 @@ use std::time::Duration;
 use elaris_ui::tok::type_;
 use elaris_ui::{Align, El, HasPopup, Key, KeyEvent, Side, Tx, el, icon, row, text};
 
-use super::{Entry, Submenu, surface};
+use super::{Entry, Submenu, item::Slot, surface};
 use crate::app::AppState;
 use crate::ui::{
     icons,
-    theme::{self, Theme},
+    theme::{self, MenuStyle},
 };
 
 const SWITCH_DELAY: Duration = Duration::from_millis(50);
@@ -95,10 +95,11 @@ pub(super) fn trigger_row(
     menu: &str,
     index: usize,
     nested: &Submenu,
-    reserve_icon: bool,
+    slot: Slot,
     state: &AppState,
-    theme: &Theme,
+    style: MenuStyle<'_>,
 ) -> El {
+    let theme = style.theme;
     let title = nested.title.clone();
     let expanded = is_open(state, menu, index);
     let menu = menu.to_owned();
@@ -116,25 +117,25 @@ pub(super) fn trigger_row(
         .label(title.clone())
         .has_popup(HasPopup::Menu)
         .expanded(expanded)
-        .h(theme::MENU_ROW_HEIGHT)
-        .px(theme::MENU_ROW_PADDING)
+        .h(style.row_height)
+        .px(style.row_padding)
         .gap(theme::MENU_ICON_GAP)
         .center_y()
-        .radius(theme::MENU_ITEM_RADIUS)
+        .radius(style.row_radius())
         .continuous_corners()
         .fill(if expanded {
-            theme.hover
+            style.hover
         } else {
             elaris_ui::Color::TRANSPARENT
         })
-        .hover(theme.hover)
-        .focus_highlight(theme.hover)
+        .hover(style.hover)
+        .focus_highlight(style.hover)
         .focusable(true)
-        .children(reserve_icon.then(|| el().w(theme::MENU_ICON).a11y_hidden()))
+        .children((slot != Slot::None).then(|| el().w(theme::MENU_ICON).a11y_hidden()))
         .child(
             text(title)
                 .font(type_::BODY)
-                .color(theme.text)
+                .color(style.text)
                 .single_line()
                 .a11y_hidden(),
         )
@@ -166,7 +167,7 @@ pub(super) fn panel(
     index: usize,
     nested: Submenu,
     state: &AppState,
-    theme: &Theme,
+    style: MenuStyle<'_>,
 ) -> El {
     let anchor = row_key(menu, index);
     let return_to = anchor.clone();
@@ -179,10 +180,11 @@ pub(super) fn panel(
         &key,
         theme::MENU_MIN_WIDTH,
         state,
-        theme,
+        style,
         (surface::origin(side, Align::Start), side),
     )
-    .anchored_fit(anchor.clone(), side, Align::Start, 0.0)
+    .anchored_fit(anchor.clone(), side, Align::Start, style.submenu_gap)
+    .offset(0.0, if style.context { -style.inset } else { 0.0 })
     .hover_safe_corridor(anchor.clone())
     .on_hover_change(move |state: &mut AppState, inside, tx| {
         if !inside {
