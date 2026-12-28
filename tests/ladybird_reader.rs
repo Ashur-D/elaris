@@ -68,6 +68,17 @@ fn reader_projects_only_the_visible_document_and_yields_to_the_inspector() {
     }
     assert!(!snapshot.contains("private") && !snapshot.contains("data:,"));
 
+    // Cancelled and replaced requests are never answered, and don't disturb the one that follows.
+    for request in [10, 0, 11, 12] {
+        view.request_reader(request).unwrap();
+    }
+    loop {
+        if let Event::Reader(request, latest) = next() {
+            assert_eq!((request, latest.0), (12, snapshot));
+            break;
+        }
+    }
+
     view.request_reader(2).unwrap();
     view.devtools(0, Command::Open { context: false }).unwrap();
     let mut cancelled = false;

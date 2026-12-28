@@ -88,6 +88,8 @@ static void cancel_reader(ElarisLadybirdView* handle) {
     if (!request)
         return;
     request->timeout->stop();
+    if (request->base_request.has_value())
+        handle->view->on_resolved_dom_node_url.remove(*request->base_request);
     // Only the installed callback holds this token. A replacement belongs to somebody else.
     if (!request->tree_owner.expired())
         handle->view->on_received_dom_tree = nullptr;
@@ -140,6 +142,7 @@ extern "C" int32_t elaris_ladybird_request_reader(ElarisLadybirdView* handle, ui
     view.resolve_dom_node_url({}, ""_string, [=](ErrorOr<String> result) {
         if (!current())
             return;
+        handle->reader->base_request.clear();
         if (result.is_error() || !same_page() || !reader_available(handle)) {
             finish_reader(handle);
             return;
@@ -163,5 +166,8 @@ extern "C" int32_t elaris_ladybird_request_reader(ElarisLadybirdView* handle, ui
         };
         handle->view->inspect_dom_tree();
     });
+    // The view numbers its handlers in order but keeps the number to itself: ours is the newest.
+    for (auto const& handler : view.on_resolved_dom_node_url)
+        handle->reader->base_request = max(handler.key, handle->reader->base_request.value_or(0));
     return succeed();
 }

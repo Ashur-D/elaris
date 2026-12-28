@@ -261,6 +261,8 @@ struct Inspector {
 struct ReaderRequest {
     u64 id;
     RefPtr<Core::Timer> timeout;
+    // Our entry in the view's resolved-URL handlers, until the page answers it.
+    Optional<u64> base_request;
     std::weak_ptr<u64> tree_owner;
 };
 
