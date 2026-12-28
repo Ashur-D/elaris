@@ -23,8 +23,8 @@ pub(crate) fn action(state: &AppState) -> Option<(TabId, &'static str)> {
     let label = match tab.reader {
         Reader::Open(_) => "Exit Reader View",
         Reader::Pending(_) => "Cancel Reader View",
-        Reader::Off if state.browser.can_read(id) => "Show Reader View",
-        Reader::Off | Reader::Checking(_) | Reader::Unavailable => return None,
+        Reader::Ready if state.browser.can_read(id) => "Show Reader View",
+        _ => return None,
     };
     Some((id, label))
 }

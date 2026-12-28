@@ -149,8 +149,10 @@ descriptions and link destinations. The walk stops at 48 levels, 65,536 visited
 nodes or 1 MiB of projected fields. The base URL is limited to 8 KiB and the
 serialized reply to 4 MiB. Over-budget documents yield no partial article.
 
-Site Controls and the page menu ask for a fresh projection on opening. Both
-use the same [extractor](../src/browser/reader/extract.rs) as the command itself.
+Site Controls and the page menu enable Reader only after a fresh projection
+passes the article [extractor](../src/browser/reader/extract.rs). Live menus
+opened during loading check when loading finishes. Native page menus snapshot
+their rows once and wait at most 100 ms before showing Reader disabled.
 The command rechecks the live document before showing it. A five-second timeout
 allows a retry. A zero request ID cancels, and navigation invalidates pending
 results. Reader View yields to DevTools and the Shields picker.

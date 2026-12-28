@@ -46,6 +46,7 @@ impl AppState {
                 && matches!(
                     tab.reader,
                     crate::browser::reader::Reader::Off
+                        | crate::browser::reader::Reader::Ready
                         | crate::browser::reader::Reader::Checking(_)
                         | crate::browser::reader::Reader::Unavailable
                 )

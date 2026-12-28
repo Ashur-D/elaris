@@ -54,6 +54,12 @@ impl PageMenuState {
         self.current.is_some() || self.internal.is_some()
     }
 
+    pub(crate) fn has_page_actions(&self) -> bool {
+        self.current
+            .as_ref()
+            .is_some_and(|(_, _, info)| info.url.is_empty() && info.media.is_none())
+    }
+
     /// Whether tab `id` has a menu open, or a press the engine has yet to answer with one.
     pub(crate) fn belongs_to(&self, id: TabId) -> bool {
         [
@@ -343,7 +349,7 @@ pub(crate) fn view(state: &AppState, theme: &Theme, layer: &mut Vec<El>) {
     };
     let id = *id;
     let request = info.request;
-    let page_actions = info.url.is_empty() && info.media.is_none();
+    let page_actions = state.page_menu.has_page_actions();
     if state.page_menu.reader_deadline.is_some() {
         return;
     }

@@ -136,7 +136,18 @@ fn poll_browser(state: &mut AppState, tx: &mut Tx) -> Polled {
     if restarted {
         state.set_up_restarted_engine();
     }
+    let loading = state
+        .browser
+        .active_tab()
+        .filter(|tab| tab.loading)
+        .map(Tab::id);
     let mut polled = state.browser.poll_noticed();
+    if let Some(id) = loading
+        && (state.site_permissions_open || state.page_menu.has_page_actions())
+        && state.browser.tab(id).is_some_and(|tab| !tab.loading)
+    {
+        state.browser.check_reader(id);
+    }
     // A prepared foreground link can activate its opener's space inside poll.
     state.follow_space_profile();
     polled.changed |= state.poll_extension_windows(restarted, tx);
@@ -694,9 +705,8 @@ fn apply_page_updates(state: &mut AppState, polled: &mut Polled, tx: &mut Tx) {
     }
     copy_ready_image(state, tx);
     for (id, menu) in std::mem::take(&mut polled.menus) {
-        let page_actions = menu.url.is_empty() && menu.media.is_none();
         if !state.omnibox.open && state.page_menu.receive(id, menu) {
-            if page_actions {
+            if state.page_menu.has_page_actions() {
                 state.browser.check_reader(id);
                 if crate::ui::components::menu::native_menus()
                     && state.browser.tab(id).is_some_and(Tab::checking_reader)

@@ -429,7 +429,7 @@ fn reader_follows_the_document_through_same_document_navigation() {
         for update in updates {
             tab.update(update);
         }
-        ui.state.browser.can_read(id)
+        ui.state.browser.can_check_reader(id)
     };
     let same_document = |url: &str| {
         vec![
@@ -497,7 +497,11 @@ fn reader_owns_page_keys_and_size_until_escape() {
             .try_iter()
             .all(|command| !matches!(command, Command::View(_, ViewCommand::RequestReader(_))))
     );
-    ui.update(move |state, _| state.browser.tab_mut(id).unwrap().loading = false);
+    ui.update(move |state, _| {
+        let tab = state.browser.tab_mut(id).unwrap();
+        tab.loading = false;
+        tab.reader = Reader::Ready;
+    });
     assert_eq!(shown(&mut ui), ("Show Reader View".into(), true));
     click(&mut ui, &tile);
     assert!(!ui.state.site_permissions_open);

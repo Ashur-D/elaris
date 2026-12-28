@@ -478,6 +478,7 @@ fn article(runtime: &mut Runtime<AppState>, fake: &FakeEngine, tab: TabId) -> Up
         "https://example.com/".into(),
     ));
     page.update(TabUpdate::Loading(false));
+    page.reader = crate::browser::reader::Reader::Ready;
     runtime.state.browser.request_reader(tab);
     let token = fake.commands.try_iter().find_map(|command| match command {
         Command::View(_, ViewCommand::RequestReader(token)) => Some(token),
@@ -1448,5 +1449,59 @@ fn native_page_menu_wakes_after_a_delayed_reader_check() {
             assert!(row(popup, "Reload").is_some());
             assert!(row(popup, "Show Reader View").is_none());
         });
+    }
+}
+
+#[test]
+fn reader_stays_disabled_until_an_open_menu_checks_the_finished_load() {
+    for site in [false, true] {
+        let (mut runtime, fake, tab) = window(false);
+        let page = runtime.state.browser.tab_mut(tab).unwrap();
+        page.engine.pending_load = None;
+        page.update(TabUpdate::NavigationCommitted(
+            "https://example.com/".into(),
+        ));
+        page.update(TabUpdate::Loading(true));
+        if site {
+            runtime.update(|state, _| {
+                state.site_permissions_open = true;
+                state.browser.check_reader(tab);
+            });
+        } else {
+            open_menu(&mut runtime, &fake, tab, link(""));
+        }
+        let action = |runtime: &Runtime<AppState>| crate::ui::reader::action(&runtime.state);
+        assert!(action(&runtime).is_none());
+        poll(
+            &mut runtime,
+            &fake,
+            vec![Update::Tab(tab, TabUpdate::Loading(false))],
+        );
+        assert!(
+            action(&runtime).is_none(),
+            "unchecked Reader enabled, site={site}"
+        );
+        let request = fake
+            .commands
+            .try_iter()
+            .find_map(|command| match command {
+                Command::View(_, ViewCommand::RequestReader(token)) => Some(token),
+                _ => None,
+            })
+            .expect("the open menu checks once loading ends");
+        let json = serde_json::json!({"base":"https://example.com/","nodes":[{"text":"A paragraph of article text. ".repeat(10)}]});
+        let snapshot = elaris::ladybird::ReaderSnapshot(json.to_string());
+        poll(
+            &mut runtime,
+            &fake,
+            vec![Update::Reader(tab, request, Some(snapshot))],
+        );
+        assert_eq!(action(&runtime), Some((tab, "Show Reader View")));
+        assert!(
+            !fake
+                .commands
+                .try_iter()
+                .any(|command| matches!(command, Command::View(_, ViewCommand::RequestReader(_))))
+        );
     }
 }

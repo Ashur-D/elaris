@@ -15,6 +15,7 @@ pub(crate) enum Reader {
     Off,
     /// A menu is waiting for eligibility, without opening the article.
     Checking(u64),
+    Ready,
     Pending(u64),
     Open(Box<Article>),
     /// The page held no article. The next menu asks again.
@@ -88,6 +89,12 @@ fn next_request() -> u64 {
 
 impl Browser {
     pub(crate) fn can_read(&self, id: TabId) -> bool {
+        self.tab(id)
+            .is_some_and(|tab| matches!(tab.reader, Reader::Ready))
+            && self.can_check_reader(id)
+    }
+
+    pub(crate) fn can_check_reader(&self, id: TabId) -> bool {
         self.engine_ready()
             && self.input_page() == Some(id)
             && self.input.pointer_lock.is_none()
@@ -115,7 +122,6 @@ impl Browser {
     pub(crate) fn request_reader(&mut self, id: TabId) {
         if self.can_read(id)
             && let Some(tab) = self.tab_mut(id)
-            && matches!(tab.reader, Reader::Off)
         {
             let request = next_request();
             tab.reader = Reader::Pending(request);
@@ -128,13 +134,15 @@ impl Browser {
             return false;
         };
         match tab.reader {
-            Reader::Off | Reader::Checking(_) | Reader::Unavailable => return false,
+            Reader::Off | Reader::Ready | Reader::Checking(_) | Reader::Unavailable => {
+                return false;
+            }
             Reader::Pending(_) => {
-                tab.reader = Reader::Off;
+                tab.reader = Reader::Ready;
                 self.send(id, ViewCommand::CancelReader);
             }
             Reader::Open(_) => {
-                tab.reader = Reader::Off;
+                tab.reader = Reader::Ready;
                 self.sync_engine();
             }
         }
@@ -143,9 +151,12 @@ impl Browser {
 
     /// A page can gain or lose an article without navigating. Recheck on menu open.
     pub(crate) fn check_reader(&mut self, id: TabId) {
-        if self.can_read(id)
+        if self.can_check_reader(id)
             && let Some(tab) = self.tab_mut(id)
-            && matches!(tab.reader, Reader::Off | Reader::Unavailable)
+            && matches!(
+                tab.reader,
+                Reader::Off | Reader::Ready | Reader::Unavailable
+            )
         {
             let request = next_request();
             tab.reader = Reader::Checking(request);
@@ -160,7 +171,7 @@ impl Browser {
         snapshot: Option<ReaderSnapshot>,
         polled: &mut super::Polled,
     ) {
-        let eligible = self.can_read(id);
+        let eligible = self.can_check_reader(id);
         let Some(tab) = self.tab_mut(id) else {
             return;
         };
@@ -176,6 +187,7 @@ impl Browser {
         }
         let Some(ReaderSnapshot(json)) = snapshot else {
             if opening {
+                tab.reader = Reader::Ready;
                 polled.reader_unavailable = Some((id, "The page didn't respond. Try again."));
             }
             return;
@@ -189,6 +201,7 @@ impl Browser {
             return;
         };
         if !opening {
+            tab.reader = Reader::Ready;
             return;
         }
         tab.clear_page_hover();

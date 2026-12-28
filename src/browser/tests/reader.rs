@@ -24,6 +24,15 @@ fn page(private: bool) -> (Browser, FakeEngine, TabId) {
 }
 
 fn request(browser: &mut Browser, fake: &FakeEngine, id: TabId) -> u64 {
+    if !browser.can_read(id) {
+        browser.check_reader(id);
+        let Reader::Checking(token) = browser.tab(id).unwrap().reader else {
+            panic!("expected a Reader check");
+        };
+        reply(fake, id, token);
+        browser.poll();
+        sent(fake);
+    }
     browser.request_reader(id);
     sent(fake)
         .into_iter()
@@ -84,7 +93,7 @@ fn old_replies_cannot_reopen_reader_after_switch_reload_or_cancel() {
     browser.activate_tab(id);
     reply(&fake, id, first);
     browser.poll();
-    assert!(matches!(browser.tab(id).unwrap().reader, Reader::Off));
+    assert!(matches!(browser.tab(id).unwrap().reader, Reader::Ready));
 
     let second = request(&mut browser, &fake, id);
     fake.updates
@@ -161,7 +170,7 @@ fn menus_recheck_changed_content_and_ignore_answers_from_a_previous_document() {
     let token = check(&mut browser);
     reply(&fake, id, token);
     assert!(browser.poll().changed);
-    assert!(matches!(browser.tab(id).unwrap().reader, Reader::Off));
+    assert!(matches!(browser.tab(id).unwrap().reader, Reader::Ready));
 
     let stale = check(&mut browser);
     browser
@@ -185,6 +194,7 @@ fn reader_timeout_allows_retry_on_the_same_page() {
     let first = request(&mut browser, &fake, id);
     fake.updates.send(Update::Reader(id, first, None)).unwrap();
     assert_eq!(browser.poll().reader_unavailable.unwrap().0, id);
+    assert!(browser.can_read(id));
     let retry = request(&mut browser, &fake, id);
     reply(&fake, id, first);
     browser.poll();
@@ -228,11 +238,11 @@ fn unavailable_reader_leaves_the_page_visible_and_skips_known_non_articles() {
     let tab = browser.tab_mut(id).unwrap();
     tab.update(TabUpdate::NavigationCommitted(URL.into()));
     tab.update(TabUpdate::Loading(false));
-    assert!(browser.can_read(id));
+    assert!(browser.can_check_reader(id));
     browser.tab_mut(id).unwrap().update(TabUpdate::LoadError(
         "Elaris Shields blocked this page.".into(),
     ));
-    assert!(!browser.can_read(id));
+    assert!(!browser.can_check_reader(id));
     for url in [
         "https://example.com/paper.PDF?download=0",
         "file:///index.html",
@@ -242,6 +252,6 @@ fn unavailable_reader_leaves_the_page_visible_and_skips_known_non_articles() {
             .tab_mut(id)
             .unwrap()
             .update(TabUpdate::NavigationCommitted(url.into()));
-        assert!(!browser.can_read(id));
+        assert!(!browser.can_check_reader(id));
     }
 }
