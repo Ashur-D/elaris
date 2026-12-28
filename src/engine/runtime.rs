@@ -57,6 +57,8 @@ struct View {
     preview_committed: bool,
     thumbnail_capture: ThumbnailCapture,
     timing: Timing,
+    #[cfg(target_os = "linux")]
+    frame_route: Option<&'static str>,
     /// The newest GPU frame serial the bridge was told the host renderer finished using.
     #[cfg(any(target_os = "macos", target_os = "linux"))]
     released_serial: u64,

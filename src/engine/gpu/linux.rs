@@ -8,6 +8,33 @@ use crate::engine::wayland;
 #[cfg(test)]
 mod tests;
 
+pub(super) fn wants_dmabufs(
+    wayland: bool,
+    x11: bool,
+    disabled: bool,
+    wayland_compatible: impl FnOnce() -> bool,
+) -> bool {
+    !disabled && if wayland { wayland_compatible() } else { x11 }
+}
+
+#[cfg(feature = "ladybird-bridge")]
+pub(super) fn render_device() -> Option<u64> {
+    use std::os::unix::fs::{FileTypeExt, MetadataExt};
+
+    let path = std::env::var_os("LADYBIRD_RENDER_DEVICE")
+        .filter(|path| !path.is_empty())
+        .or_else(|| {
+            elaris_ui::native_surface::linux::import_target()?
+                .render_node
+                .map(Into::into)
+        })?;
+    let metadata = std::fs::metadata(path).ok()?;
+    metadata
+        .file_type()
+        .is_char_device()
+        .then(|| metadata.rdev())
+}
+
 #[cfg(any(test, feature = "ladybird-bridge"))]
 pub(in crate::engine) struct Feedback {
     pub completed: u64,
@@ -35,13 +62,14 @@ impl GpuSurface {
     #[cfg(any(test, feature = "ladybird-bridge"))]
     pub(in crate::engine) fn feedback(&self) -> Feedback {
         let linux = self.linux();
+        let rune_failed = linux.rune_failed.load(Ordering::Acquire)
+            && linux.rune_failed.swap(false, Ordering::AcqRel)
+            && !linux.hosted.load(Ordering::Acquire);
         let host_failed = linux.host_failed() && !linux.refused.swap(true, Ordering::AcqRel);
         if host_failed {
             self.set_hosted(false);
         }
         let completed = linux.completion.completed();
-        let rune_failed = linux.rune_failed.load(Ordering::Acquire)
-            && linux.rune_failed.swap(false, Ordering::AcqRel);
         let page = linux.page.get().and_then(Option::as_ref);
         let buffer_ready = page.and_then(|page| {
             let pending = *linux
@@ -60,8 +88,7 @@ impl GpuSurface {
         }
     }
 
-    /// Whether a subsurface shows the frames now, so a frame Rune could not import hides nothing.
-    /// Until the compositor makes its first buffer, Rune shows the page.
+    /// Whether a subsurface has committed a frame.
     #[cfg(any(test, feature = "ladybird-bridge"))]
     pub(in crate::engine) fn subsurface_shown(&self) -> bool {
         if !wayland::available() {

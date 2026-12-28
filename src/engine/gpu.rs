@@ -41,10 +41,8 @@ const CPU_FRAMES_VARIABLE: &str = "ELARIS_CPU_FRAMES";
 const GPU_FRAMES_VARIABLE: &str = "ELARIS_GPU_FRAMES";
 
 /// Whether new tabs show their frames through the GPU. On macOS that is the default and
-/// `ELARIS_CPU_FRAMES=1` copies through the CPU instead. On Linux it is available only under
-/// Wayland, where the frames show in subsurfaces; other sessions use Ladybird's bitmap frames.
-/// `ELARIS_GPU_FRAMES=0` can disable the Wayland path. Either GPU path needs a Ladybird built with
-/// Vulkan dmabuf images.
+/// `ELARIS_CPU_FRAMES=1` copies through the CPU instead. Linux uses Wayland subsurfaces or
+/// Vulkan texture imports on X11. `ELARIS_GPU_FRAMES=0` disables both in development builds.
 pub(super) fn enabled() -> bool {
     #[cfg(not(any(target_os = "macos", target_os = "linux")))]
     return false;
@@ -59,19 +57,32 @@ pub(super) fn enabled() -> bool {
     {
         static ENABLED: OnceLock<bool> = OnceLock::new();
         *ENABLED.get_or_init(|| {
-            let wanted = super::wayland::session()
-                && elaris_core::dev::var(GPU_FRAMES_VARIABLE).is_none_or(|value| value != "0")
-                && desktop_takes_gpu_frames();
+            if elaris_ui::is_headless() {
+                return false;
+            }
+            let wayland = super::wayland::session();
+            let wanted = linux::wants_dmabufs(
+                wayland,
+                std::env::var_os("DISPLAY").is_some_and(|display| !display.is_empty()),
+                elaris_core::dev::var(GPU_FRAMES_VARIABLE).is_some_and(|value| value == "0"),
+                desktop_takes_gpu_frames,
+            );
             #[cfg(feature = "ladybird-bridge")]
             if wanted {
-                if let Some(presentation) = super::wayland::compositor_presentation() {
+                if wayland && let Some(presentation) = super::wayland::compositor_presentation() {
                     elaris::ladybird::set_presentation_device(
                         presentation.device,
                         &presentation.modifiers,
                     );
+                } else if let Some(device) = linux::render_device() {
+                    elaris::ladybird::set_presentation_device(device, &[]);
                 }
                 if !elaris::ladybird::gpu_frames_supported() {
                     CPU_FALLBACK.store(true, Ordering::Release);
+                    elaris_core::log::warn!(
+                        "engine",
+                        "Vulkan page sharing unavailable; using bitmaps"
+                    );
                     return false;
                 }
             }
@@ -719,10 +730,6 @@ impl GpuSurface {
         #[cfg(target_os = "linux")]
         match self.show_dmabuf(frame)? {
             Shown::Rune => {}
-            Shown::RuneWaiting => {
-                super::wake_all_windows();
-                return Ok(Shown::RuneWaiting);
-            }
             other => return Ok(other),
         }
         // `Pixels::set` wakes the window for a new frame; pushing a surface frame does not, and
@@ -737,7 +744,6 @@ impl GpuSurface {
         use std::os::unix::fs::MetadataExt;
 
         let linux = self.linux();
-        let mut waiting = false;
 
         let GpuFrame {
             dmabuf,
@@ -794,13 +800,7 @@ impl GpuSurface {
                     }
                     return Ok(Shown::Subsurface);
                 }
-                // Wayland may accept a tiled layout that Rune cannot import.
-                super::wayland::Presented::Pending if attached || dmabuf.modifier != 0 => {
-                    return Ok(Shown::Waiting);
-                }
-                // Until the compositor makes the buffer, Rune keeps showing the page, so a
-                // compositor that never answers can't leave it blank or hold its stores.
-                super::wayland::Presented::Pending => waiting = true,
+                super::wayland::Presented::Pending => return Ok(Shown::Waiting),
                 // Rune shows this frame and those after it.
                 super::wayland::Presented::Failed => {
                     linux.refused.store(true, Ordering::Release);
@@ -864,11 +864,7 @@ impl GpuSurface {
             drop(frame);
         });
         self.native.push_dmabuf(read, serial)?;
-        Ok(if waiting {
-            Shown::RuneWaiting
-        } else {
-            Shown::Rune
-        })
+        Ok(Shown::Rune)
     }
 }
 
@@ -1492,8 +1488,6 @@ mod completion_tests {
         assert_eq!(completion.completed(), 3);
     }
 
-    /// While a subsurface buffer is being made, Rune draws the page's frames; Wayland never sees
-    /// them, so it must not hold them back.
     #[test]
     fn frames_rune_drew_alone_complete_without_wayland() {
         let completion = Completion::default();
@@ -1520,9 +1514,6 @@ pub(super) enum Shown {
     Subsurface,
     /// To Rune, which draws it in the window's next frame.
     Rune,
-    /// Rune draws this frame while its first Wayland buffer is being made.
-    #[cfg(target_os = "linux")]
-    RuneWaiting,
     /// Nowhere yet: its subsurface buffer is still being made, and the subsurface keeps showing
     /// the previous frame.
     #[cfg(target_os = "linux")]
