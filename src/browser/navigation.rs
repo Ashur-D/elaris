@@ -70,6 +70,9 @@ impl Browser {
             self.invalidate_tab_views();
         }
         self.bump_tabs_revision();
+        if self.engine.is_none() {
+            self.mark_session_changed();
+        }
         Ok(())
     }
 
@@ -136,7 +139,6 @@ impl Browser {
         let site = tab.site();
         let mut internal = Tab::new_internal(id, route);
         internal.set_site(site);
-        internal.set_space(tab.space());
         match resume {
             Some(trail) => internal.resume_trail(trail),
             None => internal.continue_trail(tab.take_trail()),
@@ -162,6 +164,7 @@ impl Browser {
             engine.discard_tab_updates(id);
         }
         self.bump_tabs_revision();
+        self.mark_session_changed();
     }
 
     /// Changes the internal page a tab shows without a new Back entry, for state within a page
@@ -183,9 +186,7 @@ impl Browser {
             return Ok(());
         };
         if let Some(route) = InternalRoute::parse(&page.url) {
-            self.navigate_internal(id, route)?;
-            self.mark_session_changed();
-            return Ok(());
+            return self.navigate_internal(id, route);
         }
         self.decline_pending_install(tab);
         let engine = self.tab_engine(id);
@@ -210,7 +211,6 @@ impl Browser {
         // frame) outlives it.
         let mut fresh = Tab::new(id, page.url.clone());
         fresh.set_site(tab.site());
-        fresh.set_space(tab.space());
         fresh.set_pinned_page(tab.pinned_page().cloned());
         fresh.set_custom_title(tab.custom_title());
         fresh.set_space(tab.space());
@@ -604,7 +604,6 @@ impl Browser {
             return false;
         };
         self.replace_with_internal(id, route, Some(trail));
-        self.mark_session_changed();
         true
     }
 }
