@@ -579,10 +579,14 @@ fn reader_owns_page_keys_and_size_until_escape() {
     focus_page(&mut ui);
     let block = format!("reader-{token}-block-0");
     let top = ui.presented(&block).unwrap().0[1];
+    press(&mut ui, Key::Text(" ".into()));
+    settle(&mut ui);
+    let spaced = ui.presented(&block).unwrap().0[1];
+    assert!(spaced < top, "Space should scroll the focused Reader pane");
     press(&mut ui, Key::PageDown);
     settle(&mut ui);
     let paged = ui.presented(&block).unwrap().0[1];
-    assert!(paged < top);
+    assert!(paged < spaced);
     ui.wheel(500.0, 400.0, -60.0);
     settle(&mut ui);
     assert!(ui.presented(&block).unwrap().0[1] < paged);
@@ -710,8 +714,15 @@ fn reader_link_still_opens_from_the_keyboard() {
 #[test]
 fn reader_drag_selects_plain_text_and_focuses_the_pane() {
     let mut ui = reader_window();
-    ui.update(|_, tx| tx.focus("reader-7-exit", false));
+    let reader = ui.state.browser.active_tab().unwrap().id();
+    ui.update(|state, _| {
+        let other = state.browser.open_tab("other.example").unwrap();
+        state.activate(reader);
+        state.place_split_tab(other, 1);
+        state.activate(other);
+    });
     settle(&mut ui);
+    assert_ne!(ui.state.browser.active_tab().unwrap().id(), reader);
     let [x, y, _, _] = ui.presented("reader-7-block-1").unwrap().0;
     let y = y + 14.0;
     ui.pointer_down(x + 1.0, y);
@@ -720,6 +731,7 @@ fn reader_drag_selects_plain_text_and_focuses_the_pane() {
     settle(&mut ui);
     ui.pointer_up(x + 150.0, y);
     settle(&mut ui);
+    assert_eq!(ui.state.browser.active_tab().unwrap().id(), reader);
     let selected = ui.selected_text().unwrap_or_default();
     assert!(
         selected.starts_with("A river") && !selected.contains("sea"),
